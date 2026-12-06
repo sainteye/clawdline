@@ -3,9 +3,14 @@ package acprpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"sync"
 )
+
+// ErrTableClosed is substituted when FailAll is called with a nil error so
+// pending waiters and late Register calls always observe a non-nil failure.
+var ErrTableClosed = errors.New("ACP pending table closed")
 
 // Response carries the settled JSON-RPC result payload or error for a pending call.
 type Response struct {
@@ -86,35 +91,44 @@ func (t *PendingTable[M]) PeekMeta(id string) (M, bool) {
 	return entry.Meta, ok
 }
 
-// Take atomically removes and returns the pending entry for id.
-// Callers that compute response errors from metadata can deliver to entry.Ch
-// directly after inspecting entry.Meta.
-func (t *PendingTable[M]) Take(id string) (PendingEntry[M], bool) {
+// ResolveFunc atomically removes id, computes the response from its metadata,
+// and delivers it to the buffered waiter channel while holding t.mu.
+// Holding t.mu across delivery guarantees a concurrent FailAll cannot close
+// Done() between removal and channel send, so Wait never drops a terminal
+// reply. build must be fast and must not acquire caller locks that could
+// deadlock with concurrent Register, Remove, or FailAll calls.
+func (t *PendingTable[M]) ResolveFunc(id string, build func(M) Response) (M, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	entry, ok := t.entries[id]
-	if ok {
-		delete(t.entries, id)
-	}
-	return entry, ok
-}
-
-// Resolve atomically removes id and delivers resp to its waiter channel.
-// It returns the entry's metadata and true when a pending waiter existed.
-func (t *PendingTable[M]) Resolve(id string, resp Response) (M, bool) {
-	entry, ok := t.Take(id)
 	if !ok {
 		var zero M
 		return zero, false
 	}
-	entry.Ch <- resp
+	delete(t.entries, id)
+	entry.Ch <- build(entry.Meta)
 	return entry.Meta, true
 }
 
+// Resolve atomically removes id and delivers resp to its waiter channel while
+// holding t.mu. It returns the entry's metadata and true when a pending waiter
+// existed.
+func (t *PendingTable[M]) Resolve(id string, resp Response) (M, bool) {
+	return t.ResolveFunc(id, func(M) Response { return resp })
+}
+
 // FailAll transitions the table to a terminal failed state exactly once,
-// waking every pending waiter with err and closing Done(). Returns true on the
-// first call that closed the table.
+// waking every pending waiter with err and closing Done(). Any before-write
+// marker on err is stripped before notifying in-flight waiters (late Register
+// calls still wrap the terminal failure in BeforeWriteError). A nil err is
+// normalized to ErrTableClosed. Returns true on the first call that closed the
+// table.
 func (t *PendingTable[M]) FailAll(err error) bool {
+	if err == nil {
+		err = ErrTableClosed
+	} else {
+		err = StripBeforeWrite(err)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
@@ -145,6 +159,8 @@ func (t *PendingTable[M]) Failure() error {
 // Wait awaits entry's response, ctx cancellation, or table closure.
 // A response already buffered on entry.Ch wins over concurrent ctx.Done() or
 // Done() so a terminal reply received before EOF/Close is never lost.
+// When Wait returns WaitContextDone, entry remains registered until the caller
+// invokes Remove(entry.ID) or FailAll closes the table.
 func (t *PendingTable[M]) Wait(ctx context.Context, entry PendingEntry[M]) (Response, WaitOutcome) {
 	select {
 	case resp := <-entry.Ch:
@@ -167,7 +183,8 @@ func (t *PendingTable[M]) Wait(ctx context.Context, entry PendingEntry[M]) (Resp
 }
 
 // Queue is an unbounded FIFO queue with condition-variable wakeup and clean
-// close semantics for ordered protocol frame consumption.
+// close semantics for ordered protocol frame consumption. Memory is bounded by
+// the enclosing subprocess turn/process lifecycle and closed on transport fail.
 type Queue[T any] struct {
 	mu     sync.Mutex
 	cond   *sync.Cond

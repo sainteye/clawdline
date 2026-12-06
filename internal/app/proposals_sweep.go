@@ -346,7 +346,7 @@ func (p *Participation) WriteDigest(ctx context.Context, kind work.DigestKind) (
 // that expired and the decisions that took their default in it, and what
 // waits now.
 func (p *Participation) daily(ctx context.Context, b *DigestBody, from, to time.Time) error {
-	st := p.Board.Store
+	st := p.store()
 	moves, total, err := st.MovesBetween(ctx, from, to, digestMoveLimit)
 	if err != nil {
 		return err
@@ -415,7 +415,7 @@ func (p *Participation) daily(ctx context.Context, b *DigestBody, from, to time.
 // the window, less those an earlier weekly digest already asked about inside
 // it.
 func (p *Participation) weekly(ctx context.Context, b *DigestBody, now time.Time) error {
-	st := p.Board.Store
+	st := p.store()
 	asked := map[string]bool{}
 	earlier, err := st.Digests(ctx, work.DigestWeekly, 0, weeklyLookback)
 	if err != nil {

@@ -60,6 +60,9 @@ type WorkV2GateSettings struct {
 }
 
 func NewWorkSystemV2(st *store.Store) *WorkSystemV2 {
+	if st == nil {
+		return NewWorkSystemV2WithRepository(nil)
+	}
 	return NewWorkSystemV2WithRepository(st)
 }
 

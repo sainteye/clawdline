@@ -106,13 +106,10 @@ func (p *Participation) tellClosed(ctx context.Context, c *DecisionClosure) {
 }
 
 // NewParticipation is the participation points on a board, with the default
-// clocks.
+// clocks. Store is left nil so store() dynamically follows b.Store without
+// boxing a typed-nil *store.Store into ProposalRepository.
 func NewParticipation(b *WorkBoard) *Participation {
-	var repo ProposalRepository
-	if b != nil {
-		repo = b.Store
-	}
-	return NewParticipationWithRepository(b, repo)
+	return NewParticipationWithRepository(b, nil)
 }
 
 // Bounds of what a session sends, and of what one digest lists.
@@ -142,7 +139,12 @@ const (
 	withdrawLimit = 200
 )
 
-func (p *Participation) now() time.Time { return seconds(p.Board.now()) }
+func (p *Participation) now() time.Time {
+	if p.Board == nil {
+		return seconds(time.Now())
+	}
+	return seconds(p.Board.now())
+}
 
 func limitOr(v, def int64) int64 {
 	if v > 0 && v < def {

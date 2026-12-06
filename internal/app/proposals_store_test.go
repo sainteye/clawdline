@@ -21,6 +21,12 @@ type fakeProposalRepository struct {
 	decisionCounts map[work.DecisionState]int64
 	todosByWork    map[string][]work.Todo
 	digests        []store.DigestRow
+	moves          []store.DigestMove
+	movesTotal     int
+	closedProps    map[work.ProposalState][]work.Proposal
+	closedDecs     map[work.DecisionState][]work.Decision
+	handedOffTodos int64
+	staleBacklog   []work.Item
 }
 
 func (f *fakeProposalRepository) WriteWork(context.Context, func(*store.WorkTx) error) error {
@@ -89,6 +95,26 @@ func (f *fakeProposalRepository) HasDigest(context.Context, string) (bool, error
 
 func (f *fakeProposalRepository) Digests(context.Context, work.DigestKind, int64, int) ([]store.DigestRow, error) {
 	return f.digests, nil
+}
+
+func (f *fakeProposalRepository) MovesBetween(context.Context, time.Time, time.Time, int) ([]store.DigestMove, int, error) {
+	return f.moves, f.movesTotal, nil
+}
+
+func (f *fakeProposalRepository) ProposalsClosedBetween(_ context.Context, state work.ProposalState, _, _ time.Time, _ int) ([]work.Proposal, error) {
+	return f.closedProps[state], nil
+}
+
+func (f *fakeProposalRepository) DecisionsClosedBetween(_ context.Context, state work.DecisionState, _, _ time.Time, _ int) ([]work.Decision, error) {
+	return f.closedDecs[state], nil
+}
+
+func (f *fakeProposalRepository) HandedOffTodos(context.Context) (int64, error) {
+	return f.handedOffTodos, nil
+}
+
+func (f *fakeProposalRepository) StaleBacklog(context.Context, time.Time, int) ([]work.Item, error) {
+	return f.staleBacklog, nil
 }
 
 func (f *fakeProposalRepository) WorkBoard(context.Context, string, time.Time, int) ([]work.Item, bool, error) {
@@ -180,5 +206,57 @@ func TestParticipationReadsThroughPureProposalRepositoryFake(t *testing.T) {
 	counts, err := p.Counts(context.Background())
 	if err != nil || counts.Pending != 1 || counts.AskTrue != 2 || !counts.Matched {
 		t.Fatalf("unexpected Counts: %+v err=%v", counts, err)
+	}
+
+	// Nil-board Participation must still compute now() and render daily/weekly digests through ProposalRepository.
+	if p.now().IsZero() {
+		t.Fatal("expected non-zero now() with nil board")
+	}
+	fake.moves = []store.DigestMove{{
+		WorkMove: store.WorkMove{
+			WorkID:  "work-1",
+			From:    work.PlaceBacklog,
+			To:      work.PlaceBoard,
+			State:   work.ItemDone,
+			Trigger: work.TriggerLanded,
+			Actor:   "agent",
+			At:      now,
+		},
+		Title: "Landed item",
+	}}
+	fake.movesTotal = 1
+	fake.handedOffTodos = 3
+	fake.staleBacklog = []work.Item{{
+		ID:       "stale-1",
+		Title:    "Old backlog item",
+		Place:    work.PlaceBacklog,
+		State:    work.ItemPlanned,
+		PlacedAt: now.Add(-60 * 24 * time.Hour),
+	}}
+	var dailyBody DigestBody
+	if err := p.daily(context.Background(), &dailyBody, now.Add(-24*time.Hour), now); err != nil {
+		t.Fatalf("daily through fake repository failed: %v", err)
+	}
+	if dailyBody.Landed != 1 || dailyBody.HandedOffTodos != 3 || dailyBody.ProposalsPending != 1 || dailyBody.DecisionsOpen != 1 {
+		t.Fatalf("unexpected daily digest body: %+v", dailyBody)
+	}
+	var weeklyBody DigestBody
+	if err := p.weekly(context.Background(), &weeklyBody, now); err != nil {
+		t.Fatalf("weekly through fake repository failed: %v", err)
+	}
+	if len(weeklyBody.BacklogStale.Lines) != 1 || weeklyBody.BacklogStale.Lines[0].WorkID != "stale-1" {
+		t.Fatalf("unexpected weekly digest body: %+v", weeklyBody)
+	}
+}
+
+func TestConstructorsAvoidTypedNilRepositories(t *testing.T) {
+	if ws := NewWorkSystemV2(nil); ws.Store != nil {
+		t.Fatalf("NewWorkSystemV2(nil) boxed typed-nil *store.Store: %T", ws.Store)
+	}
+	if p := NewParticipation(&WorkBoard{}); p.store() != nil {
+		t.Fatalf("NewParticipation(&WorkBoard{}) boxed typed-nil *store.Store: %T", p.store())
+	}
+	if p := NewParticipation(nil); p.store() != nil {
+		t.Fatalf("NewParticipation(nil) returned non-nil store: %T", p.store())
 	}
 }

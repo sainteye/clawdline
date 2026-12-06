@@ -86,9 +86,12 @@ func base64Byte(c byte) bool {
 	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '='
 }
 
-// Next returns one frame without its newline. A base64 run is only ever replaced
-// inside a JSON string and never contains a quote or backslash other than an
-// escaped slash, so the frame stays the same JSON with a shorter string.
+// Next returns one frame without its newline. The returned slice aliases
+// FrameReader's internal buffer and is overwritten on the next call to Next;
+// callers that retain the bytes across calls must copy them. A base64 run is
+// only ever replaced inside a JSON string and never contains a quote or
+// backslash other than an escaped slash, so the frame stays the same JSON with
+// a shorter string.
 func (f *FrameReader) Next() ([]byte, error) {
 	f.out = f.out[:0]
 	inString := false
@@ -148,7 +151,7 @@ func (f *FrameReader) Next() ([]byte, error) {
 			endRun()
 			f.out = append(f.out, c)
 		}
-		if len(f.out) > f.max+MinElidedBase64Run {
+		if len(f.out)-MinElidedBase64Run > f.max {
 			return nil, ErrFrameTooLong
 		}
 	}
@@ -163,7 +166,8 @@ func (f *FrameReader) check() error {
 
 // LineReader reads complete newline-delimited JSON-RPC 2.0 frames without an
 // incoming frame count or line length ceiling (e.g., when session/load replays
-// history before its response).
+// history before its response). Callers only use this for trusted local
+// subprocess pipes whose lifecycle is bounded by turn/process deadlines.
 type LineReader struct {
 	r *bufio.Reader
 }

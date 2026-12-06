@@ -4112,7 +4112,7 @@
           "symbol": "Engine.work"
         },
         {
-          "path": "internal/adapters/projectassistantacp/client.go",
+          "path": "internal/adapters/projectassistantacp/client_steering.go",
           "symbol": "VerifiedImageSteering"
         },
         {
