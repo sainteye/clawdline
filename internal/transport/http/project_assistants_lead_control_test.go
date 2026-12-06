@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -166,5 +167,288 @@ func TestLeadManagesBotsThroughTheConsoleOperations(t *testing.T) {
 	_, err = call("POST", "/foreign/visibility", "after-transfer", `{"hidden":true}`)
 	if pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("the former Lead kept direct control: %v", err)
+	}
+}
+
+func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *testing.T) {
+	f, provider := groupsManagerFixture(t, true)
+	leadBot := f.get(t, f.local).Bot
+	groupsManagerDesignateLead(t, f, leadBot)
+
+	// Create a second Bot ("worker") that the person chats with and reads across domains.
+	workerCreate := f.create()
+	workerCreate.Command.Key.BotID, workerCreate.Command.IdempotencyKey = "worker", "create-worker"
+	workerCreate.Settings.Name = "Worker"
+	paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants", f.local, workerCreate))
+
+	// Pair Cloud owner devices (desktop + mobile) and an invited guest, plus two local
+	// browsers opened through /v1/auth/devices/browser (the localhost:7727 / 127.0.0.1:7727 path).
+	f.pin(t, "owner-desktop", adaptercloud.ScopeOperate, false)
+	f.pin(t, "owner-phone", adaptercloud.ScopeOperate, false)
+	f.pin(t, "guest", adaptercloud.ScopeOperate, true)
+	makeBrowser := func() string {
+		t.Helper()
+		w := f.request(t, http.MethodPost, "/v1/auth/devices/browser", f.local, map[string]any{})
+		paServerOK(t, w)
+		var b contract.BrowserDevice
+		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil || b.Token == "" {
+			t.Fatalf("browser device: %v %s", err, w.Body.String())
+		}
+		return b.Token
+	}
+	browserOne := makeBrowser()
+	browserTwo := makeBrowser()
+	_, ownerReader := adaptercloud.ProjectAssistantOwnerIdentity(f.identity.AccountID)
+
+	sendWorker := func(id, text string) int64 {
+		t.Helper()
+		var got contract.ProjectAssistantGetResponse
+		w := f.request(t, http.MethodGet, "/v1/project-assistants/worker?machine_id="+f.key.MachineID, f.local, nil)
+		paServerOK(t, w)
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		fence := pa.Fence{
+			Key:            pa.BotKey{MachineID: f.key.MachineID, BotID: "worker"},
+			Project:        paDomainProjectScope(got.Bot.Project),
+			ConversationID: got.Conversation.ID,
+			BindingID:      got.Conversation.BindingID,
+			Generation:     got.Conversation.Generation,
+		}
+		req := contract.ProjectAssistantSendRequest{
+			Command: contract.ProjectAssistantCommand{Key: paWireBotKey(fence.Key), Operation: contract.ProjectAssistantOperation(pa.SendOperation), IdempotencyKey: id},
+			Fence:   paWireFence(fence),
+			Text:    text,
+		}
+		paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants/worker/messages", f.local, req))
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			w = f.request(t, http.MethodGet, "/v1/project-assistants/worker?machine_id="+f.key.MachineID, f.local, nil)
+			paServerOK(t, w)
+			var current contract.ProjectAssistantGetResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &current); err != nil {
+				t.Fatal(err)
+			}
+			if current.Conversation.ActiveTurnID == "" && current.Conversation.LastMessageSeq > got.Conversation.LastMessageSeq+1 {
+				return current.Conversation.LastMessageSeq
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("worker did not finish reply for %s", id)
+		return 0
+	}
+
+	// Have the worker complete its first turn before starting the Lead's live turn.
+	provider.run = func(context.Context, app.NativeTools) error { return nil }
+	seq1 := sendWorker("worker-turn-1", "First user question")
+	<-provider.outcome
+
+	listLocal := func(token string) contract.ProjectAssistantBotSummary {
+		t.Helper()
+		w := f.request(t, http.MethodGet, "/v1/project-assistants?machine_id="+f.key.MachineID+"&query=&cursor=&page_size=20", token, nil)
+		paServerOK(t, w)
+		var out contract.ProjectAssistantListResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range out.Items {
+			if item.Bot.Key.BotID == "worker" {
+				return item
+			}
+		}
+		t.Fatal("worker missing from local list")
+		return contract.ProjectAssistantBotSummary{}
+	}
+	listCloud := func(sender string) contract.ProjectAssistantBotSummary {
+		t.Helper()
+		r := f.cloud(t, sender, http.MethodGet, "/v1/project-assistants?machine_id="+f.key.MachineID+"&query=&cursor=&page_size=20", nil)
+		if r.Status != 200 {
+			t.Fatalf("cloud %s list: %d %s", sender, r.Status, r.Body)
+		}
+		var out contract.ProjectAssistantListResponse
+		if err := json.Unmarshal(r.Body, &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range out.Items {
+			if item.Bot.Key.BotID == "worker" {
+				return item
+			}
+		}
+		t.Fatalf("worker missing from cloud %s list", sender)
+		return contract.ProjectAssistantBotSummary{}
+	}
+	workerConvID := func() string {
+		t.Helper()
+		w := f.request(t, http.MethodGet, "/v1/project-assistants/worker?machine_id="+f.key.MachineID, f.local, nil)
+		paServerOK(t, w)
+		var got contract.ProjectAssistantGetResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Conversation.ID
+	}
+	readReq := func(id string, seq int64) contract.ProjectAssistantReadRequest {
+		key := pa.BotKey{MachineID: f.key.MachineID, BotID: "worker"}
+		return contract.ProjectAssistantReadRequest{
+			Command: contract.ProjectAssistantCommand{Key: paWireBotKey(key), Operation: contract.ProjectAssistantOperation(pa.ReadOperation), IdempotencyKey: id},
+			Cursor:  contract.ProjectAssistantReadCursor{Key: paWireBotKey(key), ConversationID: workerConvID(), ReaderID: "client-hint", MessageSeq: seq},
+		}
+	}
+
+	// Open a live Lead turn so we can call manage_bots GET roster repeatedly.
+	live := make(chan app.LeadBotTools, 1)
+	finish := make(chan struct{})
+	provider.run = func(ctx context.Context, native app.NativeTools) error {
+		if tools, ok := native.(app.LeadBotTools); ok {
+			if err := tools.LeadBotAvailable(ctx); err == nil {
+				live <- tools
+				select {
+				case <-finish:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+		}
+		return nil
+	}
+	defer close(finish)
+	paServerOK(t, f.send(t, f.local, "Check roster unread status"))
+	var tools app.LeadBotTools
+	select {
+	case tools = <-live:
+	case err := <-provider.outcome:
+		t.Fatalf("Lead turn failed: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Lead turn did not start")
+	}
+
+	type leadRosterItem struct {
+		contract.ProjectAssistantBotSummary
+		UnreadPerspective string                               `json:"unread_perspective"`
+		UserUnreadCount   *int64                               `json:"user_unread_count"`
+		UserHasActivity   *bool                                `json:"user_has_activity"`
+		UserReadCursor    *contract.ProjectAssistantReadCursor `json:"user_read_cursor"`
+	}
+	type leadRosterResponse struct {
+		ContractVersion   string           `json:"contract_version"`
+		UnreadPerspective string           `json:"unread_perspective"`
+		CallerReaderID    string           `json:"caller_reader_id"`
+		UserReaderID      string           `json:"user_reader_id"`
+		Items             []leadRosterItem `json:"items"`
+		NextCursor        string           `json:"next_cursor"`
+	}
+	leadRoster := func(query map[string]string) leadRosterResponse {
+		t.Helper()
+		raw, err := tools.ManageBots(t.Context(), app.LeadBotRequest{Method: http.MethodGet, Path: "", Query: query})
+		if err != nil {
+			t.Fatalf("manage_bots GET roster: %v", err)
+		}
+		var out leadRosterResponse
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("decode lead roster: %v (%s)", err, raw)
+		}
+		return out
+	}
+	findWorker := func(resp leadRosterResponse) leadRosterItem {
+		t.Helper()
+		for _, item := range resp.Items {
+			if item.Bot.Key.BotID == "worker" {
+				return item
+			}
+		}
+		t.Fatalf("worker missing from lead roster: %+v", resp)
+		return leadRosterItem{}
+	}
+
+	// Before the user reads anything: unread is 1 on local browser, Cloud, and Lead roster.
+	before := leadRoster(nil)
+	wantLeadReader := "lead-bot:" + leadBot.Key.BotID
+	if before.UnreadPerspective != "lead_bot" || before.CallerReaderID != wantLeadReader || before.UserReaderID != ownerReader {
+		t.Fatalf("lead roster header lacks perspective metadata: %+v", before)
+	}
+	wBefore := findWorker(before)
+	if wBefore.UnreadPerspective != "lead_bot" || wBefore.UnreadCount != 1 || wBefore.ReadCursor.ReaderID != wantLeadReader || wBefore.ReadCursor.MessageSeq != 0 {
+		t.Fatalf("lead roster caller perspective mismatch: %+v", wBefore)
+	}
+	if wBefore.UserUnreadCount == nil || *wBefore.UserUnreadCount != 1 || wBefore.UserHasActivity == nil || wBefore.UserReadCursor == nil || wBefore.UserReadCursor.ReaderID != ownerReader || wBefore.UserReadCursor.MessageSeq != 0 {
+		t.Fatalf("lead roster user perspective mismatch before read: %+v", wBefore)
+	}
+
+	// Step 1: User reads on local browser (localhost:7727).
+	paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants/worker/read", browserOne, readReq("local-browser-read-1", seq1)))
+	if got := listLocal(browserOne); got.UnreadCount != 0 || got.ReadCursor.MessageSeq != seq1 || got.ReadCursor.ReaderID != ownerReader {
+		t.Fatalf("local browser 1 did not share owner reader: %+v", got)
+	}
+	if got := listLocal(browserTwo); got.UnreadCount != 0 || got.ReadCursor.MessageSeq != seq1 || got.ReadCursor.ReaderID != ownerReader {
+		t.Fatalf("local browser 2 did not sync with local browser 1: %+v", got)
+	}
+	for _, sender := range []string{"owner-desktop", "owner-phone"} {
+		if got := listCloud(sender); got.UnreadCount != 0 || got.ReadCursor.MessageSeq != seq1 || got.ReadCursor.ReaderID != ownerReader {
+			t.Fatalf("cloud %s did not sync after local browser read: %+v", sender, got)
+		}
+	}
+	afterLocal := findWorker(leadRoster(nil))
+	if afterLocal.UnreadCount != 1 || afterLocal.ReadCursor.MessageSeq != 0 {
+		t.Fatalf("lead caller cursor unexpectedly moved: %+v", afterLocal)
+	}
+	if afterLocal.UserUnreadCount == nil || *afterLocal.UserUnreadCount != 0 || afterLocal.UserReadCursor == nil || afterLocal.UserReadCursor.MessageSeq != seq1 || afterLocal.UserReadCursor.ReaderID != ownerReader {
+		t.Fatalf("lead roster did not reflect user read from local browser: %+v", afterLocal)
+	}
+
+	// Step 2: A second reply arrives; user reads on Cloud mobile (app.clawdline.com).
+	seq2 := sendWorker("worker-turn-2", "Second user question")
+	if got := listLocal(browserOne); got.UnreadCount != 1 {
+		t.Fatalf("local browser should see 1 unread before cloud read: %+v", got)
+	}
+	if r := f.cloud(t, "owner-phone", http.MethodPost, "/v1/project-assistants/worker/read", readReq("cloud-phone-read-2", seq2)); r.Status != 200 {
+		t.Fatalf("cloud phone read: %d %s", r.Status, r.Body)
+	}
+	for _, token := range []string{browserOne, browserTwo} {
+		if got := listLocal(token); got.UnreadCount != 0 || got.ReadCursor.MessageSeq != seq2 || got.ReadCursor.ReaderID != ownerReader {
+			t.Fatalf("local browser did not sync after cloud mobile read: %+v", got)
+		}
+	}
+	afterCloud := findWorker(leadRoster(nil))
+	if afterCloud.UnreadCount != 2 || afterCloud.ReadCursor.MessageSeq != 0 {
+		t.Fatalf("lead caller perspective should keep its own count (2): %+v", afterCloud)
+	}
+	if afterCloud.UserUnreadCount == nil || *afterCloud.UserUnreadCount != 0 || afterCloud.UserReadCursor == nil || afterCloud.UserReadCursor.MessageSeq != seq2 {
+		t.Fatalf("lead roster did not reflect cloud mobile read: %+v", afterCloud)
+	}
+
+	// Step 3: Paginated manage_bots GET roster preserves user perspective across pages.
+	page1 := leadRoster(map[string]string{"page_size": "1"})
+	if len(page1.Items) != 1 || page1.NextCursor == "" {
+		t.Fatalf("expected paginated roster page 1: %+v", page1)
+	}
+	page2 := leadRoster(map[string]string{"page_size": "1", "cursor": page1.NextCursor})
+	if len(page2.Items) != 1 {
+		t.Fatalf("expected paginated roster page 2: %+v", page2)
+	}
+	foundWorkerOnPages := false
+	for _, item := range append(page1.Items, page2.Items...) {
+		if item.UnreadPerspective != "lead_bot" || item.UserUnreadCount == nil || item.UserReadCursor == nil {
+			t.Fatalf("paginated item missing perspective fields: %+v", item)
+		}
+		if item.Bot.Key.BotID == "worker" {
+			foundWorkerOnPages = true
+			if *item.UserUnreadCount != 0 || item.UserReadCursor.MessageSeq != seq2 {
+				t.Fatalf("paginated worker user cursor mismatch: %+v", item)
+			}
+		}
+	}
+	if !foundWorkerOnPages {
+		t.Fatal("worker missing across paginated lead roster pages")
+	}
+
+	// Step 4: Read-only local device and invited Cloud guest stay isolated from owner reader.
+	ro := listLocal(f.readonly)
+	if ro.ReadCursor.ReaderID == ownerReader || ro.UnreadCount != 2 || ro.ReadCursor.MessageSeq != 0 {
+		t.Fatalf("read-only local device should stay isolated from owner: %+v", ro)
+	}
+	guest := listCloud("guest")
+	if guest.ReadCursor.ReaderID == ownerReader || guest.UnreadCount != 2 || guest.ReadCursor.MessageSeq != 0 {
+		t.Fatalf("invited cloud guest should stay isolated from owner: %+v", guest)
 	}
 }

@@ -301,6 +301,21 @@ func cursorBinding(a Authority, q pa.ListBots) string {
 }
 
 func (s *Service) List(ctx context.Context, q pa.ListBots) (pa.BotPage, error) {
+	return s.listWithReader(ctx, q, "")
+}
+
+// ListForReader lists Bots authorized as the caller while projecting another
+// authenticated reader's unread counts and read cursors (for example, the owner
+// perspective alongside a Lead Bot's roster). Pagination stays bound to the
+// caller's own authority.
+func (s *Service) ListForReader(ctx context.Context, q pa.ListBots, readerID string) (pa.BotPage, error) {
+	if readerID == "" {
+		return pa.BotPage{}, serviceFailure(pa.Invalid, "reader_id")
+	}
+	return s.listWithReader(ctx, q, readerID)
+}
+
+func (s *Service) listWithReader(ctx context.Context, q pa.ListBots, readerOverride string) (pa.BotPage, error) {
 	a, err := s.authorize(ctx, pa.BotKey{MachineID: q.MachineID}, false)
 	if err != nil {
 		return pa.BotPage{}, err
@@ -317,7 +332,11 @@ func (s *Service) List(ctx context.Context, q pa.ListBots) (pa.BotPage, error) {
 		}
 		q.Cursor = cursor.Cursor
 	}
-	page, err := s.reader.ListForReader(ctx, q, a.ReaderID)
+	readerID := a.ReaderID
+	if readerOverride != "" {
+		readerID = readerOverride
+	}
+	page, err := s.reader.ListForReader(ctx, q, readerID)
 	if err != nil {
 		return pa.BotPage{}, err
 	}

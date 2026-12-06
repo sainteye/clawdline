@@ -499,6 +499,12 @@ func TestOwnedMCPLeadControlFollowsTheLiveRole(t *testing.T) {
 	const list = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
 	if code, b := f.post(t, list, nil); code != 200 || !bytes.Contains(b, []byte(`"name":"manage_bots"`)) {
 		t.Fatalf("Lead control discovery: %d %s", code, b)
+	} else {
+		for _, want := range []string{"unread_perspective", "user_unread_count", "user_read_cursor"} {
+			if !bytes.Contains(b, []byte(want)) {
+				t.Fatalf("manage_bots tool description missing %q: %s", want, b)
+			}
+		}
 	}
 	args := map[string]any{"method": "PATCH", "path": "/target", "idempotency_key": "rename-once", "body": map[string]any{"settings": map[string]string{"name": "Renamed"}}}
 	if code, b := f.post(t, mcpCall("manage_bots", args), nil); code != 200 || !bytes.Contains(b, []byte(`renamed`)) {

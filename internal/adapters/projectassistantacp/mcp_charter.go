@@ -151,7 +151,7 @@ func mcpCharterWorkflowTool() map[string]any {
 func mcpLeadBotTool() map[string]any {
 	return map[string]any{
 		"name": "manage_bots",
-		"description": "Manage this computer's Bots for the user. GET with path empty lists Bots. GET /BOT_ID returns bot and conversation. " +
+		"description": "Manage this computer's Bots for the user. GET with path empty lists Bots (roster): each item's unread_count, has_activity and read_cursor reflect this Lead Bot's own reader perspective (unread_perspective: 'lead_bot', never marked read); check user_unread_count, user_has_activity and user_read_cursor to know what the user has read. GET /BOT_ID returns bot and conversation. " +
 			"PATCH /BOT_ID with settings.expected_version edits settings (name, instructions, appearance, agent, notify, runtime, permissions or roster). " +
 			"For a fresh model session in the same chat, PATCH {settings:{expected_version,roster:{fresh_context:true}}}. " +
 			"To compact an idle Bot, POST /BOT_ID/messages with {compact:true,fence:{key,project,conversation_id,binding_id,generation}} from its GET. " +

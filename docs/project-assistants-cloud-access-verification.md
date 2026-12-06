@@ -44,7 +44,7 @@ Test files: `internal/transport/http/project_assistants_cloud_access_matrix_test
 | C2 | Both instances read the same durable history (user, then assistant). | source fixture |
 | C3 | The second instance continues the conversation from its own snapshot; both turns share the conversation and the continuation resumes the recorded native session (`Resume`, native session id). | source fixture, synthetic provider |
 | C4 | Account-paired devices share the owner read frontier by design; an invited viewer's frontier and unread count are its own and do not move the owner's. | source fixture |
-| C5 | Two TCP device clients keep separate reader namespaces and frontiers. | source fixture over TCP |
+| C5 | An operate-capable local/TCP client shares the owner read frontier with Cloud owner devices, while read-only TCP device clients keep separate reader namespaces and frontiers. | source fixture over TCP |
 | D1 | A roster page cursor issued before a fresh re-pair is `pa_cursor_expired` afterwards; the reader is kept and a fresh page works. | source fixture |
 | D2 | A turn accepted before a re-pair, whose reply is held in flight across it, completes exactly once; replays during and after the reply return the accepted receipt; one prompt, one reply. | source fixture, barrier |
 | D3 | A view packed under one grant and re-paired before publication is refused (`pa_revoked`); a fresh request succeeds. | source fixture, barrier |

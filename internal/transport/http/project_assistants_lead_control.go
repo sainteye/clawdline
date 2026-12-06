@@ -121,7 +121,90 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 		}
 		return nil, paHTTPFailure(pa.OutcomeUnknown, "bot_control_response")
 	}
+	if q.Method == http.MethodGet && route.action == "list" {
+		return s.annotateLeadRoster(ctx, service, lead, query, response.Body.Bytes())
+	}
 	return json.RawMessage(response.Body.Bytes()), nil
+}
+
+const leadRosterPerspective = "lead_bot"
+
+type leadRosterItem struct {
+	contract.ProjectAssistantBotSummary
+	UnreadPerspective string                               `json:"unread_perspective"`
+	UserUnreadCount   *int64                               `json:"user_unread_count,omitempty"`
+	UserHasActivity   *bool                                `json:"user_has_activity,omitempty"`
+	UserReadCursor    *contract.ProjectAssistantReadCursor `json:"user_read_cursor,omitempty"`
+}
+
+type leadRosterResponse struct {
+	ContractVersion   string                                  `json:"contract_version"`
+	UnreadPerspective string                                  `json:"unread_perspective"`
+	CallerReaderID    string                                  `json:"caller_reader_id"`
+	UserReaderID      string                                  `json:"user_reader_id,omitempty"`
+	Items             []leadRosterItem                        `json:"items"`
+	NextCursor        string                                  `json:"next_cursor"`
+	Sources           []contract.ProjectAssistantSourceStatus `json:"sources"`
+}
+
+func (s *Server) annotateLeadRoster(ctx context.Context, service *app.Service, lead pa.BotKey, query url.Values, raw []byte) (json.RawMessage, error) {
+	var base contract.ProjectAssistantListResponse
+	if err := json.Unmarshal(raw, &base); err != nil {
+		return nil, paHTTPFailure(pa.OutcomeUnknown, "bot_control_response")
+	}
+	size, err := paReadPageSize(query, "list")
+	if err != nil {
+		return nil, err
+	}
+	identity, err := s.projectAssistantIdentity()
+	if err != nil {
+		return nil, err
+	}
+	ownerReader := projectAssistantOwnerReader(identity)
+	ownerByBot := map[string]pa.BotSummary{}
+	if ownerReader != "" {
+		ownerPage, err := service.ListForReader(ctx, pa.ListBots{
+			MachineID: lead.MachineID,
+			Query:     query.Get("query"),
+			Cursor:    query.Get("cursor"),
+			PageSize:  int(size),
+		}, ownerReader)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range ownerPage.Items {
+			ownerByBot[item.Bot.Key.BotID] = item
+		}
+	}
+	out := leadRosterResponse{
+		ContractVersion:   base.ContractVersion,
+		UnreadPerspective: leadRosterPerspective,
+		CallerReaderID:    "lead-bot:" + lead.BotID,
+		UserReaderID:      ownerReader,
+		Items:             make([]leadRosterItem, len(base.Items)),
+		NextCursor:        base.NextCursor,
+		Sources:           base.Sources,
+	}
+	for i, item := range base.Items {
+		row := leadRosterItem{
+			ProjectAssistantBotSummary: item,
+			UnreadPerspective:          leadRosterPerspective,
+		}
+		if owner, ok := ownerByBot[item.Bot.Key.BotID]; ok {
+			unread := owner.UnreadCount
+			hasActivity := owner.HasActivity
+			cursor := paWireReadCursor(owner.ReadCursor)
+			row.UserUnreadCount = &unread
+			row.UserHasActivity = &hasActivity
+			row.UserReadCursor = &cursor
+		}
+		out.Items[i] = row
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(encoded), nil
 }
 
 func leadBotReadDefaults(ctx context.Context, service *app.Service, target pa.BotKey, action string, query url.Values) error {

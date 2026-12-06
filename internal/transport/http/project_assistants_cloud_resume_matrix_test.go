@@ -175,14 +175,26 @@ func TestProjectAssistantCloudResumeMatrixTwoViewersContinueOneConversation(t *t
 		t.Fatalf("C4 guest moved owner frontier: %+v", s.ReadCursor)
 	}
 
-	// C5: two TCP device clients keep separate frontiers too.
+	// C5: an operate-capable local/TCP client shares the owner's frontier with
+	// Cloud owner devices, while read-only TCP clients keep separate frontiers
+	// from the owner and from each other.
+	_, readonlyTwo, err := m.s.gate().auth.AddDeviceWithPermission("synthetic reader two", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	status, raw := m.tcp(t, "POST", "/v1/project-assistants/"+m.key.BotID+"/read", m.readonly, m.readBody(t, "lan-reader-read", 1), nil)
 	if status != 200 || paMatrixCursor(t, raw).MessageSeq != 1 {
 		t.Fatalf("C5 reader mark %d %s", status, raw)
 	}
-	reader, sender := m.tcpSummary(t, m.readonly), m.tcpSummary(t, m.lan)
-	if reader.ReadCursor.MessageSeq != 1 || sender.ReadCursor.MessageSeq != 0 || reader.ReadCursor.ReaderID == sender.ReadCursor.ReaderID {
-		t.Fatalf("C5 TCP frontiers %+v / %+v", reader.ReadCursor, sender.ReadCursor)
+	reader, readerTwo, sender := m.tcpSummary(t, m.readonly), m.tcpSummary(t, readonlyTwo), m.tcpSummary(t, m.lan)
+	ownerReader := m.summary(t, "owner-phone").ReadCursor.ReaderID
+	if sender.ReadCursor.MessageSeq != 2 || sender.ReadCursor.ReaderID != ownerReader {
+		t.Fatalf("C5 operate TCP client did not share owner frontier: %+v (owner=%s)", sender.ReadCursor, ownerReader)
+	}
+	if reader.ReadCursor.MessageSeq != 1 || readerTwo.ReadCursor.MessageSeq != 0 ||
+		reader.ReadCursor.ReaderID == ownerReader || readerTwo.ReadCursor.ReaderID == ownerReader ||
+		reader.ReadCursor.ReaderID == readerTwo.ReadCursor.ReaderID {
+		t.Fatalf("C5 read-only TCP frontiers %+v / %+v", reader.ReadCursor, readerTwo.ReadCursor)
 	}
 	if sends, _ := m.p.counts(); sends != 2 {
 		t.Fatal("C4/C5 read metadata prompted")

@@ -370,8 +370,31 @@ func (s *Server) projectAssistantHuman(ctx context.Context, a access, i adapterc
 	} else {
 		identity := auth.Hash("project-assistant-device:" + i.AccountID + ":" + i.MachineID + ":" + v.Device)
 		principal, reader = "principal:"+identity, "reader:"+identity
+		// Local and operate-capable direct browsers (such as localhost:7727 via
+		// /v1/auth/devices/browser, password or operate pairing) belong to this
+		// machine's owner and share the owner's read frontier with app.clawdline.com.
+		// Read-only paired devices keep their own per-device reader.
+		if v.Local || v.Caps.Has(auth.Send) {
+			if owner := projectAssistantOwnerReader(i); owner != "" {
+				reader = owner
+			}
+		}
 	}
 	return principal, reader, v.AuthorizationRevision(), v.Caps.Has(auth.Send), nil
+}
+
+// projectAssistantOwnerReader returns the stable Bot read-cursor identity for
+// this machine's owner, shared across local operate consoles and account-paired
+// Cloud viewers (desktop and mobile app.clawdline.com).
+func projectAssistantOwnerReader(i adaptercloud.Identity) string {
+	if i.AccountID != "" {
+		_, reader := adaptercloud.ProjectAssistantOwnerIdentity(i.AccountID)
+		return reader
+	}
+	if i.MachineID != "" {
+		return "reader:" + auth.Hash("project-assistant-local-owner:"+i.MachineID)
+	}
+	return ""
 }
 
 func (s *Server) projectAssistantAuthority(ctx context.Context, key pa.BotKey, write bool) (app.Authority, error) {
