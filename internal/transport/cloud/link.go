@@ -25,7 +25,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -34,9 +33,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/pion/ice/v4"
-	"github.com/pion/webrtc/v4"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
@@ -282,20 +278,13 @@ type Link struct {
 	lastKind  adaptercloud.FailureKind
 	// openErr is why Open could not finish an enabled line, kept as the
 	// error itself so OpenFailure can tell a refusal from a transient fault.
-	openErr  error
-	answered int
-	refused  int
-	// reading is how many reads are being answered beside the command lane,
-	// at most CloudReadConcurrencyLimit.
-	reading            int
-	readQueue          chan pending
-	botFollow          chan struct{}
-	readFlights        map[*readFlight]struct{}
-	readQueueRefused   int64
-	readPressureAt     time.Time
-	laneRefusals       chan laneRefusal
-	laneRefusalDropped int64
-	fingerprint        string
+	openErr     error
+	answered    int
+	refused     int
+	fingerprint string
+	// readLane owns the read queue, Bot-chat follow slots, active-flight
+	// pressure snapshots, and refusal queue metrics under its own lock.
+	readLane readLaneLimiter
 	// taskListMoved is set when this machine has written a task row and
 	// cleared by the publisher pass that reads the list because of it
 	// (TaskListChanged, tasklist.go). It is on the Link rather than on the
@@ -310,29 +299,13 @@ type Link struct {
 	stopRun context.CancelFunc
 	rotated bool
 
-	// One roster read serves both lanes that need a fresh one: terminal
-	// authority and a Session content read. They used to be separate — a read
-	// refetched the roster on every request while a terminal frame reused a
-	// read up to CloudTerminalRosterRefreshLimit old — which cost a read the
-	// whole round trip to the control plane even when a terminal had just
-	// fetched the same answer a frame ago.
-	rosterReadMu   sync.Mutex
-	rosterReadAt   time.Time
-	rosterReadErr  error
-	rosterReadWait chan struct{}
-	// rosterReadFailures counts consecutive failed roster reads, so a failure
-	// streak is logged once.
-	rosterReadFailures int
+	// rosterReads singleflights the active roster refresh shared by terminal
+	// authority and Session content reads behind its own lock.
+	rosterReads rosterCache
 
-	// The direct carrier (direct.go). directMu is never held while
-	// terminalMu is taken, nor the other way round.
-	directMu            sync.Mutex
-	directPeers         map[string]*directPeer
-	directOffers        map[string][]time.Time
-	directWebRTC        *webrtc.API
-	directUDPMux        ice.UDPMux
-	directLoopback      bool // tests only: two peers on one host
-	directNoSTUN        bool // tests only: no network beyond this host
+	// direct owns WebRTC peers, offer rate window, API, and UDP mux behind
+	// direct.mu (order: terminalMu -> direct.mu -> peer.mu; never nest with Link.mu).
+	direct              directCarrier
 	terminalMu          sync.Mutex
 	terminalConnections map[string]*terminalConnection
 	// Only a terminal envelope that passed signature verification and decryption
@@ -552,73 +525,7 @@ func (l *Link) rosterFresh() bool { return l.rosterRead() == nil }
 // stand in for the other without changing revocation latency, timeouts or
 // traffic.
 func (l *Link) rosterRead() error {
-	now := l.opts.Now()
-	l.rosterReadMu.Lock()
-	if !l.rosterReadAt.IsZero() {
-		age := now.Sub(l.rosterReadAt)
-		if l.rosterReadErr == nil && age < CloudTerminalRosterRefreshLimit*time.Second {
-			l.rosterReadMu.Unlock()
-			return nil
-		}
-		if err := l.rosterReadErr; err != nil && age < CloudTerminalRosterRetrySecondsLimit*time.Second {
-			l.rosterReadMu.Unlock()
-			return err
-		}
-	}
-	if wait := l.rosterReadWait; wait != nil {
-		l.rosterReadMu.Unlock()
-		select {
-		case <-wait:
-		case <-time.After(CloudTerminalRosterDeadlineLimit * time.Second):
-			return errRosterReadWait
-		}
-		l.rosterReadMu.Lock()
-		defer l.rosterReadMu.Unlock()
-		if l.rosterReadErr != nil {
-			return l.rosterReadErr
-		}
-		if now.Sub(l.rosterReadAt) >= CloudTerminalRosterRefreshLimit*time.Second {
-			return errRosterReadWait
-		}
-		return nil
-	}
-	wait := make(chan struct{})
-	l.rosterReadWait = wait
-	l.rosterReadMu.Unlock()
-	// A successful read is as fresh as the moment it began, which is all it
-	// can prove about a revocation, so a revocation still reaches frames
-	// within four seconds and an idle connection's notice within five
-	// (docs/cloud-terminal-wire.md). A failed one is dated from when it
-	// failed and is retried CloudTerminalRosterRetrySecondsLimit later; until
-	// then terminal rights stay closed as unverified, not denied.
-	started := l.opts.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), CloudTerminalRosterDeadlineLimit*time.Second)
-	err := l.roster.Refresh(ctx)
-	cancel()
-	l.rosterReadMu.Lock()
-	l.rosterReadAt, l.rosterReadErr = started, err
-	if err != nil {
-		l.rosterReadAt = l.opts.Now()
-	}
-	// One line per failure streak, and one when it ends, so daemon.log shows
-	// why terminals paused without a line per frame.
-	startedFailing := err != nil && l.rosterReadFailures == 0
-	recovered := err == nil && l.rosterReadFailures > 0
-	failures := l.rosterReadFailures
-	if err != nil {
-		l.rosterReadFailures++
-	} else {
-		l.rosterReadFailures = 0
-	}
-	l.rosterReadWait = nil
-	close(wait)
-	l.rosterReadMu.Unlock()
-	if startedFailing {
-		l.logf("cloud: the device roster could not be read, so Cloud terminals pause (refused as terminal_busy, not revoked) and Session reads are refused until it can: %v", err)
-	} else if recovered {
-		l.logf("cloud: the device roster is readable again after %d failed reads", failures)
-	}
-	return err
+	return l.rosterReads.read(l.opts.Now, l.roster.Refresh, l.logf)
 }
 
 // ErrDisabledLink is Run's answer for a link whose switch is off. It is not a
@@ -916,14 +823,10 @@ func (l *Link) wire() error {
 		// Whether a task row was written since the last pass asked. Without
 		// it the publisher cannot tell a list that moved from one that did
 		// not, and read it on every pass to find out (tasklist.go).
-		TaskListMoved: l.takeTaskListMoved,
-		DirectWatching: func() bool {
-			l.directMu.Lock()
-			defer l.directMu.Unlock()
-			return len(l.directPeers) > 0
-		},
-		Publish: l.relay.Publish,
-		Log:     opts.Log,
+		TaskListMoved:  l.takeTaskListMoved,
+		DirectWatching: l.direct.watching,
+		Publish:        l.relay.Publish,
+		Log:            opts.Log,
 	}
 	l.mu.Unlock()
 	// The publisher hears every viewer the relay hears from, which is how a
@@ -1234,13 +1137,14 @@ func (l *Link) runService(ctx context.Context) error {
 		refusalDepth = min(refusalDepth, l.opts.RefusalQueueDepth)
 	}
 	refusals := make(chan laneRefusal, refusalDepth)
-	l.mu.Lock()
-	l.readQueue = reads
-	l.botFollow = follows
-	l.laneRefusals = refusals
-	l.mu.Unlock()
+	l.readLane.configure(reads, follows, refusals)
 	answers.Add(1)
-	go func() { defer answers.Done(); l.runLaneRefusals(ctx, refusals) }()
+	go func() {
+		defer answers.Done()
+		l.readLane.runRefusals(ctx, refusals, func(ctx context.Context, next laneRefusal) bool {
+			return l.refuseBusy(ctx, next.service, next.request, next.lane, next.limit)
+		}, l.unansweredBusy)
+	}()
 	defer close(refusals)
 	for i := 0; i < CloudReadConcurrencyLimit; i++ {
 		answers.Add(1)
@@ -1310,13 +1214,11 @@ func (l *Link) runService(ctx context.Context) error {
 				h := l.lanePhase(request, connectionhealth.ClassRead, connectionhealth.LocReadLane)
 				select {
 				case reads <- pending{service: service, request: request, health: h, queuedAt: time.Now()}:
-					l.observeReadPressure(request)
+					l.readLane.observePressure(request, l.logf)
 				default:
 					h.End(false)
-					l.mu.Lock()
-					l.readQueueRefused++
-					l.mu.Unlock()
-					l.observeReadPressure(request)
+					l.readLane.recordQueueRefused()
+					l.readLane.observePressure(request, l.logf)
 					l.queueBusy(refusals, laneRefusal{service: service, request: request, lane: "read queue", limit: readDepth})
 				}
 			default:
@@ -1334,14 +1236,6 @@ func (l *Link) runService(ctx context.Context) error {
 	}
 }
 
-type laneRefusal struct {
-	service Service
-	request Inbound
-	lane    string
-	limit   int
-	ingress bool
-}
-
 func (l *Link) queueBusy(queue chan<- laneRefusal, next laneRefusal) {
 	select {
 	case queue <- next:
@@ -1351,35 +1245,12 @@ func (l *Link) queueBusy(queue chan<- laneRefusal, next laneRefusal) {
 }
 
 func (l *Link) unansweredBusy(next laneRefusal, why string) {
-	l.mu.Lock()
-	l.laneRefusalDropped++
-	l.mu.Unlock()
+	l.readLane.recordRefusalDropped()
 	if next.ingress {
 		l.relay.Unanswered(next.request, why)
 	} else {
 		l.logf("cloud: a full %s refused a request and its sender could not be told: %s", next.lane, why)
 	}
-}
-
-func (l *Link) runLaneRefusals(ctx context.Context, queue <-chan laneRefusal) {
-	for next := range queue {
-		if ctx.Err() != nil {
-			l.unansweredBusy(next, "the Cloud line stopped before its busy reply")
-			continue
-		}
-		if !l.refuseBusy(ctx, next.service, next.request, next.lane, next.limit) {
-			l.unansweredBusy(next, "the busy reply could not be published")
-		}
-	}
-}
-
-// pending is one read or command waiting for its turn, with the service that was
-// current when it arrived.
-type pending struct {
-	service  Service
-	request  Inbound
-	health   connectionhealth.Handle
-	queuedAt time.Time
 }
 
 // runReads uses a fixed pool: neither a burst nor an unresponsive route can
@@ -1391,15 +1262,13 @@ func (l *Link) runReads(ctx context.Context, reads <-chan pending) {
 			next.health.End(false)
 			continue
 		}
-		flight := l.takeReadSlot(next)
-		l.observeReadPressure(next.request)
+		flight := l.readLane.takeSlot(next)
+		l.readLane.observePressure(next.request, l.logf)
 		func() {
-			defer l.releaseReadSlot(flight)
+			defer l.readLane.releaseSlot(flight, l.logf)
 			service := next.service
 			service.ReadHandled = func() {
-				l.mu.Lock()
-				flight.handledAt = time.Now()
-				l.mu.Unlock()
+				l.readLane.markHandled(flight, time.Now())
 			}
 			l.answerTraced(ctx, service, next.request, next.health, connectionhealth.LocReadHandler)
 		}()
@@ -1419,117 +1288,18 @@ func (l *Link) runCommands(ctx context.Context, commands <-chan pending) {
 	}
 }
 
-type readFlight struct {
-	word, rail                     string
-	queuedAt, startedAt, handledAt time.Time
-	observed                       bool
-}
-
-// readKind logs catalog words and channel families only, never a body, Session
-// identifier, request key, or arbitrary text supplied by a viewer.
-func readKind(request Inbound) (word, rail string) {
-	var body struct {
-		Type string `json:"type"`
-	}
-	if json.Unmarshal(request.Plaintext, &body) == nil && cloudops.Knows(body.Type) {
-		word = body.Type
-	} else {
-		word = "unknown"
-	}
-	rail = "unknown"
-	if strings.HasPrefix(request.Channel, "ctl/") {
-		rail = "ctl"
-	}
-	if strings.HasPrefix(request.Channel, "r/") {
-		rail = "r"
-	}
-	return
-}
-
-// Only the fixed read workers take slots. Tracking lives for exactly the same
-// scope as execution, including authorization and publication failures.
-func (l *Link) takeReadSlot(next pending) *readFlight {
-	word, rail := readKind(next.request)
-	f := &readFlight{word: word, rail: rail, queuedAt: next.queuedAt, startedAt: time.Now()}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.readFlights == nil {
-		l.readFlights = make(map[*readFlight]struct{})
-	}
-	l.reading++
-	// A read queued at the last pressure snapshot still needs its own queue
-	// timing when it starts, including the last item leaving the FIFO.
-	f.observed = len(l.readQueue) > 0 || (!l.readPressureAt.IsZero() && !f.queuedAt.After(l.readPressureAt))
-	l.readFlights[f] = struct{}{}
-	return f
-}
-
-func (l *Link) releaseReadSlot(f *readFlight) {
-	now := time.Now()
-	l.mu.Lock()
-	l.reading--
-	delete(l.readFlights, f)
-	observed, handledAt := f.observed, f.handledAt
-	l.mu.Unlock()
-	if observed || now.Sub(f.startedAt) > slowReadAnswer {
-		if handledAt.IsZero() {
-			handledAt = now
-		}
-		l.logf("cloud: read slot released: operation=%s rail=%s queue_ms=%d handler_ms=%d publish_ms=%d slot_ms=%d",
-			f.word, f.rail, f.startedAt.Sub(f.queuedAt).Milliseconds(), handledAt.Sub(f.startedAt).Milliseconds(),
-			now.Sub(handledAt).Milliseconds(), now.Sub(f.startedAt).Milliseconds())
-	}
-}
-
-// Pressure snapshots explain all active slots, including time spent waiting
-// for shared authority or publication. Fast quiet reads still produce no log.
-func (l *Link) observeReadPressure(request Inbound) {
-	now := time.Now()
-	l.mu.Lock()
-	if l.reading != CloudReadConcurrencyLimit || len(l.readQueue) == 0 {
-		l.mu.Unlock()
-		return
-	}
-	var slots []string
-	l.readPressureAt = now
-	for f := range l.readFlights {
-		f.observed = true
-		phase := "handler"
-		if !f.handledAt.IsZero() {
-			phase = "publish"
-		}
-		slots = append(slots, fmt.Sprintf("%s/%s:%s:%dms", f.rail, f.word, phase, now.Sub(f.startedAt).Milliseconds()))
-	}
-	waiting := len(l.readQueue)
-	l.mu.Unlock()
-	word, rail := readKind(request)
-	l.logf("cloud: read workers occupied: operation=%s rail=%s waiting=%d active=%d slots=[%s]",
-		word, rail, waiting, CloudReadConcurrencyLimit, strings.Join(slots, ","))
-}
-
 // ReadLaneReadings exposes execution and waiting separately; a busy worker
 // pool must not be reported as a full ingress queue.
 func (l *Link) ReadLaneReadings() (active, waiting capacity.Reading) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	active = capacity.Reading{Known: true, Used: int64(l.reading)}
-	waiting = capacity.Reading{Known: true, Used: int64(len(l.readQueue)), Counters: capacity.Counters{Refused: l.readQueueRefused}}
-	if l.readQueue != nil && cap(l.readQueue) != CloudReadQueueLimit {
-		waiting.Note = fmt.Sprintf("the read queue holds %d, not the register's %d", cap(l.readQueue), CloudReadQueueLimit)
-	}
-	return
+	return l.readLane.readings()
 }
 
 func (l *Link) BotFollowReading() capacity.Reading {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return capacity.Reading{Known: true, Used: int64(len(l.botFollow))}
+	return l.readLane.followReading()
 }
 
 func (l *Link) LaneRefusalReading() capacity.Reading {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return capacity.Reading{Known: true, Used: int64(len(l.laneRefusals)), Counters: capacity.Counters{Dropped: l.laneRefusalDropped}}
+	return l.readLane.refusalReading()
 }
 
 // refuseBusy tells a request a lane had no room for that it was not taken,

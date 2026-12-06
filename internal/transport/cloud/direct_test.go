@@ -77,7 +77,7 @@ func newDirectFixture(t *testing.T) *directFixture {
 	f.c = &terminalConnection{viewer: "viewer", id: testConnection, keyID: testKeyID, key: f.key,
 		expires: time.Now().Add(time.Minute), receipts: map[string][]byte{}, terminalID: terminal.NewID()}
 	f.l = &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now},
-		settings: adaptercloud.Settings{TerminalDirect: true}, transport: tr, directLoopback: true, directNoSTUN: true,
+		settings: adaptercloud.Settings{TerminalDirect: true}, transport: tr, direct: directCarrier{loopback: true, noSTUN: true},
 		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): f.c}}
 	f.l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: f.spool, MachineID: "machine", Signer: f.signer,
 		Secret: f.master, KeyID: adaptercloud.MasterKeyID}
@@ -546,7 +546,7 @@ func TestDirectOfferRefusals(t *testing.T) {
 	})
 	t.Run("candidates", func(t *testing.T) {
 		f := newDirectFixture(t)
-		f.l.directLoopback = false
+		f.l.direct.loopback = false
 		// Built rather than written, so that no address literal outside the
 		// documentation ranges sits in the repository.
 		linkLocal, multicast := net.IPv4(169, 254, 1, 1).String(), net.IPv4(224, 0, 0, 1).String()
@@ -610,7 +610,7 @@ func TestDirectOfferRefusals(t *testing.T) {
 			if got := f.receiptAt(t, 0); got["status"] != "refused" {
 				t.Errorf("%s: %v", name, got)
 			}
-			if _, held := f.l.directPeers["viewer"]; held {
+			if f.l.direct.hasViewer("viewer") {
 				t.Errorf("%s: a peer place was reserved", name)
 			}
 		}
@@ -693,7 +693,7 @@ func TestALateAckClosesThePeerEvenBeforeActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer := &directPeer{l: f.l, viewer: "viewer", owner: "AAAAAAAAAAAAAAAAAAAAAB", pc: pc, open: true}
-	f.l.directPeers = map[string]*directPeer{"viewer": peer}
+	f.l.direct.peers = map[string]*directPeer{"viewer": peer}
 	f.c.framePending, f.c.framePendingChannel, f.c.framePendingAt = true, carrierDirect, clock()
 	mu.Lock()
 	now = now.Add(CloudTerminalDirectAckSecondsLimit * time.Second)
@@ -703,7 +703,7 @@ func TestALateAckClosesThePeerEvenBeforeActivation(t *testing.T) {
 	if f.l.getTerminalConnection("viewer", testConnection) != nil {
 		t.Fatal("an unacknowledged direct frame kept the connection")
 	}
-	if !peer.closed || f.l.directPeers["viewer"] != nil {
+	if !peer.closed || f.l.direct.peer("viewer") != nil {
 		t.Fatal("the peer stayed open after its rekeyed connection was retired, so the browser never learns")
 	}
 }
@@ -751,14 +751,14 @@ func TestDirectPeerFollowsItsOwnerAndClosesWithIt(t *testing.T) {
 	f.c.carrier = carrierDirect
 	f.l.terminalConnections[terminalConnectionID("viewer", second.id)] = second
 	peer := &directPeer{l: f.l, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
-	f.l.directPeers = map[string]*directPeer{"viewer": peer}
+	f.l.direct.peers = map[string]*directPeer{"viewer": peer}
 
 	f.l.closeTerminalConnection(f.c) // a direct→direct rotation retires the old one
 	if peer.closed || peer.owner != second.id {
 		t.Fatalf("the peer did not move to the live direct connection: closed=%v owner=%s", peer.closed, peer.owner)
 	}
 	f.l.closeTerminalConnection(second)
-	if !peer.closed || f.l.directPeers["viewer"] != nil {
+	if !peer.closed || f.l.direct.peer("viewer") != nil {
 		t.Fatal("the peer outlived its last direct connection")
 	}
 
@@ -767,7 +767,7 @@ func TestDirectPeerFollowsItsOwnerAndClosesWithIt(t *testing.T) {
 	pc2, _ := webrtc.NewPeerConnection(webrtc.Configuration{})
 	g.c.carrier = carrierDirect
 	peer2 := &directPeer{l: g.l, viewer: "viewer", owner: g.c.id, pc: pc2, open: true}
-	g.l.directPeers = map[string]*directPeer{"viewer": peer2}
+	g.l.direct.peers = map[string]*directPeer{"viewer": peer2}
 	g.l.closeDirectPeer(peer2, "test")
 	if g.l.getTerminalConnection("viewer", testConnection) != nil {
 		t.Fatal("a closed peer left its direct connection live")
@@ -793,7 +793,7 @@ func TestDirectChunkViolationsCloseThePeer(t *testing.T) {
 		f := newDirectFixture(t)
 		pc, _ := webrtc.NewPeerConnection(webrtc.Configuration{})
 		peer := &directPeer{l: f.l, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
-		f.l.directPeers = map[string]*directPeer{"viewer": peer}
+		f.l.direct.peers = map[string]*directPeer{"viewer": peer}
 		for _, m := range msgs {
 			peer.receive(m)
 		}
@@ -805,7 +805,7 @@ func TestDirectChunkViolationsCloseThePeer(t *testing.T) {
 	f := newDirectFixture(t)
 	pc, _ := webrtc.NewPeerConnection(webrtc.Configuration{})
 	peer := &directPeer{l: f.l, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
-	f.l.directPeers = map[string]*directPeer{"viewer": peer}
+	f.l.direct.peers = map[string]*directPeer{"viewer": peer}
 	peer.receive(text(directMessage{T: "chunk", ID: 1, I: 0, N: 2, D: "a"}))
 	time.Sleep(CloudTerminalDirectChunkSecondsLimit*time.Second + 200*time.Millisecond)
 	peer.mu.Lock()

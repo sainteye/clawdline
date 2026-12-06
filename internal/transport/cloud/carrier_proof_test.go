@@ -68,7 +68,7 @@ func TestAPendingCarrierKeepsItsProofUntilItsReservationEnds(t *testing.T) {
 	f.l.file = file
 	f.l.settings.Enabled = true
 	f.l.terminalConnections = map[string]*terminalConnection{}
-	f.l.directPeers = map[string]*directPeer{"viewer": nil}
+	f.l.direct.peers = map[string]*directPeer{"viewer": nil}
 	f.l.terminalAuthenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
 	f.l.terminalRequests = make(chan Inbound, 2)
 	incoming := Inbound{Sender: "second-viewer", VerifiedKey: f.viewer.PublicKey()}

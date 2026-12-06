@@ -186,9 +186,7 @@ func TestACarrierRecoversOnTheSamePeerAfterTemporaryUDPLoss(t *testing.T) {
 	f := newDirectFixture(t)
 	t.Cleanup(f.l.closeAllDirectPeers)
 	f.carrierWithOffer(t, b, offer)
-	f.l.directMu.Lock()
-	peer := f.l.directPeers["viewer"]
-	f.l.directMu.Unlock()
+	peer := f.l.direct.peer("viewer")
 	if peer == nil {
 		t.Fatal("the carrier did not reserve its peer")
 	}
@@ -236,9 +234,7 @@ func TestACarrierOpensWithNoTerminalAndOutlivesOne(t *testing.T) {
 		t.Fatal("the carrier is not open")
 	}
 	f.l.moveDirectOwner("viewer", f.c.id)
-	f.l.directMu.Lock()
-	peer := f.l.directPeers["viewer"]
-	f.l.directMu.Unlock()
+	peer := f.l.direct.peer("viewer")
 	peer.mu.Lock()
 	owner, carrier := peer.owner, peer.carrier
 	peer.mu.Unlock()
@@ -431,11 +427,14 @@ func TestRateLimitedCarrierOfferKeepsTheOpenChannel(t *testing.T) {
 	f := newDirectFixture(t)
 	b, _, _ := f.carrier(t)
 
-	f.l.directMu.Lock()
-	for len(f.l.directOffers["viewer"]) < CloudTerminalDirectOffersPerMinuteLimit {
-		f.l.directOffers["viewer"] = append(f.l.directOffers["viewer"], f.l.opts.Now())
+	f.l.direct.mu.Lock()
+	if f.l.direct.offers == nil {
+		f.l.direct.offers = map[string][]time.Time{}
 	}
-	f.l.directMu.Unlock()
+	for len(f.l.direct.offers["viewer"]) < CloudTerminalDirectOffersPerMinuteLimit {
+		f.l.direct.offers["viewer"] = append(f.l.direct.offers["viewer"], f.l.opts.Now())
+	}
+	f.l.direct.mu.Unlock()
 
 	_, offer := newTestBrowser(t)
 	key, err := domaincloud.NewContentKey(rand.Reader)
@@ -473,9 +472,7 @@ func TestRateLimitedCarrierOfferKeepsTheOpenChannel(t *testing.T) {
 func TestAPageWhoseCarrierDiedUnheardOpensAnother(t *testing.T) {
 	f := newDirectFixture(t)
 	first, _, firstConnection := f.carrier(t)
-	f.l.directMu.Lock()
-	stale := f.l.directPeers["viewer"]
-	f.l.directMu.Unlock()
+	stale := f.l.direct.peer("viewer")
 
 	// The page's side is gone, and nothing told this machine: no data channel
 	// close, no connection state change. `first` is deliberately left open so
@@ -518,10 +515,8 @@ func TestAPageWhoseCarrierDiedUnheardOpensAnother(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	f.l.directMu.Lock()
-	now := f.l.directPeers["viewer"]
-	peers := len(f.l.directPeers)
-	f.l.directMu.Unlock()
+	now := f.l.direct.peer("viewer")
+	peers := f.l.direct.peerCount()
 	if now == stale {
 		t.Fatal("the stale carrier is still the viewer's peer")
 	}

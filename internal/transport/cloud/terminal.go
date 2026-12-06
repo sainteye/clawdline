@@ -84,15 +84,7 @@ const (
 func (l *Link) TerminalCapacity(name string) capacity.Reading {
 	if name == capacity.CloudTerminalDirectPeers {
 		// This row needs only the direct-peer table.
-		l.directMu.Lock()
-		defer l.directMu.Unlock()
-		r := capacity.Reading{Known: true}
-		for _, p := range l.directPeers {
-			if p != nil {
-				r.Used++
-			}
-		}
-		return r
+		return capacity.Reading{Known: true, Used: l.direct.activePeerCount()}
 	}
 	l.terminalMu.Lock()
 	defer l.terminalMu.Unlock()
@@ -520,22 +512,19 @@ func (l *Link) deliverTerminal(in Inbound) {
 		}
 		// Keep proofs for terminal connections, direct peers (including offers
 		// still being answered), and the envelope being admitted. Both connection
-		// tables are bounded. Hold terminalMu before directMu so a peer cannot
+		// tables are bounded. Hold terminalMu before direct.mu so a peer cannot
 		// be installed between checking its lifetime and pruning its proof.
 		active := make(map[string]bool, len(l.terminalConnections))
 		for _, connection := range l.terminalConnections {
 			active[connection.viewer] = true
 		}
-		l.directMu.Lock()
-		for viewer := range l.directPeers {
-			active[viewer] = true
-		}
-		for viewer := range l.terminalAuthenticated {
-			if viewer != in.Sender && !active[viewer] {
-				delete(l.terminalAuthenticated, viewer)
+		l.direct.withLockedPeerViewers(func(hasDirectViewer func(string) bool) {
+			for viewer := range l.terminalAuthenticated {
+				if viewer != in.Sender && !active[viewer] && !hasDirectViewer(viewer) {
+					delete(l.terminalAuthenticated, viewer)
+				}
 			}
-		}
-		l.directMu.Unlock()
+		})
 		l.terminalAuthenticated[in.Sender] = append(ed25519.PublicKey(nil), in.VerifiedKey...)
 		l.terminalMu.Unlock()
 	}

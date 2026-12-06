@@ -918,13 +918,13 @@ type browserFixtureDirect struct {
 
 func (f *browserFixture) newDirect(id string, v *browserFixtureViewer) *browserFixtureDirect {
 	d := &browserFixtureDirect{f: f, id: id, frames: map[string]uint64{}, terminal: v.terminal}
-	d.l = &Link{identity: adaptercloud.Identity{MachineID: "synthetic-machine"}, opts: LinkOptions{Now: time.Now}, settings: adaptercloud.Settings{TerminalDirect: true}, directLoopback: true, directNoSTUN: true, terminalConnections: map[string]*terminalConnection{}, terminalMetadata: func(context.Context, string, *terminalConnection) error { return nil }}
+	d.l = &Link{identity: adaptercloud.Identity{MachineID: "synthetic-machine"}, opts: LinkOptions{Now: time.Now}, settings: adaptercloud.Settings{TerminalDirect: true}, direct: directCarrier{loopback: true, noSTUN: true}, terminalConnections: map[string]*terminalConnection{}, terminalMetadata: func(context.Context, string, *terminalConnection) error { return nil }}
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetIncludeLoopbackCandidate(true)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
-	d.l.directWebRTC = webrtc.NewAPI(webrtc.WithSettingEngine(se))
+	d.l.direct.api = webrtc.NewAPI(webrtc.WithSettingEngine(se))
 	d.l.relay = &Relay{Signer: f.signer, Secret: f.key, MachineID: "synthetic-machine"}
 	tr, e := adaptercloud.New(adaptercloud.Options{RelayURL: "wss://synthetic.invalid", Token: &adaptercloud.TokenSource{}, Identity: adaptercloud.Identity{AccountID: "synthetic-account", MachineID: "synthetic-machine", MachineCredential: "synthetic-credential"}, Signer: f.signer, Replay: domaincloud.NewReplayWindow(64), ContentKey: f.key, PublicKeyFor: func(sender string) (ed25519.PublicKey, bool) { return v.public, sender == id }, Inbound: func(_ domaincloud.Envelope, plain []byte, _ ed25519.PublicKey) {
 		f.count("direct_native_requests", 1)
@@ -1050,11 +1050,9 @@ func (d *browserFixtureDirect) request(plain []byte) {
 				status = "refused"
 				code = "terminal_direct_unavailable"
 			} else {
-				d.l.directMu.Lock()
-				if peer := d.l.directPeers[d.id]; peer != nil {
+				if peer := d.l.direct.peer(d.id); peer != nil {
 					d.peers = append(d.peers, peer.pc)
 				}
-				d.l.directMu.Unlock()
 				d.l.directAnswerSent(d.id)
 				result = map[string]any{"sdp": answer, "direct_receipts": false}
 				d.f.count("native_direct_offers", 1)
