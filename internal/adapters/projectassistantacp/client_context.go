@@ -165,7 +165,7 @@ func (c *Client) refreshGrokContext(ctx context.Context) {
 			} `json:"context"`
 		} `json:"result"`
 	}
-	valid := answer.err == nil && json.Unmarshal(answer.value, &reply) == nil &&
+	valid := answer.Err == nil && json.Unmarshal(answer.Value, &reply) == nil &&
 		(len(reply.Error) == 0 || string(reply.Error) == "null") && reply.Result.SessionID == sid
 	used, total := reply.Result.Context.Used, reply.Result.Context.Total
 	c.mu.Lock()

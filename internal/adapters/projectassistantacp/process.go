@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/acprpc"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -559,7 +560,7 @@ func StartProcess(ctx context.Context, o ProcessOptions) (*Process, error) {
 
 // errWriteNotStarted lets the ACP client leave other in-flight requests alone
 // when this caller is cancelled before writing a byte.
-var errWriteNotStarted = errors.New("ACP write not started")
+var errWriteNotStarted = acprpc.ErrWriteNotStarted
 
 func (p *Process) Write(ctx context.Context, b []byte) error {
 	return p.writeWhen(ctx, b, nil)
@@ -569,45 +570,23 @@ func (p *Process) writeWhen(ctx context.Context, b []byte, before func() error) 
 	select {
 	case p.write <- struct{}{}:
 	case <-ctx.Done():
-		return errors.Join(errWriteNotStarted, ctx.Err())
+		return acprpc.WrapBeforeWrite(ctx.Err())
 	case <-p.done:
 		return refusal(pa.ExecutionEffectUnknown, "acp_closed")
 	}
 	defer func() { <-p.write }()
-	if err := ctx.Err(); err != nil {
-		return errors.Join(errWriteNotStarted, err)
-	}
-	deadline, _ := ctx.Deadline()
-	if err := p.stdin.SetWriteDeadline(deadline); err != nil {
+	_, err := acprpc.WriteDeadlineBytes(ctx, p.stdin, b, before)
+	switch {
+	case err == nil:
+		return nil
+	case acprpc.IsBeforeWrite(err):
+		return err
+	case errors.Is(err, acprpc.ErrWriteDeadlineFailed):
 		return refusal(pa.ExecutionEffectUnknown, "stdin_deadline")
-	}
-	// Interrupt a blocked pipe on Stop even for an otherwise open-ended turn.
-	// Drain the callback before releasing the lock, so it cannot affect the
-	// next writer's deadline.
-	interrupted := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		_ = p.stdin.SetWriteDeadline(time.Now())
-		close(interrupted)
-	})
-	defer func() {
-		if !stop() {
-			<-interrupted
-		}
-	}()
-	if before != nil {
-		if err := before(); err != nil {
-			return errors.Join(errWriteNotStarted, err)
-		}
-	}
-	n, err := p.stdin.Write(b)
-	if n == 0 && ctx.Err() != nil {
-		return errors.Join(errWriteNotStarted, ctx.Err())
-	}
-	if err != nil || n != len(b) {
+	default:
 		// A possibly transmitted prefix must never be retried on this pipe.
 		return refusal(pa.ExecutionEffectUnknown, "stdin_partial")
 	}
-	return nil
 }
 func (p *Process) Stderr() string {
 	p.mu.Lock()

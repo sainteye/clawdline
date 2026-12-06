@@ -1,0 +1,240 @@
+package acprpc
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"sync"
+)
+
+// Response carries the settled JSON-RPC result payload or error for a pending call.
+type Response struct {
+	Value json.RawMessage
+	Err   error
+}
+
+// PendingEntry identifies one registered in-flight JSON-RPC request.
+type PendingEntry[M any] struct {
+	ID   string
+	Ch   chan Response
+	Meta M
+}
+
+// WaitOutcome distinguishes how PendingTable.Wait settled.
+type WaitOutcome int
+
+const (
+	// WaitResolved means a response (value or RPC/transport error) arrived on the entry channel.
+	WaitResolved WaitOutcome = iota
+	// WaitContextDone means the caller's context expired or was cancelled before a response arrived.
+	WaitContextDone
+	// WaitClosed means the table was failed/closed before a response arrived.
+	WaitClosed
+)
+
+// PendingTable manages sequential JSON-RPC request IDs, in-flight response
+// channels, and idempotent terminal failure broadcast.
+type PendingTable[M any] struct {
+	mu      sync.Mutex
+	next    uint64
+	entries map[string]PendingEntry[M]
+	failure error
+	closed  bool
+	done    chan struct{}
+}
+
+// NewPendingTable constructs an empty PendingTable.
+func NewPendingTable[M any]() *PendingTable[M] {
+	return &PendingTable[M]{
+		entries: make(map[string]PendingEntry[M]),
+		done:    make(chan struct{}),
+	}
+}
+
+// Register allocates the next sequential request ID and registers a buffered
+// response channel with metadata meta. If the table has already failed, it
+// returns a BeforeWriteError wrapping the terminal failure.
+func (t *PendingTable[M]) Register(meta M) (PendingEntry[M], error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return PendingEntry[M]{}, WrapBeforeWrite(t.failure)
+	}
+	t.next++
+	id := strconv.FormatUint(t.next, 10)
+	entry := PendingEntry[M]{
+		ID:   id,
+		Ch:   make(chan Response, 1),
+		Meta: meta,
+	}
+	t.entries[id] = entry
+	return entry, nil
+}
+
+// Remove deletes id from the pending map without delivering a response.
+func (t *PendingTable[M]) Remove(id string) {
+	t.mu.Lock()
+	delete(t.entries, id)
+	t.mu.Unlock()
+}
+
+// PeekMeta looks up metadata for a currently pending id.
+func (t *PendingTable[M]) PeekMeta(id string) (M, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	entry, ok := t.entries[id]
+	return entry.Meta, ok
+}
+
+// Take atomically removes and returns the pending entry for id.
+// Callers that compute response errors from metadata can deliver to entry.Ch
+// directly after inspecting entry.Meta.
+func (t *PendingTable[M]) Take(id string) (PendingEntry[M], bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	entry, ok := t.entries[id]
+	if ok {
+		delete(t.entries, id)
+	}
+	return entry, ok
+}
+
+// Resolve atomically removes id and delivers resp to its waiter channel.
+// It returns the entry's metadata and true when a pending waiter existed.
+func (t *PendingTable[M]) Resolve(id string, resp Response) (M, bool) {
+	entry, ok := t.Take(id)
+	if !ok {
+		var zero M
+		return zero, false
+	}
+	entry.Ch <- resp
+	return entry.Meta, true
+}
+
+// FailAll transitions the table to a terminal failed state exactly once,
+// waking every pending waiter with err and closing Done(). Returns true on the
+// first call that closed the table.
+func (t *PendingTable[M]) FailAll(err error) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return false
+	}
+	t.closed = true
+	t.failure = err
+	for id, entry := range t.entries {
+		entry.Ch <- Response{Err: err}
+		delete(t.entries, id)
+	}
+	close(t.done)
+	return true
+}
+
+// Done is closed when FailAll has been called.
+func (t *PendingTable[M]) Done() <-chan struct{} {
+	return t.done
+}
+
+// Failure returns the terminal failure recorded by FailAll, or nil if still open.
+func (t *PendingTable[M]) Failure() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.failure
+}
+
+// Len returns the number of currently pending entries.
+func (t *PendingTable[M]) Len() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.entries)
+}
+
+// Wait awaits entry's response, ctx cancellation, or table closure.
+// A response already buffered on entry.Ch wins over concurrent ctx.Done() or
+// Done() so a terminal reply received before EOF/Close is never lost.
+func (t *PendingTable[M]) Wait(ctx context.Context, entry PendingEntry[M]) (Response, WaitOutcome) {
+	select {
+	case resp := <-entry.Ch:
+		return resp, WaitResolved
+	case <-ctx.Done():
+		select {
+		case resp := <-entry.Ch:
+			return resp, WaitResolved
+		default:
+		}
+		return Response{}, WaitContextDone
+	case <-t.done:
+		select {
+		case resp := <-entry.Ch:
+			return resp, WaitResolved
+		default:
+		}
+		return Response{Err: t.Failure()}, WaitClosed
+	}
+}
+
+// Queue is an unbounded FIFO queue with condition-variable wakeup and clean
+// close semantics for ordered protocol frame consumption.
+type Queue[T any] struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	items  []T
+	closed bool
+}
+
+// NewQueue constructs an open Queue.
+func NewQueue[T any]() *Queue[T] {
+	q := &Queue[T]{}
+	q.cond = sync.NewCond(&q.mu)
+	return q
+}
+
+// Enqueue appends item and wakes one waiter. Returns false if the queue is closed.
+func (q *Queue[T]) Enqueue(item T) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return false
+	}
+	q.items = append(q.items, item)
+	q.cond.Signal()
+	return true
+}
+
+// Dequeue blocks until an item is available or the queue is closed.
+// Once closed, Dequeue immediately returns (zero, false).
+func (q *Queue[T]) Dequeue() (T, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.items) == 0 && !q.closed {
+		q.cond.Wait()
+	}
+	if q.closed {
+		var zero T
+		return zero, false
+	}
+	item := q.items[0]
+	var zero T
+	q.items[0] = zero
+	q.items = q.items[1:]
+	if len(q.items) == 0 {
+		q.items = nil
+	}
+	return item, true
+}
+
+// Close marks the queue closed, drops queued items, and wakes all waiters.
+func (q *Queue[T]) Close() {
+	q.mu.Lock()
+	q.closed = true
+	q.items = nil
+	q.cond.Broadcast()
+	q.mu.Unlock()
+}
+
+// Len returns the current queued item count.
+func (q *Queue[T]) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.items)
+}
