@@ -5,9 +5,9 @@ import { activityOf } from "./working"
 import { visibleTrace } from "./Trace"
 import { browserToolTrace } from "./bot-browser-entry"
 import type { ChatCollection } from "./chat-collections"
+import { applyActivity, type ActivityChange } from "./chat-session-store"
 
-/** One change to the activity line shown under a running turn. */
-export type ActivityChange = { turn: string; text: string }
+export { applyActivity, type ActivityChange }
 
 /** What a page of events changes beside the timeline itself. */
 export interface EventPageEffects {
@@ -46,14 +46,4 @@ export function eventPageEffects(page:W.ProjectAssistantReadViewResponse,before:
   const traceChanged=page.items.some(row=>row.event?.trace)
   if(traceChanged||!deferTraceCount&&before.trace_category_count!==page.head.trace_category_count)effects.collections.push("traces")
   return effects
-}
-
-/** Applies activity changes in order; clearing a turn without a line keeps the same object. */
-export function applyActivity(old:Record<string,string>,changes:readonly ActivityChange[]) {
-  let next=old
-  for(const {turn,text} of changes){
-    if(text)next={...next,[turn]:text}
-    else if(next[turn])next={...next,[turn]:""}
-  }
-  return next
 }

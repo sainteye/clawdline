@@ -5,8 +5,8 @@ import { ContextActionStatusRow, useContextActionStatus } from "./NewSessionStat
 import { ChatModel } from "./ChatModel"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import "../session/jump.css"
-import {BACKOFF} from "../session/transcript-follow"
 import type * as W from "@clawdline/contract"
+import { useStore } from "../reads/hooks"
 import type { SourceClient } from "./client"
 import { useCommittedReadPaint } from "./chat-read-paint"
 import { ChatDropTarget } from "./chat-file-drop"
@@ -25,7 +25,8 @@ import { useChatActivity } from "./chat-activity"
 import type {OpenWorkDestination} from "./work-destination"
 import { useChatStatus } from "./chat-status"
 import { useChatAttachments } from "./chat-attachments"
-import { useSendJournal, clearHeldAttachments, clearPendingCleanup, discardHeldSend, hasPendingCleanup, pauseComposerDraft, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
+import { useSendJournal, clearHeldAttachmentStorage, clearPendingCleanup, discardHeldSend, hasPendingCleanup, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
+import { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 import { useReadCursor } from "./chat-read-cursor"
 import { readEarlier } from "./chat-history"
 import { preflightWrite } from "./chat-preflight"
@@ -62,8 +63,7 @@ import { HandoffCard } from "./HandoffCard"
 import { handoffWords } from "./handoff-card-words"
 import { useHandoffCard } from "./useHandoffCard"
 import { Composer } from "./Composer"
-import { sendAttachmentKey, type SendAttachments } from "./send-attachments"
-import type { MarkupPicture } from "../session/ImageMarkup.js"
+import { sendAttachmentKey } from "./send-attachments"
 import { BotCallBar, useBotCall, useBotCallStart } from "./BotCall"
 import { BotVoicePanel, useBotVoice } from "./BotVoicePanel"
 import { answerVoiceCallPermission, observeVoiceCall, voiceBackgroundStopper } from "./chat-voice-permissions"
@@ -200,7 +200,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const key=summary.bot.key,identity=botIdentity(key),draftKey=draftIdentity(accountKey,key)
   const grant=useRef(source.authorizationRevision).current
   const scope=useRef({key:{...key},project:{...summary.bot.project},conversation_id:summary.bot.conversation_id}).current
-  const [recoveryRequired,setRecoveryRequired]=useState(()=>view.recoveryRequired.has(draftKey)),recovery=useRef(recoveryRequired)
+  const [session]=useState(()=>new ChatSessionStore(view.recoveryRequired.has(draftKey)))
+  const {data,head,timeline,turns,activity,snapshotActiveWork,more,error,errorField,reconnecting,recoveryRequired}=useStore(session)
   const [infoTab,setInfoTab]=useState<BotInfoTab>("details"),[infoOpen,setInfoOpen]=useState(false),[settingsRevision,setSettingsRevision]=useState(0)
   const memoryProposals=useRef<HTMLElement>(null)
   const setSettings=(open:boolean)=>{if(open)setInfoTab("settings");setInfoOpen(open)}
@@ -227,9 +228,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       fallback?.focus({preventScroll:true})
     }
   },[browserOpener])
-  const [data,setData]=useState<W.ProjectAssistantGetResponse|null>(null)
-  const [timeline,setTimeline]=useState<W.ProjectAssistantReadViewItem[]>([]),timelineRef=useRef(timeline)
-  const [snapshotActiveWork,setSnapshotActiveWork]=useState<W.ProjectAssistantWorkLink[]>([])
   const opening = useRef<{ at: number; trace?: string }>({at:openedAt ?? performance.now()})
   const prepareReadDisplay=useCommittedReadPaint(data,timeline)
   // Each decision answered from this page and the turn its reply started.
@@ -241,10 +239,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const collections=useChatCollections(lent,source,recoveryRequired)
   const {permissionsRead,permissions,permissionRows,observedBrowserTraces,traceSummaries,details,permissionMore,traceMore,
     collection,readTraceDetail,readTracePreview,readPermissionDetails}=collections
-  const [turns,setTurns]=useState<W.ProjectAssistantReadTurnSummary[]>([]),[activity,setActivity]=useState<Record<string,string>>({})
   const [permissionTick,setPermissionTick]=useState(0)
   const collapsedPermissions=useRef(new Set<string>())
-  const [head,setHead]=useState<W.ProjectAssistantReadViewHead|null>(null),headRef=useRef(head)
   // The journal identifies the previous send independently of the entry draft.
   const heldAtMount=useRef(view.heldOutcomes.get(draftKey)).current,heldSendAtMount=heldAtMount?.intent.command.operation==="send"?heldAtMount.intent as W.ProjectAssistantSendRequest:null
   // A send this page still has a request open for, from a Chat that was left: shown as sending until its own answer lands.
@@ -256,31 +252,28 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const acceptedAtMount=admittedReceipt(heldAtMount?.receipt)?heldSendAtMount:null
   const observation=useRef(new ChatObservation(heldAtMount?.receipt)).current
   const uncertain=()=>{const held=view.heldOutcomes.get(draftKey);return !!held&&!(held.intent.command.operation==="send"&&admittedReceipt(held.receipt))}
-  const [text,setText]=useState(()=>legacyAtMount?.text??entryDraft.text),[quote,setQuote]=useState(legacyAtMount?.quote??entryDraft.quote)
-  const [reconnecting,setReconnecting]=useState(false),retryDelay=useRef(BACKOFF.firstMs)
-  const [error,setError]=useState(""),[errorField,setErrorField]=useState<string>(),[receipt,setReceipt]=useState<W.ProjectAssistantReceipt|null>(()=>view.heldOutcomes.get(draftKey)?.receipt??null),[busy,setBusy]=useState(!!inFlightAtMount),[sending,setSending]=useState<string|null>((inFlightAtMount??acceptedAtMount)?.text??null)
-  const [localSend,setLocalSend]=useState("")
-  const [unknown,setUnknown]=useState(()=>(uncertain()&&!inFlightAtMount)||view.heldOutcomes.problem(draftKey)==="unreadable"),[earlierLoading,setEarlierLoading]=useState(false)
-  const [more,setMore]=useState(""),[following,setFollowing]=useState(true),[draftDurable,setDraftDurable]=useState(true)
-  const [legacyRemoveFailed,setLegacyRemoveFailed]=useState(false)
-  const [journalRevision,setJournalRevision]=useState(0)
   const recoveryKey=JSON.stringify([draftKey,scope.conversation_id,"recovering"])
   const pausedKey=JSON.stringify([draftKey,scope.conversation_id,"paused"])
-  const [recoveringID,setRecoveringID]=useState(()=>view.draft(recoveryKey))
-  const [paused,setPaused]=useState(()=>!!view.draft(pausedKey))
-  const [pendingAttachments,setPendingAttachments]=useState<Record<string,SendAttachments|null>>({})
-  const [retrying,setRetrying]=useState("")
-  const [discardFailed,setDiscardFailed]=useState("")
-  const [receiptCheckRevision,requestReceiptCheck]=useState(0)
-  const retryInFlight=useRef(false)
+  const [sendState]=useState(()=>new ChatSendStore({
+    text:legacyAtMount?.text??entryDraft.text,
+    quote:legacyAtMount?.quote??entryDraft.quote,
+    busy:!!inFlightAtMount,
+    sending:(inFlightAtMount??acceptedAtMount)?.text??null,
+    receipt:view.heldOutcomes.get(draftKey)?.receipt??null,
+    unknown:(uncertain()&&!inFlightAtMount)||view.heldOutcomes.problem(draftKey)==="unreadable",
+    recoveringID:view.draft(recoveryKey),
+    paused:!!view.draft(pausedKey),
+  }))
+  const {text,quote,busy,sending,localSend,receipt,unknown,draftDurable,recoveringID,paused,retrying,discardFailed,pendingAttachments}=useStore(sendState)
+  const [earlierLoading,setEarlierLoading]=useState(false)
+  const [following,setFollowing]=useState(true)
+  const [legacyRemoveFailed,setLegacyRemoveFailed]=useState(false)
   const assetKey=(id:string,attempt?:string)=>sendAttachmentKey(draftKey,scope.conversation_id,id,attempt)
   const attachmentsFor=(held:HeldOutcome)=>assetKey(held.intent.command.idempotency_key,held.intent.command.client_attempt_id)
-  const clearPendingAttachments=(held:HeldOutcome)=>clearHeldAttachments(sendCtx(),held)
-  const repaintJournal=()=>setJournalRevision(n=>n+1)
+  const repaintJournal=sendState.repaintJournal
   const legacyBlocked=()=>!!view.unverifiedDrafts.active(draftKey,scope)||!!view.unverifiedDrafts.problem(draftKey)
     || (entryUnknown.current&&!view.unverifiedDrafts.continuing(draftKey,scope))
-  const scroll=useRef<HTMLDivElement>(null),alive=useRef(true),currentData=useRef(data),lastSeq=useRef(0),epoch=useRef("")
-  const callViewFrontier=useRef(0)
+  const scroll=useRef<HTMLDivElement>(null),alive=useRef(true)
   const queue=useQueueState(),steeringScope=JSON.stringify([draftKey,scope.conversation_id,grant])
   // The call is created later in this render; the read loop ends it when the source disconnects.
   const callRef=useRef<ReturnType<typeof useBotCall>["call"]|null>(null)
@@ -294,11 +287,12 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     try{await Promise.all([(!retryMemory||error)&&refresh(true),retryMemory?.()])}finally{setCheckingUpdates(false)}
   }
   const reads=useRef(new Set<AbortController>()),collectionBusy=useRef(new Map<string,AbortController>()),historyCursors=useRef(new Set<string>())
-  const restored=useRef(false),followingRef=useRef(true),sendBaselineSeq=useRef(0)
+  const restored=useRef(false),followingRef=useRef(true)
   const messages=timeline.flatMap(row=>row.message?[row.message]:[])
-  currentData.current=data;timelineRef.current=timeline;headRef.current=head
   const fence=useCallback((d:W.ProjectAssistantGetResponse):W.ProjectAssistantFence=>({key:d.bot.key,project:d.bot.project,conversation_id:d.conversation.id,binding_id:d.conversation.binding_id,generation:d.conversation.generation}),[])
   const valid=useCallback(()=>alive.current&&current().some(s=>s===source&&s.machineID===key.machine_id&&s.authorizationRevision===grant),[source,current,grant,key.machine_id])
+  const clearPendingAttachments=(held:HeldOutcome)=>clearHeldAttachmentStorage(attachmentsFor,sendState,valid,held)
+  const setBusy=sendState.setBusy,setReceipt=sendState.setReceipt,setQuote=sendState.setQuote
   const enabled=!recoveryRequired&&!!data&&canWrite(data.source)
   useLayoutEffect(()=>{
     const field=profileName.current
@@ -315,14 +309,14 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     JSON.stringify([head?.current_fence,head?.memory_revision,head?.conversation.active_turn_id,head?.conversation.active_turn_id?"":head?.bot_version]))
   const [editingHandoff,setEditingHandoff]=useState(false)
   useEffect(()=>{if(!handoff.available)setEditingHandoff(false)},[handoff.available])
-  const fail=useCallback((e:unknown)=>{if(valid()){setErrorField((e as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field);setError(errorCode(e))}},[valid])
-  const changeText=(value:string)=>{view.stage(draftKey,value);setText(value)}
-  const flush=()=>setDraftDurable(view.flush(draftKey))
+  const fail=useCallback((e:unknown)=>{if(valid())session.setError(errorCode(e),(e as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field)},[valid,session])
+  const changeText=(value:string)=>{view.stage(draftKey,value);sendState.setText(value)}
+  const flush=()=>sendState.setDraftDurable(view.flush(draftKey))
   const archiveLegacyDraft=useCallback(()=>{
     const next=view.archiveUnverifiedDraft(draftKey,scope)
-    if(next&&!view.heldOutcomes.has(draftKey)){setText(next.text);setQuote(next.quote)}
-  },[view,draftKey,scope])
-  const {read,readFailed,request}=useChatRead({activeMutations,alive,archiveLegacyDraft,awaiting,callRef,callViewFrontier,collection,collectionBusy,collections,current,currentData,deferTraceCount,draftKey,entryChecked,entryDraft,entryUnknown,epoch,error,eventControl,fail,follow,headRef,heldAtMount,historyCursors,identity,lastSeq,lent,observation,opening,prepareReadDisplay,pushed,pushedRef,reads,recovery,recoveryKey,refresh,refreshQueue,refreshRun,repaintJournal,requestReceiptCheck,retryDelay,scope,setActivity,setBusy,setData,setError,setHead,setMore,setQuote,setReceipt,setReconnecting,setRecoveryRequired,setSending,setSnapshotActiveWork,setText,setTimeline,setTurns,setUnknown,source,summary,teamCards,timelineRef,timer,uncertain,valid,view})
+    if(next&&!view.heldOutcomes.has(draftKey))sendState.setDraft(next.text,next.quote)
+  },[view,draftKey,scope,sendState])
+  const {read,readFailed,request}=useChatRead({activeMutations,alive,archiveLegacyDraft,awaiting,callRef,collection,collectionBusy,collections,current,deferTraceCount,draftKey,entryChecked,entryDraft,entryUnknown,eventControl,follow,heldAtMount,historyCursors,identity,lent,observation,opening,prepareReadDisplay,pushed,pushedRef,reads,recoveryKey,refresh,refreshQueue,refreshRun,scope,sendState,session,source,summary,teamCards,timer,uncertain,valid,view})
 
   useLayoutEffect(()=>{
     const el=scroll.current;if(!el||!data)return
@@ -339,18 +333,17 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     observer.observe(content)
     return()=>observer.disconnect()
   },[!!data])
-  const markVisible=useReadCursor({thread:!!thread,scroll,currentData,readerID,valid,recovering:()=>recovery.current,reads,summary,scope,source,current,fail,onRead,
+  const markVisible=useReadCursor({thread:!!thread,scroll,currentData:session.dataRef,readerID,valid,recovering:()=>session.recoveryRef.current,reads,summary,scope,source,current,fail,onRead,
     changed:[messages,data]})
   useEffect(()=>{identityButton.current?.focus({preventScroll:true})},[identity])
   const onScroll=()=>{const el=scroll.current;if(!el)return;const end=el.scrollHeight-el.scrollTop-el.clientHeight<=1;followingRef.current=end;setFollowing(end);view.position.set(draftKey,{top:el.scrollTop,following:end});markVisible()}
-  const mutate:ChatMutate=(operation,options)=>preflightWrite({reader:lent.current!,currentData,activeMutations,source,current,fence},operation,options)
-  const [images,setImages]=useState<MarkupPicture[]>([])
-  const {editBot,saveSettings,checkSettings,saveModel}=useBotEdits({source,botKey:key,mutate,valid,headRef,
-    adoptBot:bot=>setData(old=>old?{...old,bot}:old),onBotChanged,onSaved:()=>{setSettingsRevision(n=>n+1);setSettings(false)},w})
+  const mutate:ChatMutate=(operation,options)=>preflightWrite({reader:lent.current!,currentData:session.dataRef,activeMutations,source,current,fence},operation,options)
+  const {editBot,saveSettings,checkSettings,saveModel}=useBotEdits({source,botKey:key,mutate,valid,headRef:session.headRef,
+    adoptBot:bot=>session.adoptBot(bot),onBotChanged,onSaved:()=>{setSettingsRevision(n=>n+1);setSettings(false)},w})
   const {exporting,exportError,exportBot}=useBotExport(source,current,key,valid,reads)
   const marker="clawdline.bot-inputs."+draftKey
-  const {attach,attachRefusal,canAttach,canInput,composerState,dragHandlers,dropTarget,fileError,files,filesLost,imageReads,missingFiles,missingPictures,pausedAssets,readingImages,recovering,recoveryNotice,rememberFiles,setFileError,setFiles,setFilesLost,setRecovery,setRecoveryNotice,setSkipMissing,setUploading,skipMissing,uploadControl,uploading}=useChatAttachments({attachmentsFor,busy,changeText,clearPendingAttachments,data,draftKey,enabled,entryDraft,error,fail,images,legacyBlocked,marker,messages,quote,receipt,reconnecting,recoveringID,recoveryKey,repaintJournal,scope,setDraftDurable,setImages,setQuote,setRecoveringID,setSending,setUnknown,source,text,thread,timeline,unknown,valid,view,w})
-  const pauseComposer=()=>pauseComposerDraft(sendCtx())
+  const attachments=useChatAttachments({attachmentsFor,changeText,clearPendingAttachments,draftKey,enabled,entryDraft,fail,legacyBlocked,marker,messages,recoveryKey,scope,sendState,session,source,thread,valid,view,w})
+  const {attach,attachRefusal,canAttach,canInput,dragHandlers,dropTarget,fileError,files,filesLost,images,missingFiles,missingPictures,readingImages,recovering,recoveryNotice,rememberFiles,setFiles,setFilesLost,setImages,setSkipMissing,skipMissing,uploadControl,uploading}=attachments
   const resumeComposer=()=>resumeComposerDraft(sendCtx())
   const restoreSend=(held:HeldOutcome)=>restoreSendDraft(sendCtx(),held)
   // The host resolves quotes within the conversation and checks memory access
@@ -360,34 +353,33 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   // the message stays queued and the composer still sends.
   const sendAuthorityLost=["pa_revoked","pa_unpaired","pa_scope_denied","pa_unsupported","pa_disabled"].includes(error)&&!(error==="pa_unsupported"&&errorField==="steering")
   const canTryText=textOnlyDraft&&!thread&&!unknown&&!legacyBlocked()&&!sendAuthorityLost
-  const sendInFlight=useRef(false)
   const send=(additional?:{message?:W.ProjectAssistantMessage;text:string}):Promise<ArtifactSendResult>=>sendMessage(sendCtx(),additional)
 
   // Built when a send step runs, after this render has declared everything it names.
-  const sendCtx=():SendContext=>({assetKey,attachmentsFor,busy,call,canTryText,changeText,clearPendingAttachments,composerState,current,currentData,draftKey,editingHandoff,enabled,fail,fence,files,filesLost,flush,followingRef,handoff,headRef,imageReads,images,key,leadSetup,legacyBlocked,messages,missingFiles,missingPictures,mutate,observation,pauseComposer,paused,pausedAssets,pausedKey,pendingAttachments,pendingRows,quote,read,reads,recovering,recoveringID,recoveryKey,refresh,rememberFiles,repaintJournal,request,retryInFlight,retrySend,retrying,scope,scroll,sendAuthorityLost,sendBaselineSeq,sendInFlight,setBusy,setDiscardFailed,setDraftDurable,setError,setFileError,setFiles,setFilesLost,setFollowing,setImages,setLocalSend,setPaused,setPendingAttachments,setQuote,setReceipt,setRecovery,setRecoveryNotice,setRetrying,setSending,setSkipMissing,setText,setUnknown,setUploading,skipMissing,source,text,thread,uncertain,unknown,uploadControl,valid,view,w})
-  const {pendingRows}=useSendJournal({attachmentsFor,busy,clearPendingAttachments,current,draftKey,enabled,head,journalRevision,messages,pendingAttachments,reads,receiptCheckRevision,repaintJournal,retrying,scope,sendCtx,setPendingAttachments,source,timeline,valid,view})
+  const sendCtx=():SendContext=>({assetKey,attachments,attachmentsFor,call,canTryText,changeText,current,draftKey,editingHandoff,enabled,fail,fence,flush,followingRef,handoff,key,leadSetup,legacyBlocked,messages,mutate,observation,pausedKey,pendingRows,read,reads,recoveryKey,refresh,request,scope,scroll,sendAuthorityLost,sendState,session,setFollowing,source,thread,uncertain,valid,view,w})
+  const {pendingRows}=useSendJournal({attachmentsFor,clearPendingAttachments,current,draftKey,enabled,messages,reads,scope,sendCtx,sendState,session,source,valid,view})
   const retrySend=(held:HeldOutcome)=>retryHeldSend(sendCtx(),held)
   /** Removes one provisional send from this device's journal. */
   const discardSend=(held:HeldOutcome)=>discardHeldSend(sendCtx(),held)
   const leaveUnreadable=()=>{
-    if(view.heldOutcomes.setAside(draftKey)){setUnknown(false);repaintJournal()}
+    if(view.heldOutcomes.setAside(draftKey)){sendState.setUnknown(false);sendState.repaintJournal()}
   }
 
-  const {stop,stopStatus,releaseUnconfirmed}=useTurnStop({source,botKey:key,currentData,busy,setBusy,valid,recovering:()=>recovery.current,mutate,fence,
-    setReceipt,fail,clearError:()=>clearPendingCleanup(pendingRows,repaintJournal,setError,setErrorField),refresh})
+  const {stop,stopStatus,releaseUnconfirmed}=useTurnStop({source,botKey:key,currentData:session.dataRef,busy,setBusy,valid,recovering:()=>session.recoveryRef.current,mutate,fence,
+    setReceipt,fail,clearError:()=>clearPendingCleanup(pendingRows,sendState,session),refresh})
   const releaseRiskID=`pa-release-risk-${key.bot_id}`
 
-  const queueActions=useQueueActions({queue,source,botKey:key,view,steeringScope,turns,busy,setBusy,valid,recovering:()=>recovery.current,
+  const queueActions=useQueueActions({queue,source,botKey:key,view,steeringScope,turns,busy,setBusy,valid,recovering:()=>session.recoveryRef.current,
     mutate,fence,refresh,setReceipt,fail})
   const queueEditorOpen=queueActions.editorOpen
 
   const loadRules=useCallback((signal:AbortSignal)=>source.rules!(key,signal).then(r=>r.rules),[source,key])
 
   const answer=(offer:W.ProjectAssistantPermissionOffer,option:W.ProjectAssistantPermissionOption|null,text?:string,attempt?:string)=>answerPermission({
-    source,botKey:key,reader:lent.current!,collections,mutate,fence,teamCards,timelineRef,refresh,
+    source,botKey:key,reader:lent.current!,collections,mutate,fence,teamCards,timelineRef:session.timelineRef,refresh,
     decided:(offerID,turnID)=>setDecisionTurns(old=>({...old,[offerID]:turnID}))},offer,option,text,attempt)
 
-  const earlier=()=>readEarlier({source,reader:lent.current!,data,cursor:more,scroll,historyCursors,timelineRef,setTimeline,setMore,setEarlierLoading,prepareReadDisplay})
+  const earlier=()=>readEarlier({source,reader:lent.current!,data,cursor:more,scroll,historyCursors,timelineRef:session.timelineRef,applyEarlier:(rows,nextCursor)=>session.prependTimeline(rows,nextCursor),setEarlierLoading,prepareReadDisplay})
   const viewHandoffHistory=(bookmark?:string)=>{
     const timeline=scroll.current
     if(!timeline)return
@@ -442,25 +434,17 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     const timer=setTimeout(()=>setPermissionTick(tick=>tick+1),delay)
     return()=>clearTimeout(timer)
   },[nextDeadline,permissionTick])
-  const clearHeadContextUsage=()=>{
-    setHead(before=>{
-      if(!before?.context_usage)return before
-      const next={...before,context_usage:undefined}
-      headRef.current=next
-      return next
-    })
-  }
   const {compact,compacting,setCompactRequest,freshSessionNotice,dismissFreshSession}=useContextActionStatus({
     turns,messages,w,newSessionCount,activeTurnID:head?.conversation.active_turn_id,
-    onClearContextUsage:clearHeadContextUsage,onRefresh:()=>void refresh(true)
+    onClearContextUsage:session.clearHeadContextUsage,onRefresh:()=>void refresh(true)
   })
   const compactNow=()=>compactConversation({source,botKey:key,mutate,valid,refresh},compacting,setCompactRequest)
   const voiceBackgroundStop=useRef<(task:W.ProjectAssistantBackgroundTaskSummary)=>Promise<BackgroundStopResult>>(async()=>"unavailable")
-  const callObservation=()=>observeVoiceCall({data:currentData.current,head:headRef.current,epoch:epoch.current,
-    blocked:!valid()||recovery.current||!!error||source.current?.()===false||document.hidden||!navigator.onLine||!!browserOpener||!!templateOpener
+  const callObservation=()=>observeVoiceCall({data:session.dataRef.current,head:session.headRef.current,epoch:session.epochRef.current,
+    blocked:!valid()||session.recoveryRef.current||!!error||source.current?.()===false||document.hidden||!navigator.onLine||!!browserOpener||!!templateOpener
       ||editingHandoff||handoff.mutating()||!!handoff.error||handoff.card?.state==="draft",
     owner:[accountKey,readerID,grant],turns,messages,activity,entryActivity:summary.activity,permissions:permissionCards,
-    moreHistory:!!more,frontier:callViewFrontier.current,handoffReady:handoff.ready})
+    moreHistory:!!more,frontier:session.callViewFrontierRef.current,handoffReady:handoff.ready})
   const submitCall=(input:CallInput)=>submitCallSend(sendCtx(),input)
   const callView=callObservation()
   const {call,state:callState}=useBotCall({current:callObservation,submit:submitCall})
@@ -488,11 +472,11 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const callStart=useBotCallStart({call,name:bot.name,language,greeting,shortcut:voiceShortcut,realtime:realtimeCall,
     available:!thread&&!leadSetup.blocked&&botVoice.configured!==null,
     ready:realtimeCall?canVoiceCall:canCall})
-  const {workingSteps,afterMessage,afterWork,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,orphanTraces,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,sendBaselineSeq,sending,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
+  const {workingSteps,afterMessage,afterWork,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,orphanTraces,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,sendBaselineSeq:sendState.sendBaselineSeqRef,sending,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
   const queuePaused=queuedCount>0&&unknownCount>0&&!restartNotice
   const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,toolEntries,toolWorkspace,afterToolMessage,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,current,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,onOpenWork,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
   const {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
-    source,current,bot,identity,enabled,valid,recovering:()=>recovery.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),detailsOpen:infoOpen,closeDetails:()=>setInfoOpen(false),identityButton,w})
+    source,current,bot,identity,enabled,valid,recovering:()=>session.recoveryRef.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),detailsOpen:infoOpen,closeDetails:()=>setInfoOpen(false),identityButton,w})
   // The voice call is built before the background hook; it reaches this render's stop through the ref.
   voiceBackgroundStop.current=stopTask
   const renderExchangeWork=(exchangeID:string,sender:W.ProjectAssistantBot|undefined,name:string)=>{
@@ -695,9 +679,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     </div>
     </div>
     {toolWorkspace}
-    {browserOpener&&<BotBrowser source={source} current={current} bot={bot} writable={enabled} reason={enabled?"":recoveryRequired?w.unavailable:data?.source.state==="online"&&data.source.fresh?botBrowserWord("readOnly"):readOnlyReason(data?.source,w as unknown as Record<string,string>)||botBrowserWord("readOnly")} onClose={()=>setBrowserOpener(null)} onStale={async()=>{const fresh=await authorized(source,current,s=>source.get(key,s),new AbortController().signal);if(valid()){setData(fresh);onBotChanged(fresh.bot)}}}/>}
+    {browserOpener&&<BotBrowser source={source} current={current} bot={bot} writable={enabled} reason={enabled?"":recoveryRequired?w.unavailable:data?.source.state==="online"&&data.source.fresh?botBrowserWord("readOnly"):readOnlyReason(data?.source,w as unknown as Record<string,string>)||botBrowserWord("readOnly")} onClose={()=>setBrowserOpener(null)} onStale={async()=>{const fresh=await authorized(source,current,s=>source.get(key,s),new AbortController().signal);if(valid()){session.replaceData(fresh);onBotChanged(fresh.bot)}}}/>}
 
-    {templateOpener&&<BotTemplate opener={templateOpener} source={source} current={current} scope={scope} available={()=>valid()&&!recovery.current&&!!currentData.current&&canRead(currentData.current.source)&&sameConversation({key:currentData.current.bot.key,project:currentData.current.bot.project,conversation_id:currentData.current.conversation.id},scope)} w={w} onClose={()=>setTemplateOpener(null)}/>}
+    {templateOpener&&<BotTemplate opener={templateOpener} source={source} current={current} scope={scope} available={()=>valid()&&!session.recoveryRef.current&&!!session.dataRef.current&&canRead(session.dataRef.current.source)&&sameConversation({key:session.dataRef.current.bot.key,project:session.dataRef.current.bot.project,conversation_id:session.dataRef.current.conversation.id},scope)} w={w} onClose={()=>setTemplateOpener(null)}/>}
     {!thread&&<BotSidePanel onOverlayBack={closeTask} overlay={selected&&threadSummary?<Chat key={selected.id} thread={selected} summary={threadSummary} roster={roster} projectNameOf={projectNameOf} projectIconOf={projectIconOf} source={source} current={current} accountKey={accountKey} readerID={readerID} view={view} w={w} language={language} projectName={botWorkspaceName(projectName,w)} onBack={closeTask} onBotChanged={()=>{}}/>:undefined} inactive={!!browserOpener||!!templateOpener} opener={identityButton} bot={bot} projectName={botWorkspaceName(projectName,w)} open={infoOpen} tab={infoTab} pendingMemories={pendingMemory.length} onTab={openInfo} onClose={()=>{setInfoOpen(false);setSelectedTask("")}} w={w} detailsActions={
         <><DevServers key={JSON.stringify([accountKey,readerID,source.authorizationRevision,bot.key,bot.project])} source={source} bot={bot} enabled={enabled} active={infoOpen&&infoTab==="details"&&!browserOpener&&!templateOpener} observation={servers} w={w}/><div className="pa-info-actions">
           {handoff.canPrepare&&<button type="button" className="pa-pill" disabled={busy||unknown||handoff.busy} onClick={()=>void prepareHandoff()}>{handoffWords(language).prepare}</button>}

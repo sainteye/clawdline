@@ -70,7 +70,7 @@ export interface ChatStatusInputs {
   scroll: RefObject<HTMLDivElement | null>
   send: (additional?: { message?: W.ProjectAssistantMessage | undefined; text: string; } | undefined) => Promise<ArtifactSendResult>
   setLegacyRemoveFailed: Dispatch<SetStateAction<boolean>>
-  setQuote: Dispatch<SetStateAction<string>>
+  setQuote: (quote: string) => void
   source: SourceClient
   templateOpener: HTMLButtonElement | null
   text: string
