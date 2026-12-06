@@ -101,6 +101,9 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 					t.Errorf("reminder message missing %q: %s", want, m.Text)
 				}
 			}
+			if w := m.Work; w == nil || w.Kind != pa.WorkEventReminder || w.TaskID != r.ID || w.Round != 1 || w.Reminder == "" {
+				t.Errorf("reminder work event = %+v", m.Work)
+			}
 		}
 	}
 	if !foundReminder {

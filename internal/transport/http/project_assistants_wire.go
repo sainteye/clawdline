@@ -241,6 +241,7 @@ func paWireMessage(value pa.Message) (contract.ProjectAssistantMessage, error) {
 	out.QuoteMessageID = value.QuoteMessageID
 	out.PeerExchangeID = value.PeerExchangeID
 	out.Notice = paWireNotice(value.Notice)
+	out.Work = paWireWorkEvent(value.Work)
 	if d := value.DecisionReply; d != nil {
 		out.DecisionReply = &contract.ProjectAssistantDecisionReply{OfferID: d.OfferID, Question: d.Question, Answer: d.Answer, SourceBotID: d.SourceBotID}
 	}
@@ -997,4 +998,23 @@ func paDomainOptionalFallbackSteps(steps []contract.ProjectAssistantFallbackStep
 	}
 	out := paDomainFallbackSteps(steps)
 	return &out
+}
+
+func paWireWorkEvent(value *pa.WorkEvent) *contract.ProjectAssistantWorkEvent {
+	if value == nil {
+		return nil
+	}
+	out := &contract.ProjectAssistantWorkEvent{TaskID: value.TaskID, Kind: contract.ProjectAssistantWorkEventKind(value.Kind),
+		Title: value.Title, Round: int64(value.Round), Status: value.Status, State: contract.ProjectAssistantWorkState(value.State),
+		Summary: value.Summary, Commit: value.Commit, CloseBlocker: value.CloseBlocker,
+		FailureReason: contract.BrokerSpawnFailureReason(value.FailureReason),
+		Reminder:      contract.ProjectAssistantWorkReminder(value.Reminder), SessionState: value.SessionState}
+	if value.Close.Decision != "" {
+		c := value.Close
+		out.Close = &c
+	}
+	for _, f := range value.ReportFiles {
+		out.ReportFiles = append(out.ReportFiles, contract.ProjectAssistantWorkReportFile{Name: f.Name, Bytes: int64(f.Bytes), Sha256: f.SHA256})
+	}
+	return out
 }

@@ -527,6 +527,11 @@ func TestHostRealStoreBrokerProjectsOneWorkResultAndRecoversDisabledHistory(t *t
 			if summary != "One visible work result." || !ok || !strings.HasPrefix(closeText, "Close decision: not stated (kept until dispatcher decides).") {
 				t.Fatal(m)
 			}
+			// The person's view reads the worker's words and the decision
+			// from Work, not from the Bot-facing text.
+			if w := m.Work; w == nil || w.TaskID != r.ID || w.Kind != pa.WorkEventResult || w.Summary != "One visible work result." || !w.Close.Unstated {
+				t.Fatalf("work event = %+v", m.Work)
+			}
 		}
 	}
 	if messages != 1 || f.launcher.calls.Load() != 1 {

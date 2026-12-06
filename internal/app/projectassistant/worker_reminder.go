@@ -65,6 +65,8 @@ func (b *BrokerWorkBridge) SyncWorkerReminder(ctx context.Context, d orchestrato
 	message := pa.Message{
 		ID: id, Fence: link.Fence, TurnID: link.TurnID, Seq: conversation.LastMessageSeq,
 		Kind: pa.WorkMessage, At: d.At, Text: workerReminderText(d, link.Title),
+		Work: &pa.WorkEvent{TaskID: link.TaskID, Kind: pa.WorkEventReminder, Title: link.Title, Round: d.Round,
+			State: link.State, Reminder: workerReminderReason(d), SessionState: string(d.State)},
 	}
 	_, err = b.commit(ctx, x.Bot, Mutation{
 		Command: bridgeCommand(owner.Fence.Key, "bridge-"+id, d), Conversation: &conversation,
@@ -108,4 +110,18 @@ func isWorkerReminder(task, message string) bool {
 // round's real report keeps its independent review receipt.
 func (r *Engine) WakeWorkerReminder(ctx context.Context, link pa.WorkLink, message string, feature pa.FeatureState, source pa.SourceStatus) error {
 	return r.wakeWorkCompletion(ctx, link, message, link.TaskID+"/worker-reminder/"+message, feature, source)
+}
+
+// workerReminderReason names the condition a person most needs to know.
+func workerReminderReason(d orchestrator.WorkerReminder) string {
+	switch {
+	case d.Conditions&orchestrator.WorkerUnreportedStuck != 0:
+		return "stuck"
+	case d.DeliveryUnknown || d.Conditions&orchestrator.WorkerUnreportedDeliveryUnknown != 0:
+		return "delivery_unknown"
+	case d.Conditions&orchestrator.WorkerUnreportedEarlyIdle != 0:
+		return "early_idle"
+	default:
+		return "idle"
+	}
 }

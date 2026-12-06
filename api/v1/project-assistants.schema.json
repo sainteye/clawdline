@@ -1071,6 +1071,9 @@
         "peer_exchange_id": {
           "type": "string",
           "description": "The Bot request during which this Bot wrote the message to its own person; the console names the requesting Bot from that exchange."
+        },
+        "work": {
+          "$ref": "#/$defs/ProjectAssistantWorkEvent"
         }
       },
       "required": [
@@ -1315,6 +1318,41 @@
         "landing_commit",
         "auto_close"
       ]
+    },
+    "ProjectAssistantWorkEventKind": {
+      "type": "string",
+      "enum": ["report", "result", "reminder", "close_blocked"],
+      "description": "What a work message records: a worker's round report, the task's terminal result, a reminder about a Session that has not reported, or an automatic close the daemon refused."
+    },
+    "ProjectAssistantWorkReminder": {
+      "type": "string",
+      "enum": ["idle", "stuck", "early_idle", "delivery_unknown", "landed"],
+      "description": "Why a reminder was written: the Session went idle, looks stuck, went idle soon after starting, did not confirm a follow-up, or landed without reporting."
+    },
+    "ProjectAssistantWorkEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Which dispatched work a work message is about and what happened, recorded when the message is written. The message text stays the Bot-facing wording; readers draw this instead.",
+      "properties": {
+        "task_id": { "type": "string" },
+        "kind": { "$ref": "#/$defs/ProjectAssistantWorkEventKind" },
+        "title": { "type": "string", "description": "Broker-recorded task title at the time of the event." },
+        "round": { "type": "integer", "description": "The reported round, for a report or a worker reminder." },
+        "status": { "type": "string", "description": "The worker's own outcome for a report, such as success or failure." },
+        "state": { "$ref": "#/$defs/ProjectAssistantWorkState" },
+        "summary": { "type": "string", "description": "The worker's summary alone, without the host's close or attachment notes." },
+        "commit": { "type": "string", "description": "Delivery or landing commit recorded with the event, when there is one." },
+        "report_files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ProjectAssistantWorkReportFile" }
+        },
+        "close": {"$ref": "common.schema.json#/$defs/SessionReportClose"},
+        "close_blocker": { "type": "string", "description": "Code of the refused automatic close." },
+        "failure_reason": { "$ref": "orchestrator.schema.json#/$defs/BrokerSpawnFailureReason" },
+        "reminder": { "$ref": "#/$defs/ProjectAssistantWorkReminder" },
+        "session_state": { "type": "string", "description": "Observed Session state when a reminder was written: working, waiting, idle or unknown." }
+      },
+      "required": ["task_id", "kind"]
     },
     "ProjectAssistantWorkReportFile": {
       "type": "object",

@@ -7740,6 +7740,7 @@ export interface ProjectAssistantMessage {
   seq: number
   text: string
   turn_id: string
+  work?: ProjectAssistantWorkEvent
 }
 
 export type ProjectAssistantMessageKind =
@@ -9226,6 +9227,70 @@ export interface ProjectAssistantVisibilityRequest {
   hidden: boolean
 }
 
+/**
+ * Which dispatched work a work message is about and what happened, recorded when
+ * the message is written. The message text stays the Bot-facing wording; readers
+ * draw this instead.
+ */
+export interface ProjectAssistantWorkEvent {
+  close?: SessionReportClose
+
+  /**
+   * Code of the refused automatic close.
+   */
+  close_blocker?: string
+
+  /**
+   * Delivery or landing commit recorded with the event, when there is one.
+   */
+  commit?: string
+  failure_reason?: BrokerSpawnFailureReason
+  kind: ProjectAssistantWorkEventKind
+  reminder?: ProjectAssistantWorkReminder
+  report_files?: ProjectAssistantWorkReportFile[]
+
+  /**
+   * The reported round, for a report or a worker reminder.
+   */
+  round?: number
+
+  /**
+   * Observed Session state when a reminder was written: working, waiting, idle or
+   * unknown.
+   */
+  session_state?: string
+  state?: ProjectAssistantWorkState
+
+  /**
+   * The worker's own outcome for a report, such as success or failure.
+   */
+  status?: string
+
+  /**
+   * The worker's summary alone, without the host's close or attachment notes.
+   */
+  summary?: string
+  task_id: string
+
+  /**
+   * Broker-recorded task title at the time of the event.
+   */
+  title?: string
+}
+
+/**
+ * What a work message records: a worker's round report, the task's terminal result,
+ * a reminder about a Session that has not reported, or an automatic close the
+ * daemon refused.
+ */
+export type ProjectAssistantWorkEventKind =
+    "report"
+  | "result"
+  | "reminder"
+  | "close_blocked"
+
+export const ProjectAssistantWorkEventKindValues: readonly ProjectAssistantWorkEventKind[] = ["report", "result", "reminder", "close_blocked"] as const
+
 export interface ProjectAssistantWorkLink {
   /**
    * Resolved assistant agent actually used by the worker (after dispatch rules and
@@ -9357,6 +9422,19 @@ export interface ProjectAssistantWorkLink {
    */
   worker_terminal?: string
 }
+
+/**
+ * Why a reminder was written: the Session went idle, looks stuck, went idle soon
+ * after starting, did not confirm a follow-up, or landed without reporting.
+ */
+export type ProjectAssistantWorkReminder =
+    "idle"
+  | "stuck"
+  | "early_idle"
+  | "delivery_unknown"
+  | "landed"
+
+export const ProjectAssistantWorkReminderValues: readonly ProjectAssistantWorkReminder[] = ["idle", "stuck", "early_idle", "delivery_unknown", "landed"] as const
 
 /**
  * Metadata for one text/markdown report file explicitly attached by a worker.
