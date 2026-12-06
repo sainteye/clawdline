@@ -15,6 +15,7 @@ import (
 )
 
 func (c *Client) fail(err error) {
+	err = acprpc.StripBeforeWrite(err)
 	c.stop.Do(func() {
 		c.mu.Lock()
 		c.failure = err
@@ -110,8 +111,10 @@ func (p *pendingRPC) waitResult(ctx context.Context) (json.RawMessage, error) {
 			cancel()
 		}
 		// Keep the effect unknown while retaining the runtime's distinction
-		// between an expired turn deadline and an explicit cancellation.
-		err := errors.Join(refusal(pa.ExecutionEffectUnknown, "rpc_timeout"), ctx.Err(), cancelErr)
+		// between an expired turn deadline and an explicit cancellation. Strip
+		// any before-write marker from cancelErr so neither this written RPC nor
+		// sibling in-flight requests treat the transport failure as unexecuted.
+		err := errors.Join(refusal(pa.ExecutionEffectUnknown, "rpc_timeout"), ctx.Err(), acprpc.StripBeforeWrite(cancelErr))
 		p.c.fail(err)
 		return nil, err
 	default:
@@ -199,20 +202,19 @@ func (c *Client) resolve(f frame) {
 		c.permissionsSealed = true
 		c.permissions = make(map[string]nativePermission)
 	}
-	entry, ok := c.pending.Take(id)
-	if ok {
+	c.pending.ResolveFunc(id, func(meta pendingMeta) response {
 		x := response{Value: f.Result}
 		if f.Error != nil {
 			x.Err = providerFailure(f.Error)
 			if c.agent == pa.Grok && f.Error.Code == -32003 {
 				x.Err = &app.ProviderFailure{Reason: app.ProviderRateLimited, RPCCode: f.Error.Code, Cause: refusal(pa.Unsupported, "rpc_-32003")}
 			}
-			if entry.Meta.steering && c.adapterVersion == CodexAdapterVersion && codexSteerImageRefusal(f.Error) {
+			if meta.steering && c.adapterVersion == CodexAdapterVersion && codexSteerImageRefusal(f.Error) {
 				x.Err = errSteerImagesUnsupported
 			}
 		}
-		entry.Ch <- x
-	}
+		return x
+	})
 	c.mu.Unlock()
 }
 

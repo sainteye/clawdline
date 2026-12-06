@@ -29,6 +29,11 @@ type ProposalRepository interface {
 	TodosOfWork(ctx context.Context, workID string) ([]work.Todo, error)
 	HasDigest(ctx context.Context, key string) (bool, error)
 	Digests(ctx context.Context, kind work.DigestKind, beforeFrom int64, limit int) ([]store.DigestRow, error)
+	MovesBetween(ctx context.Context, from, to time.Time, limit int) ([]store.DigestMove, int, error)
+	ProposalsClosedBetween(ctx context.Context, state work.ProposalState, from, to time.Time, limit int) ([]work.Proposal, error)
+	DecisionsClosedBetween(ctx context.Context, state work.DecisionState, from, to time.Time, limit int) ([]work.Decision, error)
+	HandedOffTodos(ctx context.Context) (int64, error)
+	StaleBacklog(ctx context.Context, before time.Time, limit int) ([]work.Item, error)
 	WorkBoard(ctx context.Context, project string, since time.Time, limit int) ([]work.Item, bool, error)
 	WorkTasks(ctx context.Context, ids []string) (map[string][]store.BrokerRow, error)
 }
@@ -57,7 +62,7 @@ func (p *Participation) store() ProposalRepository {
 	if p.Store != nil {
 		return p.Store
 	}
-	if p.Board != nil {
+	if p.Board != nil && p.Board.Store != nil {
 		return p.Board.Store
 	}
 	return nil
