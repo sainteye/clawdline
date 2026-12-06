@@ -20,10 +20,10 @@ func (c *Client) fail(err error) {
 		c.failure = err
 		c.permissionsSealed = true
 		c.permissions = make(map[string]nativePermission)
-		c.pending.FailAll(err)
 		c.queue.Close()
 		c.mu.Unlock()
 		c.cancel()
+		c.pending.FailAll(err)
 	})
 }
 
@@ -77,7 +77,7 @@ func (c *Client) beginChecked(ctx context.Context, method string, params any, be
 		c.mu.Unlock()
 		return nil, err
 	}
-	return &pendingRPC{c: c, entry: entry, id: entry.ID, ch: entry.Ch}, nil
+	return &pendingRPC{c: c, entry: entry}, nil
 }
 
 // removePending holds c.mu. Native response correlation does not consume an
@@ -87,8 +87,6 @@ func (c *Client) removePending(id string) { c.pending.Remove(id) }
 type pendingRPC struct {
 	c     *Client
 	entry acprpc.PendingEntry[pendingMeta]
-	id    string
-	ch    chan response
 }
 
 // The caller owns the prompt lifetime. A control RPC has one shorter
@@ -117,6 +115,9 @@ func (p *pendingRPC) waitResult(ctx context.Context) (json.RawMessage, error) {
 		p.c.fail(err)
 		return nil, err
 	default:
+		// A terminal reply already received before EOF/Close wins over the
+		// later transport failure inside PendingTable.Wait. No request is ever
+		// sent again here.
 		return nil, p.c.err()
 	}
 }
@@ -220,6 +221,14 @@ func (c *Client) consume() {
 	for {
 		item, ok := c.queue.Dequeue()
 		if !ok {
+			return
+		}
+		// Recheck terminal failure under Client.mu after dequeue so a frame
+		// dequeued concurrently with fail() is never dispatched or answered.
+		c.mu.Lock()
+		failed := c.failure != nil
+		c.mu.Unlock()
+		if failed {
 			return
 		}
 		if item.err != nil {

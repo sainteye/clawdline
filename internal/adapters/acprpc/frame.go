@@ -201,7 +201,7 @@ func ParseStrictObject(raw []byte) (map[string]json.RawMessage, error) {
 	for d.More() {
 		t, err := d.Token()
 		if err != nil {
-			return nil, err
+			return nil, ErrInvalidFrame
 		}
 		key, ok := t.(string)
 		if !ok {
@@ -212,12 +212,12 @@ func ParseStrictObject(raw []byte) (map[string]json.RawMessage, error) {
 		}
 		var v json.RawMessage
 		if err := d.Decode(&v); err != nil {
-			return nil, err
+			return nil, ErrInvalidFrame
 		}
 		m[key] = v
 	}
 	if _, err := d.Token(); err != nil {
-		return nil, err
+		return nil, ErrInvalidFrame
 	}
 	if _, err := d.Token(); err != io.EOF {
 		return nil, ErrInvalidFrame
@@ -260,6 +260,12 @@ func ParseStrictResponse(frame []byte, expectedID string) (json.RawMessage, *RPC
 	m, err := ParseStrictObject(frame)
 	if err != nil || string(bytes.TrimSpace(m["id"])) != expectedID {
 		return nil, nil, ErrUnexpectedID
+	}
+	if !EqualString(m["jsonrpc"], "2.0") {
+		return nil, nil, ErrInvalidResponse
+	}
+	if _, exists := m["method"]; exists {
+		return nil, nil, ErrInvalidResponse
 	}
 	if _, exists := m["params"]; exists {
 		return nil, nil, ErrInvalidResponse

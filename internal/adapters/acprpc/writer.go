@@ -34,13 +34,16 @@ func (e BeforeWriteError) BeforeWrite() bool { return true }
 // Is matches ErrWriteNotStarted so callers can use errors.Is(err, ErrWriteNotStarted).
 func (e BeforeWriteError) Is(target error) bool { return target == ErrWriteNotStarted }
 
-// WrapBeforeWrite wraps err in BeforeWriteError. It returns nil if err is nil.
+// WrapBeforeWrite wraps err in BeforeWriteError so callers always receive a
+// distinct before-write envelope implementing both BeforeWrite() bool and
+// errors.Is(..., ErrWriteNotStarted), even when err itself already carries a
+// domain error type or one of those markers. It returns nil if err is nil.
 func WrapBeforeWrite(err error) error {
 	if err == nil {
 		return nil
 	}
-	if IsBeforeWrite(err) {
-		return err
+	if bw, ok := err.(BeforeWriteError); ok {
+		return bw
 	}
 	return BeforeWriteError{Err: err}
 }
@@ -86,24 +89,48 @@ var ErrWriteDeadlineFailed = errors.New("ACP write deadline failed")
 // prefix must never be retried on this pipe.
 var ErrPartialWrite = errors.New("ACP partial or failed write")
 
+// transportWriteError carries one mutually-exclusive transport failure sentinel
+// without exposing any underlying error's before-write markers.
+type transportWriteError struct {
+	sentinel error
+	detail   string
+}
+
+func (e transportWriteError) Error() string {
+	if e.detail == "" {
+		return e.sentinel.Error()
+	}
+	return e.sentinel.Error() + ": " + e.detail
+}
+
+func (e transportWriteError) Is(target error) bool { return target == e.sentinel }
+
+func wrapTransportWriteError(sentinel, cause error) error {
+	detail := ""
+	if cause != nil {
+		detail = cause.Error()
+	}
+	return transportWriteError{sentinel: sentinel, detail: detail}
+}
+
 // WriteDeadlineBytes writes b to w using ctx's deadline and cancellation.
 // The caller must serialize concurrent writes to w before calling this helper.
 //
 // Semantics:
 //   - If ctx is already done before writing, returns BeforeWriteError(ctx.Err()).
-//   - If SetWriteDeadline fails, returns ErrWriteDeadlineFailed (joined with cause).
+//   - If SetWriteDeadline fails, returns ErrWriteDeadlineFailed (never before-write).
 //   - Installs context.AfterFunc to interrupt a blocked Write on ctx cancellation
 //     and drains the callback before returning so it cannot poison the next writer's deadline.
 //   - Runs before() after setting up interruption; any error returns BeforeWriteError(err).
 //   - If w.Write returns n == 0 while ctx.Err() != nil, returns BeforeWriteError(ctx.Err()).
-//   - If w.Write returns an error or n != len(b), returns ErrPartialWrite (joined with cause).
+//   - If w.Write returns an error or n != len(b), returns ErrPartialWrite (never before-write).
 func WriteDeadlineBytes(ctx context.Context, w DeadlineWriter, b []byte, before func() error) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, WrapBeforeWrite(err)
 	}
 	deadline, _ := ctx.Deadline()
 	if err := w.SetWriteDeadline(deadline); err != nil {
-		return 0, errors.Join(ErrWriteDeadlineFailed, err)
+		return 0, wrapTransportWriteError(ErrWriteDeadlineFailed, err)
 	}
 	// Interrupt a blocked pipe on cancellation even for an otherwise open-ended turn.
 	// Drain the callback before releasing the caller's lock, so it cannot affect
@@ -131,7 +158,7 @@ func WriteDeadlineBytes(ctx context.Context, w DeadlineWriter, b []byte, before 
 		if err == nil {
 			err = io.ErrShortWrite
 		}
-		return n, errors.Join(ErrPartialWrite, err)
+		return n, wrapTransportWriteError(ErrPartialWrite, err)
 	}
 	return n, nil
 }

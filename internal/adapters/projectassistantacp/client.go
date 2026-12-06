@@ -50,7 +50,6 @@ type Client struct {
 	permissions     map[string]nativePermission
 	permissionInbox int
 	queue           *acprpc.Queue[incoming]
-	done            <-chan struct{}
 	workerDone      chan struct{}
 	stop            sync.Once
 	failure         error
@@ -124,7 +123,6 @@ func newClient(p *Process, l Limits, fence pa.Fence, sink func(context.Context, 
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	pending := acprpc.NewPendingTable[pendingMeta]()
 	c := &Client{
 		p:           p,
 		l:           l,
@@ -132,10 +130,9 @@ func newClient(p *Process, l Limits, fence pa.Fence, sink func(context.Context, 
 		agent:       agent,
 		sink:        sink,
 		readOnly:    readOnly,
-		pending:     pending,
+		pending:     acprpc.NewPendingTable[pendingMeta](),
 		permissions: make(map[string]nativePermission),
 		queue:       acprpc.NewQueue[incoming](),
-		done:        pending.Done(),
 		workerDone:  make(chan struct{}),
 		ctx:         ctx,
 		cancel:      cancel,
@@ -227,9 +224,6 @@ func (c *Client) resolveOpenSessionMethod(q app.OpenRequest, initialized initial
 	if !q.Resume {
 		return "session/new", nil
 	}
-	if q.PersistNativeSession && !nativeSessionUUID.MatchString(q.Binding.NativeSessionID) {
-		return "", refusal(pa.ScopeDenied, "native_session_id")
-	}
 	switch {
 	case q.Bot.Agent == pa.Grok:
 		if !hasCapability(initialized.AgentCapabilities.SessionCapabilities["resume"]) {
@@ -270,9 +264,8 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 		return err
 	}
 	c.remindFiles = q.Resume && q.Bot.Agent != pa.Gemini
-	method, err := c.resolveOpenSessionMethod(q, initialized)
-	if err != nil {
-		return err
+	if q.Resume && q.PersistNativeSession && !nativeSessionUUID.MatchString(q.Binding.NativeSessionID) {
+		return refusal(pa.ScopeDenied, "native_session_id")
 	}
 	// Maintenance loads existing history without applying a chat prompt,
 	// tool server, model, mode or runtime setting.
@@ -282,6 +275,10 @@ func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maint
 		if err != nil {
 			return err
 		}
+	}
+	method, err := c.resolveOpenSessionMethod(q, initialized)
+	if err != nil {
+		return err
 	}
 	if q.Resume {
 		params["sessionId"] = q.Binding.NativeSessionID

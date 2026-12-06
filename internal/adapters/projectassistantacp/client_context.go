@@ -148,11 +148,11 @@ func (c *Client) refreshGrokContext(ctx context.Context) {
 	}
 	var answer response
 	select {
-	case answer = <-pending.ch:
+	case answer = <-pending.entry.Ch:
 	case <-ctx.Done():
 		// Missing optional metadata leaves the prompt and other RPCs alone.
 		c.mu.Lock()
-		c.removePending(pending.id)
+		c.removePending(pending.entry.ID)
 		c.mu.Unlock()
 	}
 	var reply struct {

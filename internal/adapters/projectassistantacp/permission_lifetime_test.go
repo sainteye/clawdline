@@ -343,7 +343,7 @@ func TestACPPermissionCancelSealsLateNativeRequests(t *testing.T) {
 		if text != "late-permission-cancelled-wire-receipt" {
 			t.Fatal("unexpected wire receipt", text)
 		}
-	case <-c.done:
+	case <-c.pending.Done():
 	case <-time.After(time.Second * 3):
 		t.Fatal("late permission was neither rejected nor handled")
 	}

@@ -76,6 +76,12 @@ type failingReader struct{ err error }
 func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
 
 func TestParseStrictObjectAndResponse(t *testing.T) {
+	// Malformed JSON and truncated objects must consistently return ErrInvalidFrame.
+	for _, malformed := range []string{`{broken`, `{"a":}`, `{"a":1`, `[]`} {
+		if _, err := ParseStrictObject([]byte(malformed)); !errors.Is(err, ErrInvalidFrame) {
+			t.Fatalf("expected ErrInvalidFrame for %q, got %v", malformed, err)
+		}
+	}
 	// Duplicate key via escaped alias must be rejected.
 	if _, err := ParseStrictObject([]byte(`{"id":1,"\u0069d":2}`)); !errors.Is(err, ErrInvalidFrame) {
 		t.Fatalf("expected duplicate escaped key rejection, got %v", err)
@@ -114,8 +120,12 @@ func TestParseStrictObjectAndResponse(t *testing.T) {
 		t.Fatalf("expected ErrUnexpectedID, got %v", err)
 	}
 
-	// Invalid shapes: both result and error, params present, non-object result, null error code.
+	// Invalid shapes: missing/wrong jsonrpc, method present, both result and error,
+	// params present, non-object result, null error code.
 	for _, bad := range []string{
+		`{"id":7,"result":{}}`,
+		`{"jsonrpc":"1.0","id":7,"result":{}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"x","result":{}}`,
 		`{"jsonrpc":"2.0","id":7,"result":{},"error":{"code":-1,"message":"x"}}`,
 		`{"jsonrpc":"2.0","id":7,"params":{},"result":{}}`,
 		`{"jsonrpc":"2.0","id":7,"result":"not-an-object"}`,
@@ -127,12 +137,18 @@ func TestParseStrictObjectAndResponse(t *testing.T) {
 	}
 }
 
+type methodOnlyBeforeWriteErr struct{ msg string }
+
+func (e *methodOnlyBeforeWriteErr) Error() string     { return e.msg }
+func (e *methodOnlyBeforeWriteErr) BeforeWrite() bool { return true }
+
 type faultDeadlineWriter struct {
 	mu           sync.Mutex
 	buf          bytes.Buffer
 	deadlineErr  error
 	writeN       int
 	writeErr     error
+	entered      chan struct{}
 	blockUntil   chan struct{}
 	deadlineHits int
 }
@@ -152,6 +168,9 @@ func (w *faultDeadlineWriter) SetWriteDeadline(time.Time) error {
 }
 
 func (w *faultDeadlineWriter) Write(p []byte) (int, error) {
+	if w.entered != nil {
+		close(w.entered)
+	}
 	if w.blockUntil != nil {
 		<-w.blockUntil
 		return w.writeN, w.writeErr
@@ -164,6 +183,27 @@ func (w *faultDeadlineWriter) Write(p []byte) (int, error) {
 		return n, w.writeErr
 	}
 	return w.buf.Write(p)
+}
+
+func TestBeforeWriteErrorNormalization(t *testing.T) {
+	// Method-only error must be wrapped into BeforeWriteError so it also matches
+	// ErrWriteNotStarted and is distinct from a bare concrete error type.
+	methodErr := &methodOnlyBeforeWriteErr{msg: "gate denied"}
+	wrapped := WrapBeforeWrite(methodErr)
+	if _, isBare := wrapped.(*methodOnlyBeforeWriteErr); isBare {
+		t.Fatal("WrapBeforeWrite must wrap concrete error types in BeforeWriteError")
+	}
+	if !IsBeforeWrite(wrapped) || !errors.Is(wrapped, ErrWriteNotStarted) || !errors.Is(wrapped, methodErr) {
+		t.Fatalf("method-only normalization failed: %v", wrapped)
+	}
+
+	// Sentinel-only error must also normalize to implement BeforeWrite() bool.
+	sentinelOnly := errors.Join(ErrWriteNotStarted, errors.New("canceled early"))
+	wrappedSentinel := WrapBeforeWrite(sentinelOnly)
+	var bw interface{ BeforeWrite() bool }
+	if !errors.As(wrappedSentinel, &bw) || !bw.BeforeWrite() || !errors.Is(wrappedSentinel, ErrWriteNotStarted) {
+		t.Fatalf("sentinel-only normalization failed: %v", wrappedSentinel)
+	}
 }
 
 func TestWriteLineAndDeadlineFaultInjection(t *testing.T) {
@@ -187,30 +227,45 @@ func TestWriteLineAndDeadlineFaultInjection(t *testing.T) {
 		t.Fatalf("expected before-write gate error with 0 bytes, got err=%v len=%d", err, w.buf.Len())
 	}
 
-	// SetWriteDeadline failure -> ErrWriteDeadlineFailed (NOT before-write).
-	dlFail := &faultDeadlineWriter{deadlineErr: errors.New("bad fd")}
-	if _, err := WriteDeadlineBytes(context.Background(), dlFail, []byte("abc\n"), nil); !errors.Is(err, ErrWriteDeadlineFailed) {
-		t.Fatalf("expected ErrWriteDeadlineFailed, got %v", err)
+	// SetWriteDeadline failure -> ErrWriteDeadlineFailed and NEVER before-write,
+	// even if the underlying deadline error carries a before-write marker.
+	dlFail := &faultDeadlineWriter{deadlineErr: WrapBeforeWrite(errors.New("bad fd"))}
+	if _, err := WriteDeadlineBytes(context.Background(), dlFail, []byte("abc\n"), nil); !errors.Is(err, ErrWriteDeadlineFailed) || IsBeforeWrite(err) {
+		t.Fatalf("expected ErrWriteDeadlineFailed and NOT before-write, got %v", err)
 	}
 
-	// Partial write mid-frame -> ErrPartialWrite (NOT before-write!).
-	partial := &faultDeadlineWriter{writeN: 2, writeErr: errors.New("broken pipe")}
+	// Partial write mid-frame -> ErrPartialWrite and NEVER before-write, even
+	// if the underlying writer error carries a before-write marker.
+	partial := &faultDeadlineWriter{writeN: 2, writeErr: WrapBeforeWrite(errors.New("broken pipe"))}
 	if n, err := WriteDeadlineBytes(context.Background(), partial, []byte("abcdef\n"), nil); n != 2 || !errors.Is(err, ErrPartialWrite) || IsBeforeWrite(err) {
 		t.Fatalf("partial write must be ErrPartialWrite and NOT before-write: n=%d err=%v", n, err)
 	}
 
-	// Blocked write interrupted by context cancel with 0 bytes written -> before-write error!
+	// Blocked write interrupted by context cancel with 0 bytes written -> before-write error.
+	// Use entered channel so cancellation deterministically happens inside Write.
 	ctx, cancel2 := context.WithCancel(context.Background())
-	blocker := &faultDeadlineWriter{blockUntil: make(chan struct{}), writeN: 0, writeErr: errors.New("i/o timeout")}
+	blocker := &faultDeadlineWriter{
+		entered:    make(chan struct{}),
+		blockUntil: make(chan struct{}),
+		writeN:     0,
+		writeErr:   errors.New("i/o timeout"),
+	}
 	done := make(chan error, 1)
 	go func() {
 		_, err := WriteDeadlineBytes(ctx, blocker, []byte("hello\n"), nil)
 		done <- err
 	}()
-	time.Sleep(15 * time.Millisecond)
+	select {
+	case <-blocker.entered:
+	case <-time.After(time.Second):
+		t.Fatal("WriteDeadlineBytes did not enter Write")
+	}
 	cancel2()
 	if err := <-done; !IsBeforeWrite(err) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled 0-byte blocked write must be before-write canceled: got %v", err)
+	}
+	if blocker.deadlineHits != 2 {
+		t.Fatalf("expected SetWriteDeadline called twice (initial + cancel drain), got %d", blocker.deadlineHits)
 	}
 }
 
@@ -249,6 +304,13 @@ func TestPendingTableCorrelationTimeoutAndFailAll(t *testing.T) {
 		t.Fatalf("buffered response must win over cancelled ctx: %+v outcome=%v", resp, outcome)
 	}
 
+	// Terminal reply received BEFORE FailAll must win over subsequent EOF/Close.
+	e4, err := tbl.Register("fourth")
+	if err != nil {
+		t.Fatalf("register e4: %v", err)
+	}
+	tbl.Resolve(e4.ID, Response{Value: json.RawMessage(`{"final":true}`)})
+
 	// Context timeout on still-pending e1.
 	shortCtx, shortCancel := context.WithTimeout(context.Background(), 15*time.Millisecond)
 	defer shortCancel()
@@ -264,6 +326,12 @@ func TestPendingTableCorrelationTimeoutAndFailAll(t *testing.T) {
 	if tbl.FailAll(errors.New("second")) {
 		t.Fatal("second FailAll should return false")
 	}
+	// e4 already received its value before FailAll; Wait must return that value.
+	resp, outcome = tbl.Wait(context.Background(), e4)
+	if outcome != WaitResolved || resp.Err != nil || string(resp.Value) != `{"final":true}` {
+		t.Fatalf("resolved reply before FailAll must win over close: %+v outcome=%v", resp, outcome)
+	}
+	// e1 was still pending at FailAll; Wait must deliver boom.
 	resp, outcome = tbl.Wait(context.Background(), e1)
 	if outcome != WaitResolved || !errors.Is(resp.Err, boom) {
 		t.Fatalf("e1 should have received boom from FailAll, got %+v outcome=%v", resp, outcome)

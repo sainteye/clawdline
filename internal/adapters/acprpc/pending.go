@@ -142,13 +142,6 @@ func (t *PendingTable[M]) Failure() error {
 	return t.failure
 }
 
-// Len returns the number of currently pending entries.
-func (t *PendingTable[M]) Len() int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.entries)
-}
-
 // Wait awaits entry's response, ctx cancellation, or table closure.
 // A response already buffered on entry.Ch wins over concurrent ctx.Done() or
 // Done() so a terminal reply received before EOF/Close is never lost.
