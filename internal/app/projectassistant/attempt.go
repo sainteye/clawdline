@@ -841,7 +841,7 @@ func (r *Engine) sendAttemptPrompt(ctx context.Context, a *runtimeActor, s *atte
 			pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: compactCommand, Context: filtered, Compact: true})
 			return err
 		}
-		pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: promptText, Context: filtered, Quote: s.quote, Handoff: handoff, Images: images, Files: files, OpeningMemory: !s.resume && handoff == nil, MemoryChanged: s.resume && s.memoryChanged, Compacted: s.resume && s.compacted})
+		pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: promptText, Context: filtered, Quote: s.quote, Handoff: handoff, Images: images, Files: files, ReplyLanguage: r.replyLanguage(), OpeningMemory: !s.resume && handoff == nil, MemoryChanged: s.resume && s.memoryChanged, Compacted: s.resume && s.compacted})
 		return err
 	})
 	if err == nil && r.o.Charter != nil && s.turn.Origin != pa.CompactOrigin {

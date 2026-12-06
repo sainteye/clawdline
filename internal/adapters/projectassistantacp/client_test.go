@@ -63,6 +63,18 @@ func TestACPTestPeer(t *testing.T) {
 		if json.Unmarshal(scanner.Bytes(), &f) != nil {
 			os.Exit(3)
 		}
+		if f.Method == "session/prompt" {
+			if path := os.Getenv("CLAWDLINE_ACP_PROMPT_LOG"); path != "" {
+				log, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+				if err != nil {
+					os.Exit(9)
+				}
+				_, err = log.Write(append(append([]byte(nil), scanner.Bytes()...), '\n'))
+				if closeErr := log.Close(); err != nil || closeErr != nil {
+					os.Exit(9)
+				}
+			}
+		}
 		if strings.HasPrefix(mode, "gemini-") {
 			if !geminiTestPeer(mode, f, scanner.Bytes(), send) {
 				os.Exit(16)
@@ -214,16 +226,6 @@ func TestACPTestPeer(t *testing.T) {
 			send(frame{ID: f.ID, Result: raw(map[string]string{"sessionId": peerSessionID("CLAWDLINE_ACP_LOAD_ID")})})
 		case "session/prompt":
 			promptID = f.ID
-			if path := os.Getenv("CLAWDLINE_ACP_PROMPT_LOG"); path != "" {
-				log, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-				if err != nil {
-					os.Exit(9)
-				}
-				_, err = log.Write(append(append([]byte(nil), scanner.Bytes()...), '\n'))
-				if closeErr := log.Close(); err != nil || closeErr != nil {
-					os.Exit(9)
-				}
-			}
 			if mode == "native-context" {
 				send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": "scripted-session", "update": map[string]any{"sessionUpdate": "usage_update", "used": 12, "size": 100000}})})
 				send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": "scripted-session", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "Synthetic answer"}}})})

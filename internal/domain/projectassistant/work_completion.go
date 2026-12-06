@@ -1,8 +1,11 @@
 package projectassistant
 
 import (
-	"github.com/sainteye/clawdline/internal/domain/work"
+	"strconv"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/domain/work"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 const WorkCompletionPrefix = "runtime-work-completion-"
@@ -45,31 +48,31 @@ func (b Bot) ReviewsWork() bool { return b.WorkReview != "off" }
 
 // WorkReportText presents the decision and any attached report files in the
 // persisted Bot report itself.
-func WorkReportText(link WorkLink, summary string) string {
+func WorkReportText(link WorkLink, summary, language string) string {
 	var parts []string
 	if len(link.ReportFiles) > 0 {
 		names := make([]string, 0, len(link.ReportFiles))
 		for _, f := range link.ReportFiles {
 			names = append(names, f.Name)
 		}
-		parts = append(parts, "Attached report files / 附加報告檔案: "+strings.Join(names, ", ")+
-			" (read with work_status(task_id=\""+link.TaskID+"\", report_file=\"<name>\"))")
+		command := "work_status(task_id=" + strconv.Quote(link.TaskID) + `, report_file="<name>")`
+		parts = append(parts, productcopy.Format(language, "bot.work.report_files", map[string]string{"files": strings.Join(names, ", "), "command": command}))
 	}
 	if link.Close.Decision != "" {
 		note := ""
 		switch {
 		case link.Close.Unstated:
-			note = "Close decision: not stated (kept until dispatcher decides). The agent did not state a decision. / 關閉決策：未說明（暫時保留，待派工者決定是否關閉）。"
+			note = productcopy.Format(language, "bot.work.close_unstated", nil)
 		case link.Close.Decision == "keep":
-			note = "Close decision: keep / 關閉決策：保留\n" + link.Close.Reason
+			note = productcopy.Format(language, "bot.work.close_keep", nil) + "\n" + link.Close.Reason
 			if link.Close.Until == "landing" {
-				note += "\nRecheck on landing. / 落地時重新檢查。"
+				note += "\n" + productcopy.Format(language, "bot.work.close_landing", nil)
 			}
 		default:
-			note = "Close decision: ready / 關閉決策：可關閉"
+			note = productcopy.Format(language, "bot.work.close_ready", nil)
 		}
 		if link.CloseBlocker != "" {
-			note += "\nAutomatic close blocked / 無法自動關閉: " + link.CloseBlocker
+			note += "\n" + productcopy.Format(language, "bot.work.close_blocker", map[string]string{"code": link.CloseBlocker})
 		}
 		parts = append(parts, note)
 	}

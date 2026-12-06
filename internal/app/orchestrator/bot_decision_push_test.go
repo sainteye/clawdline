@@ -147,3 +147,23 @@ func TestADecisionSummaryIsCutToItsBound(t *testing.T) {
 		t.Fatalf("credential kept: %q", got)
 	}
 }
+
+func TestBotDecisionPushUsesTheBotReplyLanguage(t *testing.T) {
+	const question = "要開放閱覽室嗎？"
+	payload, err := json.Marshal(botDecisionPush{Machine: "m", Bot: "b", Conversation: "c", Permission: "permission", Name: "Bot", Summary: question, Tag: "tag"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []sentPush
+	b := decisionBroker(t, nil, t.TempDir(), &sent)
+	if b.ProductLanguage() != "en" {
+		t.Fatal("fixture must start with an English product language")
+	}
+	b.BotReplyLanguage = func() string { return "zh-Hant" }
+	if result := runBotDecisionPush(t.Context(), b, store.Effect{Payload: payload}); result.outcome != "pushed" {
+		t.Fatalf("decision push: %+v", result)
+	}
+	if len(sent) != 1 || sent[0].title != "Bot 需要你決定" || sent[0].body != question {
+		t.Fatalf("push omitted the override or changed the original question: %+v", sent)
+	}
+}

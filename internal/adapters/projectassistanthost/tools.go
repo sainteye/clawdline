@@ -71,6 +71,7 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	tools.peerRequest = pa.IsPeerRequest(turn.Origin)
 	tools.memoryCard = turn.Origin == pa.BotRequestOrigin || turn.Origin == pa.BotReplyOrigin
 	s.bindLeadTools(&tools)
+	s.bindSharedMemoryTool(&tools)
 	s.bindCharterTool(&tools)
 	s.bindLeadCharterTools(&tools)
 	s.bindCharterConflictTool(&tools)

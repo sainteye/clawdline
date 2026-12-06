@@ -82,7 +82,8 @@ type Options struct {
 	Source         func(context.Context, pa.BotKey, bool) (pa.SourceStatus, error)
 	DispatchPolicy func(context.Context, pa.BotKey) (DispatchPolicy, error)
 	// SharedMemory is the machine's shared Bot memory section for one Bot.
-	SharedMemory func(context.Context, pa.Bot) string
+	SharedMemory       func(context.Context, pa.Bot) string
+	ManageSharedMemory func(context.Context, app.SharedMemoryRequest) (app.SharedMemoryView, error)
 	// ManageBots calls the same source Bot operations as the console, with an
 	// execution-scoped Service supplied by the Host and no daemon credential.
 	ManageBots func(context.Context, *app.Service, pa.BotKey, app.LeadBotRequest) (json.RawMessage, error)
@@ -97,8 +98,7 @@ type Options struct {
 	// Browser and Computer are optional; without one its tools answer disabled.
 	Browser  *BrowserAccess
 	Computer *ComputerAccess
-	// ProductLanguage is the daemon's product_language setting, resolved by the
-	// same reader as the other daemon notices; without it Host notices use English.
+	// ProductLanguage resolves the language for Bot replies and chat notices.
 	ProductLanguage func() string
 }
 
@@ -835,7 +835,7 @@ func (h *Host) runtime() (*app.Engine, error) {
 		return h.engine, nil
 	}
 	p := &lazyProvider{factory: h.o.Provider}
-	r, err := app.NewRuntime(app.RuntimeOptions{DiscoveryCheck: h.checkDiscoveryHandoff, NetworkCheck: h.checkNetworkTurn, NativeHistory: h.o.NativeHistory, Repository: h.store, Memory: h.store, WorkBridge: h.bridge, ProjectResolver: h.o.Projects, LeadQuotaNear: h.o.LeadQuotaNear, Provider: &ownedProvider{h: h, p: p}, Clock: h.o.Clock, ID: h.o.ID, Limits: h.o.Limits, Rooms: h.rooms, Attachments: h.o.Attachments, Inputs: h.o.Inputs, SharedMemory: h.o.SharedMemory, Charter: hostCharters{h.store, h.o.Clock}, Authorize: func(ctx context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
+	r, err := app.NewRuntime(app.RuntimeOptions{DiscoveryCheck: h.checkDiscoveryHandoff, NetworkCheck: h.checkNetworkTurn, NativeHistory: h.o.NativeHistory, Repository: h.store, Memory: h.store, WorkBridge: h.bridge, ProjectResolver: h.o.Projects, LeadQuotaNear: h.o.LeadQuotaNear, Provider: &ownedProvider{h: h, p: p}, Clock: h.o.Clock, ID: h.o.ID, Limits: h.o.Limits, Rooms: h.rooms, Attachments: h.o.Attachments, Inputs: h.o.Inputs, SharedMemory: h.o.SharedMemory, ReplyLanguage: h.o.ProductLanguage, Charter: hostCharters{h.store, h.o.Clock}, Authorize: func(ctx context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
 		f, s, e := h.background(ctx, key, true)
 		if e != nil {
 			return f, s, e

@@ -122,5 +122,5 @@ func formatHookSteerText(q app.PromptRequest) (string, error) {
 		}
 		text = "Referenced message (" + q.Quote.MessageID + "):\n" + q.Quote.Text + "\n\n" + text
 	}
-	return text, nil
+	return withReplyLanguage(text, q.ReplyLanguage), nil
 }

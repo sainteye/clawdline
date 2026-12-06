@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -186,7 +184,8 @@ type Broker struct {
 	BotPermission func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)
 	// BotPresence holds a decision push while a console reports its chat on
 	// screen. Nil never holds.
-	BotPresence *BotPresence
+	BotPresence      *BotPresence
+	BotReplyLanguage func() string
 	// PushEnabled reads a named event preference at the moment its outbox effect runs.
 	// Nil preserves the default behavior of brokers without a settings file.
 	PushEnabled func(key string) bool
@@ -1095,58 +1094,6 @@ func (b *Broker) sessionByTerminal(ctx context.Context, id string) (session.Sess
 		}
 	}
 	return session.Session{}, false
-}
-
-// WorktreeRoot is where isolated checkouts go.
-//
-// Under this daemon's own state directory, not the Swift app's
-// `~/Library/Application Support/Clawdline/worktrees`: two brokers sharing one
-// worktrees root would each prune the other's checkouts, and `git worktree
-// prune` does not ask who made something.
-func (b *Broker) WorktreeRoot() string { return filepath.Join(b.Dir, "worktrees") }
-
-// worktreePath is `<root>/<slug>/<task id>`, with the Swift app's slug so a
-// person reading two machines sees the same name: the repository's basename,
-// lowercased and punctuation-flattened, then eight hex of its canonical path.
-func (b *Broker) worktreePath(repo, taskID string) string {
-	return filepath.Join(b.WorktreeRoot(), RepoSlug(repo), taskID)
-}
-
-// RepoSlug is the directory name a repository's checkouts live under.
-func RepoSlug(repo string) string {
-	canonical := repo
-	if resolved, err := filepath.EvalSymlinks(repo); err == nil {
-		canonical = resolved
-	}
-	base := strings.ToLower(filepath.Base(canonical))
-	flat := make([]rune, 0, len(base))
-	for _, r := range base {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			flat = append(flat, r)
-		} else {
-			flat = append(flat, '-')
-		}
-	}
-	name := string(flat)
-	if len(name) > 32 {
-		name = name[:32]
-	}
-	if name == "" {
-		name = "repo"
-	}
-	sum := sha256.Sum256([]byte(canonical))
-	return name + "-" + hex.EncodeToString(sum[:])[:8]
-}
-
-// BranchName is the delivery branch an isolated task is given.
-func BranchName(taskID string) string { return "clawdline/task/" + taskID }
-
-func dirExists(path string) bool {
-	if path == "" {
-		return false
-	}
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }
 
 // sortedUnique is used wherever a list goes into a digest or a message.
