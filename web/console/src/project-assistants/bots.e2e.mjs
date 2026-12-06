@@ -195,7 +195,7 @@ async function boundedChecks(page,origin,language,width,shot,log) {
   const exactText=value=>new RegExp("^"+value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"$")
   // A Bot reply renders as Markdown in .pa-markdown; the person's own text stays a paragraph.
   const messageText=value=>chat.locator(".pa-message-bubble > p, .pa-message-bubble > .pa-markdown").filter({hasText:exactText(value)})
-  const workResult=value=>chat.locator(".pa-chat-content > article.pa-work-task code").filter({hasText:exactText(value)})
+  const workResult=value=>chat.locator(`.pa-chat-content > .pa-work-event-anchor code[title=${JSON.stringify(value)}]`)
   const editor=()=>chat.getByRole("textbox",{name:w.message,exact:true}),row=(name="Project assistant",machine="studio")=>page.locator(`.pa-bot-row[data-bot-key^='["${machine}",']`).filter({hasText:name})
   const info=page.locator(".pa-info-panel")
   const submit=()=>chat.locator(".pa-composer .pa-send").click()
@@ -270,9 +270,9 @@ async function boundedChecks(page,origin,language,width,shot,log) {
     }
   }
   const workOrder=async()=>{
-    const order=()=>chat.locator('.pa-chat-content > article').evaluateAll(rows=>rows.map(row=>row.dataset.messageId??row.querySelector('small')?.textContent))
+    const order=()=>chat.locator('.pa-chat-content > article, .pa-chat-content > .pa-work-event-anchor').evaluateAll(rows=>rows.map(row=>row.dataset.taskId??row.dataset.messageId))
     await fresh();await open();await ready()
-    const card=chat.locator('.pa-chat-content > article.pa-work-task').filter({hasText:'PA-01'})
+    const card=chat.locator('.pa-chat-content > .pa-work-event-anchor[data-task-id="PA-01"]')
     await card.waitFor()
     await editor().fill('New instruction after the old work');await submit()
     const latest=messageText('New instruction after the old work');await latest.waitFor()
@@ -361,7 +361,7 @@ async function boundedChecks(page,origin,language,width,shot,log) {
     await sessionTask();all.push(...await log());return ["compact task state, disclosed identity, in-place completion and original Session report"]
   }
   const sessionReports=async()=>{
-    const label=zh?"Session 回報":"Session report"
+    const label=zh?"Session 任務":"Session task"
     const code="adr/0001-record-decisions.md\nadr/0002-use-worktrees.md\nadr/0003-keep-receipts.md"
     const raw=(zh?"已檢查工作樹中的決策紀錄。":"Checked the decisions in the worktree.")+"\n\n```text\n"+code+"\n```"
     await fresh(raw=>{
@@ -369,28 +369,29 @@ async function boundedChecks(page,origin,language,width,shot,log) {
       window.botsFixture.a.emitMessage(raw,"work")
     },raw)
     await open();await ready()
-    const report=chat.locator(".pa-session-report details")
-    const header=report.locator("summary")
-    await header.waitFor({timeout:5000})
-    await header.getByText(label,{exact:true}).waitFor()
-    const body=report.locator(".pa-markdown")
-    assert.equal(await body.isVisible(),false)
-    if(width<701)await header.click()
-    else {await header.focus();await page.keyboard.press("Enter")}
+    // A work message is one row; its full report opens in the work panel.
+    const row=chat.locator(".pa-work-event").filter({hasText:zh?"已檢查工作樹中的決策紀錄。":"Checked the decisions in the worktree."})
+    await row.waitFor({timeout:5000})
+    await row.getByText(label,{exact:true}).waitFor()
+    assert.equal((await row.textContent()).includes("adr/0002"),false)
+    if(width<701)await row.click()
+    else {await row.focus();await page.keyboard.press("Enter")}
+    const panel=page.locator(".pa-work-panel")
+    const body=panel.locator(".pa-markdown")
     await body.waitFor()
     assert.equal((await body.locator("pre.code").textContent()).trim(),code)
     assert.equal((await body.textContent()).includes("```"),false)
     assert.equal(await body.evaluate(el=>el.scrollWidth<=el.clientWidth),true)
     await shot("session-report-open")
-    await header.click()
-    assert.equal(await body.isVisible(),false)
+    await page.keyboard.press("Escape");await panel.waitFor({state:"detached"})
     const live="Second Session report received"
     await page.evaluate(text=>window.botsFixture.a.emitMessage(text+"\n\n<script>ignored</script>","work"),live)
-    const liveReport=report.filter({has:page.locator("summary").filter({hasText:live})})
-    await liveReport.locator("summary").click()
-    const liveBody=liveReport.locator(".pa-markdown")
+    const liveRow=chat.locator(".pa-work-event").filter({hasText:live})
+    await liveRow.click()
+    const liveBody=panel.locator(".pa-markdown")
     await liveBody.getByText("<script>ignored</script>",{exact:true}).waitFor()
     assert.equal(await liveBody.locator("script").count(),0)
+    await page.keyboard.press("Escape");await panel.waitFor({state:"detached"})
     await noLegacy()
   }
   if(process.env.BOTS_READ_RACE==="report"){

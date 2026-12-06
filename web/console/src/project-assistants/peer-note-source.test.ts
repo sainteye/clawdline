@@ -38,7 +38,7 @@ test("a note written while handling a request names the requester in the reader'
   const {ChatRows,words}=await load()
   for(const [language,label] of [["en","While handling Clawdline&#x27;s request"],["zh-TW","處理 Clawdline 的請求時"]] as const){
     const html=renderToStaticMarkup(React.createElement(ChatRows,{timeline:timeline(notice,note("x1")),w:words(language),language,source,botKey:helper,roster}))
-    const at=html.indexOf('<button type="button" class="pa-peer-note-source"'),body=html.indexOf("Please confirm moving 40 mails")
+    const at=html.indexOf('<button type="button" class="pa-peer-note-source'),body=html.indexOf("Please confirm moving 40 mails")
     assert.ok(at>=0&&body>at,`${language}: the source label opens the request and precedes the note's text`)
     assert.ok(html.slice(at,body).includes(label),`${language}: the label reads ${label}`)
     assert.doesNotMatch(html,language==="en"?/處理/:/While handling/,`${language}: only the reader's language is shown`)
@@ -48,7 +48,7 @@ test("a note written while handling a request names the requester in the reader'
 test("a note whose request is not in view still says it came from another Bot's request",async()=>{
   const {ChatRows,words}=await load()
   const html=renderToStaticMarkup(React.createElement(ChatRows,{timeline:timeline(note("x-missing")),w:words("en"),language:"en",source,botKey:helper,roster}))
-  assert.match(html,/<small class="pa-peer-note-source">While handling another Bot&#x27;s request<\/small>/)
+  assert.match(html,/<small class="pa-peer-note-source[^"]*">(?:<[^>]+>)*While handling another Bot&#x27;s request(?:<\/[^>]+>)*<\/small>/)
 })
 
 test("an ordinary Bot message carries no source label",async()=>{

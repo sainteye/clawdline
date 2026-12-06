@@ -3,6 +3,9 @@ import type * as W from "@clawdline/contract"
 import {CloneMark} from "./BotRow"
 import {dispatchedMoreLabel, dispatchedReason, dispatchedStrip} from "./dispatched-work"
 import {ThinkingOrb} from "./ThinkingOrb"
+import {WorkIcon} from "./WorkIcon"
+import {workLinkTone} from "./work-event"
+import {ChevronIcon} from "../ui/ChevronIcon.js"
 import {elapsed} from "./working"
 import type {Words} from "./words"
 import "./dispatched-work.css"
@@ -55,7 +58,7 @@ export function DispatchedWorkStrip({links, work, ownProjectID, background, onOp
           {(() => {
             const openable = !!onOpen && dispatchedOpenable(row.link)
             const body = <>
-              <span className="pa-dispatched-mark" aria-hidden="true"/>
+              <WorkIcon tone={workLinkTone(row.link)}/>
               <span className="pa-dispatched-text"><strong>{row.link.title || row.link.task_id}</strong>
                 <small>{dispatchedReason(row, w, Math.max(now, currentTime))}{project ? ` · ${project}` : ""}{other && <span className="pa-dispatched-other">{w.dispatchedOtherProject}</span>}
                   {!openable && <span className="pa-dispatched-unopenable"> · {w.dispatchedNoSession}</span>}</small></span>
@@ -63,7 +66,7 @@ export function DispatchedWorkStrip({links, work, ownProjectID, background, onOp
             </>
             // A row with nothing to open says so instead of being a button that does nothing.
             return openable
-              ? <button type="button" className="pa-dispatched-row" data-kind={row.kind} title={row.link.landing_note || undefined} onClick={() => openDispatchedSession(row.link, onOpen)}>{body}<span aria-hidden="true">›</span></button>
+              ? <button type="button" className="pa-dispatched-row" data-kind={row.kind} title={row.link.landing_note || undefined} onClick={() => openDispatchedSession(row.link, onOpen)}>{body}<ChevronIcon direction="right"/></button>
               : <div className="pa-dispatched-row" data-kind={row.kind} data-unopenable="" title={row.link.landing_note || undefined}>{body}</div>
           })()}
         </li>
