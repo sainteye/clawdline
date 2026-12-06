@@ -17,8 +17,6 @@ web/console/src/cloud/refusal-client.js	web/console/src/legacy/js/net/cloud-clie
 web/console/src/cloud/relay-writer.ts	web/console/src/legacy/js/net/document-links.js
 web/console/src/cloud/relay-writer.ts	web/console/src/legacy/js/net/video.js
 web/console/src/cloud/session-row-read.js	web/console/src/legacy/js/net/cloud-client.js
-web/console/src/cloud/status-client.js	web/console/src/legacy/js/net/cloud-client.js
-web/console/src/cloud/status-client.js	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/cloud/terminal-direct.ts	web/console/src/legacy/js/net/cloud-viewer-events.js
 web/console/src/cloud/terminal-transport.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/codegraph/session-guidance.ts	web/console/src/legacy/js/session/selection.js

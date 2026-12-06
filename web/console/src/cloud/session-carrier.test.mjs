@@ -2,7 +2,7 @@
 // spend, and every way the carrier can fail ending on the relay.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { StatusCloudClient } from "./status-client.js"
+import { StatusCloudClient } from "./status-client.ts"
 import { bytesBase64, importMasterSecret, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
 
 const genA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

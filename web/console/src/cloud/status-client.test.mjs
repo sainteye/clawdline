@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { StatusCloudClient, applyTranscriptDelta, pinnedReplyMatches, statusChannel } from "./status-client.js"
+import { StatusCloudClient, applyTranscriptDelta, pinnedReplyMatches, statusChannel } from "./status-client.ts"
 import { refreshSessionStatus } from "./session-row-read.js"
 import { base64Bytes, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
 

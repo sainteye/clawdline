@@ -25,7 +25,7 @@ import {
 import type { CloudReadClient } from "./relay-reader.js"
 import type { OpenedPairing, PendingOffer } from "./pair.js"
 import type { RecoverySession } from "./device-limit.js"
-import { StatusCloudClient } from "./status-client.js"
+import { StatusCloudClient } from "./status-client.ts"
 import { directCarriers, type CarrierClient, type DirectTry } from "./direct-carrier.ts"
 
 // The archived bootstrap derives allowWrites from a device capability that
