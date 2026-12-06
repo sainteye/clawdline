@@ -25,7 +25,7 @@ import { useChatActivity } from "./chat-activity"
 import type {OpenWorkDestination} from "./work-destination"
 import { useChatStatus } from "./chat-status"
 import { useChatAttachments } from "./chat-attachments"
-import { useSendJournal, clearHeldAttachmentStorage, clearPendingCleanup, discardHeldSend, hasPendingCleanup, pauseComposerDraft, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
+import { useSendJournal, clearHeldAttachmentStorage, clearPendingCleanup, discardHeldSend, hasPendingCleanup, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
 import { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 import { useReadCursor } from "./chat-read-cursor"
 import { readEarlier } from "./chat-history"
@@ -270,7 +270,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const [legacyRemoveFailed,setLegacyRemoveFailed]=useState(false)
   const assetKey=(id:string,attempt?:string)=>sendAttachmentKey(draftKey,scope.conversation_id,id,attempt)
   const attachmentsFor=(held:HeldOutcome)=>assetKey(held.intent.command.idempotency_key,held.intent.command.client_attempt_id)
-  const repaintJournal=()=>sendState.repaintJournal()
+  const repaintJournal=sendState.repaintJournal
   const legacyBlocked=()=>!!view.unverifiedDrafts.active(draftKey,scope)||!!view.unverifiedDrafts.problem(draftKey)
     || (entryUnknown.current&&!view.unverifiedDrafts.continuing(draftKey,scope))
   const scroll=useRef<HTMLDivElement>(null),alive=useRef(true)
@@ -292,7 +292,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const fence=useCallback((d:W.ProjectAssistantGetResponse):W.ProjectAssistantFence=>({key:d.bot.key,project:d.bot.project,conversation_id:d.conversation.id,binding_id:d.conversation.binding_id,generation:d.conversation.generation}),[])
   const valid=useCallback(()=>alive.current&&current().some(s=>s===source&&s.machineID===key.machine_id&&s.authorizationRevision===grant),[source,current,grant,key.machine_id])
   const clearPendingAttachments=(held:HeldOutcome)=>clearHeldAttachmentStorage(attachmentsFor,sendState,valid,held)
-  const setBusy=sendState.updateBusy,setReceipt=sendState.updateReceipt,setQuote=sendState.updateQuote
+  const setBusy=sendState.setBusy,setReceipt=sendState.setReceipt,setQuote=sendState.setQuote
   const enabled=!recoveryRequired&&!!data&&canWrite(data.source)
   useLayoutEffect(()=>{
     const field=profileName.current
@@ -379,7 +379,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     source,botKey:key,reader:lent.current!,collections,mutate,fence,teamCards,timelineRef:session.timelineRef,refresh,
     decided:(offerID,turnID)=>setDecisionTurns(old=>({...old,[offerID]:turnID}))},offer,option,text,attempt)
 
-  const earlier=()=>readEarlier({source,reader:lent.current!,data,cursor:more,scroll,historyCursors,timelineRef:session.timelineRef,setTimeline:rows=>session.prependTimeline(rows),setMore:cursor=>session.setMore(cursor),setEarlierLoading,prepareReadDisplay})
+  const earlier=()=>readEarlier({source,reader:lent.current!,data,cursor:more,scroll,historyCursors,timelineRef:session.timelineRef,applyEarlier:(rows,nextCursor)=>session.prependTimeline(rows,nextCursor),setEarlierLoading,prepareReadDisplay})
   const viewHandoffHistory=(bookmark?:string)=>{
     const timeline=scroll.current
     if(!timeline)return
@@ -434,10 +434,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     const timer=setTimeout(()=>setPermissionTick(tick=>tick+1),delay)
     return()=>clearTimeout(timer)
   },[nextDeadline,permissionTick])
-  const clearHeadContextUsage=()=>session.clearHeadContextUsage()
   const {compact,compacting,setCompactRequest,freshSessionNotice,dismissFreshSession}=useContextActionStatus({
     turns,messages,w,newSessionCount,activeTurnID:head?.conversation.active_turn_id,
-    onClearContextUsage:clearHeadContextUsage,onRefresh:()=>void refresh(true)
+    onClearContextUsage:session.clearHeadContextUsage,onRefresh:()=>void refresh(true)
   })
   const compactNow=()=>compactConversation({source,botKey:key,mutate,valid,refresh},compacting,setCompactRequest)
   const voiceBackgroundStop=useRef<(task:W.ProjectAssistantBackgroundTaskSummary)=>Promise<BackgroundStopResult>>(async()=>"unavailable")

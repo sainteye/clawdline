@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
+import { useStore } from "../reads/hooks"
 import type { SourceClient } from "./client"
 import { useChatFileDrop } from "./chat-file-drop"
 import { droppedDirectoryReferences, nativeDroppedPaths, type DroppedFiles } from "../session/file-drop.js"
@@ -98,8 +99,8 @@ export interface ChatAttachmentsInputs {
 
 export function useChatAttachments(c:ChatAttachmentsInputs) {
   const {attachmentsFor,changeText,clearPendingAttachments,draftKey,enabled,entryDraft,fail,legacyBlocked,marker,messages,recoveryKey,scope,sendState,session,source,thread,valid,view,w}=c
-  const {data,error,reconnecting,timeline}=session.get()
-  const {busy,quote,receipt,recoveringID,text,unknown}=sendState.get()
+  const {data,error,reconnecting,timeline}=useStore(session)
+  const {busy,quote,receipt,recoveringID,text,unknown}=useStore(sendState)
   const [images,setImages]=useState<MarkupPicture[]>([])
   const [files,setFiles]=useState<DraftInput[]>([]),[filesLost,setFilesLost]=useState(()=>{try{return localStorage.getItem(marker)==="selected"}catch{return true}})
   const [uploading,setUploading]=useState(""),[fileError,setFileError]=useState("")

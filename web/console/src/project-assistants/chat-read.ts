@@ -238,12 +238,15 @@ function settleLeftSends(env:ReadEnv&{refreshRef:RefObject<(manual?:boolean)=>Pr
 
 export function useChatRead(c:ChatReadInputs) {
   const {activeMutations,archiveLegacyDraft,collection,collectionBusy,collections,current,deferTraceCount,draftKey,entryDraft,follow,heldAtMount,identity,lent,observation,prepareReadDisplay,pushed,reads,refresh,refreshQueue,refreshRun,scope,session,source,summary,teamCards,timer,valid,view}=c
-  const lock=useCallback(()=>{
-    view.recoveryRequired.add(draftKey);session.lockForRecovery()
+  const lockSideEffects=useCallback(()=>{
+    view.recoveryRequired.add(draftKey)
     activeMutations.current.forEach(control=>control.abort());collections.clear()
     for(const control of reads.current)control.abort()
     if(timer.current){clearTimeout(timer.current);timer.current=null}
-  },[view,draftKey,session,collections.clear])
+  },[view,draftKey,collections.clear])
+  const lock=useCallback(()=>{
+    lockSideEffects();session.lockForRecovery()
+  },[lockSideEffects,session])
   const scheduleRead=useCallback((delay:number,full=false)=>{
     if(timer.current!==null||!valid()||document.visibilityState==="hidden"&&!observation.active)return
     timer.current=follow.schedule(delay,full,()=>{timer.current=null;void refreshQueue.current(full)})
@@ -251,11 +254,11 @@ export function useChatRead(c:ChatReadInputs) {
   const readFailed=useCallback((error:unknown)=>{
     if(!valid())return
     const next=chatReadFailureState(error)
-    if(next.lock)lock()
+    if(next.lock)lockSideEffects()
     const field=(error as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field
     const delay=session.applyReadFailure(next,next.surfaceError?errorCode(error):undefined,next.surfaceError?field:undefined)
     if(delay!==null)scheduleRead(delay,true)
-  },[valid,lock,session,scheduleRead])
+  },[valid,lockSideEffects,session,scheduleRead])
   const request=useCallback((mode:W.ProjectAssistantReadViewMode,cursor="",page_size=100):W.ProjectAssistantReadViewRequest=>({
     key:scope.key,conversation_id:scope.conversation_id,mode,source_epoch:mode==="snapshot"?"":session.epochRef.current,cursor,after_seq:mode==="events"?session.lastSeqRef.current:0,page_size,
     ...(teamCards?{team_cards:true}:{}),...chatReadFlags(source,mode,deferTraceCount)

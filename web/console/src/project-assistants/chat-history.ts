@@ -17,8 +17,7 @@ export interface EarlierInput {
   /** Cursors already read since the snapshot; a repeated one is a broken page chain. */
   historyCursors: Cell<Set<string>>
   timelineRef: Cell<W.ProjectAssistantReadViewItem[]>
-  setTimeline: (rows:W.ProjectAssistantReadViewItem[])=>void
-  setMore: (cursor:string)=>void
+  applyEarlier: (rows:W.ProjectAssistantReadViewItem[],nextCursor:string)=>void
   setEarlierLoading: (loading:boolean)=>void
   prepareReadDisplay: (trace?:BotReadObservation)=>void
 }
@@ -27,7 +26,7 @@ export interface EarlierInput {
  * Reads the page of history before the oldest shown message and keeps the
  * reader's place: the scroll offset grows by exactly what was added above.
  */
-export async function readEarlier({source,reader,data,cursor,scroll,historyCursors,timelineRef,setTimeline,setMore,setEarlierLoading,prepareReadDisplay}:EarlierInput) {
+export async function readEarlier({source,reader,data,cursor,scroll,historyCursors,timelineRef,applyEarlier,setEarlierLoading,prepareReadDisplay}:EarlierInput) {
   const captured=reader.headRef.current,capturedEpoch=reader.epoch.current
   if(!data||!cursor||!captured||reader.recovery.current||reader.collectionBusy.current.has("history"))return
   const control=new AbortController();reader.reads.current.add(control);reader.collectionBusy.current.set("history",control)
@@ -43,8 +42,7 @@ export async function readEarlier({source,reader,data,cursor,scroll,historyCurso
     if(!sameFence(page.head.current_fence,captured.current_fence))throw failure("pa_stale_generation")
     historyCursors.current.add(cursor)
     const rows=mergeTimeline([timelineRef.current,page.items])
-    prepareReadDisplay(trace);adopted=true;timelineRef.current=rows;setTimeline(rows)
-    setMore(page.next_cursor)
+    prepareReadDisplay(trace);adopted=true;applyEarlier(rows,page.next_cursor)
     requestAnimationFrame(()=>{if(el&&reader.valid()&&reader.epoch.current===capturedEpoch)el.scrollTop=oldTop+el.scrollHeight-oldHeight})
   }catch(e){
     trace?.finish(control.signal.aborted?"abandoned":"refused",errorCode(e))

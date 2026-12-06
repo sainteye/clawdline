@@ -106,6 +106,25 @@ export class ChatSessionStore implements Store<ChatSessionSnapshot> {
     for (const listener of this.listeners) listener()
   }
 
+  private computeHeadAdvance(
+    page: W.ProjectAssistantReadViewResponse,
+  ): { advanced: boolean; head: W.ProjectAssistantReadViewHead | null; data: W.ProjectAssistantGetResponse | null } {
+    const before = this.state.head
+    if (before && (page.head.event_frontier < before.event_frontier || page.head.bot_version < before.bot_version)) {
+      return { advanced: false, head: before, data: this.state.data }
+    }
+    const nextHead = nextChatHead(before, page)
+    const nextData = this.state.data
+      ? {
+          ...this.state.data,
+          bot: page.snapshot?.bot ?? this.state.data.bot,
+          conversation: page.head.conversation,
+          source: page.source,
+        }
+      : this.state.data
+    return { advanced: true, head: nextHead, data: nextData }
+  }
+
   /** Atomically apply a validated full snapshot read and clear recovery lock. */
   applySnapshot(
     page: W.ProjectAssistantReadViewResponse,
@@ -131,53 +150,29 @@ export class ChatSessionStore implements Store<ChatSessionSnapshot> {
 
   /** Monotonically advance `head` and mirror bot/conversation/source onto `data`. */
   adoptHead(page: W.ProjectAssistantReadViewResponse): boolean {
-    const before = this.state.head
-    if (before && (page.head.event_frontier < before.event_frontier || page.head.bot_version < before.bot_version)) {
-      return false
-    }
-    const nextHead = nextChatHead(before, page)
-    const nextData = this.state.data
-      ? {
-          ...this.state.data,
-          bot: page.snapshot?.bot ?? this.state.data.bot,
-          conversation: page.head.conversation,
-          source: page.source,
-        }
-      : null
-    this.commit({ ...this.state, head: nextHead, data: nextData })
+    const { advanced, head, data } = this.computeHeadAdvance(page)
+    if (!advanced) return false
+    this.commit({ ...this.state, head, data })
     return true
   }
 
-  /** Atomically apply one incremental event page after fence verification. */
+  /** Atomically apply an incremental event page, advancing head/turns/activity/cursors. */
   applyEventPage(
     page: W.ProjectAssistantReadViewResponse,
     rows: W.ProjectAssistantReadViewItem[],
     effects: ChatEventPageDelta,
   ): void {
-    const before = this.state.head
-    const advanceHead = !before ||
-      (page.head.event_frontier >= before.event_frontier && page.head.bot_version >= before.bot_version)
-    const nextHead = advanceHead ? nextChatHead(before, page) : before
-    const nextData = advanceHead && this.state.data
-      ? {
-          ...this.state.data,
-          bot: page.snapshot?.bot ?? this.state.data.bot,
-          conversation: page.head.conversation,
-          source: page.source,
-        }
-      : this.state.data
+    const { head, data } = this.computeHeadAdvance(page)
     const nextTurns = effects.turns.length
       ? effects.turns.reduce((turns, next) => placeTurn(turns, next), this.state.turns)
       : this.state.turns
-    const nextActivity = effects.activity.length
-      ? applyActivity(this.state.activity, [...effects.activity])
-      : this.state.activity
+    const nextActivity = applyActivity(this.state.activity, effects.activity)
     this.lastSeqRef.current = page.next_seq
     this.callViewFrontierRef.current = page.has_more ? page.next_seq : page.head.event_frontier
     this.commit({
       ...this.state,
-      data: nextData,
-      head: nextHead,
+      data,
+      head,
       timeline: rows,
       turns: nextTurns,
       activity: nextActivity,
@@ -202,10 +197,16 @@ export class ChatSessionStore implements Store<ChatSessionSnapshot> {
   }
 
   /**
-   * Apply a classified read failure and advance exponential backoff when retryable.
+   * Apply a classified read failure in a single atomic commit and advance
+   * exponential backoff before notifying subscribers when retryable.
    * Returns the delay (ms) to schedule if retryable, else null.
    */
   applyReadFailure(directive: ChatReadFailureDirective, errorCode?: string, errorField?: string): number | null {
+    let delay: number | null = null
+    if (directive.retry) {
+      delay = this.retryDelayRef.current
+      this.retryDelayRef.current = Math.min(delay * 2, BACKOFF.maxMs)
+    }
     const next: ChatSessionSnapshot = {
       ...this.state,
       reconnecting: directive.reconnecting,
@@ -215,9 +216,6 @@ export class ChatSessionStore implements Store<ChatSessionSnapshot> {
         : { error: "" }),
     }
     this.commit(next)
-    if (!directive.retry) return null
-    const delay = this.retryDelayRef.current
-    this.retryDelayRef.current = Math.min(delay * 2, BACKOFF.maxMs)
     return delay
   }
 
@@ -245,23 +243,14 @@ export class ChatSessionStore implements Store<ChatSessionSnapshot> {
     this.commit({ ...this.state, data: fresh })
   }
 
-  clearHeadContextUsage(): void {
+  readonly clearHeadContextUsage = (): void => {
     const before = this.state.head
     if (!before?.context_usage) return
     this.commit({ ...this.state, head: { ...before, context_usage: undefined } })
   }
 
-  prependTimeline(rows: W.ProjectAssistantReadViewItem[], nextMore?: string): void {
-    this.commit({
-      ...this.state,
-      timeline: rows,
-      ...(nextMore !== undefined ? { more: nextMore } : {}),
-    })
-  }
-
-  setMore(more: string): void {
-    if (this.state.more === more) return
-    this.commit({ ...this.state, more })
+  prependTimeline(rows: W.ProjectAssistantReadViewItem[], nextMore: string): void {
+    this.commit({ ...this.state, timeline: rows, more: nextMore })
   }
 }
 
@@ -340,12 +329,12 @@ export class ChatSendStore implements Store<ChatSendSnapshot> {
     for (const listener of this.listeners) listener()
   }
 
-  setText(text: string): void {
+  readonly setText = (text: string): void => {
     if (this.state.text === text) return
     this.commit({ text })
   }
 
-  setQuote(quote: string): void {
+  readonly setQuote = (quote: string): void => {
     if (this.state.quote === quote) return
     this.commit({ quote })
   }
@@ -355,7 +344,7 @@ export class ChatSendStore implements Store<ChatSendSnapshot> {
     this.commit({ text, quote })
   }
 
-  setBusy(busy: boolean): void {
+  readonly setBusy = (busy: boolean): void => {
     if (this.state.busy === busy) return
     this.commit({ busy })
   }
@@ -365,7 +354,8 @@ export class ChatSendStore implements Store<ChatSendSnapshot> {
     this.commit({ sending })
   }
 
-  setReceipt(receipt: W.ProjectAssistantReceipt | null): void {
+  readonly setReceipt = (receipt: W.ProjectAssistantReceipt | null): void => {
+    if (this.state.receipt === receipt) return
     this.commit({ receipt })
   }
 
@@ -444,21 +434,7 @@ export class ChatSendStore implements Store<ChatSendSnapshot> {
     this.commit({ pendingAttachments: next })
   }
 
-  readonly updateBusy = (value: boolean | ((prev: boolean) => boolean)): void => {
-    this.setBusy(typeof value === "function" ? value(this.state.busy) : value)
-  }
-
-  readonly updateReceipt = (
-    value: W.ProjectAssistantReceipt | null | ((prev: W.ProjectAssistantReceipt | null) => W.ProjectAssistantReceipt | null),
-  ): void => {
-    this.setReceipt(typeof value === "function" ? value(this.state.receipt) : value)
-  }
-
-  readonly updateQuote = (value: string | ((prev: string) => string)): void => {
-    this.setQuote(typeof value === "function" ? value(this.state.quote) : value)
-  }
-
-  repaintJournal(): void {
+  readonly repaintJournal = (): void => {
     this.commit({ journalRevision: this.state.journalRevision + 1 })
   }
 

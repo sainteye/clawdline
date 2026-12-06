@@ -67,7 +67,7 @@ export function useTurnStop({source,botKey,currentData,busy,setBusy,valid,recove
     setBusy(true)
     try{
       await mutate((d,s)=>source.stop({command:command(botKey,"stop"),fence:fence(d),turn_id:"",release_unconfirmed:true},s))
-      if(valid()){clearError();void refresh()}
+      if(valid()){clearError();void refresh(true)}
     }catch(e){if(valid())fail(e)}
     finally{if(valid())setBusy(false)}
   }

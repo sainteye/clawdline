@@ -1,5 +1,6 @@
 import "../session/jump.css"
 import type * as W from "@clawdline/contract"
+import { useStore } from "../reads/hooks"
 import type { SourceClient } from "./client"
 import { type ChatMutate } from "./chat-outcome"
 import type { ChatReader } from "./chat-reader"
@@ -143,10 +144,6 @@ export function clearHeldAttachmentStorage(
   void clearSendAttachments(saved)
 }
 
-export function clearHeldAttachments(ctx:SendContext,held:HeldOutcome) {
-  clearHeldAttachmentStorage(ctx.attachmentsFor,ctx.sendState,ctx.valid,held)
-}
-
 export function restoreSendDraft(ctx:SendContext,held:HeldOutcome) {
   const {attachments,attachmentsFor,changeText,draftKey,flush,scope,scroll,sendState,valid,view}=ctx
   const {rememberFiles,setFileError,setFiles,setFilesLost,setImages,setRecovery,setRecoveryNotice}=attachments
@@ -225,7 +222,7 @@ export function discardHeldSend(ctx:SendContext,held:HeldOutcome) {
   if(!view.heldOutcomes.discard(draftKey,id)){sendState.setDiscardFailed(id);sendState.repaintJournal();return}
   if(active){sendState.setSending(null);sendState.setUnknown(false)}
   if(admittedReceipt(held.receipt))observation.stop(held.receipt!.resource_id)
-  sendState.setDiscardFailed("");clearHeldAttachments(ctx,held)
+  sendState.setDiscardFailed("");clearHeldAttachmentStorage(ctx.attachmentsFor,sendState,ctx.valid,held)
   sendState.repaintJournal()
 }
 
@@ -371,10 +368,10 @@ function landSend(ctx:SendContext,r:SendRun,outcome:HeldOutcome|null) {
   const {recovered,originalID,id}=r
   const replacement=outcome??(originalID===id?recovered:null)??null
   if(view.heldOutcomes.settle(draftKey,id,replacement)==="active"&&replacement&&!admittedReceipt(replacement.receipt))view.heldOutcomes.setAside(draftKey)
-  if(!outcome&&(!replacement||attachmentsFor(replacement)!==attachmentsFor(holdSend(r,null))))clearHeldAttachments(ctx,holdSend(r,null))
+  if(!outcome&&(!replacement||attachmentsFor(replacement)!==attachmentsFor(holdSend(r,null))))clearHeldAttachmentStorage(attachmentsFor,ctx.sendState,ctx.valid,holdSend(r,null))
   if(outcome&&recovered&&attachmentsFor(recovered)!==attachmentsFor(outcome)){
     if(originalID!==id)view.heldOutcomes.settleAside(draftKey,originalID!)
-    clearHeldAttachments(ctx,recovered)
+    clearHeldAttachmentStorage(attachmentsFor,ctx.sendState,ctx.valid,recovered)
   }
 }
 
@@ -388,9 +385,9 @@ function clearSendRecovery(ctx:SendContext,r:SendRun) {
 function restoreUnsentDraft(ctx:SendContext,r:SendRun) {
   const {attachments,draftKey,sendState,valid,view}=ctx
   const {rememberFiles,setFiles,setImages}=attachments
-  const {quote}=sendState.get()
-  const {additional,submitted,selected,pictures}=r
+  const {additional,submitted,selected,pictures,intent}=r
   if(additional)return
+  const quote=intent.quote_message_id
   const currentDraft=view.draft(draftKey)
   if(currentDraft!==submitted)view.stage(draftKey,currentDraft?`${submitted}
 
@@ -513,8 +510,8 @@ export interface SendJournalInputs {
 
 export function useSendJournal(c:SendJournalInputs) {
   const {attachmentsFor,clearPendingAttachments,current,draftKey,enabled,messages,reads,scope,sendCtx,sendState,session,source,valid,view}=c
-  const {head,timeline}=session.get()
-  const {busy,journalRevision,pendingAttachments,receiptCheckRevision,retrying}=sendState.get()
+  const {head,timeline}=useStore(session)
+  const {busy,journalRevision,pendingAttachments,receiptCheckRevision,retrying}=useStore(sendState)
   const pendingRows=view.heldOutcomes.aside(draftKey).filter(row=>
     !isBotCallSend(row.intent.command.idempotency_key)&&sameConversation(row.intent.fence,scope))
   const pendingKey=JSON.stringify(pendingRows.map(attachmentsFor))
