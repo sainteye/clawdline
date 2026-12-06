@@ -129,7 +129,7 @@ func TestSkillInstallAdapterLifecycle(t *testing.T) {
 		}
 	}
 
-	first, err := adapter.InstallTargets(stub, time.Now())
+	first, err := adapter.InstallTargets(stub, time.Now(), false)
 	if err != nil {
 		t.Fatalf("first InstallTargets: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestSkillInstallAdapterLifecycle(t *testing.T) {
 		}
 	}
 
-	second, err := adapter.InstallTargets(stub, time.Now())
+	second, err := adapter.InstallTargets(stub, time.Now(), false)
 	if err != nil {
 		t.Fatalf("second InstallTargets: %v", err)
 	}
@@ -149,18 +149,33 @@ func TestSkillInstallAdapterLifecycle(t *testing.T) {
 		}
 	}
 
-	// Custom user-edited skill file must be skipped and untouched.
+	// Custom user-edited skill file must be skipped by default, and backed up
+	// and replaced when replace is explicitly requested.
 	customPath := skillfile.StubPath(home)
 	if err := os.WriteFile(customPath, []byte("custom user content\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	third, err := adapter.InstallTargets(stub, time.Now())
+	third, err := adapter.InstallTargets(stub, time.Now(), false)
 	if err != nil {
 		t.Fatalf("third InstallTargets: %v", err)
 	}
 	for _, tgt := range third {
-		if tgt.Assistant == "claude" && tgt.Outcome != "skipped" {
-			t.Fatalf("custom claude skill should be skipped, got %+v", tgt)
+		if tgt.Assistant == "claude" && (tgt.Outcome != "skipped" || tgt.State != string(skillfile.StateChanged)) {
+			t.Fatalf("custom claude skill should be skipped/changed, got %+v", tgt)
+		}
+	}
+	fourth, err := adapter.InstallTargets(stub, time.Now(), true)
+	if err != nil {
+		t.Fatalf("fourth InstallTargets(replace): %v", err)
+	}
+	for _, tgt := range fourth {
+		if tgt.Assistant == "claude" {
+			if tgt.Outcome != "updated" || tgt.State != string(skillfile.StateCurrent) || tgt.BackupPath == "" {
+				t.Fatalf("expected updated/current with backup, got %+v", tgt)
+			}
+			if got, err := os.ReadFile(tgt.BackupPath); err != nil || string(got) != "custom user content\n" {
+				t.Fatalf("backup = %q %v", got, err)
+			}
 		}
 	}
 }

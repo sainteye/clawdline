@@ -26,8 +26,12 @@ func skillTestServer(t *testing.T) (*Server, skillfile.Paths) {
 }
 
 func skillReply(t *testing.T, s *Server, route func(http.ResponseWriter, *http.Request), method, path string) map[string]contract.SkillTarget {
+	return skillReplyWithBody(t, s, route, method, path, "")
+}
+
+func skillReplyWithBody(t *testing.T, s *Server, route func(http.ResponseWriter, *http.Request), method, path, body string) map[string]contract.SkillTarget {
 	t.Helper()
-	rec := onboardingRequest(t, s, route, method, path, "", true)
+	rec := onboardingRequest(t, s, route, method, path, body, true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%s %s = %d %s", method, path, rec.Code, rec.Body)
 	}
@@ -100,5 +104,34 @@ func TestThePressInstallsOnlyWhatIsMissingOrOurs(t *testing.T) {
 	again := skillReply(t, s, s.skillInstallRoute, http.MethodPost, "/v1/skill/install")
 	if c := again["claude"]; c.State != "current" || c.Outcome != "skipped" {
 		t.Fatalf("a second press = %+v", c)
+	}
+
+	// Editing claude's stub after install leaves it skipped by default, while
+	// an explicit replace backs up both claude's edit and codex's other file.
+	edited := []byte("locally edited claude skill\n")
+	if err := os.WriteFile(skillfile.StubPath(p.Home), edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	skipped := skillReply(t, s, s.skillInstallRoute, http.MethodPost, "/v1/skill/install")
+	if c := skipped["claude"]; c.State != "changed" || c.Outcome != "skipped" {
+		t.Fatalf("default install over edited claude = %+v", c)
+	}
+	if c := skipped["codex"]; c.State != "other" || c.Outcome != "skipped" {
+		t.Fatalf("default install over other codex = %+v", c)
+	}
+
+	replaced := skillReplyWithBody(t, s, s.skillInstallRoute, http.MethodPost, "/v1/skill/install", `{"replace":true}`)
+	if c := replaced["claude"]; c.State != "current" || c.Outcome != "updated" || c.BackupPath == "" {
+		t.Fatalf("replace claude = %+v", c)
+	} else if got, _ := os.ReadFile(c.BackupPath); string(got) != string(edited) {
+		t.Fatalf("claude backup = %q, want %q", got, edited)
+	}
+	if c := replaced["codex"]; c.State != "current" || c.Outcome != "installed" || c.BackupPath == "" {
+		t.Fatalf("replace codex = %+v", c)
+	} else if got, _ := os.ReadFile(c.BackupPath); string(got) != string(theirs) {
+		t.Fatalf("codex backup = %q, want %q", got, theirs)
+	}
+	if rec := onboardingRequest(t, s, s.skillInstallRoute, http.MethodPost, "/v1/skill/install", `{"unknown":true}`, true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field = %d %s", rec.Code, rec.Body)
 	}
 }

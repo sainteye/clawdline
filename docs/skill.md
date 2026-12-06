@@ -84,8 +84,12 @@ be a different build from the daemon that will answer:
 The stub lives in the person's own assistant configuration, so **nothing installs it by itself**
 (DG-10): a person runs `clawdline skill install`, or presses **Install** on the console's skill
 strip. The strip reads `GET /v1/skill` with this machine's own token and is never drawn through
-Cloud; its press (`POST /v1/skill/install`) writes only a target that is missing or an older stub
-of ours, and leaves an edited or foreign file for the command to refuse or record. Two skills with one name cannot
+Cloud; its default press (`POST /v1/skill/install`) writes only a target that is missing or an older
+stub of ours, and when a target was modified locally or came from elsewhere, offers an explicit
+**Back up & update** confirmation (`POST /v1/skill/install` with `{"replace": true}`, or
+`clawdline skill install --replace` in a terminal) that saves a backup copy under `<state dir>/skill/`
+before atomically replacing the stub. Unreadable states and symlinked skill directories are always
+refused. Two skills with one name cannot
 coexist — Claude Code tells skills apart by their directory — so before that day the new stub is only
 tried inside this repository.
 

@@ -11386,6 +11386,14 @@ type SignedIn struct {
 	Token string `json:"token"`
 }
 
+// Optional body for POST /v1/skill/install. An empty body or `{}` leaves
+// `replace` false.
+type SkillInstallRequest struct {
+	// When true, back up and replace `changed` or `other` targets in addition to
+	// `missing` and `stale`. Never writes over `unreadable`.
+	Replace bool `json:"replace,omitempty"`
+}
+
 // Every target, Claude Code's first. After an install, `state` is read again,
 // so it says what is there now.
 type SkillReply struct {
@@ -11414,6 +11422,10 @@ type SkillTarget struct {
 	// Which assistant reads this file: Claude Code reads ~/.claude/skills, Codex reads
 	// ~/.agents/skills.
 	Assistant string `json:"assistant"`
+
+	// POST only: when an existing or modified file was backed up before being
+	// replaced, where the backup was written.
+	BackupPath string `json:"backup_path,omitempty"`
 
 	// POST only: what the install did here. `skipped` is a target that was current, or
 	// not ours to replace; `failed` is a write that did not complete.

@@ -10955,7 +10955,7 @@
   "next.skillBannerStale": "A newer Clawdline skill is ready for your assistants.",
   "next.skillInstall": "Install",
   "next.skillInstallFailed": "The skill was not installed. Run clawdline skill install in a terminal to see why.",
-  "next.skillInstallPartial": "Some skill files belong to someone else, so they were left unchanged. Run clawdline skill install in a terminal to see why.",
+  "next.skillInstallPartial": "Some skill files could not be updated automatically. Run clawdline skill install in a terminal to see why.",
   "next.skillInstalled": "Installed. Assistant sessions started from now on know Clawdline.",
   "next.skillInstalling": "Installing…",
   "next.skillListClose": "Close",
@@ -15791,5 +15791,11 @@
   "worktree.taskTemporary": "Task-owned temporary",
   "worktree.unknown": "unknown",
   "worktree.unlanded": "Unlanded work",
-  "worktree.untracked": "Untracked"
+  "worktree.untracked": "Untracked",
+  "skillBanner.replaceAction": "Back up & update",
+  "skillBanner.replacing": "Backing up and updating…",
+  "skillBanner.installedBackedUp": "Backed up the previous file and updated. Assistant sessions started from now on use the latest Clawdline skill.",
+  "skillBanner.replaceChanged": "{assistants}'s Clawdline skill was modified locally, so it has not been updated yet.",
+  "skillBanner.replaceOther": "{assistants} already has a skill file that Clawdline did not install, so it was left unchanged.",
+  "skillBanner.replaceMixed": "{assistants} have existing or locally modified skill files, so they have not been updated yet."
 }

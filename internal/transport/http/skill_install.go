@@ -1,6 +1,9 @@
 package http
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -53,9 +56,23 @@ func (s *Server) skillInstallRoute(w http.ResponseWriter, r *http.Request) {
 		writeRawRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
 		return
 	}
+	var req contract.SkillInstallRequest
+	if r.Body != nil {
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeRefusal(w, http.StatusBadRequest, "bad_request", "The body must be empty or a JSON object with an optional boolean replace field.")
+			return
+		} else if err == nil {
+			if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+				writeRefusal(w, http.StatusBadRequest, "bad_request", "The body must be empty or one JSON object.")
+				return
+			}
+		}
+	}
 	s.skillMu.Lock()
 	defer s.skillMu.Unlock()
-	targets, err := s.skillInstaller.InstallTargets(skills.Stub(), time.Now())
+	targets, err := s.skillInstaller.InstallTargets(skills.Stub(), time.Now(), req.Replace)
 	if err != nil {
 		writeRawRefusal(w, http.StatusInternalServerError, "skill_unreadable", err.Error())
 		return

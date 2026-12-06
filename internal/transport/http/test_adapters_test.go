@@ -207,7 +207,7 @@ func (a *testSkillInstallAdapter) ReadTargets(stub []byte) ([]contract.SkillTarg
 	return out, nil
 }
 
-func (a *testSkillInstallAdapter) InstallTargets(stub []byte, now time.Time) ([]contract.SkillTarget, error) {
+func (a *testSkillInstallAdapter) InstallTargets(stub []byte, now time.Time, replace bool) ([]contract.SkillTarget, error) {
 	targets, err := a.targets()
 	if err != nil {
 		return nil, err
@@ -216,11 +216,25 @@ func (a *testSkillInstallAdapter) InstallTargets(stub []byte, now time.Time) ([]
 	for _, p := range targets {
 		before := testReadSkillTarget(p, stub)
 		outcome := "skipped"
-		if before.State == string(skillfile.StateMissing) || before.State == string(skillfile.StateStale) {
-			done, err := skillfile.Install(p, stub, now)
+		backupPath := ""
+		shouldInstall := before.State == string(skillfile.StateMissing) || before.State == string(skillfile.StateStale)
+		if replace && (before.State == string(skillfile.StateChanged) || before.State == string(skillfile.StateOther)) {
+			shouldInstall = true
+		}
+		if shouldInstall {
+			var (
+				done skillfile.Installation
+				err  error
+			)
+			if replace {
+				done, err = skillfile.InstallReplace(p, stub, now)
+			} else {
+				done, err = skillfile.Install(p, stub, now)
+			}
 			switch {
 			case err == nil:
 				outcome = string(done.Outcome)
+				backupPath = done.BackupPath
 			case errors.Is(err, skillfile.ErrChanged):
 				outcome = "skipped"
 			default:
@@ -229,6 +243,7 @@ func (a *testSkillInstallAdapter) InstallTargets(stub []byte, now time.Time) ([]
 		}
 		after := testReadSkillTarget(p, stub)
 		after.Outcome = outcome
+		after.BackupPath = backupPath
 		out = append(out, after)
 	}
 	return out, nil

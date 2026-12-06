@@ -13698,6 +13698,18 @@ export interface SignedIn {
 }
 
 /**
+ * Optional body for POST /v1/skill/install. An empty body or `{}` leaves `replace`
+ * false.
+ */
+export interface SkillInstallRequest {
+  /**
+   * When true, back up and replace `changed` or `other` targets in addition to
+   * `missing` and `stale`. Never writes over `unreadable`.
+   */
+  replace?: boolean
+}
+
+/**
  * Every target, Claude Code's first. After an install, `state` is read again, so it
  * says what is there now.
  */
@@ -13729,6 +13741,12 @@ export interface SkillTarget {
    * reads ~/.agents/skills.
    */
   assistant: string
+
+  /**
+   * POST only: when an existing or modified file was backed up before being
+   * replaced, where the backup was written.
+   */
+  backup_path?: string
 
   /**
    * POST only: what the install did here. `skipped` is a target that was current,

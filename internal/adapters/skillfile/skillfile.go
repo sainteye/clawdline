@@ -155,6 +155,7 @@ type Installation struct {
 	Outcome    Outcome
 	Path       string
 	RecordPath string
+	BackupPath string
 	Previous   Previous
 }
 
@@ -207,7 +208,21 @@ type found struct {
 }
 
 // Install writes stub to the skill's path, recording what was there first.
+// When an install record exists and the file on disk has been modified or
+// replaced, Install refuses with ErrChanged; call InstallReplace to back up
+// that file before replacing it.
 func Install(p Paths, stub []byte, now time.Time) (Installation, error) {
+	return install(p, stub, now, false)
+}
+
+// InstallReplace behaves like Install, and when an install record exists whose
+// stub was edited or replaced on disk, it backs up a modified regular file
+// under the state directory before atomically replacing the stub.
+func InstallReplace(p Paths, stub []byte, now time.Time) (Installation, error) {
+	return install(p, stub, now, true)
+}
+
+func install(p Paths, stub []byte, now time.Time, replace bool) (Installation, error) {
 	out := Installation{Path: p.stub(), RecordPath: p.record()}
 	if err := p.checkState(); err != nil {
 		return out, err
@@ -224,6 +239,12 @@ func Install(p Paths, stub []byte, now time.Time) (Installation, error) {
 		out.Outcome = AlreadyCurrent
 		if rec, ok, err := readRecord(p.record()); err == nil && ok {
 			out.Previous = rec.Previous
+			if rec.InstalledSHA256 != want {
+				rec.InstalledSHA256, rec.InstalledAt = want, now.UTC().Format(time.RFC3339)
+				if err := writeRecord(p, rec); err != nil {
+					return out, err
+				}
+			}
 		}
 		return out, nil
 	}
@@ -232,13 +253,37 @@ func Install(p Paths, stub []byte, now time.Time) (Installation, error) {
 		return out, err
 	}
 	if recorded {
+		if cur.kind == KindAbsent {
+			if _, err := skillDirReady(p.skillDir(), true); err != nil {
+				return out, err
+			}
+			rec.InstalledSHA256, rec.InstalledAt = want, now.UTC().Format(time.RFC3339)
+			if err := writeRecord(p, rec); err != nil {
+				return out, err
+			}
+			if err := replaceWithFile(p.stub(), stub, 0o644); err != nil {
+				return out, err
+			}
+			out.Outcome, out.Previous = Installed, rec.Previous
+			return out, nil
+		}
 		// An earlier stub of ours is replaced by this one, and what was there
 		// before the first install stays recorded. Anything else at the path
-		// is somebody's since then, and is theirs to move.
+		// is somebody's since then, and is refused unless replace is set.
 		if cur.kind != KindFile || cur.sum != rec.InstalledSHA256 {
-			return out, fmt.Errorf("%w (found %s at %s, and %s records a different stub); nothing was written. "+
-				"Move that file aside, or run `clawdline skill uninstall` once it is the recorded stub again",
-				ErrChanged, describe(cur), p.stub(), p.record())
+			if !replace {
+				return out, fmt.Errorf("%w (found %s at %s, and %s records a different stub); nothing was written. "+
+					"Run `clawdline skill install --replace` to back up the current file and update it, "+
+					"or move %s aside and run `clawdline skill install` again",
+					ErrChanged, describe(cur), p.stub(), p.record(), p.stub())
+			}
+			if cur.kind == KindFile {
+				backupPath, err := writeReplacedBackup(p.recordDir(), cur.data, now)
+				if err != nil {
+					return out, err
+				}
+				out.BackupPath = backupPath
+			}
 		}
 		rec.InstalledSHA256, rec.InstalledAt = want, now.UTC().Format(time.RFC3339)
 		if err := writeRecord(p, rec); err != nil {
@@ -265,6 +310,7 @@ func Install(p Paths, stub []byte, now time.Time) (Installation, error) {
 		if err := replaceWithFile(p.backup(), cur.data, 0o600); err != nil {
 			return out, err
 		}
+		out.BackupPath = p.backup()
 	}
 	rec = Record{Schema: recordSchema, Path: p.stub(), InstalledAt: now.UTC().Format(time.RFC3339),
 		InstalledSHA256: want, Previous: prev}
@@ -389,12 +435,12 @@ func Status(p Paths, stub []byte) (State, error) {
 		return "", err
 	}
 	switch {
+	case cur.kind == KindAbsent:
+		return StateMissing, nil
 	case recorded && cur.kind == KindFile && cur.sum == rec.InstalledSHA256:
 		return StateStale, nil
 	case recorded:
 		return StateChanged, nil
-	case cur.kind == KindAbsent:
-		return StateMissing, nil
 	}
 	return StateOther, nil
 }
@@ -524,6 +570,47 @@ func readLimited(path string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s is larger than %d bytes", path, limit)
 	}
 	return data, nil
+}
+
+// writeReplacedBackup saves a locally modified SKILL.md under dir before
+// InstallReplace overwrites it, never overwriting an existing backup file.
+func writeReplacedBackup(dir string, data []byte, now time.Time) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	stamp := now.UTC().Format("20060102-150405")
+	preferred := filepath.Join(dir, "replaced-"+stamp+"-SKILL.md")
+	f, err := os.OpenFile(preferred, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		f, err = os.CreateTemp(dir, "replaced-"+stamp+"-*-SKILL.md")
+		if err == nil {
+			if chmodErr := f.Chmod(0o600); chmodErr != nil {
+				name := f.Name()
+				_ = f.Close()
+				_ = os.Remove(name)
+				return "", chmodErr
+			}
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return "", err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return "", err
+	}
+	return name, nil
 }
 
 // replaceWithFile writes data beside path and renames it over path, which

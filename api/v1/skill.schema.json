@@ -2,8 +2,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "skill.schema.json",
   "title": "Whether this machine's assistants have the clawdline skill",
-  "description": "GET /v1/skill reads, and POST /v1/skill/install installs, the stub `clawdline skill install` writes: one per assistant, under ~/.claude/skills and ~/.agents/skills. Both are this machine's own token only (403 `forbidden` otherwise), because the files are the person's own assistant configuration (design-guidelines DG-10): the console offers the install, and only a press makes it. The install writes only a target whose state is `missing` or `stale`; a `changed` or `other` file is somebody's, and is left for `clawdline skill install` to refuse or record by hand.",
+  "description": "GET /v1/skill reads, and POST /v1/skill/install installs, the stub `clawdline skill install` writes: one per assistant, under ~/.claude/skills and ~/.agents/skills. Both are this machine's own token only (403 `forbidden` otherwise), because the files are the person's own assistant configuration (design-guidelines DG-10): the console offers the install, and only a press makes it. By default the install writes only a target whose state is `missing` or `stale`; when the person explicitly confirms replacing a `changed` or `other` file (`replace: true`), the daemon backs up the existing file under its state directory before updating the stub.",
   "$defs": {
+    "SkillInstallRequest": {
+      "description": "Optional body for POST /v1/skill/install. An empty body or `{}` leaves `replace` false.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replace": {
+          "description": "When true, back up and replace `changed` or `other` targets in addition to `missing` and `stale`. Never writes over `unreadable`.",
+          "type": "boolean"
+        }
+      }
+    },
     "SkillReply": {
       "description": "Every target, Claude Code's first. After an install, `state` is read again, so it says what is there now.",
       "type": "object",
@@ -40,6 +51,10 @@
           "description": "POST only: what the install did here. `skipped` is a target that was current, or not ours to replace; `failed` is a write that did not complete.",
           "type": "string",
           "enum": ["installed", "updated", "already_current", "skipped", "failed"]
+        },
+        "backup_path": {
+          "description": "POST only: when an existing or modified file was backed up before being replaced, where the backup was written.",
+          "type": "string"
         }
       }
     }

@@ -10955,7 +10955,7 @@
   "next.skillBannerStale": "助手的 Clawdline skill 有新版本。",
   "next.skillInstall": "安裝",
   "next.skillInstallFailed": "skill 沒有安裝成功。可以在終端機執行 clawdline skill install 查看原因。",
-  "next.skillInstallPartial": "有些 skill 檔案不是 Clawdline 的，所以沒有改動。可以在終端機執行 clawdline skill install 查看原因。",
+  "next.skillInstallPartial": "有些 skill 檔案無法自動更新。可以在終端機執行 clawdline skill install 查看原因。",
   "next.skillInstalled": "已安裝。之後開啟的助手 Session 都會認識 Clawdline。",
   "next.skillInstalling": "正在安裝…",
   "next.skillListClose": "關閉",
@@ -15791,5 +15791,11 @@
   "worktree.taskTemporary": "任務擁有的暫存工作樹",
   "worktree.unknown": "未知",
   "worktree.unlanded": "尚未落地的工作",
-  "worktree.untracked": "未追蹤"
+  "worktree.untracked": "未追蹤",
+  "skillBanner.replaceAction": "備份並更新",
+  "skillBanner.replacing": "正在備份並更新…",
+  "skillBanner.installedBackedUp": "已備份原有檔案並更新完成。之後開啟的助手 Session 都會使用最新版 Clawdline skill。",
+  "skillBanner.replaceChanged": "{assistants} 的 Clawdline skill 曾在本機修改過，因此尚未自動更新。",
+  "skillBanner.replaceOther": "{assistants} 目前的 skill 檔案不是由 Clawdline 安裝的，因此尚未自動更新。",
+  "skillBanner.replaceMixed": "{assistants} 的 skill 檔案已有本機內容或曾修改過，因此尚未自動更新。"
 }

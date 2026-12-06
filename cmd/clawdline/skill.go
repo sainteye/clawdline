@@ -162,7 +162,7 @@ func guideTopic(language string) string {
 }
 
 func skillCommand(args []string) {
-	if len(args) != 1 {
+	if len(args) < 1 || len(args) > 2 {
 		skillUsage()
 	}
 	home, err := os.UserHomeDir()
@@ -172,8 +172,18 @@ func skillCommand(args []string) {
 	paths := skillfile.Paths{Home: home, StateDir: config.Dir(), Foreign: foreignDirs()}
 	switch args[0] {
 	case "install":
-		os.Exit(installSkill(os.Stdout, os.Stderr, paths, time.Now()))
+		replace := false
+		if len(args) == 2 {
+			if args[1] != "--replace" {
+				skillUsage()
+			}
+			replace = true
+		}
+		os.Exit(installSkill(os.Stdout, os.Stderr, paths, time.Now(), replace))
 	case "uninstall":
+		if len(args) != 1 {
+			skillUsage()
+		}
 		os.Exit(uninstallSkill(os.Stdout, os.Stderr, paths))
 	default:
 		skillUsage()
@@ -181,9 +191,10 @@ func skillCommand(args []string) {
 }
 
 func skillUsage() {
-	fmt.Fprintln(os.Stderr, cliCopy("entry", "skill_usage_clawdline_skill_install_uninstall", "usage: clawdline skill <install|uninstall>"))
+	fmt.Fprintln(os.Stderr, cliCopy("entry", "skill_usage_clawdline_skill_install_uninstall", "usage: clawdline skill <install [--replace]|uninstall>"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "skill_install_dual_claude", "  install     write this build's stub to ~/.claude/skills/clawdline/SKILL.md (Claude Code) and"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "skill_install_codex_target", "              ~/.agents/skills/clawdline/SKILL.md (Codex), recording what was at each"))
+	fmt.Fprintln(os.Stderr, cliCopy("entry", "skill_install_replace_flag", "              pass --replace to back up a locally modified skill file and update it"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "skill_uninstall_both", "  uninstall   put back what install recorded, at both"))
 	os.Exit(2)
 }
@@ -191,10 +202,18 @@ func skillUsage() {
 // installSkill installs the stub at every target, Claude Code's first. Each
 // target has its own record, so one that is refused leaves the other as it
 // went; the exit is 1 when any was refused.
-func installSkill(stdout, stderr io.Writer, paths skillfile.Paths, now time.Time) int {
+func installSkill(stdout, stderr io.Writer, paths skillfile.Paths, now time.Time, replace bool) int {
 	code := 0
 	for _, target := range skillfile.Targets(paths) {
-		done, err := skillfile.Install(target, skills.Stub(), now)
+		var (
+			done skillfile.Installation
+			err  error
+		)
+		if replace {
+			done, err = skillfile.InstallReplace(target, skills.Stub(), now)
+		} else {
+			done, err = skillfile.Install(target, skills.Stub(), now)
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, cliCopy("entry", "skill_install_error", "clawdline skill install:"), err)
 			code = 1
@@ -206,6 +225,9 @@ func installSkill(stdout, stderr io.Writer, paths skillfile.Paths, now time.Time
 			continue
 		case skillfile.Updated:
 			fmt.Fprintf(stdout, cliCopy("entry", "skill_updated_s_to_this_build_s", "Updated %s to this build's stub.\n"), done.Path)
+			if done.BackupPath != "" {
+				fmt.Fprintf(stdout, cliCopy("entry", "skill_replaced_backup_saved_at_s", "Backed up the modified file to %s.\n"), done.BackupPath)
+			}
 		default:
 			fmt.Fprintf(stdout, cliCopy("entry", "skill_installed_this_build_s_stub_at", "Installed this build's stub at %s.\n"), done.Path)
 		}
