@@ -170,11 +170,6 @@ func TestPeerRequestPublishesPictureInItsThreadAndReferencesItInTheReply(t *test
 			t.Fatalf("peer turn followed a symlink: %v", err)
 		}
 	})
-	if _, err := worker.q.Tools.(askingTools).MessageBot(ctx, pa.BotMessageRequest{
-		TargetBotID: requester.Key.BotID, Text: "Send an unsolicited message.", IdempotencyKey: "cross-chat",
-	}); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("peer turn sent to a Bot: %v", err)
-	}
 	worker.reply <- app.PromptResult{FinalText: "See result.png, output ID " + out.ID + ", in the request thread."}
 	follow := fixtureReceive(t, f.p.sessions)
 	inbound := fixtureReceive(t, f.p.sent)

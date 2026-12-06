@@ -386,3 +386,14 @@
 | `worktree_lifecycle_failed` | `internal/transport/http/projects.go` |
 | `worktree_remove_failed` | `internal/transport/http/projects.go` |
 | `write_failed` | `internal/transport/http/snippets.go`, `internal/transport/http/squad.go` |
+
+## Bot 傳訊（message_bot）
+
+同機器的 Bot 請求與對應回覆回合，都可以聯絡 list_bots 列出的對象。原有專案、機器、身分及交換配對規則繼續適用。依回傳的 code 與 field 處置。
+
+| 代碼 | 欄位 | 處置 |
+| --- | --- | --- |
+| pa_scope_denied | bot_request_tools | 跨機器 Bot 請求回合無法啟動本機 Bot 交換。把結果寫進原請求的最終回覆。 |
+| pa_scope_denied | routine_delegation_direct | 省略 create_routine 與 pause_routines，或等使用者在直接對話中明確指示。轉送的請求不帶使用者授權。 |
+| pa_capacity_full | bot_hops | 轉送鏈已到上限。回覆目前的結果，或請使用者開啟新的直接回合。 |
+| pa_capacity_full | bot_outstanding、bot_sender_outstanding | 等目前的交換完成後再送。 |

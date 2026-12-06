@@ -408,9 +408,9 @@ Bot. An ineligible recipient is refused on `to_bot` and the caller is directed t
 Bot from the card's Project. The note can name a commit to review, a related card or the work
 being handed over.
 
-A Bot answering another Bot's request cannot call `message_bot`
-(`CheckCollaborationRequest`, `collaboration.go`). It can dispatch child work within its own
-Project using the existing work policy. Card tools apply their own authority checks.
+A Bot answering a same-machine Bot request can call `message_bot` within the
+existing collaboration and hop limits. Forwarded requests carry no user authority.
+Child work and card tools apply their own Project and authority checks.
 A verified same-Project request worker can report completed checklist steps for its visible
 Bot when both Bots are in the card's chain.
 

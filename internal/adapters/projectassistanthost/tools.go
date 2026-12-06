@@ -961,7 +961,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if tools.listBots == nil {
 		hide("list_bots")
 	}
-	if tools.messageBot == nil || pa.IsPeerRequest(turn.Origin) {
+	if tools.messageBot == nil || turn.Origin == pa.NetworkRequestOrigin {
 		hide("message_bot")
 	}
 	if !s.c.DispatchAllowed && !s.c.ProjectDispatchAllowed && !s.c.ProjectDispatchAskable || turn.Origin == pa.NetworkRequestOrigin {

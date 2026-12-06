@@ -209,7 +209,7 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		return staysQueued(pa.SteerFallbackPermissionPending)
 	case active.State != pa.TurnRunning:
 		return staysQueued(pa.SteerFallbackTurnEnded)
-	case t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID):
+	case t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID || t.Hops > active.Hops):
 		return staysQueued(pa.SteerFallbackScope)
 	case active.RoutineRunID != "" || active.Origin == pa.CompactOrigin:
 		return staysQueued(pa.SteerFallbackScope)

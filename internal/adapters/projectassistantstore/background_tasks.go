@@ -208,6 +208,38 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 		task.Fence.ConversationID != parent.Conversation.ID {
 		return pa.BotKey{}, failure(pa.ScopeDenied, "background_parent")
 	}
+	worker, err := startBackgroundWorker(ctx, tx, parent, task, existingWorker, now)
+	if err != nil || worker.BotID == "" {
+		return worker, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='active', worker=?, started_at=coalesce(started_at,?)
+		WHERE machine=? AND bot=? AND task=?`, worker.BotID, now, key.MachineID, key.BotID, task.ID); err != nil {
+		return pa.BotKey{}, err
+	}
+	if err = noteBackgroundOwner(ctx, tx, key); err != nil {
+		return pa.BotKey{}, err
+	}
+	return worker, s.commitRoster(ctx, tx, key.MachineID)
+}
+
+func startBackgroundWorker(ctx context.Context, tx *sql.Tx, parent aggregate, task pa.BackgroundTask, existing string, now time.Time) (pa.BotKey, error) {
+	key := parent.Bot.Key
+	if existing != "" {
+		worker := pa.BotKey{MachineID: key.MachineID, BotID: existing}
+		a, err := load(ctx, tx, worker)
+		if err != nil {
+			return pa.BotKey{}, err
+		}
+		project := task.Fence.Project
+		if task.Discovery != nil {
+			project = task.Discovery.Project
+		}
+		if existing != backgroundWorkerID(task.ID) || a.BackgroundOwner == nil || *a.BackgroundOwner != key ||
+			a.Conversation.ID != task.ID || a.Bot.Project != project {
+			return pa.BotKey{}, failure(pa.ScopeDenied, "background_worker")
+		}
+		return worker, nil
+	}
 	var exchange *pa.Exchange
 	if task.ExchangeID != "" && task.OriginTurnID == "" {
 		x, err := exchangeRead(ctx, tx, key.MachineID, task.ExchangeID)
@@ -215,7 +247,7 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 			return pa.BotKey{}, err
 		}
 		if x.Target != (pa.ExchangeEndpoint{Key: key, ConversationID: task.Fence.ConversationID}) ||
-			x.DestinationProject() != task.Fence.Project || existingWorker == "" && x.Outcome != pa.ExchangeQueued || x.ID != task.ID ||
+			x.DestinationProject() != task.Fence.Project || x.Outcome != pa.ExchangeQueued || x.ID != task.ID ||
 			x.RequestWorkerID != backgroundWorkerID(task.ID) {
 			return pa.BotKey{}, failure(pa.ScopeDenied, "background_exchange")
 		}
@@ -238,25 +270,37 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 			exchange = &x
 		}
 	}
-	var worker pa.BotKey
-	if existingWorker == "" {
-		worker, err = createBackgroundWorker(ctx, tx, parent, task, now, exchange)
-	} else if exchange == nil || existingWorker != exchange.RequestWorkerID {
-		err = failure(pa.ScopeDenied, "background_exchange")
-	} else {
-		worker = exchange.Recipient().Key
-	}
+	return createBackgroundWorker(ctx, tx, parent, task, now, exchange)
+}
+
+// queueBackgroundReply reopens the existing task when a reply arrives after
+// the worker released its slot. The accepted exchange already owns the
+// durable reply. The scheduler must grant a slot before that reply can run.
+func queueBackgroundReply(ctx context.Context, tx *sql.Tx, a aggregate) error {
+	owner := *a.BackgroundOwner
+	result, err := tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='waiting', ended_at=NULL
+		WHERE machine=? AND bot=? AND task=? AND worker=? AND state IN ('succeeded','failed','cancelled')`,
+		owner.MachineID, owner.BotID, a.Conversation.ID, a.Bot.Key.BotID)
 	if err != nil {
-		return pa.BotKey{}, err
+		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='active', worker=?, started_at=coalesce(started_at,?)
-		WHERE machine=? AND bot=? AND task=?`, worker.BotID, now, key.MachineID, key.BotID, task.ID); err != nil {
-		return pa.BotKey{}, err
+	count, err := result.RowsAffected()
+	if err != nil || count == 0 {
+		return err
 	}
-	if err = noteBackgroundOwner(ctx, tx, key); err != nil {
-		return pa.BotKey{}, err
+	return noteBackgroundOwner(ctx, tx, owner)
+}
+
+// BackgroundSlotWaiting reports that the scheduler has not yet admitted this
+// private conversation. Ordinary Bots have no background task record.
+func (s *Store) BackgroundSlotWaiting(ctx context.Context, key pa.BotKey) (bool, error) {
+	if !strings.HasPrefix(key.BotID, "thread-") {
+		return false, nil
 	}
-	return worker, s.commitRoster(ctx, tx, key.MachineID)
+	var waiting bool
+	err := s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_assistant_background_tasks
+		WHERE machine=? AND worker=? AND worker<>'' AND state='waiting')`, key.MachineID, key.BotID).Scan(&waiting)
+	return waiting, err
 }
 
 func createBackgroundWorker(ctx context.Context, tx *sql.Tx, parent aggregate, task pa.BackgroundTask, now time.Time, exchange *pa.Exchange) (pa.BotKey, error) {
@@ -416,7 +460,7 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 	if m.Turn.PeerWorkID == id {
 		return projectPeerBackgroundResult(ctx, tx, owner, *m.Turn, m.Messages, a.Bot.UpdatedAt)
 	}
-	if state != pa.TurnSucceeded || m.Turn.Origin == pa.BotRequestOrigin {
+	if state != pa.TurnSucceeded || m.Turn.Origin == pa.BotRequestOrigin || m.Turn.Origin == pa.BotReplyOrigin {
 		return nil
 	}
 	for i := len(a.Messages) - 1; i >= 0; i-- {

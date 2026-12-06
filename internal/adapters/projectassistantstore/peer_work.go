@@ -307,6 +307,11 @@ func queueExchangeResult(ctx context.Context, tx *sql.Tx, x *pa.Exchange, at tim
 	if err = exchangeApply(ctx, tx, &b, m); err != nil {
 		return err
 	}
+	if x.ReplyTurnID != "" && b.BackgroundOwner != nil {
+		if err = queueBackgroundReply(ctx, tx, b); err != nil {
+			return err
+		}
+	}
 	if x.MainConversation {
 		effect := pa.EffectDelivered
 		switch x.Outcome {

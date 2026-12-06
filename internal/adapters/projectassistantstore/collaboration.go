@@ -36,11 +36,17 @@ func readExchanges(ctx context.Context, tx *sql.Tx, key pa.BotKey) ([]pa.Exchang
 	return out, rows.Err()
 }
 
+// Group each outstanding exchange by the visible Bot that owns the sender.
+const outstandingExchanges = `FROM project_assistant_exchanges x
+	LEFT JOIN project_assistant_background_tasks t ON t.machine=x.machine AND t.worker=x.source AND t.worker<>''
+	WHERE x.machine=? AND x.outstanding=1`
+const exchangeSender = `coalesce(t.bot,x.source)`
+
 // CollaborationUsage reads the logical outstanding counts, independent of
 // process cleanup slots and historical exchange rows.
 func (s *Store) CollaborationUsage(ctx context.Context, machine string) (int64, int64, error) {
 	var total, largest int64
-	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(n),0),coalesce(max(n),0) FROM (SELECT count(*) n FROM project_assistant_exchanges WHERE machine=? AND outstanding=1 GROUP BY source)`, machine).Scan(&total, &largest)
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(n),0),coalesce(max(n),0) FROM (SELECT count(*) n `+outstandingExchanges+` GROUP BY `+exchangeSender+`)`, machine).Scan(&total, &largest)
 	return total, largest, err
 }
 
@@ -334,7 +340,7 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 		return x, failure(pa.ScopeDenied, "exchange_project")
 	}
 	var total, sender int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(CASE WHEN source=? THEN 1 ELSE 0 END),0) FROM project_assistant_exchanges WHERE machine=? AND outstanding=1`, x.Source.Key.BotID, x.Project.MachineID).Scan(&total, &sender); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(CASE WHEN `+exchangeSender+`=? THEN 1 ELSE 0 END),0) `+outstandingExchanges, source.Key.BotID, x.Project.MachineID).Scan(&total, &sender); err != nil {
 		return x, err
 	}
 	if total >= pa.MaxCollaborationOutstanding {
@@ -370,7 +376,7 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 		x.RequestWorkerID = backgroundWorkerID(x.ID)
 		notice := exchangeNotice(b, x, x.ID+"-request", x.Request, "", q.At)
 		task := pa.BackgroundTask{ID: x.ID, Fence: aggregateFence(b), ExchangeID: x.ID,
-			OriginMessageID: notice.ID, Title: x.Title, SenderName: a.Bot.Name, Brief: x.Request, CreatedAt: q.At}
+			OriginMessageID: notice.ID, Title: x.Title, SenderName: source.Name, Brief: x.Request, CreatedAt: q.At}
 		if err = queueBackgroundTask(ctx, tx, task); err != nil {
 			return x, err
 		}
@@ -526,14 +532,7 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 	}
 	x.Revision++
 	if t.Origin == pa.BotReplyOrigin {
-		if x.Source.Key != a.Bot.Key || x.ReplyTurnID != t.ID || x.Delivery != "queued" {
-			return x, failure(pa.ScopeDenied, "reply_delivery")
-		}
-		x.Delivery = "delivered"
-		if t.State != pa.TurnSucceeded {
-			x.Delivery = "dropped"
-		}
-		if err = exchangeApply(ctx, tx, &a, m); err != nil {
+		if err = finishSourceExchangeReply(ctx, tx, a, m, &x); err != nil {
 			return x, err
 		}
 	} else {
@@ -630,6 +629,24 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 		return x, err
 	}
 	return x, s.commitRoster(ctx, tx, x.Project.MachineID)
+}
+
+func finishSourceExchangeReply(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation, x *pa.Exchange) error {
+	if x.Source.Key != a.Bot.Key || x.ReplyTurnID != m.Turn.ID || x.Delivery != "queued" {
+		return failure(pa.ScopeDenied, "reply_delivery")
+	}
+	x.Delivery = "delivered"
+	if m.Turn.State != pa.TurnSucceeded {
+		x.Delivery = "dropped"
+	}
+	previous := a.backgroundTurnState()
+	if err := exchangeApply(ctx, tx, &a, m); err != nil {
+		return err
+	}
+	if a.BackgroundOwner != nil {
+		return projectBackgroundTurn(ctx, tx, a, m, previous)
+	}
+	return nil
 }
 
 // Cancel queued peer work before deleting its recipient. Active workers must

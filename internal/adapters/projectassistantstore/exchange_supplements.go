@@ -70,11 +70,15 @@ func (s *Store) AppendExchange(ctx context.Context, q app.ExchangeAdmission) (ap
 	if err != nil {
 		return result, err
 	}
+	contact, err := contactSource(ctx, tx, source)
+	if err != nil {
+		return result, err
+	}
 	if target.Bot.Project != prior.DestinationProject() || target.Conversation.ID != prior.Target.ConversationID ||
-		target.BackgroundOwner != nil || !pa.MayContactBot(source.Bot, target.Bot, t) {
+		target.BackgroundOwner != nil || !pa.MayContactBot(contact, target.Bot, t) {
 		return result, failure(pa.ScopeDenied, "exchange_supplement_scope")
 	}
-	input := pa.ExchangeSupplementInput{TurnID: x.RequestTurnID, Requester: source.Bot.Name, Text: x.Request, At: q.At}
+	input := pa.ExchangeSupplementInput{TurnID: x.RequestTurnID, Requester: contact.Name, Text: x.Request, At: q.At, Hops: t.Hops + 1}
 	if prior.RequestWorkerID == "" {
 		result.Turn, result.Message, err = appendSupplementInput(ctx, tx, &target, prior, input)
 	} else if prior.Recipient().Key != recipient {
@@ -136,7 +140,7 @@ func appendSupplementInput(ctx context.Context, tx *sql.Tx, a *aggregate, x pa.E
 		return pa.Turn{}, pa.Message{}, failure(pa.CapacityFull, "exchange_supplement_queue")
 	}
 	t := pa.Turn{ID: input.TurnID, Fence: exchangeFence(*a), MessageID: input.TurnID + "-input", State: pa.TurnQueued,
-		Origin: pa.BotRequestOrigin, ExchangeID: x.ID, MainPeerRequest: x.MainConversation, ExchangeSupplement: true, Hops: x.Hops, IdempotencyKey: input.TurnID}
+		Origin: pa.BotRequestOrigin, ExchangeID: x.ID, MainPeerRequest: x.MainConversation, ExchangeSupplement: true, Hops: max(x.Hops, input.Hops), IdempotencyKey: input.TurnID}
 	m := pa.Message{ID: t.MessageID, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, Text: input.Text, At: input.At,
 		Notice: &pa.NoticeRef{Key: pa.NoticeExchangeSupplement, Requester: input.Requester}}
 	write := exchangeMutation(*a, t.ID, input.At, &t, []pa.Message{m})

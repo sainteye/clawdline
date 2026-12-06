@@ -193,7 +193,7 @@ type BotMessageRequest struct {
 }
 
 func CheckCollaborationRequest(q BotMessageRequest, origin TurnOrigin, hops int) error {
-	if IsPeerRequest(origin) {
+	if origin == NetworkRequestOrigin {
 		return fail(ScopeDenied, "bot_request_tools")
 	}
 	if hops < 0 || hops >= MaxCollaborationHops {

@@ -542,7 +542,7 @@ func (r *Engine) nextQueuedTurnLocked(a *runtimeActor) (turn *pa.Turn, changed b
 		return nil, false
 	}
 	pending, err := r.o.Repository.PendingTurns(context.Background(), a.key)
-	if err != nil || len(pending) == 0 {
+	if err != nil || len(pending) == 0 || !r.backgroundSlotReady(a.lifetime, a.key) {
 		return nil, false
 	}
 	blocked := false
