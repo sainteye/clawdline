@@ -46,7 +46,8 @@ import {
   type ProjectedSession,
   type SessionDestination,
 } from "./cloud/all-machine-sessions.js"
-import { notificationAddress } from "./push/navigation.js"
+import { bindServiceWorkerNavigation } from "./push/navigation.js"
+import { isBotFragment } from "./project-assistants/bot-destination.ts"
 import { hasDocumentIntent, hasDocumentPageIntent, readPublishedDocument } from "./legacy/documents-bridge.js"
 import { bindVideoPreview } from "./session/video-preview.js"
 import { videoLocatorFromHash } from "./session/video-preview-links.js"
@@ -63,7 +64,7 @@ import type { Attention } from "./cloud/admin/health/attention.js"
 import type { MachineOffline } from "./session/machine-offline.js"
 import { CopilotDockView } from "./realtime/CopilotDockView.js"
 import { publish } from "./bus/bus.ts"
-import { BEFORE_PAGE_CHANGE, COPILOT_OPEN, COPILOT_SESSION_BOARDS, COPILOT_TITLE, GO_PAGE, OPEN_CONFIRM, OPEN_INFO } from "./bus/channels.ts"
+import { BEFORE_PAGE_CHANGE, COPILOT_OPEN, COPILOT_SESSION_BOARDS, COPILOT_TITLE, GO_PAGE, NOTIFICATION_NAVIGATE, OPEN_CONFIRM, OPEN_INFO } from "./bus/channels.ts"
 import { useChannel } from "./bus/use-channel.ts"
 import {
   ActionConfirm,
@@ -195,17 +196,7 @@ export default function App({
 
   const [page, setPage] = useState<Page>(() => initialShellPage(location.pathname, hasDocumentPageIntent(location.hash)))
   useLayoutEffect(() => bindVideoPreview(document, readPublishedDocument), [])
-  useEffect(() => {
-    const worker = navigator.serviceWorker
-    if (!worker) return
-    const follow = (event: MessageEvent) => {
-      if (event.data?.type !== "navigate") return
-      const address = notificationAddress(event.data.url, location.href)
-      if (address) location.assign(address)
-    }
-    worker.addEventListener("message", follow)
-    return () => worker.removeEventListener("message", follow)
-  }, [])
+  useEffect(() => bindServiceWorkerNavigation(navigator.serviceWorker, (hash) => publish(NOTIFICATION_NAVIGATE, hash)), [])
 
   const [menu, setMenu] = useState(false)
   const [statusFilter, setStatusFilter] = useState<SessionStateFilter>("all")
@@ -303,6 +294,7 @@ export default function App({
   const openAskedRef = useRef<() => Asked>(() => "none")
   useEffect(() => {
     const routeTo = () => {
+      if (isBotFragment(location.hash)) return
       const documentLink = hasDocumentPageIntent(location.hash)
       const hasDestination = !!destinationFromFragment(location.hash)
       const target = resolveHashRoute(location.hash, { documentLink, hasFleetList: !!fleetList, hasDestination, knowsHere })
@@ -536,7 +528,7 @@ export default function App({
         const ordered = L.orderedRows()
         const top = ordered[0]
         if (top) {
-          if (isPhoneViewport() || asked !== "none" || pinnedPaneRef.current) setSelected(top.id)
+          if (isPhoneViewport() || asked !== "none" || pinnedPaneRef.current || assistants.openedRef.current || isBotFragment(location.hash)) setSelected(top.id)
           else {
             const initial = pickInitialDesktopSession(ordered)
             if (initial) openSession(initial, true)

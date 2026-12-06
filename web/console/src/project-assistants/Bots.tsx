@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { ConnectionLightState } from "../connection-state"
 import type { RosterFailure, RosterScreenEvidence, SourceClient } from "./client"
-import { authorized, command, errorCode, rosterReadCode, botFromFragment } from "./client"
-import { pushTarget } from "./decision-focus"
+import { authorized, command, errorCode, rosterReadCode } from "./client"
+import { useBotDestination } from "./useBotDestination"
 import {useProjectCatalog,type ProjectCatalogCache} from "./project-catalog"
 import { markConversationRead, canMarkConversationRead, hasUnreadNews } from "./conversation-read"
 import { rosterIcon } from "./roster-icons"
@@ -191,9 +191,8 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
   const narrow=useNarrow()
   const [rosterHover,setRosterHover]=useState<string|null>(null)
   const [groupRoute,setGroupRoute]=useState<string|null>(null)
-  const [destination,setDestination]=useState(()=>openBot?{bot:openBot.bot_id,conversation:"",machine:openBot.machine_id}:botFromFragment(location.hash))
-  // The decision a push link names, for the chat it opens; the chat consumes it.
-  const [decisionTarget,setDecisionTarget]=useState<{bot:string;id:string;message:string}|null>(null)
+  const selectedRef=useRef(selected);selectedRef.current=selected
+  const selectBotRef=useRef<(item:W.ProjectAssistantBotSummary)=>void>(()=>{})
   const [livePending,setLivePending]=useState<Record<string,boolean>>({})
   // Existing browser preferences still guide the voice shortcut.
   const leadPreferenceKey=JSON.stringify(["clawdline.defaultLead",accountKey??"local",readerID??""])
@@ -206,6 +205,8 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
   const current=useCallback(()=>sourceRef.current,[])
   const authorization=sources.map(s=>JSON.stringify([s.machineID,s.authorizationRevision])).join("|")
   const {allItems,cachedSources}=visibleRoster(sources,cachedRoster,pages),known=useKnownBots(allItems,cachedRoster,sources,!!query.trim())
+  const botNav=useBotDestination({openBot,allItems,cachedSources,pages,authorization,selected,onSelect:item=>selectBotRef.current(item),
+    setQuery,setMachine,setCreating,setBotsSettings,setRosterPrompt,setGroupOpen,setGroupRoute})
   const {projectNames,projectIcons,wakeCatalog}=useProjectCatalog(sources,current,authorization,connection,rosterRetry,catalogCache,allItems)
   const namespace=accountKey??authorization
   const view=useMemo(()=>{if(viewState)return viewState;try{return createViewState(window.localStorage)}catch{return createViewState()}},[viewState,namespace])
@@ -316,11 +317,11 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     return()=>control.abort()
   },[authorization,query,current,searchProjectNames,load,rosterRetry,onRosterRefused])
   useEffect(()=>{
-    setSelected(null)
+    if(botNav.reconcileAuthorization(selectedRef.current,current()))setSelected(null)
     setPages(old=>Object.fromEntries(Object.entries(old).filter(([id,page])=>
       current().some(source=>source.machineID===id&&source.authorizationRevision===page.revision))))
     setMachine(was=>current().some(source=>source.machineID===was)?was:"")
-  },[authorization,current])
+  },[authorization,current,botNav.reconcileAuthorization])
   // effect-exception(stream): Follows each snapshot roster on events with its own cadence through followSnapshotRoster.
   useEffect(()=>{
     if(selected)return
@@ -374,10 +375,11 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     else history.pushState(state,"")
   }
   const chatOpened=useRef<{ id: string; at: number } | null>(null),charter=useCharterView({sources,current,authorization,projectNames,personalNames:personalWorkspaceNames(allItems),appearances:charterAppearances(allItems),w,language,narrow,manageHistory,historyID,writeHistory,selected,groupOpen,
-    setSettings:setBotsSettings,clear:{setSelected,setDestination,setGroupRoute,selectRef,lastSelected}})
+    setSettings:setBotsSettings,clear:{setSelected,setDestination:botNav.clearDestination,setGroupRoute,selectRef,lastSelected}})
   const select=(item:W.ProjectAssistantBotSummary,fromGroup=false)=>{
     if(cachedSources.has(item.bot.key.machine_id))return
     const id=botIdentity(item.bot.key)
+    botNav.noteSelected(sourceRef.current,item.bot.key)
     if (selected !== id) chatOpened.current={id,at:performance.now()}
     lastSelected.current=id
     setSelected(id);selectRef.current?.(item.bot.key)
@@ -388,6 +390,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
       writeHistory(id,group,previous?.paView===historyID.current&&!!(previous.paBot||previous.paGroup&&!fromGroup))
     }
   }
+  selectBotRef.current=select
   const removeFromList=(key:W.ProjectAssistantBotKey)=>{
     const id=botIdentity(key)
     if(selected===id)back()
@@ -407,7 +410,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     setRosterNotice(null)
     const row=allItems.find(item=>botIdentity(item.bot.key)===botIdentity(key))
     if(row)select(row)
-    else setDestination({bot:key.bot_id,machine:key.machine_id,conversation:""})
+    else botNav.queueDestination({bot:key.bot_id,machine:key.machine_id,conversation:"",decision:"",message:""})
   }
   const updateBot=(bot:W.ProjectAssistantBot)=>setPages(old=>Object.fromEntries(Object.entries(old).map(([id,p])=>[id,{...p,items:p.items.map(i=>botIdentity(i.bot.key)===botIdentity(bot.key)?{...i,bot}:i)}])))
   const withBot=<T,>(item:W.ProjectAssistantBotSummary,action:(source:SourceClient,signal:AbortSignal)=>Promise<T>,signal?:AbortSignal)=>{
@@ -470,8 +473,8 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     ]
   }
   const groupOpened=(key:W.ProjectAssistantBotKey)=>{
-    lastSelected.current=null
-    setGroupOpen(true);setDestination(null);setSelected(null);selectRef.current?.(null)
+    lastSelected.current=null;botNav.noteSelected(sourceRef.current,null)
+    setGroupOpen(true);botNav.clearDestination();setSelected(null);selectRef.current?.(null)
     if(manageHistory){
       const id=botIdentity(key),previous=history.state
       setGroupRoute(id)
@@ -498,24 +501,10 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     setCallTarget({key:botIdentity(target.bot.key),request:voiceShortcut})
   },[voiceShortcut,rosterLoading,selected,selectedItem,availableLead,narrow,namespace,allItems])
   const back=()=>{
-    setDestination(null)
+    botNav.clearDestination()
     if(manageHistory&&history.state?.paView===historyID.current&&history.state?.paBot){history.back();return}
-    setSelected(null);selectRef.current?.(null)
+    botNav.noteSelected(sourceRef.current,null);setSelected(null);selectRef.current?.(null)
   }
-  useEffect(()=>{
-    const follow=()=>setDestination(botFromFragment(location.hash))
-    window.addEventListener("hashchange",follow)
-    return()=>window.removeEventListener("hashchange",follow)
-  },[])
-  useEffect(()=>{
-    if(!destination)return
-    const matches=allItems.filter(i=>!cachedSources.has(i.bot.key.machine_id)&&i.bot.key.bot_id===destination.bot&&(!destination.machine||i.bot.key.machine_id===destination.machine))
-    // An ambiguous source never falls through to whichever machine is active.
-    if(matches.length!==1)return
-    if(botIdentity(matches[0].bot.key)!==selected)select(matches[0])
-    setDecisionTarget(destination.conversation?pushTarget(location.hash,botIdentity(matches[0].bot.key)):null)
-    setDestination(null)
-  },[destination,pages,authorization,selected])
   useEffect(()=>{
     const opener=returnFocus??(document.activeElement instanceof HTMLElement?document.activeElement:null)
     const scrollX=window.scrollX,scrollY=window.scrollY
@@ -525,9 +514,9 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
       if(state?.paView!==historyID.current){closeRef.current();return}
       const id=state.paBot??null
       chatOpened.current=null
-      setSelected(id);setGroupRoute(state.paGroup??null)
-      const key=Object.values(pagesRef.current).flatMap(page=>page.items).find(row=>botIdentity(row.bot.key)===id)?.bot.key??null
-      selectRef.current?.(key)
+      const row=Object.values(pagesRef.current).flatMap(page=>page.items).find(item=>botIdentity(item.bot.key)===id)
+      botNav.noteSelected(sourceRef.current,row?.bot.key??null)
+      setSelected(id);setGroupRoute(state.paGroup??null);selectRef.current?.(row?.bot.key??null)
     }
     if(manageHistory)window.addEventListener("popstate",pop)
     return()=>{window.removeEventListener("popstate",pop);requestAnimationFrame(()=>{if(opener?.isConnected)opener.focus({preventScroll:true});window.scrollTo(scrollX,scrollY)})}
@@ -559,7 +548,7 @@ export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connecti
     {rosterPrompt&&<RosterActionDialog prompt={rosterPrompt} w={w} onClose={()=>setRosterPrompt(null)} apply={applyPrompt}/>}
     <BotRoster charters={charter.charters} selectedCharter={charter.selectedKey} onOpenCharter={summary=>charter.openCharter(summary.project)} onCreateCharter={charter.createFrom} charterWriters={new Set(statuses.filter(canWrite).map(status=>status.machine_id))} onSettings={sources.length?()=>setBotsSettings(true):undefined} botActions={botActions} saveRoster={updateSidebar} newSection={item=>setRosterPrompt({item,action:"section"})} key={namespace} view={botsView} onView={changeView} tower={narrow?tower:undefined} rosterScope={namespace} sources={sources} groupsItems={allItems} items={items} machines={sources.map(s=>s.machineID)} selected={selected} onOpenGroup={groupOpened} onGroupOpenChange={groupOpenChanged} groupRoute={manageHistory?groupRoute:undefined} onGroupBack={groupBack} query={query} typed={typed} onQuery={setQuery} machine={machine} onMachine={setMachine} onSelect={select} onClose={onClose} onCreate={statuses.some(canWrite)?()=>setCreating(true):undefined} w={w} language={language} loading={rosterLoading} cachedSources={cachedSources} unavailable={rosterUnavailable} onUnavailable={reportUnavailable} onRetry={sources.length?refreshRoster:undefined} onRefresh={refreshRoster} machineNames={machineNames} projectIcons={withPersonalBotsMark(projectIcons,sources.map(s=>s.machineID))} hidden={hiddenItems.length?<HiddenBots items={hiddenItems} onUnhide={item=>void unhide(item).catch(()=>{})} w={w}/>:undefined} onMore={!rosterLoading&&Object.values(pages).some(p=>p.query===query&&!!p.cursor)?()=>void load(true):undefined} projectNames={projectNames}
       messageResults={<RosterMessageSearch sources={sources} query={query} items={known} machineNames={machineNames} w={w} language={language} onOpen={select}/>}/>
-    <main className="pa-main" {...(towerSheet?swipe:{})}>{towerSheet&&<div className="pa-sheet-grip" aria-hidden="true"/>}{charter.page??(selectedItem&&selectedSource?<FallbackSourceScope source={selectedSource}><Chat key={JSON.stringify([namespace,selected,selectedSource.authorizationRevision])} summary={selectedItem} pushed={livePending[selectedSource.machineID]===false&&!pages[selectedSource.machineID]?.error} openedAt={chatOpened.current?.id===selected?chatOpened.current.at:undefined} projectNameOf={b=>projectNames.get(JSON.stringify([b.key.machine_id,b.project.project_id]))} projectIconOf={b=>botProjectIcon(projectIcons,b)} voiceShortcut={callTarget?.key===selected?callTarget?.request:undefined} roster={allItems.map(item=>item.bot)} editProfileRequest={profileRequest?.id===selected?profileRequest?.count:undefined} projectName={selectedItem.bot.project.kind==="personal"?w.personalWorkspace:projectNames.get(JSON.stringify([selectedItem.bot.key.machine_id,selectedItem.bot.project.project_id]))} projectIcon={botProjectIcon(projectIcons,selectedItem.bot)} machineName={sources.length>1?machineNames.get(selectedItem.bot.key.machine_id)||w.thisMachine:undefined} source={selectedSource} current={current} accountKey={namespace} readerID={readerID} view={view} w={w} language={language} showBack={groupOpen||botsView==="tower"} backLabel={groupOpen?w.backToGroup:botsView==="tower"?w.towerBack:undefined} onBack={back} onOpenWork={onOpenWork} onRead={()=>void refreshAfterRead(selectedSource)} onDeleted={()=>removeFromList(selectedItem.bot.key)} focusDecision={decisionTarget?.bot===selected?decisionTarget.id:undefined} onDecisionFocused={()=>setDecisionTarget(null)} focusMessage={decisionTarget?.bot===selected?decisionTarget.message:undefined} onMessageFocused={()=>setDecisionTarget(null)} onNewSession={()=>setRosterPrompt({item:selectedItem,action:"new-session"})} newSessionCount={newSessionCount} onBotChanged={updateBot} onOpenBot={key=>{const item=allItems.find(i=>i.bot.key.machine_id===key.machine_id&&i.bot.key.bot_id===key.bot_id);if(!item)return;select(item);window.setTimeout(()=>document.querySelector(".pa-decision[data-state=\"pending\"]")?.scrollIntoView({block:"center"}),400)}}/></FallbackSourceScope>:!narrow&&tower?tower:<p className="pa-select-prompt">{w.selectBot}</p>)}</main>
+    <main className="pa-main" {...(towerSheet?swipe:{})}>{towerSheet&&<div className="pa-sheet-grip" aria-hidden="true"/>}{charter.page??(selectedItem&&selectedSource?<FallbackSourceScope source={selectedSource}><Chat key={JSON.stringify([namespace,selected,selectedSource.authorizationRevision])} summary={selectedItem} pushed={livePending[selectedSource.machineID]===false&&!pages[selectedSource.machineID]?.error} openedAt={chatOpened.current?.id===selected?chatOpened.current.at:undefined} projectNameOf={b=>projectNames.get(JSON.stringify([b.key.machine_id,b.project.project_id]))} projectIconOf={b=>botProjectIcon(projectIcons,b)} voiceShortcut={callTarget?.key===selected?callTarget?.request:undefined} roster={allItems.map(item=>item.bot)} editProfileRequest={profileRequest?.id===selected?profileRequest?.count:undefined} projectName={selectedItem.bot.project.kind==="personal"?w.personalWorkspace:projectNames.get(JSON.stringify([selectedItem.bot.key.machine_id,selectedItem.bot.project.project_id]))} projectIcon={botProjectIcon(projectIcons,selectedItem.bot)} machineName={sources.length>1?machineNames.get(selectedItem.bot.key.machine_id)||w.thisMachine:undefined} source={selectedSource} current={current} accountKey={namespace} readerID={readerID} view={view} w={w} language={language} showBack={groupOpen||botsView==="tower"} backLabel={groupOpen?w.backToGroup:botsView==="tower"?w.towerBack:undefined} onBack={back} onOpenWork={onOpenWork} onRead={()=>void refreshAfterRead(selectedSource)} onDeleted={()=>removeFromList(selectedItem.bot.key)} focusDecision={botNav.decisionTarget?.bot===selected?botNav.decisionTarget.id:undefined} onDecisionFocused={botNav.clearDecisionTarget} focusMessage={botNav.decisionTarget?.bot===selected?botNav.decisionTarget.message:undefined} onMessageFocused={botNav.clearDecisionTarget} onNewSession={()=>setRosterPrompt({item:selectedItem,action:"new-session"})} newSessionCount={newSessionCount} onBotChanged={updateBot} onOpenBot={key=>{const item=allItems.find(i=>i.bot.key.machine_id===key.machine_id&&i.bot.key.bot_id===key.bot_id);if(!item)return;select(item);window.setTimeout(()=>document.querySelector(".pa-decision[data-state=\"pending\"]")?.scrollIntoView({block:"center"}),400)}}/></FallbackSourceScope>:!narrow&&tower?tower:<p className="pa-select-prompt">{w.selectBot}</p>)}</main>
     {botsSettings&&<BotsSettingsModal projects={sharedSettingsProjects(projectNames,w.personalWorkspace)} machines={sources.map(s=>({source:s,name:machineNames.get(s.machineID)||(sources.length>1?s.machineID:w.thisMachine)}))} initialMachine={settingsMachine(sources.map(s=>s.machineID),allItems.map(i=>i.bot.key.machine_id),machine||selectedItem?.bot.key.machine_id)} onClose={()=>setBotsSettings(false)} charter={charter.settings}/>}
     {creating&&<BotCreate sources={sources} machineNames={machineNames} current={current} w={w} onClose={()=>setCreating(false)} onCreated={created}/>}
   </div>

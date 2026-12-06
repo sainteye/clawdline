@@ -2,10 +2,10 @@
 # existed when the guard was written (2026-11-25): path, name, statements,
 # branches, tab-separated. A listed function may not grow; this list only
 # shrinks. See tools/check-web-code-shape.mjs.
-web/console/src/App.tsx	App	418	114
+web/console/src/App.tsx	App	409	112
 web/console/src/Sessions.tsx	SessionsPage	115	55
 web/console/src/bar/Bar.tsx	Bar	261	71
-web/console/src/cloud/CloudGate.tsx	CloudGate	650	139
+web/console/src/cloud/CloudGate.tsx	CloudGate	647	139
 web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	334	114
 web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
@@ -42,7 +42,7 @@ web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34
 web/console/src/pages/ops.tsx	OpsReader	125	24
 web/console/src/pages/playbook.tsx	PlaybookPage	380	110
-web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	167	34
+web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	163	33
 web/console/src/pages/projects.tsx	ProjectsPageView	326	64
 web/console/src/pages/projects/ProjectFiles.tsx	ProjectFiles	128	24
 web/console/src/pages/projects/ProjectFolderPicker.tsx	ProjectFolderPicker	142	39
@@ -61,7 +61,7 @@ web/console/src/pages/work/WorkV2.tsx	WorkV2Page	300	67
 web/console/src/project-assistants/BotCreate.tsx	BotCreate	112	31
 web/console/src/project-assistants/BotRoster.tsx	BotRoster	188	85
 web/console/src/project-assistants/BotSettings.tsx	BotSettingsForm	122	59
-web/console/src/project-assistants/Bots.tsx	Bots	386	117
+web/console/src/project-assistants/Bots.tsx	Bots	380	113
 web/console/src/project-assistants/Chat.tsx	Chat	382	97
 web/console/src/project-assistants/GroupRoom.tsx	GroupRoom	280	76
 web/console/src/project-assistants/ImageViewer.tsx	useImageZoom	170	45

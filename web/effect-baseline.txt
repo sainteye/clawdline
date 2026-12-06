@@ -142,7 +142,7 @@ web/console/src/project-assistants/BotSidePanel.tsx	3	0	0
 web/console/src/project-assistants/BotTemplate.tsx	1	0	1
 web/console/src/project-assistants/BotToolsSettings.tsx	1	0	0
 web/console/src/project-assistants/BotVoicePanel.tsx	2	0	0
-web/console/src/project-assistants/Bots.tsx	18	0	3
+web/console/src/project-assistants/Bots.tsx	16	0	3
 web/console/src/project-assistants/BotsSettingsModal.tsx	7	0	0
 web/console/src/project-assistants/CharterAsk.tsx	1	0	0
 web/console/src/project-assistants/CharterPage.tsx	8	0	3
@@ -192,6 +192,7 @@ web/console/src/project-assistants/ThreadBrief.tsx	1	0	0
 web/console/src/project-assistants/ThreadProgress.tsx	1	0	0
 web/console/src/project-assistants/Trace.tsx	2	0	2
 web/console/src/project-assistants/UnsentRetry.tsx	1	0	0
+web/console/src/project-assistants/WorkPanel.tsx	2	0	0
 web/console/src/project-assistants/WorkResultCard.tsx	2	0	1
 web/console/src/project-assistants/WorkingIndicator.tsx	1	0	0
 web/console/src/project-assistants/WorkingTransition.tsx	2	0	0
@@ -214,6 +215,7 @@ web/console/src/project-assistants/message-focus.ts	1	0	0
 web/console/src/project-assistants/roster-feedback.ts	2	0	0
 web/console/src/project-assistants/tower/BotTower.tsx	9	0	1
 web/console/src/project-assistants/tower/TowerAllowCard.tsx	1	0	1
+web/console/src/project-assistants/useBotDestination.ts	2	0	0
 web/console/src/project-assistants/useCharterView.tsx	3	0	1
 web/console/src/project-assistants/useChatDecisionFocus.ts	3	0	0
 web/console/src/project-assistants/useDevServerObservation.ts	2	0	1

@@ -25,6 +25,7 @@ import (
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 type botBrowserDecoderRouter struct{ calls int }
@@ -138,6 +139,38 @@ func TestBotPushKeepsTheAgentSwitchAndLedger(t *testing.T) {
 	if _, err := f.s.broker.MachineNotifyBot(t.Context(), "Bot notice", "Synthetic site", f.key.BotID, "current"); err == nil || !strings.Contains(err.Error(), "turned off") {
 		t.Fatalf("disabled = %v", err)
 	}
+}
+
+func TestBotPushDestinationUsesBotSourceIdentity(t *testing.T) {
+	f := newPAServerFixture(t, false)
+	localID := "bot-local-0123456789abcdef0123456789abcdef"
+	if _, err := f.s.settingsFile().Set(map[string]any{botLocalMachineKey: localID}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a machine that enabled local Bots first and later linked a Cloud line.
+	f.s.executionMachineID = ""
+	cloudLines.Store(f.s.cfg.Dir, stubCloudLine{machineID: "cloud-machine-other"})
+	t.Cleanup(func() { cloudLines.Delete(f.s.cfg.Dir) })
+
+	ctx := adapterpush.WithBotMessage(adapterpush.WithBotDestination(t.Context(), "bot-one", "conv-one"), "msg-one")
+	got := f.s.pushDestinationURL(ctx, "")
+	u, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := url.ParseQuery(u.EscapedFragment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Get("machine") != localID || q.Get("bot") != "bot-one" || q.Get("conversation") != "conv-one" || q.Get("message") != "msg-one" {
+		t.Fatalf("pushDestinationURL = %q, want machine=%q", got, localID)
+	}
+}
+
+type stubCloudLine struct{ machineID string }
+
+func (l stubCloudLine) Status() cloudtransport.Status {
+	return cloudtransport.Status{MachineID: l.machineID}
 }
 
 func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {

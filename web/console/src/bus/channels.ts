@@ -54,6 +54,8 @@ export const TERMINAL_ROUTE = channel("clawdline:terminal-route")
 export const OPEN_SURVEY = channel("clawdline:open-survey", { target: "window" })
 /** Open one Bot's chat by its stable key; the Bots host answers. */
 export const OPEN_BOT = channel<OpenBotRequest>("clawdline:open-bot", { target: "window" })
+/** A push notification tap named an address on this console (even if already at that hash). */
+export const NOTIFICATION_NAVIGATE = channel<string>("clawdline:notification-navigate", { target: "window" })
 /** Open the code graph of a Project or Session. */
 export const CODEGRAPH_OPEN = channel<CodeGraphTarget>("clawdline:codegraph-open", { target: "window" })
 /** The code graph setting was saved; the detail is whether it is on. */

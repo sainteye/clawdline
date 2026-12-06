@@ -61,23 +61,36 @@ self.addEventListener("notificationclick", function (event) {
         if (typeof notification.close === "function") notification.close();
     } catch (e) {}
 
+    var targetPath = "/";
+    try { targetPath = new URL(url, self.location.origin).pathname; } catch (e) {}
+
     event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true })
         .then(function (list) {
+            var chosen = null;
             for (var i = 0; i < list.length; i++) {
                 var client = list[i];
                 if (!("focus" in client)) continue;
-                if (client.postMessage) {
-                    client.postMessage({ type: "navigate", url: url });
+                try {
+                    var clientUrl = new URL(client.url, self.location.origin);
+                    if (clientUrl.origin !== self.location.origin || clientUrl.pathname !== targetPath) continue;
+                } catch (e) { continue; }
+                if (!chosen) chosen = client;
+                if (client.focused) {
+                    chosen = client;
+                    break;
                 }
-                return Promise.resolve(client.focus())
-                    .catch(function () {})
-                    .then(function () {
-                        if (!client.postMessage && client.navigate) {
-                            return client.navigate(url).catch(function () {});
-                        }
-                    });
             }
-            return clients.openWindow(url);
+            if (!chosen) return clients.openWindow(url);
+            if (chosen.postMessage) {
+                chosen.postMessage({ type: "navigate", url: url });
+            }
+            return Promise.resolve(chosen.focus())
+                .catch(function () {})
+                .then(function () {
+                    if (!chosen.postMessage && chosen.navigate) {
+                        return chosen.navigate(url).catch(function () {});
+                    }
+                });
         })
         .catch(function () { return clients.openWindow(url); }));
 });

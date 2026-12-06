@@ -305,7 +305,7 @@ func (s *Server) PushSend(ctx context.Context, title, body, sessionID, tag, icon
 
 func (s *Server) pushDestinationURL(ctx context.Context, sessionID string) string {
 	if bot, conversation := adapterpush.BotDestinationFromContext(ctx); bot != "" && conversation != "" {
-		url := adapterpush.BotDestinationURL(bot, conversation, s.executionMachine())
+		url := adapterpush.BotDestinationURL(bot, conversation, s.botPushMachine())
 		if decision := adapterpush.BotDecisionFromContext(ctx); decision != "" {
 			url += "&decision=" + neturl.QueryEscape(decision)
 		}
@@ -315,6 +315,16 @@ func (s *Server) pushDestinationURL(ctx context.Context, sessionID string) strin
 		return url
 	}
 	return s.pushSessionURL(ctx, sessionID)
+}
+
+// botPushMachine names the machine ID the console's Bots roster reports for
+// this daemon: the Bot source identity (local or persisted Cloud identity),
+// falling back to the live execution machine only when no Bot identity exists.
+func (s *Server) botPushMachine() string {
+	if identity, err := s.projectAssistantIdentity(); err == nil && identity.MachineID != "" {
+		return identity.MachineID
+	}
+	return s.executionMachine()
 }
 
 // cloudPushLine is the half of a Cloud link that forwards pushes. It is its

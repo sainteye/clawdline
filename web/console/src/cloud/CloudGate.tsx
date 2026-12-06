@@ -14,7 +14,9 @@ import { flushSync } from "react-dom"
 import type { SessionRow } from "@clawdline/contract"
 import App from "../App.js"
 import { sessionAddressChanged } from "../overlays/events.js"
-import { CLOSE_EXECUTION_CHANGED, COPILOT_FLEET, COPILOT_MACHINES, COPILOT_OPEN, READ_EXECUTION_CHANGED } from "../bus/channels.ts"
+import { publish } from "../bus/bus.ts"
+import { CLOSE_EXECUTION_CHANGED, COPILOT_FLEET, COPILOT_MACHINES, COPILOT_OPEN, NOTIFICATION_NAVIGATE, READ_EXECUTION_CHANGED } from "../bus/channels.ts"
+import { bindNotificationNavigation } from "../push/navigation.js"
 import { useChannel } from "../bus/use-channel.ts"
 import type { ConnectionLight } from "../connection-state.js"
 import * as L from "../legacy/bridge.js"
@@ -137,17 +139,17 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   const startedObserved = useCallback((id: string) => {
     setConfirmedStart((current) => current?.row.id === id ? null : current)
   }, [])
-  useEffect(() => {
-    const followNotification = () => {
+  useEffect(() => bindNotificationNavigation(
+    navigator.serviceWorker,
+    (hash) => publish(NOTIFICATION_NAVIGATE, hash),
+    () => {
       const destination = destinationFromFragment(location.hash)
       if (!destination) return
       executionRecovery.current.reset()
       setFleetScope(true)
       setFleetTarget(destination)
-    }
-    window.addEventListener("hashchange", followNotification)
-    return () => window.removeEventListener("hashchange", followNotification)
-  }, [])
+    },
+  ), [])
 
   const [fleetDetailProblem, setFleetDetailProblem] = useState<({ key: string; retryable?: boolean } & FleetDetailProblem) | null>(null)
   const fleetDetailRetry = useRef({ key: "", failures: 0 })

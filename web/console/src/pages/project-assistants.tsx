@@ -22,6 +22,7 @@ import { toast } from "../overlays/toast.js"
 import { openOnThisPage } from "../realtime/copilot-open.js"
 import { words } from "../project-assistants/words.js"
 import { errorCode, botFromFragment } from "../project-assistants/client.js"
+import { bindBotNoticeListener, restoreAddressAfterBotsClose } from "../project-assistants/bot-destination.ts"
 import {createCompletionTracker,startBotCompletionSound} from "../project-assistants/completion-sound.js"
 import { followLiveRoster } from "../project-assistants/live-roster.js"
 import { openableBot, publishBotDirectory, type BotDirectoryState, type OpenBotRequest } from "../project-assistants/open-bot.js"
@@ -225,8 +226,9 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
     const steps = assistantHistoryBackSteps(history.state,ownedHistory.current)
     if (steps) { history.go(-steps); return }
     openedRef.current = false; setOpened(false);setVoiceShortcut(0)
+    noticeOpened.current = ""
     const saved = origin.current
-    if (saved && location.hash !== saved.hash) history.replaceState(saved.state,"",saved.href)
+    restoreAddressAfterBotsClose(saved)
     requestAnimationFrame(() => {
       for (const [node,top,left] of saved?.scrolls ?? []) if (node.isConnected) {node.scrollTop=top;node.scrollLeft=left}
       if (saved) window.scrollTo(saved.x,saved.y)
@@ -281,18 +283,14 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   },[language])
   // A notice may arrive before source metadata, or focus an already open app.
   const noticeOpened=useRef("")
-  useEffect(()=>{
-    const follow=()=>{
-      const call=location.hash==="#call-bot"
-      if(call ? !hasReadableSource : !botFromFragment(location.hash))return
-      if(noticeOpened.current===location.hash)return
-      noticeOpened.current=location.hash
-      if(call&&(browserBotVoiceAvailable()||botCallAudioAvailable()))setVoiceShortcut(count=>count+1)
-      if(!openedRef.current)open()
-    }
-    follow();window.addEventListener("hashchange",follow)
-    return()=>window.removeEventListener("hashchange",follow)
-  },[hasReadableSource])
+  useEffect(()=>bindBotNoticeListener((hash,force)=>{
+    const call=hash==="#call-bot"
+    if(call ? !hasReadableSource : !botFromFragment(hash))return
+    if(!force&&noticeOpened.current===hash)return
+    noticeOpened.current=hash
+    if(call&&(browserBotVoiceAvailable()||botCallAudioAvailable()))setVoiceShortcut(count=>count+1)
+    if(!openedRef.current)open()
+  },true),[hasReadableSource])
   useEffect(()=>{
     const call=(event:KeyboardEvent)=>{
       if(!hasReadableSource||event.defaultPrevented||event.repeat||event.isComposing||!event.altKey||!event.shiftKey||event.ctrlKey||event.metaKey||event.code!=="KeyV"||!(browserBotVoiceAvailable()||botCallAudioAvailable()))return
