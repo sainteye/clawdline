@@ -32,19 +32,7 @@ func (l *Link) retireContent(old, next domaincloud.ContentKeyState) error {
 		return err
 	}
 	// Closing peers retires SCTP's accepted-but-not-delivered bytes too.
-	l.directMu.Lock()
-	peers := make([]*directPeer, 0, len(l.directPeers))
-	for viewer, peer := range l.directPeers {
-		if peer != nil {
-			peer.mu.Lock()
-			peer.closed = true
-			peer.open = false
-			peer.mu.Unlock()
-			peers = append(peers, peer)
-		}
-		delete(l.directPeers, viewer)
-	}
-	l.directMu.Unlock()
+	peers := l.direct.retireAll()
 	// Do not return cutover success while the direct stack still owns old
 	// queued data. No terminal lock is held; callbacks see already-closed peers.
 	var closeErr error

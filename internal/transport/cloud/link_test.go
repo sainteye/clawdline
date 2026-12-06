@@ -135,9 +135,7 @@ func TestCloudReadBurstEvidence(t *testing.T) {
 	releaseReads()
 	waitFor(t, "all twelve finite reads to answer", func() bool { return len(fake.Published()) == 12 })
 	waitFor(t, "all read slots to release", func() bool {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		return l.reading == 0
+		return l.readLane.activeCount() == 0
 	})
 	mu.Lock()
 	defer mu.Unlock()
@@ -171,11 +169,8 @@ func TestCloudReadQueueOverrideCanOnlyLowerItsBound(t *testing.T) {
 			l.opts.ReadQueueDepth = tc.override
 			l.opts.RefusalQueueDepth = tc.override
 			serve(t, l)
-			waitFor(t, "the read queue to be built", func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.readQueue != nil })
-			l.mu.Lock()
-			got := cap(l.readQueue)
-			refusalDepth := cap(l.laneRefusals)
-			l.mu.Unlock()
+			waitFor(t, "the read queue to be built", func() bool { return l.readLane.queueConfigured() })
+			got, refusalDepth := l.readLane.queueCapacities()
 			if got != tc.want {
 				t.Fatalf("read queue depth=%d, want %d", got, tc.want)
 			}
@@ -369,7 +364,12 @@ func TestCloudReadFailuresReleaseWorkerSlots(t *testing.T) {
 			for i := 0; i < 12; i++ {
 				deliver(t, l, uint64(i+1), placesRead(fmt.Sprintf("failure-%d", i)))
 			}
-			waitFor(t, "all failed reads to finish and release", func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.answered == 12 && l.reading == 0 })
+			waitFor(t, "all failed reads to finish and release", func() bool {
+				l.mu.Lock()
+				answered := l.answered
+				l.mu.Unlock()
+				return answered == 12 && l.readLane.activeCount() == 0
+			})
 			mu.Lock()
 			failing = false
 			mu.Unlock()

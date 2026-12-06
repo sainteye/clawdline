@@ -212,9 +212,7 @@ func (l *Link) sendCarrierAtEpoch(viewer, channel string, class domaincloud.Clas
 		// machine never published there.
 		return ErrNoDirectCarrier
 	}
-	l.directMu.Lock()
-	peer := l.directPeers[viewer]
-	l.directMu.Unlock()
+	peer := l.direct.peer(viewer)
 	if peer == nil || l.relay == nil {
 		return ErrNoDirectCarrier
 	}
@@ -284,15 +282,7 @@ func (l *Link) mirrorStatusRow(channel string, sealed []byte) {
 	if err != nil {
 		return
 	}
-	l.directMu.Lock()
-	peers := make([]*directPeer, 0, len(l.directPeers))
-	for _, peer := range l.directPeers {
-		if peer != nil {
-			peers = append(peers, peer)
-		}
-	}
-	l.directMu.Unlock()
-	for _, peer := range peers {
+	for _, peer := range l.direct.snapshotPeers(false) {
 		// A channel that will not take it is not a failure of this publish:
 		// the row is on the relay, where that page reads it.
 		_ = peer.sendWithinEpoch(data)
@@ -309,15 +299,7 @@ func (l *Link) mirrorStatusRow(channel string, sealed []byte) {
 // revocation, and tearing down a working channel over it would move every read
 // back onto the relay for as long as the account API is unreachable.
 func (l *Link) sweepDirectCarriers() {
-	l.directMu.Lock()
-	carriers := make([]*directPeer, 0, len(l.directPeers))
-	for _, peer := range l.directPeers {
-		if peer != nil && peer.carrier {
-			carriers = append(carriers, peer)
-		}
-	}
-	l.directMu.Unlock()
-	for _, peer := range carriers {
+	for _, peer := range l.direct.snapshotPeers(true) {
 		if verdict, why := l.terminalAuthority(peer.viewer, true); verdict == TerminalDenied {
 			l.closeDirectPeer(peer, "the carrier's device may no longer read this machine: "+why)
 		}

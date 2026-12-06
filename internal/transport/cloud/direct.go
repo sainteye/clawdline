@@ -16,13 +16,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
@@ -137,51 +135,11 @@ type directMessage struct {
 // is learned through them. The explicit same-network opt-in widens the
 // candidate filters to private IPv4 hosts; it may trigger that system prompt.
 func (l *Link) directAPI() (*webrtc.API, error) {
-	l.directMu.Lock()
-	defer l.directMu.Unlock()
-	if l.directWebRTC != nil {
-		return l.directWebRTC, nil
-	}
-	se := webrtc.SettingEngine{}
-	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
-	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
-	// Detect a temporarily unreachable pair quickly. Keep its candidates
-	// through Pion's normal recovery window; failed releases them permanently.
-	// The independent offer timer still bounds peers that have never opened.
-	se.SetICETimeouts(4*time.Second, CloudTerminalDirectICERecoverySecondsLimit*time.Second, time.Second)
-	if !l.directLoopback {
-		se.SetIPFilter(func(ip net.IP) bool { return directAddressAllowed(ip) })
-	} else {
-		se.SetIncludeLoopbackCandidate(true)
-	}
-	if l.settings.DirectUDPPort != 0 {
-		muxOptions := []ice.UDPMuxFromPortOption{ice.UDPMuxFromPortWithNetworks(ice.NetworkTypeUDP4)}
-		if l.directLoopback {
-			muxOptions = append(muxOptions, ice.UDPMuxFromPortWithLoopback())
-		}
-		mux, err := ice.NewMultiUDPMuxFromPort(l.settings.DirectUDPPort, muxOptions...)
-		if err != nil {
-			return nil, fmt.Errorf("bind direct ICE UDP port %d: %w", l.settings.DirectUDPPort, err)
-		}
-		se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
-		se.SetICEUDPMux(mux)
-		// EC2's public IPv4 is mapped to its private NIC. Publish the same
-		// fixed port on the public host candidate, without a separate STUN
-		// socket whose ephemeral port would need another ingress rule.
-		se.SetNAT1To1IPs([]string{l.settings.DirectPublicIP}, webrtc.ICECandidateTypeHost)
-		l.directUDPMux = mux
-	}
-	l.directWebRTC = webrtc.NewAPI(webrtc.WithSettingEngine(se))
-	return l.directWebRTC, nil
+	return l.direct.getAPI(l.settings.DirectUDPPort, l.settings.DirectPublicIP)
 }
 
 func (l *Link) closeDirectMux() {
-	l.directMu.Lock()
-	defer l.directMu.Unlock()
-	if l.directUDPMux != nil {
-		_ = l.directUDPMux.Close()
-		l.directUDPMux = nil
-	}
+	l.direct.closeMux()
 }
 
 // directAddressAllowed is the rule for every address this machine will
@@ -224,7 +182,7 @@ func (l *Link) directLocalNetworkEnabled() bool {
 // directCandidateAllowed is the whole rule for one candidate this machine
 // would send to (an offer's) or tell the viewer about (its own answer's).
 func (l *Link) directCandidateAllowed(ip net.IP, typ string, local bool) bool {
-	return directRemoteAllowed(ip) || (l.directLoopback && ip.IsLoopback()) ||
+	return directRemoteAllowed(ip) || (l.direct.loopback && ip.IsLoopback()) ||
 		(local && directLocalNetworkAllowed(ip, typ))
 }
 
@@ -370,35 +328,7 @@ func (l *Link) reserveDirectOffer(viewer string, replaceCarrier bool) (*directPe
 	if !l.directEnabled() {
 		return nil, terminal.Refuse(terminal.CodeDirectDisabled, "this machine does not offer direct terminal connections")
 	}
-	now := l.opts.Now()
-	l.directMu.Lock()
-	defer l.directMu.Unlock()
-	if l.directOffers == nil {
-		l.directOffers = map[string][]time.Time{}
-	}
-	recent := l.directOffers[viewer][:0]
-	for _, at := range l.directOffers[viewer] {
-		if now.Sub(at) < time.Minute {
-			recent = append(recent, at)
-		}
-	}
-	l.directOffers[viewer] = recent
-	if len(recent) >= CloudTerminalDirectOffersPerMinuteLimit {
-		return nil, terminal.Refuse(terminal.CodeBusy, "this device asked for too many direct connections this minute")
-	}
-	peer, held := l.directPeers[viewer]
-	if held && (!replaceCarrier || peer == nil || !peer.carrier) {
-		return nil, terminal.Refuse(terminal.CodeBusy, "this device already has a direct connection")
-	}
-	if !held && len(l.directPeers) >= CloudTerminalDirectPeersLimit {
-		return nil, terminal.Refuse(terminal.CodeBusy, "this machine already serves as many direct connections as it can")
-	}
-	l.directOffers[viewer] = append(l.directOffers[viewer], now)
-	if l.directPeers == nil {
-		l.directPeers = map[string]*directPeer{}
-	}
-	l.directPeers[viewer] = nil // reserved while the answer is made
-	return peer, nil
+	return l.direct.reserveOffer(viewer, replaceCarrier, l.opts.Now())
 }
 
 func (l *Link) directEnabled() bool {
@@ -426,7 +356,7 @@ func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sd
 		return "", err
 	}
 	servers := []webrtc.ICEServer{{URLs: directSTUN}}
-	if l.directNoSTUN || l.settings.DirectUDPPort != 0 {
+	if l.direct.noSTUN || l.settings.DirectUDPPort != 0 {
 		servers = nil
 	}
 	api, err := l.directAPI()
@@ -502,14 +432,10 @@ func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sd
 		_ = pc.Close()
 		return "", terminal.Refuse(terminal.CodeUnreachable, "the answer could not be prepared")
 	}
-	l.directMu.Lock()
-	if existing, reserved := l.directPeers[viewer]; !reserved || existing != nil {
-		l.directMu.Unlock()
+	if !l.direct.installPeer(viewer, peer) {
 		_ = pc.Close()
 		return "", terminal.Refuse(terminal.CodeBusy, "this device already has a direct connection")
 	}
-	l.directPeers[viewer] = peer
-	l.directMu.Unlock()
 	time.AfterFunc(CloudTerminalDirectNegotiateSecondsLimit*time.Second, func() {
 		peer.mu.Lock()
 		open := peer.open
@@ -525,9 +451,7 @@ func (l *Link) answerDirectOffer(viewer, owner string, carrier bool, attempt, sd
 // directAnswerSent records that the answer to viewer's current attempt has
 // left this machine.
 func (l *Link) directAnswerSent(viewer string) {
-	l.directMu.Lock()
-	peer := l.directPeers[viewer]
-	l.directMu.Unlock()
+	peer := l.direct.peer(viewer)
 	if peer != nil && peer.trace != nil {
 		peer.trace.answerSent()
 	}
@@ -535,11 +459,7 @@ func (l *Link) directAnswerSent(viewer string) {
 
 // releaseDirectReservation gives back a viewer's place when no peer was made.
 func (l *Link) releaseDirectReservation(viewer string) {
-	l.directMu.Lock()
-	if peer, ok := l.directPeers[viewer]; ok && peer == nil {
-		delete(l.directPeers, viewer)
-	}
-	l.directMu.Unlock()
+	l.direct.releaseReservation(viewer)
 }
 
 // handleDirectOffer answers `direct_offer` off the terminal lane: gathering
@@ -600,9 +520,7 @@ func (l *Link) handleDirectOffer(ctx context.Context, svc *terminals.Service, p 
 
 // directPeerOpen reports whether viewer has a peer whose channel is open.
 func (l *Link) directPeerOpen(viewer string) bool {
-	l.directMu.Lock()
-	peer := l.directPeers[viewer]
-	l.directMu.Unlock()
+	peer := l.direct.peer(viewer)
 	if peer == nil {
 		return false
 	}
@@ -616,24 +534,14 @@ func (l *Link) directPeerOpen(viewer string) bool {
 // is the viewer's own and is only borrowed by a terminal, so it keeps no
 // owner: the terminal's connections come and go while the carrier stays.
 func (l *Link) moveDirectOwner(viewer, connection string) {
-	l.directMu.Lock()
-	if peer := l.directPeers[viewer]; peer != nil {
-		peer.mu.Lock()
-		if !peer.carrier {
-			peer.owner = connection
-		}
-		peer.mu.Unlock()
-	}
-	l.directMu.Unlock()
+	l.direct.moveOwner(viewer, connection)
 }
 
 // directOwnerRetired runs after c left the connection table. A peer owned by
 // c moves to another live direct connection of the same viewer (a rekey in
 // flight), or closes. A carrier peer has no owner and outlives every terminal.
 func (l *Link) directOwnerRetired(c *terminalConnection) {
-	l.directMu.Lock()
-	peer := l.directPeers[c.viewer]
-	l.directMu.Unlock()
+	peer := l.direct.peer(c.viewer)
 	if peer == nil {
 		return
 	}
@@ -660,10 +568,7 @@ func (l *Link) directOwnerRetired(c *terminalConnection) {
 }
 
 func (l *Link) closeDirectPeerOf(viewer, why string) {
-	l.directMu.Lock()
-	peer := l.directPeers[viewer]
-	l.directMu.Unlock()
-	if peer != nil {
+	if peer := l.direct.peer(viewer); peer != nil {
 		l.closeDirectPeer(peer, why)
 	}
 }
@@ -683,11 +588,7 @@ func (l *Link) closeDirectPeer(peer *directPeer, why string) {
 		peer.partTimer.Stop()
 	}
 	peer.mu.Unlock()
-	l.directMu.Lock()
-	if l.directPeers[peer.viewer] == peer {
-		delete(l.directPeers, peer.viewer)
-	}
-	l.directMu.Unlock()
+	l.direct.removeIfMatch(peer)
 	l.logDirectTrace(peer.trace, false, why == directWhyOpenTimeout)
 	if peer.trace != nil {
 		timeline, pair := peer.trace.closeFacts()
@@ -712,17 +613,7 @@ func (l *Link) closeDirectPeer(peer *directPeer, why string) {
 }
 
 func (l *Link) closeAllDirectPeers() {
-	l.directMu.Lock()
-	peers := make([]*directPeer, 0, len(l.directPeers))
-	for viewer, peer := range l.directPeers {
-		if peer != nil {
-			peers = append(peers, peer)
-		} else {
-			delete(l.directPeers, viewer)
-		}
-	}
-	l.directMu.Unlock()
-	for _, peer := range peers {
+	for _, peer := range l.direct.drainPeers() {
 		l.closeDirectPeer(peer, "the relay connection ended")
 	}
 }
@@ -732,9 +623,7 @@ func (l *Link) closeAllDirectPeers() {
 // connection's own counter, which is what the browser's per-connection
 // sequence check reads.
 func (l *Link) sendDirectEnvelope(c *terminalConnection, channel string, class domaincloud.Class, payload []byte) error {
-	l.directMu.Lock()
-	peer := l.directPeers[c.viewer]
-	l.directMu.Unlock()
+	peer := l.direct.peer(c.viewer)
 	if peer == nil || l.relay == nil {
 		return errDirectClosed
 	}

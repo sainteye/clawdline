@@ -66,9 +66,7 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 	var relay *wireBenchRelay
 	if mode != "relay" {
 		peer = f.connected(t)
-		f.l.directMu.Lock()
-		machinePeer = f.l.directPeers["viewer"]
-		f.l.directMu.Unlock()
+		machinePeer = f.l.direct.peer("viewer")
 		f.l.terminalMu.Lock()
 		f.c.carrier = carrierDirect
 		f.l.terminalMu.Unlock()

@@ -419,7 +419,7 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	mu.Lock()
 	row.Caps = []string{"read_sessions", "read_transcript"}
 	mu.Unlock()
-	l.rosterReadAt = time.Time{}
+	l.rosterReads.reset()
 	if !l.TerminalViewerAllowed("viewer") {
 		t.Fatal("legacy read-only viewer was refused")
 	}
@@ -440,14 +440,14 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	row.Caps = []string{"send_prompt"}
 	row.PublicKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
 	mu.Unlock()
-	l.rosterReadAt = time.Time{}
+	l.rosterReads.reset()
 	if l.TerminalViewerAllowed("viewer") {
 		t.Fatal("roster key substitution beat the local pin")
 	}
 	mu.Lock()
 	failed = true
 	mu.Unlock()
-	l.rosterReadAt = time.Time{}
+	l.rosterReads.reset()
 	if l.TerminalViewerAllowed("viewer") {
 		t.Fatal("failed roster refresh kept terminal authority")
 	}
@@ -465,7 +465,7 @@ func TestTerminalAdmissionUsesCommandKeyPinAndFreshRoster(t *testing.T) {
 	if revoked, err := pinned.Revoke("viewer", time.Now()); err != nil || !revoked {
 		t.Fatalf("revoke pinned viewer: changed=%v err=%v", revoked, err)
 	}
-	l.rosterReadAt = time.Time{}
+	l.rosterReads.reset()
 	if l.TerminalViewerAllowed("viewer") {
 		t.Fatal("local revocation did not beat the roster fallback")
 	}
