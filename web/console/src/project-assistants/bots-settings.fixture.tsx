@@ -7,7 +7,7 @@ import "./styles.css"
 
 // Synthetic data only: fake Project names, no daemon.
 const reply: SharedSettingsReply = {
-  settings: { version: 3, default: { agent: "claude" }, rules: [
+  settings: { version: 3, reply_language: "", default: { agent: "claude" }, rules: [
     { id: "code", kind: "寫程式", hint: "一般 Session 寫程式", agents: [{ agent: "codex", effort: "xhigh" }], scope: { all: true } },
     { id: "image", kind: "生圖", agents: [{ agent: "codex" }, { agent: "antigravity", effort: "high" }, { agent: "grok" }], scope: { all: false, projects: ["p-web"] } },
   ], memory: [{ id: "m1", text: "回答先講結論，再補細節。", scope: { all: true } }] },
@@ -22,6 +22,12 @@ const row = (agent: string, default_name: string, models: string[], refreshing =
   ({ agent, default_name, models: models.map(m => ({ value: m.toLowerCase(), name: m })), efforts: [], source, observed_at: "2026-11-25T00:00:00Z", refreshing })
 const discovery = new URLSearchParams(location.search)
 const delay = Number(discovery.get("delay") ?? 600)
+let staleSave = discovery.has("stale")
+if (staleSave) {
+  reply.settings.memory = Array.from({length: 12}, (_, i) => ({
+    id: `memory-${i}`, text: `合成記憶 ${i + 1}`, scope: {all: true},
+  }))
+}
 // The first read fails once with ?fails, so the list shows its retry.
 let failures = discovery.has("fails") ? 1 : 0
 const started = Date.now()
@@ -44,6 +50,11 @@ const fakeSource = (machine: string, older = false) => ({
     ] }
   },
   async saveSharedSettings(r: { settings: SharedSettingsReply["settings"] }) {
+    if (staleSave) {
+      staleSave = false
+      reply.settings = { ...reply.settings, version: reply.settings.version + 1 }
+      throw { contract_version: "project-assistants.v1", error: { code: "pa_stale_version", field: "shared_settings", retry_after_seconds: 0 } }
+    }
     reply.settings = { ...r.settings, version: reply.settings.version + 1 }
     ;(window as unknown as { saved: unknown }).saved = reply.settings
     return answer(machine)

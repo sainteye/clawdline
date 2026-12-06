@@ -8,7 +8,6 @@ internal/app internal/adapters/projectfiles
 internal/app internal/adapters/projects
 internal/app internal/adapters/squadfiles
 internal/app internal/adapters/store
-internal/app internal/adapters/taskdir
 internal/app internal/adapters/terminal
 internal/app internal/adapters/transcript
 internal/app internal/adapters/workflowlaunch

@@ -236,3 +236,10 @@ export function waitingList(bots: readonly TowerBot[]): TowerBot[] {
   const at = (b: TowerBot) => { const t = Date.parse(b.item.activity_at); return Number.isFinite(t) && t > 0 ? t : Infinity }
   return bots.filter(b => b.mood === "wait").sort((a, z) => at(a) - at(z) || (a.key < z.key ? -1 : a.key > z.key ? 1 : 0))
 }
+
+/** Bots in error state, most recently active first; unreadable timestamps go
+ * last and ties keep the tower's key order. */
+export function errorList(bots: readonly TowerBot[]): TowerBot[] {
+  const at = (b: TowerBot) => { const t = Date.parse(b.item.activity_at); return Number.isFinite(t) && t > 0 ? t : -Infinity }
+  return bots.filter(b => b.mood === "error").sort((a, z) => at(z) - at(a) || (a.key < z.key ? -1 : a.key > z.key ? 1 : 0))
+}

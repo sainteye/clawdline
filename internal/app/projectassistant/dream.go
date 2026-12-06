@@ -112,7 +112,7 @@ func DreamBot(ctx context.Context, st DreamStore, propose DreamPropose, key pa.B
 	}
 	entries := make([]pa.DreamEntry, 0, len(live))
 	for _, e := range live {
-		entries = append(entries, pa.DreamEntry{Entry: e, Person: dreamPersonEntry(e)})
+		entries = append(entries, pa.DreamEntry{Entry: e, Person: protectedDreamMemory(e)})
 	}
 	system, material := pa.DreamPrompt(entries, messages, today)
 	// The day is spent before the model answers: an agent that fails or is
@@ -153,15 +153,22 @@ func DreamBot(ctx context.Context, st DreamStore, propose DreamPropose, key pa.B
 	return DreamApplied, &run, nil
 }
 
-// dreamPersonEntry is an entry the person wrote: its latest author is human.
-func dreamPersonEntry(e pa.MemoryEntry) bool {
-	return len(e.Sources) > 0 && e.Sources[len(e.Sources)-1].Kind == "human"
-}
-
 // dreamMaterial reads the chat after the bookmark, oldest first: the
 // person's typed messages in their own turns, and the Bot's replies in those
 // turns as context. It stops after MaxDreamMessages of the person's; through
 // is the last message read, newest the time of the newest message at all.
+// Approval protects a fact from automatic edits while keeping Bot authorship.
+func protectedDreamMemory(entry pa.MemoryEntry) bool {
+	if len(entry.Sources) == 0 {
+		return false
+	}
+	switch entry.Sources[len(entry.Sources)-1].Kind {
+	case pa.HumanMemorySource, pa.HumanCardEditSource, pa.ApprovedBotMemorySource:
+		return true
+	}
+	return false
+}
+
 func dreamMaterial(ctx context.Context, st DreamStore, bot pa.Bot, after int64, loc *time.Location) (out []pa.DreamMessage, through int64, newest time.Time, err error) {
 	var all []pa.Message
 	before := int64(0)

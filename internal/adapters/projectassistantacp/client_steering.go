@@ -126,7 +126,7 @@ func (c *Client) Steer(ctx context.Context, q app.PromptRequest) (app.SteerOutco
 	if err != nil {
 		return "", app.SteerRefused(err)
 	}
-	blocks, err := promptBlocks(text, q.Images, q.Quote)
+	blocks, err := promptBlocks(withReplyLanguage(text, q.ReplyLanguage), q.Images, q.Quote)
 	if err != nil {
 		return "", app.SteerRefused(err)
 	}

@@ -51,14 +51,9 @@ internal/app/orchestrator/lifecycle.go	Broker.land	137	52
 internal/app/projectassistant/routines.go	Engine.TickRoutines	113	30
 internal/app/projectassistant/runtime.go	Engine.finishOnceLocked	129	49
 internal/app/projectassistant/session_handoff.go	sessionContinuationBefore	116	42
-internal/app/proposals.go	Participation.Propose	171	55
 internal/app/terminals/stream.go	Watch.run	141	43
 internal/app/usage_overview.go	UsageLedger.Overview	150	39
 internal/app/work_units.go	FoldWorkUnit	166	52
-internal/app/work_v2.go	WorkSystemV2.Assign	122	46
-internal/app/work_v2.go	WorkSystemV2.Edit	109	44
-internal/app/work_v2.go	WorkSystemV2.advanceTx	127	49
-internal/app/work_v2_gates.go	WorkSystemV2.DecideWorkGate	105	39
 internal/domain/voicework/work.go	State.ApplyPlan	127	44
 internal/domain/work/board.go	Decide	111	42
 internal/transport/cloud/pairing.go	IdentityPairing.Begin	101	27

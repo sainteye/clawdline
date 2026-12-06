@@ -56,17 +56,24 @@ const overlap = (a, b) => !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.wid
 async function towerChecks(page, width, language, shot) {
   const w = words(language), phone = width < 701, checks = []
   await page.goto(`${origin}/?lang=${language}`)
-  const workingName = await page.evaluate(async () => {
+  const fixtureNames = await page.evaluate(async () => {
     localStorage.clear()
     const { a, b, open } = window.botsFixture
     for (const source of [a, b]) {
-      const working = source.bots[2], threads = source === a ? source.bots[3] : undefined
+      const working = source.bots[2], threads = source === a ? source.bots[3] : undefined, failed = source === b ? source.bots[4] : undefined
       const list = source.list.bind(source)
+      const projects = source.projects.bind(source)
+      source.projects = async (...args) => {
+        const result = await projects(...args)
+        const icon = { accent: "#5ac8fa", cells: [["#5ac8fa", "#e39567"], ["#e39567", "#5ac8fa"]] }
+        return { ...result, items: result.items.map(item => ({ ...item, icon })) }
+      }
       source.list = async (...args) => {
         const result = await list(...args)
-        // A quiet chat with two background threads still running.
+        // A quiet chat with two background threads still running, and one failed Bot.
         return { ...result, items: result.items.map(item => item.bot.key.bot_id === working.key.bot_id
           ? { ...item, status: "working", activity: "thinking" }
+          : item.bot.key.bot_id === failed?.key.bot_id ? { ...item, status: "error", activity: "Command failed" }
           : item.bot.key.bot_id === threads?.key.bot_id ? { ...item, background_work: { working: 2, waiting: 0, needs_input: 0 }, active_work: 2 } : item) }
       }
       const bot = source.bots[5]
@@ -77,8 +84,9 @@ async function towerChecks(page, width, language, shot) {
       source.scriptMessage(bot, "extra-reply", "assistant", "A reply from a crowded zone.", "extra-turn")
     }
     open()
-    return a.bots[2].name
+    return { workingName: a.bots[2].name, failedName: b.bots[4].name }
   })
+  const { workingName, failedName } = fixtureNames
   // Every fixture Bot, so the building is offered (it needs seven across two Projects).
   const more = page.getByRole("button", { name: w.more, exact: true })
   await more.waitFor({ timeout: 10_000 }).catch(() => {})
@@ -94,6 +102,7 @@ async function towerChecks(page, width, language, shot) {
   const assertWorkingTag = async () => {
     assert.equal(await workingTag.getByText(workingName, { exact: true }).isVisible(), true, "a working Bot has no pinned name")
     assert.equal(await workingTag.getByText(w.towerMoodWork).isVisible(), true, "a working Bot has no visible working state")
+    assert.equal(await workingTag.locator(".pa-tower-tip-project .pa-project-mark").isVisible(), true, "a working Bot tag has no Project icon")
   }
   await restingBot.waitFor()
   const menu = page.getByRole("button", { name: w.towerFloorsMenu, exact: true })
@@ -119,6 +128,7 @@ async function towerChecks(page, width, language, shot) {
   if (!phone) {
     await restingBot.hover()
     assert.equal(await restingTag.isVisible(), true, "a resting Bot has no tooltip on hover with tags off")
+    assert.equal(await restingTag.locator(".pa-tower-tip-project .pa-project-mark").isVisible(), true, "a hovered resting Bot tooltip has no Project icon")
   }
   await toggleTags.click()
   assert.equal(await restingTag.isVisible(), true, "turning name tags back on did not restore the resting Bot's name")
@@ -126,7 +136,23 @@ async function towerChecks(page, width, language, shot) {
   await toggleTags.press("Escape")
   assert.equal(await controls.isVisible(), false, "Escape did not close the controls")
   assert.equal(await menu.evaluate(el => document.activeElement === el), true, "Escape did not return focus to the menu button")
-  checks.push("name tags toggle on resting Bots and menu closes with Escape")
+  checks.push("name tags toggle on resting Bots, show Project icons, and menu closes with Escape")
+
+  // Clicking the HUD error chip opens the failed-Bots list and lets the person jump to the chat.
+  const errorChip = page.locator('.pa-hud-facts button.pa-hud-chip[data-tone="error"]')
+  await errorChip.waitFor()
+  await errorChip.click()
+  const errorPanel = page.locator("#pa-tower-errorlist")
+  await errorPanel.waitFor()
+  assert.equal(await errorPanel.getByText(failedName, { exact: true }).isVisible(), true, "the error list does not name the failed Bot")
+  assert.equal(await errorPanel.locator(".pa-tower-project .pa-project-mark").first().isVisible(), true, "the error list has no Project icon")
+  await shot("tower-errors")
+  await errorPanel.getByRole("button", { name: w.towerOpenChat, exact: true }).click()
+  await page.getByRole("button", { name: w.towerBack }).waitFor()
+  await page.getByRole("button", { name: w.towerBack }).click()
+  await scene.waitFor()
+  assert.equal(await errorPanel.isVisible(), false, "the error list stayed open after opening a failed Bot chat")
+  checks.push("HUD error chip opens the failed-Bots list and opens the failed Bot's chat")
 
   // Twelve Bots on two machines' Projects: the building is offered.
   await menu.click()

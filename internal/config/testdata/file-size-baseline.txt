@@ -26,10 +26,8 @@ internal/app/orchestrator/dispatch.go	1820
 internal/app/orchestrator/handoffs.go	1455
 internal/app/orchestrator/notice.go	1104
 internal/app/orchestrator/reclaim.go	1289
-internal/app/projectassistant/runtime.go	1584
-internal/app/proposals.go	1790
+internal/app/projectassistant/runtime.go	1582
 internal/app/taskresources/service.go	1098
-internal/app/work_v2.go	2494
 internal/domain/session/menu.go	1044
 internal/domain/work/board.go	1017
 internal/domain/work/proposals.go	1200

@@ -602,7 +602,7 @@ func (r *Engine) steeringInput(ctx context.Context, queued, active pa.Turn, mess
 	if err != nil {
 		return PromptRequest{}, err
 	}
-	input := PromptRequest{Turn: active, Text: exchangeSupplementText(*message), Images: images, Files: files}
+	input := PromptRequest{Turn: active, Text: exchangeSupplementText(*message), Images: images, Files: files, ReplyLanguage: r.replyLanguage()}
 	if message.QuoteMessageID != "" {
 		memory, err := r.o.Memory.Current(ctx, queued.Fence.Key)
 		if err != nil {

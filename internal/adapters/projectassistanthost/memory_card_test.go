@@ -111,7 +111,7 @@ func TestPeerRequestMemoryBecomesACardThePersonSaves(t *testing.T) {
 	}
 	got := liveMemory(t, f, b.Key)
 	saved, ok := got[keep]
-	if len(got) != 1 || !ok || len(saved.Sources) != 1 || saved.Sources[0].Kind != "human" {
+	if len(got) != 1 || !ok || len(saved.Sources) != 1 || saved.Sources[0].Kind != pa.ApprovedBotMemorySource || saved.WrittenByPerson() {
 		t.Fatalf("memory after Save and Don't save = %+v", got)
 	}
 	if err = press("save-again", cards[keep], pa.MemorySkipOptionID); err == nil {
@@ -122,7 +122,7 @@ func TestPeerRequestMemoryBecomesACardThePersonSaves(t *testing.T) {
 			t.Fatalf("card left pending: %+v", p)
 		}
 	}
-	t.Logf("peer edit_memory -> card; Save wrote %q as the person's entry; Don't save wrote nothing", keep)
+	t.Logf("peer edit_memory -> card; Save wrote %q as an approved Bot entry; Don't save wrote nothing", keep)
 }
 
 func failureField(err error) string {

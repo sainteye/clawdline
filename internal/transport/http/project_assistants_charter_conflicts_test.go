@@ -158,6 +158,9 @@ func TestFollowingTheCharterRewritesAMemoryFactOrAsksTheBot(t *testing.T) {
 	var text string
 	for _, e := range entries {
 		if e.ID == "fact-1" && !e.Forgotten {
+			if e.WrittenByPerson() {
+				t.Fatalf("an approved Bot correction was marked as typed by the person: %+v", e.Sources)
+			}
 			text = e.Text
 		}
 	}

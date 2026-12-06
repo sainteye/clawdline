@@ -301,7 +301,7 @@ func followCharter(ctx context.Context, store *projectassistantstore.Store, serv
 			if strings.TrimSpace(text) == "" {
 				_, err = service.Forget(ctx, app.ForgetRequest{Command: command(pa.ForgetOperation), Project: bot.Project, ExpectedRevision: revision.Revision, SourceIDs: []string{entry.ID}})
 			} else {
-				_, err = service.SaveMemory(ctx, app.MemoryWrite{Command: command(pa.MemorySaveOperation), ExpectedRevision: revision.Revision,
+				_, err = service.SaveApprovedBotMemory(ctx, app.MemoryWrite{Command: command(pa.MemorySaveOperation), ExpectedRevision: revision.Revision,
 					Entry: pa.MemoryEntry{ID: entry.ID, Key: key, Project: bot.Project, Text: text}})
 			}
 			if err == nil {

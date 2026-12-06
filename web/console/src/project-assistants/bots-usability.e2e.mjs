@@ -5,7 +5,8 @@
 // is in view as the section opens, stays reachable by scrolling, and each entry
 // checkbox carries its entry text;
 // forgetting says a fresh conversation follows and, while the Bot works, offers
-// waiting; Cancel in Bot settings discards the draft and keeps the panel open.
+// waiting; Cancel in Bot settings discards the draft and keeps the panel open;
+// the reply language saves and is read again when settings reopen.
 // PLAYWRIGHT_MODULE=<playwright index.mjs> BOTS_ARTIFACTS=<dir> node bots-usability.e2e.mjs
 import assert from "node:assert/strict"
 import {createServer} from "node:http"
@@ -97,7 +98,7 @@ async function openBot(page,width){
     })
     open()
   },memoryEntries)
-  await page.locator('.pa-bot-row[data-bot-key=\'["studio","bot-0"]\']').click()
+  await page.locator('.pa-project-group[data-roster-project] .pa-bot-row[data-bot-key=\'["studio","bot-0"]\']').click()
   await page.locator(".pa-chat-identity").click()
   return page.locator(".pa-info-panel")
 }
@@ -185,11 +186,52 @@ async function settingsCancel(page,name,width){
   }
 }
 
+async function replyLanguage(page,name){
+  await page.goto(origin+"/?lang=zh-Hant")
+  await page.click("#opener")
+  await page.getByRole("button",{name:"共用記憶",exact:true}).click()
+  const language=page.getByRole("button",{name:"Bot 回覆語言",exact:true})
+  await language.click()
+  const taiwan=page.getByRole("option",{name:"繁體中文（台灣）"})
+  await taiwan.click()
+  const save=page.getByRole("button",{name:"儲存",exact:true})
+  await save.click()
+  await page.waitForFunction(()=>window.saved?.reply_language==="zh-Hant")
+  assert.equal(await language.textContent(),"繁體中文（台灣）")
+  await page.screenshot({path:path.join(BOTS_ARTIFACTS,`reply-language-${name}.png`)})
+  await page.getByRole("button",{name:"關閉",exact:true}).click()
+  await page.click("#opener")
+  await page.getByRole("button",{name:"共用記憶",exact:true}).click()
+  await language.waitFor()
+  assert.equal(await language.textContent(),"繁體中文（台灣）")
+}
+
+async function replyLanguageConflict(page,name){
+  await page.goto(origin+"/?lang=zh-Hant&stale")
+  await page.click("#opener")
+  await page.getByRole("button",{name:"共用記憶",exact:true}).click()
+  await page.getByRole("button",{name:"Bot 回覆語言",exact:true}).click()
+  await page.getByRole("option",{name:"繁體中文（台灣）"}).click()
+  await page.getByRole("button",{name:"儲存",exact:true}).click()
+  const alert=page.getByRole("alert")
+  await alert.waitFor()
+  assert.match(await alert.innerText(),/設定已在別處變更.*重新開啟/)
+  assert.ok(await alert.evaluate(node=>{
+    const r=node.getBoundingClientRect()
+    return r.top>=0 && r.bottom<=innerHeight && node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+  }),"the save error must be visible without scrolling")
+  await page.screenshot({path:path.join(BOTS_ARTIFACTS,`reply-language-conflict-${name}.png`)})
+  await page.getByRole("button",{name:"關閉",exact:true}).click()
+  await page.click("#opener")
+  await page.getByRole("button",{name:"共用記憶",exact:true}).click()
+  assert.match(await page.getByRole("button",{name:"Bot 回覆語言",exact:true}).innerText(),/跟隨這台機器/)
+}
+
 try{
   for(const [name,viewport] of [["1280",{width:1280,height:800}],["979x605",{width:979,height:605}],["1280x600",{width:1280,height:600}],["390",{width:390,height:844}]]){
     const touch=name==="390"
     const make=()=>browser.newPage({viewport,deviceScaleFactor:2,locale:"zh-TW",isMobile:touch,hasTouch:touch,reducedMotion:"reduce"})
-    for(const run of [scopeList,forgetSection,settingsCancel]){
+    for(const run of [scopeList,forgetSection,settingsCancel,replyLanguage,replyLanguageConflict]){
       const page=await make()
       page.setDefaultTimeout(4000)
       const errors=[];page.on("pageerror",e=>errors.push(e.message))

@@ -882,7 +882,7 @@
           "symbol": "workV2AssignmentBriefForItem"
         },
         {
-          "path": "internal/transport/http/work_v2.go",
+          "path": "internal/transport/http/work_v2_person_writes.go",
           "symbol": "Server.workV2PersonAction"
         },
         {
@@ -5238,7 +5238,7 @@
         },
         {
           "path": "internal/app/projectassistant/session_handoff.go",
-          "symbol": "sharedMemoryDigest"
+          "symbol": "memoryContextDigest"
         },
         {
           "path": "internal/adapters/projectassistanthost/charters.go"

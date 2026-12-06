@@ -47,4 +47,10 @@ func TestSharedMemoryChangeReachesAResumedSessionOnce(t *testing.T) {
 	if !session.q.Resume || prompt.MemoryChanged {
 		t.Fatalf("an unchanged shared memory is not sent again: resume=%v changed=%v", session.q.Resume, prompt.MemoryChanged)
 	}
+	shared.Store("")
+	prompt, session = turn("four")
+	if !session.q.Resume || !prompt.MemoryChanged || strings.Contains(prompt.Context.Text, "Second synthetic fact.") {
+		t.Fatalf("the resumed prompt clears the removed shared memory: changed=%v %q", prompt.MemoryChanged, prompt.Context.Text)
+	}
+
 }

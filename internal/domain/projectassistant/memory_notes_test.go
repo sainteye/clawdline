@@ -46,3 +46,15 @@ func TestTopicNoteContentUsesExistingBoundsAndPurgedTombstones(t *testing.T) {
 		t.Fatal("purged note tombstone refused", err)
 	}
 }
+
+func TestLegacyMemoryCardAndTypedEditsKeepDistinctWriters(t *testing.T) {
+	card := MemoryProposalEntryID("synthetic-offer")
+	entry := MemoryEntry{ID: card, Sources: []MemorySource{{ID: "manual:" + card, Kind: HumanMemorySource}}}
+	if entry.WrittenByPerson() || entry.LatestAuthor() != "bot" {
+		t.Fatal("an old approval was treated as text written by the person")
+	}
+	entry.Sources[0].Kind = PersonMemorySource(card)
+	if !entry.WrittenByPerson() {
+		t.Fatal("a person editing an approved entry did not become its writer")
+	}
+}

@@ -153,19 +153,26 @@ behavior.
   permission setting, and Grok follows the child-dispatch mapping.
 - **Memory for every Bot.** Rows of text, each with a Project scope: *All Projects (including future
   ones)* by default, or chosen Projects. A row whose Projects were all removed applies nowhere. The
-  rows that apply enter a Bot's memory opening as `<shared_memory>` before its own memory; its
-  instructions and own memory take precedence. Each Bot's settings page has **Use memory shared by
-  every Bot** (on by default), stored in the same document (`memory_opt_out`).
+  rows that apply enter the prompt as `<shared_memory>`. The team charter, assigned playbooks
+  and standing instructions keep their precedence. Among memories, the person's entries for
+  this Bot come first, then the person's shared memory, then entries the Bot wrote or organized.
+  Approving a Bot proposal keeps the Bot as its author. The latest writer determines
+  authorship while earlier sources remain available for forgetting. Each Bot's settings page has **Use memory shared by every Bot** (on by default),
+  stored in the same document (`memory_opt_out`).
 - **Limits** (`internal/domain/capacity`): 20 shared rows, 1 KiB each, 4 KiB total; 12 rules,
   4 agents per rule; 64 Projects per scope; 256 Bots in `memory_opt_out`.
 - **Project overrides** are reserved in the stored shape (`project_overrides`) and already win in
   rule resolution, but the console edits only the machine-wide lists in this version. Resolution
   (`RulesFor`) lists a Project's override rules first, then rules scoped to that Project, then rules
   for All Projects.
-- **Known limits of this version.** A Bot whose native session is resumed reads changed shared
-  memory at its next fresh session, compaction or own memory change, not immediately. Cloud and the
-  phone carry the route as `project-assistants.shared-settings` and
-  `project-assistants.shared-settings-save`.
+- **Shared memory updates.** When the applicable shared memory changes, the Bot receives it in
+  its next prompt, including when it resumes the same native session and its own memory has not
+  changed. The update follows the same memory delivery path for every supported agent.
+- **Reply language.** Choose it in **Bots settings → Shared memory**. With no override, replies
+  follow the machine's product language. The current preference reaches each Bot turn and also
+  governs fixed Bot notification and delivery text. The Lead's `manage_shared_memory` tool can read
+  these settings and change them when the person asks in a direct turn. Cloud and the phone
+  use `project-assistants.shared-settings` and `project-assistants.shared-settings-save`.
 
 ## Team charter: how the Bots of one Project work together
 

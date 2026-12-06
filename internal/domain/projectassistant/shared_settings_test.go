@@ -127,7 +127,7 @@ func TestSharedMemoryAppliesToChosenProjectsAndNewOnesByDefault(t *testing.T) {
 	if got := SharedMemoryOpening(s, "project-added-later", true); !strings.Contains(got, "conclusion first") || strings.Contains(got, "design tokens") || strings.Contains(got, "Nowhere") {
 		t.Fatalf("new project got %q", got)
 	}
-	if got := SharedMemoryOpening(s, "web", true); !strings.Contains(got, "design tokens") || !strings.Contains(got, "take precedence") {
+	if got := SharedMemoryOpening(s, "web", true); !strings.Contains(got, "design tokens") || !strings.Contains(got, "Memory shared by every Bot on this machine.") {
 		t.Fatalf("web got %q", got)
 	}
 	if got := SharedMemoryOpening(s, "web", false); got != "" {

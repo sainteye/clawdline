@@ -50,8 +50,8 @@
 .project-assistants .pa-work-panel-section h4 { margin:0 0 6px; color:var(--pa-dim); font-size:12px; font-weight:600; }
 .project-assistants .pa-work-panel-empty, .project-assistants .pa-work-panel-files { margin:6px 0 0; color:var(--pa-dim); font-size:13px; }
 .project-assistants .pa-work-timeline { display:grid; gap:6px; margin:0; padding:0; list-style:none; font-size:13px; }
-.project-assistants .pa-work-timeline li { display:grid; grid-template-columns:3.5em auto 1fr; align-items:center; gap:8px; color:var(--pa-dim); }
-.project-assistants .pa-work-timeline time { font-variant-numeric:tabular-nums; font-size:12px; }
+.project-assistants .pa-work-timeline li { display:grid; grid-template-columns:auto auto 1fr; align-items:center; gap:8px; color:var(--pa-dim); }
+.project-assistants .pa-work-timeline time { font-variant-numeric:tabular-nums; font-size:12px; white-space:nowrap; }
 .project-assistants .pa-work-timeline span { color:var(--pa-text,#d6d6da); }
 
 @media (prefers-reduced-motion:reduce){
@@ -87,3 +87,6 @@
 .project-assistants .pa-exchange-card[data-direction="out"] .pa-exchange-state[data-icon="failed"] { color:var(--bad,#ef9b9c); }
 .project-assistants .pa-exchange-card[data-direction="out"] .pa-exchange-state[data-icon="you"] { color:#f0c35a; }
 .project-assistants .pa-exchange-card[data-direction="out"] .pa-exchange-state .pa-work-icon { color:inherit; }
+
+/* A task with little recorded fits its content instead of a full-height sheet. */
+.pa-exchange-panel.pa-work-panel { height:auto; max-height:min(40rem,calc(100dvh - 2rem)); }

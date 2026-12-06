@@ -64,7 +64,7 @@ func TestGateCoordinatorRecoversDurableDispatchIntentAfterCrash(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	crashed := false
 	dispatches := 0
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			dispatches++
 			return orchestrator.Dispatched{}, nil
@@ -78,7 +78,7 @@ func TestGateCoordinatorRecoversDurableDispatchIntentAfterCrash(t *testing.T) {
 	if _, err := c.Pass(context.Background()); err == nil {
 		t.Fatal("injected crash was not observed")
 	}
-	round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+	round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 	if err != nil || round.Attempts[0].State != contract.WorkGateAttemptStateDispatching || dispatches != 0 {
 		t.Fatalf("durable intent = %+v dispatches=%d err=%v", round.Attempts, dispatches, err)
 	}
@@ -98,7 +98,7 @@ func TestGateCoordinatorRecoversDurableDispatchIntentAfterCrash(t *testing.T) {
 func TestGateCoordinatorReconcilesDispatchEffectAfterResponseLoss(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	dispatches := 0
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			dispatches++
 			return orchestrator.Dispatched{}, errors.New("response lost after durable broker dispatch")
@@ -108,7 +108,7 @@ func TestGateCoordinatorReconcilesDispatchEffectAfterResponseLoss(t *testing.T) 
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+	round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 	if err != nil || dispatches != 1 || len(round.Attempts) != 1 ||
 		round.Attempts[0].State != contract.WorkGateAttemptStateRunning || round.Attempts[0].TaskID != due.Attempt.ID {
 		t.Fatalf("dispatch reconciliation = %+v calls=%d err=%v", round.Attempts, dispatches, err)
@@ -117,14 +117,14 @@ func TestGateCoordinatorReconcilesDispatchEffectAfterResponseLoss(t *testing.T) 
 
 func TestGateCoordinatorDefersCapacityWithoutConsumingTheRetry(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}}
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+	round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 	if err != nil || len(round.Attempts) != 1 || round.Attempts[0].State != contract.WorkGateAttemptStateQueued ||
 		round.Attempts[0].NextRetryAt != w.Now().Add(300*time.Second).Unix() {
 		t.Fatalf("capacity deferral = %+v err=%v", round.Attempts, err)
@@ -154,7 +154,7 @@ func TestGateCoordinatorCapacityRefusalDoesNotStarveLaterRunnableWork(t *testing
 		t.Fatal(err)
 	}
 	dispatched := []string{}
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			dispatched = append(dispatched, in.TaskID)
 			if in.TaskID == first.Attempt.ID {
@@ -165,7 +165,7 @@ func TestGateCoordinatorCapacityRefusalDoesNotStarveLaterRunnableWork(t *testing
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := w.Store.WorkGateRound(context.Background(), secondRound.ID)
+	got, err := workV2Store(t, w).WorkGateRound(context.Background(), secondRound.ID)
 	if err != nil || len(dispatched) != 2 || len(got.Attempts) != 1 ||
 		got.Attempts[0].State != contract.WorkGateAttemptStateRunning {
 		t.Fatalf("capacity fairness dispatches=%v second=%+v err=%v", dispatched, got.Attempts, err)
@@ -175,7 +175,7 @@ func TestGateCoordinatorCapacityRefusalDoesNotStarveLaterRunnableWork(t *testing
 func TestGateCoordinatorUsesOneBrokerRespawnForSpawnFailure(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	respawns := 0
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			return dispatchedGate(in), nil
 		}, Record: func(context.Context, string) (orchestrator.Record, error) {
@@ -191,7 +191,7 @@ func TestGateCoordinatorUsesOneBrokerRespawnForSpawnFailure(t *testing.T) {
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+	round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 	if err != nil || respawns != 1 || len(round.Attempts) != 2 ||
 		round.Attempts[1].RespawnOf != due.Attempt.ID || round.Attempts[1].State != contract.WorkGateAttemptStateRunning {
 		t.Fatalf("respawn receipt = %+v calls=%d err=%v", round.Attempts, respawns, err)
@@ -201,7 +201,7 @@ func TestGateCoordinatorUsesOneBrokerRespawnForSpawnFailure(t *testing.T) {
 func TestGateCoordinatorFindsRespawnPersistedBeforeItsResponseWasLost(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	descendant := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			return dispatchedGate(in), nil
 		}, Record: func(context.Context, string) (orchestrator.Record, error) {
@@ -217,7 +217,7 @@ func TestGateCoordinatorFindsRespawnPersistedBeforeItsResponseWasLost(t *testing
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+	round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 	if err != nil || len(round.Attempts) != 2 || round.Attempts[1].TaskID != descendant ||
 		round.Attempts[1].RespawnOf != due.Attempt.ID {
 		t.Fatalf("respawn reconciliation = %+v err=%v", round.Attempts, err)
@@ -226,7 +226,7 @@ func TestGateCoordinatorFindsRespawnPersistedBeforeItsResponseWasLost(t *testing
 
 func TestGateCoordinatorEscalatesTheSecondTechnicalFailure(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			return dispatchedGate(in), nil
 		}, Record: func(_ context.Context, id string) (orchestrator.Record, error) {
@@ -237,11 +237,11 @@ func TestGateCoordinatorEscalatesTheSecondTechnicalFailure(t *testing.T) {
 			t.Fatalf("pass %d: %v", n, err)
 		}
 	}
-	round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+	round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 	if err != nil || round.State != contract.WorkGateRoundStateTechnicalFailure || len(round.Attempts) != 2 {
 		t.Fatalf("technical round = %+v err=%v", round, err)
 	}
-	escalations, err := w.Store.OpenWorkGateEscalations(context.Background())
+	escalations, err := workV2Store(t, w).OpenWorkGateEscalations(context.Background())
 	if err != nil || len(escalations) != 1 || escalations[0].Kind != contract.WorkGateEscalationKindTechnicalVerification ||
 		escalations[0].State != contract.WorkGateEscalationStateWaitingUser {
 		t.Fatalf("technical escalation = %+v err=%v", escalations, err)
@@ -252,7 +252,7 @@ func TestGateCoordinatorRetriesTimeoutAndOrdinaryDirectResultOnce(t *testing.T) 
 	for _, state := range []orchestrator.State{orchestrator.StateTimeout, orchestrator.StateSuccess} {
 		t.Run(string(state), func(t *testing.T) {
 			w, _, due := gateCoordinatorFixture(t)
-			c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+			c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 				Dispatch: func(_ context.Context, in orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 					return dispatchedGate(in), nil
 				}, Record: func(_ context.Context, id string) (orchestrator.Record, error) {
@@ -264,7 +264,7 @@ func TestGateCoordinatorRetriesTimeoutAndOrdinaryDirectResultOnce(t *testing.T) 
 			if _, err := c.Pass(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+			round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 			if err != nil || len(round.Attempts) != 2 || round.Attempts[1].State != contract.WorkGateAttemptStateQueued {
 				t.Fatalf("%s retry = %+v err=%v", state, round.Attempts, err)
 			}
@@ -281,10 +281,10 @@ func TestMalformedAndMismatchedGateResultsNeverAuthorize(t *testing.T) {
 		due.Attempt.TaskID = due.Attempt.ID
 		result := gateResult(due, contract.WorkGateVerdictPASS)
 		mutate(&result)
-		if err := (&WorkGateCoordinator{Store: w.Store, Now: w.Now}).applyResult(context.Background(), due, result); err != nil {
+		if err := (&WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now}).applyResult(context.Background(), due, result); err != nil {
 			t.Fatal(err)
 		}
-		round, err := w.Store.WorkGateRound(context.Background(), due.Round.ID)
+		round, err := workV2Store(t, w).WorkGateRound(context.Background(), due.Round.ID)
 		if err != nil || len(round.Attempts) != 2 || round.Attempts[1].State != contract.WorkGateAttemptStateQueued {
 			t.Fatalf("bad result retry = %+v err=%v", round.Attempts, err)
 		}
@@ -299,7 +299,7 @@ func TestGateCoordinatorKeepsLoopbackFailureUnknown(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	due.Attempt.TaskID = due.Attempt.ID
 	result := gateResult(due, contract.WorkGateVerdictNEEDSWORK)
-	if err := (&WorkGateCoordinator{Store: w.Store, Now: w.Now}).applyResult(context.Background(), due, result); err != nil {
+	if err := (&WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now}).applyResult(context.Background(), due, result); err != nil {
 		t.Fatal(err)
 	}
 	view, err := w.Item(context.Background(), due.Round.ItemID)
@@ -322,7 +322,7 @@ func TestNeedsWorkBreaksConsecutiveFailSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	due.Attempt.TaskID = due.Attempt.ID
-	if err := (&WorkGateCoordinator{Store: w.Store, Now: w.Now}).applyResult(context.Background(), due,
+	if err := (&WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now}).applyResult(context.Background(), due,
 		gateResult(due, contract.WorkGateVerdictNEEDSWORK)); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestGateCoordinatorStalesALateResultAfterCriteriaChange(t *testing.T) {
 		t.Fatalf("criteria edit = %+v err=%v", changed.Item, err)
 	}
 	due.Attempt.TaskID = due.Attempt.ID
-	if err := (&WorkGateCoordinator{Store: w.Store, Now: w.Now}).applyResult(context.Background(), due,
+	if err := (&WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now}).applyResult(context.Background(), due,
 		gateResult(due, contract.WorkGateVerdictPASS)); err == nil {
 		// The invalidator may already have staled the round, in which case the
 		// late result is refused by compare-and-set rather than accepted.
@@ -356,7 +356,7 @@ func TestThreeConsecutiveFailsEscalateTheFrozenTuple(t *testing.T) {
 	w, view, due := gateCoordinatorFixture(t)
 	for n := 1; n <= 3; n++ {
 		due.Attempt.TaskID = due.Attempt.ID
-		if err := (&WorkGateCoordinator{Store: w.Store, Now: w.Now}).applyResult(context.Background(), due,
+		if err := (&WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now}).applyResult(context.Background(), due,
 			gateResult(due, contract.WorkGateVerdictFAIL)); err != nil {
 			t.Fatalf("FAIL %d: %v", n, err)
 		}
@@ -365,7 +365,7 @@ func TestThreeConsecutiveFailsEscalateTheFrozenTuple(t *testing.T) {
 			view, due = enterVerificationForTest(t, w, view)
 		}
 	}
-	escalations, err := w.Store.OpenWorkGateEscalations(context.Background())
+	escalations, err := workV2Store(t, w).OpenWorkGateEscalations(context.Background())
 	if err != nil || len(escalations) != 1 || escalations[0].ConsecutiveFailures != 3 ||
 		escalations[0].Kind != contract.WorkGateEscalationKindThirdFail {
 		t.Fatalf("third FAIL escalation = %+v err=%v", escalations, err)
@@ -392,7 +392,7 @@ func TestParentOwnerOfflineGracePromotesOnceAfter900Seconds(t *testing.T) {
 	}
 	now := start
 	notices := 0
-	c := WorkGateCoordinator{Store: w.Store, Now: func() time.Time { return now },
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: func() time.Time { return now },
 		OwnerLive:  func(context.Context, string) bool { return false },
 		NotifyUser: func(context.Context, string, string) error { notices++; return nil }}
 	if err := c.routeEscalations(context.Background()); err != nil {
@@ -412,7 +412,7 @@ func TestParentOwnerOfflineGracePromotesOnceAfter900Seconds(t *testing.T) {
 	if err := c.routeEscalations(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := w.Store.OpenWorkGateEscalations(context.Background())
+	rows, err := workV2Store(t, w).OpenWorkGateEscalations(context.Background())
 	if err != nil || len(rows) != 1 || rows[0].State != contract.WorkGateEscalationStateWaitingUser || notices != 1 {
 		t.Fatalf("promotion = %+v notices=%d err=%v", rows, notices, err)
 	}
@@ -434,7 +434,7 @@ func TestReturningParentClearsTheOfflineGraceClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := false
-	c := WorkGateCoordinator{Store: w.Store, Now: func() time.Time { return now },
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: func() time.Time { return now },
 		OwnerLive: func(context.Context, string) bool { return live }}
 	if err := c.routeEscalations(context.Background()); err != nil {
 		t.Fatal(err)
@@ -444,7 +444,7 @@ func TestReturningParentClearsTheOfflineGraceClock(t *testing.T) {
 	if err := c.routeEscalations(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := w.Store.OpenWorkGateEscalations(context.Background())
+	rows, err := workV2Store(t, w).OpenWorkGateEscalations(context.Background())
 	if err != nil || len(rows) != 1 || rows[0].OwnerOfflineSince != 0 ||
 		rows[0].State != contract.WorkGateEscalationStateWaitingParentOwner {
 		t.Fatalf("returning parent = %+v err=%v", rows, err)
@@ -595,7 +595,7 @@ func TestPersonMayResolveAnOfflineTechnicalEscalation(t *testing.T) {
 func TestParentCourtesyFeedbackIsDurableDeliveredAndObserved(t *testing.T) {
 	w, _, due := gateCoordinatorFixture(t)
 	now := w.Now()
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}, SendFeedback: func(context.Context, string, string) error { return nil }}
@@ -609,14 +609,14 @@ func TestParentCourtesyFeedbackIsDurableDeliveredAndObserved(t *testing.T) {
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	feedback, err := w.Store.WorkGateFeedbacks(context.Background(), due.Round.ItemID)
+	feedback, err := workV2Store(t, w).WorkGateFeedbacks(context.Background(), due.Round.ItemID)
 	if err != nil || len(feedback) != 1 || feedback[0].State != "delivered" {
 		t.Fatalf("parent courtesy = %+v err=%v", feedback, err)
 	}
-	if err := w.Store.ObserveWorkGateFeedback(context.Background(), feedback[0].SessionID, now.Add(time.Second)); err != nil {
+	if err := workV2Store(t, w).ObserveWorkGateFeedback(context.Background(), feedback[0].SessionID, now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	feedback, _ = w.Store.WorkGateFeedbacks(context.Background(), due.Round.ItemID)
+	feedback, _ = workV2Store(t, w).WorkGateFeedbacks(context.Background(), due.Round.ItemID)
 	if feedback[0].State != "observed" {
 		t.Fatalf("observed courtesy = %+v", feedback[0])
 	}
@@ -633,7 +633,7 @@ func TestExecutedCourtesyFeedbackBecomesUnknownAfterRestartWithoutResend(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}, Fault: func(point string) error {
@@ -651,7 +651,7 @@ func TestExecutedCourtesyFeedbackBecomesUnknownAfterRestartWithoutResend(t *test
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := w.Store.WorkGateFeedbacks(context.Background(), due.Round.ItemID)
+	rows, err := workV2Store(t, w).WorkGateFeedbacks(context.Background(), due.Round.ItemID)
 	if err != nil || len(rows) != 1 || rows[0].State != "unknown" || sends != 0 {
 		t.Fatalf("feedback restart rows=%+v sends=%d err=%v", rows, sends, err)
 	}
@@ -666,7 +666,7 @@ func TestExecutedEscalationNotificationBecomesUnknownAfterRestartWithoutResend(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now,
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now,
 		Dispatch: func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error) {
 			return orchestrator.Dispatched{}, orchestrator.Refusal{Status: http.StatusTooManyRequests, Code: "over_capacity"}
 		}, Fault: func(point string) error {
@@ -684,7 +684,7 @@ func TestExecutedEscalationNotificationBecomesUnknownAfterRestartWithoutResend(t
 	if _, err := c.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := w.Store.OpenWorkGateEscalations(context.Background())
+	rows, err := workV2Store(t, w).OpenWorkGateEscalations(context.Background())
 	if err != nil || len(rows) != 1 || rows[0].NotificationState != "unknown" || notices != 0 {
 		t.Fatalf("notification restart rows=%+v notices=%d err=%v", rows, notices, err)
 	}
@@ -712,11 +712,11 @@ func TestOfflineRoutingTouchesEveryDueOwnerFairly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := WorkGateCoordinator{Store: w.Store, Now: w.Now, OwnerLive: func(context.Context, string) bool { return false }}
+	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now, OwnerLive: func(context.Context, string) bool { return false }}
 	if err := c.routeEscalations(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := w.Store.OpenWorkGateEscalations(context.Background())
+	rows, err := workV2Store(t, w).OpenWorkGateEscalations(context.Background())
 	if err != nil || len(rows) != 2 || rows[0].OwnerOfflineSince == 0 || rows[1].OwnerOfflineSince == 0 {
 		t.Fatalf("fair offline routing = %+v err=%v", rows, err)
 	}
@@ -760,21 +760,21 @@ func TestGateDetailCapacityExportsPurgesAndAdmitsAgain(t *testing.T) {
 	}); !errors.Is(err, store.ErrWorkGateRoundsFull) {
 		t.Fatalf("capacity overflow = %v", err)
 	}
-	export, err := w.Store.ExportWorkGateDetails(context.Background(), created.Item.ID)
+	export, err := workV2Store(t, w).ExportWorkGateDetails(context.Background(), created.Item.ID)
 	if err != nil || export.RoundCount != contract.WorkGateRoundDetailsPerItemLimit || export.SHA256 == "" {
 		t.Fatalf("export = %+v err=%v", export, err)
 	}
-	if _, err := w.Store.PurgeWorkGateDetails(context.Background(), created.Item.ID,
+	if _, err := workV2Store(t, w).PurgeWorkGateDetails(context.Background(), created.Item.ID,
 		export.ItemVersion+1, export.SHA256, now); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("stale purge = %v", err)
 	}
-	purged, err := w.Store.PurgeWorkGateDetails(context.Background(), created.Item.ID,
+	purged, err := workV2Store(t, w).PurgeWorkGateDetails(context.Background(), created.Item.ID,
 		export.ItemVersion, export.SHA256, now)
 	if err != nil || purged != contract.WorkGateRoundDetailsPerItemLimit {
 		t.Fatalf("purge = %d err=%v", purged, err)
 	}
 	removed := 0
-	cleanupCoordinator := WorkGateCoordinator{Store: w.Store, Now: w.Now, PurgeEvidence: func(string) error {
+	cleanupCoordinator := WorkGateCoordinator{Store: workV2Store(t, w), Now: w.Now, PurgeEvidence: func(string) error {
 		removed++
 		return nil
 	}}
@@ -783,7 +783,7 @@ func TestGateDetailCapacityExportsPurgesAndAdmitsAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if due, err := w.Store.DueWorkGateCleanup(context.Background(), contract.WorkGateDueRowsPerPassLimit); err != nil || len(due) != 0 {
+	if due, err := workV2Store(t, w).DueWorkGateCleanup(context.Background(), contract.WorkGateDueRowsPerPassLimit); err != nil || len(due) != 0 {
 		t.Fatalf("evidence cleanup remains = %v err=%v", due, err)
 	}
 	if err := w.Store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {

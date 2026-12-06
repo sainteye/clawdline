@@ -565,10 +565,8 @@ func (r *Engine) commitAttemptStartLocked(ctx context.Context, a *runtimeActor, 
 	}
 	// A resumed session last heard memory at its binding's revision, and the
 	// machine's shared memory under its binding's digest.
-	sharedDigest := ""
-	if r.o.SharedMemory != nil {
-		sharedDigest = sharedMemoryDigest(r.o.SharedMemory(ctx, bot))
-	}
+	sharedText := r.sharedMachineMemory(ctx, bot)
+	sharedDigest := memoryContextDigest(sharedText, s.snapshot.Text != "")
 	s.memoryChanged = binding.MemoryRevision != s.current.Revision || binding.SharedMemoryDigest != sharedDigest
 	s.compacted = compactedBeforeTurn(s.export, t, resumedBindingID)
 	// A /compact prompt delivers no memory, so the session's memory revision
@@ -798,18 +796,17 @@ func (r *Engine) sendAttemptPrompt(ctx context.Context, a *runtimeActor, s *atte
 		if err := pa.CheckContext(filtered, s.current); err != nil {
 			return err
 		}
-		// Shared memory is read before the Bot's own memory, which wins. It is
-		// the person's machine setting, not a fact of this Bot's memory, so it
-		// joins the delivered text only after the provenance checks: a Bot with
-		// no memory of its own, such as every request worker, still opens.
-		// The team charter comes first and wins over both memories.
+		// The charter and shared machine memory join the prompt after the
+		// Bot-specific provenance checks, including when the Bot has no notes.
 		shared := ""
 		if s.turn.Origin != pa.CompactOrigin {
 			shared = pa.CharterOpening(s.charterVersion, s.charterText)
 		}
-		if r.o.SharedMemory != nil {
-			shared += sharedMemoryBlock(r.o.SharedMemory(ctx, s.bot))
+		sharedText := r.sharedMachineMemory(ctx, s.bot)
+		if sharedText != "" || filtered.Text != "" {
+			shared += pa.MemoryPrecedenceOpening()
 		}
+		shared += sharedMemoryBlock(sharedText)
 		promptText, handoff, err := attemptPrompt(s, filtered)
 		if err != nil {
 			return err
@@ -841,7 +838,7 @@ func (r *Engine) sendAttemptPrompt(ctx context.Context, a *runtimeActor, s *atte
 			pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: compactCommand, Context: filtered, Compact: true})
 			return err
 		}
-		pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: promptText, Context: filtered, Quote: s.quote, Handoff: handoff, Images: images, Files: files, OpeningMemory: !s.resume && handoff == nil, MemoryChanged: s.resume && s.memoryChanged, Compacted: s.resume && s.compacted})
+		pending, err = session.Send(ctx, PromptRequest{Turn: s.turn, Text: promptText, Context: filtered, Quote: s.quote, Handoff: handoff, Images: images, Files: files, ReplyLanguage: r.replyLanguage(), OpeningMemory: !s.resume && handoff == nil, MemoryChanged: s.resume && s.memoryChanged, Compacted: s.resume && s.compacted})
 		return err
 	})
 	if err == nil && r.o.Charter != nil && s.turn.Origin != pa.CompactOrigin {

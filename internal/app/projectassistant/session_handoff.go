@@ -1,6 +1,7 @@
 package projectassistant
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -33,13 +34,20 @@ type SessionHandoff struct {
 	sharedMemory string
 }
 
-// sharedMemoryDigest names one shared memory section; "" when there is none,
-// so a binding saved before digests existed matches an empty section.
-func sharedMemoryDigest(shared string) string {
-	if shared == "" {
+func (r *Engine) sharedMachineMemory(ctx context.Context, bot pa.Bot) string {
+	if r.o.SharedMemory == nil {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(shared))
+	return r.o.SharedMemory(ctx, bot)
+}
+
+// memoryContextDigest also tracks the rules, so an existing binding receives
+// them when its own entries are unchanged or shared memory is disabled.
+func memoryContextDigest(shared string, hasPersonal bool) string {
+	if shared == "" && !hasPersonal {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(pa.MemoryPrecedenceOpening() + shared))
 	return hex.EncodeToString(sum[:16])
 }
 

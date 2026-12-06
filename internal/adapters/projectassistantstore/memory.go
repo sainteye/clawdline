@@ -100,13 +100,23 @@ func (s *Store) Current(ctx context.Context, key pa.BotKey) (pa.MemoryRevision, 
 	return a.Memory, nil
 }
 func snapshot(a aggregate) pa.ContextSnapshot {
+	return memorySnapshot(a, false)
+}
+
+// Ordinary snapshots preserve the canonical archive text. Native prompts
+// name the author groups after filtering forgotten and stale sources.
+func memorySnapshot(a aggregate, forPrompt bool) pa.ContextSnapshot {
 	out := pa.ContextSnapshot{Memory: a.Memory, ProvenanceComplete: true, Sources: []pa.MemorySource{}}
 	ids := make([]string, 0, len(a.Entries))
 	for id := range a.Entries {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	texts := []string{}
+	var archiveText []string
+	var promptText struct {
+		PersonWritten []string `json:"person_written,omitempty"`
+		BotDerived    []string `json:"bot_derived,omitempty"`
+	}
 	seen := map[string]pa.MemorySource{}
 	for _, id := range ids {
 		e := a.Entries[id]
@@ -119,7 +129,15 @@ func snapshot(a aggregate) pa.ContextSnapshot {
 			out.ProvenanceComplete = false
 			continue
 		}
-		texts = append(texts, pa.MemoryContextText(e))
+		text := pa.MemoryContextText(e)
+		switch {
+		case !forPrompt:
+			archiveText = append(archiveText, text)
+		case e.WrittenByPerson():
+			promptText.PersonWritten = append(promptText.PersonWritten, text)
+		default:
+			promptText.BotDerived = append(promptText.BotDerived, text)
+		}
 		for _, source := range e.Sources {
 			if old, ok := seen[source.ID]; ok && old != source {
 				out.ProvenanceComplete = false
@@ -127,7 +145,11 @@ func snapshot(a aggregate) pa.ContextSnapshot {
 			seen[source.ID] = source
 		}
 	}
-	out.Text = strings.Join(texts, "\n")
+	out.Text = strings.Join(archiveText, "\n")
+	if len(promptText.PersonWritten)+len(promptText.BotDerived) != 0 {
+		body, _ := json.Marshal(promptText)
+		out.Text = string(body)
+	}
 	sourceIDs := make([]string, 0, len(seen))
 	for id := range seen {
 		sourceIDs = append(sourceIDs, id)
@@ -191,7 +213,7 @@ func (s *Store) WithCurrent(ctx context.Context, key pa.BotKey, revision int64, 
 	if owner.Memory.Revision != revision {
 		return failure(pa.ContextStale, "memory_revision")
 	}
-	out := snapshot(owner)
+	out := memorySnapshot(owner, true)
 	if err = pa.CheckContext(out, owner.Memory); err != nil {
 		return err
 	}

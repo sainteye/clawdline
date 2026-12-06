@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 func (s *Server) projectAssistantSharedSettings() projectassistantstore.SharedSettings {
@@ -105,6 +107,14 @@ func (s *Server) projectAssistantSharedMemory(_ context.Context, bot pa.Bot) str
 		return ""
 	}
 	return pa.SharedMemoryOpening(shared, bot.Project.ProjectID, shared.UsesSharedMemory(bot.Key.BotID))
+}
+
+func (s *Server) botReplyLanguage() string {
+	shared, err := s.projectAssistantSharedSettings().Load()
+	if err == nil && shared.ReplyLanguage != nil && slices.Contains(productcopy.Languages, *shared.ReplyLanguage) {
+		return *shared.ReplyLanguage
+	}
+	return s.productLanguage()
 }
 
 // newDispatchModelsOffered refuses a dispatch default or rule whose model the

@@ -180,7 +180,7 @@ func editMemoryRefusalReason(code, field string) string {
 func mcpMemoryLines(entries []pa.MemoryEntry) []map[string]string {
 	out := make([]map[string]string, 0, len(entries))
 	for _, e := range entries {
-		line := map[string]string{"id": e.ID, "text": e.Text}
+		line := map[string]string{"id": e.ID, "text": e.Text, "memory_group": pa.MemoryGroup(e.LatestAuthor())}
 		if e.Kind == pa.TopicMemory {
 			line["kind"], line["title"] = e.Kind, e.Title
 		}

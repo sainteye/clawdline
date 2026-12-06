@@ -18,6 +18,7 @@ type allMCPToolsStub struct {
 	app.DiscoveryTools
 	app.TeamTools
 	app.LeadBotTools
+	app.SharedMemoryTools
 	app.LeadCharterTools
 	app.LeadProjectMemoryTools
 	app.CharterWorkflowTools
@@ -31,6 +32,7 @@ func (allMCPToolsStub) DevServersAvailable(context.Context) error { return nil }
 func (allMCPToolsStub) BackgroundAvailable() bool                 { return true }
 func (allMCPToolsStub) TeamAvailable(context.Context) error       { return nil }
 func (allMCPToolsStub) LeadBotAvailable(context.Context) error    { return nil }
+func (s allMCPToolsStub) SharedMemoryAvailable() bool             { return s.leadCharter }
 func (s allMCPToolsStub) LeadCharterAvailable(context.Context) error {
 	if s.leadCharter {
 		return nil
