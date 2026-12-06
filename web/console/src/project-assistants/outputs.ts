@@ -1,7 +1,9 @@
 import type * as W from "@clawdline/contract"
-import type {SourceClient} from "./client"
-import {failure} from "./client.ts"
+import type {ArtifactAssetMeta,ArtifactAssetRequest,ArtifactViewRequest,OutputThumbRequest,SourceClient} from "./client"
+import {errorCode,failure} from "./client.ts"
 import {readSource} from "./read-views.ts"
+import {artifactAssetCache,artifactViewCache,dedupeFlight,outputBlobCache,outputThumbCache,sourceScopeKey,type CachedArtifactAsset,type CachedArtifactView} from "./output-cache.ts"
+export {clearOutputCaches} from "./output-cache.ts"
 
 /** The source owns the same registered 100 MiB/5 MiB/384 KiB bounds. */
 export function outputMetadata(o:W.ProjectAssistantOutput):W.ProjectAssistantOutput {
@@ -58,13 +60,49 @@ export async function sniffImageBlob(blob:Blob):Promise<string> {
   return sniffImageBytes(new Uint8Array(await blob.slice(0,64).arrayBuffer()))
 }
 
+const OUTPUT_CHUNK_BYTES=384*1024
+/** Parallel chunk limit for download; stays well inside Cloud's 4 MiB reply channel. */
+const OUTPUT_CHUNK_CONCURRENCY=4
+
+export type LoadOutputOptions={expectedSHA256?:string;bypassCache?:boolean}
+
+function outputCacheKey(source:SourceClient,key:W.ProjectAssistantBotKey,sha256:string):string {
+  return sourceScopeKey(source,key)+"\u0000"+sha256
+}
+
 /** A new load starts at zero. No bytes escape until the whole digest agrees. */
-export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputRequest,signal:AbortSignal,progress:(n:number,total:number)=>void=()=>{}):Promise<{output:W.ProjectAssistantOutput;blob:Blob}> {
-  if(!source.output)throw failure("pa_unsupported")
+export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputRequest,signal:AbortSignal,progress:(n:number,total:number)=>void=()=>{},options?:LoadOutputOptions):Promise<{output:W.ProjectAssistantOutput;blob:Blob}> {
+  if(!source.output&&!source.outputRaw)throw failure("pa_unsupported")
   const check=()=>{if(signal.aborted)throw new DOMException("Aborted","AbortError");if(source.current?.()===false)throw failure("pa_revoked")}
-  let offset=0,metadata:W.ProjectAssistantOutput|null=null,bytes:Uint8Array<ArrayBuffer>|null=null
-  do {
-    check();const r=await source.output({...q,offset},signal);check()
+  check()
+  const expectedSHA=options?.expectedSHA256
+  if(!options?.bypassCache&&expectedSHA){
+    const hit=outputBlobCache.get(outputCacheKey(source,q.key,expectedSHA))
+    if(hit&&(q.artifact_id?hit.output.artifact_id===q.artifact_id:hit.output.id===q.id)){
+      progress(hit.output.bytes,hit.output.bytes)
+      return hit
+    }
+  }
+  if(source.outputRaw){
+    const {offset:_ignored,...rawReq}=q
+    try{
+      const result=await source.outputRaw(rawReq,signal)
+      check()
+      const out=outputMetadata(result.output)
+      if(q.artifact_id?out.artifact_id!==q.artifact_id:out.id!==q.id)throw failure("pa_scope_denied")
+      const entry={output:out,blob:result.blob}
+      outputBlobCache.set(outputCacheKey(source,q.key,out.sha256),entry,out.bytes)
+      progress(out.bytes,out.bytes)
+      return entry
+    }catch(e){
+      if(signal.aborted||source.current?.()===false||!source.output||errorCode(e)!=="pa_unsupported")throw e
+    }
+  }
+  if(!source.output)throw failure("pa_unsupported")
+  let metadata:W.ProjectAssistantOutput|null=null
+  let bytes:Uint8Array<ArrayBuffer>|null=null
+  let completed=0
+  const applyChunk=(offset:number,r:W.ProjectAssistantOutputResponse)=>{
     if(!r||r.contract_version!=="project-assistants.v1"||r.key?.machine_id!==q.key.machine_id||r.key?.bot_id!==q.key.bot_id||r.conversation_id!==q.conversation_id||r.offset!==offset||!r.message_id||!q.artifact_id&&r.message_id!==q.message_id)throw failure("pa_scope_denied")
     const state=readSource(r.source,q.key.machine_id)
     if(!state.fresh||!state.readable||state.state!=="online"||state.access==="hidden")throw failure("pa_revoked")
@@ -72,16 +110,147 @@ export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputR
     if(q.artifact_id?out.artifact_id!==q.artifact_id:out.id!==q.id)throw failure("pa_scope_denied")
     if(metadata&&(out.id!==metadata.id||out.sha256!==metadata.sha256||out.bytes!==metadata.bytes||out.name!==metadata.name||out.title_version!==metadata.title_version||out.quiet!==metadata.quiet))throw failure("pa_stale_version")
     if(!metadata){metadata=out;bytes=new Uint8Array(out.bytes)}
-    if(typeof r.data!=="string"||r.data.length>4*Math.ceil(384*1024/3))throw failure("pa_invalid")
+    if(typeof r.data!=="string"||r.data.length>4*Math.ceil(OUTPUT_CHUNK_BYTES/3))throw failure("pa_invalid")
     let raw:string;try{raw=atob(r.data)}catch{throw failure("pa_invalid")}
-    if(raw.length>384*1024||raw.length!==Math.min(384*1024,out.bytes-offset))throw failure("pa_invalid")
+    if(raw.length>OUTPUT_CHUNK_BYTES||raw.length!==Math.min(OUTPUT_CHUNK_BYTES,out.bytes-offset))throw failure("pa_invalid")
     for(let i=0;i<raw.length;i++)bytes![offset+i]=raw.charCodeAt(i)
-    offset+=raw.length;progress(offset,out.bytes)
-  }while(offset<metadata!.bytes)
+    completed+=raw.length;progress(completed,out.bytes)
+  }
+  check()
+  const first=await source.output({...q,offset:0},signal)
+  check()
+  applyChunk(0,first)
+  const meta=metadata!
+  if(!options?.bypassCache&&completed<meta.bytes){
+    const hit=outputBlobCache.get(outputCacheKey(source,q.key,meta.sha256))
+    if(hit&&hit.output.id===meta.id&&hit.output.bytes===meta.bytes&&hit.output.name===meta.name&&hit.output.title_version===meta.title_version&&hit.output.quiet===meta.quiet){
+      progress(meta.bytes,meta.bytes)
+      return hit
+    }
+  }
+  if(completed<meta.bytes){
+    const offsets:number[]=[]
+    for(let off=OUTPUT_CHUNK_BYTES;off<meta.bytes;off+=OUTPUT_CHUNK_BYTES)offsets.push(off)
+    const group=new AbortController()
+    const onAbort=()=>group.abort()
+    signal.addEventListener("abort",onAbort,{once:true})
+    let cursor=0
+    try{
+      const worker=async()=>{
+        while(cursor<offsets.length){
+          const off=offsets[cursor++]
+          check()
+          const r=await source.output!({...q,offset:off},group.signal)
+          check()
+          applyChunk(off,r)
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(OUTPUT_CHUNK_CONCURRENCY,offsets.length)},worker))
+    }catch(e){
+      group.abort()
+      throw e
+    }finally{
+      signal.removeEventListener("abort",onAbort)
+    }
+  }
   const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes!));check()
-  if([...hash].map(n=>n.toString(16).padStart(2,"0")).join("")!==metadata!.sha256)throw failure("pa_invalid")
-  const type=metadata!.artifact_id?"text/html":sniffImageBytes(bytes!)||inlineImageType(metadata!)||"application/octet-stream"
-  return {output:metadata!,blob:new Blob([bytes!],{type})}
+  if([...hash].map(n=>n.toString(16).padStart(2,"0")).join("")!==meta.sha256)throw failure("pa_invalid")
+  const type=meta.artifact_id?"text/html":sniffImageBytes(bytes!)||inlineImageType(meta)||"application/octet-stream"
+  const entry={output:meta,blob:new Blob([bytes!],{type})}
+  outputBlobCache.set(outputCacheKey(source,q.key,meta.sha256),entry,meta.bytes)
+  return entry
+}
+
+/** Fetches a bounded 480px JPEG thumbnail for an output or input picture. */
+export async function loadOutputThumb(source:SourceClient,req:OutputThumbRequest,expectedSHA256:string,signal:AbortSignal):Promise<Blob> {
+  if(!source.outputThumb||source.canOutputThumb?.()===false)throw failure("pa_unsupported")
+  const check=()=>{if(signal.aborted)throw new DOMException("Aborted","AbortError");if(source.current?.()===false)throw failure("pa_revoked")}
+  check()
+  const cacheKey=sourceScopeKey(source,req.key)+"\u0000thumb\u0000"+req.kind+"\u0000"+expectedSHA256
+  const hit=outputThumbCache.get(cacheKey)
+  if(hit)return hit
+  return dedupeFlight(cacheKey,signal,async sharedSignal=>{
+    const blob=await source.outputThumb!(req,sharedSignal)
+    if(source.current?.()===false)throw failure("pa_revoked")
+    outputThumbCache.set(cacheKey,blob,blob.size)
+    return blob
+  })
+}
+
+/** Fetches the lightweight HTML artifact shell (with large inline images deferred). */
+export async function loadArtifactView(source:SourceClient,req:ArtifactViewRequest,expectedSHA256:string,signal:AbortSignal,options?:{bypassCache?:boolean}):Promise<CachedArtifactView> {
+  if(!source.artifactView||source.canArtifactView?.()===false)throw failure("pa_unsupported")
+  const check=()=>{if(signal.aborted)throw new DOMException("Aborted","AbortError");if(source.current?.()===false)throw failure("pa_revoked")}
+  check()
+  const cacheKey=expectedSHA256?sourceScopeKey(source,req.key)+"\u0000view\u0000"+expectedSHA256:""
+  if(!options?.bypassCache&&cacheKey){
+    const hit=artifactViewCache.get(cacheKey)
+    if(hit&&hit.output.artifact_id===req.artifact_id)return hit
+  }
+  const flightKey=sourceScopeKey(source,req.key)+"\u0000view\u0000"+req.conversation_id+"\u0000"+req.artifact_id+"\u0000"+(options?.bypassCache?"fresh":expectedSHA256)
+  return dedupeFlight(flightKey,signal,async sharedSignal=>{
+    const r=await source.artifactView!(req,sharedSignal)
+    if(source.current?.()===false)throw failure("pa_revoked")
+    if(!r||r.contract_version!=="project-assistants.v1"||r.key?.machine_id!==req.key.machine_id||r.key?.bot_id!==req.key.bot_id||r.conversation_id!==req.conversation_id||!r.message_id)throw failure("pa_scope_denied")
+    const state=readSource(r.source,req.key.machine_id)
+    if(!state.fresh||!state.readable||state.state!=="online"||state.access==="hidden")throw failure("pa_revoked")
+    const out=outputMetadata(r.output)
+    if(out.artifact_id!==req.artifact_id)throw failure("pa_scope_denied")
+    if(typeof r.html!=="string"||!Array.isArray(r.assets))throw failure("pa_invalid")
+    const assets:ArtifactAssetMeta[]=[]
+    for(const item of r.assets){
+      if(!item||typeof item.sha256!=="string"||!/^[0-9a-f]{64}$/.test(item.sha256)||typeof item.media_type!=="string"||!Number.isSafeInteger(item.bytes)||item.bytes<=0)throw failure("pa_invalid")
+      assets.push(item)
+    }
+    const view:CachedArtifactView={output:out,html:r.html,assets}
+    artifactViewCache.set(sourceScopeKey(source,req.key)+"\u0000view\u0000"+out.sha256,view,r.html.length*2)
+    return view
+  })
+}
+
+/** Fetches one deferred embedded artifact image, reusing cross-version cache by asset SHA-256. */
+export async function loadArtifactAsset(source:SourceClient,req:ArtifactAssetRequest,signal:AbortSignal):Promise<CachedArtifactAsset> {
+  if(!source.artifactAsset||source.canArtifactView?.()===false)throw failure("pa_unsupported")
+  const check=()=>{if(signal.aborted)throw new DOMException("Aborted","AbortError");if(source.current?.()===false)throw failure("pa_revoked")}
+  check()
+  const scope=sourceScopeKey(source,req.key)+"\u0000asset\u0000"+req.asset_sha256
+  // A cached full-resolution asset satisfies both full and preview requests.
+  const fullHit=artifactAssetCache.get(scope+"\u0000full")
+  if(fullHit)return fullHit
+  if(req.variant==="preview"){
+    const previewHit=artifactAssetCache.get(scope+"\u0000preview")
+    if(previewHit)return previewHit
+  }
+  const flightKey=scope+"\u0000"+req.variant
+  return dedupeFlight(flightKey,signal,async sharedSignal=>{
+    const res=await source.artifactAsset!(req,sharedSignal)
+    if(source.current?.()===false)throw failure("pa_revoked")
+    const bytes=new Uint8Array(await res.blob.arrayBuffer())
+    const entry:CachedArtifactAsset={bytes,mediaType:res.mediaType,variant:res.variant}
+    artifactAssetCache.set(scope+"\u0000"+res.variant,entry,bytes.byteLength)
+    return entry
+  })
+}
+
+export function bytesToBase64(bytes:Uint8Array):string {
+  let raw=""
+  const chunk=0x8000
+  for(let i=0;i<bytes.length;i+=chunk){
+    raw+=String.fromCharCode(...bytes.subarray(i,i+chunk))
+  }
+  return btoa(raw)
+}
+
+/** Reassembles a full self-contained HTML string when every deferred asset has lossless bytes. */
+export function reassembleArtifactHTML(shellHTML:string,assets:ReadonlyMap<string,CachedArtifactAsset>):string|null {
+  if(!shellHTML.includes(ARTIFACT_ASSET_PREFIX))return shellHTML
+  let missing=false
+  const out=shellHTML.replace(/clawdline-artifact-asset:\/\/([0-9a-f]{64})/g,(match,sha:string)=>{
+    const item=assets.get(sha)
+    if(!item||item.variant!=="full"){missing=true;return match}
+    return `data:${item.mediaType};base64,${bytesToBase64(item.bytes)}`
+  })
+  return missing?null:out
 }
 
 const attribute=(s:string)=>s.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;")
@@ -100,6 +269,9 @@ const attribute=(s:string)=>s.replaceAll("&","&amp;").replaceAll('"',"&quot;").r
  * is withheld (see `stripArtifactReferrerPolicy`). */
 export const ARTIFACT_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
 export const ARTIFACT_LINK_MESSAGE="clawdline:artifact-open-link"
+export const ARTIFACT_ASSET_PREFIX="clawdline-artifact-asset://"
+export const ARTIFACT_ASSET_MESSAGE="clawdline:artifact-asset"
+export const ARTIFACT_READY_MESSAGE="clawdline:artifact-ready"
 /** The longest link address an artifact may open. */
 export const ARTIFACT_LINK_URL_MAX_BYTES=8192
 /** A relayed link must arrive within this long of the real click that made it. */
@@ -252,11 +424,15 @@ export const artifactTabLinkScript=(blockedOrigins:readonly string[]=[ARTIFACT_C
  * cross-document navigation the wrapper blocks, leaving an error page. Other
  * links send one keyed, numbered message per trusted click; `a.click()` and
  * synthetic events are untrusted and send nothing. */
-const innerLinkScript=(key:string)=>`<script>(function(){var s=document.currentScript;if(s)s.remove();var K=${j(key)},T=${j(ARTIFACT_LINK_MESSAGE)},n=0,p=parent,U=URL,F=performance;`
+const innerLinkScript=(key:string)=>`<script>(function(){var s=document.currentScript;if(s)s.remove();var K=${j(key)},T=${j(ARTIFACT_LINK_MESSAGE)},AM=${j(ARTIFACT_ASSET_MESSAGE)},RM=${j(ARTIFACT_READY_MESSAGE)},AP=${j(ARTIFACT_ASSET_PREFIX)},n=0,p=parent,U=URL,F=performance,urls=Object.create(null);`
 +`addEventListener("click",function(e){var el=e.target;if(el&&el.nodeType!==1)el=el.parentElement;var a=el&&el.closest?el.closest("a[href],area[href]"):null;if(!a)return;e.preventDefault();var raw=(a.getAttribute("href")||"").trim();`
 +`if(raw.charAt(0)==="#"){var id=raw.slice(1);try{id=decodeURIComponent(id)}catch(_){}var t=id?document.getElementById(id)||document.getElementsByName(id)[0]:null;if(t&&t.scrollIntoView)t.scrollIntoView();else if(!id||id.toLowerCase()==="top")scrollTo(0,0);return}`
-+`if(!e.isTrusted)return;try{var u=new U(raw);if(u.protocol==="http:"||u.protocol==="https:")p.postMessage({type:T,href:u.href,key:K,seq:++n,at:F.timeOrigin+F.now()},"*")}catch(_){}},true)})()</script>`
-const outerLinkRelayScript=`<script>addEventListener("message",function(e){var f=document.querySelector("iframe");if(!f||e.source!==f.contentWindow)return;var d=e.data;if(!d||d.type!==${j(ARTIFACT_LINK_MESSAGE)}||typeof d.href!=="string"||typeof d.key!=="string"||typeof d.seq!=="number"||typeof d.at!=="number")return;parent.postMessage({type:d.type,href:d.href,key:d.key,seq:d.seq,at:d.at},"*")})</script>`
++`if(!e.isTrusted)return;try{var u=new U(raw);if(u.protocol==="http:"||u.protocol==="https:")p.postMessage({type:T,href:u.href,key:K,seq:++n,at:F.timeOrigin+F.now()},"*")}catch(_){}},true);`
++`function swapToken(tok,href){document.querySelectorAll("img[src],source[srcset],[style]").forEach(function(el){if(el.getAttribute("src")===tok)el.setAttribute("src",href);var ss=el.getAttribute("srcset");if(ss&&ss.indexOf(tok)!==-1)el.setAttribute("srcset",ss.split(tok).join(href));var st=el.getAttribute("style");if(st&&st.indexOf(tok)!==-1)el.setAttribute("style",st.split(tok).join(href))});document.querySelectorAll("style").forEach(function(el){if(el.textContent&&el.textContent.indexOf(tok)!==-1)el.textContent=el.textContent.split(tok).join(href)})}`
++`function toDataURL(bytes,mt){var raw="",ch=0x8000;for(var i=0;i<bytes.length;i+=ch)raw+=String.fromCharCode.apply(null,bytes.subarray(i,i+ch));return "data:"+mt+";base64,"+btoa(raw)}`
++`addEventListener("message",function(e){var d=e.data;if(!d||d.type!==AM||d.key!==K||typeof d.asset!=="string"||typeof d.mediaType!=="string"||!(d.bytes instanceof Uint8Array))return;var tok=AP+d.asset,href=urls[d.asset];if(!href){try{href=U.createObjectURL(new Blob([d.bytes],{type:d.mediaType}))}catch(_){href=toDataURL(d.bytes,d.mediaType)}urls[d.asset]=href}swapToken(tok,href)});`
++`function ready(){p.postMessage({type:RM,key:K},"*")}if(document.readyState==="loading")addEventListener("DOMContentLoaded",ready,{once:true});else ready();addEventListener("load",ready,{once:true})})()</script>`
+const outerLinkRelayScript=`<script>(function(){var T=${j(ARTIFACT_LINK_MESSAGE)},AM=${j(ARTIFACT_ASSET_MESSAGE)},RM=${j(ARTIFACT_READY_MESSAGE)};addEventListener("message",function(e){var f=document.querySelector("iframe");if(!f)return;var d=e.data;if(!d||typeof d!=="object")return;if(e.source===f.contentWindow){if(d.type===T&&typeof d.href==="string"&&typeof d.key==="string"&&typeof d.seq==="number"&&typeof d.at==="number")parent.postMessage({type:d.type,href:d.href,key:d.key,seq:d.seq,at:d.at},"*");else if(d.type===RM&&typeof d.key==="string")parent.postMessage({type:d.type,key:d.key},"*")}else if(e.source===parent&&d.type===AM&&f.contentWindow){f.contentWindow.postMessage(d,"*")}})})()</script>`
 
 /** Removes every `<meta name="referrer">` and `referrerpolicy` attribute from
  * artifact HTML so the wrapper's `no-referrer`, written before it, stays the
@@ -301,7 +477,45 @@ addEventListener("load", () => {
  * key, to the console host, which opens them in the default browser (desktop
  * shell) or a new tab (web browser). The key leads the wrapper so the host
  * can read it from the iframe's srcdoc. */
+/** Coordinates pushing hydrated deferred images into an artifact iframe once ready. */
+export function bindArtifactAssetHydration(
+  assets:ReadonlyMap<string,CachedArtifactAsset>,
+  win:Window=window,
+  doc:Document=document,
+):{push:(sha:string,item:CachedArtifactAsset)=>void;close:()=>void} {
+  const readyFrames=new Map<HTMLIFrameElement,string>()
+  const postOne=(frame:HTMLIFrameElement,key:string,sha:string,item:CachedArtifactAsset)=>{
+    try{frame.contentWindow?.postMessage({type:ARTIFACT_ASSET_MESSAGE,key,asset:sha,bytes:item.bytes,mediaType:item.mediaType},"*")}catch{/* frame already closed */}
+  }
+  const onMessage=(event:MessageEvent)=>{
+    const d=event.data as {type?:unknown;key?:unknown}|null
+    if(!d||d.type!==ARTIFACT_READY_MESSAGE||typeof d.key!=="string"||event.source==null)return
+    const frame=[...doc.querySelectorAll<HTMLIFrameElement>("iframe.pa-artifact-frame")].find(f=>f.contentWindow===event.source)
+    if(!frame)return
+    const key=artifactFrameLinkKey(frame.getAttribute("srcdoc"))
+    if(!key||key!==d.key)return
+    readyFrames.set(frame,key)
+    for(const [sha,item] of assets)postOne(frame,key,sha,item)
+  }
+  win.addEventListener("message",onMessage)
+  return {
+    push(sha,item){
+      for(const [frame,key] of [...readyFrames]){
+        if(!frame.isConnected){readyFrames.delete(frame);continue}
+        postOne(frame,key,sha,item)
+      }
+    },
+    close(){
+      readyFrames.clear()
+      win.removeEventListener("message",onMessage)
+    },
+  }
+}
+
+const deferredImagePlaceholderStyle=`<style>img[src^="clawdline-artifact-asset://"]{min-height:48px;background:rgba(128,128,128,.12);border-radius:6px;color:transparent}</style>`
+
 export function artifactFrame(html:string,fit=false,key:string=newLinkKey()):string {
-  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="referrer" content="no-referrer">${innerLinkScript(key)}${fit?fitArtifact:""}${stripArtifactReferrerPolicy(html)}`
+  const placeholder=html.includes(ARTIFACT_ASSET_PREFIX)?deferredImagePlaceholderStyle:""
+  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="referrer" content="no-referrer">${placeholder}${innerLinkScript(key)}${fit?fitArtifact:""}${stripArtifactReferrerPolicy(html)}`
   return `${ARTIFACT_LINK_KEY_PREFIX}${key}"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="referrer" content="no-referrer"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attribute(inner)}"></iframe>${outerLinkRelayScript}`
 }

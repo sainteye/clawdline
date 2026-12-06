@@ -6,7 +6,7 @@ import { base64Bytes } from "./crypto.ts"
 import { isFailureCode, RELAY_CTL_MAX_BYTES } from "../legacy/js/net/cloud-failure.js"
 import type * as W from "@clawdline/contract"
 import type { CapabilityGap } from "../project-assistants/source-errors.ts"
-import type { CharterRequestBody, MemoryReadDetail, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
+import type { ArtifactAssetRequest, ArtifactAssetResult, ArtifactViewRequest, ArtifactViewResponse, CharterRequestBody, MemoryReadDetail, OutputThumbRequest, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
 import { libraryRelayRequest, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL } from "./library-relay.ts"
 import { modelCatalogRelayRequest, PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL } from "./read-relay.ts"
@@ -14,6 +14,7 @@ export { modelCatalogRelayRequest }
 import { knownProjectsAPILevel, projectCatalogPath, registeredProjectID, type RegisterBotProject } from "./project-catalog-relay.ts"
 import { PROJECT_ASSISTANTS_COMMANDS_API_LEVEL } from "./command-relay.ts"
 import { assistantRelayRequest, browserRelayRequest, charterRelayRequest, chartersPath } from "./project-assistants-relay.ts"
+import { fetchArtifactAsset, fetchOutputRaw, fetchOutputThumb, type MediaTransportContext } from "./project-assistants-media.ts"
 export { assistantRelayRequest, charterRelayRequest }
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"
 import { RosterSSEDecoder, validateRosterRequest, RosterStreamFailure } from "../project-assistants/roster-stream.ts"
@@ -53,6 +54,7 @@ export const PROJECT_ASSISTANTS_FALLBACKS_API_LEVEL = 72
 export const PROJECT_ASSISTANTS_INPUTS_API_LEVEL = 70
 export const PROJECT_ASSISTANTS_ROSTER_API_LEVEL = 71
 export const PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL = 69
+export const PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL = 146
 export const PROJECT_ASSISTANTS_API_LEVEL = 60
 export const PROJECT_ASSISTANTS_VIEW_API_LEVEL = 61
 const PROJECT_ASSISTANTS_FOLLOW_API_LEVEL = 132
@@ -594,6 +596,37 @@ export class ProjectAssistantSourceClient implements SourceClient {
     this.key(r.key)
     const {key,...fields}=r
     return this.request<W.ProjectAssistantOutputResponse>(endpoint(key,"/output")+query({machine_id:key.machine_id,...fields}),s,undefined,"GET",true,PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL)
+  }
+  private mediaContext(): MediaTransportContext {
+    return {
+      accountKey: this.grant.accountKey,
+      apiLevel: this.grant.apiLevel,
+      minLevel: PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL,
+      check: (s, write, fresh, min) => this.check(s, write, fresh, min),
+      recheck: (s, write, fresh, min, res) => this.recheck(s, write, fresh, min, res),
+      transport: (input, init) => this.transport(input, init),
+      requestGet: (path, s, min) => this.request(path, s, undefined, "GET", true, min),
+      sourceFailure,
+      transportFailure: (code, cause) => new AssistantTransportFailure(code, cause),
+    }
+  }
+  outputRaw(r:Omit<W.ProjectAssistantOutputRequest,"offset">,s:AbortSignal):Promise<{output:W.ProjectAssistantOutput;blob:Blob}> {
+    this.key(r.key);const {key,...fields}=r
+    return fetchOutputRaw(this.mediaContext(),endpoint(key,"/output-raw")+query({machine_id:key.machine_id,...fields}),r,s)
+  }
+  canOutputThumb() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL }
+  outputThumb(r:OutputThumbRequest,s:AbortSignal):Promise<Blob> {
+    this.key(r.key);const {key,...fields}=r
+    return fetchOutputThumb(this.mediaContext(),endpoint(key,"/output-thumb")+query({machine_id:key.machine_id,...fields}),r,s)
+  }
+  canArtifactView() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL }
+  artifactView(r:ArtifactViewRequest,s:AbortSignal):Promise<ArtifactViewResponse> {
+    this.key(r.key);const {key,...fields}=r
+    return this.request<ArtifactViewResponse>(endpoint(key,"/artifact-view")+query({machine_id:key.machine_id,...fields}),s,undefined,"GET",true,PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL)
+  }
+  artifactAsset(r:ArtifactAssetRequest,s:AbortSignal):Promise<ArtifactAssetResult> {
+    this.key(r.key);const {key,...fields}=r
+    return fetchArtifactAsset(this.mediaContext(),endpoint(key,"/artifact-asset")+query({machine_id:key.machine_id,...fields}),r,s)
   }
   pictures() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel ?? 0) >= (this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL) }
   attachmentURL(key: W.ProjectAssistantBotKey, id: string) { return this.grant.accountKey==="local" && this.pictures() && key.machine_id === this.machineID ? endpoint(key,`/attachments/${encodeURIComponent(id)}`)+query({machine_id:this.machineID}) : null }

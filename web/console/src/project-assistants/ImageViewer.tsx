@@ -16,7 +16,7 @@ import type {Words} from "./words"
  * transform: pinch, double tap, ctrl/⌘ + wheel, trackpad pinch and + − 0 zoom,
  * and a drag moves it once it is zoomed in (see `useImageZoom`).
  */
-export function ImageViewer({message,source,w,picture,onClose}:{message:W.ProjectAssistantMessage;source:SourceClient;w:Words;picture:Blob|null;onClose:()=>void}) {
+export function ImageViewer({message,source,w,picture,thumb,onClose}:{message:W.ProjectAssistantMessage;source:SourceClient;w:Words;picture:Blob|null;thumb?:Blob|null;onClose:()=>void}) {
   const output=message.output!
   const [url,setURL]=useState("")
   const close=useRef<HTMLButtonElement>(null)
@@ -28,21 +28,23 @@ export function ImageViewer({message,source,w,picture,onClose}:{message:W.Projec
     document.addEventListener("keydown",escape)
     return()=>document.removeEventListener("keydown",escape)
   },[onClose])
-  // Only a tap before the thumbnail arrived reads the picture; Retry reads it again.
+  // Load full original bytes when only a thumbnail (or nothing yet) is held.
   const loaded=useRead(picture?null:JSON.stringify([identityOf(source),message.fence.key,message.fence.conversation_id,message.id,output.id]),signal=>{
     const request={key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:output.id,artifact_id:"",offset:0}
-    return loadOutput(source,request,signal).then(result=>source.current?.()!==false?result.blob:null)
+    return loadOutput(source,request,signal,()=>{},{expectedSHA256:output.sha256}).then(result=>source.current?.()!==false?result.blob:null)
   })
-  const blob=picture??loaded.data??null,error=!blob&&loaded.status==="failed"&&!loaded.reading?errorCode(loaded.error):""
+  const fullBlob=picture??loaded.data??null
+  const shownBlob=fullBlob??thumb??null
+  const error=!shownBlob&&loaded.status==="failed"&&!loaded.reading?errorCode(loaded.error):""
   useEffect(()=>{
-    if(!blob)return
-    const made=URL.createObjectURL(blob)
+    if(!shownBlob)return
+    const made=URL.createObjectURL(shownBlob)
     setURL(made)
     return()=>{URL.revokeObjectURL(made);setURL("")}
-  },[blob])
+  },[shownBlob])
   const save=()=>{
-    if(!blob||source.current?.()===false)return
-    const href=URL.createObjectURL(blob),a=document.createElement("a")
+    if(!fullBlob||source.current?.()===false)return
+    const href=URL.createObjectURL(fullBlob),a=document.createElement("a")
     a.href=href;a.download=output.name.replace(/[\/\\]/g,"_");a.click()
     setTimeout(()=>URL.revokeObjectURL(href),0)
   }
@@ -50,7 +52,7 @@ export function ImageViewer({message,source,w,picture,onClose}:{message:W.Projec
     <div className="pa-image-viewer" role="dialog" aria-modal="true" aria-label={output.name}>
       <header>
         <h3>{output.name}</h3>
-        <button type="button" disabled={!blob} onClick={save}>{w.downloadFile}</button>
+        <button type="button" disabled={!fullBlob} onClick={save}>{w.downloadFile}</button>
         <button type="button" ref={close} onClick={onClose}>{w.close}</button>
       </header>
       <div className="pa-image-viewer-stage" ref={stage}>

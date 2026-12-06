@@ -346,6 +346,36 @@ function botReadRelayRequest(bot: string, tail: string, url: URL, q: Record<stri
       id: "",
     }
   }
+  if (tail === "/output-thumb") {
+    const fields = ["machine_id", "conversation_id", "message_id", "id", "kind"]
+    if (init?.body != null || url.searchParams.size !== fields.length || fields.some((f) => !url.searchParams.has(f)) || (q.kind !== "output" && q.kind !== "input")) throw failure("pa_invalid")
+    return {
+      word: "project-assistants.output-thumb",
+      kind: "read",
+      fields: { ...key, conversation_id: q.conversation_id, message_id: q.message_id, id: q.id, kind: q.kind },
+      id: "",
+    }
+  }
+  if (tail === "/artifact-view") {
+    const fields = ["machine_id", "conversation_id", "message_id", "artifact_id"]
+    if (init?.body != null || url.searchParams.size !== fields.length || fields.some((f) => !url.searchParams.has(f)) || !q.conversation_id || !q.artifact_id) throw failure("pa_invalid")
+    return {
+      word: "project-assistants.artifact-view",
+      kind: "read",
+      fields: { ...key, conversation_id: q.conversation_id, message_id: q.message_id, artifact_id: q.artifact_id },
+      id: "",
+    }
+  }
+  if (tail === "/artifact-asset") {
+    const fields = ["machine_id", "conversation_id", "message_id", "artifact_id", "output_sha256", "asset_sha256", "variant"]
+    if (init?.body != null || url.searchParams.size !== fields.length || fields.some((f) => !url.searchParams.has(f)) || !q.conversation_id || !q.artifact_id || !/^[0-9a-f]{64}$/.test(q.output_sha256) || !/^[0-9a-f]{64}$/.test(q.asset_sha256) || (q.variant !== "preview" && q.variant !== "full")) throw failure("pa_invalid")
+    return {
+      word: "project-assistants.artifact-asset",
+      kind: "read",
+      fields: { ...key, conversation_id: q.conversation_id, message_id: q.message_id, artifact_id: q.artifact_id, output_sha256: q.output_sha256, asset_sha256: q.asset_sha256, variant: q.variant },
+      id: "",
+    }
+  }
   if (tail === "/memory-view" || tail === "/configuration" || tail === "/login-profiles" || tail === "/extensions" || tail === "/network-settings") {
     return botSettingsReadRelayRequest(key, url, q, init, tail)
   }

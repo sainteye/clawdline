@@ -21,6 +21,45 @@ export type SharedSettingsWrite<S=SharedSettingsDocument>={machine_id:string;ide
 export type MemoryReadDetail={source_epoch:string;layer:string;entry_id:string;revision:string}
 export type ProjectMemoryPage={page:number;page_size:number}
 
+export type ArtifactAssetMeta={sha256:string;media_type:string;bytes:number}
+export type ArtifactViewResponse={
+  contract_version:string
+  key:W.ProjectAssistantBotKey
+  conversation_id:string
+  message_id:string
+  output:W.ProjectAssistantOutput
+  html:string
+  assets:ArtifactAssetMeta[]
+  source:W.ProjectAssistantSourceStatus
+}
+export type OutputThumbRequest={
+  key:W.ProjectAssistantBotKey
+  conversation_id:string
+  message_id:string
+  id:string
+  kind:"output"|"input"
+}
+export type ArtifactViewRequest={
+  key:W.ProjectAssistantBotKey
+  conversation_id:string
+  message_id:string
+  artifact_id:string
+}
+export type ArtifactAssetRequest={
+  key:W.ProjectAssistantBotKey
+  conversation_id:string
+  message_id:string
+  artifact_id:string
+  output_sha256:string
+  asset_sha256:string
+  variant:"preview"|"full"
+}
+export type ArtifactAssetResult={
+  blob:Blob
+  mediaType:string
+  variant:"preview"|"full"
+}
+
 /** Source authority is captured by the host, never read from the active-machine singleton. */
 /** A charter write's body: always the machine, Project and idempotency key. */
 export type CharterRequestBody = W.ProjectAssistantCharterSaveRequest | W.ProjectAssistantCharterRestoreRequest | W.ProjectAssistantCharterRemoveRequest | W.ProjectAssistantCharterApplyRequest | W.ProjectAssistantCharterDismissRequest | W.ProjectAssistantCharterChangeRequest | W.ProjectAssistantCharterConflictResolveRequest | W.ProjectAssistantCharterPlaybookSaveRequest | W.ProjectAssistantCharterPlaybookRemoveRequest | W.ProjectAssistantCharterWorkflowSaveRequest
@@ -127,6 +166,15 @@ export interface SourceClient {
   canReadCatalog?(): boolean
 	canOutputs?(): boolean
 	output?(request:W.ProjectAssistantOutputRequest,signal:AbortSignal):Promise<W.ProjectAssistantOutputResponse>
+  /** Fast local raw binary output read (API 146, local only). */
+  outputRaw?(request:Omit<W.ProjectAssistantOutputRequest,"offset">,signal:AbortSignal):Promise<{output:W.ProjectAssistantOutput;blob:Blob}>
+  /** Bounded 480px JPEG thumbnail for an output or input picture (API 146). */
+  canOutputThumb?():boolean
+  outputThumb?(request:OutputThumbRequest,signal:AbortSignal):Promise<Blob>
+  /** Lightweight HTML artifact shell with deferred large embedded images (API 146). */
+  canArtifactView?():boolean
+  artifactView?(request:ArtifactViewRequest,signal:AbortSignal):Promise<ArtifactViewResponse>
+  artifactAsset?(request:ArtifactAssetRequest,signal:AbortSignal):Promise<ArtifactAssetResult>
   workItem?(work: W.ProjectAssistantWorkLink, signal: AbortSignal): Promise<WorkV2Item>
   readonly machineID: string
   /** The machine's own name, when known; the roster says "this machine" otherwise. */

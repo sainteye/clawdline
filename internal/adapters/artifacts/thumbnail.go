@@ -7,8 +7,10 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -56,6 +58,15 @@ type Thumbnail struct {
 // into noise. A picture already small enough is re-encoded at its own size:
 // the answer is still a JPEG, so a reader never has to guess which it got.
 func MakeThumbnail(stored []byte) (Thumbnail, error) {
+	return MakeThumbnailEdge(stored, MaxThumbnailEdge)
+}
+
+// MakeThumbnailEdge draws a stored image with its long edge at most maxEdge
+// pixels (never enlarging) and writes it as JPEG.
+func MakeThumbnailEdge(stored []byte, maxEdge int) (Thumbnail, error) {
+	if maxEdge <= 0 {
+		maxEdge = MaxThumbnailEdge
+	}
 	src, _, err := image.Decode(bytes.NewReader(stored))
 	if err != nil {
 		return Thumbnail{}, ErrThumbnail
@@ -65,7 +76,7 @@ func MakeThumbnail(stored []byte) (Thumbnail, error) {
 	if w <= 0 || h <= 0 {
 		return Thumbnail{}, ErrThumbnail
 	}
-	tw, th := thumbnailSize(w, h)
+	tw, th := longEdgeSize(w, h, maxEdge)
 	dst := image.NewRGBA(image.Rect(0, 0, tw, th))
 	downscale(dst, src)
 	var out bytes.Buffer
@@ -163,11 +174,19 @@ func NewThumbnailCache(limit int) *ThumbnailCache {
 //
 // A nil cache holds nothing and draws every thumbnail it is asked for.
 func (c *ThumbnailCache) Get(id string, stored []byte) (Thumbnail, error) {
+	return c.GetEdge(id, stored, MaxThumbnailEdge)
+}
+
+// GetEdge answers a thumbnail capped at maxEdge pixels, sharing the cache budget.
+func (c *ThumbnailCache) GetEdge(id string, stored []byte, maxEdge int) (Thumbnail, error) {
+	if maxEdge <= 0 {
+		maxEdge = MaxThumbnailEdge
+	}
 	if c == nil {
-		return MakeThumbnail(stored)
+		return MakeThumbnailEdge(stored, maxEdge)
 	}
 	sum := sha256.Sum256(stored)
-	key := id + "\x00" + hex.EncodeToString(sum[:])
+	key := id + "\x00" + strconv.Itoa(maxEdge) + "\x00" + hex.EncodeToString(sum[:])
 	c.mu.Lock()
 	if e, ok := c.entries[key]; ok {
 		c.tick++
@@ -181,7 +200,7 @@ func (c *ThumbnailCache) Get(id string, stored []byte) (Thumbnail, error) {
 	// Drawn outside the lock: two readers of one image may both draw it, and
 	// that costs a decode, where holding the lock would make every other
 	// image wait behind this one.
-	thumb, err := MakeThumbnail(stored)
+	thumb, err := MakeThumbnailEdge(stored, maxEdge)
 	if err != nil {
 		return Thumbnail{}, err
 	}

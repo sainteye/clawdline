@@ -27,6 +27,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projectlinks"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
@@ -158,6 +159,9 @@ type Server struct {
 	// ask for, at most the `cache.image_thumbs` row's limit of bytes. Nil
 	// caches nothing: every thumbnail is drawn when it is asked for.
 	thumbs *artifacts.ThumbnailCache
+	// artifactMediaCache caches parsed HTML artifact image splits keyed by verified
+	// output SHA-256 so parallel artifact-asset reads avoid re-reading disk.
+	artifactMediaCache *projectassistantstore.ArtifactMediaCache
 	// skillMenu holds each session's slash-menu skills for five minutes
 	// (skills.go), at most the `cache.session_skills` row's limit of them.
 	skillMenu      SkillMenuPort
@@ -294,16 +298,17 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	processes := process.New()
 	processes.RemoteControl = identity.RemoteControlSession
 	srv := &Server{
-		store:          st,
-		secretHandoffs: app.NewSecretHandoffs(),
-		cfg:            cfg,
-		terminals:      hosts,
-		facts:          transcript.NewRecordFacts(),
-		liveContext:    newLiveContext(),
-		icons:          icons,
-		pictures:       newPictures(cfg.Dir),
-		thumbs:         artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
-		links:          projectlinks.NewCache(),
+		store:              st,
+		secretHandoffs:     app.NewSecretHandoffs(),
+		cfg:                cfg,
+		terminals:          hosts,
+		facts:              transcript.NewRecordFacts(),
+		liveContext:        newLiveContext(),
+		icons:              icons,
+		pictures:           newPictures(cfg.Dir),
+		thumbs:             artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
+		artifactMediaCache: projectassistantstore.NewArtifactMediaCache(int(CapacityLimit("bots.artifact_asset_cache_bytes"))),
+		links:              projectlinks.NewCache(),
 		inventory: app.Inventory{
 			Process:   processes,
 			Terminals: hosts,

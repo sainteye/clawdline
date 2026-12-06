@@ -2,7 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,inlineImageType,loadOutput,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
+import {ARTIFACT_ASSET_PREFIX,ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,clearOutputCaches,inlineImageType,loadArtifactAsset,loadArtifactView,loadOutput,loadOutputThumb,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,reassembleArtifactHTML,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -310,4 +310,102 @@ test("artifact referrer policies are stripped so the wrapper's no-referrer stays
   assert.match(inner,/^<meta http-equiv="Content-Security-Policy" content="[^"]+"><meta name="referrer" content="no-referrer">/)
   const untouched="<p>no policy here</p>"
   assert.equal(stripArtifactReferrerPolicy(untouched,null),untouched)
+})
+
+test("loadOutput fetches multi-chunk files in parallel, caches by sha256, and uses outputRaw when supported",async()=>{
+  clearOutputCaches()
+  const bytes=new Uint8Array(384*1024*5+17)
+  for(let i=0;i<bytes.length;i++)bytes[i]=(i*31)&0xff
+  const hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(n=>n.toString(16).padStart(2,"0")).join("")
+  const output:W.ProjectAssistantOutput={id:"output",name:"big.bin",bytes:bytes.length,sha256:hash,artifact_id:""}
+  let inFlight=0,maxInFlight=0,calls=0
+  const source={
+    machineID:key.machine_id,
+    authorizationRevision:"rev-parallel",
+    current:()=>true,
+    async output(r:W.ProjectAssistantOutputRequest):Promise<W.ProjectAssistantOutputResponse>{
+      calls++
+      inFlight++
+      if(inFlight>maxInFlight)maxInFlight=inFlight
+      await new Promise(resolve=>setTimeout(resolve,15))
+      inFlight--
+      return {
+        contract_version:"project-assistants.v1",key,conversation_id:"chat",message_id:"message",offset:r.offset,output,
+        data:Buffer.from(bytes.subarray(r.offset,r.offset+384*1024)).toString("base64"),
+        source:{machine_id:key.machine_id,state:"online",access:"interactive",readable:true,writable:true,fresh:true,observed_at:"",capabilities:[]},
+      }
+    },
+  } as unknown as SourceClient
+
+  const seenProgress:number[]=[]
+  const loaded=await loadOutput(source,q,new AbortController().signal,(n,total)=>seenProgress.push(Math.floor(n*100/total)),{expectedSHA256:hash})
+  assert.deepEqual(new Uint8Array(await loaded.blob.arrayBuffer()),bytes)
+  assert.equal(calls,6)
+  assert.ok(maxInFlight>=2,`expected parallel chunk fetching after offset 0, maxInFlight=${maxInFlight}`)
+  assert.equal(seenProgress.at(-1),100)
+
+  // Second load hits cache with zero RPCs.
+  const cached=await loadOutput(source,q,new AbortController().signal,()=>{},{expectedSHA256:hash})
+  assert.equal(calls,6)
+  assert.equal(cached.blob.size,bytes.length)
+
+  // Local binary outputRaw path succeeds in 1 call without hitting chunked output.
+  let rawCalls=0
+  const localSource={
+    ...source,
+    authorizationRevision:"rev-raw",
+    async outputRaw(){rawCalls++;return {output,blob:new Blob([bytes],{type:"application/octet-stream"})}},
+  } as unknown as SourceClient
+  const rawLoaded=await loadOutput(localSource,q,new AbortController().signal,()=>{},{expectedSHA256:hash})
+  assert.equal(rawCalls,1)
+  assert.equal(calls,6)
+  assert.equal(rawLoaded.blob.size,bytes.length)
+})
+
+test("loadOutputThumb and artifactView/artifactAsset cache thumbnails and reuse embedded images across artifact revisions",async()=>{
+  clearOutputCaches()
+  const imgBytes=new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3,4])
+  const assetSHA=[...new Uint8Array(await crypto.subtle.digest("SHA-256",imgBytes))].map(n=>n.toString(16).padStart(2,"0")).join("")
+  const outSHA1="1".repeat(64),outSHA2="2".repeat(64)
+  let thumbCalls=0,assetCalls=0
+  const source={
+    machineID:key.machine_id,
+    authorizationRevision:"rev-media",
+    current:()=>true,
+    canOutputThumb:()=>true,
+    async outputThumb(){thumbCalls++;return new Blob([new Uint8Array([0xff,0xd8,0xff])],{type:"image/jpeg"})},
+    canArtifactView:()=>true,
+    async artifactView(req:{artifact_id:string;message_id:string}){
+      const isV2=req.message_id==="m2"
+      const sha=isV2?outSHA2:outSHA1
+      return {
+        contract_version:"project-assistants.v1",key,conversation_id:"chat",message_id:req.message_id,
+        output:{id:isV2?"o2":"o1",name:isV2?"Draft v2":"Draft v1",bytes:5000,sha256:sha,artifact_id:req.artifact_id},
+        html:`<p>${isV2?"Updated text":"Initial text"}</p><img src="${ARTIFACT_ASSET_PREFIX}${assetSHA}">`,
+        assets:[{sha256:assetSHA,media_type:"image/png",bytes:imgBytes.length}],
+        source:{machine_id:key.machine_id,state:"online",access:"interactive",readable:true,writable:true,fresh:true,observed_at:"",capabilities:[]},
+      }
+    },
+    async artifactAsset(){assetCalls++;return {blob:new Blob([imgBytes],{type:"image/png"}),mediaType:"image/png",variant:"full" as const}},
+  } as unknown as SourceClient
+
+  // Thumbnail dedup + cache.
+  const [t1,t2]=await Promise.all([
+    loadOutputThumb(source,{key,conversation_id:"chat",message_id:"m1",id:"img1",kind:"output"},assetSHA,new AbortController().signal),
+    loadOutputThumb(source,{key,conversation_id:"chat",message_id:"m1",id:"img1",kind:"output"},assetSHA,new AbortController().signal),
+  ])
+  assert.equal(thumbCalls,1)
+  assert.equal(t1.type,"image/jpeg")
+  assert.equal(t2.size,t1.size)
+
+  // Draft v1 loads shell + asset once; Draft v2 reuses the exact asset from cross-version cache with 0 extra asset requests.
+  const v1=await loadArtifactView(source,{key,conversation_id:"chat",message_id:"m1",artifact_id:"art-1"},outSHA1,new AbortController().signal)
+  const a1=await loadArtifactAsset(source,{key,conversation_id:"chat",message_id:"m1",artifact_id:"art-1",output_sha256:v1.output.sha256,asset_sha256:assetSHA,variant:"full"},new AbortController().signal)
+  const v2=await loadArtifactView(source,{key,conversation_id:"chat",message_id:"m2",artifact_id:"art-1"},outSHA2,new AbortController().signal)
+  const a2=await loadArtifactAsset(source,{key,conversation_id:"chat",message_id:"m2",artifact_id:"art-1",output_sha256:v2.output.sha256,asset_sha256:assetSHA,variant:"preview"},new AbortController().signal)
+  assert.equal(assetCalls,1,"full-res cached asset satisfies draft v2 preview with zero extra network calls")
+  assert.deepEqual(a2.bytes,a1.bytes)
+
+  const fullHTML=reassembleArtifactHTML(v2.html,new Map([[assetSHA,a2]]))
+  assert.ok(fullHTML&&fullHTML.includes("Updated text")&&fullHTML.includes("data:image/png;base64,")&&!fullHTML.includes(ARTIFACT_ASSET_PREFIX))
 })

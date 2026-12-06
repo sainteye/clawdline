@@ -2156,3 +2156,37 @@ test("project-assistants.projects uses plain ctl/ on older daemons without bot_c
   superProto._read = origRead
  }
 })
+
+test("project-assistants output/input/artifact fast reads gate on bot_output_fast_reads_v1 with word-scoped fallback", async () => {
+ const identity = { machine: "m", session: "__clawdline_machine__" }
+ const superProto = Object.getPrototypeOf(StatusCloudClient.prototype)
+ const origRead = superProto._read
+ try {
+  // Older daemon without bot_output_fast_reads_v1 keeps project-assistants.output on plain ctl/.
+  const older = Object.create(StatusCloudClient.prototype)
+  older.machineDescriptor = () => ({ machine: { bot_read_compression_v1: true, bot_direct_reads_v1: true } })
+  const olderCtl = []
+  const olderPinned = []
+  older._readPinned = async (_v, t, e) => { olderPinned.push({ t, enc: e.accept_encoding }); return { ok: "direct" } }
+  superProto._read = async function (_v, t, e, a) { olderCtl.push({ t, enc: e.accept_encoding, a }); return { ok: "ctl" } }
+  assert.deepEqual(await older._read(identity, "project-assistants.output", { request: "out-old", machine_id: "m" }, "read:out-old"), { ok: "ctl" })
+  assert.deepEqual(olderCtl, [{ t: "project-assistants.output", enc: undefined, a: "read:out-old" }])
+  assert.deepEqual(olderPinned, [])
+
+  // Newer daemon with bot_output_fast_reads_v1 uses r/ + gzip-v1 for output and artifact-view, and r/ without gzip for output-thumb.
+  const newer = Object.create(StatusCloudClient.prototype)
+  newer.machineDescriptor = () => ({ machine: { bot_read_compression_v1: true, bot_direct_reads_v1: true, bot_output_fast_reads_v1: true } })
+  const newerPinned = []
+  newer._readPinned = async (_v, t, e) => { newerPinned.push({ t, enc: e.accept_encoding }); return { ok: "direct" } }
+  assert.deepEqual(await newer._read(identity, "project-assistants.output", { request: "out-1", machine_id: "m" }, "read:out-1"), { ok: "direct" })
+  assert.deepEqual(await newer._read(identity, "project-assistants.artifact-view", { request: "av-1", machine_id: "m" }, "read:av-1"), { ok: "direct" })
+  assert.deepEqual(await newer._read(identity, "project-assistants.output-thumb", { request: "th-1", machine_id: "m" }, "read:th-1"), { ok: "direct" })
+  assert.deepEqual(newerPinned, [
+   { t: "project-assistants.output", enc: "gzip-v1" },
+   { t: "project-assistants.artifact-view", enc: "gzip-v1" },
+   { t: "project-assistants.output-thumb", enc: undefined },
+  ])
+ } finally {
+  superProto._read = origRead
+ }
+})

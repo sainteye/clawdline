@@ -236,6 +236,10 @@ func verifyInput(ctx context.Context, f *os.File, file pa.InputFile) error {
 }
 
 func verifiedInputChunk(ctx context.Context, f *os.File, file pa.InputFile, offset int64) ([]byte, error) {
+	return verifiedInputRead(ctx, f, file, offset, pa.MaxInputChunkBytes)
+}
+
+func verifiedInputRead(ctx context.Context, f *os.File, file pa.InputFile, offset, length int64) ([]byte, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
@@ -245,7 +249,7 @@ func verifiedInputChunk(ctx context.Context, f *os.File, file pa.InputFile, offs
 	}
 	h := sha256.New()
 	buffer := make([]byte, pa.MaxInputChunkBytes)
-	data := make([]byte, min(int64(pa.MaxInputChunkBytes), file.Bytes-offset))
+	data := make([]byte, min(length, file.Bytes-offset))
 	var size int64
 	for {
 		if ctx.Err() != nil {
@@ -328,6 +332,15 @@ func (s Inputs) resolve(ctx context.Context, fence pa.Fence, id string, staged b
 
 // Chunk accepts durable metadata, not a URL or a client-supplied path.
 func (s Inputs) Chunk(ctx context.Context, fence pa.Fence, file pa.InputFile, offset int64) ([]byte, error) {
+	return s.read(ctx, fence, file, offset, pa.MaxInputChunkBytes)
+}
+
+// ReadAll verifies and returns the entire committed input file in one pass.
+func (s Inputs) ReadAll(ctx context.Context, fence pa.Fence, file pa.InputFile) ([]byte, error) {
+	return s.read(ctx, fence, file, 0, file.Bytes)
+}
+
+func (s Inputs) read(ctx context.Context, fence pa.Fence, file pa.InputFile, offset, length int64) ([]byte, error) {
 	if err := pa.ValidateInput(file); err != nil {
 		return nil, err
 	}
@@ -351,7 +364,7 @@ func (s Inputs) Chunk(ctx context.Context, fence pa.Fence, file pa.InputFile, of
 		return nil, failure(pa.NotFound, "upload_file")
 	}
 	defer f.Close()
-	return verifiedInputChunk(ctx, f, file, offset)
+	return verifiedInputRead(ctx, f, file, offset, length)
 }
 
 // SentPath is called only with a message already read from the aggregate.

@@ -85,6 +85,7 @@ export const BOT_COMPRESSED_READ_WORDS: ReadonlySet<string> = new Set([
   "project-assistants.view", "project-assistants.view-follow", "project-assistants.list",
   "project-assistants.projects", "project-assistants.group-history", "project-assistants.groups",
   "project-assistants.history", "project-assistants.events", "project-assistants.export",
+  "project-assistants.output", "project-assistants.input", "project-assistants.artifact-view", "project-assistants.artifact-asset",
   "project-assistants.memory-view", "project-assistants.charters", "project-assistants.charter",
   "project-assistants.charter-proposals", "project-assistants.charter-conflicts",
   "project-assistants.routines", "project-assistants.routine-runs",
@@ -95,16 +96,25 @@ export const BOT_DIRECT_READ_WORDS: ReadonlySet<string> = new Set([
   "project-assistants.discovery", "project-assistants.view", "project-assistants.list",
   "project-assistants.projects", "project-assistants.group-history", "project-assistants.groups",
   "project-assistants.history", "project-assistants.events", "project-assistants.attachment",
+  "project-assistants.output", "project-assistants.input", "project-assistants.output-thumb",
+  "project-assistants.artifact-view", "project-assistants.artifact-asset",
   "project-assistants.handoff-card", "project-assistants.dev-servers",
   "project-assistants.dev-server-logs", "project-assistants.commands",
   "project-assistants.command-output", "project-assistants.memory-view",
   "project-assistants.get", "project-assistants.status",
 ])
 
-const BOT_WORD_SCOPED_FAST_READS: ReadonlySet<string> = new Set(["project-assistants.projects"])
+const BOT_CATALOG_FAST_READ_WORDS: ReadonlySet<string> = new Set(["project-assistants.projects"])
+const BOT_OUTPUT_FAST_READ_WORDS: ReadonlySet<string> = new Set([
+  "project-assistants.output",
+  "project-assistants.input",
+  "project-assistants.output-thumb",
+  "project-assistants.artifact-view",
+  "project-assistants.artifact-asset",
+])
 
 export function botFastReadLackKey(base: "bot-direct-reads-v1" | "bot-read-compression-v1", word: string): string {
-  return BOT_WORD_SCOPED_FAST_READS.has(word) ? `${base}:${word}` : base
+  return (BOT_CATALOG_FAST_READ_WORDS.has(word) || BOT_OUTPUT_FAST_READ_WORDS.has(word)) ? `${base}:${word}` : base
 }
 
 export function botFastReadLacked(lacks: ReadonlySet<string> | undefined, base: "bot-direct-reads-v1" | "bot-read-compression-v1", word: string): boolean {
@@ -116,7 +126,10 @@ export function botFastReadCapability(
   word: string,
   machine: Record<string, unknown> | undefined,
 ): boolean {
-  return machine?.[base] === true && (!BOT_WORD_SCOPED_FAST_READS.has(word) || machine?.bot_catalog_fast_reads_v1 === true)
+  if (machine?.[base] !== true) return false
+  if (BOT_CATALOG_FAST_READ_WORDS.has(word)) return machine?.bot_catalog_fast_reads_v1 === true
+  if (BOT_OUTPUT_FAST_READ_WORDS.has(word)) return machine?.bot_output_fast_reads_v1 === true
+  return true
 }
 
 export function isCloudViewSuccess(word: string, answer: unknown): boolean {

@@ -61,6 +61,12 @@ func (s *Service) InputUpload(ctx context.Context, fence pa.Fence, id string) (I
 	return InputUploadLease{Owner: owner, Check: check}, check(ctx)
 }
 
+// InputLookup resolves one committed uploaded input file without exporting the
+// Bot's full event and receipt journal.
+type InputLookup interface {
+	ResolveInput(ctx context.Context, key pa.BotKey, conversation, message, id string) (pa.InputFile, pa.Fence, error)
+}
+
 type InputRead struct {
 	File   pa.InputFile
 	Fence  pa.Fence
@@ -75,6 +81,9 @@ func (s *Service) Input(ctx context.Context, key pa.BotKey, conversation, messag
 	}
 	binding := readViewBinding(a)
 	lookup := func(ctx context.Context) (pa.InputFile, pa.Fence, error) {
+		if fast, ok := s.opts.Repository.(InputLookup); ok {
+			return fast.ResolveInput(ctx, key, conversation, message, id)
+		}
 		x, e := s.opts.Repository.Export(ctx, key)
 		if e != nil {
 			return pa.InputFile{}, pa.Fence{}, e

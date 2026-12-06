@@ -2,12 +2,13 @@ package http
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"time"
 )
 
 func botWorkContinuationsMeasure() capacity.Reading {
@@ -20,6 +21,13 @@ func botWorkDispatcherWaitMeasure() capacity.Reading {
 
 func botRestartAttemptsMeasure() capacity.Reading {
 	return capacity.Reading{Known: true, Note: "per-turn recovery ceiling, enforced from the durable restart count"}
+}
+
+func (s *Server) artifactMediaCacheMeasure() capacity.Reading {
+	held, entries, evicted, lastAt := s.artifactMediaCache.Reading()
+	return capacity.Reading{Known: true, Used: held,
+		Counters: capacity.Counters{Evicted: evicted, LastActionAt: lastAt},
+		Note:     fmt.Sprintf("%d split artifact(s) held", entries)}
 }
 
 func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.Reading {
@@ -292,52 +300,55 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		capacity.BotsRosterClientRows: func() capacity.Reading {
 			return capacity.Unmeasured("each browser owns its retained Bot rows and removal revisions; the source does not observe client occupancy")
 		},
-		capacity.BotsArtifactTitleBytes:    pure,
-		capacity.BotsOutputBytes:           pure,
-		capacity.BotsArtifactBytes:         pure,
-		capacity.BotsLibraryPruneSeconds:   pure,
-		capacity.BotsLibraryPruneMessages:  pure,
-		capacity.BotsOutputChunkBytes:      pure,
-		capacity.BotsInlineImageBytes:      pure,
-		capacity.BotsOwnedDescendants:      unobserved,
-		capacity.BotsReadViewCursorBytes:   pure,
-		capacity.BotsNameRunes:             pure,
-		capacity.BotsGroupDescriptionRunes: pure,
-		capacity.BotsInstructionBytes:      pure,
-		capacity.BotsMessageBytes:          pure,
-		capacity.BotsUserMessageBytes:      pure,
-		capacity.BotsAutomationBacklog:     unobserved,
-		capacity.BotsPageRows:              pure,
-		capacity.BotsEventRows:             pure,
-		"bots.chat_initial_page_rows":      pure,
-		"bots.exchange_excerpt_characters": pure,
-		capacity.BotsActors:                count(func(u app.RuntimeUsage) int { return u.ActiveActors }, "actual Host.Usage actors; pending or unknown cleanup is not known zero"),
-		capacity.BotsRPCPending:            sessions(func(u app.SessionUsage) int { return u.PendingRPC }, "largest occupied owned MCP HTTP request pool"),
-		capacity.BotsFrames:                unobserved,
-		capacity.BotsProcessCensusBytes:    unobserved,
-		capacity.BotsProcessCensusAttempts: unobserved,
-		capacity.BotsStderr:                sessions(func(u app.SessionUsage) int { return u.StderrBytes }, "largest session-reported stderr byte count; no content is exposed"),
-		capacity.BotsMCPWrite:              unobserved,
-		capacity.BotsCleanup:               unobserved,
-		capacity.BotsCleanupRetries:        unobserved,
-		capacity.BotsCleanupRetryDelay:     unobserved,
-		capacity.BotsCleanupSlowRetryDelay: unobserved,
-		capacity.BotsUnscannedCensusGap:    unobserved,
-		capacity.BotsCleanupSlowRetries:    unobserved,
-		capacity.BotsRPCDeadline:           unobserved,
-		capacity.BotsTurnControlWindow:     unobserved,
-		capacity.BotsSurvey:                pure,
-		capacity.BotsChatGap:               pure,
-		capacity.BotsEventRefresh:          pure,
-		capacity.BotsWorkerIdleSeconds:     pure,
-		capacity.BotsAdapterInstallSeconds: pure,
-		capacity.BotsToolProbe:             pure,
-		capacity.BotsToolProbeBytes:        pure,
-		capacity.BotsFeatureProbeBytes:     pure,
-		capacity.BotsPermissionActionBytes: pure,
-		capacity.BotsSendBodyBytes:         pure,
-		capacity.BotsAttachmentBytes:       pure,
-		capacity.BotsMemoryEntries:         pure,
+		capacity.BotsArtifactTitleBytes:      pure,
+		capacity.BotsOutputBytes:             pure,
+		capacity.BotsArtifactBytes:           pure,
+		"bots.artifact_deferred_asset_bytes": pure,
+		"bots.artifact_preview_edge_pixels":  pure,
+		"bots.artifact_asset_cache_bytes":    s.artifactMediaCacheMeasure,
+		capacity.BotsLibraryPruneSeconds:     pure,
+		capacity.BotsLibraryPruneMessages:    pure,
+		capacity.BotsOutputChunkBytes:        pure,
+		capacity.BotsInlineImageBytes:        pure,
+		capacity.BotsOwnedDescendants:        unobserved,
+		capacity.BotsReadViewCursorBytes:     pure,
+		capacity.BotsNameRunes:               pure,
+		capacity.BotsGroupDescriptionRunes:   pure,
+		capacity.BotsInstructionBytes:        pure,
+		capacity.BotsMessageBytes:            pure,
+		capacity.BotsUserMessageBytes:        pure,
+		capacity.BotsAutomationBacklog:       unobserved,
+		capacity.BotsPageRows:                pure,
+		capacity.BotsEventRows:               pure,
+		"bots.chat_initial_page_rows":        pure,
+		"bots.exchange_excerpt_characters":   pure,
+		capacity.BotsActors:                  count(func(u app.RuntimeUsage) int { return u.ActiveActors }, "actual Host.Usage actors; pending or unknown cleanup is not known zero"),
+		capacity.BotsRPCPending:              sessions(func(u app.SessionUsage) int { return u.PendingRPC }, "largest occupied owned MCP HTTP request pool"),
+		capacity.BotsFrames:                  unobserved,
+		capacity.BotsProcessCensusBytes:      unobserved,
+		capacity.BotsProcessCensusAttempts:   unobserved,
+		capacity.BotsStderr:                  sessions(func(u app.SessionUsage) int { return u.StderrBytes }, "largest session-reported stderr byte count; no content is exposed"),
+		capacity.BotsMCPWrite:                unobserved,
+		capacity.BotsCleanup:                 unobserved,
+		capacity.BotsCleanupRetries:          unobserved,
+		capacity.BotsCleanupRetryDelay:       unobserved,
+		capacity.BotsCleanupSlowRetryDelay:   unobserved,
+		capacity.BotsUnscannedCensusGap:      unobserved,
+		capacity.BotsCleanupSlowRetries:      unobserved,
+		capacity.BotsRPCDeadline:             unobserved,
+		capacity.BotsTurnControlWindow:       unobserved,
+		capacity.BotsSurvey:                  pure,
+		capacity.BotsChatGap:                 pure,
+		capacity.BotsEventRefresh:            pure,
+		capacity.BotsWorkerIdleSeconds:       pure,
+		capacity.BotsAdapterInstallSeconds:   pure,
+		capacity.BotsToolProbe:               pure,
+		capacity.BotsToolProbeBytes:          pure,
+		capacity.BotsFeatureProbeBytes:       pure,
+		capacity.BotsPermissionActionBytes:   pure,
+		capacity.BotsSendBodyBytes:           pure,
+		capacity.BotsAttachmentBytes:         pure,
+		capacity.BotsMemoryEntries:           pure,
 		"bots.config_probes": func() capacity.Reading {
 			p := &s.projectAssistants
 			p.mu.RLock()

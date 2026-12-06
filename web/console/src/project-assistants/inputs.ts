@@ -43,14 +43,17 @@ export async function uploadInputs(source:SourceClient,fence:W.ProjectAssistantF
   return files.map(f=>f.id)
 }
 
+/** Parallel chunk limit for download; stays well inside Cloud's 4 MiB reply channel. */
+const INPUT_DOWNLOAD_CONCURRENCY = 4
+
 /** Check every chunk's scope and the complete digest before download. */
 export async function loadInput(source:SourceClient,q:W.ProjectAssistantInputRequest,expected:W.ProjectAssistantInputFile,signal:AbortSignal,progress:(n:number,total:number)=>void):Promise<Blob> {
   if(!source.input)throw failure("pa_unsupported")
   const file=inputMetadata(expected),bytes=new Uint8Array(file.bytes)
   const check=()=>{if(signal.aborted)throw new DOMException("Aborted","AbortError");if(source.current?.()===false)throw failure("pa_revoked")}
-  let offset=0
-  do {
-    check();const r=await source.input({...q,offset},signal);check()
+  let completed=0
+  const fetchChunk=async(offset:number,chunkSignal:AbortSignal)=>{
+    check();const r=await source.input!({...q,offset},chunkSignal);check()
     if(r.contract_version!=="project-assistants.v1"||r.key.machine_id!==q.key.machine_id||r.key.bot_id!==q.key.bot_id||r.conversation_id!==q.conversation_id||r.message_id!==q.message_id||r.offset!==offset)throw failure("pa_scope_denied")
     if(!sameInput(inputMetadata(r.file),file))throw failure("pa_invalid")
     const state=readSource(r.source,q.key.machine_id)
@@ -59,8 +62,31 @@ export async function loadInput(source:SourceClient,q:W.ProjectAssistantInputReq
     let raw:string;try{raw=atob(r.data)}catch{throw failure("pa_invalid")}
     if(raw.length!==Math.min(CHUNK,file.bytes-offset))throw failure("pa_invalid")
     for(let i=0;i<raw.length;i++)bytes[offset+i]=raw.charCodeAt(i)
-    offset+=raw.length;progress(offset,file.bytes)
-  }while(offset<file.bytes)
+    completed+=raw.length;progress(completed,file.bytes)
+  }
+  await fetchChunk(0,signal)
+  if(completed<file.bytes){
+    const offsets:number[]=[]
+    for(let off=CHUNK;off<file.bytes;off+=CHUNK)offsets.push(off)
+    const group=new AbortController()
+    const onAbort=()=>group.abort()
+    signal.addEventListener("abort",onAbort,{once:true})
+    let cursor=0
+    try{
+      const worker=async()=>{
+        while(cursor<offsets.length){
+          const off=offsets[cursor++]
+          await fetchChunk(off,group.signal)
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(INPUT_DOWNLOAD_CONCURRENCY,offsets.length)},worker))
+    }catch(e){
+      group.abort()
+      throw e
+    }finally{
+      signal.removeEventListener("abort",onAbort)
+    }
+  }
   const hash=await digest(bytes.buffer);check();if(hash!==file.sha256)throw failure("pa_invalid")
   const type=sniffImageBytes(bytes)||inlineImageType({name:file.name,bytes:file.bytes,artifact_id:""})||"application/octet-stream"
   return new Blob([bytes],{type})

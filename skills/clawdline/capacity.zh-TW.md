@@ -59,7 +59,10 @@
 | `bots.adapter_previous_versions_kept` | 1 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `bots.agent_rest_seconds` | 21600 | `seconds` | `expire` | `diagnostics` | — |
 | `bots.archive_bytes` | 33554432 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.artifact_asset_cache_bytes` | 16777216 | `bytes` | `evict_oldest` | `diagnostics` | — |
 | `bots.artifact_bytes` | 5242880 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.artifact_deferred_asset_bytes` | 2097152 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.artifact_preview_edge_pixels` | 1200 | `pixels` | `coalesce` | `diagnostics` | — |
 | `bots.artifact_title_bytes` | 200 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.assistant_frames` | 16 | `rows` | `refuse` | `diagnostics` | — |
 | `bots.assistant_grants` | 64 | `rows` | `refuse` | `diagnostics, sender, health` | — |

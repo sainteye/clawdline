@@ -2035,6 +2035,217 @@
       }
     },
     {
+      "op": "project-assistants.artifact-asset",
+      "kind": "read",
+      "write_gate": false,
+      "console": "carried",
+      "console_route": "captured Bot source GET /v1/project-assistants/{bot_id}/artifact-asset",
+      "console_seam": "client",
+      "local": {
+        "method": "GET",
+        "device": true
+      },
+      "special": [
+        "content_read",
+        "partial_answer",
+        "shaped_answer"
+      ],
+      "example": {
+        "machine_id": "source-one",
+        "bot_id": "機器人 α",
+        "session": "__clawdline_machine__",
+        "request": "stable-artifact-asset",
+        "conversation_id": "conversation-a",
+        "message_id": "message-a",
+        "artifact_id": "artifact-a",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "asset_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "variant": "preview"
+      },
+      "shapes": [
+        {
+          "body": [
+            "artifact_id",
+            "asset_sha256",
+            "bot_id",
+            "conversation_id",
+            "machine_id",
+            "message_id",
+            "output_sha256",
+            "request",
+            "session",
+            "variant"
+          ],
+          "path": "/v1/project-assistants/{bot_id}/artifact-asset",
+          "query": [
+            "artifact_id",
+            "asset_sha256",
+            "conversation_id",
+            "machine_id",
+            "message_id",
+            "output_sha256",
+            "variant"
+          ]
+        }
+      ],
+      "decode": {
+        "reply": "machine",
+        "fields": {
+          "machine_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "bot_id": {
+            "type": "string",
+            "checks": [
+              "pa_bot_id"
+            ]
+          },
+          "conversation_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "output_sha256": {
+            "type": "string",
+            "non_empty": true
+          },
+          "asset_sha256": {
+            "type": "string",
+            "non_empty": true
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "full"
+            ]
+          }
+        },
+        "route": {
+          "path": "/v1/project-assistants/{bot_id}/artifact-asset",
+          "query": {
+            "machine_id": {
+              "from": "machine_id"
+            },
+            "conversation_id": {
+              "from": "conversation_id"
+            },
+            "message_id": {
+              "from": "message_id"
+            },
+            "artifact_id": {
+              "from": "artifact_id"
+            },
+            "output_sha256": {
+              "from": "output_sha256"
+            },
+            "asset_sha256": {
+              "from": "asset_sha256"
+            },
+            "variant": {
+              "from": "variant"
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "project-assistants.artifact-view",
+      "kind": "read",
+      "write_gate": false,
+      "console": "carried",
+      "console_route": "captured Bot source GET /v1/project-assistants/{bot_id}/artifact-view",
+      "console_seam": "client",
+      "local": {
+        "method": "GET",
+        "device": true
+      },
+      "special": [
+        "content_read",
+        "partial_answer",
+        "shaped_answer"
+      ],
+      "example": {
+        "machine_id": "source-one",
+        "bot_id": "機器人 α",
+        "session": "__clawdline_machine__",
+        "request": "stable-artifact-view",
+        "conversation_id": "conversation-a",
+        "message_id": "message-a",
+        "artifact_id": "artifact-a"
+      },
+      "shapes": [
+        {
+          "body": [
+            "artifact_id",
+            "bot_id",
+            "conversation_id",
+            "machine_id",
+            "message_id",
+            "request",
+            "session"
+          ],
+          "path": "/v1/project-assistants/{bot_id}/artifact-view",
+          "query": [
+            "artifact_id",
+            "conversation_id",
+            "machine_id",
+            "message_id"
+          ]
+        }
+      ],
+      "decode": {
+        "reply": "machine",
+        "fields": {
+          "machine_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "bot_id": {
+            "type": "string",
+            "checks": [
+              "pa_bot_id"
+            ]
+          },
+          "conversation_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string",
+            "non_empty": true
+          }
+        },
+        "route": {
+          "path": "/v1/project-assistants/{bot_id}/artifact-view",
+          "query": {
+            "machine_id": {
+              "from": "machine_id"
+            },
+            "conversation_id": {
+              "from": "conversation_id"
+            },
+            "message_id": {
+              "from": "message_id"
+            },
+            "artifact_id": {
+              "from": "artifact_id"
+            }
+          }
+        }
+      }
+    },
+    {
       "op": "project-assistants.attachment",
       "kind": "read",
       "write_gate": false,
@@ -4682,6 +4893,7 @@
         "device": true
       },
       "special": [
+        "content_read",
         "partial_answer",
         "shaped_answer"
       ],
@@ -6739,6 +6951,7 @@
         "device": true
       },
       "special": [
+        "content_read",
         "partial_answer",
         "shaped_answer"
       ],
@@ -6831,6 +7044,109 @@
             },
             "offset": {
               "from": "offset"
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "project-assistants.output-thumb",
+      "kind": "read",
+      "write_gate": false,
+      "console": "carried",
+      "console_route": "captured Bot source GET /v1/project-assistants/{bot_id}/output-thumb",
+      "console_seam": "client",
+      "local": {
+        "method": "GET",
+        "device": true
+      },
+      "special": [
+        "content_read",
+        "partial_answer",
+        "shaped_answer"
+      ],
+      "example": {
+        "machine_id": "source-one",
+        "bot_id": "機器人 α",
+        "session": "__clawdline_machine__",
+        "request": "stable-output-thumb",
+        "conversation_id": "conversation-a",
+        "message_id": "message-a",
+        "id": "file-a",
+        "kind": "output"
+      },
+      "shapes": [
+        {
+          "body": [
+            "bot_id",
+            "conversation_id",
+            "id",
+            "kind",
+            "machine_id",
+            "message_id",
+            "request",
+            "session"
+          ],
+          "path": "/v1/project-assistants/{bot_id}/output-thumb",
+          "query": [
+            "conversation_id",
+            "id",
+            "kind",
+            "machine_id",
+            "message_id"
+          ]
+        }
+      ],
+      "decode": {
+        "reply": "machine",
+        "fields": {
+          "machine_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "bot_id": {
+            "type": "string",
+            "checks": [
+              "pa_bot_id"
+            ]
+          },
+          "conversation_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "message_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "output",
+              "input"
+            ]
+          }
+        },
+        "route": {
+          "path": "/v1/project-assistants/{bot_id}/output-thumb",
+          "query": {
+            "machine_id": {
+              "from": "machine_id"
+            },
+            "conversation_id": {
+              "from": "conversation_id"
+            },
+            "message_id": {
+              "from": "message_id"
+            },
+            "id": {
+              "from": "id"
+            },
+            "kind": {
+              "from": "kind"
             }
           }
         }

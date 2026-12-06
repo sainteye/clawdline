@@ -32,9 +32,11 @@ type projectAssistantHTTPOptions struct {
 	Status          func(context.Context) (pa.SourceStatus, error)
 	ProjectLabels   func(projectIDs []string) map[string]string
 	// Attachments keeps the pictures sent to Bots.
-	Attachments projectassistantstore.Attachments
-	Outputs     projectassistantstore.Outputs
-	Inputs      projectassistantstore.Inputs
+	Attachments   projectassistantstore.Attachments
+	Outputs       projectassistantstore.Outputs
+	Inputs        projectassistantstore.Inputs
+	Thumbs        *artifacts.ThumbnailCache
+	ArtifactCache *projectassistantstore.ArtifactMediaCache
 	// Viewing records that a console has a Bot chat on screen, or no longer
 	// has; a decision push waits while it does. Nil ignores the reports.
 	Viewing  func(bot, conversation string, viewing bool)
@@ -158,15 +160,11 @@ func (h *projectAssistantHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if picture, ok := payload.(paAttachmentBytes); ok {
-		if _, err = h.status(r.Context(), true); err != nil {
-			paWriteHTTPFailure(w, err)
-			return
-		}
-		// A digest names exactly these bytes, so a reader may keep them.
-		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
-		w.Header().Set("Content-Type", picture.mediaType)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = w.Write(picture.data)
+		h.writeAttachmentBytes(w, r, picture)
+		return
+	}
+	if binary, ok := payload.(paBinaryOutput); ok {
+		h.writeBinaryOutput(w, r, binary)
 		return
 	}
 	encoded, err := json.Marshal(payload)
@@ -203,6 +201,51 @@ type paHTTPRoute struct{ bot, action, offer string }
 type paAttachmentBytes struct {
 	mediaType string
 	data      []byte
+}
+
+// paBinaryOutput is a verified Bot output, thumbnail or artifact asset written
+// as raw binary bytes after the final publication authority recheck.
+type paBinaryOutput struct {
+	mediaType string
+	data      []byte
+	headers   map[string]string
+	immutable bool
+	check     func(context.Context) error
+}
+
+func (h *projectAssistantHTTP) writeAttachmentBytes(w http.ResponseWriter, r *http.Request, picture paAttachmentBytes) {
+	if _, err := h.status(r.Context(), true); err != nil {
+		paWriteHTTPFailure(w, err)
+		return
+	}
+	// A digest names exactly these bytes, so a reader may keep them.
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	w.Header().Set("Content-Type", picture.mediaType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(picture.data)
+}
+
+func (h *projectAssistantHTTP) writeBinaryOutput(w http.ResponseWriter, r *http.Request, binary paBinaryOutput) {
+	if h.options.BeforeViewPublish != nil {
+		h.options.BeforeViewPublish()
+	}
+	var err error
+	if _, err = h.status(r.Context(), true); err == nil && binary.check != nil {
+		err = binary.check(r.Context())
+	}
+	if err != nil {
+		paWriteHTTPFailure(w, err)
+		return
+	}
+	if binary.immutable {
+		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	}
+	for k, v := range binary.headers {
+		w.Header().Set(k, v)
+	}
+	w.Header().Set("Content-Type", binary.mediaType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(binary.data)
 }
 
 func paHTTPSafeBotID(id string) bool {
@@ -260,7 +303,7 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 					switch parts[1] {
 					case "messages":
 						return paHTTPRoute{bot: bot, action: "history"}, nil
-					case "events", "export", "send-receipt", "view", "view-follow", "rules", "output", "input", "memory-view", "configuration", "login-profiles", "extensions", "network-settings", "handoff-card":
+					case "events", "export", "send-receipt", "view", "view-follow", "rules", "output", "output-raw", "output-thumb", "artifact-view", "artifact-asset", "input", "memory-view", "configuration", "login-profiles", "extensions", "network-settings", "handoff-card":
 						return paHTTPRoute{bot: bot, action: parts[1]}, nil
 					}
 				}

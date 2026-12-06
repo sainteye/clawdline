@@ -921,17 +921,14 @@ func (p *Publisher) publishDescriptor(ctx context.Context) {
 		"commands": cloudops.Implemented(),
 	}
 	if p.ReadContentV1 {
-		machine["read_content_v1"] = true
-		machine["info_summary_v1"] = true
-		machine["image_thumbnails_v1"] = true
-		machine["transcript_tools_v1"] = true
-		machine["transcript_tools_v2"] = true
-		machine["transcript_delta_v1"] = true
-		machine["read_compression_v1"] = true
-		machine["bot_read_compression_v1"] = true
-		machine["bot_direct_reads_v1"] = true
-		machine["bot_catalog_fast_reads_v1"] = true
-		machine["persona_display_v1"] = true
+		for _, cap := range []string{
+			"read_content_v1", "info_summary_v1", "image_thumbnails_v1",
+			"transcript_tools_v1", "transcript_tools_v2", "transcript_delta_v1",
+			"read_compression_v1", "bot_read_compression_v1", "bot_direct_reads_v1",
+			"bot_catalog_fast_reads_v1", "bot_output_fast_reads_v1", "persona_display_v1",
+		} {
+			machine[cap] = true
+		}
 	}
 	if p.SessionCarrierV1 {
 		machine["session_carrier_v1"] = true

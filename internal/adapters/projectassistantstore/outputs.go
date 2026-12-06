@@ -168,6 +168,11 @@ func (s Outputs) Chunk(ctx context.Context, key pa.BotKey, out pa.Output, offset
 	return s.read(ctx, key, out, offset, pa.MaxOutputChunkBytes)
 }
 
+// ReadAll reads and integrity-verifies the entire snapshot in a single pass.
+func (s Outputs) ReadAll(ctx context.Context, key pa.BotKey, out pa.Output) ([]byte, error) {
+	return s.read(ctx, key, out, 0, out.Bytes)
+}
+
 // Picture reads a whole verified snapshot only when it fits the room's picture
 // format. Other files and HTML artifacts remain ordinary output publications.
 func (s Outputs) Picture(ctx context.Context, key pa.BotKey, out pa.Output) ([]byte, string, error) {

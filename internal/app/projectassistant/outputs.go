@@ -10,6 +10,12 @@ type OutputReader interface {
 	Chunk(context.Context, pa.BotKey, pa.Output, int64) ([]byte, error)
 }
 
+// OutputLookup resolves one committed Bot publication without exporting the
+// Bot's full event and receipt journal.
+type OutputLookup interface {
+	ResolveOutput(ctx context.Context, key pa.BotKey, conversation, message, id, artifact string) (pa.Output, string, error)
+}
+
 type OutputRead struct {
 	Output    pa.Output
 	MessageID string
@@ -28,40 +34,50 @@ func (s *Service) Output(ctx context.Context, key pa.BotKey, conversation, messa
 	if err != nil {
 		return OutputRead{}, err
 	}
-	x, err := s.opts.Repository.Export(ctx, key)
-	if err != nil {
-		return OutputRead{}, err
-	}
-	if x.Bot.Key != key || x.Conversation.ID != conversation {
-		return OutputRead{}, serviceFailure(pa.ScopeDenied, "output_conversation")
-	}
-	var found *pa.Message
-	roomTurns := pa.RoomTurnIDs(x.Turns)
-	for i := len(x.Messages) - 1; i >= 0; i-- {
-		if roomTurns[x.Messages[i].TurnID] {
-			continue
+	var resolved pa.Output
+	var messageID string
+	if lookup, ok := s.opts.Repository.(OutputLookup); ok {
+		resolved, messageID, err = lookup.ResolveOutput(ctx, key, conversation, message, id, artifact)
+		if err != nil {
+			return OutputRead{}, err
 		}
-		projected := DisplayArtifactMessage(x.Messages[i], x.ArtifactTitles)
-		m := &projected
-		if m.Output == nil {
-			continue
+	} else {
+		x, e := s.opts.Repository.Export(ctx, key)
+		if e != nil {
+			return OutputRead{}, e
 		}
-		if artifact != "" && m.Output.ArtifactID == artifact || artifact == "" && m.ID == message && m.Output.ID == id {
-			found = m
-			break
+		if x.Bot.Key != key || x.Conversation.ID != conversation {
+			return OutputRead{}, serviceFailure(pa.ScopeDenied, "output_conversation")
 		}
-	}
-	if found == nil {
-		return OutputRead{}, serviceFailure(pa.NotFound, "output_message")
-	}
-	if found.Kind != pa.AssistantMessage || found.Fence.Key != key || found.Fence.ConversationID != conversation || found.Fence.Project != x.Bot.Project {
-		return OutputRead{}, serviceFailure(pa.ScopeDenied, "output_message")
-	}
-	if found.Output.Deleted {
-		return OutputRead{}, serviceFailure(pa.NotFound, "output_deleted")
-	}
-	if err = pa.ValidateOutput(*found.Output); err != nil {
-		return OutputRead{}, err
+		var found *pa.Message
+		roomTurns := pa.RoomTurnIDs(x.Turns)
+		for i := len(x.Messages) - 1; i >= 0; i-- {
+			if roomTurns[x.Messages[i].TurnID] {
+				continue
+			}
+			projected := DisplayArtifactMessage(x.Messages[i], x.ArtifactTitles)
+			m := &projected
+			if m.Output == nil {
+				continue
+			}
+			if artifact != "" && m.Output.ArtifactID == artifact || artifact == "" && m.ID == message && m.Output.ID == id {
+				found = m
+				break
+			}
+		}
+		if found == nil {
+			return OutputRead{}, serviceFailure(pa.NotFound, "output_message")
+		}
+		if found.Kind != pa.AssistantMessage || found.Fence.Key != key || found.Fence.ConversationID != conversation || found.Fence.Project != x.Bot.Project {
+			return OutputRead{}, serviceFailure(pa.ScopeDenied, "output_message")
+		}
+		if found.Output.Deleted {
+			return OutputRead{}, serviceFailure(pa.NotFound, "output_deleted")
+		}
+		if err = pa.ValidateOutput(*found.Output); err != nil {
+			return OutputRead{}, err
+		}
+		resolved, messageID = *found.Output, found.ID
 	}
 	binding := readViewBinding(a)
 	check := func(ctx context.Context) error {
@@ -85,7 +101,7 @@ func (s *Service) Output(ctx context.Context, key pa.BotKey, conversation, messa
 		}
 		return ctx.Err()
 	}
-	return OutputRead{Output: *found.Output, MessageID: found.ID, Source: a.Source, Check: check}, check(ctx)
+	return OutputRead{Output: resolved, MessageID: messageID, Source: a.Source, Check: check}, check(ctx)
 }
 
 // PublishedOutputs is shared by the execution-bound list tool and library projections.

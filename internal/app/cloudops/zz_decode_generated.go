@@ -114,6 +114,8 @@ var generatedDecoders = map[string]genDecoder{
 	"project-antigravity-consent-change": genDecodeProjectAntigravityConsentChange,
 	"project-antigravity-consent-status": genDecodeProjectAntigravityConsentStatus,
 	"project-assistants.answer":          genDecodeProjectAssistantsAnswer,
+	"project-assistants.artifact-asset":  genDecodeProjectAssistantsArtifactAsset,
+	"project-assistants.artifact-view":   genDecodeProjectAssistantsArtifactView,
 	"project-assistants.attachment":      genDecodeProjectAssistantsAttachment,
 	"project-assistants.charter":         genDecodeProjectAssistantsCharter,
 	"project-assistants.charter-change-request":   genDecodeProjectAssistantsCharterChangeRequest,
@@ -178,6 +180,7 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.network-settings-save":    genDecodeProjectAssistantsNetworkSettingsSave,
 	"project-assistants.observed":                 genDecodeProjectAssistantsObserved,
 	"project-assistants.output":                   genDecodeProjectAssistantsOutput,
+	"project-assistants.output-thumb":             genDecodeProjectAssistantsOutputThumb,
 	"project-assistants.projects":                 genDecodeProjectAssistantsProjects,
 	"project-assistants.queue-edit":               genDecodeProjectAssistantsQueueEdit,
 	"project-assistants.react":                    genDecodeProjectAssistantsReact,
@@ -2901,6 +2904,81 @@ func genDecodeProjectAssistantsAnswer(b body) (plan, LocalRequest, bool) {
 	return p, req, true
 }
 
+// genDecodeProjectAssistantsArtifactAsset is the `project-assistants.artifact-asset` row's decode.
+func genDecodeProjectAssistantsArtifactAsset(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "artifact_id", "asset_sha256", "bot_id", "conversation_id", "machine_id", "message_id", "output_sha256", "request", "session", "variant"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("artifact_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("asset_sha256", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bot_id", genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("conversation_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("machine_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("message_id", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("output_sha256", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("variant", genRule{kind: "string", enum: []string{"preview", "full"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/artifact-asset"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"artifact_id": genValue{from: "artifact_id"}, "asset_sha256": genValue{from: "asset_sha256"}, "conversation_id": genValue{from: "conversation_id"}, "machine_id": genValue{from: "machine_id"}, "message_id": genValue{from: "message_id"}, "output_sha256": genValue{from: "output_sha256"}, "variant": genValue{from: "variant"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsArtifactView is the `project-assistants.artifact-view` row's decode.
+func genDecodeProjectAssistantsArtifactView(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "artifact_id", "bot_id", "conversation_id", "machine_id", "message_id", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("artifact_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bot_id", genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("conversation_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("machine_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("message_id", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/artifact-view"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"artifact_id": genValue{from: "artifact_id"}, "conversation_id": genValue{from: "conversation_id"}, "machine_id": genValue{from: "machine_id"}, "message_id": genValue{from: "message_id"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
 // genDecodeProjectAssistantsAttachment is the `project-assistants.attachment` row's decode.
 func genDecodeProjectAssistantsAttachment(b body) (plan, LocalRequest, bool) {
 	if !b.hasOneOf(
@@ -4975,6 +5053,42 @@ func genDecodeProjectAssistantsOutput(b body) (plan, LocalRequest, bool) {
 	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/output"
 	req := LocalRequest{Method: "GET", Path: path}
 	req.Query = b.genQuery(map[string]genValue{"artifact_id": genValue{from: "artifact_id"}, "conversation_id": genValue{from: "conversation_id"}, "id": genValue{from: "id"}, "machine_id": genValue{from: "machine_id"}, "message_id": genValue{from: "message_id"}, "offset": genValue{from: "offset"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsOutputThumb is the `project-assistants.output-thumb` row's decode.
+func genDecodeProjectAssistantsOutputThumb(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "bot_id", "conversation_id", "id", "kind", "machine_id", "message_id", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bot_id", genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("conversation_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("kind", genRule{kind: "string", enum: []string{"output", "input"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("machine_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("message_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/output-thumb"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"conversation_id": genValue{from: "conversation_id"}, "id": genValue{from: "id"}, "kind": genValue{from: "kind"}, "machine_id": genValue{from: "machine_id"}, "message_id": genValue{from: "message_id"}})
 	req.Header = asDevice()
 	return p, req, true
 }

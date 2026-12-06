@@ -25,6 +25,14 @@ func (h *projectAssistantHTTP) read(r *http.Request, route paHTTPRoute) (any, er
 		return h.readInput(r, route)
 	case "output":
 		return h.readOutput(r, route)
+	case "output-raw":
+		return h.readOutputRaw(r, route)
+	case "output-thumb":
+		return h.readOutputThumb(r, route)
+	case "artifact-view":
+		return h.readArtifactView(r, route)
+	case "artifact-asset":
+		return h.readArtifactAsset(r, route)
 	case "view", "view-follow":
 		return h.readView(r, route)
 	case "attachment":

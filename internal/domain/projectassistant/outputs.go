@@ -16,6 +16,15 @@ const (
 	// to show in place (web/console project-assistants/outputs.ts
 	// INLINE_IMAGE_BYTES, as Codync's INLINE_BYTES); a larger one is a file card.
 	MaxInlineImageBytes = 20 << 20
+	// MaxArtifactDeferredAssetBytes bounds one extracted inline image served by
+	// artifact-asset so the reply fits comfortably inside the Cloud spool budget.
+	MaxArtifactDeferredAssetBytes = 2 << 20
+	// MaxArtifactAssetCacheBytes bounds the in-memory cache of parsed HTML
+	// artifact media splits across concurrent asset reads.
+	MaxArtifactAssetCacheBytes = 16 << 20
+	// MaxArtifactPreviewEdge caps the long edge (px) of preview-variant images
+	// served for HTML artifacts when a resized JPEG is strictly smaller.
+	MaxArtifactPreviewEdge = 1200
 )
 
 // Output describes an explicit, immutable Bot publication, separate from input pictures.

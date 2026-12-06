@@ -49,6 +49,9 @@ func projectAssistantOperationCases() []operationCase {
 		{"library-prune", "POST", "/bot/library/prune", map[string]any{"older_than_days": 30, "dry_run": true}, nil},
 		{"library-usage", "GET", "/bot/library/usage", map[string]any{"machine_id": "mac-01", "bot_id": "bot"}, map[string]string{"machine_id": "mac-01"}},
 		{"output", "GET", "/bot/output", map[string]any{"machine_id": "mac-01", "bot_id": "bot", "conversation_id": "chat", "message_id": "message", "id": "file", "artifact_id": "", "offset": 0}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "message_id": "message", "id": "file", "artifact_id": "", "offset": "0"}},
+		{"output-thumb", "GET", "/bot/output-thumb", map[string]any{"machine_id": "mac-01", "bot_id": "bot", "conversation_id": "chat", "message_id": "message", "id": "file", "kind": "output"}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "message_id": "message", "id": "file", "kind": "output"}},
+		{"artifact-view", "GET", "/bot/artifact-view", map[string]any{"machine_id": "mac-01", "bot_id": "bot", "conversation_id": "chat", "message_id": "message", "artifact_id": "artifact"}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "message_id": "message", "artifact_id": "artifact"}},
+		{"artifact-asset", "GET", "/bot/artifact-asset", map[string]any{"machine_id": "mac-01", "bot_id": "bot", "conversation_id": "chat", "message_id": "message", "artifact_id": "artifact", "output_sha256": strings.Repeat("a", 64), "asset_sha256": strings.Repeat("b", 64), "variant": "preview"}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "message_id": "message", "artifact_id": "artifact", "output_sha256": strings.Repeat("a", 64), "asset_sha256": strings.Repeat("b", 64), "variant": "preview"}},
 		{"attachment", "GET", "/bot/attachments/" + id, map[string]any{"machine_id": "mac-01", "bot_id": "bot", "id": id}, map[string]string{"machine_id": "mac-01"}},
 		{"send-pictures", "POST", "/bot/messages", map[string]any{"fence": fence, "text": "", "quote_message_id": "", "images": []any{"data:image/png;base64,cG5n"}}, nil},
 		{"projects", "GET", "/v1/project-assistant-targets", map[string]any{"machine_id": "mac-01", "cursor": "page", "page_size": 100}, map[string]string{"machine_id": "mac-01", "cursor": "page", "page_size": "100"}},
@@ -157,7 +160,7 @@ func projectAssistantRows(t *testing.T) []cloudvocab.Operation {
 			out = append(out, row)
 		}
 	}
-	if len(out) != 98 {
+	if len(out) != 101 {
 		t.Fatalf("Bot vocabulary has %d words", len(out))
 	}
 	return out

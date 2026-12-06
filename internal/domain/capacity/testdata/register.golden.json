@@ -1098,6 +1098,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.artifact_asset_cache_bytes",
+    "Class": "cache",
+    "Unit": "bytes",
+    "Limit": 16777216,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxArtifactAssetCacheBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.artifact_bytes",
     "Class": "buffer",
     "Unit": "bytes",
@@ -1114,6 +1133,45 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/projectassistant.MaxArtifactBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.artifact_deferred_asset_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 2097152,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxArtifactDeferredAssetBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.artifact_preview_edge_pixels",
+    "Class": "buffer",
+    "Unit": "pixels",
+    "Limit": 1200,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxArtifactPreviewEdge"
     ]
   },
   {

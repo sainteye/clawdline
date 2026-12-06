@@ -260,7 +260,22 @@
     "Err": true
   },
   {
+    "Name": "bots.artifact_asset_cache_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.artifact_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.artifact_deferred_asset_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.artifact_preview_edge_pixels",
     "Known": true,
     "Note": true
   },

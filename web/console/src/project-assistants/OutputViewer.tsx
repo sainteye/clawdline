@@ -8,9 +8,10 @@ import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import {catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../legacy/js/net/document-links.js"
-import {artifactListedLink,loadOutput,sniffImageBlob,subscribeArtifactLinks} from "./outputs"
+import {bindArtifactAssetHydration,subscribeArtifactLinks} from "./outputs"
+import type {CachedArtifactAsset} from "./output-cache"
+import {loadViewerContent,resolveFullArtifact,type ViewerValue} from "./output-viewer-load"
 import {openArtifactTab} from "./artifact-export"
-import {loadInput} from "./inputs"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
 
@@ -19,22 +20,8 @@ export function libraryItemName(item:LibraryItem):string {
   return item.kind==="output"?item.message.output!.name:item.kind==="input"?item.file.name:tr("libraryPicture")+" "+item.attachment.id.slice(0,8)
 }
 
-async function markdownText(blob:Blob):Promise<string|null> {
-  // Match the existing document reader's text budget. The original stays downloadable.
-  if(blob.size>DOCUMENT_MAX_BYTES)return null
-  const bytes=await blob.arrayBuffer()
-  try {
-    const text=new TextDecoder("utf-8",{fatal:true}).decode(bytes)
-    return text.includes("\0")?null:text
-  } catch {
-    return null
-  }
-}
-
-function previewObjectURL(blob:Blob,pictureType:string,isPDF:boolean):string {
-  if(pictureType)return URL.createObjectURL(blob.type===pictureType?blob:blob.slice(0,blob.size,pictureType))
-  if(isPDF)return URL.createObjectURL(blob.slice(0,blob.size,"application/pdf"))
-  return ""
+function downloadViewerBlob(blob:Blob,name:string,asHTML:boolean) {
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name.replace(/[\/\\]/g,"_")+(asHTML?".html":"");a.click();setTimeout(()=>URL.revokeObjectURL(url),0)
 }
 
 function LibraryPicture({url,alt}:{url:string;alt:string}) {
@@ -44,12 +31,13 @@ function LibraryPicture({url,alt}:{url:string;alt:string}) {
 
 /** Shared transfer/view UI for chat outputs and every library item. */
 export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifactComposer}:{artifactComposer?:ArtifactComposerAccess;item:LibraryItem;source:SourceClient;w:Words;onClose:()=>void;onRenamed?:()=>void;onResolved?:(output:W.ProjectAssistantOutput)=>void}) {
-  const [value,setValue]=useState<{blob:Blob;name:string;html:string;links:string[];pictureURL:string;pdfURL:string;markdown:string|null;output?:W.ProjectAssistantOutput}|null>(null),[error,setError]=useState(""),[progress,setProgress]=useState(0),[attempt,setAttempt]=useState(0),[cancelled,setCancelled]=useState(false)
+  const [value,setValue]=useState<ViewerValue|null>(null),[error,setError]=useState(""),[progress,setProgress]=useState(0),[attempt,setAttempt]=useState(0),[cancelled,setCancelled]=useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const backdrop = useModalBackdrop(() => {
     if (!panel.current?.querySelector(".pa-artifact-rename form")) onClose()
   })
   const close=useRef<HTMLButtonElement>(null),active=useRef<AbortController|null>(null),tabURLs=useRef<string[]>([])
+  const hydratedAssets=useRef<Map<string,CachedArtifactAsset>>(new Map())
   const name=libraryItemName(item),artifact=item.kind==="output"&&!!item.message.output!.artifact_id
   const pdf=!artifact&&/\.pdf$/i.test(name)
   const markdownFile=!artifact&&item.kind!=="picture"&&/\.(?:md|markdown)$/i.test(name)
@@ -62,44 +50,37 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
   const latest=useRef({message,file,attachment,name,onResolved});latest.current={message,file,attachment,name,onResolved}
   useEffect(()=>{if(artifact)return subscribeArtifactLinks();close.current?.focus();const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented&&!(e.target instanceof HTMLElement&&e.target.closest("form"))){e.stopImmediatePropagation();onClose()}};document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape)},[onClose,artifact])
   useEffect(()=>()=>{tabURLs.current.forEach(url=>URL.revokeObjectURL(url))},[])
-  // effect-exception(object-url): Downloads with progress and owns the preview's object URL.
+  // effect-exception(object-url): Downloads with progress, hydrates deferred artifact images, and owns the preview's object URL.
   useEffect(()=>{
     const control=new AbortController();active.current=control;setValue(null);setError("");setProgress(0);setCancelled(false)
+    hydratedAssets.current=new Map()
+    const hydrator=artifact?bindArtifactAssetHydration(hydratedAssets.current):null
     const {message,file,attachment,name,onResolved}=latest.current
     let previewURL=""
-    const progress=(n:number,total:number)=>{if(!control.signal.aborted)setProgress(total?Math.floor(n*100/total):100)}
-    void (async()=>{
-      let blob:Blob,loadedName=name,html="",output:W.ProjectAssistantOutput|undefined
-      if(kind==="output"){
-        const o=message.output!,result=await loadOutput(source,{key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:o.artifact_id?"":o.id,artifact_id:o.artifact_id,offset:0},control.signal,progress)
-        blob=result.blob;output=result.output;loadedName=result.output.name;html=artifact?await blob.text():""
-      }else if(file)blob=await loadInput(source,{key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:file.id,offset:0},file,control.signal,progress)
-      else {
-        if(!source.attachment||!attachment)throw {error:{code:"pa_unsupported"}}
-        blob=await source.attachment(message.fence.key,attachment.id,control.signal)
-        if(blob.size!==attachment.bytes||blob.type!==attachment.media_type)throw {error:{code:"pa_invalid"}}
-        loadedName=attachment.id+"."+({"image/png":"png","image/jpeg":"jpg","image/gif":"gif","image/webp":"webp"}[blob.type]??"bin");progress(blob.size,blob.size)
-      }
-      // Only render verified files with a PDF header in the native PDF viewer.
-      const isPDF=pdf&&(await blob.slice(0,5).text())==="%PDF-"
-      const markdown=markdownFile?await markdownText(blob):null
-      const pictureType=artifact?"":attachment?attachment.media_type:await sniffImageBlob(blob)
-      if(control.signal.aborted||source.current?.()===false)return
-      if(output)onResolved?.(output)
-      const inert=document.createElement("template")
-      inert.innerHTML=html
-      const links=[...new Set([...inert.content.querySelectorAll("a[href]")].map(a=>artifactListedLink(a.getAttribute("href"))).filter((h):h is string=>h!==null))]
-      previewURL=previewObjectURL(blob,pictureType,isPDF)
-      setValue({blob,name:loadedName,html,links,pictureURL:pictureType?previewURL:"",pdfURL:isPDF?previewURL:"",markdown,output})
-    })().catch(e=>{if(!control.signal.aborted)setError(errorCode(e))})
+    void loadViewerContent({
+      source,kind,message,file,attachment,name,artifact,pdf,markdownFile,markdownMaxBytes:DOCUMENT_MAX_BYTES,attempt,
+      signal:control.signal,hydrated:hydratedAssets.current,hydrator,
+      onProgress:(n,total)=>{if(!control.signal.aborted)setProgress(total?Math.floor(n*100/total):100)},
+      onResolved,onValue:setValue,onPreviewURL:url=>{previewURL=url},
+      onStaleVersion:()=>setAttempt(n=>n+1),
+    }).catch(e=>{if(!control.signal.aborted)setError(errorCode(e))})
     // effect-exception(object-url): Watches whether the output's source still exists and revokes the object URLs it owns when it does not.
-    const timer=setInterval(()=>{if(source.current?.()===false){control.abort();if(previewURL)URL.revokeObjectURL(previewURL);tabURLs.current.forEach(url=>URL.revokeObjectURL(url));setValue(null);setError("pa_revoked")}},3000)
-    return()=>{control.abort();clearInterval(timer);if(previewURL)URL.revokeObjectURL(previewURL)}
-  },[source,kind,content,pdf,markdownFile,attempt])
-  const save=()=>{if(!value||source.current?.()===false)return;const url=URL.createObjectURL(value.blob),a=document.createElement("a");a.href=url;a.download=value.name.replace(/[\/\\]/g,"_")+(artifact?".html":"");a.click();setTimeout(()=>URL.revokeObjectURL(url),0)}
+    const timer=setInterval(()=>{if(source.current?.()===false){control.abort();hydrator?.close();if(previewURL)URL.revokeObjectURL(previewURL);tabURLs.current.forEach(url=>URL.revokeObjectURL(url));setValue(null);setError("pa_revoked")}},3000)
+    return()=>{control.abort();hydrator?.close();clearInterval(timer);if(previewURL)URL.revokeObjectURL(previewURL)}
+  },[source,kind,content,pdf,markdownFile,attempt,artifact])
+  const save=()=>{
+    if(!value||source.current?.()===false)return
+    if(value.blob){downloadViewerBlob(value.blob,value.name,artifact);return}
+    const signal=(active.current??new AbortController()).signal
+    void resolveFullArtifact(value,hydratedAssets.current,source,latest.current.message,signal)
+      .then(full=>{if(full&&source.current?.()!==false)downloadViewerBlob(full.blob,value.name,true)})
+      .catch(()=>{})
+  }
   const openTab=async(print:boolean)=>{
     if(!value||!artifact||source.current?.()===false)return false
-    return openArtifactTab(value.name,value.html,print,tabURLs.current)
+    const signal=(active.current??new AbortController()).signal
+    const full=await resolveFullArtifact(value,hydratedAssets.current,source,latest.current.message,signal)
+    return full&&source.current?.()!==false?openArtifactTab(value.name,full.html,print,tabURLs.current):false
   }
   const loading=!value&&!error&&!cancelled&&<><p role="status">{pdf?w.openingPDF:w.openingOutput}{progress>0&&` ${progress}%`}</p>{!pdf&&<button type="button" onClick={()=>{active.current?.abort();setCancelled(true)}}>{tr("libraryCancel")}</button>}</>
   const unavailable=cancelled?<p role="status">{tr("libraryCancelled")} <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:
