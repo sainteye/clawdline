@@ -278,7 +278,7 @@ func (r *Engine) tryWakeBot(key pa.BotKey) bool {
 	r.setProject(a, bot.Project)
 	a.working = true
 	r.mu.Lock()
-	a.users++
+	a.owner.acquireUser()
 	r.mu.Unlock()
 	go r.work(a)
 	return true

@@ -10,7 +10,7 @@ internal/adapters/cloud/transport.go	1307
 internal/adapters/limits/limits.go	1461
 internal/adapters/peerstore/store.go	1085
 internal/adapters/projectassistanthost/host.go	1094
-internal/adapters/projectassistantstore/repository.go	1683
+internal/adapters/projectassistantstore/repository.go	1593
 internal/adapters/projectfiles/unify.go	1062
 internal/adapters/projects/lifecycle.go	1413
 internal/adapters/store/proposals.go	1102
@@ -20,12 +20,11 @@ internal/adapters/transcript/ledger.go	1431
 internal/adapters/transcript/turns.go	2730
 internal/app/actions.go	1072
 internal/app/browserbridge/bridge.go	1304
-internal/app/orchestrator/broker.go	1164
+internal/app/orchestrator/broker.go	1111
 internal/app/orchestrator/dispatch.go	1820
 internal/app/orchestrator/handoffs.go	1455
 internal/app/orchestrator/notice.go	1104
 internal/app/orchestrator/reclaim.go	1289
-internal/app/projectassistant/runtime.go	1582
 internal/app/taskresources/service.go	1098
 internal/domain/session/menu.go	1044
 internal/domain/work/board.go	1017
@@ -34,7 +33,7 @@ internal/transport/cloud/direct.go	1013
 internal/transport/cloud/link.go	2282
 internal/transport/cloud/pairing.go	1023
 internal/transport/cloud/peer.go	1062
-internal/transport/cloud/publish.go	1570
+internal/transport/cloud/publish.go	1567
 internal/transport/cloud/terminal.go	1944
-internal/transport/http/orchestrator.go	1364
+internal/transport/http/orchestrator.go	1362
 internal/transport/http/sessions.go	1369

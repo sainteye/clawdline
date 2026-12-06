@@ -28,11 +28,11 @@ func (r *Engine) NativeContext(ctx context.Context, fence pa.Fence, readCheck fu
 	}
 	r.mu.Lock()
 	a := r.actors[fence.Key]
-	if r.closed || a == nil || a.retained {
+	if r.closed || a == nil || a.owner.isRetained() {
 		r.mu.Unlock()
 		return unknown, nil
 	}
-	a.users++
+	a.owner.acquireUser()
 	r.mu.Unlock()
 	defer r.release(a)
 	// A read cannot wait behind a native write or delay another Bot's actor.
@@ -47,7 +47,8 @@ func (r *Engine) NativeContext(ctx context.Context, fence pa.Fence, readCheck fu
 	if err != nil || !live {
 		return unknown, err
 	}
-	reader, ok := a.session.(NativeContextReader)
+	session := a.sessionState.handle()
+	reader, ok := session.(NativeContextReader)
 	if !ok {
 		return unknown, nil
 	}
@@ -57,7 +58,7 @@ func (r *Engine) NativeContext(ctx context.Context, fence pa.Fence, readCheck fu
 	if state.NativeSessionID == "" {
 		return unknown, nil
 	}
-	if state.Fence != fence || state.NativeSessionID != before.NativeSessionID || a.session.SessionID() != before.NativeSessionID {
+	if state.Fence != fence || state.NativeSessionID != before.NativeSessionID || session.SessionID() != before.NativeSessionID {
 		return unknown, runtimeFailure(pa.StaleGeneration, "native_context_identity")
 	}
 	if err := readCheck(); err != nil {
@@ -87,9 +88,9 @@ func (r *Engine) nativeContextBinding(ctx context.Context, a *runtimeActor, fenc
 		return empty, false, err
 	}
 	r.mu.Lock()
-	unavailable := r.closed || a.retained || r.disabled[pa.ProjectSelection{MachineID: fence.Project.MachineID, ProjectID: fence.Project.ProjectID}]
+	unavailable := r.closed || a.owner.isRetained() || r.disabled[pa.ProjectSelection{MachineID: fence.Project.MachineID, ProjectID: fence.Project.ProjectID}]
 	r.mu.Unlock()
-	if unavailable || a.opening || a.closing || a.stopped.Load() || a.lifetime.Err() != nil || a.session == nil || a.turnID == "" {
+	if unavailable || a.sessionState.isOpening() || a.sessionState.isClosing() || a.stopped.Load() || a.lifetime.Err() != nil || a.sessionState.handle() == nil || a.turnID == "" {
 		return empty, false, nil
 	}
 	facts, err := readFacts(ctx, fence.Key, a.turnID)

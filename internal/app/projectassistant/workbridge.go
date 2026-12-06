@@ -918,7 +918,7 @@ func (r *Engine) LockWorkProjection(key pa.BotKey) func() {
 	r.mu.Lock()
 	a := r.actors[key]
 	if a != nil {
-		a.users++
+		a.owner.acquireUser()
 	}
 	r.mu.Unlock()
 	if a == nil {

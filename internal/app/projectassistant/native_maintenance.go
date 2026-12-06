@@ -96,9 +96,7 @@ func (r *Engine) QualifyNativeMaintenance(ctx context.Context, intent NativeMain
 	defer r.release(a)
 	defer func() {
 		r.mu.Lock()
-		if !a.retained {
-			a.processOwned = false
-		}
+		a.owner.clearProcessOwnedIfUnretained()
 		r.mu.Unlock()
 	}()
 
@@ -195,7 +193,7 @@ func (r *Engine) reserveNativeMaintenance(fence pa.Fence) (*runtimeActor, error)
 		return nil, runtimeFailure(pa.Disabled, "project")
 	}
 	if a := r.actors[fence.Key]; a != nil {
-		if a.retained {
+		if a.owner.isRetained() {
 			return nil, runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup")
 		}
 		return nil, runtimeFailure(pa.CapacityFull, "native_maintenance_busy")
@@ -204,7 +202,13 @@ func (r *Engine) reserveNativeMaintenance(fence pa.Fence) (*runtimeActor, error)
 		return nil, runtimeFailure(pa.CapacityFull, "active_bots")
 	}
 	lifetime, stop := context.WithCancel(context.Background())
-	a := &runtimeActor{key: fence.Key, project: fence.Project, users: 1, lifetime: lifetime, stop: stop, processOwned: true, maintenance: true}
+	a := &runtimeActor{
+		key:         fence.Key,
+		lifetime:    lifetime,
+		stop:        stop,
+		maintenance: true,
+		owner:       actorOwnership{project: fence.Project, users: 1, processOwned: true},
+	}
 	r.actors[a.key] = a
 	return a, nil
 }
@@ -271,14 +275,14 @@ func (r *Engine) maintenanceTarget(ctx context.Context, intent NativeMaintenance
 func (r *Engine) runNativeMaintenance(ctx context.Context, a *runtimeActor, intent NativeMaintenanceIntent, bot pa.Bot, target pa.ProjectResolution, provider Provider, check func(context.Context) error) (result NativeCompactionResult, err error) {
 	binding := intent.Binding
 	a.mu.Lock()
-	a.opening = true
+	a.sessionState.beginOpening()
 	a.mu.Unlock()
 	session, err := provider.Open(ctx, OpenRequest{Bot: bot, PrimaryAgent: binding.Agent, Binding: binding, Directory: target.Directory, Resume: true},
 		func(context.Context, ProtocolEvent) error {
 			return runtimeFailure(pa.ScopeDenied, "native_maintenance_event")
 		})
 	a.mu.Lock()
-	a.opening, a.session = false, session
+	a.sessionState.finishOpening(session, true)
 	a.mu.Unlock()
 	if session == nil {
 		if err == nil {

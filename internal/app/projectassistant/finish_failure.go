@@ -14,10 +14,10 @@ func (r *Engine) finishFailure(a *runtimeActor, t pa.Turn, state pa.TurnState, c
 	field := "execution"
 	if state == pa.TurnUnknown {
 		r.mu.Lock()
-		retained := a.retained
+		retained := a.owner.isRetained()
 		r.mu.Unlock()
 		field = r.unknownField()
-		if field == RestartField && restartOrigin(t) && !retained && a.session == nil && !a.opening && !wasSteering {
+		if field == RestartField && restartOrigin(t) && !retained && a.sessionState.handle() == nil && !a.sessionState.isOpening() && !wasSteering {
 			field = RestartConfirmedField
 		}
 	}

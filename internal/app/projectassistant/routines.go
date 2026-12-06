@@ -341,7 +341,7 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 				r.setProject(a, bot.Project)
 				a.working = true
 				r.mu.Lock()
-				a.users++
+				a.owner.acquireUser()
 				r.mu.Unlock()
 				go r.work(a)
 			}
@@ -392,7 +392,7 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 		if !a.working {
 			a.working = true
 			r.mu.Lock()
-			a.users++
+			a.owner.acquireUser()
 			r.mu.Unlock()
 			go r.work(a)
 		}

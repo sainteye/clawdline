@@ -13,7 +13,7 @@ func offeredPermission(a *runtimeActor, e ProtocolEvent, t pa.Turn) (pa.Permissi
 	if strings.HasPrefix(p.NativeRequestID, sourcePermissionPrefix) || strings.HasPrefix(p.ID, sourcePermissionPrefix) {
 		return pa.PermissionOffer{}, t, runtimeFailure(pa.ScopeDenied, "source_permission_namespace")
 	}
-	if a.closing {
+	if a.sessionState.isClosing() {
 		return pa.PermissionOffer{}, t, runtimeFailure(pa.StaleGeneration, "permission_session")
 	}
 	if p.Fence != e.Fence || p.TurnID != t.ID || p.NativeRequestID == "" || p.ID == "" {

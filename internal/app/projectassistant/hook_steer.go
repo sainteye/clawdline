@@ -17,7 +17,7 @@ func (r *Engine) pullHookSteer(ctx context.Context, a *runtimeActor) ([]PromptRe
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	running := a.turnID
-	if running == "" || a.closing || a.stopped.Load() || a.pendingPermissions != 0 ||
+	if running == "" || a.sessionState.isClosing() || a.stopped.Load() || a.pendingPermissions != 0 ||
 		len(a.steering) != 0 || a.steeringSettlement != nil {
 		return nil, nil
 	}

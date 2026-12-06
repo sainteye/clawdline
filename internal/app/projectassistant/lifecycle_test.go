@@ -324,7 +324,7 @@ func TestRuntimeNextMessageRechecksRetainedCleanup(t *testing.T) {
 		f.r.mu.Lock()
 		defer f.r.mu.Unlock()
 		a := f.r.actors[f.key]
-		return a != nil && !a.retrying
+		return a != nil && !a.owner.isRetrying()
 	})
 	second, err := f.submit(t, "two", "two")
 	if err != nil {

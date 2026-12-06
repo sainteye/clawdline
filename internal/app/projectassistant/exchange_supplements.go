@@ -42,15 +42,15 @@ func (r *Engine) borrowRecipientActor(key pa.BotKey) *runtimeActor {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a := r.actors[key]
-	if a == nil || a.retained || a.maintenance {
+	if a == nil || a.owner.isRetained() || a.maintenance {
 		return nil
 	}
-	a.users++
+	a.owner.acquireUser()
 	return a
 }
 
 func (r *Engine) steerBotSupplementLocked(ctx context.Context, a *runtimeActor, plan botMessagePlan, result ExchangeSupplementAdmission) {
-	if a.turnID == "" || a.session == nil {
+	if a.turnID == "" || a.sessionState.handle() == nil {
 		return
 	}
 	bot, err := r.o.Repository.Bot(ctx, a.key)
