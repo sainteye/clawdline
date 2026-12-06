@@ -7,14 +7,14 @@
 # Each asynchronous effect and setInterval left also carries an
 # `// effect-exception(<category>): <reason>` line above it
 # (web/console/tools/check-effects.mjs --list shows them).
-web/console/src/App.tsx	28	0	3
+web/console/src/App.tsx	27	0	3
 web/console/src/ModuleRecovery.tsx	2	0	0
 web/console/src/NewBuild.tsx	1	0	1
 web/console/src/Sessions.tsx	17	0	1
 web/console/src/bar/Bar.tsx	9	0	1
 web/console/src/bar/fleet.ts	1	0	0
 web/console/src/bus/use-channel.ts	1	0	0
-web/console/src/cloud/CloudGate.tsx	28	0	7
+web/console/src/cloud/CloudGate.tsx	28	0	4
 web/console/src/cloud/CloudGateCard.tsx	3	0	0
 web/console/src/cloud/CloudSessionSheets.tsx	2	0	0
 web/console/src/cloud/DeviceLimitPanel.tsx	2	0	0
@@ -65,6 +65,7 @@ web/console/src/machine/update.ts	0	1	0
 web/console/src/model-catalog/useModelCatalog.ts	1	0	0
 web/console/src/onboarding/Survey.tsx	8	0	3
 web/console/src/overlays/Overlays.tsx	2	0	0
+web/console/src/pages/LazyPageOutlet.tsx	1	0	0
 web/console/src/pages/Squad.tsx	13	0	3
 web/console/src/pages/archive.tsx	2	0	1
 web/console/src/pages/devices.tsx	5	0	0
@@ -298,6 +299,7 @@ web/console/src/ui/MachineChoiceDialog.tsx	1	0	0
 web/console/src/ui/ProjectPicker.tsx	1	0	0
 web/console/src/ui/dock-motion.ts	1	0	0
 web/console/src/ui/use-details-motion.ts	2	0	0
+web/console/src/use-shell-keyboard.ts	1	0	0
 web/console/src/useDetailAddress.ts	2	0	0
 web/console/src/useFleet.ts	3	0	0
 web/console/src/view-plugins/Embedded.tsx	3	0	1
