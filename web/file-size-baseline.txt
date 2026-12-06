@@ -4,7 +4,6 @@
 # --tighten lowers every ceiling to the current length.
 web/console/src/cloud/admin/health/words.ts	2529
 web/console/src/cloud/relay-reader.ts	2096
-web/console/src/cloud/status-client.js	1653
 web/console/src/legacy/js/net/cloud-boot.js	1475
 web/console/src/legacy/js/net/cloud-client.js	4751
 web/console/src/legacy/js/net/cloud-viewer-events.js	1096

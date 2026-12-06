@@ -6,7 +6,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
-import { StatusCloudClient } from "../cloud/status-client.js"
+import { StatusCloudClient } from "../cloud/status-client.ts"
 import { bytesBase64, importMasterSecret, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
 
 const genA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

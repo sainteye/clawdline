@@ -2,7 +2,7 @@
 // spend, and every way the carrier can fail ending on the relay.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { StatusCloudClient } from "./status-client.js"
+import { StatusCloudClient } from "./status-client.ts"
 import { bytesBase64, importMasterSecret, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
 
 const genA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -148,6 +148,27 @@ test("a cold read finishes on the relay before trying a carrier, and a refused r
   await assert.rejects(failed, /refused/)
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(offers, 1, "a refused read opened another carrier")
+})
+
+test("transcriptForGeneration delivers foreground rows before warming an unopened carrier", async () => {
+  const carrier = openCarrier()
+  carrier.open = false
+  const order = []
+  carrier.ensure = async () => { order.push("carrier_warm"); return false }
+  const client = carrierClient(carrier)
+  client.pinnedTranscriptFlights = new Map()
+  const destination = { machineID: "m", sessionID: "s", executionGeneration: "0123456789abcdef0123456789abcdef" }
+  const controller = new AbortController()
+
+  const pending = client.transcriptForGeneration(destination, controller.signal)
+  await flush()
+  assert.deepEqual(order, [])
+  client._settleRead(KEY, { entries: ["from relay"] }, null)
+  const page = await pending
+  order.push("transcript_delivered")
+  assert.deepEqual(page, { entries: ["from relay"] })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(order, ["transcript_delivered", "carrier_warm"])
 })
 
 test("fault injection: a carrier that dies holding a read has it asked again on the relay", async () => {

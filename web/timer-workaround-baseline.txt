@@ -7,7 +7,6 @@ web/console/src/cloud/CloudSessionSheets.tsx	1
 web/console/src/cloud/admin/health/incident-screens.tsx	1
 web/console/src/cloud/admin/health/screens.tsx	1
 web/console/src/cloud/relay-reader.ts	1
-web/console/src/cloud/status-client.js	1
 web/console/src/doctor/DoctorBlock.tsx	1
 web/console/src/legacy/js/core/env.js	1
 web/console/src/project-assistants/ImageViewer.tsx	1

@@ -76,6 +76,12 @@ export function refused(code: string, message: string): Error & { code: string }
   return Object.assign(new Error(message), { code })
 }
 
+export function errorCodeOf(error: unknown): string {
+  return error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string"
+    ? (error as { code: string }).code
+    : ""
+}
+
 export function pinnedRead(type: string, body?: Record<string, unknown> | null): boolean {
   const parts = body?.parts
   const hasPinnedType =

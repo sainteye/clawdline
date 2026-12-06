@@ -1,11 +1,12 @@
-import { classifyViewerError } from "../legacy/js/net/viewer-health-hook.js"
+import { classifyViewerError } from "../cloud/viewer-health-hook.ts"
+import type { ViewerError } from "./record.ts"
 
 /**
  * The connection-health error word for a carrier that could not open or stopped carrying
  * (docs/admin-connection-health-contract.md §11.2). The link's own codes are named here; anything
  * else goes through the relay's table, so a word is never guessed.
  */
-export function directCarrierHealthError(code: string): string {
+export function directCarrierHealthError(code: string): ViewerError {
   switch (code) {
     // ICE found no path between the two networks within the negotiation bound.
     case "terminal_direct_ice_failed": return "network_unreachable"

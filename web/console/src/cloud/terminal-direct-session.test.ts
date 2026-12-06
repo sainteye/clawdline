@@ -8,7 +8,7 @@ import { bytesBase64, base64Bytes, envelopeSigningBytes, sealEnvelope } from "..
 import type { DirectChannelLike, DirectPeerLike } from "./terminal-direct.js"
 import { DirectLink } from "./terminal-direct.ts"
 import { DirectCarrier, directCarriers, type CarrierOffer, type CarrierClient } from "./direct-carrier.ts"
-import { StatusCloudClient } from "./status-client.js"
+import { StatusCloudClient } from "./status-client.ts"
 
 // The session and the transport together, against a machine played by the test: the real
 // verification, carrier and ack paths, with only the relay socket and the DC faked.

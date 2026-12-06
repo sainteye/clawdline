@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { adoptMachineRekey, importMasterSecret, importSenderPublicKey, loadMachineCryptoState, storePairingCryptoKeys, storePairingBinding } from "../legacy/js/net/cloud-crypto.js"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
-import { StatusCloudClient } from "./status-client.js"
+import { StatusCloudClient } from "./status-client.ts"
 import {rekeyKeyID,sealRekeyAnswer} from "./rekey-crypto.ts"
 import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
 

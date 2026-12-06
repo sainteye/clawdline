@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { StatusCloudClient, applyTranscriptDelta, pinnedReplyMatches, statusChannel } from "./status-client.js"
+import { StatusCloudClient, applyTranscriptDelta, pinnedReplyMatches, statusChannel } from "./status-client.ts"
 import { refreshSessionStatus } from "./session-row-read.js"
 import { base64Bytes, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
 
@@ -2189,4 +2189,9 @@ test("project-assistants output/input/artifact fast reads gate on bot_output_fas
  } finally {
   superProto._read = origRead
  }
+})
+
+test("StatusCloudClient preserves CloudClient base field initializers such as renewalProbe === null", () => {
+  const client = new StatusCloudClient({ relayURL: "wss://relay.example.test/v1/connect", deviceToken: "tok" })
+  assert.strictEqual(client.renewalProbe, null)
 })

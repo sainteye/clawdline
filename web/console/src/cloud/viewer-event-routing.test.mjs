@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { StatusCloudClient } from "./status-client.js"
+import { StatusCloudClient } from "./status-client.ts"
 import { ViewerEventLog } from "../legacy/js/net/cloud-viewer-events.js"
 
 // An account with two Macs. On 2026-10-18 every viewer-event batch went to the
