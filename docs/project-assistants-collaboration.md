@@ -32,8 +32,10 @@ A short request can finish in that turn. Successful `add_work` or
 `working`. The requester still has its accepted receipt, and the exchange
 still occupies both outstanding limits. The recipient's review turn uses
 the work result to produce the final correlated reply. An interrupted
-`working` exchange settles as unknown, and the work is never relaunched
-by that exchange's recovery. Bot-authored words confer no user authority
+in-process `add_work` exchange settles as unknown without relaunching its
+worker, whereas a `working` exchange backed by an independent `dispatch_work`
+broker Session survives a daemon restart and continues waiting for that
+Session's result and review turn. Bot-authored words confer no user authority
 in either turn, including for memory or root dispatch.
 
 `CLAWDLINE_BOT_MAIN_REQUESTS_PILOT=<machine-id>/<bot-id>` remains accepted at
@@ -123,7 +125,11 @@ grant authority to another Bot or replay a stored request. Recovery requires a
 compatible daemon and whole-store recovery; do not downgrade metadata or strip
 exchange rows. Historical payloads have no new arbitrary retention ceiling.
 
-Restart interrupts queued/running requests rather than replaying them as chat.
+Restart preserves unstarted queued main-chat requests and peer-work review
+turns (nothing has run yet) and keeps `working` exchanges backed by independent
+`dispatch_work` broker Sessions waiting for completion. Running requests that
+cannot be resumed and interrupted in-process `add_work` exchanges settle as
+unknown rather than replaying blindly.
 As in Codync, whose message_bot promises "its final reply (or why it couldn't
 finish)", an interrupted (unknown) or cancelled request comes back to its
 sender as a reply turn that says it did not finish and must not be resent

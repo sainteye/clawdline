@@ -428,12 +428,10 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 			// Recipient input that was admitted but never sent can still run.
 			continue
 		}
-		if t.Origin == pa.BotRequestOrigin && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
+		if t.Origin == pa.BotRequestOrigin && t.StartedAt == nil && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
 			if p, ok := r.o.Repository.(CollaborationRepository); ok {
-				if x, e := p.Exchange(ctx, key, t.ExchangeID); e == nil &&
-					(x.RequestWorkerID == key.BotID && x.Outcome == pa.ExchangeQueued ||
-						x.FollowUpWorkerTurn(t) && x.Outcome == pa.ExchangeWorking) {
-					// The durable background slot was reserved before a provider began.
+				if x, e := p.Exchange(ctx, key, t.ExchangeID); e == nil && unstartedExchangeRequest(x, key, t) {
+					// The request or peer-work review was durably admitted before any provider began.
 					continue
 				}
 			}

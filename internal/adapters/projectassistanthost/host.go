@@ -647,7 +647,7 @@ func (h *Host) reconcileSettledWork(parent context.Context) {
 		for _, id := range ids {
 			record, _, err := h.o.Broker.Record(ctx, id)
 			if err == nil {
-				err = bridge.Sync(ctx, orchestrator.AssistantWorkSnapshotOf(record))
+				err = h.syncWork(ctx, orchestrator.AssistantWorkSnapshotOf(record))
 			}
 			if err != nil && ctx.Err() == nil {
 				log.Printf("bots: cannot reconcile settled work %s: %s", id, pa.Code(err))

@@ -3,7 +3,28 @@ package projectassistant
 import (
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestQueuedChatRestartWorkPreservesUnstartedMainPeerRequests(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name string
+		turn Turn
+		want bool
+	}{
+		{"unstarted main peer request", Turn{ID: "req", State: TurnQueued, Origin: BotRequestOrigin, MainPeerRequest: true, ExchangeID: "x1"}, true},
+		{"unstarted main peer work review", Turn{ID: "rev", State: TurnQueued, Origin: BotRequestOrigin, MainPeerRequest: true, ExchangeID: "x1", PeerWorkID: "task-1"}, true},
+		{"started main peer request", Turn{ID: "req", State: TurnQueued, Origin: BotRequestOrigin, MainPeerRequest: true, ExchangeID: "x1", StartedAt: &now}, false},
+		{"background worker peer request", Turn{ID: "req", State: TurnQueued, Origin: BotRequestOrigin, ExchangeID: "x1"}, false},
+		{"running main peer request", Turn{ID: "req", State: TurnRunning, Origin: BotRequestOrigin, MainPeerRequest: true, ExchangeID: "x1"}, false},
+		{"main peer request in routine", Turn{ID: "req", State: TurnQueued, Origin: BotRequestOrigin, MainPeerRequest: true, RoutineRunID: "run-1"}, false},
+	} {
+		if got := QueuedChatRestartWork(tc.turn); got != tc.want {
+			t.Errorf("%s: QueuedChatRestartWork = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
 
 func TestOrderQueueMovesOnlyAheadOfHeldAutomaticWork(t *testing.T) {
 	q := func(id string, origin TurnOrigin) Turn {

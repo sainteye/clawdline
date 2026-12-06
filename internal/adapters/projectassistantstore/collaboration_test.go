@@ -372,10 +372,40 @@ func TestCollaborationStopRestartAndDeletedSenderKeepSurvivingFacts(t *testing.T
 				if err != nil || x.Outcome != pa.ExchangeCancelled || x.Delivery != "queued" || x.ReplyTurnID == "" {
 					t.Fatal(x, err)
 				}
-			case "restart_queued", "restart_running":
-				if action == "restart_running" {
-					reviewStart(t, s, b.Key, x.RequestTurnID)
+			case "restart_queued":
+				peer := &recoveryPeer{sent: make(chan app.PromptRequest, 1), result: make(chan app.PromptResult, 1)}
+				r := recoveryEngine(t, s, b, peer)
+				if err = r.Recover(testContext, b.Key); err != nil {
+					t.Fatal(err)
 				}
+				if err = r.ResumeInterrupted(testContext, b.Key); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case q := <-peer.sent:
+					if q.Turn.ID != x.RequestTurnID || q.Turn.Origin != pa.BotRequestOrigin {
+						t.Fatalf("unexpected resumed queued request: %+v", q.Turn)
+					}
+					peer.result <- app.PromptResult{FinalText: "Handled after restart."}
+				case <-time.After(3 * time.Second):
+					t.Fatal("unstarted queued peer request was not preserved across restart")
+				}
+				deadline := time.Now().Add(3 * time.Second)
+				for {
+					x, err = s.Exchange(testContext, a.Key, x.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if x.Outcome == pa.ExchangeCompleted && x.Delivery == "queued" && x.ReplyTurnID != "" {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("queued peer request did not finish cleanly after restart: %+v", x)
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			case "restart_running":
+				reviewStart(t, s, b.Key, x.RequestTurnID)
 				peer := &recoveryPeer{sent: make(chan app.PromptRequest, 1), result: make(chan app.PromptResult)}
 				r := recoveryEngine(t, s, b, peer)
 				if err = r.Recover(testContext, b.Key); err != nil {
@@ -388,12 +418,12 @@ func TestCollaborationStopRestartAndDeletedSenderKeepSurvivingFacts(t *testing.T
 				if err != nil || x.Outstanding() || peer.opens.Load() != 0 || peer.sends.Load() != 0 {
 					t.Fatal("request replayed", x, err)
 				}
-				if action == "restart_running" && x.Outcome != pa.ExchangeUnknown {
+				if x.Outcome != pa.ExchangeUnknown {
 					t.Fatal("unknown erased", x)
 				}
 				// The request is never replayed, but its sender is told it
 				// did not finish, so it can tell the person.
-				if action == "restart_running" && (x.Delivery != "queued" || x.ReplyTurnID == "") {
+				if x.Delivery != "queued" || x.ReplyTurnID == "" {
 					t.Fatal("restart left the sender waiting for a reply that cannot come", x)
 				}
 			case "delete_sender":

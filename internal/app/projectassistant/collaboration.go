@@ -311,6 +311,22 @@ func unstartedExchangeReply(t pa.Turn) bool {
 		(t.State == pa.TurnQueued || t.State == pa.TurnAccepted)
 }
 
+func unstartedExchangeRequest(x pa.Exchange, key pa.BotKey, t pa.Turn) bool {
+	if x.RequestWorkerID == key.BotID && x.Outcome == pa.ExchangeQueued {
+		return true
+	}
+	if x.FollowUpWorkerTurn(t) && x.Outcome == pa.ExchangeWorking {
+		return true
+	}
+	if !x.MainConversation || !t.MainPeerRequest || x.Target.Key != key {
+		return false
+	}
+	if t.PeerWorkID == "" {
+		return t.ID == x.RequestTurnID && x.Outcome == pa.ExchangeQueued
+	}
+	return t.PeerWorkID == x.FollowUpWorkID && t.ID == x.ReviewTurnID() && x.Outcome == pa.ExchangeWorking
+}
+
 // ResumeExchangeReplies wakes the normal worker for a sender with a durable
 // reply after startup. It uses the same actor and queue limits as a live reply.
 func (r *Engine) ResumeExchangeReplies(key pa.BotKey) {

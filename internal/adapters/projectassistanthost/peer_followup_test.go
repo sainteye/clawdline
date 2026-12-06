@@ -617,3 +617,224 @@ func mainPeerDispatchReviewsOneBrokerResult(t *testing.T, early bool) {
 		t.Fatalf("expected one dispatch review, found %d", count)
 	}
 }
+
+func TestMainPeerDispatchSurvivesRestartAndDeliversFinalReply(t *testing.T) {
+	t.Run("broker session finishes after restart", func(t *testing.T) {
+		f, from, target := mainPeerFixture(t)
+		setWorkReview(t, f, target.Key, "off")
+		recipient, exchange := beginPeerPilotWork(t, f, from, target)
+		link, err := recipient.q.Tools.(peerWorkTools).Dispatch(t.Context(), "peer-dispatch-restart", "Investigate",
+			"Inspect the repo and report back.", []string{})
+		if err != nil || link.PeerExchangeID != exchange.ID {
+			t.Fatalf("dispatch failed: %+v, %v", link, err)
+		}
+		waitHostChildOpening(t, f.o.Broker, link.TaskID)
+		finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+		requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+
+		opensBefore := f.p.opens.Load()
+		if err = f.h.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.o.Broker = f.broker(t, f.o.Broker.Dir)
+		f.start(t)
+		f.enable(t)
+		f.h.StartBackgroundWork()
+
+		// The broker session is independent of the daemon: restart must NOT
+		// mark the exchange unknown or notify the requester prematurely.
+		requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+		if got := f.p.opens.Load(); got != opensBefore {
+			t.Fatalf("restart opened unexpected Bot session: got %d, want %d", got, opensBefore)
+		}
+
+		// When the independent session later finishes, target reviews it and
+		// delivers the real correlated reply to the requester.
+		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Post-restart session report."}); err != nil {
+			t.Fatal(err)
+		}
+		reviewer := fixtureReceive(t, f.p.sessions)
+		review := fixtureReceive(t, f.p.sent)
+		if reviewer.q.Bot.Key != target.Key || review.Turn.PeerWorkID != link.TaskID || review.Quote == nil || !strings.HasPrefix(review.Quote.Text, "Post-restart session report.") {
+			t.Fatalf("post-restart broker result did not wake peer review: %+v", review)
+		}
+		reviewer.reply <- app.PromptResult{FinalText: "Reviewed after restart."}
+		finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Reviewed after restart.")
+	})
+
+	t.Run("queued peer review survives restart", func(t *testing.T) {
+		f, from, target := mainPeerFixture(t)
+		setWorkReview(t, f, target.Key, "off")
+		recipient, exchange := beginPeerPilotWork(t, f, from, target)
+		link, err := recipient.q.Tools.(peerWorkTools).Dispatch(t.Context(), "peer-review-queued-restart", "Investigate",
+			"Inspect the repo and report back.", []string{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitHostChildOpening(t, f.o.Broker, link.TaskID)
+		// Queue a person message so it runs right after the request turn,
+		// holding the peer work review queued and unstarted across restart.
+		person, err := f.send(t, target, "Keep target busy while session finishes.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+		busy := fixtureReceive(t, f.p.sessions)
+		busyPrompt := fixtureReceive(t, f.p.sent)
+		if busyPrompt.Turn.ID != person.ResourceID {
+			t.Fatalf("expected person turn to run first, got %+v", busyPrompt.Turn)
+		}
+		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Report queued before restart."}); err != nil {
+			t.Fatal(err)
+		}
+		fixtureEventually(t, func() bool {
+			rev, err := f.h.store.Turn(t.Context(), target.Key, exchange.ReviewTurnID())
+			return err == nil && rev.State == pa.TurnQueued && rev.StartedAt == nil
+		})
+		// Restart while the person turn is running and the peer review is queued.
+		if err = f.h.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.o.Broker = f.broker(t, f.o.Broker.Dir)
+		f.start(t)
+		f.enable(t)
+		requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+		f.h.StartBackgroundWork()
+
+		// Resumed person turn finishes first, then the preserved review turn runs.
+		resumed := fixtureReceive(t, f.p.sessions)
+		resumedPrompt := fixtureReceive(t, f.p.sent)
+		if resumedPrompt.Turn.ID != person.ResourceID || resumed.q.Binding.NativeSessionID != busy.SessionID() {
+			t.Fatalf("expected resumed person turn first, got %+v", resumedPrompt.Turn)
+		}
+		resumed.reply <- app.PromptResult{FinalText: "Person handled."}
+
+		reviewer := fixtureReceive(t, f.p.sessions)
+		review := fixtureReceive(t, f.p.sent)
+		if reviewer.q.Bot.Key != target.Key || review.Turn.ID != exchange.ReviewTurnID() || review.Turn.PeerWorkID != link.TaskID {
+			t.Fatalf("queued peer review did not run after restart: %+v", review)
+		}
+		reviewer.reply <- app.PromptResult{FinalText: "Queued review delivered after restart."}
+		finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Queued review delivered after restart.")
+	})
+
+	t.Run("broker session settled while host closed is reconciled on startup", func(t *testing.T) {
+		f, from, target := mainPeerFixture(t)
+		setWorkReview(t, f, target.Key, "off")
+		recipient, exchange := beginPeerPilotWork(t, f, from, target)
+		link, err := recipient.q.Tools.(peerWorkTools).Dispatch(t.Context(), "peer-reconcile-restart", "Investigate",
+			"Inspect the repo and report back.", []string{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitHostChildOpening(t, f.o.Broker, link.TaskID)
+		finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+		requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+
+		if err = f.h.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		// Settle the broker record while the Host is closed so the stored
+		// WorkLink is still non-terminal until startup reconciliation runs.
+		f.o.Broker = f.broker(t, f.o.Broker.Dir)
+		if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Settled during downtime."}); err != nil {
+			t.Fatal(err)
+		}
+		f.start(t)
+		f.enable(t)
+		f.h.StartBackgroundWork()
+
+		reviewer := fixtureReceive(t, f.p.sessions)
+		review := fixtureReceive(t, f.p.sent)
+		if reviewer.q.Bot.Key != target.Key || review.Turn.PeerWorkID != link.TaskID || review.Quote == nil || !strings.HasPrefix(review.Quote.Text, "Settled during downtime.") {
+			t.Fatalf("startup reconciliation did not wake peer review: %+v", review)
+		}
+		reviewer.reply <- app.PromptResult{FinalText: "Reconciled after downtime."}
+		finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Reconciled after downtime.")
+	})
+}
+
+func TestMainPeerQueuedRequestSurvivesPlannedRestart(t *testing.T) {
+	f, from, target := mainPeerFixture(t)
+	first, err := f.send(t, target, "Keep target occupied.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+
+	sender, exchange, err := peerRequest(t, f, from, pa.BotMessageRequest{
+		TargetBotID: target.Key.BotID, Text: "Wait in queue across restart.", IdempotencyKey: "queued-restart",
+	})
+	if err != nil || !exchange.MainConversation {
+		t.Fatalf("peer admission failed: %+v, %v", exchange, err)
+	}
+	finishTurn(t, f, sender, from.Key, exchange.SourceTurnID)
+
+	if err = f.h.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := f.h.store.Exchange(t.Context(), from.Key, exchange.ID)
+	if err != nil || saved.Outcome != pa.ExchangeQueued || saved.Delivery != "" {
+		t.Fatalf("planned shutdown cancelled unstarted peer request: %+v, %v", saved, err)
+	}
+
+	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.start(t)
+	f.enable(t)
+	f.h.StartBackgroundWork()
+
+	resumed := fixtureReceive(t, f.p.sessions)
+	resumedPrompt := fixtureReceive(t, f.p.sent)
+	if resumedPrompt.Turn.ID != first.ResourceID || resumed.q.Binding.NativeSessionID != active.SessionID() {
+		t.Fatalf("expected active person turn to resume first, got %+v", resumedPrompt.Turn)
+	}
+	resumed.reply <- app.PromptResult{FinalText: "Person finished."}
+
+	peerSess := fixtureReceive(t, f.p.sessions)
+	peerPrompt := fixtureReceive(t, f.p.sent)
+	if peerSess.q.Bot.Key != target.Key || peerPrompt.Turn.ID != exchange.RequestTurnID || peerPrompt.Turn.Origin != pa.BotRequestOrigin {
+		t.Fatalf("preserved queued peer request did not run after restart: %+v", peerPrompt.Turn)
+	}
+	peerSess.reply <- app.PromptResult{FinalText: "Answered after restart."}
+	finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Answered after restart.")
+}
+
+func TestPeerDispatchReviewFallsBackWhenLegacyExchangeSettledUnknown(t *testing.T) {
+	f, from, target := mainPeerFixture(t)
+	setWorkReview(t, f, target.Key, "on")
+	recipient, exchange := beginPeerPilotWork(t, f, from, target)
+	link, err := recipient.q.Tools.(peerWorkTools).Dispatch(t.Context(), "legacy-unknown-exchange", "Investigate",
+		"Inspect the repo and report back.", []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+	requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+
+	// Simulate an already-settled legacy unknown exchange that never queued a
+	// peer review turn: settling the broker session must fall back to ordinary
+	// work review instead of silently swallowing the completion.
+	if _, err = f.o.Database.ExecContext(t.Context(),
+		`UPDATE project_assistant_exchanges SET working=0, outstanding=0, data=CAST(json_set(CAST(data AS TEXT),'$.outcome','unknown','$.detail','execution_effect_unknown:restart') AS BLOB) WHERE machine=? AND id=?`,
+		target.Key.MachineID, exchange.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Legacy session finished."}); err != nil {
+		t.Fatal(err)
+	}
+	reviewer := fixtureReceive(t, f.p.sessions)
+	review := fixtureReceive(t, f.p.sent)
+	if reviewer.q.Bot.Key != target.Key || pa.WorkCompletionTask(review.Turn) != link.TaskID {
+		t.Fatalf("expected ordinary work completion review fallback, got %+v", review.Turn)
+	}
+	finishTurn(t, f, reviewer, target.Key, review.Turn.ID)
+	record, _, err := f.o.Broker.Record(t.Context(), link.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.h.WorkReviewSettled(t.Context(), orchestrator.AssistantWorkSnapshotOf(record).Link, false) {
+		t.Fatal("WorkReviewSettled remained false after fallback work review completed")
+	}
+}

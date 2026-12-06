@@ -127,6 +127,11 @@ func (s *Store) RecoverWorkingExchanges(ctx context.Context, machine string, at 
 			if t := a.Turns[a.Conversation.ActiveTurnID]; exchangeRequestTurn(x, t) {
 				continue
 			}
+			if keep, err := recoverWorkingDispatch(ctx, tx, &a, x, at); err != nil {
+				return err
+			} else if keep {
+				continue
+			}
 			if review := a.Turns[x.ReviewTurnID()]; review.State == pa.TurnQueued || review.State == pa.TurnAccepted {
 				review, err = review.Quiesce(pa.TurnCancelled, pa.Failure{Code: pa.ExecutionEffectUnknown, Field: "restart"})
 				if err != nil {
@@ -157,6 +162,53 @@ func (s *Store) RecoverWorkingExchanges(ctx context.Context, machine string, at 
 		}
 	}
 	return s.commitRoster(ctx, tx, machine)
+}
+
+// recoverWorkingDispatch keeps a main-chat peer exchange waiting when its
+// follow-up is an independent broker dispatch Session rather than an in-process
+// background task. Broker Sessions survive a daemon restart; if the WorkLink is
+// already terminal without a queued review turn, queue that review now.
+func recoverWorkingDispatch(ctx context.Context, tx *sql.Tx, a *aggregate, x pa.Exchange, at time.Time) (bool, error) {
+	if !x.MainConversation || x.FollowUpWorkID == "" {
+		return false, nil
+	}
+	if x.Target != (pa.ExchangeEndpoint{Key: a.Bot.Key, ConversationID: a.Conversation.ID}) ||
+		x.DestinationProject() != a.Bot.Project {
+		return false, nil
+	}
+	link, ok := a.WorkLinks[x.FollowUpWorkID]
+	if !ok || link.TaskID != x.FollowUpWorkID || link.TurnID != x.RequestTurnID ||
+		link.Fence.Key != a.Bot.Key || link.Fence.ConversationID != a.Conversation.ID || link.Fence.Project != a.Bot.Project {
+		return false, nil
+	}
+	request, ok := a.Turns[x.RequestTurnID]
+	if !ok || request.Fence.Key != a.Bot.Key || request.Fence.ConversationID != a.Conversation.ID || request.Fence.Project != a.Bot.Project {
+		return false, nil
+	}
+	if review, hasReview := a.Turns[x.ReviewTurnID()]; hasReview {
+		switch review.State {
+		case pa.TurnQueued, pa.TurnAccepted, pa.TurnRunning, pa.TurnWaitingPermission:
+			return true, nil
+		default:
+			return false, nil
+		}
+	}
+	if request.State == pa.TurnSucceeded && peerDispatchFinished(link.State) {
+		prompt := app.WorkCompletionPrompt(link)
+		if link.ResultMessageID == "" {
+			prompt = "The work Session ended without a report. / 工作階段已結束，未提供回報。\n" + string(link.State)
+		}
+		if err := queuePeerWorkReview(ctx, tx, a, x, prompt, link.ResultMessageID, at); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	switch request.State {
+	case pa.TurnSucceeded, pa.TurnQueued, pa.TurnAccepted, pa.TurnRunning, pa.TurnWaitingPermission:
+		return true, nil
+	default:
+		return false, nil
+	}
 }
 
 // Work links already carry their originating turn. Resolve that trusted link
@@ -204,7 +256,17 @@ func (s *Store) PeerDispatchReview(ctx context.Context, link pa.WorkLink) (bool,
 		return false, err
 	}
 	x, err := s.Exchange(ctx, turn.Fence.Key, turn.ExchangeID)
-	return err == nil && x.MainConversation && x.FollowUpWorkID == link.TaskID, err
+	if err != nil || !x.MainConversation || x.FollowUpWorkID != link.TaskID {
+		return false, err
+	}
+	if x.Outcome == pa.ExchangeWorking {
+		return true, nil
+	}
+	_, err = s.Turn(ctx, turn.Fence.Key, x.ReviewTurnID())
+	if pa.Code(err) == pa.NotFound {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func queueExchangeResult(ctx context.Context, tx *sql.Tx, x *pa.Exchange, at time.Time) error {
