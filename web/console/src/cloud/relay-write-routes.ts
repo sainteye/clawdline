@@ -117,7 +117,8 @@ export type WriteRoute =
   | { op: "notification-settings-update"; word: Carried<"notification-settings-update"> }
   | { op: "board-command"; word: Carried<"board-command"> }
   | { op: "machine-read"; word: Carried<"machine-usage" | "model-catalog"> }
-  | { op: "api-performance" | "refusal-stats"; word: Carried<"api-performance" | "refusal-stats"> }
+  | { op: "api-performance"; word: Carried<"api-performance"> }
+  | { op: "refusal-stats"; word: Carried<"refusal-stats"> }
   | { op: "update"; word: Carried<"update"> }
   | { op: "update-fresh"; word: Carried<"update-fresh"> }
   | { op: "update-apply"; word: Carried<"update-apply"> }
