@@ -7,7 +7,7 @@ import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { command, errorCode, failure, provablyNotSent } from "./client"
 import type { Words } from "./words"
-import { SectionIcon } from "./roster-icons"
+import { InfoSection } from "./InfoSection"
 
 import {
   editableRoutineTrigger, newRoutineTriggerDraft, readRoutineCalendar, readRoutineIntent,
@@ -436,16 +436,15 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
   const editorHistory=editing&&history?.id===editing.id?history.page:null
   // Later and Routines are two blocks of the details stack, so its gap spaces both.
   return <>
-    {followUps.length>0&&<section className="pa-routines pa-routine-group" aria-label={tr("followUps")}>
-      <h3 className="pa-routine-group-title pa-section-title"><SectionIcon name="later"/>{tr("later")}</h3>
+    {followUps.length>0&&<InfoSection className="pa-routines pa-routine-group" label={tr("followUps")} icon="later" title={tr("later")}>
       <ul className="pa-routine-list">{followUps.map(d=><li key={d.id} className="pa-routine-card pa-routine-follow">
         <span className="pa-routine-follow-icon"><ClockIcon/></span>
         <FollowUpText d={d} mentions={mentions} when={Date.parse(d.next_due)<=Date.now()?tr("followUpDue"):tr("followUpAt").replace("{time}",shortTime(d.next_due))}/>
         <button type="button" className="pa-routine-icon-button" disabled={!writable||busy} aria-label={`${tr("cancelFollowUp")}: ${d.name}`} title={tr("cancelFollowUp")} onClick={()=>action(d,"delete")}><ControlIcon name="close"/></button>
       </li>)}</ul>
-    </section>}
-    <section className="pa-routines pa-routines-embedded" aria-label={w.routines}>
-    <header className="pa-routine-section-header"><h3 className="pa-section-title"><SectionIcon name="routines"/>{w.routines}</h3><button type="button" className="pa-routine-plus" disabled={!writable||busy} aria-label={tr("setUp")} title={tr("setUp")} onClick={event=>edit(null,event.currentTarget)}><ControlIcon name="plus"/></button></header>
+    </InfoSection>}
+    <InfoSection className="pa-routines pa-routines-embedded" label={w.routines} icon="routines" title={w.routines}
+      action={<button type="button" className="pa-routine-plus" disabled={!writable||busy} aria-label={tr("setUp")} title={tr("setUp")} onClick={event=>edit(null,event.currentTarget)}><ControlIcon name="plus"/></button>}>
     {!supported?<p className="pa-routines-empty" role="status">{w.routinesUnsupported}</p>:<>
       {!page&&!error&&<p className="pa-routines-empty" role="status">{tr("loadingRoutines")}</p>}
       {editing!==undefined&&<dialog ref={dialog} className="pa-routine-dialog" data-closing={closing||undefined} aria-labelledby={editorID}
@@ -539,6 +538,6 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
       {editing===undefined&&held&&held.action!=="hook"&&!busy&&!journalBlocked&&<div role="alert"><p>{w.routineHeld}</p><button type="button" disabled={busy||!authority||!supported} onClick={()=>void run(held,true)}>{w.routineReplay}</button></div>}
     </>}
     {editing===undefined&&editError&&<p role="alert">{editError} ({error}) <button type="button" disabled={busy} onClick={()=>void refresh()}>{w.retry}</button></p>}
-  </section>
+  </InfoSection>
   </>
 }

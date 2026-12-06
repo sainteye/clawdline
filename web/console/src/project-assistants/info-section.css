@@ -1,0 +1,12 @@
+/* The spacing scale of the Bot surface. A new rule names a step instead of a pixel value. */
+.project-assistants {
+  --pa-space-1: 4px; --pa-space-2: 8px; --pa-space-3: 12px; --pa-space-4: 16px; --pa-space-6: 24px;
+  /* Between two blocks of a details stack, and between a block's title row and its content. */
+  --pa-section-gap: var(--pa-space-6);
+  --pa-section-title-gap: var(--pa-space-2);
+}
+.project-assistants .pa-section { display: flex; flex-direction: column; gap: var(--pa-section-title-gap); min-width: 0; }
+.project-assistants .pa-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--pa-space-3); min-width: 0; }
+.project-assistants .pa-section-title { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 14px; }
+.project-assistants .pa-section-title .pa-section-icon { flex: none; color: var(--pa-dim); }
+.project-assistants .pa-section-title small { margin-inline-start: 0; color: var(--pa-dim); font-weight: 400; }
