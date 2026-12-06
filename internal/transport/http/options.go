@@ -137,7 +137,7 @@ type OpsDocsPort interface {
 // check-then-install re-read stays atomic across concurrent requests.
 type SkillInstallPort interface {
 	ReadTargets(stub []byte) ([]contract.SkillTarget, error)
-	InstallTargets(stub []byte, now time.Time) ([]contract.SkillTarget, error)
+	InstallTargets(stub []byte, now time.Time, replace bool) ([]contract.SkillTarget, error)
 }
 
 // TurnReportPort serves and prunes daemon-stored turn status reports without

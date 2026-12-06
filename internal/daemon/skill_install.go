@@ -44,9 +44,11 @@ func (a *SkillInstallAdapter) ReadTargets(stub []byte) ([]contract.SkillTarget, 
 	return out, nil
 }
 
-// InstallTargets re-reads each target before writing so only missing or stale
-// Clawdline stubs are touched. Callers serialize calls under Server.skillMu.
-func (a *SkillInstallAdapter) InstallTargets(stub []byte, now time.Time) ([]contract.SkillTarget, error) {
+// InstallTargets re-reads each target before writing. By default only missing
+// or stale Clawdline stubs are touched; when replace is true, changed or other
+// targets are backed up and replaced as well, while unreadable targets are
+// always left untouched. Callers serialize calls under Server.skillMu.
+func (a *SkillInstallAdapter) InstallTargets(stub []byte, now time.Time, replace bool) ([]contract.SkillTarget, error) {
 	targets, err := a.targets()
 	if err != nil {
 		return nil, err
@@ -55,11 +57,25 @@ func (a *SkillInstallAdapter) InstallTargets(stub []byte, now time.Time) ([]cont
 	for _, p := range targets {
 		before := readSkillTarget(p, stub)
 		outcome := "skipped"
-		if before.State == string(skillfile.StateMissing) || before.State == string(skillfile.StateStale) {
-			done, err := skillfile.Install(p, stub, now)
+		backupPath := ""
+		shouldInstall := before.State == string(skillfile.StateMissing) || before.State == string(skillfile.StateStale)
+		if replace && (before.State == string(skillfile.StateChanged) || before.State == string(skillfile.StateOther)) {
+			shouldInstall = true
+		}
+		if shouldInstall {
+			var (
+				done skillfile.Installation
+				err  error
+			)
+			if replace {
+				done, err = skillfile.InstallReplace(p, stub, now)
+			} else {
+				done, err = skillfile.Install(p, stub, now)
+			}
 			switch {
 			case err == nil:
 				outcome = string(done.Outcome)
+				backupPath = done.BackupPath
 			case errors.Is(err, skillfile.ErrChanged):
 				outcome = "skipped"
 			default:
@@ -68,6 +84,7 @@ func (a *SkillInstallAdapter) InstallTargets(stub []byte, now time.Time) ([]cont
 		}
 		after := readSkillTarget(p, stub)
 		after.Outcome = outcome
+		after.BackupPath = backupPath
 		out = append(out, after)
 	}
 	return out, nil

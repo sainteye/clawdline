@@ -335,3 +335,134 @@ func TestStatusReadsWithoutWriting(t *testing.T) {
 		t.Fatalf("status wrote a record: %v", err)
 	}
 }
+
+func TestInstallReplaceBacksUpModifiedStubAndKeepsOriginalRecord(t *testing.T) {
+	p := testPaths(t)
+	if err := os.MkdirAll(filepath.Dir(StubPath(p.Home)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(StubPath(p.Home), []byte("original\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(p, stubV1, when); err != nil {
+		t.Fatal(err)
+	}
+	edited := "edited after the install\n"
+	if err := os.WriteFile(StubPath(p.Home), []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(p, stubV2, when.Add(time.Hour)); !errors.Is(err, ErrChanged) {
+		t.Fatalf("default install over edit = %v", err)
+	}
+
+	done, err := InstallReplace(p, stubV2, when.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("InstallReplace: %v", err)
+	}
+	if done.Outcome != Updated || done.BackupPath == "" {
+		t.Fatalf("InstallReplace = %+v", done)
+	}
+	if got := mustRead(t, done.BackupPath); got != edited {
+		t.Fatalf("backup = %q, want %q", got, edited)
+	}
+	if got := mustRead(t, StubPath(p.Home)); got != string(stubV2) {
+		t.Fatalf("stub = %q, want %q", got, string(stubV2))
+	}
+	if got, err := Status(p, stubV2); err != nil || got != StateCurrent {
+		t.Fatalf("status after replace = %s %v", got, err)
+	}
+	// A later ordinary update sees the replaced stub as ours and updates cleanly.
+	stubV3 := []byte("---\nname: clawdline\n---\n\nversion three\n")
+	next, err := Install(p, stubV3, when.Add(2*time.Hour))
+	if err != nil || next.Outcome != Updated {
+		t.Fatalf("subsequent update = %+v %v", next, err)
+	}
+	// Uninstall still restores what was there before Clawdline first installed.
+	if _, err := Uninstall(p); err != nil {
+		t.Fatalf("uninstall after replace: %v", err)
+	}
+	if got := mustRead(t, StubPath(p.Home)); got != "original\n" {
+		t.Fatalf("put back %q", got)
+	}
+}
+
+func TestInstallReplaceOverSymlinkNeverWritesThroughIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("making a symbolic link needs a privilege on Windows")
+	}
+	p := testPaths(t)
+	if _, err := Install(p, stubV1, when); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(filepath.Dir(p.Home), "custom-skill.md")
+	if err := os.WriteFile(other, []byte("custom linked skill\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(StubPath(p.Home)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, StubPath(p.Home)); err != nil {
+		t.Fatal(err)
+	}
+	done, err := InstallReplace(p, stubV2, when.Add(time.Hour))
+	if err != nil || done.Outcome != Updated {
+		t.Fatalf("InstallReplace over symlink = %+v %v", done, err)
+	}
+	if got := mustRead(t, other); got != "custom linked skill\n" {
+		t.Fatalf("symlink target was overwritten: %q", got)
+	}
+	info, err := os.Lstat(StubPath(p.Home))
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("stub is not regular file: %v %v", info, err)
+	}
+}
+
+func TestInstallOverMissingRecordedStubReinstallsCleanly(t *testing.T) {
+	p := testPaths(t)
+	if err := os.MkdirAll(filepath.Dir(StubPath(p.Home)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(StubPath(p.Home), []byte("original\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(p, stubV1, when); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(StubPath(p.Home)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Status(p, stubV2); err != nil || got != StateMissing {
+		t.Fatalf("status after removing recorded stub = %s %v", got, err)
+	}
+	done, err := Install(p, stubV2, when.Add(time.Hour))
+	if err != nil || done.Outcome != Installed {
+		t.Fatalf("reinstall over missing = %+v %v", done, err)
+	}
+	if got := mustRead(t, StubPath(p.Home)); got != string(stubV2) {
+		t.Fatalf("stub = %q", got)
+	}
+	if _, err := Uninstall(p); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRead(t, StubPath(p.Home)); got != "original\n" {
+		t.Fatalf("put back %q", got)
+	}
+}
+
+func TestInstallReplaceStillRefusesCorruptedRecordAndForeignDir(t *testing.T) {
+	p := testPaths(t)
+	if err := os.MkdirAll(filepath.Join(p.StateDir, RecordDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p.StateDir, RecordDir, RecordFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallReplace(p, stubV1, when); !errors.Is(err, ErrRecordUnreadable) {
+		t.Fatalf("InstallReplace over unreadable record = %v", err)
+	}
+	foreign := testPaths(t)
+	foreign.StateDir = filepath.Join(foreign.Foreign[0], "sub")
+	if _, err := InstallReplace(foreign, stubV1, when); !errors.Is(err, ErrForeignDir) {
+		t.Fatalf("InstallReplace in foreign dir = %v", err)
+	}
+}

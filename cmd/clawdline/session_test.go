@@ -444,14 +444,30 @@ func TestSkillInstallSaysEachStep(t *testing.T) {
 	paths := skillfile.Paths{Home: filepath.Join(root, "home"), StateDir: filepath.Join(root, "state")}
 	var out, errs bytes.Buffer
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
-	if code := installSkill(&out, &errs, paths, now); code != 0 ||
+	if code := installSkill(&out, &errs, paths, now, false); code != 0 ||
 		!strings.Contains(out.String(), "Installed this build's stub at "+skillfile.StubPath(paths.Home)) ||
 		!strings.Contains(out.String(), "Installed this build's stub at "+skillfile.AgentsStubPath(paths.Home)) {
 		t.Fatalf("install: exit %d %q %q", code, out.String(), errs.String())
 	}
 	out.Reset()
-	if code := installSkill(&out, &errs, paths, now); code != 0 || !strings.Contains(out.String(), "Already installed") {
+	if code := installSkill(&out, &errs, paths, now, false); code != 0 || !strings.Contains(out.String(), "Already installed") {
 		t.Fatalf("again: exit %d %q", code, out.String())
+	}
+	// Editing one stub causes ordinary install to refuse it while --replace backs it up and updates it.
+	if err := os.WriteFile(skillfile.StubPath(paths.Home), []byte("locally edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errs.Reset()
+	if code := installSkill(&out, &errs, paths, now.Add(time.Minute), false); code != 1 || !strings.Contains(errs.String(), "--replace") {
+		t.Fatalf("install over edited without replace: exit %d %q %q", code, out.String(), errs.String())
+	}
+	out.Reset()
+	errs.Reset()
+	if code := installSkill(&out, &errs, paths, now.Add(2*time.Minute), true); code != 0 ||
+		!strings.Contains(out.String(), "Updated "+skillfile.StubPath(paths.Home)) ||
+		!strings.Contains(out.String(), "Backed up the modified file to ") {
+		t.Fatalf("install --replace: exit %d %q %q", code, out.String(), errs.String())
 	}
 	out.Reset()
 	if code := uninstallSkill(&out, &errs, paths); code != 0 || !strings.Contains(out.String(), "Put back") {
