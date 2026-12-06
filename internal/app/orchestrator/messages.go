@@ -513,9 +513,8 @@ func (b *Broker) LiveRootSession(ctx context.Context, conversationID string) (se
 //
 // It is deliberately weaker than a landing and says so in its own vocabulary:
 // it produces the check that means "delivered, awaiting approval", never
-// "landed". Only a root may write one — a child reports through its task
-// result, and letting it use this route would give one piece of work two
-// completion signals with different evidence behind them.
+// "landed". A finished Bot child amends its close decision through its
+// authenticated task result.
 type SessionDelivery struct {
 	Terminal string `json:"-"`
 	// Conversation is the one the receipt was bound to, which is what names
@@ -599,6 +598,11 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 		if r.ChildTerminalID == terminalID && !r.State.Terminal() {
 			return SessionDelivery{}, refuse(http.StatusConflict, "child_session",
 				"A Clawdline child reports through its task result, not this route.")
+		}
+	}
+	if !close.Unstated {
+		if err := b.refuseWorkerSessionReport(ctx, s); err != nil {
+			return SessionDelivery{}, err
 		}
 	}
 	at := b.now()

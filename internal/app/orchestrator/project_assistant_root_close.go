@@ -2,7 +2,10 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -13,14 +16,16 @@ type BotRootCloseRefusal struct {
 	// Code is the audit's refusal: close_blocked, closeability_unknown,
 	// close_not_proven, session_not_found or close_inventory_unavailable.
 	Code string
+	// Field names the specific obstacle when the audit identified one.
+	Field string
 }
 
 func (e *BotRootCloseRefusal) Error() string { return "bot root close refused: " + e.Code }
 
 // assistantCloseRoot closes a Root this Bot opened through dispatch_work.
 // The report round is a child's review turn and does not apply: a Root has
-// no review, so the closeability audit alone decides, exactly as it does
-// for an Epic owner closing a Root it opened. The Bot can never force it.
+// no child review. The closer checks the latest delivery, the current
+// execution and Git before it can close or queue the Session.
 func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecutionActor, current AssistantCurrent, a RootAssignment) (pa.WorkLink, error) {
 	if a.BotOwner == nil || !b.ownsAssistantWork(ctx, rootAssistantOwner(a.BotOwner), actor) {
 		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
@@ -48,6 +53,16 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 			return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
 		}
 		switch refusal.Code {
+		case "close_scheduled":
+			queued, err := b.RootAssignmentByID(ctx, a.ID)
+			if err != nil {
+				return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
+			}
+			link := AssistantRootLink(queued)
+			if !link.CloseScheduled && queued.Closure == nil {
+				return pa.WorkLink{}, assistantFailure(pa.ContextStale, "work_report_changed_or_in_grace")
+			}
+			return link, nil
 		case "session_not_found":
 			// The audit also refuses a present terminal that belongs to another
 			// Root. Only an independent inventory read can prove absence.
@@ -58,7 +73,11 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 				}
 			}
 		case "close_blocked":
-			return pa.WorkLink{}, assistantFailure(pa.ReadOnly, "root_close_blocked")
+			field := refusal.Field
+			if field == "" {
+				field = "root_close_blocked"
+			}
+			return pa.WorkLink{}, assistantFailure(pa.ReadOnly, field)
 		case "close_not_proven":
 			return pa.WorkLink{}, assistantFailure(pa.ContextStale, "root_closeability")
 		default:
@@ -73,6 +92,49 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close_unconfirmed")
 	}
 	return AssistantRootLink(closed), nil
+}
+
+// RequestBotRootClose pins a close to one delivered report. An amended report
+// or a subsequent run has to pass the current-report checks again.
+func (b *Broker) RequestBotRootClose(ctx context.Context, a RootAssignment, reportID string) error {
+	return b.changeBotRootCloseRequest(ctx, a.ID, reportID, &a.BotOwner.WorkInputRevision)
+}
+
+func (b *Broker) ClearBotRootClose(ctx context.Context, id, reportID string) error {
+	return b.changeBotRootCloseRequest(ctx, id, reportID, nil)
+}
+
+func (b *Broker) changeBotRootCloseRequest(ctx context.Context, id, reportID string, inputRevision *int64) error {
+	_, err := b.Store.UpdateOpened(ctx, store.TableRootAssignments, id, func(row store.Opened) (*store.Opened, []store.Event, error) {
+		var a RootAssignment
+		if err := json.Unmarshal(row.Record, &a); err != nil {
+			return nil, nil, err
+		}
+		if a.Closure != nil {
+			return nil, nil, nil
+		}
+		kind := "root_assignment.close_request_settled"
+		if inputRevision != nil {
+			if a.BotOwner == nil || reportID == "" || a.BotOwner.DeliveryID != reportID || a.BotOwner.WorkInputRevision != *inputRevision {
+				return nil, nil, &BotRootCloseRefusal{Code: "close_not_proven"}
+			}
+			if a.BotOwner.CloseRequestedFor == reportID {
+				return nil, nil, nil
+			}
+			kind = "root_assignment.close_requested"
+			a.BotOwner.CloseRequestedFor = reportID
+		} else {
+			if a.BotOwner == nil || a.BotOwner.CloseRequestedFor != reportID {
+				return nil, nil, nil
+			}
+			a.BotOwner.CloseRequestedFor = ""
+		}
+		row.Record, _ = json.Marshal(a)
+		row.UpdatedAt = b.now()
+		payload, _ := json.Marshal(map[string]string{"report_id": reportID})
+		return &row, []store.Event{{Kind: kind, Subject: id, Payload: payload}}, nil
+	})
+	return err
 }
 
 // assistantCancelRoot aborts a Bot-opened Root Assignment, stopping its

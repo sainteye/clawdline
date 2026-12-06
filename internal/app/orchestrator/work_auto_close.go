@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -55,7 +57,7 @@ func WorkAutoCloseChildBlocker(r Record) string {
 		return "work_auto_close_disabled"
 	case r.Result.Status != "success":
 		return "work_report_unsuccessful"
-	case r.awaitingDispatcher() || (r.AssistantReview != nil && r.AssistantReview.EndReason != assistantReviewClosed):
+	case r.awaitingDispatcher() || !r.workCloseReviewSettled():
 		if WorkAutoCloseReadOnlyReady(r) {
 			return ""
 		}
@@ -68,10 +70,54 @@ func WorkAutoCloseChildBlocker(r Record) string {
 }
 
 func WorkAutoCloseChildReady(r Record) bool {
-	return r.botWorker() && (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
-		r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" && session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&
-		(r.AssistantReview == nil || r.AssistantReview.EndReason == assistantReviewClosed) &&
-		workAutoCloseChildSettledLanding(r) && !r.Landing.At.IsZero()
+	return r.botWorker() && (r.ChildCloseScheduled() || (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
+		r.Result != nil && session.ReportCloseAllowsCheck(r.Result.CloseDecision())) && r.childCloseSettled()
+}
+
+func (r Record) childCloseSettled() bool {
+	return r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" &&
+		r.workCloseReviewSettled() && workAutoCloseChildSettledLanding(r) && !r.Landing.At.IsZero()
+}
+
+func (r Record) WorkCloseReportAt() time.Time {
+	if !r.CloseAmendedAt.IsZero() {
+		return r.CloseAmendedAt
+	}
+	if r.AssistantReview != nil && !r.AssistantReview.ReportedAt.IsZero() {
+		return r.AssistantReview.ReportedAt
+	}
+	return r.FinishedAt
+}
+
+func (r Record) ChildCloseScheduled() bool {
+	return !r.CloseRequestedFor.IsZero() && r.CloseRequestedFor.Equal(r.WorkCloseReportAt())
+}
+
+func (b *Broker) RequestBotChildClose(ctx context.Context, expected Record) error {
+	_, err := b.mutate(ctx, expected.ID, "task.close_requested", func(r *Record) error {
+		if !r.botWorker() || !r.childCloseSettled() || r.ChildTerminalID != expected.ChildTerminalID ||
+			r.ChildConversationID != expected.ChildConversationID || !r.WorkCloseReportAt().Equal(expected.WorkCloseReportAt()) ||
+			r.ReportedInputRevision != r.WorkInputRevision {
+			return assistantFailure(pa.ContextStale, "work_report_changed_or_in_grace")
+		}
+		if r.ChildCloseScheduled() {
+			return errUnchanged
+		}
+		r.CloseRequestedFor = expected.WorkCloseReportAt()
+		return nil
+	})
+	return err
+}
+
+func (b *Broker) ClearBotChildClose(ctx context.Context, id string, reportAt time.Time) error {
+	_, err := b.mutate(ctx, id, "task.close_request_settled", func(r *Record) error {
+		if !r.CloseRequestedFor.Equal(reportAt) {
+			return errUnchanged
+		}
+		r.CloseRequestedFor = time.Time{}
+		return nil
+	})
+	return err
 }
 
 // ProveWorkAutoCloseChild checks the present checkout and branch, not just the

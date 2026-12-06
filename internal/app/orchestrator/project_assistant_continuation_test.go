@@ -491,3 +491,96 @@ func TestBotWorkReportAndCloseCannotBothAdvanceTheRound(t *testing.T) {
 		t.Fatalf("send=%v close=%v typed=%d", sendErr, closeErr, typed.Load())
 	}
 }
+
+func TestFinishedBotWorkAcceptsLateCloseDecision(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	r, secret, worker := startAssistantReview(t, b, ctx, q)
+	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
+	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	dir := b.Tasks.Path(r.ID)
+	draft, err := json.Marshal(map[string]any{
+		"clawdline_protocol": Protocol, "task_id": r.ID, "status": "success",
+		"summary": "Nothing else to do.", "close": session.ReportClose{Decision: "ready"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report-2.json.tmp"), draft, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := taskdir.FinishReport(dir, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.CompleteReport(ctx, r.ID, secret, 2); err != nil {
+		t.Fatalf("late signed close report: %v", err)
+	}
+	check := func(want string) {
+		t.Helper()
+		got, _, err := b.Record(ctx, r.ID)
+		if err != nil || got.State != StateSuccess || got.Result.ReportRound != 1 ||
+			got.Result.Summary != "Worker result." || got.Result.CloseDecision().Decision != want {
+			t.Fatalf("late close decision did not preserve the settled result: %+v %v", got.Result, err)
+		}
+	}
+	check("ready")
+	keep := session.ReportClose{Decision: "keep", Reason: "Waiting for follow-up."}
+	if _, err := b.ReportSessionDeliveryWithClose(ctx, worker.ID, "Keep the Session for follow-up.", "", SessionDeliveryLanding{}, keep); err == nil {
+		t.Fatal("the machine-wide report changed a task without its credential")
+	}
+	if err := b.AmendWorkerClose(ctx, r.ID, strings.Repeat("0", len(secret)), keep, 0); err == nil {
+		t.Fatal("the wrong task credential was accepted")
+	}
+	check("ready")
+	if err := b.AmendWorkerClose(ctx, r.ID, secret, keep, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("keep")
+	if err := b.CompleteReport(ctx, r.ID, secret, 2); err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	check("keep")
+}
+
+func TestDelayedCloseReportCannotCoverNewBotInput(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	r, secret, _ := startAssistantReview(t, b, ctx, q)
+	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
+	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	dir := b.Tasks.Path(r.ID)
+	body := fmt.Sprintf(`{"clawdline_protocol":1,"task_id":%q,"status":"success","summary":"Old ready","close":{"decision":"ready"}}`, r.ID)
+	if err := os.WriteFile(filepath.Join(dir, "report-2.json.tmp"), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var priorRevision int64
+	if _, err := taskdir.FinishReportAtInput(dir, 2, &priorRevision); err != nil {
+		t.Fatal(err)
+	}
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
+	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Start a follow-up.", "follow-up-to-completed-work"); err != nil {
+		t.Fatal(err)
+	}
+	laterRevision := int64(1)
+	if _, err := taskdir.FinishReportAtInput(dir, 2, &laterRevision); err != nil {
+		t.Fatal(err)
+	}
+	err := b.CompleteReport(ctx, r.ID, secret, 2)
+	var refusal Refusal
+	if !errors.As(err, &refusal) || refusal.Extra["field"] != "input_revision" {
+		t.Fatalf("delayed signed report was not refused as stale: %v", err)
+	}
+	if err := b.AmendWorkerClose(ctx, r.ID, secret, session.ReportClose{Decision: "ready"}, priorRevision); err == nil {
+		t.Fatal("delayed direct report was accepted after new input")
+	}
+	got, _, err := b.Record(ctx, r.ID)
+	if err != nil || got.CloseAmendmentRound != 0 || got.WorkInputRevision != 1 ||
+		got.ReportedInputRevision != 0 || got.Result.CloseDecision().Decision == "ready" {
+		t.Fatalf("old receipt changed close eligibility: %+v %v", got.Result, err)
+	}
+	if err := b.AmendWorkerClose(ctx, r.ID, secret, session.ReportClose{Decision: "ready"}, laterRevision); err != nil {
+		t.Fatalf("current close decision failed: %v", err)
+	}
+}

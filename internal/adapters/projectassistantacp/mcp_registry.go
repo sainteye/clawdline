@@ -381,9 +381,21 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 			result["reason"] = reason
 		}
 	}
+	switch name {
+	case "dispatch_work", "message_work", "work_status", "message_bot":
+		if field == "" {
+			field = name
+			result["field"] = field
+		}
+		reason, next := communicationRefusal(code, field)
+		if result["reason"] == nil {
+			result["reason"] = reason
+		}
+		result["next_step"] = next
+	}
 	if name == "dispatch_work" && field == "persona" && code == string(pa.Invalid) {
-		return mcpToolResult(map[string]any{"code": code, "field": "persona", "builtin_personas": persona.IDs(),
-			"custom_personas": "Use a namespaced ID from Settings, Squad, Custom team."}, true)
+		result["builtin_personas"] = persona.IDs()
+		result["custom_personas"] = "Use a namespaced ID from Settings, Squad, Custom team."
 	}
 	return mcpToolResult(result, true)
 }

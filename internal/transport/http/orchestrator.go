@@ -292,19 +292,17 @@ func (s *Server) brokerAccepted(w http.ResponseWriter, r *http.Request, id strin
 // A body is read only for the secret an older child may put there; `status`
 // and `summary` in it are ignored, because the file is the result.
 func (s *Server) brokerComplete(w http.ResponseWriter, r *http.Request, id string) {
-	var body struct {
-		Secret string `json:"secret"`
+	switch r.URL.Query().Get("mode") {
+	case "close_amendment", "close_revision":
+		s.brokerWorkCloseAmendment(w, r, id)
+		return
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	secret := taskSecret(r)
-	if secret == "" {
-		secret = body.Secret
-	}
+	secret := completionTaskSecret(r)
 	var err error
 	if r.URL.Query().Has("report_round") {
 		round, parseErr := strconv.Atoi(r.URL.Query().Get("report_round"))
 		if parseErr != nil || round < 1 {
-			writeAuthRefusal(w, http.StatusBadRequest, "work_report_round", "Provide a positive report round. / 請提供正整數回報輪次。")
+			writeAuthRefusal(w, http.StatusBadRequest, "work_report_round", "Provide a positive report round. / 請提供正整數回報輪次。", workArgumentDetails("work_report_round"))
 			return
 		}
 		err = s.broker.CompleteReport(r.Context(), id, secret, round)
@@ -312,7 +310,7 @@ func (s *Server) brokerComplete(w http.ResponseWriter, r *http.Request, id strin
 		err = s.broker.Complete(r.Context(), id, secret)
 	}
 	if err != nil {
-		writeBrokerError(w, err)
+		writeWorkCommunicationRefusal(w, err, "result")
 		return
 	}
 	writeJSON(w, contract.BrokerAccepted{OK: true})

@@ -110,6 +110,10 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 			return nil, errUnchanged
 		}
 		current.Result = &result
+		current.ReportedInputRevision = r.WorkInputRevision
+		if result.CloseInputRevision != nil && *result.CloseInputRevision <= r.WorkInputRevision {
+			current.ReportedInputRevision = *result.CloseInputRevision
+		}
 		current.AssistantReview.Round = round
 		current.AssistantReview.Pending = ""
 		current.AssistantReview.DeliveryUnknown = false
@@ -178,6 +182,9 @@ func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m messageEffect,
 	if err != nil {
 		ref := refuse(http.StatusServiceUnavailable, "work_state_unavailable", "The work Session's current task state could not be read.")
 		return &ref
+	}
+	if m.WorkFinished && r.State.Terminal() && sameAssistantWorkSession(r, target) {
+		return nil
 	}
 	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
 		ref := refuse(http.StatusConflict, "work_finished", "The work Session's task has ended.")
@@ -263,12 +270,11 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		}
 	}
 	closed := func(r Record) bool {
-		return r.State.Terminal() && r.AssistantReview != nil && r.AssistantReview.EndReason == assistantReviewClosed &&
-			r.Result != nil && r.Result.ReportRound == round
+		return r.State.Terminal() && r.Result != nil && r.Result.ReportRound == round &&
+			(r.AssistantReview != nil && r.AssistantReview.EndReason == assistantReviewClosed || r.canAmendWorkClose())
 	}
 	if closed(r) {
-		r = b.tryCloseSettledBotChild(ctx, r)
-		return AssistantWorkSnapshotOf(r).Link, nil
+		return b.tryCloseSettledBotChild(ctx, r)
 	}
 	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
 		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
@@ -303,8 +309,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	})
 	if errors.Is(err, errAlreadyTerminal) {
 		if closed(settled) {
-			settled = b.tryCloseSettledBotChild(ctx, settled)
-			return AssistantWorkSnapshotOf(settled).Link, nil
+			return b.tryCloseSettledBotChild(ctx, settled)
 		}
 		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
 	}
@@ -312,8 +317,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		return pa.WorkLink{}, err
 	}
 	b.runRecorded(ctx, ids)
-	settled = b.tryCloseSettledBotChild(ctx, settled)
-	return AssistantWorkSnapshotOf(settled).Link, nil
+	return b.tryCloseSettledBotChild(ctx, settled)
 }
 
 // AssistantCancelWork stops a live Bot-dispatched child task (or Bot-opened
@@ -421,9 +425,9 @@ func isBotCancelledReplay(r Record, by, key string) bool {
 // tryCloseSettledBotChild checks whether a dispatcher-closed child is already
 // landed or wrote nothing, and asks the audited closer to close its Session
 // without waiting for the idle sweep. Unlanded or dirty worktrees remain open.
-func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
+func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) (pa.WorkLink, error) {
 	if !r.botWorker() || r.State != StateSuccess {
-		return r
+		return AssistantWorkSnapshotOf(r).Link, nil
 	}
 	if r.Landing != nil && r.Landing.State == LandingPending {
 		b.DetectLandingsFor(ctx, []string{r.ID})
@@ -462,18 +466,44 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
 			r = landed
 		}
 	}
+	link := AssistantWorkSnapshotOf(r).Link
 	closeBotChild := b.closeBotChildFn()
 	if closeBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
-		return r
+		return link, nil
 	}
 	if !workAutoCloseChildSettledLanding(r) {
-		return r
+		field := "work_landing_pending"
+		if r.Worktree != nil && b.Git != nil {
+			if target, code := b.workAutoCloseTarget(ctx, r.Worktree.Repository); code == "" {
+				if code := b.proveCleanTargetCheckout(ctx, r.Worktree.Repository, r.Worktree.Path, target, ""); code != "" {
+					field = code
+				}
+			}
+		}
+		return link, assistantFailure(pa.ReadOnly, field)
 	}
 	if code := b.ProveWorkAutoCloseChild(ctx, r); code != "" {
-		return r
+		return link, assistantFailure(pa.ReadOnly, code)
 	}
-	_ = closeBotChild(ctx, r)
-	return r
+	if err := closeBotChild(ctx, r); err != nil {
+		var refusal *BotRootCloseRefusal
+		if errors.As(err, &refusal) && refusal.Code == "close_scheduled" {
+			link.CloseScheduled = true
+			return link, nil
+		}
+		if errors.As(err, &refusal) && refusal.Field != "" {
+			return link, assistantFailure(pa.ReadOnly, refusal.Field)
+		}
+		return link, err
+	}
+	if r.ChildCloseScheduled() {
+		if err := b.ClearBotChildClose(context.WithoutCancel(ctx), r.ID, r.CloseRequestedFor); err != nil {
+			return link, assistantFailure(pa.OutcomeUnknown, "work_close_unconfirmed")
+		}
+		link.CloseScheduled = false
+	}
+
+	return link, nil
 }
 
 func assistantWorkerGone(rd reading, r Record) bool {

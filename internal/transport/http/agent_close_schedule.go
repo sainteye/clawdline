@@ -121,7 +121,11 @@ func (c *closeSchedule) count() int {
 // onlyThisTurn reports whether the one thing between a Session closing itself
 // and a safe close is the turn it is in.
 func onlyThisTurn(audit agentCloseAudit) bool {
-	if audit.Authority != "self" || audit.State != string(contract.CloseabilityStateBlocked) || len(audit.Reasons) == 0 {
+	return audit.Authority == "self" && onlyTerminalWorking(audit)
+}
+
+func onlyTerminalWorking(audit agentCloseAudit) bool {
+	if audit.State != string(contract.CloseabilityStateBlocked) || len(audit.Reasons) == 0 {
 		return false
 	}
 	for _, r := range audit.Reasons {

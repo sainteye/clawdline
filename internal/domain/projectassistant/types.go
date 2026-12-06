@@ -637,6 +637,7 @@ type WorkLink struct {
 	ContinuationEnabled bool                `json:"continuation_enabled,omitempty"`
 	AutoClose           *bool               `json:"auto_close,omitempty"`
 	Close               session.ReportClose `json:"close,omitzero"`
+	CloseScheduled      bool                `json:"close_scheduled,omitempty"`
 	CloseBlocker        string              `json:"close_blocker,omitempty"`
 	RootReportID        string              `json:"root_report_id,omitempty"`
 	ReportRound         int                 `json:"report_round,omitempty"`

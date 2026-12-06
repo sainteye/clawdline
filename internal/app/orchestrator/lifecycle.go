@@ -152,6 +152,9 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 		if r.Result != nil && r.Result.ReportRound >= round {
 			return nil
 		}
+		if r.State.Terminal() && r.canAmendWorkClose() {
+			return b.collectCloseAmendment(ctx, r, round)
+		}
 		if r.expectedReportRound() != round {
 			return refuse(http.StatusConflict, "work_report_round", "The given round is not active. / 指定輪次目前不在執行中。")
 		}

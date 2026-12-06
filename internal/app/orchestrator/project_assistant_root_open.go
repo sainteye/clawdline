@@ -36,6 +36,8 @@ type RootBotOwner struct {
 	DeliverySummary     string               `json:"delivery_summary,omitempty"`
 	DeliveryClose       session.ReportClose  `json:"delivery_close,omitzero"`
 	DeliveryReportFiles []session.ReportFile `json:"delivery_report_files,omitempty"`
+	WorkInputRevision   int64                `json:"work_input_revision,omitempty"`
+	CloseRequestedFor   string               `json:"close_requested_for,omitempty"`
 }
 
 func (b *Broker) launchAcceptedRoot(ctx context.Context, a RootAssignment, req RootAssignmentRequest, dir string) {
@@ -88,6 +90,7 @@ func AssistantRootLink(a RootAssignment) pa.WorkLink {
 		link.State = pa.WorkCompleted
 		link = RootDeliveryLink(link, a.BotOwner.DeliveryID, session.EffectiveReportClose(a.BotOwner.DeliveryClose), a.BotOwner.DeliveryReportFiles...)
 		link.FinishedAt = time.Unix(a.BotOwner.DeliveredAt, 0).UTC()
+		link.CloseScheduled = a.Closure == nil && a.BotOwner.CloseRequestedFor != "" && a.BotOwner.CloseRequestedFor == a.BotOwner.DeliveryID
 	} else if a.State != AssignmentFailed && a.Closure != nil {
 		link.State = pa.WorkUnknown
 		if a.Closure.ClosedAt > 0 {
@@ -181,6 +184,12 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 			if !matchesRootDelivery(current, row, delivery.At) || current.Closure != nil {
 				return nil, nil, nil, refuseRaw(http.StatusNotFound, "session_not_found", "No current assistant session named "+row.ID+".")
 			}
+			var report map[string]json.RawMessage
+			if err := json.Unmarshal(event.Payload, &report); err != nil {
+				return nil, nil, nil, err
+			}
+			report["work_input_revision"], _ = json.Marshal(a.BotOwner.WorkInputRevision)
+			event.Payload, _ = json.Marshal(report)
 			effects := []store.Effect{push}
 			if current.BotOwner.DeliveredAt == 0 || delivery.ID != "" {
 				effects = append(effects, store.Effect{Kind: EffectAssistantRootDelivered, Subject: current.ID, Payload: payload})

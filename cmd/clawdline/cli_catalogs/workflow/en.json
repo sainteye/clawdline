@@ -119,5 +119,9 @@
   "session.clawdline_session_smart_title": "clawdline session smart-title:",
   "session.smart_title_cannot_tell_which_session": "clawdline session smart-title: cannot tell which Session this is: none of %s is set. Pass --conversation or --terminal.\n",
   "session.smart_title_whoami_without_terminal": "clawdline session smart-title: whoami answered without a terminal id. Nothing was renamed.",
-  "session.smart_title_renamed": "This Session is now named \"%s\".\n"
+  "session.smart_title_renamed": "This Session is now named \"%s\".\n",
+  "session.task_dir": "finished Bot task directory for an authenticated close amendment",
+  "session.task_close_invalid": "Use --task-dir with --close and --close-revision from the Bot's message. Omit delivery evidence, landing proof, and attachments.",
+  "session.close_revision": "input revision shown in the Bot's worker message",
+  "session.close_key": "optional new request key for a deliberate change to an earlier close decision"
 }

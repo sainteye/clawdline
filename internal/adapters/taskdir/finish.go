@@ -75,21 +75,27 @@ type Finished struct {
 // New tasks sign the draft locally and publish the checked bytes by link.
 // Legacy tasks keep their signed-draft marker and broker adoption protocol.
 func Finish(dir string, extraReportFiles ...string) (Finished, error) {
-	return finish(dir, "result.json", 0, extraReportFiles)
+	return finish(dir, "result.json", 0, nil, extraReportFiles)
 }
 
 func FinishReport(dir string, round int, extraReportFiles ...string) (Finished, error) {
+	return FinishReportAtInput(dir, round, nil, extraReportFiles...)
+}
+
+// FinishReportAtInput binds the newly signed bytes to the input revision
+// observed before publication. Retrying reads the same signed bytes.
+func FinishReportAtInput(dir string, round int, inputRevision *int64, extraReportFiles ...string) (Finished, error) {
 	if round < 1 || round > pa.MaxWorkContinuations+1 {
 		return Finished{}, InvalidResult{Reason: "report round is outside the allowed range"}
 	}
-	return finish(dir, reportFileName(round), round, extraReportFiles)
+	return finish(dir, reportFileName(round), round, inputRevision, extraReportFiles)
 }
 
 func reportFileName(round int) string {
 	return "report-" + strconv.Itoa(round) + ".json"
 }
 
-func finish(dir, name string, round int, extraReportFiles []string) (Finished, error) {
+func finish(dir, name string, round int, inputRevision *int64, extraReportFiles []string) (Finished, error) {
 	taskBody, err := readBounded(filepath.Join(dir, "task.json"), resultLimit)
 	if os.IsNotExist(err) {
 		return Finished{}, ErrCredentialUnavailable
@@ -170,7 +176,13 @@ func finish(dir, name string, round int, extraReportFiles []string) (Finished, e
 		if _, present := result["report_round"]; present {
 			return Finished{}, InvalidResult{Reason: "omit report_round from the draft; the CLI sets it"}
 		}
+		if _, present := result["close_input_revision"]; present {
+			return Finished{}, InvalidResult{Reason: "omit close_input_revision from the draft; the CLI sets it"}
+		}
 		result["task_secret"] = local
+		if inputRevision != nil {
+			result["close_input_revision"] = *inputRevision
+		}
 		if round != 0 {
 			result["report_round"] = float64(round)
 		}

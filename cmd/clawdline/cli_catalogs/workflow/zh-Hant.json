@@ -119,5 +119,9 @@
   "session.clawdline_session_smart_title": "clawdline session smart-title：",
   "session.smart_title_cannot_tell_which_session": "clawdline session smart-title：無法判斷這是哪個 Session：%s 都沒有設定。請傳入 --conversation 或 --terminal。\n",
   "session.smart_title_whoami_without_terminal": "clawdline session smart-title：whoami 的回答沒有終端機 id，沒有重新命名。",
-  "session.smart_title_renamed": "這個 Session 現在名為「%s」。\n"
+  "session.smart_title_renamed": "這個 Session 現在名為「%s」。\n",
+  "session.task_dir": "用任務目錄的憑證更正已完成 Bot 任務的關閉決策",
+  "session.task_close_invalid": "請搭配 --task-dir、--close 及 Bot 訊息所列的 --close-revision，並省略交付證據、落地證明與附件。",
+  "session.close_revision": "進度指示中所列的輸入版號",
+  "session.close_key": "刻意改回先前的關閉決策時可指定新的請求鍵"
 }

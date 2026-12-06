@@ -1707,7 +1707,7 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 			extra["work_preservation"] = saved
 		}
 		if result != nil {
-			r.Result = result
+			r.Result, r.ReportedInputRevision = result, original.WorkInputRevision
 		} else if why != "" {
 			r.Verdict = truncate(why, summaryLimit)
 		}
