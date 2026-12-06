@@ -313,6 +313,29 @@ Tests: `TestFollowUpWorkerSeesTheQuotedEarlierRound`,
 `TestMessageBotRefusalIncludesFieldAndReason` and
 `TestTruncatedReplyPromptNamesTheExchangeToFollowUp`.
 
+### Memory edits during Bot requests and correlated Bot replies (`edit_memory`)
+
+In direct user turns, `edit_memory` writes immediately and returns
+`{"state":"saved","idempotency_key":...}`. In turns carrying another Bot's
+request (`BotRequestOrigin`) or a correlated Bot reply (`BotReplyOrigin`), only
+`append` is accepted: it places a pending short-fact proposal card in the Bot's
+Memory panel and returns `{"state":"awaiting_person","idempotency_key":...,"message":"Not saved yet: ..."}`.
+Direct `old`/`new` replacement, `delete`, and topic-note edits are refused, and
+every `edit_memory` MCP refusal returns `code`, `field`, and an actionable
+`reason`:
+
+| Case | Code / field |
+|---|---|
+| Direct mutation (`old`/`new`, `delete`, or `note`) in a correlated Bot-reply turn | `pa_scope_denied` / `bot_reply_memory_card_append_only` |
+| Direct mutation (`old`/`new`, `delete`, or `note`) in a peer-request turn | `pa_scope_denied` / `bot_request_memory_card_append_only` |
+| Any memory edit in a remote/network peer request | `pa_scope_denied` / `bot_reply_memory` |
+| Direct memory edit from a background worker | `pa_scope_denied` / `background_worker_memory_write` |
+
+Tests: `TestCorrelatedBotReplyMemoryProposesAppendAndRefusesDirectMutation`,
+`TestEditMemoryRefusalIncludesFieldAndReason`,
+`TestEditMemoryToolDescriptionCoversCorrelatedBotReply` and
+`TestEditMemoryResultDistinguishesSavedAndAwaitingPerson`.
+
 ## Asking the person (`ask_person`)
 
 `ask_person(question, suggested_replies[1..3])` is the one way a Bot puts a

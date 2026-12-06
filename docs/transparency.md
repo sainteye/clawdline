@@ -146,6 +146,18 @@ the new recipient. Open and `needs_person` supplements stay restricted to the
 original requester, and `message_bot` MCP refusals return `code`, `field`, and
 actionable guidance.
 
+In both peer-request turns and correlated Bot-reply turns, `edit_memory` allows
+only `append` (returning `state: awaiting_person` with an explicit not-saved-yet
+message so the fact waits as a Memory panel card for the person). Direct
+`old`/`new` replacement, `delete`, and `note` edits in those turns return
+`pa_scope_denied` with a specific `field` (`bot_request_memory_card_append_only`
+or `bot_reply_memory_card_append_only`) and an actionable `reason` explaining
+that nothing was saved and offering `append` or waiting for a direct user turn.
+Reviewed the `edit_memory` tool description, `memoryCardMessage`, MCP refusal
+payloads, and `web/console/src/pages/transparency/catalog.json` originals; the
+bilingual `transparency.card.persistent-bot-review.effect` copy already
+describes both request and reply turns using the same memory card rule.
+
 ## Content ownership
 
 The details address menu opens or copies only literal HTTP candidates supplied
