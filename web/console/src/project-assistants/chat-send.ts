@@ -13,12 +13,14 @@ import { useLeadSetup } from "./LeadSetup"
 import type { ArtifactSendResult } from "./ArtifactWorkspace"
 import { useHandoffCard } from "./useHandoffCard"
 import { uploadInputs, type DraftInput } from "./inputs"
-import { clearSendAttachments, loadSendAttachments, saveSendAttachments, type SendAttachments } from "./send-attachments"
+import { clearSendAttachments, loadSendAttachments, saveSendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { useBotCall } from "./BotCall"
 import { botCallSendID, handoffInputRefused, isBotCallSend, type CallInput } from "./bot-call"
 import type { Words } from "./words"
 import { retryAllowed, retryOnce, type RetryFailure, type RetryOutcome } from "./UnsentRetry"
+import type { ChatAttachments } from "./chat-attachments"
+import type { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react"
 
@@ -35,12 +37,10 @@ export function hasPendingCleanup(rows: readonly HeldOutcome[]): boolean {
 
 export function clearPendingCleanup(
   rows: readonly HeldOutcome[],
-  repaint: () => void,
-  setError: Dispatch<SetStateAction<string>>,
-  setErrorField: Dispatch<SetStateAction<string | undefined>>,
+  sendState: ChatSendStore,
+  session: ChatSessionStore,
 ) {
-  setError("")
-  setErrorField(undefined)
+  session.clearErrorAndField()
   let cleared = false
   for (const row of rows) {
     const f = sendFailure.get(row)
@@ -49,7 +49,7 @@ export function clearPendingCleanup(
       cleared = true
     }
   }
-  if (cleared) repaint()
+  if (cleared) sendState.repaintJournal()
 }
 
 export async function transmitChatSend(
@@ -91,102 +91,72 @@ export function settledRetry(held:HeldOutcome,outcome:RetryOutcome):HeldOutcome 
 
 export interface SendContext {
   assetKey: (id: string, attempt?: string | undefined) => string
+  attachments: ChatAttachments
   attachmentsFor: (held: HeldOutcome) => string
-  busy: boolean
+  call: ReturnType<typeof useBotCall>["call"]
+  canTryText: boolean
   changeText: (value: string) => void
-  clearPendingAttachments: (held: HeldOutcome) => void
-  composerState: RefObject<{ text: string; quote: string; images: MarkupPicture[]; files: DraftInput[]; }>
   current: () => readonly SourceClient[]
   draftKey: string
   editingHandoff: boolean
   enabled: boolean
+  fail: (e: unknown) => void
+  fence: (d: W.ProjectAssistantGetResponse) => W.ProjectAssistantFence
   flush: () => void
+  followingRef: RefObject<boolean>
   handoff: ReturnType<typeof useHandoffCard>
   key: W.ProjectAssistantBotKey
+  leadSetup: ReturnType<typeof useLeadSetup>
   legacyBlocked: () => boolean
+  messages: W.ProjectAssistantMessage[]
   mutate: ChatMutate
   observation: ChatObservation
-  pauseComposer: () => void
-  paused: boolean
-  pausedAssets: RefObject<SendAttachments | null>
   pausedKey: string
-  pendingAttachments: Record<string, SendAttachments | null>
   pendingRows: HeldOutcome[]
+  read: ChatReader["read"]
   reads: RefObject<Set<AbortController>>
-  recoveringID: string
   recoveryKey: string
   refresh: (manual?: boolean) => Promise<void>
-  rememberFiles: (selected: boolean) => void
-  repaintJournal: () => void
-  retryInFlight: RefObject<boolean>
-  retrySend: (held: HeldOutcome) => Promise<void>
-  retrying: string
+  request: ChatReader["request"]
   scope: Pick<W.ProjectAssistantFence,"key"|"project"|"conversation_id">
   scroll: RefObject<HTMLDivElement | null>
-  setDiscardFailed: Dispatch<SetStateAction<string>>
-  setDraftDurable: Dispatch<SetStateAction<boolean>>
-  setFileError: Dispatch<SetStateAction<string>>
-  setFiles: Dispatch<SetStateAction<DraftInput[]>>
-  setFilesLost: Dispatch<SetStateAction<boolean>>
-  setImages: Dispatch<SetStateAction<MarkupPicture[]>>
-  setPaused: Dispatch<SetStateAction<boolean>>
-  setPendingAttachments: Dispatch<SetStateAction<Record<string, SendAttachments | null>>>
-  setQuote: Dispatch<SetStateAction<string>>
-  setReceipt: Dispatch<SetStateAction<W.ProjectAssistantReceipt | null>>
-  setRecovery: (id: string) => void
-  setRecoveryNotice: Dispatch<SetStateAction<string>>
-  setRetrying: Dispatch<SetStateAction<string>>
-  setSending: Dispatch<SetStateAction<string | null>>
-  setSkipMissing: Dispatch<SetStateAction<boolean>>
-  setUnknown: Dispatch<SetStateAction<boolean>>
-  skipMissing: boolean
+  sendAuthorityLost: boolean
+  sendState: ChatSendStore
+  session: ChatSessionStore
+  setFollowing: Dispatch<SetStateAction<boolean>>
   source: SourceClient
+  thread: W.ProjectAssistantBackgroundTaskSummary | undefined
   uncertain: () => boolean
   valid: () => boolean
   view: ViewState
   w: Words
-  call: ReturnType<typeof useBotCall>["call"]
-  canTryText: boolean
-  currentData: RefObject<W.ProjectAssistantGetResponse | null>
-  fail: (e: unknown) => void
-  fence: (d: W.ProjectAssistantGetResponse) => W.ProjectAssistantFence
-  files: DraftInput[]
-  filesLost: boolean
-  followingRef: RefObject<boolean>
-  headRef: RefObject<W.ProjectAssistantReadViewHead | null>
-  imageReads: RefObject<number>
-  images: MarkupPicture[]
-  leadSetup: ReturnType<typeof useLeadSetup>
-  messages: W.ProjectAssistantMessage[]
-  missingFiles: number
-  missingPictures: number
-  quote: string
-  read: ChatReader["read"]
-  recovering: HeldOutcome | undefined
-  request: ChatReader["request"]
-  sendAuthorityLost: boolean
-  sendBaselineSeq: RefObject<number>
-  sendInFlight: RefObject<boolean>
-  setBusy: Dispatch<SetStateAction<boolean>>
-  setError: Dispatch<SetStateAction<string>>
-  setFollowing: Dispatch<SetStateAction<boolean>>
-  setLocalSend: Dispatch<SetStateAction<string>>
-  setText: Dispatch<SetStateAction<string>>
-  setUploading: Dispatch<SetStateAction<string>>
-  text: string
-  thread: W.ProjectAssistantBackgroundTaskSummary | undefined
-  unknown: boolean
-  uploadControl: RefObject<AbortController | null>
+}
+
+export function clearHeldAttachmentStorage(
+  attachmentsFor: (held: HeldOutcome) => string,
+  sendState: ChatSendStore,
+  valid: () => boolean,
+  held: HeldOutcome,
+) {
+  const saved=attachmentsFor(held)
+  if(valid())sendState.deletePendingAttachment(saved)
+  void clearSendAttachments(saved)
+}
+
+export function clearHeldAttachments(ctx:SendContext,held:HeldOutcome) {
+  clearHeldAttachmentStorage(ctx.attachmentsFor,ctx.sendState,ctx.valid,held)
 }
 
 export function restoreSendDraft(ctx:SendContext,held:HeldOutcome) {
-  const {attachmentsFor,busy,changeText,draftKey,flush,pauseComposer,paused,pendingAttachments,recoveringID,rememberFiles,scope,scroll,setFileError,setFiles,setFilesLost,setImages,setQuote,setRecovery,setRecoveryNotice,valid,view}=ctx
+  const {attachments,attachmentsFor,changeText,draftKey,flush,scope,scroll,sendState,valid,view}=ctx
+  const {rememberFiles,setFileError,setFiles,setFilesLost,setImages,setRecovery,setRecoveryNotice}=attachments
+  const {busy,paused,pendingAttachments,recoveringID}=sendState.get()
   const intent=held.intent as W.ProjectAssistantSendRequest,id=intent.command.idempotency_key
   const assets=pendingAttachments[attachmentsFor(held)]
   if(busy||recoveringID||paused||!valid()||!sameConversation(intent.fence,scope))return
   sendReplay.delete(held)
-  pauseComposer()
-  changeText(intent.text);setQuote(intent.quote_message_id)
+  pauseComposerDraft(ctx)
+  changeText(intent.text);sendState.setQuote(intent.quote_message_id)
   if(intent.quote_message_id)view.quotes.set(draftKey,intent.quote_message_id);else view.quotes.delete(draftKey)
   setImages(assets?.images??intent.images?.map(url=>({id:crypto.randomUUID(),url}))??[]);setFiles(assets?.files??[])
   setFilesLost(false);rememberFiles(false);setFileError("");setRecoveryNotice("")
@@ -195,27 +165,29 @@ export function restoreSendDraft(ctx:SendContext,held:HeldOutcome) {
 }
 
 export function pauseComposerDraft(ctx:SendContext) {
-  const {assetKey,composerState,draftKey,pausedAssets,pausedKey,recoveryKey,setDraftDurable,setPaused,view,skipMissing}=ctx
+  const {assetKey,attachments,draftKey,pausedKey,recoveryKey,sendState,view}=ctx
+  const {composerState,pausedAssets,skipMissing}=attachments
   const {quote,images,files}=composerState.current
   const text=view.draft(draftKey),recoveringID=view.draft(recoveryKey)
   const present=!!(text||quote||images.length||files.length)
   view.stage(pausedKey,present?JSON.stringify({text,quote,recoveringID,skipMissing,pictureCount:images.length,fileCount:files.length}):"")
-  view.flush(pausedKey);setPaused(present)
+  view.flush(pausedKey);sendState.setPaused(present)
   pausedAssets.current={images,files}
-  if(images.length||files.length)void saveSendAttachments(assetKey(pausedKey),{images,files}).catch(()=>setDraftDurable(false))
+  if(images.length||files.length)void saveSendAttachments(assetKey(pausedKey),{images,files}).catch(()=>sendState.setDraftDurable(false))
   else void clearSendAttachments(assetKey(pausedKey))
 }
 
 export async function resumeComposerDraft(ctx:SendContext) {
-  const {assetKey,changeText,draftKey,flush,pauseComposer,pausedAssets,pausedKey,rememberFiles,setFiles,setFilesLost,setImages,setQuote,setRecovery,setSkipMissing,valid,view}=ctx
+  const {assetKey,attachments,changeText,draftKey,flush,pausedKey,sendState,valid,view}=ctx
+  const {pausedAssets,rememberFiles,setFiles,setFilesLost,setImages,setRecovery,setSkipMissing}=attachments
   const serialized=view.draft(pausedKey)
   if(!serialized)return
   let previous:{text:string;quote:string;recoveringID?:string;skipMissing?:boolean;pictureCount?:number;fileCount?:number}
   try{previous=JSON.parse(serialized)}catch{return}
   const assets=pausedAssets.current??await loadSendAttachments(assetKey(pausedKey)).catch(()=>null)
   if(!valid()||view.draft(pausedKey)!==serialized)return
-  pauseComposer()
-  changeText(previous.text);setQuote(previous.quote)
+  pauseComposerDraft(ctx)
+  changeText(previous.text);sendState.setQuote(previous.quote)
   if(previous.quote)view.quotes.set(draftKey,previous.quote);else view.quotes.delete(draftKey)
   setImages(assets?.images??[]);setFiles(assets?.files??[]);setFilesLost((previous.pictureCount??0)>(assets?.images.length??0)||(previous.fileCount??0)>(assets?.files.length??0));rememberFiles(!!assets?.files.length)
   const previousID=previous.recoveringID
@@ -224,39 +196,41 @@ export async function resumeComposerDraft(ctx:SendContext) {
 }
 
 export async function retryHeldSend(ctx:SendContext,held:HeldOutcome) {
-  const {attachmentsFor,busy,current,draftKey,enabled,observation,pendingAttachments,refresh,retryInFlight,setRetrying,source,valid,view}=ctx
+  const {attachmentsFor,current,draftKey,enabled,observation,refresh,sendState,source,valid,view}=ctx
+  const {busy,pendingAttachments}=sendState.get()
   const intent=held.intent as W.ProjectAssistantSendRequest,id=intent.command.idempotency_key
-  if(!enabled||busy||retryInFlight.current||!valid()||view.heldOutcomes.transporting(draftKey,id)||view.heldOutcomes.find(draftKey,id)!==held)return
+  if(!enabled||busy||sendState.retryInFlightRef.current||!valid()||view.heldOutcomes.transporting(draftKey,id)||view.heldOutcomes.find(draftKey,id)!==held)return
   const pictures=intent.images??pendingAttachments[attachmentsFor(held)]?.images.map(picture=>picture.url)??[]
   if(pictures.length!==(held.pictures??0))return
-  retryInFlight.current=true;setRetrying(id);view.heldOutcomes.beginTransport(draftKey,id);sendReplay.delete(held)
+  sendState.retryInFlightRef.current=true;sendState.setRetrying(id);view.heldOutcomes.beginTransport(draftKey,id);sendReplay.delete(held)
   const q={...intent,...(pictures.length?{images:pictures}:{})}
   const outcome=await retryOnce(()=>authorized(source,current,s=>source.send(q,s),new AbortController().signal),
     answer=>!sendAcknowledgement(answer,q)?null:admittedReceipt(answer.receipt)?answer.receipt:answer.receipt.state==="failed"?"rejected":null)
   const accepted=outcome.kind==="admitted"?outcome.receipt:null
   const replacement=settledRetry(held,outcome)
   view.heldOutcomes.settle(draftKey,id,replacement)
-  retryInFlight.current=false;view.heldOutcomes.endTransport(draftKey,id,accepted)
+  sendState.retryInFlightRef.current=false;view.heldOutcomes.endTransport(draftKey,id,accepted)
   if(valid()){
     if(accepted)observation.accept(accepted)
-    setRetrying("");void refresh(true)
+    sendState.setRetrying("");void refresh(true)
   }
 }
 
 export function discardHeldSend(ctx:SendContext,held:HeldOutcome) {
-  const {clearPendingAttachments,draftKey,observation,repaintJournal,retrying,setDiscardFailed,setSending,setUnknown,view}=ctx
+  const {draftKey,observation,sendState,view}=ctx
+  const {retrying}=sendState.get()
   const id=held.intent.command.idempotency_key
   if(retrying===id||view.heldOutcomes.transporting(draftKey,id)||view.heldOutcomes.find(draftKey,id)!==held)return
   const active=view.heldOutcomes.get(draftKey)===held
-  if(!view.heldOutcomes.discard(draftKey,id)){setDiscardFailed(id);repaintJournal();return}
-  if(active){setSending(null);setUnknown(false)}
+  if(!view.heldOutcomes.discard(draftKey,id)){sendState.setDiscardFailed(id);sendState.repaintJournal();return}
+  if(active){sendState.setSending(null);sendState.setUnknown(false)}
   if(admittedReceipt(held.receipt))observation.stop(held.receipt!.resource_id)
-  setDiscardFailed("");clearPendingAttachments(held)
-  repaintJournal()
+  sendState.setDiscardFailed("");clearHeldAttachments(ctx,held)
+  sendState.repaintJournal()
 }
 
 export async function submitCallSend(ctx:SendContext,input:CallInput) {
-  const {draftKey,editingHandoff,handoff,key,legacyBlocked,mutate,observation,refresh,repaintJournal,setReceipt,setUnknown,source,uncertain,valid,view}=ctx
+  const {draftKey,editingHandoff,handoff,key,legacyBlocked,mutate,observation,refresh,sendState,source,uncertain,valid,view}=ctx
   if(!handoff.ready||editingHandoff||handoff.mutating()||handoff.error||handoff.card?.state==="draft")return {state:"sendFailed" as const}
   const intent:W.ProjectAssistantSendRequest={
     command:command(key,"send",input.greeting?`lead-call-${input.callID}`:botCallSendID(input.callID)),
@@ -282,11 +256,11 @@ export async function submitCallSend(ctx:SendContext,input:CallInput) {
   }catch(e){
     if(attempted&&(handoffInputRefused(e)||input.greeting&&errorCode(e)==="pa_read_only")) {
       view.heldOutcomes.settle(draftKey,id,null);view.heldOutcomes.endTransport(draftKey,id,null)
-      if(valid()){setReceipt(null);setUnknown(false);repaintJournal();void handoff.refresh()}
+      if(valid()){sendState.setReceipt(null);sendState.setUnknown(false);sendState.repaintJournal();void handoff.refresh()}
       return {state:input.greeting&&errorCode(e)==="pa_read_only"?"skipped" as const:"sendFailed" as const}
     }
     if(!attempted||provablyNotSent(e)) {
-      if(attempted){view.heldOutcomes.settle(draftKey,id,null);view.heldOutcomes.endTransport(draftKey,id,null);repaintJournal()}
+      if(attempted){view.heldOutcomes.settle(draftKey,id,null);view.heldOutcomes.endTransport(draftKey,id,null);sendState.repaintJournal()}
       return {state:input.greeting?"skipped" as const:"sendFailed" as const}
     }
   }
@@ -297,21 +271,16 @@ export async function submitCallSend(ctx:SendContext,input:CallInput) {
   view.heldOutcomes.endTransport(draftKey,id,answer)
   if(answer)observation.accept(answer)
   if(valid()){
-    repaintJournal();setReceipt(answer);setUnknown(uncertain());void refresh(true)
+    sendState.setReceipt(answer);sendState.setUnknown(uncertain());sendState.repaintJournal();void refresh(true)
   }
   if(admitted&&answer)return {state:"admitted" as const,turn:answer.resource_id,eventSeq:answer.event_seq}
   return {state:hold?"sendUnknown" as const:"sendFailed" as const}
 }
 
-export function clearHeldAttachments(ctx:SendContext,held:HeldOutcome) {
-  const {attachmentsFor,setPendingAttachments,valid}=ctx
-  const saved=attachmentsFor(held)
-  if(valid())setPendingAttachments(old=>{if(!(saved in old))return old;const next={...old};delete next[saved];return next})
-  void clearSendAttachments(saved)
-}
-
 export async function checkHeldReceipts(ctx:SendContext,control:AbortController) {
-  const {attachmentsFor,changeText,composerState,current,draftKey,flush,observation,pendingAttachments,pendingRows,reads,recoveryKey,refresh,rememberFiles,repaintJournal,retrySend,setFiles,setImages,setQuote,setRecovery,setRecoveryNotice,source,valid,view,w}=ctx
+  const {attachments,attachmentsFor,changeText,current,draftKey,flush,observation,pendingRows,reads,recoveryKey,refresh,sendState,source,valid,view,w}=ctx
+  const {composerState,rememberFiles,setFiles,setImages,setRecovery,setRecoveryNotice}=attachments
+  const {pendingAttachments}=sendState.get()
   let received=false
   try{
     for(const row of pendingRows){
@@ -325,7 +294,7 @@ export async function checkHeldReceipts(ctx:SendContext,control:AbortController)
       const actual=answer?.receipt?.command?.client_attempt_id
       if(!sendAcknowledgement(answer,{...intent,command:{...intent.command,client_attempt_id:actual}})||!admittedReceipt(answer.receipt)){
         if(!retryOnReentry(row,source,observation,view.draft(recoveryKey)))continue
-        void retrySend(row)
+        void retryHeldSend(ctx,row)
         break
       }
       const different=actual!==intent.command.client_attempt_id
@@ -342,14 +311,14 @@ export async function checkHeldReceipts(ctx:SendContext,control:AbortController)
           const sameFiles=composer.files.length===(intent.upload_ids?.length??0)
             &&composer.files.every((file,index)=>file.id===intent.upload_ids?.[index])
           if(!different&&view.draft(draftKey)===intent.text&&composer.quote===intent.quote_message_id&&samePictures&&sameFiles){
-            changeText("");setQuote("");view.quotes.delete(draftKey);setImages([]);setFiles([]);rememberFiles(false);flush()
+            changeText("");sendState.setQuote("");view.quotes.delete(draftKey);setImages([]);setFiles([]);rememberFiles(false);flush()
           }else setRecoveryNotice(w.originalAlreadyReceived)
           setRecovery("")
         }
       }
       received=true
     }
-    if(received){repaintJournal();void refresh(true)}
+    if(received){sendState.repaintJournal();void refresh(true)}
   }finally{reads.current.delete(control)}
 }
 
@@ -377,11 +346,13 @@ function holdSend(r:SendRun,receipt:W.ProjectAssistantReceipt|null):HeldOutcome 
 // sendRefused reports whether this send may not start now; a held, already
 // admitted send is set aside so the new one takes its place.
 function sendRefused(ctx:SendContext,additional:SendRun["additional"],plain:boolean):boolean {
-  const {busy,call,currentData,draftKey,editingHandoff,files,filesLost,handoff,imageReads,images,leadSetup,legacyBlocked,missingFiles,missingPictures,scope,sendInFlight,skipMissing,text,unknown,valid,view}=ctx
+  const {attachments,call,draftKey,editingHandoff,handoff,leadSetup,legacyBlocked,scope,sendState,session,valid,view}=ctx
+  const {files,filesLost,imageReads,images,missingFiles,missingPictures,skipMissing}=attachments
+  const {busy,text,unknown}=sendState.get()
   const artifact=additional?.message
-  if(!valid()||leadSetup.blocked||call.active||busy||sendInFlight.current||imageReads.current>0||unknown||legacyBlocked()||(!additional&&(filesLost||(!skipMissing&&(missingPictures>0||missingFiles>0))))||editingHandoff||handoff.mutating()
+  if(!valid()||leadSetup.blocked||call.active||busy||sendState.sendInFlightRef.current||imageReads.current>0||unknown||legacyBlocked()||(!additional&&(filesLost||(!skipMissing&&(missingPictures>0||missingFiles>0))))||editingHandoff||handoff.mutating()
     ||(!additional&&!text.trim()&&images.length===0&&files.length===0)
-    ||handoff.error||(!plain&&!currentData.current))return true
+    ||handoff.error||(!plain&&!session.dataRef.current))return true
   const earlier=view.heldOutcomes.get(draftKey)
   if(earlier){
     if(earlier.intent.command.operation!=="send"||!admittedReceipt(earlier.receipt))return true
@@ -396,26 +367,28 @@ function sendRefused(ctx:SendContext,additional:SendRun["additional"],plain:bool
 // held send, and a send set aside stays aside. Then any Chat showing this
 // Bot, including one opened after this one was left, is told once.
 function landSend(ctx:SendContext,r:SendRun,outcome:HeldOutcome|null) {
-  const {attachmentsFor,clearPendingAttachments,draftKey,view}=ctx
+  const {attachmentsFor,draftKey,view}=ctx
   const {recovered,originalID,id}=r
   const replacement=outcome??(originalID===id?recovered:null)??null
   if(view.heldOutcomes.settle(draftKey,id,replacement)==="active"&&replacement&&!admittedReceipt(replacement.receipt))view.heldOutcomes.setAside(draftKey)
-  if(!outcome&&(!replacement||attachmentsFor(replacement)!==attachmentsFor(holdSend(r,null))))clearPendingAttachments(holdSend(r,null))
+  if(!outcome&&(!replacement||attachmentsFor(replacement)!==attachmentsFor(holdSend(r,null))))clearHeldAttachments(ctx,holdSend(r,null))
   if(outcome&&recovered&&attachmentsFor(recovered)!==attachmentsFor(outcome)){
     if(originalID!==id)view.heldOutcomes.settleAside(draftKey,originalID!)
-    clearPendingAttachments(recovered)
+    clearHeldAttachments(ctx,recovered)
   }
 }
 
 function clearSendRecovery(ctx:SendContext,r:SendRun) {
-  const {recoveryKey,setRecovery,valid,view}=ctx
+  const {attachments,recoveryKey,valid,view}=ctx
   if(!r.recovered)return
   view.stage(recoveryKey,"");view.flush(recoveryKey)
-  if(valid())setRecovery("")
+  if(valid())attachments.setRecovery("")
 }
 
 function restoreUnsentDraft(ctx:SendContext,r:SendRun) {
-  const {draftKey,quote,rememberFiles,setFiles,setImages,setQuote,setText,valid,view}=ctx
+  const {attachments,draftKey,sendState,valid,view}=ctx
+  const {rememberFiles,setFiles,setImages}=attachments
+  const {quote}=sendState.get()
   const {additional,submitted,selected,pictures}=r
   if(additional)return
   const currentDraft=view.draft(draftKey)
@@ -425,11 +398,13 @@ ${currentDraft}`:submitted)
   if(quote&&!view.quotes.get(draftKey))view.quotes.set(draftKey,quote)
   if(selected.length)rememberFiles(true)
   if(!valid())return
-  setText(view.draft(draftKey));setQuote(view.quotes.get(draftKey)??"");setImages(old=>old.length?old:pictures);setFiles(old=>old.length?old:selected)
+  sendState.setDraft(view.draft(draftKey),view.quotes.get(draftKey)??"")
+  setImages(old=>old.length?old:pictures);setFiles(old=>old.length?old:selected)
 }
 
 async function prepareSend(ctx:SendContext,r:SendRun,lifetime:AbortSignal) {
-  const {draftKey,fence,mutate,setUploading,source,uploadControl,valid,view}=ctx
+  const {attachments,draftKey,fence,mutate,source,valid,view}=ctx
+  const {setUploading,uploadControl}=attachments
   const {plain,review,intent,selected}=r
   const prepared=plain&&!review?undefined:mutate(async(d,s,page)=>{
     if(review&&(page.head.unknown_turn_count===0||page.snapshot!.pending_turns.some(turn=>turn.state==="running"||turn.state==="waiting_permission")||
@@ -455,12 +430,14 @@ async function rebindSend(ctx:SendContext,r:SendRun,s:AbortSignal):Promise<boole
 
 // startSend captures the submission, journals it and clears the composer.
 function startSend(ctx:SendContext,additional:SendRun["additional"],plain:boolean):SendRun {
-  const {attachmentsFor,changeText,currentData,draftKey,fence,files,followingRef,handoff,headRef,images,key,messages,quote,recovering,rememberFiles,sendBaselineSeq,sendInFlight,setBusy,setDraftDurable,setFollowing,setImages,setLocalSend,setQuote,setReceipt,setSending,source,text,valid,view,scope}=ctx
+  const {attachments,attachmentsFor,changeText,draftKey,fence,followingRef,handoff,key,messages,scope,sendState,session,setFollowing,source,valid,view}=ctx
+  const {files,images,recovering,rememberFiles,setImages}=attachments
+  const {quote,text}=sendState.get()
   const artifact=additional?.message
   const review=!!additional&&!artifact
   const submitted=additional?.text??text,pictures=additional?[]:images,selected=additional?[]:files
   const handoffRef=handoff.card?.state==="draft"?handoff.card.ref:undefined
-  const captured=headRef.current?.current_fence??(currentData.current?fence(currentData.current):{...scope,binding_id:"",generation:0})
+  const captured=session.headRef.current?.current_fence??(session.dataRef.current?fence(session.dataRef.current):{...scope,binding_id:"",generation:0})
   const recovered=additional?undefined:recovering
   const originalID=recovered?.intent.command.idempotency_key
   const idempotencyKey=review?TURN_REVIEW_PREFIX+crypto.randomUUID():recovered&&!recovered.superseded?originalID:undefined
@@ -468,19 +445,19 @@ function startSend(ctx:SendContext,additional:SendRun["additional"],plain:boolea
   if(recovered&&!recovered.superseded&&source.canRecoverSend?.())sendCommand.client_attempt_id=crypto.randomUUID()
   const intent:W.ProjectAssistantSendRequest={command:sendCommand,fence:captured,text:submitted,quote_message_id:additional?artifact?.id??"":quote,...(handoffRef?{handoff:handoffRef}:{}),...(pictures.length?{images:pictures.map(picture=>picture.url)}:{})}
   const r:SendRun={additional,artifact,review,plain,submitted,pictures,selected,recovered,originalID,intent,id:intent.command.idempotency_key}
-  sendBaselineSeq.current=messages.reduce((max,m)=>m.seq>max?m.seq:max,0)
-  sendInFlight.current=true;setBusy(true);setSending(submitted);setLocalSend(r.id);setReceipt(null)
+  sendState.beginSend(r.id,submitted,messages.reduce((max,m)=>m.seq>max?m.seq:max,0))
   followingRef.current=true;setFollowing(true)
   // Journal at submission, before the attachment preflight can yield to navigation.
   view.heldOutcomes.activate(draftKey,holdSend(r,null));view.heldOutcomes.beginTransport(draftKey,r.id)
-  if(!additional){changeText("");setImages([]);setQuote("");view.quotes.delete(draftKey);rememberFiles(false);view.flush(draftKey)}
+  if(!additional){changeText("");setImages([]);sendState.setQuote("");view.quotes.delete(draftKey);rememberFiles(false);view.flush(draftKey)}
   const asset=attachmentsFor(holdSend(r,null)),assets={images:pictures,files:selected}
-  r.saved=pictures.length||selected.length?saveSendAttachments(asset,assets).catch(()=>{if(valid())setDraftDurable(false)}):undefined
+  r.saved=pictures.length||selected.length?saveSendAttachments(asset,assets).catch(()=>{if(valid())sendState.setDraftDurable(false)}):undefined
   return r
 }
 
 export async function sendMessage(ctx:SendContext,additional?:{message?:W.ProjectAssistantMessage;text:string}):Promise<ArtifactSendResult> {
-  const {canTryText,current,draftKey,fail,handoff,observation,refresh,repaintJournal,sendAuthorityLost,sendInFlight,setBusy,setError,setReceipt,setSending,setUnknown,source,text,thread,uncertain,valid,view}=ctx
+  const {canTryText,current,draftKey,fail,handoff,observation,refresh,sendAuthorityLost,sendState,session,source,thread,uncertain,valid,view}=ctx
+  const {text}=sendState.get()
   const plain=additional
     ?!thread&&!sendAuthorityLost&&handoff.card?.state!=="draft"&&!!additional.text.trim()
     :canTryText&&!!text.trim()
@@ -506,13 +483,12 @@ export async function sendMessage(ctx:SendContext,additional?:{message?:W.Projec
   if(accepted||unresolved&&!recovered)clearSendRecovery(ctx,r)
   if(!row||unresolved&&recovered)restoreUnsentDraft(ctx,r)
   view.flush(draftKey)
-  view.heldOutcomes.endTransport(draftKey,id,answer);sendInFlight.current=false
+  view.heldOutcomes.endTransport(draftKey,id,answer);sendState.sendInFlightRef.current=false
   if(valid()){
     if(answer)observation.accept(answer)
-    setReceipt(answer);setUnknown(uncertain());setBusy(false);repaintJournal()
-    if(!accepted)setSending(null)
+    sendState.finishSend(answer,uncertain(),accepted)
     if(handoffRefused)handoff.conflict(code)
-    if(!row&&!review&&!handoffRefused)fail(sendError);else setError("")
+    if(!row&&!review&&!handoffRefused)fail(sendError);else session.clearErrorCodeOnly()
     if(row)void refresh(!accepted)
   }
   return accepted?{state:"accepted",turn:answer!.resource_id}:{state:unresolved?"unknown":"refused",code}
@@ -520,30 +496,25 @@ export async function sendMessage(ctx:SendContext,additional?:{message?:W.Projec
 
 export interface SendJournalInputs {
   attachmentsFor: (held: HeldOutcome) => string
-  busy: boolean
   clearPendingAttachments: (held: HeldOutcome) => void
   current: () => readonly SourceClient[]
   draftKey: string
   enabled: boolean
-  head: W.ProjectAssistantReadViewHead | null
-  journalRevision: number
   messages: W.ProjectAssistantMessage[]
-  pendingAttachments: Record<string, SendAttachments | null>
   reads: RefObject<Set<AbortController>>
-  receiptCheckRevision: number
-  repaintJournal: () => void
-  retrying: string
   scope: Pick<W.ProjectAssistantFence,"key"|"project"|"conversation_id">
   sendCtx: () => SendContext
-  setPendingAttachments: Dispatch<SetStateAction<Record<string, SendAttachments | null>>>
+  sendState: ChatSendStore
+  session: ChatSessionStore
   source: SourceClient
-  timeline: W.ProjectAssistantReadViewItem[]
   valid: () => boolean
   view: ViewState
 }
 
 export function useSendJournal(c:SendJournalInputs) {
-  const {attachmentsFor,busy,clearPendingAttachments,current,draftKey,enabled,head,journalRevision,messages,pendingAttachments,reads,receiptCheckRevision,repaintJournal,retrying,scope,sendCtx,setPendingAttachments,source,timeline,valid,view}=c
+  const {attachmentsFor,clearPendingAttachments,current,draftKey,enabled,messages,reads,scope,sendCtx,sendState,session,source,valid,view}=c
+  const {head,timeline}=session.get()
+  const {busy,journalRevision,pendingAttachments,receiptCheckRevision,retrying}=sendState.get()
   const pendingRows=view.heldOutcomes.aside(draftKey).filter(row=>
     !isBotCallSend(row.intent.command.idempotency_key)&&sameConversation(row.intent.fence,scope))
   const pendingKey=JSON.stringify(pendingRows.map(attachmentsFor))
@@ -554,7 +525,7 @@ export function useSendJournal(c:SendJournalInputs) {
       const storageKey=attachmentsFor(row)
       if(pendingAttachments[storageKey]!==undefined)continue
       void loadSendAttachments(storageKey).catch(()=>undefined).then(value=>{
-        if(active)setPendingAttachments(old=>({...old,[storageKey]:value??null}))
+        if(active)sendState.setPendingAttachment(storageKey,value??null)
       })
     }
     return()=>{active=false}
@@ -563,7 +534,7 @@ export function useSendJournal(c:SendJournalInputs) {
     for(const row of pendingRows){
       if(!admittedReceipt(row.receipt)||!messages.some(m=>m.kind==="user"&&m.turn_id===row.receipt?.resource_id&&sameConversation(m.fence,scope)))continue
       const id=row.intent.command.idempotency_key
-      view.heldOutcomes.settleAside(draftKey,id);clearPendingAttachments(row);repaintJournal()
+      view.heldOutcomes.settleAside(draftKey,id);clearPendingAttachments(row);sendState.repaintJournal()
     }
   },[timeline,journalRevision,draftKey])
   // effect-exception(write): Checks send receipts and retries unadmitted sends.

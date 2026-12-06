@@ -12,6 +12,7 @@ import type { MarkupPicture } from "../session/ImageMarkup.js"
 import type { Words } from "./words"
 import type { Dispatch, RefObject, SetStateAction } from "react"
 import { isSVG, rasterizeSVG } from "../legacy/shots-svg.js"
+import type { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 
 /** An SVG is drawn to a PNG here: the source stores raster pictures only. */
 class UnreadablePicture extends Error {}
@@ -75,48 +76,35 @@ function attachFiles(c:AttachStep,selected:readonly File[]) {
 
 export interface ChatAttachmentsInputs {
   attachmentsFor: (held: HeldOutcome) => string
-  busy: boolean
   changeText: (value: string) => void
   clearPendingAttachments: (held: HeldOutcome) => void
-  data: W.ProjectAssistantGetResponse | null
   draftKey: string
   enabled: boolean
   entryDraft: { text: string; quote: string; }
-  error: string
   fail: (e: unknown) => void
-  images: MarkupPicture[]
   legacyBlocked: () => boolean
   marker: string
   messages: W.ProjectAssistantMessage[]
-  quote: string
-  receipt: W.ProjectAssistantReceipt | null
-  reconnecting: boolean
-  recoveringID: string
   recoveryKey: string
-  repaintJournal: () => void
   scope: Pick<W.ProjectAssistantFence,"key"|"project"|"conversation_id">
-  setDraftDurable: Dispatch<SetStateAction<boolean>>
-  setImages: Dispatch<SetStateAction<MarkupPicture[]>>
-  setQuote: Dispatch<SetStateAction<string>>
-  setRecoveringID: Dispatch<SetStateAction<string>>
-  setSending: Dispatch<SetStateAction<string | null>>
-  setUnknown: Dispatch<SetStateAction<boolean>>
+  sendState: ChatSendStore
+  session: ChatSessionStore
   source: SourceClient
-  text: string
   thread: W.ProjectAssistantBackgroundTaskSummary | undefined
-  timeline: W.ProjectAssistantReadViewItem[]
-  unknown: boolean
   valid: () => boolean
   view: ViewState
   w: Words
 }
 
 export function useChatAttachments(c:ChatAttachmentsInputs) {
-  const {attachmentsFor,busy,changeText,clearPendingAttachments,data,draftKey,enabled,entryDraft,error,fail,images,legacyBlocked,marker,messages,quote,receipt,reconnecting,recoveringID,recoveryKey,repaintJournal,scope,setDraftDurable,setImages,setQuote,setRecoveringID,setSending,setUnknown,source,text,thread,timeline,unknown,valid,view,w}=c
+  const {attachmentsFor,changeText,clearPendingAttachments,draftKey,enabled,entryDraft,fail,legacyBlocked,marker,messages,recoveryKey,scope,sendState,session,source,thread,valid,view,w}=c
+  const {data,error,reconnecting,timeline}=session.get()
+  const {busy,quote,receipt,recoveringID,text,unknown}=sendState.get()
+  const [images,setImages]=useState<MarkupPicture[]>([])
   const [files,setFiles]=useState<DraftInput[]>([]),[filesLost,setFilesLost]=useState(()=>{try{return localStorage.getItem(marker)==="selected"}catch{return true}})
   const [uploading,setUploading]=useState(""),[fileError,setFileError]=useState("")
   const uploadControl=useRef<AbortController|null>(null)
-  const rememberFiles=(selected:boolean)=>{try{if(selected)localStorage.setItem(marker,"selected");else localStorage.removeItem(marker)}catch{setDraftDurable(false)}}
+  const rememberFiles=(selected:boolean)=>{try{if(selected)localStorage.setItem(marker,"selected");else localStorage.removeItem(marker)}catch{sendState.setDraftDurable(false)}}
   const canInput=!thread&&!!source.canInputs?.()&&!!source.upload
   const recovering=recoveringID?view.heldOutcomes.find(draftKey,recoveringID):undefined
   const missingPictures=Math.max(0,(recovering?.pictures??0)-images.length)
@@ -126,7 +114,7 @@ export function useChatAttachments(c:ChatAttachmentsInputs) {
   const [skipMissing,setSkipMissing]=useState(false)
   const [recoveryNotice,setRecoveryNotice]=useState("")
   const setRecovery=(id:string)=>{
-    view.stage(recoveryKey,id);view.flush(recoveryKey);setRecoveringID(id);setSkipMissing(false)
+    view.stage(recoveryKey,id);view.flush(recoveryKey);sendState.setRecoveringID(id);setSkipMissing(false)
   }
   const pausedAssets=useRef<SendAttachments|null>(null)
   const mountedRecovery=useRef(recovering)
@@ -140,7 +128,7 @@ export function useChatAttachments(c:ChatAttachmentsInputs) {
     void loadSendAttachments(attachmentsFor(held)).then(assets=>{
       if(!valid()||view.draft(recoveryKey)!==intent.command.idempotency_key||view.draft(draftKey)!==edited)return
       if(intent.quote_message_id)view.quotes.set(draftKey,intent.quote_message_id)
-      setQuote(intent.quote_message_id);setImages(old=>old.length?old:assets?.images??[]);setFiles(old=>old.length?old:assets?.files??[])
+      sendState.setQuote(intent.quote_message_id);setImages(old=>old.length?old:assets?.images??[]);setFiles(old=>old.length?old:assets?.files??[])
       setFilesLost(false)
     }).catch(()=>{})
   },[draftKey,valid])
@@ -180,7 +168,9 @@ export function useChatAttachments(c:ChatAttachmentsInputs) {
     if(!held||held.intent.command.operation!=="send"||!admittedMessage(held.intent as W.ProjectAssistantSendRequest,held.receipt,messages))return
     view.heldOutcomes.settle(draftKey,held.intent.command.idempotency_key,null)
     clearPendingAttachments(held)
-    setSending(null);setUnknown(false);repaintJournal()
+    sendState.setSending(null);sendState.setUnknown(false);sendState.repaintJournal()
   },[timeline,receipt,view,draftKey])
-  return {attach,attachRefusal,canAttach,canInput,composerState,dragHandlers,dropTarget,fileError,files,filesLost,imageReads,missingFiles,missingPictures,pausedAssets,readingImages,recovering,recoveryNotice,rememberFiles,setFileError,setFiles,setFilesLost,setRecovery,setRecoveryNotice,setSkipMissing,setUploading,skipMissing,uploadControl,uploading}
+  return {attach,attachRefusal,canAttach,canInput,composerState,dragHandlers,dropTarget,fileError,files,filesLost,imageReads,images,missingFiles,missingPictures,pausedAssets,readingImages,recovering,recoveryNotice,rememberFiles,setFileError,setFiles,setFilesLost,setImages,setRecovery,setRecoveryNotice,setSkipMissing,setUploading,skipMissing,uploadControl,uploading}
 }
+
+export type ChatAttachments = ReturnType<typeof useChatAttachments>
