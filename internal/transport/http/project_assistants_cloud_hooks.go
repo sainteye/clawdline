@@ -109,7 +109,7 @@ func (w *botRoutineHookWorker) snapshot(ctx context.Context) (bh.Enrollment, str
 	if err != nil {
 		return bh.Enrollment{}, "", err
 	}
-	if pa.CheckSource(source, true) == nil {
+	if w.server.projectAssistants.routineWebhook != nil && pa.CheckSource(source, true) == nil {
 		candidates, e := w.store.CloudHookCandidates(ctx, w.identity.MachineID)
 		if e != nil {
 			return bh.Enrollment{}, "", e

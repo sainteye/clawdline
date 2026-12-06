@@ -108,26 +108,24 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	if p.limits != nil {
 		limits = *p.limits
 	}
+	account := i.AccountID
+	if account == "" {
+		account = "local:" + i.MachineID
+	}
 	var profiles app.LoginProfiles
-	profileFactory := p.loginProfiles
-	if profileFactory == nil {
+	var profileFactory func(context.Context) (app.LoginProfiles, error)
+	if p.loginProfiles != nil {
+		factory := p.loginProfiles
+		profileFactory = func(ctx context.Context) (app.LoginProfiles, error) { r, e := factory(ctx); profiles = r; return r, e }
+	} else if p.loginProfilesFactory != nil {
+		factory := p.loginProfilesFactory
 		profileFactory = func(ctx context.Context) (app.LoginProfiles, error) {
-			if p.loginProfilesFactory == nil {
-				return nil, paHTTPFailure(pa.Disabled, "login_profiles")
-			}
-			account := i.AccountID
-			if account == "" {
-				account = "local:" + i.MachineID
-			}
-			r, e := p.loginProfilesFactory(ctx, s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, s.botShellEnv)
+			r, e := factory(ctx, s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, s.botShellEnv)
 			if e == nil {
 				profiles = r
 			}
 			return r, e
 		}
-	} else {
-		factory := profileFactory
-		profileFactory = func(ctx context.Context) (app.LoginProfiles, error) { r, e := factory(ctx); profiles = r; return r, e }
 	}
 	provider := p.provider
 	if provider == nil {
@@ -138,10 +136,6 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	clock := p.clock
 	if clock == nil {
 		clock = time.Now
-	}
-	account := i.AccountID
-	if account == "" {
-		account = "local:" + i.MachineID
 	}
 	extensions := p.extensions
 	if extensions == nil {
@@ -572,7 +566,7 @@ func (s *Server) projectAssistantsRoute(w http.ResponseWriter, r *http.Request) 
 		paWriteHTTPFailure(w, err)
 		return
 	}
-	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.botRoutineHookPublicURL, Viewing: s.reportBotViewing, Computer: projectAssistantComputerOptions{Person: s.computerPersonOperates, Revoked: s.releaseBotComputer}, Service: service, NativeContext: h.NativeContext, MachineID: i.MachineID, ProjectLabels: s.registeredProjectLabels, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, BeforeViewPublish: p.beforeViewPublish,
+	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.botRoutineHookPublicURL, HookUnavailable: p.routineWebhook == nil, Viewing: s.reportBotViewing, Computer: projectAssistantComputerOptions{Person: s.computerPersonOperates, Revoked: s.releaseBotComputer}, Service: service, NativeContext: h.NativeContext, MachineID: i.MachineID, ProjectLabels: s.registeredProjectLabels, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, BeforeViewPublish: p.beforeViewPublish,
 		Status: func(ctx context.Context) (pa.SourceStatus, error) {
 			a, err := s.projectAssistantAuthority(ctx, pa.BotKey{MachineID: i.MachineID}, false)
 			return a.Source, err

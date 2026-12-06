@@ -177,4 +177,101 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"storage_state":"ok"`) {
 		t.Fatalf("/v1/refusal-stats did not report storage_state=ok: %d %s", rec.Code, rec.Body.String())
 	}
+
+	// 10. Project Assistants production ports (RoutineWebhookPort, BotExtensionsPort, BotLoginProfilesFactory)
+	verifyProjectAssistantProductionPorts(t, h, token)
+}
+
+func TestDaemonNewWiresProjectAssistantPorts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", t.TempDir())
+
+	cfg := config.Config{Dir: filepath.Join(home, "state"), Host: "127.0.0.1", Port: 7798}
+	srv, err := daemon.New(cfg)
+	if err != nil {
+		t.Fatalf("daemon.New: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = srv.StopProjectAssistants(context.Background())
+		_ = srv.StopCodeGraph(context.Background())
+		_ = srv.CloseTaskResources()
+		_ = srv.CloseComputer()
+		srv.StopGitHub()
+	})
+	token, _, err := srv.CloudCredentials()
+	if err != nil {
+		t.Fatalf("CloudCredentials: %v", err)
+	}
+	verifyProjectAssistantProductionPorts(t, srv.Handler(), token)
+}
+
+func verifyProjectAssistantProductionPorts(t *testing.T, h http.Handler, token string) {
+	t.Helper()
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "http://127.0.0.1:7799"+path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Enable Project Assistants so extensions and login profiles initialize through the daemon ports.
+	rec := do(http.MethodPost, "/v1/settings/project-assistants", `{"enabled":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("enable project assistants: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Read status to get the machine ID, then list bots to obtain the auto-created Lead Bot ID.
+	rec = do(http.MethodGet, "/v1/project-assistants/status", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status read: %d %s", rec.Code, rec.Body.String())
+	}
+	var statusResp struct {
+		Sources []contract.ProjectAssistantSourceStatus `json:"sources"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &statusResp); err != nil || len(statusResp.Sources) == 0 || statusResp.Sources[0].MachineID == "" {
+		t.Fatalf("decode status: %v %s", err, rec.Body.String())
+	}
+	machineID := statusResp.Sources[0].MachineID
+
+	rec = do(http.MethodGet, "/v1/project-assistants?machine_id="+machineID+"&query=&cursor=&page_size=20", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("roster read: %d %s", rec.Code, rec.Body.String())
+	}
+	var roster contract.ProjectAssistantListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &roster); err != nil {
+		t.Fatalf("decode roster: %v", err)
+	}
+	if len(roster.Items) == 0 {
+		t.Fatalf("expected Lead Bot in roster, got %+v", roster)
+	}
+	botID := roster.Items[0].Bot.Key.BotID
+	convID := roster.Items[0].Bot.ConversationID
+
+	// RoutineWebhookPort: oversized payload must hit the registered body limit (413 webhook_too_large),
+	// never 500 webhook_unavailable (which signals an unwired port).
+	oversized := strings.Repeat("x", 1<<20+16)
+	rec = do(http.MethodPost, "/hooks/routines/routine-test-id", oversized)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), `"webhook_too_large"`) {
+		t.Fatalf("RoutineWebhookPort not wired: expected 413 webhook_too_large, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// BotExtensionsPort: bot extensions read must succeed (200), never pa_unsupported/bot_extensions.
+	rec = do(http.MethodGet, "/v1/project-assistants/"+botID+"/extensions?machine_id="+machineID+"&conversation_id="+convID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("BotExtensionsPort not wired: expected 200 on extensions, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// BotLoginProfilesFactory: login profiles read must succeed (200), never pa_unsupported/pa_disabled.
+	rec = do(http.MethodGet, "/v1/project-assistants/"+botID+"/login-profiles?machine_id="+machineID+"&conversation_id="+convID+"&agent=codex", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("BotLoginProfilesFactory not wired: expected 200 on login-profiles, got %d %s", rec.Code, rec.Body.String())
+	}
 }

@@ -26,7 +26,7 @@ func (s *Server) routineHooksRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	webhook := s.projectAssistants.routineWebhook
 	if webhook == nil {
-		writeRoutineHookFailure(w, paHTTPFailure(pa.Disabled, "routine_webhook"))
+		writeRoutineHookFailure(w, paHTTPFailure(pa.Unsupported, RoutineWebhookUnwiredField))
 		return
 	}
 	body, err := webhook.ReadBody(r.Body)
@@ -83,10 +83,12 @@ func (s *Server) routineHooksRoute(w http.ResponseWriter, r *http.Request) {
 func writeRoutineHookFailure(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, "webhook_unavailable"
 	var failure *pa.Failure
-	if errors.As(err, &failure) && failure.Field == "routine_webhook_body" {
+	if errors.As(err, &failure) && failure.Field == RoutineWebhookBodyField {
 		status, code = http.StatusRequestEntityTooLarge, "webhook_too_large"
-	} else if errors.As(err, &failure) && failure.Field == "routine_webhook_limits" {
+	} else if errors.As(err, &failure) && failure.Field == RoutineWebhookLimitsField {
 		code = "webhook_limits_invalid"
+	} else if errors.As(err, &failure) && failure.Field == RoutineWebhookUnwiredField {
+		status, code = http.StatusInternalServerError, "webhook_unavailable"
 	} else {
 		switch pa.Code(err) {
 		case pa.CapacityFull:
@@ -133,6 +135,9 @@ func (h *projectAssistantHTTP) routineHook(w http.ResponseWriter, r *http.Reques
 	check, err := h.options.Service.HumanRoutinePublication(r.Context(), c.Key)
 	if err != nil {
 		return nil, err
+	}
+	if h.options.HookUnavailable {
+		return nil, paHTTPFailure(pa.Unsupported, RoutineWebhookUnwiredField)
 	}
 	hook, err := h.options.Service.HumanRoutineHook(r.Context(), app.HumanRoutineCommand{Command: c, Fence: f, ExpectedRevision: q.ExpectedRevision, Request: app.RoutineRequest{ID: q.ID}}, q.Rotate)
 	if err != nil {

@@ -2,12 +2,7 @@ package http
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -21,383 +16,18 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
-	"github.com/sainteye/clawdline/internal/productcopy"
 )
-
-func (s *Server) workV2Create(w http.ResponseWriter, r *http.Request) {
-	actor, ok := requirePersonWorkV2(w, r)
-	if !ok {
-		return
-	}
-	var body struct {
-		ProjectID          string            `json:"project_id"`
-		Kind               string            `json:"kind"`
-		Title              string            `json:"title"`
-		Description        string            `json:"description"`
-		AcceptanceCriteria string            `json:"acceptance_criteria"`
-		DeploymentPolicy   string            `json:"deployment_policy"`
-		ReviewRequired     bool              `json:"review_required"`
-		IssueSync          *issueSyncRequest `json:"issue_sync"`
-	}
-	raw, ok := readWorkV2Body(w, r, &body)
-	if !ok {
-		return
-	}
-	catalog := s.workV2Projects(r.Context())
-	p, ok := catalog[body.ProjectID]
-	if !ok {
-		writeRefusal(w, http.StatusUnprocessableEntity, "project_not_found", "Choose a Project from the current Project catalog.")
-		return
-	}
-	target, ok := s.issueSyncTarget(w, r, p.Path, body.IssueSync)
-	if !ok {
-		return
-	}
-	k, ok := s.beginWorkV2Write(w, r, actor, raw)
-	if !ok {
-		return
-	}
-	var answer []byte
-	v, err := s.workV2().Create(r.Context(), app.NewWorkV2{
-		ProjectID: p.ID, ProjectPath: p.Path, Kind: work.Kind(body.Kind),
-		Title: body.Title, Description: body.Description, AcceptanceCriteria: body.AcceptanceCriteria,
-		DeploymentPolicy: work.DeploymentPolicy(body.DeploymentPolicy), ReviewRequired: body.ReviewRequired,
-		Actor: actor, IssueTarget: target,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-		answer = workV2Answer(s.workV2ItemOf(catalog, v))
-		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
-	})
-	if err != nil {
-		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		s.writeWorkV2Error(w, err)
-		return
-	}
-	if target != nil {
-		s.wakeIssueSync()
-	}
-	_ = v
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusCreated)
-	_, _ = w.Write(answer)
-}
-
-func (s *Server) workV2Edit(w http.ResponseWriter, r *http.Request, id string, person bool) {
-	actor := ""
-	if person {
-		var ok bool
-		actor, ok = requirePersonWorkV2(w, r)
-		if !ok {
-			return
-		}
-	} else if !machineAuthed(r) {
-		writeRefusal(w, http.StatusUnauthorized, "machine_required", "Only an authenticated Session may use this route.")
-		return
-	}
-	var body struct {
-		ExpectedVersion    int64           `json:"expected_version"`
-		Title              *string         `json:"title"`
-		Description        *string         `json:"description"`
-		AcceptanceCriteria *string         `json:"acceptance_criteria"`
-		Condition          *string         `json:"condition"`
-		UserAction         *string         `json:"user_action"`
-		DecisionID         *string         `json:"decision_id"`
-		ReviewRequired     *bool           `json:"review_required"`
-		SessionID          string          `json:"session_id"`
-		Phase              json.RawMessage `json:"phase"`
-		Base               *struct {
-			Title              *string `json:"title"`
-			Description        *string `json:"description"`
-			AcceptanceCriteria *string `json:"acceptance_criteria"`
-			ReviewRequired     *bool   `json:"review_required"`
-		} `json:"base"`
-		OverwriteConflicts bool `json:"overwrite_conflicts"`
-	}
-	raw, ok := readWorkV2Body(w, r, &body)
-	if !ok {
-		return
-	}
-	if body.Phase != nil {
-		message := "An item's phase is not edited; it moves through the item's own actions."
-		if !person {
-			message = "An item's phase is not edited; the owning Session moves it with POST /v1/work/v2/agent/items/" +
-				id + "/phase (clawdline item phase)."
-			writeRawRefusal(w, http.StatusBadRequest, "phase_not_editable", message)
-			return
-		}
-		writeRefusal(w, http.StatusBadRequest, "phase_not_editable", message)
-		return
-	}
-	if !person {
-		actor = body.SessionID
-	}
-	k, ok := s.beginWorkV2Write(w, r, actor, raw)
-	if !ok {
-		return
-	}
-	itemOf := s.workV2ItemProjector(r.Context())
-	var condition *work.Condition
-	if body.Condition != nil {
-		v := work.Condition(*body.Condition)
-		condition = &v
-	}
-	expected := body.ExpectedVersion
-	if !person {
-		expected = app.AgentExpectedVersion(expected)
-	}
-	var base *app.EditWorkV2Base
-	if body.Base != nil {
-		base = &app.EditWorkV2Base{
-			Title: body.Base.Title, Description: body.Base.Description,
-			AcceptanceCriteria: body.Base.AcceptanceCriteria, ReviewRequired: body.Base.ReviewRequired,
-		}
-	}
-	var answer []byte
-	_, err := s.workV2().Edit(r.Context(), id, app.EditWorkV2{
-		ExpectedVersion: expected, Base: base, OverwriteConflicts: body.OverwriteConflicts,
-		Title: body.Title, Description: body.Description, AcceptanceCriteria: body.AcceptanceCriteria,
-		Condition: condition, UserAction: body.UserAction, DecisionID: body.DecisionID,
-		ReviewRequired: body.ReviewRequired, Actor: actor, OwnerSession: body.SessionID, Person: person,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-	})
-	if err != nil {
-		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		s.writeWorkV2Error(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(answer)
-}
-
-func (s *Server) agentReviseAcceptance(w http.ResponseWriter, r *http.Request, id string) {
-	if !machineAuthed(r) {
-		writeRefusal(w, http.StatusUnauthorized, "machine_required", "Only an authenticated Session may use this route.")
-		return
-	}
-	var body struct {
-		ExpectedVersion    int64  `json:"expected_version"`
-		SessionID          string `json:"session_id"`
-		AcceptanceCriteria string `json:"acceptance_criteria"`
-		Via                struct {
-			Run string `json:"run"`
-		} `json:"via"`
-	}
-	raw, ok := readWorkV2Body(w, r, &body)
-	if !ok {
-		return
-	}
-	k, ok := s.beginWorkV2Write(w, r, body.SessionID, raw)
-	if !ok {
-		return
-	}
-	refuse := s.relayRefuser(w, r, k)
-	run, sess, err := s.relaySession(r.Context(), body.Via.Run, body.SessionID,
-		"A revision needs the run of the person's explicit message to this Session.", "nothing was revised")
-	if err != nil {
-		refuse(err)
-		return
-	}
-	criteria := body.AcceptanceCriteria
-	itemOf := s.workV2ItemProjector(r.Context())
-	var answer []byte
-	_, err = s.workV2().Edit(r.Context(), id, app.EditWorkV2{
-		ExpectedVersion: body.ExpectedVersion, AcceptanceCriteria: &criteria,
-		OwnerSession: sess.ConversationID, Actor: sess.ConversationID, RevisionRun: run,
-	}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-		answer, _ = json.Marshal(map[string]any{
-			"ok": true, "item": itemOf(v),
-			"acceptance_source": map[string]any{
-				"run": run.ID, "session_id": run.Session, "at": run.At.Unix(), "excerpt": run.Excerpt,
-			},
-		})
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-	})
-	if err != nil {
-		refuse(err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(answer)
-}
-
-func newWorkV2UUID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	h := hex.EncodeToString(b[:])
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
-}
-
-func (s *Server) workV2PersonAction(w http.ResponseWriter, r *http.Request, id, action string) {
-	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "This action is made with POST.")
-		return
-	}
-	actor, ok := requirePersonWorkV2(w, r)
-	if !ok {
-		return
-	}
-	var body struct {
-		ExpectedVersion int64             `json:"expected_version"`
-		Mode            string            `json:"mode"`
-		TerminalID      string            `json:"terminal_id"`
-		Assistant       string            `json:"assistant"`
-		Model           string            `json:"model"`
-		Persona         string            `json:"persona"`
-		Kind            work.Kind         `json:"kind"`
-		Reason          string            `json:"reason"`
-		Note            string            `json:"note"`
-		IssueSync       *issueSyncRequest `json:"issue_sync"`
-	}
-	raw, ok := readWorkV2Body(w, r, &body)
-	if !ok {
-		return
-	}
-	var target *work.IssueTarget
-	if body.IssueSync != nil {
-		if action != "assign" {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "Issue sync is chosen when an item is created or assigned.")
-			return
-		}
-		item, err := s.workV2().Item(r.Context(), id)
-		if err != nil {
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		if target, ok = s.issueSyncTarget(w, r, item.Item.ProjectPath, body.IssueSync); !ok {
-			return
-		}
-	}
-	k, ok := s.beginWorkV2Write(w, r, actor, raw)
-	if !ok {
-		return
-	}
-	itemOf := s.workV2ItemProjector(r.Context())
-	var answer []byte
-	file := func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-		answer = workV2Answer(itemOf(v))
-		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-	}
-	var out app.WorkV2View
-	var err error
-	var convertingOwner work.AssignmentV2
-	if action == "convert" {
-		before, readErr := s.workV2().Item(r.Context(), id)
-		if readErr != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, readErr)
-			return
-		}
-		convertingOwner = workV2ActiveOwner(before)
-	}
-	switch action {
-	case "assign":
-		if target != nil {
-			err = s.workV2().LinkIssue(r.Context(), id, *target, actor)
-		}
-		if err == nil {
-			out, err = s.assignWorkV2By(r.Context(), id, actor, "", body.ExpectedVersion, body.Mode, body.TerminalID,
-				body.Assistant, body.Model, body.Persona, file)
-		}
-		if err == nil && target != nil {
-			s.wakeIssueSync()
-		}
-	case "remind":
-		out, err = s.remindWorkV2(r.Context(), id, body.ExpectedVersion)
-		if err == nil {
-			answer = workV2Answer(itemOf(out))
-			err = s.store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
-		}
-	case "unassign":
-		out, err = s.workV2().Unassign(r.Context(), id, body.ExpectedVersion, actor, file)
-	case "convert":
-		out, err = s.workV2().ConvertKind(r.Context(), id, app.ConvertKindV2{
-			ExpectedVersion: body.ExpectedVersion, Kind: body.Kind, Actor: actor,
-		}, file)
-	case "cancel":
-		out, err = s.workV2().Cancel(r.Context(), id, body.ExpectedVersion, actor, body.Reason, file)
-	case "complete":
-		out, err = s.workV2().Complete(r.Context(), id, body.ExpectedVersion, actor, body.Note, file)
-	case "reopen":
-		out, err = s.workV2().Reopen(r.Context(), id, body.ExpectedVersion, actor, file)
-	default:
-		err = &app.WorkError{Status: http.StatusNotFound, Code: "action_not_found", Message: "No such person-owned item action."}
-	}
-	_ = out
-	if err != nil {
-		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		s.writeWorkV2Error(w, err)
-		return
-	}
-	if action == "convert" && convertingOwner.ID != "" {
-		s.tellFormerOwner(r.Context(), convertingOwner, productcopy.BoardInstruction(s.workV2AgentLanguage(), "converted", map[string]string{"id": id}))
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(answer)
-}
-
-func (s *Server) remindWorkV2(ctx context.Context, id string, expected int64) (app.WorkV2View, error) {
-	item, err := s.workV2().Item(ctx, id)
-	if err != nil {
-		return app.WorkV2View{}, err
-	}
-	if item.Item.Version != expected {
-		return app.WorkV2View{}, &app.WorkError{Status: http.StatusConflict, Code: "version_conflict", Message: "The item changed; reread it before writing."}
-	}
-	if item.Item.Phase.Terminal() {
-		return app.WorkV2View{}, &app.WorkError{Status: http.StatusConflict, Code: "item_terminal", Message: "A completed or cancelled item has no active Session to remind."}
-	}
-	var active *work.AssignmentV2
-	for n := range item.Assignments {
-		assignment := &item.Assignments[n]
-		if assignment.State == "active" && assignment.SessionID == item.Item.OwnerSession {
-			active = assignment
-			break
-		}
-	}
-	if item.Item.OwnerSession == "" || active == nil || active.TerminalID == "" {
-		return app.WorkV2View{}, &app.WorkError{Status: http.StatusConflict, Code: "item_unassigned", Message: "Assign this item to a Session before sending a reminder."}
-	}
-	sess, findErr := s.actions().Find(ctx, active.TerminalID)
-	if findErr != nil {
-		return app.WorkV2View{}, workV2ReminderError(findErr)
-	}
-	if sess.ConversationID != active.SessionID {
-		return app.WorkV2View{}, &app.WorkError{Status: http.StatusConflict, Code: "assignment_session_changed", Message: "The assigned terminal now belongs to another Session; reassign the item before reminding it."}
-	}
-	brief := workV2ReminderBrief(item.Item, s.workV2AgentLanguage())
-	if _, sendErr := s.actions().Send(ctx, active.TerminalID, brief); sendErr != nil {
-		return app.WorkV2View{}, workV2ReminderError(sendErr)
-	}
-	return item, nil
-}
-
-func workV2ReminderError(err error) error {
-	var refusal app.Refusal
-	if !errors.As(err, &refusal) {
-		return &app.WorkError{Status: http.StatusBadGateway, Code: "reminder_failed", Message: err.Error()}
-	}
-	status := http.StatusBadGateway
-	switch refusal.Code {
-	case "session_not_found":
-		status = http.StatusConflict
-	case "session_unknown":
-		status = http.StatusServiceUnavailable
-	case "busy":
-		status = http.StatusTooManyRequests
-	case "backend_unsupported":
-		status = http.StatusNotImplemented
-	}
-	return &app.WorkError{Status: status, Code: refusal.Code, Message: refusal.Detail}
-}
 
 func (s *Server) assignWorkV2(ctx context.Context, id, actor string, expected int64, mode, terminalID, assistant, model string,
 	file app.WorkV2Filer) (app.WorkV2View, error) {
 	return s.assignWorkV2By(ctx, id, actor, "", expected, mode, terminalID, assistant, model, "", file)
 }
 
+// checkWorkV2Persona refuses a persona an assignment cannot carry: one on an
+// existing Session, whose system prompt was fixed when it opened, and a name
+// the catalog does not have. An empty persona is none, which every mode
+// accepts. A mode that is neither choice is left to the refusal that names
+// the two choices.
 func checkWorkV2Persona(mode, id string) error {
 	if id == "" {
 		return nil
@@ -414,6 +44,8 @@ func checkWorkV2Persona(mode, id string) error {
 	return nil
 }
 
+// workV2ParentOf is the Epic an item was broken out of, when it has one and
+// it can be read.
 func (s *Server) workV2ParentOf(ctx context.Context, item work.ItemV2) (work.ItemV2, bool) {
 	if item.ParentID == "" {
 		return work.ItemV2{}, false
@@ -422,11 +54,17 @@ func (s *Server) workV2ParentOf(ctx context.Context, item work.ItemV2) (work.Ite
 	return parent.Item, err == nil
 }
 
+// assignWorkV2By is assignWorkV2 made by the owner Session of the item's
+// parent Epic when epicOwner names it (the owner check is inside the
+// assignment's transaction), and by a person when it is empty.
 func (s *Server) assignWorkV2By(ctx context.Context, id, actor, epicOwner string, expected int64,
 	mode, terminalID, assistant, model, personaID string, file app.WorkV2Filer) (app.WorkV2View, error) {
 	return s.assignWorkV2Via(ctx, id, actor, epicOwner, expected, mode, terminalID, assistant, model, personaID, nil, file)
 }
 
+// assignWorkV2Via is assignWorkV2By on the person's message when claim names
+// it (app.RunAssignment): a Session handing an ordinary item to a new
+// Session. Its checks run inside the assignment's transaction.
 func (s *Server) assignWorkV2Via(ctx context.Context, id, actor, epicOwner string, expected int64,
 	mode, terminalID, assistant, model, personaID string, claim *work.CreatedViaV2, file app.WorkV2Filer) (app.WorkV2View, error) {
 	if err := checkWorkV2Persona(mode, personaID); err != nil {
@@ -488,6 +126,10 @@ func (s *Server) assignWorkV2ExistingSession(ctx context.Context, id, actor, epi
 	if err != nil {
 		return app.WorkV2View{}, err
 	}
+	// The assignment itself is the durable delivery: it appears in the
+	// Session's assigned-item projection immediately. Typing is only a
+	// courtesy when a fresh reading still says idle. Working, waiting and
+	// unknown rows pull their to-do list after their present turn.
 	brief := workV2AssignmentBriefForItem(assigned.Item, language)
 	if previous.ID != "" {
 		brief = workV2ReassignmentBriefForItem(assigned.Item, language)
@@ -540,6 +182,9 @@ func (s *Server) formatWorkV2RootScope(ctx context.Context, id string, item work
 
 func (s *Server) assignWorkV2NewSession(ctx context.Context, id, actor, epicOwner string, expected int64,
 	assistant, model, personaID, language string, claim *work.CreatedViaV2, file app.WorkV2Filer) (app.WorkV2View, error) {
+	// The person picks the assistant; an older console that sends none still
+	// gets Codex. The default is applied before the record is written so the
+	// assignment names the assistant that was actually opened.
 	switch assistant {
 	case "":
 		assistant = "codex"
@@ -599,6 +244,9 @@ func (s *Server) assignWorkV2NewSession(ctx context.Context, id, actor, epicOwne
 		Handoff: s.workV2HandoffInput(ctx, item, previous),
 	})
 	if openErr == nil && ra.State == orchestrator.AssignmentAwaitingDialog && ra.Executor != nil {
+		// Its first screen was a question only the person may answer: the
+		// assignment stays pending and the item asks them to answer it, and the
+		// broker's beat finishes it either way (settleAwaitedAssignments).
 		waiting, err := s.workV2().AwaitAssignmentDialog(ctx, id, app.AwaitDialogV2{
 			AssignmentID: assignmentID, RootAssignment: ra.ID, TerminalID: ra.Executor.TerminalID, Actor: actor,
 		})
@@ -614,9 +262,11 @@ func (s *Server) assignWorkV2NewSession(ctx context.Context, id, actor, epicOwne
 	if failure != "" {
 		return finished, &app.WorkError{Status: http.StatusBadGateway, Code: "assignment_failed", Message: failure}
 	}
+	// File the answer after the external root was opened and the local owner is durable.
 	return finished, s.fileWorkV2Answer(ctx, finished, file)
 }
 
+// fileWorkV2Answer completes the request's receipt with the item as it now is.
 func (s *Server) fileWorkV2Answer(ctx context.Context, view app.WorkV2View, file app.WorkV2Filer) error {
 	if file == nil {
 		return nil
@@ -631,6 +281,9 @@ func (s *Server) fileWorkV2Answer(ctx context.Context, view app.WorkV2View, file
 	return s.store.CompleteReceipt(ctx, k, a)
 }
 
+// finishRootAssignment settles a pending new-Session assignment from the
+// Feature Root opened for it: active on the Session it opened, or failed
+// saying why. The failure is also returned, empty when it became active.
 func (s *Server) finishRootAssignment(ctx context.Context, workID, assignmentID, actor string,
 	ra orchestrator.RootAssignment, openErr error, previous work.AssignmentV2, title string) (app.WorkV2View, string, error) {
 	failure, resolvedTerminal, resolvedSession := "", "", ""
@@ -667,6 +320,11 @@ func (s *Server) finishRootAssignment(ctx context.Context, workID, assignmentID,
 	return finished, failure, nil
 }
 
+// settleAwaitedAssignments finishes every Board assignment whose Feature Root
+// was left at a dialog and has since been briefed or failed. The broker's beat
+// asks for it when it settles such a Root, and the daemon once when it starts,
+// for a Root settled while nothing was listening. An assignment another sweep
+// finished first is refused by FinishAssignment and left alone.
 func (s *Server) settleAwaitedAssignments(ctx context.Context) {
 	if s.broker == nil {
 		return
@@ -694,49 +352,4 @@ func (s *Server) settleAwaitedAssignments(ctx context.Context) {
 			log.Printf("work v2: assignment %s failed after its dialog: %s", a.ID, failure)
 		}
 	}
-}
-
-func resetConfirmation(counts map[string]int64) string {
-	b, _ := json.Marshal(counts)
-	sum := sha256.Sum256(append([]byte("clear-work-v1:"), b...))
-	return "clear-v1-" + fmt.Sprintf("%d", counts["work"]+counts["board_items"]+counts["backlog"]) + "-" + hex.EncodeToString(sum[:6])
-}
-
-func (s *Server) workV2Reset(w http.ResponseWriter, r *http.Request) {
-	if !requireLocal(w, r) {
-		return
-	}
-	counts, err := s.store.WorkV1Counts(r.Context())
-	if err != nil {
-		writeRawRefusal(w, http.StatusServiceUnavailable, "store_unavailable", err.Error())
-		return
-	}
-	confirmation := resetConfirmation(counts)
-	if r.Method == http.MethodGet {
-		writeJSON(w, map[string]any{
-			"ok": true, "dry_run": true, "counts": counts, "confirmation": confirmation,
-			"preserves": []string{"broker tasks", "landings", "root assignments", "session direct to-dos", "work-system v2", "settings", "Git"},
-		})
-		return
-	}
-	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Preview with GET and clear with POST.")
-		return
-	}
-	var body struct {
-		Confirmation string `json:"confirmation"`
-	}
-	if _, ok := readWorkV2Body(w, r, &body); !ok {
-		return
-	}
-	if body.Confirmation != confirmation {
-		writeRefusal(w, http.StatusConflict, "confirmation_mismatch", "The v1 counts changed or the exact dry-run confirmation was not supplied.")
-		return
-	}
-	deleted, err := s.store.ResetWorkV1(r.Context())
-	if err != nil {
-		writeRawRefusal(w, http.StatusServiceUnavailable, "reset_failed", err.Error())
-		return
-	}
-	writeJSON(w, map[string]any{"ok": true, "deleted": deleted})
 }

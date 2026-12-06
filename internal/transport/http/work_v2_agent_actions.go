@@ -33,6 +33,8 @@ func (s *Server) agentProposeItem(w http.ResponseWriter, r *http.Request) {
 	}
 	project, ok := s.workV2Project(r.Context(), body.ProjectID)
 	if !ok {
+		// An empty project_id means the proposing Session's own Project,
+		// as the refusal below promises (review of 66b86a989).
 		cwd := ""
 		if strings.TrimSpace(body.ProjectID) == "" && s.broker != nil {
 			if sess, err := s.broker.LiveRootSession(r.Context(), body.SessionID); err == nil {

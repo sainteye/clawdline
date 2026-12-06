@@ -11,9 +11,7 @@ import (
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// NewBotLoginProfilesFactory wires botloginprofiles.New with the installed native
-// ACP resolver so internal/transport/http does not import internal/adapters/botloginprofiles.
-func NewBotLoginProfilesFactory() httptransport.BotLoginProfilesFactory {
+func newBotLoginProfilesFactory() httptransport.BotLoginProfilesFactory {
 	return func(ctx context.Context, db *sql.DB, stateDir, account, machine string, shellEnv ports.BotShellEnvironment) (app.LoginProfiles, error) {
 		return botloginprofiles.New(ctx, db, stateDir, account, machine, projectassistantacp.InstalledLoginNative{ShellEnv: shellEnv})
 	}

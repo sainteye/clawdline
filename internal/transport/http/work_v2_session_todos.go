@@ -61,6 +61,12 @@ func (s *Server) workV2SessionTodos(w http.ResponseWriter, r *http.Request, part
 	targetID := decodeSegment(parts[0])
 	terminalID, conversation := targetID, ""
 	var err error
+	// The list row already carries the Session's durable conversation id. A
+	// read of work keyed by that id must not depend on a fresh terminal scan:
+	// Cloud may still be drawing an honestly retained, unverified row while an
+	// iTerm or tmux inventory read is temporarily incomplete. Mutations keep
+	// resolving the terminal below because Send and ownership-changing actions
+	// need the live target they act on.
 	if len(parts) == 1 && r.Method == http.MethodGet && strings.HasPrefix(targetID, sessionTodoConversationPrefix) {
 		conversation = strings.TrimPrefix(targetID, sessionTodoConversationPrefix)
 		if !workID(conversation) {
