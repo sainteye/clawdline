@@ -524,9 +524,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       forget: (machine) => forgetRef.current(machine),
       openPairing: (target) => openPairingRef.current(target),
       startCloudInstall: () => startCloudInstallRef.current(),
-      onMachineListAnswer: (next) => {
-        if (next.phase === "ready") dispatch({ type: "machine_list_answered", answer: { machines: next.machines, syncing: false } })
-      },
+      onMachineListAnswer: (next) => dispatch({ type: "machine_list_set", state: next }),
     })
   }, [transport, carrierOf, runtime, currentActionClient, currentSession])
 

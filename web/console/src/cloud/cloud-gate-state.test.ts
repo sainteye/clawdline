@@ -129,6 +129,24 @@ test("cloudGateReducer handles connection lifecycle, rename, forget, and revocat
   assert.equal(state.operationsAccess, false)
   assert.equal(state.handoverAccount, null)
   assert.deepEqual(state.screen, { at: "revoked", url: "https://example.invalid/sign-in" })
+
+  // sign_in and roster_failed and machine_list_set transitions preserve exact state invariants.
+  state = cloudGateReducer(state, { type: "set_operations_access", allowed: true })
+  state = cloudGateReducer(state, { type: "sign_in", url: "https://example.invalid/login" })
+  assert.equal(state.operationsAccess, false)
+  assert.equal(state.handoverAccount, null)
+  assert.deepEqual(state.screen, { at: "sign_in", url: "https://example.invalid/login" })
+
+  state = cloudGateReducer(state, { type: "roster_failed" })
+  assert.equal(state.rosterPending, false)
+  assert.equal(state.rosterFailed, true)
+  assert.equal(state.names.size, 0)
+  assert.equal(state.registered.size, 0)
+
+  state = cloudGateReducer(state, { type: "machine_list_set", state: { phase: "empty_authoritative" } })
+  assert.deepEqual(state.machineList, { phase: "empty_authoritative" })
+  state = cloudGateReducer(state, { type: "machine_list_set", state: { phase: "loading" } })
+  assert.deepEqual(state.machineList, { phase: "loading" })
 })
 
 test("deriveShownMachines, deriveGateCardScreen, and transient read problem suppression", () => {

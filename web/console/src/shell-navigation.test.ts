@@ -122,6 +122,36 @@ test("fleet pending, available rows, and close target respect execution generati
     true,
   )
   assert.equal(
+    isFleetDetailPending({
+      hasFleetList: false,
+      fleetTarget: target,
+      fleetCloseBehindList: false,
+      fleetReaderMachine: "m2",
+      rows: [],
+    }),
+    false,
+  )
+  assert.equal(
+    isFleetDetailPending({
+      hasFleetList: true,
+      fleetTarget: target,
+      fleetCloseBehindList: true,
+      fleetReaderMachine: "m2",
+      rows: [],
+    }),
+    false,
+  )
+  assert.equal(
+    isFleetDetailPending({
+      hasFleetList: true,
+      fleetTarget: target,
+      fleetCloseBehindList: false,
+      fleetReaderMachine: "m2",
+      rows: [rowA],
+    }),
+    true,
+  )
+  assert.equal(
     resolveCloseTarget({
       id: "%1",
       fleetCloseBehindList: true,

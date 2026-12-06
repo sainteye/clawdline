@@ -67,7 +67,7 @@ export async function readPairAgentStatusFromClient(
 export async function startPairAgentFromClient(
   connection: CloudClientHandle | null,
   quickMachines: readonly CloudMachine[],
-  pairHidden: boolean,
+  isPairHidden: () => boolean,
   choose: (machine: CloudMachine, remember?: boolean) => void,
   helper: string,
   offer: string,
@@ -89,7 +89,7 @@ export async function startPairAgentFromClient(
     ) as Record<string, unknown>
     if (answer?.mode === "agent" && typeof answer.task_id === "string" && answer.task_id) {
       const helperMachine = quickMachines.find((machine) => machine.id === helper)
-      if (helperMachine && !pairHidden) choose(helperMachine, false)
+      if (helperMachine && !isPairHidden()) choose(helperMachine, false)
       return { ok: true, mode: "agent", taskID: answer.task_id, trust: typeof answer.trust === "string" ? answer.trust : "" }
     }
     return { ok: false, error: "unreadable_helper_answer" }
@@ -479,7 +479,7 @@ export function buildCloudPairingProps(input: BuildPairingPropsInput) {
       startPairAgentFromClient(
         input.getClient(),
         quickMachines,
-        input.pairHiddenRef.current,
+        () => input.pairHiddenRef.current,
         input.choose,
         helper,
         offer,

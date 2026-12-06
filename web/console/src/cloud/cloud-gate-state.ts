@@ -355,6 +355,7 @@ export type CloudGateAction =
   | { type: "terminal_error"; code: string }
   | { type: "revoked"; url: string }
   | { type: "machine_list_loading" }
+  | { type: "machine_list_set"; state: MachineListState }
   | { type: "machine_list_answered"; answer: MachineListAnswer }
   | { type: "machine_list_refused"; error: unknown }
   | { type: "roster_loading" }
@@ -448,6 +449,8 @@ export function cloudGateReducer(state: CloudGateState, action: CloudGateAction)
   switch (action.type) {
     case "machine_list_loading":
       return { ...state, machineList: { phase: "loading" } }
+    case "machine_list_set":
+      return { ...state, machineList: action.state }
     case "machine_list_answered":
       return { ...state, machineList: machineListAnswer(action.answer) }
     case "machine_list_refused":
