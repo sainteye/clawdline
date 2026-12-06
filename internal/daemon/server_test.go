@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/jiraissues"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistantwebhook"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon"
@@ -45,11 +46,20 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 		t.Fatalf("daemon.New: %v", err)
 	}
 	t.Cleanup(func() {
+		_ = srv.StopProjectAssistants(context.Background())
 		_ = srv.StopCodeGraph(context.Background())
 		_ = srv.CloseTaskResources()
 		_ = srv.CloseComputer()
 		srv.StopGitHub()
 	})
+	if projectassistantwebhook.FailureFieldBodyTooLarge != httptransport.RoutineWebhookBodyField {
+		t.Fatalf("routine webhook body field drift: adapter=%q transport=%q",
+			projectassistantwebhook.FailureFieldBodyTooLarge, httptransport.RoutineWebhookBodyField)
+	}
+	if projectassistantwebhook.FailureFieldLimitsInvalid != httptransport.RoutineWebhookLimitsField {
+		t.Fatalf("routine webhook limits field drift: adapter=%q transport=%q",
+			projectassistantwebhook.FailureFieldLimitsInvalid, httptransport.RoutineWebhookLimitsField)
+	}
 	srv.SetVersion("dev-test")
 
 	token, _, err := srv.CloudCredentials()

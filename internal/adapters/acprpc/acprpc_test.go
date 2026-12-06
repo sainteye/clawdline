@@ -342,6 +342,116 @@ func TestPendingTableCorrelationTimeoutAndFailAll(t *testing.T) {
 	}
 }
 
+func TestPendingTableResolveFuncIsAtomicWithFailAll(t *testing.T) {
+	tbl := NewPendingTable[string]()
+	entry, err := tbl.Register("steer")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	inBuild := make(chan struct{})
+	releaseBuild := make(chan struct{})
+	resolveDone := make(chan struct{})
+	go func() {
+		defer close(resolveDone)
+		tbl.ResolveFunc(entry.ID, func(meta string) Response {
+			close(inBuild)
+			<-releaseBuild
+			return Response{Value: json.RawMessage(`{"meta":"` + meta + `"}`)}
+		})
+	}()
+
+	<-inBuild
+	failDone := make(chan bool, 1)
+	go func() {
+		failDone <- tbl.FailAll(errors.New("eof"))
+	}()
+
+	// FailAll must block on t.mu until ResolveFunc finishes delivering to entry.Ch,
+	// so Done() cannot close before the terminal reply is buffered.
+	select {
+	case <-tbl.Done():
+		t.Fatal("Done() closed while ResolveFunc still held table lock")
+	case <-time.After(15 * time.Millisecond):
+	}
+	close(releaseBuild)
+	<-resolveDone
+	if !<-failDone {
+		t.Fatal("expected FailAll to close table")
+	}
+
+	resp, outcome := tbl.Wait(context.Background(), entry)
+	if outcome != WaitResolved || resp.Err != nil || string(resp.Value) != `{"meta":"steer"}` {
+		t.Fatalf("terminal reply lost to concurrent FailAll: resp=%+v outcome=%v", resp, outcome)
+	}
+}
+
+func TestPendingTableFailAllNilAndStripsBeforeWrite(t *testing.T) {
+	t.Run("nil error substitutes ErrTableClosed", func(t *testing.T) {
+		tbl := NewPendingTable[string]()
+		entry, err := tbl.Register("req")
+		if err != nil {
+			t.Fatalf("register: %v", err)
+		}
+		if !tbl.FailAll(nil) {
+			t.Fatal("expected FailAll(nil) to close table")
+		}
+		resp, outcome := tbl.Wait(context.Background(), entry)
+		if outcome != WaitResolved || !errors.Is(resp.Err, ErrTableClosed) {
+			t.Fatalf("expected ErrTableClosed, got resp=%+v outcome=%v", resp, outcome)
+		}
+		if _, err := tbl.Register("late"); !IsBeforeWrite(err) || !errors.Is(err, ErrTableClosed) {
+			t.Fatalf("expected BeforeWriteError(ErrTableClosed), got %v", err)
+		}
+	})
+
+	t.Run("strips before-write marker from broadcast while preserving causes", func(t *testing.T) {
+		tbl := NewPendingTable[string]()
+		entry, err := tbl.Register("in-flight")
+		if err != nil {
+			t.Fatalf("register: %v", err)
+		}
+		sentinel := errors.New("rpc_timeout")
+		joined := errors.Join(sentinel, context.DeadlineExceeded, WrapBeforeWrite(context.Canceled))
+		tbl.FailAll(joined)
+
+		resp, outcome := tbl.Wait(context.Background(), entry)
+		if outcome != WaitResolved {
+			t.Fatalf("expected WaitResolved, got %v", outcome)
+		}
+		if IsBeforeWrite(resp.Err) {
+			t.Fatalf("in-flight waiter must never see IsBeforeWrite=true: %v", resp.Err)
+		}
+		if !errors.Is(resp.Err, sentinel) || !errors.Is(resp.Err, context.DeadlineExceeded) || !errors.Is(resp.Err, context.Canceled) {
+			t.Fatalf("causes lost after stripping before-write: %v", resp.Err)
+		}
+		if _, err := tbl.Register("late"); !IsBeforeWrite(err) || !errors.Is(err, sentinel) {
+			t.Fatalf("late Register must still be BeforeWrite wrapping failure: %v", err)
+		}
+	})
+}
+
+func TestStripBeforeWrite(t *testing.T) {
+	if StripBeforeWrite(nil) != nil {
+		t.Fatal("StripBeforeWrite(nil) must return nil")
+	}
+	plain := errors.New("plain")
+	if got := StripBeforeWrite(plain); got != plain {
+		t.Fatalf("plain error should pass through unchanged, got %v", got)
+	}
+	if got := StripBeforeWrite(ErrWriteNotStarted); got == nil || IsBeforeWrite(got) {
+		t.Fatalf("ErrWriteNotStarted must lose before-write marker: %v", got)
+	}
+	if got := StripBeforeWrite(BeforeWriteError{}); got == nil || IsBeforeWrite(got) {
+		t.Fatalf("empty BeforeWriteError must lose before-write marker: %v", got)
+	}
+	wrapped := errors.Join(plain, WrapBeforeWrite(context.DeadlineExceeded))
+	got := StripBeforeWrite(wrapped)
+	if IsBeforeWrite(got) || !errors.Is(got, plain) || !errors.Is(got, context.DeadlineExceeded) {
+		t.Fatalf("unexpected stripped joined error: %v", got)
+	}
+}
+
 func TestQueueFIFOAndClose(t *testing.T) {
 	q := NewQueue[int]()
 	if !q.Enqueue(10) || !q.Enqueue(20) || q.Len() != 2 {

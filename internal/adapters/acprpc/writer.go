@@ -60,6 +60,57 @@ func IsBeforeWrite(err error) bool {
 	return errors.As(err, &bw) && bw.BeforeWrite()
 }
 
+type strippedBeforeWriteError struct {
+	msg   string
+	cause error
+}
+
+func (e strippedBeforeWriteError) Error() string { return e.msg }
+func (e strippedBeforeWriteError) Unwrap() error { return e.cause }
+
+// StripBeforeWrite removes any before-write marker (BeforeWriteError,
+// ErrWriteNotStarted, or BeforeWrite() bool) from err while preserving all
+// other errors in the chain for errors.Is / errors.As. Use this before
+// broadcasting a terminal transport failure to already-written requests.
+func StripBeforeWrite(err error) error {
+	if err == nil || !IsBeforeWrite(err) {
+		return err
+	}
+	if err == ErrWriteNotStarted {
+		return errors.New(ErrWriteNotStarted.Error())
+	}
+	if bw, ok := err.(BeforeWriteError); ok {
+		if bw.Err == nil {
+			return errors.New(ErrWriteNotStarted.Error())
+		}
+		return StripBeforeWrite(bw.Err)
+	}
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		parts := multi.Unwrap()
+		cleaned := make([]error, 0, len(parts))
+		for _, part := range parts {
+			if c := StripBeforeWrite(part); c != nil {
+				cleaned = append(cleaned, c)
+			}
+		}
+		if len(cleaned) == 0 {
+			return errors.New(err.Error())
+		}
+		return errors.Join(cleaned...)
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		inner := wrapped.Unwrap()
+		if bw, isBW := err.(interface{ BeforeWrite() bool }); isBW && bw.BeforeWrite() {
+			if inner == nil {
+				return errors.New(err.Error())
+			}
+			return StripBeforeWrite(inner)
+		}
+		return strippedBeforeWriteError{msg: err.Error(), cause: StripBeforeWrite(inner)}
+	}
+	return errors.New(err.Error())
+}
+
 // WriteLine writes frame followed by a single newline to w without mutating
 // frame's backing array. It returns io.ErrShortWrite if fewer bytes than
 // len(frame)+1 were written with a nil error.
