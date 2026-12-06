@@ -42,9 +42,6 @@ internal/transport/http internal/adapters/antigravityproject
 internal/transport/http internal/adapters/antigravitysession
 internal/transport/http internal/adapters/artifacts
 internal/transport/http internal/adapters/board
-internal/transport/http internal/adapters/botcapabilities
-internal/transport/http internal/adapters/botconnectorvault
-internal/transport/http internal/adapters/botloginprofiles
 internal/transport/http internal/adapters/botnetwork
 internal/transport/http internal/adapters/browserlaunch
 internal/transport/http internal/adapters/cloud
@@ -69,7 +66,6 @@ internal/transport/http internal/adapters/process
 internal/transport/http internal/adapters/projectassistantacp
 internal/transport/http internal/adapters/projectassistanthost
 internal/transport/http internal/adapters/projectassistantstore
-internal/transport/http internal/adapters/projectassistantwebhook
 internal/transport/http internal/adapters/projectfiles
 internal/transport/http internal/adapters/projectlinks
 internal/transport/http internal/adapters/projects

@@ -3,18 +3,17 @@ package http
 import (
 	"context"
 	"encoding/json"
-	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
+	"net/http"
+	"strings"
+	"time"
+
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
-	"net/http"
-	"strings"
-	"time"
 )
 
 func (s *Server) workV2Agent(w http.ResponseWriter, r *http.Request, parts []string) {
@@ -22,449 +21,116 @@ func (s *Server) workV2Agent(w http.ResponseWriter, r *http.Request, parts []str
 		writeRefusal(w, http.StatusUnauthorized, "machine_required", "Only an authenticated Session may use this route.")
 		return
 	}
-	if len(parts) >= 1 && parts[0] == "sessions" {
+	if len(parts) == 0 {
+		writeNoSuchRoute(w, r)
+		return
+	}
+	switch parts[0] {
+	case "sessions":
 		s.agentSessions(w, r, parts)
 		return
-	}
-	if len(parts) == 1 && parts[0] == "human-interventions" && r.Method == http.MethodGet {
-		s.agentManageHumanInterventions(w, r, "")
+	case "human-interventions":
+		s.workV2AgentHumanInterventions(w, r, parts)
 		return
-	}
-	if len(parts) == 3 && parts[0] == "human-interventions" && workID(parts[1]) && parts[2] == "withdraw" && r.Method == http.MethodPost {
-		s.agentManageHumanInterventions(w, r, parts[1])
-		return
-	}
-	if len(parts) == 1 && parts[0] == "human-interventions" && r.Method == http.MethodPost {
-		s.agentCreateHumanIntervention(w, r)
-		return
-	}
-	if len(parts) == 3 && parts[0] == "human-interventions" && workID(parts[1]) && parts[2] == "claim" && r.Method == http.MethodPost {
-		s.agentClaimSecretHandoff(w, r, parts[1])
-		return
-	}
-	if len(parts) == 1 && parts[0] == "items" && r.Method == http.MethodPost {
-		s.agentCreateItem(w, r)
-		return
-	}
-	// The Projects a Board item or proposal may name: the same catalog
-	// project_id is resolved against, which `clawdline project list` (only
-	// registered directories) does not cover.
-	if len(parts) == 1 && parts[0] == "projects" && r.Method == http.MethodGet {
-		rows := []map[string]string{}
-		for _, p := range s.workV2Projects(r.Context()).sorted() {
-			rows = append(rows, map[string]string{"id": p.ID, "label": p.Label, "path": p.Path})
-		}
-		writeJSON(w, map[string]any{"projects": rows})
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "gate-decision" {
-		s.workV2GateDecision(w, r, parts[1], false)
-		return
-	}
-	if len(parts) == 1 && parts[0] == "proposals" && r.Method == http.MethodPost {
-		var body struct {
-			ProjectID           string `json:"project_id"`
-			Kind                string `json:"kind"`
-			Title               string `json:"title"`
-			Description         string `json:"description"`
-			Reason              string `json:"reason"`
-			SuggestedAcceptance string `json:"suggested_acceptance"`
-			SessionID           string `json:"session_id"`
-			SourceWorkID        string `json:"source_work_id"`
-			SourceTodoID        string `json:"source_todo_id"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		project, ok := s.workV2Project(r.Context(), body.ProjectID)
-		if !ok {
-			// An empty project_id means the proposing Session's own Project,
-			// as the refusal below promises (review of 66b86a989).
-			cwd := ""
-			if strings.TrimSpace(body.ProjectID) == "" && s.broker != nil {
-				if sess, err := s.broker.LiveRootSession(r.Context(), body.SessionID); err == nil {
-					cwd = sess.CWD
-				}
+	case "projects":
+		if len(parts) == 1 && r.Method == http.MethodGet {
+			rows := []map[string]string{}
+			for _, p := range s.workV2Projects(r.Context()).sorted() {
+				rows = append(rows, map[string]string{"id": p.ID, "label": p.Label, "path": p.Path})
 			}
-			project, ok = s.workV2Projects(r.Context()).resolve(body.ProjectID, cwd)
-		}
-		if !ok {
-			writeRefusal(w, http.StatusUnprocessableEntity, "project_not_found", workV2ProjectNotFound)
+			writeJSON(w, map[string]any{"projects": rows})
 			return
 		}
-		k, ok := s.beginWorkV2Write(w, r, body.SessionID, raw)
-		if !ok {
+	case "proposals":
+		if len(parts) == 1 && r.Method == http.MethodPost {
+			s.agentProposeItem(w, r)
 			return
 		}
-		p, err := s.workV2().Propose(r.Context(), work.ProposalV2{ProjectID: project.ID, ProjectPath: project.Path,
-			Kind: work.Kind(body.Kind), Title: body.Title, Description: body.Description, Reason: body.Reason,
-			SuggestedAcceptance: body.SuggestedAcceptance, SessionID: body.SessionID,
-			SourceWorkID: body.SourceWorkID, SourceTodoID: body.SourceTodoID})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
+	case "items":
+		if s.workV2AgentItemRoute(w, r, parts) {
 			return
 		}
-		answer, _ := json.Marshal(map[string]any{"ok": true, "proposal": proposalV2Of(p)})
-		if err := s.store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}); err != nil {
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write(answer)
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "children" && r.Method == http.MethodPost {
-		s.agentCreateEpicChild(w, r, parts[1])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "assign" && r.Method == http.MethodPost {
-		s.agentAssignEpicChild(w, r, parts[1])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "claim" && r.Method == http.MethodPost {
-		s.agentClaimItem(w, r, parts[1])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "cancel" && r.Method == http.MethodPost {
-		s.agentCancelItem(w, r, parts[1])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "session-name" && r.Method == http.MethodPost {
-		s.agentNameItemSession(w, r, parts[1])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "edit" && r.Method == http.MethodPatch {
-		s.workV2Edit(w, r, parts[1], false)
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "acceptance-revision" && r.Method == http.MethodPost {
-		s.agentReviseAcceptance(w, r, parts[1])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "reopen" && r.Method == http.MethodPost {
-		var body struct {
-			ExpectedVersion int64  `json:"expected_version"`
-			SessionID       string `json:"session_id"`
-			Reason          string `json:"reason"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, body.SessionID, raw)
-		if !ok {
-			return
-		}
-		itemOf := s.workV2ItemProjector(r.Context())
-		var answer []byte
-		_, err := s.workV2().ReopenIncomplete(r.Context(), parts[1], app.AgentReopenWorkV2{
-			ExpectedVersion: body.ExpectedVersion, SessionID: body.SessionID, Reason: body.Reason,
-		}, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-			answer = workV2Answer(itemOf(v))
-			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-		})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write(answer)
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "phase" && r.Method == http.MethodPost {
-		var body struct {
-			ExpectedVersion    int64                   `json:"expected_version"`
-			SessionID          string                  `json:"session_id"`
-			Next               string                  `json:"next"`
-			Verification       string                  `json:"verification"`
-			Candidate          *workV2CandidateRequest `json:"candidate"`
-			Landing            *workV2LandingRequest   `json:"landing"`
-			NoLandingReason    string                  `json:"no_landing_reason"`
-			Deployment         string                  `json:"deployment"`
-			NoDeploymentReason string                  `json:"no_deployment_reason"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, body.SessionID, raw)
-		if !ok {
-			return
-		}
-		catalog := s.workV2Projects(r.Context())
-		item, err := s.workV2().Item(r.Context(), parts[1])
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		var candidate *contract.WorkGateCandidateReceipt
-		roundID, attemptID := "", ""
-		if item.Item.Phase == work.PhaseImplementing && work.Phase(body.Next) == work.PhaseVerifying && item.Item.VerifyGate {
-			candidate, err = verifyWorkV2Candidate(r.Context(), gitadapter.New(), item, body.SessionID,
-				body.Candidate, time.Now().Truncate(time.Second))
-			if err != nil {
-				_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			roundID = newWorkV2UUID()
-			attemptID = deterministicWorkGateID(roundID + ":attempt:0")
-		}
-		if refusal := noLandingWithLanding(body.NoLandingReason, body.Landing); refusal != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, refusal)
-			return
-		}
-		var detections []orchestrator.LandingDetection
-		if work.Phase(body.Next) == work.PhaseDeploying {
-			// A merge made a moment ago is recorded now, not at the beat's
-			// next look (R6): the step below reads what this writes.
-			if _, detections, err = s.detectItemLandings(r.Context(), parts[1]); err != nil {
-				_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-				s.writeWorkV2Error(w, err)
-				return
-			}
-		}
-		repo := item.Item.ProjectPath
-		if body.Landing != nil && strings.TrimSpace(body.Landing.Project) != "" {
-			other, ok := catalog[strings.TrimSpace(body.Landing.Project)]
-			if !ok {
-				_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-				writeRefusal(w, http.StatusUnprocessableEntity, "landing_project_not_found",
-					"landing.project names no Project in the current catalog.")
-				return
-			}
-			repo = other.Path
-		}
-		landing, landingErr := verifyWorkV2DirectLanding(r.Context(), gitadapter.New(), item, body.SessionID, repo, body.Landing)
-		if landingErr != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, landingErr)
-			return
-		}
-		var effects []store.Effect
-		if work.Phase(body.Next) == work.PhaseDone {
-			effects = []store.Effect{workV2CompletionEffect(item, body.SessionID, s.productLanguage())}
-		}
-		var answer []byte
-		changed, err := s.workV2().Advance(r.Context(), parts[1], app.AdvanceWorkV2{ExpectedVersion: app.AgentExpectedVersion(body.ExpectedVersion),
-			SessionID: body.SessionID, Next: work.Phase(body.Next), Verification: body.Verification,
-			Landing: landing, NoLandingReason: body.NoLandingReason, Deployment: body.Deployment,
-			NoDeploymentReason: body.NoDeploymentReason,
-			Actor:              body.SessionID, Effects: effects, Candidate: candidate, RoundID: roundID, AttemptID: attemptID},
-			func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				answer = workV2Answer(s.workV2ItemOf(catalog, v))
-				return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-			})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, withDetections(err, detections))
-			return
-		}
-		s.broker.RunEffects(r.Context(), changed.EffectIDs)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write(answer)
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) && parts[2] == "finish" && r.Method == http.MethodPost {
-		s.agentFinishItem(w, r, parts[1])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "items" && workID(parts[1]) &&
-		(parts[2] == "documents" || parts[2] == "steps") && r.Method == http.MethodPost {
-		var body struct {
-			ExpectedVersion int64  `json:"expected_version"`
-			SessionID       string `json:"session_id"`
-			Role            string `json:"role"`
-			Title           string `json:"title"`
-			Body            string `json:"body"`
-			Reference       string `json:"reference"`
-			Position        int64  `json:"position"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, body.SessionID, raw)
-		if !ok {
-			return
-		}
-		itemOf := s.workV2ItemProjector(r.Context())
-		var answer []byte
-		file := func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-			answer = workV2Answer(itemOf(v))
-			return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
-		}
-		var err error
-		if parts[2] == "documents" {
-			_, err = s.workV2().AddDocument(r.Context(), parts[1], app.AddDocumentV2{ExpectedVersion: app.AgentExpectedVersion(body.ExpectedVersion),
-				SessionID: body.SessionID, Role: body.Role, Title: body.Title, Body: body.Body,
-				Reference: body.Reference, Position: body.Position}, file)
-		} else {
-			_, err = s.workV2().AddStep(r.Context(), parts[1], app.AddStepV2{ExpectedVersion: app.AgentExpectedVersion(body.ExpectedVersion),
-				SessionID: body.SessionID, Title: body.Title, Position: body.Position}, file)
-		}
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write(answer)
-		return
-	}
-	if len(parts) == 5 && parts[0] == "items" && workID(parts[1]) && parts[2] == "documents" &&
-		parts[4] == "delete" && r.Method == http.MethodPost {
-		var body struct {
-			ExpectedVersion int64  `json:"expected_version"`
-			SessionID       string `json:"session_id"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, body.SessionID, raw)
-		if !ok {
-			return
-		}
-		itemOf := s.workV2ItemProjector(r.Context())
-		var answer []byte
-		_, err := s.workV2().DeleteDocument(r.Context(), parts[1], parts[3], body.SessionID, app.AgentExpectedVersion(body.ExpectedVersion),
-			func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				answer = workV2Answer(itemOf(v))
-				return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-			})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write(answer)
-		return
-	}
-	if len(parts) == 5 && parts[0] == "items" && workID(parts[1]) && parts[2] == "steps" &&
-		(parts[4] == "complete" || parts[4] == "cancel" || parts[4] == "reopen") && r.Method == http.MethodPost {
-		var body struct {
-			ExpectedVersion int64  `json:"expected_version"`
-			SessionID       string `json:"session_id"`
-			Reason          string `json:"reason"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, body.SessionID, raw)
-		if !ok {
-			return
-		}
-		itemOf := s.workV2ItemProjector(r.Context())
-		var answer []byte
-		_, err := s.workV2().ChangeStep(r.Context(), parts[1], parts[3], body.SessionID, app.AgentExpectedVersion(body.ExpectedVersion), parts[4], body.Reason,
-			func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				answer = workV2Answer(itemOf(v))
-				return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-			})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write(answer)
-		return
-	}
-	if len(parts) >= 2 && parts[0] == "session-todos" {
-		sessionID := parts[1]
-		if err := s.bindFirstSessionTodos(r.Context(), sessionID); err != nil {
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		if len(parts) == 2 && r.Method == http.MethodGet {
-			rows, truncated, err := s.workV2().DirectTodos(r.Context(), sessionID, false, true)
-			if err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			out := make([]directTodoV2Wire, 0, len(rows))
-			for _, td := range rows {
-				images, imageErr := s.workV2().DirectTodoImages(r.Context(), td.ID)
-				if imageErr != nil {
-					s.writeWorkV2Error(w, imageErr)
-					return
-				}
-				out = append(out, directTodoWire(td, images))
-			}
-			items, itemTruncated, err := s.workV2().List(r.Context(), "", sessionID, "open", "")
-			if err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			recent, recentTruncated, err := s.workV2().RecentlyCompleted(r.Context(), sessionID)
-			if err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			itemOf := func(v app.WorkV2View) workV2ItemWire { return s.workV2ItemOf(nil, v) }
-			if len(items)+len(recent) > 0 {
-				itemOf = s.workV2ItemProjector(r.Context())
-			}
-			assigned := make([]workV2ItemWire, 0, len(items))
-			for _, item := range items {
-				assigned = append(assigned, itemOf(item))
-			}
-			completed := make([]workV2ItemWire, 0, len(recent))
-			for _, item := range recent {
-				completed = append(completed, itemOf(item))
-			}
-			answer := map[string]any{"ok": true, "assigned_items": assigned, "recent_items": completed,
-				"direct_todos": out, "truncated": truncated || itemTruncated || recentTruncated}
-			s.addUnacknowledgedCompletions(r.Context(), answer, sessionID)
-			s.addTodoAutoTake(answer)
-			writeJSON(w, answer)
-			return
-		}
-		if len(parts) == 2 && r.Method == http.MethodPost {
-			s.agentAddSessionTodos(w, r, sessionID)
-			return
-		}
-		if len(parts) == 4 && parts[3] == "take" && r.Method == http.MethodPost {
-			s.agentTakeSessionTodo(w, r, sessionID, parts[2])
-			return
-		}
-		if len(parts) == 4 && parts[3] == "complete" && r.Method == http.MethodPost {
-			var body struct{}
-			raw, ok := readWorkV2Body(w, r, &body)
-			if !ok {
-				return
-			}
-			k, ok := s.beginWorkV2Write(w, r, sessionID, raw)
-			if !ok {
-				return
-			}
-			var answer []byte
-			_, err := s.workV2().CompleteDirectTodo(r.Context(), parts[2], sessionID, sessionID, false,
-				func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-					answer = directTodoAnswer(td, nil)
-					return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-				})
-			if err != nil {
-				_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			_, _ = w.Write(answer)
+	case "session-todos":
+		if len(parts) >= 2 {
+			s.agentSessionTodosRoute(w, r, parts)
 			return
 		}
 	}
 	writeNoSuchRoute(w, r)
+}
+
+func (s *Server) workV2AgentHumanInterventions(w http.ResponseWriter, r *http.Request, parts []string) {
+	switch {
+	case len(parts) == 1 && r.Method == http.MethodGet:
+		s.agentManageHumanInterventions(w, r, "")
+	case len(parts) == 1 && r.Method == http.MethodPost:
+		s.agentCreateHumanIntervention(w, r)
+	case len(parts) == 3 && workID(parts[1]) && parts[2] == "withdraw" && r.Method == http.MethodPost:
+		s.agentManageHumanInterventions(w, r, parts[1])
+	case len(parts) == 3 && workID(parts[1]) && parts[2] == "claim" && r.Method == http.MethodPost:
+		s.agentClaimSecretHandoff(w, r, parts[1])
+	default:
+		writeNoSuchRoute(w, r)
+	}
+}
+
+func (s *Server) workV2AgentItemRoute(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if len(parts) == 1 && r.Method == http.MethodPost {
+		s.agentCreateItem(w, r)
+		return true
+	}
+	if len(parts) < 3 || !workID(parts[1]) {
+		return false
+	}
+	id := parts[1]
+	if len(parts) == 3 {
+		switch {
+		case parts[2] == "gate-decision":
+			s.workV2GateDecision(w, r, id, false)
+			return true
+		case parts[2] == "edit" && r.Method == http.MethodPatch:
+			s.workV2Edit(w, r, id, false)
+			return true
+		case r.Method != http.MethodPost:
+			return false
+		}
+		switch parts[2] {
+		case "children":
+			s.agentCreateEpicChild(w, r, id)
+		case "assign":
+			s.agentAssignEpicChild(w, r, id)
+		case "claim":
+			s.agentClaimItem(w, r, id)
+		case "cancel":
+			s.agentCancelItem(w, r, id)
+		case "session-name":
+			s.agentNameItemSession(w, r, id)
+		case "acceptance-revision":
+			s.agentReviseAcceptance(w, r, id)
+		case "reopen":
+			s.agentReopenItem(w, r, id)
+		case "phase":
+			s.agentAdvancePhase(w, r, id)
+		case "finish":
+			s.agentFinishItem(w, r, id)
+		case "documents", "steps":
+			s.agentAddDocumentOrStep(w, r, id, parts[2])
+		default:
+			return false
+		}
+		return true
+	}
+	if len(parts) == 5 && r.Method == http.MethodPost {
+		if parts[2] == "documents" && parts[4] == "delete" {
+			s.agentDeleteDocument(w, r, id, parts[3])
+			return true
+		}
+		if parts[2] == "steps" && (parts[4] == "complete" || parts[4] == "cancel" || parts[4] == "reopen") {
+			s.agentChangeStep(w, r, id, parts[3], parts[4])
+			return true
+		}
+	}
+	return false
 }
 
 // unacknowledgedCompletionWire is one completion notice a root has not

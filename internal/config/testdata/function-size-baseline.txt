@@ -76,14 +76,9 @@ internal/transport/http/capacity_measures_projectassistant.go	Server.projectAssi
 internal/transport/http/cloud_onboarding.go	Server.cloudLoginRoute	108	30
 internal/transport/http/copilot_work.go	Server.beginVoiceWork	178	55
 internal/transport/http/copilot_work.go	Server.copilotWorkRoute	139	48
-internal/transport/http/project_assistants_http.go	projectAssistantHTTP.read	118	45
-internal/transport/http/project_assistants_http.go	projectAssistantHTTP.write	184	66
 internal/transport/http/project_assistants_roster.go	projectAssistantHTTP.rosterEvents	130	34
 internal/transport/http/projects.go	Server.projectsRoute	124	38
 internal/transport/http/sessions.go	Server.sessionsPayloadRead	132	37
 internal/transport/http/squad.go	Server.squadEntityWrite	101	26
 internal/transport/http/task_resources.go	Server.taskResourcesRoute	134	39
 internal/transport/http/terminals.go	Server.terminalRoute	101	33
-internal/transport/http/work_v2.go	Server.assignWorkV2Via	109	40
-internal/transport/http/work_v2_agent.go	Server.workV2Agent	303	75
-internal/transport/http/work_v2_session_todos.go	Server.workV2SessionTodos	220	56

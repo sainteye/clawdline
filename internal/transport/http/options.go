@@ -234,6 +234,18 @@ func WithRefusalMetricsStore(opener refusalmetrics.StoreOpener) Option {
 	return func(s *Server) { s.refusalMetricsStore = opener }
 }
 
+func WithRoutineWebhook(p RoutineWebhookPort) Option {
+	return func(s *Server) { s.projectAssistants.routineWebhook = p }
+}
+
+func WithBotExtensions(p BotExtensionsPort) Option {
+	return func(s *Server) { s.projectAssistants.extensionsPort = p }
+}
+
+func WithBotLoginProfiles(factory BotLoginProfilesFactory) Option {
+	return func(s *Server) { s.projectAssistants.loginProfilesFactory = factory }
+}
+
 // WithCapacityArea registers or overrides the measurement provider for one
 // capacity register area (e.g. from internal/daemon wiring).
 func WithCapacityArea(area string, fn func() map[string]func() capacity.Reading) Option {

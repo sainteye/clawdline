@@ -326,7 +326,7 @@ func paRunHTTPDurableSoak(t *testing.T, count int, duration time.Duration) {
 	if err := f.s.store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := New(config.Config{Dir: f.s.cfg.Dir, Host: "127.0.0.1", Port: 0})
+	reopened, err := New(config.Config{Dir: f.s.cfg.Dir, Host: "127.0.0.1", Port: 0}, testProjectAssistantOptions()...)
 	if err != nil {
 		t.Fatal(err)
 	}

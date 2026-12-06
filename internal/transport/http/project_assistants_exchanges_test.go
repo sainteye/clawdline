@@ -167,7 +167,7 @@ func TestServerRestartContinuesOriginalQueueAcrossTwoBoots(t *testing.T) {
 		if err := f.s.store.Close(); err != nil {
 			t.Fatal(err)
 		}
-		restarted, err := New(f.s.cfg)
+		restarted, err := New(f.s.cfg, testProjectAssistantOptions()...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -370,7 +370,7 @@ func TestServerRestartPreservesQueuedBotStatus(t *testing.T) {
 			if err := f.s.store.Close(); err != nil {
 				t.Fatal(err)
 			}
-			restarted, err := New(f.s.cfg)
+			restarted, err := New(f.s.cfg, testProjectAssistantOptions()...)
 			if err != nil {
 				t.Fatal(err)
 			}

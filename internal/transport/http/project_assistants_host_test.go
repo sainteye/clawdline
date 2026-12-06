@@ -64,7 +64,7 @@ func newPAServerFixture(t *testing.T, paired bool) *paServerFixture {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(config.Config{Dir: dir, Host: "127.0.0.1", Port: 0})
+	s, err := New(config.Config{Dir: dir, Host: "127.0.0.1", Port: 0}, testProjectAssistantOptions()...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestProjectAssistantServerFreshLocalLeadSurvivesCloudSignInAndRestart(t *te
 	if err := f.s.StopProjectAssistants(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(f.s.cfg)
+	restarted, err := New(f.s.cfg, testProjectAssistantOptions()...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestProjectAssistantServerOptOutQuiescesRestartedQueueWithoutActors(t *test
 		t.Fatal(err)
 	}
 	// Reopen a real Server over the same durable DB while no Engine exists.
-	other, err := New(config.Config{Dir: f.s.cfg.Dir, Host: "127.0.0.1", Port: 0})
+	other, err := New(config.Config{Dir: f.s.cfg.Dir, Host: "127.0.0.1", Port: 0}, testProjectAssistantOptions()...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,10 +39,7 @@ internal/transport/cloud/direct.go	1013
 internal/transport/cloud/link.go	2282
 internal/transport/cloud/pairing.go	1023
 internal/transport/cloud/peer.go	1062
-internal/transport/cloud/publish.go	1573
+internal/transport/cloud/publish.go	1570
 internal/transport/cloud/terminal.go	1944
 internal/transport/http/orchestrator.go	1364
-internal/transport/http/project_assistants_http.go	1096
 internal/transport/http/sessions.go	1369
-internal/transport/http/work_v2.go	1680
-internal/transport/http/work_v2_agent.go	1194
