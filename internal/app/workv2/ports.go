@@ -1,10 +1,9 @@
-// Package workv2 holds pure Work v2 and Proposal business policies, formatting,
-// and consumer-owned repository boundaries with zero internal/adapters imports.
+// Package workv2 holds pure Work v2 business policies, formatting, and
+// consumer-owned read boundaries with zero internal/adapters imports.
 package workv2
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -49,12 +48,6 @@ type ItemReader interface {
 	WorkV2Events(ctx context.Context, workID string, after int64, limit int) ([]work.EventV2, error)
 	WorkV2Proposals(ctx context.Context, state string, limit int) ([]work.ProposalV2, bool, error)
 	WorkV2AwaitedAssignments(ctx context.Context) ([]work.AssignmentV2, error)
-}
-
-// PlanReviewReceipt holds the raw JSON review payload extracted from a
-// completed plan_review task, decoupling formatting from adapter taskdir types.
-type PlanReviewReceipt struct {
-	RawReview json.RawMessage
 }
 
 func policyErr(status int, code, message string) error {

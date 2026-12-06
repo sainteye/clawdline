@@ -15,7 +15,7 @@ import (
 
 func sessionItemRun(t *testing.T, w *WorkSystemV2, conversation string) work.Run {
 	t.Helper()
-	runs := &Runs{Store: w.Store.(*store.Store), Now: w.Now}
+	runs := &Runs{Store: workV2Store(t, w), Now: w.Now}
 	run, err := runs.Issue(context.Background(), session.Session{ID: "terminal-a", ConversationID: conversation,
 		Assistant: session.AssistantClaude}, "local", "Please put this on the Board:\n- first\n- second")
 	if err != nil {
@@ -267,7 +267,7 @@ func TestOneMessageBacksAtMostFiveItemsAndOnlyForItsOwnSession(t *testing.T) {
 func TestAnExpiredRunIsRefusedAsARelay(t *testing.T) {
 	w := newWorkV2Test(t)
 	at := time.Date(2026, 9, 22, 12, 0, 0, 0, time.UTC)
-	runs := &Runs{Store: w.Store.(*store.Store), Now: func() time.Time { return at }}
+	runs := &Runs{Store: workV2Store(t, w), Now: func() time.Time { return at }}
 	run, err := runs.Issue(context.Background(), session.Session{ID: "terminal-a", ConversationID: "conv-a"}, "local", "make an item")
 	if err != nil {
 		t.Fatal(err)

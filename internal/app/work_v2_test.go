@@ -46,7 +46,7 @@ func TestDirectSessionLandingClosesAndRemainsInRecentHistory(t *testing.T) {
 	if owned.Item.ClosedAt.IsZero() || len(owned.EffectIDs) != 1 {
 		t.Fatalf("completion time/effect: %+v", owned)
 	}
-	effects, err := w.Store.Effects(context.Background(), "work.item.completed.push", v.Item.ID)
+	effects, err := workV2Store(t, w).Effects(context.Background(), "work.item.completed.push", v.Item.ID)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectPending {
 		t.Fatalf("completion push was not recorded with the item: %+v %v", effects, err)
 	}

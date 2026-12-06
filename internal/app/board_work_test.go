@@ -35,12 +35,8 @@ func newBoard(t *testing.T) (*WorkBoard, *store.Store, *boardClock) {
 	return w, st, clock
 }
 
-func putTask(t *testing.T, raw any, r orchestrator.Record) {
+func putTask(t *testing.T, st *store.Store, r orchestrator.Record) {
 	t.Helper()
-	st, ok := raw.(*store.Store)
-	if !ok {
-		t.Fatalf("putTask expects *store.Store, got %T", raw)
-	}
 	ctx := context.Background()
 	body, _ := json.Marshal(r)
 	row, err := st.BrokerTask(ctx, r.ID)

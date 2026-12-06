@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/workv2"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -120,10 +122,6 @@ func (f *fakeWorkV2Repository) RootLandings(_ context.Context, workID string) ([
 	return f.rootLandings[workID], nil
 }
 
-func (f *fakeWorkV2Repository) Effects(context.Context, string, string) ([]store.Effect, error) {
-	return nil, nil
-}
-
 func (f *fakeWorkV2Repository) DirectTodosV2(context.Context, string, bool, bool, int) ([]work.DirectTodoV2, bool, error) {
 	return nil, false, nil
 }
@@ -140,48 +138,13 @@ func (f *fakeWorkV2Repository) WorkGateCompactDetails(context.Context, []work.It
 	return f.gateCompacts, nil
 }
 
-func (f *fakeWorkV2Repository) WorkGateRound(context.Context, string) (contract.WorkGateRound, error) {
-	return contract.WorkGateRound{}, nil
-}
-
-func (f *fakeWorkV2Repository) WorkGateFeedbacks(context.Context, string) ([]store.WorkGateFeedback, error) {
-	return nil, nil
-}
-
-func (f *fakeWorkV2Repository) ObserveWorkGateFeedback(context.Context, string, time.Time) error {
-	return nil
-}
-
-func (f *fakeWorkV2Repository) OpenWorkGateEscalations(context.Context) ([]store.WorkGateEscalationRecord, error) {
-	return nil, nil
-}
-
-func (f *fakeWorkV2Repository) DueWorkGateAttempts(context.Context, time.Time, int) ([]store.WorkGateDue, error) {
-	return nil, nil
-}
-
-func (f *fakeWorkV2Repository) DueWorkGateFeedback(context.Context, int) ([]store.WorkGateFeedback, error) {
-	return nil, nil
-}
-
-func (f *fakeWorkV2Repository) SetWorkGateFeedbackState(context.Context, string, string, string, time.Time) error {
-	return nil
-}
-
-func (f *fakeWorkV2Repository) DueWorkGateCleanup(context.Context, int) ([]string, error) {
-	return nil, nil
-}
-
-func (f *fakeWorkV2Repository) CompleteWorkGateCleanup(context.Context, string, time.Time) error {
-	return nil
-}
-
-func (f *fakeWorkV2Repository) ExportWorkGateDetails(context.Context, string) (store.WorkGateExport, error) {
-	return store.WorkGateExport{}, nil
-}
-
-func (f *fakeWorkV2Repository) PurgeWorkGateDetails(context.Context, string, int64, string, time.Time) (int64, error) {
-	return 0, nil
+func workV2Store(t *testing.T, w *WorkSystemV2) *store.Store {
+	t.Helper()
+	st, ok := w.Store.(*store.Store)
+	if !ok {
+		t.Fatalf("expected *store.Store backing WorkSystemV2, got %T", w.Store)
+	}
+	return st
 }
 
 func TestWorkSystemV2WorksWithPureRepositoryFake(t *testing.T) {
@@ -258,5 +221,30 @@ func TestWorkSystemV2WorksWithPureRepositoryFake(t *testing.T) {
 	awaited, err := ws.AwaitedAssignments(context.Background())
 	if err != nil || len(awaited) != 1 || awaited[0].ID != "a1" {
 		t.Fatalf("unexpected awaited assignments: %+v err=%v", awaited, err)
+	}
+}
+
+func TestWorkV2MediaTypeConstantsMatchArtifacts(t *testing.T) {
+	if workv2.MediaTypePNG != artifacts.MediaTypePNG || workv2.MediaTypeJPEG != artifacts.MediaTypeJPEG {
+		t.Fatalf("workv2 media type constants drifted from artifacts: png=%q/%q jpeg=%q/%q",
+			workv2.MediaTypePNG, artifacts.MediaTypePNG, workv2.MediaTypeJPEG, artifacts.MediaTypeJPEG)
+	}
+}
+
+func TestMapWorkV2ErrorPreservesPolicyErrorRawMessage(t *testing.T) {
+	oldTitle := "Old Title"
+	clientTitle := "Client Title"
+	_, err := workv2.RebaseFields(
+		work.ItemV2{Title: "Server Title"},
+		workv2.RebaseBase{Title: &oldTitle},
+		workv2.RebasePatch{Title: &clientTitle},
+	)
+	mapped := mapWorkV2Error(err)
+	var we *WorkError
+	if !errors.As(mapped, &we) {
+		t.Fatalf("expected *WorkError, got %T (%v)", mapped, mapped)
+	}
+	if we.Status != http.StatusConflict || we.Code != "field_conflict" || !we.RawMessage || len(we.Fields) != 1 || we.Fields[0] != WorkV2FieldTitle {
+		t.Fatalf("unexpected mapped WorkError: %+v", we)
 	}
 }

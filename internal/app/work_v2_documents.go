@@ -212,7 +212,7 @@ func (w *WorkSystemV2) DeleteDocument(ctx context.Context, id, docID, session st
 
 // PlanReviewTitle is the title of the plan_review a review child adds by
 // itself; the verdict follows it when the receipt names one.
-const PlanReviewTitle = "Plan review"
+const PlanReviewTitle = workv2.PlanReviewTitle
 
 // AddPlanReviewFromTask records a finished plan_review child's review on the
 // item it was dispatched for, as the item's owner would with

@@ -54,7 +54,7 @@ func (p *Participation) OpenDecision(ctx context.Context, req DecisionRequest, f
 	}
 	now := p.now()
 	var d work.Decision
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		project, err := decisionSource(tx, req.WorkID, req.Session)
 		if err != nil {
 			return err
@@ -163,7 +163,7 @@ func (p *Participation) PushDecision(ctx context.Context, id string) work.PushSt
 	now := p.now()
 	var d work.Decision
 	outcome := work.PushState("")
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		prev, err := tx.Decision(id)
 		if err != nil {
 			return err
@@ -204,7 +204,7 @@ func (p *Participation) PushDecision(ctx context.Context, id string) work.PushSt
 	default:
 		outcome = work.PushSent
 	}
-	_ = p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	_ = p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		prev, err := tx.Decision(id)
 		if err != nil || prev.Push != work.PushPending {
 			return err
@@ -231,7 +231,7 @@ func (p *Participation) AnswerDecision(ctx context.Context, id, option, actor, p
 	now := p.now()
 	var out work.Decision
 	var closed *DecisionClosure
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		closed = nil
 		prev, err := tx.Decision(id)
 		if err != nil {
@@ -281,7 +281,7 @@ func (p *Participation) DismissDecision(ctx context.Context, id, actor, principa
 	now := p.now()
 	var out work.Decision
 	var closed *DecisionClosure
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		closed = nil
 		prev, err := tx.Decision(id)
 		if err != nil {
@@ -399,11 +399,11 @@ func (p *Participation) DecisionList(ctx context.Context, state work.DecisionSta
 		}
 		q.AfterCreated, q.AfterID = at, id
 	}
-	rows, err := p.Board.Store.Decisions(ctx, q)
+	rows, err := p.store().Decisions(ctx, q)
 	if err != nil {
 		return DecisionPage{}, participationRefusal(err)
 	}
-	counts, err := p.Board.Store.DecisionCounts(ctx)
+	counts, err := p.store().DecisionCounts(ctx)
 	if err != nil {
 		return DecisionPage{}, participationRefusal(err)
 	}
@@ -418,6 +418,6 @@ func (p *Participation) DecisionList(ctx context.Context, state work.DecisionSta
 
 // Decision reads one decision.
 func (p *Participation) Decision(ctx context.Context, id string) (work.Decision, error) {
-	d, err := p.Board.Store.DecisionRow(ctx, id)
+	d, err := p.store().DecisionRow(ctx, id)
 	return d, participationRefusal(err)
 }

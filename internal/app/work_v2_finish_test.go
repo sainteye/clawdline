@@ -36,7 +36,7 @@ func implementingWorkV2Test(t *testing.T, w *WorkSystemV2) WorkV2View {
 func landedTaskFor(t *testing.T, w *WorkSystemV2, id, workID string, also ...string) {
 	t.Helper()
 	at := w.now()
-	putTask(t, w.Store, orchestrator.Record{ID: id, Kind: "custom", Title: "the child", WorkID: workID,
+	putTask(t, workV2Store(t, w), orchestrator.Record{ID: id, Kind: "custom", Title: "the child", WorkID: workID,
 		AlsoWorkIDs: also, WorkFrom: work.WorkNamed, State: orchestrator.StateSuccess, CreatedAt: at, FinishedAt: at,
 		Root:    &orchestrator.RootRef{SessionID: "session-a", Assistant: "claude"},
 		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: strings.Repeat("d", 40), At: at}})

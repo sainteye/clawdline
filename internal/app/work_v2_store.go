@@ -11,7 +11,8 @@ import (
 )
 
 // WorkGateRepository is the consumer-owned persistence boundary for
-// WorkGateCoordinator. *store.Store satisfies it implicitly.
+// WorkGateCoordinator. Read/maintenance queries can be faked directly; writes
+// still use *store.WorkV2Tx to preserve the single-SQLite atomic transaction.
 type WorkGateRepository interface {
 	WriteWorkV2(ctx context.Context, fn func(*store.WorkV2Tx) error) error
 	WorkV2Item(ctx context.Context, id string) (work.ItemV2, error)
@@ -25,11 +26,12 @@ type WorkGateRepository interface {
 
 // WorkV2Repository is the consumer-owned persistence boundary for WorkSystemV2.
 // *store.Store satisfies it implicitly while preserving the single SQLite file
-// and shared atomic WriteWorkV2 transaction model.
+// and shared atomic WriteWorkV2 transaction model. Read paths can be driven by
+// in-memory fakes; transactional writes still take *store.WorkV2Tx.
 type WorkV2Repository interface {
 	workv2.ItemReader
-	WorkGateRepository
 
+	WriteWorkV2(ctx context.Context, fn func(*store.WorkV2Tx) error) error
 	WorkV2ItemsPage(ctx context.Context, project, owner, status, search string, afterUpdated int64, afterID string, limit int) ([]work.ItemV2, bool, error)
 	WorkV2Assignment(ctx context.Context, id string) (work.AssignmentV2, error)
 	WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]store.WorkV2CardProgress, error)
@@ -39,20 +41,14 @@ type WorkV2Repository interface {
 	CompletedWorkV2ForSession(ctx context.Context, session string, limit int) ([]work.ItemV2, bool, error)
 	IssueLinks(ctx context.Context, ids []string) (map[string]store.IssueLink, error)
 	RootLandings(ctx context.Context, workID string) ([]store.RootLanding, error)
-	Effects(ctx context.Context, kind, subject string) ([]store.Effect, error)
 
 	// Direct session to-dos
 	DirectTodosV2(ctx context.Context, session string, includeCompleted bool, markRead bool, limit int) ([]work.DirectTodoV2, bool, error)
 	DirectTodoV2Images(ctx context.Context, todoID string) ([]work.DirectTodoImageV2, error)
 
-	// Verification gate reads and maintenance
+	// Verification gate read projections
 	WorkGateDetail(ctx context.Context, item work.ItemV2) (contract.WorkGateDetailRead, error)
 	WorkGateCompactDetails(ctx context.Context, items []work.ItemV2) (map[string]contract.WorkGateCompactRead, error)
-	WorkGateRound(ctx context.Context, id string) (contract.WorkGateRound, error)
-	WorkGateFeedbacks(ctx context.Context, itemID string) ([]store.WorkGateFeedback, error)
-	ObserveWorkGateFeedback(ctx context.Context, sessionID string, at time.Time) error
-	ExportWorkGateDetails(ctx context.Context, itemID string) (store.WorkGateExport, error)
-	PurgeWorkGateDetails(ctx context.Context, itemID string, expectedVersion int64, expectedDigest string, at time.Time) (int64, error)
 }
 
 var (
@@ -60,8 +56,9 @@ var (
 	_ WorkV2Repository   = (*store.Store)(nil)
 )
 
-// NewWorkSystemV2WithRepository constructs WorkSystemV2 against any
-// consumer-owned WorkV2Repository implementation (including pure test fakes).
+// NewWorkSystemV2WithRepository constructs WorkSystemV2 against a consumer-owned
+// WorkV2Repository. Read paths can be tested with pure in-memory fakes;
+// transactional writes remain bound to *store.WorkV2Tx.
 func NewWorkSystemV2WithRepository(repo WorkV2Repository) *WorkSystemV2 {
 	return &WorkSystemV2{
 		Store: repo,

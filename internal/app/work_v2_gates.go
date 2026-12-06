@@ -61,8 +61,6 @@ func (w *WorkSystemV2) DecideWorkGate(ctx context.Context, itemID string,
 			request.SessionID == "" || request.SessionID != escalation.ParentOwner) {
 			return work.RefuseV2("verification_decision_forbidden", "Only the designated parent owner may decide this escalation.")
 		}
-		next := item
-		next.UpdatedAt = now
 		action := request.Action
 		if escalation.Kind == contract.WorkGateEscalationKindThirdFail && action == contract.WorkGateDecisionActionRetry {
 			return work.RefuseV2("verification_decision_invalid", "A third FAIL needs direction, acceptance revision, reassignment, override, or cancellation.")
@@ -73,7 +71,7 @@ func (w *WorkSystemV2) DecideWorkGate(ctx context.Context, itemID string,
 		if action == contract.WorkGateDecisionActionRetry {
 			return queueWorkGateRetryRound(tx, item, escalation, request, now)
 		}
-		next, err = applyWorkGateDecisionAction(tx, item, escalation, request, action, person, now)
+		next, err := applyWorkGateDecisionAction(tx, item, escalation, request, action, person, now)
 		if err != nil {
 			return err
 		}

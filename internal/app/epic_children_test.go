@@ -18,7 +18,7 @@ func implementingEpic(t *testing.T, w *WorkSystemV2, clock *epicClock) WorkV2Vie
 		t.Fatal(err)
 	}
 	review := reviewTask(fmt.Sprintf("7e000000-0000-4000-8000-%012x", clock.at.UnixNano()%1e12), epic.Item.ID, clock.at)
-	putTask(t, w.Store, review)
+	putTask(t, workV2Store(t, w), review)
 	if err := addDoc(w, &epic, work.DocumentPlanReview, review.ID); err != nil {
 		t.Fatal(err)
 	}

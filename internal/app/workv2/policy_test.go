@@ -1,7 +1,6 @@
 package workv2
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,19 +14,31 @@ import (
 func strPtr(s string) *string { return &s }
 func boolPtr(b bool) *bool    { return &b }
 
+func assertPolicyError(t *testing.T, err error, wantStatus int, wantCode string) *PolicyError {
+	t.Helper()
+	var pe *PolicyError
+	if !errors.As(err, &pe) {
+		t.Fatalf("expected *PolicyError(%d %s), got %v", wantStatus, wantCode, err)
+	}
+	if pe.Status != wantStatus || pe.Code != wantCode {
+		t.Fatalf("got PolicyError(%d %s), want (%d %s)", pe.Status, pe.Code, wantStatus, wantCode)
+	}
+	return pe
+}
+
 func TestValidateTextAndAcceptance(t *testing.T) {
-	if err := ValidateText("ok", "body"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err := ValidateText(strings.Repeat("a", TitleLimit), strings.Repeat("b", DescriptionLimit)); err != nil {
+		t.Fatalf("exact bounds should pass, got %v", err)
 	}
-	if err := ValidateText(strings.Repeat("a", TitleLimit+1), ""); err == nil {
-		t.Fatal("expected title limit error")
+	assertPolicyError(t, ValidateText(strings.Repeat("a", TitleLimit+1), ""), http.StatusBadRequest, "invalid_title")
+	assertPolicyError(t, ValidateText("ok", strings.Repeat("a", DescriptionLimit+1)), http.StatusRequestEntityTooLarge, "description_too_large")
+
+	if err := ValidateAcceptance(strings.Repeat("c", DescriptionLimit)); err != nil {
+		t.Fatalf("exact 64 KiB acceptance should pass, got %v", err)
 	}
-	if err := ValidateText("ok", strings.Repeat("a", DescriptionLimit+1)); err == nil {
-		t.Fatal("expected description limit error")
-	}
-	if err := ValidateAcceptance(string([]byte{0xff, 0xfe})); err == nil {
-		t.Fatal("expected invalid UTF-8 acceptance error")
-	}
+	assertPolicyError(t, ValidateAcceptance(strings.Repeat("c", DescriptionLimit+1)), http.StatusRequestEntityTooLarge, "acceptance_too_large")
+	assertPolicyError(t, ValidateAcceptance(string([]byte{0xff, 0xfe})), http.StatusBadRequest, "invalid_acceptance")
+
 	if !AllowedReferenceMediaType(MediaTypePNG) || !AllowedReferenceMediaType(MediaTypeJPEG) || AllowedReferenceMediaType("image/gif") {
 		t.Fatal("unexpected media type check result")
 	}
@@ -87,50 +98,14 @@ func TestRebaseFields(t *testing.T) {
 		t.Fatalf("unexpected merged patch: %+v", merged)
 	}
 
-	// Editing a field that also changed remotely reports field_conflict unless OverwriteConflicts is set.
+	// Editing a field that also changed remotely reports field_conflict with RawMessage=true unless OverwriteConflicts is set.
 	_, err = RebaseFields(prev, RebaseBase{Title: strPtr("Old Title")}, RebasePatch{Title: strPtr("Client Title")})
-	var pe *PolicyError
-	if !errors.As(err, &pe) || pe.Status != http.StatusConflict || pe.Code != "field_conflict" || len(pe.Fields) != 1 || pe.Fields[0] != FieldTitle {
-		t.Fatalf("expected field_conflict on title, got %v", err)
+	pe := assertPolicyError(t, err, http.StatusConflict, "field_conflict")
+	if !pe.RawMessage || len(pe.Fields) != 1 || pe.Fields[0] != FieldTitle {
+		t.Fatalf("expected RawMessage=true and Fields=[title], got %+v", pe)
 	}
 	forced, err := RebaseFields(prev, RebaseBase{Title: strPtr("Old Title")}, RebasePatch{Title: strPtr("Client Title"), OverwriteConflicts: true})
 	if err != nil || forced.Title == nil || *forced.Title != "Client Title" {
 		t.Fatalf("expected forced overwrite to succeed, got %+v err=%v", forced, err)
-	}
-}
-
-type fakeItemReader struct {
-	item work.ItemV2
-}
-
-func (f fakeItemReader) WorkV2Item(context.Context, string) (work.ItemV2, error) { return f.item, nil }
-func (f fakeItemReader) WorkV2Items(context.Context, string, string, string, string, int) ([]work.ItemV2, bool, error) {
-	return []work.ItemV2{f.item}, false, nil
-}
-func (f fakeItemReader) WorkV2Assignments(context.Context, string) ([]work.AssignmentV2, error) {
-	return nil, nil
-}
-func (f fakeItemReader) WorkV2Documents(context.Context, string) ([]work.DocumentV2, error) {
-	return nil, nil
-}
-func (f fakeItemReader) WorkV2Images(context.Context, string) ([]work.ImageV2, error) {
-	return nil, nil
-}
-func (f fakeItemReader) WorkV2Steps(context.Context, string) ([]work.StepV2, error) { return nil, nil }
-func (f fakeItemReader) WorkV2Events(context.Context, string, int64, int) ([]work.EventV2, error) {
-	return nil, nil
-}
-func (f fakeItemReader) WorkV2Proposals(context.Context, string, int) ([]work.ProposalV2, bool, error) {
-	return nil, false, nil
-}
-func (f fakeItemReader) WorkV2AwaitedAssignments(context.Context) ([]work.AssignmentV2, error) {
-	return nil, nil
-}
-
-func TestItemReaderInterfaceIsPureAndMockable(t *testing.T) {
-	var reader ItemReader = fakeItemReader{item: work.ItemV2{ID: "item-1", Title: "Demo"}}
-	got, err := reader.WorkV2Item(context.Background(), "item-1")
-	if err != nil || got.Title != "Demo" {
-		t.Fatalf("unexpected reader result: %+v err=%v", got, err)
 	}
 }

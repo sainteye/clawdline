@@ -38,6 +38,7 @@ import (
 //     stand when its wait is over, and writes the daily and weekly digest.
 type Participation struct {
 	Board     *WorkBoard
+	Store     ProposalRepository
 	Proposals work.ProposalPolicy
 	Decisions work.DecisionPolicy
 	Digests   work.DigestPolicy
@@ -107,13 +108,11 @@ func (p *Participation) tellClosed(ctx context.Context, c *DecisionClosure) {
 // NewParticipation is the participation points on a board, with the default
 // clocks.
 func NewParticipation(b *WorkBoard) *Participation {
-	loc := b.Policy.Location
-	p := &Participation{Board: b, Proposals: work.DefaultProposalPolicy(), Decisions: work.DefaultDecisionPolicy(),
-		Digests: work.DefaultDigestPolicy(), Heard: NewHeard(30 * time.Minute)}
-	if loc != nil {
-		p.Proposals.Location, p.Digests.Location = loc, loc
+	var repo ProposalRepository
+	if b != nil {
+		repo = b.Store
 	}
-	return p
+	return NewParticipationWithRepository(b, repo)
 }
 
 // Bounds of what a session sends, and of what one digest lists.
@@ -494,7 +493,7 @@ func (p *Participation) Propose(ctx context.Context, req ProposalRequest, file P
 	// other work the root chose to propose. It is written after the proposal,
 	// and only if the proposal was recorded (bindAfter).
 	var bind *lineBinding
-	err = p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err = p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		bind = nil
 		sub, err := collectProposalSubjectFacts(tx, req, leftover, needsUser, effects, now)
 		if err != nil {
@@ -657,7 +656,7 @@ func (p *Participation) bindAfter(ctx context.Context, b *lineBinding) {
 func (p *Participation) ReportAsked(ctx context.Context, id, session string) (ProposalView, error) {
 	now := p.now()
 	var out ProposalView
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		prev, err := tx.Proposal(id)
 		if err != nil {
 			return err
@@ -701,7 +700,7 @@ func (p *Participation) Answer(ctx context.Context, id string, answer work.Answe
 	now := p.now()
 	var out ProposalView
 	var bind *lineBinding
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		bind = nil
 		prev, err := tx.Proposal(id)
 		if err != nil {
@@ -799,7 +798,7 @@ func (p *Participation) ResolveProposal(ctx context.Context, id, resolution, evi
 	file ProposalFiler) (ProposalView, error) {
 	now := p.now()
 	var out ProposalView
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		prev, err := tx.Proposal(id)
 		if err != nil {
 			return err
@@ -874,11 +873,11 @@ func (p *Participation) ProposalList(ctx context.Context, state work.ProposalSta
 		}
 		q.AfterCreated, q.AfterID = at, id
 	}
-	rows, err := p.Board.Store.Proposals(ctx, q)
+	rows, err := p.store().Proposals(ctx, q)
 	if err != nil {
 		return ProposalPage{}, participationRefusal(err)
 	}
-	tally, err := p.Board.Store.ProposalTally(ctx)
+	tally, err := p.store().ProposalTally(ctx)
 	if err != nil {
 		return ProposalPage{}, participationRefusal(err)
 	}
@@ -896,7 +895,7 @@ func (p *Participation) ProposalList(ctx context.Context, state work.ProposalSta
 
 // Proposal reads one proposal.
 func (p *Participation) Proposal(ctx context.Context, id string) (work.Proposal, error) {
-	prop, err := p.Board.Store.ProposalRow(ctx, id)
+	prop, err := p.store().ProposalRow(ctx, id)
 	if err != nil {
 		return prop, participationRefusal(err)
 	}
@@ -912,7 +911,7 @@ func (p *Participation) Proposal(ctx context.Context, id string) (work.Proposal,
 // screen repeat the proposal-time answer after the subject changed.
 func (p *Participation) subjectStatuses(ctx context.Context, rows []work.Proposal) error {
 	for i := range rows {
-		todos, err := p.Board.Store.TodosOfWork(ctx, rows[i].WorkID)
+		todos, err := p.store().TodosOfWork(ctx, rows[i].WorkID)
 		if err != nil {
 			return err
 		}

@@ -22,10 +22,10 @@ func (p *Participation) Sweep(ctx context.Context) error {
 	now := p.now()
 	var errs []error
 	errs = append(errs, p.WithdrawProposals(ctx))
-	due, err := p.Board.Store.DueProposals(ctx, now)
+	due, err := p.store().DueProposals(ctx, now)
 	errs = append(errs, err)
 	for _, id := range due {
-		errs = append(errs, p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+		errs = append(errs, p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 			prev, err := tx.Proposal(id)
 			if err != nil {
 				return err
@@ -37,11 +37,11 @@ func (p *Participation) Sweep(ctx context.Context) error {
 			return tx.PutProposal(next, &prev, 0)
 		}))
 	}
-	owed, err := p.Board.Store.DueDecisions(ctx, now)
+	owed, err := p.store().DueDecisions(ctx, now)
 	errs = append(errs, err)
 	for _, id := range owed {
 		var closed *DecisionClosure
-		err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+		err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 			closed = nil
 			prev, err := tx.Decision(id)
 			if err != nil {
@@ -63,10 +63,10 @@ func (p *Participation) Sweep(ctx context.Context) error {
 		}
 		errs = append(errs, err)
 	}
-	stale, err := p.Board.Store.StalePushes(ctx, now.Add(-stalePush))
+	stale, err := p.store().StalePushes(ctx, now.Add(-stalePush))
 	errs = append(errs, err)
 	for _, id := range stale {
-		errs = append(errs, p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+		errs = append(errs, p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 			prev, err := tx.Decision(id)
 			if err != nil || prev.Push != work.PushPending {
 				return err
@@ -100,13 +100,13 @@ func (p *Participation) Sweep(ctx context.Context) error {
 // seven days to be recorded as one a person ignored. Each row is decided
 // again inside its own write, from the rows it was made from.
 func (p *Participation) WithdrawProposals(ctx context.Context) error {
-	ids, err := p.Board.Store.PendingProposals(ctx, withdrawLimit)
+	ids, err := p.store().PendingProposals(ctx, withdrawLimit)
 	if err != nil {
 		return err
 	}
 	now := p.now()
 	for _, id := range ids {
-		err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+		err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 			prev, err := tx.Proposal(id)
 			if err != nil {
 				return err
@@ -144,7 +144,7 @@ func (p *Participation) WithdrawProposals(ctx context.Context) error {
 // line with no signal, or one already proposed, is left alone and nothing is
 // written.
 func (p *Participation) RuleProposals(ctx context.Context) (int, error) {
-	lines, err := p.Board.Store.UnproposedLines(ctx, ruleLineLimit)
+	lines, err := p.store().UnproposedLines(ctx, ruleLineLimit)
 	if err != nil {
 		return 0, err
 	}
@@ -155,7 +155,7 @@ func (p *Participation) RuleProposals(ctx context.Context) (int, error) {
 	for i, l := range lines {
 		ids[i] = l.WorkID
 	}
-	bound, err := p.Board.Store.WorkTasks(ctx, ids)
+	bound, err := p.store().WorkTasks(ctx, ids)
 	if err != nil {
 		return 0, err
 	}
@@ -177,7 +177,7 @@ func (p *Participation) RuleProposals(ctx context.Context) (int, error) {
 		if !work.RuleDue(first, p.Proposals, now) {
 			continue
 		}
-		todos, err := p.Board.Store.TodosOfWork(ctx, l.WorkID)
+		todos, err := p.store().TodosOfWork(ctx, l.WorkID)
 		if err != nil {
 			return made, err
 		}
@@ -271,7 +271,7 @@ var errDigestWritten = errors.New("the digest is already written")
 func (p *Participation) WriteDigest(ctx context.Context, kind work.DigestKind) (bool, error) {
 	now := p.now()
 	key, from, to := work.DigestWindow(kind, now, p.Digests)
-	if has, err := p.Board.Store.HasDigest(ctx, key); err != nil || has {
+	if has, err := p.store().HasDigest(ctx, key); err != nil || has {
 		return false, err
 	}
 	body := DigestBody{Kind: string(kind), Key: key, From: from.Unix(), To: to.Unix(),
@@ -283,7 +283,7 @@ func (p *Participation) WriteDigest(ctx context.Context, kind work.DigestKind) (
 		if err := p.daily(ctx, &body, from, to); err != nil {
 			return false, err
 		}
-		items, _, err := p.Board.Store.WorkBoard(ctx, "", now, workScanLimit)
+		items, _, err := p.store().WorkBoard(ctx, "", now, workScanLimit)
 		if err != nil {
 			return false, err
 		}
@@ -297,7 +297,7 @@ func (p *Participation) WriteDigest(ctx context.Context, kind work.DigestKind) (
 		return false, err
 	}
 	wrote := false
-	err := p.Board.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := p.store().WriteWork(ctx, func(tx *store.WorkTx) error {
 		for _, id := range candidates {
 			it, err := tx.Item(id)
 			if err != nil {
@@ -461,7 +461,7 @@ func (p *Participation) DigestList(ctx context.Context, kind work.DigestKind, cu
 		}
 		before = n
 	}
-	rows, err := p.Board.Store.Digests(ctx, kind, before, WorkPageSize+1)
+	rows, err := p.store().Digests(ctx, kind, before, WorkPageSize+1)
 	if err != nil {
 		return DigestPage{}, participationRefusal(err)
 	}
@@ -491,7 +491,7 @@ type ProposalCounts struct {
 
 // Counts reads the proposal counts.
 func (p *Participation) Counts(ctx context.Context) (ProposalCounts, error) {
-	t, err := p.Board.Store.ProposalTally(ctx)
+	t, err := p.store().ProposalTally(ctx)
 	if err != nil {
 		return ProposalCounts{}, err
 	}
