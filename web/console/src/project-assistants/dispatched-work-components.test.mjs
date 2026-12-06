@@ -6,10 +6,10 @@ import { build } from "esbuild"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-const {outputFiles}=await build({stdin:{contents:'export {BotRow} from "./BotRow";export {DispatchedWorkStrip,dispatchedOpenable,openDispatchedSession} from "./DispatchedWorkStrip";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const {outputFiles}=await build({stdin:{contents:'export {BotRow} from "./BotRow";export {DispatchedWorkStrip,dispatchedOpenable,openDispatchedSession} from "./DispatchedWorkStrip";export {WorkEventRow,WorkTaskRow} from "./WorkEventRow";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
 const compiled={exports:{}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {BotRow,DispatchedWorkStrip,dispatchedOpenable,openDispatchedSession,words}=compiled.exports
+const {BotRow,DispatchedWorkStrip,dispatchedOpenable,openDispatchedSession,WorkEventRow,WorkTaskRow,words}=compiled.exports
 const w=words("zh-Hant"),render=(c,p)=>renderToStaticMarkup(React.createElement(c,p))
 const live={fresh:true,state:"online",readable:true,writable:true,access:"interactive"}
 const item=extra=>({bot:{key:{machine_id:"m",bot_id:"atlas"},name:"Atlas",project:{kind:"repository",machine_id:"m",project_id:"p"},appearance:{shape:"blob",color:"#5b8def"},agent:"claude"},status:"idle",activity:"",latest_message:"Last reply",activity_at:"2026-11-23T09:00:00Z",pending_permissions:0,unread_count:0,source:live,...extra})
@@ -104,4 +104,21 @@ test("a dispatched row with nothing to open says so instead of being a dead butt
   const zh=words("zh-TW")
   assert.equal(zh.dispatchedNoSession,"還沒有可開啟的 Session")
   assert.equal(words("en").dispatchedNoSession,"no Session to open yet")
+})
+
+test("work rows in chat show a calm static dot while running instead of the spinning loader icon", () => {
+  const runningTask=render(WorkTaskRow,{work:{id:"t1",task_id:"t1",state:"executing",title:"告警轉送"},w})
+  assert.match(runningTask,/class="pa-work-event pa-work-task-row"[^>]*data-tone="running"[^>]*data-state="executing"/)
+  assert.match(runningTask,/class="pa-work-icon"[^>]*><circle cx="8" cy="8" r="3"><\/circle><\/svg>/)
+  assert.doesNotMatch(runningTask,/class="pa-work-icon"[^>]*data-tone="running"/)
+
+  const doneTask=render(WorkTaskRow,{work:{id:"t2",task_id:"t2",state:"completed",title:"告警轉送"},w})
+  assert.match(doneTask,/class="pa-work-icon"[^>]*data-tone="done"/)
+
+  const runningEvent=render(WorkEventRow,{
+    view:{taskID:"t1",panel:"t1",kind:"report",title:"告警轉送",round:1,tone:"running",label:"執行中",summary:"",commit:"",files:[],keep:""},
+    at:"2026-12-06T00:00:00Z",timeFormat:new Intl.DateTimeFormat("zh-Hant"),w,
+  })
+  assert.match(runningEvent,/class="pa-work-icon"[^>]*><circle cx="8" cy="8" r="3"><\/circle><\/svg>/)
+  assert.doesNotMatch(runningEvent,/class="pa-work-icon"[^>]*data-tone="running"/)
 })

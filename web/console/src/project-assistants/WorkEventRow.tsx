@@ -2,12 +2,22 @@ import type * as W from "@clawdline/contract"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
 import { useNow } from "../reads/hooks.js"
 import { WorkIcon } from "./WorkIcon"
-import { hashParts, workLinkTone, type WorkEventView } from "./work-event"
+import { hashParts, workLinkTone, type WorkEventView, type WorkTone } from "./work-event"
 import { workFollowUpLabel } from "./dispatched-work"
 import { sessionReportLine } from "./session-report"
 import { elapsed } from "./working"
 import type { Words } from "./words"
 import "./work-event.css"
+
+/** Running rows in the chat stay calm: a static dot marks active work without a spinning loader. */
+function RowWorkIcon({ tone }: { tone: WorkTone }) {
+  if (tone === "running") {
+    return <svg className="pa-work-icon" viewBox="0 0 16 16" width={15} height={15} fill="currentColor" aria-hidden="true" focusable="false">
+      <circle cx="8" cy="8" r="3"/>
+    </svg>
+  }
+  return <WorkIcon tone={tone}/>
+}
 
 /** A sentence with long commit ids drawn as their first eight characters. */
 export function HashText({ text }: { text: string }) {
@@ -34,7 +44,7 @@ export function WorkEventRow({ view, at, timeFormat, onOpen, w }: {
   const summary = sessionReportLine(view.summary)
   const body = <>
     <span className="pa-work-event-head">
-      <WorkIcon tone={view.tone}/>
+      <RowWorkIcon tone={view.tone}/>
       <strong>{view.title}</strong>
       {view.label && <span className="pa-work-event-label">{view.label}</span>}
       {Number.isFinite(time) && <time dateTime={at}>{timeFormat.format(time)}</time>}
@@ -66,7 +76,7 @@ export function WorkTaskRow({ work, review, onOpen, w }: {
   const time = running ? elapsed(work.started_at, now) : ""
   const body = <>
     <span className="pa-work-event-head">
-      <WorkIcon tone={tone}/>
+      <RowWorkIcon tone={tone}/>
       <strong>{work.title || w.sessionTask}</strong>
       <span className="pa-work-event-label">{workTaskLabel(work, w, now)}</span>
       {time && <time className="pa-work-elapsed">{time}</time>}
