@@ -12,7 +12,7 @@ globalThis.document??={getElementById:()=>null,querySelector:()=>null,querySelec
 // The composer shares the browser recorder; rendering does not open it.
 globalThis.location??=new URL("http://synthetic.invalid/")
 globalThis.window??={document:globalThis.document,location:globalThis.location,navigator:globalThis.navigator,matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),addEventListener(){},removeEventListener(){}}
-const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
+const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,withPermissionRecovery} from "./Chat";export {Trace,internalTrace,visibleTrace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton,DocumentSkeleton,DocumentSkeletonView} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {Composer} from "./Composer";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {default as BotTower} from "./tower/BotTower";export {TowerErrorPanel} from "./tower/TowerErrorPanel";export {towerBots,errorList} from "./tower/tower-state";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},define:{"import.meta.url":JSON.stringify(import.meta.url)}})
 const compiled={exports:{}}
 // The browser bridge owns singleton clocks. Keep their lifetime inside this SSR fixture.
 const importedTimers=[],nativeTimers={setTimeout:globalThis.setTimeout,setInterval:globalThis.setInterval}
@@ -20,7 +20,7 @@ for(const kind of Object.keys(nativeTimers))globalThis[kind]=(...args)=>{const t
 try{new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)}
 finally{Object.assign(globalThis,nativeTimers)}
 after(()=>{for(const timer of importedTimers)clearTimeout(timer)})
-const {BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,ContextUsage,Composer,assistantBadge}=compiled.exports
+const {BotTower,TowerErrorPanel,towerBots,errorList,BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,withPermissionRecovery,Trace,internalTrace,visibleTrace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,DocumentSkeleton,DocumentSkeletonView,ContextUsage,Composer,assistantBadge}=compiled.exports
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props))
 const timeline=messages=>messages.map(message=>({id:message.id,kind:"message",anchor_message_seq:message.seq,observed_event_seq:0,message}))
 test("fixed global entry is bilingual and has no microphone or model side effect",()=>{
@@ -314,6 +314,20 @@ test("conversation placeholders say what is loading and show no readable message
     assert.ok(html.includes(w.chatLoading));assert.notEqual(w.chatLoading,w.loading)
     assert.match(html,/role="status"/);assert.match(html,/aria-hidden="true"/);assert.doesNotMatch(html,/<(button|input|textarea|a|p)\b/)
     assert.equal((html.match(/pa-skeleton-bubble/g)||[]).length,4);assert.equal((html.match(/pa-skeleton-mine/g)||[]).length,2)
+  }
+})
+test("an opening document draws nothing inside its first 150ms",()=>{
+  assert.equal(render(DocumentSkeleton,{label:"Opening",progress:0}),"")
+})
+test("an opening document shows a page of bars with only its status and cancel readable",()=>{
+  for(const language of ["en","zh-Hant"]){
+    const w=words(language)
+    const waiting=render(DocumentSkeletonView,{label:w.openingOutput,progress:42,cancel:"Cancel",onCancel:()=>{}})
+    assert.match(waiting,/role="status"/);assert.ok(waiting.includes(w.openingOutput));assert.match(waiting,/42%/)
+    assert.match(waiting,/<div class="pa-document-sheet" aria-hidden="true">/);assert.match(waiting,/scaleX\(0\.42\)/)
+    assert.equal((waiting.match(/<button\b/g)||[]).length,1)
+    const pdf=render(DocumentSkeletonView,{label:w.openingPDF,progress:0})
+    assert.doesNotMatch(pdf,/<button\b|%<\/span>/)
   }
 })
 test("memory offers Dreams only when the source keeps a dream history",()=>{

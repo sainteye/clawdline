@@ -75,3 +75,43 @@
 .project-assistants .pa-reply-artifacts > button > :is(svg,span[aria-hidden]) { color:var(--pa-dim,#aaa); }
 .project-assistants .pa-reply-artifacts > button:hover:enabled { border-color:var(--pa-dim,#aaa); }
 .project-assistants .pa-reply-artifacts > button:disabled { opacity:.6; cursor:default; }
+/* An opening document: a sheet of bars where the page will land, with the readable status above it. */
+.pa-artifact-load:has(> .pa-document-skeleton) { flex:1; display:flex; margin:0; padding:0; text-align:start; }
+.pa-skeleton.pa-document-skeleton {
+  --line:#3a3a3f; --card-hi:#2a2a2e;
+  flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:14px;
+  padding:18px 16px 96px; box-sizing:border-box; overflow:hidden;
+  animation:pa-document-arrive 220ms ease-out both;
+}
+@keyframes pa-document-arrive { from { opacity:0; transform:translateY(6px); } }
+.pa-document-status {
+  order:-1; display:flex; align-items:center; gap:12px; min-height:28px; font-size:13px; color:var(--pa-dim,#aaa);
+}
+.pa-document-percent { font-variant-numeric:tabular-nums; color:var(--pa-ink,#eee); }
+.pa-document-status button {
+  padding:4px 11px; border:1px solid var(--pa-line,#303033); border-radius:999px; background:none; color:inherit; font-size:12px;
+}
+.pa-document-status button:hover { color:var(--pa-ink,#eee); border-color:var(--pa-dim,#666); }
+.pa-document-sheet {
+  position:relative; width:min(820px,100%); flex:1; min-height:0; display:flex; flex-direction:column; gap:13px;
+  padding:44px clamp(20px,6vw,64px); box-sizing:border-box; overflow:hidden;
+  background:#141415; border:1px solid var(--pa-line,#303033); border-radius:16px;
+}
+.pa-document-progress {
+  position:absolute; inset:0 0 auto 0; height:2px; transform-origin:left; background:var(--pa-ink,#eee); opacity:.55;
+  transition:transform 240ms ease-out;
+}
+.pa-document-sheet > .page-skeleton-line { flex:none; }
+.pa-document-sheet .pa-document-title { width:58%; height:24px; border-radius:8px; }
+.pa-document-sheet .pa-document-subtitle { width:28%; height:10px; margin-bottom:18px; }
+.pa-document-sheet .pa-document-media { height:clamp(120px,24vh,220px); border-radius:12px; }
+.pa-document-gap { flex:none; height:8px; }
+.pa-output-overlay > .pa-document-skeleton { padding:4px 0 8px; }
+@media (max-width:600px) {
+  .pa-document-skeleton { padding:12px 10px 92px; }
+  .pa-document-sheet { padding:28px 20px; gap:11px; border-radius:14px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .pa-document-skeleton { animation:none; }
+  .pa-document-progress { transition:none; }
+}

@@ -29,3 +29,35 @@ export function ChatSkeleton({ label }: { label: string }) {
     </div>)}</div>
   </div>
 }
+
+/** A page sheet: a heading, paragraphs and one picture block. Widths are fixed so the shape never jumps. */
+const documentShape: readonly (number | "media" | "gap")[] = [
+  92, 100, 96, 61, "gap", "media", "gap", 100, 94, 98, 72, "gap", 88, 100, 54,
+]
+
+/**
+ * What an opening document looks like before its bytes arrive. Only the
+ * status line is readable: what is opening, how far, and how to stop it.
+ */
+export function DocumentSkeleton(props: DocumentSkeletonProps) {
+  return useShowAfter(true) ? <DocumentSkeletonView {...props} /> : null
+}
+
+type DocumentSkeletonProps = { label: string; progress: number; cancel?: string; onCancel?: () => void }
+
+export function DocumentSkeletonView({ label, progress, cancel, onCancel }: DocumentSkeletonProps) {
+  return <div className="pa-skeleton pa-document-skeleton" data-loading-id="bots-document">
+    <div className="pa-document-sheet" aria-hidden="true">
+      <i className="pa-document-progress" style={{ transform: `scaleX(${Math.min(progress, 100) / 100})` }} />
+      <i className="page-skeleton-line pa-document-title" />
+      <i className="page-skeleton-line pa-document-subtitle" />
+      {documentShape.map((part, index) => part === "gap" ? <span className="pa-document-gap" key={index} />
+        : part === "media" ? <i className="page-skeleton-line pa-document-media" key={index} />
+        : <i className="page-skeleton-line" key={index} style={{ width: `${part}%` }} />)}
+    </div>
+    <div className="pa-document-status">
+      <span role="status">{label}{progress > 0 && <span className="pa-document-percent"> {progress}%</span>}</span>
+      {onCancel && cancel && <button type="button" onClick={onCancel}>{cancel}</button>}
+    </div>
+  </div>
+}

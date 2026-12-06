@@ -12,6 +12,7 @@ import {bindArtifactAssetHydration,subscribeArtifactLinks} from "./outputs"
 import type {CachedArtifactAsset} from "./output-cache"
 import {loadViewerContent,resolveFullArtifact,type ViewerValue} from "./output-viewer-load"
 import {openArtifactTab} from "./artifact-export"
+import {DocumentSkeleton} from "./PaLoading"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
 
@@ -82,7 +83,8 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
     const full=await resolveFullArtifact(value,hydratedAssets.current,source,latest.current.message,signal)
     return full&&source.current?.()!==false?openArtifactTab(value.name,full.html,print,tabURLs.current):false
   }
-  const loading=!value&&!error&&!cancelled&&<><p role="status">{pdf?w.openingPDF:w.openingOutput}{progress>0&&` ${progress}%`}</p>{!pdf&&<button type="button" onClick={()=>{active.current?.abort();setCancelled(true)}}>{tr("libraryCancel")}</button>}</>
+  const loading=!value&&!error&&!cancelled&&<DocumentSkeleton label={pdf?w.openingPDF:w.openingOutput} progress={progress}
+    cancel={pdf?undefined:tr("libraryCancel")} onCancel={pdf?undefined:()=>{active.current?.abort();setCancelled(true)}}/>
   const unavailable=cancelled?<p role="status">{tr("libraryCancelled")} <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:
     error?<p role="alert">{w.outputFailed} ({error}) <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:null
   if(artifact)return <ArtifactWorkspace name={value?.name??name} message={message} html={value?.html} links={value?.links??[]}
