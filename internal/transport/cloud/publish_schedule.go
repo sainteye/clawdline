@@ -367,6 +367,11 @@ func (p *Publisher) tick(ctx context.Context) {
 		p.unwatched = true
 		p.probedAt = now
 		p.logf("cloud: no viewer is connected; Session rows wait until one is, and the descriptor keeps its heartbeat")
+		if afterLog := p.now(); afterLog.Sub(p.probedAt) >= UnwatchedProbe {
+			p.probedAt = afterLog
+			_, _, _ = p.pass(ctx)
+			return
+		}
 		p.unsent = 0
 		p.refreshTasks(ctx, nil)
 		p.publishDescriptor(ctx)

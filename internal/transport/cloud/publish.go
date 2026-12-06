@@ -375,10 +375,7 @@ const descriptorKey = "orch"
 // commands), so a session list that arrived before the descriptor would be a
 // list nobody could open.
 func (p *Publisher) Run(ctx context.Context) error {
-	every := p.Every
-	if every <= 0 {
-		every = SnapshotInterval
-	}
+	every := p.interval()
 	p.resetChangeHistory()
 	p.inventoried = map[string]inventoriedRow{}
 	p.held = map[string]heldRow{}

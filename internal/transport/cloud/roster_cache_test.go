@@ -87,3 +87,71 @@ func TestRosterCacheSingleflightAndTTL(t *testing.T) {
 		t.Fatalf("expected recovery log and 3 total calls, got logs=%d calls=%d", logs, calls.Load())
 	}
 }
+
+func TestRosterCacheWaitTimeoutAndStaleAfterWait(t *testing.T) {
+	// 1. A waiter whose in-flight refresh exceeds CloudTerminalRosterDeadlineLimit
+	// returns errRosterReadWait independently without hanging.
+	var timeoutCache rosterCache
+	started := make(chan struct{})
+	release := make(chan struct{})
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- timeoutCache.read(time.Now, func(context.Context) error {
+			close(started)
+			<-release
+			return nil
+		}, nil)
+	}()
+	<-started
+	waitErr := timeoutCache.read(time.Now, func(context.Context) error {
+		t.Error("waiter must not start a duplicate refresh")
+		return nil
+	}, nil)
+	close(release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first refresh failed: %v", err)
+	}
+	if !errors.Is(waitErr, errRosterReadWait) {
+		t.Fatalf("timed-out waiter = %v, want errRosterReadWait", waitErr)
+	}
+
+	// 2. A waiter that wakes up to a result already older than CloudTerminalRosterRefreshLimit
+	// relative to its own entry timestamp returns errRosterReadWait.
+	var staleCache rosterCache
+	var mu sync.Mutex
+	now := time.Unix(2000, 0)
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	staleStarted := make(chan struct{})
+	staleRelease := make(chan struct{})
+	staleFirstDone := make(chan error, 1)
+	go func() {
+		staleFirstDone <- staleCache.read(clock, func(context.Context) error {
+			close(staleStarted)
+			<-staleRelease
+			return nil
+		}, nil)
+	}()
+	<-staleStarted
+	mu.Lock()
+	now = now.Add(CloudTerminalRosterRefreshLimit * time.Second)
+	mu.Unlock()
+	waitDone := make(chan error, 1)
+	go func() {
+		waitDone <- staleCache.read(clock, func(context.Context) error {
+			t.Error("waiter must join existing flight")
+			return nil
+		}, nil)
+	}()
+	time.Sleep(15 * time.Millisecond)
+	close(staleRelease)
+	if err := <-staleFirstDone; err != nil {
+		t.Fatalf("stale-test first refresh failed: %v", err)
+	}
+	if err := <-waitDone; !errors.Is(err, errRosterReadWait) {
+		t.Fatalf("stale-after-wait = %v, want errRosterReadWait", err)
+	}
+}

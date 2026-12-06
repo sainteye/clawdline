@@ -13,8 +13,9 @@ import (
 )
 
 // directCarrier owns the direct WebRTC peer table, per-viewer offer rate
-// window, WebRTC API/UDP mux, and test loopback/STUN switches behind its own
-// lock. Its lock is never held across terminalMu or Link.mu acquisitions.
+// window, WebRTC API/UDP mux, and test loopback/STUN switches behind direct.mu.
+// Lock order: terminalMu -> direct.mu -> peer.mu. Never acquire terminalMu
+// while holding direct.mu, and never nest direct.mu with Link.mu.
 type directCarrier struct {
 	mu       sync.Mutex
 	peers    map[string]*directPeer
@@ -34,6 +35,9 @@ func (d *directCarrier) getAPI(udpPort int, publicIP string) (*webrtc.API, error
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
+	// Detect a temporarily unreachable pair quickly. Keep its candidates
+	// through Pion's normal recovery window; failed releases them permanently.
+	// The independent offer timer still bounds peers that have never opened.
 	se.SetICETimeouts(4*time.Second, CloudTerminalDirectICERecoverySecondsLimit*time.Second, time.Second)
 	if !d.loopback {
 		se.SetIPFilter(func(ip net.IP) bool { return directAddressAllowed(ip) })
@@ -51,6 +55,9 @@ func (d *directCarrier) getAPI(udpPort int, publicIP string) (*webrtc.API, error
 		}
 		se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 		se.SetICEUDPMux(mux)
+		// EC2's public IPv4 is mapped to its private NIC. Publish the same
+		// fixed port on the public host candidate, without a separate STUN
+		// socket whose ephemeral port would need another ingress rule.
 		se.SetNAT1To1IPs([]string{publicIP}, webrtc.ICECandidateTypeHost)
 		d.udpMux = mux
 	}

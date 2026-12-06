@@ -205,3 +205,32 @@ func TestPublisherRichRowWindowAndSnapshotBounds(t *testing.T) {
 		t.Fatalf("stopped StateRow refusal = %+v, want cloud_starting", refusal)
 	}
 }
+
+func TestTickReEvaluatesProbeDeadlineAfterUnwatchedLog(t *testing.T) {
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	var reads int
+	p := &Publisher{
+		MachineID: "machine-a",
+		Now:       func() time.Time { return now },
+		Router:    &fixedRouter{body: `{"sessions":[]}`},
+		Sessions: func(context.Context) ([]byte, bool) {
+			reads++
+			return []byte(`{"sessions":[]}`), true
+		},
+		Publish: func(context.Context, Outbound) error { return nil },
+		Log: func(string, ...any) {
+			// Simulate synchronous log write crossing the probe deadline.
+			now = now.Add(UnwatchedProbe)
+		},
+	}
+	p.resetChangeHistory()
+	// Mark unwatched via a zero-fanout status ack.
+	p.Acked("ss/machine-a", 0)
+	if p.Watched() {
+		t.Fatal("expected unwatched publisher")
+	}
+	p.tick(context.Background())
+	if reads != 1 {
+		t.Fatalf("expected immediate probe pass when unwatched log elapsed >= UnwatchedProbe, got reads=%d", reads)
+	}
+}

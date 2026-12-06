@@ -303,8 +303,8 @@ type Link struct {
 	// authority and Session content reads behind its own lock.
 	rosterReads rosterCache
 
-	// direct owns the WebRTC direct carrier peers, offer rate window, API, and
-	// UDP mux behind its own lock (never nested with terminalMu or Link.mu).
+	// direct owns WebRTC peers, offer rate window, API, and UDP mux behind
+	// direct.mu (order: terminalMu -> direct.mu -> peer.mu; never nest with Link.mu).
 	direct              directCarrier
 	terminalMu          sync.Mutex
 	terminalConnections map[string]*terminalConnection
