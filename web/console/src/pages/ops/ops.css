@@ -81,7 +81,7 @@
 .ops-page .ops-check input { width: 1.2rem; height: 1.2rem; min-height: 0; }
 
 .ops-panel { margin: 1rem 0; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); display: grid; gap: .6rem; }
-.ops-panel p, .ops-panel h3, .ops-panel h4, .ops-panel ol { margin: 0; }
+:where(.ops-panel) p, :where(.ops-panel) h3, :where(.ops-panel) h4, :where(.ops-panel) ol { margin: 0; }
 .ops-panel h4 { font-size: .9rem; color: var(--dim); }
 .ops-panel ol { padding-left: 1.3rem; display: grid; gap: .35rem; line-height: 1.5; }
 .ops-panel-attention { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }

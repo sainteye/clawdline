@@ -107,6 +107,7 @@ tools/heavy.sh go test -count=1 ./internal/config # uncached repository copy gua
 go run ./tools/contract-gen -check      # Go and TypeScript are generated together
 tools/check-legacy-css.sh               # the pinned CSS copies still match; legacy JS is owned code
 node web/console/tools/check-rounded-side-borders.mjs # no rounded surfaces with accent side borders
+node web/console/tools/check-element-resets.mjs # no scoped reset of block elements outweighs a component's own spacing
 node web/console/tools/check-glyph-buttons.mjs # no button draws its icon with a text symbol such as × or ↑
 tools/check-machine-words.sh            # no shown sentence calls the machine a Mac
 tools/heavy.sh bash tools/test-machine-words-changes.sh # delta scanning includes new files and preserves failures

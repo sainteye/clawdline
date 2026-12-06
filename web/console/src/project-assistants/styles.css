@@ -4,7 +4,8 @@
 .project-assistants button { cursor:pointer; background:#141414; border:1px solid var(--pa-line); padding:8px 14px; border-radius:20px; }
 .project-assistants button:disabled { cursor:default; opacity:.4; }
 .project-assistants button:focus-visible,.project-assistants input:focus-visible,.project-assistants select:focus-visible,.project-assistants textarea:focus-visible,.project-assistants summary:focus-visible { outline:2px solid #e39567; outline-offset:3px; }
-.project-assistants h1,.project-assistants h2,.project-assistants h3,.project-assistants p { margin:0; }
+/* Element specificity: a component's own `.pa-card h3 { margin }` must win wherever it sits in the bundle. */
+:where(.project-assistants) h1,:where(.project-assistants) h2,:where(.project-assistants) h3,:where(.project-assistants) p { margin:0; }
 .project-assistants small { color:var(--pa-dim); font-size:11px; }
 .project-assistants .pa-avatar { flex-shrink:0; overflow:visible; }
 .project-assistants .pa-group-avatars { position:relative;display:grid;flex:none;align-content:center; }
