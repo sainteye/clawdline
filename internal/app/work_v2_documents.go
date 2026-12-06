@@ -1,19 +1,17 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/workv2"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 type AddDocumentV2 struct {
@@ -255,39 +253,16 @@ func (w *WorkSystemV2) AddPlanReviewFromTask(ctx context.Context, taskID string)
 		}
 		// It writes as the item's owner, and checkPlanReviewTask then refuses
 		// a task that owner did not dispatch (plan_review_task_not_owned).
-		title, body := planReviewDocument(r.Result)
+		var rawReview json.RawMessage
+		if r.Result != nil {
+			rawReview = r.Result.Review
+		}
+		title, body := workv2.FormatPlanReviewDocument(rawReview)
 		out, err = w.addDocument(tx, r.WorkID, AddDocumentV2{ExpectedVersion: prev.Version, SessionID: prev.OwnerSession,
 			Role: work.DocumentPlanReview, Title: title, Body: body, Reference: taskID}, nil)
 		return err
 	})
 	return out, mapWorkV2Error(err)
-}
-
-// planReviewDocument is the title and body a review receipt becomes.
-func planReviewDocument(result *taskdir.Result) (string, string) {
-	if result == nil || len(result.Review) == 0 {
-		return PlanReviewTitle, ""
-	}
-	var review struct {
-		Verdict string `json:"verdict"`
-	}
-	title := PlanReviewTitle
-	if json.Unmarshal(result.Review, &review) == nil && review.Verdict != "" && len(review.Verdict) <= 64 {
-		title += ": " + review.Verdict
-	}
-	var body bytes.Buffer
-	if json.Indent(&body, result.Review, "", "  ") != nil {
-		body.Write(result.Review)
-	}
-	if body.Len() <= workV2DescriptionLimit {
-		return title, body.String()
-	}
-	const notice = "\n\n[Review receipt truncated; see the referenced task for the full review.]"
-	cut := workV2DescriptionLimit - len(notice)
-	for cut > 0 && !utf8.Valid(body.Bytes()[:cut]) {
-		cut--
-	}
-	return title, string(body.Bytes()[:cut]) + notice
 }
 
 // latestPlanReview reads what the item's latest plan_review concluded from

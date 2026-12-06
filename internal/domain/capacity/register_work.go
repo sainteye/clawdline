@@ -128,13 +128,13 @@ func workBounds() []Entry {
 			Name: WorkItemTitleBytes, Class: Evidence, Unit: Bytes,
 			Limit: 240, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender, Health}, EvictedBy: Person, Projects: true,
-			Sources: []string{"internal/app.workV2TitleLimit"},
+			Sources: []string{"internal/app.workV2TitleLimit", "internal/app/workv2.TitleLimit"},
 		},
 		{
 			Name: WorkItemDescriptionBytes, Class: Evidence, Unit: Bytes,
 			Limit: 64 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender, Health}, EvictedBy: Person, Projects: true,
-			Sources: []string{"internal/app.workV2DescriptionLimit", "cmd/clawdline.itemTextLimit"},
+			Sources: []string{"internal/app.workV2DescriptionLimit", "internal/app/workv2.DescriptionLimit", "cmd/clawdline.itemTextLimit"},
 		},
 		{
 			Name: WorkItemUserActionBytes, Class: Evidence, Unit: Bytes,

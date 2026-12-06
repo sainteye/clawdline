@@ -114,10 +114,12 @@ func TestALegacyLandingCopyReadsAsARootLandingAfterReopening(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if w.Store, err = store.Open(dir); err != nil {
+	reopened, err := store.Open(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = w.Store.Close() })
+	w.Store = reopened
+	t.Cleanup(func() { _ = reopened.Close() })
 	read, err := w.Item(context.Background(), v.Item.ID)
 	if err != nil {
 		t.Fatal(err)

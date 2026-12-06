@@ -19,7 +19,7 @@ import (
 // rounds and immutable broker checker tasks. Its function seams are explicit
 // so failure tests can stop at every persistence/effect boundary.
 type WorkGateCoordinator struct {
-	Store         *store.Store
+	Store         WorkGateRepository
 	Broker        *orchestrator.Broker
 	Now           func() time.Time
 	Dispatch      func(context.Context, orchestrator.GateDispatch) (orchestrator.Dispatched, error)
@@ -70,103 +70,12 @@ func (w *WorkSystemV2) DecideWorkGate(ctx context.Context, itemID string,
 		if escalation.Kind == contract.WorkGateEscalationKindTechnicalVerification && action == contract.WorkGateDecisionActionReviseAcceptance {
 			return work.RefuseV2("verification_decision_invalid", "A technical escalation needs repair-retry, direction, reassignment, override, or cancellation.")
 		}
-		switch action {
-		case contract.WorkGateDecisionActionDirection:
-			if strings.TrimSpace(request.Direction) == "" {
-				return work.RefuseV2("direction_required", "Direction needs the concrete next action for the maker.")
-			}
-			next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseImplementing, work.ConditionBlocked, "", ""
-			if escalation.Candidate != nil {
-				if err := tx.AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(escalation.ID + ":direction"),
-					ItemID: item.ID, RoundID: escalation.RoundID, SessionID: escalation.Candidate.OwnerSessionID,
-					Body: request.Direction, CreatedAt: now, UpdatedAt: now}); err != nil {
-					return err
-				}
-			}
-		case contract.WorkGateDecisionActionReviseAcceptance:
-			if err := validateWorkV2Acceptance(request.AcceptanceCriteria); err != nil {
-				return err
-			}
-			if strings.TrimSpace(request.AcceptanceCriteria) == "" {
-				return work.RefuseV2("acceptance_required", "Revising acceptance needs replacement criteria.")
-			}
-			prev := next
-			work.SetAcceptance(&next, request.AcceptanceCriteria)
-			next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseImplementing, "", "", ""
-			if err := tx.InvalidateWorkV2VerificationAuthorization(prev, next, "escalation_acceptance_revised"); err != nil {
-				return err
-			}
-		case contract.WorkGateDecisionActionReassign:
-			if strings.TrimSpace(request.TargetSessionID) == "" {
-				return work.RefuseV2("target_session_required", "Reassignment needs a replacement Session.")
-			}
-			if err := tx.ReassignWorkGateOwner(item, gateDeterministicID(escalation.ID+":assignment"),
-				request.TargetSessionID, request.SessionID, now); err != nil {
-				return err
-			}
-			next.OwnerSession, next.Phase, next.Condition, next.UserAction, next.DecisionID = request.TargetSessionID,
-				work.PhaseImplementing, "", "", ""
-		case contract.WorkGateDecisionActionRetry:
-			if escalation.Candidate == nil || escalation.Candidate.Cycle != item.Cycle ||
-				escalation.Candidate.CriteriaVersion != item.AcceptanceVersion ||
-				escalation.Candidate.CriteriaDigest != item.AcceptanceDigest {
-				return work.RefuseV2("verification_candidate_stale", "Retry needs the escalation's still-current frozen candidate.")
-			}
-			roundID := gateDeterministicID(escalation.ID + ":retry")
-			persona, err := tx.WorkGateCheckerPersona(item)
-			if err != nil {
-				return err
-			}
-			if err := tx.ResolveWorkGateEscalation(escalation.ID, action, request.Reason, now); err != nil {
-				return err
-			}
-			if err := tx.ResetWorkGateFailures(item); err != nil {
-				return err
-			}
-			if err := tx.CreateWorkGateRound(contract.WorkGateRound{ID: roundID, ItemID: item.ID,
-				Cycle: item.Cycle, Acceptance: contract.WorkGateAcceptance{Criteria: item.AcceptanceCriteria,
-					Version: item.AcceptanceVersion, Digest: item.AcceptanceDigest}, Candidate: *escalation.Candidate,
-				CheckerPersona: persona, State: contract.WorkGateRoundStateQueued, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
-				Attempts: []contract.WorkGateAttempt{{ID: gateDeterministicID(roundID + ":attempt:0"), RoundID: roundID,
-					Attempt: 0, State: contract.WorkGateAttemptStateQueued, CreatedAt: now.Unix(), UpdatedAt: now.Unix()}}},
-				item.CycleBaseCommit); err != nil {
-				return err
-			}
-			next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseVerifying, "", "", ""
-			return tx.PutItem(item, next, "verification.escalation_resolved", request.SessionID,
-				payload(map[string]any{"action": action, "reason": request.Reason}))
-		case contract.WorkGateDecisionActionOverride:
-			if escalation.Candidate == nil || escalation.Candidate.Cycle != item.Cycle ||
-				escalation.Candidate.CriteriaVersion != item.AcceptanceVersion ||
-				escalation.Candidate.CriteriaDigest != item.AcceptanceDigest {
-				return work.RefuseV2("verification_candidate_stale", "Override may authorize only the escalation's current frozen candidate.")
-			}
-			kind := "ai_override"
-			if person {
-				kind = "person_override"
-			}
-			if escalation.Kind == contract.WorkGateEscalationKindTechnicalVerification {
-				kind = "technical_ai_override"
-				if person {
-					kind = "technical_person_override"
-				}
-			}
-			if err := tx.AddWorkGateAuthorization(store.WorkGateAuthorization{ItemID: item.ID,
-				RoundID: escalation.RoundID, Cycle: item.Cycle, CriteriaVersion: item.AcceptanceVersion,
-				CriteriaDigest: item.AcceptanceDigest, CandidateCommit: escalation.Candidate.Commit,
-				CandidateTree: escalation.Candidate.Tree, Kind: kind, Actor: request.SessionID,
-				Reason: request.Reason}, now); err != nil {
-				return err
-			}
-			next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseVerifying, "", "", ""
-		case contract.WorkGateDecisionActionCancel:
-			if err := tx.ReleaseWorkGateOwner(item.ID, now); err != nil {
-				return err
-			}
-			next.Phase, next.Condition, next.UserAction, next.OwnerSession, next.DecisionID = work.PhaseCancelled, "", "", "", ""
-			next.ClosedAt = now
-		default:
-			return work.RefuseV2("verification_decision_invalid", "Unknown verification escalation decision.")
+		if action == contract.WorkGateDecisionActionRetry {
+			return queueWorkGateRetryRound(tx, item, escalation, request, now)
+		}
+		next, err = applyWorkGateDecisionAction(tx, item, escalation, request, action, person, now)
+		if err != nil {
+			return err
 		}
 		if action == contract.WorkGateDecisionActionDirection || action == contract.WorkGateDecisionActionReassign {
 			if err := tx.ResetWorkGateFailures(item); err != nil {
@@ -187,6 +96,123 @@ func (w *WorkSystemV2) DecideWorkGate(ctx context.Context, itemID string,
 		return WorkV2View{}, mapWorkV2Error(err)
 	}
 	return w.Item(ctx, itemID)
+}
+
+func candidateMatchesItem(candidate *contract.WorkGateCandidateReceipt, item work.ItemV2) bool {
+	return candidate != nil &&
+		candidate.Cycle == item.Cycle &&
+		candidate.CriteriaVersion == item.AcceptanceVersion &&
+		candidate.CriteriaDigest == item.AcceptanceDigest
+}
+
+func queueWorkGateRetryRound(tx *store.WorkV2Tx, item work.ItemV2, escalation store.WorkGateEscalationRecord,
+	request contract.WorkGateDecisionRequest, now time.Time) error {
+	if !candidateMatchesItem(escalation.Candidate, item) {
+		return work.RefuseV2("verification_candidate_stale", "Retry needs the escalation's still-current frozen candidate.")
+	}
+	roundID := gateDeterministicID(escalation.ID + ":retry")
+	persona, err := tx.WorkGateCheckerPersona(item)
+	if err != nil {
+		return err
+	}
+	if err := tx.ResolveWorkGateEscalation(escalation.ID, contract.WorkGateDecisionActionRetry, request.Reason, now); err != nil {
+		return err
+	}
+	if err := tx.ResetWorkGateFailures(item); err != nil {
+		return err
+	}
+	if err := tx.CreateWorkGateRound(contract.WorkGateRound{ID: roundID, ItemID: item.ID,
+		Cycle: item.Cycle, Acceptance: contract.WorkGateAcceptance{Criteria: item.AcceptanceCriteria,
+			Version: item.AcceptanceVersion, Digest: item.AcceptanceDigest}, Candidate: *escalation.Candidate,
+		CheckerPersona: persona, State: contract.WorkGateRoundStateQueued, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
+		Attempts: []contract.WorkGateAttempt{{ID: gateDeterministicID(roundID + ":attempt:0"), RoundID: roundID,
+			Attempt: 0, State: contract.WorkGateAttemptStateQueued, CreatedAt: now.Unix(), UpdatedAt: now.Unix()}}},
+		item.CycleBaseCommit); err != nil {
+		return err
+	}
+	next := item
+	next.UpdatedAt = now
+	next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseVerifying, "", "", ""
+	return tx.PutItem(item, next, "verification.escalation_resolved", request.SessionID,
+		payload(map[string]any{"action": contract.WorkGateDecisionActionRetry, "reason": request.Reason}))
+}
+
+func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalation store.WorkGateEscalationRecord,
+	request contract.WorkGateDecisionRequest, action contract.WorkGateDecisionAction, person bool, now time.Time) (work.ItemV2, error) {
+	next := item
+	next.UpdatedAt = now
+	switch action {
+	case contract.WorkGateDecisionActionDirection:
+		if strings.TrimSpace(request.Direction) == "" {
+			return work.ItemV2{}, work.RefuseV2("direction_required", "Direction needs the concrete next action for the maker.")
+		}
+		next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseImplementing, work.ConditionBlocked, "", ""
+		if escalation.Candidate != nil {
+			if err := tx.AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(escalation.ID + ":direction"),
+				ItemID: item.ID, RoundID: escalation.RoundID, SessionID: escalation.Candidate.OwnerSessionID,
+				Body: request.Direction, CreatedAt: now, UpdatedAt: now}); err != nil {
+				return work.ItemV2{}, err
+			}
+		}
+	case contract.WorkGateDecisionActionReviseAcceptance:
+		if err := validateWorkV2Acceptance(request.AcceptanceCriteria); err != nil {
+			return work.ItemV2{}, err
+		}
+		if strings.TrimSpace(request.AcceptanceCriteria) == "" {
+			return work.ItemV2{}, work.RefuseV2("acceptance_required", "Revising acceptance needs replacement criteria.")
+		}
+		prev := next
+		work.SetAcceptance(&next, request.AcceptanceCriteria)
+		next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseImplementing, "", "", ""
+		if err := tx.InvalidateWorkV2VerificationAuthorization(prev, next, "escalation_acceptance_revised"); err != nil {
+			return work.ItemV2{}, err
+		}
+	case contract.WorkGateDecisionActionReassign:
+		if strings.TrimSpace(request.TargetSessionID) == "" {
+			return work.ItemV2{}, work.RefuseV2("target_session_required", "Reassignment needs a replacement Session.")
+		}
+		if err := tx.ReassignWorkGateOwner(item, gateDeterministicID(escalation.ID+":assignment"),
+			request.TargetSessionID, request.SessionID, now); err != nil {
+			return work.ItemV2{}, err
+		}
+		next.OwnerSession, next.Phase, next.Condition, next.UserAction, next.DecisionID = request.TargetSessionID,
+			work.PhaseImplementing, "", "", ""
+	case contract.WorkGateDecisionActionOverride:
+		if !candidateMatchesItem(escalation.Candidate, item) {
+			return work.ItemV2{}, work.RefuseV2("verification_candidate_stale", "Override may authorize only the escalation's current frozen candidate.")
+		}
+		kind := workGateOverrideKind(escalation.Kind, person)
+		if err := tx.AddWorkGateAuthorization(store.WorkGateAuthorization{ItemID: item.ID,
+			RoundID: escalation.RoundID, Cycle: item.Cycle, CriteriaVersion: item.AcceptanceVersion,
+			CriteriaDigest: item.AcceptanceDigest, CandidateCommit: escalation.Candidate.Commit,
+			CandidateTree: escalation.Candidate.Tree, Kind: kind, Actor: request.SessionID,
+			Reason: request.Reason}, now); err != nil {
+			return work.ItemV2{}, err
+		}
+		next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseVerifying, "", "", ""
+	case contract.WorkGateDecisionActionCancel:
+		if err := tx.ReleaseWorkGateOwner(item.ID, now); err != nil {
+			return work.ItemV2{}, err
+		}
+		next.Phase, next.Condition, next.UserAction, next.OwnerSession, next.DecisionID = work.PhaseCancelled, "", "", "", ""
+		next.ClosedAt = now
+	default:
+		return work.ItemV2{}, work.RefuseV2("verification_decision_invalid", "Unknown verification escalation decision.")
+	}
+	return next, nil
+}
+
+func workGateOverrideKind(escalationKind contract.WorkGateEscalationKind, person bool) string {
+	if escalationKind == contract.WorkGateEscalationKindTechnicalVerification {
+		if person {
+			return "technical_person_override"
+		}
+		return "technical_ai_override"
+	}
+	if person {
+		return "person_override"
+	}
+	return "ai_override"
 }
 
 type WorkGatePass struct {
