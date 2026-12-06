@@ -26,7 +26,7 @@ func (r *Engine) setProject(a *runtimeActor, project pa.ProjectScope) {
 func (r *Engine) retain(a *runtimeActor, err error) {
 	r.mu.Lock()
 	allowRetry := !r.closed && r.o.Limits.CleanupRetries > 0 && r.o.Limits.CleanupRetryDelay > 0
-	start := a.owner.retain(err, allowRetry)
+	startGen := a.owner.retain(err, allowRetry)
 	retrying := a.owner.isRetrying()
 	r.notifyLocked()
 	r.mu.Unlock()
@@ -37,75 +37,102 @@ func (r *Engine) retain(a *runtimeActor, err error) {
 	} else {
 		log.Printf("project assistant: Agent process cleanup unconfirmed; bot=%s keeps its owner until cleanup is confirmed: %v", a.key.BotID, err)
 	}
-	if start {
-		go r.retryRetained(a)
+	if startGen != 0 {
+		go r.retryRetained(a, startGen)
+	}
+}
+
+func (r *Engine) finishRetryLocked(a *runtimeActor, gen uint64) uint64 {
+	a.owner.stopRetry(gen)
+	if r.closed {
+		return 0
+	}
+	return a.owner.takePendingRetry()
+}
+
+// waitRetryDelay waits until timer fires, waking early when cleanup is
+// confirmed, replaced by a newer retention generation, or the Engine closes.
+func (r *Engine) waitRetryDelay(a *runtimeActor, gen uint64, timer *time.Timer) bool {
+	for {
+		r.mu.Lock()
+		if r.closed || !a.owner.ownsRetry(gen) {
+			next := r.finishRetryLocked(a, gen)
+			r.mu.Unlock()
+			if next != 0 {
+				go r.retryRetained(a, next)
+			}
+			return false
+		}
+		changed := r.changed
+		r.mu.Unlock()
+		select {
+		case <-timer.C:
+			return true
+		case <-changed:
+		}
 	}
 }
 
 // retryRetained re-attempts an unconfirmed cleanup CleanupRetries times with a
 // doubling delay, then re-checks CleanupSlowRetries more times with the delay
 // capped at CleanupSlowRetryDelay; if cleanup is still unconfirmed it releases
-// the owner with cause "degraded" (releaseUnconfirmed). It also stops when
-// cleanup is confirmed or the Engine closes. So a Bot whose Agent process stopped a moment after
-// the first check no longer refuses every message until Clawdline restarts
-// (Beacon and Lens, 2026-11-23). Each attempt is the same verified
-// retryCleanup that shutdown uses: the owner is released only when Close
-// returns without error. It never resends the earlier turn, whose unknown
-// outcome is already recorded.
-func (r *Engine) retryRetained(a *runtimeActor) {
-	// Wait for the finishing worker that triggered retain to release its user
-	// reference before starting the first retry delay, so teardown latency
-	// cannot silently burn retry attempt 1.
-	for {
-		r.mu.Lock()
-		if r.closed || !a.owner.isRetained() {
-			a.owner.stopRetry()
-			r.mu.Unlock()
-			return
-		}
-		if a.owner.users == 0 {
-			r.mu.Unlock()
-			break
-		}
-		changed := r.changed
-		r.mu.Unlock()
-		<-changed
-	}
+// the owner with cause "degraded" (releaseUnconfirmedGen). It also stops when
+// cleanup is confirmed, replaced by a newer retention generation, or the Engine
+// closes. So a Bot whose Agent process stopped a moment after the first check no
+// longer refuses every message until Clawdline restarts (Beacon and Lens,
+// 2026-11-23). Each attempt is the same verified retryCleanup that shutdown
+// uses: the owner is released only when Close returns without error. It never
+// resends the earlier turn, whose unknown outcome is already recorded.
+func (r *Engine) retryRetained(a *runtimeActor, gen uint64) {
 	delay := r.o.Limits.CleanupRetryDelay
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	slow := r.o.Limits.CleanupSlowRetryDelay
 	for attempt := 1; attempt <= r.o.Limits.CleanupRetries || slow > 0; attempt++ {
-		<-timer.C
+		if !r.waitRetryDelay(a, gen, timer) {
+			return
+		}
 		// Re-checking forever made recovery wait for an unrelated event: on a
 		// busy machine a person's app born inside a census gap kept the Bot
 		// refusing for hours (Fuse, 2026-11-24). After the bounded slow
 		// re-checks the Bot is released without confirmation and says so.
 		if degrade := r.o.Limits.CleanupSlowRetries; slow > 0 && degrade > 0 && attempt > r.o.Limits.CleanupRetries+degrade {
-			if r.releaseUnconfirmed(a, "degraded") {
+			if r.releaseUnconfirmedGen(a, "degraded", gen) {
 				r.mu.Lock()
-				a.owner.stopRetry()
+				next := r.finishRetryLocked(a, gen)
 				r.mu.Unlock()
+				if next != 0 {
+					go r.retryRetained(a, next)
+				}
 				return
 			}
 		}
 		r.mu.Lock()
-		if r.closed || !a.owner.isRetained() {
-			a.owner.stopRetry()
+		if r.closed || !a.owner.ownsRetry(gen) {
+			next := r.finishRetryLocked(a, gen)
 			r.mu.Unlock()
+			if next != 0 {
+				go r.retryRetained(a, next)
+			}
 			return
 		}
-		// Another owner (the finishing worker or shutdown) still holds the
-		// actor; this attempt is skipped rather than run concurrently.
+		// Another owner (a borrower or shutdown) holds the actor; this attempt
+		// is skipped rather than run concurrently.
 		if a.owner.users == 0 {
 			a.owner.acquireUser()
 			r.mu.Unlock()
 			r.retryCleanup(a)
 			r.mu.Lock()
-			if !a.owner.isRetained() {
-				a.owner.stopRetry()
+			if !a.owner.ownsRetry(gen) {
+				confirmed := !a.owner.isRetained()
+				next := r.finishRetryLocked(a, gen)
 				r.mu.Unlock()
-				log.Printf("project assistant: Agent process cleanup confirmed on retry %d; bot=%s accepts messages again", attempt, a.key.BotID)
+				if next != 0 {
+					go r.retryRetained(a, next)
+				}
+				if confirmed {
+					log.Printf("project assistant: Agent process cleanup confirmed on retry %d; bot=%s accepts messages again", attempt, a.key.BotID)
+				}
 				return
 			}
 		}
@@ -120,8 +147,11 @@ func (r *Engine) retryRetained(a *runtimeActor) {
 		timer.Reset(delay)
 	}
 	r.mu.Lock()
-	a.owner.stopRetry()
+	next := r.finishRetryLocked(a, gen)
 	r.mu.Unlock()
+	if next != 0 {
+		go r.retryRetained(a, next)
+	}
 	log.Printf("project assistant: Agent process cleanup still unconfirmed after %d retries; bot=%s keeps its owner", r.o.Limits.CleanupRetries, a.key.BotID)
 }
 
@@ -525,8 +555,12 @@ func UnconfirmedProcessesOf(s ProviderSession) []int {
 // It reports whether the Bot was released; an owner still holding the actor
 // keeps it retained.
 func (r *Engine) releaseUnconfirmed(a *runtimeActor, cause string) bool {
+	return r.releaseUnconfirmedGen(a, cause, 0)
+}
+
+func (r *Engine) releaseUnconfirmedGen(a *runtimeActor, cause string, expectedGen uint64) bool {
 	r.mu.Lock()
-	if r.closed || !a.owner.isRetained() || a.owner.users != 0 {
+	if r.closed || !a.owner.isRetained() || a.owner.users != 0 || (expectedGen != 0 && !a.owner.ownsRetry(expectedGen)) {
 		r.mu.Unlock()
 		return false
 	}
@@ -657,5 +691,6 @@ func (r *Engine) retryCleanupWith(a *runtimeActor, force bool) {
 	}
 	r.mu.Lock()
 	a.owner.confirmCleaned()
+	r.notifyLocked()
 	r.mu.Unlock()
 }

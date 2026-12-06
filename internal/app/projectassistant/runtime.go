@@ -177,13 +177,19 @@ func (r *Engine) newActorLocked(key pa.BotKey) *runtimeActor {
 
 func (r *Engine) release(a *runtimeActor) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	a.owner.releaseUser()
+	var startGen uint64
 	if a.owner.canEvict() {
 		a.stop()
 		delete(r.actors, a.key)
+	} else if !r.closed {
+		startGen = a.owner.takePendingRetry()
 	}
 	r.notifyLocked()
+	r.mu.Unlock()
+	if startGen != 0 {
+		go r.retryRetained(a, startGen)
+	}
 }
 
 func (r *Engine) authorized(ctx context.Context, key pa.BotKey, project pa.ProjectScope) error {
@@ -447,7 +453,6 @@ func (r *Engine) work(a *runtimeActor) {
 			a.handoffAuthority = handoffInputAuthority{}
 		}
 		a.turnID = ""
-		a.sessionState.resetAfterTurn()
 		if err != nil && a.completion == nil && !errors.Is(err, errPeerRequestYield) {
 			latest, e := r.o.Repository.Turn(context.Background(), a.key, turn.ID)
 			preserve := e == nil && r.preserveDuringRestartLocked(a, latest)
