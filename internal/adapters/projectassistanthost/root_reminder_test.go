@@ -133,6 +133,9 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 					t.Errorf("reminder omitted %q: %s", text, m.Text)
 				}
 			}
+			if w := m.Work; w == nil || w.Kind != pa.WorkEventReminder || w.Reminder != "landed" || w.Commit != d.Commit {
+				t.Errorf("root reminder work event = %+v", m.Work)
+			}
 		}
 	}
 	for _, turn := range export.Turns {

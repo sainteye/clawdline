@@ -80,7 +80,8 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
     if(open)setOpened(true)
     setOpen(open)
   }}>
-    <summary className="pa-trace-summary"><TraceIcon icon="steps"/><span>{w.trace}</span>{count>0&&<span className="pa-trace-count">{count}{incomplete?"+":""}</span>}<TraceIcon icon="chevron"/></summary>
+    <summary className="pa-trace-summary" title={w.trace}><TraceIcon icon="steps"/>{count>0
+      ?<span className="pa-trace-count">{w.turnStepCount.replace("{count}",count+(incomplete?"+":""))}</span>:<span>{w.trace}</span>}<TraceIcon icon="chevron"/></summary>
     {opened&&content}
   </details>
 }

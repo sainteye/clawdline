@@ -458,6 +458,10 @@ type Message struct {
 	// message to its own person (notify_person). Text holds only the Bot's
 	// words; each reader names the requester in its own language.
 	PeerExchangeID string `json:"peer_exchange_id,omitempty"`
+	// Work names the dispatched work a WorkMessage is about and what
+	// happened. Text keeps the Bot-facing wording; readers draw Work. Absent
+	// on work messages written before this field existed.
+	Work *WorkEvent `json:"work,omitempty"`
 }
 
 // NoticeCompacted is the key of the notice for a turn during which the agent

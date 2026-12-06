@@ -44,7 +44,9 @@ func (b *BrokerWorkBridge) SyncRootReminder(ctx context.Context, d orchestrator.
 	conversation := x.Conversation
 	conversation.LastMessageSeq++
 	message := pa.Message{ID: id, Fence: link.Fence, TurnID: link.TurnID, Seq: conversation.LastMessageSeq,
-		Kind: pa.WorkMessage, At: d.At, Text: rootReminderText(d, link.Title)}
+		Kind: pa.WorkMessage, At: d.At, Text: rootReminderText(d, link.Title),
+		Work: &pa.WorkEvent{TaskID: link.TaskID, Kind: pa.WorkEventReminder, Title: link.Title, State: link.State,
+			Reminder: rootReminderReason(d.Conditions), SessionState: string(d.State), Commit: d.Commit}}
 	_, err = b.commit(ctx, x.Bot, Mutation{Command: bridgeCommand(owner.Fence.Key, "bridge-"+id, d), Conversation: &conversation,
 		Messages: []pa.Message{message}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: id},
 		Events: []pa.Event{{ID: "root-reminder", Fence: message.Fence, Kind: pa.MessageCreated, Message: &message}}})
@@ -81,4 +83,17 @@ func isRootReminder(task, message string) bool {
 // real report still has its usual, independent review receipt.
 func (r *Engine) WakeRootReminder(ctx context.Context, link pa.WorkLink, message string, feature pa.FeatureState, source pa.SourceStatus) error {
 	return r.wakeWorkCompletion(ctx, link, message, link.TaskID+"/reminder/"+message, feature, source)
+}
+
+// rootReminderReason names the strongest condition, in the order its text
+// gives them.
+func rootReminderReason(c orchestrator.RootReminderConditions) string {
+	switch {
+	case c&orchestrator.RootUnreportedLanded != 0:
+		return "landed"
+	case c&orchestrator.RootUnreportedStuck != 0:
+		return "stuck"
+	default:
+		return "idle"
+	}
 }

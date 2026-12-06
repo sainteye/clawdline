@@ -6628,6 +6628,7 @@ type ProjectAssistantMessage struct {
 	Seq            int64                           `json:"seq"`
 	Text           string                          `json:"text"`
 	TurnID         string                          `json:"turn_id"`
+	Work           *ProjectAssistantWorkEvent      `json:"work,omitempty"`
 }
 
 type ProjectAssistantMessageKind string
@@ -7929,6 +7930,56 @@ type ProjectAssistantVisibilityRequest struct {
 	Hidden  bool                    `json:"hidden"`
 }
 
+// Which dispatched work a work message is about and what happened, recorded
+// when the message is written. The message text stays the Bot-facing wording;
+// readers draw this instead.
+type ProjectAssistantWorkEvent struct {
+	Close *SessionReportClose `json:"close,omitempty"`
+
+	// Code of the refused automatic close.
+	CloseBlocker string `json:"close_blocker,omitempty"`
+
+	// Delivery or landing commit recorded with the event, when there is one.
+	Commit        string                           `json:"commit,omitempty"`
+	FailureReason BrokerSpawnFailureReason         `json:"failure_reason,omitempty"`
+	Kind          ProjectAssistantWorkEventKind    `json:"kind"`
+	Reminder      ProjectAssistantWorkReminder     `json:"reminder,omitempty"`
+	ReportFiles   []ProjectAssistantWorkReportFile `json:"report_files,omitempty"`
+
+	// The reported round, for a report or a worker reminder.
+	Round int64 `json:"round,omitempty"`
+
+	// Observed Session state when a reminder was written: working, waiting, idle or
+	// unknown.
+	SessionState string                    `json:"session_state,omitempty"`
+	State        ProjectAssistantWorkState `json:"state,omitempty"`
+
+	// The worker's own outcome for a report, such as success or failure.
+	Status string `json:"status,omitempty"`
+
+	// The worker's summary alone, without the host's close or attachment notes.
+	Summary string `json:"summary,omitempty"`
+	TaskID  string `json:"task_id"`
+
+	// Broker-recorded task title at the time of the event.
+	Title string `json:"title,omitempty"`
+}
+
+// What a work message records: a worker's round report, the task's terminal
+// result, a reminder about a Session that has not reported, or an automatic
+// close the daemon refused.
+type ProjectAssistantWorkEventKind string
+
+const (
+	ProjectAssistantWorkEventKindReport       ProjectAssistantWorkEventKind = "report"
+	ProjectAssistantWorkEventKindResult       ProjectAssistantWorkEventKind = "result"
+	ProjectAssistantWorkEventKindReminder     ProjectAssistantWorkEventKind = "reminder"
+	ProjectAssistantWorkEventKindCloseBlocked ProjectAssistantWorkEventKind = "close_blocked"
+)
+
+// ProjectAssistantWorkEventKindValues is every value the contract allows, in contract order.
+var ProjectAssistantWorkEventKindValues = []ProjectAssistantWorkEventKind{ProjectAssistantWorkEventKindReport, ProjectAssistantWorkEventKindResult, ProjectAssistantWorkEventKindReminder, ProjectAssistantWorkEventKindCloseBlocked}
+
 type ProjectAssistantWorkLink struct {
 	// Resolved assistant agent actually used by the worker (after dispatch rules and
 	// defaults).
@@ -8014,6 +8065,22 @@ type ProjectAssistantWorkLink struct {
 	// Terminal of the worker, paired with its recorded conversation.
 	WorkerTerminal string `json:"worker_terminal,omitempty"`
 }
+
+// Why a reminder was written: the Session went idle, looks stuck, went idle
+// soon after starting, did not confirm a follow-up, or landed without
+// reporting.
+type ProjectAssistantWorkReminder string
+
+const (
+	ProjectAssistantWorkReminderIdle            ProjectAssistantWorkReminder = "idle"
+	ProjectAssistantWorkReminderStuck           ProjectAssistantWorkReminder = "stuck"
+	ProjectAssistantWorkReminderEarlyIdle       ProjectAssistantWorkReminder = "early_idle"
+	ProjectAssistantWorkReminderDeliveryUnknown ProjectAssistantWorkReminder = "delivery_unknown"
+	ProjectAssistantWorkReminderLanded          ProjectAssistantWorkReminder = "landed"
+)
+
+// ProjectAssistantWorkReminderValues is every value the contract allows, in contract order.
+var ProjectAssistantWorkReminderValues = []ProjectAssistantWorkReminder{ProjectAssistantWorkReminderIdle, ProjectAssistantWorkReminderStuck, ProjectAssistantWorkReminderEarlyIdle, ProjectAssistantWorkReminderDeliveryUnknown, ProjectAssistantWorkReminderLanded}
 
 // Metadata for one text/markdown report file explicitly attached by a worker.
 type ProjectAssistantWorkReportFile struct {

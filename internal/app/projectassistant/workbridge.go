@@ -348,6 +348,8 @@ func (b *BrokerWorkBridge) SyncWorkCloseBlocked(ctx context.Context, d orchestra
 	conversation.LastMessageSeq++
 	message := pa.Message{ID: "work-close-blocked-" + d.ID, Fence: link.Fence, TurnID: link.TurnID,
 		Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, At: d.At,
+		Work: &pa.WorkEvent{TaskID: link.TaskID, Kind: pa.WorkEventCloseBlocked, Title: link.Title, Round: link.ReportRound,
+			State: link.State, CloseBlocker: d.Code, Close: link.Close},
 		Text: fmt.Sprintf("Automatic close blocked for task %s. / 任務 %s 無法自動關閉。\nClose blocker / 關閉阻擋原因: %s\nIntegrate or resolve the blocker, then call message_work(task_id=%q, close=true) when safe to close. / 請先整合或排除阻擋原因，確認安全後呼叫 message_work(task_id=%q, close=true) 關閉。", link.TaskID, link.TaskID, d.Code, link.TaskID, link.TaskID)}
 	for _, old := range export.Messages {
 		if old.ID == message.ID {
@@ -884,12 +886,13 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 	}
 	m.Events = append(m.Events, pa.Event{ID: "work", Fence: link.Fence, Kind: pa.WorkUpdated, Work: &link, WorkAnchorMessageSeq: anchorSeq})
 	if result != "" && !hasResultMessage {
+		event := pa.WorkEventFromLink(link, result)
 		result = pa.WorkReportText(link, result)
 		if err := pa.ValidateMessage(result); err != nil {
 			return err
 		}
 		conversation.LastMessageSeq++
-		message := pa.Message{ID: link.ResultMessageID, Fence: link.Fence, TurnID: link.TurnID, Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, Text: result, At: b.o.Clock()}
+		message := pa.Message{ID: link.ResultMessageID, Fence: link.Fence, TurnID: link.TurnID, Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, Text: result, At: b.o.Clock(), Work: event}
 		m.Messages = append(m.Messages, message)
 		m.Events = append(m.Events, pa.Event{ID: "result", Fence: link.Fence, Kind: pa.MessageCreated, Message: &message})
 	}

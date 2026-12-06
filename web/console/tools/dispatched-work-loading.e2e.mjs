@@ -117,10 +117,14 @@ try{
       await page.evaluate(()=>window.botsFixture.a.releaseHistory())
       await oldest.waitFor()
       await assertCapsuleStayed()
-      const completed=transcript.locator('.pa-work-task[data-state="completed"]')
+      // The dispatch point is a row; its evidence, task id included, is in the work panel.
+      const completed=transcript.locator('.pa-work-task-row[data-state="completed"]')
       await completed.waitFor({state:"attached"})
-      await completed.locator("summary").click()
-      await completed.getByText("task",{exact:true}).waitFor()
+      await completed.click()
+      const panel=page.locator(".pa-work-panel")
+      await panel.locator(".pa-work-task-details summary").click()
+      await panel.getByText("task",{exact:true}).waitFor()
+      await page.keyboard.press("Escape");await panel.waitFor({state:"detached"})
 
       await page.reload()
       await page.waitForFunction(()=>!!window.botsFixture)

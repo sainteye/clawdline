@@ -33,7 +33,7 @@ async function load() {
 const decode=(s:string)=>s.replace(/&quot;/g,'"').replace(/&#x27;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&")
 const text=(html:string)=>decode(html.replace(/<[^>]*>/g,""))
 
-test("a Session report shows the roster's sentence in the chat without being opened",async()=>{
+test("a Session report shows the roster's sentence in the chat as a work row",async()=>{
   const {ChatRows,BotRow,words}=await load()
   for(const [language,label] of [["zh-Hant","Session 回報"],["en","Session report"]] as const){
     const w=words(language)
@@ -41,9 +41,9 @@ test("a Session report shows the roster's sentence in the chat without being ope
     const preview=decode(/class="pa-row-preview[^"]*" title="([^"]*)"/.exec(row)?.[1]??"")
     assert.equal(preview,`${label}${language==="en"?": ":"："}${sentence}`,`${language}: the roster says where its line comes from`)
     const chat=renderToStaticMarkup(React.createElement(ChatRows,{timeline:[{id:message.id,kind:"message",message,anchor_message_seq:9,observed_event_seq:1}],w,language,botKey:key,roster:[bot]}))
-    const closed=text(/<summary>([\s\S]*?)<\/summary>/.exec(chat)?.[1]??"")
-    assert.ok(closed.includes(label),`${language}: the closed card still names itself`)
-    assert.ok(closed.includes(sentence),`${language}: the closed card shows the roster's sentence; got ${closed}`)
-    assert.ok(!closed.includes("第一件"),`${language}: the closed card keeps the rest folded`)
+    const row2=text(/<button type="button" class="pa-work-event"[\s\S]*?<\/button>/.exec(chat)?.[0]??"")
+    assert.ok(row2.includes(w.sessionTask),`${language}: an older report without a task title still names what it is`)
+    assert.ok(row2.includes(sentence),`${language}: the work row shows the roster's sentence; got ${row2}`)
+    assert.ok(!row2.includes("第一件"),`${language}: the row leaves the rest of the report to its panel`)
   }
 })

@@ -151,11 +151,13 @@ test("rendered chat offers the exchange action only for its captured Bot; panel 
   assert.match(titled("<b>x</b>"),/class="pa-exchange-title">&lt;b&gt;x&lt;\/b&gt;<\/span>/)
   assert.ok(!titled(undefined).includes("pa-exchange-title"))
   assert.match(titled(undefined),/aria-label="已傳訊息給 Partner（結果不明）"/)
-  assert.match(titled(report,{outcome:"completed",reply:"Done"}),/data-tone="done">已回覆</)
-  assert.match(titled(report,{outcome:"completed",reply:undefined}),/data-tone="done">已完成</)
-  assert.match(titled(report,{outcome:"working",reply:undefined}),/data-tone="active">處理中</)
-  assert.match(titled(report,{outcome:"needs_person",reply:undefined}),/data-tone="active">等你決定</)
-  assert.match(titled(report,{outcome:"failed"}),/data-failed="true"[^>]*>.*data-tone="bad">失敗</)
+  // A sent request draws its state as a shape: check, spinner, person, cross.
+  const state=(icon:string,label:string)=>new RegExp(`data-icon="${icon}"><svg class="pa-work-icon" data-tone="${icon}"[\\s\\S]*?</svg>${label}<`)
+  assert.match(titled(report,{outcome:"completed",reply:"Done"}),state("done","已回覆"))
+  assert.match(titled(report,{outcome:"completed",reply:undefined}),state("done","已完成"))
+  assert.match(titled(report,{outcome:"working",reply:undefined}),state("running","處理中"))
+  assert.match(titled(report,{outcome:"needs_person",reply:undefined}),state("you","等你決定"))
+  assert.match(titled(report,{outcome:"failed"}),/data-failed="true"[^>]*>[\s\S]*data-icon="failed"[\s\S]*?<\/svg>失敗</)
   assert.ok(!titled("  ",{reply:undefined}).includes("pa-exchange-title"))
   // A long recipient name and the preview are separate spans, so the reply text keeps its own width.
   assert.match(render({...crossProject,exchange:{...crossProject.exchange,outcome:"completed",reply:"已修正。"}},key,"zh-Hant-TW",[{...target,name:"長".repeat(128)}]),/<span class="pa-exchange-speaker">長+：<\/span><span class="pa-exchange-preview">已修正。<\/span>/)
