@@ -1,0 +1,387 @@
+package projectassistantacp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/acprpc"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+)
+
+func (c *Client) fail(err error) {
+	c.stop.Do(func() {
+		c.mu.Lock()
+		c.failure = err
+		c.permissionsSealed = true
+		c.permissions = make(map[string]nativePermission)
+		c.queue.Close()
+		c.mu.Unlock()
+		c.cancel()
+		c.pending.FailAll(err)
+	})
+}
+
+func (c *Client) write(ctx context.Context, f frame) error {
+	return c.writeWhen(ctx, f, nil)
+}
+
+func (c *Client) writeWhen(ctx context.Context, f frame, before func() error) error {
+	b, err := acprpc.MarshalLine(f)
+	if err != nil {
+		return err
+	}
+	err = c.p.writeWhen(ctx, b, before)
+	if err != nil && !acprpc.IsBeforeWrite(err) {
+		c.fail(err)
+	}
+	return err
+}
+
+func raw(v any) json.RawMessage { return acprpc.MarshalRaw(v) }
+
+func (c *Client) begin(ctx context.Context, method string, params any) (*pendingRPC, error) {
+	return c.beginChecked(ctx, method, params, nil)
+}
+
+func (c *Client) beginChecked(ctx context.Context, method string, params any, before func() error) (*pendingRPC, error) {
+	c.mu.Lock()
+	if c.failure != nil {
+		err := c.failure
+		c.mu.Unlock()
+		return nil, acprpc.WrapBeforeWrite(err)
+	}
+	// Control replies bypass the event sink, as Codync's reader resolves RPC
+	// waiters directly. Prompt completion and load replay retain a barrier so
+	// prior messages cannot race final text or become a new turn's history.
+	entry, err := c.pending.Register(pendingMeta{
+		ordered:  method == "session/prompt" || method == "session/load",
+		steering: method == "_session/steering",
+	})
+	if err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	if method == "session/prompt" {
+		c.promptID = entry.ID
+	}
+	c.mu.Unlock()
+	if err := c.writeWhen(ctx, frame{ID: json.RawMessage(entry.ID), Method: method, Params: raw(params)}, before); err != nil {
+		c.mu.Lock()
+		c.removePending(entry.ID)
+		c.mu.Unlock()
+		return nil, err
+	}
+	return &pendingRPC{c: c, entry: entry}, nil
+}
+
+// removePending holds c.mu. Native response correlation does not consume an
+// owned HTTP tool handler slot.
+func (c *Client) removePending(id string) { c.pending.Remove(id) }
+
+type pendingRPC struct {
+	c     *Client
+	entry acprpc.PendingEntry[pendingMeta]
+}
+
+// The caller owns the prompt lifetime. A control RPC has one shorter
+// deadline covering both its write and its response.
+func (p *pendingRPC) waitResult(ctx context.Context) (json.RawMessage, error) {
+	resp, outcome := p.c.pending.Wait(ctx, p.entry)
+	switch outcome {
+	case acprpc.WaitResolved:
+		return resp.Value, resp.Err
+	case acprpc.WaitContextDone:
+		p.c.mu.Lock()
+		waiting := p.entry.ID == p.c.promptID && len(p.c.permissions) > 0
+		p.c.removePending(p.entry.ID)
+		p.c.mu.Unlock()
+		var cancelErr error
+		if waiting {
+			// The prompt context can no longer write. Use one bounded cleanup
+			// attempt to release the agent's permission RPC before closing it.
+			cleanup, cancel := context.WithTimeout(context.Background(), p.c.l.WriteTimeout)
+			cancelErr = p.c.cancelPrompt(cleanup, p.entry.ID)
+			cancel()
+		}
+		// Keep the effect unknown while retaining the runtime's distinction
+		// between an expired turn deadline and an explicit cancellation.
+		err := errors.Join(refusal(pa.ExecutionEffectUnknown, "rpc_timeout"), ctx.Err(), cancelErr)
+		p.c.fail(err)
+		return nil, err
+	default:
+		// A terminal reply already received before EOF/Close wins over the
+		// later transport failure inside PendingTable.Wait. No request is ever
+		// sent again here.
+		return nil, p.c.err()
+	}
+}
+
+func (c *Client) err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failure != nil {
+		return c.failure
+	}
+	return refusal(pa.ExecutionEffectUnknown, "acp_closed")
+}
+
+func (c *Client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.l.RPCTimeout)
+	defer cancel()
+	p, err := c.begin(ctx, method, params)
+	if err != nil {
+		return nil, err
+	}
+	return p.waitResult(ctx)
+}
+
+func (c *Client) read() {
+	// Codync reads complete ACP lines and deliberately has no incoming count
+	// ceiling: session/load may replay history before its response. Host-owned
+	// RPC slots, native permissions, write deadlines and cleanup still apply.
+	reader := acprpc.NewLineReader(c.p.stdout)
+	for {
+		f, readErr := reader.ReadFrame()
+		if readErr != nil {
+			field := "acp_read"
+			switch {
+			case errors.Is(readErr, io.EOF):
+				field = "acp_eof"
+			case errors.Is(readErr, acprpc.ErrInvalidFrame):
+				field = "acp_frame"
+			}
+			c.enqueue(incoming{err: refusal(pa.ExecutionEffectUnknown, field)})
+			return
+		}
+		if f.Method != "" {
+			if !c.enqueue(incoming{f: f}) {
+				return
+			}
+			continue
+		}
+		if len(f.ID) == 0 {
+			c.enqueue(incoming{err: refusal(pa.ExecutionEffectUnknown, "response_id")})
+			return
+		}
+		meta, _ := c.pending.PeekMeta(string(f.ID))
+		if meta.ordered {
+			if !c.enqueue(incoming{f: f}) {
+				return
+			}
+		} else {
+			c.resolve(f)
+		}
+	}
+}
+
+func (c *Client) enqueue(item incoming) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failure != nil {
+		return false
+	}
+	if item.f.Method == "session/request_permission" {
+		c.permissionInbox++
+	}
+	return c.queue.Enqueue(item)
+}
+
+func (c *Client) resolve(f frame) {
+	id := string(f.ID)
+	c.mu.Lock()
+	if id == c.promptID {
+		c.permissionsSealed = true
+		c.permissions = make(map[string]nativePermission)
+	}
+	entry, ok := c.pending.Take(id)
+	if ok {
+		x := response{Value: f.Result}
+		if f.Error != nil {
+			x.Err = providerFailure(f.Error)
+			if c.agent == pa.Grok && f.Error.Code == -32003 {
+				x.Err = &app.ProviderFailure{Reason: app.ProviderRateLimited, RPCCode: f.Error.Code, Cause: refusal(pa.Unsupported, "rpc_-32003")}
+			}
+			if entry.Meta.steering && c.adapterVersion == CodexAdapterVersion && codexSteerImageRefusal(f.Error) {
+				x.Err = errSteerImagesUnsupported
+			}
+		}
+		entry.Ch <- x
+	}
+	c.mu.Unlock()
+}
+
+func (c *Client) consume() {
+	defer close(c.workerDone)
+	for {
+		item, ok := c.queue.Dequeue()
+		if !ok {
+			return
+		}
+		// Recheck terminal failure under Client.mu after dequeue so a frame
+		// dequeued concurrently with fail() is never dispatched or answered.
+		c.mu.Lock()
+		failed := c.failure != nil
+		c.mu.Unlock()
+		if failed {
+			return
+		}
+		if item.err != nil {
+			c.fail(item.err)
+			return
+		}
+		f := item.f
+		if f.Method == "" {
+			c.resolve(f)
+			continue
+		}
+		err := c.handle(f)
+		if f.Method == "session/request_permission" {
+			c.mu.Lock()
+			c.permissionInbox--
+			c.mu.Unlock()
+		}
+		if err != nil {
+			if len(f.ID) > 0 {
+				_ = c.write(c.ctx, frame{ID: f.ID, Error: &rpcError{Code: -32603, Message: string(pa.Code(err))}})
+			}
+			c.fail(err)
+			return
+		}
+	}
+}
+
+func (c *Client) eventID() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sequence++
+	return strconv.FormatUint(c.sequence, 10)
+}
+
+func (c *Client) event(id string) app.ProtocolEvent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return app.ProtocolEvent{ID: id, Fence: c.fence, TurnID: c.turnID}
+}
+
+func (c *Client) handle(f frame) error {
+	switch f.Method {
+	case "session/update":
+		return c.handleSessionUpdate(f.Params)
+	case "session/request_permission":
+		return c.handlePermission(f)
+	case "clawdline/send_message":
+		return c.handleSendMessage(f)
+	default:
+		// No host filesystem, terminal, browser or arbitrary MCP execution is
+		// granted by the client. Native tool enforcement is a separate admission.
+		if len(f.ID) > 0 {
+			return c.write(c.ctx, frame{ID: f.ID, Error: &rpcError{Code: -32601, Message: "method unavailable"}})
+		}
+		return nil
+	}
+}
+
+func (c *Client) Answer(ctx context.Context, nativeID, optionID string) error {
+	ctx, cancel := context.WithTimeout(ctx, c.l.RPCTimeout)
+	defer cancel()
+	c.answerMu.Lock()
+	defer c.answerMu.Unlock()
+	c.mu.Lock()
+	p, ok := c.permissions[nativeID]
+	option, exists := p.options[optionID]
+	if !ok || !exists || c.permissionsSealed || c.failure != nil || p.turnID != c.turnID {
+		c.mu.Unlock()
+		return refusal(pa.NotFound, "native_permission")
+	}
+	deadline := c.promptDeadline
+	if !deadline.IsZero() && !time.Now().Before(deadline) {
+		c.mu.Unlock()
+		return refusal(pa.Expired, "native_permission")
+	}
+	// As in Codync, an always option hands the agent the rule it defines.
+	if option.Kind != pa.AllowOnce && option.Kind != pa.RejectOnce && option.Kind != pa.AllowAlways && option.Kind != pa.RejectAlways {
+		c.mu.Unlock()
+		return refusal(pa.Invalid, "native_permission")
+	}
+	delete(c.permissions, nativeID)
+	c.mu.Unlock()
+	if !deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
+	return c.write(ctx, frame{ID: p.id, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": optionID}})})
+}
+
+func (c *Client) Cancel(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, c.l.CleanupTimeout)
+	defer cancel()
+	return c.cancelPrompt(ctx, "")
+}
+
+func (c *Client) cancelPrompt(ctx context.Context, waitingPromptID string) error {
+	c.answerMu.Lock()
+	defer c.answerMu.Unlock()
+	c.mu.Lock()
+	// A prompt reply seals permission offers. An explicit cancellation can still retire the context.
+	if c.failure != nil || c.cancelled ||
+		(waitingPromptID != "" && (c.permissionsSealed || c.promptID != waitingPromptID || len(c.permissions) == 0)) {
+		err := c.failure
+		c.mu.Unlock()
+		return err
+	}
+	c.permissionsSealed, c.cancelled = true, true
+	permissions := c.permissions
+	c.permissions = make(map[string]nativePermission)
+	sid := c.sessionID
+	c.mu.Unlock()
+	for _, p := range permissions {
+		if err := c.write(ctx, frame{ID: p.id, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})}); err != nil {
+			return err
+		}
+	}
+	return c.write(ctx, frame{Method: "session/cancel", Params: raw(map[string]string{"sessionId": sid})})
+}
+
+func (c *Client) Close(ctx context.Context) error {
+	c.answerMu.Lock()
+	defer c.answerMu.Unlock()
+	cleanup, cancel := context.WithTimeout(ctx, c.l.CleanupTimeout)
+	defer cancel()
+	c.fail(refusal(pa.ExecutionEffectUnknown, "closed"))
+	c.closeSteerHook()
+	err := c.revokeMCP(cleanup)
+	err = errors.Join(err, c.p.Close(cleanup))
+	if !waitOwnedDone(cleanup, c.workerDone) {
+		err = errors.Join(err, refusal(pa.ExecutionEffectUnknown, "incoming_cleanup"))
+	}
+	if err == nil && c.extensionFiles != "" {
+		if os.RemoveAll(c.extensionFiles) != nil {
+			return refusal(pa.ExecutionEffectUnknown, "skill_cleanup")
+		}
+		c.extensionFiles = ""
+	}
+	return err
+}
+
+func (c *Client) revokeMCP(ctx context.Context) error {
+	c.mcpMu.Lock()
+	defer c.mcpMu.Unlock()
+	if c.ownedMCP == nil || c.mcpRevoked {
+		return nil
+	}
+	if c.ownedMCP.Revoke == nil {
+		return refusal(pa.ExecutionEffectUnknown, "owned_mcp_cleanup")
+	}
+	if err := c.ownedMCP.Revoke(ctx); err != nil {
+		return errors.Join(refusal(pa.ExecutionEffectUnknown, "owned_mcp_cleanup"), err)
+	}
+	c.mcpRevoked = true
+	return nil
+}

@@ -23,7 +23,6 @@ internal/adapters/cloud/health_pairing.go	MachineIdentityPairing.Run	145	44
 internal/adapters/codegraph/build.go	Builder.build	101	29
 internal/adapters/codegraph/view.go	View	118	28
 internal/adapters/memory/import.go	ReadClaude	125	41
-internal/adapters/projectassistantacp/client.go	Client.initializeSession	114	43
 internal/adapters/projectassistanthost/devservers.go	Host.bindServerTools	181	54
 internal/adapters/projectassistantstore/collaboration.go	Store.FinishExchange	112	37
 internal/adapters/projectassistantstore/export.go	Store.Restore	144	64

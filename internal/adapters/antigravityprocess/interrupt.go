@@ -3,8 +3,10 @@ package antigravityprocess
 import (
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/acprpc"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // Interrupt requests native turn cancellation without closing the conversation.
@@ -33,7 +35,7 @@ func (c *Client) Interrupt(ctx context.Context, before func() error) error {
 	}
 	if before != nil {
 		if err := before(); err != nil {
-			return beforeWriteError{err}
+			return acprpc.WrapBeforeWrite(err)
 		}
 	}
 	c.stateMu.Lock()

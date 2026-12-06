@@ -5,13 +5,11 @@
 cmd/clawdline/item.go	1377
 cmd/clawdline/setup.go	1304
 cmd/clawdline/task.go	1045
-internal/adapters/antigravityprocess/client.go	1206
 internal/adapters/antigravitysession/host.go	1392
 internal/adapters/cloud/spool.go	1188
 internal/adapters/cloud/transport.go	1307
 internal/adapters/limits/limits.go	1461
 internal/adapters/peerstore/store.go	1085
-internal/adapters/projectassistantacp/client.go	1235
 internal/adapters/projectassistanthost/host.go	1094
 internal/adapters/projectassistantstore/repository.go	1683
 internal/adapters/projectfiles/unify.go	1062
