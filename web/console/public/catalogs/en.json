@@ -13394,6 +13394,8 @@
   "projectAssistants.workCloseBlockedFamily_changed": "This Session's work was reassigned, so it stays open.",
   "projectAssistants.workCloseBlockedFamily_activity": "The Session may still be working, so it stays open.",
   "projectAssistants.workCloseBlockedFamily_report": "Clawdline could not match the report to this run, so the Session stays open.",
+  "projectAssistants.towerErrorList": "Failed Bots",
+  "projectAssistants.towerErrorListClose": "Close the failed list",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",

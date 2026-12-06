@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { useDispatchedWorkShown } from "../dispatched-work-preference"
 import type * as W from "@clawdline/contract"
 import type { Words } from "../words"
-import { assignFloors, crowd, floorOfBot, leadPlace, portalHelpers, towardPortal, projectOf, slotPoint, strollPoint, towerBots, towerSummary, waitingList, TowerZoneShown, type TowerBot, type TowerMood, type TowerZone } from "./tower-state"
+import { assignFloors, crowd, errorList, floorOfBot, leadPlace, portalHelpers, towardPortal, projectOf, slotPoint, strollPoint, towerBots, towerSummary, waitingList, TowerZoneShown, type TowerBot, type TowerMood, type TowerZone } from "./tower-state"
 import { ramenScene, sectionScene, towerFloors, type TowerScene } from "./tower-scene"
 import { drawBot, type TowerStyle } from "./tower-draw"
 import { TowerAllowCard, type TowerAllow } from "./TowerAllowCard"
@@ -11,6 +11,7 @@ import type { SourceClient } from "../client"
 import { canWrite } from "../view-state"
 import { placeFloor, placedFloors, readFloors, FloorError, type FloorDoc } from "./tower-floors"
 import { TowerFloorsPanel, type FloorRow } from "./TowerFloorsPanel"
+import { TowerErrorPanel } from "./TowerErrorPanel"
 import { ProjectMark } from "../ProjectMark"
 import "./tower.css"
 import { useNow } from "../../reads/hooks.js"
@@ -96,17 +97,50 @@ function place(scene: TowerScene, b: TowerBot, index: number, now: number, still
   return { at: slotPoint(scene.zones[b.zone], index), moving: false }
 }
 
+function BotTip({ name, mood, project, icon, detail, moodFirst }: {
+  name: string; mood: string; project?: string; icon?: W.Icon; detail: string; moodFirst: boolean
+}) {
+  const projectPart = project && <span className="pa-tower-tip-project"><ProjectMark icon={icon} size={12}/><span>{project}</span></span>
+  const moodPart = <span className="pa-tower-tip-mood">{mood}</span>
+  return <span className="pa-tower-tip" aria-hidden="true">
+    <strong>{name}</strong>
+    <span>{moodFirst
+      ? <>{moodPart}{projectPart && <><span className="pa-tower-tip-sep" aria-hidden="true">·</span>{projectPart}</>}</>
+      : <>{projectPart && <>{projectPart}<span className="pa-tower-tip-sep" aria-hidden="true">·</span></>}{moodPart}</>}</span>
+    {detail && <small>{detail}</small>}
+  </span>
+}
+
+type TowerPanel = "menu" | "wait" | "error" | "helpers" | "floors" | null
+
+const hudControls: Partial<Record<string, { panel: "wait" | "error" | "helpers", id: string }>> = {
+  wait: { panel: "wait", id: "pa-tower-waitlist" },
+  error: { panel: "error", id: "pa-tower-errorlist" },
+  helpers: { panel: "helpers", id: "pa-tower-helpers" },
+}
+
+function TowerHudChip({ chip, expanded, onToggle }: {
+  chip: { key: string, tone: string, text: string }
+  expanded: boolean
+  onToggle: (panel: "wait" | "error" | "helpers") => void
+}) {
+  const figure = chip.text.split(/(\d+)/).map((part, i) => i % 2 ? <b key={i}>{part}</b> : part)
+  const control = hudControls[chip.key]
+  if (control) return <button type="button" className="pa-hud-chip" data-tone={chip.tone} aria-expanded={expanded} aria-controls={control.id} onClick={() => onToggle(control.panel)}>{figure}<i className="pa-hud-caret" aria-hidden="true"/></button>
+  return <span className="pa-hud-chip" data-tone={chip.tone}>{chip.key === "total" && <i className="pa-hud-live" aria-hidden="true"/>}{figure}</span>
+}
+
 export default function BotTower({ items, w, language, paused = false, highlight = null, projectName, projectIcon, onSelect, sources, current, loading = false }: BotTowerProps) {
   const reduced = useReducedMotion()
   const [visible, setVisible] = useState(true)
   const [pageShown, setPageShown] = useState(() => typeof document === "undefined" || !document.hidden)
   const tick = useNow(RecomputeMs, !paused && pageShown)
   const sceneRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), viewRef = useRef<HTMLDivElement>(null)
-  const [panelOpen, setPanelOpen] = useState(false)
+  const [openPanel, setOpenPanel] = useState<TowerPanel>(null)
+  const togglePanel = (p: Exclude<TowerPanel, null>) => setOpenPanel(cur => cur === p ? null : p)
+  const panelOpen = openPanel === "menu", floorsOpen = openPanel === "floors", helpersOpen = openPanel === "helpers"
   const menuRef = useRef<HTMLButtonElement>(null)
   const controlsId = useId()
-  // The waiting list opens from the HUD's waiting chip and closes once nobody waits.
-  const [waitOpen, setWaitOpen] = useState(false)
   // A tapped Bot shows its card first; tapping it again opens the chat.
   const [picked, setPicked] = useState<string | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -140,13 +174,12 @@ export default function BotTower({ items, w, language, paused = false, highlight
   const allBots = useMemo(() => towerBots(items, now, w as unknown as Record<string, string>, showDispatched), [items, now, w, showDispatched])
   const summary = towerSummary(allBots)
   const waiting = useMemo(() => waitingList(allBots), [allBots])
-  const listOpen = waitOpen && waiting.length > 0
+  const listOpen = openPanel === "wait" && waiting.length > 0
+  const errors = useMemo(() => errorList(allBots), [allBots])
+  const errorsShown = openPanel === "error" && errors.length > 0
   // Each machine's placements, read from its own source. A machine that cannot
   // answer keeps the default rule for its Projects.
   const [docs, setDocs] = useState<ReadonlyMap<string, FloorDoc>>(() => new Map())
-  const [floorsOpen, setFloorsOpen] = useState(false)
-  // Who the translucent helpers on the portal belong to, from the HUD chip or the portal itself.
-  const [helpersOpen, setHelpersOpen] = useState(false)
   const floorSources = (sources ?? []).filter(s => s.canTowerFloors?.() === true)
   const floorSourceKey = floorSources.map(s => `${s.machineID}:${s.authorizationRevision}`).join(",")
   const loadFloors = (source: SourceClient, signal: AbortSignal) => readFloors(source, current ?? (() => sourceRef.current ?? []), towerFloors.length, signal)
@@ -172,7 +205,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
   // The last real floor visited also dresses the one-floor layout.
   const [sceneFloor, setSceneFloor] = useState<number | null>(() => { const v = readPref(sceneKey); const n = Number(v); return v !== null && Number.isInteger(n) && n >= 0 && n < towerFloors.length ? n : null })
   const goFloor = (i: number) => {
-    setPanelOpen(false)
+    setOpenPanel(null)
     setChosenFloor(i); writePref(floorKey, i === Section ? "section" : String(i))
     if (i !== Section) { setSceneFloor(i); writePref(sceneKey, String(i)) }
   }
@@ -182,7 +215,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
   const setLayout = (next: TowerLayout) => {
     // Leaving the building for one floor keeps the floor being looked at.
     if (next === "floor" && building && floor !== Section) { setSceneFloor(floor); writePref(sceneKey, String(floor)) }
-    setPanelOpen(false)
+    setOpenPanel(null)
     setLayoutState(next); writePref(layoutKey, next)
   }
   // Names are joined as a sentence would: the narrow unit style joins Taiwan
@@ -376,21 +409,17 @@ export default function BotTower({ items, w, language, paused = false, highlight
     if (when) chips.push({ key: "latest", tone: "latest", text: w.towerLatest.replace("{time}", when).replace("{name}", summary.latest.item.bot.name) })
   }
   if (summary.stale) chips.push({ key: "stale", tone: "stale", text: w.towerStale })
-  const figure = (text: string) => text.split(/(\d+)/).map((part, i) => i % 2 ? <b key={i}>{part}</b> : part)
+  const hudExpanded: Record<string, boolean> = { wait: listOpen, error: errorsShown, helpers: helpersOpen }
   const hud = <div className="pa-tower-hud">
     <p className="pa-hud-facts" role="status">
-      {summary.total ? chips.map(c => c.key === "wait"
-        ? <button key={c.key} type="button" className="pa-hud-chip" data-tone={c.tone} aria-expanded={listOpen} aria-controls="pa-tower-waitlist" onClick={() => { setPanelOpen(false); setFloorsOpen(false); setHelpersOpen(false); setWaitOpen(o => !o) }}>{figure(c.text)}<i className="pa-hud-caret" aria-hidden="true"/></button>
-        : c.key === "helpers"
-        ? <button key={c.key} type="button" className="pa-hud-chip" data-tone={c.tone} aria-expanded={helpersOpen} aria-controls="pa-tower-helpers" onClick={() => { setPanelOpen(false); setFloorsOpen(false); setWaitOpen(false); setHelpersOpen(o => !o) }}>{figure(c.text)}<i className="pa-hud-caret" aria-hidden="true"/></button>
-        : <span key={c.key} className="pa-hud-chip" data-tone={c.tone}>{c.key === "total" && <i className="pa-hud-live" aria-hidden="true"/>}{figure(c.text)}</span>) : <span className="pa-hud-chip" data-tone="idle">{loading ? w.loading : w.towerEmpty}</span>}
+      {summary.total ? chips.map(c => <TowerHudChip key={c.key} chip={c} expanded={!!hudExpanded[c.key]} onToggle={togglePanel}/>) : <span className="pa-hud-chip" data-tone="idle">{loading ? w.loading : w.towerEmpty}</span>}
     </p>
   </div>
   // Read-only: each row says who waits, where, on what, and since when; it
   // opens that Bot's chat, or rides to its floor when the building shows another.
   const waitList = listOpen && <div id="pa-tower-waitlist" className="pa-tower-waitlist" role="region" aria-label={w.towerWaitList}
-    onKeyDown={e => { if (e.key === "Escape") setWaitOpen(false) }}>
-    <header><b>{w.towerWaitList}</b><button type="button" aria-label={w.towerWaitListClose} onClick={() => setWaitOpen(false)}><ControlIcon name="close"/></button></header>
+    onKeyDown={e => { if (e.key === "Escape") setOpenPanel(null) }}>
+    <header><b>{w.towerWaitList}</b><button type="button" aria-label={w.towerWaitListClose} onClick={() => setOpenPanel(null)}><ControlIcon name="close"/></button></header>
     <ol>{waiting.map(b => {
       const at = floorOfBot(b, floorOf), project = projectName(b.item) || w.unnamedProject, when = ago(b.item.activity_at, now, language)
       const elsewhere = building && at !== floor
@@ -400,12 +429,20 @@ export default function BotTower({ items, w, language, paused = false, highlight
         <div>
           {allow && <button type="button" aria-expanded={shown === b.key} onClick={() => setShown(s => s === b.key ? null : b.key)}>{w.towerAllowShow}</button>}
           {shown !== b.key && <button type="button" onClick={() => onSelect(b.item)}>{w.towerOpenChat}</button>}
-          {elsewhere && <button type="button" aria-label={w.towerRideTo.replace("{floor}", floors[at].label)} onClick={() => { setWaitOpen(false); goFloor(at) }}>{w.towerRide}</button>}
+          {elsewhere && <button type="button" aria-label={w.towerRideTo.replace("{floor}", floors[at].label)} onClick={() => { goFloor(at) }}>{w.towerRide}</button>}
         </div>
         {allow && shown === b.key && <TowerAllowCard key={b.key} item={b.item} allow={allow} attempted={attempted.current} w={w} onChat={() => onSelect(b.item)}/>}
       </li>
     })}</ol>
   </div>
+  const errorPanel = errorsShown && <TowerErrorPanel
+    errors={errors} shownBots={bots} floorOf={floorOf} floors={floors} floor={floor} building={building}
+    now={now} language={language} w={w} projectName={projectName} projectIcon={projectIcon} ago={ago}
+    onOpenChat={item => { setOpenPanel(null); onSelect(item) }}
+    onRide={(at, key) => { goFloor(at); setPicked(key) }}
+    onShow={key => { setOpenPanel(null); setPicked(key) }}
+    onClose={() => setOpenPanel(null)}
+  />
   const layoutSwitch = <div className="pa-hud-switch" role="group" aria-label={w.towerLayout}>
     <button type="button" aria-pressed={!building} onClick={() => setLayout("floor")}>{w.towerLayoutFloor}</button>
     <button type="button" aria-pressed={building} onClick={() => setLayout("building")}>{w.towerLayoutBuilding}</button>
@@ -461,7 +498,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
       </button>
     })}
     {floorSources.length > 0 && <button type="button" className="pa-elevator-edit" aria-expanded={floorsOpen} aria-controls="pa-tower-floorset"
-      onClick={() => { setWaitOpen(false); setPanelOpen(false); setFloorsOpen(o => !o) }}>{w.towerFloorsEdit}</button>}
+      onClick={() => togglePanel("floors")}>{w.towerFloorsEdit}</button>}
   </nav>
 
   // The tapped Bot's card: what it is doing now, and the way into its chat.
@@ -488,13 +525,11 @@ export default function BotTower({ items, w, language, paused = false, highlight
         <div className="pa-tower-menu" onKeyDown={e => {
           if (e.key !== "Escape" || !panelOpen) return
           e.stopPropagation()
-          setPanelOpen(false)
+          setOpenPanel(null)
           menuRef.current?.focus()
         }}>
           <button ref={menuRef} type="button" className="pa-tower-floorbtn" aria-expanded={panelOpen}
-            aria-label={w.towerFloorsMenu} aria-controls={controlsId} onClick={() => {
-              setWaitOpen(false); setHelpersOpen(false); setFloorsOpen(false); setPanelOpen(o => !o)
-            }}>
+            aria-label={w.towerFloorsMenu} aria-controls={controlsId} onClick={() => togglePanel("menu")}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5 8 2.5l6 3-6 3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3"/></svg>
             <b>{!canBuild ? w.towerStyle : !building ? w.towerLayoutFloor : section ? w.towerSection : floors[floor].label}</b>
           </button>
@@ -503,7 +538,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
         <div className="pa-tower-view" ref={viewRef}>
         <div className="pa-tower-scene" ref={sceneRef} data-stale={present.length > 0 && present.every(b => !b.live) || undefined}
           onClick={e => {
-            setPanelOpen(false)
+            if (panelOpen) setOpenPanel(null)
             if (picked && !(e.target as HTMLElement).closest(".pa-tower-bot,.pa-tower-card")) setPicked(null)
           }}>
           {!broken.includes(scene.picture) && <img key={`${scene.picture}:${retried[scene.picture] ?? ""}`} src={pictureSrc(scene.picture)} alt="" draggable={false} decoding="async"
@@ -538,16 +573,12 @@ export default function BotTower({ items, w, language, paused = false, highlight
               aria-expanded={picked === b.key} data-picked={picked === b.key || undefined}
               onClick={() => { if (picked === b.key) { setPicked(null); onSelect(b.item) } else setPicked(b.key) }}>
               {b.unread && <span className="pa-tower-unread" aria-hidden="true">{w.towerMoodUnread}</span>}
-              <span className="pa-tower-tip" aria-hidden="true">
-                <strong>{b.item.bot.name}</strong>
-                <span>{(working || overseeing ? [mood, project] : [project, mood]).filter(Boolean).join(" · ")}</span>
-                {busy || overseeing ? b.caption && <small>{b.caption}</small> : when && <small>{when}</small>}
-              </span>
+              <BotTip name={b.item.bot.name} mood={mood} project={project} icon={projectIcon?.(b.item)} detail={busy || overseeing ? b.caption : when} moodFirst={working || overseeing}/>
             </button>
           })}
           {portal && helpers.length > 0 && <button type="button" className="pa-tower-portal" aria-expanded={helpersOpen} aria-controls="pa-tower-helpers" aria-label={w.towerHelpersTitle}
             style={{ left: `${portal[0] / scene.width * 100}%`, top: `${portal[1] / scene.height * 100}%` }}
-            onClick={() => { setPicked(null); setWaitOpen(false); setFloorsOpen(false); setHelpersOpen(o => !o) }}/>}
+            onClick={() => { setPicked(null); togglePanel("helpers") }}/>}
           {[...extra].map(([g, more]) => {
             const [x, y] = moreAt(g), names = list.format(more.map(b => b.item.bot.name))
             const unread = more.some(b => b.unread)
@@ -570,9 +601,10 @@ export default function BotTower({ items, w, language, paused = false, highlight
         </div>
         </div>
         {waitList}
+        {errorPanel}
         {helpersOpen && owners.length > 0 && <div id="pa-tower-helpers" className="pa-tower-waitlist pa-tower-helpers" role="region" aria-label={w.towerHelpersTitle}
-          onKeyDown={e => { if (e.key === "Escape") setHelpersOpen(false) }}>
-          <header><b>{w.towerHelpersTitle}</b><button type="button" aria-label={w.towerHelpersClose} onClick={() => setHelpersOpen(false)}><ControlIcon name="close"/></button></header>
+          onKeyDown={e => { if (e.key === "Escape") setOpenPanel(null) }}>
+          <header><b>{w.towerHelpersTitle}</b><button type="button" aria-label={w.towerHelpersClose} onClick={() => setOpenPanel(null)}><ControlIcon name="close"/></button></header>
           <p className="pa-tower-floorset-hint">{w.towerHelpersHint}</p>
           <ol>{owners.map(b => {
             const at = floorOfBot(b, floorOf), project = projectName(b.item) || w.unnamedProject
@@ -580,13 +612,13 @@ export default function BotTower({ items, w, language, paused = false, highlight
               <p><strong>{b.item.bot.name}</strong><span>{w.towerHelpersCount.replace("{count}", String(b.work))}</span></p>
               <p><small className="pa-tower-project"><ProjectMark icon={projectIcon?.(b.item)} size={12}/>{building ? `${floors[at].label} · ${project}` : project}</small></p>
               <div>
-                <button type="button" onClick={() => { setHelpersOpen(false); if (building && at !== floor) goFloor(at); setPicked(b.key) }}>{w.towerHelpersShow}</button>
-                <button type="button" onClick={() => { setHelpersOpen(false); onSelect(b.item) }}>{w.towerOpenChat}</button>
+                <button type="button" onClick={() => { setOpenPanel(null); if (building && at !== floor) goFloor(at); setPicked(b.key) }}>{w.towerHelpersShow}</button>
+                <button type="button" onClick={() => { setOpenPanel(null); onSelect(b.item) }}>{w.towerOpenChat}</button>
               </div>
             </li>
           })}</ol>
         </div>}
-        {building && floorsOpen && <TowerFloorsPanel rows={floorRows} labels={towerFloors.map(f => f.label)} w={w} onPlace={placeRow} onClose={() => setFloorsOpen(false)}/>}
+        {building && floorsOpen && <TowerFloorsPanel rows={floorRows} labels={towerFloors.map(f => f.label)} w={w} onPlace={placeRow} onClose={() => setOpenPanel(null)}/>}
       </div>
     </div>
   </section>

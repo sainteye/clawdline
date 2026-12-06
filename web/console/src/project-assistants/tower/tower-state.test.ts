@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { assignFloors, crowd, TowerZoneShown, floorOfBot, leadPlace, leadPoint, projectOf, idleMood, slotPoint, strollPoint, towerBots, towerMood, towerSummary, TowerRecentMs, TowerSleepMs, waitingList, activeWork, portalHelpers, oversight } from "./tower-state.ts"
+import { assignFloors, crowd, errorList, TowerZoneShown, floorOfBot, leadPlace, leadPoint, projectOf, idleMood, slotPoint, strollPoint, towerBots, towerMood, towerSummary, TowerRecentMs, TowerSleepMs, waitingList, activeWork, portalHelpers, oversight } from "./tower-state.ts"
 import { words } from "../words.ts"
 
 const now = Date.parse("2026-11-20T12:00:00Z")
@@ -116,6 +116,19 @@ test("the waiting list holds only waiting Bots, longest quiet first", () => {
     bot("tie-a", { pending_permissions: 1, status: undefined, activity_at: at(10) }),
   ], now, w))
   assert.deepEqual(list.map(b => b.item.bot.name), ["old", "tie-a", "tie-b", "fresh", "unknown"])
+})
+
+test("the error list holds only failed Bots, most recently active first", () => {
+  const at = (min: number) => new Date(now - min * 60_000).toISOString()
+  const list = errorList(towerBots([
+    bot("old", { status: "error", activity_at: at(40) }),
+    bot("busy", { status: "working", activity_at: at(1) }),
+    bot("fresh", { status: "error", activity_at: at(2) }),
+    bot("unknown", { status: "error", activity_at: "" }),
+    bot("tie-b", { status: "error", activity_at: at(10) }),
+    bot("tie-a", { status: "error", activity_at: at(10) }),
+  ], now, w))
+  assert.deepEqual(list.map(b => b.item.bot.name), ["fresh", "tie-a", "tie-b", "old", "unknown"])
 })
 
 test("active work reads only whole positive counts, so an older source means none", () => {
