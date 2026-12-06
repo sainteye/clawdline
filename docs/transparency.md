@@ -1470,3 +1470,18 @@ Either original Bot participant can follow up on a finished exchange. The
 English and Taiwan Traditional Chinese card records the checks for both
 Bot identities, conversations and Projects, and the scope of the quoted
 exchange history.
+
+Review for v3.6.0. Codex and Antigravity root launches now carry a
+cross-assistant dispatch rule: a request for another assistant to review, test
+or take a bounded task goes through an owned `clawdline dispatch` child, not a
+direct `codex review`, `codex exec` or `claude -p` in the shell. The skill
+description and the dispatch guide say the same in English and Taiwan
+Traditional Chinese. The codex-note and antigravity-context cards now name the
+rule in both languages. A Bot's direct user turn carries one bracketed line
+saying whether Discovery is on for that Bot; the persistent-bots card says so.
+Finished Gemini and Grok workers can be closed by their Bot or automatically;
+that changes closeability checks, not model context or tools. The remaining
+listed sources moved during the HTTP routing, daemon wiring, Broker port, Cloud
+wire-bound, MCP registry and console state-machine refactors; their cards
+still describe the same prompts, tools, approvals and execution, so only their
+source receipts are refreshed.
