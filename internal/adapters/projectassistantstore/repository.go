@@ -3,7 +3,6 @@ package projectassistantstore
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1022,95 +1021,6 @@ func validateAggregate(a aggregate) error {
 }
 
 type listCursor struct{ Machine, Query, LastMachine, LastBot string }
-
-func (s *Store) List(ctx context.Context, q pa.ListBots) (pa.BotPage, error) {
-	return s.ListForReader(ctx, q, "")
-}
-
-// ListForReader selects host-authenticated reader state. An empty reader gives
-// no unread projection and never consults another reader's cursor.
-func (s *Store) ListForReader(ctx context.Context, q pa.ListBots, readerID string) (pa.BotPage, error) {
-	out := pa.BotPage{Items: []pa.BotSummary{}, Sources: []pa.SourceStatus{}}
-	if err := pa.CheckPage(q.PageSize, false); err != nil {
-		return out, err
-	}
-	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	cursor := listCursor{Machine: q.MachineID, Query: q.Query}
-	if q.Cursor != "" {
-		raw, e := base64.RawURLEncoding.DecodeString(q.Cursor)
-		if e != nil {
-			return out, failure(pa.CursorExpired, "list_cursor")
-		}
-		if e = json.Unmarshal(raw, &cursor); e != nil || cursor.Machine != q.MachineID || cursor.Query != q.Query {
-			return out, failure(pa.CursorExpired, "list_cursor")
-		}
-		var n int
-		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_bots WHERE machine=? AND bot=?`, cursor.LastMachine, cursor.LastBot).Scan(&n); e != nil {
-			return out, e
-		}
-		if n != 1 {
-			return out, failure(pa.CursorExpired, "list_cursor")
-		}
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT machine,bot,data FROM project_assistant_bots WHERE (?='' OR machine=?) AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL AND (machine>? OR (machine=? AND bot>?)) ORDER BY machine,bot`, q.MachineID, q.MachineID, cursor.LastMachine, cursor.LastMachine, cursor.LastBot)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	heads := make([]aggregate, 0, min(q.PageSize, 32))
-	queryLower := strings.ToLower(q.Query)
-	for rows.Next() {
-		var machine, id string
-		var raw []byte
-		if err = rows.Scan(&machine, &id, &raw); err != nil {
-			return out, err
-		}
-		a, err := decodeHead(raw)
-		if err != nil {
-			return out, err
-		}
-		if queryLower != "" && !strings.Contains(strings.ToLower(a.Bot.Name), queryLower) {
-			continue
-		}
-		if len(heads) == q.PageSize {
-			last := heads[len(heads)-1].Bot.Key
-			cursor.LastMachine = last.MachineID
-			cursor.LastBot = last.BotID
-			raw, _ = json.Marshal(cursor)
-			out.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
-			break
-		}
-		heads = append(heads, a)
-	}
-	if err = rows.Err(); err != nil {
-		return out, err
-	}
-	rows.Close()
-	for i := range heads {
-		item, err := projectListSummary(ctx, tx, heads[i], readerID)
-		if err != nil {
-			return out, err
-		}
-		out.Items = append(out.Items, item)
-	}
-	background, err := activeBackground(ctx, tx, q.MachineID)
-	if err != nil {
-		return out, err
-	}
-	commands, err := runningCommandsOn(ctx, tx, q.MachineID)
-	if err != nil {
-		return out, err
-	}
-	for i := range out.Items {
-		addRosterBackground(&out.Items[i], background[out.Items[i].Bot.Key])
-		addRosterCommands(&out.Items[i], commands[out.Items[i].Bot.Key])
-	}
-	return out, tx.Commit()
-}
 
 func applyLatestMessage(out *pa.BotSummary, msg pa.Message) {
 	out.LatestMessage = msg.Text

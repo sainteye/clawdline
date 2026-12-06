@@ -239,7 +239,7 @@ func (s *toolScope) bindLeadTools(tools *NativeWork) {
 			}
 			feature, source, err := h.background(ctx, key, write)
 			principal := "lead-bot:" + q.Bot.Key.BotID
-			return app.Authority{PrincipalID: principal, ReaderID: principal, AuthorizationRevision: turnID, Feature: feature, Source: source}, err
+			return app.Authority{PrincipalID: principal, ReaderID: principal, CallerReaderID: turn.CallerReaderID, AuthorizationRevision: turnID, Feature: feature, Source: source}, err
 		}
 		tools.leadBotAvailable = func(ctx context.Context) error {
 			ctx, done, err := bound(ctx)

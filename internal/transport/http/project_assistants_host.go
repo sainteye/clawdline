@@ -185,6 +185,13 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 		p.mu.Unlock()
 		return nil, err
 	}
+	if err = s.migrateProjectAssistantOwnerReader(ctx, i); err != nil {
+		_ = h.Close(context.WithoutCancel(ctx))
+		p.mu.Lock()
+		p.inspectionFailed = true
+		p.mu.Unlock()
+		return nil, err
+	}
 	p.mu.Lock()
 	p.network = netSource
 	if netSource != nil {
@@ -325,7 +332,7 @@ func (s *Server) projectAssistantSource(ctx context.Context, key pa.BotKey, writ
 		Readable: true, Writable: f.Enabled, Fresh: true, ObservedAt: time.Now().UTC(), Access: f.Access(),
 		LeadCallSupported: true, DevServersSupported: runtime.GOOS != "windows"}
 	if a, ok := ctx.Value(accessKey{}).(access); ok {
-		_, _, _, writable, err := s.projectAssistantHuman(ctx, a, i)
+		_, _, _, _, writable, err := s.projectAssistantHuman(ctx, a, i)
 		if err != nil {
 			return source, err
 		}
@@ -337,7 +344,7 @@ func (s *Server) projectAssistantSource(ctx context.Context, key pa.BotKey, writ
 	return source, err
 }
 
-func (s *Server) projectAssistantHuman(ctx context.Context, a access, i adaptercloud.Identity) (principal, reader, revision string, writable bool, err error) {
+func (s *Server) projectAssistantHuman(ctx context.Context, a access, i adaptercloud.Identity) (principal, reader, legacyReader, revision string, writable bool, err error) {
 	if a.gate == nil || a.gate != s.gate() || a.machine {
 		err = paHTTPFailure(pa.ScopeDenied, "gate_proof")
 		return
@@ -357,7 +364,7 @@ func (s *Server) projectAssistantHuman(ctx context.Context, a access, i adapterc
 			err = errors.Join(paHTTPFailure(pa.Revoked, "viewer_grant"), e)
 			return
 		}
-		return grant.PrincipalID, grant.ReaderID, grant.AuthorizationRevision + ":" + v.AuthorizationRevision(), grant.Writable && v.Caps.Has(auth.Send), nil
+		return grant.PrincipalID, grant.ReaderID, "", grant.AuthorizationRevision + ":" + v.AuthorizationRevision(), grant.Writable && v.Caps.Has(auth.Send), nil
 	}
 	// Cloud transport without a verified envelope sender must never inherit
 	// the local token's account-owner exemption or a LAN device namespace.
@@ -369,32 +376,56 @@ func (s *Server) projectAssistantHuman(ctx context.Context, a access, i adapterc
 		principal, reader = adaptercloud.ProjectAssistantOwnerIdentity(i.AccountID)
 	} else {
 		identity := auth.Hash("project-assistant-device:" + i.AccountID + ":" + i.MachineID + ":" + v.Device)
-		principal, reader = "principal:"+identity, "reader:"+identity
+		deviceReader := "reader:" + identity
+		principal, reader = "principal:"+identity, deviceReader
 		// Local and operate-capable direct browsers (such as localhost:7727 via
 		// /v1/auth/devices/browser, password or operate pairing) belong to this
 		// machine's owner and share the owner's read frontier with app.clawdline.com.
 		// Read-only paired devices keep their own per-device reader.
-		if v.Local || v.Caps.Has(auth.Send) {
-			if owner := projectAssistantOwnerReader(i); owner != "" {
+		if !v.Local && v.Caps.Has(auth.Send) {
+			if owner := projectAssistantOwnerReader(i, a.gate.auth.LocalDeviceID()); owner != "" && owner != deviceReader {
 				reader = owner
+				legacyReader = deviceReader
 			}
 		}
 	}
-	return principal, reader, v.AuthorizationRevision(), v.Caps.Has(auth.Send), nil
+	return principal, reader, legacyReader, v.AuthorizationRevision(), v.Caps.Has(auth.Send), nil
 }
 
 // projectAssistantOwnerReader returns the stable Bot read-cursor identity for
 // this machine's owner, shared across local operate consoles and account-paired
-// Cloud viewers (desktop and mobile app.clawdline.com).
-func projectAssistantOwnerReader(i adaptercloud.Identity) string {
+// Cloud viewers (desktop and mobile app.clawdline.com). When unsigned, it reuses
+// the local device's existing reader key so v.Local does not change keys.
+func projectAssistantOwnerReader(i adaptercloud.Identity, localDeviceID string) string {
 	if i.AccountID != "" {
 		_, reader := adaptercloud.ProjectAssistantOwnerIdentity(i.AccountID)
 		return reader
+	}
+	if i.MachineID != "" && localDeviceID != "" {
+		return "reader:" + auth.Hash("project-assistant-device::"+i.MachineID+":"+localDeviceID)
 	}
 	if i.MachineID != "" {
 		return "reader:" + auth.Hash("project-assistant-local-owner:"+i.MachineID)
 	}
 	return ""
+}
+
+func (s *Server) migrateProjectAssistantOwnerReader(ctx context.Context, i adaptercloud.Identity) error {
+	g := s.gate()
+	if g == nil || g.auth == nil || s.store == nil {
+		return nil
+	}
+	ownerReader := projectAssistantOwnerReader(i, g.auth.LocalDeviceID())
+	if ownerReader == "" {
+		return nil
+	}
+	var legacy []string
+	for _, d := range g.auth.Devices() {
+		if d.Approved && !d.Local && d.Caps.Has(auth.Send) {
+			legacy = append(legacy, "reader:"+auth.Hash("project-assistant-device:"+i.AccountID+":"+i.MachineID+":"+d.ID))
+		}
+	}
+	return projectassistantstore.MigrateOwnerReader(ctx, s.store.ProjectAssistantDatabase(), i.MachineID, ownerReader, legacy)
 }
 
 func (s *Server) projectAssistantAuthority(ctx context.Context, key pa.BotKey, write bool) (app.Authority, error) {
@@ -406,7 +437,7 @@ func (s *Server) projectAssistantAuthority(ctx context.Context, key pa.BotKey, w
 	if !ok {
 		return app.Authority{}, paHTTPFailure(pa.ScopeDenied, "gate_proof")
 	}
-	principal, reader, revision, writable, err := s.projectAssistantHuman(ctx, a, i)
+	principal, reader, legacyReader, revision, writable, err := s.projectAssistantHuman(ctx, a, i)
 	if err != nil {
 		return app.Authority{}, err
 	}
@@ -420,7 +451,7 @@ func (s *Server) projectAssistantAuthority(ctx context.Context, key pa.BotKey, w
 	if err == nil && write {
 		err = pa.CheckSource(source, true)
 	}
-	return app.Authority{PrincipalID: principal, ReaderID: reader, AuthorizationRevision: revision, Feature: f, Source: source}, err
+	return app.Authority{PrincipalID: principal, ReaderID: reader, LegacyReaderID: legacyReader, AuthorizationRevision: revision, Feature: f, Source: source}, err
 }
 
 type projectAssistantProjects struct{ server *Server }

@@ -39,7 +39,8 @@ func (s *Service) React(ctx context.Context, q ReactionRequest) (pa.Receipt, fun
 	if err != nil {
 		return pa.Receipt{}, nil, err
 	}
-	q.Command, err = canonicalCommand(q.Command, pa.ReactOperation, a.PrincipalID, struct {
+	orig := q.Command
+	q.Command, err = canonicalCommand(orig, pa.ReactOperation, a.PrincipalID, struct {
 		Fence                  pa.Fence
 		Message, Emoji, Reader string
 		Present                bool
@@ -80,6 +81,20 @@ func (s *Service) React(ctx context.Context, q ReactionRequest) (pa.Receipt, fun
 		return pa.Receipt{}, nil, err
 	}
 	r, err := p.React(ctx, ReactionWrite{ReactionRequest: q, Actor: pa.ReactionActor{ID: pa.HumanReactionID(a.ReaderID), Kind: "human", Name: ""}, ReceiptID: s.opts.ID(), EventID: s.opts.ID()})
+	if pa.Code(err) == pa.IdempotencyConflict && a.LegacyReaderID != "" {
+		legacyReq := q
+		if legacyCmd, hashErr := canonicalCommand(orig, pa.ReactOperation, a.PrincipalID, struct {
+			Fence                  pa.Fence
+			Message, Emoji, Reader string
+			Present                bool
+			Revision               int64
+		}{q.Fence, q.MessageID, q.Emoji, a.LegacyReaderID, q.Present, q.ExpectedRevision}); hashErr == nil {
+			legacyReq.Command = legacyCmd
+			if replayed, replayErr := p.React(ctx, ReactionWrite{ReactionRequest: legacyReq, Actor: pa.ReactionActor{ID: pa.HumanReactionID(a.LegacyReaderID), Kind: "human", Name: ""}, ReceiptID: s.opts.ID(), EventID: s.opts.ID()}); replayErr == nil {
+				return replayed, check, nil
+			}
+		}
+	}
 	return r, check, err
 }
 

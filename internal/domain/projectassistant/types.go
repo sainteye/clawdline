@@ -306,11 +306,15 @@ type Turn struct {
 	RestartAttempts int `json:"restart_attempts,omitempty"`
 	// RestartFrom keeps the provenance of messages, work and permissions the
 	// original execution already recorded when the turn receives a new fence.
-	RestartFrom     Fence        `json:"restart_from,omitzero"`
-	Network         *NetworkWork `json:"network,omitempty"`
-	Origin          TurnOrigin   `json:"origin,omitempty"`
-	ExchangeID      string       `json:"exchange_id,omitempty"`
-	MainPeerRequest bool         `json:"main_peer_request,omitempty"`
+	RestartFrom Fence        `json:"restart_from,omitzero"`
+	Network     *NetworkWork `json:"network,omitempty"`
+	Origin      TurnOrigin   `json:"origin,omitempty"`
+	// CallerReaderID records the authenticated human reader that submitted a
+	// direct user turn, so Lead roster tools project that caller's read state
+	// rather than leaking another principal's cursors.
+	CallerReaderID  string `json:"caller_reader_id,omitempty"`
+	ExchangeID      string `json:"exchange_id,omitempty"`
+	MainPeerRequest bool   `json:"main_peer_request,omitempty"`
 	// PeerWorkID identifies the finished work this peer-request review is about.
 	PeerWorkID string `json:"peer_work_id,omitempty"`
 	// ExchangeSupplement is a peer-authored input admitted to an existing

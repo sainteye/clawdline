@@ -312,7 +312,6 @@ func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *te
 		}
 		return nil
 	}
-	defer close(finish)
 	paServerOK(t, f.send(t, f.local, "Check roster unread status"))
 	var tools app.LeadBotTools
 	select {
@@ -322,6 +321,12 @@ func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *te
 	case <-time.After(5 * time.Second):
 		t.Fatal("Lead turn did not start")
 	}
+	ownerFinished := false
+	defer func() {
+		if !ownerFinished {
+			close(finish)
+		}
+	}()
 
 	type leadRosterItem struct {
 		contract.ProjectAssistantBotSummary
@@ -398,6 +403,7 @@ func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *te
 
 	// Step 2: A second reply arrives; user reads on Cloud mobile (app.clawdline.com).
 	seq2 := sendWorker("worker-turn-2", "Second user question")
+	<-provider.outcome
 	if got := listLocal(browserOne); got.UnreadCount != 1 {
 		t.Fatalf("local browser should see 1 unread before cloud read: %+v", got)
 	}
@@ -451,4 +457,259 @@ func TestLeadRosterMarksPerspectiveAndReportsUserUnreadAcrossLocalAndCloud(t *te
 	if guest.ReadCursor.ReaderID == ownerReader || guest.UnreadCount != 2 || guest.ReadCursor.MessageSeq != 0 {
 		t.Fatalf("invited cloud guest should stay isolated from owner: %+v", guest)
 	}
+
+	// Step 5: Cross-turn cursor rejection and invited Cloud operator isolation.
+	// Save page1.NextCursor from the owner's Lead turn before finishing it, then
+	// start a new Lead turn submitted by the invited Cloud guest.
+	ownerTurnCursor := page1.NextCursor
+	ownerFinished = true
+	close(finish)
+	<-provider.outcome
+	// Wait until Lead returns to idle so the invited guest's turn starts cleanly.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if f.get(t, f.local).Conversation.ActiveTurnID == "" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	liveGuest := make(chan app.LeadBotTools, 1)
+	finishGuest := make(chan struct{})
+	provider.run = func(ctx context.Context, native app.NativeTools) error {
+		if tTools, ok := native.(app.LeadBotTools); ok {
+			if err := tTools.LeadBotAvailable(ctx); err == nil {
+				liveGuest <- tTools
+				select {
+				case <-finishGuest:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+		}
+		return nil
+	}
+	defer close(finishGuest)
+	leadState := f.get(t, f.local)
+	leadFence := pa.Fence{
+		Key:            f.key,
+		Project:        paDomainProjectScope(leadState.Bot.Project),
+		ConversationID: leadState.Conversation.ID,
+		BindingID:      leadState.Conversation.BindingID,
+		Generation:     leadState.Conversation.Generation,
+	}
+	guestSend := contract.ProjectAssistantSendRequest{
+		Command: contract.ProjectAssistantCommand{Key: paWireBotKey(f.key), Operation: contract.ProjectAssistantOperation(pa.SendOperation), IdempotencyKey: "guest-lead-turn"},
+		Fence:   paWireFence(leadFence),
+		Text:    "Check roster as invited operator",
+	}
+	if r := f.cloud(t, "guest", http.MethodPost, "/v1/project-assistants/"+f.key.BotID+"/messages", guestSend); r.Status != 200 {
+		t.Fatalf("guest lead send: %d %s", r.Status, r.Body)
+	}
+	var guestTools app.LeadBotTools
+	select {
+	case guestTools = <-liveGuest:
+	case err := <-provider.outcome:
+		t.Fatalf("guest Lead turn failed: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("guest Lead turn did not start")
+	}
+
+	// Passing the previous turn's pagination cursor into this turn must be refused.
+	if _, err := guestTools.ManageBots(t.Context(), app.LeadBotRequest{
+		Method: http.MethodGet, Path: "", Query: map[string]string{"page_size": "1", "cursor": ownerTurnCursor},
+	}); pa.Code(err) != pa.CursorExpired {
+		t.Fatalf("cross-turn cursor was not rejected with pa_cursor_expired: %v", err)
+	}
+
+	// Invited operator sees its OWN unread state (2 unread, seq 0), never the owner's (0 unread, seq2).
+	rawGuestRoster, err := guestTools.ManageBots(t.Context(), app.LeadBotRequest{Method: http.MethodGet, Path: ""})
+	if err != nil {
+		t.Fatalf("guest manage_bots GET roster: %v", err)
+	}
+	var guestRoster leadRosterResponse
+	if err := json.Unmarshal(rawGuestRoster, &guestRoster); err != nil {
+		t.Fatal(err)
+	}
+	if guestRoster.UserReaderID == "" || guestRoster.UserReaderID == ownerReader || guestRoster.UserReaderID != guest.ReadCursor.ReaderID {
+		t.Fatalf("invited operator leaked owner reader or mismatched guest reader: got=%q owner=%q guest=%q", guestRoster.UserReaderID, ownerReader, guest.ReadCursor.ReaderID)
+	}
+	wGuest := findWorker(guestRoster)
+	if wGuest.UserUnreadCount == nil || *wGuest.UserUnreadCount != 2 || wGuest.UserReadCursor == nil || wGuest.UserReadCursor.MessageSeq != 0 || wGuest.UserReadCursor.ReaderID != guest.ReadCursor.ReaderID {
+		t.Fatalf("invited operator did not get its own unread perspective: %+v", wGuest)
+	}
+}
+
+func TestLeadRosterOmitsUserPerspectiveWhenUnverifiedAndTracksActivityDot(t *testing.T) {
+	f, provider := groupsManagerFixture(t, true)
+	leadBot := f.get(t, f.local).Bot
+	groupsManagerDesignateLead(t, f, leadBot)
+
+	workerCreate := f.create()
+	workerCreate.Command.Key.BotID, workerCreate.Command.IdempotencyKey = "worker", "create-worker"
+	workerCreate.Settings.Name = "Worker"
+	paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants", f.local, workerCreate))
+
+	// Seed a non-counted activity message (ForPerson=false, routine reply) directly in SQLite
+	// so worker has unread_count=0 and has_activity=true for the owner.
+	var workerState contract.ProjectAssistantGetResponse
+	w := f.request(t, http.MethodGet, "/v1/project-assistants/worker?machine_id="+f.key.MachineID, f.local, nil)
+	paServerOK(t, w)
+	if err := json.Unmarshal(w.Body.Bytes(), &workerState); err != nil {
+		t.Fatal(err)
+	}
+	db := f.s.store.ProjectAssistantDatabase()
+	var headRaw []byte
+	if err := db.QueryRow(`SELECT data FROM project_assistant_bots WHERE machine=? AND bot=?`, f.key.MachineID, "worker").Scan(&headRaw); err != nil {
+		t.Fatal(err)
+	}
+	var head map[string]any
+	if err := json.Unmarshal(headRaw, &head); err != nil {
+		t.Fatal(err)
+	}
+	conv := head["Conversation"].(map[string]any)
+	conv["last_message_seq"] = float64(1)
+	updatedHead, err := json.Marshal(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE project_assistant_bots SET data=? WHERE machine=? AND bot=?`, updatedHead, f.key.MachineID, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	forPersonFalse := false
+	msg := pa.Message{
+		ID:        "routine-reply-1",
+		Seq:       1,
+		Fence:     pa.Fence{Key: pa.BotKey{MachineID: f.key.MachineID, BotID: "worker"}, Project: paDomainProjectScope(workerState.Bot.Project), ConversationID: workerState.Conversation.ID},
+		Kind:      pa.AssistantMessage,
+		Text:      "Routine check complete",
+		ForPerson: &forPersonFalse,
+		At:        time.Now().UTC(),
+	}
+	msgRaw, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data) VALUES(?,?,?,?,?,?)`,
+		f.key.MachineID, "worker", "Messages", "00000000000000000001", 1, msgRaw); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start a Lead turn from the owner and verify user_has_activity flips from true to false on read.
+	live := make(chan app.LeadBotTools, 1)
+	finish := make(chan struct{})
+	provider.run = func(ctx context.Context, native app.NativeTools) error {
+		if tTools, ok := native.(app.LeadBotTools); ok {
+			if err := tTools.LeadBotAvailable(ctx); err == nil {
+				live <- tTools
+				select {
+				case <-finish:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+		}
+		return nil
+	}
+	paServerOK(t, f.send(t, f.local, "Check activity dot"))
+	var tools app.LeadBotTools
+	select {
+	case tools = <-live:
+	case err := <-provider.outcome:
+		t.Fatalf("Lead turn failed: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Lead turn did not start")
+	}
+
+	type leadItem struct {
+		contract.ProjectAssistantBotSummary
+		UnreadPerspective string                               `json:"unread_perspective"`
+		UserUnreadCount   *int64                               `json:"user_unread_count"`
+		UserHasActivity   *bool                                `json:"user_has_activity"`
+		UserReadCursor    *contract.ProjectAssistantReadCursor `json:"user_read_cursor"`
+	}
+	type leadResp struct {
+		UnreadPerspective string     `json:"unread_perspective"`
+		UserReaderID      string     `json:"user_reader_id"`
+		Items             []leadItem `json:"items"`
+	}
+	readRoster := func(t *testing.T, svc *app.Service) leadResp {
+		t.Helper()
+		var raw json.RawMessage
+		var err error
+		if svc != nil {
+			raw, err = f.s.manageBots(t.Context(), svc, f.key, app.LeadBotRequest{Method: http.MethodGet, Path: ""})
+		} else {
+			raw, err = tools.ManageBots(t.Context(), app.LeadBotRequest{Method: http.MethodGet, Path: ""})
+		}
+		if err != nil {
+			t.Fatalf("manage_bots GET roster: %v", err)
+		}
+		var resp leadResp
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	find := func(resp leadResp) leadItem {
+		for _, it := range resp.Items {
+			if it.Bot.Key.BotID == "worker" {
+				return it
+			}
+		}
+		t.Fatal("worker missing")
+		return leadItem{}
+	}
+
+	before := find(readRoster(t, nil))
+	if before.UserUnreadCount == nil || *before.UserUnreadCount != 0 || before.UserHasActivity == nil || !*before.UserHasActivity {
+		t.Fatalf("expected user_unread_count=0 and user_has_activity=true before read: %+v", before)
+	}
+
+	// Mark read as local owner browser -> user_has_activity must flip to false.
+	wBrowser := f.request(t, http.MethodPost, "/v1/auth/devices/browser", f.local, map[string]any{})
+	paServerOK(t, wBrowser)
+	var b contract.BrowserDevice
+	if err := json.Unmarshal(wBrowser.Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	key := pa.BotKey{MachineID: f.key.MachineID, BotID: "worker"}
+	paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants/worker/read", b.Token, contract.ProjectAssistantReadRequest{
+		Command: contract.ProjectAssistantCommand{Key: paWireBotKey(key), Operation: contract.ProjectAssistantOperation(pa.ReadOperation), IdempotencyKey: "activity-read"},
+		Cursor:  contract.ProjectAssistantReadCursor{Key: paWireBotKey(key), ConversationID: workerState.Conversation.ID, ReaderID: "hint", MessageSeq: 1},
+	}))
+
+	after := find(readRoster(t, nil))
+	if after.UserUnreadCount == nil || *after.UserUnreadCount != 0 || after.UserHasActivity == nil || *after.UserHasActivity {
+		t.Fatalf("expected user_has_activity=false after read: %+v", after)
+	}
+
+	// Fail closed: when CallerReaderID is empty (e.g., pre-upgrade turn), omit user_* fields.
+	svc, err := f.s.projectAssistants.host.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unverified := svc.WithAuthority(func(ctx context.Context, key pa.BotKey, write bool) (app.Authority, error) {
+		source, err := f.s.projectAssistantSource(ctx, key, write)
+		if err != nil {
+			return app.Authority{}, err
+		}
+		feature, err := f.s.projectAssistantFeature(ctx)
+		if err != nil {
+			return app.Authority{}, err
+		}
+		principal := "lead-bot:" + leadBot.Key.BotID
+		return app.Authority{PrincipalID: principal, ReaderID: principal, AuthorizationRevision: "legacy-turn", Feature: feature, Source: source}, nil
+	})
+	omitted := readRoster(t, unverified)
+	wOmitted := find(omitted)
+	if omitted.UnreadPerspective != "lead_bot" || omitted.UserReaderID != "" ||
+		wOmitted.UserUnreadCount != nil || wOmitted.UserHasActivity != nil || wOmitted.UserReadCursor != nil {
+		t.Fatalf("expected user_* fields omitted when caller reader is unverified: %+v / %+v", omitted, wOmitted)
+	}
+
+	close(finish)
+	<-provider.outcome
 }

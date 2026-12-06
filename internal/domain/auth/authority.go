@@ -313,6 +313,18 @@ func (a *Authority) Devices() []Device {
 	return out
 }
 
+// LocalDeviceID returns the ID of this machine's approved local device, or "".
+func (a *Authority) LocalDeviceID() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, d := range a.devices {
+		if d.Approved && d.Local {
+			return d.ID
+		}
+	}
+	return ""
+}
+
 // Verify turns a bearer token into what it may do.
 //
 // Constant time all the way through, including the lookup: every approved

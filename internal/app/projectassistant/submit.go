@@ -491,6 +491,9 @@ func (r *Engine) submissionTurn(st *submitState, fence pa.Fence) (pa.Turn, pa.Me
 		ticket := *s.Room
 		turn.Room = &ticket
 	}
+	if turn.Origin == pa.UserOrigin && s.Room == nil {
+		turn.CallerReaderID = s.CallerReaderID
+	}
 	return turn, kind, nil
 }
 

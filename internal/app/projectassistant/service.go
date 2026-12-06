@@ -16,8 +16,15 @@ import (
 // Authority comes from the current local/device authentication boundary, never
 // from a request body. ReaderID names a principal shared across its devices.
 type Authority struct {
-	PrincipalID           string
-	ReaderID              string
+	PrincipalID string
+	ReaderID    string
+	// CallerReaderID carries the authenticated human reader of a direct turn
+	// when a host-bound tool (such as manage_bots) runs under its own ReaderID.
+	CallerReaderID string
+	// LegacyReaderID carries the pre-unification per-device reader ID of a
+	// direct operate browser so in-flight /read and /react retries replay
+	// existing receipts instead of returning pa_idempotency_conflict.
+	LegacyReaderID        string
 	AuthorizationRevision string
 	Feature               pa.FeatureState
 	Source                pa.SourceStatus
@@ -27,6 +34,12 @@ type Authority struct {
 // another principal's read cursor. PA-03 implements it on the same Store.
 type ReaderRepository interface {
 	ListForReader(context.Context, pa.ListBots, string) (pa.BotPage, error)
+}
+
+// DualReaderRepository projects a primary reader and an optional secondary
+// authenticated reader from one read-only snapshot of the same page.
+type DualReaderRepository interface {
+	ListForReaders(ctx context.Context, q pa.ListBots, primaryReader, secondaryReader string) (pa.BotPage, []pa.BotSummary, error)
 }
 
 type ServiceOptions struct {
@@ -301,48 +314,55 @@ func cursorBinding(a Authority, q pa.ListBots) string {
 }
 
 func (s *Service) List(ctx context.Context, q pa.ListBots) (pa.BotPage, error) {
-	return s.listWithReader(ctx, q, "")
+	page, _, _, err := s.listWithSecondary(ctx, q, false)
+	return page, err
 }
 
-// ListForReader lists Bots authorized as the caller while projecting another
-// authenticated reader's unread counts and read cursors (for example, the owner
-// perspective alongside a Lead Bot's roster). Pagination stays bound to the
-// caller's own authority.
-func (s *Service) ListForReader(ctx context.Context, q pa.ListBots, readerID string) (pa.BotPage, error) {
-	if readerID == "" {
-		return pa.BotPage{}, serviceFailure(pa.Invalid, "reader_id")
-	}
-	return s.listWithReader(ctx, q, readerID)
+// ListWithCallerPerspective lists Bots authorized as the caller and, when the
+// caller's Authority carries a verified CallerReaderID, projects that caller's
+// unread counts and read cursors in the same read-only snapshot.
+func (s *Service) ListWithCallerPerspective(ctx context.Context, q pa.ListBots) (pa.BotPage, []pa.BotSummary, string, error) {
+	return s.listWithSecondary(ctx, q, true)
 }
 
-func (s *Service) listWithReader(ctx context.Context, q pa.ListBots, readerOverride string) (pa.BotPage, error) {
+func (s *Service) listWithSecondary(ctx context.Context, q pa.ListBots, includeCaller bool) (pa.BotPage, []pa.BotSummary, string, error) {
 	a, err := s.authorize(ctx, pa.BotKey{MachineID: q.MachineID}, false)
 	if err != nil {
-		return pa.BotPage{}, err
+		return pa.BotPage{}, nil, "", err
 	}
 	if err = pa.CheckPage(q.PageSize, false); err != nil {
-		return pa.BotPage{}, err
+		return pa.BotPage{}, nil, "", err
 	}
 	binding := cursorBinding(a, q)
 	if q.Cursor != "" {
 		var cursor listCursor
 		b, e := base64.RawURLEncoding.DecodeString(q.Cursor)
 		if e != nil || json.Unmarshal(b, &cursor) != nil || cursor.Binding != binding {
-			return pa.BotPage{}, serviceFailure(pa.CursorExpired, "list_cursor")
+			return pa.BotPage{}, nil, "", serviceFailure(pa.CursorExpired, "list_cursor")
 		}
 		q.Cursor = cursor.Cursor
 	}
-	readerID := a.ReaderID
-	if readerOverride != "" {
-		readerID = readerOverride
+	callerReader := ""
+	if includeCaller {
+		callerReader = a.CallerReaderID
 	}
-	page, err := s.reader.ListForReader(ctx, q, readerID)
+	var page pa.BotPage
+	var secondary []pa.BotSummary
+	if callerReader != "" {
+		dual, ok := s.reader.(DualReaderRepository)
+		if !ok {
+			return pa.BotPage{}, nil, "", serviceFailure(pa.Unsupported, "dual_reader_list")
+		}
+		page, secondary, err = dual.ListForReaders(ctx, q, a.ReaderID, callerReader)
+	} else {
+		page, err = s.reader.ListForReader(ctx, q, a.ReaderID)
+	}
 	if err != nil {
-		return pa.BotPage{}, err
+		return pa.BotPage{}, nil, "", err
 	}
 	for i := range page.Items {
 		if page.Items[i].Bot.Key.MachineID != q.MachineID {
-			return pa.BotPage{}, serviceFailure(pa.ScopeDenied, "list_source")
+			return pa.BotPage{}, nil, "", serviceFailure(pa.ScopeDenied, "list_source")
 		}
 		page.Items[i].Source = a.Source
 	}
@@ -354,7 +374,7 @@ func (s *Service) listWithReader(ctx context.Context, q pa.ListBots, readerOverr
 		b, _ := json.Marshal(listCursor{Binding: binding, Cursor: page.NextCursor})
 		page.NextCursor = base64.RawURLEncoding.EncodeToString(b)
 	}
-	return page, nil
+	return page, secondary, callerReader, nil
 }
 
 func (s *Service) Get(ctx context.Context, key pa.BotKey) (pa.Bot, pa.Conversation, pa.SourceStatus, error) {
@@ -507,7 +527,7 @@ func (s *Service) Send(ctx context.Context, c pa.Command, message pa.SendMessage
 		_, e := s.authorizeEffect(ctx, c.Key, true, a)
 		return e
 	}
-	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, InputOwner: InputOwner{Authority: readViewBinding(a)}, InputCheck: inputCheck, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
+	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, CallerReaderID: a.ReaderID, InputOwner: InputOwner{Authority: readViewBinding(a)}, InputCheck: inputCheck, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
 }
 
 // SendCharterEdit sends the person's words from a charter page to the lead
@@ -546,7 +566,7 @@ func (s *Service) SendCharterEdit(ctx context.Context, c pa.Command, fence pa.Fe
 	if err = check(ctx); err != nil {
 		return pa.Receipt{}, err
 	}
-	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, InputOwner: InputOwner{Authority: readViewBinding(a)},
+	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, CallerReaderID: a.ReaderID, InputOwner: InputOwner{Authority: readViewBinding(a)},
 		AuthorityCheck: check, Feature: a.Feature, Source: a.Source, CharterEdit: &edit})
 }
 
@@ -581,7 +601,7 @@ func (s *Service) SendCharterFix(ctx context.Context, c pa.Command, fence pa.Fen
 	if err = check(ctx); err != nil {
 		return pa.Receipt{}, err
 	}
-	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, InputOwner: InputOwner{Authority: readViewBinding(a)},
+	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, CallerReaderID: a.ReaderID, InputOwner: InputOwner{Authority: readViewBinding(a)},
 		AuthorityCheck: check, Feature: a.Feature, Source: a.Source, CharterFix: &fix})
 }
 
@@ -737,15 +757,30 @@ func (s *Service) MarkRead(ctx context.Context, c pa.Command, cursor pa.ReadCurs
 	if c.Key != cursor.Key {
 		return pa.ReadCursor{}, serviceFailure(pa.ScopeDenied, "read_key")
 	}
+	orig := c
 	cursor.ReaderID = a.ReaderID
-	c, err = canonicalCommand(c, pa.ReadOperation, a.PrincipalID, cursor)
+	c, err = canonicalCommand(orig, pa.ReadOperation, a.PrincipalID, cursor)
 	if err != nil {
 		return pa.ReadCursor{}, err
 	}
 	if err = s.authorizeObservationEffect(ctx, c.Key, a); err != nil {
 		return pa.ReadCursor{}, err
 	}
-	return s.opts.Repository.MarkRead(ctx, c, cursor)
+	out, err := s.opts.Repository.MarkRead(ctx, c, cursor)
+	if pa.Code(err) == pa.IdempotencyConflict && a.LegacyReaderID != "" {
+		// An existing receipt row for this exact idempotency key already exists;
+		// retrying with the pre-unification reader hash can only replay that
+		// committed receipt or return pa_idempotency_conflict on a real mismatch.
+		legacyCursor := cursor
+		legacyCursor.ReaderID = a.LegacyReaderID
+		legacyCmd, hashErr := canonicalCommand(orig, pa.ReadOperation, a.PrincipalID, legacyCursor)
+		if hashErr == nil {
+			if replayed, replayErr := s.opts.Repository.MarkRead(ctx, legacyCmd, legacyCursor); replayErr == nil {
+				return replayed, nil
+			}
+		}
+	}
+	return out, err
 }
 
 func (s *Service) Observe(ctx context.Context, c pa.Command, receiptID string, seq int64) (pa.Receipt, error) {

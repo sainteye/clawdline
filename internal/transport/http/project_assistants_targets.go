@@ -52,7 +52,7 @@ func (s *Server) projectAssistantMachineAuthority(ctx context.Context, machine s
 	if !ok {
 		return app.Authority{}, paHTTPFailure(pa.ScopeDenied, "gate_proof")
 	}
-	if _, _, _, _, err = s.projectAssistantHuman(ctx, a, i); err != nil {
+	if _, _, _, _, _, err = s.projectAssistantHuman(ctx, a, i); err != nil {
 		return app.Authority{}, err
 	}
 	s.projectAssistants.mu.RLock()

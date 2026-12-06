@@ -34,8 +34,9 @@ func (s *Service) ReactToGroupLine(ctx context.Context, q GroupReactionRequest) 
 	if err != nil {
 		return pa.Receipt{}, nil, err
 	}
+	orig := q.Command
 	actor := pa.HumanReactionID(a.ReaderID)
-	q.Command, err = canonicalCommand(q.Command, pa.ReactOperation, a.PrincipalID, struct {
+	q.Command, err = canonicalCommand(orig, pa.ReactOperation, a.PrincipalID, struct {
 		Conversation, Actor, Emoji         string
 		GroupVersion, MessageSeq, Revision int64
 		Present                            bool
@@ -55,5 +56,19 @@ func (s *Service) ReactToGroupLine(ctx context.Context, q GroupReactionRequest) 
 		return pa.Receipt{}, nil, err
 	}
 	receipt, err := store.ReactToGroupLine(ctx, q, actor)
+	if pa.Code(err) == pa.IdempotencyConflict && a.LegacyReaderID != "" {
+		legacyActor := pa.HumanReactionID(a.LegacyReaderID)
+		legacyReq := q
+		if legacyCmd, hashErr := canonicalCommand(orig, pa.ReactOperation, a.PrincipalID, struct {
+			Conversation, Actor, Emoji         string
+			GroupVersion, MessageSeq, Revision int64
+			Present                            bool
+		}{q.ConversationID, legacyActor, q.Emoji, q.GroupVersion, q.MessageSeq, q.ExpectedRevision, q.Present}); hashErr == nil {
+			legacyReq.Command = legacyCmd
+			if replayed, replayErr := store.ReactToGroupLine(ctx, legacyReq, legacyActor); replayErr == nil {
+				return replayed, check, nil
+			}
+		}
+	}
 	return receipt, check, err
 }

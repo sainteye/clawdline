@@ -197,7 +197,7 @@ func (s *Service) answerDecision(ctx context.Context, c pa.Command, answer pa.Pe
 		_, e := s.authorizeEffect(ctx, c.Key, true, a)
 		return e
 	}
-	return s.opts.Runtime.Submit(ctx, Submission{Command: cmd, Message: message, Decision: &resolved, InputOwner: InputOwner{Authority: readViewBinding(a)}, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
+	return s.opts.Runtime.Submit(ctx, Submission{Command: cmd, Message: message, CallerReaderID: a.ReaderID, Decision: &resolved, InputOwner: InputOwner{Authority: readViewBinding(a)}, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
 }
 
 // decisionAnswerPayload is what a decision answer's idempotency hash covers.

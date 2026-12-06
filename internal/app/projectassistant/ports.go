@@ -25,6 +25,7 @@ type Submission struct {
 	AuthorityCheck func(context.Context) error
 	Command        pa.Command
 	Message        pa.SendMessage
+	CallerReaderID string
 	Feature        pa.FeatureState
 	Source         pa.SourceStatus
 	// Notice marks a message Clawdline itself sends the agent, such as the

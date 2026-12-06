@@ -78,6 +78,9 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 			return nil, err
 		}
 		u.RawQuery = query.Encode()
+		if route.action == "list" {
+			return s.leadRoster(ctx, service, lead, r)
+		}
 	} else {
 		op, ok := leadBotWrites[route.action]
 		if !ok {
@@ -100,7 +103,7 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 	}
 	attachments := s.projectAssistantAttachments()
 	handler := newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{
-		Service: service, MachineID: lead.MachineID, Attachments: attachments,
+		Service: service, MachineID: lead.MachineID, Attachments: attachments, ProjectLabels: s.registeredProjectLabels,
 		Status: func(ctx context.Context) (pa.SourceStatus, error) {
 			// Reads recheck the live role before publishing data. A write can
 			// itself transfer the role, so its receipt uses the source check.
@@ -120,9 +123,6 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 			return nil, &pa.Failure{Code: pa.ErrorCode(result.Error.Code), Field: result.Error.Field, RetryAfterSeconds: result.Error.RetryAfterSeconds}
 		}
 		return nil, paHTTPFailure(pa.OutcomeUnknown, "bot_control_response")
-	}
-	if q.Method == http.MethodGet && route.action == "list" {
-		return s.annotateLeadRoster(ctx, service, lead, query, response.Body.Bytes())
 	}
 	return json.RawMessage(response.Body.Bytes()), nil
 }
@@ -147,40 +147,42 @@ type leadRosterResponse struct {
 	Sources           []contract.ProjectAssistantSourceStatus `json:"sources"`
 }
 
-func (s *Server) annotateLeadRoster(ctx context.Context, service *app.Service, lead pa.BotKey, query url.Values, raw []byte) (json.RawMessage, error) {
-	var base contract.ProjectAssistantListResponse
-	if err := json.Unmarshal(raw, &base); err != nil {
-		return nil, paHTTPFailure(pa.OutcomeUnknown, "bot_control_response")
-	}
-	size, err := paReadPageSize(query, "list")
+func (s *Server) leadRoster(ctx context.Context, service *app.Service, lead pa.BotKey, r *http.Request) (json.RawMessage, error) {
+	q, err := paHTTPQuery(r, paReadQueryFields("list")...)
 	if err != nil {
 		return nil, err
 	}
-	identity, err := s.projectAssistantIdentity()
+	size, err := paReadPageSize(q, "list")
 	if err != nil {
 		return nil, err
 	}
-	ownerReader := projectAssistantOwnerReader(identity)
-	ownerByBot := map[string]pa.BotSummary{}
-	if ownerReader != "" {
-		ownerPage, err := service.ListForReader(ctx, pa.ListBots{
-			MachineID: lead.MachineID,
-			Query:     query.Get("query"),
-			Cursor:    query.Get("cursor"),
-			PageSize:  int(size),
-		}, ownerReader)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range ownerPage.Items {
-			ownerByBot[item.Bot.Key.BotID] = item
-		}
+	page, userSummaries, userReaderID, err := service.ListWithCallerPerspective(ctx, pa.ListBots{
+		MachineID: lead.MachineID,
+		Query:     q.Get("query"),
+		Cursor:    q.Get("cursor"),
+		PageSize:  int(size),
+	})
+	if err != nil {
+		return nil, err
+	}
+	helper := &projectAssistantHTTP{options: projectAssistantHTTPOptions{ProjectLabels: s.registeredProjectLabels}}
+	base, err := helper.wireListResponse(page)
+	if err != nil {
+		return nil, err
+	}
+	// Recheck the live Lead role and source status after assembling the page,
+	// matching the publication gate used by other manage_bots reads.
+	if err := service.AuthorizeRead(ctx, lead); err != nil {
+		return nil, err
+	}
+	if _, err := s.projectAssistantSource(ctx, lead, false); err != nil {
+		return nil, err
 	}
 	out := leadRosterResponse{
 		ContractVersion:   base.ContractVersion,
 		UnreadPerspective: leadRosterPerspective,
 		CallerReaderID:    "lead-bot:" + lead.BotID,
-		UserReaderID:      ownerReader,
+		UserReaderID:      userReaderID,
 		Items:             make([]leadRosterItem, len(base.Items)),
 		NextCursor:        base.NextCursor,
 		Sources:           base.Sources,
@@ -190,10 +192,10 @@ func (s *Server) annotateLeadRoster(ctx context.Context, service *app.Service, l
 			ProjectAssistantBotSummary: item,
 			UnreadPerspective:          leadRosterPerspective,
 		}
-		if owner, ok := ownerByBot[item.Bot.Key.BotID]; ok {
-			unread := owner.UnreadCount
-			hasActivity := owner.HasActivity
-			cursor := paWireReadCursor(owner.ReadCursor)
+		if userReaderID != "" && i < len(userSummaries) {
+			unread := userSummaries[i].UnreadCount
+			hasActivity := userSummaries[i].HasActivity
+			cursor := paWireReadCursor(userSummaries[i].ReadCursor)
 			row.UserUnreadCount = &unread
 			row.UserHasActivity = &hasActivity
 			row.UserReadCursor = &cursor
