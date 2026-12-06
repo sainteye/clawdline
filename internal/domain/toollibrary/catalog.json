@@ -4512,6 +4512,111 @@
           }
         }
       ]
+    },
+    {
+      "id": "kajisho5--ffmpeg-skill",
+      "repo_url": "https://github.com/kajisho5/ffmpeg-skill",
+      "owner": "kajisho5",
+      "repo": "ffmpeg-skill",
+      "name": {
+        "en": "ffmpeg-skill",
+        "zh-Hant": "ffmpeg-skill 影音剪輯"
+      },
+      "summary": {
+        "en": "Local video and audio editing with FFmpeg: 41 typed tools to cut, join, reframe, caption, overlay, sync, normalize loudness and export per platform, each verifying the file it wrote.",
+        "zh-Hant": "用本機 FFmpeg 剪輯影片與音訊：41 支具型別參數的工具，可剪接、改比例、上字幕、疊圖、對同步、調整響度並依平台輸出，寫完會自行檢查成品。"
+      },
+      "category_id": "media",
+      "category": {
+        "en": "Video & motion production",
+        "zh-Hant": "影片與動態製作"
+      },
+      "recommendation": {
+        "en": "Use when a task edits an existing video or audio file; choose Remotion or a motion Skill to create footage from code.",
+        "zh-Hant": "適合要處理現有影片或音訊檔的任務；要用程式從零做畫面時，改用 Remotion 或動態影片技能。"
+      },
+      "recommendation_tier": "task_specific",
+      "icon": {
+        "url": "https://raw.githubusercontent.com/kajisho5/ffmpeg-skill/7d7c17b031631308c8a0aaefbd5b3e3211b62930/assets/icon.png",
+        "kind": "project",
+        "source_url": "https://github.com/kajisho5/ffmpeg-skill/blob/7d7c17b031631308c8a0aaefbd5b3e3211b62930/assets/icon.png",
+        "asset": "/tool-library/kajisho5--ffmpeg-skill.png"
+      },
+      "source_commit": "7d7c17b031631308c8a0aaefbd5b3e3211b62930",
+      "license": "MIT",
+      "license_evidence": [
+        {
+          "path": "LICENSE",
+          "source_url": "https://github.com/kajisho5/ffmpeg-skill/blob/7d7c17b031631308c8a0aaefbd5b3e3211b62930/LICENSE",
+          "sha256": "7522b29e4d6e90f2a8fab15f07d224b1064c70692a872be9996ac1a88cf474e9",
+          "license": "MIT"
+        }
+      ],
+      "skills": [
+        {
+          "id": "kajisho5--ffmpeg-skill--ffmpeg-skill",
+          "native_name": "ffmpeg-skill",
+          "name": {
+            "en": "ffmpeg-skill",
+            "zh-Hant": "FFmpeg 影音剪輯"
+          },
+          "purpose": {
+            "en": "Route an editing request to one script, run it on real files, then report measured duration, frame size, codec and loudness.",
+            "zh-Hant": "把剪輯需求對應到單一腳本，在實際檔案上執行，再回報量測到的長度、畫面尺寸、編碼與響度。"
+          },
+          "path": "SKILL.md",
+          "mode": "runtime",
+          "requirements": [
+            {
+              "en": "FFmpeg 6.1+ with ffprobe and Python 3.10+ (standard library only); the entry calls scripts/ and references/ from the same checkout.",
+              "zh-Hant": "FFmpeg 6.1 以上（含 ffprobe）與 Python 3.10 以上（只用標準函式庫）；入口會呼叫同一份 checkout 內的 scripts/ 與 references/。"
+            },
+            {
+              "en": "Transcribed captions need a local speech engine (whisper.cpp, faster-whisper, openai-whisper or Parakeet) that you install yourself.",
+              "zh-Hant": "自動聽打字幕需要自行安裝本機語音引擎（whisper.cpp、faster-whisper、openai-whisper 或 Parakeet）。"
+            }
+          ],
+          "source_url": "https://github.com/kajisho5/ffmpeg-skill/blob/7d7c17b031631308c8a0aaefbd5b3e3211b62930/SKILL.md",
+          "sha256": "695dcc491870da5c32f27b64736fed7c32385038ca1162ee0216775d51c4cd5a",
+          "source_bytes": 15386,
+          "review_status": "entry_metadata_verified",
+          "dependency_review_status": "not_reviewed",
+          "license": "MIT"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "upstream_documentation",
+          "url": "https://github.com/kajisho5/ffmpeg-skill/blob/7d7c17b031631308c8a0aaefbd5b3e3211b62930/README.md",
+          "observed_at": "2026-12-06",
+          "scope": "project_readme",
+          "sha256": "40f3674648b3cc552c97655a545c5be5de155bf502220ea02ea17174b4457ff6",
+          "note": {
+            "en": "Reviewed the pinned 4.40.9 README, Skill entry, license, privacy and security pages. No ranking, installation or measured local benefit is claimed, and no script was run.",
+            "zh-Hant": "已檢閱固定版本 4.40.9 的 README、Skill 入口、授權、隱私與安全說明；不宣稱排名、已安裝或本地效益，也未執行任何腳本。"
+          }
+        }
+      ],
+      "integration_kind": "skill",
+      "status": "recommended",
+      "limitations": [
+        {
+          "en": "Selected entry files and applicable located license files were fetched at pinned commits and hashed. Dependency closure and runtime behavior are not verified.",
+          "zh-Hant": "已讀取並雜湊固定 commit 的選用入口與找到的適用授權檔；相依檔案完整性與執行行為尚未驗證。"
+        },
+        {
+          "en": "Upstream `npx ffmpeg-skill setup` writes into every agent's home skills folder and may run brew, winget or sudo apt-get to install FFmpeg. Preparation uses the pinned checkout instead; a machine-wide install needs the person's explicit approval.",
+          "zh-Hant": "上游的 `npx ffmpeg-skill setup` 會寫入每個 agent 的家目錄技能資料夾，並可能執行 brew、winget 或 sudo apt-get 安裝 FFmpeg。準備任務改用固定版本的 checkout；全機安裝須取得使用者明確同意。"
+        },
+        {
+          "en": "Upstream states its scripts open no network connection, but three optional speech engines download model weights on first run. The optional MCP server is not enabled by preparation.",
+          "zh-Hant": "上游說明腳本本身不連網，但三種選用語音引擎首次執行會下載模型；準備任務不會啟用選用的 MCP 伺服器。"
+        },
+        {
+          "en": "The Skill executes an edit and measures the result; which cut is right, what a caption says and whether a deliverable is approved stay with the person.",
+          "zh-Hant": "此技能負責執行剪輯並量測結果；剪哪一段、字幕寫什麼、成品能否交付，仍由使用者決定。"
+        }
+      ]
     }
   ],
   "research_backlog": [

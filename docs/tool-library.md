@@ -5,8 +5,8 @@ are stored in the machine SQLite database, shared by its paired readers. Writes
 require Send permission or the machine credential. This is a collection of source
 metadata; it never establishes that a tool is installed or enabled.
 
-The compiled recommendation snapshot contains 40 public projects, including three
-web libraries, one evaluation framework and one desktop application, 69 verified Skill entry paths and fourteen categories. English and Taiwan Traditional Chinese
+The compiled recommendation snapshot contains 41 public projects, including three
+web libraries, one evaluation framework and one desktop application, 70 verified Skill entry paths and fourteen categories. English and Taiwan Traditional Chinese
 names, purposes, requirements and limitations accompany commit and entry SHA-256
 metadata. Historical ranking evidence retains its original kind, date and scope.
 Bundled icons distinguish official project assets from owner avatars; custom
@@ -127,6 +127,20 @@ closure is not reviewed.
   of the plugin out of the card. Upstream model slugs, Bugbot,
   automations and PR-stack landing are Cursor or GitHub specific; Project landing
   rules and the selected workflow take precedence.
+
+- **Video & motion production** (`media`) adds
+  [ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill/tree/7d7c17b031631308c8a0aaefbd5b3e3211b62930)
+  (MIT, 4.40.9) for editing an existing video or audio file with local FFmpeg:
+  41 typed scripts that cut, join, reframe, caption, sync, normalize loudness
+  and export, each probing the file it wrote. Its one entry is the root
+  `SKILL.md`, which calls `scripts/` and `references/` in the same checkout.
+  Upstream `npx ffmpeg-skill setup` writes into every agent's home skills folder
+  and may run brew, winget or `sudo apt-get` for FFmpeg; the card's limitation
+  keeps preparation on the pinned checkout and leaves a machine-wide install to
+  the person's explicit approval. The optional MCP server is not enabled. The
+  icon is the project's own `assets/icon.png` at 192 px, with its MIT notice in
+  `web/console/public/tool-library/kajisho5--ffmpeg-skill-LICENSE.txt`. No
+  script was run during the review.
 
 ## Web libraries
 

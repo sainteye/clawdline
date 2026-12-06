@@ -9,7 +9,7 @@ import (
 
 func TestToolLibrarySourcesAndPinnedPreparation(t *testing.T) {
 	c := Recommendations()
-	if len(c.Projects) != 40 || len(c.Categories) != 14 {
+	if len(c.Projects) != 41 || len(c.Categories) != 14 {
 		t.Fatalf("catalog: %d projects, %d categories", len(c.Projects), len(c.Categories))
 	}
 	skills := 0
@@ -34,7 +34,7 @@ func TestToolLibrarySourcesAndPinnedPreparation(t *testing.T) {
 			}
 		}
 	}
-	if skills != 69 {
+	if skills != 70 {
 		t.Fatalf("skills %d", skills)
 	}
 	p := c.Projects[0]
@@ -294,5 +294,42 @@ func TestToolLibraryPreparesDesktopApplication(t *testing.T) {
 	p.Skills = Recommendations().Projects[0].Skills[:1]
 	if _, err := Normalize(p); err == nil {
 		t.Fatal("desktop application accepted a fabricated Skill")
+	}
+}
+
+func TestToolLibraryPreparesFFmpegSkillFromThePinnedCheckout(t *testing.T) {
+	var p Project
+	for _, candidate := range Recommendations().Projects {
+		if candidate.ID == "kajisho5--ffmpeg-skill" {
+			p = candidate
+		}
+	}
+	if p.CategoryID != "media" || p.Tier != "task_specific" || p.IntegrationKind != "skill" || len(p.Skills) != 1 || p.License == nil || *p.License != "MIT" || !commit.MatchString(p.Commit) {
+		t.Fatal("ffmpeg-skill must be a pinned, licensed media Skill with one entry")
+	}
+	sk := p.Skills[0]
+	if sk.Path != "SKILL.md" || sk.Mode != "runtime" || !digest.MatchString(sk.SHA256) || !strings.HasSuffix(sk.SourceURL, "/blob/"+p.Commit+"/SKILL.md") {
+		t.Fatalf("ffmpeg-skill entry %+v", sk)
+	}
+	for locale, wants := range map[string][]string{
+		"en":         {"FFmpeg 6.1+", "sudo apt-get", "explicit approval", "MCP server"},
+		"zh-Hant-TW": {"FFmpeg 6.1 以上", "sudo apt-get", "明確同意", "MCP 伺服器"},
+	} {
+		out, err := Prepare(p, Preparation{SkillID: sk.ID, Task: "Trim a clip", Mode: "task", Locale: locale})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(out.Prompt, want) {
+				t.Errorf("%s preparation lost %q", locale, want)
+			}
+		}
+	}
+	found := false
+	for _, hit := range Search(Recommendations(), nil, "字幕 loudness") {
+		found = found || hit.ID == p.ID
+	}
+	if !found {
+		t.Error("search for captions or loudness does not find ffmpeg-skill")
 	}
 }
