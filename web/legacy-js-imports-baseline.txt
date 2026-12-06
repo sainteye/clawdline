@@ -20,7 +20,6 @@ web/console/src/cloud/session-row-read.js	web/console/src/legacy/js/net/cloud-cl
 web/console/src/cloud/terminal-direct.ts	web/console/src/legacy/js/net/cloud-viewer-events.js
 web/console/src/cloud/terminal-transport.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/codegraph/session-guidance.ts	web/console/src/legacy/js/session/selection.js
-web/console/src/health-viewer/direct-words.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/health-viewer/install.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/lib/failure-text.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/lib/failure-text.ts	web/console/src/legacy/js/net/cloud-failure.js

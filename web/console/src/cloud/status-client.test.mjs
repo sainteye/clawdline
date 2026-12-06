@@ -2190,3 +2190,8 @@ test("project-assistants output/input/artifact fast reads gate on bot_output_fas
   superProto._read = origRead
  }
 })
+
+test("StatusCloudClient preserves CloudClient base field initializers such as renewalProbe === null", () => {
+  const client = new StatusCloudClient({ relayURL: "wss://relay.example.test/v1/connect", deviceToken: "tok" })
+  assert.strictEqual(client.renewalProbe, null)
+})

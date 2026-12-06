@@ -30,6 +30,7 @@ import {
   COMPRESSED_READ_WORDS,
   READ_COMPRESSION_SUFFIX,
   applyTranscriptDelta,
+  errorCodeOf,
   isBotDirectRead,
   pinnedRead,
   pinnedReadName,
@@ -116,10 +117,23 @@ const GENERATION = /^[0-9a-f]{32}$/u
 /** Whisper may load a model before it can answer the first recording. */
 const VOICE_TIMEOUT_MS = 6 * 60 * 1000
 
-function errorCodeOf(error: unknown): string {
-  return error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string"
-    ? (error as { code: string }).code
-    : ""
+/**
+ * Yields a real macrotask after foreground read delivery settles so callers
+ * chained through wrapper promises (e.g. transcriptForGeneration) receive
+ * their rows before optional WebRTC carrier setup begins.
+ */
+function scheduleCarrierWarm(fn: () => void): void {
+  if (typeof MessageChannel === "function") {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.close()
+      channel.port2.close()
+      fn()
+    }
+    channel.port2.postMessage(null)
+    return
+  }
+  setTimeout(fn, 1)
 }
 
 export class StatusCloudClient extends CatalogCloudClient implements CloudClientHandle {
@@ -136,13 +150,12 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
   carrierSequences: Map<string, CarrierSequenceFloor>
   carrierRowSequences: Map<string, number>
   carrierReads: Map<string, CarrierReadFlight>
-  carrierReceiveQueues?: Map<string, Promise<unknown>>
-  carrierReceiveBytes?: number
-  carrierReceiveRows?: number
-  carrierPairingRefusals?: Set<string>
-  carrierCredentialRenewed?: boolean
+  declare carrierReceiveQueues?: Map<string, Promise<unknown>>
+  declare carrierReceiveBytes?: number
+  declare carrierReceiveRows?: number
+  declare carrierPairingRefusals?: Set<string>
+  declare carrierCredentialRenewed?: boolean
   directCarriers: DirectCarrierProvider | null
-  renewalProbe?: number | null
   carrierWatched: WeakMap<object, () => void>
   carrierMachines: Set<string>
   classicSessionMachine: string | null
@@ -271,7 +284,7 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
       for (const row of parsed.machines.slice(-16)) {
         const commands = row?.machine?.commands
         const known = typeof row?.id === "string" ? remembered.get(row.id) : undefined
-        if (known?.machine && Array.isArray(commands) && commands.length > 0 && commands.length <= 512 &&
+        if (known?.machine && Array.isArray(commands) && commands.length <= 512 &&
           commands.every((word): word is string => typeof word === "string" && word.length > 0 && word.length <= 64)) {
           known.machine.commands = commands.slice()
         }
@@ -607,7 +620,7 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
       const machine = target.machine
       const directExtra = extra?.machine_id === machine ? extra : { ...extra, machine_id: machine }
       return this._readPinned(
-        { machine, session: target.session },
+        value as { machine: string; session: string },
         type,
         directExtra,
         answer,
@@ -685,10 +698,11 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
           direct, type, extra, answer, timeoutMs, readOptions)
         : super._read(value, type, extra, answer, timeoutMs, readOptions)
       if (carrier && !carrier.open) {
-        // Only a successful read warms the optional path. Yielding one microtask
-        // lets the caller's await continuation finish before WebRTC work starts.
+        // Only a successful read warms the optional path, and only in a fresh
+        // macrotask after chained foreground awaits (such as transcriptForGeneration)
+        // have delivered their rows.
         void promise.then(() => {
-          queueMicrotask(() => { void carrier.ensure().catch(() => {}) })
+          scheduleCarrierWarm(() => { void carrier.ensure().catch(() => {}) })
         }, () => {})
       }
       proof.waiters = this.readWaiters.get(key) || null

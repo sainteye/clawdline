@@ -5,7 +5,14 @@
 // Nothing installed is the default, and then every call below is a no-op. An installed observer
 // that throws is caught here: observing a connection must never become a second failure of it.
 
-import type { ViewerObservation } from "../health-viewer/record.ts"
+import type {
+  ViewerClass,
+  ViewerError,
+  ViewerEvent,
+  ViewerObservation,
+  ViewerOutcome,
+  ViewerStage,
+} from "../health-viewer/record.ts"
 
 export interface ViewerHealthObserver {
   record(observation: ViewerObservation): void
@@ -13,10 +20,18 @@ export interface ViewerHealthObserver {
   monotonic(): number | null
 }
 
+export interface ViewerHealthObservationFields {
+  class?: ViewerClass
+  outcome?: ViewerOutcome
+  error?: ViewerError
+  count?: number
+  elapsedMs?: number
+}
+
 export interface ViewerHealthSpan {
-  complete(outcome?: string): void
-  fail(error?: string, outcome?: string): void
-  mark(other: string, event: string, fields?: Record<string, unknown>): void
+  complete(outcome?: ViewerOutcome): void
+  fail(error?: ViewerError, outcome?: ViewerOutcome): void
+  mark(other: ViewerStage, event: ViewerEvent, fields?: ViewerHealthObservationFields): void
   elapsed(): number | undefined
 }
 
@@ -59,7 +74,7 @@ const NOOP_SPAN: ViewerHealthSpan = Object.freeze({
  * and `fail(error, outcome)` settle it once; later calls do nothing. `mark(stage, event, fields)`
  * records another stage under the same correlation (a read's response and its decrypt-apply).
  */
-export function viewerHealthBegin(stage: string, cls?: string): ViewerHealthSpan {
+export function viewerHealthBegin(stage: ViewerStage, cls?: ViewerClass): ViewerHealthSpan {
   if (!observer) return NOOP_SPAN
   const trace = correlation()
   const started = monotonic()
@@ -68,61 +83,68 @@ export function viewerHealthBegin(stage: string, cls?: string): ViewerHealthSpan
     const at = monotonic()
     return started === null || at === null ? undefined : Math.max(0, at - started)
   }
-  function base(extra: Record<string, unknown>): ViewerObservation {
-    const o: Record<string, unknown> = {
-      event: "",
-      stage,
-      correlation: trace,
-      elapsedMs: elapsed(),
-    }
-    if (cls) o.class = cls
-    return Object.assign(o, extra) as unknown as ViewerObservation
-  }
-  record(Object.assign(
-    { event: "viewer_stage_started", stage, correlation: trace },
-    cls ? { class: cls } : {},
-  ) as unknown as ViewerObservation)
+  const startedObs: ViewerObservation = { event: "viewer_stage_started", stage, correlation: trace }
+  if (cls) startedObs.class = cls
+  record(startedObs)
   return {
-    complete(outcome?: string) {
+    complete(outcome?: ViewerOutcome) {
       if (settled) return
       settled = true
-      record(base({ event: "viewer_stage_completed", outcome: outcome || "ok" }))
+      const obs: ViewerObservation = {
+        event: "viewer_stage_completed",
+        stage,
+        correlation: trace,
+        elapsedMs: elapsed(),
+        outcome: outcome || "ok",
+      }
+      if (cls) obs.class = cls
+      record(obs)
     },
-    fail(error?: string, outcome?: string) {
+    fail(error?: ViewerError, outcome?: ViewerOutcome) {
       if (settled) return
       settled = true
-      record(base({
+      const obs: ViewerObservation = {
         event: "viewer_stage_failed",
+        stage,
+        correlation: trace,
+        elapsedMs: elapsed(),
         error: error || "unclassified",
         outcome: outcome || (error === "timeout" ? "timeout" : "error"),
-      }))
+      }
+      if (cls) obs.class = cls
+      record(obs)
     },
-    mark(other: string, event: string, fields?: Record<string, unknown>) {
-      const o: Record<string, unknown> = Object.assign(
-        { event, stage: other, correlation: trace, elapsedMs: elapsed() },
-        cls ? { class: cls } : {},
-        fields || {},
-      )
-      if (event === "viewer_stage_failed" && !o.error) o.error = "unclassified"
-      record(o as unknown as ViewerObservation)
+    mark(other: ViewerStage, event: ViewerEvent, fields?: ViewerHealthObservationFields) {
+      const obs: ViewerObservation = {
+        event,
+        stage: other,
+        correlation: trace,
+        elapsedMs: elapsed(),
+        ...(cls ? { class: cls } : {}),
+        ...(fields || {}),
+      }
+      if (event === "viewer_stage_failed" && !obs.error) obs.error = "unclassified"
+      record(obs)
     },
     elapsed,
   }
 }
 
 /** One failed stage with no start of its own (a gap, an envelope that would not open). */
-export function viewerHealthFailed(stage: string, error?: string, fields?: Record<string, unknown>): void {
+export function viewerHealthFailed(
+  stage: ViewerStage,
+  error?: ViewerError,
+  fields?: ViewerHealthObservationFields,
+): void {
   if (!observer) return
-  record(Object.assign(
-    {
-      event: "viewer_stage_failed",
-      stage,
-      correlation: correlation(),
-      error: error || "unclassified",
-      outcome: "error",
-    },
-    fields || {},
-  ) as unknown as ViewerObservation)
+  record({
+    event: "viewer_stage_failed",
+    stage,
+    correlation: correlation(),
+    error: error || "unclassified",
+    outcome: "error",
+    ...(fields || {}),
+  })
 }
 
 const AUTH_REFUSED = new Set([
@@ -142,7 +164,7 @@ const DECRYPT = new Set([
  * socket: an `offline` there is a network that did not answer) or "read" (a read whose socket
  * went away: the carrier closed). Anything not named here is `unclassified`, never a guess.
  */
-export function classifyViewerError(error: unknown, where?: "connect" | "read" | string): string {
+export function classifyViewerError(error: unknown, where?: "connect" | "read" | string): ViewerError {
   const err = error && typeof error === "object" ? error as { code?: unknown; status?: unknown } : null
   const code = err && typeof err.code === "string" ? err.code : ""
   const status = err && typeof err.status === "number" && Number.isInteger(err.status) ? err.status : null

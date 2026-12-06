@@ -147,6 +147,7 @@ export declare class CatalogCloudClient {
   allowWrites?: boolean
   closedFailure?: Error | null
   webBuild?: string | null
+  renewalProbe: number | null
   selectionTransportIdentity?: string
   readTimeoutMs: number
   subscriptionLimit: number
@@ -157,9 +158,9 @@ export declare class CatalogCloudClient {
   descriptorStorage?: { getItem(key: string): string | null; setItem?(key: string, value: string): void } | null
   machinePairings: Map<string, MachinePairingRecord>
   pairingAbsent: Set<string>
-  pairingIncomplete: Set<string>
+  pairingIncomplete: Map<string, { code?: string; message?: string }>
   pairingSeen: Set<string>
-  pairingLookups: Map<string, Promise<unknown>>
+  pairingLookups: Map<string, boolean>
   machineOffline?: Map<string, unknown>
   machineLacks?: Map<string, Set<string>>
   sessionSnapshots: Map<string, Record<string, unknown>>
@@ -168,7 +169,7 @@ export declare class CatalogCloudClient {
   subscriptionHolds?: Map<string, number>
   socketSubscriptions: Map<string, number>
   pendingSubscriptions: Set<string>
-  resubscribes: Set<string>
+  resubscribes: Map<string, number>
   subscriptionFrames: SubscriptionFrameRecord[]
   sequenceBySender: Map<string, number>
   realignSequenceByChannel: Map<string, number>

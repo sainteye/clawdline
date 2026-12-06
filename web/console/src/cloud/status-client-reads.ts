@@ -12,6 +12,7 @@ import type {
 } from "./refusal-client.d.ts"
 import {
   applyTranscriptDelta,
+  errorCodeOf,
   livePinnedTranscript,
   pinnedRead,
   pinnedReadName,
@@ -118,12 +119,6 @@ export interface StatusReadsHost {
   _rememberImage(key: string, answer: ImageAnswerBytes): void
   _whenImageSlotFree<T>(fn: () => Promise<T>): Promise<T>
   _scheduleViewerEvents?(): void
-}
-
-function errorCodeOf(error: unknown): string {
-  return error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string"
-    ? (error as { code: string }).code
-    : ""
 }
 
 function recoverStatusChannel(
