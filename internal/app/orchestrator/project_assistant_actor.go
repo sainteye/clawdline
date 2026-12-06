@@ -63,7 +63,7 @@ type AssistantCurrent struct {
 	// work and its notice belong to the owner's main chat. It is zero for a
 	// Bot's own chat and never comes from a model.
 	WorkOwner pa.Fence
-	// PeerRootAllowed is proven by the host from the active worker turn's local exchange chain.
+	// PeerRootAllowed is proven by the host from the local exchange's direct user turn.
 	PeerRootAllowed bool
 	// RoomPersonAuthority is rechecked by the source host against the room
 	// entry that assigned this member turn.

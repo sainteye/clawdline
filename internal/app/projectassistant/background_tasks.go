@@ -8,6 +8,17 @@ import (
 
 type backgroundChannelKey struct{}
 
+func (r *Engine) backgroundSlotReady(ctx context.Context, key pa.BotKey) bool {
+	repo, ok := r.o.Repository.(interface {
+		BackgroundSlotWaiting(context.Context, pa.BotKey) (bool, error)
+	})
+	if !ok {
+		return true
+	}
+	waiting, err := repo.BackgroundSlotWaiting(ctx, key)
+	return err == nil && !waiting
+}
+
 type backgroundOwnership interface {
 	BackgroundOwner(context.Context, pa.BotKey) (pa.BotKey, error)
 }

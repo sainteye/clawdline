@@ -62,8 +62,11 @@ person's own turn. A routine that had to hand work to a Bot in another
 workspace found an empty directory and stopped. Each side still keeps its own
 fence: the exchange records the sender's Project and the recipient's
 `target_project`, the target's Project is resolved again on admission, and the
-recipient works with its own workspace, memory and permissions. A forwarded
-request still cannot contact another Bot. The Lead can contact a hidden Bot in a direct user turn.
+recipient works with its own workspace, memory and permissions. A local Bot
+request or reply can contact an eligible Bot within the existing hop and
+outstanding-request limits. Private workers share the owning Bot's sender
+limit, and replies return to the conversation that sent the request. The Lead
+can contact a hidden Bot in a direct user turn.
 
 The feature-owned exchange table and both Bot aggregates are changed in one
 transaction, locking aggregate keys in stable order. Source admission receipts,
@@ -74,8 +77,9 @@ user bubble or ordinary assistant answer. Completion queues one typed source
 reply; its eventual normal answer is the source chat summary. Delivery does not
 assert observation or read acknowledgement.
 
-Request turns refuse ordinary chat publication, another Bot request and
-file/artifact publication at the Host/Engine boundary. Schedule changes require
+Request turns restrict ordinary chat and file/artifact publication at the
+Host/Engine boundary. An inbound request from another machine cannot open a
+local Bot exchange. Local forwarding carries no user authorization. Schedule changes require
 the direct user's explicit delegation of a timed routine creation or a pause
 (see [owned MCP](project-assistants-owned-mcp.md)). For a short note to the
 recipient's own person, `send_message` from a

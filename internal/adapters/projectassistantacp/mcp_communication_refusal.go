@@ -29,7 +29,7 @@ func communicationRefusal(code, field string) (reason, next string) {
 	case "mcp_work":
 		return "Work status needs exactly one task ID or dispatch receipt key. / 查詢工作狀態時，請擇一提供任務 ID 或派工收據鍵。", "Use task_id with optional report_file, or use the original dispatch idempotency_key alone. / 提供 task_id，可另指定 report_file。查派工收據時，只提供原本的 idempotency_key。"
 	case "bot_request_tools":
-		return "A turn handling another Bot's request cannot start another Bot exchange. / 處理其他 Bot 請求的回合無法另開 Bot 討論。", "Use send_message in this request's thread to update the requester, then return your result. / 用 send_message 在原討論串更新請求方，再回覆結果。"
+		return "This tool is unavailable in the current Bot request turn. / 目前的 Bot 請求回合無法使用這個工具。", "Use the tools available in this turn or return your result to the requester. / 請使用本回合提供的工具，或直接回覆原請求方。"
 	}
 	switch pa.ErrorCode(code) {
 	case pa.Declined:

@@ -72,11 +72,11 @@ func messageBotRefusalReason(code, field string) string {
 	case "supplement_routine_grant":
 		return "A supplement to an open exchange cannot set create_routine or pause_routines. Wait until the exchange finishes, or omit reply_to_exchange_id to send a new request."
 	case "routine_delegation_direct":
-		return "create_routine and pause_routines are allowed only during a direct turn from the user."
+		return "create_routine and pause_routines are allowed only during a direct turn from the user. Send the request with both flags omitted, or wait for the user's explicit instruction in a direct turn. / 只有使用者直接開啟的回合可以使用 create_routine 或 pause_routines。請省略這兩個旗標後送出，或等使用者在直接對話中明確指示。"
 	case "collaboration_project", "exchange_project", "exchange_admission":
 		return "This Bot is not allowed to message target_bot_id in this turn. Check list_bots for eligible targets, or ask the user to relay the message."
 	case "bot_request_tools":
-		return "message_bot cannot be called while handling another Bot's request. Return your answer to the requesting Bot or ask the user to follow up."
+		return "message_bot is unavailable while handling another Bot's request from a different machine. Return your final answer to the requesting Bot. / 處理跨機器 Bot 請求時無法使用 message_bot。請把結果寫進給原請求 Bot 的最終回覆。"
 	case "exchange_supplement_scope", "exchange_supplement_worker", "exchange_supplement":
 		return "The open exchange can no longer accept a supplement in its original thread. Omit reply_to_exchange_id to send a new request."
 	case "collaboration_turn", "collaboration_binding":

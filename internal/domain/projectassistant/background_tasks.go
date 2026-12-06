@@ -50,6 +50,7 @@ type ExchangeSupplementInput struct {
 	Requester string    `json:"requester"`
 	Text      string    `json:"text"`
 	At        time.Time `json:"at"`
+	Hops      int       `json:"hops,omitempty"`
 }
 
 // BackgroundBriefTurnID identifies the initial Bot-authored task in its thread.

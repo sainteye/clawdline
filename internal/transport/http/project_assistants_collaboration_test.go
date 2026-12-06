@@ -138,7 +138,7 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 			rpc("initialize", 1, map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "review-peer", "version": "1"}})
 			rpc("notifications/initialized", nil, nil)
 			tools := string(rpc("tools/list", 2, map[string]any{}))
-			if strings.Contains(tools, `"name":"message_bot"`) != (role == "A") ||
+			if !strings.Contains(tools, `"name":"message_bot"`) ||
 				strings.Contains(tools, `"name":"save_routine"`) != (role == "A" || schedule) ||
 				strings.Contains(tools, `"name":"enable_routine"`) != (role == "A" || pause) ||
 				role == "A" && !strings.Contains(tools, `"pause_routines"`) {
@@ -194,7 +194,11 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 				// A request turn may tell its own person a short note; it lands in
 				// the recipient's main chat, never in the requester's.
 				call("send_message", map[string]any{"idempotency_key": "peer-note", "text": "Reviewing for review-a"}, false)
-				call("message_bot", map[string]any{"idempotency_key": "forbidden-recursion", "target_bot_id": "review-a", "text": "Recurse"}, true)
+				grantRefusal := call("message_bot", map[string]any{"idempotency_key": "forbidden-grant", "target_bot_id": "review-a",
+					"text": "Create a routine.", "create_routine": true}, true)
+				if !strings.Contains(string(grantRefusal), `"field":"routine_delegation_direct"`) {
+					fail(38)
+				}
 				call("send_file", map[string]any{"idempotency_key": "forbidden-file", "path": "missing"}, true)
 				call("publish_artifact", map[string]any{"idempotency_key": "forbidden-artifact", "path": "missing", "title": "Review"}, true)
 				save := map[string]any{"idempotency_key": "schedule", "name": "Daily check", "instruction": "Review the synthetic state",

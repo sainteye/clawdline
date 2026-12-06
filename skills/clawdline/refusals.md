@@ -386,3 +386,14 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `worktree_lifecycle_failed` | `internal/transport/http/projects.go` |
 | `worktree_remove_failed` | `internal/transport/http/projects.go` |
 | `write_failed` | `internal/transport/http/snippets.go`, `internal/transport/http/squad.go` |
+
+## Bot messaging (message_bot)
+
+Same-machine Bot request and correlated reply turns can contact eligible Bots from list_bots. Existing Project, machine, identity and exchange pairing rules still apply. Use the tool result's code and field to choose what to do.
+
+| Code | Field | What to do |
+| --- | --- | --- |
+| pa_scope_denied | bot_request_tools | A request from another machine cannot start a local Bot exchange. Put the result in the final reply to the original request. |
+| pa_scope_denied | routine_delegation_direct | Omit create_routine and pause_routines, or wait for explicit instructions in a direct user turn. A forwarded request carries no user authorization. |
+| pa_capacity_full | bot_hops | The chain reached its hop limit. Return the current result or ask the user to start a direct turn. |
+| pa_capacity_full | bot_outstanding, bot_sender_outstanding | Wait for current exchanges to finish before sending again. |

@@ -18,14 +18,16 @@ func TestCollaborationRequestPolicyAndReplyBoundary(t *testing.T) {
 		t.Fatal("request overflow accepted")
 	}
 	q.Text = "Review"
-	if Code(CheckCollaborationRequest(q, BotRequestOrigin, 0)) != ScopeDenied {
-		t.Fatal("request recursion accepted")
+	if Code(CheckCollaborationRequest(q, NetworkRequestOrigin, 0)) != ScopeDenied {
+		t.Fatal("network request allowed to make a local request")
 	}
-	if Code(CheckCollaborationRequest(q, BotReplyOrigin, MaxCollaborationHops)) != CapacityFull {
-		t.Fatal("hop overflow accepted")
-	}
-	if err := CheckCollaborationRequest(q, BotReplyOrigin, MaxCollaborationHops-1); err != nil {
-		t.Fatal(err)
+	for _, origin := range []TurnOrigin{BotRequestOrigin, BotReplyOrigin} {
+		if err := CheckCollaborationRequest(q, origin, MaxCollaborationHops-1); err != nil {
+			t.Fatalf("%s below hop limit: %v", origin, err)
+		}
+		if Code(CheckCollaborationRequest(q, origin, MaxCollaborationHops)) != CapacityFull {
+			t.Fatalf("%s accepted a message at the hop limit", origin)
+		}
 	}
 	whole := strings.Repeat("a", MaxCollaborationReplyBytes)
 	if CollaborationReply(whole) != whole || ReplyTruncated(whole) {

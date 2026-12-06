@@ -102,6 +102,7 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 	if link.Agent == "" {
 		t.Fatalf("dispatched link missing resolved agent: %+v", link)
 	}
+	waitHostChildOpening(t, n.f.o.Broker, link.TaskID)
 	cancelledLink, err := n.tools.CancelWork(t.Context(), link.TaskID, "Stop now via host", "host-cancel-1")
 	if err != nil {
 		t.Fatalf("host CancelWork: %v", err)
