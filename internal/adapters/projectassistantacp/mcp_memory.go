@@ -113,7 +113,9 @@ func editMemoryRefusalReason(code, field string) string {
 	case "memory_old_repeated":
 		return "The old text appears more than once in your short-fact memory. Provide a longer, unique snippet from read_memory."
 	case "memory_revision":
-		return "note.expected_revision must be at least 1. Call read_memory first to get the current revision."
+		if code == string(pa.Invalid) {
+			return "note.expected_revision must be at least 1. Call read_memory first to get the current revision."
+		}
 	case "memory_note_forget":
 		return "To forget a topic note, provide note.entry_id and note.expected_revision with forget=true, and omit title, summary, and body."
 	case "memory_note":
@@ -139,24 +141,29 @@ func editMemoryRefusalReason(code, field string) string {
 		return "Memory text must be non-empty valid UTF-8."
 	case "decision_offers":
 		return "Nothing was saved because your pending memory proposals and decision cards are at the limit. Wait for the user to resolve existing cards before proposing another."
-	case "decision_owner", "decision_exchange":
+	case "decision_owner":
+		return "Nothing was saved because this turn cannot attach a memory proposal card to the exchange."
+	case "decision_exchange":
+		if code == string(pa.StaleVersion) {
+			return "This turn or exchange state changed before the memory proposal could be recorded."
+		}
 		return "Nothing was saved because this turn cannot attach a memory proposal card to the exchange."
 	case "decision_exchange_pending", "decision_turn":
 		return "This turn or exchange state changed before the memory proposal could be recorded."
 	case "native_memory":
 		return "Memory editing is disabled in this turn (for example during a read-only restart turn)."
-	case "command":
-		if code == string(pa.IdempotencyConflict) {
-			return "This idempotency_key was already used with different arguments. Reuse the original arguments to replay it, or use a new idempotency_key for a different edit."
-		}
 	}
 	switch code {
 	case string(pa.ExecutionEffectUnknown), string(pa.OutcomeUnknown):
 		return "The edit outcome is unknown and may already have been applied. Do not switch to a new idempotency_key; retry with the exact same idempotency_key and arguments."
 	case string(pa.IdempotencyConflict):
 		return "This idempotency_key was already used with different arguments. Reuse the original arguments to replay it, or use a new idempotency_key for a different edit."
-	case string(pa.StaleVersion):
-		return "Memory changed concurrently. Call read_memory to inspect the current entries and revision before retrying."
+	case string(pa.StaleVersion), string(pa.ContextStale):
+		return "Memory changed concurrently. Call read_memory to inspect the current entries and revision, then retry with a new idempotency_key."
+	case string(pa.StaleGeneration):
+		return "This turn is no longer active for memory editing. End the turn and retry from a new turn if needed."
+	case string(pa.Disabled):
+		return "Memory editing is disabled in this turn."
 	case string(pa.NotFound):
 		return "The target memory entry was not found. Call read_memory to check current entries."
 	case string(pa.Invalid):

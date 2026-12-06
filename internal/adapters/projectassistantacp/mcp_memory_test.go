@@ -39,11 +39,17 @@ func TestEditMemoryRefusalIncludesFieldAndReason(t *testing.T) {
 		{"background_worker_memory_write", pa.ScopeDenied, "background"},
 		{"memory_old", pa.NotFound, "read_memory"},
 		{"memory_old_repeated", pa.Invalid, "more than once"},
+		{"memory_revision", pa.Invalid, "at least 1"},
+		{"memory_revision", pa.ContextStale, "memory changed concurrently"},
 		{"memory", pa.StaleVersion, "read_memory"},
 		{"memory_note", pa.NotFound, "read_memory"},
 		{"memory_proposal_bytes", pa.CapacityFull, "limit"},
 		{"decision_offers", pa.CapacityFull, "pending"},
+		{"decision_exchange", pa.StaleVersion, "exchange state changed"},
+		{"decision_exchange", pa.ScopeDenied, "cannot attach"},
 		{"command", pa.IdempotencyConflict, "different"},
+		{"", pa.StaleGeneration, "no longer active"},
+		{"", pa.Disabled, "disabled"},
 		{"", pa.OutcomeUnknown, "same idempotency_key"},
 	} {
 		t.Run(tc.field+"/"+string(tc.code), func(t *testing.T) {
