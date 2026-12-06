@@ -2,6 +2,7 @@ package daemon_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,14 +10,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	cloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/jiraissues"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantwebhook"
+	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -283,5 +290,139 @@ func verifyProjectAssistantProductionPorts(t *testing.T, h http.Handler, token s
 	rec = do(http.MethodGet, "/v1/project-assistants/"+botID+"/login-profiles?machine_id="+machineID+"&conversation_id="+convID+"&agent=codex", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("BotLoginProfilesFactory not wired: expected 200 on login-profiles, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", t.TempDir())
+
+	wantStamp := strings.Repeat("b", 40)
+	var updateHits atomic.Int32
+	updateHost := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		updateHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"stamp":"` + wantStamp + `","committed_at":"2030-01-01T00:00:00Z"}`))
+	}))
+	t.Cleanup(updateHost.Close)
+	t.Setenv(updatecheck.URLEnv, updateHost.URL)
+
+	cloudBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"unreachable_test_stub"}`, http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(cloudBackend.Close)
+
+	makeServer := func(t *testing.T, name string, extra ...httptransport.Option) (*httptransport.Server, string) {
+		t.Helper()
+		dir := filepath.Join(home, name)
+		keys, err := cloudkeys.Open(dir)
+		if err != nil {
+			t.Fatalf("cloudkeys.Open: %v", err)
+		}
+		devKey, err := domaincloud.NewDeviceKey(rand.Reader)
+		if err != nil {
+			t.Fatalf("NewDeviceKey: %v", err)
+		}
+		if err := keys.SaveDeviceKey(devKey); err != nil {
+			t.Fatalf("SaveDeviceKey: %v", err)
+		}
+		relayURL := "ws" + strings.TrimPrefix(cloudBackend.URL, "http")
+		id := cloud.Identity{
+			AccountID:         "acct-test",
+			MachineID:         "machine-test",
+			MachineCredential: "cred-test",
+			APIBase:           cloudBackend.URL,
+		}
+		if err := cloud.NewIdentityStore(keys.Dir()).Save(id); err != nil {
+			t.Fatalf("Save identity: %v", err)
+		}
+		if _, err := nextconfig.Open(dir).Set(map[string]any{
+			cloud.KeyEnabled:  true,
+			cloud.KeyAPIBase:  cloudBackend.URL,
+			cloud.KeyRelayURL: relayURL,
+		}); err != nil {
+			t.Fatalf("seed cloud settings: %v", err)
+		}
+		srv, err := daemon.New(config.Config{Dir: dir, Host: "127.0.0.1", Port: 7797}, extra...)
+		if err != nil {
+			t.Fatalf("daemon.New: %v", err)
+		}
+		t.Cleanup(func() {
+			_ = srv.StopProjectAssistants(context.Background())
+			_ = srv.StopCodeGraph(context.Background())
+			_ = srv.CloseTaskResources()
+			_ = srv.CloseComputer()
+			srv.StopGitHub()
+		})
+		token, _, err := srv.CloudCredentials()
+		if err != nil {
+			t.Fatalf("CloudCredentials: %v", err)
+		}
+		return srv, token
+	}
+
+	do := func(h http.Handler, token, method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "http://127.0.0.1:7797"+path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Default daemon.New wires WithUpdateChecker and WithBotNetwork.
+	srv, token := makeServer(t, "wired")
+	h := srv.Handler()
+
+	rec := do(h, token, http.MethodGet, "/v1/update/fresh", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /v1/update/fresh: %d %s", rec.Code, rec.Body.String())
+	}
+	var st contract.UpdateStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("decode update status: %v", err)
+	}
+	if updateHits.Load() == 0 || st.Latest.Stamp != wantStamp {
+		t.Fatalf("WithUpdateChecker not wired: hits=%d latest=%q want=%q", updateHits.Load(), st.Latest.Stamp, wantStamp)
+	}
+
+	rec = do(h, token, http.MethodPost, "/v1/settings/project-assistants", `{"enabled":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("enable project assistants: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, token, http.MethodPost, "/v1/bot-network/consents/auth-test-1/sync", "")
+	if strings.Contains(rec.Body.String(), "bot_cloud_unconfigured") {
+		t.Fatalf("WithBotNetwork not wired: got bot_cloud_unconfigured (%d %s)", rec.Code, rec.Body.String())
+	}
+
+	// 2. Removing WithUpdateChecker or WithBotNetwork degrades visibly so the test catches regressions.
+	beforeHits := updateHits.Load()
+	unwiredUpdate, unwiredUpdateToken := makeServer(t, "no-update", httptransport.WithUpdateChecker(nil))
+	rec = do(unwiredUpdate.Handler(), unwiredUpdateToken, http.MethodGet, "/v1/update/fresh", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unwired /v1/update/fresh: %d %s", rec.Code, rec.Body.String())
+	}
+	var unwiredSt contract.UpdateStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &unwiredSt); err != nil {
+		t.Fatalf("decode unwired update status: %v", err)
+	}
+	if updateHits.Load() != beforeHits || unwiredSt.Latest.Stamp != "" {
+		t.Fatalf("expected nil UpdateChecker to skip fetch: hits delta=%d latest=%q", updateHits.Load()-beforeHits, unwiredSt.Latest.Stamp)
+	}
+
+	unwiredNet, unwiredNetToken := makeServer(t, "no-bot-net", httptransport.WithBotNetwork(nil))
+	rec = do(unwiredNet.Handler(), unwiredNetToken, http.MethodPost, "/v1/settings/project-assistants", `{"enabled":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("enable project assistants (unwired net): %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(unwiredNet.Handler(), unwiredNetToken, http.MethodPost, "/v1/bot-network/consents/auth-test-1/sync", "")
+	if !strings.Contains(rec.Body.String(), "bot_cloud_unconfigured") {
+		t.Fatalf("expected nil BotNetworkPort to report bot_cloud_unconfigured, got %d %s", rec.Code, rec.Body.String())
 	}
 }

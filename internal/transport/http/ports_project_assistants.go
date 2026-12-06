@@ -2,12 +2,19 @@ package http
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/ed25519"
 	"database/sql"
 	"io"
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/peerstore"
+	appnet "github.com/sainteye/clawdline/internal/app/botnetwork"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
+	botwire "github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
@@ -44,3 +51,58 @@ type BotExtensionsPort interface {
 // BotLoginProfilesFactory constructs the Bot login profile registry without
 // internal/transport/http importing internal/adapters/botloginprofiles.
 type BotLoginProfilesFactory func(ctx context.Context, db *sql.DB, stateDir, account, machine string, shellEnv ports.BotShellEnvironment) (app.LoginProfiles, error)
+
+// BotNetworkStore is the SQLite-backed Bot network repository and lease store.
+type BotNetworkStore interface {
+	appnet.Repository
+	LeaseRevision(ctx context.Context) (revision int64, pending bool, err error)
+	SaveLeaseRevision(ctx context.Context, revision int64, pending bool) error
+}
+
+// BotNetworkAuthority verifies peer keys and authority for Bot network traffic.
+type BotNetworkAuthority interface {
+	Private(ctx context.Context, id string) (*ecdh.PrivateKey, error)
+	CheckBotAuthority(ctx context.Context, h botwire.BotHeader) error
+	SyncConsent(ctx context.Context, id string) error
+}
+
+// BotNetworkRail carries Bot network frames over the authenticated Cloud socket.
+type BotNetworkRail interface {
+	appnet.Transport
+	Ready() bool
+	Run()
+	Usage() (frames, pending int, refused int64)
+}
+
+// BotAssistantStore persists assistant-source receipts without exposing adapter types.
+type BotAssistantStore interface {
+	ClaimAssistant(ctx context.Context, call botwire.AssistantCall, principal botwire.VerifiedAssistant) (appnet.AssistantReceipt, bool, error)
+	AssistantReceipt(ctx context.Context, call botwire.AssistantCall, principal botwire.VerifiedAssistant, id string) (appnet.AssistantReceipt, error)
+	SaveAssistant(ctx context.Context, receipt appnet.AssistantReceipt) error
+}
+
+// BotAssistantSealedSource handles sealed assistant-source packets.
+type BotAssistantSealedSource interface {
+	Handle(ctx context.Context, packet string) (string, error)
+}
+
+// BotNetworkPort constructs Bot Cloud network and assistant-source adapters
+// without internal/transport/http importing internal/adapters/botnetwork.
+type BotNetworkPort interface {
+	NewStore(ctx context.Context, db *sql.DB, machine string) (BotNetworkStore, error)
+	NewAuthority(client *cloud.BotNetworkClient, st BotNetworkStore, pairs *peerstore.Store, signer ed25519.PrivateKey, current func(context.Context) error) (BotNetworkAuthority, error)
+	NewCloudRail(ctx context.Context, socket *cloud.Transport, service *appnet.Service, st BotNetworkStore, signer ed25519.PrivateKey, account, machine string, current func(context.Context) error) (BotNetworkRail, error)
+	NewAssistantStore(ctx context.Context, db *sql.DB, account, machine string) (BotAssistantStore, error)
+	NewAssistantSealedSource(account, machine string, secret []byte, service *appnet.AssistantService) (BotAssistantSealedSource, error)
+}
+
+// UpdateCheckerPort checks the hosted BUILD.json fallback without
+// internal/transport/http importing internal/adapters/updatecheck.
+type UpdateCheckerPort interface {
+	Refresh(ctx context.Context)
+	Run(ctx context.Context)
+	Status() contract.UpdateStatus
+}
+
+// UpdateCheckerFactory constructs an UpdateCheckerPort for a given web root.
+type UpdateCheckerFactory func(webRoot string) UpdateCheckerPort

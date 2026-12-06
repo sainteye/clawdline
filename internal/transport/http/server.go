@@ -36,7 +36,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -231,8 +230,9 @@ type Server struct {
 	providerQuotaService *providerquota.Service
 	// update is the update check behind GET /v1/update (update.go), made on
 	// first use; StartScheduler starts its background refresh.
-	update     *updatecheck.Checker
-	updateOnce sync.Once
+	update               UpdateCheckerPort
+	updateCheckerFactory UpdateCheckerFactory
+	updateOnce           sync.Once
 	// releaseUpdate is set by tests or resolved via releaseUpdateOnce (update.go).
 	releaseUpdate     *updater.Daemon
 	releaseUpdateOnce retryonce.Once[*updater.Daemon]

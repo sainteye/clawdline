@@ -10,14 +10,10 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
-type workV2StepCountsWire struct {
-	Total     int `json:"total"`
-	Done      int `json:"done"`
-	Open      int `json:"open"`
-	Cancelled int `json:"cancelled"`
-}
+type workV2StepCountsWire = workv2.StepCountsWire
 
 // workV2ProjectsFrom builds the Project catalog from an already-read session
 // inventory so a Board page scans terminals once instead of twice.

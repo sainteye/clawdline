@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	adapter "github.com/sainteye/clawdline/internal/adapters/botnetwork"
 	cloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/peerstore"
@@ -24,15 +23,16 @@ import (
 // table nor a pair database until real feature/write policy allows it.
 type projectAssistantNetwork struct {
 	server      *Server
+	port        BotNetworkPort
 	identity    cloud.Identity
 	client      *cloud.BotNetworkClient
 	signer      ed25519.PrivateKey
 	host        *projectassistanthost.NetworkHost
 	network     *app.Service
 	mu          sync.Mutex
-	store       *adapter.Store
+	store       BotNetworkStore
 	pairs       *peerstore.Store
-	rail        *adapter.CloudRail
+	rail        BotNetworkRail
 	cancel      context.CancelFunc
 	lease       cloud.BotCapabilities
 	nextRefresh time.Time
@@ -40,7 +40,7 @@ type projectAssistantNetwork struct {
 }
 
 func (s *Server) prepareBotNetwork(i cloud.Identity) *projectAssistantNetwork {
-	if !i.Valid() {
+	if !i.Valid() || s.projectAssistants.networkPort == nil {
 		return nil
 	}
 	keys, e := cloudkeys.Open(s.cfg.Dir)
@@ -51,7 +51,7 @@ func (s *Server) prepareBotNetwork(i cloud.Identity) *projectAssistantNetwork {
 	if e != nil || !found || !key.Valid() {
 		return nil
 	}
-	n := &projectAssistantNetwork{server: s, identity: i, client: cloud.NewBotNetworkClient(i), signer: ed25519.NewKeyFromSeed(key.Seed()), host: &projectassistanthost.NetworkHost{AccountID: i.AccountID}}
+	n := &projectAssistantNetwork{server: s, port: s.projectAssistants.networkPort, identity: i, client: cloud.NewBotNetworkClient(i), signer: ed25519.NewKeyFromSeed(key.Seed()), host: &projectassistanthost.NetworkHost{AccountID: i.AccountID}}
 	n.network, e = app.New(app.Options{AccountID: i.AccountID, MachineID: i.MachineID, PrivateFor: n.private, Signer: n.signer, Repository: n, Host: n.host, Clock: time.Now, Authority: n})
 	if e != nil {
 		return nil
@@ -84,14 +84,17 @@ func (n *projectAssistantNetwork) current(ctx context.Context) error {
 	_, e = n.server.projectAssistantSource(ctx, pa.BotKey{MachineID: i.MachineID}, true)
 	return e
 }
-func (n *projectAssistantNetwork) active(ctx context.Context) (*adapter.Store, *adapter.CloudAuthority, error) {
+func (n *projectAssistantNetwork) active(ctx context.Context) (BotNetworkStore, BotNetworkAuthority, error) {
 	if e := n.current(ctx); e != nil {
 		return nil, nil, e
+	}
+	if n.port == nil {
+		return nil, nil, paHTTPFailure(pa.Unsupported, "bot_cloud_unwired")
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.store == nil {
-		st, e := adapter.NewStore(ctx, n.server.store.ProjectAssistantDatabase(), n.identity.MachineID)
+		st, e := n.port.NewStore(ctx, n.server.store.ProjectAssistantDatabase(), n.identity.MachineID)
 		if e != nil {
 			return nil, nil, e
 		}
@@ -101,7 +104,11 @@ func (n *projectAssistantNetwork) active(ctx context.Context) (*adapter.Store, *
 		}
 		n.store, n.pairs = st, pairs
 	}
-	return n.store, &adapter.CloudAuthority{Client: n.client, Store: n.store, Pairs: n.pairs, Signer: n.signer, Current: n.current}, nil
+	auth, e := n.port.NewAuthority(n.client, n.store, n.pairs, n.signer, n.current)
+	if e != nil {
+		return nil, nil, e
+	}
+	return n.store, auth, nil
 }
 func (n *projectAssistantNetwork) private(ctx context.Context, id string) (*ecdh.PrivateKey, error) {
 	_, a, e := n.active(ctx)
@@ -304,9 +311,9 @@ func (s *Server) StartBotNetwork(ctx context.Context, socket *cloud.Transport) <
 				n.mu.Unlock()
 				if rail == nil {
 					st, _, e := n.active(ctx)
-					if e == nil {
+					if e == nil && n.port != nil {
 						railCtx, stopRail := context.WithCancel(ctx)
-						rail, e = adapter.NewCloudRail(railCtx, socket, n.network, st, n.signer, n.identity.AccountID, n.identity.MachineID, n.current)
+						rail, e = n.port.NewCloudRail(railCtx, socket, n.network, st, n.signer, n.identity.AccountID, n.identity.MachineID, n.current)
 						if e == nil {
 							n.mu.Lock()
 							n.rail, n.cancel = rail, stopRail
@@ -314,6 +321,7 @@ func (s *Server) StartBotNetwork(ctx context.Context, socket *cloud.Transport) <
 							railDone = make(chan struct{})
 							go func() { defer close(railDone); rail.Run() }()
 						} else {
+							rail = nil
 							stopRail()
 						}
 					}

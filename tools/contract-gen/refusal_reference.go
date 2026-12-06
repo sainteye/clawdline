@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -28,18 +28,16 @@ func refusalReference(root string) (map[string][]string, error) {
 		filepath.Join(root, "internal", "app", "orchestrator"),
 	}
 	for _, dir := range dirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return nil, err
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-				continue
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
 			}
-			path := filepath.Join(dir, entry.Name())
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				return nil
+			}
 			file, err := parser.ParseFile(fset, path, nil, 0)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			ast.Inspect(file, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -75,6 +73,10 @@ func refusalReference(root string) (map[string][]string, error) {
 				}
 				return true
 			})
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	out := map[string][]string{}

@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // Shared work route helpers and the participation board keeper. The v1 board,
@@ -141,22 +142,7 @@ func (s *Server) workRoute(w http.ResponseWriter, r *http.Request) {
 // workID is the shape of a work id: a lowercase UUID, as a dispatch's work_id
 // is checked (D36).
 func workID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i, c := range s {
-		switch i {
-		case 8, 13, 18, 23:
-			if c != '-' {
-				return false
-			}
-		default:
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-				return false
-			}
-		}
-	}
-	return true
+	return workv2.IsWorkID(s)
 }
 
 // workQuery reads a read route's query, refusing a field it does not know

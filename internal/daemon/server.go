@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/gocache"
 	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
+	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -45,6 +46,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithRoutineWebhook(newRoutineWebhookAdapter()),
 		httptransport.WithBotExtensions(newBotExtensionsAdapter()),
 		httptransport.WithBotLoginProfiles(newBotLoginProfilesFactory()),
+		httptransport.WithBotNetwork(newBotNetworkAdapter()),
+		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
+			return updatecheck.New(webRoot)
+		}),
 	}
 	base = append(base, opts...)
 	return httptransport.New(cfg, base...)

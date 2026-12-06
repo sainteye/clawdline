@@ -120,7 +120,7 @@ func TestBotCloudPrivateSourceSpine(t *testing.T) {
 		if n == nil {
 			t.Fatal("ordinary Host omitted real source composition")
 		}
-		_, authority, e := n.active(ctx)
+		_, _, e = n.active(ctx)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -128,7 +128,7 @@ func TestBotCloudPrivateSourceSpine(t *testing.T) {
 		if f.key.MachineID == source.Pair.TargetMachineID {
 			fp = source.Pair.SourceFingerprint
 		}
-		if e = authority.Pairs.PinPair(ctx, source.Pair, f.key.MachineID, fp); e != nil {
+		if e = n.pairs.PinPair(ctx, source.Pair, f.key.MachineID, fp); e != nil {
 			t.Fatal(e)
 		}
 		socket, e := cloud.New(cloud.Options{RelayURL: fixture.RelayURL, Identity: f.identity, Signer: key, Token: &cloud.TokenSource{Client: cloud.NewAccountClient(fixture.APIBase), Credential: f.identity.MachineCredential}, Replay: domaincloud.NewReplayWindow(0)})
