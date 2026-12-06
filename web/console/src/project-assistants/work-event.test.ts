@@ -32,6 +32,8 @@ test("reminders and refused closes read as what happened, not as the Bot's instr
   assert.deepEqual([legacy.tone,legacy.taskID,legacy.summary],["blocked","task","還有提交沒合併到主線，Session 先保留。"])
   const unknown=workEventOf(message("work-close-blocked-y","x",{task_id:"task",kind:"close_blocked",close_blocker:"session_busy"}),new Map(),w)!
   assert.equal(unknown.summary,"Clawdline 無法自動關閉這個 Session（session_busy）。")
+  const family=workEventOf(message("work-close-blocked-z","x",{task_id:"task",kind:"close_blocked",close_blocker:"work_report_execution_unknown"}),new Map(),w)!
+  assert.equal(family.summary,"無法確認這份回報屬於這一次執行，Session 先保留。")
 })
 
 test("a result that never started names why", ()=>{

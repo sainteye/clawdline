@@ -50,9 +50,22 @@ export function legacyWorkSummary(text: string): string {
 
 const successful = (status: string) => /^(success|ok|done)$/i.test(status.trim())
 
+// The daemon's blocker codes come in families; each family has one plain sentence.
+const blockerFamilies: [RegExp, keyof Words][] = [
+  [/^work_landing_/, "workCloseBlockedFamily_landing"],
+  [/^work_(checkout_|commit_not_on_target)/, "workCloseBlockedFamily_checkout"],
+  [/^work_review_/, "workCloseBlockedFamily_review"],
+  [/^work_acceptance_/, "workCloseBlockedFamily_acceptance"],
+  [/^work_(session_replaced|assignment_changed|task_changed)$/, "workCloseBlockedFamily_changed"],
+  [/^work_(execution_not_idle_or_unknown|activity_unreadable)$/, "workCloseBlockedFamily_activity"],
+  [/^work_report_/, "workCloseBlockedFamily_report"],
+]
+
 function closeBlockedLine(code: string, w: Words): string {
   const key = `workCloseBlocked_${code}` as keyof Words
-  return code && key in w ? w[key] : w.workCloseBlockedOther.replace("{code}", code || "–")
+  if (code && key in w) return w[key]
+  const family = blockerFamilies.find(([pattern]) => pattern.test(code))
+  return family ? w[family[1]] : w.workCloseBlockedOther.replace("{code}", code || "–")
 }
 
 /**

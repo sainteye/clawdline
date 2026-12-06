@@ -882,7 +882,7 @@
           "symbol": "workV2AssignmentBriefForItem"
         },
         {
-          "path": "internal/transport/http/work_v2.go",
+          "path": "internal/transport/http/work_v2_person_writes.go",
           "symbol": "Server.workV2PersonAction"
         },
         {
