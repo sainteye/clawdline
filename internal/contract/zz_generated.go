@@ -7566,18 +7566,20 @@ type ProjectAssistantRoutinePreviewResponse struct {
 }
 
 type ProjectAssistantRoutineRun struct {
-	CreatedAt  string                    `json:"created_at"`
-	DeliveryID string                    `json:"delivery_id,omitempty"`
-	Failure    *ProjectAssistantFailure  `json:"failure,omitempty"`
-	FinishedAt string                    `json:"finished_at"`
-	ID         string                    `json:"id"`
-	NotBefore  string                    `json:"not_before,omitempty"`
-	Result     string                    `json:"result"`
-	RetryCount int64                     `json:"retry_count,omitempty"`
-	RoutineID  string                    `json:"routine_id"`
-	Source     string                    `json:"source"`
-	State      ProjectAssistantTurnState `json:"state"`
-	TurnID     string                    `json:"turn_id"`
+	// Later webhook deliveries folded into this waiting run after its first event.
+	CoalescedEvents int64                     `json:"coalesced_events,omitempty"`
+	CreatedAt       string                    `json:"created_at"`
+	DeliveryID      string                    `json:"delivery_id,omitempty"`
+	Failure         *ProjectAssistantFailure  `json:"failure,omitempty"`
+	FinishedAt      string                    `json:"finished_at"`
+	ID              string                    `json:"id"`
+	NotBefore       string                    `json:"not_before,omitempty"`
+	Result          string                    `json:"result"`
+	RetryCount      int64                     `json:"retry_count,omitempty"`
+	RoutineID       string                    `json:"routine_id"`
+	Source          string                    `json:"source"`
+	State           ProjectAssistantTurnState `json:"state"`
+	TurnID          string                    `json:"turn_id"`
 }
 
 type ProjectAssistantRoutineSaveRequest struct {

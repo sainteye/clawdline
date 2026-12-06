@@ -8814,6 +8814,10 @@ export interface ProjectAssistantRoutinePreviewResponse {
 }
 
 export interface ProjectAssistantRoutineRun {
+  /**
+   * Later webhook deliveries folded into this waiting run after its first event.
+   */
+  coalesced_events?: number
   created_at: string
   delivery_id?: string
   failure?: ProjectAssistantFailure

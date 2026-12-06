@@ -385,7 +385,7 @@ func (r *Engine) readAttemptInputLocked(ctx context.Context, a *runtimeActor, s 
 		if run.State != pa.TurnQueued {
 			return runtimeFailure(pa.OutcomeUnknown, "routine_run")
 		}
-		input.Text = routinePrompt(d, s.current, run.Event)
+		input.Text = routinePrompt(d, s.current, run)
 		isolatedRoutine = !d.FollowUp
 		run.Instruction = d.Instruction
 		run.TimeoutSeconds = d.TimeoutSeconds

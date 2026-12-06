@@ -230,6 +230,9 @@
 | `bots.roster_seconds` | 3600 | `seconds` | `disconnect` | `diagnostics, sender` | — |
 | `bots.roster_subs` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.roster_wakes` | 1 | `rows` | `coalesce` | `diagnostics` | — |
+| `bots.routine_coalesced_count` | 1048576 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `bots.routine_coalesced_event_bytes` | 131072 | `bytes` | `coalesce` | `diagnostics, sender` | — |
+| `bots.routine_coalesced_events` | 9 | `rows` | `coalesce` | `diagnostics, sender` | — |
 | `bots.routine_definitions` | 1000 | `rows` | `refuse` | `diagnostics, health, sender` | — |
 | `bots.routine_delivery_id_bytes` | 200 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.routine_event_filters` | 20 | `rows` | `refuse` | `diagnostics, sender` | — |
@@ -251,6 +254,7 @@
 | `bots.routine_timeout_seconds` | 86400 | `seconds` | `disconnect` | `diagnostics, sender` | — |
 | `bots.routine_triggers` | 20 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.routine_webhook_body_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.routine_webhook_interval_seconds` | 3600 | `seconds` | `coalesce` | `diagnostics, sender` | — |
 | `bots.rpc_ms` | 120000 | `milliseconds` | `disconnect` | `diagnostics, sender` | — |
 | `bots.rpc_rows` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.rules_file_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |

@@ -72,6 +72,12 @@ function triggerLine(t:W.ProjectAssistantRoutineTrigger,w:Words):string {
   return zone?`${text} · ${zone}`:text
 }
 
+// A waiting webhook run starts at not_before because of the hourly limit; a
+// retried run starts there because of its retry delay.
+function RoutineRunCaption({run}:{run:W.ProjectAssistantRoutineRun}){
+  const parts=[run.delivery_id&&`${tr("delivery")}: ${run.delivery_id}`,run.retry_count!==undefined&&`${tr("retryCount")}: ${run.retry_count}`,run.not_before&&`${tr(run.retry_count?"retryAt":"startsAt")}: ${shortTime(run.not_before)}`,run.coalesced_events&&tr("coalescedEvents").replace("{count}",String(run.coalesced_events))].filter(Boolean)
+  return parts.length?<p className="pa-routine-caption">{parts.join(" · ")}</p>:null
+}
 function ClockIcon(){return <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10H6.5" strokeLinecap="round"/></svg>}
 function TrashIcon(){return <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V4h4v1.5M5.5 5.5l.8 10.5h7.4l.8-10.5M8.5 8.5v5M11.5 8.5v5"/></svg>}
 function PlayIcon(){return <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.5 7v6l5-3z" fill="currentColor" strokeLinejoin="round"/></svg>}
@@ -495,7 +501,7 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
             <summary><span>{w.routineHistory}</span></summary>
             {!editorHistory?<p className="pa-routine-caption" role="status">{tr("loadingHistory")}</p>:editorHistory.runs.length===0?<p className="pa-routine-caption">{w.routineNoRuns}</p>:<ol className="pa-routine-runs">{editorHistory.runs.map(run=><li className="pa-routine-run" key={run.id}>
               <p className="pa-routine-run-head"><strong data-state={run.state}>{w[run.state as keyof Words]??run.state}</strong><small>{shortTime(run.created_at)} · {run.source==="test"?tr("testRun"):run.source==="schedule"?tr("scheduledRun"):run.source==="webhook"?tr("eventRun"):run.source==="follow_up"?tr("followUp"):`${tr("otherRun")}: ${run.source}`}</small></p>
-              {(run.delivery_id||run.retry_count!==undefined||run.not_before)&&<p className="pa-routine-caption">{[run.delivery_id&&`${tr("delivery")}: ${run.delivery_id}`,run.retry_count!==undefined&&`${tr("retryCount")}: ${run.retry_count}`,run.not_before&&`${tr("retryAt")}: ${shortTime(run.not_before)}`].filter(Boolean).join(" · ")}</p>}
+              <RoutineRunCaption run={run}/>
               {run.state==="unknown"&&<p role="alert">{tr("unknownRun")}</p>}
               {run.result&&<p className="pa-routine-result">{run.result}</p>}
               {run.failure&&<p role="alert">{run.failure.code} ({run.failure.field})</p>}

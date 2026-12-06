@@ -1112,6 +1112,21 @@
     "Note": true
   },
   {
+    "Name": "bots.routine_coalesced_count",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.routine_coalesced_event_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.routine_coalesced_events",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.routine_definitions",
     "Known": true,
     "Note": true
@@ -1213,6 +1228,11 @@
   },
   {
     "Name": "bots.routine_webhook_body_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.routine_webhook_interval_seconds",
     "Known": true,
     "Note": true
   },

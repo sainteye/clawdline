@@ -159,6 +159,10 @@
         },
         "not_before": {
           "type": "string"
+        },
+        "coalesced_events": {
+          "type": "integer",
+          "description": "Later webhook deliveries folded into this waiting run after its first event."
         }
       },
       "required": [
