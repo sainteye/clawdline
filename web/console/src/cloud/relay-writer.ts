@@ -222,7 +222,10 @@ export class RelayWriter {
       init,
       exactTarget: () => this.host.exactTarget?.() ?? null,
       connectedFor: (signal, word) => this.host.connectedFor(signal, word),
-      settledWords: async (word, machine, signal) => { await this.host.settledWords?.(word, machine, signal) },
+      settledWords: async (word, machine, signal) => {
+        if (signal === undefined) await this.host.settledWords?.(word, machine)
+        else await this.host.settledWords?.(word, machine, signal)
+      },
       closed: (session, generation) => this.host.closed(session, generation),
       requestID: () => this.requestID(),
       namedMachine: (u) => this.namedMachine(u),

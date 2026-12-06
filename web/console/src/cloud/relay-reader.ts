@@ -460,11 +460,11 @@ export class RelayReader {
     return {
       machine: this.machine,
       now: this.now,
-      client: this.client,
+      currentClient: () => this.client,
       classicStatus: this.options.classicStatus === true,
       fleetTarget: () => this.options.fleetTarget?.() ?? null,
-      resolveSession: this.options.resolveSession,
-      strings: this.options.strings,
+      resolveSession: this.options.resolveSession ? (m, s) => this.options.resolveSession!(m, s) : undefined,
+      strings: this.options.strings ? () => this.options.strings!() : undefined,
       only: (u, p, ...a) => this.only(u, p, ...a),
       window: (p, n, v, c) => this.window(p, n, v, c),
       refuse: (m, p, s, c, d, dk, v) => this.refuse(m, p, s, c, d, dk, v),
@@ -472,7 +472,7 @@ export class RelayReader {
       notCarried: (m, p) => this.notCarried(m, p),
       connected: () => this.connected(),
       connectedFor: (s) => this.connectedFor(s),
-      machineImplements: (w, m) => this.machineImplements(w, m),
+      machineImplements: (w, m, c) => this.machineImplements(w, m, c),
       machineRead: (s, m, p, w, b, mach) => this.machineRead(s, m, p, w, b, mach),
       sessionRead: (s, m, p, w, ask) => this.sessionRead(s, m, p, w, ask),
       coherentSession: (sess, sig, w) => this.coherentSession(sess, sig, w),
@@ -1826,8 +1826,8 @@ export class RelayReader {
    * asked in a loop.
    */
   /** Whether this page's machine, or `machine`, lists `word` among the reads it answers. */
-  private machineImplements(word: string, machine: string = this.machine): boolean {
-    return (this.client as { _machineImplements?(machine: string, word: string): string } | null)
+  private machineImplements(word: string, machine: string = this.machine, client: CloudReadClient | null = this.client): boolean {
+    return (client as { _machineImplements?(machine: string, word: string): string } | null)
       ?._machineImplements?.(machine, word) === "yes"
   }
 

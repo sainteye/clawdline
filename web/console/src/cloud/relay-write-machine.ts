@@ -247,6 +247,8 @@ async function handleRestore(ctx: WriteContext, route: Extract<WriteRoute, { op:
   const request = requireIdempotencyKey(ctx.init, `${route.word} needs an Idempotency-Key`, "bad_request")
   const machineRequestAs = requireMachineRequestAs(ctx.client, route.word)
   const sent = await bodyOf(ctx.init)
+  // A dismissal that names no list dismisses every row on offer; an empty list
+  // names none. Leave `conversations` out rather than sending it empty.
   const body: Record<string, unknown> = {}
   if (Array.isArray(sent.conversations)) body.conversations = sent.conversations
   return machineRequestAs(request, ctx.machine, route.word, body, "action")

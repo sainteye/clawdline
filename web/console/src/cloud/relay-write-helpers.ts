@@ -19,7 +19,7 @@ export const COPILOT_PASSES_ON: ReadonlySet<string> = new Set([
 
 export type SessionContentTarget = { machineID: string; sessionID: string; executionGeneration: string }
 
-export type NonComputerWriteRoute = Exclude<WriteRoute, ComputerRoute>
+export type NonComputerWriteRoute = Exclude<WriteRoute, ComputerRoute | { op: "uncarried" }>
 
 export interface WriteContext {
   readonly machine: string

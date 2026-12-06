@@ -2821,3 +2821,56 @@ test('GitHub report asks the selected Session machine with its exact conversatio
     since: '2026-11-21T00:00:00.000Z', until: '2026-11-22T15:00:00.000Z',
   } }])
 })
+
+test('exact routes dispatch synchronously without yielding before checking the attached client', async () => {
+  const client141 = new FakeClient()
+  Object.assign(client141, {
+    orchestratorSnapshots: new Map([['mac-a', { app: { api_level: 141 } }]]),
+    _machineImplements: (_m: string, w: string) => (w === 'squad-session-snapshots' ? 'yes' : 'no'),
+  })
+  client141.readAnswer = async () => ({ snapshots: { c1: { id: 'c1' } } })
+
+  const client140 = new FakeClient()
+  Object.assign(client140, {
+    orchestratorSnapshots: new Map([['mac-a', { app: { api_level: 140 } }]]),
+    _machineImplements: () => 'no',
+  })
+  client140.readAnswer = async () => { throw Object.assign(new Error('unknown'), { code: 'unknown_command', status: 501 }) }
+
+  const r = new RelayReader('mac-a')
+  r.attach(client141)
+  const pending = r.fetch('/v1/squad/session-snapshots?conversation=c1')
+  // Swapping the client in the same turn must not mix client141's API level with client140's command list.
+  r.attach(client140)
+  const res = await pending
+  assert.equal(res.status, 200)
+  assert.equal(client141.reads[0]?.word, 'squad-session-snapshots')
+  assert.equal(client140.reads.length, 0)
+})
+
+test('project memory checks connection and _place before decoding the project path segment', async () => {
+  const offline = new RelayReader('mac-a')
+  await assert.rejects(() => offline.fetch('/v1/projects/%E0%A4%A/memory'), /offline/)
+
+  const noPlace: CloudReadClient = Object.assign(new FakeClient(), { _place: undefined })
+  const r = new RelayReader('mac-a')
+  r.attach(noPlace)
+  const res = await r.fetch('/v1/projects/%E0%A4%A/memory')
+  assert.equal(res.status, 501)
+  assert.equal((await res.json() as { error: string }).error, 'cloud_not_carried')
+})
+
+test('reader options methods keep their own this binding when invoked via dispatch', async () => {
+  const client = new FakeClient()
+  const opts = {
+    prefix: 'from-options',
+    async strings(this: { prefix: string }) {
+      return { greeting: this.prefix }
+    },
+  }
+  const r = new RelayReader('mac-a', opts)
+  r.attach(client)
+  const res = await r.fetch('/v1/strings')
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { greeting: 'from-options' })
+})

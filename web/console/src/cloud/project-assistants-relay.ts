@@ -432,11 +432,11 @@ function botWriteRelayRequest(bot: string, tail: string, url: URL, method: strin
   if (!action) throw failure("pa_invalid")
   if (action === "send" && fields.compact === true) {
     if (fields.text !== "" || fields.quote_message_id !== "" || fields.images || fields.upload_ids || fields.handoff || fields.call_started) throw failure("pa_invalid")
-    delete fields.text
+    delete fields.text // Compact now has a host prompt and no user text.
   }
   if (action === "send" && fields.call_started === true) {
     if (fields.text !== "" || fields.quote_message_id !== "" || fields.images || fields.upload_ids || fields.handoff) throw failure("pa_invalid")
-    delete fields.text
+    delete fields.text // This existing carry word has a host greeting shape without user text.
   }
   const attempt = action === "send" && "client_attempt_id" in command ? command.client_attempt_id : undefined
   if (attempt !== undefined && (typeof attempt !== "string" || !attempt)) throw failure("pa_invalid")

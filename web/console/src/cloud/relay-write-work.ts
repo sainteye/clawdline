@@ -24,10 +24,12 @@ type WorkWriteOp =
   | "work-v2-todo-image-create"
   | "work-v2-todo-action"
   | "work-v2-human-intervention-action"
-  | "uncarried"
 
 async function handleWorkV2Image(ctx: WriteContext, route: Extract<WriteRoute, { op: "work-v2-image" }>): Promise<unknown> {
   const machineRequest = requireMachineRequest(ctx.client, route.word)
+  // A card asks for the downscaled copy (`?size=thumb`) and only the full-size
+  // viewer asks for the original; any unknown field or size is refused rather
+  // than dropped so a thumbnail read never falls back to the full picture.
   const body: { id: string; size?: "thumb" } = { id: route.artifact }
   for (const [key, value] of ctx.url.searchParams) {
     if (key !== "size" || value !== "thumb") {
@@ -99,5 +101,4 @@ export const WORK_WRITE_HANDLERS: WriteHandlerTable<WorkWriteOp> = {
     ctx.machineWorkV2(ctx.client, route.word, { terminal: route.terminal, id: route.id, action: route.action, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key")),
   "work-v2-human-intervention-action": async (ctx, route) =>
     ctx.machineWorkV2(ctx.client, route.word, { terminal: route.terminal, id: route.id, action: route.action, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key")),
-  uncarried: (_ctx, route) => Promise.reject(failure("cloud_not_carried", route.word, 501)),
 }

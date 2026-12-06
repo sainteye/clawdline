@@ -37,7 +37,7 @@ import {
 export interface ReadDispatchContext {
   readonly machine: string
   readonly now: () => number
-  readonly client: CloudReadClient | null
+  readonly currentClient: () => CloudReadClient | null
   readonly classicStatus: boolean
   readonly fleetTarget: () => SessionDestination | null
   readonly resolveSession?: (machineID: string, sessionID: string) => Promise<SessionDestination | null>
@@ -57,7 +57,7 @@ export interface ReadDispatchContext {
   readonly notCarried: (method: string, path: string) => string
   readonly connected: () => CloudReadClient
   readonly connectedFor: (signal?: AbortSignal | null) => Promise<CloudReadClient | null>
-  readonly machineImplements: (word: CarriedWord, machine?: string) => boolean
+  readonly machineImplements: (word: CarriedWord, machine?: string, client?: CloudReadClient | null) => boolean
   readonly machineRead: (
     signal: AbortSignal | null | undefined,
     method: string,
@@ -92,7 +92,7 @@ type ExactReadHandler = (
 
 function resolveReaderPlace(
   ctx: ReadDispatchContext,
-  projectID: string,
+  projectID: string | (() => string),
   notCarriedMessage = "the Cloud client cannot resolve this Project",
   mismatchMessage = "this Project belongs to another machine",
 ): { machine: string; id: string; path: string } {
@@ -100,20 +100,21 @@ function resolveReaderPlace(
   if (typeof client._place !== "function") {
     throw Object.assign(new Error(notCarriedMessage), { code: "cloud_not_carried", status: 501 })
   }
-  const place = client._place(projectID)
+  const resolved = typeof projectID === "function" ? projectID() : projectID
+  const place = client._place(resolved)
   if (place.machine !== ctx.machine) {
     throw Object.assign(new Error(mismatchMessage), { code: "cloud_project_machine_mismatch", status: 409 })
   }
   return place
 }
 
-async function dispatchProjectRead(
+function dispatchProjectRead(
   ctx: ReadDispatchContext,
   url: URL,
   method: string,
   path: string,
   signal: AbortSignal | null | undefined,
-): Promise<Response | null> {
+): Promise<Response> | Response | null {
   const devStackProject = projectUnifyRoute(path, "devstack")
   if (devStackProject) {
     ctx.only(url, path)
@@ -130,7 +131,7 @@ async function dispatchProjectRead(
   if (projectMemory && !(projectMemory[2] !== "memory" && projectMemory[3])) {
     const search = projectMemory[2] === "memory-search"
     const query = ctx.only(url, path, ...(search ? ["query"] : []))
-    const place = resolveReaderPlace(ctx, decodeURIComponent(projectMemory[1]!))
+    const place = resolveReaderPlace(ctx, () => decodeURIComponent(projectMemory[1]!))
     const entry = projectMemory[3]
     const word: CarriedWord = search
       ? "project-memory-search"
@@ -185,13 +186,13 @@ async function dispatchProjectRead(
   return null
 }
 
-async function dispatchSessionPatternRead(
+function dispatchSessionPatternRead(
   ctx: ReadDispatchContext,
   url: URL,
   method: string,
   path: string,
   signal: AbortSignal | null | undefined,
-): Promise<Response | null> {
+): Promise<Response> | Response | null {
   const graphSession = /^\/v1\/sessions\/([^/]+)\/codegraph$/u.exec(path)
   if (graphSession) {
     ctx.only(url, path)
@@ -237,13 +238,13 @@ async function dispatchSessionPatternRead(
   return null
 }
 
-async function dispatchWorkAndSquadPatternRead(
+function dispatchWorkAndSquadPatternRead(
   ctx: ReadDispatchContext,
   url: URL,
   method: string,
   path: string,
   signal: AbortSignal | null | undefined,
-): Promise<Response | null> {
+): Promise<Response> | Response | null {
   const workTerminal = workV2SessionTodosTerminal(path)
   if (workTerminal) {
     const q = ctx.only(url, path, "summary")
@@ -495,8 +496,9 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
     if (!conversations?.length) {
       return ctx.refuse(method, path, 400, "bad_request", "Name 1 to " + MAX_SQUAD_SNAPSHOT_CONVERSATIONS + " conversations, each non-empty and printable.")
     }
-    return readSquadSessionSnapshots(conversations, ctx.client && machineApp(ctx.client, machine).api_level,
-      ctx.machineImplements("squad-session-snapshots", machine),
+    const activeClient = ctx.currentClient()
+    return readSquadSessionSnapshots(conversations, activeClient && machineApp(activeClient, machine).api_level,
+      ctx.machineImplements("squad-session-snapshots", machine, activeClient),
       (word, body) => ctx.machineRead(init?.signal, method, path, word, body, machine))
   },
   "/v1/squad/session-bindings": simpleMachineRead("squad-session-bindings"),
@@ -594,18 +596,18 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
   },
 }
 
-export async function dispatchGetRead(
+export function dispatchGetRead(
   ctx: ReadDispatchContext,
   url: URL,
   method: string,
   path: string,
   init: RequestInit | undefined,
-): Promise<Response> {
-  const projectMatch = await dispatchProjectRead(ctx, url, method, path, init?.signal)
+): Promise<Response> | Response {
+  const projectMatch = dispatchProjectRead(ctx, url, method, path, init?.signal)
   if (projectMatch) return projectMatch
-  const sessionMatch = await dispatchSessionPatternRead(ctx, url, method, path, init?.signal)
+  const sessionMatch = dispatchSessionPatternRead(ctx, url, method, path, init?.signal)
   if (sessionMatch) return sessionMatch
-  const workMatch = await dispatchWorkAndSquadPatternRead(ctx, url, method, path, init?.signal)
+  const workMatch = dispatchWorkAndSquadPatternRead(ctx, url, method, path, init?.signal)
   if (workMatch) return workMatch
   const exact = Object.hasOwn(EXACT_READ_HANDLERS, path) ? EXACT_READ_HANDLERS[path] : undefined
   if (exact) return exact(ctx, url, method, path, init)

@@ -51,6 +51,9 @@ async function handleScheduleUpdate(ctx: WriteContext, route: Extract<WriteRoute
   const machineRequest = requireMachineRequest(ctx.client, "schedule-update")
   const machine = ctx.namedMachine(ctx.url)
   const routed = ctx.client._scheduleBody(schedule)
+  // A save stays a save: moving a schedule to another machine is three ordered
+  // writes (disable, create, delete in cloud/schedule-move.ts), so saving a
+  // schedule under another machine's Project is refused.
   if (routed.machine !== machine) {
     throw failure("cloud_schedule_machine_mismatch", "a schedule cannot be moved to a Project on another machine", 409)
   }
