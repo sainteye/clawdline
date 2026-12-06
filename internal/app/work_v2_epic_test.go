@@ -199,7 +199,7 @@ func TestAPlanReviewMustBeARealChildReview(t *testing.T) {
 	w, clock := newEpicTest(t)
 	ctx := context.Background()
 	noPlan := assignedEpic(t, w)
-	putTask(t, w.Store, reviewTask("7e000000-0000-4000-8000-000000000000", noPlan.Item.ID, clock.at))
+	putTask(t, workV2Store(t, w), reviewTask("7e000000-0000-4000-8000-000000000000", noPlan.Item.ID, clock.at))
 	refusedAsWork(t, addDoc(w, &noPlan, work.DocumentPlanReview, "7e000000-0000-4000-8000-000000000000"),
 		"epic_plan_required")
 
@@ -232,7 +232,7 @@ func TestAPlanReviewMustBeARealChildReview(t *testing.T) {
 				ref = "7e000000-0000-4000-8000-0000000001" + string(rune('0'+n/10)) + string(rune('0'+n%10))
 				r := reviewTask(ref, epic.Item.ID, clock.at)
 				c.task(&r)
-				putTask(t, w.Store, r)
+				putTask(t, workV2Store(t, w), r)
 			}
 			refusedAsWork(t, addDoc(w, &epic, work.DocumentPlanReview, ref), c.code)
 		})
@@ -240,12 +240,12 @@ func TestAPlanReviewMustBeARealChildReview(t *testing.T) {
 	// Named on no line is fine: the owner and the kind already say whose
 	// review of what it is.
 	unbound := reviewTask("7e000000-0000-4000-8000-000000000200", "", clock.at)
-	putTask(t, w.Store, unbound)
+	putTask(t, workV2Store(t, w), unbound)
 	if err := addDoc(w, &epic, work.DocumentPlanReview, unbound.ID); err != nil {
 		t.Fatalf("a finished review on no line: %v", err)
 	}
 	good := reviewTask("7e000000-0000-4000-8000-000000000201", epic.Item.ID, clock.at)
-	putTask(t, w.Store, good)
+	putTask(t, workV2Store(t, w), good)
 	if err := addDoc(w, &epic, work.DocumentPlanReview, good.ID); err != nil {
 		t.Fatalf("a finished review of this plan: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestAnEpicEntersImplementingOnlyAfterAReviewedPlan(t *testing.T) {
 	// The review lands in the plan's own second: insertion order still puts
 	// it after the plan.
 	first := reviewTask("7e000000-0000-4000-8000-000000000301", epic.Item.ID, clock.at)
-	putTask(t, w.Store, first)
+	putTask(t, workV2Store(t, w), first)
 	if err := addDoc(w, &epic, work.DocumentPlanReview, first.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestAnEpicEntersImplementingOnlyAfterAReviewedPlan(t *testing.T) {
 	}
 	refusedAsWork(t, addDoc(w, &epic, work.DocumentPlanReview, first.ID), "plan_review_task_stale")
 	second := reviewTask("7e000000-0000-4000-8000-000000000302", epic.Item.ID, clock.at)
-	putTask(t, w.Store, second)
+	putTask(t, workV2Store(t, w), second)
 	if err := addDoc(w, &epic, work.DocumentPlanReview, second.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestAnEpicEntersImplementingOnlyAfterAReviewedPlan(t *testing.T) {
 	}
 	refusedAsWork(t, advanceTo(w, &owned, work.PhaseImplementing), "feature_plan_review_required")
 	featureReview := reviewTask("7e000000-0000-4000-8000-000000000303", owned.Item.ID, clock.at)
-	putTask(t, w.Store, featureReview)
+	putTask(t, workV2Store(t, w), featureReview)
 	if err := addDoc(w, &owned, work.DocumentPlanReview, featureReview.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func TestASuccessfulPlanReviewChildRecordsItsReviewOnItsItem(t *testing.T) {
 	review := reviewTask("7e000000-0000-4000-8000-000000000401", epic.Item.ID, clock.at)
 	receipt := `{"verdict":"safe_to_land","axes":[{"name":"correctness","status":"pass","findings":[]}]}`
 	review.Result = &taskdir.Result{Status: "success", Summary: "Reviewed", Review: json.RawMessage(receipt)}
-	putTask(t, w.Store, review)
+	putTask(t, workV2Store(t, w), review)
 
 	auto, err := w.AddPlanReviewFromTask(ctx, review.ID)
 	if err != nil {
@@ -392,7 +392,7 @@ func TestASuccessfulPlanReviewChildRecordsItsReviewOnItsItem(t *testing.T) {
 	// A different reference with a stale version is still a conflict: only a
 	// retry of the same review is excused the version.
 	second := reviewTask("7e000000-0000-4000-8000-000000000402", epic.Item.ID, clock.at)
-	putTask(t, w.Store, second)
+	putTask(t, workV2Store(t, w), second)
 	if err := addDoc(w, &WorkV2View{Item: epic.Item}, work.DocumentPlanReview, second.ID); err == nil {
 		t.Fatal("a new review with a stale version was accepted")
 	}
@@ -411,7 +411,7 @@ func TestAPlanReviewRetriedAfterAPartialFailureIsRecordedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	review := reviewTask("7e000000-0000-4000-8000-000000000501", epic.Item.ID, clock.at)
-	putTask(t, w.Store, review)
+	putTask(t, workV2Store(t, w), review)
 	sent := epic
 	if err := addDoc(w, &epic, work.DocumentPlanReview, review.ID); err != nil {
 		t.Fatal(err)
@@ -443,7 +443,7 @@ func TestAnAutomaticPlanReviewRefusesAsTheManualOneDoes(t *testing.T) {
 	ctx := context.Background()
 	epic := assignedEpic(t, w)
 	noPlan := reviewTask("7e000000-0000-4000-8000-000000000601", epic.Item.ID, clock.at)
-	putTask(t, w.Store, noPlan)
+	putTask(t, workV2Store(t, w), noPlan)
 	_, err := w.AddPlanReviewFromTask(ctx, noPlan.ID)
 	refusedAsWork(t, err, "epic_plan_required")
 	if err := addDoc(w, &epic, work.DocumentPlan, ""); err != nil {
@@ -462,7 +462,7 @@ func TestAnAutomaticPlanReviewRefusesAsTheManualOneDoes(t *testing.T) {
 	for _, c := range cases {
 		r := reviewTask(c.id, epic.Item.ID, clock.at)
 		c.change(&r)
-		putTask(t, w.Store, r)
+		putTask(t, workV2Store(t, w), r)
 		_, err := w.AddPlanReviewFromTask(ctx, r.ID)
 		refusedAsWork(t, err, c.code)
 	}
@@ -474,7 +474,7 @@ func TestAnAutomaticPlanReviewRefusesAsTheManualOneDoes(t *testing.T) {
 	big := reviewTask("7e000000-0000-4000-8000-000000000607", epic.Item.ID, clock.at)
 	big.Result = &taskdir.Result{Status: "success", Review: json.RawMessage(`{"verdict":"changes_required","axes":["` +
 		strings.Repeat("x", 70<<10) + `"]}`)}
-	putTask(t, w.Store, big)
+	putTask(t, workV2Store(t, w), big)
 	v, err := w.AddPlanReviewFromTask(ctx, big.ID)
 	if err != nil || !strings.Contains(v.Documents[0].Body, "changes_required") ||
 		!strings.Contains(v.Documents[0].Body, "Review receipt truncated") ||
@@ -549,7 +549,7 @@ func TestThePlanningGateBlocksOnlyABlockingPlanReview(t *testing.T) {
 	} {
 		item := feature(t)
 		review := reviewedWith("7e000000-0000-4000-8000-00000000060"+string(rune('0'+n)), item.Item.ID, clock.at, c.severities...)
-		putTask(t, w.Store, review)
+		putTask(t, workV2Store(t, w), review)
 		if err := addDoc(w, &item, work.DocumentPlanReview, review.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -572,7 +572,7 @@ func TestThePlanningGateBlocksOnlyABlockingPlanReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := reviewedWith("7e000000-0000-4000-8000-000000000611", epic.Item.ID, clock.at, "blocking")
-	putTask(t, w.Store, first)
+	putTask(t, workV2Store(t, w), first)
 	if err := addDoc(w, &epic, work.DocumentPlanReview, first.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +583,7 @@ func TestThePlanningGateBlocksOnlyABlockingPlanReview(t *testing.T) {
 	}
 	refusedAsWork(t, advanceTo(w, &epic, work.PhaseImplementing), "epic_plan_review_required")
 	second := reviewedWith("7e000000-0000-4000-8000-000000000612", epic.Item.ID, clock.at, "blocking")
-	putTask(t, w.Store, second)
+	putTask(t, workV2Store(t, w), second)
 	if err := addDoc(w, &epic, work.DocumentPlanReview, second.ID); err != nil {
 		t.Fatal(err)
 	}

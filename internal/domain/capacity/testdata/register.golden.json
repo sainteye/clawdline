@@ -23593,6 +23593,7 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/app.workV2DescriptionLimit",
+      "internal/app/workv2.DescriptionLimit",
       "cmd/clawdline.itemTextLimit"
     ]
   },
@@ -23614,7 +23615,8 @@
     "Projects": true,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app.workV2TitleLimit"
+      "internal/app.workV2TitleLimit",
+      "internal/app/workv2.TitleLimit"
     ]
   },
   {
