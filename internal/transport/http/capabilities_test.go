@@ -96,7 +96,8 @@ func TestSettingsRefuseWhatThisMachineCannotDo(t *testing.T) {
 	}
 
 	// And through the route, on whatever this test runs on.
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")}}
+	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")},
+		desktopCapabilities: testDesktopCapabilities}
 	rec, _, refusal := settingsCall(t, s, http.MethodPost, "application/json", `{"hotkey":"cmd+shift+k"}`)
 	switch runtime.GOOS {
 	case "darwin":
