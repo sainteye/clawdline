@@ -6,11 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"slices"
-	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -66,48 +62,6 @@ type Engine struct {
 	startRetries        map[string]int                    // Engine.mu; unrecorded start retries by turn
 }
 
-type routineCompletion struct {
-	turn   pa.Turn
-	text   string
-	answer string
-}
-
-type runtimeActor struct {
-	mu           sync.Mutex
-	key          pa.BotKey
-	project      pa.ProjectScope
-	users        int // protected by Engine.mu; includes the worker reference
-	lifetime     context.Context
-	stop         context.CancelFunc
-	processOwned bool               // Engine.mu: includes setup and unknown cleanup
-	retained     bool               // Engine.mu: cleanup and process ownership survive unknown cleanup
-	cleanupErr   error              // Engine.mu
-	retrying     bool               // Engine.mu: one bounded cleanup retry loop at a time
-	completion   *routineCompletion // actor.mu; persisted before releasing a retained owner
-	opening      bool               // actor.mu
-	compacted    *pa.Message        // actor.mu: the agent's own compaction during the finishing turn
-	closing      bool               // actor.mu: seals live readings before native cleanup
-	working      bool
-	cancel       context.CancelFunc
-	session      ProviderSession
-	turnID       string
-	// Includes only pending offers durably committed for this active turn.
-	pendingPermissions int
-	permissionFence    pa.Fence
-	sourcePermissions  map[string]*sourcePermission
-	stopped            atomic.Bool
-	// steering holds queued turns handed to the agent by Send now until it
-	// answers; the worker does not start one meanwhile (actor.mu).
-	steering           map[string]bool
-	requestedHookSteer map[string]bool     // actor.mu; queued turns explicitly asked to soft-steer via Send now
-	steeringSettlement *steeringSettlement // actor.mu; confirmed answer awaiting storage
-	lostReply          bool                // actor.mu; reconcile the previous reply after settlement
-	steeredTurnID      string
-	handoffAuthority   handoffInputAuthority
-
-	maintenance bool // immutable: owns the actor without a chat turn
-}
-
 var _ Runtime = (*Engine)(nil)
 
 func (r *Engine) Usage() RuntimeUsage {
@@ -115,23 +69,23 @@ func (r *Engine) Usage() RuntimeUsage {
 	usage := RuntimeUsage{ActiveActors: len(r.actors), SteeringSettlements: len(r.steeringSettlements), Known: true}
 	var actors []*runtimeActor
 	for _, a := range r.actors {
-		if a.processOwned {
+		if a.owner.processOwned {
 			usage.Processes++
 		}
-		if a.retained {
+		if a.owner.isRetained() {
 			usage.Known = false
 		}
-		a.users++
+		a.owner.acquireUser()
 		actors = append(actors, a)
 	}
 	r.mu.Unlock()
 	for _, a := range actors {
 		if a.mu.TryLock() {
-			if a.opening {
+			if a.sessionState.isOpening() {
 				usage.Known = false
 			}
-			if a.session != nil {
-				if s, ok := a.session.(interface{ Usage() SessionUsage }); ok {
+			if sess := a.sessionState.handle(); sess != nil {
+				if s, ok := sess.(interface{ Usage() SessionUsage }); ok {
 					reading := s.Usage()
 					reading.PendingPermissions = max(reading.PendingPermissions, a.pendingPermissions)
 					usage.Sessions = append(usage.Sessions, reading)
@@ -184,8 +138,8 @@ func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
 	// the old answer: the same verified retryCleanup the retry loop uses,
 	// which releases the owner only when Close confirms cleanup. When another
 	// owner holds the actor, the message is refused as before.
-	if a != nil && a.retained && a.users == 0 {
-		a.users++
+	if a != nil && a.owner.isRetained() && a.owner.users == 0 {
+		a.owner.acquireUser()
 		r.mu.Unlock()
 		r.retryCleanup(a)
 		r.mu.Lock()
@@ -194,7 +148,7 @@ func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
 		}
 		a = r.actors[key]
 	}
-	if a != nil && a.retained {
+	if a != nil && a.owner.isRetained() {
 		return nil, runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup")
 	}
 	if a != nil && a.maintenance {
@@ -206,7 +160,7 @@ func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
 		}
 		a = r.newActorLocked(key)
 	}
-	a.users++
+	a.owner.acquireUser()
 	return a, nil
 }
 
@@ -224,13 +178,14 @@ func (r *Engine) newActorLocked(key pa.BotKey) *runtimeActor {
 func (r *Engine) release(a *runtimeActor) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a.users--
-	if a.users == 0 && !a.retained {
+	a.owner.releaseUser()
+	if a.owner.canEvict() {
 		a.stop()
 		delete(r.actors, a.key)
 	}
 	r.notifyLocked()
 }
+
 func (r *Engine) authorized(ctx context.Context, key pa.BotKey, project pa.ProjectScope) error {
 	r.mu.Lock()
 	disabled := r.closed || r.disabled[pa.ProjectSelection{MachineID: project.MachineID, ProjectID: project.ProjectID}]
@@ -250,9 +205,11 @@ func (r *Engine) authorized(ctx context.Context, key pa.BotKey, project pa.Proje
 	}
 	return pa.CheckSource(s, true)
 }
+
 func currentFence(bot pa.Bot, c pa.Conversation) pa.Fence {
 	return pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: c.ID, BindingID: c.BindingID, Generation: c.Generation}
 }
+
 func (r *Engine) replay(ctx context.Context, c pa.Command, op pa.Operation) (*pa.Receipt, error) {
 	if c.Operation != op {
 		return nil, runtimeFailure(pa.Invalid, "operation")
@@ -264,6 +221,7 @@ func (r *Engine) replay(ctx context.Context, c pa.Command, op pa.Operation) (*pa
 	_, err = pa.DecideReplay(c, x)
 	return x, err
 }
+
 func (r *Engine) command(key pa.BotKey, op pa.Operation, id string, payload any) pa.Command {
 	return runtimeCommand(key, op, id, payload)
 }
@@ -382,9 +340,6 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 	if _, err := r.settleSteeringLocked(ctx, a); err != nil {
 		return err
 	}
-	// A reply that came back before the restart, waiting for queue space or
-	// queued, is delivered as usual: running it repeats no other Bot's work
-	// (Codync resumes reply turns too). An explicit Stop still drops it.
 	pending, err := r.o.Repository.PendingTurns(ctx, key)
 	if err != nil {
 		return err
@@ -396,13 +351,11 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 			continue
 		}
 		if t.ExchangeSupplement && pa.QueuedChatRestartWork(t) {
-			// Recipient input that was admitted but never sent can still run.
 			continue
 		}
 		if t.Origin == pa.BotRequestOrigin && t.StartedAt == nil && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
 			if p, ok := r.o.Repository.(CollaborationRepository); ok {
 				if x, e := p.Exchange(ctx, key, t.ExchangeID); e == nil && unstartedExchangeRequest(x, key, t) {
-					// The request or peer-work review was durably admitted before any provider began.
 					continue
 				}
 			}
@@ -494,8 +447,7 @@ func (r *Engine) work(a *runtimeActor) {
 			a.handoffAuthority = handoffInputAuthority{}
 		}
 		a.turnID = ""
-		// Only an already completed routine awaiting its terminal commit keeps
-		// that success in memory. Unknown Open/Close still persists TurnUnknown.
+		a.sessionState.resetAfterTurn()
 		if err != nil && a.completion == nil && !errors.Is(err, errPeerRequestYield) {
 			latest, e := r.o.Repository.Turn(context.Background(), a.key, turn.ID)
 			preserve := e == nil && r.preserveDuringRestartLocked(a, latest)
@@ -505,29 +457,8 @@ func (r *Engine) work(a *runtimeActor) {
 				return
 			}
 			if e == nil && !preserve && (latest.State == pa.TurnRunning || latest.State == pa.TurnWaitingPermission || latest.State == pa.TurnQueued) {
-				state := pa.TurnUnknown
-				if latest.State == pa.TurnQueued && !pa.RestartRecoveryQueued(latest) {
-					state = pa.TurnFailed
-					if a.lifetime.Err() != nil {
-						state = pa.TurnCancelled
-					}
-				}
-				if latest.State == pa.TurnRunning && pa.SafeAttemptClosed(latest) && latest.Attempts[len(latest.Attempts)-1].SendReturned {
-					state = pa.TurnFailed
-				}
-				var openNotStarted *OpenNotStarted
-				if latest.State == pa.TurnRunning && (pa.Code(err) == pa.AuthRejected || pa.Code(err) == pa.AuthRequired) && errors.As(err, &openNotStarted) {
-					state = pa.TurnFailed
-				}
-				var notStarted *routineNotStarted
-				if latest.RoutineRunID != "" && errors.As(err, &notStarted) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-					state = pa.TurnFailed
-				}
-				if state == pa.TurnUnknown && latest.RestartAttempts > 0 && !a.stopped.Load() {
-					err = runtimeFailure(pa.ExecutionEffectUnknown, RestartField)
-				}
-				if e = r.finishLocked(context.Background(), a, latest, state, "", err); e != nil {
-					// Reconcile the interrupted reply after the known steering result.
+				state, cause := classifyTurnFailure(a, latest, err)
+				if e = r.finishLocked(context.Background(), a, latest, state, "", cause); e != nil {
 					settling := a.steeringSettlement != nil
 					a.lostReply = settling
 					a.working = settling
@@ -539,12 +470,11 @@ func (r *Engine) work(a *runtimeActor) {
 				}
 			}
 		}
-		// Any terminal failure may also have queued a correlated source reply.
 		a.mu.Unlock()
 		r.wakeExchangeReply(*turn)
 		a.mu.Lock()
 		r.mu.Lock()
-		retained := a.retained
+		retained := a.owner.isRetained()
 		r.mu.Unlock()
 		if retained {
 			a.working = false
@@ -555,18 +485,41 @@ func (r *Engine) work(a *runtimeActor) {
 	}
 }
 
+func classifyTurnFailure(a *runtimeActor, latest pa.Turn, err error) (pa.TurnState, error) {
+	state := pa.TurnUnknown
+	if latest.State == pa.TurnQueued && !pa.RestartRecoveryQueued(latest) {
+		state = pa.TurnFailed
+		if a.lifetime.Err() != nil {
+			state = pa.TurnCancelled
+		}
+	}
+	if latest.State == pa.TurnRunning && pa.SafeAttemptClosed(latest) && latest.Attempts[len(latest.Attempts)-1].SendReturned {
+		state = pa.TurnFailed
+	}
+	var openNotStarted *OpenNotStarted
+	if latest.State == pa.TurnRunning && (pa.Code(err) == pa.AuthRejected || pa.Code(err) == pa.AuthRequired) && errors.As(err, &openNotStarted) {
+		state = pa.TurnFailed
+	}
+	var notStarted *routineNotStarted
+	if latest.RoutineRunID != "" && errors.As(err, &notStarted) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		state = pa.TurnFailed
+	}
+	if state == pa.TurnUnknown && latest.RestartAttempts > 0 && !a.stopped.Load() {
+		err = runtimeFailure(pa.ExecutionEffectUnknown, RestartField)
+	}
+	return state, err
+}
+
 func (r *Engine) runOwnedTurn(ctx context.Context, a *runtimeActor, t pa.Turn) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	r.mu.Lock()
-	a.processOwned = true
+	a.owner.markProcessOwned()
 	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
-		if !a.retained {
-			a.processOwned = false
-		}
+		a.owner.clearProcessOwnedIfUnretained()
 		r.mu.Unlock()
 	}()
 	runCtx, end, err := r.turnPromptContext(ctx, t)
@@ -654,8 +607,6 @@ func (r *Engine) turnPromptContext(lifetime context.Context, turn pa.Turn) (cont
 		if err != nil {
 			return nil, nil, err
 		}
-		// A follow-up resumes the main chat. Its stored routine timeout must
-		// not override the chat lifetime, including for already queued runs.
 		if !d.FollowUp {
 			timeout = time.Duration(d.TimeoutSeconds) * time.Second
 		}
@@ -665,8 +616,6 @@ func (r *Engine) turnPromptContext(lifetime context.Context, turn pa.Turn) (cont
 			return nil, nil, err
 		}
 		if owner.BotID != "" {
-			// An owned background thread can run as long as its provider keeps the
-			// prompt open. Stop, shutdown and revocation still cancel its turn.
 			ctx, cancel := context.WithCancel(lifetime)
 			return ctx, cancel, nil
 		}
@@ -683,697 +632,10 @@ func (r *Engine) execute(ctx context.Context, a *runtimeActor, t pa.Turn) error 
 	return r.executeAttempt(ctx, a, t, nil)
 }
 
-// Historical messages do not carry complete memory provenance. After a forget
-// fence, only a known turn captured at/after that fence can supply a quote.
-// Export is a single repository snapshot; no history read occurs in WithCurrent.
-func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.MemoryRevision) (*PromptQuote, error) {
-	if id == "" {
-		return nil, nil
-	}
-	if memory.Key != fence.Key || memory.Project != fence.Project {
-		return nil, runtimeFailure(pa.ScopeDenied, "quote_memory")
-	}
-	var message *pa.Message
-	for i := range export.Messages {
-		m := export.Messages[i]
-		if m.ID != id {
-			continue
-		}
-		if message != nil {
-			return nil, runtimeFailure(pa.Invalid, "ambiguous_quote")
-		}
-		message = &m
-	}
-	if message == nil {
-		return nil, runtimeFailure(pa.NotFound, "quote")
-	}
-	if message.Fence.Key != fence.Key || message.Fence.Project != fence.Project || message.Fence.ConversationID != fence.ConversationID {
-		return nil, runtimeFailure(pa.ScopeDenied, "quote")
-	}
-	if message.TurnID == "" {
-		// Clawdline wrote this message outside any of this Bot's turns, such
-		// as a note from the hidden worker that handled another Bot's request.
-		// No turn's memory revision vouches for it, so its own creation event
-		// must come after the forget that set the current boundary.
-		if slices.Contains(memory.ForgottenSourceIDs, message.ID) {
-			return nil, runtimeFailure(pa.ContextStale, "forgotten_quote")
-		}
-		if !createdAfterForget(export.Events, message.ID, memory.ForgottenThrough) {
-			return nil, runtimeFailure(pa.ContextStale, "quote_provenance")
-		}
-		return promptQuoteText(export, *message, fence)
-	}
-	var source *pa.Turn
-	for i := range export.Turns {
-		t := export.Turns[i]
-		if t.ID == message.TurnID {
-			if source != nil {
-				return nil, runtimeFailure(pa.Invalid, "ambiguous_quote_turn")
-			}
-			source = &t
-		}
-	}
-	if source == nil {
-		return nil, runtimeFailure(pa.ContextStale, "quote_provenance")
-	}
-	if source.Room != nil {
-		return nil, runtimeFailure(pa.ScopeDenied, "quote_turn")
-	}
-	if source.Fence.Key != fence.Key || source.Fence.Project != fence.Project || source.Fence.ConversationID != fence.ConversationID {
-		return nil, runtimeFailure(pa.ScopeDenied, "quote_turn")
-	}
-	for _, sourceID := range []string{message.ID, source.ID, source.MessageID} {
-		if slices.Contains(memory.ForgottenSourceIDs, sourceID) {
-			return nil, runtimeFailure(pa.ContextStale, "forgotten_quote")
-		}
-	}
-	// An acknowledged unknown turn keeps the same provenance doubt.
-	effectUnknown := source.State == pa.TurnUnknown || source.Failure != nil && source.Failure.Code == pa.ExecutionEffectUnknown
-	if memory.ForgottenThrough > 0 && (source.MemoryRevision < memory.ForgottenThrough || effectUnknown) {
-		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
-	}
-	if source.MemoryRevision > memory.Revision {
-		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
-	}
-	return promptQuoteText(export, *message, fence)
-}
-
-// createdAfterForget reports whether the message's creation event follows
-// the memory change that first reached forgottenThrough. Missing events
-// prove nothing, so they answer false once anything was forgotten.
-func createdAfterForget(events []pa.Event, messageID string, forgottenThrough int64) bool {
-	created, forgot := int64(0), int64(0)
-	for _, e := range events {
-		switch {
-		case e.Kind == pa.MessageCreated && e.Message != nil && e.Message.ID == messageID && created == 0:
-			created = e.Seq
-		case e.Kind == pa.MemoryChanged && e.Memory != nil && e.Memory.ForgottenThrough >= forgottenThrough && forgot == 0:
-			forgot = e.Seq
-		}
-	}
-	if created == 0 {
-		return false
-	}
-	return forgottenThrough <= 0 || forgot > 0 && created > forgot
-}
-
-func promptQuoteText(export Export, message pa.Message, fence pa.Fence) (*PromptQuote, error) {
-	if message.Output != nil && message.Output.ArtifactID != "" {
-		id := message.Output.ArtifactID
-		title := message.Output.Name
-		roomTurns := pa.RoomTurnIDs(export.Turns)
-		for i := len(export.Messages) - 1; i >= 0; i-- {
-			candidate := export.Messages[i]
-			if candidate.Output != nil && candidate.Output.ArtifactID == id && !roomTurns[candidate.TurnID] && sameSessionOwner(candidate.Fence, fence) {
-				title = candidate.Output.Name
-				break
-			}
-		}
-		if renamed, ok := export.ArtifactTitles[id]; ok {
-			title = renamed.Title
-		}
-		text := fmt.Sprintf("The user's message is about your artifact %q (id %q). Use list_artifacts to find its current HTML. When revising it, publish the updated HTML with the same artifact id.", title, id)
-		if err := pa.ValidateMessage(text); err != nil {
-			return nil, err
-		}
-		return &PromptQuote{MessageID: message.ID, Text: text}, nil
-	}
-	text := message.Text
-	if text == "" {
-		for i, file := range message.Files {
-			if i > 0 {
-				text += " · "
-			}
-			text += file.Name
-		}
-	}
-	if strings.TrimSpace(text) == "" && len(message.Attachments) > 0 {
-		text = "[Image attachment / 圖片附件]"
-	}
-	if err := pa.ValidateUserMessage(text); err != nil {
-		return nil, err
-	}
-	return &PromptQuote{MessageID: message.ID, Text: text}, nil
-}
-
-func (r *Engine) finishLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text string, cause error) error {
-	return r.finishWithContextLocked(ctx, a, t, state, text, text, cause, pa.ContextSample{})
-}
-
-// text is the chat's fallback reply; answer is what a correlated Bot reply
-// or a forwarded decision carries to the requester.
-func (r *Engine) finishWithContextLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
-	for {
-		err := r.finishOnceLocked(ctx, a, t, state, text, answer, cause, usage)
-		if !collaborationAggregateConflict(err) {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		// Rebuild only this uncommitted terminal mutation from current facts.
-		// This does not reopen, Send, or repeat any native effect.
-	}
-}
-
-func (r *Engine) finishOnceLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
-	bot, err := r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		return err
-	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
-	if err != nil {
-		return err
-	}
-	var export Export
-	if state == pa.TurnSucceeded || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.State == pa.TurnUnknown {
-		export, err = r.o.Repository.Export(ctx, a.key)
-		if err != nil {
-			return err
-		}
-	}
-	if state == pa.TurnSucceeded && t.Network != nil {
-		if r.o.NetworkCheck == nil {
-			state = pa.TurnUnknown
-			cause = runtimeFailure(pa.Unsupported, "network_gate")
-		} else if e := r.o.NetworkCheck(ctx, t); e != nil {
-			state = pa.TurnUnknown
-			cause = e
-		}
-	}
-	if state == pa.TurnSucceeded {
-		if err = pa.CheckFence(t.Fence, currentFence(bot, c)); err != nil {
-			return err
-		}
-	}
-	failure := r.finishFailure(a, t, state, cause)
-	if t, err = t.Finish(state, failure); err != nil {
-		return err
-	}
-	if c.ActiveTurnID == t.ID {
-		c.ActiveTurnID = ""
-		c.ContextUsage = usage
-	}
-	var messages []pa.Message
-	silentRoutine := false
-	if state == pa.TurnSucceeded && (t.Origin != pa.BotRequestOrigin || t.ExchangeSupplement) {
-		// Visible messages have stable IDs. Querying this turn from export also
-		// covers long conversations whose user message is outside the last page.
-		var explicit []string
-		for _, m := range export.Messages {
-			if m.TurnID == t.ID && m.Kind == pa.AssistantMessage && (m.Output == nil || !m.Output.Quiet) {
-				explicit = append(explicit, m.ID)
-			}
-		}
-		if t.RoutineRunID != "" {
-			for _, run := range export.RoutineRuns {
-				if run.ID == t.RoutineRunID && pa.IsLeadCheckIn(run.RoutineID) && len(explicit) == 0 && pa.IsRoomPass(text) {
-					silentRoutine = true
-					break
-				}
-			}
-		}
-		if final, ok := pa.VisibleReply(explicit, text, false); ok && !silentRoutine {
-			if err = pa.ValidateMessage(final); err != nil {
-				return err
-			}
-			messages = append(messages, pa.Message{ID: "reply-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: final, At: r.o.Clock()})
-		}
-	}
-	if state == pa.TurnSucceeded {
-		if notice := attemptSwitchNotice(export, t, bot.Agent, bot.LoginProfile); notice != "" {
-			messages = append(messages, pa.Message{ID: "switch-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, Text: notice, At: r.o.Clock()})
-		}
-		if a.compacted != nil && a.compacted.TurnID == t.ID {
-			messages = append(messages, *a.compacted)
-		}
-	}
-	events := []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}
-	var permissions []pa.PermissionOffer
-	for _, offer := range export.Permissions {
-		if offer.TurnID != t.ID || offer.State != pa.PermissionPending {
-			continue
-		}
-		if offer.Fence != t.Fence {
-			return runtimeFailure(pa.ScopeDenied, "terminal_permission")
-		}
-		offer.State = terminalPermissionState(offer, state, r.o.Clock())
-		permissions = append(permissions, offer)
-		p := offer
-		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.PermissionAnswered, Permission: &p})
-	}
-	for i := range messages {
-		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.MessageCreated, Message: &messages[i]})
-	}
-	reacted := false
-	for _, record := range export.Reactions {
-		if record.MessageID == t.MessageID && record.Actor.Kind == "bot" && record.Actor.Bot != nil && *record.Actor.Bot == bot.Key && len(record.Actor.Emojis) == 1 {
-			for _, receipt := range export.Receipts {
-				if receipt.Command.Operation == pa.ReactOperation && strings.HasPrefix(receipt.Command.IdempotencyKey, "native-react-"+t.ID+"-") && receipt.ResourceID == t.MessageID && receipt.State == pa.EffectDelivered {
-					reacted = true
-				}
-			}
-		}
-	}
-	if state == pa.TurnSucceeded && len(messages) == 0 && text == "" && !reacted {
-		trace := pa.Trace{TurnID: t.ID, Category: "no_visible_reply", Complete: true}
-		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.TraceUpdated, Trace: &trace})
-	}
-	effect := pa.EffectDelivered
-	if state == pa.TurnUnknown {
-		effect = pa.EffectUnknown
-	} else if state != pa.TurnSucceeded {
-		effect = pa.EffectFailed
-	}
-	cmd := r.command(a.key, pa.SendOperation, "runtime-finish-"+t.ID, t)
-	var run *pa.RoutineRun
-	if t.RoutineRunID != "" {
-		if export.Bot.Key == (pa.BotKey{}) {
-			export, err = r.o.Repository.Export(ctx, a.key)
-			if err != nil {
-				return err
-			}
-		}
-		for _, v := range export.RoutineRuns {
-			if v.ID == t.RoutineRunID {
-				copy := v
-				copy.State = state
-				copy.NotStartedProved = false
-				at := r.o.Clock()
-				copy.FinishedAt = &at
-				copy.Published = state != pa.TurnUnknown
-				run = &copy
-				break
-			}
-		}
-		if run == nil {
-			return runtimeFailure(pa.NotFound, "routine_run")
-		}
-	}
-	clearRest := pa.Agent("")
-	if state == pa.TurnSucceeded && len(t.Attempts) > 0 {
-		clearRest = t.Attempts[len(t.Attempts)-1].Agent
-	}
-	clearProfile := ""
-	if len(t.Attempts) > 0 {
-		clearProfile = t.Attempts[len(t.Attempts)-1].LoginProfile
-	}
-	m := Mutation{QuietCompletion: silentRoutine, ClearLoginProfile: clearProfile, ClearAgentRest: clearRest, Command: cmd, Conversation: &c, Turn: &t, RoutineRun: run, Messages: messages, Permissions: permissions, Receipt: pa.Receipt{State: effect, ResourceID: t.ID}, Events: events}
-	if run != nil && run.Source == "follow_up" {
-		for _, d := range export.Routines {
-			if d.ID == run.RoutineID && !d.Deleted {
-				d.Deleted, d.Enabled = true, false
-				d.AdvanceDefinitionVersion()
-				m.Routine = &d
-				break
-			}
-		}
-	}
-	if t.ExchangeID != "" && !t.ExchangeSupplement {
-		var p CollaborationRepository
-		p, err = r.collaboration()
-		if err != nil {
-			return err
-		}
-		m, err = r.prepareMutation(ctx, bot, m)
-		if err != nil {
-			return err
-		}
-		_, err = p.FinishExchange(ctx, m, answer)
-	} else if t.Room != nil {
-		err = r.finishRoomTurn(ctx, bot, m, text)
-	} else {
-		_, err = r.mutate(ctx, bot, m)
-	}
-	if err == nil && t.DecisionExchangeID != "" {
-		err = r.forwardDecision(ctx, bot.Key, t, answer)
-	}
-	return err
-}
-
-func (r *Engine) incoming(ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
-	for {
-		err := r.incomingOnce(ctx, a, e)
-		if !collaborationAggregateConflict(err) {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		// The event identity and receipt stay fixed. Reauthorization, fence,
-		// state, permission and replay checks all run again before Commit.
-	}
-}
-
-func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
-	a.mu.Lock()
-	locked := true
-	defer func() {
-		if locked {
-			a.mu.Unlock()
-		}
-	}()
-	if a.stopped.Load() || e.ID == "" || e.TurnID != a.turnID {
-		return runtimeFailure(pa.StaleGeneration, "incoming_turn")
-	}
-	bot, err := r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		return err
-	}
-	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
-		return err
-	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
-	if err != nil {
-		return err
-	}
-	if c.ActiveTurnID != e.TurnID {
-		return runtimeFailure(pa.StaleVersion, "incoming_active_turn")
-	}
-	if err = pa.CheckFence(e.Fence, currentFence(bot, c)); err != nil {
-		return err
-	}
-	t, err := r.o.Repository.Turn(ctx, a.key, e.TurnID)
-	if err != nil {
-		return err
-	}
-	if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
-		return runtimeFailure(pa.StaleVersion, "incoming_turn")
-	}
-	if t.RestartAttempts > 0 {
-		if e.Message != "" {
-			return runtimeFailure(pa.ReadOnly, "restart_continuation")
-		}
-		if e.Permission != nil {
-			return r.rejectRestartPermissionLocked(ctx, a, bot, t, e, &locked)
-		}
-	}
-	pictures, err := roomOutputAttachment(t, e)
-	if err != nil {
-		return err
-	}
-	if e.ForPerson && (e.Message == "" || e.Output != nil || t.Room != nil || bot.Hidden && !pa.IsPeerRequest(t.Origin)) {
-		// A room or a hidden background worker has no chat the person reads.
-		return runtimeFailure(pa.ScopeDenied, "notify_person_scope")
-	}
-	if handled, err := r.peerPublication(ctx, t, e); handled {
-		return err
-	}
-	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
-	if rec, err := r.replay(ctx, cmd, pa.SendOperation); err != nil {
-		return err
-	} else if rec != nil {
-		return nil
-	}
-	m := Mutation{Command: cmd, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: e.ID}}
-	count := 0
-	permissionWaitStarted := false
-	if e.Message != "" {
-		count++
-		if err = pa.ValidateMessage(e.Message); err != nil {
-			return err
-		}
-		if e.Output != nil {
-			if err := pa.ValidateOutput(*e.Output); err != nil {
-				return err
-			}
-		}
-		msg := pa.Message{ID: "explicit-" + t.ID + "-" + e.ID, Fence: e.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: e.Message, Output: e.Output, At: r.o.Clock(), Attachments: pictures}
-		if e.ForPerson || t.Origin == pa.BotRequestOrigin {
-			msg.ForPerson = pa.ForPersonFlag(e.ForPerson)
-		}
-		m.Messages = []pa.Message{msg}
-		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.MessageCreated, Message: &msg})
-	}
-	if e.Trace != nil {
-		count++
-		trace := *e.Trace
-		trace.TurnID = t.ID
-		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.TraceUpdated, Trace: &trace})
-	}
-	if e.Permission != nil {
-		count++
-		p, waiting, err := offeredPermission(a, e, t)
-		if err != nil {
-			return err
-		}
-		m.Permissions = []pa.PermissionOffer{p}
-		permissionWaitStarted = t.State != pa.TurnWaitingPermission
-		t = waiting
-		m.Turn = &t
-		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.PermissionOffered, Permission: &p})
-	}
-	if count != 1 {
-		return runtimeFailure(pa.Invalid, "incoming_payload")
-	}
-	tool := e.Permission != nil || e.Trace != nil && (e.Trace.Category == "tool_call" || e.Trace.Category == "tool_call_update" || e.Trace.Category == "tool_activity")
-	if (!e.ToolDiscovery && observeAttempt(&t, tool)) || permissionWaitStarted {
-		m.Turn = &t
-		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.TurnUpdated, Turn: &t})
-	}
-	_, err = r.mutate(ctx, bot, m)
-	if err != nil {
-		return err
-	}
-	if e.Permission != nil {
-		a.pendingPermissions++
-		a.permissionFence = e.Fence
-	}
-	// As Codync's "Approve automatically", an Approve Bot allows each request
-	// with the agent's allow-once option; AutoRead allows only read-only ones.
-	if e.Permission != nil && pa.RestartSourceTurn(t) == "" && (bot.PermissionPolicy == pa.AutoRead || bot.PermissionPolicy == pa.Approve) {
-		for _, option := range e.Permission.Options {
-			if option.Allow && option.Kind == pa.AllowOnce && (option.ReadOnly || bot.PermissionPolicy == pa.Approve) {
-				answer := pa.PermissionAnswer{Fence: e.Fence, OfferID: e.Permission.ID, TurnID: e.TurnID, OptionID: option.ID}
-				command := r.command(a.key, pa.AnswerOperation, "runtime-auto-read-"+e.Permission.ID, answer)
-				a.mu.Unlock()
-				locked = false
-				_, err = r.Answer(ctx, AnswerRequest{Command: command, Answer: answer})
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// Publish is the host's owned chat-tool entry point. Native MCP servers use
-// their authenticated fence; arbitrary model-supplied Bot identities are not
-// sufficient to reach this method through a transport.
-func (r *Engine) Publish(ctx context.Context, e ProtocolEvent) error {
-	r.mu.Lock()
-	a := r.actors[e.Fence.Key]
-	if a != nil {
-		a.users++
-	}
-	r.mu.Unlock()
-	if a == nil {
-		return runtimeFailure(pa.StaleGeneration, "chat_tool")
-	}
-	defer r.release(a)
-	return r.incoming(ctx, a, e)
-}
-
-// DispatchWork delegates mutations to the existing claims/worktree broker.
-// The actor must be authenticated by the host before this entry point. Unknown
-// broker effects are persisted before IO and are never retried automatically.
-func (r *Engine) DispatchWork(ctx context.Context, q pa.WorkRequest) (pa.WorkLink, error) {
-	a, err := r.acquire(q.Command.Key)
-	if err != nil {
-		return pa.WorkLink{}, err
-	}
-	defer r.release(a)
-	a.mu.Lock()
-	bot, err := r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		a.mu.Unlock()
-		return pa.WorkLink{}, err
-	}
-	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
-		a.mu.Unlock()
-		return pa.WorkLink{}, err
-	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
-	if err != nil {
-		a.mu.Unlock()
-		return pa.WorkLink{}, err
-	}
-	fence := currentFence(bot, c)
-	if a.stopped.Load() || q.TurnID != c.ActiveTurnID || q.TurnID == "" {
-		a.mu.Unlock()
-		return pa.WorkLink{}, runtimeFailure(pa.StaleVersion, "work_turn")
-	}
-	if err = pa.CheckWorkRequest(q, fence, r.o.Clock()); err != nil {
-		a.mu.Unlock()
-		return pa.WorkLink{}, err
-	}
-	receipt, err := r.replay(ctx, q.Command, pa.DispatchOperation)
-	if err != nil {
-		a.mu.Unlock()
-		return pa.WorkLink{}, err
-	}
-	if receipt != nil {
-		// The same key and content again: the bridge recovers an accepted
-		// task from broker facts and refuses an unknown broker admission, so
-		// only a dispatch that never reached the broker runs now.
-		a.mu.Unlock()
-		return r.finishDispatch(ctx, a, q, fence)
-	}
-	workMutation := Mutation{Command: q.Command, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: q.TurnID}}
-	turn, readErr := r.o.Repository.Turn(ctx, a.key, q.TurnID)
-	if readErr != nil {
-		a.mu.Unlock()
-		return pa.WorkLink{}, readErr
-	}
-	if observeAttempt(&turn, true) {
-		workMutation.Turn = &turn
-		workMutation.Events = []pa.Event{{Fence: fence, Kind: pa.TurnUpdated, Turn: &turn}}
-	}
-	_, err = r.mutate(ctx, bot, workMutation)
-	a.mu.Unlock()
-	if err != nil {
-		return pa.WorkLink{}, err
-	}
-	return r.finishDispatch(ctx, a, q, fence)
-}
-
-// finishDispatch asks the bridge for the task and reads the persisted link
-// back. A task the broker accepted but whose link was not persisted carries
-// its task_id in the outcome-unknown failure.
-func (r *Engine) finishDispatch(ctx context.Context, a *runtimeActor, q pa.WorkRequest, fence pa.Fence) (pa.WorkLink, error) {
-	link, err := r.o.WorkBridge.Dispatch(ctx, q)
-	if err != nil {
-		return pa.WorkLink{}, err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	bot, err := r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		return link, err
-	}
-	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
-		return link, err
-	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
-	if err != nil {
-		return link, err
-	}
-	if err = pa.CheckFence(fence, currentFence(bot, c)); err != nil {
-		return link, err
-	}
-	ownerFence, ownerTurn := q.Owner()
-	if link.Fence != ownerFence || link.TurnID != ownerTurn || link.ID == "" || link.TaskID == "" {
-		return link, runtimeFailure(pa.ScopeDenied, "work_link")
-	}
-	export, err := r.o.Repository.Export(ctx, ownerFence.Key)
-	if err != nil {
-		return link, err
-	}
-	for _, persisted := range export.WorkLinks {
-		if persisted.ID == link.ID {
-			if persisted.Fence != ownerFence || persisted.TurnID != ownerTurn || persisted.TaskID != link.TaskID {
-				return link, runtimeFailure(pa.ScopeDenied, "persisted_work_owner")
-			}
-			return persisted, nil
-		}
-	}
-	return link, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_not_persisted", TaskID: link.TaskID}
-}
-
-func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error) {
-	a, err := r.acquire(q.Command.Key)
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	defer r.release(a)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	bot, err := r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
-		return pa.Receipt{}, err
-	}
-	if receipt, e := r.replay(ctx, q.Command, pa.AnswerOperation); e != nil {
-		return pa.Receipt{}, e
-	} else if receipt != nil {
-		return *receipt, nil
-	}
-	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	p, err := r.o.Repository.Permission(ctx, a.key, q.Answer.OfferID)
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	b, err := r.o.Repository.Binding(ctx, a.key, c.BindingID)
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	f, s, err := r.o.Authorize(ctx, a.key)
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	if err = pa.CheckPermission(p, q.Answer, pa.PermissionContext{Fence: currentFence(bot, c), ActiveTurnID: c.ActiveTurnID, BindingRevoked: b.Revoked, Now: r.o.Clock(), Source: s, Feature: f}); err != nil {
-		return pa.Receipt{}, err
-	}
-	// A card raised in a member's room turn is the member's own (its fence,
-	// checked above), and is answerable only while that room still wants
-	// the turn.
-	if err = r.recheckRoomCard(ctx, p); err != nil {
-		return pa.Receipt{}, err
-	}
-	if q.Command.Key != q.Answer.Fence.Key || a.turnID != p.TurnID || a.session == nil || a.stopped.Load() || a.closing {
-		return pa.Receipt{}, runtimeFailure(pa.StaleGeneration, "permission_session")
-	}
-	if strings.HasPrefix(p.NativeRequestID, sourcePermissionPrefix) {
-		return r.answerSourcePermission(ctx, a, bot, p, q)
-	}
-	// Persist unknown before the external write. A crash here is inspectable,
-	// never an automatic repeat of a native permission response.
-	p.State = pa.PermissionUnknown
-	p.SelectedOptionID = q.Answer.OptionID
-	receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: p.ID}, Events: []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}})
-	if err != nil {
-		return pa.Receipt{}, err
-	}
-	a.pendingPermissions--
-	if err = a.session.Answer(ctx, p.NativeRequestID, q.Answer.OptionID); err != nil {
-		return receipt, err
-	}
-	bot, err = r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		return receipt, err
-	}
-	p.State = pa.PermissionResolved
-	t, err := r.o.Repository.Turn(ctx, a.key, p.TurnID)
-	if err != nil {
-		return receipt, err
-	}
-	events := []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}
-	if a.pendingPermissions == 0 {
-		if t, err = t.ResumeAfterPermission(); err != nil {
-			return receipt, err
-		}
-		events = append(events, pa.Event{Fence: p.Fence, Kind: pa.TurnUpdated, Turn: &t})
-	}
-	cmd := r.command(a.key, pa.AnswerOperation, "runtime-answer-"+p.ID, p)
-	delivered, err := r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &t, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: p.ID}, Events: events})
-	if err != nil {
-		return receipt, err
-	}
-	// The person's answer reached Claude Code: report that, not the unknown
-	// receipt written before the native write, which locked the chat.
-	return delivered, nil
-}
-
 func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, err error) {
 	if q.ReleaseUnconfirmed {
 		return r.ReleaseUnconfirmed(ctx, q)
 	}
-	// Registered before acquire/unlock defers: filesystem cleanup runs only
-	// after every runtime lock is released, including exact receipt replays.
 	defer func() {
 		if err == nil {
 			err = r.discardTakenBackInputs(ctx, q, receipt)
@@ -1420,12 +682,7 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 		return pa.Receipt{}, err
 	}
 	for _, t := range pending {
-		if t.State == pa.TurnUnknown {
-			continue
-		}
-		// Codync's own-chat Stop keeps a late room turn queued: the member
-		// still owes that room its answer (pa.AfterOwnChatStop).
-		if keepsAfterOwnChatStop(t, a.turnID) {
+		if t.State == pa.TurnUnknown || keepsAfterOwnChatStop(t, a.turnID) {
 			continue
 		}
 		state := pa.TurnCancelled
@@ -1443,24 +700,20 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	// The receipt acknowledges the durable stop intent. An active native turn
-	// retains its unknown effect until cleanup is separately established.
 	state := pa.EffectDelivered
 	if a.turnID != "" {
 		state = pa.EffectAccepted
 	}
 	receipt, err = r.mutate(ctx, bot, Mutation{Command: q.Command, Receipt: pa.Receipt{State: state, ResourceID: q.TurnID}})
-	if a.session != nil {
-		_ = a.session.Cancel(ctx)
+	if sess := a.sessionState.handle(); sess != nil {
+		_ = sess.Cancel(ctx)
 	}
 	return receipt, err
 }
 
 // unqueueLocked is Codync's unqueue (host/src/agent/bot/steer.rs): stopping a
 // turn that is still queued takes that one message back before it is sent,
-// and leaves the running turn and the rest of the queue alone. The turn ends
-// cancelled with no failure, which is how a removed message differs from one
-// a Stop cancelled. The caller holds a.mu.
+// and leaves the running turn and the rest of the queue alone. The caller holds a.mu.
 func (r *Engine) unqueueLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, q StopRequest) (pa.Receipt, error) {
 	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
 	if err != nil {

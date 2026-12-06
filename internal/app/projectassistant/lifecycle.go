@@ -16,7 +16,7 @@ func (r *Engine) notifyLocked() {
 
 func (r *Engine) setProject(a *runtimeActor, project pa.ProjectScope) {
 	r.mu.Lock()
-	a.project = project
+	a.owner.project = project
 	if r.closed || r.disabled[pa.ProjectSelection{MachineID: project.MachineID, ProjectID: project.ProjectID}] {
 		a.stop()
 	}
@@ -25,12 +25,9 @@ func (r *Engine) setProject(a *runtimeActor, project pa.ProjectScope) {
 
 func (r *Engine) retain(a *runtimeActor, err error) {
 	r.mu.Lock()
-	a.retained, a.cleanupErr = true, err
-	start := !a.retrying && !r.closed && r.o.Limits.CleanupRetries > 0 && r.o.Limits.CleanupRetryDelay > 0
-	if start {
-		a.retrying = true
-	}
-	retrying := a.retrying
+	allowRetry := !r.closed && r.o.Limits.CleanupRetries > 0 && r.o.Limits.CleanupRetryDelay > 0
+	start := a.owner.retain(err, allowRetry)
+	retrying := a.owner.isRetrying()
 	r.notifyLocked()
 	r.mu.Unlock()
 	// The cause was previously kept only in memory, so a Bot refusing every
@@ -56,6 +53,24 @@ func (r *Engine) retain(a *runtimeActor, err error) {
 // returns without error. It never resends the earlier turn, whose unknown
 // outcome is already recorded.
 func (r *Engine) retryRetained(a *runtimeActor) {
+	// Wait for the finishing worker that triggered retain to release its user
+	// reference before starting the first retry delay, so teardown latency
+	// cannot silently burn retry attempt 1.
+	for {
+		r.mu.Lock()
+		if r.closed || !a.owner.isRetained() {
+			a.owner.stopRetry()
+			r.mu.Unlock()
+			return
+		}
+		if a.owner.users == 0 {
+			r.mu.Unlock()
+			break
+		}
+		changed := r.changed
+		r.mu.Unlock()
+		<-changed
+	}
 	delay := r.o.Limits.CleanupRetryDelay
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
@@ -69,26 +84,26 @@ func (r *Engine) retryRetained(a *runtimeActor) {
 		if degrade := r.o.Limits.CleanupSlowRetries; slow > 0 && degrade > 0 && attempt > r.o.Limits.CleanupRetries+degrade {
 			if r.releaseUnconfirmed(a, "degraded") {
 				r.mu.Lock()
-				a.retrying = false
+				a.owner.stopRetry()
 				r.mu.Unlock()
 				return
 			}
 		}
 		r.mu.Lock()
-		if r.closed || !a.retained {
-			a.retrying = false
+		if r.closed || !a.owner.isRetained() {
+			a.owner.stopRetry()
 			r.mu.Unlock()
 			return
 		}
 		// Another owner (the finishing worker or shutdown) still holds the
 		// actor; this attempt is skipped rather than run concurrently.
-		if a.users == 0 {
-			a.users++
+		if a.owner.users == 0 {
+			a.owner.acquireUser()
 			r.mu.Unlock()
 			r.retryCleanup(a)
 			r.mu.Lock()
-			if !a.retained {
-				a.retrying = false
+			if !a.owner.isRetained() {
+				a.owner.stopRetry()
 				r.mu.Unlock()
 				log.Printf("project assistant: Agent process cleanup confirmed on retry %d; bot=%s accepts messages again", attempt, a.key.BotID)
 				return
@@ -105,7 +120,7 @@ func (r *Engine) retryRetained(a *runtimeActor) {
 		timer.Reset(delay)
 	}
 	r.mu.Lock()
-	a.retrying = false
+	a.owner.stopRetry()
 	r.mu.Unlock()
 	log.Printf("project assistant: Agent process cleanup still unconfirmed after %d retries; bot=%s keeps its owner", r.o.Limits.CleanupRetries, a.key.BotID)
 }
@@ -118,7 +133,7 @@ func (f *ownedCleanupFailure) Unwrap() error { return f.error }
 // handle and process ownership, including after its prompt caller has timed out.
 func (r *Engine) closeSession(a *runtimeActor, session ProviderSession) error {
 	a.mu.Lock()
-	a.closing = true
+	a.sessionState.beginClosing()
 	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), r.o.Limits.CleanupTimeout)
 	defer cancel()
@@ -128,7 +143,7 @@ func (r *Engine) closeSession(a *runtimeActor, session ProviderSession) error {
 		return &ownedCleanupFailure{errors.Join(runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup"), err)}
 	}
 	a.mu.Lock()
-	a.session = nil
+	a.sessionState.detachSession()
 	a.mu.Unlock()
 	return nil
 }
@@ -400,7 +415,7 @@ func (r *Engine) shutdown(ctx context.Context, project *pa.ProjectSelection) err
 	ctx, cancel := context.WithTimeout(ctx, r.o.Limits.CleanupTimeout)
 	defer cancel()
 	matches := func(a *runtimeActor) bool {
-		return project == nil || a.project.MachineID == project.MachineID && a.project.ProjectID == project.ProjectID
+		return project == nil || a.owner.project.MachineID == project.MachineID && a.owner.project.ProjectID == project.ProjectID
 	}
 	r.mu.Lock()
 	if project == nil {
@@ -428,13 +443,13 @@ func (r *Engine) shutdown(ctx context.Context, project *pa.ProjectSelection) err
 				continue
 			}
 			remaining = true
-			if a.users == 0 && a.retained {
+			if a.owner.users == 0 && a.owner.isRetained() {
 				if attempted[a] {
 					unresolved = true
 					continue
 				}
 				attempted[a] = true
-				a.users++
+				a.owner.acquireUser()
 				// At most one cleanup owner per existing bounded actor. If it
 				// ignores cancellation, subsequent Close calls only wait for it.
 				go r.retryCleanup(a)
@@ -511,15 +526,15 @@ func UnconfirmedProcessesOf(s ProviderSession) []int {
 // keeps it retained.
 func (r *Engine) releaseUnconfirmed(a *runtimeActor, cause string) bool {
 	r.mu.Lock()
-	if r.closed || !a.retained || a.users != 0 {
+	if r.closed || !a.owner.isRetained() || a.owner.users != 0 {
 		r.mu.Unlock()
 		return false
 	}
-	a.users++
-	cleanupErr := a.cleanupErr
+	a.owner.acquireUser()
+	cleanupErr := a.owner.cleanupErr
 	r.mu.Unlock()
 	a.mu.Lock()
-	session := a.session
+	session := a.sessionState.handle()
 	a.mu.Unlock()
 	var pids []int
 	if session != nil {
@@ -528,7 +543,7 @@ func (r *Engine) releaseUnconfirmed(a *runtimeActor, cause string) bool {
 	log.Printf("project assistant: Agent process cleanup released without confirmation (%s); bot=%s unconfirmed pids=%v: %v", cause, a.key.BotID, pids, cleanupErr)
 	r.retryCleanupWith(a, true)
 	r.mu.Lock()
-	released := !a.retained
+	released := !a.owner.isRetained()
 	r.mu.Unlock()
 	if released {
 		r.writeUnconfirmedNotice(a.key, cause)
@@ -590,7 +605,7 @@ func (r *Engine) ReleaseUnconfirmed(ctx context.Context, q StopRequest) (pa.Rece
 	}
 	r.mu.Lock()
 	a := r.actors[q.Command.Key]
-	retained := a != nil && a.retained
+	retained := a != nil && a.owner.isRetained()
 	r.mu.Unlock()
 	if retained && !r.releaseUnconfirmed(a, "person") {
 		return pa.Receipt{}, runtimeFailure(pa.CapacityFull, "owned_cleanup_busy")
@@ -601,13 +616,13 @@ func (r *Engine) ReleaseUnconfirmed(ctx context.Context, q StopRequest) (pa.Rece
 func (r *Engine) retryCleanupWith(a *runtimeActor, force bool) {
 	defer r.release(a)
 	a.mu.Lock()
-	session := a.session
+	session := a.sessionState.handle()
 	completion := a.completion != nil
 	a.mu.Unlock()
 	// A provider reported an unknown Open without a cleanup handle. Keep the
 	// owner; inventing a successful close would discard that uncertainty.
 	r.mu.Lock()
-	processOwned := a.processOwned
+	processOwned := a.owner.processOwned
 	r.mu.Unlock()
 	if session == nil && processOwned && !completion {
 		return
@@ -619,7 +634,7 @@ func (r *Engine) retryCleanupWith(a *runtimeActor, force bool) {
 			// Released without confirmation: the handle is abandoned, never
 			// reused, and its unknown processes are not signalled again.
 			a.mu.Lock()
-			a.session = nil
+			a.sessionState.detachSession()
 			a.mu.Unlock()
 		}
 	}
@@ -641,7 +656,6 @@ func (r *Engine) retryCleanupWith(a *runtimeActor, force bool) {
 		return
 	}
 	r.mu.Lock()
-	a.retained, a.cleanupErr = false, nil
-	a.processOwned = false
+	a.owner.confirmCleaned()
 	r.mu.Unlock()
 }

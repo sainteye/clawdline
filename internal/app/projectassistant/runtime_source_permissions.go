@@ -49,7 +49,7 @@ func (r *Engine) sourcePermissionCurrent(ctx context.Context, a *runtimeActor, q
 	if err := ctx.Err(); err != nil {
 		return pa.Bot{}, pa.Turn{}, err
 	}
-	if a.stopped.Load() || a.closing || a.session == nil || q.TurnID == "" || a.turnID != q.TurnID {
+	if a.stopped.Load() || a.sessionState.isClosing() || a.sessionState.handle() == nil || q.TurnID == "" || a.turnID != q.TurnID {
 		return pa.Bot{}, pa.Turn{}, runtimeFailure(pa.StaleGeneration, "source_permission_turn")
 	}
 	bot, err := r.o.Repository.Bot(ctx, a.key)
@@ -158,7 +158,7 @@ func (r *Engine) requestSourcePermission(ctx context.Context, q SourcePermission
 	r.mu.Lock()
 	a := r.actors[q.Fence.Key]
 	if a != nil {
-		a.users++
+		a.owner.acquireUser()
 	}
 	r.mu.Unlock()
 	if a == nil {

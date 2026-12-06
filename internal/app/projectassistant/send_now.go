@@ -135,7 +135,7 @@ func (r *Engine) SendNow(ctx context.Context, q SendNowRequest) (pa.Receipt, err
 // new Bot requests, rooms, compaction, handoffs, decisions and restart
 // continuations always queue.
 func (r *Engine) trySteerFollowUpLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, m pa.Message, s Submission) {
-	if bot.ReplyInput.Effective() != pa.ReplyInputSteer || c.ActiveTurnID == "" || a.session == nil ||
+	if bot.ReplyInput.Effective() != pa.ReplyInputSteer || c.ActiveTurnID == "" || a.sessionState.handle() == nil ||
 		!personMessage(s) && !workReport(s) && !t.ExchangeSupplement || s.Message.Handoff != nil || s.Decision != nil || s.RestartSource != "" {
 		return
 	}
@@ -192,7 +192,7 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		return staysQueued(pa.SteerFallbackScope)
 	case a.pendingPermissions != 0:
 		return staysQueued(pa.SteerFallbackPermissionPending)
-	case running == "" || c.ActiveTurnID != running || a.closing || a.stopped.Load():
+	case running == "" || c.ActiveTurnID != running || a.sessionState.isClosing() || a.stopped.Load():
 		return staysQueued(pa.SteerFallbackTurnEnded)
 	case len(a.steering) != 0 || a.steeringSettlement != nil:
 		return staysQueued(pa.SteerFallbackBusy)
@@ -222,7 +222,7 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		active.Network != nil && t.Network == nil {
 		return refused(pa.SteerFallbackScope, runtimeFailure(pa.ScopeDenied, "send_now_scope"))
 	}
-	steerer, ok := a.session.(SteeringSession)
+	steerer, ok := a.sessionState.handle().(SteeringSession)
 	if !ok || !steerer.SupportsSteering(false) {
 		return refused(pa.SteerFallbackAgentUnsupported, runtimeFailure(pa.Unsupported, SteeringField))
 	}
@@ -238,7 +238,7 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 			return pa.Receipt{}, err
 		}
 	}
-	if hs, ok := a.session.(HookSteeringSession); ok && hs.UsesHookSteering() {
+	if hs, ok := a.sessionState.handle().(HookSteeringSession); ok && hs.UsesHookSteering() {
 		if automatic {
 			// Hook-backed soft steering claims the queued turn on the next
 			// PreInvocation boundary without blocking submission. If the turn
@@ -556,9 +556,9 @@ func (r *Engine) resumeParkedSteering() {
 			continue
 		}
 		a := r.newActorLocked(key)
-		a.project = pending.project
+		a.owner.project = pending.project
 		a.working = true
-		a.users = 1
+		a.owner.acquireUser()
 		pending.parked = false
 		go r.work(a)
 	}
@@ -640,7 +640,7 @@ func (r *Engine) kickLocked(a *runtimeActor) {
 	}
 	a.working = true
 	r.mu.Lock()
-	a.users++
+	a.owner.acquireUser()
 	r.mu.Unlock()
 	go r.work(a)
 }

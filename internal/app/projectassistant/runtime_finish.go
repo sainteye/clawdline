@@ -1,0 +1,372 @@
+package projectassistant
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+)
+
+// Historical messages do not carry complete memory provenance. After a forget
+// fence, only a known turn captured at/after that fence can supply a quote.
+// Export is a single repository snapshot; no history read occurs in WithCurrent.
+func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.MemoryRevision) (*PromptQuote, error) {
+	if id == "" {
+		return nil, nil
+	}
+	if memory.Key != fence.Key || memory.Project != fence.Project {
+		return nil, runtimeFailure(pa.ScopeDenied, "quote_memory")
+	}
+	var message *pa.Message
+	for i := range export.Messages {
+		m := export.Messages[i]
+		if m.ID != id {
+			continue
+		}
+		if message != nil {
+			return nil, runtimeFailure(pa.Invalid, "ambiguous_quote")
+		}
+		message = &m
+	}
+	if message == nil {
+		return nil, runtimeFailure(pa.NotFound, "quote")
+	}
+	if message.Fence.Key != fence.Key || message.Fence.Project != fence.Project || message.Fence.ConversationID != fence.ConversationID {
+		return nil, runtimeFailure(pa.ScopeDenied, "quote")
+	}
+	if message.TurnID == "" {
+		// Clawdline wrote this message outside any of this Bot's turns, such
+		// as a note from the hidden worker that handled another Bot's request.
+		// No turn's memory revision vouches for it, so its own creation event
+		// must come after the forget that set the current boundary.
+		if slices.Contains(memory.ForgottenSourceIDs, message.ID) {
+			return nil, runtimeFailure(pa.ContextStale, "forgotten_quote")
+		}
+		if !createdAfterForget(export.Events, message.ID, memory.ForgottenThrough) {
+			return nil, runtimeFailure(pa.ContextStale, "quote_provenance")
+		}
+		return promptQuoteText(export, *message, fence)
+	}
+	var source *pa.Turn
+	for i := range export.Turns {
+		t := export.Turns[i]
+		if t.ID == message.TurnID {
+			if source != nil {
+				return nil, runtimeFailure(pa.Invalid, "ambiguous_quote_turn")
+			}
+			source = &t
+		}
+	}
+	if source == nil {
+		return nil, runtimeFailure(pa.ContextStale, "quote_provenance")
+	}
+	if source.Room != nil {
+		return nil, runtimeFailure(pa.ScopeDenied, "quote_turn")
+	}
+	if source.Fence.Key != fence.Key || source.Fence.Project != fence.Project || source.Fence.ConversationID != fence.ConversationID {
+		return nil, runtimeFailure(pa.ScopeDenied, "quote_turn")
+	}
+	for _, sourceID := range []string{message.ID, source.ID, source.MessageID} {
+		if slices.Contains(memory.ForgottenSourceIDs, sourceID) {
+			return nil, runtimeFailure(pa.ContextStale, "forgotten_quote")
+		}
+	}
+	// An acknowledged unknown turn keeps the same provenance doubt.
+	effectUnknown := source.State == pa.TurnUnknown || source.Failure != nil && source.Failure.Code == pa.ExecutionEffectUnknown
+	if memory.ForgottenThrough > 0 && (source.MemoryRevision < memory.ForgottenThrough || effectUnknown) {
+		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
+	}
+	if source.MemoryRevision > memory.Revision {
+		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
+	}
+	return promptQuoteText(export, *message, fence)
+}
+
+// createdAfterForget reports whether the message's creation event follows
+// the memory change that first reached forgottenThrough. Missing events
+// prove nothing, so they answer false once anything was forgotten.
+func createdAfterForget(events []pa.Event, messageID string, forgottenThrough int64) bool {
+	created, forgot := int64(0), int64(0)
+	for _, e := range events {
+		switch {
+		case e.Kind == pa.MessageCreated && e.Message != nil && e.Message.ID == messageID && created == 0:
+			created = e.Seq
+		case e.Kind == pa.MemoryChanged && e.Memory != nil && e.Memory.ForgottenThrough >= forgottenThrough && forgot == 0:
+			forgot = e.Seq
+		}
+	}
+	if created == 0 {
+		return false
+	}
+	return forgottenThrough <= 0 || forgot > 0 && created > forgot
+}
+
+func promptQuoteText(export Export, message pa.Message, fence pa.Fence) (*PromptQuote, error) {
+	if message.Output != nil && message.Output.ArtifactID != "" {
+		id := message.Output.ArtifactID
+		title := message.Output.Name
+		roomTurns := pa.RoomTurnIDs(export.Turns)
+		for i := len(export.Messages) - 1; i >= 0; i-- {
+			candidate := export.Messages[i]
+			if candidate.Output != nil && candidate.Output.ArtifactID == id && !roomTurns[candidate.TurnID] && sameSessionOwner(candidate.Fence, fence) {
+				title = candidate.Output.Name
+				break
+			}
+		}
+		if renamed, ok := export.ArtifactTitles[id]; ok {
+			title = renamed.Title
+		}
+		text := fmt.Sprintf("The user's message is about your artifact %q (id %q). Use list_artifacts to find its current HTML. When revising it, publish the updated HTML with the same artifact id.", title, id)
+		if err := pa.ValidateMessage(text); err != nil {
+			return nil, err
+		}
+		return &PromptQuote{MessageID: message.ID, Text: text}, nil
+	}
+	text := message.Text
+	if text == "" {
+		for i, file := range message.Files {
+			if i > 0 {
+				text += " · "
+			}
+			text += file.Name
+		}
+	}
+	if strings.TrimSpace(text) == "" && len(message.Attachments) > 0 {
+		text = "[Image attachment / 圖片附件]"
+	}
+	if err := pa.ValidateUserMessage(text); err != nil {
+		return nil, err
+	}
+	return &PromptQuote{MessageID: message.ID, Text: text}, nil
+}
+
+func (r *Engine) finishLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text string, cause error) error {
+	return r.finishWithContextLocked(ctx, a, t, state, text, text, cause, pa.ContextSample{})
+}
+
+// text is the chat's fallback reply; answer is what a correlated Bot reply
+// or a forwarded decision carries to the requester.
+func (r *Engine) finishWithContextLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
+	for {
+		err := r.finishOnceLocked(ctx, a, t, state, text, answer, cause, usage)
+		if !collaborationAggregateConflict(err) {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Rebuild only this uncommitted terminal mutation from current facts.
+		// This does not reopen, Send, or repeat any native effect.
+	}
+}
+
+func (r *Engine) collectFinishMessages(a *runtimeActor, bot pa.Bot, export Export, t pa.Turn, state pa.TurnState, text string) ([]pa.Message, bool, error) {
+	var messages []pa.Message
+	silentRoutine := false
+	if state == pa.TurnSucceeded && (t.Origin != pa.BotRequestOrigin || t.ExchangeSupplement) {
+		var explicit []string
+		for _, m := range export.Messages {
+			if m.TurnID == t.ID && m.Kind == pa.AssistantMessage && (m.Output == nil || !m.Output.Quiet) {
+				explicit = append(explicit, m.ID)
+			}
+		}
+		if t.RoutineRunID != "" {
+			for _, run := range export.RoutineRuns {
+				if run.ID == t.RoutineRunID && pa.IsLeadCheckIn(run.RoutineID) && len(explicit) == 0 && pa.IsRoomPass(text) {
+					silentRoutine = true
+					break
+				}
+			}
+		}
+		if final, ok := pa.VisibleReply(explicit, text, false); ok && !silentRoutine {
+			if err := pa.ValidateMessage(final); err != nil {
+				return nil, false, err
+			}
+			messages = append(messages, pa.Message{ID: "reply-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: final, At: r.o.Clock()})
+		}
+	}
+	if state == pa.TurnSucceeded {
+		if notice := attemptSwitchNotice(export, t, bot.Agent, bot.LoginProfile); notice != "" {
+			messages = append(messages, pa.Message{ID: "switch-" + t.ID, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, Text: notice, At: r.o.Clock()})
+		}
+		if a.compacted != nil && a.compacted.TurnID == t.ID {
+			messages = append(messages, *a.compacted)
+		}
+	}
+	return messages, silentRoutine, nil
+}
+
+func (r *Engine) settleFinishPermissions(export Export, t pa.Turn, state pa.TurnState) ([]pa.PermissionOffer, []pa.Event, error) {
+	var permissions []pa.PermissionOffer
+	var events []pa.Event
+	for _, offer := range export.Permissions {
+		if offer.TurnID != t.ID || offer.State != pa.PermissionPending {
+			continue
+		}
+		if offer.Fence != t.Fence {
+			return nil, nil, runtimeFailure(pa.ScopeDenied, "terminal_permission")
+		}
+		offer.State = terminalPermissionState(offer, state, r.o.Clock())
+		permissions = append(permissions, offer)
+		p := offer
+		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.PermissionAnswered, Permission: &p})
+	}
+	return permissions, events, nil
+}
+
+func hasNativeTurnReaction(export Export, bot pa.Bot, t pa.Turn) bool {
+	for _, record := range export.Reactions {
+		if record.MessageID == t.MessageID && record.Actor.Kind == "bot" && record.Actor.Bot != nil && *record.Actor.Bot == bot.Key && len(record.Actor.Emojis) == 1 {
+			for _, receipt := range export.Receipts {
+				if receipt.Command.Operation == pa.ReactOperation && strings.HasPrefix(receipt.Command.IdempotencyKey, "native-react-"+t.ID+"-") && receipt.ResourceID == t.MessageID && receipt.State == pa.EffectDelivered {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (r *Engine) resolveFinishRoutine(ctx context.Context, key pa.BotKey, export *Export, t pa.Turn, state pa.TurnState) (*pa.RoutineRun, *pa.Routine, error) {
+	if t.RoutineRunID == "" {
+		return nil, nil, nil
+	}
+	if export.Bot.Key == (pa.BotKey{}) {
+		loaded, err := r.o.Repository.Export(ctx, key)
+		if err != nil {
+			return nil, nil, err
+		}
+		*export = loaded
+	}
+	var run *pa.RoutineRun
+	for _, v := range export.RoutineRuns {
+		if v.ID == t.RoutineRunID {
+			copy := v
+			copy.State = state
+			copy.NotStartedProved = false
+			at := r.o.Clock()
+			copy.FinishedAt = &at
+			copy.Published = state != pa.TurnUnknown
+			run = &copy
+			break
+		}
+	}
+	if run == nil {
+		return nil, nil, runtimeFailure(pa.NotFound, "routine_run")
+	}
+	var routine *pa.Routine
+	if run.Source == "follow_up" {
+		for _, d := range export.Routines {
+			if d.ID == run.RoutineID && !d.Deleted {
+				d.Deleted, d.Enabled = true, false
+				d.AdvanceDefinitionVersion()
+				routine = &d
+				break
+			}
+		}
+	}
+	return run, routine, nil
+}
+
+func (r *Engine) finishOnceLocked(ctx context.Context, a *runtimeActor, t pa.Turn, state pa.TurnState, text, answer string, cause error, usage pa.ContextSample) error {
+	bot, err := r.o.Repository.Bot(ctx, a.key)
+	if err != nil {
+		return err
+	}
+	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	if err != nil {
+		return err
+	}
+	var export Export
+	if state == pa.TurnSucceeded || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.State == pa.TurnUnknown {
+		export, err = r.o.Repository.Export(ctx, a.key)
+		if err != nil {
+			return err
+		}
+	}
+	if state == pa.TurnSucceeded && t.Network != nil {
+		if r.o.NetworkCheck == nil {
+			state, cause = pa.TurnUnknown, runtimeFailure(pa.Unsupported, "network_gate")
+		} else if e := r.o.NetworkCheck(ctx, t); e != nil {
+			state, cause = pa.TurnUnknown, e
+		}
+	}
+	if state == pa.TurnSucceeded {
+		if err = pa.CheckFence(t.Fence, currentFence(bot, c)); err != nil {
+			return err
+		}
+	}
+	if t, err = t.Finish(state, r.finishFailure(a, t, state, cause)); err != nil {
+		return err
+	}
+	if c.ActiveTurnID == t.ID {
+		c.ActiveTurnID = ""
+		c.ContextUsage = usage
+	}
+	messages, silentRoutine, err := r.collectFinishMessages(a, bot, export, t, state, text)
+	if err != nil {
+		return err
+	}
+	permissions, permEvents, err := r.settleFinishPermissions(export, t, state)
+	if err != nil {
+		return err
+	}
+	events := append([]pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}, permEvents...)
+	for i := range messages {
+		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.MessageCreated, Message: &messages[i]})
+	}
+	if state == pa.TurnSucceeded && len(messages) == 0 && text == "" && !hasNativeTurnReaction(export, bot, t) {
+		trace := pa.Trace{TurnID: t.ID, Category: "no_visible_reply", Complete: true}
+		events = append(events, pa.Event{Fence: t.Fence, Kind: pa.TraceUpdated, Trace: &trace})
+	}
+	run, routine, err := r.resolveFinishRoutine(ctx, a.key, &export, t, state)
+	if err != nil {
+		return err
+	}
+	effect := pa.EffectDelivered
+	if state == pa.TurnUnknown {
+		effect = pa.EffectUnknown
+	} else if state != pa.TurnSucceeded {
+		effect = pa.EffectFailed
+	}
+	clearRest, clearProfile := pa.Agent(""), ""
+	if len(t.Attempts) > 0 {
+		last := t.Attempts[len(t.Attempts)-1]
+		if state == pa.TurnSucceeded {
+			clearRest = last.Agent
+		}
+		clearProfile = last.LoginProfile
+	}
+	cmd := r.command(a.key, pa.SendOperation, "runtime-finish-"+t.ID, t)
+	m := Mutation{
+		QuietCompletion: silentRoutine, ClearLoginProfile: clearProfile, ClearAgentRest: clearRest,
+		Command: cmd, Conversation: &c, Turn: &t, Routine: routine, RoutineRun: run,
+		Messages: messages, Permissions: permissions,
+		Receipt: pa.Receipt{State: effect, ResourceID: t.ID}, Events: events,
+	}
+	if t.ExchangeID != "" && !t.ExchangeSupplement {
+		p, err := r.collaboration()
+		if err != nil {
+			return err
+		}
+		if m, err = r.prepareMutation(ctx, bot, m); err != nil {
+			return err
+		}
+		_, err = p.FinishExchange(ctx, m, answer)
+		if err != nil {
+			return err
+		}
+	} else if t.Room != nil {
+		if err = r.finishRoomTurn(ctx, bot, m, text); err != nil {
+			return err
+		}
+	} else if _, err = r.mutate(ctx, bot, m); err != nil {
+		return err
+	}
+	if t.DecisionExchangeID != "" {
+		return r.forwardDecision(ctx, bot.Key, t, answer)
+	}
+	return nil
+}

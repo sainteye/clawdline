@@ -173,7 +173,7 @@ func (r *Engine) preserveDuringRestartLocked(a *runtimeActor, t pa.Turn) bool {
 	if interruptedChatTurn(t) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return !a.retained && a.session == nil
+		return !a.owner.isRetained() && a.sessionState.handle() == nil
 	}
 	return unstartedExchangeReply(t) || pa.QueuedChatRestartWork(t) || pa.RestartRecoveryQueued(t)
 }
@@ -210,7 +210,7 @@ func (r *Engine) rejectRestartPermissionLocked(ctx context.Context, a *runtimeAc
 	if rejectID == "" {
 		return runtimeFailure(pa.ReadOnly, "restart_continuation")
 	}
-	if a.session == nil || a.closing || a.stopped.Load() {
+	if a.sessionState.handle() == nil || a.sessionState.isClosing() || a.stopped.Load() {
 		return runtimeFailure(pa.StaleGeneration, "permission_session")
 	}
 	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
@@ -227,7 +227,7 @@ func (r *Engine) rejectRestartPermissionLocked(ctx context.Context, a *runtimeAc
 	if _, err := r.mutate(ctx, bot, m); err != nil {
 		return err
 	}
-	session := a.session
+	session := a.sessionState.handle()
 	a.mu.Unlock()
 	*locked = false
 	return session.Answer(ctx, p.NativeRequestID, rejectID)

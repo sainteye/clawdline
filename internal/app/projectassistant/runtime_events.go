@@ -1,0 +1,366 @@
+package projectassistant
+
+import (
+	"context"
+	"strings"
+
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+)
+
+func (r *Engine) incoming(ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
+	for {
+		err := r.incomingOnce(ctx, a, e)
+		if !collaborationAggregateConflict(err) {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// The event identity and receipt stay fixed. Reauthorization, fence,
+		// state, permission and replay checks all run again before Commit.
+	}
+}
+
+func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEvent) error {
+	a.mu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			a.mu.Unlock()
+		}
+	}()
+	if a.stopped.Load() || e.ID == "" || e.TurnID != a.turnID {
+		return runtimeFailure(pa.StaleGeneration, "incoming_turn")
+	}
+	bot, err := r.o.Repository.Bot(ctx, a.key)
+	if err != nil {
+		return err
+	}
+	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
+		return err
+	}
+	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	if err != nil {
+		return err
+	}
+	if c.ActiveTurnID != e.TurnID {
+		return runtimeFailure(pa.StaleVersion, "incoming_active_turn")
+	}
+	if err = pa.CheckFence(e.Fence, currentFence(bot, c)); err != nil {
+		return err
+	}
+	t, err := r.o.Repository.Turn(ctx, a.key, e.TurnID)
+	if err != nil {
+		return err
+	}
+	if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
+		return runtimeFailure(pa.StaleVersion, "incoming_turn")
+	}
+	if t.RestartAttempts > 0 {
+		if e.Message != "" {
+			return runtimeFailure(pa.ReadOnly, "restart_continuation")
+		}
+		if e.Permission != nil {
+			return r.rejectRestartPermissionLocked(ctx, a, bot, t, e, &locked)
+		}
+	}
+	pictures, err := roomOutputAttachment(t, e)
+	if err != nil {
+		return err
+	}
+	if e.ForPerson && (e.Message == "" || e.Output != nil || t.Room != nil || bot.Hidden && !pa.IsPeerRequest(t.Origin)) {
+		// A room or a hidden background worker has no chat the person reads.
+		return runtimeFailure(pa.ScopeDenied, "notify_person_scope")
+	}
+	if handled, err := r.peerPublication(ctx, t, e); handled {
+		return err
+	}
+	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
+	if rec, err := r.replay(ctx, cmd, pa.SendOperation); err != nil {
+		return err
+	} else if rec != nil {
+		return nil
+	}
+	m := Mutation{Command: cmd, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: e.ID}}
+	count := 0
+	permissionWaitStarted := false
+	if e.Message != "" {
+		count++
+		if err = pa.ValidateMessage(e.Message); err != nil {
+			return err
+		}
+		if e.Output != nil {
+			if err := pa.ValidateOutput(*e.Output); err != nil {
+				return err
+			}
+		}
+		msg := pa.Message{ID: "explicit-" + t.ID + "-" + e.ID, Fence: e.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: e.Message, Output: e.Output, At: r.o.Clock(), Attachments: pictures}
+		if e.ForPerson || t.Origin == pa.BotRequestOrigin {
+			msg.ForPerson = pa.ForPersonFlag(e.ForPerson)
+		}
+		m.Messages = []pa.Message{msg}
+		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.MessageCreated, Message: &msg})
+	}
+	if e.Trace != nil {
+		count++
+		trace := *e.Trace
+		trace.TurnID = t.ID
+		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.TraceUpdated, Trace: &trace})
+	}
+	if e.Permission != nil {
+		count++
+		p, waiting, err := offeredPermission(a, e, t)
+		if err != nil {
+			return err
+		}
+		m.Permissions = []pa.PermissionOffer{p}
+		permissionWaitStarted = t.State != pa.TurnWaitingPermission
+		t = waiting
+		m.Turn = &t
+		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.PermissionOffered, Permission: &p})
+	}
+	if count != 1 {
+		return runtimeFailure(pa.Invalid, "incoming_payload")
+	}
+	tool := e.Permission != nil || e.Trace != nil && (e.Trace.Category == "tool_call" || e.Trace.Category == "tool_call_update" || e.Trace.Category == "tool_activity")
+	if (!e.ToolDiscovery && observeAttempt(&t, tool)) || permissionWaitStarted {
+		m.Turn = &t
+		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.TurnUpdated, Turn: &t})
+	}
+	_, err = r.mutate(ctx, bot, m)
+	if err != nil {
+		return err
+	}
+	if e.Permission != nil {
+		a.pendingPermissions++
+		a.permissionFence = e.Fence
+	}
+	// As Codync's "Approve automatically", an Approve Bot allows each request
+	// with the agent's allow-once option; AutoRead allows only read-only ones.
+	if e.Permission != nil && pa.RestartSourceTurn(t) == "" && (bot.PermissionPolicy == pa.AutoRead || bot.PermissionPolicy == pa.Approve) {
+		for _, option := range e.Permission.Options {
+			if option.Allow && option.Kind == pa.AllowOnce && (option.ReadOnly || bot.PermissionPolicy == pa.Approve) {
+				answer := pa.PermissionAnswer{Fence: e.Fence, OfferID: e.Permission.ID, TurnID: e.TurnID, OptionID: option.ID}
+				command := r.command(a.key, pa.AnswerOperation, "runtime-auto-read-"+e.Permission.ID, answer)
+				a.mu.Unlock()
+				locked = false
+				_, err = r.Answer(ctx, AnswerRequest{Command: command, Answer: answer})
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Publish is the host's owned chat-tool entry point. Native MCP servers use
+// their authenticated fence; arbitrary model-supplied Bot identities are not
+// sufficient to reach this method through a transport.
+func (r *Engine) Publish(ctx context.Context, e ProtocolEvent) error {
+	r.mu.Lock()
+	a := r.actors[e.Fence.Key]
+	if a != nil {
+		a.owner.acquireUser()
+	}
+	r.mu.Unlock()
+	if a == nil {
+		return runtimeFailure(pa.StaleGeneration, "chat_tool")
+	}
+	defer r.release(a)
+	return r.incoming(ctx, a, e)
+}
+
+// DispatchWork delegates mutations to the existing claims/worktree broker.
+// The actor must be authenticated by the host before this entry point. Unknown
+// broker effects are persisted before IO and are never retried automatically.
+func (r *Engine) DispatchWork(ctx context.Context, q pa.WorkRequest) (pa.WorkLink, error) {
+	a, err := r.acquire(q.Command.Key)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	defer r.release(a)
+	a.mu.Lock()
+	bot, err := r.o.Repository.Bot(ctx, a.key)
+	if err != nil {
+		a.mu.Unlock()
+		return pa.WorkLink{}, err
+	}
+	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
+		a.mu.Unlock()
+		return pa.WorkLink{}, err
+	}
+	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	if err != nil {
+		a.mu.Unlock()
+		return pa.WorkLink{}, err
+	}
+	fence := currentFence(bot, c)
+	if a.stopped.Load() || q.TurnID != c.ActiveTurnID || q.TurnID == "" {
+		a.mu.Unlock()
+		return pa.WorkLink{}, runtimeFailure(pa.StaleVersion, "work_turn")
+	}
+	if err = pa.CheckWorkRequest(q, fence, r.o.Clock()); err != nil {
+		a.mu.Unlock()
+		return pa.WorkLink{}, err
+	}
+	receipt, err := r.replay(ctx, q.Command, pa.DispatchOperation)
+	if err != nil {
+		a.mu.Unlock()
+		return pa.WorkLink{}, err
+	}
+	if receipt != nil {
+		// The same key and content again: the bridge recovers an accepted
+		// task from broker facts and refuses an unknown broker admission, so
+		// only a dispatch that never reached the broker runs now.
+		a.mu.Unlock()
+		return r.finishDispatch(ctx, a, q, fence)
+	}
+	workMutation := Mutation{Command: q.Command, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: q.TurnID}}
+	turn, readErr := r.o.Repository.Turn(ctx, a.key, q.TurnID)
+	if readErr != nil {
+		a.mu.Unlock()
+		return pa.WorkLink{}, readErr
+	}
+	if observeAttempt(&turn, true) {
+		workMutation.Turn = &turn
+		workMutation.Events = []pa.Event{{Fence: fence, Kind: pa.TurnUpdated, Turn: &turn}}
+	}
+	_, err = r.mutate(ctx, bot, workMutation)
+	a.mu.Unlock()
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	return r.finishDispatch(ctx, a, q, fence)
+}
+
+// finishDispatch asks the bridge for the task and reads the persisted link
+// back. A task the broker accepted but whose link was not persisted carries
+// its task_id in the outcome-unknown failure.
+func (r *Engine) finishDispatch(ctx context.Context, a *runtimeActor, q pa.WorkRequest, fence pa.Fence) (pa.WorkLink, error) {
+	link, err := r.o.WorkBridge.Dispatch(ctx, q)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	bot, err := r.o.Repository.Bot(ctx, a.key)
+	if err != nil {
+		return link, err
+	}
+	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
+		return link, err
+	}
+	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	if err != nil {
+		return link, err
+	}
+	if err = pa.CheckFence(fence, currentFence(bot, c)); err != nil {
+		return link, err
+	}
+	ownerFence, ownerTurn := q.Owner()
+	if link.Fence != ownerFence || link.TurnID != ownerTurn || link.ID == "" || link.TaskID == "" {
+		return link, runtimeFailure(pa.ScopeDenied, "work_link")
+	}
+	export, err := r.o.Repository.Export(ctx, ownerFence.Key)
+	if err != nil {
+		return link, err
+	}
+	for _, persisted := range export.WorkLinks {
+		if persisted.ID == link.ID {
+			if persisted.Fence != ownerFence || persisted.TurnID != ownerTurn || persisted.TaskID != link.TaskID {
+				return link, runtimeFailure(pa.ScopeDenied, "persisted_work_owner")
+			}
+			return persisted, nil
+		}
+	}
+	return link, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_not_persisted", TaskID: link.TaskID}
+}
+
+func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error) {
+	a, err := r.acquire(q.Command.Key)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	defer r.release(a)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	bot, err := r.o.Repository.Bot(ctx, a.key)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	if err = r.authorized(ctx, a.key, bot.Project); err != nil {
+		return pa.Receipt{}, err
+	}
+	if receipt, e := r.replay(ctx, q.Command, pa.AnswerOperation); e != nil {
+		return pa.Receipt{}, e
+	} else if receipt != nil {
+		return *receipt, nil
+	}
+	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	p, err := r.o.Repository.Permission(ctx, a.key, q.Answer.OfferID)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	b, err := r.o.Repository.Binding(ctx, a.key, c.BindingID)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	f, s, err := r.o.Authorize(ctx, a.key)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	if err = pa.CheckPermission(p, q.Answer, pa.PermissionContext{Fence: currentFence(bot, c), ActiveTurnID: c.ActiveTurnID, BindingRevoked: b.Revoked, Now: r.o.Clock(), Source: s, Feature: f}); err != nil {
+		return pa.Receipt{}, err
+	}
+	// A card raised in a member's room turn is the member's own (its fence,
+	// checked above), and is answerable only while that room still wants
+	// the turn.
+	if err = r.recheckRoomCard(ctx, p); err != nil {
+		return pa.Receipt{}, err
+	}
+	session := a.sessionState.handle()
+	if q.Command.Key != q.Answer.Fence.Key || a.turnID != p.TurnID || session == nil || a.stopped.Load() || a.sessionState.isClosing() {
+		return pa.Receipt{}, runtimeFailure(pa.StaleGeneration, "permission_session")
+	}
+	if strings.HasPrefix(p.NativeRequestID, sourcePermissionPrefix) {
+		return r.answerSourcePermission(ctx, a, bot, p, q)
+	}
+	// Persist unknown before the external write. A crash here is inspectable,
+	// never an automatic repeat of a native permission response.
+	p.State = pa.PermissionUnknown
+	p.SelectedOptionID = q.Answer.OptionID
+	receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: p.ID}, Events: []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}})
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	a.pendingPermissions--
+	if err = session.Answer(ctx, p.NativeRequestID, q.Answer.OptionID); err != nil {
+		return receipt, err
+	}
+	bot, err = r.o.Repository.Bot(ctx, a.key)
+	if err != nil {
+		return receipt, err
+	}
+	p.State = pa.PermissionResolved
+	t, err := r.o.Repository.Turn(ctx, a.key, p.TurnID)
+	if err != nil {
+		return receipt, err
+	}
+	events := []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}
+	if a.pendingPermissions == 0 {
+		if t, err = t.ResumeAfterPermission(); err != nil {
+			return receipt, err
+		}
+		events = append(events, pa.Event{Fence: p.Fence, Kind: pa.TurnUpdated, Turn: &t})
+	}
+	cmd := r.command(a.key, pa.AnswerOperation, "runtime-answer-"+p.ID, p)
+	delivered, err := r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &t, Permissions: []pa.PermissionOffer{p}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: p.ID}, Events: events})
+	if err != nil {
+		return receipt, err
+	}
+	// The person's answer reached Claude Code: report that, not the unknown
+	// receipt written before the native write, which locked the chat.
+	return delivered, nil
+}

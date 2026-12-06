@@ -653,15 +653,13 @@ func (r *Engine) startPeerExchange(ctx context.Context, t pa.Turn) error {
 // called; the caller then returns the refusal as it is.
 func (r *Engine) openAttemptSession(ctx context.Context, a *runtimeActor, s *attemptStart) (ProviderSession, bool, error) {
 	a.mu.Lock()
-	a.opening = true
+	a.sessionState.beginOpening()
 	a.mu.Unlock()
 	session, entered, err := r.openNativeSession(ctx, a, s)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.opening = false
+	a.sessionState.finishOpening(session, entered)
 	if entered {
-		a.closing = false
-		a.session = session
 		if hs, ok := session.(HookSteeringSession); ok && hs.UsesHookSteering() {
 			hs.SetSteerPuller(func(ctx context.Context) ([]PromptRequest, error) {
 				return r.pullHookSteer(ctx, a)

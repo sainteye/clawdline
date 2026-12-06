@@ -137,8 +137,8 @@ func (r *Engine) CancelRoomTurns(ctx context.Context, group, member pa.BotKey, a
 			if a.cancel != nil {
 				a.cancel()
 			}
-			if a.session != nil {
-				_ = a.session.Cancel(ctx)
+			if sess := a.sessionState.handle(); sess != nil {
+				_ = sess.Cancel(ctx)
 			}
 		}
 	}
