@@ -656,7 +656,7 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	if instructions != "" {
 		text = "<clawdline_instructions>\n" + instructions + "\n</clawdline_instructions>\n\n" + text
 	}
-	blocks, err := promptBlocks(text, q.Images, q.Quote)
+	blocks, err := promptBlocks(withReplyLanguage(text, q.ReplyLanguage), q.Images, q.Quote)
 	if err != nil {
 		return nil, err
 	}
@@ -1132,7 +1132,7 @@ func (c *Client) Steer(ctx context.Context, q app.PromptRequest) (app.SteerOutco
 	if err != nil {
 		return "", app.SteerRefused(err)
 	}
-	blocks, err := promptBlocks(text, q.Images, q.Quote)
+	blocks, err := promptBlocks(withReplyLanguage(text, q.ReplyLanguage), q.Images, q.Quote)
 	if err != nil {
 		return "", app.SteerRefused(err)
 	}

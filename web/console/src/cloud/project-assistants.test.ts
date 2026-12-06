@@ -1817,7 +1817,7 @@ test("handoff routes and send versions require the captured API 93 source", asyn
 
 test("Bots shared settings cross the Cloud relay on the named machine and save with the version read",async () => {
   const calls:{machine:string;word:string;body:Record<string,unknown>;ref?:string}[]=[]
-  let settings={version:3,rules:[],memory:[{id:"m",text:"Answer first",scope:{all:true}}],peer_dispatch_cards:false}
+  let settings={version:3,rules:[],memory:[{id:"m",text:"Answer first",scope:{all:true}}],peer_dispatch_cards:false,reply_language:""}
   const answer=(machine:string)=>({contract_version:"project-assistants.v1",machine_id:machine,settings,agents:[],limits:{}})
   const client={
     machineDescriptor:() => ({machine:{commands:["project-assistants.shared-settings","project-assistants.shared-settings-save"]}}),
@@ -1831,12 +1831,14 @@ test("Bots shared settings cross the Cloud relay on the named machine and save w
   const read=await source.sharedSettings(signal())
   assert.equal(read.machine_id,"two")
   assert.equal(read.settings.peer_dispatch_cards,false)
-  const draft={...read.settings,peer_dispatch_cards:true}
+  assert.equal(read.settings.reply_language,"")
+  const draft={...read.settings,peer_dispatch_cards:true,reply_language:"zh-Hant"}
   const saved=await source.saveSharedSettings({machine_id:"two",idempotency_key:"stable-save",expected_version:3,settings:draft},signal())
   assert.deepEqual(calls.map(c => [c.machine,c.word]),[["two","project-assistants.shared-settings"],["two","project-assistants.shared-settings-save"]])
   assert.deepEqual(calls[0].body,{machine_id:"two"})
   assert.equal(calls[1].ref,"stable-save");assert.equal(calls[1].body.expected_version,3);assert.deepEqual(calls[1].body.settings,draft)
   assert.equal(saved.settings.peer_dispatch_cards,true)
+  assert.equal(saved.settings.reply_language,"zh-Hant")
   // Another machine's document is never written through this source.
   await assert.rejects(source.saveSharedSettings({machine_id:"one",idempotency_key:"k",expected_version:3,settings},signal()),error => errorCode(error) === "pa_scope_denied")
   assert.equal(calls.length,2)

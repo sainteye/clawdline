@@ -176,7 +176,7 @@ func (h *Host) connect() error {
 	if err != nil {
 		return err
 	}
-	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Authority: a, Clock: h.o.Clock, LockProjection: h.lockWorkProjection})
+	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Authority: a, Clock: h.o.Clock, LockProjection: h.lockWorkProjection, ProductLanguage: h.productLanguage})
 	if err != nil {
 		return err
 	}

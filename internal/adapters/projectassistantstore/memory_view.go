@@ -45,8 +45,9 @@ func (s *Store) ReadMemory(ctx context.Context, key pa.BotKey, id string) (pa.Me
 	text := ""
 	if id != "" {
 		var size, summarySize int
+		var source []byte
 		row := pa.MemoryRow{ID: id, Sources: []pa.MemorySource{}}
-		err = tx.QueryRowContext(ctx, `SELECT length(CAST(json_extract(e.value,'$.text') AS BLOB)),substr(json_extract(e.value,'$.text'),1,?),coalesce(json_extract(e.value,'$.kind'),''),substr(coalesce(json_extract(e.value,'$.title'),''),1,?),length(CAST(coalesce(json_extract(e.value,'$.summary'),'') AS BLOB)),substr(coalesce(json_extract(e.value,'$.summary'),''),1,?)`+entries+` AND json_extract(e.value,'$.id')=?`, pa.MaxMessageBytes, pa.MaxNameRunes+1, pa.MaxMessageBytes, target.MachineID, target.BotID, id).Scan(&size, &text, &row.Kind, &row.Title, &summarySize, &row.Text)
+		err = tx.QueryRowContext(ctx, `SELECT length(CAST(json_extract(e.value,'$.text') AS BLOB)),substr(json_extract(e.value,'$.text'),1,?),coalesce(json_extract(e.value,'$.kind'),''),substr(coalesce(json_extract(e.value,'$.title'),''),1,?),length(CAST(coalesce(json_extract(e.value,'$.summary'),'') AS BLOB)),substr(coalesce(json_extract(e.value,'$.summary'),''),1,?),json_extract(e.value,'$.sources[#-1]')`+entries+` AND json_extract(e.value,'$.id')=?`, pa.MaxMessageBytes, pa.MaxNameRunes+1, pa.MaxMessageBytes, target.MachineID, target.BotID, id).Scan(&size, &text, &row.Kind, &row.Title, &summarySize, &row.Text, &source)
 		if err == nil && (size > pa.MaxMessageBytes || summarySize > pa.MaxMessageBytes || utf8.RuneCountInString(row.Title) > pa.MaxNameRunes) {
 			err = failure(pa.CapacityFull, "memory_detail_bytes")
 		}
@@ -55,6 +56,12 @@ func (s *Store) ReadMemory(ctx context.Context, key pa.BotKey, id string) (pa.Me
 		}
 		if err == nil && row.Kind != "" {
 			err = pa.ValidateMemoryContent(pa.MemoryEntry{Kind: row.Kind, Title: row.Title, Summary: row.Text, Text: text})
+		}
+		if err == nil && len(source) != 0 {
+			var latest pa.MemorySource
+			if err = json.Unmarshal(source, &latest); err == nil {
+				row.Author = pa.MemoryAuthor(id, latest)
+			}
 		}
 		if err == nil {
 			layer.Entries = append(layer.Entries, row)
@@ -84,7 +91,7 @@ func (s *Store) ReadMemory(ctx context.Context, key pa.BotKey, id string) (pa.Me
 			}
 		}
 		if len(row.Sources) > 0 {
-			row.Author = row.Sources[len(row.Sources)-1].Kind
+			row.Author = pa.MemoryAuthor(row.ID, row.Sources[len(row.Sources)-1])
 		}
 		layer.Entries = append(layer.Entries, row)
 	}

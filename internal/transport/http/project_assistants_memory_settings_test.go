@@ -455,3 +455,53 @@ func TestRefusedNativeConfigurationNeverSendsPrompt(t *testing.T) {
 		t.Fatal("native configuration refusal still sent a prompt")
 	}
 }
+
+func TestBotReplyLanguageSurvivesAnEnglishConversation(t *testing.T) {
+	f, record := memorySettingsFixture(t)
+	send := func(id, text string) {
+		got := f.get(t, f.local)
+		fence := pa.Fence{Key: f.key, Project: paDomainProjectScope(got.Bot.Project), ConversationID: got.Conversation.ID, BindingID: got.Conversation.BindingID, Generation: got.Conversation.Generation}
+		request := contract.ProjectAssistantSendRequest{Command: f.command(pa.SendOperation, id), Fence: paWireFence(fence), Text: text}
+		paServerOK(t, f.request(t, "POST", "/v1/project-assistants/"+f.key.BotID+"/messages", f.local, request))
+		fallbackHTTPWait(t, f)
+	}
+	send("english-history", "The incident report is ready. Please reply in English.")
+
+	if _, err := f.s.settingsFile().Set(map[string]any{"product_language": "zh-Hant"}); err != nil {
+		t.Fatal(err)
+	}
+	send("english-followup", "Summarize the incident report in the same language as the previous turn.")
+
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts [][]struct{ Type, Text string }
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		var frame struct {
+			Method string
+			Params struct {
+				Prompt []struct{ Type, Text string }
+			}
+		}
+		if err := json.Unmarshal([]byte(line), &frame); err != nil {
+			t.Fatal(err)
+		}
+		if frame.Method == "session/prompt" {
+			prompts = append(prompts, frame.Params.Prompt)
+		}
+	}
+	if len(prompts) != 2 || len(prompts[1]) == 0 {
+		t.Fatalf("expected two native prompts, got %d", len(prompts))
+	}
+	first := prompts[0][len(prompts[0])-1].Text
+	last := prompts[1][len(prompts[1])-1].Text
+	if !strings.Contains(first, "Reply in English (en)") {
+		t.Error("the first native prompt did not carry the initial product language")
+	}
+	englishInput := strings.Index(last, "Summarize the incident report")
+	preference := strings.Index(last, "Reply in Taiwan Traditional Chinese (zh-Hant-TW)")
+	if englishInput < 0 || preference < englishInput || !strings.Contains(last, "regardless of the language") {
+		t.Error("the resumed native prompt did not reinforce the new language after the English input")
+	}
+}

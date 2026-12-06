@@ -1,6 +1,8 @@
 package projectassistant
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"unicode"
@@ -8,6 +10,75 @@ import (
 )
 
 const TopicMemory = "note"
+
+const (
+	HumanMemorySource       = "human"
+	HumanCardEditSource     = "human_edit"
+	ApprovedBotMemorySource = "bot_approved"
+	memoryCardPrefix        = "card-"
+	memoryCardHashBytes     = 8
+)
+
+const memoryPrecedence = "Follow the team charter first, then its assigned playbooks, then your standing instructions. If memories conflict, use person_written memory for this Bot first, shared memory from the person second, and bot_derived memory last, including your own edits and daily memory organization."
+
+func MemoryPrecedenceOpening() string {
+	return "<memory_precedence>\n" + memoryPrecedence + "\n</memory_precedence>\n"
+}
+
+func MemoryProposalEntryID(offerID string) string {
+	sum := sha256.Sum256([]byte(offerID))
+	return memoryCardPrefix + hex.EncodeToString(sum[:memoryCardHashBytes])
+}
+
+func isMemoryProposalEntry(id string) bool {
+	hash, ok := strings.CutPrefix(id, memoryCardPrefix)
+	if !ok || len(hash) != hex.EncodedLen(memoryCardHashBytes) {
+		return false
+	}
+	_, err := hex.DecodeString(hash)
+	return err == nil
+}
+
+func PersonMemorySource(entryID string) string {
+	if isMemoryProposalEntry(entryID) {
+		return HumanCardEditSource
+	}
+	return HumanMemorySource
+}
+
+// MemoryAuthor exposes the latest writer without returning provenance IDs.
+func MemoryAuthor(entryID string, source MemorySource) string {
+	switch source.Kind {
+	case HumanCardEditSource:
+		return HumanMemorySource
+	case HumanMemorySource:
+		// Older approvals used the same manual source as text the person typed.
+		if source.ID == "manual:"+entryID && isMemoryProposalEntry(entryID) {
+			return "bot"
+		}
+	case ApprovedBotMemorySource:
+		return "bot"
+	}
+	return source.Kind
+}
+
+func (entry MemoryEntry) LatestAuthor() string {
+	if len(entry.Sources) == 0 {
+		return ""
+	}
+	return MemoryAuthor(entry.ID, entry.Sources[len(entry.Sources)-1])
+}
+
+func (entry MemoryEntry) WrittenByPerson() bool {
+	return entry.LatestAuthor() == HumanMemorySource
+}
+
+func MemoryGroup(author string) string {
+	if author == HumanMemorySource {
+		return "person_written"
+	}
+	return "bot_derived"
+}
 
 // Notes share the existing entry count, message bytes and name limits. Their
 // index uses the registered memory-preview budget; it never includes the body.

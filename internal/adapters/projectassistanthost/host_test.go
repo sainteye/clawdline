@@ -835,10 +835,10 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	}
 	before := fixtureReceive(t, f.p.sent)
 	native := fixtureReceive(t, f.p.sessions)
-	if before.Context.Text != "Private note" {
+	if before.Context.Text != pa.MemoryPrecedenceOpening()+`{"person_written":["Private note"]}` {
 		t.Fatal(before.Context)
 	}
-	if before.Handoff == nil || before.Handoff.Context.Text != "Private note" || before.Handoff.Bookmark.MessageSeq != 1 {
+	if before.Handoff == nil || before.Handoff.Context.Text != before.Context.Text || before.Handoff.Bookmark.MessageSeq != 1 {
 		t.Fatal("first session lost stored handoff", before.Handoff)
 	}
 
@@ -978,7 +978,7 @@ func persistFixtureQueue(t *testing.T, f *hostFixture, b pa.Bot) {
 
 func TestHostReopenedDisableQuiescesMoreThanOneHistoryPage(t *testing.T) {
 	f := newHostFixture(t)
-	f.o.Limits.CleanupTimeout = 3 * time.Second
+	f.o.DeferBackgroundStart = true
 	f.start(t)
 	f.enable(t)
 	for i := 0; i < pa.MaxPageRows+1; i++ {

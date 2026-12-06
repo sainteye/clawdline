@@ -29,7 +29,7 @@ func (s SharedSettings) Load() (pa.SharedSettings, error) {
 }
 
 func (s SharedSettings) load() (pa.SharedSettings, error) {
-	out := pa.SharedSettings{Rules: []pa.DispatchRule{}, Memory: []pa.SharedMemoryEntry{}}
+	out := pa.SharedSettings{Rules: []pa.DispatchRule{}, Memory: []pa.SharedMemoryEntry{}, ReplyLanguage: new(string)}
 	raw, err := os.ReadFile(s.path())
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
@@ -45,6 +45,9 @@ func (s SharedSettings) load() (pa.SharedSettings, error) {
 	}
 	if out.Memory == nil {
 		out.Memory = []pa.SharedMemoryEntry{}
+	}
+	if out.ReplyLanguage == nil {
+		out.ReplyLanguage = new(string)
 	}
 	return out, nil
 }
@@ -63,6 +66,9 @@ func (s SharedSettings) Save(expected int64, next pa.SharedSettings) (pa.SharedS
 	}
 	if current.Version != expected {
 		return current, &pa.Failure{Code: pa.StaleVersion, Field: "shared_settings"}
+	}
+	if next.ReplyLanguage == nil {
+		next.ReplyLanguage = current.ReplyLanguage
 	}
 	next.Version = expected + 1
 	raw, err := json.Marshal(next)

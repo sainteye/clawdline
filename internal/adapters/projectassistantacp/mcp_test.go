@@ -430,6 +430,25 @@ func TestOwnedMCPTopicIndexCarriesItsCASRevision(t *testing.T) {
 	}
 }
 
+func TestOwnedMCPMemoryReadAndSearchCarryWriterGroups(t *testing.T) {
+	f := newMCPFixture(t, topicIndexTestTools{mcpTestTools{memory: []pa.MemoryEntry{
+		{ID: "person", Text: "The person prefers tea", Sources: []pa.MemorySource{{ID: "manual:person", Kind: pa.HumanMemorySource}}},
+		{ID: "dream", Text: "The dream prefers cider", Sources: []pa.MemorySource{{ID: "dream:dream", Kind: "dream"}}},
+	}}})
+	f.initialize(t)
+	for tool, input := range map[string]any{"read_memory": nil, "search_memory": map[string]any{"query": "prefers"}} {
+		_, body := f.post(t, mcpCall(tool, input), nil)
+		for _, group := range []string{"person_written", "bot_derived"} {
+			if !bytes.Contains(body, []byte(group)) {
+				t.Fatalf("%s misses memory group %s: %s", tool, group, body)
+			}
+		}
+		if bytes.Contains(body, []byte("manual:person")) || bytes.Contains(body, []byte("dream:dream")) {
+			t.Fatalf("%s exposed provenance IDs: %s", tool, body)
+		}
+	}
+}
+
 // Antigravity sends notifications/roots/list_changed after the handshake; a
 // 400 made it drop the whole server, so its Gemini Bot had no Clawdline tools.
 func TestOwnedMCPAcceptsClientNotificationsItDoesNotActOn(t *testing.T) {

@@ -2,8 +2,10 @@ package projectassistantstore
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync/atomic"
 	"testing"
 
@@ -13,6 +15,49 @@ import (
 
 func memoryWrite(b pa.Bot, revision int64, id, source, text string) app.MemoryWrite {
 	return app.MemoryWrite{Command: command(b.Key, pa.MemorySaveOperation, id), ExpectedRevision: revision, Entry: pa.MemoryEntry{ID: id, Key: b.Key, Project: b.Project, Text: text, Revision: revision, Sources: []pa.MemorySource{{ID: source, Key: b.Key, Project: b.Project, Kind: "message", Revision: revision}}}}
+}
+
+func TestMemorySnapshotGroupsEntriesByLatestAuthor(t *testing.T) {
+	_, s, _ := testDB(t)
+	b := seed(t, s, "one")
+	for i, note := range []struct {
+		id, text string
+		kinds    []string
+	}{
+		{"individual", "The person prefers tea for this Bot", []string{"human"}},
+		{"dream", "The dream recommends cider", []string{"human", "dream"}},
+		{"edit", "The Bot recommends water", []string{"human", "bot"}},
+		{"reclaimed", "The person prefers cocoa for this Bot", []string{"bot", "human"}},
+		{"legacy", "The note recommends juice", []string{"message"}},
+	} {
+		revision := int64(i + 1)
+		write := memoryWrite(b, revision, note.id, note.id+"-0", note.text)
+		write.Entry.Sources[0].Kind = note.kinds[0]
+		if len(note.kinds) > 1 {
+			write.Entry.Sources = append(write.Entry.Sources, pa.MemorySource{
+				ID: note.id + "-1", Key: b.Key, Project: b.Project, Kind: note.kinds[1], Revision: revision,
+			})
+		}
+		if _, err := s.Save(testContext, write); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var snap pa.ContextSnapshot
+	err := s.WithCurrent(testContext, b.Key, 6, func(current pa.ContextSnapshot) error {
+		snap = current
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"person_written": {"The person prefers tea for this Bot", "The person prefers cocoa for this Bot"},
+		"bot_derived":    {"The dream recommends cider", "The Bot recommends water", "The note recommends juice"},
+	}
+	var got map[string][]string
+	if err := json.Unmarshal([]byte(snap.Text), &got); err != nil || !reflect.DeepEqual(got, want) || len(snap.Sources) != 8 {
+		t.Fatalf("snapshot groups = %v, sources = %v, err = %v", got, snap.Sources, err)
+	}
 }
 
 func TestMemoryForgetFiltersProvenanceAndCannotResurrect(t *testing.T) {

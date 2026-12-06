@@ -123,7 +123,7 @@ func runBotDecisionPush(ctx context.Context, b *Broker, e store.Effect) effectRe
 	if b.Push == nil {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
-	language := b.notificationLanguage()
+	language := b.botNotificationLanguage()
 	title := productcopy.Format(language, "bot.decision.title", map[string]string{"name": p.Name})
 	body := productcopy.Format(language, "bot.decision.permission", map[string]string{"name": p.Name})
 	if p.Summary != "" {
@@ -185,7 +185,7 @@ func runBotDecisionRetract(ctx context.Context, b *Broker, e store.Effect) effec
 	if b.Push == nil {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
-	language := b.notificationLanguage()
+	language := b.botNotificationLanguage()
 	title := productcopy.Format(language, "bot.decision.closed.title", map[string]string{"name": p.Name})
 	body := productcopy.Format(language, "bot.decision.closed.body", nil)
 	target := adapterpush.WithQuiet(adapterpush.WithBotDestination(ctx, p.Bot, p.Conversation))

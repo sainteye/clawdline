@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 // Machine-wide Bots settings: dispatch rules that pick the agent for a work
@@ -85,6 +86,9 @@ type SharedSettings struct {
 	MemoryOptOut []string `json:"memory_opt_out,omitempty"`
 	// PeerDispatchCards shows peer requesters in the owning Bot's work cards.
 	PeerDispatchCards bool `json:"peer_dispatch_cards"`
+	// ReplyLanguage is independent of memory scope and opt-outs. Empty follows
+	// the daemon's product language. An omitted field on a write preserves it.
+	ReplyLanguage *string `json:"reply_language,omitempty"`
 }
 
 // UsesSharedMemory reports a Bot's switch.
@@ -389,6 +393,9 @@ func validRules(rules []DispatchRule) error {
 
 // ValidateSharedSettings checks a whole-list write before it is stored.
 func ValidateSharedSettings(s SharedSettings) error {
+	if s.ReplyLanguage != nil && *s.ReplyLanguage != "" && !slices.Contains(productcopy.Languages, *s.ReplyLanguage) {
+		return fail(Invalid, "reply_language")
+	}
 	if s.Default != nil && !validRuleAgent(*s.Default) {
 		return fail(Invalid, "dispatch_default")
 	}
@@ -438,7 +445,7 @@ func SharedMemoryOpening(s SharedSettings, projectID string, use bool) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Memory shared by every Bot on this machine. Your standing instructions and your own memory take precedence over it.\n")
+	b.WriteString("Memory shared by every Bot on this machine.\n")
 	for _, m := range rows {
 		b.WriteString("- ")
 		b.WriteString(strings.ReplaceAll(strings.TrimSpace(m.Text), "\n", " "))

@@ -194,7 +194,8 @@ func (r *Engine) MemoryDetail(ctx context.Context, key pa.BotKey, id string) (pa
 		return pa.MemoryDetail{}, runtimeFailure(pa.ContextStale, "memory_detail")
 	}
 	row := layer.Entries[0]
-	return pa.MemoryDetail{Layer: "bot", ID: id, Revision: layer.Revision, Kind: row.Kind, Title: row.Title, Summary: row.Text, Text: body}, ctx.Err()
+	group := pa.MemoryGroup(row.Author)
+	return pa.MemoryDetail{Layer: "bot", ID: id, Revision: layer.Revision, Kind: row.Kind, Title: row.Title, Summary: row.Text, Text: body, MemoryGroup: group}, ctx.Err()
 }
 
 func (r *Engine) saveBotMemory(ctx context.Context, id string, entry pa.MemoryEntry, sources []pa.MemorySource, current pa.MemoryRevision) (pa.MemoryRevision, error) {

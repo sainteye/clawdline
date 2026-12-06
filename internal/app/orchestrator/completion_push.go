@@ -34,6 +34,13 @@ func (b *Broker) notificationLanguage() string {
 	return productcopy.Resolve(b.ProductLanguage())
 }
 
+func (b *Broker) botNotificationLanguage() string {
+	if b.BotReplyLanguage != nil {
+		return productcopy.Resolve(b.BotReplyLanguage())
+	}
+	return b.notificationLanguage()
+}
+
 // settleDeliveryPush leaves an unattempted push pending for as long as the
 // final answer takes. Time alone, missing sessions and retained idle rows are
 // never evidence that the reporting turn finished. An unknown attempted push

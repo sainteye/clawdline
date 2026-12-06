@@ -107,7 +107,9 @@
 .project-assistants .pa-bs-scope-pop label:hover { background:var(--pa-line); }
 .project-assistants .pa-bs-scope-pop input[type="checkbox"] { flex:none;width:16px;height:16px;margin:0; }
 .project-assistants .pa-bs-error { margin:0;color:var(--pa-danger,#f0a7a7);font-size:13px; }
-.project-assistants .pa-bs-footer { display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--pa-line); }
+.project-assistants .pa-bs-footer { display:flex;flex-direction:column;gap:8px;padding:12px 20px;border-top:1px solid var(--pa-line); }
+.project-assistants .pa-bs-footer-actions { display:flex;justify-content:flex-end;gap:8px; }
+.project-assistants .pa-bs-footer .pa-bs-error { margin:0; }
 .project-assistants .pa-bs-primary,.project-assistants .pa-bs-secondary { min-height:38px;padding:0 18px;border-radius:999px;font:inherit;font-size:14px;cursor:pointer; }
 .project-assistants .pa-bs-primary { border:0;background:var(--pa-fg,#eee);color:var(--pa-bg);font-weight:600; }
 .project-assistants .pa-bs-primary:disabled { opacity:.4;cursor:default; }

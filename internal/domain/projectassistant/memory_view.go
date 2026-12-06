@@ -50,12 +50,13 @@ type MemoryView struct {
 	Dreams         *MemoryDreamHistory `json:"dreams,omitempty"`
 }
 type MemoryDetail struct {
-	Kind      string `json:"kind,omitempty"`
-	Title     string `json:"title,omitempty"`
-	Summary   string `json:"summary,omitempty"`
-	Layer     string `json:"layer"`
-	ID        string `json:"id"`
-	Revision  string `json:"revision"`
-	Text      string `json:"text"`
-	Truncated bool   `json:"truncated"`
+	MemoryGroup string `json:"memory_group,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Summary     string `json:"summary,omitempty"`
+	Layer       string `json:"layer"`
+	ID          string `json:"id"`
+	Revision    string `json:"revision"`
+	Text        string `json:"text"`
+	Truncated   bool   `json:"truncated"`
 }

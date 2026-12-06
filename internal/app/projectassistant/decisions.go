@@ -2,8 +2,6 @@ package projectassistant
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"strings"
 	"time"
 
@@ -209,8 +207,8 @@ type decisionAnswerPayload struct {
 	Text     string `json:"text"`
 }
 
-// answerMemoryProposal writes the card's literal fact as the person's own
-// memory entry when they press Save, then resolves the card. Don't save only
+// answerMemoryProposal writes the Bot's proposed fact when the
+// person presses Save, then resolves the card. Don't save only
 // resolves it. A memory card sends no message, so it never reaches Submit.
 // As for any decision, a repeated press replays its receipt before any state
 // check; the entry is written before the card resolves, and a retried press
@@ -268,8 +266,7 @@ func (s *Service) answerMemoryProposal(ctx context.Context, c pa.Command, answer
 }
 
 func (s *Service) saveProposedMemory(ctx context.Context, c pa.Command, offer pa.PermissionOffer, bot pa.Bot, a Authority) error {
-	sum := sha256.Sum256([]byte(offer.ID))
-	id := "card-" + hex.EncodeToString(sum[:8])
+	id := pa.MemoryProposalEntryID(offer.ID)
 	x, err := s.opts.Repository.Export(ctx, bot.Key)
 	if err != nil {
 		return err
@@ -283,10 +280,8 @@ func (s *Service) saveProposedMemory(ctx context.Context, c pa.Command, offer pa
 	if err != nil {
 		return err
 	}
-	// The person chose this entry on their own card, so it carries their
-	// authorship, as an entry they typed in memory settings would.
 	entry := pa.MemoryEntry{ID: id, Key: bot.Key, Project: bot.Project, Text: offer.Decision.Memory, Revision: current.Revision,
-		Sources: []pa.MemorySource{{ID: "manual:" + id, Key: bot.Key, Project: bot.Project, Kind: "human", Revision: current.Revision}}}
+		Sources: []pa.MemorySource{{ID: "manual:" + id, Key: bot.Key, Project: bot.Project, Kind: pa.ApprovedBotMemorySource, Revision: current.Revision}}}
 	cmd := c
 	cmd.Operation, cmd.IdempotencyKey, cmd.ClientAttemptID = pa.MemorySaveOperation, "memory-card-save-"+offer.ID, ""
 	cmd, err = canonicalCommand(cmd, pa.MemorySaveOperation, a.PrincipalID, struct {
