@@ -304,7 +304,7 @@ func mcpTools() []any {
 		tool("list_projects", "List registered repository Projects on this computer that you may name in dispatch_work's project field during this turn. Returns each Project's id, name, exact dispatch_project value, whether it is your current Project, and whether cross-Project approval is required. Respects the same permission scope as dispatch_work.", map[string]any{}),
 		tool("read_memory", "Read your own short facts and topic-note name/summary index, oldest first. Note bodies are omitted. Pass entry_id from that index to read one complete stored entry on demand.", map[string]any{"entry_id": text()}),
 		tool("search_memory", "Search your memory for entries containing every word of the query (case-insensitive).", map[string]any{"query": text()}, "query"),
-		tool("edit_memory", "Change your short-fact memory. Give append to add one short fact as a new entry; old and new to replace text that appears exactly once in those facts; or old with delete to forget the entry holding it. For named topic notes use note with title, summary, body and expected_revision from read_memory; entry_id replaces an existing note. note with entry_id, expected_revision and forget=true forgets it. Do not combine note and short-fact fields. After success read_memory returns the new index and revision. Revision conflicts require rereading; unknown responses require the exact same key and payload. A forgotten entry does not come back unless the user asks. Reuse the idempotency key after an uncertain response. Saved at once (state saved), except while answering another Bot: then only append works, and the fact waits as a card in your Memory panel (state awaiting_person) until the user saves it. Save only lasting user preferences or recurring work rules for your future work. Keep one-off task status, test and acceptance text, and temporary observations in the current work record. Read your memory before saving a fact you might already know.",
+		tool("edit_memory", "Change your short-fact memory. Give append to add one short fact as a new entry; old and new to replace text that appears exactly once in those facts; or old with delete to forget the entry holding it. For named topic notes use note with title, summary, body and expected_revision from read_memory; entry_id replaces an existing note. note with entry_id, expected_revision and forget=true forgets it. Do not combine note and short-fact fields. After success read_memory returns the new index and revision. Revision conflicts require rereading; unknown responses require the exact same key and payload. A forgotten entry does not come back unless the user asks. Reuse the idempotency key after an uncertain response. Saved at once (state saved) in direct user turns. While answering another Bot or handling a correlated Bot reply, only append works: the fact is not saved yet and waits as a card in your Memory panel (state awaiting_person) until the user confirms it (do not tell the user it is already saved); replacing with old/new, deleting, or editing topic notes in those turns is refused with pa_scope_denied, so use append to propose a short fact or wait for a direct turn from the user. Save only lasting user preferences or recurring work rules for your future work. Keep one-off task status, test and acceptance text, and temporary observations in the current work record. Read your memory before saving a fact you might already know.",
 			map[string]any{"idempotency_key": text(), "append": text(), "old": text(), "new": map[string]any{"type": "string"}, "delete": map[string]any{"type": "boolean"}, "note": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"entry_id": text(), "title": text(), "summary": text(), "body": text(), "expected_revision": map[string]any{"type": "integer", "minimum": 1}, "forget": map[string]any{"type": "boolean"}}, "required": []string{"expected_revision"}}}, "idempotency_key"),
 	}
 }
@@ -328,7 +328,7 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	result := map[string]any{"code": code}
 	var field string
 	switch name {
-	case "create_bot", "update_bot", "dispatch_work", "list_projects", "manage_bots", "manage_project_charter", "manage_project_memory", "message_bot", "message_work", "work_status", "propose_charter_edit", "propose_charter_workflow", "report_charter_conflict", "read_playbooks", "propose_playbook_edit", "read_charter", "save_progress", "send_file", "publish_artifact":
+	case "create_bot", "update_bot", "dispatch_work", "edit_memory", "list_projects", "manage_bots", "manage_project_charter", "manage_project_memory", "message_bot", "message_work", "work_status", "propose_charter_edit", "propose_charter_workflow", "report_charter_conflict", "read_playbooks", "propose_playbook_edit", "read_charter", "save_progress", "send_file", "publish_artifact":
 		var failure *pa.Failure
 		if errors.As(err, &failure) {
 			field = failure.Field
@@ -362,6 +362,11 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	}
 	if name == "message_bot" {
 		if reason := messageBotRefusalReason(code, field); reason != "" {
+			result["reason"] = reason
+		}
+	}
+	if name == "edit_memory" {
+		if reason := editMemoryRefusalReason(code, field); reason != "" {
 			result["reason"] = reason
 		}
 	}

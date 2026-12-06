@@ -2,6 +2,7 @@ package projectassistanthost
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -122,4 +123,132 @@ func TestPeerRequestMemoryBecomesACardThePersonSaves(t *testing.T) {
 		}
 	}
 	t.Logf("peer edit_memory -> card; Save wrote %q as the person's entry; Don't save wrote nothing", keep)
+}
+
+func failureField(err error) string {
+	var f *pa.Failure
+	if errors.As(err, &f) {
+		return f.Field
+	}
+	return ""
+}
+
+// Reproduces the reported case: Lead Bot sends message_bot to another Bot, gets
+// a correlated Bot reply turn (BotReplyOrigin), and tries to edit existing
+// memory. Direct old/new, delete, and topic-note mutations are refused with
+// pa_scope_denied and field bot_reply_memory_card_append_only; append creates
+// a pending memory card attributed to the exchange; the next direct user turn
+// performs the same old/new replacement immediately.
+func TestCorrelatedBotReplyMemoryProposesAppendAndRefusesDirectMutation(t *testing.T) {
+	ctx := context.Background()
+	f := newHostFixture(t)
+	f.start(t)
+	f.enable(t)
+	a, b := f.create(t, "atlas"), f.create(t, "lens")
+
+	// Seed an existing short fact in Atlas's memory during a direct user turn.
+	if _, err := f.send(t, a, "Remember our release window and ask Lens to check readiness."); err != nil {
+		t.Fatal(err)
+	}
+	sender := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	senderTools := sender.q.Tools.(memoryCardTools)
+	if senderTools.MemoryNeedsPerson() {
+		t.Fatal("direct user turn unexpectedly reported MemoryNeedsPerson=true")
+	}
+	if err := senderTools.EditMemory(ctx, "seed-1", app.MemoryEdit{Append: "Release cadence is weekly on Tuesday."}); err != nil {
+		t.Fatalf("seed memory in direct turn: %v", err)
+	}
+	x, err := senderTools.MessageBot(ctx, pa.BotMessageRequest{
+		TargetBotID:    b.Key.BotID,
+		Text:           "Check whether the release day moved to Wednesday.",
+		IdempotencyKey: "check-release-day",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender.reply <- app.PromptResult{FinalText: "Asked Lens to check."}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, a.Key, x.SourceTurnID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+
+	// Lens handles the request turn (BotRequestOrigin): old/new is refused with
+	// bot_request_memory_card_append_only.
+	f.h.tickBackgroundTasks(ctx)
+	worker := fixtureReceive(t, f.p.sessions)
+	if peer := fixtureReceive(t, f.p.sent); peer.Turn.Origin != pa.BotRequestOrigin {
+		t.Fatalf("unexpected worker prompt: %+v", peer.Turn)
+	}
+	workerTools := worker.q.Tools.(memoryCardTools)
+	if err := workerTools.EditMemory(ctx, "req-replace", app.MemoryEdit{Old: "Tuesday", New: "Wednesday"}); pa.Code(err) != pa.ScopeDenied || failureField(err) != "bot_request_memory_card_append_only" {
+		t.Fatalf("peer request replace = %v (field=%q), want pa_scope_denied/bot_request_memory_card_append_only", err, failureField(err))
+	}
+	worker.reply <- app.PromptResult{FinalText: "Confirmed: release day is now Wednesday."}
+
+	// Atlas receives the correlated Bot reply turn (BotReplyOrigin).
+	replySession := fixtureReceive(t, f.p.sessions)
+	replyPrompt := fixtureReceive(t, f.p.sent)
+	if replyPrompt.Turn.Origin != pa.BotReplyOrigin {
+		t.Fatalf("expected BotReplyOrigin, got %+v", replyPrompt.Turn)
+	}
+	replyTools := replySession.q.Tools.(memoryCardTools)
+	if !replyTools.MemoryNeedsPerson() {
+		t.Fatal("correlated Bot reply turn must report MemoryNeedsPerson=true")
+	}
+
+	// Direct replace, delete, and topic note edits are refused with a clear field.
+	for name, edit := range map[string]app.MemoryEdit{
+		"replace": {Old: "Tuesday", New: "Wednesday"},
+		"delete":  {Old: "Tuesday", Delete: true},
+		"note":    {Note: &app.MemoryNoteEdit{Title: "Release", Summary: "Cadence", Body: "Wednesday", ExpectedRevision: 1}},
+	} {
+		if err := replyTools.EditMemory(ctx, "reply-"+name, edit); pa.Code(err) != pa.ScopeDenied || failureField(err) != "bot_reply_memory_card_append_only" {
+			t.Fatalf("correlated reply %s = %v (field=%q), want pa_scope_denied/bot_reply_memory_card_append_only", name, err, failureField(err))
+		}
+	}
+
+	// Append becomes a pending memory proposal card attributed to the exchange.
+	const proposal = "Release cadence moved from Tuesday to Wednesday."
+	if err := replyTools.EditMemory(ctx, "reply-append", app.MemoryEdit{Append: proposal}); err != nil {
+		t.Fatalf("correlated reply append = %v, want pending memory card", err)
+	}
+	if got := liveMemory(t, f, a.Key); len(got) != 1 || got["Release cadence is weekly on Tuesday."].ID == "" {
+		t.Fatalf("correlated reply mutated live memory directly: %+v", got)
+	}
+	var found *pa.PermissionOffer
+	for _, p := range decisionOffers(t, f, a.Key) {
+		if p.Decision != nil && p.Decision.Memory == proposal {
+			cp := p
+			found = &cp
+			break
+		}
+	}
+	if found == nil || found.State != pa.PermissionPending || found.Decision.MemoryExchangeID != x.ID || found.Decision.SourceBotID != b.Key.BotID {
+		t.Fatalf("correlated reply memory card missing or misattributed: %+v", found)
+	}
+	replySession.reply <- app.PromptResult{FinalText: "Lens confirmed Wednesday; proposed a memory card for you to save."}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, a.Key, replyPrompt.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+
+	// Next direct user turn: the same old/new replacement succeeds immediately.
+	if _, err := f.send(t, a, "Yes, update my saved release day to Wednesday."); err != nil {
+		t.Fatal(err)
+	}
+	directSession := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	directTools := directSession.q.Tools.(memoryCardTools)
+	if directTools.MemoryNeedsPerson() {
+		t.Fatal("subsequent direct user turn reported MemoryNeedsPerson=true")
+	}
+	if err := directTools.EditMemory(ctx, "direct-replace", app.MemoryEdit{Old: "Tuesday", New: "Wednesday"}); err != nil {
+		t.Fatalf("direct turn replace = %v, want nil", err)
+	}
+	directSession.reply <- app.PromptResult{FinalText: "Updated your memory."}
+	got := liveMemory(t, f, a.Key)
+	if _, ok := got["Release cadence is weekly on Wednesday."]; !ok {
+		t.Fatalf("direct turn did not update memory: %+v", got)
+	}
 }

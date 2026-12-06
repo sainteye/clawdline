@@ -146,7 +146,12 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 			}
 			if role == "A" && strings.Contains(string(q.Params), "This is a correlated Bot reply") {
 				log("A reply")
-				// A reply turn's new fact becomes a memory card, never a write.
+				// A reply turn's new fact becomes a memory card, never a write; direct
+				// replacement is refused with field and reason.
+				refusalText := string(call("edit_memory", map[string]any{"idempotency_key": "reply-replace", "old": "Review", "new": "Changed"}, true))
+				if !strings.Contains(refusalText, `"code":"pa_scope_denied"`) || !strings.Contains(refusalText, `"field":"bot_reply_memory_card_append_only"`) || !strings.Contains(refusalText, "correlated") {
+					fail(33)
+				}
 				if !strings.Contains(string(call("edit_memory", map[string]any{"idempotency_key": "reply-memory", "append": "Review is a user fact"}, false)), "awaiting_person") {
 					fail(33)
 				}

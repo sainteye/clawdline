@@ -92,8 +92,9 @@ type NativeWork struct {
 	memoryIndex       func(context.Context) (app.MemoryIndex, error)
 	memoryDetail      func(context.Context, string) (pa.MemoryDetail, error)
 	edit              func(context.Context, string, app.MemoryEdit) error
-	// memoryCard is true in a turn answering another Bot: edit_memory there
-	// proposes a memory card for the person instead of writing.
+	// memoryCard is true in a turn answering another Bot or handling a
+	// correlated Bot reply: edit_memory there proposes a memory card for the
+	// person instead of writing.
 	memoryCard bool
 	output     func(context.Context, string, app.OutputRequest) (pa.Output, error)
 	artifacts  func(context.Context) ([]app.ArtifactInfo, error)
@@ -722,23 +723,27 @@ func dispatchScope(ctx context.Context, person bool) error {
 	return nil
 }
 
-// peerMemoryEdit refuses what a turn answering another Bot may not change.
-// Text from another Bot never becomes memory on a Bot's own say: a new short
-// fact becomes a card the person saves with one press, any other change waits
-// for the person's own chat, and a request from another machine's Bot keeps
-// memory refused outright.
+// peerMemoryEdit refuses what a turn carrying another Bot's request or
+// correlated reply may not change. Text from another Bot never becomes memory
+// on a Bot's own say: a new short fact becomes a card the person saves with
+// one press, any other change waits for the person's own chat, and a request
+// from another machine's Bot keeps memory refused outright.
 func peerMemoryEdit(origin pa.TurnOrigin, card bool, edit app.MemoryEdit) error {
 	if pa.IsPeerRequest(origin) && !card {
 		return failure(pa.ScopeDenied, "bot_reply_memory")
 	}
 	if card && (edit.Append == "" || edit.Old != "" || edit.New != "" || edit.Delete || edit.Note != nil) {
+		if origin == pa.BotRequestOrigin {
+			return failure(pa.ScopeDenied, "bot_request_memory_card_append_only")
+		}
 		return failure(pa.ScopeDenied, "bot_reply_memory_card_append_only")
 	}
 	return nil
 }
 
-// writeMemory changes the Bot's memory, or in a turn answering another Bot
-// puts the new fact on a memory card for the person instead.
+// writeMemory changes the Bot's memory, or in a turn answering another Bot or
+// handling a correlated Bot reply puts the new fact on a memory card for the
+// person instead.
 func writeMemory(ctx context.Context, r *app.Engine, card bool, q app.OpenRequest, turnID, id string, edit app.MemoryEdit) error {
 	if card {
 		_, err := r.ProposeMemory(ctx, q.Binding.Fence, turnID, edit.Append)
