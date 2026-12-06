@@ -85,7 +85,7 @@ func geminiTestPeer(mode string, f frame, line []byte, send func(frame)) bool {
 			return true
 		}
 	case "session/new", "session/resume":
-		if mode != "gemini-scripted" || os.WriteFile(os.Getenv("CLAWDLINE_ACP_PARAMS_FILE"), line, 0600) != nil {
+		if (mode != "gemini-scripted" && mode != "gemini-reply-language") || os.WriteFile(os.Getenv("CLAWDLINE_ACP_PARAMS_FILE"), line, 0600) != nil {
 			return false
 		}
 		// Setup metadata is allowed to precede the binding reply.
@@ -108,9 +108,9 @@ func geminiTestPeer(mode string, f frame, line []byte, send func(frame)) bool {
 			SessionID string
 			Prompt    []struct{ Type, Text string }
 		}
-		if json.Unmarshal(f.Params, &request) != nil || request.SessionID != geminiTestSession || len(request.Prompt) != 1 ||
-			request.Prompt[0].Type != "text" || !strings.Contains(request.Prompt[0].Text, "Answer within this Project's fixed role.") ||
-			!strings.HasSuffix(request.Prompt[0].Text, "Scripted input") {
+		if json.Unmarshal(f.Params, &request) != nil || request.SessionID != geminiTestSession || len(request.Prompt) == 0 ||
+			request.Prompt[0].Type != "text" || mode == "gemini-scripted" && (!strings.Contains(request.Prompt[0].Text, "Answer within this Project's fixed role.") ||
+			!strings.HasSuffix(request.Prompt[0].Text, "Scripted input")) {
 			return false
 		}
 		send(frame{Method: "session/update", Params: raw(map[string]any{

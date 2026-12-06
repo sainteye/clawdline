@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 type WorkBridgeOptions struct {
@@ -28,7 +29,8 @@ type WorkBridgeOptions struct {
 	Authority *orchestrator.AssistantAuthority
 	Clock     func() time.Time
 	// LockProjection shares an active Bot's mutation lock for chat writes.
-	LockProjection func(pa.BotKey) func()
+	LockProjection  func(pa.BotKey) func()
+	ProductLanguage func() string
 }
 
 // BrokerWorkBridge owns only preparation receipts and source projections. The
@@ -316,7 +318,7 @@ func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d orchestrator.
 	link.FinishedAt = d.At.UTC()
 	result := strings.TrimSpace(d.Summary)
 	if result == "" {
-		result = string(pa.WorkCompleted)
+		result = productcopy.Format(b.productLanguage(), "bot.work.delivered", nil)
 	}
 	unlock := b.lockProjection(a.BotOwner.Fence.Key)
 	err = b.persistLink(ctx, a.BotOwner.Fence, link, result, peerRootProjection(a))
@@ -348,7 +350,7 @@ func (b *BrokerWorkBridge) SyncWorkCloseBlocked(ctx context.Context, d orchestra
 	conversation.LastMessageSeq++
 	message := pa.Message{ID: "work-close-blocked-" + d.ID, Fence: link.Fence, TurnID: link.TurnID,
 		Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, At: d.At,
-		Text: fmt.Sprintf("Automatic close blocked for task %s. / 任務 %s 無法自動關閉。\nClose blocker / 關閉阻擋原因: %s\nIntegrate or resolve the blocker, then call message_work(task_id=%q, close=true) when safe to close. / 請先整合或排除阻擋原因，確認安全後呼叫 message_work(task_id=%q, close=true) 關閉。", link.TaskID, link.TaskID, d.Code, link.TaskID, link.TaskID)}
+		Text: productcopy.Format(b.productLanguage(), "bot.work.close_notice", map[string]string{"id": link.TaskID, "task": fmt.Sprintf("%q", link.TaskID), "code": d.Code})}
 	for _, old := range export.Messages {
 		if old.ID == message.ID {
 			return nil
@@ -359,6 +361,13 @@ func (b *BrokerWorkBridge) SyncWorkCloseBlocked(ctx context.Context, d orchestra
 		Events:  []pa.Event{{ID: "close-blocked", Fence: message.Fence, Kind: pa.MessageCreated, Message: &message}},
 	})
 	return err
+}
+
+func (b *BrokerWorkBridge) productLanguage() string {
+	if b.o.ProductLanguage != nil {
+		return b.o.ProductLanguage()
+	}
+	return "en"
 }
 
 func isTerminalWorkState(state pa.WorkState) bool {
@@ -884,7 +893,7 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 	}
 	m.Events = append(m.Events, pa.Event{ID: "work", Fence: link.Fence, Kind: pa.WorkUpdated, Work: &link, WorkAnchorMessageSeq: anchorSeq})
 	if result != "" && !hasResultMessage {
-		result = pa.WorkReportText(link, result)
+		result = pa.WorkReportText(link, result, b.productLanguage())
 		if err := pa.ValidateMessage(result); err != nil {
 			return err
 		}

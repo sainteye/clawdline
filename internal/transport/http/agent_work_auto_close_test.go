@@ -439,7 +439,7 @@ func TestWorkAutoCloseKeepsReportedReasonAcrossRestart(t *testing.T) {
 			if got.Link.Close != want {
 				t.Fatalf("durable decision = %+v, want %+v", got.Link.Close, want)
 			}
-			line := pa.WorkReportText(got.Link, got.Result)
+			line := pa.WorkReportText(got.Link, got.Result, "en")
 			if !strings.Contains(line, want.Reason) || want.Unstated && !strings.Contains(line, "did not state a decision") {
 				t.Fatalf("Bot report = %q", line)
 			}

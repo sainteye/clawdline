@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import type * as W from "@clawdline/contract"
-import { catalogWord } from "../catalog.js"
+import { CATALOG_TAGS, LANGUAGE_NAMES, catalogWord } from "../catalog.js"
 import { useModalBackdrop } from "../modal-backdrop.js"
 import { AgentMark } from "./AgentMark"
 import { agentName } from "./fallback-settings"
@@ -59,7 +59,8 @@ export async function readSharedSettings(source: SourceClient, signal: AbortSign
   if (typeof source.sharedSettings !== "function") throw failure("pa_unsupported")
   const answer = await source.sharedSettings(signal) as SharedSettingsAnswer<SharedSettings>
   if (answer.machine_id !== source.machineID || !answer.settings || !Array.isArray(answer.settings.rules) || !Array.isArray(answer.settings.memory) ||
-    answer.settings.peer_dispatch_cards !== undefined && typeof answer.settings.peer_dispatch_cards !== "boolean") throw failure("pa_invalid")
+    (answer.settings.peer_dispatch_cards !== undefined && typeof answer.settings.peer_dispatch_cards !== "boolean") ||
+    (answer.settings.reply_language !== undefined && typeof answer.settings.reply_language !== "string")) throw failure("pa_invalid")
   return answer
 }
 
@@ -421,6 +422,18 @@ export function BotsSettingsModal({ projects, onClose, machines, initialMachine,
                 {draft.rules.length < (limits.rules ?? 12) && <button type="button" className="pa-bs-add" onClick={addRule}>{word("addKind")}</button>}
               </section>
             </>)}
+          {draft?.reply_language !== undefined && tab === "memory" && <section className="pa-bs-group" aria-labelledby="pa-bs-reply-language">
+            <h3 id="pa-bs-reply-language">{word("replyLanguage")}</h3>
+            <p className="pa-bs-note">{word("replyLanguageHint")}</p>
+            <div className="pa-bs-model-row">
+              <PaSelect ariaLabel={word("replyLanguage")} value={draft.reply_language} disabled={saving}
+                options={[
+                  { value: "", label: word("replyLanguageDefault") },
+                  ...CATALOG_TAGS.map(tag => ({ value: tag, label: tag === "zh-Hant" ? word("replyLanguageTaiwan") : LANGUAGE_NAMES[tag] })),
+                ]}
+                onChange={reply_language => setDraft({ ...draft, reply_language })}/>
+            </div>
+          </section>}
           {draft && tab === "memory" && <section className="pa-bs-group" aria-labelledby="pa-bs-memory">
             <h3 id="pa-bs-memory">{word("memoryTitle")}</h3>
             <p className="pa-bs-note">{word("memoryNote")}</p>
@@ -432,12 +445,14 @@ export function BotsSettingsModal({ projects, onClose, machines, initialMachine,
             {draft.memory.length === 0 && <p className="pa-bs-empty">{word("memoryEmpty")}</p>}
             {draft.memory.length < (limits.memory_entries ?? 20) && <button type="button" className="pa-bs-add" onClick={() => setDraft({ ...draft, memory: [...draft.memory, { id: newID(), text: "", scope: { all: true } }] })}>{word("addMemory")}</button>}
           </section>}
-          {error && <p className="pa-bs-error" role="alert">{error}</p>}
         </div>
       </div>
       <footer className="pa-bs-footer">
-        <button type="button" className="pa-bs-secondary" onClick={close}>{word("cancel")}</button>
-        {tab !== "charter" && <button type="button" className="pa-bs-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? word("saving") : word("save")}</button>}
+        {tab !== "charter" && error && <p className="pa-bs-error" role="alert">{error}</p>}
+        <div className="pa-bs-footer-actions">
+          <button type="button" className="pa-bs-secondary" onClick={close}>{word("cancel")}</button>
+          {tab !== "charter" && <button type="button" className="pa-bs-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? word("saving") : word("save")}</button>}
+        </div>
       </footer>
     </section>
   </div>

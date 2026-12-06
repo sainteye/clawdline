@@ -162,10 +162,14 @@ behavior.
   rule resolution, but the console edits only the machine-wide lists in this version. Resolution
   (`RulesFor`) lists a Project's override rules first, then rules scoped to that Project, then rules
   for All Projects.
-- **Known limits of this version.** A Bot whose native session is resumed reads changed shared
-  memory at its next fresh session, compaction or own memory change, not immediately. Cloud and the
-  phone carry the route as `project-assistants.shared-settings` and
-  `project-assistants.shared-settings-save`.
+- **Shared memory updates.** When the applicable shared memory changes, the Bot receives it in
+  its next prompt, including when it resumes the same native session and its own memory has not
+  changed. The update follows the same memory delivery path for every supported agent.
+- **Reply language.** Choose it in **Bots settings → Shared memory**. With no override, replies
+  follow the machine's product language. The current preference reaches each Bot turn and also
+  governs fixed Bot notification and delivery text. The Lead's `manage_shared_memory` tool can read
+  these settings and change them when the person asks in a direct turn. Cloud and the phone
+  use `project-assistants.shared-settings` and `project-assistants.shared-settings-save`.
 
 ## Team charter: how the Bots of one Project work together
 

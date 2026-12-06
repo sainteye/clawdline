@@ -262,6 +262,27 @@ type LeadBotRequest struct {
 	IdempotencyKey string            `json:"idempotency_key,omitempty"`
 }
 
+// SharedMemoryTools is the Lead's access to the machine-wide Bots settings.
+type SharedMemoryTools interface {
+	SharedMemoryAvailable() bool
+	ManageSharedMemory(context.Context, SharedMemoryRequest) (SharedMemoryView, error)
+}
+
+type SharedMemoryRequest struct {
+	Action          string          `json:"action"`
+	ExpectedVersion *int64          `json:"expected_version,omitempty"`
+	ID              string          `json:"id,omitempty"`
+	Text            string          `json:"text,omitempty"`
+	Scope           *pa.SharedScope `json:"scope,omitempty"`
+	ReplyLanguage   *string         `json:"reply_language,omitempty"`
+}
+
+type SharedMemoryView struct {
+	Version       int64                  `json:"version"`
+	Memory        []pa.SharedMemoryEntry `json:"memory"`
+	ReplyLanguage string                 `json:"reply_language"`
+}
+
 // PersonaDispatchTools also names the Session persona the work Session starts
 // with. The broker admits the id; an empty persona is an ordinary dispatch.
 type PersonaDispatchTools interface {
@@ -391,11 +412,12 @@ type PendingPrompt interface {
 }
 
 type PromptRequest struct {
-	Turn    pa.Turn
-	Text    string
-	Context pa.ContextSnapshot
-	Quote   *PromptQuote
-	Handoff *SessionHandoff
+	Turn          pa.Turn
+	Text          string
+	Context       pa.ContextSnapshot
+	Quote         *PromptQuote
+	Handoff       *SessionHandoff
+	ReplyLanguage string
 	// OpeningMemory tells a fresh session opened without a SessionHandoff
 	// (such as an isolated routine) to deliver Context's current memory once.
 	OpeningMemory bool

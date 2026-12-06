@@ -140,7 +140,7 @@ func runBotCompletedPush(ctx context.Context, b *Broker, e store.Effect) effectR
 	if b.Push == nil {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
-	language := b.notificationLanguage()
+	language := b.botNotificationLanguage()
 	title := productcopy.Format(language, "bot.message.title", map[string]string{"name": p.Name})
 	body := productcopy.Format(language, "bot.message.empty", map[string]string{"name": p.Name})
 	if p.Preview != "" {

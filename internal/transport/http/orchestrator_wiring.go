@@ -211,16 +211,17 @@ func newBroker(s *Server) *orchestrator.Broker {
 		// The person's switch for agent-authored pushes, read at every
 		// notification so turning it off needs no restart. Absent or
 		// unreadable is the setting's default, on.
-		NotifyEnabled: s.agentNotifyEnabled,
-		PushEnabled:   s.notificationEnabled,
-		BotPresence:   &orchestrator.BotPresence{},
-		ProcessStart:  ownrecords.ProcessStart,
-		LeaseLine:     int(CapacityLimit(capacity.LeasesQueue)),
-		OpenWaits:     int(CapacityLimit(capacity.WaitsOpen)),
-		Port:          s.cfg.Port,
-		Dir:           s.cfg.Dir,
-		Language:      brokerLanguage(s),
-		MaxChildren:   brokerMaxChildren(s),
+		NotifyEnabled:    s.agentNotifyEnabled,
+		PushEnabled:      s.notificationEnabled,
+		BotPresence:      &orchestrator.BotPresence{},
+		BotReplyLanguage: s.botReplyLanguage,
+		ProcessStart:     ownrecords.ProcessStart,
+		LeaseLine:        int(CapacityLimit(capacity.LeasesQueue)),
+		OpenWaits:        int(CapacityLimit(capacity.WaitsOpen)),
+		Port:             s.cfg.Port,
+		Dir:              s.cfg.Dir,
+		Language:         brokerLanguage(s),
+		MaxChildren:      brokerMaxChildren(s),
 		// W6 (handover.go): the finished child's linger, and the sweep.
 		ChildLinger: func() time.Duration { return brokerChildLinger(s) },
 		// Read at every launch, so a change restarts nothing (compact.go).

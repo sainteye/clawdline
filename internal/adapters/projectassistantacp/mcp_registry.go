@@ -45,6 +45,9 @@ var mcpToolRegistry = []mcpToolSpec{
 	{Names: []string{"manage_bots"}, Handle: func(s *ownedMCPServer, ctx context.Context, _ string, args json.RawMessage) (any, error) {
 		return s.manageBotsTool(ctx, args)
 	}},
+	{Names: []string{sharedMemoryTool}, Handle: func(s *ownedMCPServer, ctx context.Context, _ string, args json.RawMessage) (any, error) {
+		return s.manageSharedMemoryTool(ctx, args)
+	}},
 	{Names: []string{"list_team", "create_bot", "update_bot"}, Handle: (*ownedMCPServer).teamTool},
 	{Names: []string{"react"}, Handle: func(s *ownedMCPServer, ctx context.Context, _ string, args json.RawMessage) (any, error) {
 		return s.reactTool(ctx, args)
@@ -121,6 +124,9 @@ func (s *ownedMCPServer) listMCPTools(ctx context.Context) []any {
 	}
 	if lead, ok := s.tools.(app.LeadBotTools); ok && lead.LeadBotAvailable(ctx) == nil {
 		list = append(list, mcpLeadBotTool())
+	}
+	if shared, ok := s.tools.(app.SharedMemoryTools); ok && shared.SharedMemoryAvailable() {
+		list = append(list, mcpSharedMemoryTool())
 	}
 	list = append(list, s.hostBoundTools(ctx)...)
 	if vis, ok := s.tools.(app.ToolVisibility); ok {
@@ -328,7 +334,7 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	result := map[string]any{"code": code}
 	var field string
 	switch name {
-	case "create_bot", "update_bot", "dispatch_work", "edit_memory", "list_projects", "manage_bots", "manage_project_charter", "manage_project_memory", "message_bot", "message_work", "work_status", "propose_charter_edit", "propose_charter_workflow", "report_charter_conflict", "read_playbooks", "propose_playbook_edit", "read_charter", "save_progress", "send_file", "publish_artifact":
+	case "create_bot", "update_bot", "dispatch_work", "edit_memory", "list_projects", "manage_bots", sharedMemoryTool, "manage_project_charter", "manage_project_memory", "message_bot", "message_work", "work_status", "propose_charter_edit", "propose_charter_workflow", "report_charter_conflict", "read_playbooks", "propose_playbook_edit", "read_charter", "save_progress", "send_file", "publish_artifact":
 		var failure *pa.Failure
 		if errors.As(err, &failure) {
 			field = failure.Field

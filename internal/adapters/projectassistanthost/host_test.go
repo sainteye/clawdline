@@ -978,7 +978,7 @@ func persistFixtureQueue(t *testing.T, f *hostFixture, b pa.Bot) {
 
 func TestHostReopenedDisableQuiescesMoreThanOneHistoryPage(t *testing.T) {
 	f := newHostFixture(t)
-	f.o.Limits.CleanupTimeout = 3 * time.Second
+	f.o.DeferBackgroundStart = true
 	f.start(t)
 	f.enable(t)
 	for i := 0; i < pa.MaxPageRows+1; i++ {

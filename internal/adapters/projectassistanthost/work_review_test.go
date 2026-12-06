@@ -573,7 +573,7 @@ func TestARefusedWakeTellsThePersonInTheChatOnce(t *testing.T) {
 		}
 		return len(notices) > 0
 	})
-	if len(notices) != 1 || !strings.Contains(notices[0].Text, string(pa.Revoked)) || !strings.Contains(notices[0].Text, "沒能接手") {
+	if len(notices) != 1 || !strings.Contains(notices[0].Text, string(pa.Revoked)) || !strings.Contains(notices[0].Text, "could not take it over") {
 		t.Fatalf("refusal notice: %+v", notices)
 	}
 	n.f.revoked.Store(false)

@@ -1,19 +1,8 @@
 import { useState } from "react"
-import { browserPreference, CATALOG_TAGS, catalogWord, catalogWordLanguage, saveBrowserPreference } from "../catalog.js"
+import { browserPreference, CATALOG_TAGS, LANGUAGE_NAMES, catalogWord, catalogWordLanguage, saveBrowserPreference } from "../catalog.js"
 import "./browser-language.css"
 import { ChoiceMenu } from "./ChoiceMenu.js"
 
-const names: Record<(typeof CATALOG_TAGS)[number], string> = {
-  en: "English",
-  "zh-Hant": "繁體中文",
-  ja: "日本語",
-  "zh-Hans": "简体中文",
-  ko: "한국어",
-  es: "Español",
-  "pt-BR": "Português (Brasil)",
-  fr: "Français",
-  de: "Deutsch",
-}
 const flags: Record<(typeof CATALOG_TAGS)[number], string> = {
   en: "🇺🇸", "zh-Hant": "🇹🇼", ja: "🇯🇵", "zh-Hans": "🇨🇳", ko: "🇰🇷",
   es: "🇪🇸", "pt-BR": "🇧🇷", fr: "🇫🇷", de: "🇩🇪",
@@ -40,7 +29,7 @@ export function BrowserLanguageControl({ id, compact = false }: { id: string; co
       <ChoiceMenu id={id} label={label} value={preference} disabled={state === "saving"} compact={compact} onPick={choose}
         options={[
           { value: "auto", label: catalogWord("ui", "auto"), icon: "🌐", lang: catalogWordLanguage("ui", "auto") },
-          ...CATALOG_TAGS.map((tag) => ({ value: tag, label: names[tag], icon: flags[tag], lang: tag })),
+          ...CATALOG_TAGS.map((tag) => ({ value: tag, label: LANGUAGE_NAMES[tag], icon: flags[tag], lang: tag })),
           ...(unsupported ? [{ value: preference, label: catalogWord("ui", "unsupportedValue").replace("{value}", preference), icon: "🌐", lang: catalogWordLanguage("ui", "unsupportedValue") }] : []),
         ]} />
       {!compact && <p className="ui-language-hint" lang={catalogWordLanguage("ui", "browserOnly")}>{catalogWord("ui", "browserOnly")}</p>}

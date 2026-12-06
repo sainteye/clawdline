@@ -4,6 +4,17 @@ import { T, applyStrings } from "./legacy/js/core/i18n.js"
 
 export const CATALOG_TAGS = ["en", "zh-Hant", "ja", "zh-Hans", "ko", "es", "pt-BR", "fr", "de"] as const
 export type CatalogTag = typeof CATALOG_TAGS[number]
+export const LANGUAGE_NAMES: Record<CatalogTag, string> = {
+  en: "English",
+  "zh-Hant": "繁體中文",
+  ja: "日本語",
+  "zh-Hans": "简体中文",
+  ko: "한국어",
+  es: "Español",
+  "pt-BR": "Português (Brasil)",
+  fr: "Français",
+  de: "Deutsch",
+}
 export const DEFAULT_TAG: CatalogTag = "en"
 export const UI_LANGUAGE_KEY = "ui_language"
 

@@ -105,6 +105,7 @@ type NativeWork struct {
 	listProjects func(context.Context) ([]app.ListedProject, error)
 
 	leadBotAvailable     func(context.Context) error
+	manageSharedMemory   func(context.Context, app.SharedMemoryRequest) (app.SharedMemoryView, error)
 	leadCharterAvailable func(context.Context) error
 	manageProjectCharter func(context.Context, app.LeadCharterRequest) (app.LeadCharterResult, error)
 	manageProjectMemory  func(context.Context, app.LeadProjectMemoryRequest) (app.LeadProjectMemoryResult, error)
