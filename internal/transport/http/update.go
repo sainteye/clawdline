@@ -15,8 +15,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/release"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
-	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -58,7 +58,7 @@ func (s *Server) serveUpdateRoute(w http.ResponseWriter, r *http.Request, fresh 
 // that may name a release withdrawn since the daemon's background check.
 // A failed fresh read cannot justify showing the previously cached release.
 func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatus {
-	ctx, cancel := context.WithTimeout(request, updatecheck.FetchTimeoutSecondsLimit*time.Second)
+	ctx, cancel := context.WithTimeout(request, time.Duration(CapacityLimit(capacity.UpdateFetchTimeoutSeconds))*time.Second)
 	defer cancel()
 	s.updateChecker()
 	rel, probeErr := s.resolveReleaseUpdater()
@@ -270,11 +270,23 @@ func (s *Server) releaseUpdater() *updater.Daemon {
 	return d
 }
 
+type noopUpdateChecker struct{}
+
+func (noopUpdateChecker) Refresh(context.Context) {}
+func (noopUpdateChecker) Run(context.Context)     {}
+func (noopUpdateChecker) Status() contract.UpdateStatus {
+	return contract.UpdateStatus{State: contract.UpdateStateUnknown}
+}
+
 // updateChecker ensures the fallback hosted BUILD.json checker exists.
-func (s *Server) updateChecker() *updatecheck.Checker {
+func (s *Server) updateChecker() UpdateCheckerPort {
 	s.updateOnce.Do(func() {
 		if s.update == nil {
-			s.update = updatecheck.New(WebRoot())
+			if s.updateCheckerFactory != nil {
+				s.update = s.updateCheckerFactory(WebRoot())
+			} else {
+				s.update = noopUpdateChecker{}
+			}
 		}
 	})
 	return s.update

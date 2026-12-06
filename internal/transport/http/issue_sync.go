@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/issuesync"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // issueSyncRequest is the person's choice on the create and assign forms.
@@ -27,17 +28,7 @@ type issueSyncRequest struct {
 
 // issueSyncWire is what a card shows. State is waiting (no issue yet),
 // open, closed, or failed (the last call failed; it is tried again).
-type issueSyncWire struct {
-	Provider    string `json:"provider"`
-	Repo        string `json:"repo,omitempty"`
-	JiraSite    string `json:"jira_site,omitempty"`
-	JiraProject string `json:"jira_project,omitempty"`
-	State       string `json:"state"`
-	ExternalKey string `json:"external_key,omitempty"`
-	URL         string `json:"url,omitempty"`
-	Error       string `json:"error,omitempty"`
-	RetryAt     *int64 `json:"retry_at,omitempty"`
-}
+type issueSyncWire = workv2.IssueSyncWire
 
 func issueSyncWireOf(l *store.IssueLink) *issueSyncWire {
 	if l == nil {

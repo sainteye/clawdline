@@ -2,11 +2,8 @@ package http
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -24,6 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 var workV2ByServer sync.Map // *Server -> *app.WorkSystemV2
@@ -45,204 +43,24 @@ func (s *Server) workV2() *app.WorkSystemV2 {
 	return got.(*app.WorkSystemV2)
 }
 
-type workV2ProjectWire struct {
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	Path      string `json:"path"`
-	Icon      any    `json:"icon"`
-	Available bool   `json:"available"`
-}
+type (
+	workV2ProjectWire      = workv2.ProjectWire
+	workV2ItemWire         = workv2.ItemWire
+	workV2CreatedViaWire   = workv2.CreatedViaWire
+	workV2ImageWire        = workv2.ImageWire
+	workV2AssignmentWire   = workv2.AssignmentWire
+	workV2DocumentWire     = workv2.DocumentWire
+	workV2StepWire         = workv2.StepWire
+	workV2EventWire        = workv2.EventWire
+	workV2LandingRequest   = workv2.LandingRequest
+	workV2CandidateRequest = workv2.CandidateRequest
+)
 
-type workV2ItemWire struct {
-	ID                 string            `json:"id"`
-	Project            workV2ProjectWire `json:"project"`
-	Kind               string            `json:"kind"`
-	Title              string            `json:"title"`
-	Description        string            `json:"description"`
-	AcceptanceCriteria string            `json:"acceptance_criteria"`
-	AcceptanceVersion  int64             `json:"acceptance_version"`
-	AcceptanceDigest   string            `json:"acceptance_digest"`
-	Phase              string            `json:"phase"`
-	Condition          *string           `json:"condition"`
-	StaleDays          int64             `json:"stale_days,omitempty"`
-	UserAction         string            `json:"user_action"`
-	// DecisionID is the open decision a waiting_user points at; absent when
-	// the item waits on nothing, or on a user_action the daemon wrote.
-	DecisionID       string `json:"decision_id,omitempty"`
-	Area             string `json:"area"`
-	DeploymentPolicy string `json:"deployment_policy"`
-	// ReviewRequired is the person's "Needs independent review" switch; it
-	// is false on every item but a Feature the person checked.
-	ReviewRequired bool                  `json:"review_required"`
-	OwnerSession   *string               `json:"owner_session"`
-	CreatedBy      string                `json:"created_by"`
-	CreatedVia     *workV2CreatedViaWire `json:"created_via,omitempty"`
-	// ParentID is the Epic this item was broken out of by the Epic's owner
-	// Session; absent for every other item.
-	ParentID string `json:"parent_id,omitempty"`
-	// IssueSync is the item's GitHub or Jira issue (issue_sync.go); absent
-	// when the person did not choose to sync it.
-	IssueSync *issueSyncWire `json:"issue_sync,omitempty"`
-	// ClaimedVia is the person's message the owning Session claimed the item
-	// on, or a Session assigned it to the owning new Session on (Assigned);
-	// absent when the person assigned it, or nobody holds it.
-	ClaimedVia         *workV2CreatedViaWire `json:"claimed_via,omitempty"`
-	CreatedAt          int64                 `json:"created_at"`
-	UpdatedAt          int64                 `json:"updated_at"`
-	ClosedAt           *int64                `json:"closed_at"`
-	PhaseEnteredAt     *int64                `json:"phase_entered_at"`
-	DeploymentEvidence string                `json:"deployment_evidence,omitempty"`
-	NoDeploymentReason string                `json:"no_deployment_reason,omitempty"`
-	// NoLandingReason is why the latest entry into deploying rested on no
-	// landing; absent when it rested on one.
-	NoLandingReason string `json:"no_landing_reason,omitempty"`
-	// Landings is every landing recorded for the item, the rows
-	// GET /v1/orchestrator/landings?work_id= answers; on the one-item read.
-	Landings          []contract.RecordedLanding `json:"landings,omitempty"`
-	Cycle             int64                      `json:"cycle"`
-	GateSnapshotCycle int64                      `json:"gate_snapshot_cycle"`
-	GateSnapshotAt    *int64                     `json:"gate_snapshot_at"`
-	PlanningGate      bool                       `json:"planning_gate"`
-	VerifyGate        bool                       `json:"verify_gate"`
-	Verification      any                        `json:"verification,omitempty"`
-	Version           int64                      `json:"version"`
-	Assignments       []workV2AssignmentWire     `json:"assignments,omitempty"`
-	Documents         []workV2DocumentWire       `json:"documents,omitempty"`
-	Images            []workV2ImageWire          `json:"images"`
-	Steps             []workV2StepWire           `json:"steps,omitempty"`
-	StepCounts        *workV2StepCountsWire      `json:"step_counts,omitempty"`
-	Events            []workV2EventWire          `json:"events,omitempty"`
-}
+func optionalPositiveUnix(seconds int64) *int64 { return workv2.OptionalPositiveUnix(seconds) }
 
-func optionalPositiveUnix(seconds int64) *int64 {
-	if seconds <= 0 {
-		return nil
-	}
-	return &seconds
-}
+func claimedViaWire(via *work.CreatedViaV2) *workV2CreatedViaWire { return workv2.ClaimedViaWire(via) }
 
-// workV2CreatedViaWire is the person's message a Session created an item on:
-// its run, when it was said, and the start of what was said. Absent for an
-// item a person created as themselves.
-type workV2CreatedViaWire struct {
-	Run       string `json:"run"`
-	SessionID string `json:"session_id"`
-	At        int64  `json:"at"`
-	Excerpt   string `json:"excerpt,omitempty"`
-	// EpicID names the Epic whose owner Session created the item; such an
-	// item carries no run, because the person's assignment of the Epic is its
-	// authority.
-	EpicID string `json:"epic_id,omitempty"`
-	// Assigned says the Session named by SessionID did not take the item
-	// itself but, on this message, handed it to a new Session opened as
-	// Persona (none when empty). Absent on a claim.
-	Assigned bool   `json:"assigned,omitempty"`
-	Persona  string `json:"persona,omitempty"`
-	// DecisionID and BotID name the Bot question card whose answer the item
-	// was created on; Run then repeats the card's id.
-	DecisionID string `json:"decision_id,omitempty"`
-	BotID      string `json:"bot_id,omitempty"`
-}
-
-// claimedViaWire is the wire of the person's message an assignment was made
-// on, as a claim or as a Session's assignment to a new Session.
-func claimedViaWire(via *work.CreatedViaV2) *workV2CreatedViaWire {
-	return &workV2CreatedViaWire{Run: via.Run, SessionID: via.Session, At: via.At, Excerpt: via.Excerpt,
-		Assigned: via.Assigned, Persona: via.Persona}
-}
-
-type workV2ImageWire struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	MediaType string `json:"media_type"`
-	ByteCount int64  `json:"byte_count"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-	Position  int64  `json:"position"`
-	CreatedBy string `json:"created_by"`
-	CreatedAt int64  `json:"created_at"`
-}
-
-type workV2AssignmentWire struct {
-	ID             string `json:"id"`
-	Mode           string `json:"mode"`
-	SessionID      string `json:"session_id,omitempty"`
-	TerminalID     string `json:"terminal_id,omitempty"`
-	Assistant      string `json:"assistant,omitempty"`
-	Model          string `json:"model,omitempty"`
-	State          string `json:"state"`
-	RootAssignment string `json:"root_assignment_id,omitempty"`
-	Failure        string `json:"failure,omitempty"`
-	CreatedAt      int64  `json:"created_at"`
-	UpdatedAt      int64  `json:"updated_at"`
-	// ClaimedVia is the person's message a Session claimed the item on;
-	// absent for an assignment a person made.
-	ClaimedVia *workV2CreatedViaWire `json:"claimed_via,omitempty"`
-	// Persona is the built-in persona the new Session was opened as; absent
-	// for none and for an existing Session.
-	Persona string `json:"persona,omitempty"`
-}
-
-type workV2DocumentWire struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	Title     string `json:"title"`
-	Body      string `json:"body"`
-	Reference string `json:"reference"`
-	Position  int64  `json:"position"`
-	Version   int64  `json:"version"`
-	CreatedAt int64  `json:"created_at"`
-}
-
-type workV2StepWire struct {
-	Status       string `json:"status"`
-	CancelledAt  *int64 `json:"cancelled_at"`
-	CancelledBy  string `json:"cancelled_by"`
-	CancelReason string `json:"cancel_reason"`
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	CreatedBy    string `json:"created_by"`
-	CompletedBy  string `json:"completed_by"`
-	Done         bool   `json:"done"`
-	Position     int64  `json:"position"`
-	Version      int64  `json:"version"`
-	CompletedAt  *int64 `json:"completed_at"`
-}
-
-type workV2EventWire struct {
-	Seq             int64           `json:"seq"`
-	Kind            string          `json:"kind"`
-	Actor           string          `json:"actor"`
-	PreviousVersion int64           `json:"previous_version"`
-	NextVersion     int64           `json:"next_version"`
-	Payload         json.RawMessage `json:"payload"`
-	At              int64           `json:"at"`
-}
-
-type workV2LandingRequest struct {
-	Commit string `json:"commit"`
-	Target string `json:"target"`
-	Remote string `json:"remote"`
-	// Project names another catalog Project whose repository holds the
-	// commit, when the work landed outside the item's own Project.
-	Project string `json:"project"`
-}
-
-type workV2CandidateRequest struct {
-	Worktree string `json:"worktree"`
-	Branch   string `json:"branch"`
-	Commit   string `json:"commit"`
-}
-
-func deterministicWorkGateID(seed string) string {
-	sum := sha256.Sum256([]byte(seed))
-	// UUID v5/variant bits keep the id inside the broker's existing closed
-	// task-id grammar while the digest keeps replay deterministic.
-	sum[6] = (sum[6] & 0x0f) | 0x50
-	sum[8] = (sum[8] & 0x3f) | 0x80
-	h := hex.EncodeToString(sum[:16])
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
-}
+func deterministicWorkGateID(seed string) string { return workv2.DeterministicGateID(seed) }
 
 func verifyWorkV2Candidate(ctx context.Context, g *gitadapter.Git, item app.WorkV2View, sessionID string,
 	req *workV2CandidateRequest, now time.Time) (*contract.WorkGateCandidateReceipt, error) {
@@ -451,44 +269,42 @@ func (s *Server) workV2ItemWithSessions(catalog workV2ProjectCatalog, inv sessio
 	return out
 }
 
+func (s *Server) workV2Handler() *workv2.Handler {
+	return workv2.New(workv2.Routes{
+		RoutePath:          routePath,
+		WriteRefusal:       writeRefusal,
+		WriteRawRefusal:    writeRawRefusal,
+		WriteNoSuchRoute:   writeNoSuchRoute,
+		MarkRefusalCode:    markRefusalCode,
+		FixedRefusalKey:    fixedRefusalKey,
+		List:               s.workV2List,
+		Create:             s.workV2Create,
+		ReferenceImage:     s.workV2ReferenceImage,
+		Item:               s.workV2Item,
+		Edit:               s.workV2Edit,
+		GateExport:         s.workV2GateExport,
+		GatePurge:          s.workV2GatePurge,
+		GateDecision:       s.workV2GateDecision,
+		AddImage:           s.workV2AddImage,
+		DeleteImage:        s.workV2DeleteImage,
+		Seen:               s.workV2Seen,
+		PersonaSuggestion:  s.workV2PersonaSuggestion,
+		PersonAction:       s.workV2PersonAction,
+		SessionTodos:       s.workV2SessionTodos,
+		HumanInterventions: s.workV2HumanInterventions,
+		Agent:              s.workV2Agent,
+		Proposals:          s.workV2Proposals,
+		ResolveProposal:    s.workV2ResolveProposal,
+		Reset:              s.workV2Reset,
+	})
+}
+
 func (s *Server) writeWorkV2Error(w http.ResponseWriter, err error) {
-	var we *app.WorkError
-	if errors.As(err, &we) {
-		if len(we.Fields) > 0 {
-			markRefusalCode(w, we.Code)
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(we.Status)
-			_ = json.NewEncoder(w).Encode(struct {
-				contract.Refusal
-				Fields []string `json:"fields"`
-			}{contract.Refusal{Error: we.Code, Detail: we.Message}, we.Fields})
-			return
-		}
-		if we.RawMessage {
-			writeRawRefusal(w, we.Status, we.Code, we.Message)
-		} else {
-			writeRefusal(w, we.Status, we.Code, we.Message)
-		}
-		return
-	}
-	writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The work system could not complete that operation.")
+	s.workV2Handler().WriteError(w, err)
 }
 
 func assignmentErrorWire(err error) map[string]string {
-	code, message := "assignment_failed", err.Error()
-	key := ""
-	var workErr *app.WorkError
-	if errors.As(err, &workErr) {
-		code, message = workErr.Code, workErr.Message
-		if !workErr.RawMessage {
-			key = fixedRefusalKey(message)
-		}
-	}
-	result := map[string]string{"code": code, "message": message}
-	if key != "" {
-		result["detail_key"] = key
-	}
-	return result
+	return workv2.New(workv2.Routes{FixedRefusalKey: fixedRefusalKey}).AssignmentErrorWire(err)
 }
 
 func requirePersonWorkV2(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -506,60 +322,7 @@ func requirePersonWorkV2(w http.ResponseWriter, r *http.Request) (string, bool) 
 // workV2Route is mounted below /v1/work/v2/ while v1 remains compiled for the
 // explicit reset. The Console reads only this surface after cutover.
 func (s *Server) workV2Route(w http.ResponseWriter, r *http.Request) {
-	rest := strings.Trim(strings.TrimPrefix(routePath(r), "/v1/work/v2/"), "/")
-	parts := strings.Split(rest, "/")
-	switch {
-	case rest == "items":
-		if r.Method == http.MethodGet {
-			s.workV2List(w, r)
-		} else if r.Method == http.MethodPost {
-			s.workV2Create(w, r)
-		} else {
-			writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Items are read with GET and created with POST.")
-		}
-	case len(parts) == 2 && parts[0] == "images" && workID(parts[1]):
-		s.workV2ReferenceImage(w, r, parts[1])
-	case len(parts) == 2 && parts[0] == "items" && workID(parts[1]):
-		if r.Method == http.MethodGet {
-			s.workV2Item(w, r, parts[1])
-		} else if r.Method == http.MethodPatch {
-			s.workV2Edit(w, r, parts[1], true)
-		} else {
-			writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "An item is read with GET and edited with PATCH.")
-		}
-	case len(parts) == 3 && parts[0] == "items" && workID(parts[1]):
-		if parts[2] == "gate-export" {
-			s.workV2GateExport(w, r, parts[1])
-		} else if parts[2] == "gate-purge" {
-			s.workV2GatePurge(w, r, parts[1])
-		} else if parts[2] == "gate-decision" {
-			s.workV2GateDecision(w, r, parts[1], true)
-		} else if parts[2] == "images" {
-			s.workV2AddImage(w, r, parts[1])
-		} else if parts[2] == "seen" {
-			s.workV2Seen(w, r, parts[1])
-		} else if parts[2] == "persona-suggestion" {
-			s.workV2PersonaSuggestion(w, r, parts[1])
-		} else {
-			s.workV2PersonAction(w, r, parts[1], parts[2])
-		}
-	case len(parts) == 4 && parts[0] == "items" && workID(parts[1]) && parts[2] == "images" && workID(parts[3]):
-		s.workV2DeleteImage(w, r, parts[1], parts[3])
-	case len(parts) >= 2 && parts[0] == "session-todos":
-		s.workV2SessionTodos(w, r, parts[1:])
-	case len(parts) >= 2 && parts[0] == "human-interventions":
-		s.workV2HumanInterventions(w, r, parts[1:])
-	case len(parts) >= 2 && parts[0] == "agent":
-		s.workV2Agent(w, r, parts[1:])
-	case rest == "proposals":
-		s.workV2Proposals(w, r)
-	case len(parts) == 3 && parts[0] == "proposals":
-		s.workV2ResolveProposal(w, r, parts[1], parts[2])
-	case rest == "reset":
-		s.workV2Reset(w, r)
-	default:
-		writeNoSuchRoute(w, r)
-	}
+	s.workV2Handler().ServeHTTP(w, r)
 }
 
 // workV2Seen is the person's receipt for opening an item's detail: what a
@@ -705,12 +468,7 @@ func (s *Server) workV2GateDecision(w http.ResponseWriter, r *http.Request, id s
 // whose file is not, or is not the bytes the row recorded. It is 410: the
 // picture was stored and cannot be served again, and asking again will not
 // bring it back — not a 500, and never an empty picture.
-func proposalV2Of(p work.ProposalV2) map[string]any {
-	return map[string]any{"id": p.ID, "project_id": p.ProjectID, "project_path": p.ProjectPath, "kind": p.Kind,
-		"title": p.Title, "description": p.Description, "reason": p.Reason, "suggested_acceptance": p.SuggestedAcceptance,
-		"session_id": p.SessionID, "source_work_id": p.SourceWorkID, "source_todo_id": p.SourceTodoID, "state": p.State,
-		"accepted_work_id": p.AcceptedWorkID, "created_at": p.CreatedAt.Unix(), "resolved_at": optionalUnix(p.ResolvedAt), "version": p.Version}
-}
+func proposalV2Of(p work.ProposalV2) map[string]any { return workv2.ProposalWire(p) }
 
 func (s *Server) workV2Proposals(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -870,43 +628,17 @@ const (
 	workV2ImageByteLimit = 5 << 20
 )
 
+var workV2BodyCodec = workv2.New(workv2.Routes{
+	WriteRefusal:    writeRefusal,
+	WriteRawRefusal: writeRawRefusal,
+})
+
 func readWorkV2Body(w http.ResponseWriter, r *http.Request, into any) ([]byte, bool) {
-	return readWorkV2BodyAtMost(w, r, into, workV2BodyLimit, "A work-system request is at most 96 KiB.")
+	return workV2BodyCodec.ReadBodyAtMost(w, r, into, workV2BodyLimit, "A work-system request is at most 96 KiB.")
 }
 
 func readWorkV2BodyAtMost(w http.ResponseWriter, r *http.Request, into any, limit int64, message string) ([]byte, bool) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		writeRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", message)
-		return nil, false
-	}
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(into); err != nil {
-		message := "The body is not a valid work-system request."
-		// encoding/json spells a field DisallowUnknownFields refused as
-		// `json: unknown field "x"`; naming it tells the caller what to drop
-		// instead of leaving it to guess at the whole body.
-		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-			message = "The body is not a valid work-system request: this route does not take the field " + field + "."
-			writeRawRefusal(w, http.StatusBadRequest, "invalid_request", message)
-			return nil, false
-		}
-		writeRefusal(w, http.StatusBadRequest, "invalid_request", message)
-		return nil, false
-	}
-	// Every version the store issues is positive. A negative one is refused
-	// here, so no body can name app.AnyVersion and skip the comparison an
-	// omitted version on an Agent route deliberately skips.
-	var version struct {
-		ExpectedVersion *int64 `json:"expected_version"`
-	}
-	if json.Unmarshal(raw, &version) == nil && version.ExpectedVersion != nil && *version.ExpectedVersion < 0 {
-		writeRefusal(w, http.StatusBadRequest, "invalid_request",
-			"The body is not a valid work-system request: expected_version is a positive version, or omitted on an Agent route.")
-		return nil, false
-	}
-	return raw, true
+	return workV2BodyCodec.ReadBodyAtMost(w, r, into, limit, message)
 }
 
 func writeReceiptReplay(w http.ResponseWriter, a *store.ReceiptAnswer) {
@@ -930,10 +662,7 @@ func (s *Server) beginWorkV2Write(w http.ResponseWriter, r *http.Request, actor 
 	return k, proceed
 }
 
-func workV2Answer(v workV2ItemWire) []byte {
-	b, _ := json.Marshal(map[string]any{"ok": true, "item": v})
-	return b
-}
+func workV2Answer(v workV2ItemWire) []byte { return workv2.EncodeAnswer(v) }
 
 func workV2CompletionEffect(v app.WorkV2View, session, language string) store.Effect {
 	terminal := ""

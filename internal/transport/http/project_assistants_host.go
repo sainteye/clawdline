@@ -60,6 +60,7 @@ type projectAssistantServer struct {
 	routineWebhook       RoutineWebhookPort
 	extensionsPort       BotExtensionsPort
 	loginProfilesFactory BotLoginProfilesFactory
+	networkPort          BotNetworkPort
 }
 
 func projectAssistantID() string {

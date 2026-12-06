@@ -340,7 +340,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 		if n == nil {
 			t.Fatal("normal host omitted source composition")
 		}
-		_, authority, e := n.active(ctx)
+		_, _, e := n.active(ctx)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -350,7 +350,7 @@ func testBotCloudNormalSourceSpine(t *testing.T, reverse bool) {
 		if f.identity.MachineID == p.TargetMachineID {
 			fp = p.SourceFingerprint
 		}
-		if e = authority.Pairs.PinPair(ctx, pp, f.identity.MachineID, fp); e != nil {
+		if e = n.pairs.PinPair(ctx, pp, f.identity.MachineID, fp); e != nil {
 			t.Fatal(e)
 		}
 		socket, e := cloud.New(cloud.Options{RelayURL: "ws" + strings.TrimPrefix(backend.URL, "http"), Identity: f.identity, Signer: c.keys[f.identity.MachineID], Token: &cloud.TokenSource{Client: cloud.NewAccountClient(backend.URL), Credential: f.identity.MachineCredential}, Replay: domaincloud.NewReplayWindow(0)})

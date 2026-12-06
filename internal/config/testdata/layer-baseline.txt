@@ -41,7 +41,6 @@ internal/transport/http internal/adapters/antigravityproject
 internal/transport/http internal/adapters/antigravitysession
 internal/transport/http internal/adapters/artifacts
 internal/transport/http internal/adapters/board
-internal/transport/http internal/adapters/botnetwork
 internal/transport/http internal/adapters/browserlaunch
 internal/transport/http internal/adapters/cloud
 internal/transport/http internal/adapters/cloudkeys
@@ -80,6 +79,5 @@ internal/transport/http internal/adapters/taskdir
 internal/transport/http internal/adapters/terminal
 internal/transport/http internal/adapters/terminal/owned
 internal/transport/http internal/adapters/transcript
-internal/transport/http internal/adapters/updatecheck
 internal/transport/http internal/adapters/whisper
 internal/transport/http internal/adapters/workflowlaunch

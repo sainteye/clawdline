@@ -23,15 +23,26 @@ func f(w any) {
 	if err := os.WriteFile(filepath.Join(root, "internal/transport/http/handler.go"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	subDir := filepath.Join(root, "internal/transport/http/workv2")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subSource := `package workv2
+func (h *Handler) f(w any) {
+ h.writeRefusal(w, 405, "method_not_allowed", "not allowed")
+}`
+	if err := os.WriteFile(filepath.Join(subDir, "router.go"), []byte(subSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	codes, err := refusalReference(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(codes) != 2 || len(codes["stale_version"]) != 1 || len(codes["lane_full"]) != 1 {
+	if len(codes) != 3 || len(codes["stale_version"]) != 1 || len(codes["lane_full"]) != 1 || len(codes["method_not_allowed"]) != 1 {
 		t.Fatalf("codes = %v", codes)
 	}
 	body := string(renderRefusalReference(codes, false))
-	for _, want := range []string{"stale_version", "lane_full", "guide refused <code>"} {
+	for _, want := range []string{"stale_version", "lane_full", "method_not_allowed", "internal/transport/http/workv2/router.go", "guide refused <code>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("reference missing %q", want)
 		}

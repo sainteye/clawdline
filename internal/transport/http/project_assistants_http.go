@@ -1,24 +1,16 @@
 package http
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"io"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/adapters/artifacts"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/botreadtrace"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // The host mounts this handler behind its existing gate and supplies current
@@ -53,146 +45,72 @@ func newProjectAssistantHTTP(options projectAssistantHTTPOptions) http.Handler {
 }
 
 func paHTTPFailure(code pa.ErrorCode, field string) error {
-	return &pa.Failure{Code: code, Field: field}
+	return pahttp.Failure(code, field)
+}
+
+func (h *projectAssistantHTTP) envelope() *pahttp.Envelope {
+	return pahttp.NewEnvelope(pahttp.EnvelopeOptions{
+		MachineID:         h.options.MachineID,
+		Status:            h.options.Status,
+		RoutePath:         routePath,
+		MarkRefusal:       markRefusal,
+		BeforeViewPublish: h.options.BeforeViewPublish,
+		WireSourceStatus:  paWireSourceStatus,
+		RosterEvents:      h.rosterEvents,
+		Handle: func(w http.ResponseWriter, r *http.Request) (any, error) {
+			payload, err := h.handle(w, r)
+			if err != nil {
+				return nil, err
+			}
+			switch v := payload.(type) {
+			case paEncodedMemorySettings:
+				return pahttp.EncodedResponse{Body: v.body, Check: v.check}, nil
+			case paEncodedHandoff:
+				key := ""
+				if v.write {
+					key = "handoff_publication"
+				}
+				return pahttp.EncodedResponse{Body: v.body, Check: v.check, OutcomeUnknownKey: key}, nil
+			case paEncodedReadView:
+				return pahttp.EncodedResponse{
+					Body:       v.body,
+					Check:      v.result.Revalidate,
+					TraceStage: "publication_authority",
+					MapCheckFailure: func(err error) error {
+						return paReadViewFailure(err, "view_publication")
+					},
+				}, nil
+			case paEncodedOutput:
+				key := ""
+				if v.outcomeUnknown {
+					key = "reaction_publication"
+				}
+				return pahttp.EncodedResponse{Body: v.body, Check: v.check, OutcomeUnknownKey: key}, nil
+			case paAttachmentBytes:
+				return pahttp.AttachmentBytes{MediaType: v.mediaType, Data: v.data}, nil
+			case paBinaryOutput:
+				return pahttp.BinaryOutput{
+					MediaType: v.mediaType,
+					Data:      v.data,
+					Headers:   v.headers,
+					Immutable: v.immutable,
+					Check:     v.check,
+				}, nil
+			default:
+				return payload, nil
+			}
+		},
+	})
 }
 
 // This final check is a publication fence, not a cross-process transaction or
 // evidence that an outer Cloud frame has been authenticated.
 func (h *projectAssistantHTTP) status(ctx context.Context, content bool) (pa.SourceStatus, error) {
-	if h.options.MachineID == "" || h.options.Status == nil {
-		return pa.SourceStatus{}, paHTTPFailure(pa.Disabled, "host")
-	}
-	source, err := h.options.Status(ctx)
-	if err != nil {
-		return pa.SourceStatus{}, err
-	}
-	if source.MachineID != h.options.MachineID {
-		return pa.SourceStatus{}, paHTTPFailure(pa.ScopeDenied, "source_machine")
-	}
-	if content {
-		if err = pa.CheckSource(source, false); err != nil {
-			return pa.SourceStatus{}, err
-		}
-		if source.Access == pa.Hidden {
-			return pa.SourceStatus{}, paHTTPFailure(pa.Disabled, "source_feature")
-		}
-	}
-	return source, nil
+	return h.envelope().CheckStatus(ctx, content)
 }
 
 func (h *projectAssistantHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if routePath(r) == "/v1/project-assistants/roster-events" {
-		h.rosterEvents(w, r)
-		return
-	}
-	payload, err := h.handle(w, r)
-	if err != nil {
-		paWriteHTTPFailure(w, err)
-		return
-	}
-	if result, ok := payload.(paEncodedMemorySettings); ok {
-		if h.options.BeforeViewPublish != nil {
-			h.options.BeforeViewPublish()
-		}
-		if _, err = h.status(r.Context(), true); err == nil {
-			err = result.check(r.Context())
-		}
-		if err != nil {
-			paWriteHTTPFailure(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(result.body)
-		return
-	}
-	if result, ok := payload.(paEncodedHandoff); ok {
-		if h.options.BeforeViewPublish != nil {
-			h.options.BeforeViewPublish()
-		}
-		if _, err = h.status(r.Context(), true); err == nil {
-			err = result.check(r.Context())
-		}
-		if err != nil {
-			if result.write {
-				err = paHTTPFailure(pa.OutcomeUnknown, "handoff_publication")
-			}
-			paWriteHTTPFailure(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(result.body)
-		return
-	}
-	if view, ok := payload.(paEncodedReadView); ok {
-		check := botreadtrace.Measure(r.Context(), "publication_authority")
-		if h.options.BeforeViewPublish != nil {
-			h.options.BeforeViewPublish()
-		}
-		if _, err = h.status(r.Context(), true); err == nil {
-			err = view.result.Revalidate(r.Context())
-		}
-		check()
-		if err != nil {
-			paWriteHTTPFailure(w, paReadViewFailure(err, "view_publication"))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(view.body)
-		return
-	}
-	if output, ok := payload.(paEncodedOutput); ok {
-		if h.options.BeforeViewPublish != nil {
-			h.options.BeforeViewPublish()
-		}
-		if _, err = h.status(r.Context(), true); err == nil {
-			err = output.check(r.Context())
-		}
-		if err != nil {
-			if output.outcomeUnknown {
-				err = paHTTPFailure(pa.OutcomeUnknown, "reaction_publication")
-			}
-			paWriteHTTPFailure(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(output.body)
-		return
-	}
-	if picture, ok := payload.(paAttachmentBytes); ok {
-		h.writeAttachmentBytes(w, r, picture)
-		return
-	}
-	if binary, ok := payload.(paBinaryOutput); ok {
-		h.writeBinaryOutput(w, r, binary)
-		return
-	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		paWriteHTTPFailure(w, err)
-		return
-	}
-	if routePath(r) == "/v1/project-assistants/status" {
-		// Refresh the status payload itself rather than publishing metadata from
-		// the earlier callback if access changed while it was being encoded.
-		source, e := h.status(r.Context(), false)
-		if e == nil {
-			var wire contract.ProjectAssistantSourceStatus
-			wire, e = paWireSourceStatus(source)
-			if e == nil {
-				encoded, e = json.Marshal(contract.ProjectAssistantSourcesResponse{ContractVersion: pa.ContractVersion, Sources: []contract.ProjectAssistantSourceStatus{wire}})
-			}
-		}
-		if e != nil {
-			paWriteHTTPFailure(w, e)
-			return
-		}
-	} else if _, err = h.status(r.Context(), true); err != nil {
-		paWriteHTTPFailure(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(append(encoded, '\n'))
+	h.envelope().ServeHTTP(w, r)
 }
 
 type paHTTPRoute struct{ bot, action, offer string }
@@ -213,157 +131,35 @@ type paBinaryOutput struct {
 	check     func(context.Context) error
 }
 
-func (h *projectAssistantHTTP) writeAttachmentBytes(w http.ResponseWriter, r *http.Request, picture paAttachmentBytes) {
-	if _, err := h.status(r.Context(), true); err != nil {
-		paWriteHTTPFailure(w, err)
-		return
-	}
-	// A digest names exactly these bytes, so a reader may keep them.
-	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
-	w.Header().Set("Content-Type", picture.mediaType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(picture.data)
-}
-
-func (h *projectAssistantHTTP) writeBinaryOutput(w http.ResponseWriter, r *http.Request, binary paBinaryOutput) {
-	if h.options.BeforeViewPublish != nil {
-		h.options.BeforeViewPublish()
-	}
-	var err error
-	if _, err = h.status(r.Context(), true); err == nil && binary.check != nil {
-		err = binary.check(r.Context())
-	}
-	if err != nil {
-		paWriteHTTPFailure(w, err)
-		return
-	}
-	if binary.immutable {
-		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
-	}
-	for k, v := range binary.headers {
-		w.Header().Set(k, v)
-	}
-	w.Header().Set("Content-Type", binary.mediaType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(binary.data)
-}
-
-func paHTTPSafeBotID(id string) bool {
-	// IDs occupy exactly one URL path segment. The display name is separate.
-	// Reserve the fixed status endpoint and reject path normalization syntax.
-	if id == "" || id == "status" || id == "roster-events" || id == "." || id == ".." || !utf8.ValidString(id) || strings.ContainsAny(id, `/\`) {
-		return false
-	}
-	return !strings.ContainsFunc(id, unicode.IsControl)
-}
+func paHTTPSafeBotID(id string) bool { return pahttp.SafeBotID(id) }
 
 func paRoute(r *http.Request) (paHTTPRoute, error) {
-	if route, ok := paServerOrCommandRoute(r); ok {
-		return route, nil
+	route, err := pahttp.ParseRoute(
+		r,
+		routePath,
+		decodeSegment,
+		paLibraryAction,
+		func(r *http.Request) (pahttp.Route, bool) {
+			rt, ok := paServerOrCommandRoute(r)
+			return pahttp.Route{Bot: rt.bot, Action: rt.action, Offer: rt.offer}, ok
+		},
+		func(r *http.Request) (pahttp.Route, bool) {
+			rt, ok := paRoutineRoute(r)
+			return pahttp.Route{Bot: rt.bot, Action: rt.action, Offer: rt.offer}, ok
+		},
+	)
+	if err != nil {
+		return paHTTPRoute{}, err
 	}
-	if route, ok := paRoutineRoute(r); ok {
-		return route, nil
-	}
-	const base = "/v1/project-assistants"
-	p := routePath(r)
-	if p == base {
-		switch r.Method {
-		case http.MethodGet:
-			return paHTTPRoute{action: "list"}, nil
-		case http.MethodPost:
-			return paHTTPRoute{action: "create"}, nil
-		}
-	}
-	if rest, ok := strings.CutPrefix(p, base+"/"); ok {
-		parts := strings.Split(rest, "/")
-		bot := decodeSegment(parts[0])
-		if bot != "" {
-			if parts[0] == "status" && len(parts) == 1 && r.Method == http.MethodGet {
-				return paHTTPRoute{action: "status"}, nil
-			}
-			if !paHTTPSafeBotID(bot) {
-				return paHTTPRoute{}, paHTTPFailure(pa.Invalid, "bot_id")
-			}
-			if len(parts) == 1 {
-				if r.Method == http.MethodGet {
-					return paHTTPRoute{bot: bot, action: "get"}, nil
-				}
-				if r.Method == http.MethodPatch {
-					return paHTTPRoute{bot: bot, action: "edit"}, nil
-				}
-			}
-			if r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "artifacts" && parts[3] == "rename" {
-				artifactID := decodeSegment(parts[2])
-				if paHTTPSafeBotID(artifactID) {
-					return paHTTPRoute{bot: bot, action: "rename-artifact", offer: artifactID}, nil
-				}
-			}
-			if len(parts) == 2 {
-				if r.Method == http.MethodGet {
-					switch parts[1] {
-					case "messages":
-						return paHTTPRoute{bot: bot, action: "history"}, nil
-					case "events", "export", "send-receipt", "view", "view-follow", "rules", "output", "output-raw", "output-thumb", "artifact-view", "artifact-asset", "input", "memory-view", "configuration", "login-profiles", "extensions", "network-settings", "handoff-card":
-						return paHTTPRoute{bot: bot, action: parts[1]}, nil
-					}
-				}
-				if r.Method == http.MethodPost {
-					switch parts[1] {
-					case "messages":
-						return paHTTPRoute{bot: bot, action: "send"}, nil
-					case "stop", "read", "observed", "viewing", "memory", "send-now", "queue-edit", "visibility", "delete", "upload", "login-profile", "login-secret", "connector-credential", "connector-secret", "network-settings", "react", "handoff-card":
-						return paHTTPRoute{bot: bot, action: parts[1]}, nil
-					}
-				}
-			}
-			if action := paLibraryAction(r.Method, parts); action != "" {
-				return paHTTPRoute{bot: bot, action: action}, nil
-			}
-			if r.Method == http.MethodGet && len(parts) == 3 && parts[1] == "attachments" && parts[2] != "" {
-				return paHTTPRoute{bot: bot, action: "attachment", offer: decodeSegment(parts[2])}, nil
-			}
-			if r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "rules" && parts[2] == "remove" {
-				return paHTTPRoute{bot: bot, action: "rule-remove"}, nil
-			}
-			if r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "memory" && parts[2] == "forget" {
-				return paHTTPRoute{bot: bot, action: "forget"}, nil
-			}
-			if r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "memory" && parts[2] == "dream-undo" {
-				return paHTTPRoute{bot: bot, action: "dream-undo"}, nil
-			}
-			if r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "permissions" && parts[2] != "" && parts[3] == "answer" {
-				return paHTTPRoute{bot: bot, action: "answer", offer: decodeSegment(parts[2])}, nil
-			}
-		}
-	}
-	return paHTTPRoute{}, paHTTPFailure(pa.Invalid, "route")
+	return paHTTPRoute{bot: route.Bot, action: route.Action, offer: route.Offer}, nil
 }
 
 func paHTTPQuery(r *http.Request, fields ...string) (url.Values, error) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(query) != len(fields) {
-		return nil, paHTTPFailure(pa.Invalid, "query")
-	}
-	for _, field := range fields {
-		if len(query[field]) != 1 {
-			return nil, paHTTPFailure(pa.Invalid, field)
-		}
-	}
-	return query, nil
+	return pahttp.Query(r, fields...)
 }
 
 func paHTTPNumber(q url.Values, field string) (int64, error) {
-	text := q.Get(field)
-	for _, digit := range text {
-		if digit < '0' || digit > '9' {
-			return 0, paHTTPFailure(pa.Invalid, field)
-		}
-	}
-	n, err := strconv.ParseInt(text, 10, 64)
-	if err != nil {
-		return 0, paHTTPFailure(pa.Invalid, field)
-	}
-	return n, nil
+	return pahttp.Number(q, field)
 }
 
 func (h *projectAssistantHTTP) queryKey(q url.Values, route paHTTPRoute) (pa.BotKey, error) {
@@ -495,10 +291,10 @@ func (h *projectAssistantHTTP) handle(w http.ResponseWriter, r *http.Request) (a
 }
 
 // paBodyTooLargeField is the field of a body refused for its size.
-const paBodyTooLargeField = "body"
+const paBodyTooLargeField = pahttp.BodyTooLargeField
 
 func paDecodeHTTP[T any](w http.ResponseWriter, r *http.Request) (T, error) {
-	return paDecodeHTTPLimit[T](w, r, commandBodyLimit)
+	return pahttp.DecodeLimit[T](w, r, commandBodyLimit)
 }
 
 // storePictures decodes and normalizes each data: URL picture as a Session
@@ -528,203 +324,11 @@ func (h *projectAssistantHTTP) storePictures(ctx context.Context, key pa.BotKey,
 }
 
 func paDecodeHTTPLimit[T any](w http.ResponseWriter, r *http.Request, limit int64) (T, error) {
-	var value T
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return value, paHTTPFailure(pa.CapacityFull, paBodyTooLargeField)
-		}
-		return value, paHTTPFailure(pa.Invalid, "body")
-	}
-	if !utf8.Valid(raw) {
-		return value, paHTTPFailure(pa.Invalid, "body")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&value); err != nil {
-		return value, paHTTPFailure(pa.Invalid, "body")
-	}
-	if err = decoder.Decode(new(any)); err != io.EOF {
-		return value, paHTTPFailure(pa.Invalid, "body")
-	}
-	// All request fields in this contract are required and non-null. Compare
-	// object keys with a generated value's JSON shape to also reject Go's
-	// case-insensitive field matching and omitted zero-valued fields.
-	normalized, err := json.Marshal(value)
-	if err != nil {
-		return value, err
-	}
-	input, err := paJSONObject(json.NewDecoder(bytes.NewReader(raw)))
-	if err != nil {
-		return value, err
-	}
-	var expected any
-	if err = json.Unmarshal(normalized, &expected); err != nil {
-		return value, err
-	}
-	// An explicit empty fallback or tool array clears saved configuration. omitempty
-	// drops that array while normalizing; restore only this declared field for
-	// create/edit shape comparison. Unknown, null and duplicate keys still fail.
-	switch any(value).(type) {
-	case contract.ProjectAssistantCreateRequest, contract.ProjectAssistantEditRequest, contract.ProjectAssistantTeamSettingsRequest:
-		inObject, _ := input.(map[string]any)
-		outObject, _ := expected.(map[string]any)
-		inSettings, _ := inObject["settings"].(map[string]any)
-		outSettings, _ := outObject["settings"].(map[string]any)
-		if agents, ok := inSettings["fallback_agents"].([]any); ok && len(agents) == 0 && outSettings != nil {
-			outSettings["fallback_agents"] = []any{}
-		}
-		if steps, ok := inSettings["fallback_steps"].([]any); ok && len(steps) == 0 && outSettings != nil {
-			outSettings["fallback_steps"] = []any{}
-		}
-		// An explicit empty tool list turns every Bot tool off.
-		if tools, ok := inSettings["tools"].([]any); ok && len(tools) == 0 && outSettings != nil {
-			outSettings["tools"] = []any{}
-		}
-	case contract.ProjectAssistantSendRequest:
-		// The Cloud relay cannot carry an empty text, so a Compact now or a
-		// call greeting arrives without the field. Its text is empty either
-		// way; the send route still refuses any text riding on either.
-		inObject, _ := input.(map[string]any)
-		_, hasText := inObject["text"]
-		if v := any(value).(contract.ProjectAssistantSendRequest); !hasText && (v.Compact || v.CallStarted) {
-			outObject, _ := expected.(map[string]any)
-			delete(outObject, "text")
-		}
-	case contract.ProjectAssistantGroupSendRequest:
-		// The Cloud relay cannot carry an empty text, so a picture-only room
-		// line arrives without the field. Its text is empty either way; a line
-		// with neither text nor pictures is still refused by the room send.
-		inObject, _ := input.(map[string]any)
-		_, hasText := inObject["text"]
-		if v := any(value).(contract.ProjectAssistantGroupSendRequest); !hasText && len(v.Images) > 0 {
-			outObject, _ := expected.(map[string]any)
-			delete(outObject, "text")
-		}
-	}
-	if _, object := input.(map[string]any); !object || !paJSONShape(input, expected) {
-		return value, paHTTPFailure(pa.Invalid, "body")
-	}
-	return value, nil
-}
-
-// paJSONObject retains duplicate-key evidence before maps could discard it.
-// Typed decoding above has already rejected malformed/deep or mistyped JSON.
-func paJSONObject(decoder *json.Decoder) (any, error) {
-	token, err := decoder.Token()
-	if err != nil {
-		return nil, paHTTPFailure(pa.Invalid, "body")
-	}
-	if token == nil {
-		return nil, paHTTPFailure(pa.Invalid, "body")
-	}
-	if delimiter, ok := token.(json.Delim); ok {
-		switch delimiter {
-		case '{':
-			object := map[string]any{}
-			for decoder.More() {
-				keyToken, err := decoder.Token()
-				if err != nil {
-					return nil, paHTTPFailure(pa.Invalid, "body")
-				}
-				key, ok := keyToken.(string)
-				if !ok {
-					return nil, paHTTPFailure(pa.Invalid, "body")
-				}
-				if _, exists := object[key]; exists {
-					return nil, paHTTPFailure(pa.Invalid, "body")
-				}
-				object[key], err = paJSONObject(decoder)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if _, err = decoder.Token(); err != nil {
-				return nil, paHTTPFailure(pa.Invalid, "body")
-			}
-			return object, nil
-		case '[':
-			array := []any{}
-			for decoder.More() {
-				item, err := paJSONObject(decoder)
-				if err != nil {
-					return nil, err
-				}
-				array = append(array, item)
-			}
-			if _, err = decoder.Token(); err != nil {
-				return nil, paHTTPFailure(pa.Invalid, "body")
-			}
-			return array, nil
-		}
-		return nil, paHTTPFailure(pa.Invalid, "body")
-	}
-	return token, nil
-}
-
-func paJSONShape(input, expected any) bool {
-	switch value := input.(type) {
-	case map[string]any:
-		other, ok := expected.(map[string]any)
-		if !ok || len(value) != len(other) {
-			return false
-		}
-		for key, item := range value {
-			target, exists := other[key]
-			if !exists || !paJSONShape(item, target) {
-				return false
-			}
-		}
-	case []any:
-		other, ok := expected.([]any)
-		if !ok || len(value) != len(other) {
-			return false
-		}
-		for i := range value {
-			if !paJSONShape(value[i], other[i]) {
-				return false
-			}
-		}
-	}
-	return input != nil && expected != nil
+	return pahttp.DecodeLimit[T](w, r, limit)
 }
 
 func paWriteHTTPFailure(w http.ResponseWriter, err error) {
-	failure := pa.Failure{Code: pa.Code(err)}
-	var typed *pa.Failure
-	if errors.As(err, &typed) {
-		failure = *typed
-	}
-	status := http.StatusServiceUnavailable
-	switch failure.Code {
-	case pa.Invalid:
-		status = http.StatusBadRequest
-	case pa.Disabled, pa.ReadOnly, pa.Unpaired, pa.Revoked, pa.ScopeDenied, pa.ScopeExpansionDenied:
-		status = http.StatusForbidden
-	case pa.NotFound:
-		status = http.StatusNotFound
-	case pa.StaleGeneration, pa.StaleVersion, pa.IdempotencyConflict, pa.ContextStale:
-		status = http.StatusConflict
-	case pa.Expired, pa.CursorExpired:
-		status = http.StatusGone
-	case pa.CapacityFull:
-		status = http.StatusTooManyRequests
-	case pa.Unsupported, pa.ProviderVersionUnsupported, pa.ResumeUnsupported:
-		status = http.StatusNotImplemented
-	case pa.OutcomeUnknown, pa.ExecutionEffectUnknown:
-		status = http.StatusInternalServerError
-	}
-	if failure.Code == pa.CapacityFull && failure.Field == paBodyTooLargeField {
-		status = http.StatusRequestEntityTooLarge
-	}
-	if failure.Code == pa.CapacityFull && failure.RetryAfterSeconds > 0 {
-		w.Header().Set("Retry-After", strconv.FormatInt(failure.RetryAfterSeconds, 10))
-	}
-	markRefusal(w, string(failure.Code), failure.Field)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	writeJSON(w, contract.ProjectAssistantErrorResponse{ContractVersion: pa.ContractVersion, Error: paWireFailure(failure)})
+	pahttp.WriteFailure(w, err, markRefusal)
 }
 
 // paDomainEditBase converts the editor's starting settings; nil keeps the

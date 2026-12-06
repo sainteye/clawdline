@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	adapter "github.com/sainteye/clawdline/internal/adapters/botnetwork"
 	"github.com/sainteye/clawdline/internal/adapters/cloud"
 	app "github.com/sainteye/clawdline/internal/app/botnetwork"
 	botwire "github.com/sainteye/clawdline/internal/domain/agenthandoff"
@@ -30,12 +29,12 @@ type assistantSourcePolicy struct {
 }
 
 type localAssistantSource struct {
-	*adapter.AssistantStore
+	BotAssistantStore
 	owner   *projectAssistantNetwork
 	policy  app.AssistantPolicy
 	pin     [sha256.Size]byte
 	service *app.AssistantService
-	sealed  *adapter.AssistantSealedSource
+	sealed  BotAssistantSealedSource
 	binding atomic.Pointer[assistantSourceSocket]
 	refused atomic.Int64
 }
@@ -85,11 +84,14 @@ func (n *projectAssistantNetwork) prepareAssistant(ctx context.Context) {
 		len(p.Link) != sha256.Size || p.KeyID == "" {
 		return
 	}
-	receipts, err := adapter.NewAssistantStore(ctx, n.server.store.ProjectAssistantDatabase(), p.AccountID, p.MachineID)
+	if n.port == nil {
+		return
+	}
+	receipts, err := n.port.NewAssistantStore(ctx, n.server.store.ProjectAssistantDatabase(), p.AccountID, p.MachineID)
 	if err != nil {
 		return
 	}
-	a := &localAssistantSource{AssistantStore: receipts, owner: n, pin: sha256.Sum256(raw),
+	a := &localAssistantSource{BotAssistantStore: receipts, owner: n, pin: sha256.Sum256(raw),
 		policy: app.AssistantPolicy{AccountID: p.AccountID, MachineID: p.MachineID, Version: 1,
 			GlobalOptIn: true, GatewayKeyID: p.KeyID, GatewayPublicKey: p.Gateway}}
 	a.service, err = app.NewAssistant(app.AssistantOptions{AccountID: p.AccountID, MachineID: p.MachineID,
@@ -97,7 +99,7 @@ func (n *projectAssistantNetwork) prepareAssistant(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	a.sealed, err = adapter.NewAssistantSealedSource(p.AccountID, p.MachineID, p.Link, a.service)
+	a.sealed, err = n.port.NewAssistantSealedSource(p.AccountID, p.MachineID, p.Link, a.service)
 	if err == nil {
 		n.assistant = a
 	}
