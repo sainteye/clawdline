@@ -23,17 +23,13 @@
 // little of it this file reads, so the rules here run under `node --test`
 // without a page (`relay-reader.test.ts`).
 import type { CarriedWord, CarryTable } from "./carry.js"; import { resolveProjectedExecutionMode } from "../session/execution-mode-parse.ts"
-import { readPersonaDisplay } from "./persona-cache.ts"
-import { readWorkV2ItemsRoute } from "./relay-work-read.ts"
-import { readSquadSessionSnapshots } from "./squad-session-snapshots.ts"
-import { usageOverviewQuery } from "./carry.ts"
-import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
-import type { Health, SessionRow, SessionsSnapshot, TaskList, TaskRow, TranscriptPage } from "@clawdline/contract"
+import { dispatchGetRead, type ReadDispatchContext } from "./relay-read-dispatch.ts"
+import type { SessionRow, SessionsSnapshot, TaskList, TaskRow, TranscriptPage } from "@clawdline/contract"
 import type { StreamHandle, StreamHandlers, StreamTransport } from "@clawdline/core"
 import type { CloudWriteClient, WriteHost, WriteRoute } from "./relay-writer.js"
 import type { MachineListPresentation, MachineSessionProjection, SessionDestination, SessionListPresentation } from "./all-machine-sessions.js"
 import { authenticatedRefusalKey } from "./refusal-client.js"
-import { MAX_SQUAD_EVENT_CONVERSATIONS, MAX_SQUAD_SNAPSHOT_CONVERSATIONS, squadEventIDValid } from "../session/skill-event-bounds.ts"
+import { squadEventIDValid } from "../session/skill-event-bounds.ts"
 import { withPromptSuggestion } from "./prompt-suggestions.ts"
 import { SESSION_INVENTORY_ID, channelSegment } from "./client-identity.ts"
 import type {
@@ -76,7 +72,6 @@ import {
   descriptorObject,
   failureCode,
   headerReadDiagnostics,
-  historyCursor,
   inventoryRowKeys,
   json,
   keyOf,
@@ -84,24 +79,12 @@ import {
   machineDescribed,
   machineWordPending,
   presentsEvery,
-  projectFileRoute,
-  projectOpsRoute,
-  projectTreeRoute,
-  projectUnifyRoute,
   readFailureWord,
   recordHeaderRead,
   scheduleDetailID,
-  sessionAgent,
-  sessionShell,
   squadEventConversations,
   statusActivity,
-  taskList,
   transcriptPage,
-  workV2HumanInterventionConversation,
-  workV2ItemActionID,
-  workV2ItemID,
-  workV2SessionTodosTerminal,
-  worktreeLifecycleProject,
   type HeaderReadDiagnostic,
   type PresentationWant,
   type SeamRow,
@@ -473,6 +456,35 @@ export class RelayReader {
     }
   }
 
+  private readDispatchContext(): ReadDispatchContext {
+    return {
+      machine: this.machine,
+      now: this.now,
+      client: this.client,
+      classicStatus: this.options.classicStatus === true,
+      fleetTarget: () => this.options.fleetTarget?.() ?? null,
+      resolveSession: this.options.resolveSession,
+      strings: this.options.strings,
+      only: (u, p, ...a) => this.only(u, p, ...a),
+      window: (p, n, v, c) => this.window(p, n, v, c),
+      refuse: (m, p, s, c, d, dk, v) => this.refuse(m, p, s, c, d, dk, v),
+      note: (m, p, a, c, e) => this.note(m, p, a, c, e),
+      notCarried: (m, p) => this.notCarried(m, p),
+      connected: () => this.connected(),
+      connectedFor: (s) => this.connectedFor(s),
+      machineImplements: (w, m) => this.machineImplements(w, m),
+      machineRead: (s, m, p, w, b, mach) => this.machineRead(s, m, p, w, b, mach),
+      sessionRead: (s, m, p, w, ask) => this.sessionRead(s, m, p, w, ask),
+      coherentSession: (sess, sig, w) => this.coherentSession(sess, sig, w),
+      brokerRecordRead: (u, m, p, s) => this.brokerRecordRead(u, m, p, s),
+      scheduleList: (m, p, u, s) => this.scheduleList(m, p, u, s),
+      initialSnapshot: (s, initial) => this.initialSnapshot(s, initial),
+      askRow: (s, m, p, sess, mach) => this.askRow(s, m, p, sess, mach),
+      transcript: (sess, fresh, sig) => this.transcript(sess, fresh, sig),
+      clearQuestionAsked: () => { this.questionAsked = null },
+    }
+  }
+
   private readonly answerFetch = async (input: RequestInfo | URL, init: RequestInit | undefined, seen: { error?: unknown }): Promise<Response> => {
     const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase()
     const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -484,574 +496,7 @@ export class RelayReader {
       if (method !== "GET") {
         return this.refuse(method, path, 501, "cloud_not_carried", this.notCarried(method, path))
       }
-      const devStackProject = projectUnifyRoute(path, "devstack")
-      if (devStackProject) {
-        this.only(url, path)
-        const client = this.connected()
-        if (typeof client._place !== "function") throw Object.assign(new Error("the Cloud client cannot resolve this Project"), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(devStackProject)
-        if (place.machine !== this.machine) throw Object.assign(new Error("this Project belongs to another machine"), { code: "cloud_project_machine_mismatch", status: 409 })
-        return await this.machineRead(init?.signal, method, path, "project-devstack", { project: place.id })
-      }
-      const graphProject = projectUnifyRoute(path, "codegraph")
-      if (graphProject) {
-        this.only(url, path)
-        const client = this.connected()
-        if (!client._place) throw Object.assign(new Error("This console cannot resolve this Project."), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(graphProject)
-        if (place.machine !== this.machine) throw Object.assign(new Error("This Project belongs to another machine."), { code: "cloud_project_machine_mismatch", status: 409 })
-        return await this.machineRead(init?.signal, method, path, "project-codegraph", { project: place.id })
-      }
-      const graphSession = /^\/v1\/sessions\/([^/]+)\/codegraph$/u.exec(path)
-      if (graphSession) {
-        this.only(url, path)
-        const id = decodeURIComponent(graphSession[1]!)
-        return await this.sessionRead(init?.signal, method, path, "session-codegraph", client =>
-          this.options.fleetTarget?.() ? this.coherentSession(id, init?.signal, "session-codegraph").then(target =>
-            client.readForGeneration?.(target, "session-codegraph", {}, init?.signal ?? undefined)) :
-            client._read?.({ machine: this.machine, session: id }, "session-codegraph", {}, "session-codegraph"))
-      }
-      const projectMemory = /^\/v1\/projects\/([^/]+)\/(memory-dream|memory-search|memory)(?:\/([a-z0-9-]{1,64}))?$/u.exec(path)
-      if (projectMemory && !(projectMemory[2] !== "memory" && projectMemory[3])) {
-        const search = projectMemory[2] === "memory-search"
-        const query = this.only(url, path, ...(search ? ["query"] : []))
-        const client = this.connected()
-        if (typeof client._place !== "function") throw Object.assign(new Error("the Cloud client cannot resolve this Project"), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(decodeURIComponent(projectMemory[1]!))
-        if (place.machine !== this.machine) throw Object.assign(new Error("this Project belongs to another machine"), { code: "cloud_project_machine_mismatch", status: 409 })
-        const entry = projectMemory[3]
-        const word = search ? "project-memory-search" : projectMemory[2] === "memory-dream" ? "project-memory-dream" : entry ? "project-memory-read" : "project-memory-list"
-        return await this.machineRead(init?.signal, method, path, word, { project: place.id, ...(entry ? { entry } : {}), ...(search ? { query: query.query ?? "" } : {}) })
-      }
-      const projectFile = projectFileRoute(path)
-      if (projectFile) {
-        this.only(url, path)
-        const client = this.connected()
-        if (typeof client._place !== "function") throw Object.assign(new Error("the Cloud client cannot resolve this Project"), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(projectFile.project)
-        if (place.machine !== this.machine) throw Object.assign(new Error("this Project belongs to another machine"), { code: "cloud_project_machine_mismatch", status: 409 })
-        return await this.machineRead(init?.signal, method, path,
-          projectFile.file ? "project-file-read" : "project-file-list",
-          { project: place.id, ...(projectFile.file ? { file: projectFile.file } : {}) })
-      }
-      const consentProject = projectUnifyRoute(path, "antigravity-consent")
-      if (consentProject) {
-        this.only(url, path)
-        const client = this.connected()
-        if (typeof client._place !== "function") throw Object.assign(new Error("the Cloud client cannot resolve this Project"), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(consentProject)
-        if (place.machine !== this.machine) throw Object.assign(new Error("this Project belongs to another machine"), { code: "cloud_project_machine_mismatch", status: 409 })
-        return await this.machineRead(init?.signal, method, path, "project-antigravity-consent-status", { project: place.id })
-      }
-      const unifyProject = projectUnifyRoute(path)
-      if (unifyProject) {
-        this.only(url, path)
-        const client = this.connected()
-        if (typeof client._place !== "function") throw Object.assign(new Error("the Cloud client cannot resolve this Project"), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(unifyProject)
-        if (place.machine !== this.machine) throw Object.assign(new Error("this Project belongs to another machine"), { code: "cloud_project_machine_mismatch", status: 409 })
-        return await this.machineRead(init?.signal, method, path, "project-unify-plan", { project: place.id })
-      }
-      const ops = projectOpsRoute(path)
-      if (ops) {
-        const query = this.only(url, path, ...(ops.entry === "setup" ? ["probe"] : []))
-        const client = this.connected()
-        if (typeof client._place !== "function") throw Object.assign(new Error("the Cloud client cannot resolve this Project"), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(ops.project)
-        if (place.machine !== this.machine) throw Object.assign(new Error("this Project belongs to another machine"), { code: "cloud_project_machine_mismatch", status: 409 })
-        if (!ops.entry) return await this.machineRead(init?.signal, method, path, "project-ops-list", { project: place.id })
-        if (ops.entry === "setup") return await this.machineRead(init?.signal, method, path, "project-ops-setup",
-          { project: place.id, ...(query.probe !== undefined ? { probe: query.probe } : {}) })
-        return await this.machineRead(init?.signal, method, path, "project-ops-read", { project: place.id, entry: ops.entry })
-      }
-      const projectTree = projectTreeRoute(path)
-      if (projectTree) {
-        const query = this.only(url, path, projectTree.file ? "path" : "directory")
-        const client = this.connected()
-        if (typeof client._place !== "function") throw Object.assign(new Error("the Cloud client cannot resolve this Project"), { code: "cloud_not_carried", status: 501 })
-        const place = client._place(projectTree.project)
-        if (place.machine !== this.machine) throw Object.assign(new Error("this Project belongs to another machine"), { code: "cloud_project_machine_mismatch", status: 409 })
-        return await this.machineRead(init?.signal, method, path,
-          projectTree.file ? "project-tree-read" : "project-tree-list",
-          { project: place.id, ...(projectTree.file ? { path: query.path ?? "" } : { directory: query.directory ?? "" }) })
-      }
-      // The one carried read whose parameter is a path segment rather than a
-      // query field, so it cannot be a case below.
-      const project = worktreeLifecycleProject(path)
-      if (project) {
-        this.only(url, path)
-        return await this.machineRead(init?.signal, method, path, "project-worktree-lifecycle", { project })
-      }
-      const brokerRecord = this.brokerRecordRead(url, method, path, init?.signal)
-      if (brokerRecord) return await brokerRecord
-      const agent = sessionAgent(path)
-      if (agent) {
-        const q = this.only(url, path, "limit", "before")
-        this.window(path, "limit", q.limit, CLOUD_AGENT_LIMIT)
-        const before = historyCursor(q.before)
-        if (q.before !== undefined && !before) return this.refuse(method, path, 400, "invalid_cursor", "Invalid transcript cursor.")
-        return await this.sessionRead(init?.signal, method, path, "agent", (client) =>
-          this.options.fleetTarget?.() ? this.coherentSession(agent.session, init?.signal, "agent").then((target) => client.readForGeneration?.(target, "agent",
-            { agent: agent.agent, limit: CLOUD_AGENT_LIMIT, ...(before ? { before } : {}) }, init?.signal ?? undefined))
-            : before ? client._read?.({ machine: this.machine, session: agent.session }, "agent",
-            { agent: agent.agent, limit: CLOUD_AGENT_LIMIT, before }, `agent:${agent.agent}.before.${before}`, undefined, { signal: init?.signal ?? undefined })
-            : client.agent?.({ machine: this.machine, session: agent.session }, agent.agent, init?.signal ?? undefined))
-      }
-      const shell = sessionShell(path)
-      if (shell) {
-        const q = this.only(url, path, "bytes")
-        this.window(path, "bytes", q.bytes, CLOUD_SHELL_BYTES)
-        return await this.sessionRead(init?.signal, method, path, "shell", (client) =>
-          this.options.fleetTarget?.() ? this.coherentSession(shell.session, init?.signal, "shell").then((target) => client.readForGeneration?.(target, "shell",
-            { shell: shell.shell, bytes: CLOUD_SHELL_BYTES }, init?.signal ?? undefined))
-            : client.shell?.({ machine: this.machine, session: shell.session }, shell.shell))
-      }
-      const workTerminal = workV2SessionTodosTerminal(path)
-      if (workTerminal) {
-        const q = this.only(url, path, "summary")
-        if (q.summary && q.summary !== "1") return this.refuse(method, path, 400, "invalid_summary", "Summary must be 1.")
-        return await this.machineRead(init?.signal, method, path, "work.v2.session-todos",
-          { terminal: workTerminal, ...(q.summary ? { summary: true } : {}) })
-      }
-      const humanConversation = workV2HumanInterventionConversation(path)
-      if (humanConversation) {
-        this.only(url, path)
-        return await this.machineRead(init?.signal, method, path, "work.v2.human-interventions", { terminal: humanConversation })
-      }
-      const workItem = workV2ItemID(path)
-      if (path.startsWith("/v1/work/decisions/")) {
-        const q = this.only(url, path, "machine")
-        const id = path.slice("/v1/work/decisions/".length)
-        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
-          return this.refuse(method, path, 404, "not_found", "No such decision route.")
-        }
-        return await this.machineRead(init?.signal, method, path, "work.decision", { id }, q.machine || undefined)
-      }
-      if (path.startsWith("/v1/squad/definitions/")) {
-        const q = this.only(url, path, "version")
-        const id = decodeURIComponent(path.slice("/v1/squad/definitions/".length))
-        if (!id || id.includes("/")) return this.refuse(method, path, 404, "unknown_definition", "No definition has that ID.")
-        return await this.machineRead(init?.signal, method, path, "squad.definition", { definition_id: id, ...(q.version ? { version: q.version } : {}) })
-      }
-      // The squad reads below take `?machine=`, as `/v1/personas` does: a
-      // row of the all-machines list reads its own machine's Skill use
-      // (session/skill-feed.ts), one feed per machine.
-      if (path.startsWith("/v1/squad/session-snapshots/")) {
-        const machine = this.only(url, path, "machine").machine || this.machine
-        const conversation = decodeURIComponent(path.slice("/v1/squad/session-snapshots/".length))
-        if (!conversation || conversation.includes("/")) return this.refuse(method, path, 404, "snapshot_not_found", "No role snapshot belongs to that conversation.")
-        return await this.machineRead(init?.signal, method, path, "squad-session-snapshot", { conversation }, machine)
-      }
-      const gateExport = workV2ItemActionID(path, "gate-export")
-      if (gateExport) {
-        this.only(url, path)
-        return await this.machineRead(init?.signal, method, path, "work.v2.gate-export", { id: gateExport })
-      }
-      if (workItem) {
-        const q = this.only(url, path, "machine")
-        return await this.machineRead(init?.signal, method, path, "work.v2.item", { id: workItem }, q.machine || undefined)
-      }
-      switch (path) {
-        case "/v1/voice/copilot-github-changes": {
-          const q = this.only(url, path, "session", "conversation", "range", "since", "until")
-          return await this.machineRead(init?.signal, method, path, "copilot-github-changes", {
-            target: q.session ?? "", conversation: q.conversation ?? "", range: q.range ?? "",
-            ...(q.since === undefined ? {} : { since: q.since }),
-            ...(q.until === undefined ? {} : { until: q.until }),
-          }, unopenedMachine(init) ?? undefined)
-        }
-        case "/v1/usage/overview": {
-          const body = usageOverviewQuery(url.searchParams)
-          if (!body) return this.refuse(method, path, 400, "invalid_query", "Usage overview accepts days=7 or days=28 and one project.")
-          return await this.machineRead(init?.signal, method, path, "usage.overview", body)
-        }
-        case "/v1/tool-library":
-          this.only(url,path)
-          return await this.machineRead(init?.signal,method,path,"tools.catalog",{})
-        case "/v1/squad/catalog":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "squad.catalog", {})
-        case "/v1/squad/scopes":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "squad.scopes", {})
-        case "/v1/squad/skill-sources": {
-          const q = this.only(url, path, "provider", "place_id", "id", "folder")
-          if (!q.provider || !["project", "claude-code", "codex"].includes(q.provider) ||
-            (!!q.id !== !!q.folder) || (q.folder && q.folder !== "true" && q.folder !== "false")) {
-            return this.refuse(method, path, 400, "invalid_source", "Choose a listed skill source.")
-          }
-          return await this.machineRead(init?.signal, method, path, "squad.skill-sources", q)
-        }
-        case "/v1/squad/settings": {
-          const q = this.only(url, path, "place_id", "scope_id", "machine")
-          if (q.place_id && q.scope_id) return this.refuse(method, path, 400, "scope_mismatch", "Name one Project scope.")
-          return await this.machineRead(init?.signal, method, path, "squad.settings", q.place_id ? { place_id: q.place_id } : q.scope_id ? { scope_id: q.scope_id } : {}, q.machine || this.machine)
-        }
-        case "/v1/squad/session-snapshots": {
-          const q = this.only(url, path, "conversation", "machine")
-          const machine = q.machine || this.machine
-          const conversations = squadEventConversations(url.searchParams.getAll("conversation"), MAX_SQUAD_SNAPSHOT_CONVERSATIONS)
-          if (!conversations?.length) return this.refuse(method, path, 400, "bad_request", "Name 1 to " + MAX_SQUAD_SNAPSHOT_CONVERSATIONS + " conversations, each non-empty and printable.")
-          return await readSquadSessionSnapshots(conversations, this.client && machineApp(this.client, machine).api_level,
-            this.machineImplements("squad-session-snapshots", machine),
-            (word, body) => this.machineRead(init?.signal, method, path, word, body, machine))
-        }
-        case "/v1/squad/session-bindings":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "squad-session-bindings", {})
-        case "/v1/squad/events/head": {
-          const machine = this.only(url, path, "machine").machine || this.machine
-          return await this.machineRead(init?.signal, method, path, "squad-event-head", {}, machine)
-        }
-        case "/v1/squad/events": {
-          const q = this.only(url, path, "after", "limit", "conversation", "machine")
-          const machine = q.machine || this.machine
-          const after = q.after ?? "0", limit = q.limit ?? "50"
-          if (!/^(0|[1-9][0-9]*)$/.test(after) || !/^[1-9][0-9]*$/.test(limit) || !Number.isSafeInteger(Number(after)) || !Number.isSafeInteger(Number(limit))) {
-            return this.refuse(method, path, 400, "invalid_cursor", "The squad event cursor or limit is invalid.")
-          }
-          if (url.searchParams.has("conversation")) {
-            const conversations = squadEventConversations(url.searchParams.getAll("conversation"))
-            if (!conversations) return this.refuse(method, path, 400, "bad_request", "Name at most " + MAX_SQUAD_EVENT_CONVERSATIONS + " conversations, each non-empty and printable.")
-            if (this.machineImplements("squad-events.conversations", machine)) {
-              return await this.machineRead(init?.signal, method, path, "squad-events.conversations",
-                { after: Number(after), limit: Number(limit), conversations: conversations.join(",") }, machine)
-            }
-            // A machine from before the filter answers the whole log. Saying
-            // so lets the feed hold it for every Session and not ask again
-            // (`unfiltered`, session/skill-feed-core.ts).
-            const reply = await this.machineRead(init?.signal, method, path, "squad-events", { after: Number(after), limit: Number(limit) }, machine)
-            if (!reply.ok) return reply
-            const page = await reply.json() as Record<string, unknown> | null
-            return json(200, page && typeof page === "object" ? { ...page, unfiltered: true } : page)
-          }
-          return await this.machineRead(init?.signal, method, path, "squad-events", { after: Number(after), limit: Number(limit) }, machine)
-        }
-        case "/v1/sessions":
-          if (url.searchParams.has("look")) {
-            // "Read again" on a waiting card: this one row, with its screen
-            // captured now (publish.go StateRow, Publisher.Look). The row
-            // comes back on its own channel; the answer only says it was asked.
-            const look = this.only(url, path, "look").look ?? ""
-            if (!look) return this.refuse(method, path, 400, "invalid_session", "No Session was named to read again.")
-            this.questionAsked = null
-            return await this.askRow(init?.signal, method, path, look, unopenedMachine(init) ?? this.machine)
-          }
-          this.note(method, path, "local")
-          return json(200, await this.initialSnapshot(init?.signal,
-            new Headers(init?.headers).get("X-Clawdline-Initial-Read") === "1"))
-        case "/v1/orchestrator/tasks": {
-          // The list the session list's indent is computed from. Without it
-          // `groupUnderRoots` has nothing to group by and returns the rows as
-          // they stand, which is what a phone showed: a flat list of sessions
-          // where the console on the machine itself puts each child under the
-          // session that dispatched it.
-          //
-          // It is answered here and not asked of the machine. The machine publishes
-          // the list on its machine descriptor (`tasklist.go`), the copied
-          // client holds every descriptor it has opened, and `tasks()` reads
-          // it back out of that. So this costs the relay nothing at all — it
-          // is the same bytes the page was already holding and throwing away.
-          const client = this.connected()
-          if (typeof client.tasks !== "function") {
-            return this.refuse(method, path, 501, "cloud_not_carried",
-              "This console cannot read this machine's dispatched work.")
-          }
-          const list = taskList(await client.tasks(), this.machine, Math.floor(this.now() / 1000))
-          this.note(method, path, "local")
-          return json(200, list)
-        }
-        case "/v1/orchestrator/leases":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "coordination.leases", {})
-        case "/v1/orchestrator/waits":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "coordination.waits", {})
-        case "/v1/orchestrator/pauses":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "coordination.pauses", {})
-        case "/v1/orchestrator/schedules":
-          return await this.scheduleList(method, path, url, init?.signal ?? undefined)
-        case "/v1/playbook-project": {
-          const selectedSession = url.searchParams.get("session")
-          if (!selectedSession) return this.refuse(method, path, 400, "bad_request", "No session was named.")
-          return await this.machineRead(init?.signal, method, path, "session-snippets", { row: selectedSession })
-        }
-        case "/v1/snippets": {
-          // The Playbook page reads reusable text for the selected machine
-          // without needing an open Session. The Project still comes from
-          // that machine's registered places, never from a browser path.
-          if (url.searchParams.has("machine") && !url.searchParams.has("session")) {
-            const machine = url.searchParams.get("machine") || this.machine
-            const client = this.connected()
-            if (typeof client.snippets !== "function") {
-              return this.refuse(method, path, 501, "cloud_not_carried", "This console cannot read Playbooks.")
-            }
-            const answer = await client.snippets(undefined, { fresh: true })
-            const snippets = (answer.snippets ?? []).filter((row) => row?.machine === machine)
-            this.note(method, path, "relay", undefined, { word: "snippets" })
-            return json(200, { snippets })
-          }
-          // 常用句 — the sheet a phone could not open. Both halves were true
-          // at once: this machine's catalog knew the word and had no route behind
-          // it, so the seam listed it in `NO_MACHINE_ROUTE` and refused the read
-          // to itself rather than asking a machine that would have said
-          // `unknown_command`. The sentence was honest; what it described is
-          // gone.
-          //
-          // **The whole machine's list, and the grouping stays on the page.**
-          // The wire carries no session (`cloudops`' `snippets` op), so the
-          // machine cannot resolve this session's project the way the local route
-          // does and the answer names none: `view/snippets-data.js`'s
-          // `snippetGroups` matches each row's `project` against the session's
-          // own `cwd` instead. The rows are cut to this machine's for the
-          // reason the schedule list's are — the copied client merges every
-          // machine's rows into one, and another machine's snippet is text this
-          // session cannot even be about.
-          const session = url.searchParams.get("session")
-          if (!session) return this.refuse(method, path, 400, "bad_request", "No session was named.")
-          const client = this.connected()
-          if (typeof client.snippets !== "function") {
-            return this.refuse(method, path, 501, "cloud_not_carried",
-              "This console cannot read this machine's snippets.")
-          }
-          const answer = await client.snippets({ machine: this.machine, session }, { fresh: true })
-          const snippets = (answer.snippets ?? []).filter((row) => row?.machine === this.machine)
-          const word: CarriedWord = "snippets"
-          this.note(method, path, "relay", undefined, { word })
-          return json(200, { snippets })
-        }
-        case "/v1/transcript": {
-          const session = url.searchParams.get("session")
-          if (!session) return this.refuse(method, path, 400, "bad_request", "No session was named.")
-          if (isUnopenedRead(init) && !url.searchParams.has("after") && !url.searchParams.has("view")) {
-            // The voice copilot, asking about a Session other than the opened
-            // one (`unopened-read.ts`): its current execution, verified, read
-            // as that execution's own — never the opened Session's held page.
-            // On a page showing every machine the Session's own machine is named.
-            const machine = unopenedMachine(init) ?? this.machine
-            const target = await this.options.resolveSession?.(machine, session)
-            const client = this.connected()
-            if (!target || target.machineID !== machine || target.sessionID !== session || !client.readForGeneration) {
-              return this.refuse(method, path, 409, "execution_target_required", "This Session's current execution cannot be verified.")
-            }
-            // An earlier page (`before=`) is read the same way: the copilot's
-            // recap pages back through the Session's whole conversation.
-            const beforeRaw = url.searchParams.get("before")
-            const before = historyCursor(beforeRaw)
-            if (beforeRaw !== null && !before) return this.refuse(method, path, 400, "invalid_cursor", "Invalid transcript cursor.")
-            const body = await client.readForGeneration(target, "transcript",
-              { limit: CLOUD_TRANSCRIPT_LIMIT, ...(before ? { before } : {}) }, init?.signal ?? undefined)
-            this.note(method, path, "relay", undefined, { word: "transcript" })
-            return json(200, transcriptPage(body, session))
-          }
-          const view = url.searchParams.get("view")
-          if (view?.startsWith("tool-v1:") || view?.startsWith("tool-v1z:") || view?.startsWith("entry-v1:") || view?.startsWith("entry-v1z:")) {
-            const body = await this.connected().readForGeneration!(await this.coherentSession(session, init?.signal),
-              "transcript", { limit: CLOUD_TRANSCRIPT_LIMIT, view }, init?.signal ?? undefined)
-            this.note(method, path, "relay", undefined, { word: "transcript" })
-            return json(200, body)
-          }
-          // An appended read (`after=`) is the daemon's own: this seam answers
-          // from its held page, which is not "only what was appended", so it
-          // says no and the page reads whole. Pages from here never carry
-          // `nextAfter`, so a page only asks this of a daemon it reaches itself.
-          if (url.searchParams.has("after")) {
-            return this.refuse(method, path, 501, "cloud_not_carried", "Appended transcript reads are not carried over Clawdline Cloud.")
-          }
-          const beforeRaw = url.searchParams.get("before")
-          const before = historyCursor(beforeRaw)
-          if (beforeRaw !== null && !before) return this.refuse(method, path, 400, "invalid_cursor", "Invalid transcript cursor.")
-          if (before) {
-            const revision = url.searchParams.get("revision") || undefined
-            const client = this.connected()
-            if (this.options.classicStatus ? !client.transcriptPageForGeneration : !client._read) {
-              return this.refuse(method, path, 501, "cloud_not_carried", "This console cannot read earlier messages.")
-            }
-            const body = this.options.classicStatus
-              ? await client.transcriptPageForGeneration!(await this.coherentSession(session, init?.signal), before, init?.signal ?? undefined, revision)
-              : await client._read?.({ machine: this.machine, session }, "transcript",
-                { limit: CLOUD_TRANSCRIPT_LIMIT, before, ...(revision ? { revision } : {}), priority: "foreground" },
-                `transcript.before.${before}${revision ? `.revision.${revision}` : ""}`, undefined, { signal: init?.signal ?? undefined })
-            const page = transcriptPage(body, session)
-            this.note(method, path, "relay", undefined, { word: "transcript" })
-            return json(200, page)
-          }
-          // `cache: "no-store"` is a caller that must see the machine's answer
-          // now: a failed send's "try again" checks the words did not arrive
-          // after all before it types them a second time (`session/send.ts`).
-          const fresh = init?.cache === "no-store" || init?.cache === "reload" || init?.cache === "no-cache"
-          const { page, reused } = await this.transcript(session, fresh, init?.signal)
-          // One of the three words this file carries itself — the others are
-          // the schedule list and the snippet list above; the rest are the
-          // writer's. Typed against the table so that dropping it from
-          // `CARRIED` is a compile error here rather than a silent
-          // disagreement.
-          const word: CarriedWord = "transcript"
-          this.note(method, path, reused ? "cache" : "relay", undefined, { word })
-          return json(200, page)
-        }
-        case "/v1/health": {
-          // The console's light asks this every fifteen seconds. The relay
-          // socket and the chosen machine are two subjects: a live socket can
-          // hold only a stale retained row for a machine that is gone. Health
-          // is therefore successful only when the account list currently
-          // measures this machine as current. A non-current row is a typed
-          // refusal, so the header cannot call the relay's own line "live" on
-          // behalf of a machine whose Session list is still waiting.
-          const client = this.connected()
-          if (typeof client.machines !== "function") {
-            return this.refuse(method, path, 503, "machine_freshness_unavailable",
-              "This console cannot measure whether the chosen machine is current.")
-          }
-          const answer = await client.machines()
-          const machine = answer.machines.find((row) => row.id === this.machine)
-          if (!machine) {
-            return this.refuse(method, path, 503, "machine_not_reported",
-              "The chosen machine has not reported to this account.")
-          }
-          if (machine.freshness !== "current") {
-            const code = machine.freshness === "stale" ? "machine_stale" : "machine_freshness_unknown"
-            return this.refuse(method, path, 503, code,
-              "The chosen machine is not currently reporting through Clawdline Cloud.")
-          }
-          const app = machineApp(client, this.machine)
-          const health: Health = {
-            at: Math.floor(this.now() / 1000),
-            authed: true,
-            ok: true,
-            password: false,
-            served_by: "cloud-machine-via-relay",
-            ...app,
-            // The version rides on the machine's own orch/ descriptor. Until
-            // that has arrived the version is not known yet, which is not the
-            // same as a machine that publishes none.
-            ...(app.version === undefined && !machineDescribed(client, this.machine) ? { version_pending: true } : {}),
-          }
-          this.note(method, path, "local")
-          return json(200, health)
-        }
-        case "/v1/update":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "update", {})
-        case "/v1/push/key": {
-          // The first request of a registration, and the one the whole
-          // feature stopped on: a phone that pressed "notify me" got as far
-          // as the iOS permission dialog and then asked for this, which was
-          // refused here as a route this console does not carry. The three
-          // requests that follow it are writes and are `relay-writer.ts`'s.
-          const client = this.connected()
-          if (typeof client.pushKey !== "function") {
-            return this.refuse(method, path, 501, "cloud_not_carried",
-              "This console cannot ask this machine for a notification key.")
-          }
-          const key = await client.pushKey()
-          this.note(method, path, "relay", undefined, { word: "push-key" })
-          return json(200, key)
-        }
-        case "/v1/board": {
-          const q = this.only(url, path, "project", "item")
-          return await this.machineRead(init?.signal, method, path, "board", {
-            project: q.project ?? "", item: q.item ?? "",
-          })
-        }
-        case "/v1/work/proposals": {
-          const q = this.only(url, path, "project")
-          return await this.machineRead(init?.signal, method, path, "work.proposals", { project: q.project ?? "" })
-        }
-        case "/v1/work/decisions": {
-          const q = this.only(url, path, "machine")
-          return await this.machineRead(init?.signal, method, path, "work.decisions", {}, q.machine || undefined)
-        }
-        case "/v1/work/digests": {
-          const q = this.only(url, path, "kind")
-          return await this.machineRead(init?.signal, method, path, "work.digests", { kind: q.kind ?? "" })
-        }
-        case "/v1/work/v2/items":
-          return await readWorkV2ItemsRoute({
-            machine: this.machine,
-            only: (u, p, ...a) => this.only(u, p, ...a),
-            refuse: (m, p, s, c, d) => this.refuse(m, p, s, c, d),
-            connected: () => this.connected(),
-            machineImplements: (w, m) => this.machineImplements(w, m),
-            machineRead: (sig, m, p, w, b, mach) => this.machineRead(sig, m, p, w, b, mach),
-          }, url, path, method, init?.signal)
-        case "/v1/work/v2/proposals": {
-          const q = this.only(url, path, "state", "machine")
-          return await this.machineRead(init?.signal, method, path, "work.v2.proposals", { state: q.state ?? "" }, q.machine || undefined)
-        }
-        case "/v1/projects": {
-          // This daemon's Project catalog, which the Projects page reads as
-          // its `board` (`legacy/projects-bridge.ts`); the Swift app's
-          // `board` is the different, older reading above.
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "projects", {})
-        }
-        case "/v1/project-folders": {
-          const q = this.only(url, path, "path", "machine")
-          return await this.machineRead(init?.signal, method, path, "project-folders", { path: q.path ?? "" }, q.machine || undefined)
-        }
-        case "/v1/personas": {
-          // The built-in personas a start may name (docs/personas.md). A
-          // machine whose descriptor does not list the word is a daemon from
-          // before them, and the copied client refuses the read before it
-          // leaves (`_unsupportedRefusal`: `cloud_machine_unsupported`, or
-          // `cloud_feature_unavailable` from a Mac), so the start sheet hears
-          // "none" now rather than at the read timeout.
-          //
-          // `?machine=` is the start sheet's, for a Session being started on a
-          // machine other than the one this page reads: the roles offered have
-          // to be the roles the machine that will run it knows. It is the same
-          // naming `/v1/places` takes for that sheet's Projects.
-          const q = this.only(url, path, "machine", "view")
-          const machine = q.machine || this.machine
-          if (q.view && q.view !== "display-v1") return this.refuse(method, path, 400, "invalid_persona_view", "Use display-v1 and a SHA-256 catalog version.", "http.f5873bd0885dfca2")
-          const client = await this.connectedFor(init?.signal)
-          const descriptor = descriptorObject(descriptorObject(client?.orchestratorSnapshots?.get(machine))?.machine)
-          if (q.view !== "display-v1" || descriptor?.persona_display_v1 !== true) {
-            return await this.machineRead(init?.signal, method, path, "personas", {}, machine)
-          }
-          const scope = client?.account && client.deviceID ? JSON.stringify([client.account, client.deviceID, machine]) : null
-          const ask = (fields: Record<string, unknown>) => this.machineRead(init?.signal, method, path, "personas", fields, machine)
-          let response: Response
-          try { response = await readPersonaDisplay(ask, scope, init?.signal) }
-          catch (error) {
-            if (!init?.signal?.aborted && ["malformed_read", "unknown_command"].includes(failureCode(error)))
-              return await this.machineRead(init?.signal, method, path, "personas", {}, machine)
-            throw error
-          }
-          if (!response.ok && !init?.signal?.aborted) {
-            const body = await response.clone().json().catch(() => null) as { error?: string; code?: string } | null
-            if (["malformed_read", "unknown_command"].includes(body?.error ?? body?.code ?? ""))
-              return await this.machineRead(init?.signal, method, path, "personas", {}, machine)
-          }
-          return response
-        }
-        // Project settings sync (docs/project-sync.md): this machine's offer,
-        // one offered project in full, and what this machine mirrors.
-        case "/v1/project-sync/manifest":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "project-manifest", {})
-        case "/v1/project-sync/entry": {
-          const q = this.only(url, path, "repo")
-          return await this.machineRead(init?.signal, method, path, "project-entry", { repo: q.repo ?? "" })
-        }
-        case "/v1/project-sync/mirror":
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "project-mirror", {})
-        case "/v1/strings": {
-          // The words are the bundle's own file, not the machine's (`cloud/strings.ts`):
-          // they belong to the screen and the screen is here. An empty answer
-          // is not a failure — the console has built-in English and uses it —
-          // but it is a degradation, and the seam log says so by name rather
-          // than looking like a catalog that happened to be empty.
-          const words = this.options.strings ? await this.options.strings() : {}
-          this.note(method, path, "local", Object.keys(words).length ? undefined : "no_catalog")
-          return json(200, words)
-        }
-        default:
-          return this.refuse(method, path, 501, "cloud_not_carried", this.notCarried(method, path))
-      }
+      return await dispatchGetRead(this.readDispatchContext(), url, method, path, init)
     } catch (error) {
       seen.error = error
       if (error instanceof AbandonedRead) {
