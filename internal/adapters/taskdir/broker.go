@@ -180,6 +180,7 @@ type Result struct {
 	Status              string               `json:"status"`
 	Close               *session.ReportClose `json:"close,omitempty"`
 	ReportRound         int                  `json:"report_round,omitempty"`
+	CloseInputRevision  *int64               `json:"close_input_revision,omitempty"`
 	Summary             string               `json:"summary"`
 	Symbols             []string             `json:"symbols,omitempty"`
 	Artifacts           []string             `json:"artifacts,omitempty"`

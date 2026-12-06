@@ -3,7 +3,11 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -19,7 +23,8 @@ const sessionDeliveryRequestBodyBytesLimit = 1 << 20
 func (s *Server) recordSessionDelivery(w http.ResponseWriter, r *http.Request, terminal, summary, evidence string, landing *orchestrator.SessionDeliveryLanding, decision json.RawMessage, reportFiles []session.ReportFile) {
 	close, err := session.ParseReportClose(decision)
 	if err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "work_close_invalid", "Use ready, or keep with a reason and optional until landing.")
+		writeAuthRefusal(w, http.StatusBadRequest, "work_close_invalid", "Use ready, or keep with a reason and optional until landing.",
+			workArgumentDetails("work_close_invalid"))
 		return
 	}
 	var proof orchestrator.SessionDeliveryLanding
@@ -28,7 +33,7 @@ func (s *Server) recordSessionDelivery(w http.ResponseWriter, r *http.Request, t
 	}
 	out, err := s.broker.ReportSessionDeliveryWithReport(r.Context(), terminal, summary, evidence, proof, close, reportFiles)
 	if err != nil {
-		writeBrokerError(w, err)
+		writeWorkCommunicationRefusal(w, err, "session_report")
 		return
 	}
 	s.workClose.changed()
@@ -104,4 +109,63 @@ func receiptSuperseded(in rowInput, receipt *contract.WorkDisposition) (bool, bo
 		}
 	}
 	return run.At > receipt.ReceiptAt, true
+}
+
+func (s *Server) brokerWorkCloseAmendment(w http.ResponseWriter, r *http.Request, id string) {
+	secret := taskSecret(r)
+	record, _, err := s.broker.Authenticate(r.Context(), id, secret)
+	if err != nil {
+		writeWorkCommunicationRefusal(w, err, "credential")
+		return
+	}
+	if r.URL.Query().Get("mode") == "close_revision" {
+		writeJSON(w, map[string]int64{"input_revision": record.WorkInputRevision})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, keyBodyLimit)
+	var body struct {
+		Close         json.RawMessage `json:"close"`
+		InputRevision *int64          `json:"input_revision"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF ||
+		body.InputRevision == nil || *body.InputRevision < 0 {
+		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "Provide the close decision and the input revision from this task. / 請提供關閉決策與這個任務的輸入版號。",
+			map[string]any{"field": "input_revision"})
+		return
+	}
+	close, err := session.ParseReportClose(body.Close)
+	if err != nil || close.Unstated {
+		writeAuthRefusal(w, http.StatusBadRequest, "work_close_invalid", "Use ready, or keep with a reason and optional until landing.",
+			workArgumentDetails("work_close_invalid"))
+		return
+	}
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" {
+		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "Use an Idempotency-Key for the close amendment. / 請提供關閉補報的冪等鍵。",
+			map[string]any{"field": "idempotency_key"})
+		return
+	}
+	raw, _ := json.Marshal(body)
+	s.receipted(w, r, store.ReceiptKey{Scope: "task-close-amendment", Actor: id, Key: key}, requestDigest(raw),
+		func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
+			if err := s.broker.AmendWorkerClose(r.Context(), id, secret, close, *body.InputRevision); err != nil {
+				writeWorkCommunicationRefusal(w, err, "close")
+				return
+			}
+			s.workClose.changed()
+			writeJSON(w, contract.BrokerAccepted{OK: true})
+		})
+}
+
+func completionTaskSecret(r *http.Request) string {
+	if secret := taskSecret(r); secret != "" {
+		return secret
+	}
+	var body struct {
+		Secret string `json:"secret"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	return body.Secret
 }

@@ -61,6 +61,9 @@ func sessionCommand(args []string) {
 	closeDecision := fs.String("close", "", cliCopy("workflow", "session.close", "ready or keep"))
 	closeReason := fs.String("close-reason", "", cliCopy("workflow", "session.close_reason", "why the Session needs to stay open"))
 	closeUntil := fs.String("close-until", "", cliCopy("workflow", "session.close_until", "landing, when it is the only remaining condition"))
+	closeRevision := fs.Int64("close-revision", -1, cliCopy("workflow", "session.close_revision", "input revision shown in the Bot's worker message"))
+	closeKey := fs.String("close-key", "", cliCopy("workflow", "session.close_key", "optional new request key for a deliberate change to an earlier close decision"))
+	taskDir := fs.String("task-dir", "", cliCopy("workflow", "session.task_dir", "finished Bot task directory for an authenticated close amendment"))
 	landed := fs.String("landed-commit", "", cliCopy("workflow", "session.landed_commit", "full commit ID on main for the current checkout"))
 	evidenceFile := fs.String("evidence-file", "", cliCopy("workflow", "session.evidence_file", "complete verified delivery evidence JSON file"))
 	var reportFilePaths repeatableStringFlag
@@ -100,6 +103,12 @@ func sessionCommand(args []string) {
 			fail(errors.New(cliCopy("workflow", "session.close_invalid", "Use --close ready, or --close keep --close-reason <text> with optional --close-until landing.")))
 		}
 		close = &decision
+	}
+	if *taskDir != "" {
+		if close == nil || *closeRevision < 0 || evidence != "" || landing.Commit != "" || len(reportFilePaths) != 0 {
+			fail(errors.New(cliCopy("workflow", "session.task_close_invalid", "Use --task-dir with --close and --close-revision from the Bot's message. Omit delivery evidence, landing proof, and attachments.")))
+		}
+		os.Exit(reportTaskClose(os.Stdout, os.Stderr, b, *taskDir, *close, *closeRevision, *closeKey))
 	}
 	var reportFiles []session.ReportFile
 	for _, p := range reportFilePaths {

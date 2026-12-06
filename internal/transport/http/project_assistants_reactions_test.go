@@ -115,7 +115,7 @@ func TestProjectAssistantReactionsBrowser(t *testing.T) {
 	}
 }
 
-func TestReactionsSeparateAuthenticatedActorsAndRetainRevokedOutcome(t *testing.T) {
+func TestReactionsShareLocalOwnerAndRetainRevokedOutcome(t *testing.T) {
 	f := reactionHTTPFixture(t)
 	x := fallbackHTTPWait(t, f)
 	m := x.Messages[0]
@@ -124,6 +124,7 @@ func TestReactionsSeparateAuthenticatedActorsAndRetainRevokedOutcome(t *testing.
 	paServerOK(t, f.request(t, "POST", path, f.local, q))
 	q.Command = f.command(pa.ReactOperation, "paired-add")
 	q.Emoji = "🎉"
+	q.ExpectedRevision = 1
 	paServerOK(t, f.request(t, "POST", path, f.lan, q))
 	read := func(token string) contract.ProjectAssistantHistoryResponse {
 		r := f.request(t, "GET", "/v1/project-assistants/"+f.key.BotID+"/messages?machine_id="+f.key.MachineID+"&conversation_id="+m.Fence.ConversationID+"&before_seq=0&page_size=10", token, nil)
@@ -141,14 +142,12 @@ func TestReactionsSeparateAuthenticatedActorsAndRetainRevokedOutcome(t *testing.
 			if message.ID != m.ID {
 				continue
 			}
-			own := 0
-			for _, a := range message.Reactions {
-				if a.Own {
-					own++
-				}
+			if len(message.Reactions) != 1 {
+				t.Fatal("owner's local and paired reactions did not share one actor", p)
 			}
-			if own != 1 || len(message.Reactions) != 2 {
-				t.Fatal("actor identities were merged", p)
+			a := message.Reactions[0]
+			if !a.Own || a.Revision != 2 || len(a.Emojis) != 2 {
+				t.Fatal("owner's reactions differ across authenticated devices", p)
 			}
 			found = true
 		}
@@ -159,12 +158,12 @@ func TestReactionsSeparateAuthenticatedActorsAndRetainRevokedOutcome(t *testing.
 	q.Command = f.command(pa.ReactOperation, "owner-remove")
 	q.Emoji = "👍"
 	q.Present = false
-	q.ExpectedRevision = 1
+	q.ExpectedRevision = 2
 	paServerOK(t, f.request(t, "POST", path, f.local, q))
 	q.Command = f.command(pa.ReactOperation, "paired-lost-reply")
 	q.Emoji = "👀"
 	q.Present = true
-	q.ExpectedRevision = 1
+	q.ExpectedRevision = 3
 	f.s.projectAssistants.beforeViewPublish = func() {
 		device := f.s.gate().auth.Verify(f.lan).Device
 		if e := f.s.gate().auth.Revoke(device); e != nil {
@@ -180,12 +179,16 @@ func TestReactionsSeparateAuthenticatedActorsAndRetainRevokedOutcome(t *testing.
 	f.s.projectAssistants.beforeViewPublish = nil
 	p := read(f.local)
 	for _, message := range p.Items {
-		if message.ID == m.ID {
-			for _, a := range message.Reactions {
-				if !a.Own && len(a.Emojis) != 2 {
-					t.Fatal("other actor's retained state changed", p)
-				}
+		if message.ID != m.ID {
+			continue
+		}
+		if len(message.Reactions) == 1 {
+			a := message.Reactions[0]
+			if a.Own && a.Revision == 4 && len(a.Emojis) == 2 {
+				return
 			}
 		}
+		t.Fatal("the committed paired reaction was lost after revocation", p)
 	}
+	t.Fatal("missing message")
 }

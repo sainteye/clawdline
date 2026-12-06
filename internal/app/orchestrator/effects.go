@@ -659,12 +659,14 @@ type messageEffect struct {
 	// Accepted is when the intent became durable, carried through the effect
 	// so the answer can report it beside the moment of delivery rather than
 	// giving one timestamp two meanings.
-	Accepted         int64  `json:"accepted,omitempty"`
-	WorkRoot         string `json:"work_root,omitempty"`
-	WorkConversation string `json:"work_conversation,omitempty"`
-	WorkTask         string `json:"work_task,omitempty"`
-	WorkRound        int    `json:"work_round,omitempty"`
-	WorkContinuation bool   `json:"work_continuation,omitempty"`
+	Accepted                  int64  `json:"accepted,omitempty"`
+	WorkRoot                  string `json:"work_root,omitempty"`
+	WorkConversation          string `json:"work_conversation,omitempty"`
+	WorkTask                  string `json:"work_task,omitempty"`
+	WorkRound                 int    `json:"work_round,omitempty"`
+	WorkContinuation          bool   `json:"work_continuation,omitempty"`
+	WorkFinished              bool   `json:"work_finished,omitempty"`
+	ExpectedWorkInputRevision *int64 `json:"expected_work_input_revision,omitempty"`
 }
 
 // messageAnswer is a relayed message's answer as its receipt keeps it: when it
@@ -713,15 +715,29 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 	var err error
 	boundWork := m.WorkTask != "" || m.WorkRoot != ""
 	botMessage := boundWork || strings.HasPrefix(m.Source, AssistantWorkMessageSourcePrefix)
-	if boundWork && b.canTypeBoundWork() {
-		err = b.TerminalIO.TypeBoundWork(ctx, target, m.Wire, func(ctx context.Context, live session.Session) error {
-			if ref := checkWork(ctx, live); ref != nil {
-				return *ref
-			}
+	inputRecorded := false
+	before := func(ctx context.Context, live session.Session) error {
+		if ref := checkWork(ctx, live); ref != nil {
+			return *ref
+		}
+		if inputRecorded {
 			return nil
-		})
+		}
+		if err := b.noteWorkInput(ctx, m); err != nil {
+			return err
+		}
+		inputRecorded = true
+		return nil
+	}
+	if boundWork && b.canTypeBoundWork() {
+		err = b.TerminalIO.TypeBoundWork(ctx, target, m.Wire, before)
 	} else {
-		err = b.typeLine(ctx, target.ID, m.Wire)
+		if boundWork {
+			err = before(ctx, target)
+		}
+		if err == nil {
+			err = b.typeLine(ctx, target.ID, m.Wire)
+		}
 	}
 	if err != nil {
 		var busy lane.Busy

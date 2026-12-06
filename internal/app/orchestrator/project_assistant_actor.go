@@ -801,6 +801,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 	}
 	if r.Result != nil {
 		s.Link.Close = r.Result.CloseDecision()
+		s.Link.CloseScheduled = r.ChildCloseScheduled()
 		s.Link.CloseBlocker = WorkAutoCloseChildBlocker(r)
 		s.Link.ReportFiles = workReportFilesMeta(r.Result.ReportFiles)
 	}

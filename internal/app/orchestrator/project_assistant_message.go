@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -100,6 +101,8 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		}
 		if r.AssistantReview != nil && !r.State.Terminal() {
 			review = &r
+		} else if r.State.Terminal() {
+			message.WorkTask, message.WorkFinished = r.ID, true
 		}
 	}
 	if b.isChoosing(ctx, target.ID) {
@@ -132,6 +135,13 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 			round++
 		}
 		body = b.assistantRoundInstruction(r, round) + "\n\n" + body
+	}
+	if r.canAmendWorkClose() {
+		revision := r.WorkInputRevision
+		message.ExpectedWorkInputRevision = &revision
+		command := fmt.Sprintf("clawdline session report --task-dir %q --close-revision %d --summary %q --close ready", b.Tasks.Path(r.ID), revision+1, "Ready to close.")
+		body = "To amend only this finished task's close decision, use the task credential with:\n" + command +
+			"\nUse --close keep with --close-reason to keep it open. / 只更正已完成任務的關閉決策時，請用上述指令。若要保留，改用 --close keep 並附 --close-reason。\n\n" + body
 	}
 	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
 		return Relayed{}, err

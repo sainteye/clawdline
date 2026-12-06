@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -95,6 +96,7 @@ type workAutoCloseCandidate struct {
 	id, terminal, conversation string
 	root                       bool
 	review                     bool
+	explicit                   bool
 	ready                      time.Time
 	reportID                   string
 	link                       pa.WorkLink
@@ -158,8 +160,8 @@ func (s *Server) workAutoClosePass(ctx context.Context, now time.Time, fallback 
 	for i := range candidates {
 		c := candidates[(first+i)%len(candidates)]
 		row := live[c.terminal]
-		if now.Sub(c.ready) < workAutoCloseIdleLimit ||
-			(fallback && (!row.Activity.Known() || now.Sub(row.Activity.At) < workAutoCloseIdleLimit)) {
+		if !c.explicit && (now.Sub(c.ready) < workAutoCloseIdleLimit ||
+			(fallback && (!row.Activity.Known() || now.Sub(row.Activity.At) < workAutoCloseIdleLimit))) {
 			continue
 		}
 		s.workClose.cursor = c.id
@@ -196,8 +198,9 @@ func (s *Server) workAutoCloseCandidates(ctx context.Context, live map[string]se
 		c := workAutoCloseCandidate{id: task.ID, terminal: row.ID, conversation: row.ConversationID}
 		switch {
 		case orchestrator.WorkAutoCloseChildReady(task):
-			c.ready = workChildReportAt(task)
-			if task.Landing.State != orchestrator.LandingNothingToLand && task.Landing.At.After(c.ready) {
+			c.explicit = task.ChildCloseScheduled()
+			c.ready = task.WorkCloseReportAt()
+			if !c.explicit && task.Landing.State != orchestrator.LandingNothingToLand && task.Landing.At.After(c.ready) {
 				c.ready = task.Landing.At
 			}
 		case orchestrator.WorkAutoCloseReviewReady(task):
@@ -206,12 +209,12 @@ func (s *Server) workAutoCloseCandidates(ctx context.Context, live map[string]se
 			continue
 		}
 		c.link = orchestrator.AssistantWorkSnapshotOf(task).Link
-		c.reportID = workChildReportAt(task).UTC().Format(time.RFC3339Nano)
+		c.reportID = task.WorkCloseReportAt().UTC().Format(time.RFC3339Nano)
 		out = append(out, c)
 	}
 	subjects := make([]string, 0, len(roots))
 	for _, a := range roots {
-		if a.BotOwner != nil && a.Executor != nil && a.Closure == nil && (a.BotOwner.AutoClose == nil || *a.BotOwner.AutoClose) {
+		if a.BotOwner != nil && a.Executor != nil && a.Closure == nil && rootCloseEnabled(a) {
 			if _, ok := live[a.Executor.TerminalID]; ok {
 				subjects = append(subjects, a.Executor.TerminalID)
 			}
@@ -222,7 +225,7 @@ func (s *Server) workAutoCloseCandidates(ctx context.Context, live map[string]se
 		return nil, err
 	}
 	for _, a := range roots {
-		if a.BotOwner == nil || a.Executor == nil || a.Closure != nil || (a.BotOwner.AutoClose != nil && !*a.BotOwner.AutoClose) {
+		if a.BotOwner == nil || a.Executor == nil || a.Closure != nil || !rootCloseEnabled(a) {
 			continue
 		}
 		row, ok := live[a.Executor.TerminalID]
@@ -236,10 +239,19 @@ func (s *Server) workAutoCloseCandidates(ctx context.Context, live map[string]se
 			continue
 		}
 		link := orchestrator.RootDeliveryLink(orchestrator.AssistantRootLink(a), delivery.ID, delivery.Close)
+		explicit := a.BotOwner.CloseRequestedFor != "" && a.BotOwner.CloseRequestedFor == delivery.ID
+		if !explicit && a.BotOwner.AutoClose != nil && !*a.BotOwner.AutoClose {
+			continue
+		}
 		out = append(out, workAutoCloseCandidate{id: a.ID, terminal: row.ID, conversation: row.ConversationID,
-			root: true, ready: report.At, reportID: delivery.ID, link: link})
+			root: true, explicit: explicit, ready: report.At, reportID: delivery.ID, link: link})
 	}
 	return out, nil
+}
+
+func rootCloseEnabled(a orchestrator.RootAssignment) bool {
+	return a.BotOwner.AutoClose == nil || *a.BotOwner.AutoClose ||
+		(a.BotOwner.CloseRequestedFor != "" && a.BotOwner.CloseRequestedFor == a.BotOwner.DeliveryID)
 }
 
 func (w *workAutoClose) reviewed(ctx context.Context, link pa.WorkLink, requested bool) bool {
@@ -344,7 +356,16 @@ func (s *Server) tryWorkAutoClose(ctx context.Context, c workAutoCloseCandidate,
 		record("session.auto_close_refused", code)
 		return
 	}
-	if err := s.recordAuditedRootClosure(ctx, audit, closed, "automatic"); err != nil {
+	method := "automatic"
+	if c.explicit {
+		method = "scheduled"
+		if !c.root {
+			if err := s.broker.ClearBotChildClose(context.WithoutCancel(ctx), c.id, c.ready); err != nil {
+				log.Printf("session auto-close: queued child receipt unavailable: %v", err)
+			}
+		}
+	}
+	if err := s.recordAuditedRootClosure(ctx, audit, closed, method); err != nil {
 		record("session.root_close_receipt_failed", "close_receipt_failed")
 	}
 	record("session.auto_closed", "landed_and_safe")
@@ -406,26 +427,21 @@ func (s *Server) workAutoCloseViewer(ctx context.Context, row session.Session) s
 	return "terminal_viewer_unknown"
 }
 
-func workChildReportAt(r orchestrator.Record) time.Time {
-	if r.AssistantReview != nil && !r.AssistantReview.ReportedAt.IsZero() {
-		return r.AssistantReview.ReportedAt
-	}
-	return r.FinishedAt
-}
-
 type workRootCloseIdentity struct {
-	ID           string              `json:"report_id"`
-	Close        session.ReportClose `json:"close"`
-	Terminal     string              `json:"terminal"`
-	Conversation string              `json:"conversation"`
-	Assistant    string              `json:"assistant"`
-	At           int64               `json:"at"`
-	PID          int                 `json:"pid"`
-	ProcessStart time.Time           `json:"process_start"`
+	ID                string              `json:"report_id"`
+	Close             session.ReportClose `json:"close"`
+	Terminal          string              `json:"terminal"`
+	Conversation      string              `json:"conversation"`
+	Assistant         string              `json:"assistant"`
+	At                int64               `json:"at"`
+	PID               int                 `json:"pid"`
+	ProcessStart      time.Time           `json:"process_start"`
+	WorkInputRevision int64               `json:"work_input_revision,omitempty"`
 }
 
 type workRootCloseReport struct {
 	workRootCloseIdentity
+	Seq      int64  `json:"-"`
 	Commit   string `json:"landed_commit"`
 	Checkout string `json:"landing_checkout"`
 	Evidence string `json:"delivery_evidence"`
@@ -444,67 +460,104 @@ func (s *Server) workAutoCloseProof(ctx context.Context, c workAutoCloseCandidat
 	if !c.root {
 		r, _, err := s.broker.Record(ctx, c.id)
 		if err != nil || r.ChildTerminalID != row.ID || r.ChildConversationID != c.conversation ||
-			!orchestrator.WorkAutoCloseChildReady(r) {
+			!orchestrator.WorkAutoCloseChildReady(r) || (c.explicit && !r.ChildCloseScheduled()) {
 			return "work_task_changed"
 		}
-		reported := workChildReportAt(r)
+		reported := r.WorkCloseReportAt()
 		if reported.UTC().Format(time.RFC3339Nano) != c.reportID ||
-			now.Sub(reported) < workAutoCloseIdleLimit ||
-			(r.Landing.State != orchestrator.LandingNothingToLand && now.Sub(r.Landing.At) < workAutoCloseIdleLimit) {
+			!c.explicit && (now.Sub(reported) < workAutoCloseIdleLimit ||
+				r.Landing.State != orchestrator.LandingNothingToLand && now.Sub(r.Landing.At) < workAutoCloseIdleLimit) {
 			return "work_report_changed_or_in_grace"
 		}
-		if reported.IsZero() || row.ExpectedStart.After(reported) || string(row.Backend) != r.ChildBackend ||
-			string(row.Assistant) != r.Assistant {
-			return "work_report_execution_unknown"
-		}
-		if run.Seq != 0 && !run.At.Before(reported.Truncate(time.Second)) {
-			return "work_report_superseded"
-		}
-		if r.AssistantReview == nil && !s.workClose.reviewed(ctx, orchestrator.AssistantWorkSnapshotOf(r).Link, r.AssistantOwner.ContinueOnCompletion) {
+		if !c.explicit && r.AssistantReview == nil && !s.workClose.reviewed(ctx, orchestrator.AssistantWorkSnapshotOf(r).Link, r.AssistantOwner.ContinueOnCompletion) {
 			return "work_review_pending"
 		}
-		return s.broker.ProveWorkAutoCloseChild(ctx, r)
+		return s.childCloseProof(ctx, r, row, run)
 	}
 	a, err := s.broker.RootAssignmentByID(ctx, c.id)
 	if err != nil || a.BotOwner == nil || a.Executor == nil || a.Executor.TerminalID != row.ID ||
-		a.Closure != nil || (a.BotOwner.AutoClose != nil && !*a.BotOwner.AutoClose) {
+		a.Closure != nil || !rootCloseEnabled(a) ||
+		(c.explicit && a.BotOwner.CloseRequestedFor != c.reportID) {
 		return "work_assignment_changed"
 	}
-	reports, err := s.store.LatestEvents(ctx, eventSessionDelivered, []string{row.ID})
-	if err != nil {
-		return "work_report_unreadable"
+	delivery, reportAt, code := s.rootCloseReport(ctx, a, row, run.Seq, false)
+	if code != "" {
+		return code
 	}
-	report := reports[row.ID]
-	if report.Seq == 0 || run.Seq > report.Seq {
-		return "work_report_missing_or_superseded"
-	}
-	var delivery workRootCloseReport
-	if json.Unmarshal(report.Payload, &delivery) != nil || delivery.Terminal != row.ID ||
-		delivery.Conversation != row.ConversationID || delivery.Assistant != string(row.Assistant) ||
-		delivery.At < max(a.BriefedAt, row.ExpectedStart.Unix()) {
-		return "work_report_execution_unknown"
-	}
-	if !delivery.ProcessStart.IsZero() {
-		if delivery.PID != row.PID || !delivery.ProcessStart.Equal(row.ExpectedStart) {
-			return "work_report_execution_unknown"
-		}
-	} else if delivery.At <= row.ExpectedStart.Unix() {
-		return "work_report_execution_unknown"
-	}
-	if delivery.ID == "" || delivery.ID != c.reportID || !session.ReportCloseAllowsCheck(delivery.Close) ||
-		now.Sub(report.At) < workAutoCloseIdleLimit {
+	if delivery.ID != c.reportID || (!c.explicit && now.Sub(reportAt) < workAutoCloseIdleLimit) {
 		return "work_report_changed_or_in_grace"
 	}
-	if a.BotOwner.DeliveredAt < delivery.At || a.BotOwner.DeliveryID != delivery.ID ||
-		!s.workClose.reviewed(ctx, orchestrator.AssistantRootLink(a), false) {
+	if !c.explicit && !s.workClose.reviewed(ctx, orchestrator.AssistantRootLink(a), false) {
 		return "work_report_dispatcher_pending"
 	}
 	return s.broker.ProveWorkAutoCloseRoot(ctx, a, row, delivery.Commit, delivery.Checkout, delivery.Evidence)
 }
 
+func (s *Server) childCloseProof(ctx context.Context, r orchestrator.Record, row session.Session, run store.Event) string {
+	reported := r.WorkCloseReportAt()
+	if reported.IsZero() || row.ExpectedStart.After(reported) || string(row.Backend) != r.ChildBackend ||
+		string(row.Assistant) != r.Assistant {
+		return "work_report_execution_unknown"
+	}
+	if r.ReportedInputRevision != r.WorkInputRevision || run.Seq != 0 && !run.At.Before(reported.Truncate(time.Second)) {
+		return "work_report_superseded"
+	}
+	return s.broker.ProveWorkAutoCloseChild(ctx, r)
+}
+
+func (s *Server) rootCloseReport(ctx context.Context, a orchestrator.RootAssignment, row session.Session, runSeq int64, allowLegacyIdle bool) (workRootCloseReport, time.Time, string) {
+	reports, err := s.store.LatestEvents(ctx, eventSessionDelivered, []string{row.ID})
+	if err != nil {
+		return workRootCloseReport{}, time.Time{}, "work_report_unreadable"
+	}
+	report := reports[row.ID]
+	if report.Seq == 0 || runSeq > report.Seq {
+		return workRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
+	}
+	var delivery workRootCloseReport
+	if json.Unmarshal(report.Payload, &delivery) != nil || delivery.Terminal != row.ID ||
+		delivery.Conversation != row.ConversationID || delivery.Assistant != string(row.Assistant) ||
+		delivery.At < max(a.BriefedAt, row.ExpectedStart.Unix()) {
+		return workRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
+	}
+	if delivery.WorkInputRevision != a.BotOwner.WorkInputRevision {
+		return workRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
+	}
+	if !delivery.ProcessStart.IsZero() {
+		if delivery.PID != row.PID || !delivery.ProcessStart.Equal(row.ExpectedStart) {
+			return workRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
+		}
+	} else if delivery.At <= row.ExpectedStart.Unix() {
+		return workRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
+	}
+	legacy := allowLegacyIdle && delivery.ID == "" && delivery.Close.Unstated
+	if !legacy && (delivery.ID == "" || !session.ReportCloseAllowsCheck(delivery.Close)) {
+		return workRootCloseReport{}, time.Time{}, "work_report_keep"
+	}
+	if a.BotOwner.DeliveredAt < delivery.At || a.BotOwner.DeliveryID != delivery.ID {
+		return workRootCloseReport{}, time.Time{}, "work_report_dispatcher_pending"
+	}
+	delivery.Seq = report.Seq
+	return delivery, report.At, ""
+}
+
 func (s *Server) workAutoCloseRefused(ctx context.Context, c workAutoCloseCandidate, code string) {
 	outcome, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeBudget)
 	defer cancel()
+	if c.explicit {
+		switch code {
+		case "work_report_superseded", "work_report_missing_or_superseded", "work_session_replaced":
+			var err error
+			if c.root {
+				err = s.broker.ClearBotRootClose(outcome, c.id, c.reportID)
+			} else {
+				err = s.broker.ClearBotChildClose(outcome, c.id, c.ready)
+			}
+			if err != nil {
+				log.Printf("session auto-close: superseded request could not be cleared: %v", err)
+			}
+		}
+	}
 	if err := s.broker.RecordWorkCloseBlocked(outcome, c.terminal, c.conversation, c.reportID, code, c.link); err != nil {
 		log.Printf("session auto-close: refusal receipt unavailable: %v", err)
 	}

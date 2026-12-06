@@ -130,5 +130,6 @@
   "view.unknown_commits": "branch:       commit count unknown",
   "view.unknown_dirty": "uncommitted:  unknown",
   "view.verification_runs": "verification: %d runs, last %s: %s\n",
-  "view.worktree": "worktree:     %s (branch %s)\n"
+  "view.worktree": "worktree:     %s (branch %s)\n",
+  "finish.report_unconfirmed": "The broker did not confirm receipt. Retry the same command to confirm the saved report."
 }

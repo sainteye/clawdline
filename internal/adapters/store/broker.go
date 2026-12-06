@@ -44,6 +44,8 @@ CREATE INDEX IF NOT EXISTS broker_tasks_project ON broker_tasks(repository, crea
 CREATE INDEX IF NOT EXISTS broker_tasks_state ON broker_tasks(state);
 CREATE INDEX IF NOT EXISTS broker_tasks_landing ON broker_tasks(json_extract(record, '$.landing.state'))
   WHERE json_valid(record);
+CREATE INDEX IF NOT EXISTS broker_tasks_worker_conversation ON broker_tasks(json_extract(record, '$.child_conversation_id'))
+  WHERE json_valid(record);
 CREATE TABLE IF NOT EXISTS broker_gate_respawns (
   family_id TEXT PRIMARY KEY,
   task_id   TEXT NOT NULL UNIQUE
@@ -386,6 +388,15 @@ func (s *Store) BrokerTasksInState(ctx context.Context, states []string) ([]Brok
 	return s.queryBroker(ctx,
 		`SELECT `+brokerColumns+` FROM broker_tasks WHERE state IN (`+marks+`) ORDER BY created_at ASC, id ASC`,
 		args...)
+}
+
+// BrokerTasksForWorker reads historical work attached to one worker conversation.
+func (s *Store) BrokerTasksForWorker(ctx context.Context, conversation string) ([]BrokerRow, error) {
+	if err := reading(); err != nil {
+		return nil, err
+	}
+	return s.queryBroker(ctx, `SELECT `+brokerColumns+` FROM broker_tasks
+		WHERE json_valid(record) AND json_extract(record, '$.child_conversation_id') = ?`, conversation)
 }
 
 // BrokerTasksOwingLanding reads the tasks whose landing is still pending,

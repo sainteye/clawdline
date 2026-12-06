@@ -130,5 +130,6 @@
   "view.unknown_commits": "分支：        commit 數量未知",
   "view.unknown_dirty": "未提交：      未知",
   "view.verification_runs": "驗證：        執行 %d 次，最後一次 %s：%s\n",
-  "view.worktree": "工作樹：      %s（分支 %s）\n"
+  "view.worktree": "工作樹：      %s（分支 %s）\n",
+  "finish.report_unconfirmed": "broker 尚未確認收件。請重跑原指令，確認已儲存的回報送達。"
 }

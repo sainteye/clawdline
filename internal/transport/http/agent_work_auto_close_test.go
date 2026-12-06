@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +26,8 @@ import (
 )
 
 const autoCloseTaskID = "40000000-0000-4000-8000-000000000005"
+
+var autoCloseTaskSecret = strings.Repeat("5a", 32)
 
 var autoCloseBranch = orchestrator.BranchName(autoCloseTaskID)
 
@@ -120,7 +124,8 @@ func autoCloseInsertTask(t *testing.T, s *Server, p *pane, repo, w, base string,
 	}
 	raw, _ := json.Marshal(r)
 	if _, err := s.store.CreateBrokerTask(t.Context(), store.BrokerRow{ID: id, Project: repo, Repository: repo,
-		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
+		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now,
+		SecretHash: orchestrator.HashSecret(autoCloseTaskSecret)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return workAutoCloseCandidate{id: id, terminal: p.s.ID, conversation: p.s.ConversationID, ready: now}
@@ -740,7 +745,13 @@ func TestBotCloseChildAuditsAndClosesLandedOrNoChangeSession(t *testing.T) {
 					r.Worktree.Head = base
 				}
 			})
-			if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1); err != nil {
+			_, err = s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1)
+			if tc.wantClose == 0 {
+				var refusal *pa.Failure
+				if !errors.As(err, &refusal) || refusal.Code != pa.ReadOnly || refusal.Field != "work_commit_not_on_target" {
+					t.Fatalf("close refusal = %v, want unlanded commit", err)
+				}
+			} else if err != nil {
 				t.Fatalf("AssistantCloseWork: %v", err)
 			}
 			if p.closeCalls != tc.wantClose {
@@ -831,7 +842,13 @@ func TestWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
 					r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
 					r.Result = &taskdir.Result{Status: "success", ReportRound: 1, Summary: "Done.", Close: &session.ReportClose{Decision: "ready"}}
 				})
-				if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1); err != nil {
+				_, err = s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1)
+				if tc.wantClose == 0 {
+					var refusal *pa.Failure
+					if !errors.As(err, &refusal) || refusal.Field != "cloud_viewer_present_or_unknown" {
+						t.Fatalf("close refusal = %v, want active viewer", err)
+					}
+				} else if err != nil {
 					t.Fatalf("AssistantCloseWork: %v", err)
 				}
 			} else {
@@ -991,4 +1008,47 @@ func TestWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing.T) {
 			t.Fatalf("bot close calls = %d, want 1", p.closeCalls)
 		}
 	})
+}
+
+func TestAmendedLandedChildCanCloseAfterItsReply(t *testing.T) {
+	s, p, repo, w, base := autoCloseFixture(t)
+	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+	fence := pa.Fence{
+		Key: pa.BotKey{MachineID: "m", BotID: "fixture-bot"}, ConversationID: "chat", BindingID: "bind", Generation: 1,
+		Project: pa.ProjectScope{MachineID: "m", ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject},
+	}
+	actor := explicitCloseActor(t, s, repo, fence)
+	s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+	c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+		disabled := false
+		r.AssistantOwner = &orchestrator.AssistantOwner{Fence: fence, AutoClose: &disabled}
+		r.AssistantReview = &orchestrator.AssistantReview{Round: 1, EndReason: "timed_out", ReportedAt: r.FinishedAt}
+		r.Result.ReportRound = 1
+		r.Result.Close = &session.ReportClose{Decision: "keep", Reason: "Waiting for the dispatcher."}
+	})
+	p.s.State, p.screen = session.StateWorking, "✻ Working…"
+	amend := func() {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1/orchestrator/tasks/"+c.id+"/complete?mode=close_amendment",
+			strings.NewReader(`{"close":{"decision":"ready"},"input_revision":0}`))
+		req.Header.Set(orchestrator.HeaderTaskSecret, autoCloseTaskSecret)
+		req.Header.Set("Idempotency-Key", "fixture-close")
+		resp := httptest.NewRecorder()
+		s.brokerComplete(resp, req, c.id)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("amendment returned %d %s", resp.Code, resp.Body.String())
+		}
+	}
+	amend()
+	link, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 0)
+	if err != nil || !link.CloseScheduled || link.ReportRound != 1 || link.State != pa.WorkLanded || p.closeCalls != 0 {
+		t.Fatalf("close during final reply = %+v %v, closes %d", link, err, p.closeCalls)
+	}
+	amend()
+	p.s.State, p.screen = session.StateIdle, ""
+	s.workAutoClosePass(t.Context(), time.Now(), false)
+	record, _, err := s.broker.Record(t.Context(), c.id)
+	if err != nil || record.ChildCloseScheduled() || p.closeCalls != 1 {
+		t.Fatalf("queued child close did not complete: pending %t, closes %d, err %v", record.ChildCloseScheduled(), p.closeCalls, err)
+	}
 }

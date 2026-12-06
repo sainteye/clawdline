@@ -108,6 +108,9 @@ func dispatchRefusalReason(arguments json.RawMessage, code, field string) string
 		if code == string(pa.Invalid) {
 			return "Omit project to use your own Project, or provide an exact registered repository folder name or absolute path."
 		}
+		if code == string(pa.Declined) {
+			return "The person declined dispatch into this Project. Continue in your own Project if the work fits there."
+		}
 	case "dispatch_policy":
 		return "Dispatch requires an enabled policy and a repository Project. From a personal workspace, specify project in a turn assigned by the person."
 	case "continue_on_completion":
