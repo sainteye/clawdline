@@ -21,6 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
 // releaseUpdateServer is a daemon running from release v0.10.0 of a test
@@ -474,5 +475,57 @@ func TestUpdateProbePermanentMissingHomeFallsBackToHostedAnd409(t *testing.T) {
 	s.updateApplyRoute(rec, req)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("apply with missing HOME = %d %s, want 409 not_a_release_install", rec.Code, rec.Body)
+	}
+}
+
+type deadlineInspectRoundTripper struct {
+	base    http.RoundTripper
+	onCheck func(remaining time.Duration)
+}
+
+func (rt deadlineInspectRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	if deadline, ok := r.Context().Deadline(); ok && rt.onCheck != nil {
+		rt.onCheck(time.Until(deadline))
+	}
+	return rt.base.RoundTrip(r)
+}
+
+func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *testing.T) {
+	origOverrides := capacityOverrides
+	capacityOverrides = func() ([]capacity.Resolved, []string) {
+		return capacity.Resolve(capacity.Register(), capacity.UpdateFetchTimeoutSeconds+"=1")
+	}
+	t.Cleanup(func() { capacityOverrides = origOverrides })
+	if got := CapacityLimit(capacity.UpdateFetchTimeoutSeconds); got != 1 {
+		t.Fatalf("CapacityLimit(%s) = %d, want 1", capacity.UpdateFetchTimeoutSeconds, got)
+	}
+
+	s, hostedHits, _ := releaseUpdateServer(t, t.TempDir(), "v0.10.0")
+	var observed time.Duration
+	orig := s.releaseUpdate.Checker.Env.Client
+	transport := orig.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	s.releaseUpdate.Checker.Env.Client = &http.Client{
+		Transport: deadlineInspectRoundTripper{
+			base: transport,
+			onCheck: func(remaining time.Duration) {
+				if observed == 0 {
+					observed = remaining
+				}
+			},
+		},
+	}
+
+	got := s.freshUpdateStatus(context.Background())
+	if got.State != contract.UpdateStateCurrent {
+		t.Fatalf("signed release fresh status = %+v, want current", got)
+	}
+	if hostedHits.Load() != 0 {
+		t.Fatalf("signed release check touched hosted BUILD.json %d times", hostedHits.Load())
+	}
+	if observed < 5*time.Second {
+		t.Fatalf("signed release manifest deadline = %v, want fixed default budget (~10s), not hosted 1s override", observed)
 	}
 }

@@ -90,7 +90,7 @@ type BotAssistantSealedSource interface {
 // without internal/transport/http importing internal/adapters/botnetwork.
 type BotNetworkPort interface {
 	NewStore(ctx context.Context, db *sql.DB, machine string) (BotNetworkStore, error)
-	NewAuthority(client *cloud.BotNetworkClient, st BotNetworkStore, pairs *peerstore.Store, signer ed25519.PrivateKey, current func(context.Context) error) BotNetworkAuthority
+	NewAuthority(client *cloud.BotNetworkClient, st BotNetworkStore, pairs *peerstore.Store, signer ed25519.PrivateKey, current func(context.Context) error) (BotNetworkAuthority, error)
 	NewCloudRail(ctx context.Context, socket *cloud.Transport, service *appnet.Service, st BotNetworkStore, signer ed25519.PrivateKey, account, machine string, current func(context.Context) error) (BotNetworkRail, error)
 	NewAssistantStore(ctx context.Context, db *sql.DB, account, machine string) (BotAssistantStore, error)
 	NewAssistantSealedSource(account, machine string, secret []byte, service *appnet.AssistantService) (BotAssistantSealedSource, error)

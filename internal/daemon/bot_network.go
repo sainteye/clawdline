@@ -18,7 +18,11 @@ type botNetworkAdapter struct{}
 func newBotNetworkAdapter() httptransport.BotNetworkPort { return botNetworkAdapter{} }
 
 func (botNetworkAdapter) NewStore(ctx context.Context, db *sql.DB, machine string) (httptransport.BotNetworkStore, error) {
-	return adapter.NewStore(ctx, db, machine)
+	st, err := adapter.NewStore(ctx, db, machine)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 func (botNetworkAdapter) NewAuthority(
@@ -27,15 +31,18 @@ func (botNetworkAdapter) NewAuthority(
 	pairs *peerstore.Store,
 	signer ed25519.PrivateKey,
 	current func(context.Context) error,
-) httptransport.BotNetworkAuthority {
-	concrete, _ := st.(*adapter.Store)
+) (httptransport.BotNetworkAuthority, error) {
+	concrete, ok := st.(*adapter.Store)
+	if !ok || concrete == nil {
+		return nil, errors.New("botnetwork store type mismatch")
+	}
 	return &adapter.CloudAuthority{
 		Client:  client,
 		Store:   concrete,
 		Pairs:   pairs,
 		Signer:  signer,
 		Current: current,
-	}
+	}, nil
 }
 
 func (botNetworkAdapter) NewCloudRail(
@@ -48,16 +55,28 @@ func (botNetworkAdapter) NewCloudRail(
 	current func(context.Context) error,
 ) (httptransport.BotNetworkRail, error) {
 	concrete, ok := st.(*adapter.Store)
-	if !ok {
+	if !ok || concrete == nil {
 		return nil, errors.New("botnetwork store type mismatch")
 	}
-	return adapter.NewCloudRail(ctx, socket, service, concrete, signer, account, machine, current)
+	rail, err := adapter.NewCloudRail(ctx, socket, service, concrete, signer, account, machine, current)
+	if err != nil || rail == nil {
+		return nil, err
+	}
+	return rail, nil
 }
 
 func (botNetworkAdapter) NewAssistantStore(ctx context.Context, db *sql.DB, account, machine string) (httptransport.BotAssistantStore, error) {
-	return adapter.NewAssistantStore(ctx, db, account, machine)
+	st, err := adapter.NewAssistantStore(ctx, db, account, machine)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 func (botNetworkAdapter) NewAssistantSealedSource(account, machine string, secret []byte, service *appnet.AssistantService) (httptransport.BotAssistantSealedSource, error) {
-	return adapter.NewAssistantSealedSource(account, machine, secret, service)
+	src, err := adapter.NewAssistantSealedSource(account, machine, secret, service)
+	if err != nil || src == nil {
+		return nil, err
+	}
+	return src, nil
 }

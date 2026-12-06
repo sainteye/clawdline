@@ -104,7 +104,11 @@ func (n *projectAssistantNetwork) active(ctx context.Context) (BotNetworkStore, 
 		}
 		n.store, n.pairs = st, pairs
 	}
-	return n.store, n.port.NewAuthority(n.client, n.store, n.pairs, n.signer, n.current), nil
+	auth, e := n.port.NewAuthority(n.client, n.store, n.pairs, n.signer, n.current)
+	if e != nil {
+		return nil, nil, e
+	}
+	return n.store, auth, nil
 }
 func (n *projectAssistantNetwork) private(ctx context.Context, id string) (*ecdh.PrivateKey, error) {
 	_, a, e := n.active(ctx)
@@ -317,6 +321,7 @@ func (s *Server) StartBotNetwork(ctx context.Context, socket *cloud.Transport) <
 							railDone = make(chan struct{})
 							go func() { defer close(railDone); rail.Run() }()
 						} else {
+							rail = nil
 							stopRail()
 						}
 					}

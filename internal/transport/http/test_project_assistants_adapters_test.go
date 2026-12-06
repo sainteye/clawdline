@@ -51,7 +51,11 @@ func (testBotExtensionsAdapter) AttachCredentials(existing app.ExtensionInventor
 type testBotNetworkAdapter struct{}
 
 func (testBotNetworkAdapter) NewStore(ctx context.Context, db *sql.DB, machine string) (BotNetworkStore, error) {
-	return botnetworkadapter.NewStore(ctx, db, machine)
+	st, err := botnetworkadapter.NewStore(ctx, db, machine)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 func (testBotNetworkAdapter) NewAuthority(
@@ -60,15 +64,18 @@ func (testBotNetworkAdapter) NewAuthority(
 	pairs *peerstore.Store,
 	signer ed25519.PrivateKey,
 	current func(context.Context) error,
-) BotNetworkAuthority {
-	concrete, _ := st.(*botnetworkadapter.Store)
+) (BotNetworkAuthority, error) {
+	concrete, ok := st.(*botnetworkadapter.Store)
+	if !ok || concrete == nil {
+		return nil, errors.New("botnetwork store type mismatch")
+	}
 	return &botnetworkadapter.CloudAuthority{
 		Client:  client,
 		Store:   concrete,
 		Pairs:   pairs,
 		Signer:  signer,
 		Current: current,
-	}
+	}, nil
 }
 
 func (testBotNetworkAdapter) NewCloudRail(
@@ -81,16 +88,28 @@ func (testBotNetworkAdapter) NewCloudRail(
 	current func(context.Context) error,
 ) (BotNetworkRail, error) {
 	concrete, ok := st.(*botnetworkadapter.Store)
-	if !ok {
+	if !ok || concrete == nil {
 		return nil, errors.New("botnetwork store type mismatch")
 	}
-	return botnetworkadapter.NewCloudRail(ctx, socket, service, concrete, signer, account, machine, current)
+	rail, err := botnetworkadapter.NewCloudRail(ctx, socket, service, concrete, signer, account, machine, current)
+	if err != nil || rail == nil {
+		return nil, err
+	}
+	return rail, nil
 }
 
 func (testBotNetworkAdapter) NewAssistantStore(ctx context.Context, db *sql.DB, account, machine string) (BotAssistantStore, error) {
-	return botnetworkadapter.NewAssistantStore(ctx, db, account, machine)
+	st, err := botnetworkadapter.NewAssistantStore(ctx, db, account, machine)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 func (testBotNetworkAdapter) NewAssistantSealedSource(account, machine string, secret []byte, service *appnet.AssistantService) (BotAssistantSealedSource, error) {
-	return botnetworkadapter.NewAssistantSealedSource(account, machine, secret, service)
+	src, err := botnetworkadapter.NewAssistantSealedSource(account, machine, secret, service)
+	if err != nil || src == nil {
+		return nil, err
+	}
+	return src, nil
 }
