@@ -163,6 +163,9 @@ func (h *projectAssistantHTTP) readRoutines(r *http.Request, route paHTTPRoute) 
 	for _, item := range result.Page.Runs {
 		run := item.Run
 		v := contract.ProjectAssistantRoutineRun{ID: run.ID, RoutineID: run.RoutineID, Source: run.Source, State: contract.ProjectAssistantTurnState(run.State), TurnID: run.TurnID, CreatedAt: paRoutineTime(run.CreatedAt), Result: item.Result, DeliveryID: run.DeliveryID, RetryCount: int64(run.RetryCount), NotBefore: paRoutineTime(run.NotBefore)}
+		if run.Coalesced != nil {
+			v.CoalescedEvents = int64(run.Coalesced.Count)
+		}
 		if run.FinishedAt != nil {
 			v.FinishedAt = paRoutineTime(*run.FinishedAt)
 		}

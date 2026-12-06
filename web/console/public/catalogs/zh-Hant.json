@@ -642,6 +642,8 @@
   "botRoutineControls.weeklyLine": "每{day} {time}",
   "botRoutineControls.weeklyPreview": "每{day} {time} · {zone}",
   "botRoutineControls.when": "何時執行",
+  "botRoutineControls.startsAt": "最早執行時間",
+  "botRoutineControls.coalescedEvents": "另外 {count} 個事件已合併到這次執行",
   "botsSettings.addFallback": "新增備援 agent",
   "botsSettings.addKind": "新增工作類型",
   "botsSettings.addMemory": "新增記憶",
@@ -15842,5 +15844,13 @@
   "skillBanner.installedBackedUp": "已備份原有檔案並更新完成。之後開啟的助手 Session 都會使用最新版 Clawdline skill。",
   "skillBanner.replaceChanged": "{assistants} 的 Clawdline skill 曾在本機修改過，因此尚未自動更新。",
   "skillBanner.replaceOther": "{assistants} 目前的 skill 檔案不是由 Clawdline 安裝的，因此尚未自動更新。",
-  "skillBanner.replaceMixed": "{assistants} 的 skill 檔案已有本機內容或曾修改過，因此尚未自動更新。"
+  "skillBanner.replaceMixed": "{assistants} 的 skill 檔案已有本機內容或曾修改過，因此尚未自動更新。",
+  "capacityRow.bots.routine_webhook_interval_seconds.what": "同一個例行工作由 webhook 觸發的兩次執行之間的最短間隔。",
+  "capacityRow.bots.routine_webhook_interval_seconds.full": "之後進來的事件仍會接受，並合併成一個等待中的執行，間隔結束時才開始。",
+  "capacityRow.bots.routine_coalesced_events.what": "一個等待中的執行除了第一個事件外，完整保留的 webhook 事件數。",
+  "capacityRow.bots.routine_coalesced_events.full": "超過時丟掉最舊的保留事件、留下最新的；所有事件仍會計數。",
+  "capacityRow.bots.routine_coalesced_event_bytes.what": "一個等待中的執行完整保留的 webhook 事件總大小。",
+  "capacityRow.bots.routine_coalesced_event_bytes.full": "超過時從最舊的保留事件開始丟，直到最新的放得下；所有事件仍會計數。",
+  "capacityRow.bots.routine_coalesced_count.what": "一個等待中的執行累計的 webhook 事件數。",
+  "capacityRow.bots.routine_coalesced_count.full": "計數不再增加；事件仍會被接受並併入同一次執行。"
 }

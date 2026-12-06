@@ -109,20 +109,22 @@ type RoutineRun struct {
 	NotStartedProved bool         `json:"not_started_proved,omitempty"`
 	DeliveryID       string       `json:"delivery_id,omitempty"`
 	Event            RoutineEvent `json:"event,omitzero"`
-	ID               string       `json:"id"`
-	RoutineID        string       `json:"routine_id"`
-	Source           string       `json:"source"`
-	Key              BotKey       `json:"key"`
-	Project          ProjectScope `json:"project"`
-	ConversationID   string       `json:"conversation_id"`
-	TurnID           string       `json:"turn_id,omitempty"`
-	BindingID        string       `json:"binding_id,omitempty"`
-	State            TurnState    `json:"state"`
-	Instruction      string       `json:"instruction,omitempty"`
-	TimeoutSeconds   int64        `json:"timeout_seconds"`
-	CreatedAt        time.Time    `json:"created_at"`
-	FinishedAt       *time.Time   `json:"finished_at,omitempty"`
-	Published        bool         `json:"published"`
+	// Coalesced holds later deliveries folded into this run while it waited.
+	Coalesced      *RoutineCoalesced `json:"coalesced,omitempty"`
+	ID             string            `json:"id"`
+	RoutineID      string            `json:"routine_id"`
+	Source         string            `json:"source"`
+	Key            BotKey            `json:"key"`
+	Project        ProjectScope      `json:"project"`
+	ConversationID string            `json:"conversation_id"`
+	TurnID         string            `json:"turn_id,omitempty"`
+	BindingID      string            `json:"binding_id,omitempty"`
+	State          TurnState         `json:"state"`
+	Instruction    string            `json:"instruction,omitempty"`
+	TimeoutSeconds int64             `json:"timeout_seconds"`
+	CreatedAt      time.Time         `json:"created_at"`
+	FinishedAt     *time.Time        `json:"finished_at,omitempty"`
+	Published      bool              `json:"published"`
 }
 
 func ValidateRoutine(r Routine) error {

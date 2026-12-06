@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"sync"
 	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -53,6 +55,28 @@ func (s *Service) ReceiveRoutineHook(ctx context.Context, id string, verify func
 	if err = check(ctx, d.Key, d.Project); err != nil {
 		return RoutineDeliveryResult{}, err
 	}
+	if s.hooks != nil {
+		unlock := s.hooks.lock(d.Key.MachineID + "\x00" + d.Key.BotID)
+		defer unlock()
+	}
+	// Other Bot writers can still move the version between read and commit;
+	// a bounded re-read replaces refusing the sender for that race.
+	for attempt := 1; ; attempt++ {
+		result, err := s.admitRoutineDelivery(ctx, repo, id, d, secret, in, check)
+		var failure *pa.Failure
+		if attempt < routineHookCommitAttempts && errors.As(err, &failure) && failure.Code == pa.StaleVersion && failure.Field == "bot" {
+			if d, _, err = repo.RoutineHook(ctx, id); err != nil {
+				return RoutineDeliveryResult{}, err
+			}
+			continue
+		}
+		return result, err
+	}
+}
+
+const routineHookCommitAttempts = 3
+
+func (s *Service) admitRoutineDelivery(ctx context.Context, repo RoutineHookRepository, id string, d pa.Routine, secret string, in RoutineDelivery, check func(context.Context, pa.BotKey, pa.ProjectScope) error) (RoutineDeliveryResult, error) {
 	bot, err := s.opts.Repository.Bot(ctx, d.Key)
 	if err != nil {
 		return RoutineDeliveryResult{}, err
@@ -95,9 +119,10 @@ func (s *Service) ReceiveRoutineHook(ctx context.Context, id string, verify func
 		if in.DeliveryID != "" && run.RoutineID == d.ID && run.DeliveryID == in.DeliveryID {
 			return RoutineDeliveryResult{RunID: run.ID}, nil
 		}
-		if run.RoutineID == d.ID && (run.State == pa.TurnQueued || run.State == pa.TurnRunning || run.State == pa.TurnWaitingPermission || run.State == pa.TurnUnknown) {
-			return RoutineDeliveryResult{}, serviceFailure(pa.CapacityFull, "routine_busy")
-		}
+	}
+	plan := pa.PlanRoutineWebhook(d.ID, x.RoutineRuns, s.opts.Clock())
+	if plan.Busy {
+		return RoutineDeliveryResult{}, serviceFailure(pa.CapacityFull, "routine_busy")
 	}
 	for _, turn := range x.Turns {
 		if turn.State == pa.TurnUnknown {
@@ -114,7 +139,13 @@ func (s *Service) ReceiveRoutineHook(ctx context.Context, id string, verify func
 	if err = s.routineProject(ctx, bot); err != nil {
 		return RoutineDeliveryResult{}, err
 	}
-	run := pa.RoutineRun{ID: s.opts.ID(), RoutineID: d.ID, Source: "webhook", DeliveryID: in.DeliveryID, Event: in.Event, MemoryRevision: x.Memory.Revision, Key: d.Key, Project: d.Project, ConversationID: d.ConversationID, State: pa.TurnQueued, CreatedAt: s.opts.Clock(), TimeoutSeconds: d.TimeoutSeconds}
+	run := pa.RoutineRun{ID: s.opts.ID(), RoutineID: d.ID, Source: "webhook", DeliveryID: in.DeliveryID, Event: in.Event, MemoryRevision: x.Memory.Revision, Key: d.Key, Project: d.Project, ConversationID: d.ConversationID, State: pa.TurnQueued, CreatedAt: s.opts.Clock(), TimeoutSeconds: d.TimeoutSeconds, NotBefore: plan.NotBefore}
+	if plan.Fold != nil {
+		// The waiting run keeps its first delivery's identity; this delivery's
+		// receipt names that run, so a resend replays instead of counting twice.
+		run = *plan.Fold
+		run.Coalesced = run.Coalesced.Fold(in.Event, s.opts.Clock())
+	}
 	m := Mutation{Command: c, ExpectedVersion: bot.Version, RoutineRun: &run, Receipt: pa.Receipt{ID: s.opts.ID(), Command: c, State: pa.EffectAccepted, ResourceID: run.ID}}
 	bot.Version++
 	bot.UpdatedAt = s.opts.Clock()
@@ -429,4 +460,39 @@ func checkHumanRoutineFence(got, current pa.Fence) error {
 		return pa.ValidateScope(current.Project)
 	}
 	return pa.CheckFence(got, current)
+}
+
+// keyedLocks hands out one mutex per key and forgets a key when no one holds
+// or waits for it, so it stays as large as the current contention.
+type keyedLocks struct {
+	mu    sync.Mutex
+	locks map[string]*keyedLock
+}
+
+type keyedLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+func (k *keyedLocks) lock(key string) func() {
+	k.mu.Lock()
+	if k.locks == nil {
+		k.locks = map[string]*keyedLock{}
+	}
+	l := k.locks[key]
+	if l == nil {
+		l = &keyedLock{}
+		k.locks[key] = l
+	}
+	l.users++
+	k.mu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		k.mu.Lock()
+		if l.users--; l.users == 0 {
+			delete(k.locks, key)
+		}
+		k.mu.Unlock()
+	}
 }

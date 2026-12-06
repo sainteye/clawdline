@@ -642,6 +642,8 @@
   "botRoutineControls.weeklyLine": "Every {day} at {time}",
   "botRoutineControls.weeklyPreview": "Every {day} at {time} · {zone}",
   "botRoutineControls.when": "When to run",
+  "botRoutineControls.startsAt": "Starts no earlier than",
+  "botRoutineControls.coalescedEvents": "{count} more events combined into this run",
   "botsSettings.addFallback": "Add fallback agent",
   "botsSettings.addKind": "Add a kind of work",
   "botsSettings.addMemory": "Add memory",
@@ -15842,5 +15844,13 @@
   "skillBanner.installedBackedUp": "Backed up the previous file and updated. Assistant sessions started from now on use the latest Clawdline skill.",
   "skillBanner.replaceChanged": "{assistants}'s Clawdline skill was modified locally, so it has not been updated yet.",
   "skillBanner.replaceOther": "{assistants} already has a skill file that Clawdline did not install, so it was left unchanged.",
-  "skillBanner.replaceMixed": "{assistants} have existing or locally modified skill files, so they have not been updated yet."
+  "skillBanner.replaceMixed": "{assistants} have existing or locally modified skill files, so they have not been updated yet.",
+  "capacityRow.bots.routine_webhook_interval_seconds.what": "Minimum time between two webhook-triggered runs of one routine.",
+  "capacityRow.bots.routine_webhook_interval_seconds.full": "Later deliveries are accepted and combined into one waiting run that starts when the interval ends.",
+  "capacityRow.bots.routine_coalesced_events.what": "Webhook events kept in full on one waiting run, besides its first event.",
+  "capacityRow.bots.routine_coalesced_events.full": "The oldest kept event is dropped for the newest; every event is still counted.",
+  "capacityRow.bots.routine_coalesced_event_bytes.what": "Total size of the webhook events kept in full on one waiting run.",
+  "capacityRow.bots.routine_coalesced_event_bytes.full": "The oldest kept events are dropped until the newest fits; every event is still counted.",
+  "capacityRow.bots.routine_coalesced_count.what": "Webhook events counted on one waiting run.",
+  "capacityRow.bots.routine_coalesced_count.full": "The count stops growing; deliveries are still accepted into the same run."
 }

@@ -153,9 +153,9 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 		if (r.Source != "schedule" && r.Source != "test" && r.Source != "webhook" && r.Source != "follow_up") || len(r.DeliveryID) > pa.MaxRoutineDeliveryIDBytes || r.RoutineID == "" || len(r.Instruction) > pa.MaxRoutineInstructionBytes || r.CreatedAt.IsZero() || r.TimeoutSeconds < 1 || r.TimeoutSeconds > pa.MaxRoutineTimeoutSeconds {
 			return failure(pa.Invalid, "routine_run")
 		}
-		_, err := json.Marshal(r.Event)
+		err := validRoutineEvents(r)
 		if err != nil {
-			return failure(pa.Invalid, "routine_event")
+			return err
 		}
 		switch r.State {
 		case pa.TurnQueued, pa.TurnRunning:
@@ -223,7 +223,7 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 			if err = json.Unmarshal(raw, &old); err != nil {
 				return err
 			}
-			if old.DeliveryID != r.DeliveryID || !reflect.DeepEqual(old.Event, r.Event) {
+			if old.DeliveryID != r.DeliveryID || !reflect.DeepEqual(old.Event, r.Event) || !routineCoalescedMayBecome(old, r) {
 				return failure(pa.StaleVersion, "routine_delivery")
 			}
 			retryNotStarted := m.RoutineNotStarted && old.State == pa.TurnRunning && r.State == pa.TurnQueued && r.NotStartedProved && r.RetryCount == old.RetryCount+1 && r.NotBefore.After(old.CreatedAt) && m.Turn != nil && m.Turn.ID == old.TurnID && m.Turn.State == pa.TurnQueued
@@ -316,4 +316,35 @@ func (s *Store) RoutineHook(ctx context.Context, id string) (pa.Routine, string,
 		return pa.Routine{}, "", failure(pa.NotFound, "routine_hook")
 	}
 	return d, secret, nil
+}
+
+func validRoutineEvents(r pa.RoutineRun) error {
+	if _, err := json.Marshal(r.Event); err != nil {
+		return failure(pa.Invalid, "routine_event")
+	}
+	if err := r.Coalesced.Validate(); err != nil {
+		return err
+	}
+	if r.Coalesced != nil && r.Source != "webhook" {
+		return failure(pa.Invalid, "routine_coalesced")
+	}
+	return nil
+}
+
+// routineCoalescedMayBecome lets only a run still waiting to be admitted
+// take more events, and only by adding to what it already holds.
+func routineCoalescedMayBecome(old, r pa.RoutineRun) bool {
+	if sameCoalesced(old.Coalesced, r.Coalesced) {
+		return true
+	}
+	waiting := old.State == pa.TurnQueued && old.TurnID == "" && r.State == pa.TurnQueued && r.TurnID == ""
+	return waiting && r.Coalesced != nil && (old.Coalesced == nil || r.Coalesced.Count > old.Coalesced.Count && r.Coalesced.FirstAt.Equal(old.Coalesced.FirstAt))
+}
+
+// sameCoalesced compares stored spelling: a record read back from JSON and
+// one built in memory differ in time locations and number types otherwise.
+func sameCoalesced(a, b *pa.RoutineCoalesced) bool {
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(x) == string(y)
 }

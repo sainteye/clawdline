@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -343,12 +344,16 @@ func TestRoutineHookTCPAdmissionAndAtomicDelivery(t *testing.T) {
 	if status != 200 || !bytes.Equal(first, again) {
 		t.Fatalf("redelivery changed: %d %s / %s", status, again, first)
 	}
-	status, raw = hookTCP(t, server, d.ID, key, "delivery-two", `{"action":"opened","repository":{"full_name":"synthetic/repo"}}`, false, "issues")
-	if status != 409 || !bytes.Contains(raw, []byte("webhook_busy")) {
-		t.Fatalf("busy %d %s", status, raw)
+	// A second event while the first run waits joins that run instead of
+	// being refused as busy; resending it does not count it twice.
+	for range 2 {
+		status, raw = hookTCP(t, server, d.ID, key, "delivery-two", `{"action":"opened","repository":{"full_name":"synthetic/repo"}}`, false, "issues")
+		if status != 200 || !bytes.Equal(raw, first) {
+			t.Fatalf("coalesced %d %s / %s", status, raw, first)
+		}
 	}
 	_, runs, err = st.Routines(context.Background(), f.key)
-	if err != nil || len(runs) != 1 || runs[0].DeliveryID != "delivery-one" {
+	if err != nil || len(runs) != 1 || runs[0].DeliveryID != "delivery-one" || runs[0].Coalesced == nil || runs[0].Coalesced.Count != 1 || len(runs[0].Coalesced.Events) != 1 {
 		t.Fatal("dedupe failed", runs, err)
 	}
 	archive, err := st.ExportArchive(context.Background(), f.key)
@@ -407,6 +412,113 @@ func TestRoutineHookTCPConcurrentRedeliveryReturnsOneRun(t *testing.T) {
 	_, runs, err := store.New(f.s.store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
 	if err != nil || len(runs) != 1 {
 		t.Fatal("concurrent delivery duplicated queue", runs, err)
+	}
+}
+
+func TestRoutineHookTCPBurstOfDistinctEventsBecomesOneRun(t *testing.T) {
+	f, _, server := newRoutineHumanFixture(t)
+	d, _, key := saveHookRoutine(t, f, server, contract.ProjectAssistantRoutineTrigger{Type: "webhook"})
+	const burst = 30
+	type response struct {
+		status int
+		body   []byte
+		err    error
+	}
+	answers := make(chan response, burst)
+	start := make(chan struct{})
+	for i := range burst {
+		go func() {
+			<-start
+			r, _ := http.NewRequest("POST", server.URL+"/hooks/routines/"+d.ID, strings.NewReader(fmt.Sprintf(`{"n":%d}`, i)))
+			r.Header.Set("Authorization", "Bearer "+key)
+			r.Header.Set("X-Delivery-Id", fmt.Sprintf("alert-%d", i))
+			res, err := server.Client().Do(r)
+			if err != nil {
+				answers <- response{err: err}
+				return
+			}
+			defer res.Body.Close()
+			body, err := io.ReadAll(res.Body)
+			answers <- response{status: res.StatusCode, body: body, err: err}
+		}()
+	}
+	close(start)
+	var first []byte
+	for range burst {
+		answer := <-answers
+		if answer.err != nil || answer.status != 200 {
+			t.Errorf("burst delivery %d %s %v", answer.status, answer.body, answer.err)
+			continue
+		}
+		if first == nil {
+			first = answer.body
+		} else if !bytes.Equal(first, answer.body) {
+			t.Errorf("burst split into runs: %s / %s", first, answer.body)
+		}
+	}
+	_, runs, err := store.New(f.s.store.ProjectAssistantDatabase()).Routines(context.Background(), f.key)
+	if err != nil || len(runs) != 1 || runs[0].Coalesced == nil || runs[0].Coalesced.Count != burst-1 || len(runs[0].Coalesced.Events) != pa.MaxRoutineCoalescedEvents {
+		t.Fatal("burst was not one run", runs, err)
+	}
+}
+
+func TestRoutineHookTCPRunsAtMostOncePerIntervalAndHandsOverTheBatch(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixMilli())
+	f, p, server := newRoutineHumanFixtureAt(t, func() time.Time { return time.UnixMilli(clock.Load()) })
+	d, _, key := saveHookRoutine(t, f, server, contract.ProjectAssistantRoutineTrigger{Type: "webhook"})
+	runsWhen := func(what string, ok func([]contract.ProjectAssistantRoutineRun) bool) []contract.ProjectAssistantRoutineRun {
+		t.Helper()
+		until := time.Now().Add(10 * time.Second)
+		for {
+			page := routineHumanPage(t, f, server, d.ID, "", 100)
+			if ok(page.Runs) {
+				return page.Runs
+			}
+			if time.Now().After(until) {
+				t.Fatal(what, page.Runs)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if status, raw := hookTCP(t, server, d.ID, key, "alert-1", `{"text":"alert one"}`, false, ""); status != 200 {
+		t.Fatalf("first %d %s", status, raw)
+	}
+	runsWhen("first event did not run now", func(r []contract.ProjectAssistantRoutineRun) bool { return len(r) == 1 && r[0].State == "succeeded" })
+	clock.Add(int64(10 * time.Minute / time.Millisecond))
+	var waiting []byte
+	for i, body := range []string{`{"text":"alert two"}`, `{"text":"alert three"}`} {
+		status, raw := hookTCP(t, server, d.ID, key, fmt.Sprintf("alert-%d", i+2), body, false, "")
+		if status != 200 || waiting != nil && !bytes.Equal(raw, waiting) {
+			t.Fatalf("event inside the interval %d %s / %s", status, raw, waiting)
+		}
+		waiting = raw
+	}
+	runs := runsWhen("events inside the interval did not wait together", func(r []contract.ProjectAssistantRoutineRun) bool { return len(r) == 2 })
+	var queued contract.ProjectAssistantRoutineRun
+	for _, r := range runs {
+		if r.State == "queued" {
+			queued = r
+		}
+	}
+	if queued.CoalescedEvents != 1 || queued.NotBefore == "" || queued.TurnID != "" {
+		t.Fatalf("waiting run %+v", queued)
+	}
+	time.Sleep(200 * time.Millisecond)
+	p.mu.Lock()
+	early := len(p.sends)
+	p.mu.Unlock()
+	if early != 1 {
+		t.Fatalf("a second run started inside the interval: %d prompts", early)
+	}
+	clock.Add(int64(51 * time.Minute / time.Millisecond))
+	runsWhen("the waiting run did not start after the interval", func(r []contract.ProjectAssistantRoutineRun) bool {
+		return len(r) == 2 && r[0].State == "succeeded" && r[1].State == "succeeded"
+	})
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.sends) != 2 || !strings.Contains(p.sends[1], "alert two") || !strings.Contains(p.sends[1], "alert three") || !strings.Contains(p.sends[1], "1 more events") {
+		t.Fatalf("batch prompt %q", p.sends)
 	}
 }
 

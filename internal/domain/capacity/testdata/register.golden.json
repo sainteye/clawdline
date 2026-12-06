@@ -4483,6 +4483,66 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.routine_coalesced_count",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 1048576,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxRoutineCoalescedCount"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.routine_coalesced_event_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 131072,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxRoutineCoalescedEventBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.routine_coalesced_events",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 9,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxRoutineCoalescedEvents"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.routine_definitions",
     "Class": "evidence",
     "Unit": "rows",
@@ -4900,6 +4960,24 @@
     "Sources": [
       "internal/domain/projectassistant.MaxRoutineWebhookBodyBytes"
     ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.routine_webhook_interval_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 3600,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
   },
   {
     "Register": "daemon",

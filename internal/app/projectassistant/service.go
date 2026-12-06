@@ -70,6 +70,9 @@ type Service struct {
 	opts     ServiceOptions
 	reader   ReaderRepository
 	catalogs *configurationCache
+	// hooks serializes webhook admission per Bot so a burst folds into one
+	// run instead of racing on the Bot version.
+	hooks *keyedLocks
 }
 
 func NewService(opts ServiceOptions) (*Service, error) {
@@ -77,7 +80,7 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	if !ok || opts.Memory == nil || opts.Events == nil || opts.Runtime == nil || opts.Projects == nil || opts.Authorize == nil || opts.Clock == nil || opts.ID == nil {
 		return nil, errors.New("project assistants require repository, reader projection, memory, events, runtime, projects, authority, clock and IDs")
 	}
-	return &Service{opts: opts, reader: r, catalogs: newConfigurationCache()}, nil
+	return &Service{opts: opts, reader: r, catalogs: newConfigurationCache(), hooks: &keyedLocks{}}, nil
 }
 
 // WithAuthority binds the existing operations to another trusted, in-process
