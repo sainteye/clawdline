@@ -2,10 +2,10 @@
 # existed when the guard was written (2026-11-25): path, name, statements,
 # branches, tab-separated. A listed function may not grow; this list only
 # shrinks. See tools/check-web-code-shape.mjs.
-web/console/src/App.tsx	App	626	212
+web/console/src/App.tsx	App	418	114
 web/console/src/Sessions.tsx	SessionsPage	115	55
 web/console/src/bar/Bar.tsx	Bar	261	71
-web/console/src/cloud/CloudGate.tsx	CloudGate	1161	283
+web/console/src/cloud/CloudGate.tsx	CloudGate	650	139
 web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	334	114
 web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52

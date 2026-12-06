@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 const panel = readFileSync(new URL("./PairPanel.tsx", import.meta.url), "utf8")
-const gate = readFileSync(new URL("./CloudGate.tsx", import.meta.url), "utf8")
+const gate = readFileSync(new URL("./cloud-gate-pairing.ts", import.meta.url), "utf8")
 const scanner = readFileSync(new URL("./PairScanner.tsx", import.meta.url), "utf8")
 const english = JSON.parse(readFileSync(new URL("../../public/catalogs/en.json", import.meta.url), "utf8"))
 const taiwan = JSON.parse(readFileSync(new URL("../../public/catalogs/zh-Hant.json", import.meta.url), "utf8"))

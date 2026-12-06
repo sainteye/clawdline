@@ -13,7 +13,10 @@ const styles = readFileSync(new URL("./work.css", import.meta.url), "utf8")
 const tokens = readFileSync(new URL("../../legacy/tokens.css", import.meta.url), "utf8")
 const sessions = readFileSync(new URL("../../Sessions.tsx", import.meta.url), "utf8")
 const todos = readFileSync(new URL("../../session/Todos.tsx", import.meta.url), "utf8")
-const app = readFileSync(new URL("../../App.tsx", import.meta.url), "utf8")
+const app = [
+  readFileSync(new URL("../../App.tsx", import.meta.url), "utf8"),
+  readFileSync(new URL("../../use-shell-keyboard.ts", import.meta.url), "utf8"),
+].join("\n")
 const boardSettings = readFileSync(new URL("../settings/BoardBlock.tsx", import.meta.url), "utf8")
 
 function hexContrast(a: string, b: string) {
