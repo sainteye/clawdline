@@ -199,7 +199,7 @@ func TestProjectAssistantFallbackHTTPKeepsLogicalTurnAndDurableRest(t *testing.T
 	if err = f.s.StopProjectAssistants(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(f.s.cfg)
+	restarted, err := New(f.s.cfg, testProjectAssistantOptions()...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestProjectAssistantFallbackHTTPTransitionFailureRemainsUnknown(t *testing.
 			if err = f.s.StopProjectAssistants(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			restarted, err := New(f.s.cfg)
+			restarted, err := New(f.s.cfg, testProjectAssistantOptions()...)
 			if err != nil {
 				t.Fatal(err)
 			}

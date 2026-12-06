@@ -42,6 +42,9 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithQuotaReader(quotas),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
+		httptransport.WithRoutineWebhook(NewRoutineWebhookAdapter()),
+		httptransport.WithBotExtensions(NewBotExtensionsAdapter()),
+		httptransport.WithBotLoginProfiles(NewBotLoginProfilesFactory()),
 	}
 	base = append(base, opts...)
 	return httptransport.New(cfg, base...)

@@ -61,12 +61,6 @@ func (s *Server) workV2SessionTodos(w http.ResponseWriter, r *http.Request, part
 	targetID := decodeSegment(parts[0])
 	terminalID, conversation := targetID, ""
 	var err error
-	// The list row already carries the Session's durable conversation id. A
-	// read of work keyed by that id must not depend on a fresh terminal scan:
-	// Cloud may still be drawing an honestly retained, unverified row while an
-	// iTerm or tmux inventory read is temporarily incomplete. Mutations keep
-	// resolving the terminal below because Send and ownership-changing actions
-	// need the live target they act on.
 	if len(parts) == 1 && r.Method == http.MethodGet && strings.HasPrefix(targetID, sessionTodoConversationPrefix) {
 		conversation = strings.TrimPrefix(targetID, sessionTodoConversationPrefix)
 		if !workID(conversation) {
@@ -80,178 +74,193 @@ func (s *Server) workV2SessionTodos(w http.ResponseWriter, r *http.Request, part
 			return
 		}
 	}
-	if len(parts) == 1 && r.Method == http.MethodGet {
-		if strings.HasPrefix(targetID, sessionTodoConversationPrefix) {
-			if err := s.bindFirstSessionTodos(r.Context(), conversation); err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-		}
-		s.workV2SessionTodosRead(w, r, conversation, func() {
-			rows, truncated, err := s.workV2().DirectTodos(r.Context(), conversation, true, false)
-			if err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			items, itemTruncated, err := s.workV2().List(r.Context(), "", conversation, "open", "")
-			if err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			if err := s.store.ObserveWorkGateFeedback(r.Context(), conversation, time.Now().UTC().Truncate(time.Second)); err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			recent, recentTruncated, err := s.workV2().RecentlyCompleted(r.Context(), conversation)
-			if err != nil {
-				s.writeWorkV2Error(w, err)
-				return
-			}
-			todos := make([]directTodoV2Wire, 0, len(rows))
-			for _, td := range rows {
-				images, imageErr := s.workV2().DirectTodoImages(r.Context(), td.ID)
-				if imageErr != nil {
-					s.writeWorkV2Error(w, imageErr)
-					return
-				}
-				todos = append(todos, directTodoWire(td, images))
-			}
-			itemOf := func(v app.WorkV2View) workV2ItemWire { return s.workV2ItemOf(nil, v) }
-			if len(items)+len(recent) > 0 {
-				itemOf = s.workV2ItemProjector(r.Context())
-			}
-			assigned := make([]workV2ItemWire, 0, len(items))
-			assignedIDs := make(map[string]bool, len(items))
-			for _, item := range items {
-				assigned = append(assigned, itemOf(item))
-				assignedIDs[item.Item.ID] = true
-			}
-			decisions, decisionsError := readSessionTodoDecisions(r.Context(), assignedIDs, conversation, s.store.Decisions)
-			completed := make([]workV2ItemWire, 0, len(recent))
-			for _, item := range recent {
-				completed = append(completed, itemOf(item))
-			}
-			writeJSON(w, map[string]any{"ok": true, "assigned_items": assigned, "recent_items": completed,
-				"open_decisions": decisions, "decisions_error": decisionsError,
-				"direct_todos": todos, "truncated": truncated || itemTruncated || recentTruncated})
-		})
-		return
+	switch {
+	case len(parts) == 1 && r.Method == http.MethodGet:
+		s.workV2SessionTodosGet(w, r, targetID, conversation)
+	case len(parts) == 1 && r.Method == http.MethodPost:
+		s.workV2SessionTodosCreate(w, r, actor, conversation)
+	case len(parts) == 3 && parts[2] == "images":
+		s.workV2SessionTodoAddImage(w, r, actor, conversation, parts[1])
+	case len(parts) == 3 && parts[2] == "edit" && r.Method == http.MethodPost:
+		s.workV2SessionTodoEdit(w, r, actor, conversation, parts[1])
+	case len(parts) == 3 && r.Method == http.MethodPost:
+		s.workV2SessionTodoAction(w, r, actor, terminalID, conversation, parts[1], parts[2])
+	default:
+		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use GET, POST, or a to-do action.")
 	}
-	if len(parts) == 1 && r.Method == http.MethodPost {
-		var body struct {
-			Text string `json:"text"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, actor, raw)
-		if !ok {
-			return
-		}
-		var answer []byte
-		_, err := s.workV2().CreateDirectTodo(r.Context(), app.NewDirectTodoV2{SessionID: conversation, Text: body.Text, Actor: actor},
-			func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				answer = directTodoAnswer(td, nil)
-				return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
-			})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+}
+
+func (s *Server) workV2SessionTodosGet(w http.ResponseWriter, r *http.Request, targetID, conversation string) {
+	if strings.HasPrefix(targetID, sessionTodoConversationPrefix) {
+		if err := s.bindFirstSessionTodos(r.Context(), conversation); err != nil {
 			s.writeWorkV2Error(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write(answer)
+	}
+	s.workV2SessionTodosRead(w, r, conversation, func() {
+		rows, truncated, err := s.workV2().DirectTodos(r.Context(), conversation, true, false)
+		if err != nil {
+			s.writeWorkV2Error(w, err)
+			return
+		}
+		items, itemTruncated, err := s.workV2().List(r.Context(), "", conversation, "open", "")
+		if err != nil {
+			s.writeWorkV2Error(w, err)
+			return
+		}
+		if err := s.store.ObserveWorkGateFeedback(r.Context(), conversation, time.Now().UTC().Truncate(time.Second)); err != nil {
+			s.writeWorkV2Error(w, err)
+			return
+		}
+		recent, recentTruncated, err := s.workV2().RecentlyCompleted(r.Context(), conversation)
+		if err != nil {
+			s.writeWorkV2Error(w, err)
+			return
+		}
+		todos := make([]directTodoV2Wire, 0, len(rows))
+		for _, td := range rows {
+			images, imageErr := s.workV2().DirectTodoImages(r.Context(), td.ID)
+			if imageErr != nil {
+				s.writeWorkV2Error(w, imageErr)
+				return
+			}
+			todos = append(todos, directTodoWire(td, images))
+		}
+		itemOf := func(v app.WorkV2View) workV2ItemWire { return s.workV2ItemOf(nil, v) }
+		if len(items)+len(recent) > 0 {
+			itemOf = s.workV2ItemProjector(r.Context())
+		}
+		assigned := make([]workV2ItemWire, 0, len(items))
+		assignedIDs := make(map[string]bool, len(items))
+		for _, item := range items {
+			assigned = append(assigned, itemOf(item))
+			assignedIDs[item.Item.ID] = true
+		}
+		decisions, decisionsError := readSessionTodoDecisions(r.Context(), assignedIDs, conversation, s.store.Decisions)
+		completed := make([]workV2ItemWire, 0, len(recent))
+		for _, item := range recent {
+			completed = append(completed, itemOf(item))
+		}
+		writeJSON(w, map[string]any{
+			"ok": true, "assigned_items": assigned, "recent_items": completed,
+			"open_decisions": decisions, "decisions_error": decisionsError,
+			"direct_todos": todos, "truncated": truncated || itemTruncated || recentTruncated,
+		})
+	})
+}
+
+func (s *Server) workV2SessionTodosCreate(w http.ResponseWriter, r *http.Request, actor, conversation string) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	raw, ok := readWorkV2Body(w, r, &body)
+	if !ok {
 		return
 	}
-	if len(parts) == 3 && parts[2] == "images" {
-		if r.Method != http.MethodPost {
-			writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A Session to-do reference image is added with POST.")
-			return
-		}
-		var body struct {
-			ExpectedVersion int64  `json:"expected_version"`
-			Title           string `json:"title"`
-			DataURL         string `json:"data_url"`
-			Position        int64  `json:"position"`
-		}
-		raw, ok := readWorkV2BodyAtMost(w, r, &body, workV2ImageBodyLimit, "A reference-image request is at most 18 MiB.")
-		if !ok {
-			return
-		}
-		bytes, ok := artifacts.DecodeDataURL(body.DataURL)
-		if !ok {
-			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_image", "Choose a supported raster image.")
-			return
-		}
-		policy := artifacts.ProductionPolicy
-		policy.MaxEncodedBytes = workV2ImageByteLimit
-		normalized, normalizeErr := artifacts.Normalize(r.Context(), bytes, policy)
-		if normalizeErr != nil {
-			var refusal artifacts.Refusal
-			if errors.As(normalizeErr, &refusal) {
-				writeRefusal(w, refusal.Status, refusal.Code, refusal.Message)
-			} else {
-				writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_image", "Choose a supported raster image.")
-			}
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, actor, raw)
-		if !ok {
-			return
-		}
-		var answer []byte
-		_, _, err := s.workV2().AddDirectTodoImage(r.Context(), parts[1], app.AddDirectTodoImageV2{
-			ExpectedVersion: body.ExpectedVersion, SessionID: conversation, Title: body.Title,
-			Data: normalized.Data, MediaType: normalized.MediaType, Width: normalized.Width, Height: normalized.Height,
-			Position: body.Position, Actor: actor,
-		}, func(td work.DirectTodoV2, image work.DirectTodoImageV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-			answer = directTodoAnswer(td, []work.DirectTodoImageV2{image})
+	k, ok := s.beginWorkV2Write(w, r, actor, raw)
+	if !ok {
+		return
+	}
+	var answer []byte
+	_, err := s.workV2().CreateDirectTodo(r.Context(), app.NewDirectTodoV2{SessionID: conversation, Text: body.Text, Actor: actor},
+		func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+			answer = directTodoAnswer(td, nil)
 			return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
 		})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write(answer)
+	if err != nil {
+		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		s.writeWorkV2Error(w, err)
 		return
 	}
-	if len(parts) == 3 && parts[2] == "edit" && r.Method == http.MethodPost {
-		var body struct {
-			Text            string `json:"text"`
-			ExpectedVersion int64  `json:"expected_version"`
-		}
-		raw, ok := readWorkV2Body(w, r, &body)
-		if !ok {
-			return
-		}
-		k, ok := s.beginWorkV2Write(w, r, actor, raw)
-		if !ok {
-			return
-		}
-		var answer []byte
-		_, err := s.workV2().EditDirectTodo(r.Context(), parts[1], conversation, actor, body.Text, body.ExpectedVersion,
-			func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				answer = directTodoAnswer(td, nil)
-				return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
-			})
-		if err != nil {
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			s.writeWorkV2Error(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write(answer)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write(answer)
+}
+
+func (s *Server) workV2SessionTodoAddImage(w http.ResponseWriter, r *http.Request, actor, conversation, todoID string) {
+	if r.Method != http.MethodPost {
+		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A Session to-do reference image is added with POST.")
 		return
 	}
-	if len(parts) != 3 || r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use GET, POST, or a to-do action.")
+	var body struct {
+		ExpectedVersion int64  `json:"expected_version"`
+		Title           string `json:"title"`
+		DataURL         string `json:"data_url"`
+		Position        int64  `json:"position"`
+	}
+	raw, ok := readWorkV2BodyAtMost(w, r, &body, workV2ImageBodyLimit, "A reference-image request is at most 18 MiB.")
+	if !ok {
 		return
 	}
+	bytes, ok := artifacts.DecodeDataURL(body.DataURL)
+	if !ok {
+		writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_image", "Choose a supported raster image.")
+		return
+	}
+	policy := artifacts.ProductionPolicy
+	policy.MaxEncodedBytes = workV2ImageByteLimit
+	normalized, normalizeErr := artifacts.Normalize(r.Context(), bytes, policy)
+	if normalizeErr != nil {
+		var refusal artifacts.Refusal
+		if errors.As(normalizeErr, &refusal) {
+			writeRefusal(w, refusal.Status, refusal.Code, refusal.Message)
+		} else {
+			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_image", "Choose a supported raster image.")
+		}
+		return
+	}
+	k, ok := s.beginWorkV2Write(w, r, actor, raw)
+	if !ok {
+		return
+	}
+	var answer []byte
+	_, _, err := s.workV2().AddDirectTodoImage(r.Context(), todoID, app.AddDirectTodoImageV2{
+		ExpectedVersion: body.ExpectedVersion, SessionID: conversation, Title: body.Title,
+		Data: normalized.Data, MediaType: normalized.MediaType, Width: normalized.Width, Height: normalized.Height,
+		Position: body.Position, Actor: actor,
+	}, func(td work.DirectTodoV2, image work.DirectTodoImageV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		answer = directTodoAnswer(td, []work.DirectTodoImageV2{image})
+		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
+	})
+	if err != nil {
+		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		s.writeWorkV2Error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write(answer)
+}
+
+func (s *Server) workV2SessionTodoEdit(w http.ResponseWriter, r *http.Request, actor, conversation, todoID string) {
+	var body struct {
+		Text            string `json:"text"`
+		ExpectedVersion int64  `json:"expected_version"`
+	}
+	raw, ok := readWorkV2Body(w, r, &body)
+	if !ok {
+		return
+	}
+	k, ok := s.beginWorkV2Write(w, r, actor, raw)
+	if !ok {
+		return
+	}
+	var answer []byte
+	_, err := s.workV2().EditDirectTodo(r.Context(), todoID, conversation, actor, body.Text, body.ExpectedVersion,
+		func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+			answer = directTodoAnswer(td, nil)
+			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
+		})
+	if err != nil {
+		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		s.writeWorkV2Error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = w.Write(answer)
+}
+
+func (s *Server) workV2SessionTodoAction(w http.ResponseWriter, r *http.Request, actor, terminalID, conversation, id, action string) {
 	var empty struct{}
 	raw, ok := readWorkV2Body(w, r, &empty)
 	if !ok {
@@ -261,75 +270,11 @@ func (s *Server) workV2SessionTodos(w http.ResponseWriter, r *http.Request, part
 	if !ok {
 		return
 	}
-	id, action := parts[1], parts[2]
 	var answer []byte
+	var err error
 	switch action {
 	case "send":
-		rows, _, readErr := s.workV2().DirectTodos(r.Context(), conversation, true, false)
-		if readErr != nil {
-			err = readErr
-			break
-		}
-		var found *work.DirectTodoV2
-		for n := range rows {
-			if rows[n].ID == id {
-				found = &rows[n]
-				break
-			}
-		}
-		if found == nil {
-			err = &app.WorkError{Status: http.StatusNotFound, Code: "todo_not_found", Message: "No such direct to-do belongs to this Session."}
-			break
-		}
-		if err = app.CheckDirectTodoSend(*found, conversation, time.Now()); err != nil {
-			break
-		}
-		pictures, pictureErr := s.store.DirectTodoV2ImagePayloads(r.Context(), found.ID)
-		if refusal, named := referenceImageFileRefusal(pictureErr); named {
-			err = refusal
-			break
-		}
-		if pictureErr != nil {
-			err = &app.WorkError{Status: http.StatusServiceUnavailable, Code: "store_unavailable", Message: pictureErr.Error()}
-			break
-		}
-		dataURLs := make([]string, 0, len(pictures))
-		for _, picture := range pictures {
-			dataURLs = append(dataURLs, "data:"+picture.Image.MediaType+";base64,"+base64.StdEncoding.EncodeToString(picture.Data))
-		}
-		first, prepareErr := s.workV2().PrepareFirstTodoSend(r.Context(), id, conversation, found.Version)
-		if prepareErr != nil {
-			err = prepareErr
-			break
-		}
-		actions := s.actions()
-		if first {
-			actions.PendingTodoOwner = conversation
-		}
-		sent, sendErr := actions.SendWithPictures(r.Context(), terminalID,
-			app.DirectTodoSendText(found.ID, found.Text), dataURLs)
-		if sendErr != nil {
-			var unsent terminal.Unsent
-			if first && errors.As(sendErr, &unsent) {
-				if _, finishErr := s.workV2().FinishFirstTodoSend(context.WithoutCancel(r.Context()), id, time.Now(), true); finishErr != nil {
-					err = finishErr
-					break
-				}
-			}
-			err = &app.WorkError{Status: http.StatusBadGateway, Code: "send_failed", Message: sendErr.Error()}
-			break
-		}
-		s.issueRun(r.Context(), r, sent, found.Text)
-		var td work.DirectTodoV2
-		if first {
-			td, err = s.workV2().FinishFirstTodoSend(context.WithoutCancel(r.Context()), id, time.Now(), false)
-		} else {
-			td, err = s.workV2().MarkDirectTodoSent(r.Context(), id, conversation, time.Now(), found.Version)
-		}
-		if err == nil {
-			answer = directTodoAnswer(td, nil)
-			_ = s.store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
-		}
+		answer, err = s.workV2SessionTodoSend(r, terminalID, conversation, id, k)
 	case "complete":
 		_, err = s.workV2().CompleteDirectTodo(r.Context(), id, conversation, actor, true,
 			func(td work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool) {
@@ -357,6 +302,68 @@ func (s *Server) workV2SessionTodos(w http.ResponseWriter, r *http.Request, part
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
+}
+
+func (s *Server) workV2SessionTodoSend(r *http.Request, terminalID, conversation, id string, k store.ReceiptKey) ([]byte, error) {
+	rows, _, err := s.workV2().DirectTodos(r.Context(), conversation, true, false)
+	if err != nil {
+		return nil, err
+	}
+	var found *work.DirectTodoV2
+	for n := range rows {
+		if rows[n].ID == id {
+			found = &rows[n]
+			break
+		}
+	}
+	if found == nil {
+		return nil, &app.WorkError{Status: http.StatusNotFound, Code: "todo_not_found", Message: "No such direct to-do belongs to this Session."}
+	}
+	if err = app.CheckDirectTodoSend(*found, conversation, time.Now()); err != nil {
+		return nil, err
+	}
+	pictures, pictureErr := s.store.DirectTodoV2ImagePayloads(r.Context(), found.ID)
+	if refusal, named := referenceImageFileRefusal(pictureErr); named {
+		return nil, refusal
+	}
+	if pictureErr != nil {
+		return nil, &app.WorkError{Status: http.StatusServiceUnavailable, Code: "store_unavailable", Message: pictureErr.Error()}
+	}
+	dataURLs := make([]string, 0, len(pictures))
+	for _, picture := range pictures {
+		dataURLs = append(dataURLs, "data:"+picture.Image.MediaType+";base64,"+base64.StdEncoding.EncodeToString(picture.Data))
+	}
+	first, prepareErr := s.workV2().PrepareFirstTodoSend(r.Context(), id, conversation, found.Version)
+	if prepareErr != nil {
+		return nil, prepareErr
+	}
+	actions := s.actions()
+	if first {
+		actions.PendingTodoOwner = conversation
+	}
+	sent, sendErr := actions.SendWithPictures(r.Context(), terminalID, app.DirectTodoSendText(found.ID, found.Text), dataURLs)
+	if sendErr != nil {
+		var unsent terminal.Unsent
+		if first && errors.As(sendErr, &unsent) {
+			if _, finishErr := s.workV2().FinishFirstTodoSend(context.WithoutCancel(r.Context()), id, time.Now(), true); finishErr != nil {
+				return nil, finishErr
+			}
+		}
+		return nil, &app.WorkError{Status: http.StatusBadGateway, Code: "send_failed", Message: sendErr.Error()}
+	}
+	s.issueRun(r.Context(), r, sent, found.Text)
+	var td work.DirectTodoV2
+	if first {
+		td, err = s.workV2().FinishFirstTodoSend(context.WithoutCancel(r.Context()), id, time.Now(), false)
+	} else {
+		td, err = s.workV2().MarkDirectTodoSent(r.Context(), id, conversation, time.Now(), found.Version)
+	}
+	if err != nil {
+		return nil, err
+	}
+	answer := directTodoAnswer(td, nil)
+	_ = s.store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+	return answer, nil
 }
 
 // sessionTodoDecisionReadMillisecondsLimit bounds optional question projection.

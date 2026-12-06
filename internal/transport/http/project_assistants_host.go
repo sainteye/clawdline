@@ -17,8 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/botcapabilities"
-	"github.com/sainteye/clawdline/internal/adapters/botloginprofiles"
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
@@ -50,15 +48,18 @@ type projectAssistantServer struct {
 	stopped          bool
 	inspectionFailed bool
 	// Private fixture overrides; production uses the installed native factory.
-	provider          func() (app.Provider, error)
-	defaultLeadAgent  func(time.Time) pa.Agent
-	loginProfiles     func(context.Context) (app.LoginProfiles, error)
-	extensions        app.ExtensionInventory
-	clock             func() time.Time
-	limits            *app.RuntimeLimits
-	beforeViewPublish func()
-	firstRun          sync.Mutex
-	firstRunStatus    func(context.Context, pa.Agent) (string, error)
+	provider             func() (app.Provider, error)
+	defaultLeadAgent     func(time.Time) pa.Agent
+	loginProfiles        func(context.Context) (app.LoginProfiles, error)
+	extensions           app.ExtensionInventory
+	clock                func() time.Time
+	limits               *app.RuntimeLimits
+	beforeViewPublish    func()
+	firstRun             sync.Mutex
+	firstRunStatus       func(context.Context, pa.Agent) (string, error)
+	routineWebhook       RoutineWebhookPort
+	extensionsPort       BotExtensionsPort
+	loginProfilesFactory BotLoginProfilesFactory
 }
 
 func projectAssistantID() string {
@@ -111,11 +112,14 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	profileFactory := p.loginProfiles
 	if profileFactory == nil {
 		profileFactory = func(ctx context.Context) (app.LoginProfiles, error) {
+			if p.loginProfilesFactory == nil {
+				return nil, paHTTPFailure(pa.Disabled, "login_profiles")
+			}
 			account := i.AccountID
 			if account == "" {
 				account = "local:" + i.MachineID
 			}
-			r, e := botloginprofiles.New(ctx, s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, projectassistantacp.InstalledLoginNative{ShellEnv: s.botShellEnv})
+			r, e := p.loginProfilesFactory(ctx, s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, s.botShellEnv)
 			if e == nil {
 				profiles = r
 			}
@@ -135,19 +139,20 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	if clock == nil {
 		clock = time.Now
 	}
+	account := i.AccountID
+	if account == "" {
+		account = "local:" + i.MachineID
+	}
 	extensions := p.extensions
 	if extensions == nil {
-		extensions = botcapabilities.Inventory{State: s.cfg.Dir, Skills: func(ctx context.Context) ([]squad.Skill, error) {
-			catalog, e := s.squadCatalog(ctx)
-			return catalog.Skills, e
-		}}
-	}
-	if inventory, ok := extensions.(botcapabilities.Inventory); ok {
-		account := i.AccountID
-		if account == "" {
-			account = "local:" + i.MachineID
+		if p.extensionsPort != nil {
+			extensions = p.extensionsPort.Build(s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, func(ctx context.Context) ([]squad.Skill, error) {
+				catalog, e := s.squadCatalog(ctx)
+				return catalog.Skills, e
+			})
 		}
-		extensions = attachConnectorCredentials(inventory, s.store.ProjectAssistantDatabase(), account, i.MachineID)
+	} else if p.extensionsPort != nil {
+		extensions = p.extensionsPort.AttachCredentials(extensions, s.store.ProjectAssistantDatabase(), account, i.MachineID)
 	}
 	netSource := s.prepareBotNetwork(i)
 	netSource.prepareAssistant(ctx)

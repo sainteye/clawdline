@@ -7,9 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"log"
 	"net"
 	"net/http"
@@ -74,19 +72,9 @@ type Server struct {
 	modelCatalogService *modelcatalog.Service
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-	voiceWorkMu         sync.Mutex
-	voiceWorkWake       uint64
-	voiceWorkSessions   []copilotDecisionSession
-	voiceWorkContracts  json.RawMessage
-	voiceWorkRunning    bool
-	voiceWorkContext    context.Context
-	codegraphMu         sync.Mutex
-	browserMu           sync.Mutex
-	browserBridge       *browserbridge.Bridge
-	browserProfiles     *browserbridge.Profiles
-	// browserRelaunched is the extension version the test Chrome was last
-	// relaunched for (browser_upkeep.go); guarded by browserMu.
-	browserRelaunched string
+	voiceWorkState
+	codegraphMu sync.Mutex
+	browserState
 	// computerCtl is the computer-control bridge and its seams (computer.go).
 	computerCtl         computerState
 	codegraphFactory    func(enabled func() bool) CodeGraphPort
@@ -259,23 +247,7 @@ type Server struct {
 	// retired counts the calls the retired workflow route still gets
 	// (workflow.go), for /v1/diagnostics.
 	retired retiredWorkflow
-	// planIntent is the paid model seam behind /v1/intents. Tests replace it
-	// with a deterministic draft and never spend an account's quota.
-	planIntent func(context.Context, string, []planner.Place, []string) (contract.IntentDraft, error)
-	// nameSession is the paid model seam behind /v1/sessions/{id}/smart-title.
-	// firstSessionRequest is the record-reading seam before it. Tests replace
-	// both, so verification never consumes an assistant account's quota.
-	nameSession func(context.Context, string, string) (string, error)
-	// suggestPersona is the paid model seam behind the explicit Board button.
-	// Tests replace it, so verification never consumes an assistant account.
-	suggestPersona      func(context.Context, planner.PersonaRequest, string) (planner.PersonaSuggestion, error)
-	draftRole           func(context.Context, string, string) (planner.RoleDraft, error)
-	firstSessionRequest func(session.Session) (string, error)
-	sessionTailRead     func(session.Session) (transcript.Page, error)
-	intentContext       func(context.Context) ([]planner.Place, []string)
-	intentMu            sync.Mutex
-	intentRun           sync.Mutex
-	intentQueued        int
+	intentState
 	// pairAgent is the dispatch seam behind /v1/cloud/pairing/agent: nil is
 	// the broker's own DispatchPairingAgent. Tests replace it so that they read
 	// the brief without opening a terminal.

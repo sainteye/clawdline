@@ -7,15 +7,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantwebhook"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
-
-func routineWebhookLimits() projectassistantwebhook.Limits {
-	return projectassistantwebhook.Limits{BodyBytes: pa.MaxRoutineWebhookBodyBytes, DeliveryIDBytes: pa.MaxRoutineDeliveryIDBytes, GitHubEventNameBytes: pa.MaxRoutineGitHubEventNameBytes, SecretMinBytes: pa.MaxRoutineWebhookSecretBytes}
-}
 
 func routineHookDeliveryRoute(r *http.Request) bool {
 	p := routePath(r)
@@ -29,7 +24,12 @@ func (s *Server) routineHooksRoute(w http.ResponseWriter, r *http.Request) {
 		writeRoutineHookFailure(w, paHTTPFailure(pa.Invalid, "routine_webhook_shape"))
 		return
 	}
-	body, err := projectassistantwebhook.ReadBody(r.Body, routineWebhookLimits())
+	webhook := s.projectAssistants.routineWebhook
+	if webhook == nil {
+		writeRoutineHookFailure(w, paHTTPFailure(pa.Disabled, "routine_webhook"))
+		return
+	}
+	body, err := webhook.ReadBody(r.Body)
 	if err != nil {
 		writeRoutineHookFailure(w, err)
 		return
@@ -57,8 +57,7 @@ func (s *Server) routineHooksRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimPrefix(routePath(r), "/hooks/routines/")
 	result, err := service.ReceiveRoutineHook(r.Context(), id, func(secret string) (app.RoutineDelivery, error) {
-		in, e := projectassistantwebhook.Receive(secret, r.Header, body, routineWebhookLimits())
-		return app.RoutineDelivery{DeliveryID: in.DeliveryID, Event: in.Event, Ignored: in.Ignored}, routineWebhookFailure(e)
+		return webhook.Receive(secret, r.Header, body)
 	}, func(ctx context.Context, key pa.BotKey, project pa.ProjectScope) error {
 		state, e := h.Status(ctx)
 		if e != nil {
@@ -81,24 +80,7 @@ func (s *Server) routineHooksRoute(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(result)
 }
 
-func routineWebhookFailure(err error) error {
-	if f := projectassistantwebhook.FailureOf(err); f != nil {
-		switch f.Code {
-		case projectassistantwebhook.Unauthorized:
-			return paHTTPFailure(pa.ScopeDenied, "routine_webhook_unauthorized")
-		case projectassistantwebhook.Invalid:
-			return paHTTPFailure(pa.Invalid, "routine_webhook_invalid")
-		case projectassistantwebhook.TooLarge:
-			return paHTTPFailure(pa.CapacityFull, "routine_webhook_body")
-		case projectassistantwebhook.LimitsInvalid:
-			return paHTTPFailure(pa.Unsupported, "routine_webhook_limits")
-		}
-	}
-	return err
-}
-
 func writeRoutineHookFailure(w http.ResponseWriter, err error) {
-	err = routineWebhookFailure(err)
 	status, code := http.StatusInternalServerError, "webhook_unavailable"
 	var failure *pa.Failure
 	if errors.As(err, &failure) && failure.Field == "routine_webhook_body" {

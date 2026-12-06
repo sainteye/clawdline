@@ -492,7 +492,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	if err = f.s.store.Close(); err != nil {
 		t.Fatal("close SQLite", err)
 	}
-	reopened, err := New(f.s.cfg)
+	reopened, err := New(f.s.cfg, testProjectAssistantOptions()...)
 	if err != nil {
 		t.Fatal("reopen server", err)
 	}

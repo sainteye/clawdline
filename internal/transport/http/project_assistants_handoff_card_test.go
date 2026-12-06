@@ -276,7 +276,7 @@ func TestHandoffCardSourceRestartRetainsDraftAndNeverRepeatsAnUnknownInput(t *te
 		if err := f.s.StopProjectAssistants(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		s, err := New(f.s.cfg)
+		s, err := New(f.s.cfg, testProjectAssistantOptions()...)
 		if err != nil {
 			t.Fatal(err)
 		}
