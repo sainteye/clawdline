@@ -282,6 +282,7 @@ if selected contract; then check "contract-gen -check" go run ./tools/contract-g
 if selected legacy; then check "check-legacy-css.sh" tools/check-legacy-css.sh; else summary+=("SKIP  check-legacy-css.sh  (inputs unchanged; full CI retains coverage)"); fi
 check "web dependencies" node tools/ensure-web-deps.mjs
 if selected borders; then check "check-rounded-side-borders.mjs" node web/console/tools/check-rounded-side-borders.mjs; else summary+=("SKIP  check-rounded-side-borders.mjs  (inputs unchanged; full CI retains coverage)"); fi
+if selected borders; then check "check-element-resets.mjs" node web/console/tools/check-element-resets.mjs; else summary+=("SKIP  check-element-resets.mjs  (inputs unchanged; full CI retains coverage)"); fi
 if selected machine; then
   if [ "$scope_full" = true ]; then check "check-machine-words.sh (whole tree)" tools/check-machine-words.sh
   else check "check-machine-words.sh (changed files)" tools/check-machine-words.sh -- ${private_paths[@]+"${private_paths[@]}"}; fi
