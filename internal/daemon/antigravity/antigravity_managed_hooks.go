@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -21,7 +21,7 @@ func managedAntigravityFailure() error {
 // ManagedAntigravityOptions composes the two owned runtimes without starting
 // either. The service obtains native credentials before invoking admission and
 // repeats the complete process/capability proof in Observe afterwards.
-func (s *Server) ManagedAntigravityOptions() AntigravityRuntimeOptions {
+func (s *Service) ManagedAntigravityOptions() AntigravityRuntimeOptions {
 	return AntigravityRuntimeOptions{
 		Admit:                 s.admitManagedAntigravity,
 		PreInvocationResponse: s.managedAntigravityResponse,
@@ -30,7 +30,7 @@ func (s *Server) ManagedAntigravityOptions() AntigravityRuntimeOptions {
 	}
 }
 
-func (s *Server) admitManagedAntigravity(ctx context.Context, peer antigravity.NativeUnixPeer,
+func (s *Service) admitManagedAntigravity(ctx context.Context, peer antigravity.NativeUnixPeer,
 	witness antigravity.Witness, _ string, _ json.RawMessage) (*antigravity.HookLaunch, error) {
 	if witness.LaunchID == "" && witness.Capability == "" {
 		return nil, nil
@@ -93,7 +93,7 @@ func verifyManagedAntigravityWorkspace(ctx context.Context, process ports.Antigr
 	return nil
 }
 
-func (s *Server) managedAntigravityResponse(ctx context.Context, binding ports.AntigravityBinding) ([]byte, error) {
+func (s *Service) managedAntigravityResponse(ctx context.Context, binding ports.AntigravityBinding) ([]byte, error) {
 	owner := s.antigravityLaunchStore.Load()
 	if owner == nil {
 		return antigravity.ObserverResponse(binding.Event)
@@ -170,7 +170,7 @@ func (s *Server) managedAntigravityResponse(ctx context.Context, binding ports.A
 // identity around every proof read. Later events may advance the sequence but
 // may not switch the execution or conversation. State freshness is unrelated
 // to original context having been loaded into this still-current execution.
-func (s *Server) checkManagedAntigravityContext(ctx context.Context, launchID string, evidence ports.AntigravityBinding) error {
+func (s *Service) checkManagedAntigravityContext(ctx context.Context, launchID string, evidence ports.AntigravityBinding) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func (s *Server) checkManagedAntigravityContext(ctx context.Context, launchID st
 // Completion verifies the most recent fenced response without preparing another
 // injection. The first model turn can therefore retain loaded evidence without
 // requiring a second PreInvocation. It does not create Squad skill receipts.
-func (s *Server) observeManagedAntigravityCompletion(ctx context.Context, binding ports.AntigravityBinding) error {
+func (s *Service) observeManagedAntigravityCompletion(ctx context.Context, binding ports.AntigravityBinding) error {
 	if binding.Event != "PostInvocation" && binding.Event != "Stop" {
 		return ctx.Err()
 	}

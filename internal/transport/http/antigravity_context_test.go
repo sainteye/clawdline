@@ -24,7 +24,7 @@ import (
 func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testing.T) {
 	s := capacityServer(t)
 	s.icons = &icon.Registry{}
-	host := ownedAntigravityTerminal{s}
+	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	s.broker = newBroker(s)
@@ -56,7 +56,7 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if len(places) != 1 {
 		t.Fatal("isolated Project missing")
 	}
-	stop, err := s.StartAntigravitySessions(context.Background())
+	stop, err := s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if _, err := os.Stat(filepath.Join(profile, "last-prompt.json")); !os.IsNotExist(err) {
 		t.Fatal("opening sent a model input")
 	}
-	inv, err := s.antigravitySessions.Load().Inventory(context.Background())
+	inv, err := s.ownedHost(session.AssistantAntigravity).Inventory(context.Background())
 	if err != nil || len(inv.Sessions) != 1 {
 		t.Fatal("missing owned conversation", err)
 	}
@@ -79,14 +79,14 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if err != nil || !found || binding.DefinitionID != "clawdline.persona.backend" {
 		t.Fatal("role actor not bound to owned and native identities", err)
 	}
-	if err := s.antigravitySessions.Load().Send(context.Background(), row, "original user input"); err != nil {
+	if err := s.ownedHost(session.AssistantAntigravity).Send(context.Background(), row, "original user input"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	// The peer writes the prompt before the capability path. Its completed
 	// response, observed as idle, establishes that both files have been closed.
 	for {
-		inv, err := s.antigravitySessions.Load().Inventory(context.Background())
+		inv, err := s.ownedHost(session.AssistantAntigravity).Inventory(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,17 +124,17 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 		t.Fatal("wrong capability owner", err)
 	}
 	stop()
-	stop, err = s.StartAntigravitySessions(context.Background())
+	stop, err = s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	wrong := httptest.NewRecorder()
-	s.resumeOwnedAntigravity(wrong, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, row.ConversationID, "architect")
+	s.resumeOwnedAssistant(wrong, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, row.ConversationID, "architect", projects.AssistantAntigravity)
 	if wrong.Code != http.StatusConflict || !strings.Contains(wrong.Body.String(), "snapshot_persona_conflict") {
 		t.Fatal("resume changed the original role", wrong.Code, wrong.Body.String())
 	}
 	resumed := httptest.NewRecorder()
-	s.resumeOwnedAntigravity(resumed, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, row.ConversationID, "backend")
+	s.resumeOwnedAssistant(resumed, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, row.ConversationID, "backend", projects.AssistantAntigravity)
 	var result contract.PlaceResumed
 	if resumed.Code != 200 || json.Unmarshal(resumed.Body.Bytes(), &result) != nil || result.ID != row.ID || result.Persona != "backend" {
 		t.Fatal("original role did not resume", resumed.Code, resumed.Body.String())

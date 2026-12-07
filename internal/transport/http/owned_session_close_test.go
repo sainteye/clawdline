@@ -55,8 +55,11 @@ func TestADormantOwnedConversationIsAClosableIdentity(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	s.antigravitySessions.Store(h)
-	host := ownedAntigravityTerminal{s}
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	host := mountAntigravityFixture(s).Terminal().(interface {
+		ports.TerminalHost
+		SessionAttached(context.Context, session.Session) (bool, bool)
+	})
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	var dormant session.Session

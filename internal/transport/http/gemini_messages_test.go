@@ -4,6 +4,7 @@ package http
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"strings"
 	"testing"
 
@@ -18,7 +19,7 @@ func TestGeminiSessionMessagesUseSharedTranscriptProjection(t *testing.T) {
 	sendAutomaticFixture(t, s, row, "Next synthetic request")
 	check := func() {
 		t.Helper()
-		h := s.antigravitySessions.Load()
+		h := s.ownedHost(session.AssistantAntigravity)
 		raw, err := h.Transcript(row, 200)
 		if err != nil || len(raw.Entries) == 0 || raw.Entries[0].Role != "user" || raw.Entries[0].Text != wire {
 			t.Fatal("native history was rewritten", err)
@@ -42,11 +43,11 @@ func TestGeminiSessionMessagesUseSharedTranscriptProjection(t *testing.T) {
 		assertMessage(older.Entries[0])
 	}
 	check()
-	if err := s.antigravitySessions.Load().Shutdown(); err != nil {
+	if err := s.ownedHost(session.AssistantAntigravity).Shutdown(); err != nil {
 		t.Fatal(err)
 	}
-	s.antigravitySessions.Store(nil)
-	stop, err := s.StartAntigravitySessions(t.Context())
+	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
+	stop, err := s.startAntigravityFixture(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

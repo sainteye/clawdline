@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package antigravity
 
 import (
 	"context"
@@ -15,12 +15,7 @@ import (
 // Actual SQLite consent and owned hook files, with only the provider image and
 // process adapter synthetic. No provider, account or running daemon is used.
 func TestAntigravityPolicyPublicationUsesCurrentProjectConsent(t *testing.T) {
-	f := projectCloudStandIn(t)
-	s := f.server
-	project, ok := s.workV2Project(t.Context(), f.place)
-	if !ok {
-		t.Fatal("synthetic catalog missing")
-	}
+	s, project, _ := projectConsentService(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stopProject, err := s.StartAntigravityProjectConsent(ctx)
@@ -35,51 +30,51 @@ func TestAntigravityPolicyPublicationUsesCurrentProjectConsent(t *testing.T) {
 	defer stopStore()
 	native := newProductionPolicyFixture(t)
 	bridge := native.server.antigravityBridge.Load()
-	s.SetAntigravityBridge(bridge)
-	defer s.SetAntigravityBridge(nil)
+	s.antigravityBridge.Store(bridge)
+	defer s.antigravityBridge.Store(nil)
 	withdraw := s.publishAntigravityPolicy(ctx)
 	defer withdraw()
 	inputs := s.antigravityPolicyInputs.Load()
 	if inputs == nil {
 		t.Fatal("complete owners did not publish")
 	}
-	if _, err := inputs.project(ctx, project.Path); err != antigravityproject.NotActive {
+	if _, err := inputs.project(ctx, project); err != antigravityproject.NotActive {
 		t.Fatal("absent consent became authority", err)
 	}
 	manager := s.antigravityProjectOwner.Load()
-	preview, err := manager.Preview(ctx, project.Path)
+	preview, err := manager.Preview(ctx, project)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := manager.Enable(ctx, preview, "synthetic-person", "synthetic-enable", uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := inputs.project(ctx, project.Path)
+	got, err := inputs.project(ctx, project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := manager.Check(ctx, project.Path)
+	want, err := manager.Check(ctx, project)
 	if err != nil || got.Revision != want.RevisionDigest || got.HookDigest != want.HookDigest || got.HelperDigest != want.HelperDigest {
 		t.Fatal("published policy differs from actual consent", err)
 	}
 	// Real consent does not invent a native compatibility row.
-	if _, _, err := inputs.inspect(ctx, project.Path, native.image, "ask"); err == nil {
+	if _, _, err := inputs.inspect(ctx, project, native.image, "ask"); err == nil {
 		t.Fatal("unmeasured production row activated")
 	}
 	if _, err := inputs.project(ctx, t.TempDir()); err == nil {
 		t.Fatal("unknown workspace acquired policy")
 	}
-	if _, err := manager.Disable(ctx, project.Path, want.Consent.Revision, "synthetic-person", "synthetic-disable", uuid.NewString()); err != nil {
+	if _, err := manager.Disable(ctx, project, want.Consent.Revision, "synthetic-person", "synthetic-disable", uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := inputs.project(ctx, project.Path); err != antigravityproject.NotActive {
+	if _, err := inputs.project(ctx, project); err != antigravityproject.NotActive {
 		t.Fatal("revocation retained published authority", err)
 	}
 	cancel()
 	if err := s.currentAntigravityPolicy(context.Background(), inputs.launchStore, bridge, inputs); err == nil {
 		t.Fatal("cancelled runtime retained authority")
 	}
-	if _, err := inputs.project(context.Background(), project.Path); err == nil {
+	if _, err := inputs.project(context.Background(), project); err == nil {
 		t.Fatal("cancelled closure retained authority")
 	}
 	stopProject()
@@ -97,7 +92,7 @@ func TestAntigravityPolicyPublicationRequiresOwnersAndWithdrawsOnlyItself(t *tes
 		t.Run(missing, func(t *testing.T) {
 			s.antigravityProjectOwner.Store(manager)
 			s.antigravityLaunchStore.Store(store)
-			s.SetAntigravityBridge(bridge)
+			s.antigravityBridge.Store(bridge)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			switch missing {
@@ -106,7 +101,7 @@ func TestAntigravityPolicyPublicationRequiresOwnersAndWithdrawsOnlyItself(t *tes
 			case "store":
 				s.antigravityLaunchStore.Store(nil)
 			case "bridge":
-				s.SetAntigravityBridge(nil)
+				s.antigravityBridge.Store(nil)
 			case "cancelled":
 				cancel()
 			}
@@ -119,7 +114,7 @@ func TestAntigravityPolicyPublicationRequiresOwnersAndWithdrawsOnlyItself(t *tes
 	}
 	s.antigravityProjectOwner.Store(manager)
 	s.antigravityLaunchStore.Store(store)
-	s.SetAntigravityBridge(bridge)
+	s.antigravityBridge.Store(bridge)
 	oldWithdraw := s.publishAntigravityPolicy(t.Context())
 	old := s.antigravityPolicyInputs.Load()
 	if old == nil {
@@ -187,8 +182,7 @@ func TestAntigravityReviewStrategyDoesNotGrantOtherCeilings(t *testing.T) {
 }
 
 func TestAntigravityPolicyFollowsRuntimeStartupStopAndRestart(t *testing.T) {
-	f := projectCloudStandIn(t)
-	s := f.server
+	s, _, _ := projectConsentService(t)
 	template, _ := runtimeServer(t)
 	// Use the existing short Unix-listener fixture directory. Go test names can
 	// exceed the platform socket path length; SQLite remains the actual store.

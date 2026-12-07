@@ -37,7 +37,7 @@ func TestOwnedAntigravitySessionUsesConfiguredDefaultModelAndEffort(t *testing.T
 			t.Error(err)
 		}
 	}()
-	s.antigravitySessions.Store(h)
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
 
 	starter := app.Starter{
 		DefaultModel: func(assistant string) string {

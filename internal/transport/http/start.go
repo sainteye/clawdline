@@ -459,22 +459,12 @@ func (s *Server) startPlace(w http.ResponseWriter, r *http.Request, id, assistan
 		return
 	}
 	if projects.OwnedAssistant(assistant) {
-		if model == "" && starter.DefaultModel != nil {
-			model = starter.DefaultModel(assistant)
-		}
-		if starter.DefaultReasoningEffort != nil {
-			if effort := starter.DefaultReasoningEffort(assistant); effort != "" && model != "" && !hasKnownEffortSuffix(model) {
-				model = model + "-" + effort
-			}
-		}
-		made, err := s.openOwnedAssistant(ctx, starter, place, persona, model, nil, assistant)
+		ag := s.antigravityService()
+		model = ag.OwnedModel(starter, model, assistant)
+		made, err := ag.OpenOwnedAssistant(ctx, starter, place, persona, model, nil, assistant)
 		if err != nil {
-			if ownedAuthRequired(err) {
-				name := ownedLabel(assistant)
-				writePlaceRefusal(w, http.StatusConflict, "assistant_sign_in_required", name+" is installed but not signed in. Sign in on this machine, then retry this Session.", name)
-				return
-			}
-			writePlaceRefusal(w, http.StatusConflict, "provider_start_failed", err.Error(), ownedLabel(assistant))
+			refusal := ag.OwnedStartRefusal(assistant, err)
+			writePlaceRefusal(w, refusal.Status, refusal.Code, refusal.Message, refusal.App)
 			return
 		}
 		writeJSON(w, contract.PlaceStarted{OK: true, ID: made.ID, Backend: contract.BackendOwned, Assistant: assistant, Model: model, Persona: made.Persona, Place: place.ID, CWD: place.Path, At: time.Now().Unix()})

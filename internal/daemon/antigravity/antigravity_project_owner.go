@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -13,19 +13,12 @@ import (
 
 // antigravityProjectRoot requires today's catalog plus actual Git registration
 // for linked worktrees. Neither a .git pointer nor a path prefix is authority.
-func (s *Server) antigravityProjectRoot(ctx context.Context, workspace string) (string, error) {
+func (s *Service) antigravityProjectRoot(ctx context.Context, workspace string) (string, error) {
 	root, ok := projects.CanonicalProjectKey(workspace)
 	if !ok {
 		return "", antigravityproject.Unverified
 	}
-	known := false
-	for _, p := range s.workV2Projects(ctx) {
-		if p.Path == root {
-			known = true
-			break
-		}
-	}
-	if !known {
+	if s.runtime.RegisteredProject == nil || !s.runtime.RegisteredProject(ctx, root) {
 		return "", antigravityproject.Unverified
 	}
 	if err := projects.VerifyProjectWorkspace(ctx, root, workspace); err != nil {
@@ -38,7 +31,7 @@ func (s *Server) antigravityProjectRoot(ctx context.Context, workspace string) (
 // per preview or Project. It starts no worker/provider and publishes no native
 // behavior row. Runtime composition publishes inputs only after all owners exist.
 // A missing helper permits revocation only.
-func (s *Server) StartAntigravityProjectConsent(ctx context.Context) (func(), error) {
+func (s *Service) StartAntigravityProjectConsent(ctx context.Context) (func(), error) {
 	s.antigravityProjectMu.Lock()
 	defer s.antigravityProjectMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -64,7 +57,7 @@ func (s *Server) StartAntigravityProjectConsent(ctx context.Context) (func(), er
 	// different helper or call a provider to decide whether this one works.
 	image, _ := antigravity.NewPinnedExecutable(ctx, helper)
 	var owner *antigravityproject.Manager
-	owner, err = antigravityproject.New(ctx, antigravityproject.Config{Store: s.store, Helper: helper, ConfigRoot: root, Image: image,
+	owner, err = antigravityproject.New(ctx, antigravityproject.Config{Store: s.runtime.Store, Helper: helper, ConfigRoot: root, Image: image,
 		Resolve: func(requestCtx context.Context, workspace string) (string, error) {
 			if ctx.Err() != nil || s.antigravityProjectOwner.Load() != owner {
 				return "", antigravityproject.Unverified
@@ -92,7 +85,7 @@ func (s *Server) StartAntigravityProjectConsent(ctx context.Context) (func(), er
 // publishAntigravityPolicy connects actual, already-started owners. Missing
 // dependencies leave observation available without granting managed launches.
 // Native compatibility remains the compiled resolver, which currently refuses.
-func (s *Server) publishAntigravityPolicy(ctx context.Context) func() {
+func (s *Service) publishAntigravityPolicy(ctx context.Context) func() {
 	manager, store, bridge := s.antigravityProjectOwner.Load(), s.antigravityLaunchStore.Load(), s.antigravityBridge.Load()
 	if ctx.Err() != nil || manager == nil || store == nil || bridge == nil {
 		return func() {}

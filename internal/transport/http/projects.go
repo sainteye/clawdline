@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -137,7 +136,7 @@ func (s *Server) liveDirectories(ctx context.Context) []string {
 
 // installedAssistants is Assistant.available, approximated by where the two
 // commands are found. Availability is quota, which this daemon does not read.
-func installedAssistants() []contract.StartAssistant {
+func (s *Server) availableAssistants() []contract.StartAssistant {
 	found := func(name string) bool {
 		if _, err := exec.LookPath(name); err == nil {
 			return true
@@ -159,28 +158,10 @@ func installedAssistants() []contract.StartAssistant {
 				ScheduleArchive: a.id == projects.AssistantCodex})
 		}
 	}
-	out = append(out, antigravityStartAssistant(antigravityResolver().Snapshot(context.Background())))
-	out = append(out, grokStartAssistant(grokResolver().Snapshot(context.Background())))
+	if ag := s.antigravityService(); ag != nil {
+		out = append(out, ag.AvailableAssistants()...)
+	}
 	return out
-}
-
-var antigravityResolver = sync.OnceValue(func() *antigravity.Resolver {
-	return antigravity.NewResolver(antigravity.DefaultCandidates(), nil)
-})
-
-func antigravityStartAssistant(info antigravity.Installation) contract.StartAssistant {
-	state := contract.StartIntegrationStateMissing
-	if info.Installed && info.Reason == "provider_cli_incompatible" {
-		state = contract.StartIntegrationStateIncompatible
-	}
-	var installed *bool
-	if info.InstalledKnown {
-		installed = &info.Installed
-	}
-	return contract.StartAssistant{ID: projects.AssistantAntigravity, Label: "Gemini",
-		Availability: contract.StartAvailabilityUnknown, Installed: installed,
-		Version: info.Version, AuthState: contract.StartAuthState(info.AuthState),
-		IntegrationState: state, Capabilities: &contract.StartCapabilities{}}
 }
 
 type registeredProjectChoice struct {

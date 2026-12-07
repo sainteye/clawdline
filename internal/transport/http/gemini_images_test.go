@@ -98,7 +98,7 @@ func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	sendAutomaticFixture(t, s, row, "A later request")
-	h := s.antigravitySessions.Load()
+	h := s.ownedHost(session.AssistantAntigravity)
 	deadline := time.Now().Add(time.Second)
 	var newest contract.TranscriptPage
 	for time.Now().Before(deadline) {
@@ -123,8 +123,8 @@ func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 	if err := h.Shutdown(); err != nil {
 		t.Fatal(err)
 	}
-	s.antigravitySessions.Store(nil)
-	stop, err := s.StartAntigravitySessions(t.Context())
+	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
+	stop, err := s.startAntigravityFixture(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestGeminiMarkersPreserveFencesAndExplainMissingImages(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := []contract.TranscriptEntry{{Role: "assistant", Text: tc.text}, {Role: "user", Text: tc.text}}
-			s.showOwnedPictures(t.Context(), s.antigravitySessions.Load(), row, rows, tc.now)
+			s.showOwnedPictures(t.Context(), s.ownedHost(session.AssistantAntigravity), row, rows, tc.now)
 			if len(rows[0].Artifacts) != tc.count || len(rows[1].Artifacts) != 0 || rows[1].Text != tc.text {
 				t.Fatal("image scope changed")
 			}

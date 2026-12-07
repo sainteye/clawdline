@@ -449,7 +449,7 @@ func (serverOwnedChildPort) Supports(op orchestrator.OwnedChildOp) bool {
 }
 
 func (p serverOwnedChildPort) Available(context.Context) bool {
-	return p.s.antigravitySessions.Load() != nil
+	return p.s.ownedHost(session.AssistantAntigravity) != nil
 }
 
 func (p serverOwnedChildPort) ProviderAvailable(_ context.Context, assistant string) bool {
@@ -463,7 +463,7 @@ func (p serverOwnedChildPort) OpenChild(ctx context.Context, r orchestrator.Reco
 func (p serverOwnedChildPort) OpenSession(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
 	place := projects.Place{Path: cwd, Label: name}
 	starter := p.s.starter(p.s.readForStart(ctx))
-	return p.s.openOwnedAntigravity(ctx, starter, place, persona, model, addDirs)
+	return p.s.openOwnedAssistant(ctx, starter, place, persona, model, addDirs, projects.AssistantAntigravity)
 }
 
 func (p serverOwnedChildPort) OpenSessionFor(ctx context.Context, cwd, name, model, persona string, addDirs []string, assistant string) (session.Session, error) {

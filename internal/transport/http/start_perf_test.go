@@ -157,7 +157,7 @@ func TestOwnedStartWakesSessionListImmediately(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.readings = app.NewInventoryReading(func(ctx context.Context) session.Inventory {
-		rows, _ := (ownedAntigravityTerminal{server: s}).Inventory(ctx)
+		rows, _ := (mountAntigravityFixture(s).Terminal()).Inventory(ctx)
 		return rows
 	}, 0)
 

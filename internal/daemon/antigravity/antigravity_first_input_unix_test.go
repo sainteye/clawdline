@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package antigravity
 
 import (
 	"bytes"
@@ -39,7 +39,7 @@ func TestAntigravityBootstrapSyntheticProvider(t *testing.T) {
 }
 
 type bootstrapFixture struct {
-	s           *Server
+	s           *Service
 	ctx         context.Context
 	root        string
 	prepared    antigravitylaunch.Prepared
@@ -87,7 +87,7 @@ func nativeBootstrapFixture(t *testing.T, wrongWorkspace bool) bootstrapFixture 
 	if err := os.Mkdir(home, 0700); err != nil {
 		t.Fatal(err)
 	}
-	s.inventory.Identity.(*transcript.Host).Home = home
+	s.identity.Home = home
 	path, ok := transcript.AntigravityPath(home, "74000000-0000-4000-8000-000000000003")
 	if !ok {
 		t.Fatal("native path refused")

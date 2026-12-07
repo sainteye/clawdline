@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"bytes"
@@ -17,33 +17,14 @@ import (
 
 const antigravityConsentBodyBytesLimit = capacity.AntigravityConsentRequestBytesLimit
 
-// The place resolves on this machine. A browser supplies only the approved
-// revision/digests, never a Project path, helper, actor or operation identity.
-// The manager's SQLite phase receipts own recovery; do not wrap this in a
-// second pending receipt that could strand a prepared operation on restart.
-func (s *Server) antigravityProjectConsentRoute(w http.ResponseWriter, r *http.Request, place string) {
-	w.Header().Set("Cache-Control", "no-store")
-	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		writeRefusal(w, 405, "method_not_allowed", "Read Antigravity consent with GET or change it with POST.")
-		return
-	}
-	if r.URL.RawQuery != "" {
-		writeRefusal(w, 400, "bad_request", "Antigravity consent takes no query fields.")
-		return
-	}
-	if r.Method == http.MethodPost && (!maySend(r) || actorOf(r) == "") {
-		writeRefusal(w, 403, "forbidden", "Changing Antigravity consent requires send access to this machine.")
-		return
-	}
-	project, found := s.workV2Project(r.Context(), place)
-	if !found {
-		writeRefusal(w, 404, "project_not_found", "Choose a Project that this machine currently lists.")
-		return
-	}
+// ProjectConsent handles status and changes after the transport authorizes the
+// request and resolves its Project. The manager owns recovery and receipts.
+func (s *Service) ProjectConsent(w http.ResponseWriter, r *http.Request, project string, receipt func([]byte) (actor, key, operation string), writeRefusal func(http.ResponseWriter, int, string, string)) (contract.AntigravityConsentStatus, bool) {
+	var empty contract.AntigravityConsentStatus
 	owner := s.antigravityProjectOwner.Load()
 	if owner == nil {
 		writeRefusal(w, 503, "antigravity_project_unavailable", "Antigravity consent is unavailable on this machine. Read its status again before changing it.")
-		return
+		return empty, false
 	}
 	if r.Method == http.MethodGet {
 		// Read even unknown-length bodies through a bounded reader; no chunked
@@ -51,32 +32,27 @@ func (s *Server) antigravityProjectConsentRoute(w http.ResponseWriter, r *http.R
 		b, e := io.ReadAll(io.LimitReader(r.Body, 1))
 		if e != nil || len(b) != 0 {
 			writeRefusal(w, 400, "bad_request", "An Antigravity consent read takes no body.")
-			return
+			return empty, false
 		}
-		out, err := owner.Status(r.Context(), project.Path)
-		if err != nil {
-			writeAntigravityConsentRefusal(w, err)
-			return
-		}
-		writeJSON(w, antigravityConsentWire(out))
-		return
+		return antigravityConsentStatus(w, r, owner, project, writeRefusal)
 	}
+
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) == 0 || len(key) > store.AntigravityConsentIdentityBytesLimit || strings.ContainsFunc(key, func(c rune) bool { return c < 33 || c > 126 }) {
 		writeRefusal(w, 400, "bad_request", "Antigravity consent needs an Idempotency-Key of at most 128 visible ASCII bytes.")
-		return
+		return empty, false
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, antigravityConsentBodyBytesLimit+1))
 	if err != nil || len(body) > antigravityConsentBodyBytesLimit {
 		writeRefusal(w, 413, "antigravity_consent_body_too_large", "An Antigravity consent change is at most 4096 bytes.")
-		return
+		return empty, false
 	}
 	var input contract.AntigravityConsentChange
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&input); err != nil || dec.Decode(new(any)) != io.EOF || input.Revision < 0 || input.Scope != antigravityproject.Scope || (input.Action != contract.AntigravityConsentChangeActionEnable && input.Action != contract.AntigravityConsentChangeActionDisable) {
 		writeRefusal(w, 400, "bad_request", "Approve the displayed Antigravity consent scope and revision.")
-		return
+		return empty, false
 	}
 	// Go's zero integer cannot distinguish an approved revision zero from a
 	// missing/null required field. Require its actual presence on the wire.
@@ -85,44 +61,44 @@ func (s *Server) antigravityProjectConsentRoute(w http.ResponseWriter, r *http.R
 	}
 	if json.Unmarshal(body, &required) != nil || required.Revision == nil {
 		writeRefusal(w, 400, "bad_request", "Approve the displayed Antigravity consent scope and revision.")
-		return
+		return empty, false
 	}
-	// Hash authenticated identity into the bounded private receipt namespace.
-	// Route scopes the key, but action/body do not: changed input under the same
-	// key conflicts rather than becoming a new operation.
-	actor := requestDigest([]byte(actorOf(r)))
-	receiptKey := requestDigest([]byte(routePath(r)), []byte(key))
 	canonical, _ := json.Marshal(input)
-	operation := requestDigest([]byte(r.Method), []byte(routePath(r)), canonical)
+	actor, receiptKey, operation := receipt(canonical)
 	switch input.Action {
 	case contract.AntigravityConsentChangeActionEnable:
 		p := input.Preview
 		if p == nil || (p.BeforeDigest != "absent" && !antigravityConsentDigest(p.BeforeDigest)) || !antigravityConsentDigest(p.HelperDigest) || !antigravityConsentDigest(p.ManagedDigest) {
 			writeRefusal(w, 400, "bad_request", "Approve the displayed Antigravity consent scope and revision.")
-			return
+			return empty, false
 		}
 		// The coordinator validates this exact approved plan against the current
 		// image, catalog and files, including recovery after a lost answer.
-		_, err = owner.Enable(r.Context(), antigravityproject.Plan{ProjectRoot: project.Path, Workspace: project.Path, Revision: input.Revision, BeforeDigest: p.BeforeDigest, HelperDigest: p.HelperDigest, ManagedDigest: p.ManagedDigest}, actor, receiptKey, operation)
+		_, err = owner.Enable(r.Context(), antigravityproject.Plan{ProjectRoot: project, Workspace: project, Revision: input.Revision, BeforeDigest: p.BeforeDigest, HelperDigest: p.HelperDigest, ManagedDigest: p.ManagedDigest}, actor, receiptKey, operation)
 	case contract.AntigravityConsentChangeActionDisable:
 		if input.Preview != nil {
 			writeRefusal(w, 400, "bad_request", "Approve the displayed Antigravity consent scope and revision.")
-			return
+			return empty, false
 		}
-		_, err = owner.Disable(r.Context(), project.Path, input.Revision, actor, receiptKey, operation)
+		_, err = owner.Disable(r.Context(), project, input.Revision, actor, receiptKey, operation)
 	}
 	if err != nil {
-		writeAntigravityConsentRefusal(w, err)
-		return
+		writeAntigravityConsentRefusal(w, err, writeRefusal)
+		return empty, false
 	}
 	// Historical command answers never become the displayed current state.
-	out, err := owner.Status(r.Context(), project.Path)
-	if err != nil {
-		writeAntigravityConsentRefusal(w, err)
-		return
-	}
-	writeJSON(w, antigravityConsentWire(out))
+	return antigravityConsentStatus(w, r, owner, project, writeRefusal)
 }
+
+func antigravityConsentStatus(w http.ResponseWriter, r *http.Request, owner *antigravityproject.Manager, project string, writeRefusal func(http.ResponseWriter, int, string, string)) (contract.AntigravityConsentStatus, bool) {
+	out, err := owner.Status(r.Context(), project)
+	if err != nil {
+		writeAntigravityConsentRefusal(w, err, writeRefusal)
+		return contract.AntigravityConsentStatus{}, false
+	}
+	return antigravityConsentWire(out), true
+}
+
 func antigravityConsentDigest(s string) bool {
 	b, err := hex.DecodeString(s)
 	return err == nil && len(b) == 32 && strings.ToLower(s) == s
@@ -134,7 +110,7 @@ func antigravityConsentWire(s antigravityproject.Snapshot) contract.AntigravityC
 	}
 	return out
 }
-func writeAntigravityConsentRefusal(w http.ResponseWriter, err error) {
+func writeAntigravityConsentRefusal(w http.ResponseWriter, err error, writeRefusal func(http.ResponseWriter, int, string, string)) {
 	code, status := "antigravity_project_unavailable", 503
 	var project antigravityproject.Error
 	var consent store.AntigravityConsentError

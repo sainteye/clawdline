@@ -43,8 +43,8 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Shutdown()
-	s.antigravitySessions.Store(h)
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	s.broker = newBroker(s)
 	resolved := 0

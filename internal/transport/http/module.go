@@ -5,14 +5,24 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/process"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/computer"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // RoutePolicy declares a route's gate admission and write-authorization contract.
@@ -88,6 +98,29 @@ type BrowserService interface {
 	ForgetClosedSession(string)
 }
 
+// AntigravityService connects the managed bridge and protocol-owned Sessions
+// to the shared inventory, project routes and dispatch paths.
+type AntigravityService interface {
+	Start(context.Context)
+	Close() error
+	BindTerminals(*process.PS, *transcript.Host, []ports.TerminalHost)
+	Terminal() ports.TerminalHost
+	Bindings() ports.AntigravityBindings
+	CheckActionPolicy(context.Context, ports.AntigravityBinding) error
+	AvailableAssistants() []contract.StartAssistant
+	OwnedHost(session.Assistant) *antigravitysession.Host
+	OwnedHosts() []*antigravitysession.Host
+	OwnedModel(app.Starter, string, string) string
+	OwnedStartRefusal(string, error) app.StartRefusal
+	OpenOwnedAssistant(context.Context, app.Starter, projects.Place, string, string, []string, string) (session.Session, error)
+	OwnedHistory(context.Context, projects.Place, string, string, int) (contract.PastSessionList, error)
+	ResumeOwnedAssistant(context.Context, projects.Place, string, string, string) (contract.PlaceResumed, error)
+	OpenOwnedChild(context.Context, orchestrator.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (orchestrator.OwnedChild, error)
+	StopOwnedChild(context.Context, string, string, string) error
+	ProjectConsent(http.ResponseWriter, *http.Request, string, func([]byte) (string, string, string), func(http.ResponseWriter, int, string, string)) (contract.AntigravityConsentStatus, bool)
+	RenewGrokSignIn(context.Context) error
+}
+
 // serverExtensions holds modular route registrations and lifecycle hooks in a
 // single struct pointer so Server does not grow fields as features are wired in.
 type serverExtensions struct {
@@ -100,6 +133,7 @@ type serverExtensions struct {
 	closeHooks        []func() error
 	computer          ComputerService
 	browser           BrowserService
+	antigravity       AntigravityService
 	schedules         ScheduleService
 	squad             *SquadCore
 	sessionRecapMode  func() string
@@ -208,6 +242,11 @@ func (s *Server) StartVoiceWork(ctx context.Context) {
 // WithArtifactCapacityMeasures adds feature-owned readings to the artifacts area.
 func WithArtifactCapacityMeasures(measures func() map[string]func() capacity.Reading) Option {
 	return func(s *Server) { s.ensureExt().capacityMeasures = measures }
+}
+
+// WithAntigravityService installs the daemon's provider runtime.
+func WithAntigravityService(svc AntigravityService) Option {
+	return func(s *Server) { s.ensureExt().antigravity = svc }
 }
 
 // WithBrowserService attaches the extracted browser service for in-process use.

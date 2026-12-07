@@ -25,7 +25,7 @@ import (
 func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T) {
 	s := capacityServer(t)
 	s.icons = &icon.Registry{}
-	host := ownedAntigravityTerminal{s}
+	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	s.broker = newBroker(s)
@@ -56,7 +56,7 @@ func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T
 	if len(places) != 1 {
 		t.Fatal("isolated project missing")
 	}
-	stop, err := s.StartAntigravitySessions(context.Background())
+	stop, err := s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T
 		t.Fatal("turn did not finish")
 	}
 	stop()
-	stop, err = s.StartAntigravitySessions(context.Background())
+	stop, err = s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T
 		t.Fatal(err)
 	}
 	stop()
-	stop, err = s.StartAntigravitySessions(context.Background())
+	stop, err = s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func waitGeminiSettled(t *testing.T, s *Server, id string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		h := s.antigravitySessions.Load()
+		h := s.ownedHost(session.AssistantAntigravity)
 		settled := h != nil && !h.Continuing()
 		for _, row := range s.inventory.Read(context.Background()).Sessions {
 			if row.ID == id && row.State == session.StateWorking {

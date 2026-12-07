@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -93,7 +93,7 @@ func (i *antigravityPolicyInputs) inspect(ctx context.Context, workspace string,
 	}
 	return project, behavior, nil
 }
-func (s *Server) currentAntigravityPolicy(ctx context.Context, owner *antigravitylaunch.Store, bridge *antigravity.Bridge, inputs *antigravityPolicyInputs) error {
+func (s *Service) currentAntigravityPolicy(ctx context.Context, owner *antigravitylaunch.Store, bridge *antigravity.Bridge, inputs *antigravityPolicyInputs) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func (s *Server) currentAntigravityPolicy(ctx context.Context, owner *antigravit
 // prepareProductionAntigravity is shared by the owning HTTP receipt and broker
 // intent. It allocates no ID, installs no hooks and opens/sends nothing. The
 // exact project plan must already be authorized and current at its owner.
-func (s *Server) prepareProductionAntigravity(ctx context.Context, req projects.LaunchRequest, intent ports.AntigravityLaunchIntent) (launchplan.PreparedAntigravity, error) {
+func (s *Service) prepareProductionAntigravity(ctx context.Context, req projects.LaunchRequest, intent ports.AntigravityLaunchIntent) (launchplan.PreparedAntigravity, error) {
 	owner, bridge, inputs := s.antigravityLaunchStore.Load(), s.antigravityBridge.Load(), s.antigravityPolicyInputs.Load()
 	if err := s.currentAntigravityPolicy(ctx, owner, bridge, inputs); err != nil {
 		return launchplan.PreparedAntigravity{}, err
@@ -152,7 +152,7 @@ func (s *Server) prepareProductionAntigravity(ctx context.Context, req projects.
 		}, AbortBeforeOpen: abort}, nil
 }
 
-func (s *Server) checkPreparedAntigravityPolicy(ctx context.Context, expected antigravitylaunch.Record) error {
+func (s *Service) checkPreparedAntigravityPolicy(ctx context.Context, expected antigravitylaunch.Record) error {
 	owner, bridge, inputs := s.antigravityLaunchStore.Load(), s.antigravityBridge.Load(), s.antigravityPolicyInputs.Load()
 	if err := s.currentAntigravityPolicy(ctx, owner, bridge, inputs); err != nil {
 		return err
@@ -188,7 +188,7 @@ func (s *Server) checkPreparedAntigravityPolicy(ctx context.Context, expected an
 	}
 	return s.currentAntigravityPolicy(ctx, owner, bridge, inputs)
 }
-func (s *Server) checkProductionAntigravityPolicy(ctx context.Context, record antigravitylaunch.Record, process ports.AntigravityProcess) error {
+func (s *Service) checkProductionAntigravityPolicy(ctx context.Context, record antigravitylaunch.Record, process ports.AntigravityProcess) error {
 	owner, bridge, inputs := s.antigravityLaunchStore.Load(), s.antigravityBridge.Load(), s.antigravityPolicyInputs.Load()
 	if err := s.currentAntigravityPolicy(ctx, owner, bridge, inputs); err != nil {
 		return err
@@ -222,7 +222,7 @@ func (s *Server) checkProductionAntigravityPolicy(ctx context.Context, record an
 	}
 	return s.checkPreparedAntigravityPolicy(ctx, current)
 }
-func (s *Server) checkAntigravityActionPolicy(ctx context.Context, binding ports.AntigravityBinding) error {
+func (s *Service) CheckActionPolicy(ctx context.Context, binding ports.AntigravityBinding) error {
 	owner := s.antigravityLaunchStore.Load()
 	if owner == nil || !binding.Verified {
 		return managedAntigravityFailure()
@@ -243,7 +243,7 @@ func (s *Server) checkAntigravityActionPolicy(ctx context.Context, binding ports
 	}
 	return s.checkProductionAntigravityPolicy(ctx, record, binding.Process)
 }
-func (s *Server) managedAntigravityToolResponse(ctx context.Context, binding ports.AntigravityBinding) ([]byte, error) {
+func (s *Service) managedAntigravityToolResponse(ctx context.Context, binding ports.AntigravityBinding) ([]byte, error) {
 	owner := s.antigravityLaunchStore.Load()
 	if owner == nil || !binding.Verified || binding.Event != "PreToolUse" {
 		return nil, managedAntigravityFailure()
@@ -255,7 +255,7 @@ func (s *Server) managedAntigravityToolResponse(ctx context.Context, binding por
 	if !found {
 		return antigravity.ObserverResponse(binding.Event)
 	}
-	if err := s.checkAntigravityActionPolicy(ctx, binding); err != nil {
+	if err := s.CheckActionPolicy(ctx, binding); err != nil {
 		return nil, err
 	}
 	inputs, bridge := s.antigravityPolicyInputs.Load(), s.antigravityBridge.Load()
@@ -285,7 +285,7 @@ func (s *Server) managedAntigravityToolResponse(ctx context.Context, binding por
 	if err := s.currentAntigravityPolicy(ctx, owner, bridge, inputs); err != nil {
 		return nil, err
 	}
-	if err := s.checkAntigravityActionPolicy(ctx, binding); err != nil {
+	if err := s.CheckActionPolicy(ctx, binding); err != nil {
 		return nil, err
 	}
 	return response, nil

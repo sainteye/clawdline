@@ -508,10 +508,10 @@ func (s *Server) actions() app.Actions {
 	if s.claudeRemote != nil {
 		a.RemoteControl = s.claudeRemote
 	}
-	if bridge := s.antigravityBridge.Load(); bridge != nil {
-		a.Antigravity = bridge
+	if ag := s.antigravityService(); ag != nil {
+		a.Antigravity = ag.Bindings()
+		a.AntigravityPolicy = ag.CheckActionPolicy
 	}
-	a.AntigravityPolicy = s.checkAntigravityActionPolicy
 	return a
 }
 

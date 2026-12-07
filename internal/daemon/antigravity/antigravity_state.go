@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -12,15 +12,13 @@ import (
 )
 
 // antigravityState groups the daemon's Antigravity and Grok owned-session
-// runtime fields, atomic handles, and mutexes under one embedded struct on
-// Server so their lock boundaries stay explicit instead of scattered across
-// unrelated HTTP server fields.
+// runtime fields, atomic handles, and mutexes behind the daemon service.
 //
 // Lock discipline:
 //   - antigravityProjectMu guards StartAntigravityProjectConsent.
 //   - antigravityRuntimeMu guards StartAntigravity bridge lifecycle.
 //   - antigravityLaunchMu guards StartAntigravityLaunchStore lifecycle.
-//   - antigravityOwnedMu guards StartAntigravityOwnedSessions and Grok owned
+//   - antigravityOwnedMu guards StartAntigravitySessions and Grok owned
 //     session host initialization/shutdown.
 //
 // None of these four mutexes are acquired while holding another.

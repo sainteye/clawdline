@@ -64,8 +64,7 @@ type Server struct {
 	desktopCapabilities DesktopCapabilitiesFunc
 	treeBytes           TreeBytesFunc
 
-	transcriptBaselines transcriptBaselines
-	antigravityState
+	transcriptBaselines   transcriptBaselines
 	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
 	turnReports           TurnReportPort
 	apiPerfStore          apiperformance.StoreOpener
@@ -234,12 +233,13 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		},
 	}
 	srv.applyOptions(opts)
-	hosts = append(hosts, ownedAntigravityTerminal{srv})
+	if ag := srv.antigravityService(); ag != nil {
+		ag.BindTerminals(processes, identity, hosts)
+		hosts = append(hosts, ag.Terminal())
+	}
 	srv.terminals = hosts
 	srv.inventory.Terminals = hosts
 	srv.inventory.SquadRole = srv.sessionSquadRole
-	// Inventory, actions and native identity share actual backend instances.
-	srv.wireAntigravity()
 	isolated := config.Isolated()
 	srv.inventory.DiscoverExternal = func() bool {
 		if isolated {

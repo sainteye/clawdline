@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 // StartAntigravityLaunchStore owns one private store. The composition root must
 // stop hook callbacks before closing it. Construction starts no goroutine and
 // never probes a provider or reads an account.
-func (s *Server) StartAntigravityLaunchStore(ctx context.Context) (func(), error) {
+func (s *Service) StartAntigravityLaunchStore(ctx context.Context) (func(), error) {
 	s.antigravityLaunchMu.Lock()
 	defer s.antigravityLaunchMu.Unlock()
 	if err := ctx.Err(); err != nil {

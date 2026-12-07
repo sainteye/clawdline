@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/antigravitylaunch"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -16,7 +17,7 @@ import (
 type antigravityFirstInputPolicy func(context.Context, antigravitylaunch.Record, ports.AntigravityProcess) error
 
 type managedAntigravityFirstInputs struct {
-	server *Server
+	server *Service
 	owner  *antigravitylaunch.Store
 	bridge *antigravity.Bridge
 	policy antigravityFirstInputPolicy
@@ -25,13 +26,12 @@ type managedAntigravityFirstInputs struct {
 // sendPreparedAntigravityFirst composes the native private path. Public start
 // and send routes remain guarded until their native policy is independently
 // verified. No capability, fake UUID or caller-supplied pane crosses the wire.
-func (s *Server) sendPreparedAntigravityFirst(ctx context.Context, launchID, requestID, text string, policy antigravityFirstInputPolicy) (session.Session, error) {
-	a := s.actions()
+func (s *Service) sendPreparedAntigravityFirst(ctx context.Context, a app.Actions, launchID, requestID, text string, policy antigravityFirstInputPolicy) (session.Session, error) {
 	a.AntigravityFirstInput = s.preparedAntigravityInputs(policy)
 	return a.SendAntigravityFirst(ctx, launchID, requestID, text)
 }
 
-func (s *Server) preparedAntigravityInputs(policy antigravityFirstInputPolicy) *managedAntigravityFirstInputs {
+func (s *Service) preparedAntigravityInputs(policy antigravityFirstInputPolicy) *managedAntigravityFirstInputs {
 	return &managedAntigravityFirstInputs{server: s, owner: s.antigravityLaunchStore.Load(), bridge: s.antigravityBridge.Load(), policy: policy}
 }
 func (p *managedAntigravityFirstInputs) ready(ctx context.Context) error {

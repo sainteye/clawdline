@@ -5,6 +5,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -38,8 +39,8 @@ func TestOwnedNativeToolDetailCrossesHTTPBoundary(t *testing.T) {
 	}
 	defer h.Shutdown()
 	s := capacityServer(t)
-	s.antigravitySessions.Store(h)
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
