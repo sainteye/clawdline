@@ -361,9 +361,9 @@ func TestACarrierClosesOnlyWhenItsDeviceIsDenied(t *testing.T) {
 	// ask: unverified, not denied.
 	f.l.file = file
 	f.l.settings = adaptercloud.Settings{Enabled: true, TerminalDirect: true}
-	f.l.terminalMu.Lock()
-	f.l.terminalAuthenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
-	f.l.terminalMu.Unlock()
+	f.l.terminals.mu.Lock()
+	f.l.terminals.authenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
+	f.l.terminals.mu.Unlock()
 	if verdict, _ := f.l.terminalAuthority("viewer", true); verdict != TerminalUnverified {
 		t.Fatalf("the fixture does not produce an unverified verdict: %v", verdict)
 	}

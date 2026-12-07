@@ -220,18 +220,18 @@ func TestMayHaveSessionViewerProtectsCloudTerminalWatch(t *testing.T) {
 		opts: LinkOptions{Now: p.Now}, publisher: p, state: adaptercloud.StateConnected,
 		settings: adaptercloud.Settings{Enabled: true},
 		identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "fixture"},
-		terminalConnections: map[string]*terminalConnection{
+		terminals: terminalManager{connections: map[string]*terminalConnection{
 			"watch": {terminalID: "other", expires: now.Add(time.Minute)},
-		},
+		}},
 	}
 	if l.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("another terminal's watch kept the target open")
 	}
-	l.terminalConnections["watch"].terminalID = "target"
+	l.terminals.connections["watch"].terminalID = "target"
 	if !l.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("a terminal watch must hold its Session even with no rich subscribers")
 	}
-	l.terminalConnections["watch"].expires = now
+	l.terminals.connections["watch"].expires = now
 	if l.MayHaveSessionViewer("target", time.Minute) {
 		t.Fatal("an expired watch kept the target open")
 	}

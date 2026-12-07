@@ -48,9 +48,9 @@ func TestTerminalReceiptStagesAreContentFreeAndBounded(t *testing.T) {
 func TestTerminalStagesKeepLoggingFailuresAfterRoutineRows(t *testing.T) {
 	l, _, c, _, _ := terminalLifecycleFixture(t)
 	stage := func(name, op, outcome string) string {
-		l.terminalMu.Lock()
-		defer l.terminalMu.Unlock()
-		return l.terminalStageLocked(c, name, op, outcome)
+		l.terminals.mu.Lock()
+		defer l.terminals.mu.Unlock()
+		return l.terminals.stageLocked(c, name, op, outcome)
 	}
 	var lines []string
 	for i := 0; i < 1000; i++ {

@@ -71,10 +71,10 @@ func TestSlowCloudListDoesNotBlockInputAdmission(t *testing.T) {
 		expires: time.Now().Add(time.Minute), receipts: map[string][]byte{}}
 	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now,
 		TerminalService: func() (*terminals.Service, error) { return svc, nil }},
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c},
-		terminalRequests:    make(chan Inbound, CloudTerminalIngressLimit),
-		terminalLists:       make(chan Inbound, CloudTerminalListIngressLimit),
-		terminalRefusals:    make(chan Inbound, CloudTerminalRefusalsLimit)}
+		terminals:        terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}},
+		terminalRequests: make(chan Inbound, CloudTerminalIngressLimit),
+		terminalLists:    make(chan Inbound, CloudTerminalListIngressLimit),
+		terminalRefusals: make(chan Inbound, CloudTerminalRefusalsLimit)}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
 		Secret: master, KeyID: adaptercloud.MasterKeyID}
 	request := func(operation, id string) Inbound {
@@ -190,7 +190,7 @@ func TestTerminalFramesWaitForRelaySettlementAndKeepNewestCapture(t *testing.T) 
 	c := &terminalConnection{viewer: "viewer", id: testConnection, keyID: testKeyID, key: key,
 		expires: time.Now().Add(time.Minute), terminalID: id}
 	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now},
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}
+		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
 	svc := terminals.New(nil, func(terminals.Principal) error { return nil })
 	p := terminals.Principal{Device: "viewer", Cloud: true}
@@ -565,7 +565,7 @@ func TestLocalGrantRefusalRegistersBeforeReceiptAndRetiresAfterSettlement(t *tes
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
 	registered := false
 	retired := make(chan struct{}, 1)
-	l.terminalMetadata = func(_ context.Context, action string, _ *terminalConnection) error {
+	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "register" {
 			registered = true
 		} else if action == "retire" {
@@ -646,7 +646,7 @@ func TestRosterOnlyCommandSenderGetsEncryptedTerminalRefusal(t *testing.T) {
 		identity: adaptercloud.Identity{MachineID: "machine"}}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
 	registered := false
-	l.terminalMetadata = func(_ context.Context, action string, _ *terminalConnection) error {
+	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "register" {
 			registered = true
 		}
@@ -702,10 +702,10 @@ func TestRevokedTerminalNoticesViewerAndRefusesNextInput(t *testing.T) {
 	svc := terminals.New(nil, func(terminals.Principal) error { t.Fatal("denied connection reached terminal access"); return nil })
 	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now,
 		TerminalService: func() (*terminals.Service, error) { return svc, nil }}, machineIncarnation: "incarnation",
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}
+		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer, Secret: master, KeyID: adaptercloud.MasterKeyID}
 	retired := make(chan struct{}, 1)
-	l.terminalMetadata = func(_ context.Context, action string, _ *terminalConnection) error {
+	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
 			retired <- struct{}{}
 		}
@@ -770,8 +770,8 @@ func TestRevocationNoticeFailureStopsInputAndRetires(t *testing.T) {
 		expires: now.Add(time.Minute), receipts: map[string][]byte{}}
 	retired := make(chan struct{}, 1)
 	l := &Link{opts: LinkOptions{Now: func() time.Time { return now }}, identity: adaptercloud.Identity{MachineID: "machine"},
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}
-	l.terminalMetadata = func(_ context.Context, action string, _ *terminalConnection) error {
+		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
+	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
 			retired <- struct{}{}
 		}
@@ -794,8 +794,8 @@ func TestRevocationTombstoneRetiresWithoutRelayAck(t *testing.T) {
 		denied: true, deniedAt: now}
 	retired := make(chan struct{}, 1)
 	l := &Link{opts: LinkOptions{Now: func() time.Time { return now }},
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}
-	l.terminalMetadata = func(_ context.Context, action string, _ *terminalConnection) error {
+		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
+	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
 			retired <- struct{}{}
 		}

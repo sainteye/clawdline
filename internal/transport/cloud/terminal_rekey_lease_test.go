@@ -20,9 +20,9 @@ func rekeyedPair(t *testing.T) (*Link, *terminals.Service, *terminalConnection, 
 	c := &terminalConnection{viewer: old.viewer, id: "AQEBAQEBAQEBAQEBAQEBAQ", keyID: old.keyID, key: old.key,
 		expires: time.Now().Add(time.Minute), terminalID: old.terminalID, client: old.client,
 		receipts: map[string][]byte{}, rekeyPending: true, publishedFrameSeq: 1}
-	l.terminalMu.Lock()
-	l.terminalConnections[terminalConnectionID(c.viewer, c.id)] = c
-	l.terminalMu.Unlock()
+	l.terminals.mu.Lock()
+	l.terminals.connections[terminalConnectionID(c.viewer, c.id)] = c
+	l.terminals.mu.Unlock()
 	return l, svc, old, c
 }
 
@@ -77,9 +77,9 @@ func TestRekeyActivationNamesTheCheckItFailed(t *testing.T) {
 		})
 	}
 	l, svc, old, c := rekeyedPair(t)
-	l.terminalMu.Lock()
-	delete(l.terminalConnections, terminalConnectionID(old.viewer, old.id))
-	l.terminalMu.Unlock()
+	l.terminals.mu.Lock()
+	delete(l.terminals.connections, terminalConnectionID(old.viewer, old.id))
+	l.terminals.mu.Unlock()
 	_, err := l.terminalOperation(context.Background(), svc, terminals.Principal{Device: c.viewer, Cloud: true}, c, activation(old, c, 1))
 	if got := stageReasonOf(err); got != "activation_old_gone" {
 		t.Fatalf("stage reason %q, want activation_old_gone", got)

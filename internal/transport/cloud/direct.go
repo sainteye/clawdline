@@ -478,9 +478,7 @@ func (l *Link) handleDirectOffer(ctx context.Context, svc *terminals.Service, p 
 		l.sendTerminalReceipt(ctx, c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
 			Connection: req.Connection, Operation: req.Operation, Status: "refused", Error: string(code)})
 	}
-	l.terminalMu.Lock()
-	live := l.terminalConnections[terminalConnectionID(c.viewer, c.id)] == c && !c.denied && c.expires.After(l.opts.Now())
-	l.terminalMu.Unlock()
+	live := l.terminals.isLive(c, l.opts.Now())
 	if !live {
 		refuse(terminal.Refuse(terminal.CodeInvalid, "the connection is not live"))
 		return
@@ -551,16 +549,7 @@ func (l *Link) directOwnerRetired(c *terminalConnection) {
 	if !owned {
 		return
 	}
-	l.terminalMu.Lock()
-	next := ""
-	for _, other := range l.terminalConnections {
-		if other.viewer == c.viewer && other.carrier == carrierDirect && !other.denied {
-			next = other.id
-			break
-		}
-	}
-	l.terminalMu.Unlock()
-	if next != "" {
+	if next := l.terminals.nextDirectOwner(c.viewer); next != "" {
 		l.moveDirectOwner(c.viewer, next)
 		return
 	}
@@ -599,15 +588,7 @@ func (l *Link) closeDirectPeer(peer *directPeer, why string) {
 		l.logf("cloud terminal carrier=direct closed: %s", why)
 	}
 	go func() { _ = peer.pc.Close() }()
-	l.terminalMu.Lock()
-	direct := []*terminalConnection{}
-	for _, c := range l.terminalConnections {
-		if c.viewer == peer.viewer && c.carrier == carrierDirect {
-			direct = append(direct, c)
-		}
-	}
-	l.terminalMu.Unlock()
-	for _, c := range direct {
+	for _, c := range l.terminals.directConnectionsFor(peer.viewer) {
 		l.closeTerminalConnection(c)
 	}
 }
@@ -627,10 +608,7 @@ func (l *Link) sendDirectEnvelope(c *terminalConnection, channel string, class d
 	if peer == nil || l.relay == nil {
 		return errDirectClosed
 	}
-	l.terminalMu.Lock()
-	c.directSeq++
-	seq := c.directSeq
-	l.terminalMu.Unlock()
+	seq := l.terminals.nextDirectSeq(c)
 	envelope, err := domaincloud.Seal(payload, domaincloud.SealParams{
 		Ch: channel, Seq: seq, Ts: uint64(l.opts.Now().UnixMilli()), Class: class,
 		KeyID: c.keyID, Sender: l.identity.MachineID, Key: c.key, Signer: l.relay.Signer,
@@ -821,20 +799,7 @@ func (p *directPeer) deliver(msg directMessage) {
 // viewer's carrier acknowledgement, as a relay `delivered` ack settles one on
 // the relay path.
 func (l *Link) directFrameAcked(viewer, connection string, frameSeq uint64) {
-	l.terminalMu.Lock()
-	c := l.terminalConnections[terminalConnectionID(viewer, connection)]
-	if c == nil || c.carrier != carrierDirect || !c.framePending || c.frameCandidateSeq != frameSeq {
-		l.terminalMu.Unlock()
-		return
-	}
-	c.framePending = false
-	c.frameBase = c.frameCandidate
-	c.frameBaseSeq = c.frameCandidateSeq
-	c.frameBaseTerminalID = c.frameCandidateTerminalID
-	c.frameCandidate = nil
-	c.framePendingChannel = ""
-	c.framePendingAt = time.Time{}
-	l.terminalMu.Unlock()
+	l.terminals.ackDirectFrame(viewer, connection, frameSeq)
 }
 
 // sweepDirect is the part of the terminal sweep that only direct
@@ -842,21 +807,7 @@ func (l *Link) directFrameAcked(viewer, connection string, frameSeq uint64) {
 // keeps the relay the authority (docs/cloud-terminal-wire.md, The relay
 // stays the authority).
 func (l *Link) sweepDirect(c *terminalConnection) {
-	now := l.opts.Now()
-	l.terminalMu.Lock()
-	if c.carrier != carrierDirect || c.denied || l.terminalConnections[terminalConnectionID(c.viewer, c.id)] != c {
-		l.terminalMu.Unlock()
-		return
-	}
-	ackLate := c.framePending && !c.framePendingAt.IsZero() &&
-		now.Sub(c.framePendingAt) >= CloudTerminalDirectAckSecondsLimit*time.Second
-	// A probe the relay refused for its own load is asked again; the relay has
-	// still to deliver one within a probe interval more than the unsettled bound.
-	probeLate := (c.probePending && now.Sub(c.probeAt) >= CloudTerminalDirectProbeUnsettledSecondsLimit*time.Second) ||
-		(!c.probeSince.IsZero() && now.Sub(c.probeSince) >=
-			(CloudTerminalDirectProbeUnsettledSecondsLimit+CloudTerminalDirectProbeSecondsLimit)*time.Second)
-	probeDue := !c.probePending && now.Sub(c.probeAt) >= CloudTerminalDirectProbeSecondsLimit*time.Second
-	l.terminalMu.Unlock()
+	ackLate, probeLate, probeDue := l.terminals.directSweepCheck(c, l.opts.Now())
 	// The peer goes too, even when a rekey not yet activated leaves it owned by
 	// another connection: otherwise the browser keeps waiting on a channel the
 	// machine no longer feeds, instead of falling back to the relay.
@@ -878,8 +829,8 @@ func (l *Link) sendDirectProbe(c *terminalConnection) {
 	if l.relay == nil {
 		return
 	}
-	l.terminalMu.Lock()
-	defer l.terminalMu.Unlock()
+	l.terminals.mu.Lock()
+	defer l.terminals.mu.Unlock()
 	c.probeN++
 	data, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_carrier_probe", "connection": c.id, "n": c.probeN})
 	if err != nil {

@@ -45,7 +45,7 @@ func receiptTestLink(t *testing.T, now func() time.Time) (*Link, *terminalConnec
 		expires: now().Add(time.Minute), receipts: map[string][]byte{}}
 	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: now,
 		TerminalService: func() (*terminals.Service, error) { return svc, nil }},
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}
+		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}}}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
 		Secret: master, KeyID: adaptercloud.MasterKeyID}
 	return l, c
@@ -132,9 +132,9 @@ func TestAHeldKeyIsNeverRefusedForWantOfReceiptRoom(t *testing.T) {
 			t.Fatalf("request %d at %.2fs: %+v; a held key was refused", n, float64(n)/40, receipt)
 		}
 	}
-	l.terminalMu.Lock()
+	l.terminals.mu.Lock()
 	kept, ops, retries := len(c.receiptOrder), len(c.receiptOps), len(c.receiptRetries)
-	l.terminalMu.Unlock()
+	l.terminals.mu.Unlock()
 	if kept > CloudTerminalReceiptsLimit || ops != 0 || retries != 0 {
 		t.Fatalf("kept %d receipts (limit %d), %d unsettled ops, %d retries", kept, CloudTerminalReceiptsLimit, ops, retries)
 	}
@@ -249,9 +249,9 @@ func TestAReceiptTheRelayNeverAnsweredIsLetGo(t *testing.T) {
 	if n := burnAndSettle(l, spool); n != 3 {
 		t.Fatalf("burned %d receipts, want 3", n)
 	}
-	l.terminalMu.Lock()
+	l.terminals.mu.Lock()
 	ops, retries := len(c.receiptOps), len(c.receiptRetries)
-	l.terminalMu.Unlock()
+	l.terminals.mu.Unlock()
 	if ops != 0 || retries != 0 {
 		t.Fatalf("%d receipt ops and %d retries outlived their burned rows", ops, retries)
 	}

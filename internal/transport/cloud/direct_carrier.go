@@ -14,7 +14,7 @@ import (
 
 // directCarrier owns the direct WebRTC peer table, per-viewer offer rate
 // window, WebRTC API/UDP mux, and test loopback/STUN switches behind direct.mu.
-// Lock order: terminalMu -> direct.mu -> peer.mu. Never acquire terminalMu
+// Lock order: terminals.mu -> direct.mu -> peer.mu. Never acquire terminals.mu
 // while holding direct.mu, and never nest direct.mu with Link.mu.
 type directCarrier struct {
 	mu       sync.Mutex
@@ -236,8 +236,8 @@ func (d *directCarrier) retireAll() []*directPeer {
 
 // withLockedPeerViewers runs fn while holding directCarrier.mu, passing the
 // viewer IDs currently present in the direct peer table (including pending
-// offer reservations). Callers that hold terminalMu must acquire terminalMu
-// before calling this helper so lock order stays terminalMu -> directCarrier.mu.
+// offer reservations). Callers that hold terminals.mu must acquire terminals.mu
+// before calling this helper so lock order stays terminals.mu -> directCarrier.mu.
 func (d *directCarrier) withLockedPeerViewers(fn func(hasViewer func(string) bool)) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
