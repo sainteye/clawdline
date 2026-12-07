@@ -181,7 +181,7 @@ func stopGroup(pgid int, grace time.Duration) error {
 	}
 	deadline := time.Now().Add(grace)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(-pgid, 0); err == syscall.ESRCH {
+		if syscall.Kill(-pgid, 0) != nil {
 			return nil
 		}
 		time.Sleep(20 * time.Millisecond)

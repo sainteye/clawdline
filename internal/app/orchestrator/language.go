@@ -36,7 +36,7 @@ func (b *Broker) ProductLanguage() string {
 func usableLanguageTag(tag string) bool {
 	t := strings.TrimSpace(tag)
 	if i := strings.IndexAny(t, ".@"); i >= 0 {
-		t = t[:i]
+		t = strings.TrimSpace(t[:i])
 	}
 	t = strings.ReplaceAll(t, "_", "-")
 	if t == "" || strings.EqualFold(t, "auto") {

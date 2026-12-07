@@ -40,7 +40,6 @@ type Broker struct {
 	// Nil falls back to Store.
 	OutboxStore OutboxStorePort
 	LedgerStore LedgerReadStorePort
-	BotStore    BotWorkStorePort
 	// Resources owns only newly allocated disposable directories. Legacy paths are never adopted.
 	Resources               *taskresources.Service
 	ResourceServiceRequired bool
@@ -469,13 +468,17 @@ const StateUnreadable State = "unreadable"
 // row; the task list's first page reads TaskWindow instead. The long prose is
 // never read here: a list shows titles, not instructions.
 func (b *Broker) ledger(ctx context.Context) ([]Record, []Unreadable, error) {
+	st := b.ledgerReadStore()
+	if st == nil {
+		return nil, nil, storeError(errLedgerStoreUnavailable)
+	}
 	l := &b.snapshot
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.sync(ctx, b.Store); err != nil {
+	if err := l.sync(ctx, st); err != nil {
 		return nil, nil, storeError(err)
 	}
-	notices, err := b.Store.BrokerNotices(ctx)
+	notices, err := st.BrokerNotices(ctx)
 	if err != nil {
 		return nil, nil, storeError(err)
 	}
@@ -516,10 +519,14 @@ type TaskWindow struct {
 // not do is build one for each of the thousands of tasks that finished
 // before them, or read their envelopes.
 func (b *Broker) TaskWindow(ctx context.Context, finished int) (TaskWindow, error) {
+	st := b.ledgerReadStore()
+	if st == nil {
+		return TaskWindow{}, storeError(errLedgerStoreUnavailable)
+	}
 	l := &b.snapshot
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.sync(ctx, b.Store); err != nil {
+	if err := l.sync(ctx, st); err != nil {
 		return TaskWindow{}, storeError(err)
 	}
 	out := TaskWindow{Live: []Record{}, Finished: []Record{}, Unreadable: []Unreadable{}}
@@ -540,7 +547,7 @@ func (b *Broker) TaskWindow(ctx context.Context, finished int) (TaskWindow, erro
 			}
 		}
 	}
-	notices, err := b.Store.BrokerNoticesFor(ctx, ids)
+	notices, err := st.BrokerNoticesFor(ctx, ids)
 	if err != nil {
 		return TaskWindow{}, storeError(err)
 	}
@@ -570,10 +577,14 @@ func (b *Broker) SessionTasks(ctx context.Context, terminals []string) ([]Record
 	for _, id := range terminals {
 		onScreen[id] = true
 	}
+	st := b.ledgerReadStore()
+	if st == nil {
+		return nil, nil, storeError(errLedgerStoreUnavailable)
+	}
 	l := &b.snapshot
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.sync(ctx, b.Store); err != nil {
+	if err := l.sync(ctx, st); err != nil {
 		return nil, nil, storeError(err)
 	}
 	out := []Record{}
@@ -592,7 +603,7 @@ func (b *Broker) SessionTasks(ctx context.Context, terminals []string) ([]Record
 		out = append(out, r)
 		ids = append(ids, id)
 	}
-	notices, err := b.Store.BrokerNoticesFor(ctx, ids)
+	notices, err := st.BrokerNoticesFor(ctx, ids)
 	if err != nil {
 		return nil, nil, storeError(err)
 	}
@@ -625,7 +636,11 @@ func (b *Broker) records(ctx context.Context) ([]Record, error) {
 // rather than a 404 or a 500: the id is taken, and nothing may be done to it
 // until somebody can say what it holds.
 func (b *Broker) Record(ctx context.Context, id string) (Record, string, error) {
-	row, err := b.Store.BrokerTask(ctx, id)
+	st := b.ledgerReadStore()
+	if st == nil {
+		return Record{}, "", storeError(errLedgerStoreUnavailable)
+	}
+	row, err := st.BrokerTask(ctx, id)
 	if errors.Is(err, store.ErrNoTask) {
 		return Record{}, "", notFoundTask()
 	}
@@ -637,7 +652,7 @@ func (b *Broker) Record(ctx context.Context, id string) (Record, string, error) 
 		return Record{}, "", taskUnreadable(unreadableRow(row, err))
 	}
 	r.applyTexts(row.Texts)
-	n, err := b.Store.BrokerNotice(ctx, id)
+	n, err := st.BrokerNotice(ctx, id)
 	switch {
 	case err == nil:
 		r.Notice = noticeOf(n)

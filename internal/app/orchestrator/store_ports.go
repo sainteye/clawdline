@@ -2,42 +2,46 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
+var (
+	errOutboxStoreUnavailable = errors.New("orchestrator outbox store unavailable")
+	errLedgerStoreUnavailable = errors.New("orchestrator ledger store unavailable")
+)
+
 // OutboxStorePort is the narrow storage boundary needed by outbox effect
-// execution, settlement, dead-letter reporting, and push deduplication.
+// execution, settlement, receipt release, dead-letter reporting, and push deduplication.
 type OutboxStorePort interface {
 	Effects(ctx context.Context, kind, subject string) ([]store.Effect, error)
 	StartEffect(ctx context.Context, id int64) (store.Effect, error)
 	FinishEffect(ctx context.Context, id int64, state, outcome string, events []store.Event, receipt *store.ReceiptAnswer) error
+	ReleaseReceipt(ctx context.Context, key store.ReceiptKey) error
 	NotificationCounts(ctx context.Context, taskID string) (perTask, perHour int, err error)
 	RecordNotification(ctx context.Context, taskID, title, body string) (perTask, perHour int, err error)
 }
 
-// LedgerReadStorePort is the narrow read-only task ledger surface.
+// LedgerReadStorePort is the narrow read-only task ledger surface used by
+// Broker.Record, Broker.ledger, Broker.TaskWindow, Broker.SessionTasks, and
+// ledgerSnapshot incremental sync.
 type LedgerReadStorePort interface {
 	BrokerTask(ctx context.Context, id string) (store.BrokerRow, error)
+	BrokerTaskTally(ctx context.Context) (store.BrokerTally, error)
 	BrokerTaskHeads(ctx context.Context) ([]store.BrokerHead, error)
+	BrokerTaskHeadsSince(ctx context.Context, since time.Time) ([]store.BrokerHead, error)
 	BrokerTaskRecords(ctx context.Context, ids []string) (map[string]store.BrokerRow, error)
-	BrokerTasks(ctx context.Context, repository string) ([]store.BrokerRow, error)
-}
-
-// BotWorkStorePort is the narrow storage boundary used by Bot work-session
-// coordination (continuations, completion notifications, and pending effect lookups).
-type BotWorkStorePort interface {
-	BrokerTask(ctx context.Context, id string) (store.BrokerRow, error)
-	BrokerTasksInState(ctx context.Context, states []string) ([]store.BrokerRow, error)
-	Effects(ctx context.Context, kind, subject string) ([]store.Effect, error)
-	RecordIntent(ctx context.Context, events []store.Event, effects []store.Effect) ([]int64, error)
+	BrokerNotice(ctx context.Context, taskID string) (store.BrokerNotice, error)
+	BrokerNotices(ctx context.Context) (map[string]store.BrokerNotice, error)
+	BrokerNoticesFor(ctx context.Context, ids []string) (map[string]store.BrokerNotice, error)
 }
 
 // Compile-time checks that *store.Store satisfies every narrow Store Port.
 var (
 	_ OutboxStorePort     = (*store.Store)(nil)
 	_ LedgerReadStorePort = (*store.Store)(nil)
-	_ BotWorkStorePort    = (*store.Store)(nil)
 )
 
 func (b *Broker) outboxStore() OutboxStorePort {
@@ -53,16 +57,6 @@ func (b *Broker) outboxStore() OutboxStorePort {
 func (b *Broker) ledgerReadStore() LedgerReadStorePort {
 	if b.LedgerStore != nil {
 		return b.LedgerStore
-	}
-	if b.Store != nil {
-		return b.Store
-	}
-	return nil
-}
-
-func (b *Broker) botWorkStore() BotWorkStorePort {
-	if b.BotStore != nil {
-		return b.BotStore
 	}
 	if b.Store != nil {
 		return b.Store

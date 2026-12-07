@@ -259,7 +259,11 @@ func (b *Broker) runEffect(ctx context.Context, id int64) (res effectResult, err
 	defer b.release(id)
 	run, cancel := effectContext(ctx)
 	defer cancel()
-	e, err := b.Store.StartEffect(run, id)
+	outbox := b.outboxStore()
+	if outbox == nil {
+		return effectResult{err: errOutboxStoreUnavailable}, errOutboxStoreUnavailable
+	}
+	e, err := outbox.StartEffect(run, id)
 	if err != nil {
 		return effectResult{err: err}, err
 	}
@@ -302,13 +306,20 @@ func (b *Broker) finishEffect(ctx context.Context, e store.Effect, res effectRes
 	defer cancel()
 	var err error
 	var message messageEffect
+	outbox := b.outboxStore()
 	if e.Kind == EffectMessage && json.Unmarshal(e.Payload, &message) == nil && message.WorkContinuation {
 		err = b.finishAssistantContinuation(rec, e, message, res, answer)
+	} else if outbox == nil {
+		err = errOutboxStoreUnavailable
 	} else {
-		err = b.Store.FinishEffect(rec, e.ID, res.state, res.outcome, res.events, answer)
+		err = outbox.FinishEffect(rec, e.ID, res.state, res.outcome, res.events, answer)
 	}
 	if err == nil && res.release && e.Receipt != nil {
-		err = b.Store.ReleaseReceipt(rec, *e.Receipt)
+		if outbox == nil {
+			err = errOutboxStoreUnavailable
+		} else {
+			err = outbox.ReleaseReceipt(rec, *e.Receipt)
+		}
 	}
 	if err != nil {
 		log.Printf("orchestrator: effect %d (%s %s) ran and could not be recorded: %v", e.ID, e.Kind, e.Subject, err)

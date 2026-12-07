@@ -52,7 +52,10 @@ type decodedRecord struct {
 }
 
 // sync brings the snapshot up to the table. The caller holds l.mu.
-func (l *ledgerSnapshot) sync(ctx context.Context, st *store.Store) error {
+func (l *ledgerSnapshot) sync(ctx context.Context, st LedgerReadStorePort) error {
+	if st == nil {
+		return errLedgerStoreUnavailable
+	}
 	now := time.Now()
 	tally, err := st.BrokerTaskTally(ctx)
 	if err != nil {
@@ -95,7 +98,7 @@ func (l *ledgerSnapshot) sync(ctx context.Context, st *store.Store) error {
 // merge takes heads into the snapshot, fetching and decoding only the rows
 // whose version it does not hold. With whole set, heads is every row, and
 // the snapshot becomes exactly them.
-func (l *ledgerSnapshot) merge(ctx context.Context, st *store.Store, heads []store.BrokerHead, whole bool) error {
+func (l *ledgerSnapshot) merge(ctx context.Context, st LedgerReadStorePort, heads []store.BrokerHead, whole bool) error {
 	stale := []string{}
 	for _, h := range heads {
 		if got, ok := l.rows[h.ID]; !ok || got.head.Version != h.Version {

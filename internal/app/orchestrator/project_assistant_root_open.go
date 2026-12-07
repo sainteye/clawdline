@@ -227,15 +227,10 @@ func matchesRootDelivery(a RootAssignment, row session.Session, at int64) bool {
 }
 
 // RootExecutorMatches restricts a terminal observation to the process that
-// could have run the briefing. A reused pane cannot inherit the assignment.
-// Owned ACP terminal IDs are never reused; after a daemon restart they may rest
-// with PID 0 or respawn with a newer process start.
-func RootExecutorMatches(a RootAssignment, row session.Session) bool {
-	return RootExecutorMatchesWithProcessStart(a, row, nil)
-}
-
-// RootExecutorMatches checks whether row matches a's recorded executor using
-// the broker's ProcessPort when ExpectedStart was not already populated.
+// could have run the briefing, using the broker's ProcessPort when
+// ExpectedStart was not already populated. A reused pane cannot inherit the
+// assignment. Owned ACP terminal IDs are never reused; after a daemon restart
+// they may rest with PID 0 or respawn with a newer process start.
 func (b *Broker) RootExecutorMatches(a RootAssignment, row session.Session) bool {
 	return RootExecutorMatchesWithProcessStart(a, row, b.processStartTime)
 }

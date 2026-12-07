@@ -170,7 +170,11 @@ func runBotDecisionRetract(ctx context.Context, b *Broker, e store.Effect) effec
 	}
 	// Only a notification that reached a push service has anything to
 	// replace; a held, muted or unsubscribed push showed nothing.
-	pushes, err := b.outboxStore().Effects(ctx, EffectBotDecisionPush, p.Tag)
+	outbox := b.outboxStore()
+	if outbox == nil {
+		return effectResult{state: store.EffectFailed, outcome: errOutboxStoreUnavailable.Error()}
+	}
+	pushes, err := outbox.Effects(ctx, EffectBotDecisionPush, p.Tag)
 	if err != nil {
 		return effectResult{state: store.EffectFailed, outcome: err.Error()}
 	}

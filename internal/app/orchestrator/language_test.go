@@ -15,6 +15,8 @@ func TestDisplayLanguageFollowsSettingMachineThenCatalog(t *testing.T) {
 	}{
 		{"setting", "en", "zh-Hant", "en", machine},
 		{"auto asks machine", "auto", "zh-Hant", "zh-TW", machine},
+		{"auto with space and suffix asks machine", "auto .UTF-8", "zh-Hant", "zh-TW", machine},
+		{"posix C locale falls back", "C.UTF-8", "zh-Hant", "zh-TW", machine},
 		{"missing asks machine", "", "zh-Hant", "zh-TW", machine},
 		{"catalog fallback", "auto", "zh-Hant", "zh-Hant", nil},
 		{"built-in fallback", "auto", "", "zh-Hant", nil},
