@@ -15481,7 +15481,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.intentCloudWaitLimit"
+      "internal/daemon/sessionfeatures.intentCloudWaitLimit"
     ]
   },
   {
@@ -15501,7 +15501,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.intentQueueLimit"
+      "internal/daemon/sessionfeatures.intentQueueLimit"
     ]
   },
   {
@@ -15521,7 +15521,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.intentTimeLimit"
+      "internal/daemon/sessionfeatures.intentTimeLimit"
     ]
   },
   {
@@ -15541,7 +15541,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.intentLimit",
+      "internal/daemon/sessionfeatures.intentLimit",
       "internal/app/cloudops.intentTextLimit"
     ]
   },
@@ -16047,7 +16047,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.namingContextLimit"
+      "internal/daemon/sessionfeatures.namingContextLimit"
     ]
   },
   {
@@ -16066,7 +16066,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.namingTailLimit"
+      "internal/daemon/sessionfeatures.namingTailLimit"
     ]
   },
   {
@@ -19613,7 +19613,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.promptSuggestionRunsLimit"
+      "internal/daemon/sessionfeatures.promptSuggestionRunsLimit"
     ]
   },
   {
@@ -19649,7 +19649,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.promptSuggestionTurnsLimit"
+      "internal/daemon/sessionfeatures.promptSuggestionTurnsLimit"
     ]
   },
   {
@@ -19706,7 +19706,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxSessionRecapDuration"
+      "internal/daemon/sessionfeatures.maxSessionRecapDuration"
     ]
   },
   {
@@ -19726,8 +19726,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxSessionRecapOnDemand",
-      "internal/transport/http.newRecapBook:chan(maxSessionRecapOnDemand)"
+      "internal/daemon/sessionfeatures.maxSessionRecapOnDemand",
+      "internal/daemon/sessionfeatures.newRecapBook:chan(maxSessionRecapOnDemand)"
     ]
   },
   {
@@ -19746,7 +19746,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxSessionRecapRows"
+      "internal/daemon/sessionfeatures.maxSessionRecapRows"
     ]
   },
   {
@@ -19766,7 +19766,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxSessionRecapWait"
+      "internal/daemon/sessionfeatures.maxSessionRecapWait"
     ]
   },
   {
@@ -19940,7 +19940,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.RotationRecordBytesLimit"
+      "internal/daemon/sessionfeatures.RotationRecordBytesLimit"
     ]
   },
   {
@@ -19960,7 +19960,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.RotationIdleSecondsLimit"
+      "internal/daemon/sessionfeatures.RotationIdleSecondsLimit"
     ]
   },
   {
@@ -20210,7 +20210,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaximumWaitTargets"
+      "internal/daemon/sessionfeatures.MaximumWaitTargets"
     ]
   },
   {

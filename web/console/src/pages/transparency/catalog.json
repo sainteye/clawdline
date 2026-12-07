@@ -2966,11 +2966,11 @@
       ],
       "sources": [
         {
-          "path": "internal/transport/http/session_auto_title.go",
-          "symbol": "Server.automaticOwnedTitle"
+          "path": "internal/daemon/sessionfeatures/session_auto_title.go",
+          "symbol": "Service.AutomaticOwnedTitle"
         },
         {
-          "path": "internal/transport/http/session_naming_context.go"
+          "path": "internal/daemon/sessionfeatures/session_naming_context.go"
         },
         {
           "path": "internal/adapters/antigravitysession/naming.go"
@@ -3020,15 +3020,15 @@
       ],
       "sources": [
         {
-          "path": "internal/transport/http/session_handoff_title.go",
-          "symbol": "Server.nameUntitledHandoff"
+          "path": "internal/daemon/sessionfeatures/session_handoff_title.go",
+          "symbol": "Service.NameUntitledHandoff"
         },
         {
           "path": "internal/app/orchestrator/milestone_name.go",
           "symbol": "MilestoneNamingText"
         },
         {
-          "path": "internal/transport/http/session_naming_context.go"
+          "path": "internal/daemon/sessionfeatures/session_naming_context.go"
         },
         {
           "path": "internal/adapters/planner/planner.go",
@@ -3428,7 +3428,7 @@
           "symbol": "words"
         },
         {
-          "path": "internal/transport/http/session_rotation.go"
+          "path": "internal/daemon/sessionfeatures/session_rotation.go"
         }
       ],
       "original": [
@@ -4003,7 +4003,7 @@
           "symbol": "RecapPrompt"
         },
         {
-          "path": "internal/transport/http/session_recaps.go"
+          "path": "internal/daemon/sessionfeatures/session_recaps.go"
         }
       ],
       "original": [
