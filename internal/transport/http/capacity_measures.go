@@ -38,8 +38,8 @@ var capacityMeasureAreas = []struct {
 	{"toollibrary", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the configuration module.
 	{"terminal", func(*Server) map[string]func() capacity.Reading { return nil }},    // Provided by the sessions module.
 	{"update", func(*Server) map[string]func() capacity.Reading { return capacityprobe.UpdateMeasures() }},
-	{"work", (*Server).workCapacityMeasures},
-	{"work_gate", (*Server).workGateCapacityMeasures},
+	{"work", func(*Server) map[string]func() capacity.Reading { return nil }},
+	{"work_gate", func(*Server) map[string]func() capacity.Reading { return nil }},
 }
 
 func (s *Server) capacityRegistry() *capacityprobe.Registry {

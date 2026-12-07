@@ -60,6 +60,7 @@ func capacityServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	mountOrchestratorTest(srv)
+	bindTestWorkModule(srv)
 	return srv
 }
 

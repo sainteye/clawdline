@@ -40,7 +40,6 @@ import (
 )
 
 type Server struct {
-	workClose workAutoClose
 	// recaps keeps each Session's forked recap (session_recaps.go).
 	recaps *recapBook
 	// ext holds registered vertical feature modules and lifecycle hooks.
@@ -65,10 +64,7 @@ type Server struct {
 	inventory app.Inventory
 	store     *store.Store
 
-	// replaceMachineItemReceipt is a test seam for a failed post-create
-	// receipt refinement. Nil uses the durable store implementation.
-	replaceMachineItemReceipt func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error
-	terminals                 []ports.TerminalHost
+	terminals []ports.TerminalHost
 	// closes is the Sessions' own closes waiting for their turn to end
 	// (agent_close_schedule.go).
 	closes closeSchedule
@@ -261,7 +257,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	srv.screenBus = newScreenBus()
 	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
 	srv.reloadPromptSuggestions()
-	srv.workClose.reviewSettled = srv.workReviewSettled
 	return srv, nil
 }
 

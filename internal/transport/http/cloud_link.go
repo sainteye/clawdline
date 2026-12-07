@@ -58,7 +58,7 @@ type CloudTaskLine interface {
 // committed — so it looks one key up and hands over a flag.
 func (s *Server) noteTaskListChanged() {
 	s.lists().tasks.invalidate()
-	s.workClose.changed()
+	s.workViewerChanged()
 	line, ok := cloudLines.Load(s.cfg.Dir)
 	if !ok {
 		return

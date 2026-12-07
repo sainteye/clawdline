@@ -302,12 +302,16 @@ func (s *Server) StartBroker(ctx context.Context) {
 		}
 	}
 	// A Board assignment whose Root was settled while no daemon listened.
-	go s.settleAwaitedAssignments(ctx)
+	if settle := s.workHooks().SettleAwaitedAssignments; settle != nil {
+		go settle(ctx)
+	}
 	go s.broker.Run(ctx, tick, nil)
 	// A Session's own close waiting for its turn to end, on the same beat;
 	// a pass with nothing waiting reads nothing.
 	go s.runScheduledCloses(ctx, tick)
-	go s.runWorkAutoClose(ctx, tick)
+	if run := s.workHooks().RunAutoClose; run != nil {
+		go run(ctx, tick)
+	}
 }
 
 // StartWorkGateCoordinator starts after StartBroker so every durable checker

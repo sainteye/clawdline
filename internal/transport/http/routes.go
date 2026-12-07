@@ -159,9 +159,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/capacity"}, s.capacityRoute, policyDeviceDefault},
 		{Route{"*", "/v1/sessions"}, s.sessions, policyDeviceDefault},
 		{Route{"*", "/v1/events"}, s.events, policyDeviceDefault},
-		// The v2 work board; participation routes under the same prefix are
-		// registered separately.
-		{Route{"*", "/v1/work/"}, s.workRoute, policyMachineBoard},
 	}
 	table = append(table, []route{
 		// The text somebody wrote once and presses instead of typing it again
@@ -192,8 +189,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/settings/browser"}, s.settingsRoute, policyLocalOrSend("This device may read, and not change machine settings.")},
 		{Route{"*", "/v1/settings/notifications"}, s.notificationSettingsRoute, policyLocalOrSend("This device may read, and not change notification preferences.")},
 		{Route{"*", "/v1/settings/default-models"}, s.defaultModelsRoute, policyLocalOrSend("This device may read, and not change default models.")},
-		{Route{"*", "/v1/settings/work-gates"}, s.workGateSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
-		{Route{"*", "/v1/settings/workflow"}, s.workflowSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/places"}, s.placesRoute, policyMachine},
 		{Route{"*", "/v1/project-folders"}, s.projectFoldersRoute, policyDeviceDefault},
 		{Route{"*", "/v1/places/"}, s.placeRoute, policyDeviceDefault},

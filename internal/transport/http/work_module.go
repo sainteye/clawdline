@@ -2,16 +2,26 @@ package http
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/artifacts"
+	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // WorkBroker is the live Session and task behavior used by the work HTTP module.
@@ -25,48 +35,120 @@ type WorkBroker interface {
 	LiveCaller(context.Context, string) (session.Session, error)
 	WhoAmI(context.Context, string) (orchestrator.Identity, error)
 	RunEffects(context.Context, []int64)
+	ClearBotChildClose(ctx context.Context, id string, reportAt time.Time) error
+	ClearBotRootClose(ctx context.Context, id, reportID string) error
+	DetectLandingsFor(ctx context.Context, ids []string) []orchestrator.LandingDetection
+	DisplayLanguage() string
+	LiveBotChildren(ctx context.Context) ([]orchestrator.Record, error)
+	LiveRootCaller(ctx context.Context, conversationID string) (session.Session, error)
+	LiveRootSession(ctx context.Context, conversationID string) (session.Session, error)
+	OpenRootAssignment(ctx context.Context, key string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error)
+	ProveWorkAutoCloseChild(ctx context.Context, r orchestrator.Record) string
+	ProveWorkAutoCloseRoot(ctx context.Context, a orchestrator.RootAssignment, row session.Session, commit, checkout, evidence string) string
+	RecordRootReminder(ctx context.Context, d orchestrator.RootReminder) error
+	RecordWorkCloseBlocked(ctx context.Context, terminal, conversation, reportID, code string, link pa.WorkLink) error
+	RecordWorkerReminder(ctx context.Context, d orchestrator.WorkerReminder) error
+	Records(ctx context.Context) ([]orchestrator.Record, []orchestrator.Unreadable, error)
+	ResultPath(taskID string) string
+	RootAssignments(ctx context.Context) ([]orchestrator.RootAssignment, error)
+	RootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]orchestrator.RootAssignment, error)
+	RootCompletions(ctx context.Context, conversation string) ([]orchestrator.Completion, error)
+	RootExecutorMatches(a orchestrator.RootAssignment, row session.Session) bool
+	SettleIntegratedWorkReview(ctx context.Context, r orchestrator.Record) string
 }
 
 // WorkRuntime supplies the shared state and callbacks the extracted work routes use.
 type WorkRuntime struct {
-	Store              *store.Store
-	Board              *app.WorkBoard
-	Broker             WorkBroker
-	Reading            func(context.Context) session.Inventory
-	FindSession        func(context.Context, string) (session.Session, error)
-	FindSessionForRead func(context.Context, string) (session.Session, error)
-	RelayRun           func(context.Context, string) (*work.Run, error)
-	ProductLanguage    func() string
-	PushEnabled        func() bool
-	PushDecision       func(context.Context, string, string, string) (int, int, error)
-	DecisionClosed     func(context.Context, app.DecisionClosure)
-	WaitingWorkUnits   func() int
-	CloudMachineID     func() string
-	SecretPending      func(string, string) bool
-	SubmitSecret       func(http.ResponseWriter, *http.Request, string, string, string)
-	ClaimSecret        func(http.ResponseWriter, *http.Request, string)
+	Store               *store.Store
+	Broker              WorkBroker
+	Reading             func(context.Context) session.Inventory
+	FindSession         func(context.Context, string) (session.Session, error)
+	FindSessionForRead  func(context.Context, string) (session.Session, error)
+	RelayRun            func(context.Context, string) (*work.Run, error)
+	ProductLanguage     func() string
+	PushEnabled         func() bool
+	PushDecision        func(context.Context, string, string, string) (int, int, error)
+	DecisionClosed      func(context.Context, app.DecisionClosure)
+	WaitingWorkUnits    func() int
+	CloudMachineID      func() string
+	SecretPending       func(string, string) bool
+	SubmitSecret        func(http.ResponseWriter, *http.Request, string, string, string)
+	ClaimSecret         func(http.ResponseWriter, *http.Request, string)
+	FreshReading        func(context.Context) session.Inventory
+	LiveProjectSessions func(context.Context) session.Inventory
+	ProjectCatalog      func(session.Inventory) map[string]workv2.ProjectWire
+	FindProject         func(context.Context, string) (workv2.ProjectWire, bool)
+
+	Thumbnails                *artifacts.ThumbnailCache
+	AgentSessions             func(http.ResponseWriter, *http.Request, []string)
+	Actions                   func() app.Actions
+	Coordinator               func() *app.Coordinator
+	RequireSquadWorkActor     func(http.ResponseWriter, *http.Request, string) bool
+	ResolveSquadLaunch        func(context.Context, string, string) (squad.LaunchSnapshot, error)
+	DecisionAuthority         func(context.Context, string, string, time.Duration) (pa.DecisionAuthority, error)
+	SessionDisplayLabel       func(context.Context, session.Session) string
+	SessionTail               func(session.Session) (transcript.Page, error)
+	IssueRun                  func(context.Context, *http.Request, session.Session, string)
+	IssueSyncTarget           func(http.ResponseWriter, *http.Request, string, *workv2.IssueSyncRequest) (*work.IssueTarget, bool)
+	WakeIssueSync             func()
+	Receipted                 func(http.ResponseWriter, *http.Request, store.ReceiptKey, string, func(int) bool, func(http.ResponseWriter))
+	RunIntent                 func(func()) bool
+	SuggestPersona            func(context.Context, planner.PersonaRequest, string) (planner.PersonaSuggestion, error)
+	ReplaceMachineItemReceipt func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error
+	WorkflowSettingsChanged   func(map[string]any, nextconfig.Values)
+	Close                     WorkCloseRuntime
+}
+
+// WorkCloseRuntime supplies the terminal, viewer, and release facts used by the automatic close sweep.
+type WorkCloseRuntime struct {
+	StateDir                   string
+	ReminderLanguage           func() string
+	ReviewSettled              func(context.Context, pa.WorkLink, bool) bool
+	AuditClose                 func(context.Context, string, string) (WorkCloseAudit, string)
+	CloseAudited               func(context.Context, string, session.Session) (session.Session, error)
+	RecordAuditedRootClosure   func(context.Context, WorkCloseAudit, session.Session, string) error
+	RecordCloseEvent           func(context.Context, string, string, map[string]any)
+	RefreshWorkAutoCloseViewer func(context.Context, session.Session, time.Duration)
+	ExternalViewerRefusal      func(context.Context, session.Session, time.Duration) string
+	Git                        func() *gitadapter.Git
+	Version                    func() string
+	RunningCommit              func() string
 }
 
 // WorkV2Hooks connects transport-owned dispatchers and read models to the work module.
 type WorkV2Hooks struct {
-	BoardTitles             func(context.Context, string, string, []string, []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error)
-	OwnBoardTitles          func(context.Context, []ownrecords.Live, []orchestrator.RootAssignment) []ownrecords.BoardTitle
-	SessionTodos            func(http.ResponseWriter, *http.Request, string)
-	SessionTodosRead        func(http.ResponseWriter, *http.Request, string)
-	HumanInterventions      func(http.ResponseWriter, *http.Request, []string)
-	AgentHumanInterventions func(http.ResponseWriter, *http.Request, []string)
-	HeardFrom               func(session.Session)
-	SweepParticipation      func(context.Context) error
-	ProposalDiagnostics     func(context.Context) *contract.ProposalDiagnostics
-	DecisionTrace           func(http.ResponseWriter, *http.Request) bool
-	LogDecisionAnswer       func(string, string, string, string, string, bool, int64, string, error)
+	BoardTitles      func(context.Context, string, string, []string, []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error)
+	OwnBoardTitles   func(context.Context, []ownrecords.Live, []orchestrator.RootAssignment) []ownrecords.BoardTitle
+	SessionTodos     func(http.ResponseWriter, *http.Request, string)
+	SessionTodosRead func(http.ResponseWriter, *http.Request, string)
+
+	HeardFrom func(session.Session)
+
+	ProposalDiagnostics func(context.Context) *contract.ProposalDiagnostics
+	DecisionTrace       func(http.ResponseWriter, *http.Request) bool
+	LogDecisionAnswer   func(string, string, string, string, string, bool, int64, string, error)
+
+	WorkSystem func() *app.WorkSystemV2
+
+	HasProject                   func(context.Context, string) bool
+	TodoConversation             func(context.Context, string, bool) (string, error)
+	RootReminderTail             func(session.Session) string
+	AddUnacknowledgedCompletions func(context.Context, map[string]any, string)
+	RunAutoClose                 func(context.Context, time.Duration)
+	SettleAwaitedAssignments     func(context.Context)
+	WorkViewerChanged            func()
+	ViewSession                  func(string, time.Time)
+	ViewerReading                func() capacity.Reading
+	RefreshWorkViewer            func(context.Context, session.Session)
+	WorkAutoCloseViewer          func(context.Context, session.Session) string
+	RootCloseReport              func(context.Context, orchestrator.RootAssignment, session.Session, int64, bool) (WorkRootCloseReport, time.Time, string)
+	ChildCloseProof              func(context.Context, orchestrator.Record, session.Session, store.Event) string
 }
 
 // WorkRuntime exposes the live dependencies used by the work module.
 func (s *Server) WorkRuntime() WorkRuntime {
 	rt := WorkRuntime{
 		Store:              s.store,
-		Board:              s.work(),
 		Reading:            s.Reading,
 		FindSession:        s.FindSession,
 		FindSessionForRead: s.FindSessionForRead,
@@ -101,6 +183,55 @@ func (s *Server) WorkRuntime() WorkRuntime {
 				return
 			}
 			writeNoSuchRoute(w, r)
+		},
+		FreshReading:        s.freshReading,
+		LiveProjectSessions: s.liveProjectSessions,
+		ProjectCatalog:      s.projectCatalogFrom,
+		FindProject:         s.workV2Project,
+
+		Thumbnails:            s.thumbs,
+		AgentSessions:         s.agentSessions,
+		Actions:               s.actions,
+		Coordinator:           s.coordinator,
+		RequireSquadWorkActor: s.requireSquadWorkActor,
+		ResolveSquadLaunch:    s.ResolveSquadLaunch,
+		DecisionAuthority:     s.workDecisionAuthority,
+
+		SessionDisplayLabel: s.sessionDisplayLabel,
+		SessionTail:         s.sessionTail,
+		IssueRun:            s.issueRun,
+		IssueSyncTarget:     s.issueSyncTarget,
+		WakeIssueSync:       s.wakeIssueSync,
+		Receipted:           s.receipted,
+		RunIntent:           s.RunIntent,
+
+		WorkflowSettingsChanged: s.applyWorkflowSettings,
+		Close: WorkCloseRuntime{
+			StateDir:         s.cfg.Dir,
+			ReminderLanguage: func() string { return brokerLanguage(s) },
+			ReviewSettled:    s.workReviewSettled,
+			AuditClose:       s.auditWorkClose,
+
+			CloseAudited: s.closeAuditedWork,
+
+			RecordAuditedRootClosure: s.recordAuditedRootClosure,
+
+			RecordCloseEvent: s.recordCloseEvent,
+
+			RefreshWorkAutoCloseViewer: s.refreshWorkAutoCloseViewer,
+
+			ExternalViewerRefusal: s.externalWorkViewerRefusal,
+
+			Git: func() *gitadapter.Git {
+				if s.broker == nil {
+					return nil
+				}
+				return s.broker.Git
+			},
+
+			Version: s.Version,
+
+			RunningCommit: s.runningWorkCommit,
 		},
 	}
 	if s.broker != nil {
@@ -150,22 +281,6 @@ func (s *Server) sessionTodosRead(w http.ResponseWriter, r *http.Request, id str
 	writeNoSuchRoute(w, r)
 }
 
-func (s *Server) workV2HumanInterventions(w http.ResponseWriter, r *http.Request, parts []string) {
-	if hook := s.workHooks().HumanInterventions; hook != nil {
-		hook(w, r, parts)
-		return
-	}
-	writeNoSuchRoute(w, r)
-}
-
-func (s *Server) workV2AgentHumanInterventions(w http.ResponseWriter, r *http.Request, parts []string) {
-	if hook := s.workHooks().AgentHumanInterventions; hook != nil {
-		hook(w, r, parts)
-		return
-	}
-	writeNoSuchRoute(w, r)
-}
-
 func (s *Server) humanInterventions() *app.HumanInterventions {
 	return app.NewHumanInterventions(s.store)
 }
@@ -176,13 +291,6 @@ func (s *Server) heardFrom(sess session.Session) {
 	}
 }
 
-func (s *Server) participationSweep(ctx context.Context) error {
-	if hook := s.workHooks().SweepParticipation; hook != nil {
-		return hook(ctx)
-	}
-	return nil
-}
-
 func (s *Server) proposalDiagnostics(ctx context.Context) *contract.ProposalDiagnostics {
 	if hook := s.workHooks().ProposalDiagnostics; hook != nil {
 		return hook(ctx)
@@ -190,32 +298,8 @@ func (s *Server) proposalDiagnostics(ctx context.Context) *contract.ProposalDiag
 	return nil
 }
 
-// WorkBodyLimit is the size bound shared by legacy participation commands.
-func WorkBodyLimit() int64 { return workBodyLimit }
-
 // TaskSecret reads the credential for a child task's request.
 func TaskSecret(r *http.Request) string { return taskSecret(r) }
-
-// WorkQuery reads the accepted query fields of a legacy work read.
-func WorkQuery(w http.ResponseWriter, r *http.Request, fields ...string) (map[string]string, bool) {
-	return workQuery(w, r, fields...)
-}
-
-// ReadWorkBody decodes a legacy work command using its existing body limit.
-func ReadWorkBody(w http.ResponseWriter, r *http.Request, dst any) ([]byte, bool) {
-	return readWorkBody(w, r, dst)
-}
-
-// WriteWorkError writes a legacy work refusal and any current item.
-func WriteWorkError(w http.ResponseWriter, err error) { writeWorkError(w, err) }
-
-// WorkVia is the wire value for a Session relaying a person's decision.
-type WorkVia = workViaWire
-
-// WorkActor determines the actor and principal for a work command.
-func WorkActor(w http.ResponseWriter, r *http.Request, via *WorkVia) (actor, principal, relay string, ok bool) {
-	return workActor(w, r, via)
-}
 
 // ClaimOnce claims a write or returns its previously filed answer.
 func ClaimOnce(st *store.Store, w http.ResponseWriter, r *http.Request, key store.ReceiptKey, digest string,
@@ -227,12 +311,6 @@ func ClaimOnce(st *store.Store, w http.ResponseWriter, r *http.Request, key stor
 func BeginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, body []byte) (store.ReceiptKey, bool) {
 	return beginWorkV2Write(st, w, r, actor, body)
 }
-
-// WorkItem is the legacy Work view included in a proposal response.
-type WorkItem = workItemWire
-
-// WorkItemOf projects a legacy Work view into the wire contract.
-func WorkItemOf(v app.WorkView, withTasks bool) WorkItem { return workItemOf(v, withTasks) }
 
 // OptionalString encodes an empty wire string as null.
 func OptionalString(v string) *string { return optionalString(v) }
@@ -269,4 +347,163 @@ func DecisionOf(d work.Decision) DecisionWire {
 		Blocking: d.Blocking, State: string(d.State), Answer: optionalString(d.Answer),
 		AnsweredBy: optionalString(d.AnsweredBy), AnsweredAt: optionalUnix(d.AnsweredAt), CreatedAt: d.CreatedAt.Unix(),
 		DueAt: d.DueAt.Unix(), Push: string(d.Push), PushedAt: optionalUnix(d.PushedAt), Version: d.Version}
+}
+
+func (s *Server) workDecisionAuthority(ctx context.Context, conversation, offer string, age time.Duration) (pa.DecisionAuthority, error) {
+	if bots := s.projectAssistantRuntime(); bots != nil {
+		return bots.DecisionAuthority(ctx, conversation, offer, age)
+	}
+	return pa.DecisionAuthority{}, errWorkBotUnavailable
+}
+
+func (s *Server) workReviewSettled(ctx context.Context, link pa.WorkLink, requested bool) bool {
+	bots := s.projectAssistantRuntime()
+	return bots != nil && bots.WorkReviewSettled(ctx, link, requested)
+}
+
+func (s *Server) auditWorkClose(ctx context.Context, actor, terminal string) (WorkCloseAudit, string) {
+	audit, refusal := s.agentAuditClose(ctx, actor, terminal)
+	if refusal != nil {
+		return audit, refusal.code
+	}
+	return audit, ""
+}
+
+func (s *Server) closeAuditedWork(ctx context.Context, actor string, target session.Session) (session.Session, error) {
+	return s.closeActionsAs(actor).CloseAudited(ctx, target)
+}
+
+func (s *Server) runningWorkCommit() string {
+	if rel := s.ReleaseUpdater(); rel != nil {
+		return rel.Status().Running.Stamp
+	}
+	return ""
+}
+
+func (s *Server) workV2() *app.WorkSystemV2 {
+	if hook := s.workHooks().WorkSystem; hook != nil {
+		return hook()
+	}
+	return app.NewWorkSystemV2(s.store)
+}
+
+func (s *Server) workViewerChanged() {
+	if hook := s.workHooks().WorkViewerChanged; hook != nil {
+		hook()
+	}
+}
+
+func (s *Server) viewWorkSession(id string, at time.Time) {
+	if hook := s.workHooks().ViewSession; hook != nil {
+		hook(id, at)
+	}
+}
+
+func (s *Server) workViewerReading() capacity.Reading {
+	if hook := s.workHooks().ViewerReading; hook != nil {
+		return hook()
+	}
+	return capacity.Reading{Known: true}
+}
+
+func (s *Server) workAutoCloseViewer(ctx context.Context, row session.Session) string {
+	if hook := s.workHooks().WorkAutoCloseViewer; hook != nil {
+		return hook(ctx, row)
+	}
+	return "terminal_viewer_unknown"
+}
+
+func (s *Server) rootCloseReport(ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (workRootCloseReport, time.Time, string) {
+	if hook := s.workHooks().RootCloseReport; hook != nil {
+		return hook(ctx, a, row, run, legacy)
+	}
+	return workRootCloseReport{}, time.Time{}, "work_report_unreadable"
+}
+
+func (s *Server) childCloseProof(ctx context.Context, r orchestrator.Record, row session.Session, run store.Event) string {
+	if hook := s.workHooks().ChildCloseProof; hook != nil {
+		return hook(ctx, r, row, run)
+	}
+	return "work_report_execution_unknown"
+}
+
+func (s *Server) addUnacknowledgedCompletions(ctx context.Context, answer map[string]any, conversation string) {
+	if hook := s.workHooks().AddUnacknowledgedCompletions; hook != nil {
+		hook(ctx, answer, conversation)
+	}
+}
+
+func (s *Server) tellFormerOwner(ctx context.Context, previous work.AssignmentV2, notice string) {
+	if previous.TerminalID == "" {
+		return
+	}
+	sess, err := s.actions().Find(ctx, previous.TerminalID)
+	if err != nil || sess.ConversationID != previous.SessionID {
+		return
+	}
+	_, _ = s.actions().SendIfIdle(ctx, sess.ID, notice)
+}
+
+var errWorkBotUnavailable = errors.New("the Bot host is not running")
+
+func (s *Server) refreshWorkAutoCloseViewer(ctx context.Context, row session.Session, lease time.Duration) {
+	if line, ok := cloudLines.Load(s.cfg.Dir); ok {
+		if probe, ok := line.(interface {
+			ProbeSessionViewer(context.Context, string, time.Duration)
+		}); ok {
+			probe.ProbeSessionViewer(ctx, row.ID, lease)
+		}
+	}
+}
+
+func (s *Server) externalWorkViewerRefusal(ctx context.Context, row session.Session, lease time.Duration) string {
+	if line, ok := cloudLines.Load(s.cfg.Dir); ok {
+		if presence, known := line.(interface {
+			MayHaveSessionViewer(string, time.Duration) bool
+		}); !known || presence.MayHaveSessionViewer(row.ID, lease) {
+			return "cloud_viewer_present_or_unknown"
+		}
+	}
+	for _, host := range s.inventory.Terminals {
+		if host.Name() != string(row.Backend) {
+			continue
+		}
+		if presence, ok := host.(interface {
+			SessionAttached(context.Context, session.Session) (bool, bool)
+		}); ok {
+			attached, known := presence.SessionAttached(ctx, row)
+			if !known || attached {
+				return "terminal_viewer_present_or_unknown"
+			}
+			return ""
+		}
+	}
+	return "terminal_viewer_unknown"
+}
+
+func (s *Server) refreshWorkViewer(ctx context.Context, row session.Session) {
+	if hook := s.workHooks().RefreshWorkViewer; hook != nil {
+		hook(ctx, row)
+	}
+}
+
+func (s *Server) sessionTodoConversation(ctx context.Context, terminal string, forRead bool) (string, error) {
+	if hook := s.workHooks().TodoConversation; hook != nil {
+		return hook(ctx, terminal, forRead)
+	}
+	return "", &app.WorkError{Status: http.StatusConflict, Code: "session_unavailable",
+		Message: "The Session is unavailable or has no conversation id."}
+}
+
+func (s *Server) rootReminderTail(row session.Session) string {
+	if hook := s.workHooks().RootReminderTail; hook != nil {
+		return hook(row)
+	}
+	return ""
+}
+
+func (s *Server) settleAwaitedAssignments(ctx context.Context) {
+	if hook := s.workHooks().SettleAwaitedAssignments; hook != nil {
+		hook(ctx)
+	}
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-// intentState encapsulates planner/smart-title/persona-suggestion seams and
+// intentState encapsulates planner and smart-title seams and
 // intent admission serialization.
 // Lock boundary: intentQueued is guarded by intentMu; active planner runs are
 // serialized by intentRun.
@@ -21,10 +21,7 @@ type intentState struct {
 	// nameSession is the paid model seam behind /v1/sessions/{id}/smart-title.
 	// firstSessionRequest is the record-reading seam before it. Tests replace
 	// both, so verification never consumes an assistant account's quota.
-	nameSession func(context.Context, string, string) (string, error)
-	// suggestPersona is the paid model seam behind the explicit Board button.
-	// Tests replace it, so verification never consumes an assistant account.
-	suggestPersona      func(context.Context, planner.PersonaRequest, string) (planner.PersonaSuggestion, error)
+	nameSession         func(context.Context, string, string) (string, error)
 	draftRole           func(context.Context, string, string) (planner.RoleDraft, error)
 	firstSessionRequest func(session.Session) (string, error)
 	sessionTailRead     func(session.Session) (transcript.Page, error)

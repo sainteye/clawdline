@@ -5,7 +5,7 @@ func workBounds() []Entry {
 	return []Entry{
 		{Name: WorkCardDescriptionRunes, Class: Observation, Unit: Characters,
 			Limit: 200, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.workV2CardDescriptionRunesLimit"}},
+			Sources: []string{"internal/daemon/workv2.workV2CardDescriptionRunesLimit"}},
 		{
 			// Quiet window after which an actively executing Board item with no
 			// progress (and not waiting on the person, blocked, or actively
@@ -83,7 +83,7 @@ func workBounds() []Entry {
 			Told:      []Channel{Diagnostics, Sender, Health},
 			EvictedBy: Person,
 			Projects:  true,
-			Sources:   []string{"internal/transport/http.workV2ImageByteLimit"},
+			Sources:   []string{"internal/daemon/workv2.workV2ImageByteLimit"},
 		},
 		{
 			Name: WorkImageBytesPerItem, Class: Evidence, Unit: Bytes,
@@ -106,7 +106,7 @@ func workBounds() []Entry {
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
 			Projects:  true,
-			Sources:   []string{"internal/transport/http.workV2ImageBodyLimit", "internal/app/cloudops.workV2CloudImageBodyLimit"},
+			Sources:   []string{"internal/daemon/workv2.workV2ImageBodyLimit", "internal/app/cloudops.workV2CloudImageBodyLimit"},
 		},
 		{
 			Name: WorkStepsPerItem, Class: Evidence, Unit: Rows,

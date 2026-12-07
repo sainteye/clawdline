@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -45,14 +44,6 @@ func (s *Server) ReadTaskRecord(ctx context.Context, id string) (orchestrator.Re
 	record, _, err := s.broker.Record(ctx, id)
 	return record, err
 }
-
-// FindTodoConversation resolves a Session's to-do owner through the read path.
-func (s *Server) FindTodoConversation(ctx context.Context, id string) (string, error) {
-	return s.sessionTodoConversation(ctx, id, true)
-}
-
-// WorkSystem returns the shared work application service.
-func (s *Server) WorkSystem() *app.WorkSystemV2 { return s.workV2() }
 
 // SessionRecaps returns the shared book of Session recaps.
 func (s *Server) SessionRecaps() interface {

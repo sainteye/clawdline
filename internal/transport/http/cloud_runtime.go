@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // CloudBroker shares the daemon's durable broker with Cloud and remote work.
@@ -38,7 +39,7 @@ func (s *Server) CloudObserveExecutions(ctx context.Context, inventory session.I
 func (s *Server) CloudInventory(ctx context.Context) (projects, sessions any, assistants []contract.StartAssistant) {
 	inventory := s.freshReading(ctx)
 	catalog := s.workV2Projects(ctx)
-	ordered := make([]workV2ProjectWire, 0, len(catalog))
+	ordered := make([]workv2.ProjectWire, 0, len(catalog))
 	for _, project := range catalog {
 		ordered = append(ordered, project)
 	}

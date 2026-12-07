@@ -153,6 +153,8 @@ func paneServer(t *testing.T, p *pane) *Server {
 		inventory: app.Inventory{Terminals: hosts, Screen: p}}
 	s.broker = &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir,
 		Settings: serverSettingsPolicyPort{s}, Processes: serverProcessPort{}}
+	bindTestWorkModule(s)
+	t.Cleanup(func() { testWorkStates.Delete(s) })
 	return s
 }
 

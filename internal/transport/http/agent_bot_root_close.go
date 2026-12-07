@@ -42,7 +42,7 @@ func (s *Server) closeBotRoot(ctx context.Context, a orchestrator.RootAssignment
 		if err := s.broker.RequestBotRootClose(ctx, a, reportID); err != nil {
 			return err
 		}
-		s.workClose.changed()
+		s.workViewerChanged()
 		return &orchestrator.BotRootCloseRefusal{Code: "close_scheduled"}
 	}
 	ctx, more := context.WithTimeout(ctx, closeBudget)
@@ -172,7 +172,7 @@ func (s *Server) closeBotChild(ctx context.Context, r orchestrator.Record) error
 		if refusal.code == "session_not_found" {
 			return nil
 		}
-		s.workClose.changed()
+		s.workViewerChanged()
 		return &orchestrator.BotRootCloseRefusal{Code: refusal.code}
 	}
 	if audit.Target.ConversationID != r.ChildConversationID {
@@ -188,7 +188,7 @@ func (s *Server) closeBotChild(ctx context.Context, r orchestrator.Record) error
 		if err := s.broker.RequestBotChildClose(ctx, r); err != nil {
 			return err
 		}
-		s.workClose.changed()
+		s.workViewerChanged()
 		return &orchestrator.BotRootCloseRefusal{Code: "close_scheduled"}
 	}
 	if audit.State != string(contract.CloseabilityStateSafe) || audit.Target.State != session.StateIdle {
@@ -196,7 +196,7 @@ func (s *Server) closeBotChild(ctx context.Context, r orchestrator.Record) error
 	}
 	ctx, more := context.WithTimeout(ctx, closeBudget)
 	defer more()
-	s.refreshWorkAutoCloseViewer(ctx, audit.Target)
+	s.refreshWorkViewer(ctx, audit.Target)
 	guarded := app.WithOperationCheck(ctx, func() error {
 		next, refusal := s.agentAuditClose(ctx, caller, terminal)
 		if refusal != nil && refusal.code == "session_not_found" {
@@ -222,7 +222,7 @@ func (s *Server) closeBotChild(ctx context.Context, r orchestrator.Record) error
 		return ctx.Err()
 	})
 	if _, err := s.closeActionsAs(caller).CloseAudited(guarded, audit.Target); err != nil {
-		s.workClose.changed()
+		s.workViewerChanged()
 		var refusal app.Refusal
 		if errors.As(err, &refusal) {
 			return &orchestrator.BotRootCloseRefusal{Code: "close_blocked", Field: refusal.Code}

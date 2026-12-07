@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -36,7 +35,7 @@ func (s *Server) recordSessionDelivery(w http.ResponseWriter, r *http.Request, t
 		writeWorkCommunicationRefusal(w, err, "session_report")
 		return
 	}
-	s.workClose.changed()
+	s.workViewerChanged()
 	answer := contract.BrokerSessionDelivery{
 		OK:                      true,
 		Created:                 out.Created,
@@ -154,7 +153,7 @@ func (s *Server) brokerWorkCloseAmendment(w http.ResponseWriter, r *http.Request
 				writeWorkCommunicationRefusal(w, err, "close")
 				return
 			}
-			s.workClose.changed()
+			s.workViewerChanged()
 			writeJSON(w, contract.BrokerAccepted{OK: true})
 		})
 }

@@ -140,7 +140,7 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SessionWorkAutoCloseIdleSeconds:      func() capacity.Reading { return capacity.Reading{Known: true, Note: "fallback idle interval"} },
 		capacity.SessionWorkAutoCloseSweepSeconds:     func() capacity.Reading { return capacity.Reading{Known: true, Note: "fixed fallback cadence"} },
 		capacity.SessionWorkAutoCloseAttempts:         func() capacity.Reading { return capacity.Reading{Known: true, Note: "sequential attempts per pass"} },
-		capacity.SessionWorkAutoCloseViewers:          s.workClose.viewerReading,
+		capacity.SessionWorkAutoCloseViewers:          s.workViewerReading,
 		capacity.SessionWorkAutoCloseViewLeaseSeconds: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-terminal console view clock"} },
 		capacity.SessionCloseScheduledPerTerminal: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-terminal guard: a repeat is the same request"}
@@ -188,7 +188,8 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-row record-movement threshold; no retained wait"}
 		},
 		capacity.SessionDirectTodos: func() capacity.Reading {
-			return s.workV2CapacityReading("direct_todos")
+			counts, err := s.store.WorkV2CapacityCounts(context.Background())
+			return countedCapacityReading(counts["direct_todos"], err, "")
 		},
 		capacity.HumanInterventionsOpen: func() capacity.Reading {
 			return s.humanInterventionCapacityReading(true)

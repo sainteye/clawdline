@@ -28,7 +28,7 @@ for (const file of [
   "internal/app/orchestrator/notice.go", "internal/app/orchestrator/session_pause.go",
   "internal/app/orchestrator/compact.go", "internal/app/work_v2_todos.go",
   "internal/transport/http/start.go", "internal/transport/http/coordinator.go",
-  "internal/transport/http/work_v2_brief.go", "internal/transport/http/projects_ops.go",
+  "internal/daemon/workv2/work_v2_brief.go", "internal/transport/http/projects_ops.go",
   "internal/adapters/memory/memory.go", "internal/adapters/skillfile/skillfile.go",
   "internal/domain/snippet/default_playbook.go", "internal/config/config.go",
   "skills/clawdline/SKILL.md", "skills/clawdline/guide.md", "skills/clawdline/guide.zh-TW.md",

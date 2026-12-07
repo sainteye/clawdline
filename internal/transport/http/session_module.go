@@ -109,7 +109,7 @@ func SessionRuntimeFor(s *Server) SessionRuntime {
 		ProjectDir:        s.CloudTerminalProject,
 		WarmShellCount:    func() int { return s.warmShells().Count() },
 		TerminalHosts:     s.terminals,
-		NoteView:          s.workClose.view,
+		NoteView:          s.viewWorkSession,
 		AdmitSession:      s.admitPinnedSessionRequest,
 		RefuseShell:       s.refuseOrdinaryShell,
 		SessionFallback:   s.coreSessionSubroute,

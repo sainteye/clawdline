@@ -124,7 +124,7 @@ func squadBounds() []Entry {
 			Limit: 16 << 10, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.personaSuggestionContextLimit"},
+			Sources:   []string{"internal/daemon/workv2.personaSuggestionContextLimit"},
 		},
 		{
 			Name: SquadEntities, Class: Evidence, Unit: Rows,

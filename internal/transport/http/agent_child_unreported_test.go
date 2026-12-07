@@ -88,7 +88,7 @@ func TestChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestarts(t *t
 
 	// Simulate a daemon restart by clearing in-memory workAutoClose maps: durable
 	// roundStart + persisted Activity.At still triggers immediately at 2m.
-	s.workClose.childIdleSince = nil
+	resetTestWorkModule(s)
 	s.childReminderPass(ctx, []session.Session{p.s}, start.Add(workAutoCloseIdleLimit))
 	s.childReminderPass(ctx, []session.Session{p.s}, start.Add(workAutoCloseIdleLimit+time.Minute))
 	s.broker.RecoverEffects(ctx)
@@ -110,7 +110,7 @@ func TestChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestarts(t *t
 	seedBotChildTask(t, s, task2)
 
 	// Clear in-memory state again to verify restart durability.
-	s.workClose.childIdleSince = nil
+	resetTestWorkModule(s)
 	afterUnknown := start.Add(10*time.Minute + workAutoCloseIdleLimit)
 	s.broker.Clock = func() time.Time { return afterUnknown }
 	s.childReminderPass(ctx, []session.Session{p.s}, afterUnknown)

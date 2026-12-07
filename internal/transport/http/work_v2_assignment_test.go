@@ -551,9 +551,3 @@ func TestALandingInAnUnknownProjectIsRefusedByName(t *testing.T) {
 		t.Fatalf("item after refusal: %+v %v", after.Item, err)
 	}
 }
-
-func TestGrokEpicAssignmentKeepsTheChosenProvider(t *testing.T) {
-	if err := (workV2EpicAssignRequest{Mode: "new_session", Assistant: "grok"}).check(); err != nil {
-		t.Fatal(err)
-	}
-}

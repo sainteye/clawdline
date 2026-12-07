@@ -367,7 +367,7 @@ func TestMachineItemReceiptFailureKeepsTheCreatedItemForReplay(t *testing.T) {
 	_ = json.Unmarshal([]byte(sessionItemBody(t, machine.s.ConversationID, run, project, "feature")), &request)
 	request["assign"] = map[string]string{"mode": "existing_session", "terminal_id": projectPane.s.ID}
 	encoded, _ := json.Marshal(request)
-	s.replaceMachineItemReceipt = func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error {
+	workTestState(s).replaceMachineItemReceipt = func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error {
 		return errors.New("injected receipt update failure")
 	}
 	failed := httptest.NewRecorder()
