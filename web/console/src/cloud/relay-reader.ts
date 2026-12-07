@@ -45,6 +45,7 @@ import type {
   CloudTask,
   CloudTasks,
 } from "./cloud-client-contract.js"
+import { TranscriptReadCache } from "./transcript-cache.ts"
 import {
   AbandonedRead,
   CLOUD_AGENT_LIMIT,
@@ -175,25 +176,6 @@ export interface RelayReaderOptions {
   admitFleetMutation?: (target: SessionDestination) => Promise<void>
 }
 
-interface TranscriptFlight {
-  control: AbortController
-  promise: Promise<TranscriptPage>
-  callers: number
-}
-
-interface HeldTranscript {
-  answer: TranscriptPage | null
-  at: number
-  rowKey: string
-  line: string
-  inflight: TranscriptFlight | null
-  /** Ask the machine on the next read, whatever the row says: something was done to this session. */
-  stale: boolean
-  /** Until when a write's effect is awaited (`TRANSCRIPT_EXPECT_MS`), and the signature it is awaited against. */
-  expectUntil: number
-  expectFrom: string | null
-}
-
 /** The writer `carryWrites` hands in: `RelayWriter`, typed by what this file calls. */
 export interface WriteSeam {
   route(method: string, path: string): WriteRoute | null
@@ -218,7 +200,7 @@ export class RelayReader {
   /** The first fleet read waits for the inventory receipt before it paints. */
   private initialSnapshotDelivered = false
   private initialSnapshotFlight: Promise<SessionsSnapshot> | null = null
-  private readonly transcripts = new Map<string, HeldTranscript>()
+  private readonly transcripts: TranscriptReadCache
   /** Successful terminal closes waiting for a newer terminal enumeration. */
   private readonly closedAt = new Map<string, number>()
   private readonly rows: SeamRow[] = []
@@ -245,6 +227,7 @@ export class RelayReader {
     this.options = options
     this.now = options.now ?? (() => Date.now())
     this.epoch = this.now()
+    this.transcripts = new TranscriptReadCache(this.now)
   }
 
   /** The paired device's current write capability, for disabling controls. */
@@ -359,11 +342,7 @@ export class RelayReader {
    * answers is not the one from before.
    */
   wrote(session: string, outcome: "done" | "unknown" | "refused"): void {
-    const held = this.transcripts.get(session) ?? this.hold(session)
-    held.stale = true
-    if (outcome === "refused") return
-    held.expectUntil = this.now() + TRANSCRIPT_EXPECT_MS
-    held.expectFrom = held.answer?.signature ?? null
+    this.transcripts.wrote(session, outcome)
   }
 
   /**
@@ -1163,64 +1142,14 @@ export class RelayReader {
     const row = all.sessions.find((r) => r.machine === this.machine && (r.session ?? r.id) === session)
     const rowKey = row ? keyOf(row) : ""
     const line = row && typeof row.line === "string" ? row.line : ""
-    const now = this.now()
-    let held = this.transcripts.get(session)
-    const before = held?.inflight
-    if (held && before?.control.signal.aborted) held.stale = true
-    // A read already on its way is shared — unless the caller must see an
-    // answer asked after it asked (`fresh`), which that one may predate. That
-    // caller waits it out and then asks anew: asking beside it is not a new
-    // read, because the copied client hands a second ask for the same session
-    // the answer of the first one on its way (`readKey`), and "try again"
-    // would be checking the words against a transcript from before they were
-    // sent (F2).
-    if (before && !before.control.signal.aborted) {
-      if (!fresh) return { page: await waitForTranscript(before, signal), reused: true }
-      await abandonable(before.promise.catch(() => undefined), signal, "transcript")
-      held = this.transcripts.get(session)
-      // One asked after this caller asked may be shared: it cannot predate it.
-      const newer = held?.inflight
-      if (newer && newer !== before && !newer.control.signal.aborted) {
-        return { page: await waitForTranscript(newer, signal), reused: true }
-      }
-    }
-    const expecting = !!held && held.expectUntil > now && (held.answer?.signature ?? null) === held.expectFrom
-    if (expecting && held?.answer && !fresh && !held.stale && rowKey === held.rowKey &&
-      now - held.at < TRANSCRIPT_EXPECT_REREAD_MS) {
-      return { page: held.answer, reused: true }
-    }
-    if (held?.answer && !fresh && !held.stale && !expecting) {
-      const age = now - held.at
-      const moved = rowKey !== held.rowKey
-      const lineMoved = line !== held.line
-      // A native user echo is delivery, not the completed model reply. Native
-      // pages have no terminal line whose movement invalidates this cache.
-      const native = held.answer.evidence === "structured" && held.answer.signature?.startsWith("acp:")
-      if (native ? !moved && age < TRANSCRIPT_EXPECT_REREAD_MS
-        : !moved && age < TRANSCRIPT_MAX_REUSE_MS && !(lineMoved && age >= TRANSCRIPT_LINE_REREAD_MS)) {
-        return { page: held.answer, reused: true }
-      }
-    }
-    if (signal?.aborted) throw new AbandonedRead("transcript")
-    const entry: HeldTranscript = held ?? this.hold(session)
-    const control = new AbortController()
-    const promise = this.readTranscript(client, session, entry.answer, control.signal, started, sessionsMs).then((page) => {
-      if (control.signal.aborted) throw new AbandonedRead("transcript")
-      entry.answer = page
-      entry.at = this.now()
-      entry.rowKey = rowKey
-      entry.line = line
-      entry.stale = false
-      if (entry.expectUntil && page.signature !== entry.expectFrom) entry.expectUntil = 0
-      return page
-    }).finally(() => {
-      if (entry.inflight?.promise !== promise) return
-      entry.inflight = null
-      if (control.signal.aborted) entry.stale = true
+    return this.transcripts.read({
+      session,
+      rowKey,
+      line,
+      fresh,
+      signal,
+      fetch: (held, fetchSignal) => this.readTranscript(client, session, held, fetchSignal, started, sessionsMs),
     })
-    const flight = { control, promise, callers: 0 }
-    entry.inflight = flight
-    return { page: await waitForTranscript(flight, signal), reused: false }
   }
 
   private async readTranscript(client: CloudReadClient, session: string, held: TranscriptPage | null,
@@ -1432,12 +1361,6 @@ export class RelayReader {
       out[key] = value
     }
     return out
-  }
-
-  private hold(session: string): HeldTranscript {
-    const entry: HeldTranscript = { answer: null, at: 0, rowKey: "", line: "", inflight: null, stale: false, expectUntil: 0, expectFrom: null }
-    this.transcripts.set(session, entry)
-    return entry
   }
 
   /**
@@ -2086,11 +2009,4 @@ export class RelayReader {
     if (this.rows.length > 400) this.rows.shift()
     this.options.onAnswer?.(row)
   }
-}
-
-function waitForTranscript(flight: TranscriptFlight, signal?: AbortSignal | null): Promise<TranscriptPage> {
-  flight.callers++
-  return abandonable(flight.promise, signal, "transcript", () => {
-    if (--flight.callers === 0) flight.control.abort()
-  })
 }

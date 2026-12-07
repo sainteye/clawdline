@@ -17,6 +17,7 @@ import { T } from "../core/i18n.js";
 import { placeInventory } from "./cloud-places.js";
 import { ViewerRekey, validRekeyControl } from "../../../cloud/viewer-rekey.ts";
 import { MachineKeyRing } from "../../../cloud/machine-key-ring.ts";
+import { MachineOfflineBackoff, PendingRequestTable, ctlChannelMachine, isMachineOffline, pendingAckSequences, pendingMatchesChannel, rememberMachineOffline, takePendingSequence } from "../../../cloud/pending-requests.ts";
 import {
     RELAY_SUBSCRIPTION_LIMIT,
     RESUBSCRIBE_LIMIT,
@@ -205,8 +206,6 @@ const IMAGE_CACHE_MAX_ENTRY_BYTES = 8 * 1024 * 1024;
  * How long a machine the relay called `machine_offline` is not asked again: five seconds, doubling
  * while it stays offline, never more than five minutes. A live envelope from it ends the wait.
  */
-const MACHINE_OFFLINE_FIRST_MS = 5 * 1000;
-const MACHINE_OFFLINE_MAX_MS = 5 * 60 * 1000;
 
 /**
  * How long a command that waits only for the relay's word waits for it. The relay answers every
@@ -498,8 +497,10 @@ export class CloudClient {
             ? prior.imageCache : { entries: new Map(), bytes: 0 };
         // Machines the relay just said are not connected (`machine_offline`), with a window that
         // doubles while they stay so. Any live envelope from the machine ends it.
-        this.machineOffline = sameViewer && prior.machineOffline instanceof Map
-            ? new Map(prior.machineOffline) : new Map();
+        this.machineOffline = new MachineOfflineBackoff({
+            now: this.now,
+            initial: sameViewer ? prior.machineOffline : null
+        });
         this.imageReadsInFlight = options.imageReadsInFlight || IMAGE_READS_IN_FLIGHT;
         this.imageReadQueue = [];
         this.imageReadsRunning = 0;
@@ -585,7 +586,7 @@ export class CloudClient {
         // renewed client still knows a Linux executor from a Mac before any snapshot is realigned.
         this.machineDescriptors = sameViewer
             ? new Map(prior.machineDescriptors) : this._loadMachineDescriptors();
-        this.pendingBySequence = new Map();
+        this.pendingBySequence = new PendingRequestTable(channelSegment);
         this.lastRelayError = null;
         this.closedFailure = null;
         this.ackTimeoutMs = options.ackTimeoutMs || ACK_TIMEOUT_MS;
@@ -3622,8 +3623,8 @@ export class CloudClient {
                 acknowledgementError && waiters && waiters.retireUncertain
                     ? acknowledgementError : error);
         });
-        Array.from(this.pendingBySequence.entries()).forEach(function (entry) {
-            if (entry[1].ack) self._failPending(entry[0], acknowledgementError || error);
+        pendingAckSequences(this.pendingBySequence).forEach(function (seq) {
+            self._failPending(seq, acknowledgementError || error);
         });
     }
 
@@ -3637,10 +3638,10 @@ export class CloudClient {
         if (!Number.isSafeInteger(seq)) return;
         var pending = this.pendingBySequence.get(seq);
         var ref = pending ? pending.ref : { sender: this.deviceID, seq: seq };
-        if (pending && typeof frame.ch === "string" && frame.ch !== "ctl/" + channelSegment(pending.machine)) {
+        if (pending && !pendingMatchesChannel(pending, frame.ch, channelSegment)) {
             return;
         }
-        var target = pending ? pending.machine : ctlMachine(frame.ch);
+        var target = pending ? pending.machine : ctlChannelMachine(frame.ch, decodedChannelSegment);
         if (!refusal && frame.status === "machine_offline") {
             refusal = failureFromRelay("machine_offline", { message: "the Mac is not connected to the relay" });
             if (target) this._rememberMachineOffline(target);
@@ -3664,11 +3665,7 @@ export class CloudClient {
 
     /** One more `machine_offline` from the relay for `machine`: the next window is twice the last. */
     _rememberMachineOffline(machine) {
-        var at = this.now();
-        var seen = this.machineOffline.get(machine);
-        var strikes = seen ? Math.min(seen.strikes + 1, 16) : 1;
-        var window = Math.min(MACHINE_OFFLINE_MAX_MS, MACHINE_OFFLINE_FIRST_MS * Math.pow(2, strikes - 1));
-        boundedSet(this.machineOffline, machine, { strikes: strikes, until: at + window }, 16);
+        rememberMachineOffline(this.machineOffline, machine, this.now());
     }
 
     /**
@@ -3676,16 +3673,14 @@ export class CloudClient {
      * and retryability a page already branches on, with no sequence spent and nothing sent.
      */
     _offlineRefusal(machine) {
-        var seen = typeof machine === "string" ? this.machineOffline.get(machine) : null;
-        if (!seen || this.now() >= seen.until) return null;
+        if (!isMachineOffline(this.machineOffline, machine, this.now())) return null;
         return failureFromRelay("machine_offline", {
             message: "the Mac was not connected to the relay a moment ago" });
     }
 
     _failPending(seq, failure) {
-        var pending = this.pendingBySequence.get(seq);
+        var pending = takePendingSequence(this.pendingBySequence, seq);
         if (!pending) return;
-        this.pendingBySequence.delete(seq);
         if (pending.key) {
             this._settleRead(pending.key, null, failure);
             return;
@@ -4433,13 +4428,6 @@ function boundedSet(map, key, value, limit) {
     map.delete(key);
     map.set(key, value);
     while (map.size > limit) map.delete(map.keys().next().value);
-}
-
-/** The machine a `ctl/<machine>` channel names, decoded; null for anything else. */
-function ctlMachine(ch) {
-    if (typeof ch !== "string" || ch.indexOf("ctl/") !== 0) return null;
-    try { return decodedChannelSegment(ch.slice("ctl/".length)) || null; }
-    catch (e) { return null; }
 }
 
 function countTable(value) {

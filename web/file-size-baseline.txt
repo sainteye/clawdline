@@ -3,9 +3,9 @@
 # A shrink does not fail. Remove a line when its file is gone or fits;
 # --tighten lowers every ceiling to the current length.
 web/console/src/cloud/admin/health/words.ts	2529
-web/console/src/cloud/relay-reader.ts	2096
+web/console/src/cloud/relay-reader.ts	2012
 web/console/src/legacy/js/net/cloud-boot.js	1475
-web/console/src/legacy/js/net/cloud-client.js	4461
+web/console/src/legacy/js/net/cloud-client.js	4449
 web/console/src/legacy/js/net/cloud-viewer-events.js	1096
 web/console/src/legacy/voice-bridge.ts	1606
 web/console/src/next-strings.ts	6716
