@@ -197,22 +197,28 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		CountCloudHook: srv.CountCloudRoutineHook,
 	})
 	configs.BindRuntime(configops.Runtime{
-		Store:              srv.Store(),
-		FindSession:        srv.FindSession,
-		FindSessionForRead: srv.FindSessionForRead,
-		LiveRootSession:    srv.LiveRootSession,
-		AdmitPinnedTarget:  srv.AdmitPinnedTarget,
-		SessionGeneration:  srv.SessionGenerationForPush,
-		ExecutionMachine:   srv.ExecutionMachine,
-		BotPushMachine:     srv.BotPushMachine,
-		CloudPushClient:    srv.CloudPushClient,
-		Audit:              srv.Audit,
-		DiscoverModels:     srv.DiscoverModels,
-		SquadCatalog:       srv.SquadCore().Catalog,
+		Store:                   srv.Store(),
+		FindSession:             srv.FindSession,
+		FindSessionForRead:      srv.FindSessionForRead,
+		LiveRootSession:         srv.LiveRootSession,
+		AdmitPinnedTarget:       srv.AdmitPinnedTarget,
+		SessionGeneration:       srv.SessionGenerationForPush,
+		ExecutionMachine:        srv.ExecutionMachine,
+		BotPushMachine:          srv.BotPushMachine,
+		CloudPushClient:         srv.CloudPushClient,
+		Audit:                   srv.Audit,
+		DiscoverModels:          srv.DiscoverModels,
+		SquadCatalog:            srv.SquadCore().Catalog,
+		CheckPlatformSettings:   srv.CheckPlatformSettings,
+		SetMachineSettings:      srv.SetMachineSettings,
+		ReloadPromptSuggestions: srv.ReloadPromptSuggestions,
+		UpdateTailscale:         srv.UpdateTailscale,
+		ClearWarmShells:         srv.ClearWarmShells,
 	})
 	sched.BindRuntime(srv.ScheduleRuntime())
 	workRT := srv.WorkRuntime()
 	workRT.Thumbnails = sess.ArtifactThumbnails()
+	workRT.WorkflowSettingsChanged = configs.ApplyWorkflowSettings
 	work.BindRuntime(workRT)
 	comp.BindRuntime(srv.LiveSession, bots.CloudAccountID, bots.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{

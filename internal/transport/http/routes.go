@@ -162,10 +162,6 @@ func (s *Server) coreRouteTable() []route {
 	}
 	table = append(table, []route{
 		{Route{"*", "/v1/strings"}, s.strings, policyOpen},
-		{Route{"*", "/v1/settings"}, s.settingsRoute, policyLocalOnly("Only this machine's own token may change its settings.")},
-		{Route{"*", "/v1/settings/browser"}, s.settingsRoute, policyLocalOrSend("This device may read, and not change machine settings.")},
-		{Route{"*", "/v1/settings/notifications"}, s.notificationSettingsRoute, policyLocalOrSend("This device may read, and not change notification preferences.")},
-		{Route{"*", "/v1/settings/default-models"}, s.defaultModelsRoute, policyLocalOrSend("This device may read, and not change default models.")},
 	}...)
 	return table
 }

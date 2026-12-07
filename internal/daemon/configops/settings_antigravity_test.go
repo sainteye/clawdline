@@ -1,4 +1,4 @@
-package http
+package configops
 
 import (
 	"encoding/json"
@@ -8,27 +8,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 )
 
 func TestAntigravityDefaultsThroughAuthenticatedRoute(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	f, _ := newGateFixture(t)
-	var err error
-	_, f.read, err = f.g.auth.AddDeviceWithPermission("explicit reader", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "next")}}
-	h := f.g.wrap(http.HandlerFunc(s.defaultModelsRoute))
+	s := newFixture(t, filepath.Join(t.TempDir(), "next"))
 	request := func(token, method, body string) map[string]any {
 		t.Helper()
-		r := call{method: method, path: "/v1/settings/default-models", body: body,
-			headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}}.do(h)
+		r := s.call(method, "/v1/settings/default-models", body, token)
 		want := 200
-		if token == f.read && method == http.MethodPost {
+		if token == s.readOnly && method == http.MethodPost {
 			want = 403
 		}
 		if r.Code != want {
@@ -40,18 +31,18 @@ func TestAntigravityDefaultsThroughAuthenticatedRoute(t *testing.T) {
 		}
 		return answer
 	}
-	request(f.read, http.MethodPost, `{"antigravity_default_model":"native-synthetic"}`)
+	request(s.readOnly, http.MethodPost, `{"antigravity_default_model":"native-synthetic"}`)
 	for _, key := range []string{"antigravity_default_model", "antigravity_default_effort"} {
 		value := "native-synthetic"
 		if strings.HasSuffix(key, "effort") {
 			value = "max"
 		}
-		answer := request(f.send, http.MethodPost, `{"`+key+`":"`+value+`"}`)
+		answer := request(s.sender, http.MethodPost, `{"`+key+`":"`+value+`"}`)
 		if answer[key] != value {
 			t.Fatalf("field not retained: %#v", answer)
 		}
 	}
-	answer := request(f.read, http.MethodGet, "")
+	answer := request(s.readOnly, http.MethodGet, "")
 	if answer["antigravity_default_model"] != "native-synthetic" || answer["antigravity_default_effort"] != "max" {
 		t.Fatalf("readback: %#v", answer)
 	}
@@ -65,22 +56,15 @@ func TestAntigravityDefaultsThroughAuthenticatedRoute(t *testing.T) {
 			t.Fatalf("invalid body accepted: %d %s", r.Code, r.Body)
 		}
 	}
-	answer = request(f.local, http.MethodPost, `{"antigravity_default_model":"","antigravity_default_effort":""}`)
+	answer = request(s.local, http.MethodPost, `{"antigravity_default_model":"","antigravity_default_effort":""}`)
 	if answer["antigravity_default_model"] != "" || answer["antigravity_default_effort"] != "" {
 		t.Fatal("native default not restored")
 	}
 }
 
-func TestSavedProviderEffortReachesBothLaunchCompositionsWithoutRestart(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
-	bindFixtureProjects(s, icon.NewRegistry())
-	callbacks := []struct {
-		name string
-		read func(string) string
-	}{
-		{"console", s.starter(startReading{}).DefaultReasoningEffort},
-		{"broker", newBroker(s).Settings.DefaultReasoningEffort},
-	}
+func TestSavedProviderEffortReachesBrokerWithoutRestart(t *testing.T) {
+	s := newFixture(t, t.TempDir())
+	settings := orchestratorhttp.SettingsPort{StateDir: s.stateDir}
 	for _, update := range []struct{ body, native string }{
 		{`{"codex_default_effort":"xhigh","antigravity_default_effort":"medium"}`, "medium"},
 		{`{"antigravity_default_effort":"max"}`, "max"},
@@ -90,11 +74,9 @@ func TestSavedProviderEffortReachesBothLaunchCompositionsWithoutRestart(t *testi
 		if response.Code != http.StatusOK {
 			t.Fatalf("save: %d %s", response.Code, response.Body)
 		}
-		for _, callback := range callbacks {
-			for assistant, want := range map[string]string{"antigravity": update.native, "codex": "xhigh", "claude": "", "foreign": ""} {
-				if got := callback.read(assistant); got != want {
-					t.Errorf("%s/%s got %q, want %q", callback.name, assistant, got, want)
-				}
+		for assistant, want := range map[string]string{"antigravity": update.native, "codex": "xhigh", "claude": "", "foreign": ""} {
+			if got := settings.DefaultReasoningEffort(assistant); got != want {
+				t.Errorf("%s got %q, want %q", assistant, got, want)
 			}
 		}
 	}
@@ -113,7 +95,7 @@ func TestAntigravityDefaultsWithInstalledCatalog(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", binDir)
 
-	s := &Server{cfg: config.Config{Dir: filepath.Join(home, "next")}}
+	s := newFixture(t, filepath.Join(home, "next"))
 	response := defaultModelsCall(t, s, http.MethodGet, "", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("get default models: %d %s", response.Code, response.Body)
@@ -161,7 +143,7 @@ func TestAntigravityDefaultsWithFailingCatalogReturnsEmpty(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", binDir)
 
-	s := &Server{cfg: config.Config{Dir: filepath.Join(home, "next")}}
+	s := newFixture(t, filepath.Join(home, "next"))
 	response := defaultModelsCall(t, s, http.MethodGet, "", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("get default models: %d %s", response.Code, response.Body)

@@ -209,7 +209,6 @@ func (s *Server) WorkRuntime() WorkRuntime {
 		Receipted:       s.receipted,
 		RunIntent:       s.sessionFeaturesHooks().RunIntent,
 
-		WorkflowSettingsChanged: s.applyWorkflowSettings,
 		Close: WorkCloseRuntime{
 			StateDir:         s.cfg.Dir,
 			ReminderLanguage: func() string { return AgentLanguage(s.cfg.Dir) },
