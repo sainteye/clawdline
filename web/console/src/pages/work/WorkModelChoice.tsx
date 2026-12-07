@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
 import type { Assistant } from "@clawdline/contract"
 import { catalogWord } from "../../catalog.js"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import { CatalogStatus, useMachineModelCatalog, usePicker, type PickerOption } from "../../model-catalog/ui.js"
 
 /** A per-launch choice of model; null is the agent's default. */

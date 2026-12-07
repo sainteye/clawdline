@@ -1,4 +1,4 @@
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import type { DoorFailure } from "./api.js"
 
 /** The password press in catalogued words, never the daemon's prose. */

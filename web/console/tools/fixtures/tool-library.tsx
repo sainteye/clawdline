@@ -36,8 +36,8 @@ import { createRoot } from "react-dom/client"
 import { WorkflowSettingsBlock } from "../../src/pages/settings/WorkflowSettingsBlock.js"
 import { Detail } from "../../src/session/Detail.js"
 import { activateCatalog } from "../../src/catalog.js"
-import { publish } from "../../src/legacy/bridge.js"
-import { loadStrings } from "../../src/legacy/bridge.js"
+import { publish } from "../../src/session/fleet-bridge.js"
+import { loadStrings } from "../../src/session/fleet-bridge.js"
 const lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "zh-Hant"
 const words = await fetch("/catalogs/"+lang+".json").then(r=>r.json())
 activateCatalog(words,lang)

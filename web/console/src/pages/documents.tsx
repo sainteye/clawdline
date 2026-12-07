@@ -7,7 +7,7 @@ import { documentHash, documentIdentityForSession, documentLocatorFromHash, hasD
 import { bindDocuments, type DocumentsPage } from "./documents/documents-model.ts"
 import { clearDocumentsIntent, takeDocumentsIntent } from "./lazy-intents.js"
 import { requestPage } from "../overlays/index.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { leaveDetail, listHash } from "../page-detail.js"
 import { bindDocumentFullscreen, type DocumentFullscreen } from "./documents/fullscreen.js"
 import sectionMarkup from "./documents/section.html?raw"

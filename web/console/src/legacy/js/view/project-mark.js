@@ -3,7 +3,7 @@
 
    The mark a project has until somebody draws it one is the daemon's: it
    always sends a Project icon, including its deterministic fallback
-   (`legacy/bridge.ts` `markForSession`). What is left here is the label.
+   (`session/fleet-bridge.ts` `markForSession`). What is left here is the label.
 
    **Nothing here reads `document`, `window` or `localStorage`.**
    ========================================================================== */

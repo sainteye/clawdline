@@ -8,7 +8,7 @@ import { currentCatalogTag, catalogWord } from "../catalog.js"
 import { RefusalError } from "@clawdline/core"
 import { client } from "../client.js"
 import { useBarFleet } from "./fleet.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { askFocus } from "../session/screen-runtime.ts"
 import { words, agentsSaid, placeholderFor, shellsSaid } from "./words.js"
 import {
@@ -30,8 +30,8 @@ import {
   commandInvocation,
   commandDescription,
   skillQuery,
-} from "../legacy/skills-bridge.js"
-import { commandCatalog } from "../legacy/command-catalog.js"
+} from "../session/skills-model.js"
+import { commandCatalog } from "../session/command-model.js"
 import { nextWord } from "../next-strings.js"
 import { pressKey } from "../press-key.js"
 import { STACKS_REFRESH_MS, readStacks, stackLinks, stackStateSaid, stackTip } from "./stacks.js"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { WorkflowSettingsRequest, WorkflowSettingsSnapshot } from "@clawdline/contract"
 import { catalogFormat, catalogWord } from "../../catalog.js"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import { captureMachineFetch } from "../../cloud/install.js"
 import { onMachineChanged } from "../../cloud/machine-switch.js"
 import { identityOf, useRead, type ReadState } from "../../reads/hooks.js"

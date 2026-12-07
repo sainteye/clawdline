@@ -5,7 +5,7 @@ import { openNewWorkItem } from "../pages/work/new-item.js"
 import type { SessionDestination, SessionProjectionSource } from "./all-machine-sessions.js"
 import { observeStartedSession } from "./started-session.js"
 import { toolPlan } from "./machine-tool.js"
-import type { StartAnswer, StartPlaceRow } from "../legacy/start-bridge.js"
+import type { StartAnswer, StartPlaceRow } from "../session/start-model.js"
 import type { MachineToolbarAction } from "./FleetSessionList.js"
 import { INSTABOX_SETUP_INSTRUCTIONS } from "./instabox-setup.js"
 

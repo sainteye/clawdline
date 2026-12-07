@@ -20,7 +20,7 @@ test("fleet pull refresh updates every machine, waits for answers and preserves 
   try {
     writeFileSync(fixture, '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="session-state-filter-slot"></div><div id="root"></div><script type="module" src="/fleet-pull-fixture.tsx"></script>')
     writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';
-import {FleetSessionList} from './src/cloud/FleetSessionList';import {bootCatalog} from './src/catalog';import {loadStrings} from './src/legacy/bridge';
+import {FleetSessionList} from './src/cloud/FleetSessionList';import {bootCatalog} from './src/catalog';import {loadStrings} from './src/session/fleet-bridge';
 import {statusProjection} from './src/cloud/status-projection';
 import './src/legacy/tokens.css';import './src/legacy/list.css';
 localStorage.setItem('ui_language',new URLSearchParams(location.search).get('lang')||'en');

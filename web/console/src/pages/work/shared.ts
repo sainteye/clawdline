@@ -1,6 +1,6 @@
 import { catalogWord, currentCatalogTag } from "../../catalog.ts"
 import { RefusalError, asMachineNeedsUpdate } from "@clawdline/core"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import { nextWord } from "../../next-strings.js"
 import { workWord } from "./words.js"
 

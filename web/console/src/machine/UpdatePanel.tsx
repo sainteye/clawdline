@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { UpdateStatus } from "@clawdline/contract"
 import { catalogWordLanguage } from "../catalog.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { followsRelay } from "../client.js"
 import { nextWord } from "../next-strings.js"
 import { writeSettings } from "../pages/settings/api.js"

@@ -8,7 +8,7 @@ import { captureMachineFetch } from "../cloud/install.js"
 import { beginClosingRow, closingRowKey, settleClosingRow, type ClosingRow } from "../session/closing-rows.js"
 import { playSessionCloseMotion } from "../session/close-motion.js"
 import { focusModalContainer } from "../modal-focus.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { closeExecutionChanged, getClosingId, setClosingId } from "./events.js"
 import {
   byId,
@@ -19,7 +19,7 @@ import {
   setConfirmSpin,
   type Closeable,
   type LegacySession,
-} from "../legacy/bridge.js"
+} from "../session/fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { pressKey } from "../press-key.js"
 import { readSessionWorkV2, type DirectTodoV2, type WorkV2Item } from "../pages/work/api.js"

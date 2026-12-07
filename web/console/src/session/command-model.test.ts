@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { commandCatalog, commandDescription, commandInvocation, nativeDefinitions } from "./command-catalog.ts"
+import { commandCatalog, commandDescription, commandInvocation, nativeDefinitions } from "./command-model.ts"
 
 test("both complete snapshots produce distinct invocations and translated descriptions", () => {
  for (const assistant of ["claude", "codex"]) {

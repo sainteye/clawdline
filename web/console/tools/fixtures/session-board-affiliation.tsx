@@ -38,7 +38,7 @@ import {createRoot} from 'react-dom/client'
 import {SessionBoardRows,sessionBoardActor,type SessionBoardSource} from '../../src/session/SessionBoards.js'
 import {Row,ProjectedRow} from '../../src/session/List.js'
 import {activateCatalog} from '../../src/catalog.js'
-import {loadStrings,publish} from '../../src/legacy/bridge.js'
+import {loadStrings,publish} from '../../src/session/fleet-bridge.js'
 const query=new URLSearchParams(location.search),lang=query.get('lang')==='en'?'en':'zh-Hant',fleet=query.get('mode')==='fleet'
 document.documentElement.lang=lang
 const native=window.fetch.bind(window)

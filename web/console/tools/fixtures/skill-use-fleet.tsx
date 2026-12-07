@@ -30,7 +30,7 @@ import { Row } from "../../src/session/List.js"
 import { Detail } from "../../src/session/Detail.js"
 import { forgetSkillFeeds } from "../../src/session/skill-feed.js"
 import { activateCatalog } from "../../src/catalog.js"
-import { publish, loadStrings } from "../../src/legacy/bridge.js"
+import { publish, loadStrings } from "../../src/session/fleet-bridge.js"
 
 const q = new URLSearchParams(location.search)
 const lang = q.get("lang") === "en" ? "en" : "zh-Hant"

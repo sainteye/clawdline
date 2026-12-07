@@ -10,7 +10,7 @@ import { WorkflowSettingsBlock } from "../pages/settings/WorkflowSettingsBlock.j
 import "./iterm-consent.css"
 import type { SessionMenu, SessionMenuOption, SessionMenuStep, SessionMenuSubmit, SessionRow } from "@clawdline/contract"
 import { toast, toastFailure } from "../overlays/toast.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { askInterrupt } from "./screen-runtime.ts"
 import { menuKey, pressKey, rereadSession, waitingHTML, type KeyFailure } from "./waiting-model.ts"
 import { nextWord } from "../next-strings.js"

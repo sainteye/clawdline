@@ -27,7 +27,7 @@ export type MachineSource = () => Promise<MachineAnswer>
  *
  * They are passed in because the choice of lede belongs to the page's source,
  * and read late because the catalog lands after the first render
- * (`legacy/bridge.ts` `loadStrings`). The session-knowledge decorator below
+ * (`session/fleet-bridge.ts` `loadStrings`). The session-knowledge decorator below
  * imports this console's own two fixed keys through their source `.ts` path so
  * both Vite and Node's strip-types tests load the same module.
  */

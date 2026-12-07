@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import type { ProjectPlace } from "../pages/work/api.js"
 
 /** The terminal's own mark, below the project's mark in a card. */

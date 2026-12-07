@@ -1,6 +1,6 @@
 import { catalogWord } from "../catalog.js"
 import type { SessionAgent, SessionRow } from "@clawdline/contract"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { agentDisplayName, workTree } from "./work-tree.js"
 

@@ -1,5 +1,5 @@
 import { shortcutAria, shortcutLabel } from "../shortcuts.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { catalogWord } from "../catalog.js"
 import { nextWord } from "../next-strings.js"
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react"

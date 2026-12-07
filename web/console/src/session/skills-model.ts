@@ -2,11 +2,11 @@
 // Provider reference snapshots are merged with metadata read by the daemon.
 // Choosing a row only fills its invocation; sending remains an explicit action.
 // File-backed metadata uses the daemon's five-minute freshness window.
-import { commandCatalog, commandDescription, commandInvocation, type MenuCommand } from "./command-catalog.ts"
+import { commandCatalog, commandDescription, commandInvocation, type MenuCommand } from "./command-model.ts"
 export { commandDescription, commandInvocation }
 
 import type { AssistantSkill, SkillsReply } from "@clawdline/contract"
-import { clampSkillPickerIndex, selectedSkill } from "./js/input/skill-picker-state.js"
+import { clampSkillPickerIndex, selectedSkill } from "../legacy/js/input/skill-picker-state.js"
 
 export { clampSkillPickerIndex, selectedSkill }
 

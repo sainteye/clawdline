@@ -23,7 +23,7 @@
  * comparator while `derive.js` was a byte-for-byte copy.
  * Every function here takes what it reads as arguments and nothing is imported
  * at run time, so `node --test` loads this file as it is. The seam that feeds
- * it the copied modules' state is `legacy/order-bridge.ts`.
+ * it the copied modules' state is `session/order-state.ts`.
  */
 import type { SessionRow, TaskRow } from "@clawdline/contract"
 

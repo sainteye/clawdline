@@ -1,4 +1,4 @@
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { makeJSONFetch } from "@clawdline/core/refusal"
 
 /**

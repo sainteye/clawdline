@@ -1,5 +1,5 @@
 import type { SessionRow } from "@clawdline/contract"
-import { sessionSelectionIdentity } from "../legacy/start-bridge.js"
+import { sessionSelectionIdentity } from "./start-model.js"
 
 export interface InterventionTarget {
   machine: string

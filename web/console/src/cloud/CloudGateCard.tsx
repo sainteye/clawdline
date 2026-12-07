@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useModalBackdrop } from "../modal-backdrop.js"
 import { NAVIGATION_MARK } from "../brand-mark.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { catalogWord } from "../catalog.js"

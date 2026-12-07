@@ -1,4 +1,4 @@
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { PendingTurnFrame } from "../session/Transcript.js"
 
 /** Remote receipts use the original pending-turn frame with a pinned outcome. */

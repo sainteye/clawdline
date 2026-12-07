@@ -40,7 +40,7 @@ import { createRoot } from "react-dom/client"
 import { Detail } from "../../src/session/Detail.js"
 import { Row } from "../../src/session/List.js"
 import { activateCatalog } from "../../src/catalog.js"
-import { publish, loadStrings } from "../../src/legacy/bridge.js"
+import { publish, loadStrings } from "../../src/session/fleet-bridge.js"
 
 const q = new URLSearchParams(location.search)
 const lang = q.get("lang") === "en" ? "en" : "zh-Hant"

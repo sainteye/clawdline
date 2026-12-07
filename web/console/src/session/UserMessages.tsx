@@ -16,7 +16,7 @@ import { createPortal } from "react-dom"
 import type { SessionRow, TranscriptEntry, TranscriptPage } from "@clawdline/contract"
 import { client } from "../client.js"
 import { usePoll } from "../useFleet.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { sharedTranscripts } from "./transcript-share.js"
 import {
   filterUserMessages,

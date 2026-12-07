@@ -1,5 +1,5 @@
 import { useState, type RefObject } from "react"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { groupWord } from "./Groups"
 

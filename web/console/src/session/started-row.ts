@@ -1,5 +1,5 @@
 import type { SessionRow } from "@clawdline/contract"
-import type { StartAnswer, StartPlaceRow } from "../legacy/start-bridge.js"
+import type { StartAnswer, StartPlaceRow } from "./start-model.js"
 
 /** The start reply proves the pane exists; the inventory will fill in its state. */
 export function startedRow(answer: StartAnswer, place: StartPlaceRow | null): SessionRow | null {

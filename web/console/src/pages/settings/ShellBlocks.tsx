@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import { writeSettings } from "./api.js"
 import {
   SHELL_RECORDING_EVENT,

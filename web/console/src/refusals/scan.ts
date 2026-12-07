@@ -760,7 +760,7 @@ export function scanConsole(repo: string): Report {
  * that does not go red on this is broken, not clean.
  */
 export const KNOWN_POSITIVE = `
-import { T } from "../legacy/bridge.js"
+import { T } from "../session/fleet-bridge.js"
 export function panel(setState: (s: unknown) => void) {
   readGit(id).then(
     (answer) => setState({ loading: false, error: null, snapshot: answer.git ?? null }),
@@ -778,7 +778,7 @@ export function panel(setState: (s: unknown) => void) {
 /** The same panel once the refusal reached `gitSentence`, which must stay green. */
 export const KNOWN_NEGATIVE = `
 import { gitSentence } from "../session/git.js"
-import { T } from "../legacy/bridge.js"
+import { T } from "../session/fleet-bridge.js"
 export function panel(setState: (s: unknown) => void) {
   readGit(id).then(
     (answer) => setState({ loading: false, error: null, snapshot: answer.git ?? null }),

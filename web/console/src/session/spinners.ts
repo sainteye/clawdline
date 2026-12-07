@@ -1,4 +1,4 @@
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 
 /**
  * Every "on its way" line's spinner, on the page's one clock: the transcript's

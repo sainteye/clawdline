@@ -33,7 +33,7 @@ import {words as projectAssistantWords} from './src/project-assistants/words';
 import './src/project-assistants/styles.css';
 import './src/pages/terminal/terminal.css';
 import './src/pages/work/work.css';
-import {bootCatalog} from './src/catalog';import {loadStrings} from './src/legacy/bridge';
+import {bootCatalog} from './src/catalog';import {loadStrings} from './src/session/fleet-bridge';
 import './src/legacy/tokens.css';import './src/legacy/base.css';import './src/legacy/shell.css';import './src/legacy/list.css';import './src/legacy/pages.css';import './src/shell.css';
 localStorage.setItem('ui_language',new URLSearchParams(location.search).get('lang')||'en');
 await bootCatalog(tag=>'/catalogs/'+tag+'.json');await loadStrings(async()=>({}));

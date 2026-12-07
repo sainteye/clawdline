@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react"
 import type { SessionRow, SessionShell } from "@clawdline/contract"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { backgroundCounts, backgroundLine, backgroundLive, showsBackground, type BackgroundWords } from "./background.js"

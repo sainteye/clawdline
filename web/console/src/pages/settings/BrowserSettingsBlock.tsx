@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { usePace, useRead } from "../../reads/hooks.js"
 import { sessionName } from "../../brand-mark.js"
 import { S } from "../../legacy/js/core/state.js"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import { nextWord, type NextWord } from "../../next-strings.js"
 import {
   readBrowserAudit, readChromeSettings, readBrowserStatus, writeChromeSettings, writeBrowserStop,

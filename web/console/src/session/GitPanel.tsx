@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useRead, type ReadState } from "../reads/hooks.js"
 import type { GitFileDiff, GitSnapshot, SessionRow } from "@clawdline/contract"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { bodyHTML, gitSentence, readGit, readGitDiff } from "./git.js"
 
 /**

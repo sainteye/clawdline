@@ -10,7 +10,7 @@
 // Nothing above it knows which one it is talking to.
 //
 // It reads one machine. The console's list is one machine's by construction
-// (`legacy/bridge.ts` `publish`), and the relay carries every machine on the
+// (`session/fleet-bridge.ts` `publish`), and the relay carries every machine on the
 // account, so the machine is chosen before the console is drawn and this
 // answers for that one only.
 //

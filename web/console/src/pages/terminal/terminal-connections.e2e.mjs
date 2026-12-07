@@ -22,7 +22,7 @@ test("a full terminal offers its connection list, confirms only the chosen disco
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {CloudTerminalPage} from './src/pages/terminal/CloudTerminalPage';
 import {setTerminalHost} from './src/cloud/terminal-host';
-import {activateCatalog} from './src/catalog';import {loadStrings} from './src/legacy/bridge';
+import {activateCatalog} from './src/catalog';import {loadStrings} from './src/session/fleet-bridge';
 import './src/legacy/tokens.css';import './src/legacy/base.css';import './src/legacy/board.css';
 import './src/pages/terminal/terminal.css';
 const lang=new URLSearchParams(location.search).get('lang')||'en';

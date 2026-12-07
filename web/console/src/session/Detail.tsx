@@ -26,7 +26,7 @@ import {
 } from "react"
 import { requestConfirm, requestInfo, useClosingId } from "../overlays/index.js"
 import { toast, toastFailure } from "../overlays/toast.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { requestUserMessages } from "./user-messages-data.ts"
 import { requestSnippets, snippetProjectFor } from "./snippets-data.ts"
 import { askInterrupt } from "./screen-runtime.ts"

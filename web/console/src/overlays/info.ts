@@ -8,8 +8,8 @@ import { publish, subscribe } from "../bus/bus.ts"
 import { CODEGRAPH_SETTING, MENU_FOLLOW } from "../bus/channels.ts"
 import type { CodeGraphView, ProjectLink, SessionInfo, SessionLimits, SessionModel } from "@clawdline/contract"
 import { client } from "../client.js"
-import * as L from "../legacy/bridge.js"
-import { smartTitle as requestSmartTitle } from "../legacy/command-bridge.js"
+import * as L from "../session/fleet-bridge.js"
+import { smartTitle as requestSmartTitle } from "../session/command-model.js"
 import { nextWord } from "../next-strings.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { pressKey } from "../press-key.js"
@@ -34,7 +34,7 @@ import {
   suggestedReplyButtonHTML,
   workStateBadgeHTML,
   workStateOf,
-} from "../legacy/bridge.js"
+} from "../session/fleet-bridge.js"
 import { loadPersonas, onPersonas, personaById, personaName, personasNow } from "../personas.js"
 import { toast } from "./toast.js"
 import { waitingForWords } from "../session/waiting-for.js"

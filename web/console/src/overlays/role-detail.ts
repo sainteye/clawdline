@@ -1,7 +1,7 @@
 import { builtinDisplay } from "../builtin-display.js"
 import type { Persona } from "@clawdline/contract"
 import { client } from "../client.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { personaName, personaSummary, personaTeams } from "../personas.js"
