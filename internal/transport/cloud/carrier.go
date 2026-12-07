@@ -109,9 +109,12 @@ func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p
 			refuse(err)
 			return
 		}
+		peer := l.direct.peer(viewer)
 		sealed, err := sealCarrierAnswer(key, req.Connection, answer)
 		if err != nil {
-			l.closeDirectPeerOf(viewer, "the carrier answer could not be sealed")
+			if peer != nil {
+				l.closeDirectPeer(peer, "the carrier answer could not be sealed")
+			}
 			refuse(terminal.Refuse(terminal.CodeUnreachable, "the carrier answer could not be sealed"))
 			return
 		}
@@ -121,7 +124,9 @@ func (l *Link) handleCarrierOffer(ctx context.Context, svc *terminals.Service, p
 		if l.publishCarrierAnswer(context.Background(), req.RequestID,
 			map[string]any{"carrier": req.Connection, "sdp_sealed": sealed, "direct_receipts": true, "direct_local_network": l.directLocalNetworkEnabled()},
 			200, "") != nil {
-			l.closeDirectPeerOf(viewer, "the carrier answer could not be sent")
+			if peer != nil {
+				l.closeDirectPeer(peer, "the carrier answer could not be sent")
+			}
 			return
 		}
 		l.directAnswerSent(viewer)

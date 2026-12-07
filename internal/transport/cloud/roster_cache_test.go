@@ -25,22 +25,36 @@ func TestRosterCacheSingleflightAndTTL(t *testing.T) {
 	}
 
 	var calls atomic.Int32
+	started := make(chan struct{})
 	gate := make(chan struct{})
 	refresh := func(context.Context) error {
-		calls.Add(1)
+		if calls.Add(1) == 1 {
+			close(started)
+		}
 		<-gate
 		return nil
 	}
 
-	// Concurrent callers share one singleflight refresh.
+	// Concurrent callers share one singleflight refresh: start the first caller
+	// and wait until it enters refresh (c.wait != nil) before releasing peers.
 	const callers = 6
 	errs := make(chan error, callers)
-	for i := 0; i < callers; i++ {
+	go func() {
+		errs <- cache.read(clock, refresh, nil)
+	}()
+	<-started
+	var entered atomic.Int32
+	for i := 1; i < callers; i++ {
 		go func() {
+			entered.Add(1)
 			errs <- cache.read(clock, refresh, nil)
 		}()
 	}
-	time.Sleep(10 * time.Millisecond)
+	deadline := time.Now().Add(time.Second)
+	for entered.Load() < callers-1 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(15 * time.Millisecond)
 	close(gate)
 	for i := 0; i < callers; i++ {
 		if err := <-errs; err != nil {

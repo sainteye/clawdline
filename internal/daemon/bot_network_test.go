@@ -33,6 +33,15 @@ func TestBotNetworkAdapterReturnsUntypedNilOnErrorsAndChecksAuthorityStore(t *te
 		t.Fatalf("NewCloudRail returned typed-nil non-nil interface: %#v", rail)
 	}
 
+	// NewCloudRail rejects mismatched store types with an untyped nil rail.
+	mismatchRail, err := port.NewCloudRail(context.Background(), nil, nil, fakeBotNetworkStore{}, nil, "", "", nil)
+	if err == nil {
+		t.Fatal("expected NewCloudRail to reject mismatched BotNetworkStore")
+	}
+	if mismatchRail != nil {
+		t.Fatalf("NewCloudRail returned non-nil interface on store mismatch: %#v", mismatchRail)
+	}
+
 	// NewAssistantStore failure must return an untyped nil interface.
 	ast, err := port.NewAssistantStore(context.Background(), nil, "", "")
 	if err == nil {

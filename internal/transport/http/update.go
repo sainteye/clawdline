@@ -288,7 +288,8 @@ func (s *Server) updateChecker() UpdateCheckerPort {
 		if s.update == nil {
 			if s.updateCheckerFactory != nil {
 				s.update = s.updateCheckerFactory(WebRoot())
-			} else {
+			}
+			if s.update == nil {
 				s.update = noopUpdateChecker{}
 			}
 		}

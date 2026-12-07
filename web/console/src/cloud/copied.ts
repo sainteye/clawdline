@@ -37,7 +37,7 @@ class PairedCloudClient extends StatusCloudClient {
     // The one direct channel this page may have to each machine. The reader above knows nothing
     // of WebRTC; it is given the carrier here, and a build or a test without one reads over the
     // relay exactly as before (`cloud/direct-carrier.ts`).
-    // `StatusCloudClient` is the untyped copied reader, so the shape it satisfies is named here.
+    // Bind the direct-carrier facade onto the strict TypeScript StatusCloudClient.
     this.useDirectCarriers(directCarriers(this as unknown as CarrierClient))
   }
 }

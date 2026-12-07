@@ -314,7 +314,7 @@ func (s *Server) StartBotNetwork(ctx context.Context, socket *cloud.Transport) <
 					if e == nil && n.port != nil {
 						railCtx, stopRail := context.WithCancel(ctx)
 						rail, e = n.port.NewCloudRail(railCtx, socket, n.network, st, n.signer, n.identity.AccountID, n.identity.MachineID, n.current)
-						if e == nil {
+						if e == nil && rail != nil {
 							n.mu.Lock()
 							n.rail, n.cancel = rail, stopRail
 							n.mu.Unlock()

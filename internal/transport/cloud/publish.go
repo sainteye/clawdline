@@ -482,9 +482,7 @@ func (p *Publisher) pass(ctx context.Context) ([]string, sessionReading, bool) {
 		// is dropped and this pass says everything again, in the order that
 		// makes it readable: descriptor, then rows, then the marker that names
 		// them.
-		p.published = map[string][32]byte{}
-		p.sent = map[string]time.Time{}
-		p.steady = map[string][32]byte{}
+		p.resetChangeHistory()
 	}
 	reading, ok := p.readSessions(ctx)
 	var inventory []string

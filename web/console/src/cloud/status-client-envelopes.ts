@@ -53,7 +53,7 @@ export interface StatusEnvelopesHost {
     sealed(entry: { sender: string; seq: number; request: string | null; type: string; machine: string }): void
   }
 
-  nextSequence(sender: string): Promise<number>
+  nextSequence?: ((sender: string) => Promise<number>) | null
   _unsupportedRefusal(machine: string, type: string): Error | null
   _offlineRefusal(machine: string): Error | null
   _outboundMachinePairing(machine: string): Promise<MachinePairingRecord>
@@ -95,6 +95,7 @@ export async function publishPinnedReadCommand(
   }
   if (!host.devicePrivateKey || !host.deviceID) throw refused("missing_device_key", "the viewer key is unavailable")
   const pairing = await host._outboundMachinePairing(machine)
+  if (!host.nextSequence) throw refused("cloud_read_unavailable", "no sequence generator is configured")
   const sequence = await host.nextSequence(host.deviceID)
   if (!Number.isSafeInteger(sequence) || sequence < 0) throw refused("bad_sequence", "invalid envelope sequence")
   const master = typeof CryptoKey !== "undefined" && pairing.masterKey instanceof CryptoKey

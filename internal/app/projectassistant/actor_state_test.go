@@ -341,6 +341,8 @@ func TestRetryRetainedOldGenerationDoesNotTakeOverNewRetention(t *testing.T) {
 
 	// Simulate an unrelated borrower (e.g. Usage) preventing eviction while
 	// cleanup is confirmed and the same actor is retained again as gen2.
+	// Hold a.mu before r.mu to respect the actor.mu -> Engine.mu lock order.
+	a.mu.Lock()
 	r.mu.Lock()
 	a.owner.acquireUser()
 	a.owner.confirmCleaned()
@@ -351,6 +353,7 @@ func TestRetryRetainedOldGenerationDoesNotTakeOverNewRetention(t *testing.T) {
 	a.owner.markProcessOwned()
 	r.notifyLocked()
 	r.mu.Unlock()
+	a.mu.Unlock()
 
 	r.retain(a, closeErr)
 	r.release(a)
@@ -378,5 +381,29 @@ func TestRetryRetainedOldGenerationDoesNotTakeOverNewRetention(t *testing.T) {
 	}
 	if closeCalls.Load() != 2 {
 		t.Fatalf("expected gen2 to take exactly 2 close attempts on sess2, got %d", closeCalls.Load())
+	}
+}
+
+func TestActorStateDisallowsReopenOverOpeningAndClearsRetryPendingOnNoRetry(t *testing.T) {
+	var o actorOwnership
+	o.acquireUser()
+	if gen := o.retain(errors.New("close failed"), true); gen != 0 || !o.retryPending || !o.isRetrying() {
+		t.Fatalf("expected deferred retry while user active: gen=%d pending=%v retrying=%v", gen, o.retryPending, o.isRetrying())
+	}
+	if gen := o.retain(errors.New("shutdown failed"), false); gen != 0 || o.retryPending || o.isRetrying() || !o.isRetained() {
+		t.Fatalf("retain(allowRetry=false) must clear retryPending and downgrade cleanupRetrying: gen=%d pending=%v retrying=%v retained=%v",
+			gen, o.retryPending, o.isRetrying(), o.isRetained())
+	}
+
+	var s actorSessionState
+	if !s.beginOpening() {
+		t.Fatal("first beginOpening should succeed")
+	}
+	if s.beginOpening() {
+		t.Fatal("duplicate beginOpening while already opening must be refused")
+	}
+	s.beginClosing()
+	if !s.isOpening() || !s.isClosing() || s.phase != sessionClosingReopen {
+		t.Fatalf("beginClosing during opening must enter sessionClosingReopen, got phase=%v", s.phase)
 	}
 }

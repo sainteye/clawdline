@@ -307,6 +307,7 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 		_, _ = w.Write([]byte(`{"stamp":"` + wantStamp + `","committed_at":"2030-01-01T00:00:00Z"}`))
 	}))
 	t.Cleanup(updateHost.Close)
+	t.Setenv(updatecheck.CheckEnv, "")
 	t.Setenv(updatecheck.URLEnv, updateHost.URL)
 
 	cloudBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

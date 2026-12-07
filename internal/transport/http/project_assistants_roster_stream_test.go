@@ -26,20 +26,25 @@ import (
 )
 
 type rosterProjects struct {
-	scope   pa.ProjectScope
-	extra   map[string]pa.ProjectScope
-	revoked atomic.Bool
+	scope    pa.ProjectScope
+	dir      string
+	extra    map[string]pa.ProjectScope
+	notFound map[string]bool
+	revoked  atomic.Bool
 }
 
 func (p *rosterProjects) Resolve(_ context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
 	if p.revoked.Load() || q.MachineID != p.scope.MachineID {
 		return pa.ProjectResolution{}, paHTTPFailure(pa.ScopeDenied, "fixture_project")
 	}
+	if p.notFound[q.ProjectID] {
+		return pa.ProjectResolution{}, paHTTPFailure(pa.NotFound, "project")
+	}
 	if q.ProjectID == p.scope.ProjectID {
-		return pa.ProjectResolution{Scope: p.scope, Current: true, Available: true}, nil
+		return pa.ProjectResolution{Scope: p.scope, Directory: p.dir, Current: true, Available: true}, nil
 	}
 	if scope, ok := p.extra[q.ProjectID]; ok {
-		return pa.ProjectResolution{Scope: scope, Current: true, Available: true}, nil
+		return pa.ProjectResolution{Scope: scope, Directory: p.dir, Current: true, Available: true}, nil
 	}
 	return pa.ProjectResolution{}, paHTTPFailure(pa.ScopeDenied, "fixture_project")
 }
@@ -524,5 +529,45 @@ func TestRosterSSESnapshotPaginationReplaysEarlierConcurrentKey(t *testing.T) {
 	first, last, replay := r.next(t), r.next(t), r.next(t)
 	if first.Type != "snapshot" || len(first.Changes) != 100 || last.Type != "snapshot-complete" || len(last.Changes) != 2 || replay.Type != "changes" || len(replay.Changes) != 1 || replay.Changes[0].Key.BotID != "000-before" {
 		t.Fatalf("lost concurrent key: %+v %+v %+v", first, last, replay)
+	}
+}
+
+func TestRosterSSEUnscopedFeedToleratesUnregisteredBotProject(t *testing.T) {
+	f := newRosterHTTPFixture(t, nil, nil)
+	f.projects.dir = t.TempDir()
+	f.seed(t, "active-bot")
+	vanishedScope := pa.ProjectScope{MachineID: "machine", ProjectID: "vanished", CanonicalID: "canonical-vanished", Kind: pa.RepositoryProject}
+	f.projects.extra = map[string]pa.ProjectScope{"vanished": vanishedScope}
+	if _, _, err := f.service.Create(t.Context(), pa.Command{Key: pa.BotKey{MachineID: "machine", BotID: "vanished-bot"}, Operation: pa.CreateOperation, IdempotencyKey: "seed-vanished"}, pa.CreateBot{
+		Target:           pa.ProjectSelection{MachineID: "machine", ProjectID: "vanished"},
+		Name:             "Vanished Bot",
+		Appearance:       pa.Appearance{Shape: pa.Blob, Color: pa.EntryColor},
+		Agent:            pa.Codex,
+		PermissionPolicy: pa.Ask,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the Bot's project later being unregistered from PlaceRegistry.
+	delete(f.projects.extra, "vanished")
+	f.projects.notFound = map[string]bool{"vanished": true}
+
+	// Machine-wide roster feed must still succeed and deliver all Bots instead of 404ing.
+	r := f.stream(t, "", "reader", "")
+	if hello := r.next(t); hello.Type != "hello" {
+		t.Fatalf("expected hello frame, got %+v", hello)
+	}
+	snap := r.next(t)
+	if snap.Type != "snapshot-complete" || len(snap.Changes) != 2 {
+		t.Fatalf("unscoped roster stream must still deliver both Bots when one project vanished: %+v", snap)
+	}
+
+	// Explicitly scoped feed for the vanished project must still be refused (404).
+	resp, err := http.Get(f.server.URL + "/v1/project-assistants/roster-events?machine_id=machine&project_id=vanished")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("project-scoped feed for vanished project = %d, want 404", resp.StatusCode)
 	}
 }

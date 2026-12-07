@@ -25,8 +25,6 @@ import type { CloudEvent, CloudSchedules } from "./cloud-client-contract.ts"
 import type { TranscriptPage } from "@clawdline/contract"
 import type { CarrierOffer, DirectTry } from "./direct-carrier.ts"
 import {
-  CARRIER_RECEIVE_BYTES,
-  CARRIER_RECEIVE_ROWS,
   COMPRESSED_READ_WORDS,
   READ_COMPRESSION_SUFFIX,
   applyTranscriptDelta,
@@ -89,8 +87,6 @@ import {
 } from "./status-client-reads.ts"
 
 export {
-  CARRIER_RECEIVE_BYTES,
-  CARRIER_RECEIVE_ROWS,
   applyTranscriptDelta,
   pinnedReplyMatches,
   statusChannel,
@@ -105,8 +101,6 @@ export interface StatusCloudClientOptions {
   } | null
   [key: string]: unknown
 }
-
-export type StatusClientViewerEvents = ViewerEventsLog
 
 interface ReadContentCapabilityState {
   at?: unknown
@@ -613,14 +607,15 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
     timeoutMs?: number,
     readOptions?: ReadRequestOptions,
   ): Promise<unknown> {
-    const target = value && typeof value === "object" ? value as { machine?: unknown; session?: unknown } : null
-    if (target?.session === "__clawdline_machine__" && typeof target.machine === "string" && target.machine &&
-      (extra?.machine_id === undefined || extra.machine_id === target.machine) &&
-      this._botDirectReadEnabled(target.machine, type, extra)) {
-      const machine = target.machine
+    let identity: { machine: string; session: string } | null = null
+    try { identity = this._sessionIdentity(value) } catch { identity = null }
+    if (identity?.session === "__clawdline_machine__" && identity.machine &&
+      (extra?.machine_id === undefined || extra.machine_id === identity.machine) &&
+      this._botDirectReadEnabled(identity.machine, type, extra)) {
+      const machine = identity.machine
       const directExtra = extra?.machine_id === machine ? extra : { ...extra, machine_id: machine }
       return this._readPinned(
-        value as { machine: string; session: string },
+        identity,
         type,
         directExtra,
         answer,
@@ -640,9 +635,9 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
         return super._read(value, type, extra, answer, timeoutMs, readOptions)
       })
     }
-    if (!pinnedRead(type, extra)) return super._read(value, type, extra, answer, timeoutMs, readOptions)
+    if (!pinnedRead(type, extra) || !identity) return super._read(value, type, extra, answer, timeoutMs, readOptions)
     return this._readPinned(
-      value as { machine: string; session: string },
+      identity,
       type,
       extra!,
       answer,
@@ -784,14 +779,18 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
     const reason = this.continuityUnproven
       ? "carrier_page_resumed"
       : this.carrierCredentialRenewed ? "carrier_credentials_renewed" : "carrier_client_retired"
+    this.cancelStatusRecoveries()
+    this.disableClassicSessionView()
+    super.retire()
     this._closeCarriers(reason)
-    return super.retire()
   }
 
   /** The cloud connection was stopped on purpose: no read is waiting for the short path. */
   override stop(): void {
+    this.cancelStatusRecoveries()
+    this.disableClassicSessionView()
+    super.stop()
     this._closeCarriers("carrier_client_stopped")
-    return super.stop()
   }
 
   _closeCarriers(code: string): void {
@@ -855,9 +854,9 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
     return super._emit(event)
   }
 
-  override async _receiveEnvelope(envelope: CloudEnvelope, realign: boolean): Promise<unknown> {
+  override async _receiveEnvelope(envelope: CloudEnvelope, realign: boolean, receivedAt?: number): Promise<unknown> {
     if (typeof envelope?.ch !== "string" || !envelope.ch.startsWith("ss/")) {
-      return super._receiveEnvelope(envelope, realign)
+      return super._receiveEnvelope(envelope, realign, receivedAt)
     }
     return receiveStatusEnvelope(this, envelope, realign)
   }
@@ -884,14 +883,16 @@ export class StatusCloudClient extends CatalogCloudClient implements CloudClient
     return recoverStatusMarker(this, machineID)
   }
 
-  override _subscriptionRefused(code: string): unknown {
-    const channels = this.subscriptionFrames[0]?.channels ?? []
-    const result = super._subscriptionRefused(code)
-    for (const channel of channels) this.statusRecoveries?.get(channel)?.finish(false)
-    return result
+  override _subscriptionRefused(code: string): string[] {
+    const retracted = super._subscriptionRefused(code)
+    if (Array.isArray(retracted)) {
+      for (const channel of retracted) this.statusRecoveries?.get(channel)?.finish(false)
+    }
+    return retracted
   }
 
   cancelStatusRecoveries(): void {
+    if (!this.statusRecoveries) return
     for (const recovery of [...this.statusRecoveries.values()]) recovery.finish(false)
   }
 

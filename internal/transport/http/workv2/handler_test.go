@@ -80,7 +80,7 @@ func TestHandlerRoutesDispatchAndMethodRefusals(t *testing.T) {
 		{http.MethodGet, "/v1/work/v2/proposals", http.StatusOK, "proposals"},
 		{http.MethodPost, "/v1/work/v2/proposals/p1/accept", http.StatusOK, "resolve:p1:accept"},
 		{http.MethodPost, "/v1/work/v2/reset", http.StatusOK, "reset"},
-		{http.MethodGet, "/v1/work/v2/items/not-a-uuid", http.StatusNotFound, ""},
+		{http.MethodGet, "/v1/work/v2/items/not-a-uuid", http.StatusNotImplemented, ""},
 	}
 	for _, tc := range cases {
 		called = ""
@@ -93,6 +93,14 @@ func TestHandlerRoutesDispatchAndMethodRefusals(t *testing.T) {
 		if called != tc.wantCalled {
 			t.Fatalf("%s %s: called=%q want %q", tc.method, tc.path, called, tc.wantCalled)
 		}
+	}
+
+	// Nil route handlers must answer 501 not_implemented instead of panicking.
+	empty := New(Routes{})
+	rec := httptest.NewRecorder()
+	empty.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/work/v2/items", nil))
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("nil List handler: status=%d want 501", rec.Code)
 	}
 }
 

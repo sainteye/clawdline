@@ -245,7 +245,7 @@ export function useChatRead(c:ChatReadInputs) {
     if(timer.current){clearTimeout(timer.current);timer.current=null}
   },[view,draftKey,collections.clear])
   const lock=useCallback(()=>{
-    lockSideEffects();session.lockForRecovery()
+    session.lockForRecovery();lockSideEffects()
   },[lockSideEffects,session])
   const scheduleRead=useCallback((delay:number,full=false)=>{
     if(timer.current!==null||!valid()||document.visibilityState==="hidden"&&!observation.active)return
@@ -254,9 +254,9 @@ export function useChatRead(c:ChatReadInputs) {
   const readFailed=useCallback((error:unknown)=>{
     if(!valid())return
     const next=chatReadFailureState(error)
-    if(next.lock)lockSideEffects()
     const field=(error as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field
     const delay=session.applyReadFailure(next,next.surfaceError?errorCode(error):undefined,next.surfaceError?field:undefined)
+    if(next.lock)lockSideEffects()
     if(delay!==null)scheduleRead(delay,true)
   },[valid,lockSideEffects,session,scheduleRead])
   const request=useCallback((mode:W.ProjectAssistantReadViewMode,cursor="",page_size=100):W.ProjectAssistantReadViewRequest=>({

@@ -78,6 +78,10 @@ func (o *actorOwnership) retain(err error, allowRetry bool) (startGen uint64) {
 		o.phase = cleanupRetained
 	}
 	if !allowRetry {
+		o.retryPending = false
+		if o.retryLoopGen != o.retryGen {
+			o.phase = cleanupRetained
+		}
 		return 0
 	}
 	o.phase = cleanupRetrying
@@ -164,7 +168,7 @@ func (s *actorSessionState) handle() ProviderSession {
 // overwrite an unclosed session handle and preserves an active closing guard
 // across turn-2+ and fallback/handoff reopens until finishOpening(entered=true).
 func (s *actorSessionState) beginOpening() bool {
-	if s.session != nil {
+	if s.session != nil || s.isOpening() {
 		return false
 	}
 	if s.phase == sessionClosing || s.phase == sessionClosingReopen {
@@ -202,6 +206,10 @@ func (s *actorSessionState) finishOpening(session ProviderSession, entered bool)
 }
 
 func (s *actorSessionState) beginClosing() {
+	if s.isOpening() {
+		s.phase = sessionClosingReopen
+		return
+	}
 	s.phase = sessionClosing
 }
 

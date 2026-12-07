@@ -569,9 +569,19 @@ test("a stalled authentication queue is bounded and drains without leaking held 
   const { client, carrier, envelope } = await sealedClient()
   let release
   const held = new Promise((resolve) => { release = resolve })
-  client._receiveCarrierEnvelope = () => held
-  const raw = await envelope(1, "transcript")
-  const reads = Array.from({ length: 33 }, () => client.receiveCarrierEnvelope("m", raw, 1))
+  const origPairing = client._machinePairing.bind(client)
+  const failedCodes = []
+  const origFailed = carrier.failed.bind(carrier)
+  carrier.failed = (generation, code) => {
+    failedCodes.push(code)
+    return origFailed(generation, code)
+  }
+  client._machinePairing = async (...args) => {
+    await held
+    return origPairing(...args)
+  }
+  const raws = await Promise.all(Array.from({ length: 33 }, (_, i) => envelope(i + 1, "transcript")))
+  const reads = raws.map((raw) => client.receiveCarrierEnvelope("m", raw, 1))
   assert.equal(client.carrierReceiveRows, 32)
   assert.equal(carrier.closed, "carrier_receive_full")
   release()
@@ -579,4 +589,27 @@ test("a stalled authentication queue is bounded and drains without leaking held 
   assert.equal(client.carrierReceiveRows, 0)
   assert.equal(client.carrierReceiveBytes, 0)
   assert.equal(client.carrierReceiveQueues.size, 0)
+  assert.deepEqual(failedCodes, ["carrier_receive_full"])
+})
+
+test("stop and retire cancel status recoveries and close carriers without triggering relay fallback", async () => {
+  const { client, carrier } = await sealedClient()
+  Object.assign(client, {
+    handlers: null, readyWaiters: [],
+    _forgetSocketSubscriptions() { }, _disarmViewerEvents() { }, _closeTabChannel() { },
+    _settleReady() { }, _endSessionRecovery() { }, _failAllReads() { },
+  })
+  let relayFallbackCalls = 0
+  client._carrierFor("m")
+  client._relayAfterCarrier = () => { relayFallbackCalls++ }
+  let recoveryFinished = false
+  client.statusRecoveries ??= new Map()
+  client.statusRecoveries.set("ss/m/s1", { finish: () => { recoveryFinished = true; client.statusRecoveries.delete("ss/m/s1") } })
+  client.carrierReads.set("read:1", { identity: { machine: "m", session: "s1" } })
+
+  client.stop()
+  assert.equal(recoveryFinished, true)
+  assert.equal(client.statusRecoveries.size, 0)
+  assert.equal(carrier.closed, "carrier_client_stopped")
+  assert.equal(relayFallbackCalls, 0)
 })

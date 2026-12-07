@@ -10,7 +10,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
 // Routes binds the /v1/work/v2/ HTTP surface to host-supplied endpoint handlers
@@ -106,7 +105,15 @@ func (h *Handler) writeNoSuchRoute(w http.ResponseWriter, r *http.Request) {
 		h.routes.WriteNoSuchRoute(w, r)
 		return
 	}
-	writeFallbackRefusal(w, http.StatusNotFound, "not_found", "No such route.")
+	writeFallbackRefusal(w, http.StatusNotImplemented, "not_implemented", "No such route.")
+}
+
+func (h *Handler) invokeOrNotImplemented(w http.ResponseWriter, r *http.Request, fn func(http.ResponseWriter, *http.Request)) {
+	if fn == nil {
+		h.writeNoSuchRoute(w, r)
+		return
+	}
+	fn(w, r)
 }
 
 func writeFallbackRefusal(w http.ResponseWriter, status int, code, detail string) {
@@ -122,53 +129,113 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case rest == "items":
 		if r.Method == http.MethodGet {
-			h.routes.List(w, r)
+			h.invokeOrNotImplemented(w, r, h.routes.List)
 		} else if r.Method == http.MethodPost {
-			h.routes.Create(w, r)
+			h.invokeOrNotImplemented(w, r, h.routes.Create)
 		} else {
 			h.writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Items are read with GET and created with POST.")
 		}
 	case len(parts) == 2 && parts[0] == "images" && IsWorkID(parts[1]):
-		h.routes.ReferenceImage(w, r, parts[1])
+		if h.routes.ReferenceImage == nil {
+			h.writeNoSuchRoute(w, r)
+		} else {
+			h.routes.ReferenceImage(w, r, parts[1])
+		}
 	case len(parts) == 2 && parts[0] == "items" && IsWorkID(parts[1]):
 		if r.Method == http.MethodGet {
-			h.routes.Item(w, r, parts[1])
+			if h.routes.Item == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.Item(w, r, parts[1])
+			}
 		} else if r.Method == http.MethodPatch {
-			h.routes.Edit(w, r, parts[1], true)
+			if h.routes.Edit == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.Edit(w, r, parts[1], true)
+			}
 		} else {
 			h.writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "An item is read with GET and edited with PATCH.")
 		}
 	case len(parts) == 3 && parts[0] == "items" && IsWorkID(parts[1]):
 		switch parts[2] {
 		case "gate-export":
-			h.routes.GateExport(w, r, parts[1])
+			if h.routes.GateExport == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.GateExport(w, r, parts[1])
+			}
 		case "gate-purge":
-			h.routes.GatePurge(w, r, parts[1])
+			if h.routes.GatePurge == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.GatePurge(w, r, parts[1])
+			}
 		case "gate-decision":
-			h.routes.GateDecision(w, r, parts[1], true)
+			if h.routes.GateDecision == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.GateDecision(w, r, parts[1], true)
+			}
 		case "images":
-			h.routes.AddImage(w, r, parts[1])
+			if h.routes.AddImage == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.AddImage(w, r, parts[1])
+			}
 		case "seen":
-			h.routes.Seen(w, r, parts[1])
+			if h.routes.Seen == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.Seen(w, r, parts[1])
+			}
 		case "persona-suggestion":
-			h.routes.PersonaSuggestion(w, r, parts[1])
+			if h.routes.PersonaSuggestion == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.PersonaSuggestion(w, r, parts[1])
+			}
 		default:
-			h.routes.PersonAction(w, r, parts[1], parts[2])
+			if h.routes.PersonAction == nil {
+				h.writeNoSuchRoute(w, r)
+			} else {
+				h.routes.PersonAction(w, r, parts[1], parts[2])
+			}
 		}
 	case len(parts) == 4 && parts[0] == "items" && IsWorkID(parts[1]) && parts[2] == "images" && IsWorkID(parts[3]):
-		h.routes.DeleteImage(w, r, parts[1], parts[3])
+		if h.routes.DeleteImage == nil {
+			h.writeNoSuchRoute(w, r)
+		} else {
+			h.routes.DeleteImage(w, r, parts[1], parts[3])
+		}
 	case len(parts) >= 2 && parts[0] == "session-todos":
-		h.routes.SessionTodos(w, r, parts[1:])
+		if h.routes.SessionTodos == nil {
+			h.writeNoSuchRoute(w, r)
+		} else {
+			h.routes.SessionTodos(w, r, parts[1:])
+		}
 	case len(parts) >= 2 && parts[0] == "human-interventions":
-		h.routes.HumanInterventions(w, r, parts[1:])
+		if h.routes.HumanInterventions == nil {
+			h.writeNoSuchRoute(w, r)
+		} else {
+			h.routes.HumanInterventions(w, r, parts[1:])
+		}
 	case len(parts) >= 2 && parts[0] == "agent":
-		h.routes.Agent(w, r, parts[1:])
+		if h.routes.Agent == nil {
+			h.writeNoSuchRoute(w, r)
+		} else {
+			h.routes.Agent(w, r, parts[1:])
+		}
 	case rest == "proposals":
-		h.routes.Proposals(w, r)
+		h.invokeOrNotImplemented(w, r, h.routes.Proposals)
 	case len(parts) == 3 && parts[0] == "proposals":
-		h.routes.ResolveProposal(w, r, parts[1], parts[2])
+		if h.routes.ResolveProposal == nil {
+			h.writeNoSuchRoute(w, r)
+		} else {
+			h.routes.ResolveProposal(w, r, parts[1], parts[2])
+		}
 	case rest == "reset":
-		h.routes.Reset(w, r)
+		h.invokeOrNotImplemented(w, r, h.routes.Reset)
 	default:
 		h.writeNoSuchRoute(w, r)
 	}
@@ -216,11 +283,6 @@ func (h *Handler) AssignmentErrorWire(err error) map[string]string {
 		result["detail_key"] = key
 	}
 	return result
-}
-
-// ReadBody decodes a standard bounded Work v2 JSON request body.
-func (h *Handler) ReadBody(w http.ResponseWriter, r *http.Request, into any) ([]byte, bool) {
-	return h.ReadBodyAtMost(w, r, into, capacity.WorkV2BodyBytes, "A work-system request is at most 96 KiB.")
 }
 
 // ReadBodyAtMost enforces the body size limit, rejects unknown fields, and

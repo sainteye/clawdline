@@ -222,6 +222,10 @@ func (d *directCarrier) retireAll() []*directPeer {
 			peer.mu.Lock()
 			peer.closed = true
 			peer.open = false
+			if peer.partTimer != nil {
+				peer.partTimer.Stop()
+				peer.partTimer = nil
+			}
 			peer.mu.Unlock()
 			peers = append(peers, peer)
 		}
