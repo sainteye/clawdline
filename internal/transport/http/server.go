@@ -28,7 +28,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/process"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -52,7 +51,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -255,12 +253,6 @@ type Server struct {
 	// pairAgentTask is the record-reading seam behind
 	// /v1/cloud/pairing/agent/<task_id>: nil reads the broker's own record.
 	pairAgentTask func(context.Context, string) (orchestrator.Record, error)
-	// squadPlace is the known-place lookup seam. A real request resolves only
-	// places the machine knows; tests substitute a bounded catalog.
-	squadPlace  func(context.Context, string) (projects.Scope, bool)
-	squadPlaces func(context.Context) []projects.Place
-	// Root wires a per-Session capability verifier here. Nil fails closed.
-	squadActor func(*http.Request) (squad.Actor, error)
 	// term is the terminal routes' service and its seams (terminals.go).
 	term terminalState
 }
@@ -392,16 +384,7 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 			log.Printf("squad launch reconciliation: %v", err)
 		}
 	})
-	srv.squadActor = func(r *http.Request) (squad.Actor, error) {
-		bound, ok, err := srv.store.AuthenticateSquadActor(r.Context(), r.Header.Get(squadSessionCapabilityHeader))
-		if err != nil {
-			return squad.Actor{}, err
-		}
-		if !ok {
-			return squad.Actor{}, squad.ErrActorUnverified
-		}
-		return squad.Actor{Verified: true, DefinitionID: bound.DefinitionID, ScopeID: bound.ScopeID}, nil
-	}
+	srv.SquadCore()
 	srv.inventory.Held.SetLimits(CapacityLimit(capacity.ScreensCaptureSlots),
 		CapacityLimit(capacity.CacheTerminalScreens))
 	// The transcript caches and the skills cache hold their register rows' limits.

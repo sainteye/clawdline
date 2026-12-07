@@ -147,3 +147,21 @@ func (s *Server) leaveIntent() {
 	s.intentQueued--
 	s.intentMu.Unlock()
 }
+
+// RunIntent runs fn in this machine's small-turn slot, serialized with the
+// other intent turns. It answers false, without running fn, when the queue is full.
+func (s *Server) RunIntent(fn func()) bool {
+	if !s.enterIntent() {
+		return false
+	}
+	defer s.leaveIntent()
+	s.intentRun.Lock()
+	defer s.intentRun.Unlock()
+	fn()
+	return true
+}
+
+// RoleDrafter is the configured role drafter; nil means a default planner.
+func (s *Server) RoleDrafter() func(context.Context, string, string) (planner.RoleDraft, error) {
+	return s.draftRole
+}

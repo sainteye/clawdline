@@ -1,4 +1,4 @@
-package http
+package squadhttp
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 
 func TestSquadAgentCreatesBindsUpdatesAndLaunchesWithoutPersonCredential(t *testing.T) {
 	f := newSquadFixture(t)
-	token, err := f.s.gate().files.MachineToken()
+	token, err := f.gate.MachineToken()
 	if err != nil {
 		t.Fatal(err)
 	}

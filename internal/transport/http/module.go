@@ -87,6 +87,7 @@ type serverExtensions struct {
 	closeHooks       []func() error
 	computer         ComputerService
 	schedules        ScheduleService
+	squad            *SquadCore
 }
 
 func (s *Server) ensureExt() *serverExtensions {

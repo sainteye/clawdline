@@ -1,8 +1,10 @@
-package http
+package squadhttp
 
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -10,7 +12,12 @@ import (
 )
 
 func TestWorkflowCapacityMeasuresStoredUsageAndReadFailures(t *testing.T) {
-	s := capacityServer(t)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := &httptransport.SquadCore{Store: st}
+	s := New(Options{Core: core})
 	for _, name := range []string{capacity.WorkflowSnapshotBytes} {
 		if r := s.squadCapacityMeasures()[name](); !r.Known || r.Used != 0 {
 			t.Fatalf("fresh %s: %+v", name, r)
@@ -20,7 +27,7 @@ func TestWorkflowCapacityMeasuresStoredUsageAndReadFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.store.PrepareWorkflowLaunch(context.Background(), snapshot); err != nil {
+	if _, err := st.PrepareWorkflowLaunch(context.Background(), snapshot); err != nil {
 		t.Fatal(err)
 	}
 	document, err := json.Marshal(snapshot)
@@ -32,7 +39,7 @@ func TestWorkflowCapacityMeasuresStoredUsageAndReadFailures(t *testing.T) {
 			t.Fatalf("stored %s: %+v want %d", name, r, want)
 		}
 	}
-	if err := s.store.Close(); err != nil {
+	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{capacity.WorkflowSnapshotBytes} {
@@ -40,7 +47,7 @@ func TestWorkflowCapacityMeasuresStoredUsageAndReadFailures(t *testing.T) {
 			t.Fatalf("closed %s reported zero: %+v", name, r)
 		}
 	}
-	s.store = nil
+	core.Store = nil
 	for _, name := range []string{capacity.WorkflowSnapshotBytes} {
 		if r := s.squadCapacityMeasures()[name](); !r.Known || r.Used != 0 || r.Note != "no store attached" {
 			t.Fatalf("detached %s: %+v", name, r)

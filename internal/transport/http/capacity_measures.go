@@ -35,8 +35,6 @@ var capacityMeasureAreas = []struct {
 	{"resources", (*Server).resourcesCapacityMeasures},
 	{"session", (*Server).sessionCapacityMeasures},
 	{"sessions", (*Server).sessionsCapacityMeasures},
-	{"squad", (*Server).squadCapacityMeasures},
-	{"squadpackage", (*Server).squadPackageCapacityMeasures},
 	{"store", (*Server).storeCapacityMeasures},
 	{"toollibrary", (*Server).toolLibraryCapacityMeasures},
 	{"terminal", (*Server).terminalCapacityMeasures},

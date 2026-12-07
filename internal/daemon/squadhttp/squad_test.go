@@ -1,4 +1,4 @@
-package http
+package squadhttp
 
 import (
 	"context"
@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +27,9 @@ import (
 
 type squadFixture struct {
 	h                     http.Handler
-	s                     *Server
+	s                     *Service
+	st                    *store.Store
+	gate                  *httptransport.GateHandle
 	local, reader, sender string
 	paths                 map[string]string
 }
@@ -47,38 +51,71 @@ func newSquadFixture(t *testing.T) *squadFixture {
 		}
 		paths[name] = path
 	}
-	s := &Server{cfg: config.Config{Dir: dir, Port: 7757}, store: st}
-	s.squadPlace = func(_ context.Context, id string) (projects.Scope, bool) {
+	core := &httptransport.SquadCore{Store: st}
+	core.PlaceLookup = func(_ context.Context, id string) (projects.Scope, bool) {
 		path, ok := paths[id]
 		if !ok {
 			return projects.Scope{}, false
 		}
 		return projects.ResolveScope(path)
 	}
-	s.squadPlaces = func(context.Context) []projects.Place {
+	core.PlaceList = func(context.Context) []projects.Place {
 		return []projects.Place{
 			{ID: "a", Path: paths["a"], Label: "Project A"},
 			{ID: "b", Path: paths["b"], Label: "Project B"},
 		}
 	}
-	g := s.gate()
-	if g.err != nil {
-		t.Fatal(g.err)
-	}
-	local, err := g.auth.LocalToken()
+	s := New(Options{Core: core, Receipted: httptransport.ReceiptedOver(st)})
+	h, g := newRouter(t, dir, s)
+	local, err := g.LocalToken()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, reader, err := g.auth.AddDevice("reader", auth.NewCaps(auth.Read), false)
+	_, reader, err := g.Authority().AddDevice("reader", auth.NewCaps(auth.Read), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, sender, err := g.auth.AddDevice("sender", auth.NewCaps(auth.Read, auth.Send), false)
+	_, sender, err := g.Authority().AddDevice("sender", auth.NewCaps(auth.Read, auth.Send), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &squadFixture{h: s.Handler(), s: s, local: local, reader: reader,
+	return &squadFixture{h: h, s: s, st: st, gate: g, local: local, reader: reader,
 		sender: sender, paths: paths}
+}
+
+// newRouter serves s through the real gate and route policies, without a Server.
+func newRouter(t *testing.T, dir string, s *Service) (http.Handler, *httptransport.GateHandle) {
+	t.Helper()
+	h, g, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.Close)
+	return h, g
+}
+
+type call struct {
+	method, path, body string
+	headers            map[string]string
+}
+
+func (c call) do(h http.Handler) *httptest.ResponseRecorder {
+	method := c.method
+	if method == "" {
+		method = http.MethodPost
+	}
+	req := httptest.NewRequest(method, "http://127.0.0.1:7757"+c.path, strings.NewReader(c.body))
+	if c.body == "" {
+		req.Body = http.NoBody
+		req.ContentLength = 0
+	}
+	req.Host = "127.0.0.1:7757"
+	for k, v := range c.headers {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
 }
 
 func (f *squadFixture) ask(method, path, token, body, key string) (int, string) {
@@ -127,9 +164,6 @@ func TestSquadPrivateCatalogAndAuthorization(t *testing.T) {
 	}
 	if status, raw := f.ask("GET", "/v1/squad/definitions/backend?version="+previous.Version, f.reader, "", ""); status != 200 || !strings.Contains(raw, `"skills":[]`) {
 		t.Fatalf("prior built-in definition = %d, %s", status, raw)
-	}
-	if status, raw := f.ask("GET", "/v1/personas", f.reader, "", ""); status != 200 || strings.Contains(raw, "Clawdline persona") {
-		t.Fatalf("summary leaked full content: %d, %s", status, raw)
 	}
 	write := `{"definition_id":"backend","expected_version":0,"overrides":{"handbook":{"present":true,"value":"secret"}}}`
 	if status, _ := f.ask("PUT", "/v1/squad/settings", f.reader, `{}`, "reader-1"); status != 400 {
@@ -425,7 +459,7 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 		rows = append(rows, store.SquadEntityRow{Kind: "skill", ID: skill.SkillID,
 			Version: skill.Version, Digest: skill.Digest, Payload: payload})
 	}
-	if v, err := f.s.store.SaveSquadEntities(context.Background(), rows, 0, "skills", store.DefaultSquadLimits()); err != nil || v != 1 {
+	if v, err := f.st.SaveSquadEntities(context.Background(), rows, 0, "skills", store.DefaultSquadLimits()); err != nil || v != 1 {
 		t.Fatalf("skills = %d, %v", v, err)
 	}
 	write := `{"place_id":"a","definition_id":"backend","expected_version":0,"overrides":{"handbook":{"present":true,"value":"team rules"},"skills":{"present":true,"value":[{"id":"example.skill.two","version":"1","enabled":false},{"id":"example.skill.one","version":"1","enabled":true}]}}}`
@@ -472,7 +506,7 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 	updated.Version, updated.Content, updated.Digest = "2", "new body", ""
 	updated.Digest = squad.Digest(updated)
 	updatedPayload, _ := json.Marshal(updated)
-	if _, err := f.s.store.SaveSquadEntity(context.Background(), store.SquadEntityRow{
+	if _, err := f.st.SaveSquadEntity(context.Background(), store.SquadEntityRow{
 		Kind: "skill", ID: updated.SkillID, Version: updated.Version,
 		Digest: updated.Digest, Payload: updatedPayload}, 1, "skill-update", store.DefaultSquadLimits()); err != nil {
 		t.Fatal(err)
@@ -493,10 +527,10 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 	if err != nil || snapshot.AutoAssignEnabled {
 		t.Fatalf("disabled snapshot = %+v, %v", snapshot, err)
 	}
-	if _, err := f.s.ResolveSquadLaunch(context.Background(), "unknown", f.paths["a"]); !errors.Is(err, ErrSquadLaunchDefinition) {
+	if _, err := f.s.ResolveSquadLaunch(context.Background(), "unknown", f.paths["a"]); !errors.Is(err, httptransport.ErrSquadLaunchDefinition) {
 		t.Fatalf("unknown definition = %v", err)
 	}
-	if _, err := f.s.ResolveSquadLaunch(context.Background(), "backend", "relative"); !errors.Is(err, ErrSquadLaunchProject) {
+	if _, err := f.s.ResolveSquadLaunch(context.Background(), "backend", "relative"); !errors.Is(err, httptransport.ErrSquadLaunchProject) {
 		t.Fatalf("unknown project = %v", err)
 	}
 }

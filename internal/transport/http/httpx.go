@@ -119,6 +119,15 @@ func DecodeSegment(segment string) string { return decodeSegment(segment) }
 // ExtractRefusalCode returns the error code in a refusal response body.
 func ExtractRefusalCode(body []byte) string { return extractRefusalCode(body) }
 
+// PersonPrincipal names the credential-derived principal of r.
+func PersonPrincipal(r *http.Request) string { return personPrincipal(r) }
+
+// JudgedAsDevice reports whether the gate judged r as a paired device.
+func JudgedAsDevice(r *http.Request) bool { return judgedAsDevice(r) }
+
+// NarrativeProvider is the AI provider r's viewer chose for narrative turns.
+func NarrativeProvider(r *http.Request) string { return boardViewer(r).NarrativeProvider }
+
 // ActorOf names the caller a receipt is filed under.
 func ActorOf(r *http.Request) string { return actorOf(r) }
 
@@ -130,6 +139,19 @@ func RequestDigest(parts ...[]byte) string { return requestDigest(parts...) }
 func Receipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
 	receiptedOn(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
+}
+
+// Receipted answers one request under its durable receipt (see receipted).
+func (s *Server) Receipted(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(status int) bool, body func(http.ResponseWriter)) {
+	s.receipted(w, r, k, digest, file, body)
+}
+
+// ReceiptedOver answers requests under durable receipts kept in st, for a
+// feature module served without a Server (its tests).
+func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(status int) bool, body func(http.ResponseWriter)) {
+	return (&Server{store: st}).receipted
 }
 
 // SchedulerTick is the daemon clock's period: a minute, or CLAWDLINE_NEXT_TICK.

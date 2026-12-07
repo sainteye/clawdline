@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
 // Opt-in private replay input stays outside this public repository. Only
@@ -275,5 +276,46 @@ func TestAStartPathAdmitsTheCatalogsModelNames(t *testing.T) {
 		if status := post(path); status != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", path, status)
 		}
+	}
+}
+
+// The squad catalog write is served by internal/daemon/squadhttp; this
+// Server writes the definition straight to its store, as that module would.
+func TestCreatedRoleAppearsInCustomPicker(t *testing.T) {
+	f := newSquadFixture(t)
+	if status, raw := f.ask(http.MethodGet, "/v1/personas", f.reader, "", ""); status != http.StatusOK || strings.Contains(raw, "personal.persona.release-editor") {
+		t.Fatalf("before=%d %s", status, raw)
+	}
+	icon := squad.Builtins().Definitions[0].Icon
+	definition := squad.Definition{
+		DefinitionID: "personal.persona.release-editor", Version: "1.0.0", Source: "person", License: "UNLICENSED",
+		Name:    squad.Names{En: "Release editor", ZhHant: "版本主編"},
+		Summary: squad.Names{En: "Reviews release notes", ZhHant: "檢查版本說明"},
+		Body:    "Check claims against the source.", Icon: icon,
+		Teams: []squad.Reference{{ID: "clawdline.team.custom", Version: "1"}}, Skills: []squad.SkillReference{},
+	}
+	definition.Digest = squad.Digest(definition)
+	payload, _ := json.Marshal(definition)
+	if _, err := f.s.store.SaveSquadEntity(context.Background(), store.SquadEntityRow{
+		Kind: "definition", ID: definition.DefinitionID, Version: definition.Version,
+		Digest: definition.Digest, Payload: payload}, 0, "create-release-editor", store.DefaultSquadLimits()); err != nil {
+		t.Fatal(err)
+	}
+	if status, raw := f.ask("GET", "/v1/personas", f.reader, "", ""); status != 200 || strings.Contains(raw, "Clawdline persona") {
+		t.Fatalf("summary leaked full content: %d, %s", status, raw)
+	}
+	status, raw := f.ask(http.MethodGet, "/v1/personas", f.reader, "", "")
+	var listed contract.PersonaCatalog
+	if status != http.StatusOK || json.Unmarshal([]byte(raw), &listed) != nil {
+		t.Fatalf("list=%d %s", status, raw)
+	}
+	found := false
+	for _, p := range listed.Personas {
+		if p.ID == definition.DefinitionID {
+			found = len(p.Teams) == 1 && p.Teams[0] == "custom" && p.Name.ZhHant == "版本主編"
+		}
+	}
+	if !found {
+		t.Fatalf("custom role missing from picker: %s", raw)
 	}
 }

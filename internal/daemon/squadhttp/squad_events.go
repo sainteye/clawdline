@@ -1,8 +1,9 @@
-package http
+package squadhttp
 
 import (
 	"encoding/json"
 	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"net/http"
 	"strconv"
@@ -14,8 +15,6 @@ import (
 )
 
 const maxSquadEventBodyBytes = 4 << 10
-
-const squadSessionCapabilityHeader = "X-Clawdline-Session-Capability"
 
 type squadSessionBindingWire struct {
 	SessionID      string `json:"session_id"`
@@ -29,9 +28,9 @@ type squadSessionBindingWire struct {
 // squadSessionBindings joins current terminal and provider identities with
 // the persisted launch binding. An unsnapshotted legacy session is explicit;
 // the caller never has to guess a Project from cwd or a persona from argv.
-func (s *Server) squadSessionBindings(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadSessionBindings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Session bindings are read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Session bindings are read with GET.")
 		return
 	}
 	reading := s.reading(r.Context())
@@ -44,9 +43,9 @@ func (s *Server) squadSessionBindings(w http.ResponseWriter, r *http.Request) {
 		if item.ConversationID == "" {
 			row.State = "identity_unavailable"
 		} else {
-			binding, found, err := s.store.SquadBindingForSession(r.Context(), item.ID, item.ConversationID)
+			binding, found, err := s.core().Store.SquadBindingForSession(r.Context(), item.ID, item.ConversationID)
 			if err != nil {
-				writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "Session bindings could not be read.")
+				httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "Session bindings could not be read.")
 				return
 			}
 			if !found {
@@ -58,34 +57,34 @@ func (s *Server) squadSessionBindings(w http.ResponseWriter, r *http.Request) {
 		}
 		bindings = append(bindings, row)
 	}
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
 		Bindings []squadSessionBindingWire `json:"bindings"`
 	}{Bindings: bindings})
 }
 
-func (s *Server) squadEventHead(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadEventHead(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The event head is read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The event head is read with GET.")
 		return
 	}
-	head, err := s.store.SquadEventHead(r.Context())
+	head, err := s.core().Store.SquadEventHead(r.Context())
 	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The event head could not be read.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The event head could not be read.")
 		return
 	}
-	writeJSON(w, map[string]int64{"seq": head})
+	httptransport.WriteJSON(w, map[string]int64{"seq": head})
 }
 
-func (s *Server) squadEvents(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Skill events are read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Skill events are read with GET.")
 		return
 	}
 	after := int64(0)
 	if raw := r.URL.Query().Get("after"); raw != "" {
 		parsed, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || parsed < 0 {
-			writeRefusal(w, http.StatusBadRequest, "invalid_cursor", "The event cursor must be a nonnegative sequence.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_cursor", "The event cursor must be a nonnegative sequence.")
 			return
 		}
 		after = parsed
@@ -94,19 +93,19 @@ func (s *Server) squadEvents(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 || parsed > store.MaxSquadEventPageRows {
-			writeRefusal(w, http.StatusBadRequest, "invalid_page_size", "The event page size is outside the supported range.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_page_size", "The event page size is outside the supported range.")
 			return
 		}
 		pageRows = parsed
 	}
 	conversations, ok := squadEventConversations(r.URL.Query()["conversation"])
 	if !ok {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "Name at most "+strconv.Itoa(store.MaxSquadEventConversations)+" conversations, each non-empty and printable.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Name at most "+strconv.Itoa(store.MaxSquadEventConversations)+" conversations, each non-empty and printable.")
 		return
 	}
-	events, more, err := s.store.SquadEventsAfterFor(r.Context(), conversations, after, pageRows)
+	events, more, err := s.core().Store.SquadEventsAfterFor(r.Context(), conversations, after, pageRows)
 	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "Skill events could not be read.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "Skill events could not be read.")
 		return
 	}
 	if events == nil {
@@ -116,7 +115,7 @@ func (s *Server) squadEvents(w http.ResponseWriter, r *http.Request) {
 	if len(events) > 0 {
 		next = events[len(events)-1].Seq
 	}
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
 		Events    []store.SquadSkillReceipt `json:"events"`
 		NextAfter int64                     `json:"next_after"`
 		HasMore   bool                      `json:"has_more"`
@@ -166,42 +165,42 @@ func printableID(id string) bool {
 	return true
 }
 
-func (s *Server) squadSessionEvents(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadSessionEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A session reports skill use with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A session reports skill use with POST.")
 		return
 	}
 	// A paired Cloud device has a machine-wide read scope, but it is never an
 	// agent process. The local token alone also cannot select a session: the
 	// bound capability is required and verified by the store below.
-	if !accessOf(r).verdict.Local || judgedAsDevice(r) {
-		writeRefusal(w, http.StatusForbidden, "session_actor_required", "A local bound session must report this event.")
+	if !httptransport.AccessOf(r).Verdict().Local || httptransport.JudgedAsDevice(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "session_actor_required", "A local bound session must report this event.")
 		return
 	}
-	capability := r.Header.Get(squadSessionCapabilityHeader)
+	capability := r.Header.Get(httptransport.SquadSessionCapabilityHeader)
 	var event store.SquadSkillEvent
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSquadEventBodyBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&event); err != nil {
-		writeRefusal(w, http.StatusBadRequest, "invalid_event", "The skill event body is invalid.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_event", "The skill event body is invalid.")
 		return
 	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		writeRefusal(w, http.StatusBadRequest, "invalid_event", "The skill event body has trailing content.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_event", "The skill event body has trailing content.")
 		return
 	}
-	receipt, err := s.store.RecordSquadSkillEvent(r.Context(), capability, event)
+	receipt, err := s.core().Store.RecordSquadSkillEvent(r.Context(), capability, event)
 	switch {
 	case errors.Is(err, store.ErrSquadActorUnauthorized):
-		writeRefusal(w, http.StatusForbidden, "session_actor_required", "The session capability is missing or not bound.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "session_actor_required", "The session capability is missing or not bound.")
 	case errors.Is(err, store.ErrSquadEventInvalid):
-		writeRefusal(w, http.StatusBadRequest, "invalid_event", "The event does not match an enabled skill in this session's snapshot.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_event", "The event does not match an enabled skill in this session's snapshot.")
 	case errors.Is(err, store.ErrSquadEventConflict):
-		writeRefusal(w, http.StatusConflict, "event_conflict", "This event ID was already used with different content.")
+		httptransport.WriteRefusal(w, http.StatusConflict, "event_conflict", "This event ID was already used with different content.")
 	case err != nil:
-		writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The skill event could not be recorded.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The skill event could not be recorded.")
 	default:
-		writeJSON(w, receipt)
+		httptransport.WriteJSON(w, receipt)
 	}
 }
