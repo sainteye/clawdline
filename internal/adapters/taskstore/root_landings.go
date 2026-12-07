@@ -1,4 +1,4 @@
-package store
+package taskstore
 
 import (
 	"context"
@@ -28,7 +28,7 @@ import (
 // same row, and the first proof stands.
 //
 // The events an older daemon wrote keep their `landing` copy, and
-// migrateLegacyLandings gives each copy its row. An older binary opening the
+// MigrateLegacyLandings gives each copy its row. An older binary opening the
 // same file reads both, so after a rollback a legacy landing is listed twice;
 // only the listing is affected.
 const rootLandingSchema = `
@@ -48,13 +48,7 @@ CREATE TABLE IF NOT EXISTS broker_root_landings (
 CREATE INDEX IF NOT EXISTS broker_root_landings_work ON broker_root_landings(work_id, recorded_at, id);
 `
 
-// WorkV2RootLandingLimit is how many root landings one item keeps. An item re-enters deploying
-// once a cycle, so this is many reopenings; at the limit a new landing is
-// refused and nothing is evicted.
-const WorkV2RootLandingLimit = 64
-
-// ErrRootLandingsFull is an item that already holds WorkV2RootLandingLimit
-// root landings.
+// ErrRootLandingsFull reports that an item has reached its root landing capacity.
 var ErrRootLandingsFull = errors.New("root landings full")
 
 // RootLandingID is the id a landing of commit on target in repository, for
@@ -88,7 +82,7 @@ func (t *landingTx) RecordRootLanding(l RootLanding) (RootLanding, error) {
 		l.WorkID).Scan(&n); err != nil {
 		return RootLanding{}, err
 	}
-	if n >= WorkV2RootLandingLimit {
+	if n >= t.limit {
 		return RootLanding{}, ErrRootLandingsFull
 	}
 	if _, err := t.tx.ExecContext(t.ctx, `INSERT INTO broker_root_landings
@@ -116,9 +110,9 @@ func scanRootLanding(sc scanner) (RootLanding, error) {
 	return l, nil
 }
 
-func queryRootLandings(ctx context.Context, q querier, workID string) ([]RootLanding, error) {
+func queryRootLandings(ctx context.Context, q querier, workID string, limit int) ([]RootLanding, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+rootLandingColumns+` FROM broker_root_landings
-	  WHERE work_id = ? ORDER BY recorded_at, id LIMIT ?`, workID, WorkV2RootLandingLimit)
+	  WHERE work_id = ? ORDER BY recorded_at, id LIMIT ?`, workID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -134,20 +128,20 @@ func queryRootLandings(ctx context.Context, q querier, workID string) ([]RootLan
 	return out, rows.Err()
 }
 
-// RootLandings is every root landing recorded for one item, oldest first.
-func (s *Store) RootLandings(ctx context.Context, workID string) ([]RootLanding, error) {
+// RootLandings reads up to limit root landings for one item, oldest first.
+func (s *TaskStore) RootLandings(ctx context.Context, workID string, limit int) ([]RootLanding, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return queryRootLandings(ctx, s.base.Reader(), workID)
+	return queryRootLandings(ctx, s.base.Reader(), workID, limit)
 }
 
 // RootLandings is RootLandings inside the item's transaction.
 func (t *landingTx) RootLandings(workID string) ([]RootLanding, error) {
-	return queryRootLandings(t.ctx, t.tx, workID)
+	return queryRootLandings(t.ctx, t.tx, workID, t.limit)
 }
 
-// migrateLegacyLandings gives every landing copy an older daemon wrote into an
+// MigrateLegacyLandings gives every landing copy an older daemon wrote into an
 // `item.phase_changed` payload — before root landings were rows of their own —
 // the broker_root_landings row it would have been: the same item, repository,
 // commit and target, so the same id RecordRootLanding derives. The events
@@ -157,9 +151,9 @@ func (t *landingTx) RootLandings(workID string) ([]RootLanding, error) {
 // name a row is not selected, so a second open inserts nothing, and a copy
 // recorded both ways keeps the row that was there first. A copy that is not a
 // whole proof was never shown as a landing and is not made one. An item
-// already at WorkV2RootLandingLimit keeps what it has; the copies left over
+// already at the limit keeps what it has; the copies left over
 // are counted in the log line, not evicted for.
-func migrateLegacyLandings(db *sql.DB) error {
+func MigrateLegacyLandings(db *sql.DB, limit int) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -218,7 +212,7 @@ func migrateLegacyLandings(db *sql.DB) error {
 				return fmt.Errorf("legacy landings: %w", err)
 			}
 		}
-		if n >= WorkV2RootLandingLimit {
+		if n >= limit {
 			held[l.WorkID] = n
 			full++
 			continue
@@ -244,7 +238,7 @@ func migrateLegacyLandings(db *sql.DB) error {
 	// item already full does not repeat its line at every start.
 	if moved > 0 {
 		log.Printf("store: %d legacy landing copies became root landings; %d left out because their item already holds %d",
-			moved, full, WorkV2RootLandingLimit)
+			moved, full, limit)
 	}
 	return nil
 }
@@ -254,8 +248,10 @@ type landingTx struct {
 	ctx   context.Context
 	tx    *sql.Tx
 	wrote *int64
+	limit int
 }
 
-func newLandingTx(ctx context.Context, tx *sql.Tx, wrote *int64) workstore.LandingTx {
-	return &landingTx{ctx: ctx, tx: tx, wrote: wrote}
+// NewLandingTx joins the work item transaction without opening another writer.
+func NewLandingTx(ctx context.Context, tx *sql.Tx, wrote *int64, limit int) workstore.LandingTx {
+	return &landingTx{ctx: ctx, tx: tx, wrote: wrote, limit: limit}
 }

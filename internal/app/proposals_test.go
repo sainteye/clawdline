@@ -85,7 +85,7 @@ func sent(t *testing.T, st *store.Store, id, workID, kind, owner string, at time
 // owes gives a task its root's to-do, as the broker would.
 func owes(t *testing.T, st *store.Store, task, workID, owner string, at time.Time) {
 	t.Helper()
-	_, _, err := st.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
+	_, _, err := st.Tasks.Broker.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
 		return nil, tx.Todos().PutTodo(work.Todo{ID: work.TodoID(work.OriginDispatch, task), Origin: work.OriginDispatch,
 			Task: task, WorkID: workID, Title: "task " + task[len(task)-2:], Project: "/p", Owner: owner,
 			State: work.TodoStateOpen, Reason: work.ReasonDispatched, CreatedAt: at, UpdatedAt: at}, nil)
@@ -999,7 +999,7 @@ func TestWhatWaitsForAPersonIsBounded(t *testing.T) {
 // marks the task itself landed on the default branch.
 func lands(t *testing.T, st *store.Store, task, workID, owner string, at time.Time) {
 	t.Helper()
-	row, err := st.BrokerTask(context.Background(), task)
+	row, err := st.Tasks.Broker.BrokerTask(context.Background(), task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1010,7 +1010,7 @@ func lands(t *testing.T, st *store.Store, task, workID, owner string, at time.Ti
 	r.State, r.FinishedAt = orchestrator.StateSuccess, at
 	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: at, Commit: "abc"}
 	putTask(t, st, r)
-	_, _, err = st.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
+	_, _, err = st.Tasks.Broker.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
 		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, task))
 		if err != nil {
 			return nil, err

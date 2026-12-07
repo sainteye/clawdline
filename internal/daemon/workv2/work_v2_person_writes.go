@@ -63,7 +63,7 @@ func (s *workCore) workV2Create(w http.ResponseWriter, r *http.Request) {
 		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -163,7 +163,7 @@ func (s *workCore) workV2Edit(w http.ResponseWriter, r *http.Request, id string,
 		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -291,7 +291,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 	if action == "convert" {
 		before, readErr := s.workV2().Item(r.Context(), id)
 		if readErr != nil {
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			daemonports.WriteWorkV2Error(w, readErr)
 			return
 		}
@@ -313,7 +313,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 		out, err = s.Remind(r.Context(), id, body.ExpectedVersion)
 		if err == nil {
 			answer = workV2Answer(itemOf(out))
-			err = s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+			err = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
 		}
 	case "unassign":
 		out, err = s.workV2().Unassign(r.Context(), id, body.ExpectedVersion, actor, file)
@@ -332,7 +332,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 	}
 	_ = out
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}

@@ -150,7 +150,7 @@ func TaskSecret(r *http.Request) string { return taskSecret(r) }
 // ClaimOnce claims a write or returns its previously filed answer.
 func ClaimOnce(st *store.Store, w http.ResponseWriter, r *http.Request, key store.ReceiptKey, digest string,
 	policy store.ReceiptPolicy, mismatch string) (*store.ReceiptAnswer, bool) {
-	return ClaimReceipt(st, w, r, key, digest, policy, mismatch)
+	return ClaimReceipt(st.Tasks.Receipts, w, r, key, digest, policy, mismatch)
 }
 
 // BeginWorkV2Write claims the work-system receipt or answers a replay.

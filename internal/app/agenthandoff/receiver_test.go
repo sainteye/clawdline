@@ -51,7 +51,7 @@ func TestReceiverPersistsOneEffectAndRefusesChangedOrRevokedRetry(t *testing.T) 
 	request, body, principal, facts := fixture()
 	executed := 0
 	r := Receiver{
-		Receipts: s, Now: func() time.Time { return time.Unix(1000, 0) },
+		Receipts: s.Tasks.Receipts, Now: func() time.Time { return time.Unix(1000, 0) },
 		Facts: func(context.Context, contract.Request, contract.Principal) (contract.Facts, error) {
 			return facts, nil
 		},
@@ -71,7 +71,7 @@ func TestReceiverPersistsOneEffectAndRefusesChangedOrRevokedRetry(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer s.Close()
-	r.Receipts = s
+	r.Receipts = s.Tasks.Receipts
 	if got := r.Receive(ctx, request, body, principal); got.Code != "ok" || executed != 1 {
 		t.Fatalf("restart replay: %+v, executions=%d", got, executed)
 	}
@@ -95,7 +95,7 @@ func TestReceiverRechecksGrantAfterClaim(t *testing.T) {
 	request, body, principal, facts := fixture()
 	reads, executed := 0, 0
 	r := Receiver{
-		Receipts: s, Now: func() time.Time { return time.Unix(1000, 0) },
+		Receipts: s.Tasks.Receipts, Now: func() time.Time { return time.Unix(1000, 0) },
 		Facts: func(context.Context, contract.Request, contract.Principal) (contract.Facts, error) {
 			reads++
 			if reads == 2 {
@@ -125,7 +125,7 @@ func TestReceiverTreatsUncertainEffectAsUnknown(t *testing.T) {
 	request, body, principal, facts := fixture()
 	executed := 0
 	r := Receiver{
-		Receipts: s, Now: func() time.Time { return time.Unix(1000, 0) },
+		Receipts: s.Tasks.Receipts, Now: func() time.Time { return time.Unix(1000, 0) },
 		Facts: func(context.Context, contract.Request, contract.Principal) (contract.Facts, error) {
 			return facts, nil
 		},

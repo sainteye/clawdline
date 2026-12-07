@@ -77,7 +77,7 @@ func (s *capacityState) storeCapacityMeasures() map[string]func() capacity.Readi
 			if st == nil {
 				return capacity.Unmeasured("the store is not configured")
 			}
-			uses, err := st.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
+			uses, err := st.Tasks.Receipts.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

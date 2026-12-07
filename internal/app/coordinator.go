@@ -130,7 +130,7 @@ type State struct {
 
 // Read answers the stored role and what the machine says about it now.
 func (c *Coordinator) State(ctx context.Context) (State, error) {
-	rec, status, err := c.Store.Coordinator(ctx)
+	rec, status, err := c.Store.Tasks.Coord.Coordinator(ctx)
 	if err != nil {
 		return State{}, coordinatorStoreRefusal(err)
 	}
@@ -211,7 +211,7 @@ func (c *Coordinator) Register(ctx context.Context, conversation string) (State,
 	}
 	next.SessionLabel, next.CWD = live.Label, live.CWD
 	payload, _ := json.Marshal(map[string]any{"id": next.ID, "session": next.ConversationID, "terminal": next.TerminalID})
-	if err := c.Store.CommitCoordinator(ctx, nil, next,
+	if err := c.Store.Tasks.Coord.CommitCoordinator(ctx, nil, next,
 		[]store.Event{{Kind: "coordinator.registered", Subject: next.ID, Payload: payload}}); err != nil {
 		if errors.Is(err, store.ErrCoordinatorExists) {
 			return st, false, RoleRefusal{Status: http.StatusConflict, Code: "coordinator_exists",
@@ -258,7 +258,7 @@ func (c *Coordinator) Rebind(ctx context.Context, expectID string, expectGenerat
 	next.SessionLabel, next.CWD = live.Label, live.CWD
 	payload, _ := json.Marshal(map[string]any{"id": next.ID, "generation": next.Generation,
 		"from": st.Record.ConversationID, "to": next.ConversationID, "terminal": next.TerminalID})
-	err = c.Store.CommitCoordinator(ctx, &store.CoordinatorExpect{ID: expectID, Generation: expectGeneration}, next,
+	err = c.Store.Tasks.Coord.CommitCoordinator(ctx, &store.CoordinatorExpect{ID: expectID, Generation: expectGeneration}, next,
 		[]store.Event{{Kind: "coordinator.rebound", Subject: next.ID, Payload: payload}})
 	if errors.Is(err, store.ErrConflict) {
 		return st, false, RoleRefusal{Status: http.StatusConflict, Code: "coordinator_generation_mismatch",

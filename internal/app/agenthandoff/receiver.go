@@ -31,7 +31,7 @@ func result(id, code, execution string) Result {
 		SessionDelivered: "unknown", AgentObserved: "unknown", AgentAcknowledged: "unknown"}
 }
 
-// Receipts is the narrow durable request-receipt seam satisfied implicitly by *store.Store.
+// Receipts is the durable receipt operations used by the receiver.
 type Receipts = receipt.Claimer
 
 // Receiver needs fresh local pair, grant, capability and execution facts on

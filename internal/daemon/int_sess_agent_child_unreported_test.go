@@ -26,7 +26,7 @@ func intSessSeedBotChildTask(t *testing.T, s *Server, r orchestrator.Record) {
 		CreatedAt: r.CreatedAt, UpdatedAt: r.CreatedAt,
 		SecretHash: "hash", Record: raw,
 	}
-	if _, err := s.store.CreateBrokerTask(t.Context(), row, nil); err != nil {
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(t.Context(), row, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -226,7 +226,7 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 	// 2) Worker with a progress note should NOT trigger early_idle.
 	notedTask := makeTask("55555555-5555-4555-8555-555555555555", "owned:acp:early-2", "conv-early-2")
 	intSessSeedBotChildTask(t, s, notedTask)
-	if _, _, err := s.store.AppendBrokerNote(ctx, notedTask.ID, "Running tests"); err != nil {
+	if _, _, err := s.store.Tasks.Broker.AppendBrokerNote(ctx, notedTask.ID, "Running tests"); err != nil {
 		t.Fatal(err)
 	}
 	notedRow := stuckRow

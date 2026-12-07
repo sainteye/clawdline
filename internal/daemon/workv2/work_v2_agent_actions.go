@@ -67,12 +67,12 @@ func (s *workCore) agentProposeItem(w http.ResponseWriter, r *http.Request) {
 		SourceTodoID:        body.SourceTodoID,
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	answer, _ := json.Marshal(map[string]any{"ok": true, "proposal": proposalV2Of(p)})
-	if err := s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}); err != nil {
+	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -104,7 +104,7 @@ func (s *workCore) agentReopenItem(w http.ResponseWriter, r *http.Request, id st
 		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -135,7 +135,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 	catalog := s.Projects(r.Context())
 	item, err := s.workV2().Item(r.Context(), id)
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -145,7 +145,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		candidate, err = verifyWorkV2Candidate(r.Context(), gitadapter.New(), item, body.SessionID,
 			body.Candidate, time.Now().Truncate(time.Second))
 		if err != nil {
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
@@ -153,14 +153,14 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		attemptID = deterministicWorkGateID(roundID + ":attempt:0")
 	}
 	if refusal := noLandingWithLanding(body.NoLandingReason, body.Landing); refusal != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, refusal)
 		return
 	}
 	var detections []orchestrator.LandingDetection
 	if work.Phase(body.Next) == work.PhaseDeploying {
 		if _, detections, err = s.detectItemLandings(r.Context(), id); err != nil {
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
@@ -169,7 +169,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 	if body.Landing != nil && strings.TrimSpace(body.Landing.Project) != "" {
 		other, ok := catalog[strings.TrimSpace(body.Landing.Project)]
 		if !ok {
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, "landing_project_not_found",
 				"landing.project names no Project in the current catalog.")
 			return
@@ -178,7 +178,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 	}
 	landing, landingErr := verifyWorkV2DirectLanding(r.Context(), gitadapter.New(), item, body.SessionID, repo, body.Landing)
 	if landingErr != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, landingErr)
 		return
 	}
@@ -206,7 +206,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, withDetections(err, detections))
 		return
 	}
@@ -259,7 +259,7 @@ func (s *workCore) agentAddDocumentOrStep(w http.ResponseWriter, r *http.Request
 		}, file)
 	}
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -289,7 +289,7 @@ func (s *workCore) agentDeleteDocument(w http.ResponseWriter, r *http.Request, i
 			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -319,7 +319,7 @@ func (s *workCore) agentChangeStep(w http.ResponseWriter, r *http.Request, id, s
 			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -413,7 +413,7 @@ func (s *workCore) agentCompleteSessionTodo(w http.ResponseWriter, r *http.Reque
 			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}

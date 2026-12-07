@@ -318,7 +318,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 	for {
 		callbackMoved = false
 		preparing = nil
-		err = b.Store.DecideLease(ctx, req.Resource, key, func(st store.LeaseState) (store.LeaseChange, error) {
+		err = b.Store.Tasks.Coord.DecideLease(ctx, req.Resource, key, func(st store.LeaseState) (store.LeaseChange, error) {
 			var change store.LeaseChange
 			ev := func(kind string, body map[string]any) {
 				body["resource"], body["key"] = req.Resource, key
@@ -480,7 +480,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 // leaseProofs reads the liveness of everybody holding or waiting for one
 // lease, outside the write right.
 func (b *Broker) leaseProofs(ctx context.Context, resource, key string, now time.Time) (map[string]proof, error) {
-	st, err := b.Store.Lease(ctx, resource, key)
+	st, err := b.Store.Tasks.Coord.Lease(ctx, resource, key)
 	if err != nil {
 		return nil, leaseStoreError(err)
 	}
@@ -540,7 +540,7 @@ func (b *Broker) moveOwnerLease(ctx context.Context, o LeaseOwner, move string) 
 	now := b.now()
 	answer := LeaseAnswer{State: move, Resource: o.Resource, Key: key}
 	callbackMoved := false
-	err = b.Store.DecideLease(ctx, o.Resource, key, func(st store.LeaseState) (store.LeaseChange, error) {
+	err = b.Store.Tasks.Coord.DecideLease(ctx, o.Resource, key, func(st store.LeaseState) (store.LeaseChange, error) {
 		var change store.LeaseChange
 		ev := func(kind string, body map[string]any) {
 			body["resource"], body["key"], body["request"] = o.Resource, key, o.RequestID
@@ -617,7 +617,7 @@ func (b *Broker) moveOwnerLease(ctx context.Context, o LeaseOwner, move string) 
 
 // Leases is every lease with a holder or a waiter, as a reader sees it.
 func (b *Broker) Leases(ctx context.Context) ([]LeaseView, error) {
-	all, err := b.Store.Leases(ctx)
+	all, err := b.Store.Tasks.Coord.Leases(ctx)
 	if err != nil {
 		return nil, leaseStoreError(err)
 	}
@@ -629,7 +629,7 @@ func (b *Broker) Leases(ctx context.Context) ([]LeaseView, error) {
 }
 
 func (b *Broker) leaseView(ctx context.Context, resource, key string) (LeaseView, error) {
-	st, err := b.Store.Lease(ctx, resource, key)
+	st, err := b.Store.Tasks.Coord.Lease(ctx, resource, key)
 	if err != nil {
 		return LeaseView{Resource: resource, Key: key}, err
 	}

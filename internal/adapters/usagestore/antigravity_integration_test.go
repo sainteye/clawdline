@@ -135,10 +135,10 @@ func TestAntigravityConsentRestartAndForeignState(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign := store.ReceiptKey{Scope: "foreign", Actor: "actor", Key: "key"}
-	if _, err := s.ClaimReceipt(context.Background(), foreign, "digest", store.ReceiptPolicy{}, time.Now()); err != nil {
+	if _, err := s.Tasks.Receipts.ClaimReceipt(context.Background(), foreign, "digest", store.ReceiptPolicy{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CompleteReceipt(context.Background(), foreign, store.ReceiptAnswer{Status: 201, Body: []byte("foreign-answer")}); err != nil {
+	if err := s.Tasks.Receipts.CompleteReceipt(context.Background(), foreign, store.ReceiptAnswer{Status: 201, Body: []byte("foreign-answer")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -164,7 +164,7 @@ func TestAntigravityConsentRestartAndForeignState(t *testing.T) {
 	if err != nil || b.Revision != 17 || !b.Enabled {
 		t.Fatal(b, err)
 	}
-	receipt, err := reopened.LookupReceipt(context.Background(), foreign)
+	receipt, err := reopened.Tasks.Receipts.LookupReceipt(context.Background(), foreign)
 	if err != nil || string(receipt.Answer.Body) != "foreign-answer" {
 		t.Fatal(receipt, err)
 	}
@@ -187,7 +187,7 @@ func TestAntigravityConsentFailureRollsBackStateAndReceipt(t *testing.T) {
 			if got := consentRead(t, s, c.ProjectRoot); got.Phase != usagestore.AntigravityConsentAbsent {
 				t.Fatal("partially committed", got)
 			}
-			receipt, err := s.LookupReceipt(context.Background(), store.ReceiptKey{Scope: "antigravity.project.consent.v1", Actor: c.Actor, Key: c.Key})
+			receipt, err := s.Tasks.Receipts.LookupReceipt(context.Background(), store.ReceiptKey{Scope: "antigravity.project.consent.v1", Actor: c.Actor, Key: c.Key})
 			if err != nil || receipt.Outcome != store.ReceiptMissing {
 				t.Fatal(receipt, err)
 			}

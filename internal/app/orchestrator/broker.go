@@ -560,7 +560,7 @@ func (b *Broker) create(ctx context.Context, r Record, secretHash string, effect
 	if r.Gate != nil && r.RespawnOf != "" {
 		gateFamily = r.Gate.FamilyID
 	}
-	ids, err := b.Store.CreateBrokerTaskTx(ctx, store.BrokerRow{
+	ids, err := b.Store.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{
 		ID:                r.ID,
 		Project:           r.ProjectDir,
 		Repository:        r.Repository,
@@ -607,7 +607,7 @@ func (b *Broker) saveWith(ctx context.Context, r Record, secretHash string, kind
 func (b *Broker) saveAt(ctx context.Context, r Record, secretHash string, kind string, notice *store.BrokerNotice, version int64) error {
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
-	err := b.Store.SaveBrokerTaskWithNotice(ctx, store.BrokerRow{
+	err := b.Store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, store.BrokerRow{
 		ID:         r.ID,
 		Project:    r.ProjectDir,
 		Repository: r.Repository,
@@ -712,7 +712,7 @@ func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[str
 	// on every pass, so telling a watcher about it would put the five-second
 	// poll back under another name.
 	wrote := false
-	_, ids, err := b.Store.UpdateBrokerTask(ctx, id, func(tx *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
+	_, ids, err := b.Store.Tasks.Broker.UpdateBrokerTask(ctx, id, func(tx *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
 		r, err := Decode(row.Record)
 		if err != nil {
 			decided = taskUnreadable(unreadableRow(row, err))
@@ -821,7 +821,7 @@ var liveStates = []string{string(StateQueued), string(StateSpawning), string(Sta
 
 // liveLedger is liveTasks with the live rows it could not decode.
 func (b *Broker) liveLedger(ctx context.Context) ([]Record, []Unreadable, error) {
-	rows, err := b.Store.BrokerTasksInState(ctx, liveStates)
+	rows, err := b.Store.Tasks.Broker.BrokerTasksInState(ctx, liveStates)
 	if err != nil {
 		return nil, nil, storeError(err)
 	}

@@ -26,7 +26,7 @@ func TestOverviewConservesProjectsPartsAndCompletionTaskCohorts(t *testing.T) {
 	h.u.Now = func() time.Time { return now }
 	task := store.BrokerRow{ID: "t", Project: "example", Assistant: "claude", State: "success", CreatedAt: now.AddDate(0, 0, -2), UpdatedAt: now,
 		Record: json.RawMessage(`{"spawned_at":"2026-10-17T12:00:00Z","finished_at":"2026-10-18T12:00:00Z","result":{"status":"success"}}`)}
-	if err := h.store.SaveBrokerTask(ctx, task, nil); err != nil {
+	if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, task, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []store.UsageRow{
@@ -183,7 +183,7 @@ func TestOverviewIncludesWorkCreatedBeforeTheWindowAndCompletedInsideIt(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = h.store.SaveBrokerTask(context.Background(), store.BrokerRow{ID: "old-created", Project: "example", Assistant: "claude", State: "success", CreatedAt: now.AddDate(0, 0, -30), UpdatedAt: now, Record: raw}, nil)
+	err = h.store.Tasks.Broker.SaveBrokerTask(context.Background(), store.BrokerRow{ID: "old-created", Project: "example", Assistant: "claude", State: "success", CreatedAt: now.AddDate(0, 0, -30), UpdatedAt: now, Record: raw}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestOverviewCountsAgentDispatchesWithoutBackgroundCallbacks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := h.store.SaveBrokerTask(context.Background(), store.BrokerRow{ID: kind, Project: "example", Assistant: "claude", State: "success", CreatedAt: at, UpdatedAt: at, Record: raw}, nil); err != nil {
+		if err := h.store.Tasks.Broker.SaveBrokerTask(context.Background(), store.BrokerRow{ID: kind, Project: "example", Assistant: "claude", State: "success", CreatedAt: at, UpdatedAt: at, Record: raw}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -229,7 +229,7 @@ func TestOverviewReturnsHistoricalWorktreeUsageToItsSourceProject(t *testing.T) 
 		{ID: "next", Assistant: "codex", Project: "/removed/first", Repository: "/removed/first", Record: json.RawMessage(`{"worktree":{"path":"/removed/next"}}`)},
 	} {
 		task.CreatedAt, task.UpdatedAt, task.State = now.AddDate(0, 0, -1), now, "success"
-		if err := h.store.SaveBrokerTask(ctx, task, nil); err != nil {
+		if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, task, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -325,7 +325,7 @@ func TestOverviewAgentDistributionConservesFilteredTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"source", "other"} {
-		if err := h.store.SaveBrokerTask(ctx, store.BrokerRow{ID: id, Project: id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
+		if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: id, Project: id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -413,7 +413,7 @@ func TestOverviewCountsTodayAndSplitsProjectsByAgent(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"a", "b"} {
-		if err := h.store.SaveBrokerTask(ctx, store.BrokerRow{ID: id, Project: "p-" + id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
+		if err := h.store.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: id, Project: "p-" + id, Assistant: "claude", CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(`{}`)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -110,7 +110,7 @@ func (s *Service) voiceWriting(w http.ResponseWriter, r *http.Request, body func
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	k := store.ReceiptKey{Scope: "voice", Actor: httptransport.RequestActor(r), Key: key}
-	daemonports.WriteReceipted(s.runtime.Store, w, r, k, httptransport.RequestDigest(raw),
+	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, k, httptransport.RequestDigest(raw),
 		func(status int) bool {
 			return status != http.StatusTooManyRequests && status != http.StatusServiceUnavailable
 		},

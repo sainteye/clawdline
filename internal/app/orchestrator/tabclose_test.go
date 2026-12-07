@@ -558,7 +558,7 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	}
 	asked := launcher.closes()[0].id
 	subject := map[string]string{"GUID-A": first, "GUID-B": second}[asked]
-	effects, _ := b.Store.Effects(ctx, EffectCloseChild, subject)
+	effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, subject)
 	if len(effects) != 1 || effects[0].State != store.EffectUnknown {
 		t.Fatalf("the unanswered close was recorded as %+v", effects)
 	}

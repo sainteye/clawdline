@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -32,7 +33,7 @@ func (b *Broker) EnableTaskResources() error {
 	if err != nil {
 		return err
 	}
-	b.Resources = &taskresources.Service{Store: taskResourceRepository{b.Store, b.ResourceStore}, FS: root, Clock: b.now, Owner: b.resourceOwner, OtherUsage: b.legacyResourceUsage,
+	b.Resources = &taskresources.Service{Store: taskResourceRepository{b.Store.Tasks.Receipts, b.ResourceStore}, FS: root, Clock: b.now, Owner: b.resourceOwner, OtherUsage: b.legacyResourceUsage,
 		Uses: func(ctx context.Context, r taskresource.Resource) string {
 			return b.resourceUsePresence(ctx, filepath.Join(root.Path(), r.ID))
 		}, FreeSpace: func() (int64, error) {
@@ -46,7 +47,7 @@ func (b *Broker) EnableTaskResources() error {
 }
 
 type taskResourceRepository struct {
-	*store.Store
+	receipt.Store
 	ResourceRepository
 }
 

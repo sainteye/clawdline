@@ -276,7 +276,7 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 	refuse := func(err error) {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 	}
 	if refusal := noLandingWithLanding(body.NoLandingReason, body.Landing); refusal != nil {
@@ -312,7 +312,7 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 	if ask != nil && strings.TrimSpace(ask.Project) != "" {
 		other, ok := catalog[strings.TrimSpace(ask.Project)]
 		if !ok {
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, "landing_project_not_found",
 				"landing.project names no Project in the current catalog.")
 			return

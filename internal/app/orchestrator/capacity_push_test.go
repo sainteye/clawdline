@@ -27,7 +27,7 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	owe := func(name, state string) int64 {
 		payload, _ := json.Marshal(CapacityPush{Name: name, State: state, Used: 10, Limit: 10,
 			Title: "容量已滿：" + name, Body: name + " 用了 10／10", Tag: "capacity-" + name})
-		ids, err := earlier.RecordIntent(ctx, []store.Event{{Kind: "capacity.notify", Subject: name}},
+		ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, []store.Event{{Kind: "capacity.notify", Subject: name}},
 			[]store.Effect{{Kind: EffectCapacityPush, Subject: name, Payload: payload}})
 		if err != nil || len(ids) != 1 {
 			t.Fatalf("record %s: %v %v", name, ids, err)
@@ -36,7 +36,7 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	}
 	owe("store.db", "full")
 	begun := owe("audit.security", "critical")
-	if _, err := earlier.StartEffect(ctx, begun); err != nil {
+	if _, err := earlier.Tasks.Outbox.StartEffect(ctx, begun); err != nil {
 		t.Fatal(err)
 	}
 	// The earlier daemon is gone: this process's pid under another nonce.
@@ -64,8 +64,8 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	if len(tags) != 1 || tags[0] != "capacity-store.db" {
 		t.Fatalf("pushed %v; want the never-begun one, once", tags)
 	}
-	sent, _ := later.Effects(ctx, EffectCapacityPush, "store.db")
-	unknown, _ := later.Effects(ctx, EffectCapacityPush, "audit.security")
+	sent, _ := later.Tasks.Outbox.Effects(ctx, EffectCapacityPush, "store.db")
+	unknown, _ := later.Tasks.Outbox.Effects(ctx, EffectCapacityPush, "audit.security")
 	if len(sent) != 1 || sent[0].State != store.EffectDone || sent[0].Outcome != "pushed" {
 		t.Fatalf("the never-begun push: %+v", sent)
 	}

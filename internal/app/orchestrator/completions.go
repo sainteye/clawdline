@@ -41,7 +41,7 @@ type Completion struct {
 // left out and which are the ones a person is looking for — or, with all,
 // the acknowledged ones of the last week as well.
 func (b *Broker) Completions(ctx context.Context, all bool) ([]Completion, error) {
-	rows, err := b.Store.CompletionNotices(ctx, b.now().Add(-completionsLookback), all, completionsPage)
+	rows, err := b.Store.Tasks.Coord.CompletionNotices(ctx, b.now().Add(-completionsLookback), all, completionsPage)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -72,13 +72,13 @@ func (b *Broker) Rearm(ctx context.Context, taskID string, includeDeadLetter boo
 		if _, _, err := b.Record(ctx, taskID); err != nil {
 			return nil, false, err
 		}
-		n, err := b.Store.BrokerNotice(ctx, taskID)
+		n, err := b.Store.Tasks.Notices.BrokerNotice(ctx, taskID)
 		if err != nil {
 			return nil, false, refuse(http.StatusNotFound, "not_found", "That task has no completion envelope.")
 		}
 		rows = []store.BrokerNotice{n}
 	} else {
-		rows, err = b.Store.CompletionNotices(ctx, time.Time{}, false, completionsPage)
+		rows, err = b.Store.Tasks.Coord.CompletionNotices(ctx, time.Time{}, false, completionsPage)
 		if err != nil {
 			return nil, false, storeError(err)
 		}

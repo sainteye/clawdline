@@ -243,7 +243,7 @@ func TestASecondLookChangesNothing(t *testing.T) {
 		t.Fatalf("first look recorded %d, want 1", n)
 	}
 	first := landingOf(t, b, ctx, id)
-	row, err := b.Store.BrokerTask(ctx, id)
+	row, err := b.Store.Tasks.Broker.BrokerTask(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestASecondLookChangesNothing(t *testing.T) {
 	if n := b.detectLandings(ctx); n != 0 {
 		t.Fatalf("second look recorded %d, want 0", n)
 	}
-	again, err := b.Store.BrokerTask(ctx, id)
+	again, err := b.Store.Tasks.Broker.BrokerTask(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}

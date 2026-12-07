@@ -63,7 +63,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	who := sha256.Sum256([]byte(owner.Fence.Key.MachineID + "\x00" + owner.Fence.Key.BotID + "\x00" + owner.Fence.ConversationID))
 	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "bot:" + hex.EncodeToString(who[:16]), Key: key}
 	sum := sha256.Sum256([]byte(taskID + "\x00" + text))
-	claim, err := b.Store.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, b.now())
+	claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, b.now())
 	if err != nil {
 		return Relayed{}, storeError(err)
 	}
@@ -75,7 +75,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	recorded := false
 	defer func() {
 		if !recorded {
-			_ = b.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 
@@ -163,7 +163,7 @@ func (b *Broker) assistantChildMessageTarget(ctx context.Context, r *Record) (se
 		if !ok || !sameAssistantWorkSession(*r, target) {
 			return session.Session{}, assistantFailure(pa.Expired, "work_finished")
 		}
-		closing, err := b.Store.Effects(ctx, EffectCloseChild, r.ID)
+		closing, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, r.ID)
 		if err != nil {
 			return session.Session{}, storeError(err)
 		}

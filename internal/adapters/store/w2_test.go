@@ -15,7 +15,7 @@ import (
 func seedTask(t *testing.T, s *Store, id, title string) {
 	t.Helper()
 	record, _ := json.Marshal(map[string]any{"task_id": id, "title": title})
-	if _, err := s.CreateBrokerTask(context.Background(), BrokerRow{
+	if _, err := s.Tasks.Broker.CreateBrokerTask(context.Background(), BrokerRow{
 		ID: id, Project: "/p", Assistant: "claude", State: "briefed",
 		CreatedAt: time.Now(), SecretHash: "h", Record: record,
 	}, nil); err != nil {
@@ -25,7 +25,7 @@ func seedTask(t *testing.T, s *Store, id, title string) {
 
 func titleOf(t *testing.T, s *Store, id string) string {
 	t.Helper()
-	row, err := s.BrokerTask(context.Background(), id)
+	row, err := s.Tasks.Broker.BrokerTask(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,18 +54,18 @@ func TestASecondHandleWithAStaleCopyIsToldConflict(t *testing.T) {
 	const id = "a1111111-1111-4111-8111-111111111111"
 	seedTask(t, one, id, "seed")
 
-	stale, err := two.BrokerTask(context.Background(), id)
+	stale, err := two.Tasks.Broker.BrokerTask(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := one.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
+	if _, _, err := one.Tasks.Broker.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
 		row.Record, _ = json.Marshal(map[string]any{"task_id": id, "title": "first writer"})
 		return &BrokerWrite{Row: row}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	stale.Record, _ = json.Marshal(map[string]any{"task_id": id, "title": "stale copy"})
-	err = two.SaveBrokerTask(context.Background(), stale, nil)
+	err = two.Tasks.Broker.SaveBrokerTask(context.Background(), stale, nil)
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("a save from a stale copy answered %v, want ErrConflict", err)
 	}
@@ -95,7 +95,7 @@ func TestASecondHandleThatMeetsAHeldWriteIsToldBusy(t *testing.T) {
 	release := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := one.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
+		_, _, err := one.Tasks.Broker.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
 			close(holding)
 			<-release
 			row.Record, _ = json.Marshal(map[string]any{"task_id": id, "title": "holder"})
@@ -105,7 +105,7 @@ func TestASecondHandleThatMeetsAHeldWriteIsToldBusy(t *testing.T) {
 	}()
 	<-holding
 	began := time.Now()
-	_, _, err = two.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
+	_, _, err = two.Tasks.Broker.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
 		row.Record, _ = json.Marshal(map[string]any{"task_id": id, "title": "second"})
 		return &BrokerWrite{Row: row}, nil
 	})
@@ -139,8 +139,8 @@ func TestAStoreCallInsideAWriteIsRefusedNotDeadlocked(t *testing.T) {
 	const id = "a3333333-3333-4333-8333-333333333333"
 	seedTask(t, s, id, "seed")
 	var inner error
-	_, _, err = s.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
-		_, inner = s.BrokerTask(context.Background(), id)
+	_, _, err = s.Tasks.Broker.UpdateBrokerTask(context.Background(), id, func(_ *Tx, row BrokerRow) (*BrokerWrite, error) {
+		_, inner = s.Tasks.Broker.BrokerTask(context.Background(), id)
 		return nil, nil
 	})
 	if err != nil {
@@ -166,7 +166,7 @@ func TestReceiptsReplayRefuseFillAndExpire(t *testing.T) {
 	k := ReceiptKey{Scope: "t", Actor: "a", Key: "k1"}
 	claim := func(k ReceiptKey, digest string, at time.Time) ReceiptOutcome {
 		t.Helper()
-		c, err := s.ClaimReceipt(ctx, k, digest, policy, at)
+		c, err := s.Tasks.Receipts.ClaimReceipt(ctx, k, digest, policy, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,10 +178,10 @@ func TestReceiptsReplayRefuseFillAndExpire(t *testing.T) {
 	if got := claim(k, "d1", now); got != ReceiptPending {
 		t.Fatalf("a claim while the first is being answered = %s, want pending", got)
 	}
-	if err := s.CompleteReceipt(ctx, k, ReceiptAnswer{Status: 200, Body: []byte(`{"at":1}`)}); err != nil {
+	if err := s.Tasks.Receipts.CompleteReceipt(ctx, k, ReceiptAnswer{Status: 200, Body: []byte(`{"at":1}`)}); err != nil {
 		t.Fatal(err)
 	}
-	c, _ := s.ClaimReceipt(ctx, k, "d1", policy, now)
+	c, _ := s.Tasks.Receipts.ClaimReceipt(ctx, k, "d1", policy, now)
 	if c.Outcome != ReceiptReplay || string(c.Answer.Body) != `{"at":1}` || c.Answer.Status != 200 {
 		t.Fatalf("resend = %+v, want the stored answer", c)
 	}
@@ -192,7 +192,7 @@ func TestReceiptsReplayRefuseFillAndExpire(t *testing.T) {
 	if got := claim(k2, "d", now); got != ReceiptNew {
 		t.Fatalf("second key = %s", got)
 	}
-	full, _ := s.ClaimReceipt(ctx, ReceiptKey{Scope: "t", Actor: "a", Key: "k3"}, "d", policy, now)
+	full, _ := s.Tasks.Receipts.ClaimReceipt(ctx, ReceiptKey{Scope: "t", Actor: "a", Key: "k3"}, "d", policy, now)
 	if full.Outcome != ReceiptFull || full.RetryAfter <= 0 {
 		t.Fatalf("third key in a scope of two = %+v, want full with a Retry-After", full)
 	}
@@ -231,7 +231,7 @@ func TestOpeningAnOldStoreMovesItsProseOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	row, err := s.BrokerTask(context.Background(), "a4")
+	row, err := s.Tasks.Broker.BrokerTask(context.Background(), "a4")
 	if err != nil {
 		t.Fatal(err)
 	}

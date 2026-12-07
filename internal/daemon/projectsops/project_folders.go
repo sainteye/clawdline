@@ -249,7 +249,7 @@ func (s *Service) projectFolderCreateRoute(w http.ResponseWriter, r *http.Reques
 		httptransport.WriteRefusal(w, 400, "invalid_project_path", "Choose an absolute directory on this machine.")
 		return
 	}
-	daemonports.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key},
+	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key},
 		httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
 		func(status int) bool { return status != http.StatusTooManyRequests }, func(w http.ResponseWriter) {
 			root, err := os.OpenRoot(input.Parent)

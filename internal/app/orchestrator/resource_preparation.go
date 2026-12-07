@@ -181,7 +181,7 @@ func (b *Broker) pollResourcePreparation(ctx context.Context, w store.LeaseRow, 
 		rec, done := recordContext(run)
 		defer done()
 		// A cancelled or replaced waiter must not receive a late ready result.
-		st, err := b.Store.Lease(rec, ResourceCompile, compileKey)
+		st, err := b.Store.Tasks.Coord.Lease(rec, ResourceCompile, compileKey)
 		if err != nil {
 			return
 		}
@@ -230,7 +230,7 @@ func (b *Broker) watchResourcePreparation(ctx context.Context, cancel context.Ca
 		case <-done:
 			return
 		case <-tick.C:
-			st, err := b.Store.Lease(ctx, ResourceCompile, compileKey)
+			st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 			present := false
 			for _, current := range st.Waiters {
 				if samePreparationWaiter(current, w) && b.now().Sub(current.AskedAt) <= waiterSilence {

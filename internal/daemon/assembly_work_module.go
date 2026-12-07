@@ -84,7 +84,7 @@ func (part *coordinationAssembly) WorkRuntime() daemonports.WorkRuntime {
 		IssueRun:        s.issueRun,
 		IssueSyncTarget: s.issueSyncTarget,
 		WakeIssueSync:   s.wakeIssueSync,
-		Receipted:       daemonports.ReceiptedOver(s.store),
+		Receipted:       daemonports.ReceiptedOver(s.store.Tasks.Receipts),
 		RunIntent:       s.sessionFeaturesHooks().RunIntent,
 
 		Close: daemonports.WorkCloseRuntime{

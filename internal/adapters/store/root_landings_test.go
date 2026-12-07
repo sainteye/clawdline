@@ -44,7 +44,7 @@ func TestRootLandingsAreOneRowEachAndBounded(t *testing.T) {
 	if _, err := record("one-too-many", "t"); !errors.Is(err, ErrRootLandingsFull) {
 		t.Fatalf("past the limit: %v", err)
 	}
-	rows, err := s.RootLandings(ctx, "w1")
+	rows, err := s.Tasks.Broker.RootLandings(ctx, "w1", WorkV2RootLandingLimit)
 	if err != nil || len(rows) != WorkV2RootLandingLimit {
 		t.Fatalf("rows = %d %v", len(rows), err)
 	}
@@ -127,7 +127,7 @@ func TestLegacyLandingCopiesBecomeRootLandingsOnce(t *testing.T) {
 		defer s.Close()
 		out := map[string][]RootLanding{}
 		for _, id := range []string{"w-a", "w-b"} {
-			rows, err := s.RootLandings(ctx, id)
+			rows, err := s.Tasks.Broker.RootLandings(ctx, id, WorkV2RootLandingLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +192,7 @@ func TestALegacyLandingCopyDoesNotOverfillAnItem(t *testing.T) {
 		t.Fatalf("a full item stopped the store from opening: %v", err)
 	}
 	defer s.Close()
-	rows, err := s.RootLandings(ctx, "w-full")
+	rows, err := s.Tasks.Broker.RootLandings(ctx, "w-full", WorkV2RootLandingLimit)
 	if err != nil || len(rows) != WorkV2RootLandingLimit {
 		t.Fatalf("rows = %d %v", len(rows), err)
 	}

@@ -135,7 +135,7 @@ func (s *Service) boardApply(w http.ResponseWriter, r *http.Request, actor strin
 	if err != nil {
 		// Nothing was changed: the key is given back, and a resend is decided
 		// afresh.
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		writeBoardRefusal(w, boardSettingsError(err), false)
 		return boardstore.Outcome{}, true
 	}
@@ -145,7 +145,7 @@ func (s *Service) boardApply(w http.ResponseWriter, r *http.Request, actor strin
 // boardReceiptReading is the `board.receipts` row: the board scope's receipts
 // inside their window.
 func (s *Service) boardReceiptReading() capacity.Reading {
-	uses, err := s.runtime.Store.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
+	uses, err := s.runtime.Store.Tasks.Receipts.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
 	if err != nil {
 		return capacity.Unmeasured(err.Error())
 	}

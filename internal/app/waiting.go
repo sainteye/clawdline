@@ -79,8 +79,8 @@ type Waiting struct {
 // WaitingStore is the part of the store a stop is written down in.
 type WaitingStore interface {
 	LatestEvents(ctx context.Context, kind string, subjects []string) (map[string]store.Event, error)
-	RecordIntent(ctx context.Context, events []store.Event, effects []store.Effect) ([]int64, error)
 	Append(ctx context.Context, e store.Event) error
+	AppendWithEffects(ctx context.Context, event store.Event, effects ...store.Effect) ([]int64, error)
 }
 
 // WaitingRole is a terminal's place in the broker's work.
@@ -366,8 +366,8 @@ func (w *Waiting) settle(ctx context.Context, key string, s session.Session, st 
 	}
 	payload, _ := json.Marshal(map[string]any{"phase": WaitingPushed, "since": st.since.Unix(), "terminal": s.ID,
 		"push": orchestrator.EffectWaitingPush})
-	ids, err := w.Store.RecordIntent(ctx, []store.Event{{Kind: WaitingEvent, Subject: key, Payload: payload}},
-		[]store.Effect{{Kind: orchestrator.EffectWaitingPush, Subject: key, Payload: push}})
+	ids, err := w.Store.AppendWithEffects(ctx, store.Event{Kind: WaitingEvent, Subject: key, Payload: payload},
+		store.Effect{Kind: orchestrator.EffectWaitingPush, Subject: key, Payload: push})
 	if err != nil {
 		return false, err
 	}

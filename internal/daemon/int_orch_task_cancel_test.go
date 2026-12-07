@@ -24,7 +24,7 @@ func intOrchSeedCancellable(t *testing.T, s *Server, id, root string) {
 		Title: "wrong brief", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		Claims: []string{}, Root: &orchestrator.RootRef{SessionID: root, Assistant: "claude"}}
 	body, _ := json.Marshal(r)
-	if _, err := s.store.CreateBrokerTask(context.Background(), store.BrokerRow{ID: id, Project: "/p",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: id, Project: "/p",
 		Assistant: "claude", State: string(r.State), CreatedAt: r.CreatedAt,
 		SecretHash: orchestrator.HashSecret("s"), Record: body}, nil); err != nil {
 		t.Fatal(err)

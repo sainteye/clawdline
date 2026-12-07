@@ -232,7 +232,7 @@ func (u *UsageLedger) WorkSamplesSince(ctx context.Context, rawSince, rawUntil s
 func (u *UsageLedger) WorkSamplesBetween(ctx context.Context, since, until time.Time) (WorkSamples, error) {
 	out := WorkSamples{DefinitionVersion: WorkReportDefinitionVersion, Since: since, Until: until,
 		GeneratedAt: u.now(), Samples: []WorkUnitSample{}}
-	heads, err := u.Store.BrokerTaskHeads(ctx)
+	heads, err := u.Store.Tasks.Broker.BrokerTaskHeads(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -247,7 +247,7 @@ func (u *UsageLedger) WorkSamplesBetween(ctx context.Context, since, until time.
 		}
 		ids = append(ids, h.ID)
 	}
-	rows, err := u.Store.BrokerTaskRecords(ctx, ids)
+	rows, err := u.Store.Tasks.Broker.BrokerTaskRecords(ctx, ids)
 	if err != nil {
 		return out, err
 	}

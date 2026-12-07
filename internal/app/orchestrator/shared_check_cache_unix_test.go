@@ -56,7 +56,7 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 	if err != nil || first.Resource.ID != second.Resource.ID || first.Path != second.Path {
 		t.Fatal("checks did not share their Project cache", first, second, err)
 	}
-	st, err := b.Store.Lease(ctx, ResourceCompile, compileKey)
+	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) > 0 {
 		t.Fatal("ordinary checks reserved native compilation", st, err)
 	}

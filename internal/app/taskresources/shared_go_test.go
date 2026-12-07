@@ -261,7 +261,7 @@ func TestSharedGoPendingTrimOwnerProcess(t *testing.T) {
 	}
 	defer st.Close()
 	key := store.ReceiptKey{Scope: "resources.cleanup", Actor: "person", Key: os.Getenv("CLAWDLINE_TEST_TRIM_KEY")}
-	if _, err := st.ClaimReceipt(context.Background(), key, os.Getenv("CLAWDLINE_TEST_TRIM_DIGEST"), store.ReceiptPolicy{}, time.Now()); err != nil {
+	if _, err := st.Tasks.Receipts.ClaimReceipt(context.Background(), key, os.Getenv("CLAWDLINE_TEST_TRIM_DIGEST"), store.ReceiptPolicy{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Fprintln(os.Stdout, "ready")

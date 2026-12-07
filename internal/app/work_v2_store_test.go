@@ -118,7 +118,7 @@ func (f *fakeWorkV2Repository) IssueLinks(context.Context, []string) (map[string
 	return f.issueLinks, nil
 }
 
-func (f *fakeWorkV2Repository) RootLandings(_ context.Context, workID string) ([]store.RootLanding, error) {
+func (f *fakeWorkV2Repository) RootLandings(_ context.Context, workID string, _ int) ([]store.RootLanding, error) {
 	return f.rootLandings[workID], nil
 }
 
@@ -261,6 +261,6 @@ func newTestWorkV2Repository(st *store.Store) *testWorkV2Repository {
 		WorkVerificationRepository: &st.Work.Gates,
 		WorkMediaRepository:        &st.Work.Media,
 		WorkTodoRepository:         &st.Work.Todos,
-		WorkLandingReader:          st,
+		WorkLandingReader:          st.Tasks.Broker,
 	}, store: st}
 }

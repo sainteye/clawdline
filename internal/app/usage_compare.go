@@ -193,7 +193,7 @@ func (u *UsageLedger) CompareCompactionSince(ctx context.Context, raw string) (C
 // up to compareTaskLimit, with its bill, and folds them into groups.
 func (u *UsageLedger) CompareCompaction(ctx context.Context, since time.Time) (CompactionComparison, error) {
 	until := u.now()
-	heads, err := u.Store.BrokerTaskHeads(ctx)
+	heads, err := u.Store.Tasks.Broker.BrokerTaskHeads(ctx)
 	if err != nil {
 		return CompactionComparison{}, err
 	}
@@ -209,7 +209,7 @@ func (u *UsageLedger) CompareCompaction(ctx context.Context, since time.Time) (C
 		}
 		ids = append(ids, h.ID)
 	}
-	rows, err := u.Store.BrokerTaskRecords(ctx, ids)
+	rows, err := u.Store.Tasks.Broker.BrokerTaskRecords(ctx, ids)
 	if err != nil {
 		return CompactionComparison{}, err
 	}

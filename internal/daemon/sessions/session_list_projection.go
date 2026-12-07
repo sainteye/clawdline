@@ -81,7 +81,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 	// And of this daemon's own machine role (W5): when it holds one, the
 	// crown is drawn from it and from nothing else — one role, one source.
 	// An unreadable role draws no crown.
-	role, roleStatus, _ := s.runtime.Store.Coordinator(records)
+	role, roleStatus, _ := s.runtime.Store.Tasks.Coord.Coordinator(records)
 	ownRole := roleStatus == store.CoordinatorReady
 
 	// Only assistant sessions are rows. A terminal running an ordinary shell is

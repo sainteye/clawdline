@@ -1,4 +1,4 @@
-package store
+package taskstore
 
 import (
 	"context"
@@ -25,9 +25,9 @@ import (
 // method here runs inside the one transaction; nothing on it reaches outside
 // the database.
 type Tx struct {
-	ctx context.Context
-	tx  *sql.Tx
-	s   *Store
+	ctx   context.Context
+	tx    *sql.Tx
+	owner string
 	// wrote is how many rows the methods below changed. A change that decides
 	// to leave the task row alone still commits what it wrote through here.
 	wrote int64
@@ -115,11 +115,11 @@ type BrokerWrite struct {
 // from change is returned as it is, and nothing is written. The answer is the
 // row as stored afterwards (or as read, when nothing was written) and the ids
 // of the effects recorded, which belong to this handle.
-func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx *Tx, row BrokerRow) (*BrokerWrite, error)) (BrokerRow, []int64, error) {
+func (s *TaskStore) UpdateBrokerTask(ctx context.Context, id string, change func(tx *Tx, row BrokerRow) (*BrokerWrite, error)) (BrokerRow, []int64, error) {
 	var out BrokerRow
 	var ids []int64
 	var inner error
-	err := s.write(ctx, func(sqlTx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(sqlTx *sql.Tx) (int64, error) {
 		row, err := ledger.ScanBroker(sqlTx.QueryRowContext(ctx,
 			`SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id = ?`, id))
 		if err != nil {
@@ -130,7 +130,7 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 			return 0, err
 		}
 		out = row
-		t := &Tx{ctx: ctx, tx: sqlTx, s: s}
+		t := &Tx{ctx: ctx, tx: sqlTx, owner: s.base.Owner().String()}
 		w, err := change(t, row)
 		if err != nil {
 			// The change function's own refusal is not the store failing:
@@ -177,7 +177,7 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 			return 0, err
 		}
 		for _, e := range w.Effects {
-			eid, err := ledger.InsertEffect(ctx, sqlTx, s.Owner(), e)
+			eid, err := ledger.InsertEffect(ctx, sqlTx, s.base.Owner().String(), e)
 			if err != nil {
 				return 0, err
 			}
@@ -198,15 +198,15 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 
 // ReadCounts is how many task records and long-prose bodies this handle has
 // returned since it opened.
-func (s *Store) ReadCounts() (records, texts int64) {
+func (s *TaskStore) ReadCounts() (records, texts int64) {
 	counts := s.base.ReadStats()
 	return counts.Records, counts.Texts
 }
 
-// openW2 creates the tables W2 added — long prose, the outbox and the request
+// EnsureIntentSchema creates the tables W2 added — long prose, the outbox and the request
 // receipts — and moves the prose already inside task records out to its own
 // table.
-func openW2(db *sql.DB) error {
+func EnsureIntentSchema(db *sql.DB) error {
 	for _, ddl := range []string{usagestore.TextsSchema, outboxSchema, receiptsSchema} {
 		if _, err := db.Exec(ddl); err != nil {
 			return err

@@ -27,7 +27,7 @@ func TestTaskDetailSaysExpiredArtifactsAndKeepsTheSummary(t *testing.T) {
 		CreatedAt: ended.Add(-time.Hour), FinishedAt: ended, TimeoutMinutes: 60,
 		Result: &taskdir.Result{Protocol: orchestrator.Protocol, TaskID: id, Status: "success",
 			Summary: "The delivered summary", Artifacts: []string{"artifacts/report.md"}}}
-	if _, err := s.store.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: r.ProjectDir, Assistant: r.Assistant,
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: r.ProjectDir, Assistant: r.Assistant,
 		State: string(r.State), CreatedAt: r.CreatedAt, UpdatedAt: ended, SecretHash: orchestrator.HashSecret("fixture"),
 		Record: r.Encode()}, nil); err != nil {
 		t.Fatal(err)

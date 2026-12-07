@@ -627,7 +627,7 @@ func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.Assistan
 }
 
 func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantExecutionActor, id string) (RootAssignment, error) {
-	claim, err := b.Store.LookupReceipt(ctx, store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: id})
+	claim, err := b.Store.Tasks.Receipts.LookupReceipt(ctx, store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: id})
 	if err != nil {
 		return RootAssignment{}, storeError(err)
 	}

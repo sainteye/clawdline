@@ -104,7 +104,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 	}
 	k.Scope += ".discovery"
 	raw, _ := json.Marshal(q)
-	previous, proceed := daemonports.ClaimReceipt(s.store, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), store.ReceiptPolicy{}, "idempotency_key_reused")
+	previous, proceed := daemonports.ClaimReceipt(s.store.Tasks.Receipts, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), store.ReceiptPolicy{}, "idempotency_key_reused")
 	if previous != nil {
 		daemonports.WriteReceiptReplay(w, previous)
 	}
@@ -119,7 +119,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}
 		})
 	if err != nil {
-		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		paWriteHTTPFailure(w, discoveryJudgmentFailure(err))
 		return
 	}

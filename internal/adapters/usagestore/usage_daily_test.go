@@ -86,7 +86,7 @@ func TestDailyUsesRecordedRepositoryWhenOlderTaskColumnIsEmpty(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	at := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
-	if err := s.SaveBrokerTask(ctx, store.BrokerRow{ID: "legacy", Assistant: "codex", Project: "/removed/source-worktree", CreatedAt: at,
+	if err := s.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: "legacy", Assistant: "codex", Project: "/removed/source-worktree", CreatedAt: at,
 		Record: json.RawMessage(`{"worktree":{"path":"/removed/child","repository":"/example/source"}}`)}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestDailyAmbiguousWorktreesAndParentCyclesStayUnattributed(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	for i, project := range []string{"/example/one", "/example/two"} {
-		if err := s.SaveBrokerTask(ctx, store.BrokerRow{ID: fmt.Sprint(i), Assistant: "claude", Project: project, Record: json.RawMessage(`{"child_conversation_id":"ambiguous","worktree":{"path":"/removed/shared"}}`)}, nil); err != nil {
+		if err := s.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: fmt.Sprint(i), Assistant: "claude", Project: project, Record: json.RawMessage(`{"child_conversation_id":"ambiguous","worktree":{"path":"/removed/shared"}}`)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

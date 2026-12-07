@@ -36,7 +36,6 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/terminals"
@@ -45,6 +44,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
@@ -179,7 +179,7 @@ type LinkOptions struct {
 	// answered by exactly the handler a paired browser on this machine's own
 	// network reaches.
 	Handler        http.Handler
-	Receipts       *store.Store
+	Receipts       receipt.Store
 	AdmitExecution func(context.Context, string, string, string) error
 	// Sessions is the daemon's shared session list, encoded as
 	// `GET /v1/sessions` answers it; the publisher reads it instead of building

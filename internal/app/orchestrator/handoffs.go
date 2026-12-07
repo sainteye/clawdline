@@ -432,7 +432,7 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 	// with nobody under it. Succession — moving the crown with the work — is
 	// what would answer that, and this daemon does not have it: the refusal
 	// says so plainly rather than naming a route that answers 501 (remedy.go).
-	rec, status, err := b.Store.Coordinator(ctx)
+	rec, status, err := b.Store.Tasks.Coord.Coordinator(ctx)
 	switch {
 	case err != nil:
 		return Handoff{}, false, refuseWith(http.StatusConflict, "coordinator_store_unreadable",
@@ -639,7 +639,7 @@ func (b *Broker) handoffReceipt(ctx context.Context, h Handoff) {
 	payload, _ := json.Marshal(messageEffect{Target: h.FromTerm, Source: "clawdline", Accepted: b.now().Unix(),
 		Wire: "<clawdline-notice>" + string(encoded) + "</clawdline-notice>"})
 	accepted, _ := json.Marshal(map[string]any{"handoff": h.ID, "state": state})
-	ids, err := b.Store.RecordIntent(ctx,
+	ids, err := b.Store.Tasks.Outbox.RecordIntent(ctx,
 		[]store.Event{{Kind: "handoff.receipt", Subject: h.ID, Payload: accepted}},
 		[]store.Effect{{Kind: EffectHandoffReceipt, Subject: h.FromTerm, Payload: payload}})
 	if err != nil {
@@ -994,7 +994,7 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 			"The Idempotency-Key header must equal request_id.")
 	}
 	receipt := store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: req.RequestID}
-	claim, err := b.Store.ClaimReceipt(ctx, receipt, assignmentDigest(req), store.ReceiptPolicy{}, b.now())
+	claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, assignmentDigest(req), store.ReceiptPolicy{}, b.now())
 	if err != nil {
 		return RootAssignment{}, false, storeError(err)
 	}
@@ -1021,7 +1021,7 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 	answered := false
 	defer func() {
 		if !answered {
-			_ = b.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 	if err := b.admitDispatch(); err != nil {

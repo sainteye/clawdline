@@ -70,7 +70,7 @@ func (b *Broker) BotDecisionIntent(ctx context.Context, tx *sql.Tx, bot pa.Bot, 
 	if err != nil {
 		return err
 	}
-	return b.Store.AppendEffectTx(ctx, tx, store.Effect{Kind: kind, Subject: p.Tag, Payload: payload})
+	return b.Store.Tasks.Outbox.AppendEffectTx(ctx, tx, store.Effect{Kind: kind, Subject: p.Tag, Payload: payload})
 }
 
 var (

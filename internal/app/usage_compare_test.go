@@ -76,7 +76,7 @@ func (h *compareHarness) task(c compareTask) {
 	body, _ := json.Marshal(rec)
 	row := store.BrokerRow{ID: c.id, Project: "/p", Assistant: c.assistant, State: c.state, CreatedAt: at, UpdatedAt: at,
 		SecretHash: "h", Record: body}
-	if err := h.st.SaveBrokerTask(context.Background(), row, nil); err != nil {
+	if err := h.st.Tasks.Broker.SaveBrokerTask(context.Background(), row, nil); err != nil {
 		h.t.Fatal(err)
 	}
 }

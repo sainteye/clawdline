@@ -352,7 +352,7 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 	// brief, and `queued` would let the orphan sweep mistake it for a
 	// dispatch whose caller went away.
 	record.State = StateBriefed
-	record.Dispatcher = b.Store.Owner()
+	record.Dispatcher = b.Store.Tasks.Outbox.Owner()
 	if err := os.MkdirAll(record.Dir, 0o700); err != nil {
 		return Dispatched{}, refuseRaw(http.StatusInternalServerError, "callback_dir_unavailable",
 			"Could not make the callback's task directory: "+err.Error())
@@ -592,7 +592,7 @@ func (b *Broker) tendCallback(ctx context.Context, r Record) bool {
 	// Not this process's to wait on. Only a callback this process recorded,
 	// or one whose recorder is gone, is this process's to settle: two
 	// daemons on one store must not both decide one.
-	if r.Dispatcher != "" && r.Dispatcher != b.Store.Owner() && !b.Store.OwnerGone(r.Dispatcher) {
+	if r.Dispatcher != "" && r.Dispatcher != b.Store.Tasks.Outbox.Owner() && !b.Store.Tasks.Outbox.OwnerGone(r.Dispatcher) {
 		return false
 	}
 	if r.Callback.PID == 0 && !attempted(files) {
@@ -630,7 +630,7 @@ func (b *Broker) tendCallback(ctx context.Context, r Record) bool {
 
 // startOpen reports whether r's start effect is still to run, or running.
 func (b *Broker) startOpen(ctx context.Context, id string) bool {
-	effects, err := b.Store.Effects(ctx, EffectCallbackStart, id)
+	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
 	if err != nil {
 		return true
 	}

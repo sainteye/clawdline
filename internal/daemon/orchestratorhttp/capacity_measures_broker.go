@@ -63,7 +63,7 @@ func (s *Service) BrokerCapacityMeasures() map[string]func() capacity.Reading {
 			if st == nil {
 				return capacity.Unmeasured("no store")
 			}
-			leases, err := st.Leases(context.Background())
+			leases, err := st.Tasks.Coord.Leases(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -80,7 +80,7 @@ func (s *Service) BrokerCapacityMeasures() map[string]func() capacity.Reading {
 			if st == nil {
 				return capacity.Unmeasured("no store")
 			}
-			rec, _, err := st.Coordinator(context.Background())
+			rec, _, err := st.Tasks.Coord.Coordinator(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -100,7 +100,7 @@ func (s *Service) BrokerCapacityMeasures() map[string]func() capacity.Reading {
 			if st == nil {
 				return capacity.Unmeasured("no store")
 			}
-			n, err := st.OpenWaitCount(context.Background())
+			n, err := st.Tasks.Coord.OpenWaitCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

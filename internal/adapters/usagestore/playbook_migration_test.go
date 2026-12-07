@@ -80,7 +80,7 @@ func TestPlaybookUpgradePreservesDefinitionsSourcesAndRunState(t *testing.T) {
 			t.Fatal("saved definition disappeared")
 		}
 		for _, key := range []string{"old-create", "old-order", "ordinary-snippet"} {
-			claim, err := st.LookupReceipt(context.Background(), store.ReceiptKey{Scope: "snippets", Actor: "agent", Key: key})
+			claim, err := st.Tasks.Receipts.LookupReceipt(context.Background(), store.ReceiptKey{Scope: "snippets", Actor: "agent", Key: key})
 			if err != nil {
 				t.Fatal(err)
 			}

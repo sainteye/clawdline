@@ -46,7 +46,7 @@ func TestIntSessASlowScanDoesNotCostARowItsBrokerTitle(t *testing.T) {
 		Assistant: "claude", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		ChildTerminalID: terminal, ChildBackend: "iterm", SpawnedAt: time.Now()}
 	body, _ := json.Marshal(r)
-	if _, err := st.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
+	if _, err := st.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
 		Assistant: "claude", State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -211,7 +211,7 @@ func (b *intWorkLandingBoard) intWorkChildTask(t *testing.T, repo, id string) st
 		Root:     &orchestrator.RootRef{SessionID: b.p.s.ConversationID, Assistant: "codex"},
 		Worktree: &orchestrator.Worktree{Repository: repo, Path: checkout, Branch: branch, Base: base, Head: head},
 		Landing:  &orchestrator.Landing{State: orchestrator.LandingPending}})
-	if _, err := b.s.store.CreateBrokerTask(context.Background(), store.BrokerRow{ID: id, Project: repo,
+	if _, err := b.s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: id, Project: repo,
 		Repository: repo, Assistant: "claude", State: "success", CreatedAt: at, SecretHash: "h", Record: record}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func (b *intWorkLandingBoard) intWorkChildTask(t *testing.T, repo, id string) st
 
 func intWorkRootLandingRows(t *testing.T, s *intWorkFixture, workID string) []store.RootLanding {
 	t.Helper()
-	rows, err := s.store.RootLandings(context.Background(), workID)
+	rows, err := s.store.Tasks.Broker.RootLandings(context.Background(), workID, store.WorkV2RootLandingLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,14 +264,14 @@ func TestFinishWithAnUnreadableDetectionKeepsTheRefusalAndSaysWhy(t *testing.T) 
 	b.intWorkChildTask(t, b.project, id)
 	// The repository the task names is gone: git cannot read its branch.
 	gone := filepath.Join(t.TempDir(), "gone")
-	row, err := b.s.store.BrokerTask(context.Background(), id)
+	row, err := b.s.store.Tasks.Broker.BrokerTask(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r, _ := orchestrator.Decode(row.Record)
 	r.Worktree.Repository = gone
 	row.Record, _ = json.Marshal(r)
-	if err := b.s.store.SaveBrokerTask(context.Background(), row, nil); err != nil {
+	if err := b.s.store.Tasks.Broker.SaveBrokerTask(context.Background(), row, nil); err != nil {
 		t.Fatal(err)
 	}
 	rec = b.intWorkPost(t, "finish", "finish-unreadable", map[string]any{"no_deployment_reason": "none"})

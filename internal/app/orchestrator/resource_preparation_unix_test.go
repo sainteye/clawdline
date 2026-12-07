@@ -230,7 +230,7 @@ func TestStoppingResourceWorkersPreservesTheWaiterWithoutGranting(t *testing.T) 
 	if err := b.StopResourceWorkers(stop); err != nil {
 		t.Fatal(err)
 	}
-	st, err := b.Store.Lease(ctx, ResourceCompile, compileKey)
+	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) != 1 {
 		t.Fatal(st, err)
 	}
@@ -250,7 +250,7 @@ func TestCancelledPreparationCannotLaterGrantOrReuseItsReadyResult(t *testing.T)
 	if a, err := b.Acquire(ctx, req); refusalCode(err) != "lease_cancelled" || a.State == "granted" {
 		t.Fatal("cancelled request reused a ready proof", a, err)
 	}
-	st, err := b.Store.Lease(ctx, ResourceCompile, compileKey)
+	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) != 0 {
 		t.Fatal(st, err)
 	}
@@ -338,7 +338,7 @@ func TestPreparationReturnsDurableHardCapacityRefusalWithoutHoldingLease(t *test
 	if err != nil || len(events) != 1 {
 		t.Fatal(events, err)
 	}
-	st, err := b.Store.Lease(ctx, ResourceCompile, compileKey)
+	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) != 0 {
 		t.Fatal(st, err)
 	}

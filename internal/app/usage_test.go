@@ -511,7 +511,7 @@ func (h *usageHarness) task(id, root string, at time.Time) {
 	h.t.Helper()
 	row := store.BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "running", CreatedAt: at, UpdatedAt: at,
 		SecretHash: "h", Record: json.RawMessage(`{"id":"` + id + `","root":{"session_id":"` + root + `"}}`)}
-	if err := h.store.SaveBrokerTask(context.Background(), row, nil); err != nil {
+	if err := h.store.Tasks.Broker.SaveBrokerTask(context.Background(), row, nil); err != nil {
 		h.t.Fatal(err)
 	}
 }

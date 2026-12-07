@@ -58,7 +58,7 @@ func intSessSessionHistory(tb testing.TB, raws ...string) (*Server, session.Inve
 		}
 		row := store.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
 			State: string(r.State), CreatedAt: r.CreatedAt, UpdatedAt: r.CreatedAt, SecretHash: "h", Record: raw}
-		if err := st.SaveBrokerTaskWithNotice(ctx, row, notice, nil); err != nil {
+		if err := st.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, notice, nil); err != nil {
 			tb.Fatal(err)
 		}
 	}

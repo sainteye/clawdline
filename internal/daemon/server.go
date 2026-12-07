@@ -209,7 +209,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	squads.BindRuntime(squadhttp.Options{
 		Core:      squadCore,
 		Reading:   srv.Reading,
-		Receipted: daemonports.ReceiptedOver(srv.Store()),
+		Receipted: daemonports.ReceiptedOver(srv.Store().Tasks.Receipts),
 		RunIntent: sessFeat.RunIntent,
 		DraftRole: sessFeat.RoleDrafter(),
 	})

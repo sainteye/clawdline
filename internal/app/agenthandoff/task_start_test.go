@@ -36,7 +36,7 @@ func TestTaskStarterOpensOnceAcrossReplayAndChangedProject(t *testing.T) {
 	defer s.Close()
 	start, body, principal, facts := taskStartFixture()
 	opened := 0
-	starter := TaskStarter{Receipts: s, Now: func() time.Time { return facts.Now },
+	starter := TaskStarter{Receipts: s.Tasks.Receipts, Now: func() time.Time { return facts.Now },
 		Facts: func(context.Context, contract.TaskStart, contract.Principal) (contract.TaskStartFacts, error) {
 			return facts, nil
 		},
@@ -66,7 +66,7 @@ func TestTaskStarterRechecksRevocationBeforeOpening(t *testing.T) {
 	defer s.Close()
 	start, body, principal, facts := taskStartFixture()
 	reads, opened := 0, 0
-	starter := TaskStarter{Receipts: s, Now: func() time.Time { return facts.Now },
+	starter := TaskStarter{Receipts: s.Tasks.Receipts, Now: func() time.Time { return facts.Now },
 		Facts: func(context.Context, contract.TaskStart, contract.Principal) (contract.TaskStartFacts, error) {
 			reads++
 			if reads == 2 {
@@ -94,7 +94,7 @@ func TestTaskStarterDoesNotRepeatAnUnknownOpen(t *testing.T) {
 	defer s.Close()
 	start, body, principal, facts := taskStartFixture()
 	opened := 0
-	starter := TaskStarter{Receipts: s, Now: func() time.Time { return facts.Now },
+	starter := TaskStarter{Receipts: s.Tasks.Receipts, Now: func() time.Time { return facts.Now },
 		Facts: func(context.Context, contract.TaskStart, contract.Principal) (contract.TaskStartFacts, error) {
 			return facts, nil
 		},

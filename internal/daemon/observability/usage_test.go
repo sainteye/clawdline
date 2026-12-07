@@ -102,7 +102,7 @@ func (u *usageFixture) seed() {
 		map[string]float64{"talk": 4}, `{"calls":5,"peak_context":20000}`)
 	task := store.BrokerRow{ID: "task-2", Project: "/p", Assistant: "claude", State: "running", CreatedAt: u.at,
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"id":"task-2","root":{"session_id":"sess-read"}}`)}
-	if err := u.st.SaveBrokerTask(context.Background(), task, nil); err != nil {
+	if err := u.st.Tasks.Broker.SaveBrokerTask(context.Background(), task, nil); err != nil {
 		u.t.Fatal(err)
 	}
 	dir := filepath.Join(u.home, ".claude", "projects", "-p")
@@ -353,7 +353,7 @@ func TestUsageCompareCompactionAnswersTheGroups(t *testing.T) {
 	task := store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "success", CreatedAt: u.at,
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"task_id":"task-1","assistant":"claude","state":"success",` +
 			`"auto_compact_window":300000,"spawned_at":"2026-09-21T00:00:00Z"}`)}
-	if err := u.st.SaveBrokerTask(context.Background(), task, nil); err != nil {
+	if err := u.st.Tasks.Broker.SaveBrokerTask(context.Background(), task, nil); err != nil {
 		t.Fatal(err)
 	}
 	code, body := u.get("/v1/usage/compare-compaction?since=1789000000", nil)
@@ -414,7 +414,7 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
 	ctx := context.Background()
 	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})
-	if err := st.SaveBrokerTask(ctx, store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",
+	if err := st.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",
 		CreatedAt: u.at, UpdatedAt: u.at, SecretHash: "h", Record: record}, nil); err != nil {
 		t.Fatal(err)
 	}

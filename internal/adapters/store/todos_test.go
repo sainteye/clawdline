@@ -26,12 +26,12 @@ func TestATodoIsWrittenOnceAndOnlyFromWhatWasRead(t *testing.T) {
 		Owner: "conv", OwnerAssistant: "claude", State: work.TodoStateOpen, Reason: work.ReasonDispatched,
 		CreatedAt: at, UpdatedAt: at}
 	put := func(next work.Todo, prev *TodoRow) error {
-		_, _, err := s.UpdateBrokerTask(ctx, id, func(tx *Tx, _ BrokerRow) (*BrokerWrite, error) {
+		_, _, err := s.Tasks.Broker.UpdateBrokerTask(ctx, id, func(tx *Tx, _ BrokerRow) (*BrokerWrite, error) {
 			return nil, tx.Todos().PutTodo(next, prev, Event{Kind: "todo.test", Subject: next.ID})
 		})
 		return err
 	}
-	if _, err := s.CreateBrokerTaskTx(ctx, BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "briefed",
+	if _, err := s.Tasks.Broker.CreateBrokerTaskTx(ctx, BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "briefed",
 		CreatedAt: at, SecretHash: "h", Record: []byte(`{}`)}, nil, nil,
 		func(tx *Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestATodoIsWrittenOnceAndOnlyFromWhatWasRead(t *testing.T) {
 		t.Fatalf("tasks without a to-do: %v %v", missing, err)
 	}
 	// Reading from inside a write would wait on the one connection for ever.
-	_, _, err = s.UpdateBrokerTask(ctx, id, func(*Tx, BrokerRow) (*BrokerWrite, error) {
+	_, _, err = s.Tasks.Broker.UpdateBrokerTask(ctx, id, func(*Tx, BrokerRow) (*BrokerWrite, error) {
 		_, err := s.Work.Workflow.Todo(ctx, todo.ID)
 		return nil, err
 	})

@@ -548,7 +548,7 @@ func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k s
 		return k, store.ReceiptAnswer{Status: status, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		writeWorkError(w, err)
 		return
 	}

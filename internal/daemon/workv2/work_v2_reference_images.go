@@ -122,7 +122,7 @@ func (s *workCore) workV2AddImage(w http.ResponseWriter, r *http.Request, id str
 		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -159,7 +159,7 @@ func (s *workCore) workV2DeleteImage(w http.ResponseWriter, r *http.Request, id,
 			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}

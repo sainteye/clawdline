@@ -17,7 +17,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	}
 	payload, _ := json.Marshal(WorkItemCompletedPush{WorkID: "item-a", Terminal: "terminal-a",
 		Title: "看板項目已完成", Body: "有完成時間", Tag: "work-item-item-a"})
-	ids, err := earlier.RecordIntent(ctx, nil,
+	ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, nil,
 		[]store.Effect{{Kind: EffectWorkItemCompletedPush, Subject: "item-a", Payload: payload}})
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("record: %v %v", ids, err)
@@ -43,7 +43,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	if got.WorkID != "item-a" || got.Terminal != "terminal-a" || got.Title != "看板項目已完成" || got.Body != "有完成時間" {
 		t.Fatalf("push: %+v", got)
 	}
-	effects, _ := later.Effects(ctx, EffectWorkItemCompletedPush, "item-a")
+	effects, _ := later.Tasks.Outbox.Effects(ctx, EffectWorkItemCompletedPush, "item-a")
 	if len(effects) != 1 || effects[0].State != store.EffectDone || effects[0].Outcome != "pushed" {
 		t.Fatalf("effect: %+v", effects)
 	}

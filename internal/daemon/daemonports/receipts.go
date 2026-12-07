@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -18,13 +19,13 @@ import (
 const receiptWait = 90 * time.Second
 
 // WriteReceipted applies the default receipt policy to a feature module operation.
-func WriteReceipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func WriteReceipted(st receipt.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
 	WriteReceiptWithPolicy(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
 }
 
 // WriteReceiptWithPolicy runs a feature operation once under a durable receipt.
-func WriteReceiptWithPolicy(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func WriteReceiptWithPolicy(st receipt.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	policy store.ReceiptPolicy, file func(status int) bool, wt *httptransport.SessionWriteTiming, body func(http.ResponseWriter)) {
 	ctx := r.Context()
 	claimStart := time.Now()
@@ -185,7 +186,7 @@ func (r *recorder) ClawdlineRefusalRule(rule string) {
 }
 
 // ReceiptedOver binds the default receipt policy to one store.
-func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func ReceiptedOver(st receipt.Store) func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
 	return func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string, file func(int) bool, body func(http.ResponseWriter)) {
 		WriteReceipted(st, w, r, k, digest, file, body)
@@ -195,7 +196,7 @@ func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request,
 // workReceiptWait bounds the wait for a claimed work write to finish.
 const workReceiptWait = 10 * time.Second
 
-func ClaimReceipt(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func ClaimReceipt(st receipt.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	p store.ReceiptPolicy, mismatch string) (replay *store.ReceiptAnswer, proceed bool) {
 	ctx := r.Context()
 	deadline := time.Now().Add(workReceiptWait)

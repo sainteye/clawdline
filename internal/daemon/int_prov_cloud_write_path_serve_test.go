@@ -58,7 +58,7 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 	httptransport.SetCloudLine(s.cfg.Dir, intProvCloudLine{machine: bridge.MachineID})
 	t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
 	bridge.AdmitExecution = s.AdmitExecutionTarget
-	bridge.Receipts = s.Store()
+	bridge.Receipts = s.Store().Tasks.Receipts
 	bridge.EnforceSessionReceipts = true
 
 	listener, err := net.Listen("tcp", address)

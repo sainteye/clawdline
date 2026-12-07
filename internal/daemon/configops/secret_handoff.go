@@ -62,7 +62,7 @@ func (s *Service) SubmitSecretHandoff(w http.ResponseWriter, r *http.Request, co
 	}
 	// Replay a successful submission before checking the now-completed Note.
 	if note.ResolvedAt != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is no longer available.")
 		return
 	}
@@ -76,10 +76,10 @@ func (s *Service) SubmitSecretHandoff(w http.ResponseWriter, r *http.Request, co
 	}); err != nil {
 		switch {
 		case errors.Is(err, app.ErrSecretFull):
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "secret_handoffs_full", "Too many handoffs are pending. Try again later.")
 		case errors.Is(err, app.ErrSecretUnavailable):
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "This Secret Handoff cannot accept another value.")
 		default:
 			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "receipt_unavailable", "The handoff receipt could not be recorded. Check the Session before trying again.")

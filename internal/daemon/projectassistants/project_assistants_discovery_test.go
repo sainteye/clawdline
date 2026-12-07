@@ -372,7 +372,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("accepted discovery did not reach the Bot")
 		}
-		rows, err := f.s.store.Effects(t.Context(), work.DiscoveryHandoffEffect, linked.WorkID)
+		rows, err := f.s.store.Tasks.Outbox.Effects(t.Context(), work.DiscoveryHandoffEffect, linked.WorkID)
 		if err != nil || len(rows) != 1 || rows[0].Outcome != "admitted" {
 			t.Fatalf("replay changed the one handoff effect: %+v %v", rows, err)
 		}

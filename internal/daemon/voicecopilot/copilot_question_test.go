@@ -141,7 +141,7 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 		r := orchestrator.Record{ID: id, Kind: "review", Title: "Independent interface review",
 			Protocol: orchestrator.Protocol, State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 			Root: &orchestrator.RootRef{SessionID: owner}}
-		if _, err := st.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: "/project",
+		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: "/project",
 			State: string(r.State), CreatedAt: r.CreatedAt, Record: mustJSON(t, r)}, nil); err != nil {
 			t.Fatal(err)
 		}

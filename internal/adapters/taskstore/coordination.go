@@ -1,4 +1,4 @@
-package store
+package taskstore
 
 import (
 	"context"
@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS wait_waiters (
 );
 `
 
-// openCoordination makes the tables and brings an older `coordinator` table
+// EnsureCoordinationSchema makes the tables and brings an older `coordinator` table
 // to this shape.
 //
 // The older table had a column called `session_id` that held a terminal id —
@@ -98,11 +98,11 @@ CREATE TABLE IF NOT EXISTS wait_waiters (
 // so. The columns the exact identity needs are added; a row from before them
 // has none of them and reads as a record this daemon cannot vouch for
 // (`unsupported`), which is refused rather than overwritten.
-func openCoordination(db *sql.DB) error {
-	if has, err := hasColumn(db, "coordinator", "session_id"); err != nil {
+func EnsureCoordinationSchema(db *sql.DB) error {
+	if has, err := sqlitedb.HasColumn(db, "coordinator", "session_id"); err != nil {
 		return err
 	} else if has {
-		if done, err := hasColumn(db, "coordinator", "terminal_id"); err != nil {
+		if done, err := sqlitedb.HasColumn(db, "coordinator", "terminal_id"); err != nil {
 			return err
 		} else if !done {
 			if _, err := db.Exec(`ALTER TABLE coordinator RENAME COLUMN session_id TO terminal_id`); err != nil {
@@ -120,7 +120,7 @@ func openCoordination(db *sql.DB) error {
 		{"session_label", "ALTER TABLE coordinator ADD COLUMN session_label TEXT NOT NULL DEFAULT ''"},
 		{"aliases", "ALTER TABLE coordinator ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'"},
 	} {
-		has, err := hasColumn(db, "coordinator", step.column)
+		has, err := sqlitedb.HasColumn(db, "coordinator", step.column)
 		if err != nil {
 			return err
 		}
@@ -131,7 +131,7 @@ func openCoordination(db *sql.DB) error {
 		}
 	}
 	for _, table := range []string{"leases", "lease_waiters"} {
-		has, err := hasColumn(db, table, "callback_task_id")
+		has, err := sqlitedb.HasColumn(db, table, "callback_task_id")
 		if err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ var ErrCoordinatorExists = errors.New("a coordinator is already stored")
 // wrote must not project the same answer as "nobody has the role": the first
 // is a fact and the others are ignorance. A read that failed is an error,
 // never a nil record.
-func (s *Store) Coordinator(ctx context.Context) (*coordinator.Record, CoordinatorStatus, error) {
+func (s *CoordStore) Coordinator(ctx context.Context) (*coordinator.Record, CoordinatorStatus, error) {
 	if err := reading(); err != nil {
 		return nil, "", err
 	}
@@ -217,7 +217,7 @@ type CoordinatorExpect struct {
 // #7: `UPDATE coordinator SET … WHERE generation = ?`). A role that moved in
 // between is ErrConflict and nothing is written; an insert over a stored row
 // is ErrCoordinatorExists.
-func (s *Store) CommitCoordinator(ctx context.Context, expect *CoordinatorExpect, next coordinator.Record, events []Event) error {
+func (s *CoordStore) CommitCoordinator(ctx context.Context, expect *CoordinatorExpect, next coordinator.Record, events []Event) error {
 	aliases, err := json.Marshal(next.Aliases)
 	if err != nil {
 		return err
@@ -226,7 +226,7 @@ func (s *Store) CommitCoordinator(ctx context.Context, expect *CoordinatorExpect
 		aliases = []byte("[]")
 	}
 	var outcome error
-	err = s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		args := []any{next.ID, coordinator.Label, next.TerminalID, next.ConversationID, next.Assistant, next.PID,
 			ledger.UnixOrZeroTime(next.RegisteredAt), ledger.UnixOrZeroTime(next.ReboundAt), next.Generation,
 			next.TTY, ledger.UnixOrZeroTime(next.ProcessStart), next.CWD, next.SessionLabel, string(aliases)}
@@ -409,7 +409,7 @@ func readLease(ctx context.Context, q querier, resource, key string) (LeaseState
 }
 
 // Lease reads one lease outside any write.
-func (s *Store) Lease(ctx context.Context, resource, key string) (LeaseState, error) {
+func (s *CoordStore) Lease(ctx context.Context, resource, key string) (LeaseState, error) {
 	if err := reading(); err != nil {
 		return LeaseState{}, err
 	}
@@ -418,7 +418,7 @@ func (s *Store) Lease(ctx context.Context, resource, key string) (LeaseState, er
 }
 
 // Leases reads every lease that has a holder or a waiter.
-func (s *Store) Leases(ctx context.Context) ([]LeaseState, error) {
+func (s *CoordStore) Leases(ctx context.Context) ([]LeaseState, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -453,9 +453,9 @@ func (s *Store) Leases(ctx context.Context) ([]LeaseState, error) {
 // what it answers: the read that decides and the write it decides on cannot
 // be split by another writer (D08). decide must not reach outside the
 // process; whatever it needs to know about the world it is handed.
-func (s *Store) DecideLease(ctx context.Context, resource, key string, decide func(LeaseState) (LeaseChange, error)) error {
+func (s *CoordStore) DecideLease(ctx context.Context, resource, key string, decide func(LeaseState) (LeaseChange, error)) error {
 	var decided error
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		st, err := readLease(ctx, tx, resource, key)
 		if err != nil {
 			return 0, err
@@ -512,13 +512,6 @@ func (s *Store) DecideLease(ctx context.Context, resource, key string, decide fu
 	return decided
 }
 
-// ProcessGone asks the system whether a process exists: gone is positive
-// ("no such process"), and known false is a system that would not say —
-// which is never a reason to treat the process as gone.
-func ProcessGone(pid int) (gone, known bool) {
-	return sqlitedb.ProcessGone(pid)
-}
-
 // --- file waits ---------------------------------------------------------------
 
 // WaitRow is one file wait: a repository's paths held by an owner session,
@@ -551,7 +544,7 @@ type WaiterRow struct {
 func (w WaiterRow) Open() bool { return w.CancelledAt.IsZero() && w.ReleaseDeliveredAt.IsZero() }
 
 // OpenWaits is every wait not yet fully released, with its waiters.
-func (s *Store) OpenWaits(ctx context.Context) ([]WaitRow, error) {
+func (s *CoordStore) OpenWaits(ctx context.Context) ([]WaitRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -560,7 +553,7 @@ func (s *Store) OpenWaits(ctx context.Context) ([]WaitRow, error) {
 
 // WaitByID reads a wait including a fully released one. A pause may wake on
 // that durable release receipt after the open-waits projection drops it.
-func (s *Store) WaitByID(ctx context.Context, id string) (WaitRow, error) {
+func (s *CoordStore) WaitByID(ctx context.Context, id string) (WaitRow, error) {
 	if err := reading(); err != nil {
 		return WaitRow{}, err
 	}
@@ -648,10 +641,10 @@ type WaitChange struct {
 // DecideWaits runs decide over every open wait inside the write right, and
 // writes what it answers, with the effects it owes recorded as intent (D08).
 // The effect ids come back, this handle's to run.
-func (s *Store) DecideWaits(ctx context.Context, decide func(open []WaitRow) (WaitChange, error)) ([]int64, error) {
+func (s *CoordStore) DecideWaits(ctx context.Context, decide func(open []WaitRow) (WaitChange, error)) ([]int64, error) {
 	var decided error
 	var ids []int64
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		open, err := openWaits(ctx, tx)
 		if err != nil {
 			return 0, err
@@ -687,7 +680,7 @@ func (s *Store) DecideWaits(ctx context.Context, decide func(open []WaitRow) (Wa
 			return 0, err
 		}
 		for _, e := range change.Effects {
-			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), e)
+			id, err := ledger.InsertEffect(ctx, tx, s.base.Owner().String(), e)
 			if err != nil {
 				return 0, err
 			}
@@ -703,7 +696,7 @@ func (s *Store) DecideWaits(ctx context.Context, decide func(open []WaitRow) (Wa
 
 // OpenWaitCount is how many waits are not yet fully released, for the
 // capacity register (`waits.open`).
-func (s *Store) OpenWaitCount(ctx context.Context) (int, error) {
+func (s *CoordStore) OpenWaitCount(ctx context.Context) (int, error) {
 	if err := reading(); err != nil {
 		return 0, err
 	}
@@ -717,7 +710,7 @@ func (s *Store) OpenWaitCount(ctx context.Context) (int, error) {
 // CompletionNotices reads the completion ledger for the manual path a dead
 // letter needs (GET /v1/orchestrator/completions): every notice not yet
 // acknowledged, or with all true every notice created since `since`.
-func (s *Store) CompletionNotices(ctx context.Context, since time.Time, all bool, limit int) ([]BrokerNotice, error) {
+func (s *CoordStore) CompletionNotices(ctx context.Context, since time.Time, all bool, limit int) ([]BrokerNotice, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -746,10 +739,10 @@ func (s *Store) CompletionNotices(ctx context.Context, since time.Time, all bool
 // UpdateBrokerNoticeWith is UpdateBrokerNotice that also records the effects
 // the move owes — a dead letter's push to the person — as intent in the same
 // transaction (D08, D24). The ids come back only when the move applied.
-func (s *Store) UpdateBrokerNoticeWith(ctx context.Context, expect NoticeExpect, next BrokerNotice, events []Event, effects []Effect) (bool, []int64, error) {
+func (s *CoordStore) UpdateBrokerNoticeWith(ctx context.Context, expect NoticeExpect, next BrokerNotice, events []Event, effects []Effect) (bool, []int64, error) {
 	applied := false
 	var ids []int64
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		args := append(noticeArgs(next), next.ID, next.TaskID, expect.State, expect.Attempts)
 		res, err := tx.ExecContext(ctx,
 			`UPDATE broker_notices SET
@@ -768,7 +761,7 @@ func (s *Store) UpdateBrokerNoticeWith(ctx context.Context, expect NoticeExpect,
 			return 0, err
 		}
 		for _, e := range effects {
-			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), e)
+			id, err := ledger.InsertEffect(ctx, tx, s.base.Owner().String(), e)
 			if err != nil {
 				return 0, err
 			}

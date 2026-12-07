@@ -351,12 +351,12 @@ func (s *workCore) workV2GatePurge(w http.ResponseWriter, r *http.Request, id st
 	purged, err := s.runtime.Store.Work.Gates.PurgeWorkGateDetails(r.Context(), id, body.ExpectedVersion, body.SHA256,
 		time.Now().UTC().Truncate(time.Second))
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, workV2GateStoreError(err))
 		return
 	}
 	answer, _ := json.Marshal(map[string]any{"ok": true, "purged_rounds": purged, "sha256": body.SHA256})
-	if err := s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
+	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -403,12 +403,12 @@ func (s *workCore) workV2GateDecision(w http.ResponseWriter, r *http.Request, id
 	}
 	view, err := s.workV2().DecideWorkGate(r.Context(), id, body, person)
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	answer := workV2Answer(s.ItemProjector(r.Context())(view))
-	if err := s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
+	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -473,13 +473,13 @@ func (s *workCore) workV2ResolveProposal(w http.ResponseWriter, r *http.Request,
 	})
 	_ = v
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	if decision == "reject" && len(answer) == 0 {
 		answer, _ = json.Marshal(map[string]any{"ok": true, "rejected": id})
-		_ = s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+		_ = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)

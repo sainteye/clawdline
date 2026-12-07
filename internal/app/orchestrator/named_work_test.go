@@ -281,7 +281,7 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 		rec := Record{ID: review, Kind: "plan_review", WorkID: item, State: StateSuccess, CreatedAt: now, ProjectDir: project,
 			Result: &taskdir.Result{Status: "success", Summary: "Reviewed", Review: json.RawMessage(receipt)}}
 		body, _ := json.Marshal(rec)
-		if _, err := b.Store.CreateBrokerTask(ctx, store.BrokerRow{ID: review, Project: project, Assistant: "claude",
+		if _, err := b.Store.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: review, Project: project, Assistant: "claude",
 			State: string(StateSuccess), CreatedAt: now, SecretHash: "h", Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}

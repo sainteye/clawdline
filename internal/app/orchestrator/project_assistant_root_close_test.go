@@ -197,7 +197,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				if err != nil || stored.Closure != nil || deliveries != 0 || closures != 0 {
 					t.Fatalf("pending report prematurely settled: closure=%+v, deliveries=%d, closes=%d, err=%v", stored.Closure, deliveries, closures, err)
 				}
-				effects, err := b.Store.Effects(ctx, EffectAssistantRootDelivered, a.ID)
+				effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectAssistantRootDelivered, a.ID)
 				if err != nil || len(effects) != 1 || (effects[0].State != store.EffectPending && effects[0].State != store.EffectStarted) {
 					t.Fatalf("report effects = %+v, %v", effects, err)
 				}

@@ -36,7 +36,7 @@ type WorkV2Repository interface {
 	WorkV2Tasks(ctx context.Context, workID string) ([]store.BrokerRow, error)
 	CompletedWorkV2ForSession(ctx context.Context, session string, limit int) ([]work.ItemV2, bool, error)
 	IssueLinks(ctx context.Context, ids []string) (map[string]store.IssueLink, error)
-	RootLandings(ctx context.Context, workID string) ([]store.RootLanding, error)
+	RootLandings(ctx context.Context, workID string, limit int) ([]store.RootLanding, error)
 
 	// Direct session to-dos
 	DirectTodosV2(ctx context.Context, session string, includeCompleted bool, markRead bool, limit int) ([]work.DirectTodoV2, bool, error)
@@ -71,7 +71,7 @@ type WorkV2Ports struct {
 }
 
 type WorkLandingReader interface {
-	RootLandings(ctx context.Context, workID string) ([]store.RootLanding, error)
+	RootLandings(ctx context.Context, workID string, limit int) ([]store.RootLanding, error)
 }
 
 type WorkItemRepository interface {

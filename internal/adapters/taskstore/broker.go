@@ -1,4 +1,4 @@
-package store
+package taskstore
 
 import (
 	"context"
@@ -7,18 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // The broker's own durable state.
-//
-// This is where the rewrite stops borrowing. The Swift app's orchestrator is
-// this machine's broker today and keeps its record in `~/.config/clawdline`;
-// this daemon reads that store and never writes it (plan.md §4). A task **this**
-// daemon dispatches therefore has to exist entirely here, or the two apps would
-// have two half-records of one piece of work and no way to say which is the
-// one.
 //
 // One row per task, holding the wire record as JSON, with the few columns a
 // query actually filters on lifted out beside it. The alternative — a column
@@ -80,22 +74,25 @@ var ErrTaskExists = errors.New("a task with that id is already stored")
 // descendant has already been admitted.
 var ErrGateRespawnExists = errors.New("a verification gate already has a respawn descendant")
 
-// openBroker creates the broker's tables. Called from Open, once.
-func openBroker(db *sql.DB) error {
+// EnsureSchema creates the broker's task, notice, and landing tables.
+func EnsureSchema(db *sql.DB) error {
 	if _, err := db.Exec(brokerSchema); err != nil {
 		return err
 	}
 	if _, err := db.Exec(brokerNoticeSchema); err != nil {
 		return err
 	}
-	if err := openRootLandings(db); err != nil {
-		return err
-	}
-	// The tally's index holds the version column, which an older store gets
-	// from migrate; running it here first is the no-op it is everywhere else.
-	if err := migrate(db); err != nil {
-		return err
-	}
+	return openRootLandings(db)
+}
+
+// EnsureBrokerVersion gives existing tasks version zero for compare-and-set updates.
+func EnsureBrokerVersion(db *sql.DB) error {
+	return sqlitedb.EnsureColumn(db, "broker_tasks", "version",
+		"ALTER TABLE broker_tasks ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
+}
+
+// MigrateBrokerNotices runs after broker_tasks gains its version column.
+func MigrateBrokerNotices(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS broker_tasks_updated ON broker_tasks(updated_at, version)`); err != nil {
 		return err
 	}
@@ -111,7 +108,7 @@ func openBroker(db *sql.DB) error {
 // harness on the same file — wrote over the row without being stopped or
 // noticed (G13). Now a writer holding a stale copy is told ErrConflict and
 // nothing is written. A row that does not exist yet is created at version 0.
-func (s *Store) SaveBrokerTask(ctx context.Context, row BrokerRow, events []Event) error {
+func (s *TaskStore) SaveBrokerTask(ctx context.Context, row BrokerRow, events []Event) error {
 	return s.SaveBrokerTaskWithNotice(ctx, row, nil, events)
 }
 
@@ -124,9 +121,9 @@ func (s *Store) SaveBrokerTask(ctx context.Context, row BrokerRow, events []Even
 // on an envelope that already exists rather than replacing it — a second
 // notice id for one task is the root being told to acknowledge something that
 // no longer acknowledges anything.
-func (s *Store) SaveBrokerTaskWithNotice(ctx context.Context, row BrokerRow, notice *BrokerNotice, events []Event) error {
+func (s *TaskStore) SaveBrokerTaskWithNotice(ctx context.Context, row BrokerRow, notice *BrokerNotice, events []Event) error {
 	conflict := false
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		if row.UpdatedAt.IsZero() {
 			row.UpdatedAt = time.Now()
 		}
@@ -186,7 +183,7 @@ func (s *Store) SaveBrokerTaskWithNotice(ctx context.Context, row BrokerRow, not
 // of an id, and must not let a dispatch that failed to read an existing row —
 // a row it could not decode, a read that errored — replace that row with a new
 // task under the same id.
-func (s *Store) CreateBrokerTask(ctx context.Context, row BrokerRow, events []Event, effects ...Effect) ([]int64, error) {
+func (s *TaskStore) CreateBrokerTask(ctx context.Context, row BrokerRow, events []Event, effects ...Effect) ([]int64, error) {
 	return s.CreateBrokerTaskTx(ctx, row, events, effects, nil)
 }
 
@@ -194,14 +191,14 @@ func (s *Store) CreateBrokerTask(ctx context.Context, row BrokerRow, events []Ev
 // nil, inside the same transaction once the row is written — for what the
 // task's creation is, in the same breath, to somebody else: its root's to-do
 // (todos.go). An error from also writes nothing at all.
-func (s *Store) CreateBrokerTaskTx(ctx context.Context, row BrokerRow, events []Event, effects []Effect,
+func (s *TaskStore) CreateBrokerTaskTx(ctx context.Context, row BrokerRow, events []Event, effects []Effect,
 	also func(tx *Tx) error) ([]int64, error) {
 	// A collision is a refusal, not a failed write: it is carried out of the
 	// timed write rather than through it, so the store's health does not count
 	// a caller's resend as the store failing.
 	taken := false
 	var ids []int64
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		if row.UpdatedAt.IsZero() {
 			row.UpdatedAt = time.Now()
 		}
@@ -247,14 +244,14 @@ func (s *Store) CreateBrokerTaskTx(ctx context.Context, row BrokerRow, events []
 			return 0, err
 		}
 		for _, e := range effects {
-			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), e)
+			id, err := ledger.InsertEffect(ctx, tx, s.base.Owner().String(), e)
 			if err != nil {
 				return 0, err
 			}
 			ids = append(ids, id)
 		}
 		if also != nil {
-			t := &Tx{ctx: ctx, tx: tx, s: s}
+			t := &Tx{ctx: ctx, tx: tx, owner: s.base.Owner().String()}
 			if err := also(t); err != nil {
 				return 0, err
 			}
@@ -272,7 +269,7 @@ func (s *Store) CreateBrokerTaskTx(ctx context.Context, row BrokerRow, events []
 }
 
 // BrokerTask reads one task, long prose and all.
-func (s *Store) BrokerTask(ctx context.Context, id string) (BrokerRow, error) {
+func (s *TaskStore) BrokerTask(ctx context.Context, id string) (BrokerRow, error) {
 	if err := reading(); err != nil {
 		return BrokerRow{}, err
 	}
@@ -292,7 +289,7 @@ func (s *Store) BrokerTask(ctx context.Context, id string) (BrokerRow, error) {
 // repository, without its long prose. It is the whole table: nothing on a
 // loop may call it (G33) — the beat reads BrokerTasksInState, and the lists
 // read BrokerTaskHeads and fetch only the records they have not decoded.
-func (s *Store) BrokerTasks(ctx context.Context, repository string) ([]BrokerRow, error) {
+func (s *TaskStore) BrokerTasks(ctx context.Context, repository string) ([]BrokerRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -309,7 +306,7 @@ func (s *Store) BrokerTasks(ctx context.Context, repository string) ([]BrokerRow
 // BrokerTasksInState reads the tasks whose state column is one of states,
 // oldest first, without their long prose. It is the beat's read: its cost is
 // the number of tasks in those states, not the length of the history (G33).
-func (s *Store) BrokerTasksInState(ctx context.Context, states []string) ([]BrokerRow, error) {
+func (s *TaskStore) BrokerTasksInState(ctx context.Context, states []string) ([]BrokerRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -327,7 +324,7 @@ func (s *Store) BrokerTasksInState(ctx context.Context, states []string) ([]Brok
 }
 
 // BrokerTasksForWorker reads historical work attached to one worker conversation.
-func (s *Store) BrokerTasksForWorker(ctx context.Context, conversation string) ([]BrokerRow, error) {
+func (s *TaskStore) BrokerTasksForWorker(ctx context.Context, conversation string) ([]BrokerRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -341,7 +338,7 @@ func (s *Store) BrokerTasksForWorker(ctx context.Context, conversation string) (
 // (G33), which the expression index broker_tasks_landing keeps true inside
 // SQLite as well. A row whose record is not valid JSON is not here; the
 // ledger names it where it names every unreadable row.
-func (s *Store) BrokerTasksOwingLanding(ctx context.Context) ([]BrokerRow, error) {
+func (s *TaskStore) BrokerTasksOwingLanding(ctx context.Context) ([]BrokerRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -367,7 +364,7 @@ type BrokerHead struct {
 // BrokerTaskHeads reads every row's head, newest first. No record is read and
 // nothing is decoded: a reader that already holds a row at this version has
 // nothing more to fetch.
-func (s *Store) BrokerTaskHeads(ctx context.Context) ([]BrokerHead, error) {
+func (s *TaskStore) BrokerTaskHeads(ctx context.Context) ([]BrokerHead, error) {
 	return queryHeads(ctx, s.base.Reader(), `SELECT `+headColumns+` FROM broker_tasks ORDER BY created_at DESC, id DESC`)
 }
 
@@ -375,7 +372,7 @@ func (s *Store) BrokerTaskHeads(ctx context.Context) ([]BrokerHead, error) {
 // in no particular order. It is how a reader that holds every head brings
 // itself up to date without reading the history again; broker_tasks_updated
 // keeps its cost the number of rows written, not the number stored.
-func (s *Store) BrokerTaskHeadsSince(ctx context.Context, since time.Time) ([]BrokerHead, error) {
+func (s *TaskStore) BrokerTaskHeadsSince(ctx context.Context, since time.Time) ([]BrokerHead, error) {
 	return queryHeads(ctx, s.base.Reader(), `SELECT `+headColumns+` FROM broker_tasks WHERE updated_at >= ?`, since.Unix())
 }
 
@@ -394,7 +391,7 @@ type BrokerTally struct {
 
 // BrokerTaskTally reads the tally from broker_tasks_updated alone; no row's
 // record is touched.
-func (s *Store) BrokerTaskTally(ctx context.Context) (BrokerTally, error) {
+func (s *TaskStore) BrokerTaskTally(ctx context.Context) (BrokerTally, error) {
 	if err := reading(); err != nil {
 		return BrokerTally{}, err
 	}
@@ -432,7 +429,7 @@ func queryHeads(ctx context.Context, db *sql.DB, query string, args ...any) ([]B
 
 // BrokerNoticesFor reads the envelopes of the tasks named, keyed by task. A
 // task with none is absent from the answer.
-func (s *Store) BrokerNoticesFor(ctx context.Context, ids []string) (map[string]BrokerNotice, error) {
+func (s *TaskStore) BrokerNoticesFor(ctx context.Context, ids []string) (map[string]BrokerNotice, error) {
 	out := map[string]BrokerNotice{}
 	for len(ids) > 0 {
 		batch := ids
@@ -469,7 +466,7 @@ func (s *Store) BrokerNoticesFor(ctx context.Context, ids []string) (map[string]
 
 // BrokerTaskRecords reads the rows named, without their long prose, keyed by
 // id. An id with no row is absent from the answer.
-func (s *Store) BrokerTaskRecords(ctx context.Context, ids []string) (map[string]BrokerRow, error) {
+func (s *TaskStore) BrokerTaskRecords(ctx context.Context, ids []string) (map[string]BrokerRow, error) {
 	out := map[string]BrokerRow{}
 	for len(ids) > 0 {
 		batch := ids
@@ -501,10 +498,10 @@ func (s *Store) BrokerTaskRecords(ctx context.Context, ids []string) (map[string
 // The answer says which of the two happened, and for a new note its sequence
 // number — the note's identity on the event stream, where a reader that has
 // seen number n has seen every note up to it.
-func (s *Store) AppendBrokerNote(ctx context.Context, taskID, note string) (BrokerNote, bool, error) {
+func (s *TaskStore) AppendBrokerNote(ctx context.Context, taskID, note string) (BrokerNote, bool, error) {
 	var out BrokerNote
 	added := false
-	if InsideWrite() {
+	if sqlitedb.InsideWrite() {
 		return out, false, ErrNestedWrite
 	}
 	err := s.base.TimedWrite(func() (int64, error) {
@@ -534,7 +531,7 @@ func (s *Store) AppendBrokerNote(ctx context.Context, taskID, note string) (Brok
 // the task, without writing anything. The beat asks it before offering a note
 // it re-read from progress.json: re-reading an unchanged file is an
 // observation, and an observation is not a reason to open a write.
-func (s *Store) HasBrokerNote(ctx context.Context, taskID, note string) (bool, error) {
+func (s *TaskStore) HasBrokerNote(ctx context.Context, taskID, note string) (bool, error) {
 	if err := reading(); err != nil {
 		return false, err
 	}
@@ -554,7 +551,7 @@ type BrokerNote struct {
 }
 
 // BrokerNotes returns the newest `limit` notes for a task, oldest first.
-func (s *Store) BrokerNotes(ctx context.Context, taskID string, limit int) ([]BrokerNote, error) {
+func (s *TaskStore) BrokerNotes(ctx context.Context, taskID string, limit int) ([]BrokerNote, error) {
 	rows, err := s.base.Reader().QueryContext(ctx,
 		`SELECT id, task_id, at, note FROM (
 		   SELECT id, task_id, at, note FROM broker_notes WHERE task_id = ? ORDER BY id DESC LIMIT ?
@@ -582,8 +579,8 @@ func (s *Store) BrokerNotes(ctx context.Context, taskID string, limit int) ([]Br
 // Both counts come back from the one insert because they are the two caps the
 // protocol states, and a caller that has to ask for them separately will
 // check one of them against a moment the other has already moved past.
-func (s *Store) RecordNotification(ctx context.Context, taskID, title, body string) (perTask, perHour int, err error) {
-	if InsideWrite() {
+func (s *TaskStore) RecordNotification(ctx context.Context, taskID, title, body string) (perTask, perHour int, err error) {
+	if sqlitedb.InsideWrite() {
 		return 0, 0, ErrNestedWrite
 	}
 	began := time.Now()
@@ -616,7 +613,7 @@ func (s *Store) RecordNotification(ctx context.Context, taskID, title, body stri
 
 // NotificationCounts reads the same two numbers without sending anything, for
 // the check that happens before the push is attempted.
-func (s *Store) NotificationCounts(ctx context.Context, taskID string) (perTask, perHour int, err error) {
+func (s *TaskStore) NotificationCounts(ctx context.Context, taskID string) (perTask, perHour int, err error) {
 	if err = s.base.Reader().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM broker_notifications WHERE task_id = ?`, taskID).Scan(&perTask); err != nil {
 		return 0, 0, err
