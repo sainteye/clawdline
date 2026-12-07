@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 //
 // Run with:
 //
-//	CLAWDLINE_PERF_BOARD_BLOCKING=1 go test ./internal/transport/http \
+//	CLAWDLINE_PERF_BOARD_BLOCKING=1 go test ./internal/daemon \
 //	  -run TestBoardBlockingLoadDistribution -count=1 -v
 func TestBoardBlockingLoadDistribution(t *testing.T) {
 	if os.Getenv("CLAWDLINE_PERF_BOARD_BLOCKING") != "1" {
@@ -32,7 +32,7 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 	}
 	for _, mode := range []string{"legacy", "batched"} {
 		t.Run(mode, func(t *testing.T) {
-			s, _, project := sessionItemServer(t)
+			s, _, project := intWorkSessionItemServer(t)
 			for n := 0; n < app.WorkV2ListPageLimit; n++ {
 				if _, err := s.workV2().Create(context.Background(), app.NewWorkV2{
 					ProjectID: project, ProjectPath: "/project", Kind: work.KindIssue,
@@ -41,14 +41,14 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			base := s.inventory.Read(context.Background())
-			s.readings = app.NewInventoryReading(func(ctx context.Context) session.Inventory {
+			base := s.Inventory().Read(context.Background())
+			s.intWorkUseInventory(func(ctx context.Context) session.Inventory {
 				select {
 				case <-time.After(10 * time.Millisecond):
 				case <-ctx.Done():
 				}
 				return base
-			}, time.Nanosecond)
+			})
 
 			samples := make([]time.Duration, 12)
 			for sample := range samples {
@@ -59,7 +59,7 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 					if mode == "batched" {
 						page, err := s.workV2().ListPage(context.Background(), "", "open", "", "")
 						if err == nil {
-							itemOf := s.workV2ItemProjector(context.Background())
+							itemOf := s.intWorkService.ItemProjector(context.Background())
 							for _, row := range page.Rows {
 								_ = itemOf(row)
 							}
@@ -83,7 +83,7 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 						if _, err = s.store.WorkV2ActiveClaim(context.Background(), item.ID); err != nil {
 							return err
 						}
-						_ = s.workV2ItemOf(s.workV2Projects(context.Background()), app.WorkV2View{Item: item})
+						_ = s.intWorkService.ItemWire(s.workV2Projects(context.Background()), app.WorkV2View{Item: item})
 					}
 					return nil
 				}
@@ -105,9 +105,9 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 						Title: fmt.Sprintf("Write %s %02d", mode, n), Description: "A concurrent write.", Actor: "benchmark",
 					}, func(v app.WorkV2View) (key store.ReceiptKey, answer store.ReceiptAnswer, complete bool) {
 						if mode == "legacy" {
-							_ = s.workV2ItemOf(s.workV2Projects(context.Background()), v)
+							_ = s.intWorkService.ItemWire(s.workV2Projects(context.Background()), v)
 						} else {
-							_ = s.workV2ItemOf(catalog, v)
+							_ = s.intWorkService.ItemWire(catalog, v)
 						}
 						return key, answer, false
 					})

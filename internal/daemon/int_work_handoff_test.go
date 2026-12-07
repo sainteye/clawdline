@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 // owner: the Feature Root's ASSIGNMENT.md points to a handoff pack first, and
 // the pack says the old owner's last message could not be read and why.
 func TestATakeoverOfAnInFlightItemNeedsNothingFromTheOldOwner(t *testing.T) {
-	s, p, v := reassignServer(t)
+	s, p, v := intWorkReassignServer(t)
 	ctx := context.Background()
-	first, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	first, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestATakeoverOfAnInFlightItemNeedsNothingFromTheOldOwner(t *testing.T) {
 
 	// This broker has no terminal to open a Session in, so the assignment
 	// fails after its ASSIGNMENT.md is written.
-	_, assignErr := s.assignWorkV2(ctx, v.Item.ID, "local", working.Item.Version, "new_session", "", "claude", "", nil)
+	_, assignErr := s.intWorkAssign(ctx, v.Item.ID, "local", working.Item.Version, "new_session", "", "claude", "", nil)
 	after, err := s.workV2().Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -70,9 +70,9 @@ func TestATakeoverOfAnInFlightItemNeedsNothingFromTheOldOwner(t *testing.T) {
 // Only a takeover of an in-flight item gets a pack: an item's first
 // assignment does not.
 func TestAFirstAssignmentHasNoHandoffPack(t *testing.T) {
-	s, _, v := reassignServer(t)
+	s, _, v := intWorkReassignServer(t)
 	ctx := context.Background()
-	_, _ = s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "claude", "", nil)
+	_, _ = s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "claude", "", nil)
 	after, err := s.workV2().Item(ctx, v.Item.ID)
 	if err != nil {
 		t.Fatal(err)

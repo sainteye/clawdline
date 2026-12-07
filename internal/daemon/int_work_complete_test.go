@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 )
 
 func TestAPersonCompletesAnItemByHandOverTheRoute(t *testing.T) {
-	s, p, v := workV2AssignmentServer(t, session.StateWorking)
+	s, p, v := intWorkAssignmentServer(t, session.StateWorking)
 	owned, err := s.workV2().Assign(context.Background(), v.Item.ID, app.AssignWorkV2{ExpectedVersion: v.Item.Version,
 		Mode: "existing_session", SessionID: p.s.ConversationID, TerminalID: p.s.ID, Actor: "local"}, false, nil)
 	if err != nil {
@@ -22,20 +22,20 @@ func TestAPersonCompletesAnItemByHandOverTheRoute(t *testing.T) {
 	path := "/v1/work/v2/items/" + v.Item.ID + "/complete"
 
 	stale := httptest.NewRecorder()
-	s.workV2Route(stale, personWorkV2Request(http.MethodPost, path,
+	s.intWorkServe(stale, intWorkPersonRequest(http.MethodPost, path,
 		fmt.Sprintf(`{"expected_version":%d}`, v.Item.Version), "complete-stale"))
-	if stale.Code != http.StatusConflict || codeOf(t, stale) != "version_conflict" {
+	if stale.Code != http.StatusConflict || intWorkCodeOf(t, stale) != "version_conflict" {
 		t.Fatalf("stale completion: %d %s", stale.Code, stale.Body)
 	}
 
 	body := fmt.Sprintf(`{"expected_version":%d,"note":"Done outside the Session."}`, owned.Item.Version)
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, body, "complete-by-hand"))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, body, "complete-by-hand"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("complete: %d %s", rec.Code, rec.Body)
 	}
 	var answer struct {
-		Item workV2ItemWire `json:"item"`
+		Item intWorkItemWire `json:"item"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -45,16 +45,16 @@ func TestAPersonCompletesAnItemByHandOverTheRoute(t *testing.T) {
 	}
 
 	replay := httptest.NewRecorder()
-	s.workV2Route(replay, personWorkV2Request(http.MethodPost, path, body, "complete-by-hand"))
+	s.intWorkServe(replay, intWorkPersonRequest(http.MethodPost, path, body, "complete-by-hand"))
 	if replay.Code != http.StatusOK || replay.Header().Get("Idempotent-Replayed") != "true" ||
 		replay.Body.String() != rec.Body.String() {
 		t.Fatalf("replay: %d %s, headers=%v", replay.Code, replay.Body, replay.Header())
 	}
 
 	again := httptest.NewRecorder()
-	s.workV2Route(again, personWorkV2Request(http.MethodPost, path,
+	s.intWorkServe(again, intWorkPersonRequest(http.MethodPost, path,
 		fmt.Sprintf(`{"expected_version":%d}`, answer.Item.Version), "complete-twice"))
-	if again.Code != http.StatusConflict || codeOf(t, again) != "item_terminal" {
+	if again.Code != http.StatusConflict || intWorkCodeOf(t, again) != "item_terminal" {
 		t.Fatalf("second completion: %d %s", again.Code, again.Body)
 	}
 
@@ -66,7 +66,7 @@ func TestAPersonCompletesAnItemByHandOverTheRoute(t *testing.T) {
 	for _, event := range current.Events {
 		if event.Kind == "item.completed" {
 			completed++
-			if event.Actor != "device:phone" {
+			if event.Actor != "device:"+s.intWorkPersonID {
 				t.Fatalf("completion actor = %q", event.Actor)
 			}
 		}
@@ -74,7 +74,7 @@ func TestAPersonCompletesAnItemByHandOverTheRoute(t *testing.T) {
 	if completed != 1 {
 		t.Fatalf("completion events = %+v", current.Events)
 	}
-	if got := p.done(); len(got) != 0 {
+	if got := p.intWorkDone(); len(got) != 0 {
 		t.Fatalf("a completion typed into the Session: %v", got)
 	}
 }

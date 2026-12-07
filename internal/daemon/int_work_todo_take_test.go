@@ -1,10 +1,9 @@
-package http
+package daemon
 
 import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -14,16 +13,15 @@ import (
 // the behaviour before the setting existed. Turned on, the Session's take is
 // recorded on the row and shown on its next read; nothing is typed.
 func TestASessionTakesAPersonsTodoOnlyWhenThePersonTurnedItOn(t *testing.T) {
-	s, p := ownTodoServer(t)
-	s.cfg.Dir = filepath.Join(t.TempDir(), "state")
+	s, p := intWorkOwnTodoServer(t)
 	conversation := p.s.ConversationID
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, "/v1/work/v2/session-todos/pane-4", `{"text":"Tidy the README"}`, "take-create"))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, "/v1/work/v2/session-todos/pane-4", `{"text":"Tidy the README"}`, "take-create"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
 	var created struct {
-		Todo directTodoV2Wire `json:"todo"`
+		Todo intWorkTodoWire `json:"todo"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
@@ -31,7 +29,7 @@ func TestASessionTakesAPersonsTodoOnlyWhenThePersonTurnedItOn(t *testing.T) {
 	read := func() map[string]any {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, agentWorkV2Request(http.MethodGet, "/v1/work/v2/agent/session-todos/"+conversation, "", ""))
+		s.intWorkServe(rec, s.intWorkAgentRequest(http.MethodGet, "/v1/work/v2/agent/session-todos/"+conversation, "", ""))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("read: %d %s", rec.Code, rec.Body)
 		}
@@ -43,7 +41,7 @@ func TestASessionTakesAPersonsTodoOnlyWhenThePersonTurnedItOn(t *testing.T) {
 	}
 	take := func(key string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, agentWorkV2Request(http.MethodPost,
+		s.intWorkServe(rec, s.intWorkAgentRequest(http.MethodPost,
 			"/v1/work/v2/agent/session-todos/"+conversation+"/"+created.Todo.ID+"/take", `{}`, key))
 		return rec
 	}

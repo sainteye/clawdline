@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -13,53 +13,54 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// oneTmuxPane is a launcher whose every new tmux session is the one pane.
-type oneTmuxPane struct{ pane string }
+// intWorkOneTmuxPane is a launcher whose every new tmux session is the one pane.
+type intWorkOneTmuxPane struct{ terminal string }
 
-func (l oneTmuxPane) ITermRunning(context.Context) (bool, error) { return false, nil }
-func (l oneTmuxPane) TmuxReach(context.Context) int              { return 2 }
-func (l oneTmuxPane) NewITermTab(context.Context, string) (string, error) {
+func (l intWorkOneTmuxPane) ITermRunning(context.Context) (bool, error) { return false, nil }
+func (l intWorkOneTmuxPane) TmuxReach(context.Context) int              { return 2 }
+func (l intWorkOneTmuxPane) NewITermTab(context.Context, string) (string, error) {
 	return "", errors.New("no iTerm2")
 }
-func (l oneTmuxPane) NewTmuxWindow(context.Context, string, string) (string, error) {
-	return l.pane, nil
+func (l intWorkOneTmuxPane) NewTmuxWindow(context.Context, string, string) (string, error) {
+	return l.terminal, nil
 }
-func (l oneTmuxPane) PrepareTmuxViewer(context.Context, string) (string, error) {
+func (l intWorkOneTmuxPane) PrepareTmuxViewer(context.Context, string) (string, error) {
 	return "", errors.New("no viewer")
 }
-func (l oneTmuxPane) NewTmuxSession(context.Context, string, string, string) (string, error) {
-	return l.pane, nil
+func (l intWorkOneTmuxPane) NewTmuxSession(context.Context, string, string, string) (string, error) {
+	return l.terminal, nil
 }
-func (l oneTmuxPane) CloseTmuxSession(context.Context, string, string) (bool, error) {
+func (l intWorkOneTmuxPane) CloseTmuxSession(context.Context, string, string) (bool, error) {
 	return false, nil
 }
 
-func orchestratorScreen(t *testing.T, name string) string {
+func intWorkOrchestratorScreen(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../app/orchestrator/testdata/" + name + ".txt")
+	b, err := os.ReadFile("../app/orchestrator/testdata/" + name + ".txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(b)
 }
 
-// dialogServer is a Board item and a broker whose new Codex Session is the
+// intWorkDialogServer is a Board item and a broker whose new Codex Session is the
 // test's pane, opening on Codex's update menu.
-func dialogServer(t *testing.T) (*Server, *pane, app.WorkV2View, *sync.Mutex, *string) {
+func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV2View, *sync.Mutex, *string) {
 	t.Helper()
-	s, p, v := workV2AssignmentServer(t, session.StateIdle)
+	s, p, v := intWorkAssignmentServer(t, session.StateIdle)
 	var mu sync.Mutex
-	shown := orchestratorScreen(t, "codex-update")
+	shown := intWorkOrchestratorScreen(t, "codex-update")
 	dir := s.broker.Dir
-	s.broker = &orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
-		Settings:        OrchestratorTestSettings(s.cfg.Dir),
-		Processes:       OrchestratorTestProcesses,
+	*s.broker = orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
+		Settings:        orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir},
+		Processes:       orchestratorhttp.ProcessPort{},
 		ScreenReadEvery: 10 * time.Millisecond,
-		Launcher:        oneTmuxPane{pane: p.s.ID},
+		Launcher:        intWorkOneTmuxPane{terminal: p.s.ID},
 		Live:            func(context.Context) []session.Session { return []session.Session{p.s} },
 		TerminalIO: &orchestrator.TerminalPortFuncs{
 			OnScreen: func(_ context.Context, id string) (string, bool) {
@@ -68,7 +69,7 @@ func dialogServer(t *testing.T) (*Server, *pane, app.WorkV2View, *sync.Mutex, *s
 				return shown, id == p.s.ID
 			},
 			OnType: func(_ context.Context, id, text string) error {
-				p.act("type:" + id + ":" + text)
+				p.intWorkAct("type:" + id + ":" + text)
 				return nil
 			},
 		},
@@ -80,7 +81,7 @@ func dialogServer(t *testing.T) (*Server, *pane, app.WorkV2View, *sync.Mutex, *s
 }
 
 func TestALongEpicDescriptionCanOpenANewSession(t *testing.T) {
-	s, _, v, _, _ := dialogServer(t)
+	s, _, v, _, _ := intWorkDialogServer(t)
 	description := "Start here. " + strings.Repeat("角色規劃。", 2500)
 	epic, err := s.workV2().Create(context.Background(), app.NewWorkV2{
 		ProjectID: v.Item.ProjectID, ProjectPath: v.Item.ProjectPath, Kind: work.KindEpic,
@@ -89,7 +90,7 @@ func TestALongEpicDescriptionCanOpenANewSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assigned, err := s.assignWorkV2(context.Background(), epic.Item.ID, "local", epic.Item.Version,
+	assigned, err := s.intWorkAssign(context.Background(), epic.Item.ID, "local", epic.Item.Version,
 		"new_session", "", "codex", "", nil)
 	if err != nil {
 		t.Fatalf("the long description prevented assignment: %v", err)
@@ -116,10 +117,10 @@ func TestALongEpicDescriptionCanOpenANewSession(t *testing.T) {
 // on, refuses a second assignment meanwhile, and is owned by that Session once
 // the person answers.
 func TestABoardItemWaitsForTheDialogItsNewSessionOpenedOn(t *testing.T) {
-	s, p, v, mu, shown := dialogServer(t)
+	s, p, v, mu, shown := intWorkDialogServer(t)
 	ctx := context.Background()
 
-	waiting, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "codex", "", nil)
+	waiting, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "codex", "", nil)
 	if err != nil {
 		t.Fatalf("an assignment whose Session is at a dialog was refused: %v", err)
 	}
@@ -127,18 +128,18 @@ func TestABoardItemWaitsForTheDialogItsNewSessionOpenedOn(t *testing.T) {
 		waiting.Item.Condition != work.ConditionWaitingUser || waiting.Item.UserAction != app.AssignmentDialogAction {
 		t.Fatalf("the waiting item = %+v", waiting.Item)
 	}
-	if got := p.done(); len(got) != 0 {
+	if got := p.intWorkDone(); len(got) != 0 {
 		t.Fatalf("something was typed at the dialog: %v", got)
 	}
 
-	_, err = s.assignWorkV2(ctx, v.Item.ID, "local", waiting.Item.Version, "new_session", "", "claude", "", nil)
+	_, err = s.intWorkAssign(ctx, v.Item.ID, "local", waiting.Item.Version, "new_session", "", "claude", "", nil)
 	var refusal *app.WorkError
 	if !errors.As(err, &refusal) || refusal.Code != "assignment_awaiting_dialog" {
 		t.Fatalf("a second assignment while the first waits: %v", err)
 	}
 
 	mu.Lock()
-	*shown = orchestratorScreen(t, "codex-composer")
+	*shown = intWorkOrchestratorScreen(t, "codex-composer")
 	mu.Unlock()
 	s.broker.Pass(ctx)
 
@@ -150,7 +151,7 @@ func TestABoardItemWaitsForTheDialogItsNewSessionOpenedOn(t *testing.T) {
 		after.Item.Condition != "" || after.Item.UserAction != "" {
 		t.Fatalf("after the person answered, the item = %+v", after.Item)
 	}
-	typed := p.done()
+	typed := p.intWorkDone()
 	if len(typed) != 1 || !strings.HasPrefix(typed[0], "type:"+p.s.ID+":") || !strings.Contains(typed[0], "ASSIGNMENT.md") {
 		t.Fatalf("typed %v, want the assignment line once", typed)
 	}
@@ -159,9 +160,9 @@ func TestABoardItemWaitsForTheDialogItsNewSessionOpenedOn(t *testing.T) {
 // Closing the tab instead fails the assignment, and takes back the question
 // the item was asking.
 func TestABoardItemWhoseDialogTabIsClosedIsAFailedAssignment(t *testing.T) {
-	s, p, v, _, _ := dialogServer(t)
+	s, p, v, _, _ := intWorkDialogServer(t)
 	ctx := context.Background()
-	if _, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "codex", "", nil); err != nil {
+	if _, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "new_session", "", "codex", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	s.broker.Reading = func(context.Context) session.Inventory {
@@ -182,7 +183,7 @@ func TestABoardItemWhoseDialogTabIsClosedIsAFailedAssignment(t *testing.T) {
 		!strings.Contains(after.Assignments[0].Failure, "tab was closed") {
 		t.Fatalf("assignments = %+v", after.Assignments)
 	}
-	if got := p.done(); len(got) != 0 {
+	if got := p.intWorkDone(); len(got) != 0 {
 		t.Fatalf("typed %v", got)
 	}
 }

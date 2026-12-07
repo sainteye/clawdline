@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -15,24 +15,24 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func revisionBody(version int64, owner, run, criteria string) string {
+func intWorkRevisionBody(version int64, owner, run, criteria string) string {
 	b, _ := json.Marshal(map[string]any{"expected_version": version, "session_id": owner,
 		"via": map[string]string{"run": run}, "acceptance_criteria": criteria})
 	return string(b)
 }
 
 func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *testing.T) {
-	s, p, project := sessionItemServer(t)
+	s, p, project := intWorkSessionItemServer(t)
 	owner := p.s.ConversationID
-	createRun := issueTestRun(t, s, p, "Create the release notes item")
+	createRun := intWorkIssueTestRun(t, s, p, "Create the release notes item")
 	created := httptest.NewRecorder()
-	s.workV2Route(created, agentWorkV2Request(http.MethodPost, "/v1/work/v2/agent/items",
-		selfAssigned(t, sessionItemBody(t, owner, createRun, project, "issue")), "revision-create"))
+	s.intWorkServe(created, s.intWorkAgentRequest(http.MethodPost, "/v1/work/v2/agent/items",
+		intWorkSelfAssigned(t, intWorkSessionItemBody(t, owner, createRun, project, "issue")), "revision-create"))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body)
 	}
 	var initial struct {
-		Item workV2ItemWire `json:"item"`
+		Item intWorkItemWire `json:"item"`
 	}
 	if err := json.Unmarshal(created.Body.Bytes(), &initial); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	request := func(body, key string) *httptest.ResponseRecorder {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, agentWorkV2Request(http.MethodPost, path, body, key))
+		s.intWorkServe(rec, s.intWorkAgentRequest(http.MethodPost, path, body, key))
 		return rec
 	}
 	code := func(rec *httptest.ResponseRecorder) string {
@@ -63,9 +63,9 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	// condition update after a valid message must not make it stale.
 	issueAt := time.Unix(item.UpdatedAt+3, 0)
 	s.runs().Now = func() time.Time { return issueAt }
-	valid := issueTestRun(t, s, p, "Please revise the acceptance of this Issue to require a published note")
-	invalid := issueTestRun(t, s, p, "What is the weather today?")
-	foreign := issueTestRun(t, s, p, "Revise acceptance for 00000000-0000-4000-8000-000000000099")
+	valid := intWorkIssueTestRun(t, s, p, "Please revise the acceptance of this Issue to require a published note")
+	invalid := intWorkIssueTestRun(t, s, p, "What is the weather today?")
+	foreign := intWorkIssueTestRun(t, s, p, "Revise acceptance for 00000000-0000-4000-8000-000000000099")
 	s.runs().Now = func() time.Time { return time.Now() }
 	// This status write happens after the instruction. It changes the item
 	// timestamp and version, but not the acceptance version's source time.
@@ -93,18 +93,18 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 		t.Fatal(err)
 	}
 	s.runs().Now = func() time.Time { return time.Now().Add(-25 * time.Hour) }
-	expired := issueTestRun(t, s, p, "Revise acceptance of this Issue")
+	expired := intWorkIssueTestRun(t, s, p, "Revise acceptance of this Issue")
 	s.runs().Now = func() time.Time { return time.Now() }
 	cases := []struct{ name, body, code string }{
-		{"no run", revisionBody(item.Version, owner, "", "new"), "run_unknown"},
-		{"other session run", revisionBody(item.Version, owner, otherRun.ID, "new"), "run_other_session"},
-		{"expired run", revisionBody(item.Version, owner, expired, "new"), "run_expired"},
-		{"unrelated message", revisionBody(item.Version, owner, invalid, "new"), "run_not_acceptance_instruction"},
-		{"other item", revisionBody(item.Version, owner, foreign, "new"), "run_not_acceptance_instruction"},
+		{"no run", intWorkRevisionBody(item.Version, owner, "", "new"), "run_unknown"},
+		{"other session run", intWorkRevisionBody(item.Version, owner, otherRun.ID, "new"), "run_other_session"},
+		{"expired run", intWorkRevisionBody(item.Version, owner, expired, "new"), "run_expired"},
+		{"unrelated message", intWorkRevisionBody(item.Version, owner, invalid, "new"), "run_not_acceptance_instruction"},
+		{"other item", intWorkRevisionBody(item.Version, owner, foreign, "new"), "run_not_acceptance_instruction"},
 		// Another Session may revise, but only on the person's message to it.
-		{"owner's run from another Session", revisionBody(item.Version, otherSession.ConversationID, valid, "new"), "run_other_session"},
-		{"another Session's implicit run", revisionBody(item.Version, otherSession.ConversationID, otherImplicit.ID, "new"), "run_not_acceptance_instruction"},
-		{"stale version", revisionBody(item.Version-1, owner, valid, "new"), "version_conflict"},
+		{"owner's run from another Session", intWorkRevisionBody(item.Version, otherSession.ConversationID, valid, "new"), "run_other_session"},
+		{"another Session's implicit run", intWorkRevisionBody(item.Version, otherSession.ConversationID, otherImplicit.ID, "new"), "run_not_acceptance_instruction"},
+		{"stale version", intWorkRevisionBody(item.Version-1, owner, valid, "new"), "version_conflict"},
 	}
 	for n, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,20 +117,20 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	}
 	// A message from before the current contract cannot authorize it.
 	s.runs().Now = func() time.Time { return time.Unix(item.CreatedAt-2, 0) }
-	old := issueTestRun(t, s, p, "Revise the acceptance of this Issue")
+	old := intWorkIssueTestRun(t, s, p, "Revise the acceptance of this Issue")
 	s.runs().Now = func() time.Time { return time.Now() }
-	if rec := request(revisionBody(item.Version, owner, old, "new"), "revision-old"); code(rec) != "run_before_acceptance" {
+	if rec := request(intWorkRevisionBody(item.Version, owner, old, "new"), "revision-old"); code(rec) != "run_before_acceptance" {
 		t.Fatalf("old run: %d %s", rec.Code, rec.Body)
 	}
 	baseline()
-	body := revisionBody(item.Version, owner, valid, "The published note is visible to readers.")
+	body := intWorkRevisionBody(item.Version, owner, valid, "The published note is visible to readers.")
 	first := request(body, "revision-success")
 	if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), `"acceptance_source"`) ||
 		!strings.Contains(first.Body.String(), valid) {
 		t.Fatalf("revision: %d %s", first.Code, first.Body)
 	}
 	var revised struct {
-		Item workV2ItemWire `json:"item"`
+		Item intWorkItemWire `json:"item"`
 	}
 	if err := json.Unmarshal(first.Body.Bytes(), &revised); err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	if replay.Code != http.StatusOK || replay.Body.String() != first.Body.String() || replay.Header().Get("Idempotent-Replayed") != "true" {
 		t.Fatalf("replay: %d %s", replay.Code, replay.Body)
 	}
-	conflict := request(revisionBody(item.Version, owner, valid, "Different text"), "revision-success")
+	conflict := request(intWorkRevisionBody(item.Version, owner, valid, "Different text"), "revision-success")
 	if code(conflict) != "idempotency_key_reused" {
 		t.Fatalf("key reuse: %d %s", conflict.Code, conflict.Body)
 	}
@@ -150,7 +150,7 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	if code(stale) != "version_conflict" {
 		t.Fatalf("version: %d %s", stale.Code, stale.Body)
 	}
-	reusedRun := request(revisionBody(revised.Item.Version, owner, valid, "Another contract."), "revision-run-reused")
+	reusedRun := request(intWorkRevisionBody(revised.Item.Version, owner, valid, "Another contract."), "revision-run-reused")
 	if code(reusedRun) != "run_before_acceptance" {
 		t.Fatalf("run predating revised contract: %d %s", reusedRun.Code, reusedRun.Body)
 	}

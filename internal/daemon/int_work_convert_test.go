@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 )
 
 func TestAPersonConvertsAPlanOverTheDedicatedRoute(t *testing.T) {
-	s, _, seed := workV2AssignmentServer(t, session.StateIdle)
+	s, _, seed := intWorkAssignmentServer(t, session.StateIdle)
 	plan, err := s.workV2().Create(context.Background(), app.NewWorkV2{
 		ProjectID: "project-1", ProjectPath: seed.Item.ProjectPath, Kind: work.KindPlan,
 		Title: "Future direction", Description: "Keep this out of current work until chosen.", Actor: "local",
@@ -26,12 +26,12 @@ func TestAPersonConvertsAPlanOverTheDedicatedRoute(t *testing.T) {
 	path := "/v1/work/v2/items/" + plan.Item.ID + "/convert"
 	body := fmt.Sprintf(`{"expected_version":%d,"kind":"feature"}`, plan.Item.Version)
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, body, "convert-plan"))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, body, "convert-plan"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("convert: %d %s", rec.Code, rec.Body)
 	}
 	var answer struct {
-		Item workV2ItemWire `json:"item"`
+		Item intWorkItemWire `json:"item"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestAPersonConvertsAPlanOverTheDedicatedRoute(t *testing.T) {
 	}
 
 	replay := httptest.NewRecorder()
-	s.workV2Route(replay, personWorkV2Request(http.MethodPost, path, body, "convert-plan"))
+	s.intWorkServe(replay, intWorkPersonRequest(http.MethodPost, path, body, "convert-plan"))
 	if replay.Code != http.StatusOK || replay.Header().Get("Idempotent-Replayed") != "true" ||
 		replay.Body.String() != rec.Body.String() {
 		t.Fatalf("replay: %d %s, headers=%v", replay.Code, replay.Body, replay.Header())
@@ -49,7 +49,7 @@ func TestAPersonConvertsAPlanOverTheDedicatedRoute(t *testing.T) {
 }
 
 func TestAPlanConversionNamesInvalidTargets(t *testing.T) {
-	s, _, seed := workV2AssignmentServer(t, session.StateIdle)
+	s, _, seed := intWorkAssignmentServer(t, session.StateIdle)
 	plan, err := s.workV2().Create(context.Background(), app.NewWorkV2{
 		ProjectID: "project-1", ProjectPath: seed.Item.ProjectPath, Kind: work.KindPlan,
 		Title: "Future direction", Description: "Keep this out of current work until chosen.", Actor: "local",
@@ -58,14 +58,14 @@ func TestAPlanConversionNamesInvalidTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, "/v1/work/v2/items/"+plan.Item.ID+"/convert",
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, "/v1/work/v2/items/"+plan.Item.ID+"/convert",
 		fmt.Sprintf(`{"expected_version":%d,"kind":"plan"}`, plan.Item.Version), "convert-plan-plan"))
-	if rec.Code != http.StatusConflict || codeOf(t, rec) != "conversion_kind_not_executable" {
+	if rec.Code != http.StatusConflict || intWorkCodeOf(t, rec) != "conversion_kind_not_executable" {
 		t.Fatalf("invalid target: %d %s", rec.Code, rec.Body)
 	}
 	// A Refactor is executable work, so a Plan becomes one and leaves Planning.
 	rec = httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, "/v1/work/v2/items/"+plan.Item.ID+"/convert",
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, "/v1/work/v2/items/"+plan.Item.ID+"/convert",
 		fmt.Sprintf(`{"expected_version":%d,"kind":"refactor"}`, plan.Item.Version), "convert-plan-refactor"))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"kind":"refactor"`) ||
 		!strings.Contains(rec.Body.String(), `"area":"unassigned"`) {
@@ -74,7 +74,7 @@ func TestAPlanConversionNamesInvalidTargets(t *testing.T) {
 }
 
 func TestAPersonConvertsAnAssignedFeatureIntoAnUnassignedPlan(t *testing.T) {
-	s, _, seed := workV2AssignmentServer(t, session.StateIdle)
+	s, _, seed := intWorkAssignmentServer(t, session.StateIdle)
 	feature, err := s.workV2().Create(context.Background(), app.NewWorkV2{
 		ProjectID: "project-1", ProjectPath: seed.Item.ProjectPath, Kind: work.KindFeature,
 		Title: "Future direction", Description: "Plan this before starting.", Actor: "local",
@@ -91,13 +91,13 @@ func TestAPersonConvertsAnAssignedFeatureIntoAnUnassignedPlan(t *testing.T) {
 	}
 	path := "/v1/work/v2/items/" + feature.Item.ID + "/convert"
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, path,
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path,
 		fmt.Sprintf(`{"expected_version":%d,"kind":"plan"}`, assigned.Item.Version), "convert-assigned-feature"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("convert: %d %s", rec.Code, rec.Body)
 	}
 	var answer struct {
-		Item workV2ItemWire `json:"item"`
+		Item intWorkItemWire `json:"item"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)

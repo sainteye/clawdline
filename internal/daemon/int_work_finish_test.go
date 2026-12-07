@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"bytes"
@@ -13,15 +13,13 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// finishGit is landingGit that also says which remote a branch tracks.
 func TestTheFinishRouteClosesALandedItemWithOnlyTheNotes(t *testing.T) {
-	s, p, v := workV2AssignmentServer(t, session.StateWorking)
-	owned, err := s.assignWorkV2(context.Background(), v.Item.ID, "local", v.Item.Version,
+	s, p, v := intWorkAssignmentServer(t, session.StateWorking)
+	owned, err := s.intWorkAssign(context.Background(), v.Item.ID, "local", v.Item.Version,
 		"existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -46,11 +44,9 @@ func TestTheFinishRouteClosesALandedItemWithOnlyTheNotes(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/v1/work/v2/agent/items/"+v.Item.ID+"/finish", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Idempotency-Key", key)
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{
-			machine: true, verdict: auth.Verdict{Allowed: true},
-		}))
+		s.intWorkAuthorizeMachine(req)
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, req)
+		s.intWorkServe(rec, req)
 		return rec
 	}
 	rec := finish("finish-without-verification", map[string]any{"deployment": "rebuilt"})

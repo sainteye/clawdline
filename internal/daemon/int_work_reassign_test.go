@@ -1,8 +1,9 @@
-package http
+package daemon
 
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"strings"
 	"testing"
 
@@ -14,32 +15,32 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// twoPanes is one tmux host with two Sessions in it, recording which terminal
+// intWorkTwoPanes is one tmux host with two Sessions in it, recording which terminal
 // each typed brief went to.
-type twoPanes struct {
-	*pane
+type intWorkTwoPanes struct {
+	*intWorkPane
 	other session.Session
 }
 
-func (p *twoPanes) Inventory(ctx context.Context) (session.Inventory, error) {
+func (p *intWorkTwoPanes) Inventory(ctx context.Context) (session.Inventory, error) {
 	return session.Inventory{Complete: true, Sessions: []session.Session{p.s, p.other}}, nil
 }
 
-func (p *twoPanes) Send(ctx context.Context, s session.Session, text string) error {
-	p.act("send:" + s.ID + ":" + text)
+func (p *intWorkTwoPanes) Send(ctx context.Context, s session.Session, text string) error {
+	p.intWorkAct("send:" + s.ID + ":" + text)
 	return nil
 }
 
-func reassignServer(t *testing.T) (*Server, *twoPanes, app.WorkV2View) {
+func intWorkReassignServer(t *testing.T) (*intWorkFixture, *intWorkTwoPanes, app.WorkV2View) {
 	t.Helper()
-	s, p, v := workV2AssignmentServer(t, session.StateIdle)
-	two := &twoPanes{pane: p, other: session.Session{ID: "%5", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
+	s, p, v := intWorkAssignmentServer(t, session.StateIdle)
+	two := &intWorkTwoPanes{intWorkPane: p, other: session.Session{ID: "%5", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		CWD: p.s.CWD, ConversationID: "10000000-0000-4000-8000-000000000005", State: session.StateIdle}}
 	hosts := []ports.TerminalHost{two}
 	dir := s.broker.Dir
-	s.terminals, s.inventory = hosts, app.Inventory{Terminals: hosts, Screen: two}
-	s.broker = &orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
-		Settings: OrchestratorTestSettings(s.cfg.Dir), Processes: OrchestratorTestProcesses}
+	s.ConfigureInventory(app.Inventory{Terminals: hosts, Screen: two})
+	*s.broker = orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
+		Settings: orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir}, Processes: orchestratorhttp.ProcessPort{}}
 	return s, two, v
 }
 
@@ -48,9 +49,9 @@ func reassignServer(t *testing.T) (*Server, *twoPanes, app.WorkV2View) {
 // told it is taking over; the old one is told to stop and can no longer move
 // the item.
 func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
-	s, p, v := reassignServer(t)
+	s, p, v := intWorkReassignServer(t)
 	ctx := context.Background()
-	first, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	first, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
 	}
 	p.acts = nil
 
-	moved, err := s.assignWorkV2(ctx, v.Item.ID, "local", working.Item.Version, "existing_session", p.other.ID, "", "", nil)
+	moved, err := s.intWorkAssign(ctx, v.Item.ID, "local", working.Item.Version, "existing_session", p.other.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
 		t.Fatalf("active assignments = %v, want only the new Session", active)
 	}
 
-	sent := p.done()
+	sent := p.intWorkDone()
 	var toOld, toNew string
 	for _, line := range sent {
 		switch {
@@ -112,14 +113,14 @@ func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
 // Choosing the Session that already owns the item is refused by name and
 // changes nothing: reminding it is a separate action.
 func TestReassigningAnItemToItsOwnerIsRefused(t *testing.T) {
-	s, p, v := reassignServer(t)
+	s, p, v := intWorkReassignServer(t)
 	ctx := context.Background()
-	first, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	first, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.acts = nil
-	_, err = s.assignWorkV2(ctx, v.Item.ID, "local", first.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	_, err = s.intWorkAssign(ctx, v.Item.ID, "local", first.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	var refusal *app.WorkError
 	if !errors.As(err, &refusal) || refusal.Code != "assignment_unchanged" {
 		t.Fatalf("same-owner assignment: %v", err)
@@ -128,7 +129,7 @@ func TestReassigningAnItemToItsOwnerIsRefused(t *testing.T) {
 	if err != nil || after.Item.Version != first.Item.Version || len(after.Assignments) != 1 {
 		t.Fatalf("a refused reassignment wrote %+v %v", after, err)
 	}
-	if got := p.done(); len(got) != 0 {
+	if got := p.intWorkDone(); len(got) != 0 {
 		t.Fatalf("a refused reassignment typed %v", got)
 	}
 }

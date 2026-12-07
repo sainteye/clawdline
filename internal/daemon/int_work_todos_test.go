@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -17,28 +17,25 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func personWorkV2Request(method, path, body, key string) *http.Request {
+func intWorkPersonRequest(method, path, body, key string) *http.Request {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}
-	return req.WithContext(context.WithValue(req.Context(), accessKey{}, access{verdict: auth.Verdict{
-		Allowed: true, Device: "phone", Caps: auth.NewCaps(auth.Read, auth.Send),
-	}}))
+	return req
 }
 
-func directTodoServer(t *testing.T) (*Server, *pane, string) {
+func intWorkDirectTodoServer(t *testing.T) (*intWorkFixture, *intWorkPane, string) {
 	t.Helper()
-	p := &pane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
+	p := &intWorkPane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
-	s := paneServer(t, p)
+	s := intWorkPaneServer(t, p)
 	todo, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{
-		SessionID: p.s.ConversationID, Text: "handle this", Actor: "device:phone",
+		SessionID: p.s.ConversationID, Text: "handle this", Actor: "device:" + s.intWorkPersonID,
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +44,7 @@ func directTodoServer(t *testing.T) (*Server, *pane, string) {
 }
 
 func TestPersonEditsDirectTodoAndMustSendTheRevision(t *testing.T) {
-	s, p, id := directTodoServer(t)
+	s, p, id := intWorkDirectTodoServer(t)
 	first, err := s.workV2().MarkDirectTodoSent(context.Background(), id, p.s.ConversationID, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -58,12 +55,12 @@ func TestPersonEditsDirectTodoAndMustSendTheRevision(t *testing.T) {
 	path := "/v1/work/v2/session-todos/pane-4/" + id + "/edit"
 	body := `{"text":"  handle the revised task  ","expected_version":` + strconv.FormatInt(first.Version, 10) + `}`
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, body, "todo-edit"))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, body, "todo-edit"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("edit: %d %s", rec.Code, rec.Body)
 	}
 	var answer struct {
-		Todo directTodoV2Wire `json:"todo"`
+		Todo intWorkTodoWire `json:"todo"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -73,30 +70,30 @@ func TestPersonEditsDirectTodoAndMustSendTheRevision(t *testing.T) {
 		t.Fatalf("revised todo: %+v", answer.Todo)
 	}
 	stale := httptest.NewRecorder()
-	s.workV2Route(stale, personWorkV2Request(http.MethodPost, path, body, "todo-edit-stale"))
+	s.intWorkServe(stale, intWorkPersonRequest(http.MethodPost, path, body, "todo-edit-stale"))
 	if stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), "version_conflict") {
 		t.Fatalf("stale edit: %d %s", stale.Code, stale.Body)
 	}
 	replay := httptest.NewRecorder()
-	s.workV2Route(replay, personWorkV2Request(http.MethodPost, path, body, "todo-edit"))
+	s.intWorkServe(replay, intWorkPersonRequest(http.MethodPost, path, body, "todo-edit"))
 	if replay.Code != http.StatusOK || replay.Body.String() != rec.Body.String() {
 		t.Fatalf("idempotent edit: %d %s", replay.Code, replay.Body)
 	}
 }
 
 func TestPersonTodoReadRetainsACompletedDirectTodo(t *testing.T) {
-	s, p, id := directTodoServer(t)
+	s, p, id := intWorkDirectTodoServer(t)
 	if _, err := s.workV2().CompleteDirectTodo(context.Background(), id, p.s.ConversationID,
 		p.s.ConversationID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodGet, "/v1/work/v2/session-todos/pane-4", "", ""))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodGet, "/v1/work/v2/session-todos/pane-4", "", ""))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read: %d %s", rec.Code, rec.Body)
 	}
 	var answer struct {
-		Direct []directTodoV2Wire `json:"direct_todos"`
+		Direct []intWorkTodoWire `json:"direct_todos"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -107,7 +104,7 @@ func TestPersonTodoReadRetainsACompletedDirectTodo(t *testing.T) {
 }
 
 func TestPersonCanReopenACompletedDirectTodo(t *testing.T) {
-	s, p, id := directTodoServer(t)
+	s, p, id := intWorkDirectTodoServer(t)
 	if _, err := s.workV2().MarkDirectTodoSent(context.Background(), id, p.s.ConversationID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -119,13 +116,13 @@ func TestPersonCanReopenACompletedDirectTodo(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost,
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost,
 		"/v1/work/v2/session-todos/pane-4/"+id+"/reopen", `{}`, "todo-reopen"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("reopen: %d %s", rec.Code, rec.Body)
 	}
 	var answer struct {
-		Todo directTodoV2Wire `json:"todo"`
+		Todo intWorkTodoWire `json:"todo"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -135,7 +132,7 @@ func TestPersonCanReopenACompletedDirectTodo(t *testing.T) {
 		t.Fatalf("reopened todo: %+v", answer.Todo)
 	}
 	again := httptest.NewRecorder()
-	s.workV2Route(again, personWorkV2Request(http.MethodPost,
+	s.intWorkServe(again, intWorkPersonRequest(http.MethodPost,
 		"/v1/work/v2/session-todos/pane-4/"+id+"/reopen", `{}`, "todo-reopen-again"))
 	if again.Code != http.StatusOK {
 		t.Fatalf("reopen an open todo: %d %s", again.Code, again.Body)
@@ -146,15 +143,15 @@ func TestPersonCanReopenACompletedDirectTodo(t *testing.T) {
 // has its durable conversation id. Reading work keyed by that id must not ask
 // the terminal layer to prove that the tab is visible right now.
 func TestPersonReadsSessionTodosByConversationWhenTheTerminalIsUnavailable(t *testing.T) {
-	s, p, id := directTodoServer(t)
+	s, p, id := intWorkDirectTodoServer(t)
 	rec := httptest.NewRecorder()
 	path := "/v1/work/v2/session-todos/conversation:" + p.s.ConversationID
-	s.workV2Route(rec, personWorkV2Request(http.MethodGet, path, "", ""))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodGet, path, "", ""))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read durable Session work without a terminal lookup: %d %s", rec.Code, rec.Body)
 	}
 	var answer struct {
-		Direct []directTodoV2Wire `json:"direct_todos"`
+		Direct []intWorkTodoWire `json:"direct_todos"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -167,8 +164,8 @@ func TestPersonReadsSessionTodosByConversationWhenTheTerminalIsUnavailable(t *te
 	// that owns the side effect instead of treating a known conversation id as
 	// proof that the tab is actionable.
 	write := httptest.NewRecorder()
-	s.workV2Route(write, personWorkV2Request(http.MethodPost, path, `{"text":"must not be added"}`, "conversation-write"))
-	if write.Code != http.StatusConflict || codeOf(t, write) != "session_unavailable" {
+	s.intWorkServe(write, intWorkPersonRequest(http.MethodPost, path, `{"text":"must not be added"}`, "conversation-write"))
+	if write.Code != http.StatusConflict || intWorkCodeOf(t, write) != "session_unavailable" {
 		t.Fatalf("write through a conversation selector: %d %s", write.Code, write.Body)
 	}
 	if rows, _, err := s.workV2().DirectTodos(context.Background(), p.s.ConversationID, true, false); err != nil || len(rows) != 1 {
@@ -176,15 +173,15 @@ func TestPersonReadsSessionTodosByConversationWhenTheTerminalIsUnavailable(t *te
 	}
 
 	bad := httptest.NewRecorder()
-	s.workV2Route(bad, personWorkV2Request(http.MethodGet,
+	s.intWorkServe(bad, intWorkPersonRequest(http.MethodGet,
 		"/v1/work/v2/session-todos/conversation:not-a-session", "", ""))
-	if bad.Code != http.StatusBadRequest || codeOf(t, bad) != "conversation_id_malformed" {
+	if bad.Code != http.StatusBadRequest || intWorkCodeOf(t, bad) != "conversation_id_malformed" {
 		t.Fatalf("malformed conversation selector: %d %s", bad.Code, bad.Body)
 	}
 }
 
 func TestPersonCanRemindOnlyAfterThePreviousDeliveryWasRead(t *testing.T) {
-	s, p, id := directTodoServer(t)
+	s, p, id := intWorkDirectTodoServer(t)
 	// Sent just now: inside app.DirectTodoResendAfter an unread delivery is
 	// still protected from being typed twice.
 	if _, err := s.workV2().MarkDirectTodoSent(context.Background(), id, p.s.ConversationID,
@@ -194,11 +191,11 @@ func TestPersonCanRemindOnlyAfterThePreviousDeliveryWasRead(t *testing.T) {
 
 	path := "/v1/work/v2/session-todos/pane-4/" + id + "/send"
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, `{}`, "todo-unread-reminder"))
-	if rec.Code != http.StatusConflict || codeOf(t, rec) != "todo_awaiting_read" {
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, `{}`, "todo-unread-reminder"))
+	if rec.Code != http.StatusConflict || intWorkCodeOf(t, rec) != "todo_awaiting_read" {
 		t.Fatalf("unread reminder: %d %s", rec.Code, rec.Body)
 	}
-	if effects := p.done(); len(effects) != 0 {
+	if effects := p.intWorkDone(); len(effects) != 0 {
 		t.Fatalf("unread reminder typed: %v", effects)
 	}
 
@@ -207,15 +204,15 @@ func TestPersonCanRemindOnlyAfterThePreviousDeliveryWasRead(t *testing.T) {
 		t.Fatalf("Agent read: %+v %v", rows, err)
 	}
 	rec = httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, `{}`, "todo-read-reminder"))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, `{}`, "todo-read-reminder"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read reminder: %d %s", rec.Code, rec.Body)
 	}
-	if effects := p.done(); len(effects) != 1 || effects[0] != "send:"+app.DirectTodoSendText(id, "handle this") {
+	if effects := p.intWorkDone(); len(effects) != 1 || effects[0] != "send:"+app.DirectTodoSendText(id, "handle this") {
 		t.Fatalf("read reminder effects: %v", effects)
 	}
 	var answer struct {
-		Todo directTodoV2Wire `json:"todo"`
+		Todo intWorkTodoWire `json:"todo"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -229,14 +226,14 @@ func TestPersonCanRemindOnlyAfterThePreviousDeliveryWasRead(t *testing.T) {
 // row: without it the Session that does the work cannot tell which to-do it
 // finished (2026-09-25).
 func TestFirstSendTypesTheWordsAndTheRowThatChecksThemOff(t *testing.T) {
-	s, p, id := directTodoServer(t)
+	s, p, id := intWorkDirectTodoServer(t)
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodPost, "/v1/work/v2/session-todos/pane-4/"+id+"/send", `{}`, "todo-first-send"))
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, "/v1/work/v2/session-todos/pane-4/"+id+"/send", `{}`, "todo-first-send"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body)
 	}
 	want := "send:handle this\n\n(Clawdline to-do " + id + ". When it is done: clawdline todo done " + id + ")"
-	if effects := p.done(); len(effects) != 1 || effects[0] != want {
+	if effects := p.intWorkDone(); len(effects) != 1 || effects[0] != want {
 		t.Fatalf("typed %q, want %q", effects, want)
 	}
 	if run, ok, err := s.runs().Latest(context.Background(), p.s.ConversationID); err != nil || !ok || run.Excerpt != "handle this" {
@@ -247,7 +244,7 @@ func TestFirstSendTypesTheWordsAndTheRowThatChecksThemOff(t *testing.T) {
 func TestSessionTodosDecodeTerminalNamesOnce(t *testing.T) {
 	for _, terminal := range []string{"%4", "%254", "pane-4"} {
 		t.Run(terminal, func(t *testing.T) {
-			s, p, v := workV2AssignmentServer(t, session.StateIdle)
+			s, p, v := intWorkAssignmentServer(t, session.StateIdle)
 			p.s.ID = terminal
 			if _, err := s.workV2().Assign(context.Background(), v.Item.ID, app.AssignWorkV2{
 				ExpectedVersion: v.Item.Version, Mode: "existing_session", SessionID: p.s.ConversationID,
@@ -257,12 +254,12 @@ func TestSessionTodosDecodeTerminalNamesOnce(t *testing.T) {
 			}
 			path := "/v1/work/v2/session-todos/" + url.PathEscape(terminal)
 			rec := httptest.NewRecorder()
-			s.workV2Route(rec, personWorkV2Request(http.MethodGet, path, "", ""))
+			s.intWorkServe(rec, intWorkPersonRequest(http.MethodGet, path, "", ""))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("read: %d %s", rec.Code, rec.Body)
 			}
 			var page struct {
-				Assigned []workV2ItemWire `json:"assigned_items"`
+				Assigned []intWorkItemWire `json:"assigned_items"`
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 				t.Fatal(err)
@@ -271,22 +268,22 @@ func TestSessionTodosDecodeTerminalNamesOnce(t *testing.T) {
 				t.Fatalf("assigned: %+v", page.Assigned)
 			}
 			rec = httptest.NewRecorder()
-			s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, `{"text":"Check the result"}`, "create-encoded-terminal"))
+			s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, `{"text":"Check the result"}`, "create-encoded-terminal"))
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("create: %d %s", rec.Code, rec.Body)
 			}
 			var created struct {
-				Todo directTodoV2Wire `json:"todo"`
+				Todo intWorkTodoWire `json:"todo"`
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 				t.Fatal(err)
 			}
 			rec = httptest.NewRecorder()
-			s.workV2Route(rec, personWorkV2Request(http.MethodPost, path+"/"+created.Todo.ID+"/send", `{}`, "send-encoded-terminal"))
+			s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path+"/"+created.Todo.ID+"/send", `{}`, "send-encoded-terminal"))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("send: %d %s", rec.Code, rec.Body)
 			}
-			if effects := p.done(); len(effects) != 1 || effects[0] != "send:"+app.DirectTodoSendText(created.Todo.ID, "Check the result") {
+			if effects := p.intWorkDone(); len(effects) != 1 || effects[0] != "send:"+app.DirectTodoSendText(created.Todo.ID, "Check the result") {
 				t.Fatalf("effects: %v", effects)
 			}
 		})
@@ -296,7 +293,7 @@ func TestSessionTodosDecodeTerminalNamesOnce(t *testing.T) {
 // The provider has not written a transcript yet. This is the actual failing
 // cell: the Workflow must itself be the first message, not a warm-up line.
 func TestWorkflowCanBeTheFirstInstruction(t *testing.T) {
-	s, p, _ := directTodoServer(t)
+	s, p, _ := intWorkDirectTodoServer(t)
 	p.s.ConversationID = ""
 	p.s.Binding = session.BindingNoRecord
 	p.s.PID = os.Getpid()
@@ -307,7 +304,7 @@ func TestWorkflowCanBeTheFirstInstruction(t *testing.T) {
 	path := "/v1/work/v2/session-todos/pane-4"
 	post := func(path, body, key string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, body, key))
+		s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, body, key))
 		return rec
 	}
 	created := post(path, body, "first-workflow-create")
@@ -315,7 +312,7 @@ func TestWorkflowCanBeTheFirstInstruction(t *testing.T) {
 		t.Fatalf("first Workflow: %d %s", created.Code, created.Body)
 	}
 	var answer struct {
-		Todo directTodoV2Wire `json:"todo"`
+		Todo intWorkTodoWire `json:"todo"`
 	}
 	if err := json.Unmarshal(created.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -342,7 +339,7 @@ func TestWorkflowCanBeTheFirstInstruction(t *testing.T) {
 	p.s.ConversationID = "20000000-0000-4000-8000-000000000004"
 	p.s.Binding = session.BindingOpenFile
 	queue := httptest.NewRecorder()
-	s.workV2Route(queue, agentWorkV2Request(http.MethodGet, "/v1/work/v2/agent/session-todos/"+p.s.ConversationID, "", ""))
+	s.intWorkServe(queue, s.intWorkAgentRequest(http.MethodGet, "/v1/work/v2/agent/session-todos/"+p.s.ConversationID, "", ""))
 	if queue.Code != http.StatusOK || !strings.Contains(queue.Body.String(), answer.Todo.ID) {
 		t.Fatalf("bound queue: %d %s", queue.Code, queue.Body)
 	}
@@ -351,7 +348,7 @@ func TestWorkflowCanBeTheFirstInstruction(t *testing.T) {
 		t.Fatalf("bound row: %+v %v", rows, err)
 	}
 	done := httptest.NewRecorder()
-	s.workV2Route(done, agentWorkV2Request(http.MethodPost, "/v1/work/v2/agent/session-todos/"+p.s.ConversationID+"/"+answer.Todo.ID+"/complete", `{}`, "first-workflow-done"))
+	s.intWorkServe(done, s.intWorkAgentRequest(http.MethodPost, "/v1/work/v2/agent/session-todos/"+p.s.ConversationID+"/"+answer.Todo.ID+"/complete", `{}`, "first-workflow-done"))
 	if done.Code != http.StatusOK {
 		t.Fatalf("complete: %d %s", done.Code, done.Body)
 	}
@@ -361,10 +358,10 @@ func TestWorkflowCanBeTheFirstInstruction(t *testing.T) {
 func TestFirstWorkflowRefusesUnprovenProcessBindings(t *testing.T) {
 	for _, binding := range []session.Binding{session.BindingUnreadable, session.BindingAmbiguous, ""} {
 		t.Run(string(binding), func(t *testing.T) {
-			s, p, _ := directTodoServer(t)
+			s, p, _ := intWorkDirectTodoServer(t)
 			p.s.ConversationID, p.s.Binding, p.s.PID = "", binding, os.Getpid()
 			rec := httptest.NewRecorder()
-			s.workV2Route(rec, personWorkV2Request(http.MethodPost, "/v1/work/v2/session-todos/pane-4", `{"text":"Review"}`, "unproven-create"))
+			s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, "/v1/work/v2/session-todos/pane-4", `{"text":"Review"}`, "unproven-create"))
 			if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "session_unavailable") || len(p.acts) != 0 {
 				t.Fatalf("unproven binding: %d %s acts=%v", rec.Code, rec.Body, p.acts)
 			}
@@ -372,14 +369,14 @@ func TestFirstWorkflowRefusesUnprovenProcessBindings(t *testing.T) {
 	}
 }
 
-type firstTodoFailureHost struct {
-	*pane
+type intWorkFirstTodoFailureHost struct {
+	*intWorkPane
 	failure   error
 	afterSend func()
 }
 
-func (h *firstTodoFailureHost) Send(ctx context.Context, s session.Session, text string) error {
-	h.pane.Send(ctx, s, text)
+func (h *intWorkFirstTodoFailureHost) Send(ctx context.Context, s session.Session, text string) error {
+	h.intWorkPane.Send(ctx, s, text)
 	if h.afterSend != nil {
 		h.afterSend()
 	}
@@ -397,22 +394,21 @@ func TestFirstWorkflowDeliveryFailuresNeverDuplicateAnUncertainWrite(t *testing.
 		{"typed but unsubmitted", terminal.Unsubmitted{Why: "injected Enter withheld"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, p, _ := directTodoServer(t)
+			s, p, _ := intWorkDirectTodoServer(t)
 			p.s.ConversationID, p.s.Binding, p.s.PID = "", session.BindingNoRecord, os.Getpid()
 			owner := app.PendingTodoOwner(p.s)
 			if owner == "" {
 				t.Skip("kernel process identity is unavailable")
 			}
-			td, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:phone"}, nil)
+			td, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:" + s.intWorkPersonID}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			h := &firstTodoFailureHost{pane: p, failure: tc.failure}
-			s.terminals = []ports.TerminalHost{h}
-			s.inventory.Terminals = s.terminals
+			h := &intWorkFirstTodoFailureHost{intWorkPane: p, failure: tc.failure}
+			s.Inventory().Terminals = []ports.TerminalHost{h}
 			path := "/v1/work/v2/session-todos/pane-4/" + td.ID + "/send"
 			rec := httptest.NewRecorder()
-			s.workV2Route(rec, personWorkV2Request(http.MethodPost, path, `{}`, "first-failure"))
+			s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, path, `{}`, "first-failure"))
 			if rec.Code != http.StatusBadGateway {
 				t.Fatalf("injected send: %d %s", rec.Code, rec.Body)
 			}
@@ -421,7 +417,7 @@ func TestFirstWorkflowDeliveryFailuresNeverDuplicateAnUncertainWrite(t *testing.
 			p.s.Binding = session.BindingOpenFile
 			h.failure = nil
 			retry := httptest.NewRecorder()
-			s.workV2Route(retry, personWorkV2Request(http.MethodPost, path, `{}`, "retry-failure"))
+			s.intWorkServe(retry, intWorkPersonRequest(http.MethodPost, path, `{}`, "retry-failure"))
 			if tc.safeRetry {
 				if retry.Code != http.StatusOK || len(p.acts) != 2 {
 					t.Fatalf("safe retry: %d %s writes=%v", retry.Code, retry.Body, p.acts)
@@ -434,29 +430,28 @@ func TestFirstWorkflowDeliveryFailuresNeverDuplicateAnUncertainWrite(t *testing.
 }
 
 func TestFirstWorkflowQueueCanBindWhileTheTerminalSendIsReturning(t *testing.T) {
-	s, p, _ := directTodoServer(t)
+	s, p, _ := intWorkDirectTodoServer(t)
 	p.s.ConversationID, p.s.Binding, p.s.PID = "", session.BindingNoRecord, os.Getpid()
 	owner := app.PendingTodoOwner(p.s)
 	if owner == "" {
 		t.Skip("kernel process identity is unavailable")
 	}
-	td, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:phone"}, nil)
+	td, err := s.workV2().CreateDirectTodo(context.Background(), app.NewDirectTodoV2{SessionID: owner, Text: "First instruction", Actor: "device:" + s.intWorkPersonID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &firstTodoFailureHost{pane: p, afterSend: func() {
+	h := &intWorkFirstTodoFailureHost{intWorkPane: p, afterSend: func() {
 		p.s.ConversationID = "20000000-0000-4000-8000-000000000004"
 		p.s.Binding = session.BindingOpenFile
 		queue := httptest.NewRecorder()
-		s.workV2Route(queue, agentWorkV2Request(http.MethodGet, "/v1/work/v2/agent/session-todos/"+p.s.ConversationID, "", ""))
+		s.intWorkServe(queue, s.intWorkAgentRequest(http.MethodGet, "/v1/work/v2/agent/session-todos/"+p.s.ConversationID, "", ""))
 		if queue.Code != http.StatusOK || !strings.Contains(queue.Body.String(), td.ID) {
 			t.Fatalf("queue during send: %d %s", queue.Code, queue.Body)
 		}
 	}}
-	s.terminals = []ports.TerminalHost{h}
-	s.inventory.Terminals = s.terminals
+	s.Inventory().Terminals = []ports.TerminalHost{h}
 	sent := httptest.NewRecorder()
-	s.workV2Route(sent, personWorkV2Request(http.MethodPost, "/v1/work/v2/session-todos/pane-4/"+td.ID+"/send", `{}`, "racing-send"))
+	s.intWorkServe(sent, intWorkPersonRequest(http.MethodPost, "/v1/work/v2/session-todos/pane-4/"+td.ID+"/send", `{}`, "racing-send"))
 	if sent.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", sent.Code, sent.Body)
 	}
