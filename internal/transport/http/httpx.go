@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
@@ -100,3 +101,24 @@ func MaySend(r *http.Request) bool { return maySend(r) }
 
 // RequireLocal enforces that r carries this machine's own local token.
 func RequireLocal(w http.ResponseWriter, r *http.Request) bool { return requireLocal(w, r) }
+
+// PersonPrincipal names the credential-derived principal of r.
+func PersonPrincipal(r *http.Request) string { return personPrincipal(r) }
+
+// JudgedAsDevice reports whether the gate judged r as a paired device.
+func JudgedAsDevice(r *http.Request) bool { return judgedAsDevice(r) }
+
+// NarrativeProvider is the AI provider r's viewer chose for narrative turns.
+func NarrativeProvider(r *http.Request) string { return boardViewer(r).NarrativeProvider }
+
+// ActorOf names the actor a receipt for r is kept under.
+func ActorOf(r *http.Request) string { return actorOf(r) }
+
+// RequestDigest digests the parts of a request a receipt compares.
+func RequestDigest(parts ...[]byte) string { return requestDigest(parts...) }
+
+// Receipted answers one request under its durable receipt (see receipted).
+func (s *Server) Receipted(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(status int) bool, body func(http.ResponseWriter)) {
+	s.receipted(w, r, k, digest, file, body)
+}

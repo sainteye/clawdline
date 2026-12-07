@@ -471,3 +471,20 @@ func (s *Server) sessionSquadRole(ctx context.Context, row session.Session) stri
 }
 
 func squadFailure(w http.ResponseWriter, err error, read bool) { WriteSquadFailure(w, err, read) }
+
+// SquadAgentPath reports whether path is one of the squad routes a local Agent
+// may write with the machine credential.
+func SquadAgentPath(path string) bool { return squadAgentPath(path) }
+
+// SquadSettingRows indexes stored settings rows by definition ID.
+func SquadSettingRows(rows []store.SquadSettingRow) (map[string]store.SquadSettingRow, error) {
+	return squadRows(rows)
+}
+
+// SquadMotionRow decodes a stored motion settings row.
+func SquadMotionRow(row store.SquadSettingRow) (squad.MotionOverride, error) {
+	return squadMotionRow(row)
+}
+
+// Reading is this machine's current session reading.
+func (s *Server) Reading(ctx context.Context) session.Inventory { return s.reading(ctx) }

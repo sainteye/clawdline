@@ -1,4 +1,4 @@
-package http
+package squadhttp
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"net/http"
 
@@ -20,23 +21,23 @@ import (
 )
 
 func packageBody(w http.ResponseWriter, r *http.Request, out any) bool {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, CapacityLimit(capacity.SquadPackageRequestBytes)+1))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, httptransport.CapacityLimit(capacity.SquadPackageRequestBytes)+1))
 	if err != nil {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The package request could not be read.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The package request could not be read.")
 		return false
 	}
-	if int64(len(raw)) > CapacityLimit(capacity.SquadPackageRequestBytes) {
-		writeRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "The package request is too large.")
+	if int64(len(raw)) > httptransport.CapacityLimit(capacity.SquadPackageRequestBytes) {
+		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "The package request is too large.")
 		return false
 	}
 	if _, err := cloud.Parse(raw); err != nil {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The package request must be one JSON object without duplicate keys.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The package request must be one JSON object without duplicate keys.")
 		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil || dec.Decode(new(any)) != io.EOF {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The package request has an unexpected shape.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The package request has an unexpected shape.")
 		return false
 	}
 	return true
@@ -53,22 +54,22 @@ func packageArchive(encoded string) ([]byte, error) {
 	return archive, nil
 }
 
-func (s *Server) packageService() squadpackages.Service {
-	return squadpackages.Service{Catalog: store.PackageCatalog{Store: s.store,
-		Limits: squadLimits(), PreviewRows: CapacityLimit(capacity.SquadPackagePreviewRows)}}
+func (s *Service) packageService() squadpackages.Service {
+	return squadpackages.Service{Catalog: store.PackageCatalog{Store: s.core().Store,
+		Limits: httptransport.SquadLimits(), PreviewRows: httptransport.CapacityLimit(capacity.SquadPackagePreviewRows)}}
 }
 
-func (s *Server) packageScopeKnown(ctx context.Context, id string) (bool, error) {
+func (s *Service) packageScopeKnown(ctx context.Context, id string) (bool, error) {
 	if id == "global" {
 		return true, nil
 	}
-	for _, p := range s.squadListedPlaces(ctx) {
+	for _, p := range s.core().Places(ctx) {
 		scope, ok := projects.ResolveScope(p.Path)
 		if ok && scope.ID == id {
 			return true, nil
 		}
 	}
-	saved, err := s.store.SquadScopes(ctx)
+	saved, err := s.core().Store.SquadScopes(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -80,7 +81,7 @@ func (s *Server) packageScopeKnown(ctx context.Context, id string) (bool, error)
 	return false, nil
 }
 
-func (s *Server) packageScopesKnown(ctx context.Context, ids []string) (bool, error) {
+func (s *Service) packageScopesKnown(ctx context.Context, ids []string) (bool, error) {
 	for _, id := range ids {
 		known, err := s.packageScopeKnown(ctx, id)
 		if err != nil || !known {
@@ -90,14 +91,14 @@ func (s *Server) packageScopesKnown(ctx context.Context, ids []string) (bool, er
 	return true, nil
 }
 
-func (s *Server) packageCheckScopes(w http.ResponseWriter, ctx context.Context, ids []string) bool {
+func (s *Service) packageCheckScopes(w http.ResponseWriter, ctx context.Context, ids []string) bool {
 	known, err := s.packageScopesKnown(ctx, ids)
 	if err != nil {
-		squadFailure(w, err, true)
+		httptransport.WriteSquadFailure(w, err, true)
 		return false
 	}
 	if !known {
-		writeRefusal(w, http.StatusNotFound, "unknown_project", "That scope is not known to this machine.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_project", "That scope is not known to this machine.")
 		return false
 	}
 	return true
@@ -108,7 +109,7 @@ func packageFailure(w http.ResponseWriter, err error) {
 	var conflict store.SquadVersionConflict
 	switch {
 	case errors.Is(err, store.ErrSquadSkillFolderExport):
-		writeRefusal(w, http.StatusConflict, "skill_folder_export_unsupported", "The catalog contains a skill folder; exporting it would omit its files.")
+		httptransport.WriteRefusal(w, http.StatusConflict, "skill_folder_export_unsupported", "The catalog contains a skill folder; exporting it would omit its files.")
 	case errors.As(err, &refusal):
 		status := http.StatusBadRequest
 		switch refusal.Code {
@@ -119,21 +120,21 @@ func packageFailure(w http.ResponseWriter, err error) {
 			squadpack.ErrChoiceInvalid, squadpack.ErrNameConflict:
 			status = http.StatusConflict
 		}
-		writeRefusal(w, status, refusal.Code, "The offline package could not be accepted.")
+		httptransport.WriteRefusal(w, status, refusal.Code, "The offline package could not be accepted.")
 	case errors.As(err, &conflict), errors.Is(err, store.ErrSquadReceiptConflict),
 		errors.Is(err, store.ErrSquadVersionContent), errors.Is(err, store.ErrSquadCapacityFull):
-		squadFailure(w, err, false)
+		httptransport.WriteSquadFailure(w, err, false)
 	default:
-		squadFailure(w, err, false)
+		httptransport.WriteSquadFailure(w, err, false)
 	}
 }
 
-func (s *Server) squadPackagesRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadPackagesRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use POST.")
 		return
 	}
-	switch routePath(r) {
+	switch httptransport.RoutePath(r) {
 	case "/v1/squad-packages/preview":
 		s.squadPackagePreview(w, r)
 	case "/v1/squad-packages/adopt":
@@ -141,11 +142,11 @@ func (s *Server) squadPackagesRoute(w http.ResponseWriter, r *http.Request) {
 	case "/v1/squad-packages/export":
 		s.squadPackageExport(w, r)
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
 }
 
-func (s *Server) squadPackagePreview(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadPackagePreview(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ArchiveBase64 string `json:"archive_base64"`
 		ScopeID       string `json:"scope_id"`
@@ -162,15 +163,15 @@ func (s *Server) squadPackagePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.packageService().Preview(context.WithoutCancel(r.Context()),
-		personPrincipal(r), req.ScopeID, archive)
+		httptransport.PersonPrincipal(r), req.ScopeID, archive)
 	if err != nil {
 		packageFailure(w, err)
 		return
 	}
-	writeJSON(w, result)
+	httptransport.WriteJSON(w, result)
 }
 
-func (s *Server) squadPackageAdopt(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadPackageAdopt(w http.ResponseWriter, r *http.Request) {
 	key, ok := squadWriteDoor(w, r)
 	if !ok {
 		return
@@ -198,7 +199,7 @@ func (s *Server) squadPackageAdopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	receipt, err := s.packageService().Adopt(context.WithoutCancel(r.Context()),
-		squadpackages.AdoptInput{Actor: personPrincipal(r), Scope: req.ScopeID,
+		squadpackages.AdoptInput{Actor: httptransport.PersonPrincipal(r), Scope: req.ScopeID,
 			RequestID: key, PreviewToken: req.PreviewToken, ArchiveDigest: req.ArchiveDigest,
 			PreviewDigest: req.PreviewDigest, ExpectedVersion: req.CatalogVersion,
 			Choices: req.Choices, PrivateScopes: req.PrivateScopes,
@@ -207,10 +208,10 @@ func (s *Server) squadPackageAdopt(w http.ResponseWriter, r *http.Request) {
 		packageFailure(w, err)
 		return
 	}
-	writeJSON(w, receipt)
+	httptransport.WriteJSON(w, receipt)
 }
 
-func (s *Server) squadPackageExport(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadPackageExport(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		PrivateScopes  []string `json:"private_scopes"`
 		ConfirmPrivate bool     `json:"confirm_private"`
@@ -219,7 +220,7 @@ func (s *Server) squadPackageExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.PrivateScopes) > 0 && !squadWriteAllowed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Private export needs a write-capable person.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Private export needs a write-capable person.")
 		return
 	}
 	if !s.packageCheckScopes(w, r.Context(), req.PrivateScopes) {
@@ -231,7 +232,7 @@ func (s *Server) squadPackageExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := sha256.Sum256(archive)
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
 		ArchiveBase64 string `json:"archive_base64"`
 		ArchiveDigest string `json:"archive_digest"`
 		FileName      string `json:"file_name"`

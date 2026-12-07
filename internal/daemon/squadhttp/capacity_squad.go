@@ -1,4 +1,4 @@
-package http
+package squadhttp
 
 import (
 	"context"
@@ -12,17 +12,17 @@ import (
 
 // squadCapacityMeasures measures every row of the register's "squad" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) squadCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) squadCapacityMeasures() map[string]func() capacity.Reading {
 	// The three squad rows are one query's three counts.
 	squadUsage := sync.OnceValues(func() (store.SquadCounts, error) {
-		return s.store.SquadUsage(context.Background())
+		return s.core().Store.SquadUsage(context.Background())
 	})
 	workflowUsage := sync.OnceValues(func() (store.WorkflowCounts, error) {
-		return s.store.WorkflowUsage(context.Background())
+		return s.core().Store.WorkflowUsage(context.Background())
 	})
 	return map[string]func() capacity.Reading{
 		capacity.WorkflowSnapshotBytes: func() capacity.Reading {
-			if s.store == nil {
+			if s.core().Store == nil {
 				return capacity.Reading{Known: true, Note: "no store attached"}
 			}
 			usage, err := workflowUsage()
@@ -42,10 +42,10 @@ func (s *Server) squadCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: int64(largest), Note: "the largest persona's injected text"}
 		},
 		capacity.SquadSnapshotBytes: func() capacity.Reading {
-			if s.store == nil {
+			if s.core().Store == nil {
 				return capacity.Reading{Known: true, Note: "no store attached"}
 			}
-			used, err := s.store.SquadLargestSnapshotBytes(context.Background())
+			used, err := s.core().Store.SquadLargestSnapshotBytes(context.Background())
 			if err != nil {
 				return capacity.Reading{Err: err.Error()}
 			}

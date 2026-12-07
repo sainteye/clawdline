@@ -1,14 +1,9 @@
-package http
+package squadhttp
 
 import (
-	"context"
-	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
-	"strings"
-
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 )
-
 
 func squadScopeRefusal(w http.ResponseWriter, err error) {
 	if err == nil {
@@ -16,10 +11,10 @@ func squadScopeRefusal(w http.ResponseWriter, err error) {
 	}
 	switch err.Error() {
 	case "scope_mismatch":
-		writeRefusal(w, http.StatusBadRequest, "scope_mismatch", "Name either place_id or scope_id.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "scope_mismatch", "Name either place_id or scope_id.")
 	case "unknown_project":
-		writeRefusal(w, http.StatusNotFound, "unknown_project", "That Project is not known to this machine.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_project", "That Project is not known to this machine.")
 	default:
-		squadFailure(w, err, true)
+		httptransport.WriteSquadFailure(w, err, true)
 	}
 }

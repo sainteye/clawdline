@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
+	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -27,10 +28,14 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
+	squads := squadhttp.New(squadhttp.Options{})
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(comp),
 		httptransport.WithComputerService(comp),
 		httptransport.WithCloseHook(comp.Close),
+		httptransport.WithRouteModule(squads),
+		httptransport.WithCapacityArea("squad", squads.CapacityMeasures),
+		httptransport.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -67,5 +72,12 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		return nil, err
 	}
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
+	squads.BindRuntime(squadhttp.Options{
+		Core:      srv.SquadCore(),
+		Reading:   srv.Reading,
+		Receipted: srv.Receipted,
+		RunIntent: srv.RunIntent,
+		DraftRole: srv.RoleDrafter(),
+	})
 	return srv, nil
 }

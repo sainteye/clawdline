@@ -1,4 +1,4 @@
-package http
+package squadhttp
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 // squadPackageCapacityMeasures measures every row of the register's "squadpackage" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) squadPackageCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) squadPackageCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		capacity.SquadPackageArchiveBytes: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-ZIP guard"} },
 		capacity.SquadPackageRequestBytes: func() capacity.Reading {
@@ -22,7 +22,7 @@ func (s *Server) squadPackageCapacityMeasures() map[string]func() capacity.Readi
 			return capacity.Reading{Known: true, Note: "per-entry compression ratio guard"}
 		},
 		capacity.SquadPackagePreviewRows: func() capacity.Reading {
-			n, err := s.store.SquadPackagePreviewUsage(context.Background())
+			n, err := s.core().Store.SquadPackagePreviewUsage(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

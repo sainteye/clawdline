@@ -1,10 +1,11 @@
-package http
+package squadhttp
 
 import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"io/fs"
 	"net/http"
@@ -251,71 +252,71 @@ func readSkillSource(source skillSource, folder bool, limit int64) (skillSourceD
 	return out, nil
 }
 
-func (s *Server) squadSkillSources(w http.ResponseWriter, r *http.Request) {
+func (s *Service) squadSkillSources(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use GET.")
 		return
 	}
 	q := r.URL.Query()
 	for key := range q {
 		if key != "provider" && key != "place_id" && key != "id" && key != "folder" || len(q[key]) != 1 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "Unsupported skill source query.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Unsupported skill source query.")
 			return
 		}
 	}
 	provider := q.Get("provider")
 	if provider != "project" && provider != "claude-code" && provider != "codex" {
-		writeRefusal(w, http.StatusBadRequest, "invalid_source", "Choose a known skill source.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_source", "Choose a known skill source.")
 		return
 	}
 	if q.Has("place_id") && q.Get("place_id") == "" || q.Has("id") && q.Get("id") == "" {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "Choose a listed Project and skill.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Choose a listed Project and skill.")
 		return
 	}
 	project := ""
 	if placeID := q.Get("place_id"); placeID != "" {
-		place, ok := s.squadKnownPlace(r.Context(), placeID)
+		place, ok := s.core().KnownPlace(r.Context(), placeID)
 		if !ok {
-			writeRefusal(w, http.StatusNotFound, "unknown_project", "That Project is not known to this machine.")
+			httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_project", "That Project is not known to this machine.")
 			return
 		}
 		project = place.Key
 	} else if provider == "project" {
-		writeRefusal(w, http.StatusBadRequest, "project_required", "Choose a Project before browsing its skills.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "project_required", "Choose a Project before browsing its skills.")
 		return
 	}
 	if q.Has("folder") && (!q.Has("id") || q.Get("folder") != "true" && q.Get("folder") != "false") {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "Choose a listed skill and import type.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Choose a listed skill and import type.")
 		return
 	}
 	if q.Has("id") && !q.Has("folder") {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "Choose an import type.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Choose an import type.")
 		return
 	}
 	if q.Has("id") && !squadWriteAllowed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Skill content needs a write-capable paired device.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Skill content needs a write-capable paired device.")
 		return
 	}
 	home, _ := os.UserHomeDir()
-	rows := discoverSkillSources(sourceRoots(provider, project, home), int(CapacityLimit(capacity.SquadEntities)), CapacityLimit(capacity.SquadBodyBytes))
+	rows := discoverSkillSources(sourceRoots(provider, project, home), int(httptransport.CapacityLimit(capacity.SquadEntities)), httptransport.CapacityLimit(capacity.SquadBodyBytes))
 	if id := q.Get("id"); id != "" {
 		if len(id) != 64 {
-			writeRefusal(w, http.StatusBadRequest, "invalid_source", "Choose a listed skill.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_source", "Choose a listed skill.")
 			return
 		}
 		for _, row := range rows {
 			if row.ID == id {
-				detail, err := readSkillSource(row, q.Get("folder") == "true", CapacityLimit(capacity.SquadBodyBytes))
+				detail, err := readSkillSource(row, q.Get("folder") == "true", httptransport.CapacityLimit(capacity.SquadBodyBytes))
 				if err != nil {
-					writeRefusal(w, http.StatusConflict, "skill_source_changed", "The skill changed or its text is too large; refresh the list.")
+					httptransport.WriteRefusal(w, http.StatusConflict, "skill_source_changed", "The skill changed or its text is too large; refresh the list.")
 					return
 				}
-				writeJSON(w, detail)
+				httptransport.WriteJSON(w, detail)
 				return
 			}
 		}
-		writeRefusal(w, http.StatusNotFound, "skill_source_missing", "The skill is no longer in the selected source; refresh the list.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "skill_source_missing", "The skill is no longer in the selected source; refresh the list.")
 		return
 	}
-	writeJSON(w, map[string]any{"skills": rows})
+	httptransport.WriteJSON(w, map[string]any{"skills": rows})
 }
