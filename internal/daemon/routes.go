@@ -4,6 +4,7 @@ import (
 	"sort"
 
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
+	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	"github.com/sainteye/clawdline/internal/daemon/configops"
 	"github.com/sainteye/clawdline/internal/daemon/observability"
@@ -29,6 +30,7 @@ func Routes() []httptransport.Route {
 	out = append(out, voicecopilot.StaticRoutes()...)
 	out = append(out, projectsops.StaticRoutes()...)
 	out = append(out, configops.StaticRoutes()...)
+	out = append(out, cloudhttp.StaticRoutes()...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Pattern != out[j].Pattern {
 			return out[i].Pattern < out[j].Pattern

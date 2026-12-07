@@ -1,4 +1,4 @@
-package http
+package cloudhttp
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,10 +19,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/auth"
+
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // pairingOnlyLine is a Cloud line that has an identity and nothing else.
@@ -38,7 +39,8 @@ func (l pairingOnlyLine) RotateSigningKey(context.Context, bool) (cloudtransport
 // completes any pairing it is handed, and a dispatch seam that records the
 // hand-off instead of opening a terminal.
 type pairAgentHarness struct {
-	s          *Server
+	s          *Service
+	routes     *routeHarness
 	offer      domaincloud.PairingOffer
 	dispatched []orchestrator.PairingAgentRun
 	completed  int
@@ -71,12 +73,13 @@ func newPairAgentHarness(t *testing.T) *pairAgentHarness {
 	}
 	dir := t.TempDir()
 	h.pinned = adaptercloud.NewPinnedStore(t.TempDir())
-	h.s = &Server{cfg: config.Config{Dir: dir}}
-	h.s.pairAgent = func(_ context.Context, run orchestrator.PairingAgentRun) (orchestrator.Dispatched, error) {
+	h.s = New(Options{StateDir: dir})
+	h.routes = newRouteHarness(t, h.s)
+	h.s.runtime.DispatchPairingAgent = func(_ context.Context, run orchestrator.PairingAgentRun) (orchestrator.Dispatched, error) {
 		h.dispatched = append(h.dispatched, run)
 		return orchestrator.Dispatched{Record: orchestrator.Record{ID: run.TaskID}}, nil
 	}
-	SetCloudLine(dir, pairingOnlyLine{pairing: &cloudtransport.Pairing{
+	httptransport.SetCloudLine(dir, pairingOnlyLine{pairing: &cloudtransport.Pairing{
 		AccountID: "usr_test", MachineID: "mac_this-one", Credential: "machine-credential",
 		Client: adaptercloud.NewAccountClient(plane.URL),
 		Keys: func() (domaincloud.DeviceKey, domaincloud.ContentKey, error) {
@@ -84,7 +87,7 @@ func newPairAgentHarness(t *testing.T) *pairAgentHarness {
 		},
 		Pinned: h.pinned,
 	}})
-	t.Cleanup(func() { SetCloudLine(dir, nil) })
+	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
 	return h
 }
 
@@ -121,12 +124,7 @@ func testViewerOffer(t *testing.T, account string) domaincloud.PairingOffer {
 func (h *pairAgentHarness) post(t *testing.T, body map[string]any, local bool) *httptest.ResponseRecorder {
 	t.Helper()
 	raw, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPost, "/v1/cloud/pairing/agent", strings.NewReader(string(raw)))
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{},
-		access{verdict: auth.Verdict{Allowed: true, Local: local}}))
-	rec := httptest.NewRecorder()
-	h.s.cloudPairingAgentRoute(rec, req)
-	return rec
+	return h.routes.do(http.MethodPost, "/v1/cloud/pairing/agent", h.routes.token(local), string(raw))
 }
 
 // Everything that is not a live offer for this account, a Cloud machine id,
@@ -230,22 +228,16 @@ func TestAPairingHandOffToAnotherMachineStartsOneTaskFromTheTemplate(t *testing.
 // assistant task. Reusing the key for another target is refused.
 func TestAPairingHandOffRetryStartsOnlyOneTask(t *testing.T) {
 	h := newPairAgentHarness(t)
-	st, err := store.Open(h.s.cfg.Dir)
+	st, err := store.Open(h.s.stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	h.s.store = st
+	h.s.runtime.Store = st
 	post := func(machine string) *httptest.ResponseRecorder {
 		t.Helper()
 		raw, _ := json.Marshal(map[string]any{"offer": h.offer.Fragment(), "machine_id": machine, "machine_name": "Target"})
-		req := httptest.NewRequest(http.MethodPost, "/v1/cloud/pairing/agent", strings.NewReader(string(raw)))
-		req.Header.Set("Idempotency-Key", "pair-press-1")
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{},
-			access{verdict: auth.Verdict{Allowed: true, Local: true}}))
-		rec := httptest.NewRecorder()
-		h.s.cloudPairingAgentRoute(rec, req)
-		return rec
+		return h.routes.request(http.MethodPost, "/v1/cloud/pairing/agent", h.routes.local, string(raw), "pair-press-1")
 	}
 	first := post("mac_target")
 	second := post("mac_target")
@@ -280,7 +272,7 @@ func TestAPairingHandOffStartsInTheDaemonsOwnFolder(t *testing.T) {
 	if rec.Code != http.StatusOK || len(h.dispatched) != 1 {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	if want := filepath.Join(h.s.cfg.Dir, orchestrator.PairingAgentDirName); h.dispatched[0].ProjectDir != want {
+	if want := filepath.Join(h.s.stateDir, orchestrator.PairingAgentDirName); h.dispatched[0].ProjectDir != want {
 		t.Fatalf("the assistant starts in %q, want %q", h.dispatched[0].ProjectDir, want)
 	}
 	var out struct {
@@ -345,12 +337,7 @@ func TestAPairingHandOffRecordsTrustForItsFolderOnly(t *testing.T) {
 
 func (h *pairAgentHarness) get(t *testing.T, path string, local bool) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{},
-		access{verdict: auth.Verdict{Allowed: true, Local: local}}))
-	rec := httptest.NewRecorder()
-	h.s.cloudPairingAgentTaskRoute(rec, req)
-	return rec
+	return h.routes.do(http.MethodGet, path, h.routes.token(local), "")
 }
 
 // The card reads where a hand-off is: only a cloud-pairing task, only with
@@ -361,7 +348,7 @@ func TestAPairingHandOffProgressAnswersOnlyForAHandOff(t *testing.T) {
 	const pairID = "7ab00050-0000-4000-8000-000000000051"
 	const otherID = "7ab00050-0000-4000-8000-000000000052"
 	brief := orchestrator.PairingAgentInstructions("mac_x", "x", offer)
-	h.s.pairAgentTask = func(_ context.Context, id string) (orchestrator.Record, error) {
+	h.s.runtime.ReadPairingTask = func(_ context.Context, id string) (orchestrator.Record, error) {
 		switch id {
 		case pairID:
 			return orchestrator.Record{ID: id, Kind: orchestrator.PairingAgentKind, State: orchestrator.StateBriefed,
@@ -391,7 +378,8 @@ func TestAPairingHandOffProgressAnswersOnlyForAHandOff(t *testing.T) {
 		{"not this machine's token", "/v1/cloud/pairing/agent/" + pairID, false, http.StatusForbidden},
 		{"another kind of task", "/v1/cloud/pairing/agent/" + otherID, true, http.StatusNotFound},
 		{"no such task", "/v1/cloud/pairing/agent/7ab00050-0000-4000-8000-000000000053", true, http.StatusNotFound},
-		{"not a task id", "/v1/cloud/pairing/agent/../../orchestrator/tasks", true, http.StatusNotFound},
+		{"not a task id", "/v1/cloud/pairing/agent/not-a-task", true, http.StatusNotFound},
+		{"path traversal", "/v1/cloud/pairing/agent/../../orchestrator/tasks", true, http.StatusBadRequest},
 	} {
 		rec := h.get(t, c.path, c.local)
 		if rec.Code != c.status || strings.Contains(rec.Body.String(), "secret work") {
@@ -482,7 +470,7 @@ func TestPairingStatusCarriesBoundComparisonWithoutTheOffer(t *testing.T) {
 	offer := h.offer.Fragment()
 	const task = "7ab00050-0000-4000-8000-000000000051"
 	comparison, _ := json.Marshal(map[string]string{"machine_id": "mac_target", "viewer_fingerprint": h.offer.ViewerFingerprint, "machine_fingerprint": "QRST-UVWX-YZ23-4567"})
-	h.s.pairAgentTask = func(_ context.Context, id string) (orchestrator.Record, error) {
+	h.s.runtime.ReadPairingTask = func(_ context.Context, id string) (orchestrator.Record, error) {
 		return orchestrator.Record{ID: id, Kind: orchestrator.PairingAgentKind, State: orchestrator.StateSuccess, Instructions: orchestrator.PairingAgentInstructions("mac_target", "Target", offer), Result: &taskdir.Result{Summary: "Paired", PairingComparison: comparison}}, nil
 	}
 	rec := h.get(t, "/v1/cloud/pairing/agent/"+task, true)

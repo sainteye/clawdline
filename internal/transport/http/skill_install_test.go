@@ -1,15 +1,19 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/skillfile"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/skills"
 )
 
@@ -31,7 +35,7 @@ func skillReply(t *testing.T, s *Server, route func(http.ResponseWriter, *http.R
 
 func skillReplyWithBody(t *testing.T, s *Server, route func(http.ResponseWriter, *http.Request), method, path, body string) map[string]contract.SkillTarget {
 	t.Helper()
-	rec := onboardingRequest(t, s, route, method, path, body, true)
+	rec := skillInstallRequest(t, route, method, path, body, true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%s %s = %d %s", method, path, rec.Code, rec.Body)
 	}
@@ -59,7 +63,7 @@ func TestOnlyThisMachineReadsOrInstallsTheSkill(t *testing.T) {
 		{s.skillRoute, http.MethodGet, "/v1/skill"},
 		{s.skillInstallRoute, http.MethodPost, "/v1/skill/install"},
 	} {
-		if rec := onboardingRequest(t, s, c.route, c.method, c.path, "", false); rec.Code != http.StatusForbidden {
+		if rec := skillInstallRequest(t, c.route, c.method, c.path, "", false); rec.Code != http.StatusForbidden {
 			t.Fatalf("paired browser %s %s = %d %s", c.method, c.path, rec.Code, rec.Body)
 		}
 	}
@@ -131,7 +135,16 @@ func TestThePressInstallsOnlyWhatIsMissingOrOurs(t *testing.T) {
 	} else if got, _ := os.ReadFile(c.BackupPath); string(got) != string(theirs) {
 		t.Fatalf("codex backup = %q, want %q", got, theirs)
 	}
-	if rec := onboardingRequest(t, s, s.skillInstallRoute, http.MethodPost, "/v1/skill/install", `{"unknown":true}`, true); rec.Code != http.StatusBadRequest {
+	if rec := skillInstallRequest(t, s.skillInstallRoute, http.MethodPost, "/v1/skill/install", `{"unknown":true}`, true); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d %s", rec.Code, rec.Body)
 	}
+}
+
+func skillInstallRequest(t *testing.T, route func(http.ResponseWriter, *http.Request), method, path, body string, local bool) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Local: local}}))
+	rec := httptest.NewRecorder()
+	route(rec, req)
+	return rec
 }

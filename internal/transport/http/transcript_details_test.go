@@ -36,7 +36,7 @@ func TestExpandedToolBodiesReadTheirExactStoredContent(t *testing.T) {
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{executionMachineID: "machine-fixture"}
+	s := &Server{executionState: executionState{executionMachineID: "machine-fixture"}}
 	full := s.transcriptPageBeforeView(item.ID, item, 20, 0, true)
 	compact := s.transcriptPageBeforeProjection(item.ID, item, 20, 0, true, true)
 	if len(full.Entries) != 3 || len(compact.Entries) != 3 {
@@ -163,7 +163,7 @@ func TestClaudeStoredToolOutputKeepsEveryEntryOfItsNativeRow(t *testing.T) {
 	if err := os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{executionMachineID: "machine-fixture"}
+	s := &Server{executionState: executionState{executionMachineID: "machine-fixture"}}
 	compact := s.transcriptPageBeforeProjection(item.ID, item, 20, 0, true, true)
 	if len(compact.Entries) != 2 || compact.Entries[0].Detail != nil || compact.Entries[1].Detail == nil {
 		t.Fatalf("Claude projection: %+v", compact)
@@ -208,7 +208,7 @@ func TestRepeatedToolBodiesHaveDistinctStableReferencesAcrossBothPageDirections(
 	if err := os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{executionMachineID: "machine-fixture"}
+	s := &Server{executionState: executionState{executionMachineID: "machine-fixture"}}
 	full := s.transcriptPageBeforeProjection(item.ID, item, 20, 0, true, true)
 	after, stale := s.transcriptPageAfterProjection(item.ID, item, 20, 0, true, true)
 	if stale || len(full.Entries) != 2 || len(after.Entries) != 2 {

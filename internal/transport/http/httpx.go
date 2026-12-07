@@ -11,6 +11,12 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
 
+// Body bounds shared by the core and extracted HTTP feature modules.
+const (
+	SendBodyLimit            = sendBodyLimit
+	SettingsRequestBodyLimit = settingsRequestBodyLimit
+)
+
 // WriteJSON encodes one JSON contract payload with application/json Content-Type.
 func WriteJSON(w http.ResponseWriter, v any) { writeJSON(w, v) }
 
@@ -52,6 +58,9 @@ func MarkRefusalRule(w http.ResponseWriter, rule string) { markRefusalRule(w, ru
 
 // FixedRefusalKey returns the productcopy catalog key for a fixed refusal sentence.
 func FixedRefusalKey(detail string) string { return fixedRefusalKey(detail) }
+
+// MarkFixedRefusalKey records the catalog provenance of a nested refusal.
+func MarkFixedRefusalKey(w http.ResponseWriter, key string) { markFixedRefusalKey(w, key) }
 
 // RoutePath returns the cleaned, canonical request path seen by the gate and mux.
 func RoutePath(r *http.Request) string { return routePath(r) }
@@ -126,6 +135,9 @@ func WriteRawAuthRefusal(w http.ResponseWriter, status int, code, detail string)
 
 // WriteBrokerRefusal writes a broker refusal envelope, carrying its extras.
 func WriteBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) { writeBrokerRefusal(w, ref) }
+
+// WriteBrokerError writes a broker refusal or an internal failure.
+func WriteBrokerError(w http.ResponseWriter, err error) { writeBrokerError(w, err) }
 
 // WriteActionRefusal encodes a refusal from a Session action or lookup.
 func WriteActionRefusal(w http.ResponseWriter, err error) { writeActionRefusal(w, err) }

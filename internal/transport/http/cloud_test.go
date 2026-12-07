@@ -7,9 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -34,53 +32,6 @@ func syntheticViewerPin(t *testing.T) *adaptercloud.PinnedStore {
 		t.Fatal(err)
 	}
 	return pins
-}
-
-func TestCloudViewerGrantRequiresTheMachineTokenAndRejectsRouterLocalBearer(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	pins := syntheticViewerPin(t)
-	pair := &cloudtransport.Pairing{Pinned: pins}
-	SetCloudLine(f.dir, pairingOnlyLine{pairing: pair})
-	t.Cleanup(func() { SetCloudLine(f.dir, nil) })
-	_, remote := f.device("synthetic operator", true)
-	path := "/v1/cloud/devices/grant"
-	for _, token := range []string{"", remote} {
-		got := f.do(http.MethodPost, path, token, `{"device":"viewer","scope":"operate"}`)
-		if got.Code != 401 && got.Code != 403 {
-			t.Fatalf("remote grant: %d %s", got.Code, got.Body)
-		}
-	}
-	for _, scope := range []string{adaptercloud.ScopeReadOnly, adaptercloud.ScopeOperate} {
-		got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"`+scope+`"}`)
-		if got.Code != 200 {
-			t.Fatalf("local grant: %d %s", got.Code, got.Body)
-		}
-		if actual, err := pins.ViewerScope("viewer"); err != nil || actual != scope {
-			t.Fatalf("grant: %q %v", actual, err)
-		}
-	}
-	// The Cloud router holds the local bearer but is still a remote viewer.
-	router := cloudtransport.Router{Handler: f.h, Authorize: cloudtransport.LocalAuthorizer(f.local, "")}
-	for _, path := range []string{path, "/v1/cloud/pairing", "/v1/cloud/pairing/offer", "/v1/cloud/devices/revoke"} {
-		res, err := router.Do(context.Background(), cloudops.LocalRequest{Method: "POST", Path: path, Viewer: "viewer", Body: []byte(`{"device":"viewer","scope":"operate","offer":"synthetic"}`)})
-		if err != nil || res.Status != 403 {
-			t.Fatalf("Cloud management %s: %d %s %v", path, res.Status, res.Body, err)
-		}
-	}
-	if got := f.do(http.MethodPost, path, f.local, `{"device":"missing","scope":"operate"}`); got.Code != 404 {
-		t.Fatal(got.Code, got.Body)
-	}
-	if got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"admin"}`); got.Code != 400 {
-		t.Fatal(got.Code, got.Body)
-	}
-	pair.OnScopeChange = func(string) error { return errors.New("synthetic sweep failed") }
-	if got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"readonly"}`); got.Code != 503 || !strings.Contains(got.Body.String(), "viewer_scope_applied_cleanup_failed") {
-		t.Fatalf("partial grant: %d %s", got.Code, got.Body)
-	}
-	if scope, err := pins.ViewerScope("viewer"); err != nil || scope != adaptercloud.ScopeReadOnly {
-		t.Fatalf("partial grant elevated: %q %v", scope, err)
-	}
-
 }
 
 func TestCloudQueuedSendRechecksOriginalViewerAfterTheLaneWait(t *testing.T) {

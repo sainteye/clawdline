@@ -69,7 +69,7 @@ func newBroker(s *Server) *orchestrator.Broker {
 		WorkUnitEdge: s.workUnitEdge(),
 		// A written task row, for the Cloud publisher that carries the task
 		// list on its machine descriptor and otherwise has no way to know the
-		// list moved but to read it (cloud.go, noteTaskListChanged).
+		// list moved but to read it (cloud_link.go, noteTaskListChanged).
 		TaskListChanged:    s.noteTaskListChanged,
 		SquadActorRequired: true,
 		Squad:              serverSquadPort{s},

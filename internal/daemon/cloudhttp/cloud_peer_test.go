@@ -1,9 +1,9 @@
-package http
+package cloudhttp
 
 import (
 	"context"
+	"errors"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -13,16 +13,15 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/peerstore"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
-	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestPeerInboxHTTPRejectsUnpinnedExecutionBeforeReadingStoredBody(t *testing.T) {
-	s := paneServer(t, &pane{s: session.Session{ID: "%19", Backend: session.BackendTmux,
-		Assistant: session.AssistantClaude, State: session.StateIdle}})
-	s.cfg.Dir = t.TempDir()
-	s.executionMachineID = "target-machine"
-	st, err := peerstore.Open(filepath.Join(s.cfg.Dir, cloudkeys.DirName))
+	s := New(Options{StateDir: t.TempDir()})
+	s.BindRuntime(Runtime{AdmitExecution: func(context.Context, string, string, string) error {
+		return errors.New("execution_generation_changed")
+	}})
+	f := newRouteHarness(t, s)
+	st, err := peerstore.Open(filepath.Join(f.dir, cloudkeys.DirName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,18 +41,11 @@ func TestPeerInboxHTTPRejectsUnpinnedExecutionBeforeReadingStoredBody(t *testing
 		name, token string
 		status      int
 	}{
-		{"unpaired viewer", "", http.StatusForbidden},
-		{"paired reader with stale execution", "read", http.StatusConflict},
+		{"unpaired viewer", "", http.StatusUnauthorized},
+		{"paired reader with stale execution", f.phone, http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, endpoint, nil)
-			if tc.token == "read" {
-				req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{
-					verdict: auth.Verdict{Allowed: true, Device: "reader", Caps: auth.NewCaps(auth.Read)},
-				}))
-			}
-			rec := httptest.NewRecorder()
-			s.cloudPeerInboxRoute(rec, req)
+			rec := f.do(http.MethodGet, endpoint, tc.token, "")
 			if rec.Code != tc.status || strings.Contains(rec.Body.String(), secret) {
 				t.Fatalf("inbox refusal: status=%d body=%q", rec.Code, rec.Body.String())
 			}

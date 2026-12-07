@@ -1,0 +1,109 @@
+package cloudhttp
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+
+	"io/fs"
+
+	"net/http"
+
+	"os"
+	"path/filepath"
+	"reflect"
+
+	"strings"
+	"testing"
+
+	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
+
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/productcopy"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+)
+
+func cloudDiskSnapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		out[path] = string(b)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestCloudUpdateUnavailableRejectsManagementWithoutDiskWrites(t *testing.T) {
+	const message = "The Cloud connection is not available in this daemon."
+	key := httptransport.FixedRefusalKey(message)
+	if key == "" || productcopy.HTTPRefusalText("zh-Hant", key, message) == message {
+		t.Fatal("Cloud update refusal must have English and Taiwan Traditional Chinese copy")
+	}
+	f := newRouteHarness(t, New(Options{StateDir: t.TempDir()}))
+	// Real durable pin/key stores, all synthetic and confined to this fixture.
+	pins := adaptercloud.NewPinnedStore(filepath.Join(f.dir, "synthetic-pins"))
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pins.Pin("synthetic-account", adaptercloud.PinnedDevice{DeviceID: "viewer", Scope: adaptercloud.ScopeReadOnly, PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := cloudkeys.Open(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := domaincloud.LoadOrCreateMasterSecret(keys, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keys.LoadOrCreateContentKey(nil); err != nil {
+		t.Fatal(err)
+	}
+	baseline := cloudDiskSnapshot(t, f.dir)
+	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil) })
+	for _, blocked := range []bool{false, true} {
+		if blocked {
+			httptransport.SetCloudUnavailable(f.dir)
+		} else {
+			httptransport.SetCloudLine(f.dir, nil)
+		}
+		for _, path := range []string{"/v1/cloud/pairing", "/v1/cloud/pairing/offer", "/v1/cloud/devices/revoke", "/v1/cloud/devices/grant", "/v1/cloud/keys/rotate"} {
+			got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"operate","offer":"synthetic","confirm":true}`)
+			wantStatus, wantCode := http.StatusConflict, "cloud_off"
+			if blocked {
+				wantStatus, wantCode = http.StatusServiceUnavailable, "cloud_runtime_unavailable"
+			}
+			if got.Code != wantStatus || !strings.Contains(got.Body.String(), wantCode) {
+				t.Fatalf("blocked=%v %s: %d %s", blocked, path, got.Code, got.Body)
+			}
+			if !reflect.DeepEqual(baseline, cloudDiskSnapshot(t, f.dir)) {
+				t.Fatalf("%s changed durable pins/journal/keys", path)
+			}
+			t.Logf("blocked=%v %s: HTTP %d code=%s disk unchanged", blocked, path, got.Code, wantCode)
+		}
+	}
+	httptransport.SetCloudLine(f.dir, pairingOnlyLine{pairing: &cloudtransport.Pairing{Pinned: pins}})
+	got := f.do(http.MethodPost, "/v1/cloud/devices/grant", f.local, `{"device":"viewer","scope":"operate"}`)
+	if got.Code != http.StatusOK {
+		t.Fatalf("resumed grant: %d %s", got.Code, got.Body)
+	}
+	if scope, err := pins.ViewerScope("viewer"); err != nil || scope != adaptercloud.ScopeOperate {
+		t.Fatalf("resumed scope %s %v", scope, err)
+	}
+	if reflect.DeepEqual(baseline, cloudDiskSnapshot(t, f.dir)) {
+		t.Fatal("resumed grant did not exercise durable mutation")
+	}
+}

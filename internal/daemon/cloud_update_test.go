@@ -1,9 +1,10 @@
-package http
+package daemon
 
 import (
 	"context"
-	"crypto/ed25519"
-	"encoding/base64"
+	"github.com/sainteye/clawdline/internal/config"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -18,14 +19,9 @@ import (
 	"testing"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/install"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/contract"
-	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
-	"github.com/sainteye/clawdline/internal/productcopy"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 func cloudDiskSnapshot(t *testing.T, dir string) map[string]string {
@@ -53,8 +49,20 @@ func cloudDiskSnapshot(t *testing.T, dir string) map[string]string {
 func TestCloudUpdateRealHTTPHealthAndManagement(t *testing.T) {
 	for _, healthy := range []bool{true, false} {
 		t.Run(map[bool]string{true: "accepted", false: "wrong_stamp_rollback"}[healthy], func(t *testing.T) {
-			f := newTermFixture(t, newFakeTerms())
-			defer SetCloudLine(f.dir, nil)
+			dir := t.TempDir()
+			serverDeps, err := New(config.Config{Dir: dir, Host: "127.0.0.1", Port: 7757})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_ = serverDeps.Close()
+				_ = serverDeps.Store().Close()
+			})
+			local, _, err := serverDeps.CloudCredentials()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer httptransport.SetCloudLine(dir, nil)
 			layout := install.NewLayout(filepath.Join(t.TempDir(), "install"), filepath.Join(t.TempDir(), "bin"))
 			oldCommit, newCommit := strings.Repeat("a", 40), strings.Repeat("b", 40)
 			write := func(path string, value any) {
@@ -83,21 +91,21 @@ func TestCloudUpdateRealHTTPHealthAndManagement(t *testing.T) {
 			}
 			t.Setenv("CLAWDLINE_NEXT_WEB", web)
 			write(filepath.Join(web, "BUILD.json"), map[string]string{"stamp": newCommit, "version": "v2.0.1"})
-			server := httptest.NewServer(f.s.Handler())
+			server := httptest.NewServer(serverDeps.Handler())
 			defer server.Close()
 			_, portText, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			port, _ := strconv.Atoi(portText)
-			if err := install.WriteServiceFile(f.dir, install.ServiceFile{Supervisor: "systemd", Name: "synthetic.service", Root: layout.Root, Port: port}); err != nil {
+			if err := install.WriteServiceFile(dir, install.ServiceFile{Supervisor: "systemd", Name: "synthetic.service", Root: layout.Root, Port: port}); err != nil {
 				t.Fatal(err)
 			}
-			env := updater.Env{Layout: layout, StateDir: f.dir, GOOS: "linux", Poll: time.Millisecond, HealthWait: 100 * time.Millisecond}
+			env := updater.Env{Layout: layout, StateDir: dir, GOOS: "linux", Poll: time.Millisecond, HealthWait: 100 * time.Millisecond}
 			write(filepath.Join(env.UpdateDir(), "pending.json"), updater.Pending{From: "v2.0.0", To: "v2.0.1", FromCommit: oldCommit, ToCommit: newCommit, Phase: "switch", Deadline: time.Now().Add(time.Hour)})
 			write(filepath.Join(env.UpdateDir(), "status.json"), contract.UpdateApply{State: contract.UpdateApplyStateRestarting, From: "v2.0.0", To: "v2.0.1"})
 			ready := env.CloudAdmission(filepath.Join(layout.ReleaseDir("v2.0.1"), "clawdline"), updater.Served{Version: "v2.0.1", Commit: newCommit})
-			SetCloudUnavailable(f.dir)
+			httptransport.SetCloudUnavailable(dir)
 			ask := func(path, body string) (int, string) {
 				t.Helper()
 				method := http.MethodGet
@@ -108,7 +116,7 @@ func TestCloudUpdateRealHTTPHealthAndManagement(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				req.Header.Set("Authorization", "Bearer "+f.local)
+				req.Header.Set("Authorization", "Bearer "+local)
 				if body != "" {
 					req.Header.Set("Content-Type", "application/json")
 				}
@@ -132,7 +140,7 @@ func TestCloudUpdateRealHTTPHealthAndManagement(t *testing.T) {
 				if ready() {
 					t.Fatal("Cloud admitted before real HTTP health acceptance")
 				}
-				baseline := cloudDiskSnapshot(t, f.dir)
+				baseline := cloudDiskSnapshot(t, dir)
 				status, body := ask("/v1/cloud/devices/revoke", `{"device":"viewer"}`)
 				if status != 503 || !strings.Contains(body, "cloud_runtime_unavailable") {
 					t.Fatalf("pending revoke: %d %s", status, body)
@@ -140,7 +148,7 @@ func TestCloudUpdateRealHTTPHealthAndManagement(t *testing.T) {
 				if status, _ := ask("/", ""); status != 200 {
 					t.Fatalf("pending console health: %d", status)
 				}
-				if !reflect.DeepEqual(baseline, cloudDiskSnapshot(t, f.dir)) {
+				if !reflect.DeepEqual(baseline, cloudDiskSnapshot(t, dir)) {
 					t.Fatal("pending HTTP management wrote disk")
 				}
 				current, _ := layout.CurrentRelease()
@@ -173,67 +181,5 @@ func TestCloudUpdateRealHTTPHealthAndManagement(t *testing.T) {
 			}
 			t.Logf("real HTTP / and /BUILD.json: healthy=%v restarts=%d receipt=%s candidate Cloud admitted=%v; pending revoke HTTP 503 without mutation", healthy, restarts, a.State, ready())
 		})
-	}
-}
-
-func TestCloudUpdateUnavailableRejectsManagementWithoutDiskWrites(t *testing.T) {
-	const message = "The Cloud connection is not available in this daemon."
-	key := fixedRefusalKey(message)
-	if key == "" || productcopy.HTTPRefusalText("zh-Hant", key, message) == message {
-		t.Fatal("Cloud update refusal must have English and Taiwan Traditional Chinese copy")
-	}
-	f := newTermFixture(t, newFakeTerms())
-	// Real durable pin/key stores, all synthetic and confined to this fixture.
-	pins := adaptercloud.NewPinnedStore(filepath.Join(f.dir, "synthetic-pins"))
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pins.Pin("synthetic-account", adaptercloud.PinnedDevice{DeviceID: "viewer", Scope: adaptercloud.ScopeReadOnly, PublicKey: base64.StdEncoding.EncodeToString(pub)}); err != nil {
-		t.Fatal(err)
-	}
-	keys, err := cloudkeys.Open(f.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := domaincloud.LoadOrCreateMasterSecret(keys, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := keys.LoadOrCreateContentKey(nil); err != nil {
-		t.Fatal(err)
-	}
-	baseline := cloudDiskSnapshot(t, f.dir)
-	t.Cleanup(func() { SetCloudLine(f.dir, nil) })
-	for _, blocked := range []bool{false, true} {
-		if blocked {
-			SetCloudUnavailable(f.dir)
-		} else {
-			SetCloudLine(f.dir, nil)
-		}
-		for _, path := range []string{"/v1/cloud/pairing", "/v1/cloud/pairing/offer", "/v1/cloud/devices/revoke", "/v1/cloud/devices/grant", "/v1/cloud/keys/rotate"} {
-			got := f.do(http.MethodPost, path, f.local, `{"device":"viewer","scope":"operate","offer":"synthetic","confirm":true}`)
-			wantStatus, wantCode := http.StatusConflict, "cloud_off"
-			if blocked {
-				wantStatus, wantCode = http.StatusServiceUnavailable, "cloud_runtime_unavailable"
-			}
-			if got.Code != wantStatus || !strings.Contains(got.Body.String(), wantCode) {
-				t.Fatalf("blocked=%v %s: %d %s", blocked, path, got.Code, got.Body)
-			}
-			if !reflect.DeepEqual(baseline, cloudDiskSnapshot(t, f.dir)) {
-				t.Fatalf("%s changed durable pins/journal/keys", path)
-			}
-			t.Logf("blocked=%v %s: HTTP %d code=%s disk unchanged", blocked, path, got.Code, wantCode)
-		}
-	}
-	SetCloudLine(f.dir, pairingOnlyLine{pairing: &cloudtransport.Pairing{Pinned: pins}})
-	got := f.do(http.MethodPost, "/v1/cloud/devices/grant", f.local, `{"device":"viewer","scope":"operate"}`)
-	if got.Code != http.StatusOK {
-		t.Fatalf("resumed grant: %d %s", got.Code, got.Body)
-	}
-	if scope, err := pins.ViewerScope("viewer"); err != nil || scope != adaptercloud.ScopeOperate {
-		t.Fatalf("resumed scope %s %v", scope, err)
-	}
-	if reflect.DeepEqual(baseline, cloudDiskSnapshot(t, f.dir)) {
-		t.Fatal("resumed grant did not exercise durable mutation")
 	}
 }

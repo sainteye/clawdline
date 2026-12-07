@@ -1,0 +1,92 @@
+// Package cloudhttp serves Cloud management, pairing, and remote machine work.
+package cloudhttp
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+)
+
+// Options locates the module's persistent state.
+type Options struct {
+	StateDir string
+}
+
+// Runtime connects Cloud routes and ingress to shared daemon services.
+type Runtime struct {
+	Store                *store.Store
+	Broker               *orchestrator.Broker
+	DispatchPairingAgent func(context.Context, orchestrator.PairingAgentRun) (orchestrator.Dispatched, error)
+	ReadPairingTask      func(context.Context, string) (orchestrator.Record, error)
+	AssistantInstalled   func(string, time.Time) bool
+	Version              func() string
+	ProjectDir           func(context.Context, string) (string, bool)
+	AdmitExecution       func(context.Context, string, string, string) error
+	FreshReading         func(context.Context) session.Inventory
+	ObserveExecutions    func(context.Context, session.Inventory, []session.Session) map[string]string
+	Inventory            func(context.Context) (projects, sessions any, assistants []contract.StartAssistant)
+}
+
+// Service owns Cloud route handling, onboarding, and the local viewer client.
+type Service struct {
+	stateDir string
+	runtime  Runtime
+
+	viewerMu        sync.Mutex
+	viewer          *adaptercloud.ViewerClient
+	viewerSignature string
+	viewerCancel    context.CancelFunc
+	viewerClosed    bool
+
+	cloudReload  func() error
+	cloudLoginMu sync.Mutex
+	cloudLogin   cloudLoginAttempt
+}
+
+// New constructs a standalone Cloud module.
+func New(opts Options) *Service {
+	return &Service{stateDir: opts.StateDir}
+}
+
+// BindRuntime attaches shared daemon dependencies before serving requests.
+func (s *Service) BindRuntime(runtime Runtime) {
+	s.runtime = runtime
+}
+
+// Close cancels the viewer and prevents new viewer operations during shutdown.
+func (s *Service) Close() error {
+	s.viewerMu.Lock()
+	defer s.viewerMu.Unlock()
+	s.viewerClosed = true
+	if s.viewerCancel != nil {
+		s.viewerCancel()
+		s.viewer.Stop()
+		s.viewerCancel, s.viewer = nil, nil
+	}
+	return nil
+}
+
+func (s *Service) executionMachine() string {
+	if line, ok := httptransport.RegisteredCloudLine(s.stateDir); ok {
+		return line.Status().MachineID
+	}
+	return ""
+}
+
+func (s *Service) version() string {
+	if s.runtime.Version != nil {
+		return s.runtime.Version()
+	}
+	return ""
+}
+
+func (s *Service) assistantInstalled(assistant string, now time.Time) bool {
+	return s.runtime.AssistantInstalled != nil && s.runtime.AssistantInstalled(assistant, now)
+}

@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
@@ -93,18 +92,8 @@ type Server struct {
 	quotas                *limits.Reader
 	cfg                   config.Config
 	// routeStats counts every API call by route and caller (route_stats.go).
-	routeStats      *routeStats
-	routeStatsOnce  sync.Once
-	viewerMu        sync.Mutex
-	viewer          *adaptercloud.ViewerClient
-	viewerSignature string
-	viewerCancel    context.CancelFunc
-	// cloudReload replaces the live Cloud line after local onboarding changes
-	// its identity or enabled switch. It is installed by serve, never by a
-	// remote Cloud request.
-	cloudReload  func() error
-	cloudLoginMu sync.Mutex
-	cloudLogin   cloudLoginAttempt
+	routeStats     *routeStats
+	routeStatsOnce sync.Once
 	// connectionHealth is the daemon's per-boot connection-health runtime
 	// (connection_health.go); nil when monitoring is off.
 	connectionHealth *connectionhealth.Runtime
@@ -119,8 +108,6 @@ type Server struct {
 	inventory      app.Inventory
 	store          *store.Store
 	secretHandoffs *app.SecretHandoffs
-	// Tests can supply a machine identity without starting a Cloud link.
-	executionMachineID string
 
 	// Private fixture seam for a policy/metadata change just before publication.
 	projectAssistantTargetsBeforePublish func()
@@ -198,7 +185,7 @@ type Server struct {
 	listsProducer *listProducer
 	// executions remembers what observeExecutions last committed, so an
 	// unchanged scan does not open a write transaction (execution_memo.go).
-	executions executionMemo
+	executionState
 	// projectKeys holds each working directory's Project key for the
 	// session list's `project_key` (project_keys.go).
 	projectKeys projectKeyCache
@@ -242,13 +229,6 @@ type Server struct {
 	// (workflow.go), for /v1/diagnostics.
 	retired retiredWorkflow
 	intentState
-	// pairAgent is the dispatch seam behind /v1/cloud/pairing/agent: nil is
-	// the broker's own DispatchPairingAgent. Tests replace it so that they read
-	// the brief without opening a terminal.
-	pairAgent func(context.Context, orchestrator.PairingAgentRun) (orchestrator.Dispatched, error)
-	// pairAgentTask is the record-reading seam behind
-	// /v1/cloud/pairing/agent/<task_id>: nil reads the broker's own record.
-	pairAgentTask func(context.Context, string) (orchestrator.Record, error)
 	// term is the terminal routes' service and its seams (terminals.go).
 	term terminalState
 }

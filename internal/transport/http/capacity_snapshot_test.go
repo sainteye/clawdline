@@ -39,13 +39,16 @@ var hostDependentMeasures = map[string]bool{
 	"resources.disk_reserve_bytes": true,
 }
 
-func renderMeasures(t *testing.T, mount MountBrowser) []byte {
+func renderMeasures(t *testing.T, mount MountBrowser, preserved []measureShape) []byte {
 	t.Helper()
 	s := capacityServer(t)
 	mount(s, s.cfg)
 	measures := s.capacityMeasures()
-	var shapes []measureShape
+	shapes := preserved
 	for name, m := range measures {
+		if capacity.AreaOf(name) == "cloud" {
+			continue // Checked on the assembled daemon.
+		}
 		if hostDependentMeasures[name] {
 			shapes = append(shapes, measureShape{Name: name, HostDependent: true})
 			continue
@@ -75,8 +78,22 @@ func renderMeasures(t *testing.T, mount MountBrowser) []byte {
 // `go test ./internal/transport/http -run TestCapacityMeasuresMatchTheirSnapshot -update`
 // only when a measure is meant to change.
 func RunCapacityMeasuresMatchTheirSnapshot(t *testing.T, mount MountBrowser) {
-	got := renderMeasures(t, mount)
 	path := filepath.Join("testdata", "capacity_measures.golden.json")
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantShapes []measureShape
+	if err := json.Unmarshal(want, &wantShapes); err != nil {
+		t.Fatalf("%s is not a measure snapshot: %v", path, err)
+	}
+	var preserved []measureShape
+	for _, shape := range wantShapes {
+		if capacity.AreaOf(shape.Name) == "cloud" {
+			preserved = append(preserved, shape)
+		}
+	}
+	got := renderMeasures(t, mount, preserved)
 	if *update {
 		if err := os.MkdirAll("testdata", 0o755); err != nil {
 			t.Fatal(err)
@@ -86,19 +103,12 @@ func RunCapacityMeasuresMatchTheirSnapshot(t *testing.T, mount MountBrowser) {
 		}
 		return
 	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v; run with -update to create it", err)
-	}
 	if bytes.Equal(got, want) {
 		return
 	}
-	var gotShapes, wantShapes []measureShape
+	var gotShapes []measureShape
 	if err := json.Unmarshal(got, &gotShapes); err != nil {
 		t.Fatal(err)
-	}
-	if err := json.Unmarshal(want, &wantShapes); err != nil {
-		t.Fatalf("%s is not a measure snapshot: %v", path, err)
 	}
 	g, w := map[string]measureShape{}, map[string]measureShape{}
 	for _, x := range gotShapes {

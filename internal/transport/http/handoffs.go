@@ -281,9 +281,6 @@ func wireEvidence(ev map[string]any) *contract.BrokerReclaimEvidence {
 	return &out
 }
 
-// WriteBrokerError writes a broker error in the typed refusal envelope.
-func WriteBrokerError(w http.ResponseWriter, err error) { writeBrokerError(w, err) }
-
 // DecodeClosed reads a closed JSON body whose keys must all be in allowed.
 func DecodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...string) bool {
 	return decodeClosed(w, r, into, allowed...)

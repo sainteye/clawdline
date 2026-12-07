@@ -161,42 +161,6 @@ func (s *Server) routeTable() []route {
 		// A machine running a dev build opens a Root to release that commit
 		// (update_dev_release.go). This machine's token, or a device that may send.
 		{Route{"*", "/v1/update/dev-release"}, s.updateDevReleaseRoute, policyDeviceDefault},
-		// What the line to app.clawdline.com is doing (cloud.go). This machine's
-		// own token only.
-		{Route{"*", "/v1/cloud/status"}, s.cloudStatusRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/peer/send"}, s.cloudPeerSendRoute, policySendPeer},
-		{Route{"*", "/v1/cloud/peer/control"}, s.cloudPeerControlRoute, policySendPeer},
-		{Route{"*", "/v1/cloud/peer/inbox"}, s.cloudPeerInboxRoute, policySendPeer},
-		{Route{"*", "/v1/cloud/peer/outbox/"}, s.cloudPeerOutboxRoute, policySendPeer},
-		{Route{"*", "/v1/remote/machines"}, s.remoteMachinesRoute, policyDeviceDefault},
-		{Route{"*", "/v1/remote/inspect"}, s.remoteInspectRoute, policyDeviceDefault},
-		{Route{"*", "/v1/remote/inbox/"}, s.remoteInboxRoute, policyDeviceDefault},
-		{Route{"*", "/v1/remote/tasks"}, s.remoteTasksRoute, policyDeviceDefault},
-		{Route{"*", "/v1/remote/tasks/"}, s.remoteTaskRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/viewer/machines"}, s.cloudViewerRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/viewer/sessions"}, s.cloudViewerRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/viewer/detail"}, s.cloudViewerRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/viewer/actions"}, s.cloudViewerRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/viewer/receipts"}, s.cloudViewerRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/login"}, s.cloudLoginRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/enabled"}, s.cloudEnabledRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/commands"}, s.cloudCommandsRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/direct"}, s.cloudDirectRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/direct/local-network"}, s.cloudDirectLocalNetworkRoute, policyDeviceDefault},
-		// Pairing a browser with this Mac, and throwing one out again. Same rule:
-		// this machine's own token, because the first of them answers a link that
-		// hands over the account key.
-		{Route{"*", "/v1/cloud/pairing"}, s.cloudPairingRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/pairing/offer"}, s.cloudPairingOfferRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/pairing/identity"}, s.cloudIdentityPairingRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/pairing/identity/decision"}, s.cloudIdentityPairingDecisionRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/pairing/agent"}, s.cloudPairingAgentRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/pairing/agent/"}, s.cloudPairingAgentTaskRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/browser-invites"}, s.cloudBrowserInvitesRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/browser-invites/"}, s.cloudBrowserInviteRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/devices/revoke"}, s.cloudDeviceRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/devices/grant"}, s.cloudViewerScopeRoute, policyDeviceDefault},
-		{Route{"*", "/v1/cloud/keys/rotate"}, s.cloudRotateRoute, policyDeviceDefault},
 		{Route{"*", "/v1/sessions"}, s.sessions, policyDeviceDefault},
 		{Route{"*", "/v1/sessions/"}, s.sessionSubroute, policySessions},
 		// What this feature has done to the machine, published (screen.go).
