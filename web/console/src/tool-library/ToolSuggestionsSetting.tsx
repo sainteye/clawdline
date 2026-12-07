@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { catalogWord } from "../catalog.js"
 import { mayWriteThroughCurrentTransport } from "../client.js"
-import { captureMachineFetch } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import { Switch } from "../pages/settings/Switch.js"
 import { useRead, type ReadState } from "../reads/hooks.js"
 import "./tool-suggestions-setting.css"
@@ -9,7 +9,7 @@ import "./tool-suggestions-setting.css"
 const word = (key: string) => catalogWord("integrationSettings", key)
 const setting = "tool_library_suggestions_enabled"
 
-type MachineFetch = ReturnType<typeof captureMachineFetch>
+type MachineFetch = ReturnType<typeof captureApiTarget>
 
 async function requestSetting(target: MachineFetch, signal: AbortSignal, enabled?: boolean) {
   const response = await target.fetch("/v1/settings/integrations", { signal, cache: "no-store", ...(enabled === undefined ? {} : {
@@ -31,7 +31,7 @@ function readSentence(read: ReadState<boolean | null>): string {
 /** Both entry points write the same machine setting through a captured transport. */
 export function ToolSuggestionsSetting({ compact = false }: { compact?: boolean } = {}) {
   const id = useId()
-  const connection = useRef(captureMachineFetch())
+  const connection = useRef(captureApiTarget())
   // Read once on mount; retry reads again, and a toggle's answer replaces it.
   const read = useRead("tool-suggestions-setting", (signal) => requestSetting(connection.current, signal))
   const on = read.data ?? null

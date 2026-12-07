@@ -148,6 +148,13 @@ export function resolveLocalPlace(
   return place
 }
 
+/** Execute an admitted action with the key held by its caller, if the route accepts one. */
+export function machineAction(
+  ctx: WriteContext, route: { word: CarriedWord }, body: Record<string, unknown>, machine?: string,
+): Promise<unknown> {
+  return ctx.machineWorkV2(ctx.client, route.word, body, headerOf(ctx.init, "idempotency-key"), machine)
+}
+
 export function rejectAnyQuery(url: URL, suffix = ""): void {
   for (const [key] of url.searchParams) {
     throw failure("cloud_not_carried", `${url.pathname}?${key}= is not carried over Clawdline Cloud${suffix}.`, 501)
@@ -193,6 +200,4 @@ export function failure(code: string, message: string, status: number): Error & 
   return Object.assign(new Error(message), { code, status, layer: "browser" })
 }
 
-export function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
-}
+export { json } from "./relay-response.ts"

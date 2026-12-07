@@ -2,28 +2,16 @@ import {
   bodyOf,
   failure,
   headerOf,
+  machineAction,
   rejectAnyQuery,
   requireMachineRequest,
   resolvePlace,
   type WriteContext,
+  type NonComputerWriteRoute,
+  type WriteHandler,
   type WriteHandlerTable,
 } from "./relay-write-helpers.ts"
 import type { WriteRoute } from "./relay-write-routes.ts"
-
-type WorkWriteOp =
-  | "work-v2-image"
-  | "board-command"
-  | "work-v2-create"
-  | "work-decision-answer"
-  | "work-decision-dismiss"
-  | "work-v2-edit"
-  | "work-v2-item-action"
-  | "work-v2-image-delete"
-  | "work-v2-proposal-resolve"
-  | "work-v2-todo-create"
-  | "work-v2-todo-image-create"
-  | "work-v2-todo-action"
-  | "work-v2-human-intervention-action"
 
 async function handleWorkV2Image(ctx: WriteContext, route: Extract<WriteRoute, { op: "work-v2-image" }>): Promise<unknown> {
   const machineRequest = requireMachineRequest(ctx.client, route.word)
@@ -70,35 +58,37 @@ async function handleWorkDecisionAnswer(ctx: WriteContext, route: Extract<WriteR
   if (Object.keys(body).length !== 1 || typeof body.answer !== "string" || !body.answer.trim() || body.answer.length > 4096) {
     throw failure("invalid_command", "A decision answer is required.", 400)
   }
-  return ctx.machineWorkV2(ctx.client, route.word, { id: route.id, answer: body.answer }, headerOf(ctx.init, "idempotency-key"), ctx.url.searchParams.get("machine") || undefined)
+  return machineAction(ctx, route, { id: route.id, answer: body.answer }, ctx.url.searchParams.get("machine") || undefined)
 }
 
 async function handleWorkDecisionDismiss(ctx: WriteContext, route: Extract<WriteRoute, { op: "work-decision-dismiss" }>): Promise<unknown> {
   const body = await bodyOf(ctx.init)
   if (Object.keys(body).length !== 0) throw failure("invalid_command", "A dismissal carries no answer.", 400)
-  return ctx.machineWorkV2(ctx.client, route.word, { id: route.id }, headerOf(ctx.init, "idempotency-key"), ctx.url.searchParams.get("machine") || undefined)
+  return machineAction(ctx, route, { id: route.id }, ctx.url.searchParams.get("machine") || undefined)
 }
 
-export const WORK_WRITE_HANDLERS: WriteHandlerTable<WorkWriteOp> = {
+function workItemAction<K extends NonComputerWriteRoute["op"]>(
+  fields: (route: Extract<NonComputerWriteRoute, { op: K }>) => Record<string, unknown>,
+  namedMachine = false,
+): WriteHandler<K> {
+  return async (ctx, route) => {
+    const body = { ...fields(route), item: await bodyOf(ctx.init) }
+    return machineAction(ctx, route, body, namedMachine ? ctx.url.searchParams.get("machine") || undefined : undefined)
+  }
+}
+
+export const WORK_WRITE_HANDLERS = {
   "work-v2-image": handleWorkV2Image,
   "board-command": handleBoardCommand,
   "work-v2-create": handleWorkV2Create,
   "work-decision-answer": handleWorkDecisionAnswer,
   "work-decision-dismiss": handleWorkDecisionDismiss,
-  "work-v2-edit": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { id: route.id, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key"), ctx.url.searchParams.get("machine") || undefined),
-  "work-v2-item-action": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { id: route.id, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key"), ctx.url.searchParams.get("machine") || undefined),
-  "work-v2-image-delete": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { id: route.id, image: route.image, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key"), ctx.url.searchParams.get("machine") || undefined),
-  "work-v2-proposal-resolve": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { id: route.id, decision: route.decision, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key"), ctx.url.searchParams.get("machine") || undefined),
-  "work-v2-todo-create": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { terminal: route.terminal, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key")),
-  "work-v2-todo-image-create": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { terminal: route.terminal, id: route.id, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key")),
-  "work-v2-todo-action": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { terminal: route.terminal, id: route.id, action: route.action, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key")),
-  "work-v2-human-intervention-action": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { terminal: route.terminal, id: route.id, action: route.action, item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key")),
-}
+  "work-v2-edit": workItemAction<"work-v2-edit">(({ id }) => ({ id }), true),
+  "work-v2-item-action": workItemAction<"work-v2-item-action">(({ id }) => ({ id }), true),
+  "work-v2-image-delete": workItemAction<"work-v2-image-delete">(({ id, image }) => ({ id, image }), true),
+  "work-v2-proposal-resolve": workItemAction<"work-v2-proposal-resolve">(({ id, decision }) => ({ id, decision }), true),
+  "work-v2-todo-create": workItemAction<"work-v2-todo-create">(({ terminal }) => ({ terminal })),
+  "work-v2-todo-image-create": workItemAction<"work-v2-todo-image-create">(({ terminal, id }) => ({ terminal, id })),
+  "work-v2-todo-action": workItemAction<"work-v2-todo-action">(({ terminal, id, action }) => ({ terminal, id, action })),
+  "work-v2-human-intervention-action": workItemAction<"work-v2-human-intervention-action">(({ terminal, id, action }) => ({ terminal, id, action })),
+} satisfies Partial<WriteHandlerTable<NonComputerWriteRoute["op"]>>

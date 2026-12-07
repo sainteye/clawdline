@@ -45,8 +45,8 @@ import { forgetPersonas } from "../personas.js"
 import { clearPersonaDisplayCache } from "./persona-cache.js"
 import type { ProjectAssistantRegistry as _ProjectAssistantRegistry } from "./project-assistants.js"
 import { syncSeamFor, type SyncClient } from "./project-sync.js"
-import { RelayReader, presentsEvery } from "./relay-reader.js"
-import { RelayWriter, writeRoute } from "./relay-writer.js"
+import { type RelayReader, presentsEvery } from "./relay-reader.js"
+import { relayWithWrites } from "./api-transport.js"
 import type { RenameOutcome } from "./rename.js"
 import type { CloudRuntimeController } from "./runtime-controller.ts"
 import { machineAccessProblem, machineListAnswer, readProblemOffersPairing, type AccessProblem } from "./state.js"
@@ -66,7 +66,7 @@ export interface RelayReaderFactoryDeps {
 
 export function createCloudRelayReader(deps: RelayReaderFactoryDeps): RelayReader {
   const config = deps.transport.kind === "cloud" ? deps.transport.config : null
-  const next = new RelayReader(deps.machineID, {
+  return relayWithWrites(deps.machineID, {
     strings: () => (config ? catalog(config) : Promise.resolve({})),
     carry: CARRY_TABLE,
     classicStatus: true,
@@ -112,12 +112,6 @@ export function createCloudRelayReader(deps: RelayReaderFactoryDeps): RelayReade
     },
     admitFleetMutation: deps.admitFleetMutation,
   })
-  const writer = new RelayWriter(next.writeHost)
-  next.carryWrites({
-    route: writeRoute,
-    answer: (route, method, url, init) => writer.answer(route, method, url, init),
-  })
-  return next
 }
 
 export interface TransportSeamDeps {

@@ -1,6 +1,6 @@
 import { assistantLabel } from "../session/antigravity-ui.js"
 import { codegraphGuidanceStatus, codegraphIndexHint, codegraphInstructions, legacyCodegraphEnabled, legacyCodegraphKey } from "../codegraph/session-guidance.js"
-import { captureMachineFetch } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import { newRequestID } from "../session/pending.js"
 import { readIntegrationSettings } from "../pages/settings/api.js"
 import { graphWord, openCodeGraph, readCodeGraph } from "../codegraph/codegraph.js"
@@ -687,7 +687,7 @@ let guidanceBusy=false
 async function saveGraphPreference(enabled:boolean,again:boolean):Promise<void> {
  const id=forId,g=data?.codegraph_guidance,row=id?byId(id):null
  if(!id||!g||g.conversation!==row?.sessionId||guidanceBusy||!host.writable()||legacyState.agent)return
- const target=captureMachineFetch()
+ const target=captureApiTarget()
  guidanceBusy=true;draw()
  try {
   const response=await target.fetch(client.url("/v1/sessions/"+encodeURIComponent(id)+"/codegraph-guidance"),{

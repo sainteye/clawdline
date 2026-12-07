@@ -2,7 +2,7 @@ import { publish, subscribe } from "../bus/bus.ts"
 import { MENU_FOLLOW, RENDERED } from "../bus/channels.ts"
 import { assistantMenuAdmits, type AssistantFacts } from "./antigravity-ui.js"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { captureMachineFetch } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import { onMachineChanged } from "../cloud/machine-switch.js"
 import { catalogWord } from "../catalog.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
@@ -86,7 +86,7 @@ const PRESS_SHOWN_MS = 150
 export function usePermissionTarget(row: SessionRow | null) {
   const rowKey = `${row?.id ?? ""}\0${row?.execution_generation ?? ""}`
   const [prevRowKey, setPrevRowKey] = useState(rowKey)
-  const [target, setTarget] = useState<ReturnType<typeof captureMachineFetch> | null>(null)
+  const [target, setTarget] = useState<ReturnType<typeof captureApiTarget> | null>(null)
   useEffect(() => onMachineChanged(() => setTarget(null)), [])
   let currentTarget = target
   if (prevRowKey !== rowKey) {
@@ -94,7 +94,7 @@ export function usePermissionTarget(row: SessionRow | null) {
     if (target !== null) setTarget(null)
     currentTarget = null
   }
-  const open = () => setTarget(captureMachineFetch())
+  const open = () => setTarget(captureApiTarget())
   const close = () => setTarget(null)
   return { target: currentTarget, open, close }
 }

@@ -1,8 +1,7 @@
 import { nextWord } from "../../../next-strings.js"
 import { useEffect, useRef, useState } from "react"
 import { asMachineNeedsUpdate } from "@clawdline/core"
-import { followsRelay } from "../../../client.js"
-import { captureMachineFetch } from "../../../cloud/install.js"
+import { apiClient, captureApiTarget } from "../../../api-client.js"
 import { onMachineChanged } from "../../../cloud/machine-switch.js"
 import { NeedsUpdate } from "../../../machine/NeedsUpdate.js"
 import { identityOf, useRead } from "../../../reads/hooks.js"
@@ -15,7 +14,7 @@ import { cleanVocabulary, validTerm, VOICE_VOCABULARY_RUNES, VOICE_VOCABULARY_TE
 const unanswered = new Promise<never>(() => {})
 
 /** The voice settings of `machine`; once another machine is shown, no answer at all, as if it had not arrived. */
-const readMachineVoiceSettings = (machine: ReturnType<typeof captureMachineFetch>) => readVoiceSettings().then(
+const readMachineVoiceSettings = (machine: ReturnType<typeof captureApiTarget>) => readVoiceSettings().then(
   (answer) => machine.current() ? answer : unanswered,
   (error: unknown) => machine.current() ? Promise.reject(error) : unanswered,
 )
@@ -43,9 +42,9 @@ export function VoiceSettingsCards({ shown }: { shown: boolean }) {
 
   // A Cloud console switches machines in place; the cards then belong to the
   // other machine and are read again rather than kept from the first one.
-  const [machine, setMachine] = useState(captureMachineFetch)
+  const [machine, setMachine] = useState(captureApiTarget)
   // Followed while hidden too (it reads nothing then), so an arrival never asks a machine no longer shown.
-  useEffect(() => onMachineChanged(() => setMachine(captureMachineFetch())), [])
+  useEffect(() => onMachineChanged(() => setMachine(captureApiTarget())), [])
   // The machine is in the key, so one machine's answer, or a write's, never lands under another's.
   const key = shown ? `voice-settings:${identityOf(machine)}` : null
   const keyRef = useRef(key)
@@ -65,7 +64,7 @@ export function VoiceSettingsCards({ shown }: { shown: boolean }) {
   }, [key])
 
   const change = (keys: VoiceSettingsValues): Promise<void> => {
-    const writing = captureMachineFetch()
+    const writing = captureApiTarget()
     const request = reads.current
     const startedKey = keyRef.current
     const stale = () => !writing.current() || reads.current !== request || keyRef.current !== startedKey
@@ -125,7 +124,7 @@ export function VoiceSettingsCards({ shown }: { shown: boolean }) {
 
   return (
     <>
-      {followsRelay() && snapshot.machine ? (
+      {apiClient.isCloud() && snapshot.machine ? (
         <p className="sw-voice-machine" role="status">{fill(W.voiceSettingsMachine, { machine: snapshot.machine })}</p>
       ) : null}
       {snapshot.voice_transcription ? (

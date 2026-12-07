@@ -1,7 +1,7 @@
 import {
   bodyOf,
   failure,
-  headerOf,
+  machineAction,
   rejectAnyQuery,
   requireIdempotencyKey,
   requireMachineRequest,
@@ -9,35 +9,10 @@ import {
   resolveLocalPlace,
   resolvePlace,
   type WriteContext,
+  type NonComputerWriteRoute,
   type WriteHandlerTable,
 } from "./relay-write-helpers.ts"
 import type { WriteRoute } from "./relay-write-routes.ts"
-
-type ProjectWriteOp =
-  | "schedule-create"
-  | "schedule-update"
-  | "schedule-delete"
-  | "schedule-run"
-  | "snippet-create"
-  | "snippet-update"
-  | "snippet-delete"
-  | "snippet-order"
-  | "worktree-refresh"
-  | "worktree-remove"
-  | "tool-library-write"
-  | "squad-write"
-  | "squad-package"
-  | "project-hide"
-  | "project-folder-create"
-  | "project-add"
-  | "project-memory-write"
-  | "project-file-save"
-  | "project-ops-write"
-  | "project-codegraph-build"
-  | "project-antigravity-consent-change"
-  | "project-unify-apply"
-  | "project-mirror-apply"
-  | "project-mirror-detach"
 
 async function handleScheduleCreate(ctx: WriteContext): Promise<unknown> {
   const schedule = await bodyOf(ctx.init)
@@ -113,14 +88,13 @@ async function handleSnippetOrder(ctx: WriteContext): Promise<unknown> {
   )
 }
 
-async function handleWorktreeRefresh(ctx: WriteContext, route: Extract<WriteRoute, { op: "worktree-refresh" }>): Promise<unknown> {
-  const machineRequest = requireMachineRequest(ctx.client, "project-worktree-lifecycle-refresh")
-  return machineRequest(ctx.machine, "project-worktree-lifecycle-refresh", { project: route.project }, "action")
-}
-
-async function handleWorktreeRemove(ctx: WriteContext, route: Extract<WriteRoute, { op: "worktree-remove" }>): Promise<unknown> {
-  const machineRequest = requireMachineRequest(ctx.client, "project-worktree-remove")
-  return machineRequest(ctx.machine, "project-worktree-remove", { project: route.project, worktree: route.worktree }, "action")
+async function handleWorktreeAction(
+  ctx: WriteContext, route: Extract<WriteRoute, { op: "worktree-refresh" | "worktree-remove" }>,
+): Promise<unknown> {
+  const ask = requireMachineRequest(ctx.client, route.word)
+  return ask(ctx.machine, route.word, {
+    project: route.project, ...("worktree" in route ? { worktree: route.worktree } : {}),
+  }, "action")
 }
 
 async function handleToolLibraryOrSquadWrite(
@@ -241,7 +215,7 @@ async function handleProjectSettingsWrite(
   return machineRequestAs(request, place.machine, route.word, { project: place.id, item: await bodyOf(ctx.init) }, "action")
 }
 
-export const PROJECT_WRITE_HANDLERS: WriteHandlerTable<ProjectWriteOp> = {
+export const PROJECT_WRITE_HANDLERS = {
   "schedule-create": handleScheduleCreate,
   "schedule-update": handleScheduleUpdate,
   "schedule-delete": handleScheduleDelete,
@@ -250,8 +224,8 @@ export const PROJECT_WRITE_HANDLERS: WriteHandlerTable<ProjectWriteOp> = {
   "snippet-update": handleSnippetUpdate,
   "snippet-delete": handleSnippetDelete,
   "snippet-order": handleSnippetOrder,
-  "worktree-refresh": handleWorktreeRefresh,
-  "worktree-remove": handleWorktreeRemove,
+  "worktree-refresh": handleWorktreeAction,
+  "worktree-remove": handleWorktreeAction,
   "tool-library-write": handleToolLibraryOrSquadWrite,
   "squad-write": handleToolLibraryOrSquadWrite,
   "squad-package": handleSquadPackage,
@@ -265,7 +239,7 @@ export const PROJECT_WRITE_HANDLERS: WriteHandlerTable<ProjectWriteOp> = {
   "project-antigravity-consent-change": handleProjectSettingsWrite,
   "project-unify-apply": handleProjectSettingsWrite,
   "project-mirror-apply": async (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { item: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key")),
+    machineAction(ctx, route, { item: await bodyOf(ctx.init) }),
   "project-mirror-detach": (ctx, route) =>
-    ctx.machineWorkV2(ctx.client, route.word, { repo: ctx.url.searchParams.get("repo") ?? "" }, headerOf(ctx.init, "idempotency-key")),
-}
+    machineAction(ctx, route, { repo: ctx.url.searchParams.get("repo") ?? "" }),
+} satisfies Partial<WriteHandlerTable<NonComputerWriteRoute["op"]>>

@@ -7,7 +7,8 @@ import type {
   TerminalList,
 } from "@clawdline/contract"
 import { readLocalOwnership } from "../../health-feed.js"
-import { client, followsRelay } from "../../client.js"
+import { client } from "../../client.js"
+import { apiClient } from "../../api-client.js"
 import type { Answer, Transport } from "./input-client.js"
 
 /**
@@ -28,7 +29,7 @@ export class TerminalRequestError extends Error {
 
 /** The console Clawdline Cloud serves; terminal requests there use terminal-session.ts. */
 export function hostedConsole(): boolean {
-  return followsRelay() || !!(import.meta as { env?: Record<string, unknown> }).env?.VITE_HOSTED_CONSOLE
+  return apiClient.isCloud() || !!(import.meta as { env?: Record<string, unknown> }).env?.VITE_HOSTED_CONSOLE
 }
 
 /** A random id this tab gives itself; together with the device it names a lease holder. */

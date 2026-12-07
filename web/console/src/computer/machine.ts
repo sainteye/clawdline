@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react"
-import { CARRY_TABLE } from "../cloud/carry.js"
-import { captureMachineFetch } from "../cloud/install.js"
-import { currentCloudMachineID, onMachineChanged } from "../cloud/machine-switch.js"
-import type { CloudReadClient, RelayReader } from "../cloud/relay-reader.js"
-import { terminalHost } from "../cloud/terminal-host.js"
+import { apiClient, captureApiTarget } from "../api-client.js"
+import { onMachineChanged } from "../cloud/machine-switch.js"
+import type { ApiTransport } from "@clawdline/core"
 import type { SourceClient } from "../project-assistants/client.js"
 import type { ComputerFetch } from "./api.js"
 
 export function captureComputerMachine() {
-  return { ...captureMachineFetch(), remote: currentCloudMachineID() !== null }
+  const target = captureApiTarget()
+  return { ...target, remote: target.mode === "cloud" }
 }
 
 export function useComputerMachine() {
@@ -24,44 +23,28 @@ export function useComputerMachine() {
 
 type BotSource = Pick<SourceClient, "machineID" | "browserRemote" | "current">
 
-async function computerRelay(machineID: string): Promise<RelayReader> {
-  const [{ RelayReader }, { RelayWriter, writeRoute }] = await Promise.all([
-    import("../cloud/relay-reader.js"), import("../cloud/relay-writer.js"),
-  ])
-  const pinned = new RelayReader(machineID, { carry: CARRY_TABLE })
-  const writer = new RelayWriter(pinned.writeHost)
-  pinned.carryWrites({
-    route: (method, pathname) => pathname.startsWith("/v1/computer/") ? writeRoute(method, pathname) : null,
-    answer: (route, method, url, options) => writer.answer(route, method, url, options),
-  })
-  return pinned
+function wrongMachine(): Response {
+  return Response.json({ ok: false, code: "computer_wrong_machine" }, { status: 409 })
 }
 
 export function botComputerFetch(machineID: string, source: BotSource | undefined): ComputerFetch {
-  const local = source?.browserRemote !== true && currentCloudMachineID() === null ? captureMachineFetch() : null
-  let attached: CloudReadClient | null = null
-  let pinned: Promise<RelayReader> | null = null
+  const target = captureApiTarget()
+  const local = target.mode === "local" && source?.browserRemote !== true
+  let pinned: Promise<ApiTransport> | undefined
 
   return async (path, init) => {
     if (!source || !machineID || source.machineID !== machineID || source.current?.() === false) {
-      return Response.json({ ok: false, code: "computer_wrong_machine" }, { status: 409 })
+      return wrongMachine()
     }
-    if (local) {
-      if (!local.current()) return Response.json({ ok: false, code: "computer_wrong_machine" }, { status: 409 })
-      return local.fetch(path, init)
-    }
-    // Cloud's authenticated connection spans paired machines. Install a private
-    // relay reader pinned to the Bot's machine, like dashboardFetch does for reads.
-    const reader = await (pinned ??= computerRelay(machineID))
-    const client = terminalHost()?.client as CloudReadClient | undefined
-    if (source.current?.() === false) return Response.json({ ok: false, code: "computer_wrong_machine" }, { status: 409 })
-    if (!client?.deviceID || (attached && (attached.deviceID !== client.deviceID || attached.account !== client.account))) {
+    if (local) return target.current() ? target.fetch(path, init) : wrongMachine()
+    // A remote Bot must never fall through to requests on the local computer.
+    if (!pinned && !apiClient.isCloud()) {
       return Response.json({ ok: false, code: "computer_unreachable" }, { status: 503 })
     }
-    if (client !== attached) {
-      reader.attach(client)
-      attached = client
-    }
-    return reader.fetch(path, init)
+    const transport = await (pinned ??= apiClient.forMachine(machineID))
+    if (source.current?.() === false) return wrongMachine()
+    const captured = transport.captureTarget()
+    return captured.current() ? captured.fetch(path, init)
+      : Response.json({ ok: false, code: "computer_unreachable" }, { status: 503 })
   }
 }

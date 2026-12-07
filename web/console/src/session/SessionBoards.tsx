@@ -6,7 +6,8 @@ import { createPortal } from "react-dom"
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { useEvery, useRead } from "../reads/hooks.js"
 import { nextWord as t } from "../next-strings.js"
-import { client, followsRelay, mayWriteThroughCurrentTransport } from "../client.js"
+import { client } from "../client.js"
+import { apiClient } from "../api-client.js"
 import { richText } from "../lib/markdown.ts"
 import type { CloudClientHandle } from "../cloud/copied.js"
 import { onStatusRefresh } from "../status-refresh.js"
@@ -18,7 +19,6 @@ import { usePersonas } from "./PersonaBot.js"
 import { visualBranches } from "./order.js"
 import { renderBotDispatchGroups, type DispatchEntry, type RowTree } from "./bot-dispatch-groups.js"
 import "./session-boards.css"
-
 const path = "/v1/orchestrator/session-boards"
 
 export type SessionBoardMember = {
@@ -52,7 +52,7 @@ export type SessionBoardSource = {
 
 const local: SessionBoardSource = {
   key: "local",
-  get writable() { return mayWriteThroughCurrentTransport() },
+  get writable() { return apiClient.capabilities().mayWrite() },
   async read(fields, signal) {
     const query = new URLSearchParams(Object.entries(fields).map(([k, v]) => [k, String(v)]))
     const response = await fetch(path + (query.size ? `?${query}` : ""), { signal, cache: "no-store" })
@@ -160,10 +160,10 @@ export function sessionBoardActor(assistant: string | undefined, conversation: s
 }
 
 export function useLocalSessionBoards(enabled: boolean): SessionBoardSource | undefined {
-  const level = useRead(enabled && !followsRelay() ? "health" : null, () => client.health().then(health => health.api_level ?? 0)).data ?? 0
+  const level = useRead(enabled && !apiClient.isCloud() ? "health" : null, () => client.health().then(health => health.api_level ?? 0)).data ?? 0
   const older = useMemo(() => ({ ...local, get writable() { return local.writable },
     readInbox: level >= 91 ? local.readInbox : undefined, readThreads: undefined }), [level])
-  return enabled && level >= 87 && !followsRelay() ? (level >= 107 ? local : older) : undefined
+  return enabled && level >= 87 && !apiClient.isCloud() ? (level >= 107 ? local : older) : undefined
 }
 
 function cursorKey(source: SessionBoardSource, id: string) { return `clawdline.session-board.read:${source.key}:${id}` }

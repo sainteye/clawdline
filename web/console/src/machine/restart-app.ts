@@ -1,8 +1,8 @@
-import { followsRelay } from "../client.js"
+import { apiClient } from "../api-client.js"
 
 /** Only the installed Mac shell can reopen itself after the staged app swaps. */
 export function canRestartStagedApp(): boolean {
-  return !followsRelay() && Boolean(window.webkit?.messageHandlers?.shellRestartApp)
+  return apiClient.capabilities().supportsLocalScreen() && Boolean(window.webkit?.messageHandlers?.shellRestartApp)
 }
 
 export function restartStagedApp(version: string): boolean {

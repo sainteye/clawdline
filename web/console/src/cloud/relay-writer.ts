@@ -147,15 +147,10 @@ export class RelayWriter {
     try {
       const body = await (computer ? this.carryComputer(client, route, url, init) : this.carry(client, route, url, init))
       const ms = this.now() - started
-      if (route.op === "document") {
+      if (route.op === "document" || route.op === "image" || route.op === "work-v2-image") {
         this.host.note({ method, path, answer: "relay", word: route.word, ms })
-        const document = body as { media_type: string; bytes: Uint8Array }
-        return new Response(document.bytes as BodyInit, { status: 200, headers: { "content-type": document.media_type } })
-      }
-      if (route.op === "image" || route.op === "work-v2-image") {
-        this.host.note({ method, path, answer: "relay", word: route.word, ms })
-        const picture = body as { media_type: string; bytes: Uint8Array }
-        return new Response(picture.bytes as BodyInit, { status: 200, headers: { "content-type": picture.media_type } })
+        const { bytes, media_type } = body as { media_type: string; bytes: Uint8Array }
+        return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": media_type } })
       }
       // Showing a session on the machine changes nothing its transcript holds, so
       // it does not set every poll re-reading it (F12).

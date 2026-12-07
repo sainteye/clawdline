@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
-import {messageSearchRelayRequest} from "./read-relay.ts"
+import {messageSearchRelayRequest} from "./project-assistants-relay.ts"
 
 test("message search is carried as its Cloud word with exactly its own fields",()=>{
   assert.equal(messageSearchRelayRequest("/v1/project-assistant-floors?machine_id=m"),null)

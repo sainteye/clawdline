@@ -2,6 +2,21 @@
 import type { CloudClient } from "./cloud-runtime.ts"
 import { channelSegment, sealEnvelope, T, classifyViewerError, viewerHealthBegin, VOICE_TIMEOUT_MS, readSubject, missingSubject, AGENT_LIMIT, SHELL_BYTES, requestID, cloudError } from "./cloud-client-shared.ts"
 
+function readOrchestratorField(client: CloudClient, field: "schedules" | "snippets", machines: string[], signal?: AbortSignal) {
+    return client._askEach(machines, (machine: string) => {
+        const pending = field === "schedules"
+            ? client._machineRequest(machine, field, {}, "read", undefined, { signal })
+            : client._machineRequest(machine, field, {}, "read")
+        return pending.then((answer: any) => {
+            if (signal?.aborted) throw client._abortedRead()
+            const previous = client.orchestratorSnapshots.get(machine) || {}
+            const rows = Array.isArray(answer?.[field]) ? answer[field] : []
+            const at = typeof answer?.at === "number" ? answer.at : 0
+            client.orchestratorSnapshots.set(machine, { ...previous, [field]: rows, at: at || previous.at || 0 })
+        })
+    })
+}
+
 export const cloudClientPart5 = {
 
   /**
@@ -20,16 +35,7 @@ export const cloudClientPart5 = {
       }
       var self = this;
       var found = this._machinesFor("schedules");
-      return this._askEach(found.capable.map(function (row?: any) { return row.id; }), function (machine?: any) {
-          return self._machineRequest(machine, "schedules", {}, "read", undefined, { signal: signal }).then(function (answer?: any) {
-              if (signal?.aborted) throw self._abortedRead();
-              var rows = answer && Array.isArray(answer.schedules) ? answer.schedules : [];
-              var at = answer && typeof answer.at === "number" ? answer.at : 0;
-              var previous = self.orchestratorSnapshots.get(machine) || {};
-              self.orchestratorSnapshots.set(machine,
-                  Object.assign({}, previous, { schedules: rows, at: at || previous.at || 0 }));
-          });
-      }).then(function (settled?: any) {
+      return readOrchestratorField(this, "schedules", found.capable.map((row: { id: string }) => row.id), signal).then((settled) => {
           if (signal?.aborted) throw self._abortedRead();
           var report = self._fanOutReport(settled, found);
           if (!report.answered.length && report.unanswered.length) throw report.unanswered[0].error;
@@ -118,24 +124,12 @@ export const cloudClientPart5 = {
 
   /** Each machine's snippets on its own, stored into its snapshot; settles with every outcome. */
   _freshSnippets(this: CloudClient, machines?: any) {
-      var self = this;
-      return this._askEach(machines, function (machine?: any) {
-          return self._machineRequest(machine, "snippets", {}, "read").then(function (answer?: any) {
-              var rows = answer && Array.isArray(answer.snippets) ? answer.snippets : [];
-              var at = answer && typeof answer.at === "number" ? answer.at : 0;
-              var previous = self.orchestratorSnapshots.get(machine) || {};
-              self.orchestratorSnapshots.set(machine,
-                  Object.assign({}, previous, { snippets: rows, at: at || previous.at || 0 }));
-          });
-      });
+      return readOrchestratorField(this, "snippets", machines)
   },
 
-
   /** One closed snippet mutation, addressed to the Mac that published the open Session. */
-  _snippetRequest(this: CloudClient, value?: any, type?: any, extra?: any) {
-      try {
-          return this._machineRequest(this._sessionIdentity(value).machine, type, extra, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async _snippetRequest(this: CloudClient, value?: any, type?: any, extra?: any) {
+      return this._machineRequest(this._sessionIdentity(value).machine, type, extra, "action");
   },
 
 
@@ -275,51 +269,40 @@ export const cloudClientPart5 = {
   },
 
 
-  pushKey(this: CloudClient) {
-      try {
-          return this._machineRequest(this._pushMachine("push-key"), "push-key", {}, "read");
-      } catch (error: any) { return Promise.reject(error); }
+  async _pushRequest(this: CloudClient, word: "push-key" | "push-subscribe" | "push-unsubscribe", fields: Record<string, unknown>) {
+      return this._machineRequest(this._pushMachine(word), word, fields, word === "push-key" ? "read" : "action")
   },
 
+  pushKey(this: CloudClient) {
+      return this._pushRequest("push-key", {})
+  },
 
   pushSubscribe(this: CloudClient, subscription?: any) {
-      try {
-          return this._machineRequest(this._pushMachine("push-subscribe"), "push-subscribe",
-              { subscription: subscription }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+      return this._pushRequest("push-subscribe", { subscription })
   },
 
-
-  pushUnsubscribe(this: CloudClient, id?: any) {
-      try {
-          return this._machineRequest(this._pushMachine("push-unsubscribe"), "push-unsubscribe",
-              { id: String(id || "") }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async pushUnsubscribe(this: CloudClient, id?: any) {
+      return this._pushRequest("push-unsubscribe", { id: String(id || "") })
   },
 
-
-  pushTest(this: CloudClient, value?: any) {
-      try {
-          var identity = value ? this._sessionIdentity(value) : null;
-          // Settings passes whatever Session the list points at. One on a machine that has no
-          // push at all — a Linux executor's — cannot be a notification's destination, so the test
-          // is the account's: the push Mac, with no Session to tap back to.
-          if (identity && this._machineImplements(identity.machine, "push-test") === "no") identity = null;
-          var machine = identity ? identity.machine : this._pushMachine("push-test");
-          return this._machineRequest(machine, "push-test",
-              { target: identity ? identity.session : "" }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async pushTest(this: CloudClient, value?: any) {
+      var identity = value ? this._sessionIdentity(value) : null;
+      // Settings passes whatever Session the list points at. One on a machine that has no
+      // push at all — a Linux executor's — cannot be a notification's destination, so the test
+      // is the account's: the push Mac, with no Session to tap back to.
+      if (identity && this._machineImplements(identity.machine, "push-test") === "no") identity = null;
+      const machine = identity ? identity.machine : this._pushMachine("push-test");
+      return this._machineRequest(machine, "push-test",
+          { target: identity ? identity.session : "" }, "action");
   },
 
 
   /** Dictation goes to the one Mac `voiceHost` names, never to a Linux executor. */
-  voice(this: CloudClient, audio?: any, rate?: any) {
-      try {
-          var host = this._voiceHost();
-          if (!host.machine) throw host.error;
-          return this._machineRequest(host.machine, "voice",
-              { audio: audio, rate: rate }, "action", VOICE_TIMEOUT_MS);
-      } catch (error: any) { return Promise.reject(error); }
+  async voice(this: CloudClient, audio?: any, rate?: any) {
+      var host = this._voiceHost();
+      if (!host.machine) throw host.error;
+      return this._machineRequest(host.machine, "voice",
+          { audio: audio, rate: rate }, "action", VOICE_TIMEOUT_MS);
   },
 
 

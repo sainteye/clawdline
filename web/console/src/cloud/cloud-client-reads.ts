@@ -18,48 +18,38 @@ export const cloudClientPart4 = {
   },
 
 
-  createSchedule(this: CloudClient, schedule?: any) {
-      try {
-          var routed = this._scheduleBody(schedule);
-          return this._machineRequest(routed.machine, "schedule-create",
-              { schedule: routed.schedule }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async createSchedule(this: CloudClient, schedule?: any) {
+      const routed = this._scheduleBody(schedule);
+      return this._machineRequest(routed.machine, "schedule-create",
+          { schedule: routed.schedule }, "action");
   },
 
 
-  updateSchedule(this: CloudClient, id?: any, schedule?: any) {
-      try {
-          var scheduleID = String(id || "");
-          var machine = this._scheduleMachine(scheduleID);
-          var routed = this._scheduleBody(schedule);
-          if (routed.machine !== machine) {
-              return Promise.reject(cloudError("cloud_schedule_machine_mismatch",
-                  "a schedule cannot be moved to a Project on another machine"));
-          }
-          return this._machineRequest(machine, "schedule-update",
-              { id: scheduleID, schedule: routed.schedule }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async updateSchedule(this: CloudClient, id?: any, schedule?: any) {
+      const scheduleID = String(id || "");
+      const machine = this._scheduleMachine(scheduleID);
+      const routed = this._scheduleBody(schedule);
+      if (routed.machine !== machine) {
+          return Promise.reject(cloudError("cloud_schedule_machine_mismatch",
+              "a schedule cannot be moved to a Project on another machine"));
+      }
+      return this._machineRequest(machine, "schedule-update",
+          { id: scheduleID, schedule: routed.schedule }, "action");
   },
 
+
+  async _scheduleAction(this: CloudClient, word: "schedule-delete" | "schedule-run", id?: any) {
+      const schedule = String(id || "")
+      return this._machineRequest(this._scheduleMachine(schedule), word, { id: schedule }, "action")
+  },
 
   deleteSchedule(this: CloudClient, id?: any) {
-      try {
-          var scheduleID = String(id || "");
-          return this._machineRequest(this._scheduleMachine(scheduleID), "schedule-delete",
-              { id: scheduleID }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+      return this._scheduleAction("schedule-delete", id)
   },
-
-
 
   runSchedule(this: CloudClient, id?: any) {
-      try {
-          var scheduleID = String(id || "");
-          return this._machineRequest(this._scheduleMachine(scheduleID), "schedule-run",
-              { id: scheduleID }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+      return this._scheduleAction("schedule-run", id)
   },
-
 
   /**
    * This session's messages.

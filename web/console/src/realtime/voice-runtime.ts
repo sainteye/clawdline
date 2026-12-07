@@ -24,7 +24,7 @@
 // this module those two calls once (`attachVoice`).
 import { borrowAudioSession } from "./chime.js"
 import { nextWord } from "../next-strings.js"
-import { captureMachineFetch } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import { connectLiveDictation, LiveDictationError, readDictationEngine } from "../session/live-dictation.js"
 import { traditionalDictation } from "../session/traditional-dictation.generated.js"
 import { startWhisperPreview, type WhisperPreview } from "../session/whisper-preview.js"
@@ -256,7 +256,7 @@ function open(job: VoiceJob): void {
   show()
   if (job.pickEngine) releaseAudioSession = borrowAudioSession("play-and-record")
   const microphone = navigator.mediaDevices.getUserMedia({ audio: true })
-  const connection = job.pickEngine ? captureMachineFetch() : null
+  const connection = job.pickEngine ? captureApiTarget() : null
   let expiry: ReturnType<typeof setTimeout> | undefined
   const dictationEngine = connection ? readDictationEngine(connection, controller.signal) : null
   let previewContext: AudioContext | undefined
@@ -321,7 +321,7 @@ function open(job: VoiceJob): void {
   })
 }
 
-type MachineConnection = NonNullable<ReturnType<typeof captureMachineFetch>>
+type MachineConnection = NonNullable<ReturnType<typeof captureApiTarget>>
 
 /**
  * A Whisper take's words as they are heard, on the machine that will read

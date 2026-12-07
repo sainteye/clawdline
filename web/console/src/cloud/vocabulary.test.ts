@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { writeRoute } from "./relay-writer.ts"
 import { assistantRelayRequest } from "./project-assistants.ts"
-import { libraryRelayRequest } from "./library-relay.ts"
+import { libraryRelayRequest } from "./project-assistants-relay.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const tablePath = resolve(here, "../../../../internal/domain/cloudvocab/vocabulary.json")
