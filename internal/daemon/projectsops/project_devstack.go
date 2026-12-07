@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"net/http"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/devstack"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // ProjectDevStackReply carries one Project's live DevStack state, probed ports,
@@ -25,22 +26,22 @@ type ProjectDevStackReply struct {
 
 // projectDevStackRoute answers GET /v1/projects/{place}/devstack.
 // Like other project inspection routes, no commands from the file are executed.
-func (s *Server) projectDevStackRoute(w http.ResponseWriter, r *http.Request, placeID string) {
+func (s *Service) projectDevStackRoute(w http.ResponseWriter, r *http.Request, placeID string) {
 	if r.URL.RawQuery != "" {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "Project devstack takes no query fields.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Project devstack takes no query fields.")
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
 	if r.ContentLength > 0 {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "A project devstack read takes no body.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A project devstack read takes no body.")
 		return
 	}
-	project, found := s.workV2Project(r.Context(), placeID)
+	project, found := s.runtime.Project(r.Context(), placeID)
 	if !found {
-		writeRefusal(w, http.StatusNotFound, "project_not_found", "Choose a Project that this machine currently lists.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "project_not_found", "Choose a Project that this machine currently lists.")
 		return
 	}
 	home, _ := os.UserHomeDir()
@@ -94,5 +95,5 @@ func (s *Server) projectDevStackRoute(w http.ResponseWriter, r *http.Request, pl
 		}
 	}
 
-	writeJSON(w, reply)
+	httptransport.WriteJSON(w, reply)
 }

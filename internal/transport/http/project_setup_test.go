@@ -23,7 +23,7 @@ func TestProjectSetupKeepsConfigurationSeparateFromCurrentDeployActivity(t *test
 	}
 	t.Setenv("HOME", home)
 
-	srv := &Server{links: newTestProjectLinksPort()}
+	srv := &Server{ext: &serverExtensions{projectsOps: testDeploySetup{}}}
 	before := srv.projectSetup(project, "github.com/team/shop", icon.SourceGenerated)
 	if before.Deploy != contract.ProjectDeploySetupMissing || before.DeployActivity != contract.ProjectDeployActivityUnknown {
 		t.Fatalf("before producer = %#v", before)
@@ -58,7 +58,7 @@ func TestProjectSetupNamesInapplicableAndBrokenEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	setup := (&Server{links: newTestProjectLinksPort()}).projectSetup(project, "git.example.com/team/shop", icon.SourceRegistry)
+	setup := (&Server{ext: &serverExtensions{projectsOps: testDeploySetup{}}}).projectSetup(project, "git.example.com/team/shop", icon.SourceRegistry)
 	if setup.Deploy != contract.ProjectDeploySetupNotApplicable {
 		t.Errorf("non-GitHub deploy = %q", setup.Deploy)
 	}
@@ -88,7 +88,7 @@ func TestProjectSetupCarriesTheUnifyStatusOfThePlan(t *testing.T) {
 
 	unified := filepath.Join(home, "unified")
 	write(unified, "AGENTS.md", "# Rules\n")
-	srv := &Server{links: newTestProjectLinksPort()}
+	srv := &Server{ext: &serverExtensions{projectsOps: testDeploySetup{}}}
 	if got := srv.projectSetup(unified, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnified || got.UnifyCount != 0 {
 		t.Errorf("AGENTS.md alone: unify %q count %d", got.Unify, got.UnifyCount)
 	}

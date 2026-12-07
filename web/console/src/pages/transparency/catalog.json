@@ -2852,7 +2852,7 @@
           "path": "internal/adapters/codegraph/bridge.cjs"
         },
         {
-          "path": "internal/transport/http/codegraph.go"
+          "path": "internal/daemon/projectsops/codegraph.go"
         },
         {
           "path": "internal/domain/workflow/snapshot.go"
@@ -2909,7 +2909,7 @@
           "path": "internal/adapters/store/codegraph_guidance.go"
         },
         {
-          "path": "internal/transport/http/codegraph_guidance.go"
+          "path": "internal/daemon/projectsops/codegraph_guidance.go"
         },
         {
           "path": "web/console/src/session/sender.ts"

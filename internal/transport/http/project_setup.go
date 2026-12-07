@@ -34,10 +34,10 @@ func (s *Server) projectSetup(cwd, repo string, iconSource icon.Source) *contrac
 		if repo != "" {
 			out.Deploy = contract.ProjectDeploySetupNotApplicable
 		}
-	} else if s != nil && s.links != nil {
+	} else if s != nil && s.projectsOps() != nil {
 		key := strings.TrimPrefix(repo, "github.com/")
 		key = strings.Replace(key, "/", "-", 1)
-		out.Deploy, out.DeployActivity = s.links.ReadDeploySetup(statusDir, cwd, key, float64(time.Now().UnixNano())/1e9)
+		out.Deploy, out.DeployActivity = s.projectsOps().ReadDeploySetup(statusDir, cwd, key, float64(time.Now().UnixNano())/1e9)
 	}
 
 	out.Servers, out.ServerCount = serverSetup(cwd, home)

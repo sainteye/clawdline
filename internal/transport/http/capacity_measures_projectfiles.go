@@ -2,19 +2,13 @@ package http
 
 import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"maps"
 )
 
 // projectFilesCapacityMeasures measures every row of the register's "projectfiles" area
 // (capacity.AreaOf), one reading per row.
 func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Reading {
-	return map[string]func() capacity.Reading{
-		"projects.codegraph_service_roots": func() capacity.Reading {
-			cg := s.codegraphBuilds()
-			if cg == nil {
-				return capacity.Unmeasured("codegraph port is not configured")
-			}
-			return capacity.Reading{Known: true, Used: cg.ServiceCount(), Note: "bounded local CodeGraph service; no query queue or paid backend"}
-		},
+	measures := map[string]func() capacity.Reading{
 		"projects.codegraph_service_idle_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "bounded local CodeGraph service; no query queue or paid backend"}
 		},
@@ -57,22 +51,6 @@ func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Readi
 		"projects.codegraph_build_body_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "local index build build body bytes guard; no queued builds"}
 		},
-		"projects.codegraph_build_jobs": func() capacity.Reading {
-			cg := s.codegraphBuilds()
-			if cg == nil {
-				return capacity.Unmeasured("codegraph port is not configured")
-			}
-			_, held := cg.Counts()
-			return capacity.Reading{Known: true, Used: held, Note: "held build statuses; terminal rows expire after the operation window on the next start"}
-		},
-		"projects.codegraph_build_workers": func() capacity.Reading {
-			cg := s.codegraphBuilds()
-			if cg == nil {
-				return capacity.Unmeasured("codegraph port is not configured")
-			}
-			active, _ := cg.Counts()
-			return capacity.Reading{Known: true, Used: active, Note: "one active machine-wide build; other roots are refused without a queue"}
-		},
 
 		"projects.ops_entries": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-Project ceiling checked inside each create; a full list refuses new entries"}
@@ -100,13 +78,6 @@ func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Readi
 		},
 		"projects.ops_github_probe_ms": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "one bounded GitHub request per probe; nothing queued"}
-		},
-		"projects.ops_github_cache": func() capacity.Reading {
-			opsPort := s.opsDocs()
-			if opsPort == nil {
-				return capacity.Unmeasured("ops docs port is not configured")
-			}
-			return capacity.Reading{Known: true, Used: int64(opsPort.Cached()), Note: "repository visibility answers kept for ten minutes; the oldest is forgotten first"}
 		},
 
 		"projects.codegraph_zoom": func() capacity.Reading {
@@ -155,4 +126,14 @@ func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Readi
 		},
 		"projectfiles.write_bytes": func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-request save body guard"} },
 	}
+	if svc := s.projectsOps(); svc != nil {
+		maps.Copy(measures, svc.ProjectFilesCapacityMeasures())
+	} else {
+		unconfiguredGraph := func() capacity.Reading { return capacity.Unmeasured("codegraph port is not configured") }
+		measures["projects.codegraph_service_roots"] = unconfiguredGraph
+		measures["projects.codegraph_build_jobs"] = unconfiguredGraph
+		measures["projects.codegraph_build_workers"] = unconfiguredGraph
+		measures["projects.ops_github_cache"] = func() capacity.Reading { return capacity.Unmeasured("ops docs port is not configured") }
+	}
+	return measures
 }

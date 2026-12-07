@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"context"
@@ -14,6 +14,10 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // fakeIssues is GitHub's issues API for one repository.
@@ -75,8 +79,9 @@ func TestASyncedItemOpensItsIssueAtImplementationAndClosesItWhenDone(t *testing.
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	s, p, project := sessionItemServer(t)
-	gitRepoWithRemote(t, p.s.CWD, "git@github.com:octo/widgets.git")
+	f := newProjectFixture(t, Options{})
+	s := f.service
+	gitRepoWithRemote(t, f.root, "git@github.com:octo/widgets.git")
 
 	fake := &fakeIssues{issues: map[int]map[string]any{}}
 	gh := httptest.NewServer(fake.handler(t))
@@ -86,30 +91,26 @@ func TestASyncedItemOpensItsIssueAtImplementationAndClosesItWhenDone(t *testing.
 	tokens := filepath.Join(t.TempDir(), "github")
 	s.githubConn = githubissues.NewConnection(client, tokens)
 
-	create := func(key string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		s.workV2Route(rec, personWorkV2Request(http.MethodPost, "/v1/work/v2/items",
-			`{"project_id":"`+project+`","kind":"issue","title":"Login fails","description":"Steps.","issue_sync":{"provider":"github"}}`, key))
-		return rec
+	ctx := t.Context()
+	system := &app.WorkSystemV2{Store: s.runtime.Store}
+	targetRequest := &workv2.IssueSyncRequest{Provider: "github"}
+	request := httptest.NewRequest(http.MethodPost, "/v1/work/v2/items", nil)
+	refused := httptest.NewRecorder()
+	if _, ok := s.IssueSyncTarget(refused, request, f.root, targetRequest); ok || refused.Code != http.StatusConflict ||
+		httptransport.ExtractRefusalCode(refused.Body.Bytes()) != "issue_sync_authorization_required" {
+		t.Fatalf("unauthorized target: %d %s", refused.Code, refused.Body)
 	}
-	// Without an authorization nothing is written.
-	if rec := create("sync-unauthorized"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "issue_sync_authorization_required") {
-		t.Fatalf("unauthorized create: %d %s", rec.Code, rec.Body)
-	}
-	if rows, _, err := s.workV2().List(context.Background(), "", "", "all", ""); err != nil || len(rows) != 0 {
-		t.Fatalf("a refused create left %d items (%v)", len(rows), err)
-	}
-
 	if err := (githubissues.TokenStore{Dir: tokens}).Save(githubissues.Token{AccessToken: "tok", Login: "octocat"}); err != nil {
 		t.Fatal(err)
 	}
-	rec := create("sync-authorized")
-	var created struct {
-		Item workV2ItemWire `json:"item"`
+	target, ok := s.IssueSyncTarget(httptest.NewRecorder(), request, f.root, targetRequest)
+	if !ok || target.Repo != "octo/widgets" {
+		t.Fatalf("authorized target: %+v", target)
 	}
-	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &created) != nil || created.Item.IssueSync == nil ||
-		created.Item.IssueSync.State != "waiting" || created.Item.IssueSync.Repo != "octo/widgets" {
-		t.Fatalf("authorized create: %d %s", rec.Code, rec.Body)
+	created, err := system.Create(ctx, app.NewWorkV2{ProjectID: f.place, ProjectPath: f.root,
+		Kind: work.KindIssue, Title: "Login fails", Description: "Steps.", Actor: "local", IssueTarget: target}, nil)
+	if err != nil || created.IssueLink == nil {
+		t.Fatalf("create linked item: %+v (%v)", created, err)
 	}
 	id := created.Item.ID
 	pass := func() int {
@@ -124,15 +125,17 @@ func TestASyncedItemOpensItsIssueAtImplementationAndClosesItWhenDone(t *testing.
 		t.Fatalf("an unstarted item made %d calls", n)
 	}
 
-	assigned, err := s.assignWorkV2(context.Background(), id, "local", created.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	const conversation = "10000000-0000-4000-8000-000000000004"
+	assigned, err := system.Assign(ctx, id, app.AssignWorkV2{
+		ExpectedVersion: created.Item.Version, Mode: "existing_session", SessionID: conversation,
+		TerminalID: "pane-4", Assistant: "codex", Actor: "local",
+	}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	phase := httptest.NewRecorder()
-	s.workV2Route(phase, agentWorkV2Request(http.MethodPost, "/v1/work/v2/agent/items/"+id+"/phase",
-		`{"session_id":"`+p.s.ConversationID+`","next":"implementing"}`, "sync-implementing"))
-	if phase.Code != http.StatusOK {
-		t.Fatalf("implementing: %d %s", phase.Code, phase.Body)
+	if _, err := system.Advance(ctx, id, app.AdvanceWorkV2{ExpectedVersion: assigned.Item.Version,
+		SessionID: conversation, Next: work.PhaseImplementing, Actor: conversation}, nil); err != nil {
+		t.Fatal(err)
 	}
 	if n := pass(); n != 1 || len(fake.issues) != 1 || fake.issues[1]["title"] != "Login fails" ||
 		!strings.Contains(fake.issues[1]["body"].(string), "clawdline:item:"+id) {
@@ -143,19 +146,18 @@ func TestASyncedItemOpensItsIssueAtImplementationAndClosesItWhenDone(t *testing.
 	if n := pass(); n != 0 {
 		t.Fatalf("an open issue on a working item made %d calls", n)
 	}
-	read, _ := s.workV2().Item(context.Background(), id)
-	if wire := s.workV2ItemOf(s.workV2Projects(context.Background()), read).IssueSync; wire == nil || wire.State != "open" || wire.ExternalKey != "#1" {
-		t.Fatalf("card after opening: %+v", wire)
+	read, err := system.Item(ctx, id)
+	if err != nil || read.IssueLink == nil || read.IssueLink.Observed != work.IssueOpen || read.IssueLink.ExternalKey != "#1" {
+		t.Fatalf("item after opening: %+v (%v)", read.IssueLink, err)
 	}
-
-	done := httptest.NewRecorder()
-	s.workV2Route(done, personWorkV2Request(http.MethodPost, "/v1/work/v2/items/"+id+"/complete",
-		`{"expected_version":`+strconv.FormatInt(read.Item.Version, 10)+`,"reason":"Fixed"}`, "sync-complete"))
-	if done.Code != http.StatusOK {
-		t.Fatalf("complete: %d %s", done.Code, done.Body)
+	retry := f.request(http.MethodPost, "/v1/issue-sync/"+id+"/retry", "{}", "", f.local)
+	if retry.Code != http.StatusAccepted {
+		t.Fatalf("retry: %d %s", retry.Code, retry.Body)
+	}
+	if _, err := system.Complete(ctx, id, read.Item.Version, "local", "Fixed", nil); err != nil {
+		t.Fatal(err)
 	}
 	if n := pass(); n != 1 || fake.issues[1]["state"] != "closed" || fake.issues[1]["state_reason"] != "completed" {
 		t.Fatalf("done left %v", fake.issues[1])
 	}
-	_ = assigned
 }

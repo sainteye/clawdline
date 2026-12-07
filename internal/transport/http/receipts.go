@@ -24,7 +24,8 @@ import (
 
 // Receipt scopes of the routes in this package.
 const (
-	scopePlaces = "places"
+	ScopePlaces = "places"
+	scopePlaces = ScopePlaces
 	scopeIntent = "intent"
 )
 

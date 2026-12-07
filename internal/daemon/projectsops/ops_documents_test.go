@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"context"
@@ -12,24 +12,13 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/opsdocs"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-type opsFixture struct {
-	s     *Server
-	p     *pane
-	place string
-	root  string
-}
+type opsFixture struct{ routerFixture }
 
 func opsGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
@@ -49,40 +38,11 @@ func newOpsFixture(t *testing.T) opsFixture {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
 	}
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	state := filepath.Join(home, "state")
-	root := filepath.Join(home, "project")
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	opsGit(t, root, "init", "-q", "-b", "main")
-	st, err := store.Open(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	icons, err := icon.NewRegistryWithOverrides(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := &pane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
-		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle, CWD: root}}
-	hosts := []ports.TerminalHost{p}
-	s := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st, icons: icons, terminals: hosts,
-		opsDocsFactory: testOpsDocsFactory(),
-		inventory:      app.Inventory{Terminals: hosts, Screen: p},
-		broker:         &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Dir: state}}
-	s.projectReaders().places.Fixture = []string{root}
-	places := s.projectReaders().places.List(nil, 40)
-	if len(places) != 1 {
-		t.Fatalf("fixture places: %v", places)
-	}
-	return opsFixture{s: s, p: p, place: places[0].ID, root: root}
+	f := newProjectFixture(t, Options{OpsDocs: testOpsDocsFactory()})
+	opsGit(t, f.root, "init", "-q", "-b", "main")
+	f.bindSessions(session.Session{ID: "pane-4", Assistant: session.AssistantCodex,
+		ConversationID: "10000000-0000-4000-8000-000000000004", CWD: f.root})
+	return opsFixture{f}
 }
 
 type opsActor int
@@ -95,28 +55,19 @@ const (
 
 func (f opsFixture) do(t *testing.T, who opsActor, method, path, body, key string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if key != "" {
-		req.Header.Set("Idempotency-Key", key)
-	}
-	a := access{verdict: auth.Verdict{Allowed: true, Device: "phone", Caps: auth.NewCaps(auth.Read, auth.Send)}}
+	token := f.sender
 	switch who {
 	case opsReader:
-		a.verdict = auth.Verdict{Allowed: true, Device: "reader", Caps: auth.NewCaps(auth.Read)}
+		token = f.reader
 	case opsMachine:
-		a = access{machine: true, verdict: auth.Verdict{Allowed: true, Local: true, Device: "this-machine"}}
+		token = f.machine
 	}
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, a))
-	rec := httptest.NewRecorder()
-	if strings.HasPrefix(path, "/v1/ops") {
-		f.s.opsAgentRoute(rec, req)
-	} else {
-		f.s.projectsRoute(rec, req)
-	}
-	return rec
+	return f.request(method, path, body, key, token)
+}
+
+func codeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	return httptransport.ExtractRefusalCode(rec.Body.Bytes())
 }
 
 func (f opsFixture) base() string { return "/v1/projects/" + f.place + "/ops" }
@@ -222,7 +173,7 @@ func TestANewOpsMarkdownFileAsksAboutGitFirst(t *testing.T) {
 	}
 }
 
-func TestOnlyTheAskedSessionResolvesALinkAndTheAskIsSendable(t *testing.T) {
+func TestOnlyTheAskedSessionResolvesALinkAndTheAskIsQueued(t *testing.T) {
 	f := newOpsFixture(t)
 	created := decodeAs[contract.OpsEntryAnswer](t, f.do(t, opsPerson, http.MethodPost, f.base(),
 		`{"kind":"link","url":"https://app.notion.com/p/Fake-0123456789abcdef0123456789abcdef"}`, "add")).Entry
@@ -235,16 +186,12 @@ func TestOnlyTheAskedSessionResolvesALinkAndTheAskIsSendable(t *testing.T) {
 		request.Entry.Resolve.Todo != request.Todo.ID || request.Entry.Resolve.TodoState != contract.OpsTodoStateUnsent {
 		t.Fatalf("requested: %+v", request)
 	}
-	// The existing send route finds the to-do under the Session's conversation.
-	sent := httptest.NewRecorder()
-	f.s.workV2Route(sent, personWorkV2Request(http.MethodPost, "/v1/work/v2/session-todos/pane-4/"+request.Todo.ID+"/send", `{}`, "send-1"))
-	if sent.Code != http.StatusOK {
-		t.Fatalf("send: %d %s", sent.Code, sent.Body)
+	todos, _, err := f.service.runtime.Store.DirectTodosV2(t.Context(), "10000000-0000-4000-8000-000000000004", false, false, 10)
+	if err != nil || len(todos) != 1 || todos[0].ID != request.Todo.ID ||
+		!strings.Contains(todos[0].Text, "clawdline ops resolve "+created.ID+" --todo "+request.Todo.ID) {
+		t.Fatalf("queued Session to-do: %+v (%v)", todos, err)
 	}
-	if effects := f.p.done(); len(effects) != 1 || !strings.Contains(effects[0], "clawdline ops resolve "+created.ID+" --todo "+request.Todo.ID) {
-		t.Fatalf("typed: %v", effects)
-	}
-	resolve := f.base()[:0] + "/v1/ops/" + created.ID + "/resolve"
+	resolve := "/v1/ops/" + created.ID + "/resolve"
 	if device := f.do(t, opsPerson, http.MethodPost, resolve, `{"todo":"`+request.Todo.ID+`","title":"Runbook"}`, "r-0"); device.Code != http.StatusForbidden || codeOf(t, device) != "ops_resolve_agent_only" {
 		t.Fatalf("device resolve: %d %s", device.Code, device.Body)
 	}
@@ -278,7 +225,7 @@ func TestARenameTheDaemonStoppedInIsSettledAtStart(t *testing.T) {
 	}
 	entry := decodeAs[contract.OpsEntryAnswer](t, f.do(t, opsPerson, http.MethodPost, f.base(), `{"kind":"file","path":"notes.md"}`, "add")).Entry
 	// The daemon recorded the rename and made the second link, then stopped.
-	if err := f.s.store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+	if err := f.service.runtime.Store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
 		return tx.PutOpsPendingRename(opsdocs.PendingRename{EntryID: entry.ID, ProjectKey: f.root, From: "notes.md", To: "renamed.md"})
 	}); err != nil {
 		t.Fatal(err)
@@ -286,13 +233,13 @@ func TestARenameTheDaemonStoppedInIsSettledAtStart(t *testing.T) {
 	if err := os.Link(filepath.Join(f.root, "notes.md"), filepath.Join(f.root, "renamed.md")); err != nil {
 		t.Skip("hard links unavailable:", err)
 	}
-	if err := f.s.SettleOpsRenames(context.Background()); err != nil {
+	if err := f.service.SettleOpsRenames(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(f.root, "renamed.md")); !os.IsNotExist(err) {
 		t.Fatalf("the unrecorded new name was kept: %v", err)
 	}
-	if pending, _ := f.s.store.OpsPendingRenames(context.Background()); len(pending) != 0 {
+	if pending, _ := f.service.runtime.Store.OpsPendingRenames(context.Background()); len(pending) != 0 {
 		t.Fatalf("pending left: %+v", pending)
 	}
 	read := decodeAs[contract.OpsRead](t, f.do(t, opsMachine, http.MethodGet, "/v1/ops/"+entry.ID, "", ""))

@@ -102,3 +102,16 @@ func (s *Server) handleSessionSend(requestContext, ctx context.Context, w http.R
 	}
 	writeJSON(w, contract.ActionResult{OK: true, ID: id, Action: action, CodegraphSuffix: suffix})
 }
+
+func writeGuidanceSendRefusal(w http.ResponseWriter, err error, suffix string) {
+	if suffix == "" {
+		writeActionRefusal(w, err)
+		return
+	}
+	ref, ok := err.(app.Refusal)
+	if !ok {
+		writeRefusalAboutWithSource(w, 500, "internal", err.Error(), contract.Refusal{CodegraphSuffix: suffix}, false)
+		return
+	}
+	writeRefusalAboutWithSource(w, actionStatus(ref.Code), ref.Code, ref.Detail, contract.Refusal{CodegraphSuffix: suffix}, refusalDetailFixed(ref))
+}

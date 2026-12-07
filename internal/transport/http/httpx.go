@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -21,7 +22,11 @@ const (
 func WriteJSON(w http.ResponseWriter, v any) { writeJSON(w, v) }
 
 // WriteJSONStatus encodes a JSON payload with the specified status.
-func WriteJSONStatus(w http.ResponseWriter, status int, v any) { writeJSONStatus(w, status, v) }
+func WriteJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
 
 // WriteRefusal writes a standard refusal response eligible for catalog lookup.
 func WriteRefusal(w http.ResponseWriter, status int, code, detail string) {

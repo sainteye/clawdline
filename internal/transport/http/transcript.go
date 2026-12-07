@@ -720,13 +720,7 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 	// handed back, so the summary carries them too — which is what puts the
 	// chip under the conversation rather than only inside an opened card.
 	if cwd := strings.TrimSpace(item.CWD); cwd != "" {
-		reading, at := s.projectLinks(ctx, cwd)
-		info.Links = reading.Links
-		info.Deploy = deployRows(info.Links)
-		info.LinksObservedAt = seconds(at)
-		info.Repository = reading.Repo
-		info.RepositoryUnreadable = reading.Unreadable
-		info.DeployQuiet = reading.DeployQuiet
+		s.fillSessionLinks(ctx, cwd, &info)
 		info.DevStack = devStackSetup(cwd)
 	}
 	if !s.admitPinnedTarget(w, r, id) {

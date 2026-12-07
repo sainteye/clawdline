@@ -47,7 +47,13 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
 	jira := NewJiraAdapter(cfg.Dir)
-	projects := projectsops.New(projectsops.Options{Jira: jira})
+	projects := projectsops.New(projectsops.Options{
+		StateDir:  cfg.Dir,
+		Jira:      jira,
+		CodeGraph: NewCodeGraphFactory(cfg.Dir),
+		OpsDocs:   NewOpsDocsFactory(),
+		Links:     newProjectLinksAdapter(),
+	})
 	observe := observability.New(cfg.Dir)
 	configs := configops.New(configops.Options{StateDir: cfg.Dir})
 	orch := orchestratorhttp.New(orchestratorhttp.Runtime{})
@@ -89,10 +95,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithBotWorkMetrics(workmetrics.NewReader),
 		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithRouteModule(projects),
+		httptransport.WithProjectsOpsService(projects),
 		httptransport.WithRouteModule(configs),
-		httptransport.WithJira(jira),
-		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
-		httptransport.WithOpsDocs(NewOpsDocsFactory()),
 		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
 		httptransport.WithTurnReports(NewTurnReportAdapter()),
 		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
@@ -105,7 +109,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithBotNetwork(newBotNetworkAdapter()),
 		httptransport.WithBotACP(newBotACPAdapter()),
 		httptransport.WithProjectSync(newProjectSyncFactory()),
-		httptransport.WithProjectLinks(newProjectLinksAdapter()),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
 			return updatecheck.New(webRoot)
 		}),
@@ -115,6 +118,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	if err != nil {
 		return nil, nil, err
 	}
+	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	sched.BindRuntime(srv.ScheduleRuntime())
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
@@ -135,7 +139,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		WorkSystem:         srv.WorkSystem,
 		Recaps:             srv.SessionRecaps(),
 		ProjectPaths:       srv.ProjectPaths,
-		GitHubConnection:   srv.GitHubConnection,
+		GitHubConnection:   projects.GitHubConnection,
 	})
 	browser.BindRuntime(browserhttp.Runtime{
 		Broker:    srv.BrowserBroker(),

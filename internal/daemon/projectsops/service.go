@@ -1,27 +1,72 @@
-// Package projectsops serves the Project and operations HTTP features that
-// have moved out of the transport server: so far the Jira Cloud connection.
+// Package projectsops serves Project and operations HTTP features.
 package projectsops
 
-import httptransport "github.com/sainteye/clawdline/internal/transport/http"
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
 
-// Options supplies the module's dependencies.
+	"github.com/sainteye/clawdline/internal/adapters/githubissues"
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+)
+
+// Options supplies the module's machine-scoped dependencies.
 type Options struct {
-	// Jira owns this machine's Jira Cloud sign-in. Nil means unreadable.
-	Jira httptransport.JiraPort
+	StateDir  string
+	Jira      httptransport.JiraPort
+	CodeGraph func(enabled func() bool) CodeGraphPort
+	OpsDocs   func(token func(context.Context) string) OpsDocsPort
+	Links     ProjectLinksPort
 }
 
-// Service owns the extracted Project and operations routes. It holds no
-// reference to *httptransport.Server.
+// Service owns the extracted Project and operations routes.
 type Service struct {
-	jira httptransport.JiraPort
+	stateDir string
+	runtime  httptransport.ProjectsOpsRuntime
+	jira     httptransport.JiraPort
+
+	codegraphMu      sync.Mutex
+	codegraphFactory func(enabled func() bool) CodeGraphPort
+	codegraphPort    CodeGraphPort
+
+	githubMu   sync.Mutex
+	githubConn *githubissues.Connection
+	issueSync  *issueSyncWorker
+
+	opsMu          sync.Mutex
+	opsDocSvc      *app.OpsDocuments
+	opsDocsFactory func(token func(context.Context) string) OpsDocsPort
+	opsDocsPort    OpsDocsPort
+
+	links ProjectLinksPort
 }
 
 // New constructs a standalone module.
 func New(opts Options) *Service {
-	return &Service{jira: opts.Jira}
+	s := &Service{
+		stateDir:         opts.StateDir,
+		jira:             opts.Jira,
+		codegraphFactory: opts.CodeGraph,
+		opsDocsFactory:   opts.OpsDocs,
+		links:            opts.Links,
+	}
+	if s.links != nil {
+		s.links.SetLimit(httptransport.CapacityLimit(capacity.CacheSessionLinks))
+	}
+	return s
+}
+
+// BindRuntime supplies the shared daemon dependencies before serving.
+func (s *Service) BindRuntime(runtime httptransport.ProjectsOpsRuntime) {
+	s.runtime = runtime
 }
 
 var _ httptransport.RouteModule = (*Service)(nil)
+var _ httptransport.ProjectsOpsService = (*Service)(nil)
 
 // StaticRoutes declares the module's endpoints for contract generation.
 func StaticRoutes() []httptransport.Route {
@@ -34,10 +79,77 @@ func StaticRoutes() []httptransport.Route {
 	return routes
 }
 
-// Routes registers the module's endpoints with their gate policies.
+// Routes registers the module's independent routes with their gate policies.
 func (s *Service) Routes() []httptransport.RouteSpec {
+	trackerPolicy := httptransport.PolicyLocalOrSend("This device may read, and not change the issue tracker connections.")
 	return []httptransport.RouteSpec{
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira"}, Handle: s.jiraIntegrationRoute, Policy: httptransport.PolicyLocalOrSend("This device may read, and not change the issue tracker connections.")},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira"}, Handle: s.jiraIntegrationRoute, Policy: trackerPolicy},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira/projects"}, Handle: s.jiraProjectsRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/codegraph/query"}, Handle: s.codegraphQueryRoute, Policy: httptransport.PolicyOrchestrator},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/github"}, Handle: s.githubIntegrationRoute, Policy: trackerPolicy},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/github/device"}, Handle: s.githubDeviceRoute, Policy: trackerPolicy},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/issue-sync/"}, Handle: s.issueSyncRoute, Policy: trackerPolicy},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/devstacks"}, Handle: s.devStacksRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops"}, Handle: s.opsAgentRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops/"}, Handle: s.opsAgentRoute, Policy: httptransport.PolicyMachine},
 	}
+}
+
+// HandleProjectRoute handles the module's subresources within the shared Project prefix.
+func (s *Service) HandleProjectRoute(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if len(parts) < 2 || parts[0] == "" {
+		return false
+	}
+	switch {
+	case parts[1] == "ops" && len(parts) <= 4:
+		s.opsRoute(w, r, parts[0], parts[2:])
+	case parts[1] == "codegraph" && len(parts) == 2:
+		s.projectCodeGraphRoute(w, r, parts[0])
+	case parts[1] == "devstack" && len(parts) == 2:
+		s.projectDevStackRoute(w, r, parts[0])
+	default:
+		return false
+	}
+	return true
+}
+
+// HandleSessionRoute handles the module's subresources after Session admission.
+func (s *Service) HandleSessionRoute(w http.ResponseWriter, r *http.Request) bool {
+	rest, ok := strings.CutPrefix(httptransport.RoutePath(r), "/v1/sessions/")
+	encodedID, name, found := strings.Cut(rest, "/")
+	if !ok || !found || encodedID == "" {
+		return false
+	}
+	switch {
+	case name == "codegraph":
+		s.sessionCodeGraphRoute(w, r, httptransport.DecodeSegment(encodedID))
+	case name == "links" && r.Method == http.MethodGet:
+		s.sessionLinksRoute(w, r, httptransport.DecodeSegment(encodedID))
+	default:
+		return false
+	}
+	return true
+}
+
+// CodeGraphPort owns local CodeGraph indexing, status views, and queries.
+type CodeGraphPort interface {
+	BuildBodyBytesLimit() int64
+	QueryBodyBytesLimit() int64
+	QueryBytesLimit() int
+	Start(root, key string) (any, error)
+	View(ctx context.Context, root string) (any, error)
+	Query(ctx context.Context, dir, query string) (any, error)
+	ServiceCount() int64
+	Counts() (active, held int64)
+	Close(ctx context.Context) error
+	ErrorCode(err error) (string, bool)
+}
+
+// OpsDocsPort inspects and probes a Project's Ops repository setup.
+type OpsDocsPort interface {
+	Setup(ctx context.Context, key string) contract.OpsSetup
+	Probe(ctx context.Context, key string, setup *contract.OpsSetup)
+	SetExcluded(ctx context.Context, key string, exclude bool) error
+	IsNoRepository(err error) bool
+	Cached() int
 }

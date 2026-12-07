@@ -4,18 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/codegraph"
 	"github.com/sainteye/clawdline/internal/adapters/desktop"
 	"github.com/sainteye/clawdline/internal/adapters/doctor"
 	"github.com/sainteye/clawdline/internal/adapters/gocache"
 	"github.com/sainteye/clawdline/internal/adapters/machineusage"
-	"github.com/sainteye/clawdline/internal/adapters/opsdocs"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/skillfile"
 	"github.com/sainteye/clawdline/internal/app/ports"
@@ -123,60 +119,6 @@ func (a *testMachineUsageAdapter) Sample(ctx context.Context, roots []MachineUsa
 	}
 	return out, nil
 }
-
-type testCodeGraphAdapter struct{ b *codegraph.Builder }
-
-func testCodeGraphPort(b *codegraph.Builder) CodeGraphPort { return &testCodeGraphAdapter{b: b} }
-
-func testCodeGraphFactory(stateDir string) func(enabled func() bool) CodeGraphPort {
-	return func(enabled func() bool) CodeGraphPort {
-		return &testCodeGraphAdapter{b: codegraph.NewBuilder(filepath.Join(stateDir, "integrations", "codegraph"), enabled, nil)}
-	}
-}
-
-func (a *testCodeGraphAdapter) BuildBodyBytesLimit() int64          { return codegraph.BuildBodyBytesLimit }
-func (a *testCodeGraphAdapter) QueryBodyBytesLimit() int64          { return codegraph.QueryBodyBytesLimit }
-func (a *testCodeGraphAdapter) QueryBytesLimit() int                { return codegraph.QueryBytesLimit }
-func (a *testCodeGraphAdapter) Start(root, key string) (any, error) { return a.b.Start(root, key) }
-func (a *testCodeGraphAdapter) View(ctx context.Context, r string) (any, error) {
-	return a.b.View(ctx, r)
-}
-func (a *testCodeGraphAdapter) Query(ctx context.Context, d, q string) (any, error) {
-	return a.b.Query(ctx, d, q)
-}
-func (a *testCodeGraphAdapter) ServiceCount() int64             { return a.b.ServiceCount() }
-func (a *testCodeGraphAdapter) Counts() (int64, int64)          { return a.b.Counts() }
-func (a *testCodeGraphAdapter) Close(ctx context.Context) error { return a.b.Close(ctx) }
-func (a *testCodeGraphAdapter) ErrorCode(err error) (string, bool) {
-	var typed codegraph.BuildError
-	if errors.As(err, &typed) {
-		return string(typed), true
-	}
-	return "", false
-}
-
-type testOpsDocsAdapter struct{ p *opsdocs.Prober }
-
-func testOpsDocsFactory() func(token func(context.Context) string) OpsDocsPort {
-	return func(token func(context.Context) string) OpsDocsPort {
-		return &testOpsDocsAdapter{p: &opsdocs.Prober{
-			Client: &http.Client{Timeout: opsdocs.GitHubProbeMillisecondsLimit * time.Millisecond},
-			Token:  token,
-		}}
-	}
-}
-
-func (a *testOpsDocsAdapter) Setup(ctx context.Context, key string) contract.OpsSetup {
-	return opsdocs.Setup(ctx, key)
-}
-func (a *testOpsDocsAdapter) Probe(ctx context.Context, key string, setup *contract.OpsSetup) {
-	a.p.Probe(ctx, key, setup)
-}
-func (a *testOpsDocsAdapter) SetExcluded(ctx context.Context, key string, exclude bool) error {
-	return opsdocs.SetExcluded(ctx, key, exclude)
-}
-func (a *testOpsDocsAdapter) IsNoRepository(err error) bool { return err == opsdocs.ErrNoRepository }
-func (a *testOpsDocsAdapter) Cached() int                   { return a.p.Cached() }
 
 type testSkillInstallAdapter struct{ paths func() skillfile.Paths }
 

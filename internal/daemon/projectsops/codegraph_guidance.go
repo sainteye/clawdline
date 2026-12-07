@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/codegraphguidance"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func guidanceConversation(item session.Session) string {
@@ -26,9 +27,9 @@ func guidanceConversation(item session.Session) string {
 func guidanceWire(item session.Session, g store.CodegraphGuidance) *contract.CodegraphGuidance {
 	return &contract.CodegraphGuidance{Conversation: item.ConversationID, Enabled: g.Enabled, Revision: g.Revision, Version: g.Version, State: g.State, Source: g.Source}
 }
-func (s *Server) guidanceDefault(ctx context.Context, item session.Session) store.CodegraphGuidance {
+func (s *Service) guidanceDefault(ctx context.Context, item session.Session) store.CodegraphGuidance {
 	var info contract.SessionInfo
-	s.fillWorkflowInfo(ctx, item, &info)
+	s.runtime.FillWorkflowInfo(ctx, item, &info)
 	if info.Workflow != nil && info.Workflow.State == "unavailable" {
 		return store.CodegraphGuidance{State: "unavailable"}
 	}
@@ -37,11 +38,11 @@ func (s *Server) guidanceDefault(ctx context.Context, item session.Session) stor
 	}
 	return store.CodegraphGuidance{Version: codegraphguidance.Version(), Language: "en", State: "off", Source: "session"}
 }
-func (s *Server) fillCodegraphGuidance(ctx context.Context, item session.Session, info *contract.SessionInfo) {
-	if s.store == nil || guidanceConversation(item) == "" {
+func (s *Service) FillCodegraphGuidance(ctx context.Context, item session.Session, info *contract.SessionInfo) {
+	if s.runtime.Store == nil || guidanceConversation(item) == "" {
 		return
 	}
-	g, found, err := s.store.CodegraphGuidance(ctx, guidanceConversation(item))
+	g, found, err := s.runtime.Store.CodegraphGuidance(ctx, guidanceConversation(item))
 	if err != nil {
 		info.CodegraphGuidance = &contract.CodegraphGuidance{Conversation: item.ConversationID, State: "unavailable"}
 		return
@@ -51,71 +52,71 @@ func (s *Server) fillCodegraphGuidance(ctx context.Context, item session.Session
 	}
 	info.CodegraphGuidance = guidanceWire(item, g)
 }
-func (s *Server) configureCodegraphGuidance(ctx context.Context, w http.ResponseWriter, r *http.Request, id string, raw []byte) {
+func (s *Service) ConfigureCodegraphGuidance(ctx context.Context, w http.ResponseWriter, r *http.Request, id string, raw []byte) {
 	if r.Header.Get("Idempotency-Key") == "" {
-		writeRefusal(w, 400, "idempotency_key_required", "This preference needs an Idempotency-Key.")
+		httptransport.WriteRefusal(w, 400, "idempotency_key_required", "This preference needs an Idempotency-Key.")
 		return
 	}
 	var body contract.CodegraphGuidanceRequest
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(raw, &fields) != nil || len(fields) != 5 || (body.Language != "en" && body.Language != "zh-Hant") || body.Conversation == "" || body.Revision < 0 {
-		writeRefusal(w, 400, "bad_request", "A CodeGraph preference needs the current conversation, revision, enabled, again and language.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "A CodeGraph preference needs the current conversation, revision, enabled, again and language.")
 		return
 	}
 	for _, name := range []string{"conversation", "revision", "enabled", "again", "language"} {
 		if value, ok := fields[name]; !ok || string(value) == "null" {
-			writeRefusal(w, 400, "bad_request", "The CodeGraph preference is incomplete.")
+			httptransport.WriteRefusal(w, 400, "bad_request", "The CodeGraph preference is incomplete.")
 			return
 		}
 	}
-	if s.store == nil {
-		writeRefusal(w, 503, "store_unavailable", "The conversation preference could not be stored; nothing was changed.")
+	if s.runtime.Store == nil {
+		httptransport.WriteRefusal(w, 503, "store_unavailable", "The conversation preference could not be stored; nothing was changed.")
 		return
 	}
-	item, err := s.actions().Find(ctx, id)
+	item, err := s.runtime.FindSession(ctx, id)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
 	if item.ConversationID != body.Conversation || guidanceConversation(item) == "" {
-		writeRefusal(w, 409, "conversation_moved", "The Session now names a different conversation; refresh before changing its preference.")
+		httptransport.WriteRefusal(w, 409, "conversation_moved", "The Session now names a different conversation; refresh before changing its preference.")
 		return
 	}
-	if !s.admitPinnedTarget(w, r, id) {
+	if !s.runtime.AdmitPinnedTarget(w, r, id) {
 		return
 	}
 	if body.Enabled && !s.codegraphEnabled() {
-		writeRefusal(w, 403, "codegraph_disabled", "Enable CodeGraph in this machine's integration settings to use the guidance.")
+		httptransport.WriteRefusal(w, 403, "codegraph_disabled", "Enable CodeGraph in this machine's integration settings to use the guidance.")
 		return
 	}
 	previous := store.CodegraphGuidance{}
 	if body.Revision == 0 {
 		previous = s.guidanceDefault(ctx, item)
 		if previous.State == "unavailable" {
-			writeRefusal(w, 503, "store_unavailable", "The original launch context could not be verified; nothing was changed.")
+			httptransport.WriteRefusal(w, 503, "store_unavailable", "The original launch context could not be verified; nothing was changed.")
 			return
 		}
 	}
-	g, err := s.store.ConfigureCodegraphGuidance(ctx, guidanceConversation(item), body.Revision, body.Enabled, body.Again || previous.Enabled, codegraphguidance.Version(), body.Language, false)
+	g, err := s.runtime.Store.ConfigureCodegraphGuidance(ctx, guidanceConversation(item), body.Revision, body.Enabled, body.Again || previous.Enabled, codegraphguidance.Version(), body.Language, false)
 	if errors.Is(err, store.ErrCodegraphGuidanceChanged) {
-		writeRefusal(w, 409, "codegraph_guidance_changed", "Another browser changed this preference; refresh before choosing again.")
+		httptransport.WriteRefusal(w, 409, "codegraph_guidance_changed", "Another browser changed this preference; refresh before choosing again.")
 		return
 	}
 	if err != nil {
-		writeRefusal(w, 503, "store_unavailable", "The conversation preference could not be stored; nothing was changed.")
+		httptransport.WriteRefusal(w, 503, "store_unavailable", "The conversation preference could not be stored; nothing was changed.")
 		return
 	}
-	writeJSON(w, guidanceWire(item, g))
+	httptransport.WriteJSON(w, guidanceWire(item, g))
 }
 
-// prepareCodegraphSend is only called by a person's receipted HTTP send. Broker
+// PrepareCodegraphSend is only called by a person's receipted HTTP send. Broker
 // notices, peer messages and background jobs never acquire these instructions.
-func (s *Server) prepareCodegraphSend(ctx context.Context, id, expected, text string) (string, func(error), error) {
+func (s *Service) PrepareCodegraphSend(ctx context.Context, id, expected, text string) (string, func(error), error) {
 	noop := func(error) {}
-	if s.store == nil {
+	if s.runtime.Store == nil {
 		return "", noop, nil
 	}
-	item, err := s.actions().Find(ctx, id)
+	item, err := s.runtime.FindSession(ctx, id)
 	if err != nil {
 		return "", noop, err
 	}
@@ -126,7 +127,7 @@ func (s *Server) prepareCodegraphSend(ctx context.Context, id, expected, text st
 	if conversation == "" || strings.HasPrefix(strings.TrimSpace(text), "/") {
 		return "", noop, nil
 	}
-	g, found, err := s.store.CodegraphGuidance(ctx, conversation)
+	g, found, err := s.runtime.Store.CodegraphGuidance(ctx, conversation)
 	if err != nil {
 		return "", noop, app.Refusal{Code: "store_unavailable", Detail: "The conversation preference could not be read; nothing was typed."}
 	}
@@ -136,7 +137,7 @@ func (s *Server) prepareCodegraphSend(ctx context.Context, id, expected, text st
 			return "", noop, app.Refusal{Code: "store_unavailable", Detail: "The original launch context could not be verified; nothing was typed."}
 		}
 		if g.Enabled {
-			_, err = s.store.ConfigureCodegraphGuidance(ctx, conversation, 0, true, false, g.Version, "en", true)
+			_, err = s.runtime.Store.ConfigureCodegraphGuidance(ctx, conversation, 0, true, false, g.Version, "en", true)
 			if err != nil {
 				return "", noop, err
 			}
@@ -147,7 +148,7 @@ func (s *Server) prepareCodegraphSend(ctx context.Context, id, expected, text st
 	if g.Enabled && !s.codegraphEnabled() {
 		return "", noop, nil
 	}
-	g, claimed, err := s.store.ClaimCodegraphGuidance(ctx, conversation)
+	g, claimed, err := s.runtime.Store.ClaimCodegraphGuidance(ctx, conversation)
 	if err != nil {
 		return "", noop, app.Refusal{Code: "store_unavailable", Detail: "The conversation preference could not be claimed; nothing was typed."}
 	}
@@ -168,21 +169,9 @@ func (s *Server) prepareCodegraphSend(ctx context.Context, id, expected, text st
 		}
 		// A lost client/deadline cannot discard the result of an already typed send.
 		final := context.WithoutCancel(ctx)
-		if err := s.store.FinishCodegraphGuidance(final, conversation, g.Revision, state); err != nil {
+		if err := s.runtime.Store.FinishCodegraphGuidance(final, conversation, g.Revision, state); err != nil {
 			log.Printf("codegraph guidance receipt: %v", err)
 		}
 	}
 	return suffix, finish, nil
-}
-func writeGuidanceSendRefusal(w http.ResponseWriter, err error, suffix string) {
-	if suffix == "" {
-		writeActionRefusal(w, err)
-		return
-	}
-	ref, ok := err.(app.Refusal)
-	if !ok {
-		writeRefusalAboutWithSource(w, 500, "internal", err.Error(), contract.Refusal{CodegraphSuffix: suffix}, false)
-		return
-	}
-	writeRefusalAboutWithSource(w, actionStatus(ref.Code), ref.Code, ref.Detail, contract.Refusal{CodegraphSuffix: suffix}, refusalDetailFixed(ref))
 }

@@ -102,7 +102,7 @@ func projectFilesBounds() []Entry {
 		{
 			Name: "projectfiles.write_bytes", Class: Buffer, Unit: Bytes,
 			Limit: 256 << 10, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/adapters/projectfiles.MaxWriteBytes", "internal/transport/http.opsBodyLimit"},
+			Sources: []string{"internal/adapters/projectfiles.MaxWriteBytes", "internal/daemon/projectsops.opsBodyLimit"},
 		},
 	}
 }

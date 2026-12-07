@@ -7,16 +7,16 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/opsdocs"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 )
 
-// OpsDocsAdapter adapts internal/adapters/opsdocs to httptransport.OpsDocsPort.
+// OpsDocsAdapter adapts internal/adapters/opsdocs to projectsops.OpsDocsPort.
 type OpsDocsAdapter struct {
 	prober *opsdocs.Prober
 }
 
-func NewOpsDocsFactory() func(token func(context.Context) string) httptransport.OpsDocsPort {
-	return func(token func(context.Context) string) httptransport.OpsDocsPort {
+func NewOpsDocsFactory() func(token func(context.Context) string) projectsops.OpsDocsPort {
+	return func(token func(context.Context) string) projectsops.OpsDocsPort {
 		return &OpsDocsAdapter{
 			prober: &opsdocs.Prober{
 				Client: &http.Client{Timeout: opsdocs.GitHubProbeMillisecondsLimit * time.Millisecond},
