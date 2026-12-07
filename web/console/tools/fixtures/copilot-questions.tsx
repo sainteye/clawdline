@@ -4,7 +4,7 @@ import '../../src/legacy/tokens.css'
 import '../../src/legacy/base.css'
 import '../../src/realtime/realtime.css'
 import { activateCatalog } from '../../src/catalog.js'
-import { loadStrings } from '../../src/legacy/bridge.js'
+import { loadStrings } from '../../src/session/fleet-bridge.js'
 import { RealtimeCopilotClient } from '../../src/realtime/realtime-copilot.js'
 
 // The real modal and menu with no-provider transport substitutes.

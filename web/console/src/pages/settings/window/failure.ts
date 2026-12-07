@@ -1,5 +1,5 @@
 import { RefusalError } from "@clawdline/core"
-import * as L from "../../../legacy/bridge.js"
+import * as L from "../../../session/fleet-bridge.js"
 
 /** A settings failure in screen-owned words; local shell prose remains local. */
 export function settingsFailureSentence(error: unknown): string {

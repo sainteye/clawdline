@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react"
 import type { Icon, Persona } from "@clawdline/contract"
 import { BRAND_MARK } from "../brand-mark.js"
-import { paintIcon } from "../legacy/bridge.js"
+import { paintIcon } from "./fleet-bridge.js"
 import { personaById } from "../personas.js"
 import { TerminalGlyph } from "./TerminalGlyph.js"
 

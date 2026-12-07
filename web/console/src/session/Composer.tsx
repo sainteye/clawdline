@@ -14,7 +14,7 @@ import { client, followsRelay } from "../client.js"
 import { captureMachineFetch } from "../cloud/install.js"
 import { primeChime } from "../realtime/chime.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { createShots, carriesFiles, carriesPicture } from "./media/shots.js"
 import { composerDraftKey, composerDrafts } from "./composer-drafts.js"
 import * as V from "../realtime/voice-runtime.js"
@@ -28,7 +28,7 @@ import {
   commandInvocation,
   commandDescription,
   skillQuery,
-} from "../legacy/skills-bridge.js"
+} from "./skills-model.js"
 import { toast } from "../overlays/toast.js"
 import { nextWord } from "../next-strings.js"
 import { canOpenMachinePairing, openMachinePairing } from "../pages/devices/devices-model.js"
@@ -46,7 +46,7 @@ import "./voice-polish.css"
 import "./drop-target.css"
 import { RemotePermissions } from "./RemotePermissions.js"
 import { Start } from "./Start.js"
-import { commandCatalog } from "../legacy/command-catalog.js"
+import { commandCatalog } from "./command-catalog.js"
 import { nativeTerminalAvailable, nativeTerminalCommand } from "./native-terminal-command.js"
 import { droppedFiles, droppedReferences, nativeDroppedPaths } from "./file-drop.js"
 import { resumeCommandQuery } from "./resume-command.js"
@@ -86,7 +86,7 @@ import { ControlIcon } from "../ui/ControlIcon.js"
  *   once per state, so a tick does not take the buttons out from under a thumb
  *   — and this component owns only the microphone's three attributes, the
  *   element the row is drawn into, and where the words land.
- * - `.skill-menu` is `SkillPicker` (`legacy/skills-bridge.ts`): typing `/`
+ * - `.skill-menu` is `SkillPicker` (`session/skills-model.ts`): typing `/`
  *   (or Codex's `$`) as the whole box asks `GET /v1/sessions/<id>/skills`
  *   once and draws every match in a scrollable list; ↑↓ move, Tab or Return choose,
  *   Esc closes, and choosing writes the invocation into the box — it never

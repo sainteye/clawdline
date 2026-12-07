@@ -22,7 +22,7 @@ import {createRoot} from "react-dom/client";
 import {FleetSessionList} from "../src/cloud/FleetSessionList";
 import {CloudReadProblem} from "../src/cloud/CloudReadProblem";
 import {bootCatalog} from "../src/catalog";
-import {loadStrings} from "../src/legacy/bridge";
+import {loadStrings} from "../src/session/fleet-bridge";
 import "../src/legacy/tokens.css";
 import "../src/legacy/base.css";
 import "../src/cloud/cloud.css";

@@ -1,7 +1,7 @@
 import { catalogFormat } from "../../catalog.js"
 import { catalogWord } from "../../catalog.js"
 import { catalogLabel } from "../../punctuation.js"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import type { WorkV2Document, WorkV2Item } from "./api.js"
 import { completionReportsNewestFirst } from "./completion-report-order.js"
 import { completionReportText } from "./completion-report-text.js"

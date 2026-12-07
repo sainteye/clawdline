@@ -6,7 +6,7 @@ import { fullStop, labelled, listSeparator, openingMark, parenthesized, wordGap 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Icon } from "@clawdline/contract"
 import { Mark } from "../../session/List.js"
-import { failureSentence } from "../../legacy/bridge.js"
+import { failureSentence } from "../../session/fleet-bridge.js"
 import { projectSyncSeam, type SyncMachine } from "../../cloud/project-sync.js"
 import {
   applyProjectMirror, detachProjectMirror, readProjectMirror,

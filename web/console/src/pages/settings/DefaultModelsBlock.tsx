@@ -2,7 +2,7 @@ import { catalogWord } from "../../catalog.js"
 import { useEffect, useState } from "react"
 import { useRead, type ReadState } from "../../reads/hooks.js"
 import { RefusalError } from "@clawdline/core"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import { nextWord } from "../../next-strings.js"
 import { CatalogEffortMenu, CatalogModelMenu, useMachineModelCatalog } from "../../model-catalog/ui.js"
 import {

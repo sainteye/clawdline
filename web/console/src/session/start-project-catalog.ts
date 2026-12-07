@@ -1,4 +1,4 @@
-import type { StartPlacesAnswer } from "../legacy/start-bridge.js"
+import type { StartPlacesAnswer } from "./start-model.js"
 
 export function startProjectCatalog(answer: StartPlacesAnswer) {
   const recent = answer?.places ?? []

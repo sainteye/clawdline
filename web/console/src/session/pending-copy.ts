@@ -1,4 +1,4 @@
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { writeIsOff } from "./outcome.js"
 

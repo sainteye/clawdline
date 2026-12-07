@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { NAVIGATION_MARK } from "../brand-mark.js"
 import { nextWord } from "../next-strings.js"
 import { focusModalContainer } from "../modal-focus.js"

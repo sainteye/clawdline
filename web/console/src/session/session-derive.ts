@@ -3,6 +3,7 @@
 // explicitly and never reads the mutable global singleton S.
 
 import { escapeAttr, fillTemplate } from "../lib/format-helpers.ts"
+import { findSessionById, sessionSelectionKey, type SessionIdentityRow } from "./session-identity.ts"
 
 const SESSION_WORK_STATES: Readonly<Record<string, true>> = {
   ready: true,
@@ -438,4 +439,107 @@ export function sessionWorkStateHTML(
       "</span>"
   }
   return said + owedBadgeHTML(session, copy, nowSec)
+}
+
+/** The copy `lostIfClosed` speaks with. */
+export interface LostIfClosedCopy {
+  readonly sessionWaitedOnByOne?: string
+  readonly sessionWaitedOnByMany?: string
+}
+
+/**
+ * What closing a session would take with it, from the facts this page holds:
+ * its live child tasks and the sessions parked on files it owns. A wait
+ * callback outlives its root — the daemon stops only heavy ones at a close —
+ * so a wait is not something the close takes away. The server recomputes the
+ * same list at its end of the press.
+ */
+export function lostIfClosed<T extends DeriveTaskLike>(
+  id: string,
+  tasks: readonly T[] | null | undefined,
+  sessions: readonly SessionIdentityRow[] | null | undefined,
+  copy: LostIfClosedCopy,
+): string[] {
+  const lost = tasksOfRoot(id, tasks, sessions as readonly { readonly id?: string }[] | null | undefined)
+    .filter((t) => taskLive(t) && t.callback_intent !== "wait")
+    .map((t) => t.title || t.id || "")
+  const s = findSessionById(id, sessions) as DeriveSessionLike | null
+  const waiters = (s?.coordination?.waitedOnBy || []).length
+  if (waiters === 1) lost.push(copy.sessionWaitedOnByOne || "")
+  else if (waiters) lost.push(fillTemplate(copy.sessionWaitedOnByMany, { n: waiters }))
+  return lost
+}
+
+type ReplyRow = {
+  id?: string
+  label?: string
+  title?: string
+  sessionId?: string
+  machine?: string
+  identity?: { machine?: string } | null
+  owed?: { person_needed?: boolean; suggestedReply?: unknown } | null
+}
+
+const REPLY_KEYS = "conversationId,expiresAt,id,text,version"
+// eslint-disable-next-line no-control-regex
+const REPLY_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+const bounded = (v: unknown, max: number): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max
+
+/** A suggested reply the composer may offer; the inventory transport, not the text, supplies the machine. */
+export function sessionSuggestedReply(value: unknown, now = Date.now() / 1000): { text: string; key: string } | null {
+  const s = value as ReplyRow | null
+  const debt = s?.owed
+  const reply = debt?.suggestedReply as Record<string, unknown> | undefined
+  const machine = s?.machine || s?.identity?.machine
+  if (!s || !debt || debt.person_needed !== true || !reply || typeof reply !== "object" || Array.isArray(reply) ||
+    reply.version !== 1 || !Number.isFinite(now)) return null
+  if (Object.keys(reply).sort().join(",") !== REPLY_KEYS || !bounded(reply.id, 200) || !/^[A-Za-z0-9_.:-]+$/.test(reply.id) ||
+    !bounded(reply.text, 4000) || new TextEncoder().encode(reply.text).length > 4000 ||
+    !bounded(machine, 200) || !bounded(reply.conversationId, 512) || REPLY_CONTROL.test(reply.text) ||
+    !Number.isSafeInteger(reply.expiresAt) || (reply.expiresAt as number) <= now ||
+    (s.identity?.machine && s.identity.machine !== machine) || reply.conversationId !== s.sessionId) return null
+  return { text: reply.text, key: JSON.stringify([reply.version, reply.id, reply.text, machine, reply.conversationId, reply.expiresAt]) }
+}
+
+/** A composer pin, not a fallback lookup: duplicate bare IDs are not addressable. */
+export function replySessionIdentity(value: unknown, rows: readonly unknown[] | null | undefined): string | null {
+  const s = value as ReplyRow | null
+  if (!s || !Array.isArray(rows)) return null
+  if (rows.filter((row) => (row as ReplyRow | null)?.id === s.id).length !== 1) return null
+  const explicitMachine = s.machine || s.identity?.machine
+  if (typeof explicitMachine !== "string" || !explicitMachine) return null
+  const key = sessionSelectionKey(s)
+  if (!key || typeof s.sessionId !== "string" || !s.sessionId) return null
+  return rows.filter((row) => sessionSelectionKey(row) === key).length === 1 ? key : null
+}
+
+export interface SuggestedReplyOptions {
+  readonly now?: number
+  readonly rows?: readonly unknown[] | null
+  readonly writable?: boolean
+  readonly openId?: string | null
+  readonly composerIdentity?: unknown
+  readonly zh?: boolean
+}
+
+function suggestedReplyBlocker(s: ReplyRow, options: SuggestedReplyOptions): string {
+  if (options.openId !== s.id) return options.zh ? "先開啟此 Session" : "Open this Session first"
+  if (options.writable !== true) return options.zh ? "等待連線與輸入就緒" : "Wait for connection and input readiness"
+  return options.zh ? "等待對話身分確認" : "Wait for conversation identity confirmation"
+}
+
+/** The composer's "fill suggested reply" button, disabled with its reason until the draft can land. */
+export function suggestedReplyButtonHTML(value: unknown, options: SuggestedReplyOptions = {}): string {
+  const s = value as ReplyRow
+  const reply = sessionSuggestedReply(s, options.now)
+  if (!reply) return ""
+  const identity = replySessionIdentity(s, options.rows)
+  const enabled = options.writable === true && options.openId === s.id && identity !== null && options.composerIdentity === identity
+  const label = options.zh ? "填入建議回覆" : "Fill suggested reply"
+  const destination = s.label || s.title || s.id
+  const explanation = options.zh ? "僅填入草稿，請檢查後自行送出" : "Draft only; review and send yourself"
+  const reason = enabled ? "" : suggestedReplyBlocker(s, options)
+  return '<button type="button" class="session-suggested-reply" data-reply-session="' + escapeAttr(s.id) +
+    '" data-reply-key="' + escapeAttr(reply.key) + '" title="' + escapeAttr(destination + " — " + explanation) +
+    '"' + (enabled ? "" : " disabled") + ">" + label + (reason ? " · " + reason : "") + "</button>"
 }

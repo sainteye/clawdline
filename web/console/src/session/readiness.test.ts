@@ -2,7 +2,11 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow } from "@clawdline/contract"
 import { conversationNotStarted } from "./readiness.ts"
-import { sessionWorkStateHTML, projectSessionWorkState } from "../legacy/js/view/derive.js"
+import { T } from "../legacy/js/core/i18n.js"
+import { sessionWorkStateHTML as deriveHTML, projectSessionWorkState as deriveState } from "./session-derive.ts"
+
+const projectSessionWorkState = (s: SessionRow) => deriveState(s, [], [])
+const sessionWorkStateHTML = (s: SessionRow) => deriveHTML(s, [], [], T)
 
 function row(extra: Partial<SessionRow>): SessionRow {
   return {

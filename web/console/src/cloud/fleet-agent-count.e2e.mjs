@@ -20,7 +20,7 @@ test("fleet agent counts and callback waits update in both browser engines", asy
   try {
     writeFileSync(fixture, '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="session-state-filter-slot"></div><div id="root"></div><script type="module" src="/fleet-agent-count-fixture.tsx"></script>')
     writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';
-import {FleetSessionList} from './src/cloud/FleetSessionList';import {bootCatalog} from './src/catalog';import {loadStrings} from './src/legacy/bridge';
+import {FleetSessionList} from './src/cloud/FleetSessionList';import {bootCatalog} from './src/catalog';import {loadStrings} from './src/session/fleet-bridge';
 import './src/legacy/tokens.css';import './src/legacy/base.css';import './src/legacy/header.css';import './src/legacy/shell.css';import './src/legacy/list.css';import './src/legacy/responsive.css';import './src/legacy/pages.css';import './src/shell.css';
 localStorage.setItem('ui_language',new URLSearchParams(location.search).get('lang')||'en');
 await bootCatalog(tag=>'/catalogs/'+tag+'.json');await loadStrings(async()=>({}));

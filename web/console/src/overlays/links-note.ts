@@ -33,7 +33,7 @@ import type { nextWord } from "../next-strings.js"
 export interface Say {
   /** The catalog, `next-strings.ts`'s own `nextWord`. */
   word: typeof nextWord
-  /** A moment as a person reads it, `legacy/bridge.ts`'s `clock`. */
+  /** A moment as a person reads it, `session/fleet-bridge.ts`'s `clock`. */
   clock: (unix: number) => string
 }
 

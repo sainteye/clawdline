@@ -1,6 +1,6 @@
 import { Diagnostics } from "../legacy/js/core/layout-diagnostics.js"
 import { listSeparator } from "../punctuation.ts"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import {
   cloudDisable,
   cloudEnable,
@@ -19,7 +19,7 @@ import { pushKey, pushSubscribe, pushTest, pushUnsubscribe } from "./api.js"
  * Web Push: the phone buzzes when a session is waiting for an answer.
  *
  * This is `input/push.js` and the notification half of `input/settings.js`,
- * ported rather than copied — for the reason `legacy/settings-bridge.ts` gives:
+ * ported rather than copied — for the reason `pages/settings/settings-model.ts` gives:
  * those modules bind listeners to elements they look up at load, and here the
  * elements are React's. Every rule below is theirs; what changed is that the
  * drawing is a subscription instead of a write into `els`.

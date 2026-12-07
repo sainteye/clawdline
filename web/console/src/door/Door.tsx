@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useEvery } from "../reads/hooks.js"
 import App from "../App.js"
 import { BRAND_MARK } from "../brand-mark.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { bootLocalCatalog } from "../catalog.js"
 import { toast } from "../overlays/toast.js"
 import { onHealth } from "../health-feed.js"

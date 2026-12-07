@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useRead } from "../../reads/hooks.js"
 import type { PairedDevice } from "@clawdline/contract"
-import { failureSentence } from "../../legacy/bridge.js"
+import { failureSentence } from "../../session/fleet-bridge.js"
 import { nextWord } from "../../next-strings.js"
 import {
   devicePermission,

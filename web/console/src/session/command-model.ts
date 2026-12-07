@@ -4,14 +4,14 @@
 import type { IntentResult, SessionTitleReply } from "@clawdline/contract"
 import { sessionRoutes } from "@clawdline/core"
 import { makeJSONFetch } from "@clawdline/core/refusal"
-import { T } from "./js/core/i18n.js"
+import { T } from "../legacy/js/core/i18n.js"
 import {
   commandSpin,
   drawSpinner,
   setCommandSpin as setCommandSpinOriginal,
   spinPhase,
-} from "./js/core/pixels.js"
-import { uuid } from "./js/core/util.js"
+} from "../legacy/js/core/pixels.js"
+import { uuid } from "../legacy/js/core/util.js"
 
 const jsonFetch = makeJSONFetch({
   words: {
@@ -46,3 +46,4 @@ export function setCommandSpinner(canvas: HTMLCanvasElement | null): void {
   setCommandSpinOriginal(canvas)
   if (canvas) drawSpinner(commandSpin, spinPhase)
 }
+

@@ -22,7 +22,7 @@ test('Mac browser pairing leads with the app; native completion requires matchin
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {PairPanel} from './src/cloud/PairPanel';import {Welcome} from './src/setup/SetupGuide';
 import {LocalMachineSetup} from './src/cloud/LocalMachineSetup';
-import {bootCatalog} from './src/catalog';import {loadStrings} from './src/legacy/bridge';
+import {bootCatalog} from './src/catalog';import {loadStrings} from './src/session/fleet-bridge';
 import './src/legacy/tokens.css';import './src/legacy/base.css';import './src/legacy/door.css';import './src/legacy/shell.css';import './src/legacy/pages.css';import './src/shell.css';import './src/cloud/cloud.css';
 const q=new URLSearchParams(location.search);const mode=q.get('mode');
 Object.defineProperty(navigator,'platform',{value:'MacIntel',configurable:true});

@@ -23,7 +23,7 @@ import * as Pairing from './src/cloud/PairPanel';import {pairingOfferDigest} fro
 import {readPairProgress,writePairProgress} from './src/cloud/pair-progress';
 import {browserPendingPairings,durablePairViewer,resumePendingPairing} from './src/cloud/pair-pending';
 import {CloudViewerSession} from './src/legacy/js/net/cloud-boot';
-import {bootCatalog} from './src/catalog';import {loadStrings} from './src/legacy/bridge';
+import {bootCatalog} from './src/catalog';import {loadStrings} from './src/session/fleet-bridge';
 import './src/legacy/tokens.css';import './src/legacy/base.css';import './src/legacy/shell.css';import './src/legacy/list.css';import './src/legacy/pages.css';import './src/legacy/door.css';import './src/shell.css';import './src/cloud/cloud.css';
 localStorage.setItem('ui_language',new URLSearchParams(location.search).get('lang')||'en');
 await bootCatalog(tag=>'/catalogs/'+tag+'.json');await loadStrings(async()=>({}));

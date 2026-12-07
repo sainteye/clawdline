@@ -19,7 +19,7 @@ import { CLOSE_EXECUTION_CHANGED, COPILOT_FLEET, COPILOT_MACHINES, COPILOT_OPEN,
 import { bindNotificationNavigation } from "../push/navigation.js"
 import { useChannel } from "../bus/use-channel.ts"
 import type { ConnectionLight } from "../connection-state.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { bootCatalog } from "../catalog.js"
 import { cardsAreFor } from "../session/send.js"

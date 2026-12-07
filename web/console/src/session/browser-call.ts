@@ -1,4 +1,4 @@
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import type { SessionRow } from "@clawdline/contract"
 
 export type BrowserCall = <T>(method: "GET" | "POST", path: string, body?: unknown) => Promise<T>

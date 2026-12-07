@@ -5,7 +5,7 @@ import { assistantAdmits, assistantLabel, isAssistant, type AssistantFacts } fro
 import { STATUS_FRESH_MS } from "../cloud/status-projection.js"
 import { loadingSkeletonHTML } from "../loading-skeleton.js"
 import { useEffect, useLayoutEffect, useRef } from "react"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { nextWord, type NextWord } from "../next-strings.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { toast } from "../overlays/index.js"

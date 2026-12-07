@@ -1,7 +1,7 @@
 import type { Screen, ScanSource, SessionRow } from "@clawdline/contract"
 import { useEffect, useRef, useState } from "react"
 import { watchLocalScreen } from "../client.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { readFailure, type ReadState } from "../read-state.js"
 import { screenFailureWord, screenITermScanOff } from "./screen-state.js"

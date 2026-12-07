@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { Persona } from "@clawdline/contract"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { personaById, personaName, personaTitle, personasNow, watchPersonas } from "../personas.js"
 import "./persona.css"
 

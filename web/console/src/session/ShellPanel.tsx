@@ -4,7 +4,7 @@ import { nextWord } from "../next-strings.js"
 import { callbackWord } from "./callback-copy.js"
 import { elapsedWords } from "./working-clock.js"
 import { catalogRefusalDetail } from "../catalog.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { openShell, SHELL_BEAT_MS, SHELL_WINDOW_BYTES, stepShell, sticksToBottom, type ShellAnswer, type ShellRead, type ShellView } from "./background.js"
 import { useNow } from "../reads/hooks.js"
 

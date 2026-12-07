@@ -47,7 +47,7 @@ import {
 } from "./transcript-follow.js"
 import { useTranscriptPokes } from "./accepted-poke.js"
 import { sharedTranscripts } from "./transcript-share.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { controlIconHTML } from "../ui/control-icon.js"
 import { ArtifactTiles, artifactTilesHTML, artifactsKey, type PictureSource } from "./media/transcript-images.js"
 import { byteWords, nextWord } from "../next-strings.js"

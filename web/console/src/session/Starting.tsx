@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { Start } from "./Start.js"
 import { ControlIcon } from "../ui/ControlIcon.js"
 

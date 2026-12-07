@@ -6,7 +6,7 @@ import { commandCatalog, commandDescription, commandInvocation, type MenuCommand
 export { commandDescription, commandInvocation }
 
 import type { AssistantSkill, SkillsReply } from "@clawdline/contract"
-import { clampSkillPickerIndex, selectedSkill } from "./js/input/skill-picker-state.js"
+import { clampSkillPickerIndex, selectedSkill } from "../legacy/js/input/skill-picker-state.js"
 
 export { clampSkillPickerIndex, selectedSkill }
 

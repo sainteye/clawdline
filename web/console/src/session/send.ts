@@ -26,7 +26,7 @@ import { SessionFacts } from "../overlays/facts.js"
 import { postCard, postEnter, readTranscript, Sender } from "./sender.js"
 import { captureMachineFetch, retryCloudConnection } from "../cloud/install.js"
 import { readWorkflowSettings, writeWorkflowSettings } from "../pages/settings/api.js"
-import { byId } from "../legacy/bridge.js"
+import { byId } from "./fleet-bridge.js"
 import { askInterrupt } from "./screen-runtime.ts"
 import { itermConsent } from "./iterm-consent.js"
 import { NextMessages } from "./next-message.js"
@@ -43,7 +43,7 @@ export function queueSessionInputInBrowser(row: SessionRow, machineQueues: boole
       pendingSends.of(row.id).some(card => card.state === "queued"))
 }
 
-/** Beside the other per-browser things this origin keeps (`bar/history.ts`, `legacy/order-bridge.ts`). */
+/** Beside the other per-browser things this origin keeps (`bar/history.ts`, `session/order-state.ts`). */
 const CARDS_KEY = "clawdline.session.cards"
 
 // Every call is the browser's, and every one of them can throw — a private

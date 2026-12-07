@@ -2,7 +2,7 @@ import { catalogFormat } from "../../catalog.js"
 import { catalogWord } from "../../catalog.js"
 import { useState } from "react"
 import type { CapacityEntry, CapacityPanel } from "@clawdline/contract"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import { headerReadDiagnostics } from "../../cloud/relay-reader.js"
 import {
   bySeverity,

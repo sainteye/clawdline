@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { SessionInfoReply, SessionMenu, SessionRow } from "@clawdline/contract"
 import { nextWord } from "../next-strings.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { postPress } from "./press-holds.js"
 import { pressKey } from "../press-key.js"
 import "./remote-permissions.css"

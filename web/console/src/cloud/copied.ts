@@ -7,7 +7,7 @@ import type { BotReadObservation } from "../project-assistants/read-observation"
 // the places they look over-careful are the places they were taught something
 // (docs/cloud-wire.md). So they are used as they are, and what this console
 // adds sits outside them: this file types the little of them it calls, the
-// way `legacy/bridge.ts` does for the rest of the copied page.
+// way `session/fleet-bridge.ts` does for the rest of the copied page.
 import {
   CloudViewerSession as CloudViewerSessionOriginal,
   chooseTransport as chooseTransportOriginal,

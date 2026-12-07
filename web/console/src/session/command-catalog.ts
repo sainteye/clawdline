@@ -1,5 +1,5 @@
 import type { AssistantSkill } from "@clawdline/contract"
-import catalog from "./native-commands.json" with { type: "json" }
+import catalog from "../legacy/native-commands.json" with { type: "json" }
 
 type Definition = { name: string; description: string; descriptionZhHant: string; aliases: string[] }
 export type MenuCommand = AssistantSkill & { descriptionZhHant?: string; aliases?: string[] }

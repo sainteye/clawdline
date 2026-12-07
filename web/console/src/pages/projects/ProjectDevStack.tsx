@@ -1,4 +1,4 @@
-import { clock, strings } from "../../legacy/bridge.js"
+import { clock, strings } from "../../session/fleet-bridge.js"
 import { catalogWord } from "../../catalog.js"
 import { nextWord } from "../../next-strings.js"
 import { LoadingSkeleton } from "../../LoadingSkeleton.js"

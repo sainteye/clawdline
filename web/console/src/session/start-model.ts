@@ -14,12 +14,12 @@
 // - `coordinatorBearings`: the React start sheet does not offer coordinator
 //   registration. Existing role records and machine Bearings remain available
 //   through their daemon APIs independently of this transport.
-import { T } from "./js/core/i18n.js"
+import { T } from "../legacy/js/core/i18n.js"
 import { makeJSONFetch } from "@clawdline/core/refusal"
-import { resumePath, startPath } from "../session/place-routes.js"
+import { resumePath, startPath } from "./place-routes.js"
 import type { Assistant, SessionRow, StartAssistant } from "@clawdline/contract"
-import { S } from "./js/core/state.js"
-import { bindFailureLine as bindFailureLineOriginal } from "./js/core/failure-text.js"
+import { S } from "../legacy/js/core/state.js"
+import { bindFailureLine as bindFailureLineOriginal } from "../legacy/js/core/failure-text.js"
 import {
   bandSpin as bandSpinOriginal,
   drawIcon as drawIconOriginal,
@@ -28,15 +28,15 @@ import {
   setStartSpin as setStartSpinOriginal,
   spinPhase as spinPhaseOriginal,
   startSpin as startSpinOriginal,
-} from "./js/core/pixels.js"
-import { uuid as uuidOriginal } from "./js/core/util.js"
+} from "../legacy/js/core/pixels.js"
+import { uuid as uuidOriginal } from "../legacy/js/core/util.js"
 import {
   findSessionByConversationId,
   LOCAL_SESSION_MACHINE,
   sessionSelectionIdentity as sessionSelectionIdentityTS,
   sessionSelectionKey as sessionSelectionKeyTS,
   type SessionIdentityRow,
-} from "../session/session-identity.ts"
+} from "./session-identity.ts"
 
 export type StartIcon = { cells?: unknown[]; accent?: string; svg?: string } | null | undefined
 

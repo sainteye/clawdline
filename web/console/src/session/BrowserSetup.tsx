@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import { nextWord, type NextWord } from "../next-strings.js"
 import { readChromeSettings, writeChromeSettings, type BrowserStatus } from "../pages/settings/api.js"

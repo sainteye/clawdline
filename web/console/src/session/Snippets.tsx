@@ -10,7 +10,7 @@ import { createPortal } from "react-dom"
 import type { SessionRow, TranscriptPage } from "@clawdline/contract"
 import { client } from "../client.js"
 import { nextWord } from "../next-strings.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { userMessageEntries } from "./user-messages-data.ts"
 import {
   announceSnippetProject,

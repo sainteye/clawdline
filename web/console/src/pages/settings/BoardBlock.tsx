@@ -1,6 +1,6 @@
 import { catalogWord } from "../../catalog.js"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import * as L from "../../legacy/bridge.js"
+import * as L from "../../session/fleet-bridge.js"
 import {
   applyBoardMode,
   boardCommand,

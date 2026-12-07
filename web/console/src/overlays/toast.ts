@@ -1,4 +1,4 @@
-import { failureSentence } from "../legacy/bridge.js"
+import { failureSentence } from "../session/fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 
 /**

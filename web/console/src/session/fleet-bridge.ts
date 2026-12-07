@@ -23,13 +23,13 @@ import { currentCloseability, currentCloseabilityBadge, currentCloseabilityShape
    of it: they were written without types, and checking them is a port of its
    own, not something an import should start. */
 
-import { S } from "./js/core/state.js"
-import { T, applyStrings, words } from "./js/core/i18n.js"
-import { atMac as atMacOriginal, hasKeyboard } from "./js/core/env.js"
-import { projectLabel as projectLabelOriginal } from "./js/view/project-mark.js"
-import { copyForUserMessages } from "../session/user-messages-data.ts"
-import { copyCodeBlock, inlineMd, richText } from "./js/view/markdown.js"
-import { boardWorkflowRecordHTML, parseBoardWorkflowRecord } from "../session/board-workflow.ts"
+import { S } from "../legacy/js/core/state.js"
+import { T, applyStrings, words } from "../legacy/js/core/i18n.js"
+import { atMac as atMacOriginal, hasKeyboard } from "../legacy/js/core/env.js"
+import { projectLabel as projectLabelOriginal } from "../legacy/js/view/project-mark.js"
+import { copyForUserMessages } from "./user-messages-data.ts"
+import { copyCodeBlock, inlineMd, richText } from "../legacy/js/view/markdown.js"
+import { boardWorkflowRecordHTML, parseBoardWorkflowRecord } from "./board-workflow.ts"
 import {
   ASSISTANT_LOGOS,
   assistantLogo,
@@ -39,9 +39,9 @@ import {
   setOptimisticSpinners,
   setSpinners,
   spinPhase,
-} from "./js/core/pixels.js"
-import { bindSessionUI as bindSessionUIOriginal } from "./js/session/ui.js"
-import { coordinatorForSession as coordinatorForSessionOriginal, coordinatorRowModel as coordinatorRowModelOriginal } from "./js/input/coordinator-actions.js"
+} from "../legacy/js/core/pixels.js"
+import { bindSessionUI as bindSessionUIOriginal } from "../legacy/js/session/ui.js"
+import { coordinatorForSession as coordinatorForSessionOriginal, coordinatorRowModel as coordinatorRowModelOriginal } from "../legacy/js/input/coordinator-actions.js"
 import {
   accentTint as accentTintTS,
   clockOf as clockOfTS,
@@ -53,7 +53,7 @@ import {
   LOCAL_SESSION_MACHINE,
   machinePresentationForFleet,
   sessionSelectionKey,
-} from "../session/session-identity.ts"
+} from "./session-identity.ts"
 import {
   featureRootChip as featureRootChipTS,
   projectSessionWorkState,
@@ -126,7 +126,7 @@ export function taskListKnown(): boolean { return taskListRead }
    last moved — the daemon's answer, on the row itself — inside each state, and
    so its hold is not the copied one either. `orderedRows`, `freezeOrder` and
    `thawOrder` come from `order-bridge.ts`. */
-export { orderedRows, freezeOrder, thawOrder } from "./order-bridge.js"
+export { orderedRows, freezeOrder, thawOrder } from "./order-state.js"
 
 export function workState(
   row: SessionRow,
@@ -140,7 +140,7 @@ export function workState(
   )
 }
 export function closeability(row: SessionRow): { block?: boolean } {
-  return currentCloseability(row) as { block?: boolean }
+  return currentCloseability(row) as unknown as { block?: boolean }
 }
 export function workStateHTML(
   row: SessionRow,
@@ -376,10 +376,10 @@ export function agentTokens(n: number): string {
 }
 
 /* The overlays' part of the bridge. */
-export * from "./overlay-bridge.js"
+export * from "../overlays/overlay-bridge.js"
 
 /* The settings page's part of the bridge. */
-export * from "./settings-bridge.js"
+export * from "../pages/settings/settings-model.js"
 
 /* The start sheet's part of the bridge. */
-export * from "./start-bridge.js"
+export * from "./start-model.js"

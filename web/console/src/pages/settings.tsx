@@ -5,7 +5,7 @@ import { SurveySettingsLink } from "../onboarding/Survey.js"
 import { catalogWord } from "../catalog.js"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { PageModule } from "./types.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import {
   revealSettingsDiagnostics,
   setSettingsAssistantIcons,
@@ -14,9 +14,9 @@ import {
   settingsBuildVersion,
   settingsMacVersion,
   settingsNewestFirst,
-} from "../legacy/settings-bridge.js"
+} from "./settings/settings-model.js"
 import { pushShape, sendPushTest, startPush, subscribePush, togglePush } from "../push/push.js"
-import { legacyState } from "../legacy/overlay-bridge.js"
+import { legacyState } from "../overlays/overlay-bridge.js"
 import { followsRelay } from "../client.js"
 import { SettingsWindow } from "./settings/window/SettingsWindow.js"
 import { addressedSection, sectionScope, type SettingsSection } from "./settings/navigation.js"

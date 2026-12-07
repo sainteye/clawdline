@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { filterSkills, skillQuery, loadSkills, heldSkills } from "./skills-bridge.ts"
+import { filterSkills, skillQuery, loadSkills, heldSkills } from "./skills-model.ts"
 import { commandCatalog, commandInvocation } from "./command-catalog.ts"
 
 test("all matches remain reachable and aliases and Chinese descriptions are searchable", () => {

@@ -1,6 +1,6 @@
 import type { SessionWorkflow, WorkflowStage } from "@clawdline/contract"
 import { catalogWord } from "../catalog.js"
-import { escapeHTML } from "../legacy/bridge.js"
+import { escapeHTML } from "./fleet-bridge.js"
 
 export const WORKFLOW_PROFILES = ["clawdline", "superpowers", "poteto"] as const
 export type { WorkflowStage }

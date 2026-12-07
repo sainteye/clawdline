@@ -12,15 +12,14 @@
 //
 // The grouping itself is not re-stated: `arrangeSessions` is the list's own
 // rule (`session/order.ts`) and `taskShaping` is the copied module the machine's
-// console uses (`legacy/js/view/derive.js`), both called as the page calls
+// console uses (`session/session-derive.ts`), both called as the page calls
 // them.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow, TaskList, TaskRow } from "@clawdline/contract"
 import { RelayReader, type CloudEvent, type CloudReadClient, type CloudRow } from "./relay-reader.ts"
 import { arrangeSessions } from "../session/order.ts"
-import { taskShaping } from "../legacy/js/view/derive.js"
-import { S } from "../legacy/js/core/state.js"
+import { taskShaping } from "../session/session-derive.ts"
 
 /**
  * A machine as the copied `CloudClient` holds it: session rows from the `s/`
@@ -84,14 +83,11 @@ function seam(mac: FakeMac): RelayReader {
 
 /** The list as the page draws it, from the rows and whatever task list it was given. */
 function drawn(rows: SessionRow[], tasks: TaskRow[]): string[] {
-  // `taskShaping` reads the copied state for a finished task whose child tab is
-  // still open, so the state is what the page publishes before it draws.
-  ;(S as { sessions: SessionRow[] }).sessions = rows
   return arrangeSessions({
     sessions: rows,
     filter: "",
     tasks,
-    shaping: taskShaping as (task: TaskRow) => boolean,
+    shaping: (task: TaskRow) => taskShaping(task, rows),
     hold: null,
   }).map((row: SessionRow) => row.id)
 }

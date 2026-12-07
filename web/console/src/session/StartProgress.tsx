@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import { Start, type StartProgress } from "./Start.js"

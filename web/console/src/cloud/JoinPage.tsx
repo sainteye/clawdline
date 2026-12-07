@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react"
 import { nextWord, type NextWord } from "../next-strings.js"
 import { NAVIGATION_MARK } from "../brand-mark.js"
-import * as L from "../legacy/bridge.js"
+import * as L from "../session/fleet-bridge.js"
 import { chooseTransport, cloudViewerDeviceMetadata, newCloudSession, readCloudConfig } from "./copied.js"
 import { InviteError, joinBrowserInvite, type InviteFailure, type JoinStage } from "./browser-invite.js"
 import { bootAdminCatalog } from "./admin/words.js"

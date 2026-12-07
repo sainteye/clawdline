@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react"
 import { createPortal } from "react-dom"
 import type { Icon, Persona, SessionRow } from "@clawdline/contract"
-import * as L from "../legacy/bridge.js"
+import * as L from "./fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
 import { PersonaBot } from "./PersonaBot.js"
 import { arrivedLive, useSessionSnapshot, useSkillLedger, useSkillMoments, useSkillMotion } from "./skill-feed.js"
