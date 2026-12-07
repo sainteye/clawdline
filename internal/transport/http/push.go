@@ -321,7 +321,7 @@ func (s *Server) pushDestinationURL(ctx context.Context, sessionID string) strin
 // this daemon: the Bot source identity (local or persisted Cloud identity),
 // falling back to the live execution machine only when no Bot identity exists.
 func (s *Server) botPushMachine() string {
-	if identity, err := s.projectAssistantIdentity(); err == nil && identity.MachineID != "" {
+	if identity, err := s.botIdentity(); err == nil && identity.MachineID != "" {
 		return identity.MachineID
 	}
 	return s.executionMachine()

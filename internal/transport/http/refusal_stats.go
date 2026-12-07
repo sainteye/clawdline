@@ -24,8 +24,8 @@ func (s *Server) StartRefusalMetrics(ctx context.Context) func() {
 	})
 	s.routeStatsTable().refusals.Store(rt)
 	unregisterMCP := func() {}
-	if s.projectAssistants.acpPort != nil {
-		unregisterMCP = s.projectAssistants.acpPort.RegisterToolRefusalObserver(func(botID, tool, code, field string) {
+	if bots := s.projectAssistantRuntime(); bots != nil {
+		unregisterMCP = bots.RegisterToolRefusalObserver(func(botID, tool, code, field string) {
 			rt.Record(refusalmetrics.Event{
 				Source:  refusalmetrics.SourceBotTool,
 				Code:    code,

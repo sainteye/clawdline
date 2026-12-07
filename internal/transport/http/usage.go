@@ -78,7 +78,11 @@ func (s *Server) usageRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if routePath(r) == workmetrics.Path {
-		s.botWorkMetrics(w, r)
+		if bots := s.projectAssistantRuntime(); bots != nil {
+			bots.BotWorkMetrics(w, r)
+		} else {
+			writeRefusal(w, http.StatusServiceUnavailable, "work_metrics_unavailable", "The retained Bot work records could not be read.")
+		}
 		return
 	}
 	if routePath(r) == "/v1/usage/compare-compaction" {

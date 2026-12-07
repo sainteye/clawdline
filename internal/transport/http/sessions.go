@@ -14,7 +14,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
@@ -25,6 +24,7 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
+	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // epoch identifies this process. A client that reconnects to a restarted daemon
@@ -413,7 +413,6 @@ func (s *Server) sessionsPayloadRead(ctx context.Context, inv session.Inventory,
 	botDispatches := make(map[string]*contract.SessionBotDispatch)
 	projectHeaders := make(map[string]*contract.SessionBotDispatchProject)
 	legacyBots := make(map[pa.BotKey]pa.Bot)
-	bots := projectassistantstore.New(s.store.ProjectAssistantReader())
 	for i, item := range items {
 		project := ""
 		if s.icons != nil {
@@ -433,7 +432,7 @@ func (s *Server) sessionsPayloadRead(ctx context.Context, inv session.Inventory,
 				// visible dispatcher at most once per list build.
 				bot, known := legacyBots[dispatch.Key]
 				if !known {
-					bot, _ = bots.MemoryBot(records, dispatch.Key)
+					bot, _ = s.lookupDispatchBot(records, dispatch.Key)
 					legacyBots[dispatch.Key] = bot
 				}
 				if name == "" {
@@ -448,11 +447,11 @@ func (s *Server) sessionsPayloadRead(ctx context.Context, inv session.Inventory,
 				Project: s.botDispatchProject(projectHeaders, dispatch.ProjectDir),
 			}
 			if hasDispatcher {
-				key := paWireBotKey(dispatch.Key)
+				key := pahttp.WireBotKey(dispatch.Key)
 				projected.Dispatcher = &key
 			}
 			if pa.ValidateAppearance(appearance) == nil {
-				wire := paWireAppearance(appearance)
+				wire := pahttp.WireAppearance(appearance)
 				projected.Appearance = &wire
 			}
 			botDispatches[item.ID] = projected

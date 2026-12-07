@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -190,13 +189,13 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if session == "" {
-			bot, ok := s.botAgentCaller(conversation)
+			outputs, ok := s.botImageOutputs(conversation)
 			if !ok {
 				writeRefusal(w, http.StatusNotFound, "session_not_found",
 					"No Session or running Bot agent on this machine has that conversation id.")
 				return
 			}
-			s.sendBotImages(w, r.WithContext(ctx), bot, paths)
+			s.sendBotImages(w, r.WithContext(ctx), outputs, paths)
 			return
 		}
 	}
@@ -278,7 +277,7 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 
 // sendBotImages uses the running turn's send_file to publish cards in its
 // conversation. It returns each card's output ID.
-func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, bot projectassistanthost.AgentCaller, paths []string) {
+func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, outputs projectassistant.OutputTools, paths []string) {
 	out := contract.ImageStoreResult{OK: true, At: time.Now().Unix(), Artifacts: []contract.StoredImage{}}
 	for _, path := range paths {
 		key := make([]byte, 16)
@@ -286,7 +285,7 @@ func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, bot proje
 			writeRefusal(w, http.StatusInternalServerError, "encoding_failed", "No idempotency key could be made.")
 			return
 		}
-		shown, err := bot.Outputs.PublishOutput(r.Context(), "image-send-"+hex.EncodeToString(key), projectassistant.OutputRequest{Path: path})
+		shown, err := outputs.PublishOutput(r.Context(), "image-send-"+hex.EncodeToString(key), projectassistant.OutputRequest{Path: path})
 		if err != nil {
 			writeRefusal(w, http.StatusConflict, "bot_output_refused",
 				"The Bot's chat did not take "+filepath.Base(path)+": "+err.Error())

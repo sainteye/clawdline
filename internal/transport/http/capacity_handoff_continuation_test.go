@@ -6,8 +6,9 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-func TestFreshContinuationCapacityHasRequestOwnedReadings(t *testing.T) {
+func RunFreshContinuationCapacityHasRequestOwnedReadings(t *testing.T, mount MountBrowser) {
 	s := capacityServer(t)
+	mount(s, s.cfg)
 	measures := s.capacityMeasures()
 	for _, name := range []string{capacity.BotsContinuationMessages, capacity.BotsContinuationQuoteBytes} {
 		measure, ok := measures[name]

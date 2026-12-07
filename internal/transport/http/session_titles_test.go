@@ -16,7 +16,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -89,18 +88,7 @@ func TestBothSessionListsShowTheBotDispatcher(t *testing.T) {
 			})
 			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
 			if tc.currentName != "" {
-				db := s.store.ProjectAssistantDatabase()
-				if err := (projectassistantstore.Installer{}).Install(ctx, db); err != nil {
-					t.Fatal(err)
-				}
-				body, err := json.Marshal(struct{ Bot pa.Bot }{Bot: pa.Bot{Key: key, Name: tc.currentName, Appearance: current}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := db.ExecContext(ctx, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,?,?)`,
-					key.MachineID, key.BotID, 1, body); err != nil {
-					t.Fatal(err)
-				}
+				fixtureBots(s).dispatchBot = pa.Bot{Key: key, Name: tc.currentName, Appearance: current}
 			}
 			now := time.Now()
 			task := orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e1111111-1111-4111-8111-000000000041",
@@ -181,18 +169,7 @@ func TestBothSessionListsShowTheBotDispatcherForOpenedRoots(t *testing.T) {
 			})
 			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
 			if tc.currentName != "" {
-				db := s.store.ProjectAssistantDatabase()
-				if err := (projectassistantstore.Installer{}).Install(ctx, db); err != nil {
-					t.Fatal(err)
-				}
-				body, err := json.Marshal(struct{ Bot pa.Bot }{Bot: pa.Bot{Key: key, Name: tc.currentName, Appearance: current}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := db.ExecContext(ctx, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,?,?)`,
-					key.MachineID, key.BotID, 1, body); err != nil {
-					t.Fatal(err)
-				}
+				fixtureBots(s).dispatchBot = pa.Bot{Key: key, Name: tc.currentName, Appearance: current}
 			}
 			now := started
 			appearanceJSON := ""

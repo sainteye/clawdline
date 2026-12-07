@@ -12,7 +12,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/jiraissues"
 	"github.com/sainteye/clawdline/internal/adapters/machineusage"
 	"github.com/sainteye/clawdline/internal/adapters/opsdocs"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/skillfile"
 	"github.com/sainteye/clawdline/internal/app/ports"
@@ -220,31 +219,5 @@ func TestDoctorCodeGraphAndOpsDocsAdapters(t *testing.T) {
 	}
 	if ops.Cached() != 0 {
 		t.Fatalf("expected 0 cached probes, got %d", ops.Cached())
-	}
-}
-
-func TestBotACPAdapter(t *testing.T) {
-	acp := newBotACPAdapter()
-	rep := acp.SweepOrphanRuntimeDirs(t.TempDir(), time.Now())
-	if rep.Removed != 0 {
-		t.Fatalf("unexpected removed count on empty state dir: %+v", rep)
-	}
-	if n := acp.SourceTCPReaders(); n < 0 {
-		t.Fatalf("SourceTCPReaders returned negative count: %d", n)
-	}
-	if acp.LocalRules() == nil {
-		t.Fatal("LocalRules returned nil")
-	}
-	if acp.InstalledProviderWithProfiles(t.TempDir(), nil, nil) == nil {
-		t.Fatal("InstalledProviderWithProfiles returned nil")
-	}
-	var gotBot, gotTool, gotCode, gotField string
-	unregister := acp.RegisterToolRefusalObserver(func(botID, tool, code, field string) {
-		gotBot, gotTool, gotCode, gotField = botID, tool, code, field
-	})
-	defer unregister()
-	projectassistantacp.NotifyToolRefusalForTest("bot-acp", "read_file", "pa_scope_denied", "scope")
-	if gotBot != "bot-acp" || gotTool != "read_file" || gotCode != "pa_scope_denied" || gotField != "scope" {
-		t.Fatalf("tool refusal observer mismatch: got (%q,%q,%q,%q)", gotBot, gotTool, gotCode, gotField)
 	}
 }

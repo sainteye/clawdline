@@ -1,0 +1,38 @@
+package projectassistants
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/sainteye/clawdline/internal/config"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+)
+
+func TestBotDispatchSavesCheckNewModelsAgainstTheCatalogue(t *testing.T) {
+	s := New(config.Config{Dir: t.TempDir()})
+	s.ModelOffered = func(agent, model string) (bool, []string) {
+		if agent != string(pa.Gemini) {
+			t.Fatalf("unexpected agent %s", agent)
+		}
+		return model != "synthetic-gone", []string{"synthetic-neon", "synthetic-argon"}
+	}
+
+	gone := pa.DispatchRuleAgent{Agent: pa.Gemini, Model: "synthetic-gone"}
+	neon := pa.DispatchRuleAgent{Agent: pa.Gemini, Model: "synthetic-neon-high"}
+	rules := func(a pa.DispatchRuleAgent) pa.SharedSettings {
+		return pa.SharedSettings{Rules: []pa.DispatchRule{{ID: "r1", Kind: "small bugs", Agents: []pa.DispatchRuleAgent{a}}}}
+	}
+	var f *pa.Failure
+	if err := s.runtimeState.botHTTP().newDispatchModelsOffered(pa.SharedSettings{}, rules(gone)); !errors.As(err, &f) || f.Field != "dispatch_rule_model" || f.Allowed != "synthetic-neon, synthetic-argon" {
+		t.Fatalf("new unoffered rule model: %v", err)
+	}
+	if err := s.runtimeState.botHTTP().newDispatchModelsOffered(pa.SharedSettings{}, pa.SharedSettings{Default: &gone}); !errors.As(err, &f) || f.Field != "default_model" {
+		t.Fatalf("new unoffered default: %v", err)
+	}
+	if err := s.runtimeState.botHTTP().newDispatchModelsOffered(pa.SharedSettings{}, rules(neon)); err != nil {
+		t.Fatalf("offered composite refused: %v", err)
+	}
+	if err := s.runtimeState.botHTTP().newDispatchModelsOffered(rules(gone), rules(gone)); err != nil {
+		t.Fatalf("an already-saved model blocked an unrelated edit: %v", err)
+	}
+}

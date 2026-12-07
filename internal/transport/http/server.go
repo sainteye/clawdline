@@ -23,8 +23,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -33,7 +31,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
@@ -49,13 +46,9 @@ import (
 )
 
 type Server struct {
-	botWorkReader workmetrics.Reader
-	workClose     workAutoClose
+	workClose workAutoClose
 	// recaps keeps each Session's forked recap (session_recaps.go).
-	recaps            *recapBook
-	projectAssistants projectAssistantServer
-	// botAgents replaces the Bot host's agent registry in tests; nil reads the host.
-	botAgents func(conversationID string) (projectassistanthost.AgentCaller, bool)
+	recaps *recapBook
 	// The daemon's one model catalog (model_catalog.go). The two func fields
 	// are private fixture seams; production reads the installed agents.
 	modelCatalogOnce    sync.Once
@@ -89,9 +82,6 @@ type Server struct {
 	store          *store.Store
 	secretHandoffs *app.SecretHandoffs
 
-	// Private fixture seam for a policy/metadata change just before publication.
-	projectAssistantTargetsBeforePublish func()
-
 	// replaceMachineItemReceipt is a test seam for a failed post-create
 	// receipt refinement. Nil uses the durable store implementation.
 	replaceMachineItemReceipt func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error
@@ -119,9 +109,6 @@ type Server struct {
 	// ask for, at most the `cache.image_thumbs` row's limit of bytes. Nil
 	// caches nothing: every thumbnail is drawn when it is asked for.
 	thumbs *artifacts.ThumbnailCache
-	// artifactMediaCache caches parsed HTML artifact image splits keyed by verified
-	// output SHA-256 so parallel artifact-asset reads avoid re-reading disk.
-	artifactMediaCache *projectassistantstore.ArtifactMediaCache
 	// skillMenu holds each session's slash-menu skills for five minutes
 	// (skills.go), at most the `cache.session_skills` row's limit of them.
 	skillMenu      SkillMenuPort
@@ -180,7 +167,6 @@ type Server struct {
 	// Quota metadata readers are shared by every paired browser on this daemon.
 	doctor               DoctorPort
 	doctorBusy           atomic.Bool
-	botShellEnv          ports.BotShellEnvironment
 	providerQuotaOnce    sync.Once
 	providerQuotaService *providerquota.Service
 	machineUsage         MachineUsagePort
@@ -225,16 +211,15 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	processes := process.New()
 	processes.RemoteControl = identity.RemoteControlSession
 	srv := &Server{
-		store:              st,
-		secretHandoffs:     app.NewSecretHandoffs(),
-		cfg:                cfg,
-		terminals:          hosts,
-		facts:              transcript.NewRecordFacts(),
-		liveContext:        newLiveContext(),
-		icons:              icons,
-		pictures:           newPictures(cfg.Dir),
-		thumbs:             artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
-		artifactMediaCache: projectassistantstore.NewArtifactMediaCache(int(CapacityLimit("bots.artifact_asset_cache_bytes"))),
+		store:          st,
+		secretHandoffs: app.NewSecretHandoffs(),
+		cfg:            cfg,
+		terminals:      hosts,
+		facts:          transcript.NewRecordFacts(),
+		liveContext:    newLiveContext(),
+		icons:          icons,
+		pictures:       newPictures(cfg.Dir),
+		thumbs:         artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
 		inventory: app.Inventory{
 			Process:   processes,
 			Terminals: hosts,
@@ -494,7 +479,6 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	// Reference-image files no row names: swept at Open, then on this clock.
 	// Events past their retention: pruned now, then on the same clock.
 	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
-	go s.maintainBotRuntimeOrphans(ctx)
 	go s.maintainSessionBoardActivity(ctx, tick)
 	go s.maintainProjectMemory(ctx)
 	// One daemon.log line an hour counting the osascript runs behind it, so

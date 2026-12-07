@@ -83,7 +83,10 @@ func TestRoutePolicyTableComplete(t *testing.T) {
 
 // TestRoutePolicyMatrix pins the unified declarative route policy against the
 // gate's admission, machine-scope, task-secret, and write-authorization rules.
-func TestRoutePolicyMatrix(t *testing.T) {
+func RunRoutePolicyMatrix(t *testing.T, mount MountBrowser) {
+	s := capacityServer(t)
+	mount(s, s.cfg)
+	table := buildRoutePolicyTable(s.routeTable())
 	readOnly := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}
 	sender := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}
 	localOnly := auth.Verdict{Allowed: true, Local: true, Caps: auth.NewCaps(auth.Read)}
@@ -119,13 +122,14 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"/v1/tool-library/prepare", false, true, false},
 		{"/v1/tool-library/other", false, false, false},
 	} {
-		if got := openPath(tc.path); got != tc.wantOpen {
+		p := cleanPath(tc.path)
+		pol, _ := table.lookup(p)
+		if got := pol.open || openStaticAssetPath(p); got != tc.wantOpen {
 			t.Errorf("openPath(%q) = %v, want %v", tc.path, got, tc.wantOpen)
 		}
-		if got := machineScoped(tc.path); got != tc.wantMach {
+		if got := pol.allowsMachine(p); got != tc.wantMach {
 			t.Errorf("machineScoped(%q) = %v, want %v", tc.path, got, tc.wantMach)
 		}
-		pol, _ := compiledRoutePolicies().lookup(tc.path)
 		if pol.localReadOnly != tc.wantLocal {
 			t.Errorf("localReadOnly(%q) = %v, want %v", tc.path, pol.localReadOnly, tc.wantLocal)
 		}
@@ -180,7 +184,8 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"read-only blocked on percent-encoded bot read metadata", http.MethodPost, "/v1/project-assistants/bot-1/%72ead", false, readOnly, http.StatusForbidden, "This device may read, and not send."},
 		{"read-only blocked on bot send", http.MethodPost, "/v1/project-assistants/bot-1/messages", false, readOnly, http.StatusForbidden, "This device may read, and not send."},
 	} {
-		status, _, msg := writePolicy(tc.method, tc.path, tc.machine, tc.v)
+		pol, _ := table.lookup(tc.path)
+		status, _, msg := pol.checkWrite(tc.method, tc.path, tc.machine, tc.v)
 		if status != tc.want || (tc.wantMsg != "" && msg != tc.wantMsg) {
 			t.Errorf("%s: got (%d, %q), want (%d, %q)", tc.name, status, msg, tc.want, tc.wantMsg)
 		}

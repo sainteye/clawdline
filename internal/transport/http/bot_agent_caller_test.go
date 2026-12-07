@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -34,11 +33,11 @@ func botAgentServer(t *testing.T) (*Server, *botOutputs) {
 	t.Helper()
 	s, _, _ := humanInterventionTestServer(t)
 	outputs := &botOutputs{}
-	s.botAgents = func(conversation string) (projectassistanthost.AgentCaller, bool) {
+	fixtureBots(s).agents = func(conversation string) (botAgentFixture, bool) {
 		if conversation != botAgentConversation {
-			return projectassistanthost.AgentCaller{}, false
+			return botAgentFixture{}, false
 		}
-		return projectassistanthost.AgentCaller{Name: "Scout", Assistant: "claude", Directory: t.TempDir(), Outputs: outputs}, true
+		return botAgentFixture{BotCaller: orchestrator.BotCaller{Name: "Scout", Assistant: "claude", Directory: t.TempDir()}, Outputs: outputs}, true
 	}
 	s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnBotAgent: s.brokerBotAgent}
 	return s, outputs

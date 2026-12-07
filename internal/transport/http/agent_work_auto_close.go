@@ -259,11 +259,8 @@ func (w *workAutoClose) reviewed(ctx context.Context, link pa.WorkLink, requeste
 }
 
 func (s *Server) workReviewSettled(ctx context.Context, link pa.WorkLink, requested bool) bool {
-	p := &s.projectAssistants
-	p.mu.RLock()
-	h := p.host
-	p.mu.RUnlock()
-	return h != nil && h.WorkReviewSettled(ctx, link, requested)
+	bots := s.projectAssistantRuntime()
+	return bots != nil && bots.WorkReviewSettled(ctx, link, requested)
 }
 
 func (s *Server) settleWorkAutoCloseReview(ctx context.Context, c workAutoCloseCandidate, now time.Time) {
