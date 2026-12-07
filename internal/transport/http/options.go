@@ -250,6 +250,10 @@ func WithBotNetwork(p BotNetworkPort) Option {
 	return func(s *Server) { s.projectAssistants.networkPort = p }
 }
 
+func WithBotACP(p BotACPPort) Option {
+	return func(s *Server) { s.projectAssistants.acpPort = p }
+}
+
 func WithUpdateChecker(factory UpdateCheckerFactory) Option {
 	return func(s *Server) { s.updateCheckerFactory = factory }
 }

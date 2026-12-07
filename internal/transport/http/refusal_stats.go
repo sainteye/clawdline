@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
@@ -27,16 +26,19 @@ func (s *Server) StartRefusalMetrics(ctx context.Context) func() {
 		OpenStore: s.refusalMetricsStore,
 	})
 	s.routeStatsTable().refusals.Store(rt)
-	unregisterMCP := projectassistantacp.RegisterToolRefusalObserver(func(botID, tool, code, field string) {
-		rt.Record(refusalmetrics.Event{
-			Source:  refusalmetrics.SourceBotTool,
-			Code:    code,
-			Target:  tool,
-			Caller:  "bot",
-			Rule:    field,
-			Subject: botID,
+	unregisterMCP := func() {}
+	if s.projectAssistants.acpPort != nil {
+		unregisterMCP = s.projectAssistants.acpPort.RegisterToolRefusalObserver(func(botID, tool, code, field string) {
+			rt.Record(refusalmetrics.Event{
+				Source:  refusalmetrics.SourceBotTool,
+				Code:    code,
+				Target:  tool,
+				Caller:  "bot",
+				Rule:    field,
+				Subject: botID,
+			})
 		})
-	})
+	}
 	var once sync.Once
 	stop := func() {
 		once.Do(func() {

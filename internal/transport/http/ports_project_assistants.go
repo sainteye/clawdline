@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/peerstore"
@@ -15,6 +16,7 @@ import (
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	botwire "github.com/sainteye/clawdline/internal/domain/agenthandoff"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
@@ -51,6 +53,29 @@ type BotExtensionsPort interface {
 // BotLoginProfilesFactory constructs the Bot login profile registry without
 // internal/transport/http importing internal/adapters/botloginprofiles.
 type BotLoginProfilesFactory func(ctx context.Context, db *sql.DB, stateDir, account, machine string, shellEnv ports.BotShellEnvironment) (app.LoginProfiles, error)
+
+// BotOrphanSweepReport summarizes orphan Bot runtime directories cleaned up
+// during background upkeep.
+type BotOrphanSweepReport struct {
+	Removed        int
+	KeptActive     int
+	KeptGrace      int
+	LegacyUnleased int
+}
+
+// BotACPPort supplies the installed ACP runtime provider, local rules,
+// first-run login probe, orphan runtime cleanup, TCP probe occupancy, and
+// MCP tool refusal observer hooks without internal/transport/http importing
+// internal/adapters/projectassistantacp.
+type BotACPPort interface {
+	SweepOrphanRuntimeDirs(stateDir string, now time.Time) BotOrphanSweepReport
+	SourceTCPReaders() int
+	SupportsInstalledAdapters() bool
+	FirstRunLoginStatus(ctx context.Context, shellEnv ports.BotShellEnvironment, agent pa.Agent) (string, error)
+	InstalledProviderWithProfiles(stateDir string, profiles app.LoginProfiles, shellEnv ports.BotShellEnvironment) app.Provider
+	LocalRules() app.RuleStore
+	RegisterToolRefusalObserver(fn func(botID, tool, code, field string)) func()
+}
 
 // BotNetworkStore is the SQLite-backed Bot network repository and lease store.
 type BotNetworkStore interface {

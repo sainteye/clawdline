@@ -19,7 +19,7 @@ import (
 
 func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	dir := t.TempDir()
-	srv, err := New(config.Config{Dir: dir, Port: 7727}, WithRefusalMetricsStore(refusalmetricsstore.Open))
+	srv, err := New(config.Config{Dir: dir, Port: 7727}, WithRefusalMetricsStore(refusalmetricsstore.Open), WithBotACP(testBotACPAdapter{}))
 	if err != nil {
 		t.Fatalf("New server failed: %v", err)
 	}

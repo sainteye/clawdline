@@ -9,7 +9,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/peerstore"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
@@ -30,10 +29,12 @@ func (s *Server) maintainBotRuntimeOrphans(ctx context.Context) {
 	case <-wait.C:
 	}
 	run := func() {
-		rep := projectassistantacp.SweepOrphanRuntimeDirs(s.cfg.Dir, time.Now())
-		if rep.Removed > 0 {
-			log.Printf("bot runtime orphan sweep: removed=%d active=%d grace=%d legacy=%d",
-				rep.Removed, rep.KeptActive, rep.KeptGrace, rep.LegacyUnleased)
+		if s.projectAssistants.acpPort != nil {
+			rep := s.projectAssistants.acpPort.SweepOrphanRuntimeDirs(s.cfg.Dir, time.Now())
+			if rep.Removed > 0 {
+				log.Printf("bot runtime orphan sweep: removed=%d active=%d grace=%d legacy=%d",
+					rep.Removed, rep.KeptActive, rep.KeptGrace, rep.LegacyUnleased)
+			}
 		}
 		if s.turnReports != nil {
 			if pruned, freed, err := s.turnReports.PruneStored(s.cfg.Dir); err == nil && pruned > 0 {
