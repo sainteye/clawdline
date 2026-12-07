@@ -1,27 +1,21 @@
-package http
+package configops
 
 import (
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/config"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
 func TestWorkflowSelectionMigratesWithoutChangingOtherIntegrations(t *testing.T) {
 	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir}}
+	f := newFixture(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"workflow_skills_enabled":true,"codegraph_enabled":true,"remote":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	read := func(method, body string) map[string]any {
 		t.Helper()
-		r := httptest.NewRequest(method, "/v1/settings/integrations", strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		s.integrationSettingsRoute(w, r)
+		w := f.call(method, "/v1/settings/integrations", body, f.local)
 		if w.Code != 200 {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
@@ -47,7 +41,7 @@ func TestWorkflowSelectionMigratesWithoutChangingOtherIntegrations(t *testing.T)
 	if got["workflow_profile"] != "clawdline" {
 		t.Fatalf("old client disable ignored: %v", got)
 	}
-	values, err := s.settingsFile().Read()
+	values, err := f.settingsFile().Read()
 	remote, _ := values.Bool("remote")
 	if err != nil || !remote {
 		t.Fatalf("unrelated preference lost: %v", err)
