@@ -478,7 +478,7 @@ func (l *Link) handleDirectOffer(ctx context.Context, svc *terminals.Service, p 
 		l.sendTerminalReceipt(ctx, c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
 			Connection: req.Connection, Operation: req.Operation, Status: "refused", Error: string(code)})
 	}
-	live := l.terminals.isLive(c, l.opts.Now())
+	live := l.terminals.isLive(c, l.opts.Now)
 	if !live {
 		refuse(terminal.Refuse(terminal.CodeInvalid, "the connection is not live"))
 		return
@@ -807,7 +807,7 @@ func (l *Link) directFrameAcked(viewer, connection string, frameSeq uint64) {
 // keeps the relay the authority (docs/cloud-terminal-wire.md, The relay
 // stays the authority).
 func (l *Link) sweepDirect(c *terminalConnection) {
-	ackLate, probeLate, probeDue := l.terminals.directSweepCheck(c, l.opts.Now())
+	ackLate, probeLate, probeDue := l.terminals.directSweepCheck(c, l.opts.Now)
 	// The peer goes too, even when a rekey not yet activated leaves it owned by
 	// another connection: otherwise the browser keeps waiting on a channel the
 	// machine no longer feeds, instead of falling back to the relay.
@@ -829,25 +829,12 @@ func (l *Link) sendDirectProbe(c *terminalConnection) {
 	if l.relay == nil {
 		return
 	}
-	l.terminals.mu.Lock()
-	defer l.terminals.mu.Unlock()
-	c.probeN++
-	data, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_carrier_probe", "connection": c.id, "n": c.probeN})
-	if err != nil {
-		return
-	}
-	seq, err := l.relay.PublishTracked(context.Background(), Outbound{Channel: terminalReceiptChannel(l.identity.MachineID, c),
-		Class: string(domaincloud.ClassCtl), Payload: data, Key: c.key, KeyID: c.keyID})
-	c.probeAt = l.opts.Now()
-	if c.probeSince.IsZero() {
-		c.probeSince = c.probeAt
-	}
-	if err != nil {
-		// Unsent is unsettled: the deadline above retires the connection.
-		c.probePending = true
-		c.probeSeq = 0
-		return
-	}
-	c.probePending = true
-	c.probeSeq = seq
+	l.terminals.sendDirectProbeLocked(c, l.opts.Now, func(n uint64) (uint64, error) {
+		data, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_carrier_probe", "connection": c.id, "n": n})
+		if err != nil {
+			return 0, err
+		}
+		return l.relay.PublishTracked(context.Background(), Outbound{Channel: terminalReceiptChannel(l.identity.MachineID, c),
+			Class: string(domaincloud.ClassCtl), Payload: data, Key: c.key, KeyID: c.keyID})
+	})
 }

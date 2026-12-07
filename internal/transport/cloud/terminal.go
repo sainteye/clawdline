@@ -203,7 +203,7 @@ func (l *Link) startRekeyTerminalWatch(c *terminalConnection) {
 		l.revokeRegisteredTerminal(context.Background(), c)
 		return
 	}
-	id, client, valid := l.terminals.rekeyWatchState(c, l.opts.Now())
+	id, client, valid := l.terminals.rekeyWatchState(c, l.opts.Now)
 	if !valid || !id.Valid() {
 		l.closeTerminalConnection(c)
 		return
@@ -229,7 +229,7 @@ func (l *Link) terminalMetadataAction(ctx context.Context, action string, c *ter
 // stops host effects immediately; retirement follows this receipt's relay
 // settlement, or the bounded revocation tombstone when no ack arrives.
 func (l *Link) refuseRegisteredTerminal(ctx context.Context, c *terminalConnection, receipt terminalReceipt) {
-	if !l.terminals.markDeniedForRefusal(c, l.opts.Now()) {
+	if !l.terminals.markDeniedForRefusal(c, l.opts.Now) {
 		return
 	}
 	data, err := json.Marshal(receipt)
@@ -238,13 +238,10 @@ func (l *Link) refuseRegisteredTerminal(ctx context.Context, c *terminalConnecti
 		return
 	}
 	channel := terminalReceiptChannel(l.identity.MachineID, c)
-	l.terminals.mu.Lock()
-	seq, err := l.relay.PublishTracked(ctx, Outbound{Channel: channel,
-		Class: string(domaincloud.ClassCtl), Payload: data, Key: c.key, KeyID: c.keyID})
-	if err == nil {
-		l.terminals.recordRetireAfterReceiptLocked(terminalReceiptSettleID(channel, seq), c)
-	}
-	l.terminals.mu.Unlock()
+	err = l.terminals.publishTrackedRetire(channel, c, func() (uint64, error) {
+		return l.relay.PublishTracked(ctx, Outbound{Channel: channel,
+			Class: string(domaincloud.ClassCtl), Payload: data, Key: c.key, KeyID: c.keyID})
+	})
 	if err != nil {
 		l.closeTerminalConnection(c)
 		return
@@ -253,7 +250,7 @@ func (l *Link) refuseRegisteredTerminal(ctx context.Context, c *terminalConnecti
 }
 
 func (l *Link) revokeRegisteredTerminal(ctx context.Context, c *terminalConnection) {
-	if !l.terminals.markDeniedForRevocation(c, l.opts.Now()) {
+	if !l.terminals.markDeniedForRevocation(c, l.opts.Now) {
 		return
 	}
 	data, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_notice", "connection": c.id,
@@ -263,13 +260,10 @@ func (l *Link) revokeRegisteredTerminal(ctx context.Context, c *terminalConnecti
 		return
 	}
 	channel := terminalReceiptChannel(l.identity.MachineID, c)
-	l.terminals.mu.Lock()
-	seq, err := l.relay.PublishTracked(ctx, Outbound{Channel: channel,
-		Class: string(domaincloud.ClassCtl), Payload: data, Key: c.key, KeyID: c.keyID})
-	if err == nil {
-		l.terminals.recordRetireAfterReceiptLocked(terminalReceiptSettleID(channel, seq), c)
-	}
-	l.terminals.mu.Unlock()
+	err = l.terminals.publishTrackedRetire(channel, c, func() (uint64, error) {
+		return l.relay.PublishTracked(ctx, Outbound{Channel: channel,
+			Class: string(domaincloud.ClassCtl), Payload: data, Key: c.key, KeyID: c.keyID})
+	})
 	if err != nil {
 		l.closeTerminalConnection(c)
 	}
@@ -351,14 +345,13 @@ func (l *Link) sweepTerminalConnections() {
 	connections := l.terminals.listSnapshot()
 	svc, err := l.terminalService()
 	for _, c := range connections {
-		now := l.opts.Now()
-		denied, deniedAt, unconfirmedDeadline, watchReceiptDeadline := l.terminals.sweepDeadlines(c)
-		if !c.expires.After(now) || (!unconfirmedDeadline.IsZero() && !unconfirmedDeadline.After(now)) ||
-			(!watchReceiptDeadline.IsZero() && !watchReceiptDeadline.After(now)) ||
-			(denied && !deniedAt.Add(CloudTerminalRevocationRetireSecondsLimit*time.Second).After(now)) {
-			l.closeTerminalConnection(c)
+		dropped, denied := l.terminals.dropIfExpired(c, l.opts.Now)
+		if dropped {
+			l.retireTerminalConnection(c)
+			l.directOwnerRetired(c)
 			continue
-		} else if denied {
+		}
+		if denied {
 			l.sweepDirect(c)
 			continue
 		}
@@ -371,7 +364,7 @@ func (l *Link) sweepTerminalConnections() {
 			l.terminals.clearUnverified(c)
 			l.sweepDirect(c)
 		case err == nil && terminals.Unverified(access):
-			if l.terminals.markUnverifiedExpired(c, l.opts.Now()) {
+			if l.terminals.markUnverifiedExpired(c, l.opts.Now) {
 				l.logf("cloud terminal: retired connection of %s after %d s without verifiable authority", c.viewer,
 					CloudTerminalUnverifiedRetireSecondsLimit)
 				l.closeTerminalConnection(c)
@@ -391,6 +384,8 @@ func (l *Link) refuseTerminalBusy(ctx context.Context, in Inbound) {
 	}
 	l.logTerminalBusy(in.Sender, req.Operation, "the terminal lanes are full")
 	if req.Operation == carrierOfferOperation {
+		// A carrier has no terminal connection. Its waiter receives the
+		// refusal on the same machine reply channel as a successful answer.
 		l.publishCarrierAnswer(ctx, req.RequestID, nil, 503, string(terminal.CodeBusy))
 		return
 	}
@@ -506,10 +501,6 @@ func (l *Link) handleTerminal(ctx context.Context, in Inbound) {
 		l.handleDirectOffer(ctx, svc, p, c, req)
 		return
 	}
-	if previous := l.terminalReceipt(c, req.RequestID); previous != nil {
-		l.replayTerminalReceipt(ctx, c, req, previous)
-		return
-	}
 	previous, busy := l.terminals.claimReceiptSlot(c, req.RequestID)
 	if previous != nil {
 		l.replayTerminalReceipt(ctx, c, req, previous)
@@ -609,7 +600,7 @@ func (l *Link) executeTerminalOperation(ctx context.Context, svc *terminals.Serv
 	}
 	publicationErr := l.sendTerminalReceipt(ctx, c, receipt)
 	if req.Operation == "release_connection" && receipt.Status == "ok" && publicationErr == nil {
-		l.terminals.markReleased(c, l.opts.Now())
+		l.terminals.markReleased(c, l.opts.Now)
 	}
 	isWatchOp := req.Operation == "open" || req.Operation == "read" || req.Operation == "capture"
 	if isWatchOp && receipt.Status == "ok" && publicationErr != nil {
@@ -647,14 +638,14 @@ func (l *Link) openTerminalConnection(ctx context.Context, svc *terminals.Servic
 			Connection: req.Connection, Operation: req.Operation, Status: "refused", Error: string(terminal.CodeBusy)})
 		return
 	}
-	existing, admitted, viewerConnections, total := l.terminals.admitOrExisting(c)
-	if existing != nil {
-		l.answerExistingOpenConnection(ctx, existing, c, req, preCode)
+	admit := l.terminals.admitOrExisting(c, preCode)
+	if admit.existing != nil {
+		l.answerExistingOpenConnection(ctx, admit, req)
 		return
 	}
-	if !admitted {
+	if !admit.admitted {
 		l.logf("cloud terminal: refused terminal_connections_full op=%s viewer=%s why=connections full: %d of %d for this viewer, %d of %d on this machine",
-			terminalStageWord(req.Operation), p.Device, viewerConnections, CloudTerminalViewerConnectionsLimit, total, CloudTerminalConnectionsLimit)
+			terminalStageWord(req.Operation), p.Device, admit.viewerCount, CloudTerminalViewerConnectionsLimit, admit.totalCount, CloudTerminalConnectionsLimit)
 		c.expires = l.opts.Now().Add(CloudTerminalUnconfirmedSecondsLimit * time.Second)
 		if l.terminalMetadataAction(ctx, "register", c) == nil {
 			l.sendTerminalReceipt(ctx, c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
@@ -714,12 +705,12 @@ func (l *Link) applyOpenConnectionBody(p terminals.Principal, req terminalReques
 	return preCode
 }
 
-func (l *Link) answerExistingOpenConnection(ctx context.Context, old, c *terminalConnection, req terminalRequest, preCode string) {
-	if preCode == "" && !old.denied && old.keyID == c.keyID && bytes.Equal(old.key.Bytes(), c.key.Bytes()) {
-		l.sendTerminalReceipt(ctx, old, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
-			Connection: req.Connection, Operation: req.Operation, Status: "ok", Result: l.connectionResult(old)})
-	} else if old.keyID == c.keyID && bytes.Equal(old.key.Bytes(), c.key.Bytes()) {
-		l.sendTerminalReceipt(ctx, old, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
+func (l *Link) answerExistingOpenConnection(ctx context.Context, admit admitConnectionResult, req terminalRequest) {
+	if admit.existingOK {
+		l.sendTerminalReceipt(ctx, admit.existing, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
+			Connection: req.Connection, Operation: req.Operation, Status: "ok", Result: l.connectionResult(admit.existing)})
+	} else if admit.existingKeyMatch {
+		l.sendTerminalReceipt(ctx, admit.existing, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: req.RequestID,
 			Connection: req.Connection, Operation: req.Operation, Status: "refused", Error: string(terminal.CodeInvalid)})
 	}
 }
@@ -753,7 +744,7 @@ func (l *Link) terminalRekeySource(viewer string, req terminalRequest) (*termina
 		return nil, string(terminal.CodeInvalid)
 	}
 	old := l.getTerminalConnection(viewer, body.OldConnection)
-	if old == nil || !l.terminals.rekeySourceValid(old, l.opts.Now()) {
+	if old == nil || !l.terminals.rekeySourceValid(old, l.opts.Now) {
 		return nil, string(terminal.CodeInvalid)
 	}
 	return old, ""
@@ -775,7 +766,7 @@ func (l *Link) connectionResult(c *terminalConnection) any {
 }
 
 func (l *Link) getTerminalConnection(viewer, connection string) *terminalConnection {
-	live, expired := l.terminals.get(viewer, connection, l.opts.Now())
+	live, expired := l.terminals.get(viewer, connection, l.opts.Now)
 	if expired != nil {
 		l.retireTerminalConnection(expired)
 	}

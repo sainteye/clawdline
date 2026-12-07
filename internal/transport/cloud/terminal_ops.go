@@ -497,7 +497,8 @@ func (l *Link) sendTerminalFrame(ctx context.Context, svc *terminals.Service, p 
 func (l *Link) publishTerminalFrame(ctx context.Context, c *terminalConnection, id terminal.ID,
 	seq uint64, channel string, payload []byte, frame terminal.Frame) error {
 	l.terminals.mu.Lock()
-	if l.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.denied {
+	if l.terminals.connections[terminalConnectionID(c.viewer, c.id)] != c || c.terminalID != id ||
+		!c.expires.After(l.opts.Now()) || c.denied {
 		l.terminals.mu.Unlock()
 		return context.Canceled
 	}

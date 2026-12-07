@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"fmt"
@@ -42,6 +43,13 @@ type receiptSettlementOutcome struct {
 	resend       *terminalConnection
 	again        receiptRetry
 	stage        string
+}
+
+func sampleNow(now func() time.Time) time.Time {
+	if now != nil {
+		return now()
+	}
+	return time.Now()
 }
 
 func (m *terminalManager) afterFunc(d time.Duration, f func()) {
@@ -107,7 +115,10 @@ func (m *terminalManager) authenticatedKey(viewer string) ed25519.PublicKey {
 
 // recordAuthenticated retains the verified key proof for viewer and prunes stale
 // proofs for viewers with no active terminal connection or direct peer.
-// Lock order: terminals.mu -> direct.mu.
+// Keep proofs for terminal connections, direct peers (including offers still
+// being answered), and the envelope being admitted. Both connection tables are
+// bounded. Hold terminals.mu before direct.mu so a peer cannot be installed
+// between checking its lifetime and pruning its proof.
 func (m *terminalManager) recordAuthenticated(viewer string, key ed25519.PublicKey, direct *directCarrier) {
 	if len(key) != ed25519.PublicKeySize {
 		return
@@ -131,23 +142,24 @@ func (m *terminalManager) recordAuthenticated(viewer string, key ed25519.PublicK
 	m.authenticated[viewer] = append(ed25519.PublicKey(nil), key...)
 }
 
-func (m *terminalManager) watchesTerminal(id string, now time.Time) bool {
+func (m *terminalManager) watchesTerminal(id string, now func() time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	t := sampleNow(now)
 	for _, watch := range m.connections {
-		if string(watch.terminalID) == id && !watch.denied && watch.expires.After(now) {
+		if string(watch.terminalID) == id && !watch.denied && watch.expires.After(t) {
 			return true
 		}
 	}
 	return false
 }
 
-func (m *terminalManager) get(viewer, connection string, now time.Time) (live, expired *terminalConnection) {
+func (m *terminalManager) get(viewer, connection string, now func() time.Time) (live, expired *terminalConnection) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	id := terminalConnectionID(viewer, connection)
 	c := m.connections[id]
-	if c != nil && !c.expires.After(now) {
+	if c != nil && !c.expires.After(sampleNow(now)) {
 		if c.watchCancel != nil {
 			c.watchCancel()
 		}
@@ -163,10 +175,10 @@ func (m *terminalManager) lookup(viewer, connection string) *terminalConnection 
 	return m.connections[terminalConnectionID(viewer, connection)]
 }
 
-func (m *terminalManager) isLive(c *terminalConnection, now time.Time) bool {
+func (m *terminalManager) isLive(c *terminalConnection, now func() time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.connections[terminalConnectionID(c.viewer, c.id)] == c && !c.denied && c.expires.After(now)
+	return m.connections[terminalConnectionID(c.viewer, c.id)] == c && !c.denied && c.expires.After(sampleNow(now))
 }
 
 func (m *terminalManager) isDenied(c *terminalConnection) bool {
@@ -181,10 +193,10 @@ func (m *terminalManager) clearUnconfirmedDeadline(c *terminalConnection) {
 	m.mu.Unlock()
 }
 
-func (m *terminalManager) markReleased(c *terminalConnection, now time.Time) {
+func (m *terminalManager) markReleased(c *terminalConnection, now func() time.Time) {
 	m.mu.Lock()
 	c.denied = true
-	c.deniedAt = now
+	c.deniedAt = sampleNow(now)
 	m.mu.Unlock()
 }
 
@@ -212,20 +224,29 @@ func (m *terminalManager) copyRekeyTarget(old, dst *terminalConnection) {
 	m.mu.Unlock()
 }
 
-func (m *terminalManager) rekeySourceValid(old *terminalConnection, now time.Time) bool {
+func (m *terminalManager) rekeySourceValid(old *terminalConnection, now func() time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return !old.denied && old.terminalID.Valid() && old.expires.After(now)
+	return !old.denied && old.terminalID.Valid() && old.expires.After(sampleNow(now))
 }
 
-func (m *terminalManager) rekeyWatchState(c *terminalConnection, now time.Time) (terminal.ID, string, bool) {
+func (m *terminalManager) rekeyWatchState(c *terminalConnection, now func() time.Time) (terminal.ID, string, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	valid := m.connections[terminalConnectionID(c.viewer, c.id)] == c && !c.denied && c.expires.After(now)
+	valid := m.connections[terminalConnectionID(c.viewer, c.id)] == c && !c.denied && c.expires.After(sampleNow(now))
 	return c.terminalID, c.client, valid
 }
 
-func (m *terminalManager) admitOrExisting(c *terminalConnection) (existing *terminalConnection, admitted bool, viewerCount, totalCount int) {
+type admitConnectionResult struct {
+	existing         *terminalConnection
+	existingOK       bool
+	existingKeyMatch bool
+	admitted         bool
+	viewerCount      int
+	totalCount       int
+}
+
+func (m *terminalManager) admitOrExisting(c *terminalConnection, preCode string) admitConnectionResult {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.connections == nil {
@@ -233,19 +254,26 @@ func (m *terminalManager) admitOrExisting(c *terminalConnection) (existing *term
 	}
 	id := terminalConnectionID(c.viewer, c.id)
 	if old := m.connections[id]; old != nil {
-		return old, false, 0, len(m.connections)
+		keyMatch := old.keyID == c.keyID && bytes.Equal(old.key.Bytes(), c.key.Bytes())
+		return admitConnectionResult{
+			existing:         old,
+			existingOK:       preCode == "" && !old.denied && keyMatch,
+			existingKeyMatch: keyMatch,
+			totalCount:       len(m.connections),
+		}
 	}
+	viewerCount := 0
 	for _, row := range m.connections {
 		if row.viewer == c.viewer {
 			viewerCount++
 		}
 	}
-	totalCount = len(m.connections)
+	totalCount := len(m.connections)
 	if totalCount >= CloudTerminalConnectionsLimit || viewerCount >= CloudTerminalViewerConnectionsLimit {
-		return nil, false, viewerCount, totalCount
+		return admitConnectionResult{viewerCount: viewerCount, totalCount: totalCount}
 	}
 	m.connections[id] = c
-	return nil, true, viewerCount, totalCount + 1
+	return admitConnectionResult{admitted: true, viewerCount: viewerCount, totalCount: totalCount + 1}
 }
 
 func (m *terminalManager) listSnapshot() []*terminalConnection {
@@ -288,9 +316,7 @@ func (m *terminalManager) closeAll() []*terminalConnection {
 	return retired
 }
 
-func (m *terminalManager) drop(c *terminalConnection) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *terminalManager) dropLocked(c *terminalConnection) bool {
 	id := terminalConnectionID(c.viewer, c.id)
 	if m.connections[id] != c {
 		return false
@@ -309,7 +335,33 @@ func (m *terminalManager) drop(c *terminalConnection) bool {
 	return true
 }
 
-func (m *terminalManager) markDeniedForRefusal(c *terminalConnection, now time.Time) bool {
+func (m *terminalManager) drop(c *terminalConnection) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.dropLocked(c)
+}
+
+// dropIfExpired atomically checks key, unconfirmed, watch-receipt, and
+// revocation-tombstone deadlines under one lock acquisition and removes c if
+// any has elapsed, preventing a race where a receipt settles between checking
+// the deadline and removing the connection.
+func (m *terminalManager) dropIfExpired(c *terminalConnection, now func() time.Time) (dropped, denied bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.connections[terminalConnectionID(c.viewer, c.id)] != c {
+		return false, false
+	}
+	t := sampleNow(now)
+	if !c.expires.After(t) ||
+		(!c.unconfirmedDeadline.IsZero() && !c.unconfirmedDeadline.After(t)) ||
+		(!c.watchReceiptDeadline.IsZero() && !c.watchReceiptDeadline.After(t)) ||
+		(c.denied && !c.deniedAt.Add(CloudTerminalRevocationRetireSecondsLimit*time.Second).After(t)) {
+		return m.dropLocked(c), false
+	}
+	return false, c.denied
+}
+
+func (m *terminalManager) markDeniedForRefusal(c *terminalConnection, now func() time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.connections[terminalConnectionID(c.viewer, c.id)] != c {
@@ -319,7 +371,7 @@ func (m *terminalManager) markDeniedForRefusal(c *terminalConnection, now time.T
 	c.frameBase = nil
 	c.frameCandidate = nil
 	if c.deniedAt.IsZero() {
-		c.deniedAt = now
+		c.deniedAt = sampleNow(now)
 	}
 	for id, pending := range m.retireAfterReceipt {
 		if pending == c {
@@ -332,7 +384,7 @@ func (m *terminalManager) markDeniedForRefusal(c *terminalConnection, now time.T
 	return true
 }
 
-func (m *terminalManager) markDeniedForRevocation(c *terminalConnection, now time.Time) bool {
+func (m *terminalManager) markDeniedForRevocation(c *terminalConnection, now func() time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if c.denied || m.connections[terminalConnectionID(c.viewer, c.id)] != c {
@@ -341,7 +393,7 @@ func (m *terminalManager) markDeniedForRevocation(c *terminalConnection, now tim
 	c.denied = true
 	c.frameBase = nil
 	c.frameCandidate = nil
-	c.deniedAt = now
+	c.deniedAt = sampleNow(now)
 	if c.watchCancel != nil {
 		c.watchCancel()
 	}
@@ -353,6 +405,19 @@ func (m *terminalManager) recordRetireAfterReceiptLocked(settleID string, c *ter
 		m.retireAfterReceipt = map[string]*terminalConnection{}
 	}
 	m.retireAfterReceipt[settleID] = c
+}
+
+// publishTrackedRetire publishes a final refusal or revocation notice under
+// terminals.mu and registers c for retirement upon settlement so a fast settle
+// cannot arrive before retireAfterReceipt records the sequence.
+func (m *terminalManager) publishTrackedRetire(channel string, c *terminalConnection, publish func() (uint64, error)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seq, err := publish()
+	if err == nil {
+		m.recordRetireAfterReceiptLocked(terminalReceiptSettleID(channel, seq), c)
+	}
+	return err
 }
 
 func (m *terminalManager) receipt(c *terminalConnection, requestID string) []byte {
@@ -479,6 +544,9 @@ func settleFrameLocked(c *terminalConnection, channel string, seq uint64, kind a
 		return false
 	}
 	c.framePending = false
+	// A burned frame got no answer (the relay went quiet past the spool's
+	// attempt window): like a rate-limited one it does not become the delta
+	// base, and the next screen goes out.
 	if kind == adaptercloud.SettleDelivered {
 		c.frameBase = c.frameCandidate
 		c.frameBaseSeq = c.frameCandidateSeq
@@ -495,6 +563,9 @@ func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq 
 		if kind == adaptercloud.SettleDelivered {
 			c.probeSince = time.Time{}
 		}
+		// The relay refused it for its own load, or never answered it, which
+		// says nothing about this viewer: the next probe asks again, and
+		// probeSince bounds it.
 		if kind == adaptercloud.SettleRateLimited || kind == adaptercloud.SettleBurned {
 			return
 		}
@@ -510,6 +581,11 @@ func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq 
 		out.again = receiptRetry{receipt: retry.receipt, attempt: retry.attempt + 1}
 		return
 	}
+	// A burned receipt got no answer. An everyday one is let go: the viewer
+	// stops waiting after ten seconds and reconciles a lost receipt with its
+	// next control query. One a handshake waits on (rekey, activate, watch)
+	// fails the connection, as an undelivered one does, because nothing else
+	// would end that wait.
 	if kind == adaptercloud.SettleBurned &&
 		!(c.rekeyReceiptPending && c.rekeyReceiptSeq == seq) &&
 		!(c.activateReceiptPending && c.activateReceiptSeq == seq) &&
@@ -584,25 +660,41 @@ func (m *terminalManager) ackDirectFrame(viewer, connection string, frameSeq uin
 	c.framePendingAt = time.Time{}
 }
 
-func (m *terminalManager) directSweepCheck(c *terminalConnection, now time.Time) (ackLate, probeLate, probeDue bool) {
+func (m *terminalManager) directSweepCheck(c *terminalConnection, now func() time.Time) (ackLate, probeLate, probeDue bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if c.carrier != carrierDirect || c.denied || m.connections[terminalConnectionID(c.viewer, c.id)] != c {
 		return false, false, false
 	}
+	t := sampleNow(now)
 	ackLate = c.framePending && !c.framePendingAt.IsZero() &&
-		now.Sub(c.framePendingAt) >= CloudTerminalDirectAckSecondsLimit*time.Second
-	probeLate = (c.probePending && now.Sub(c.probeAt) >= CloudTerminalDirectProbeUnsettledSecondsLimit*time.Second) ||
-		(!c.probeSince.IsZero() && now.Sub(c.probeSince) >=
+		t.Sub(c.framePendingAt) >= CloudTerminalDirectAckSecondsLimit*time.Second
+	// A probe the relay refused for its own load is asked again; the relay has
+	// still to deliver one within a probe interval more than the unsettled bound.
+	probeLate = (c.probePending && t.Sub(c.probeAt) >= CloudTerminalDirectProbeUnsettledSecondsLimit*time.Second) ||
+		(!c.probeSince.IsZero() && t.Sub(c.probeSince) >=
 			(CloudTerminalDirectProbeUnsettledSecondsLimit+CloudTerminalDirectProbeSecondsLimit)*time.Second)
-	probeDue = !c.probePending && now.Sub(c.probeAt) >= CloudTerminalDirectProbeSecondsLimit*time.Second
+	probeDue = !c.probePending && t.Sub(c.probeAt) >= CloudTerminalDirectProbeSecondsLimit*time.Second
 	return ackLate, probeLate, probeDue
 }
 
-func (m *terminalManager) sweepDeadlines(c *terminalConnection) (denied bool, deniedAt, unconfirmed, watchReceipt time.Time) {
+func (m *terminalManager) sendDirectProbeLocked(c *terminalConnection, now func() time.Time, publish func(n uint64) (uint64, error)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return c.denied, c.deniedAt, c.unconfirmedDeadline, c.watchReceiptDeadline
+	c.probeN++
+	seq, err := publish(c.probeN)
+	c.probeAt = sampleNow(now)
+	if c.probeSince.IsZero() {
+		c.probeSince = c.probeAt
+	}
+	if err != nil {
+		// Unsent is unsettled: the deadline above retires the connection.
+		c.probePending = true
+		c.probeSeq = 0
+		return
+	}
+	c.probePending = true
+	c.probeSeq = seq
 }
 
 func (m *terminalManager) clearUnverified(c *terminalConnection) {
@@ -611,11 +703,16 @@ func (m *terminalManager) clearUnverified(c *terminalConnection) {
 	m.mu.Unlock()
 }
 
-func (m *terminalManager) markUnverifiedExpired(c *terminalConnection, now time.Time) bool {
+// markUnverifiedExpired tracks a continuous streak of unverifiable authority.
+// The connection is paused, not revoked: frames and requests are refused as
+// they come while the roster cannot be read. A streak that outlasts the bound
+// retires the registration without terminal_access_revoked; the viewer reconnects.
+func (m *terminalManager) markUnverifiedExpired(c *terminalConnection, now func() time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	t := sampleNow(now)
 	if c.unverifiedSince.IsZero() {
-		c.unverifiedSince = now
+		c.unverifiedSince = t
 	}
-	return !c.unverifiedSince.Add(CloudTerminalUnverifiedRetireSecondsLimit * time.Second).After(now)
+	return !c.unverifiedSince.Add(CloudTerminalUnverifiedRetireSecondsLimit * time.Second).After(t)
 }

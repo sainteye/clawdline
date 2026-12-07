@@ -1,8 +1,12 @@
 package cloud
 
 import (
+	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,30 +18,177 @@ import (
 func TestTerminalManagerAdmissionLimitsAndExistingLookup(t *testing.T) {
 	var m terminalManager
 	now := time.Unix(1_700_000_000, 0)
-	first := &terminalConnection{viewer: "v1", id: "c0", expires: now.Add(time.Minute)}
-	existing, admitted, _, _ := m.admitOrExisting(first)
-	if !admitted || existing != nil {
-		t.Fatalf("first connection not admitted: existing=%v admitted=%v", existing, admitted)
+	first := &terminalConnection{viewer: "v0", id: "c0", keyID: "k0", expires: now.Add(time.Minute)}
+	res := m.admitOrExisting(first, "")
+	if !res.admitted || res.existing != nil {
+		t.Fatalf("first connection not admitted: %+v", res)
 	}
-	dup := &terminalConnection{viewer: "v1", id: "c0", expires: now.Add(time.Minute)}
-	existing, admitted, _, _ = m.admitOrExisting(dup)
-	if admitted || existing != first {
-		t.Fatalf("duplicate connection should return existing: existing=%v admitted=%v", existing, admitted)
+	dup := &terminalConnection{viewer: "v0", id: "c0", keyID: "k0", expires: now.Add(time.Minute)}
+	res = m.admitOrExisting(dup, "")
+	if res.admitted || res.existing != first || !res.existingOK || !res.existingKeyMatch {
+		t.Fatalf("duplicate connection should return matching existing: %+v", res)
 	}
 	for i := 1; i < CloudTerminalViewerConnectionsLimit; i++ {
-		c := &terminalConnection{viewer: "v1", id: fmt.Sprintf("c%d", i), expires: now.Add(time.Minute)}
-		if _, ok, _, _ := m.admitOrExisting(c); !ok {
-			t.Fatalf("connection %d unexpectedly refused", i)
+		c := &terminalConnection{viewer: "v0", id: fmt.Sprintf("c%d", i), expires: now.Add(time.Minute)}
+		if out := m.admitOrExisting(c, ""); !out.admitted {
+			t.Fatalf("connection %d unexpectedly refused: %+v", i, out)
 		}
 	}
-	overflow := &terminalConnection{viewer: "v1", id: "c-over", expires: now.Add(time.Minute)}
-	existing, admitted, viewerCount, _ := m.admitOrExisting(overflow)
-	if admitted || existing != nil || viewerCount != CloudTerminalViewerConnectionsLimit {
-		t.Fatalf("viewer overflow should refuse: existing=%v admitted=%v viewerCount=%d", existing, admitted, viewerCount)
+	overflow := &terminalConnection{viewer: "v0", id: "c-over", expires: now.Add(time.Minute)}
+	res = m.admitOrExisting(overflow, "")
+	if res.admitted || res.existing != nil || res.viewerCount != CloudTerminalViewerConnectionsLimit {
+		t.Fatalf("viewer overflow should refuse: %+v", res)
 	}
 	reading := m.capacity(capacity.CloudTerminalViewerConnections, 0, 0, 0)
 	if !reading.Known || reading.Used != CloudTerminalViewerConnectionsLimit {
 		t.Fatalf("unexpected viewer capacity reading: %+v", reading)
+	}
+
+	// Fill up to the global 64-connection ceiling across additional viewers.
+	viewers := CloudTerminalConnectionsLimit / CloudTerminalViewerConnectionsLimit
+	for v := 1; v < viewers; v++ {
+		viewer := fmt.Sprintf("v%d", v)
+		for i := 0; i < CloudTerminalViewerConnectionsLimit; i++ {
+			c := &terminalConnection{viewer: viewer, id: fmt.Sprintf("c%d", i), expires: now.Add(time.Minute)}
+			if out := m.admitOrExisting(c, ""); !out.admitted {
+				t.Fatalf("global fill viewer=%s i=%d unexpectedly refused: %+v", viewer, i, out)
+			}
+		}
+	}
+	globalOverflow := &terminalConnection{viewer: "v-extra", id: "c0", expires: now.Add(time.Minute)}
+	res = m.admitOrExisting(globalOverflow, "")
+	if res.admitted || res.existing != nil || res.totalCount != CloudTerminalConnectionsLimit || res.viewerCount != 0 {
+		t.Fatalf("global overflow should refuse at total ceiling: %+v", res)
+	}
+	// Existing lookup must still succeed when the global table is full.
+	res = m.admitOrExisting(dup, "")
+	if res.admitted || res.existing != first || !res.existingOK {
+		t.Fatalf("existing lookup should still succeed at global ceiling: %+v", res)
+	}
+	totalReading := m.capacity(capacity.CloudTerminalConnections, 0, 0, 0)
+	if !totalReading.Known || totalReading.Used != CloudTerminalConnectionsLimit {
+		t.Fatalf("unexpected global capacity reading: %+v", totalReading)
+	}
+}
+
+func TestTerminalManagerGetSamplesClockAfterLock(t *testing.T) {
+	var m terminalManager
+	base := time.Unix(1_700_000_000, 0)
+	var currentUnix atomic.Int64
+	currentUnix.Store(base.Unix())
+	clock := func() time.Time { return time.Unix(currentUnix.Load(), 0) }
+
+	c := &terminalConnection{viewer: "v1", id: "c1", expires: base.Add(10 * time.Second)}
+	if res := m.admitOrExisting(c, ""); !res.admitted {
+		t.Fatalf("failed to admit connection: %+v", res)
+	}
+
+	// Hold m.mu while another goroutine attempts get(), then advance clock past expiry before unlocking.
+	m.mu.Lock()
+	entered := make(chan struct{})
+	done := make(chan struct{})
+	var live, expired *terminalConnection
+	go func() {
+		close(entered)
+		live, expired = m.get("v1", "c1", clock)
+		close(done)
+	}()
+	<-entered
+	time.Sleep(15 * time.Millisecond)
+	currentUnix.Store(base.Add(20 * time.Second).Unix())
+	m.mu.Unlock()
+	<-done
+
+	if live != nil || expired != c {
+		t.Fatalf("expected post-lock clock expiry: live=%v expired=%v", live, expired)
+	}
+	if m.lookup("v1", "c1") != nil {
+		t.Fatal("expired connection should have been removed from table")
+	}
+}
+
+func TestTerminalManagerConcurrentDuplicateAdmitAndRevocation(t *testing.T) {
+	var m terminalManager
+	now := time.Unix(1_700_000_000, 0)
+	clock := func() time.Time { return now }
+
+	const iterations = 64
+	for i := 0; i < iterations; i++ {
+		id := fmt.Sprintf("c-%d", i)
+		orig := &terminalConnection{viewer: "v1", id: id, keyID: "k1", expires: now.Add(time.Minute)}
+		if res := m.admitOrExisting(orig, ""); !res.admitted {
+			t.Fatalf("admit %s failed: %+v", id, res)
+		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			m.markDeniedForRevocation(orig, clock)
+		}()
+		go func() {
+			defer wg.Done()
+			dup := &terminalConnection{viewer: "v1", id: id, keyID: "k1", expires: now.Add(time.Minute)}
+			res := m.admitOrExisting(dup, "")
+			if res.existing != orig {
+				t.Errorf("expected existing=%v, got %v", orig, res.existing)
+			}
+		}()
+		wg.Wait()
+		m.drop(orig)
+	}
+}
+
+func TestTerminalManagerDropIfExpiredAtomic(t *testing.T) {
+	var m terminalManager
+	base := time.Unix(1_700_000_000, 0)
+	ready := make(chan struct{})
+	c := &terminalConnection{
+		viewer:               "v1",
+		id:                   "c1",
+		expires:              base.Add(time.Minute),
+		watchReceiptPending:  true,
+		watchReceiptSeq:      5,
+		watchReceiptDeadline: base.Add(5 * time.Second),
+		watchReady:           ready,
+	}
+	m.admitOrExisting(c, "")
+
+	// Settling the watch receipt clears watchReceiptDeadline so sweeping after 10s must not drop it.
+	ch := terminalReceiptChannel("mac", c)
+	m.settleReceipt("mac", ch, 5, adaptercloud.SettleDelivered)
+	if dropped, _ := m.dropIfExpired(c, func() time.Time { return base.Add(10 * time.Second) }); dropped {
+		t.Fatal("settled watch connection should not be dropped before key expiry")
+	}
+	if dropped, _ := m.dropIfExpired(c, func() time.Time { return base.Add(2 * time.Minute) }); !dropped {
+		t.Fatal("connection past key expiry should be dropped atomically")
+	}
+}
+
+func TestPublishTerminalFrameRejectsStaleTerminalID(t *testing.T) {
+	base := time.Unix(1_700_000_000, 0)
+	link := &Link{}
+	link.opts.Now = func() time.Time { return base }
+	c := &terminalConnection{
+		viewer:     "v1",
+		id:         "c1",
+		expires:    base.Add(time.Minute),
+		terminalID: terminal.ID("term-2"),
+	}
+	link.terminals.admitOrExisting(c, "")
+
+	err := link.publishTerminalFrame(context.Background(), c, terminal.ID("term-1"), 1, "term/m/v1/c1", []byte("{}"), terminal.Frame{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled for stale terminalID, got %v", err)
+	}
+	if c.framePending || c.publishedFrameSeq != 0 {
+		t.Fatalf("stale frame must not mutate framePending or publishedFrameSeq: pending=%v seq=%d", c.framePending, c.publishedFrameSeq)
+	}
+
+	// Also reject an expired connection even when terminalID matches.
+	link.opts.Now = func() time.Time { return base.Add(2 * time.Minute) }
+	err = link.publishTerminalFrame(context.Background(), c, terminal.ID("term-2"), 2, "term/m/v1/c1", []byte("{}"), terminal.Frame{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled for expired connection, got %v", err)
 	}
 }
 
@@ -45,7 +196,7 @@ func TestTerminalManagerReceiptEvictionAndExpiry(t *testing.T) {
 	var m terminalManager
 	now := time.Unix(1_700_000_000, 0)
 	c := &terminalConnection{viewer: "v1", id: "c1", expires: now.Add(time.Minute)}
-	m.admitOrExisting(c)
+	m.admitOrExisting(c, "")
 
 	m.mu.Lock()
 	for i := 0; i < CloudTerminalReceiptsLimit; i++ {
@@ -91,8 +242,8 @@ func TestTerminalManagerSettleTransitionsAndRetireTarget(t *testing.T) {
 			9: {receipt: terminalReceipt{RequestID: "req-9", Operation: "input"}, attempt: 1},
 		},
 	}
-	m.admitOrExisting(oldConn)
-	m.admitOrExisting(c)
+	m.admitOrExisting(oldConn, "")
+	m.admitOrExisting(c, "")
 
 	ch := terminalReceiptChannel("mac", c)
 	out := m.settleReceipt("mac", ch, 9, adaptercloud.SettleRateLimited)
@@ -119,7 +270,7 @@ func TestTerminalManagerAuthenticatedKeyPruning(t *testing.T) {
 	var d directCarrier
 	now := time.Unix(1_700_000_000, 0)
 	c := &terminalConnection{viewer: "active", id: "c1", expires: now.Add(time.Minute), terminalID: terminal.ID("term-1")}
-	m.admitOrExisting(c)
+	m.admitOrExisting(c, "")
 
 	kActive := make(ed25519.PublicKey, ed25519.PublicKeySize)
 	kActive[0] = 1

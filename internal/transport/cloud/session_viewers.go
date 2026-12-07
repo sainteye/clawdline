@@ -56,7 +56,7 @@ func (l *Link) viewerPresenceState() (enabled, connected bool, pub *Publisher) {
 }
 
 func (l *Link) watchesTerminal(id string) bool {
-	return l.terminals.watchesTerminal(id, l.opts.Now())
+	return l.terminals.watchesTerminal(id, l.opts.Now)
 }
 
 func (p *Publisher) mayHaveSessionViewer(id string, maxAge time.Duration) bool {
