@@ -118,7 +118,7 @@ func TestASecondHandleThatMeetsAHeldWriteIsToldBusy(t *testing.T) {
 		t.Fatalf("the second handle answered %v, want ErrBusy", err)
 	}
 	if waited < 900*time.Millisecond {
-		t.Errorf("gave up after %v; busy_timeout is %dms", waited, busyTimeoutMS)
+		t.Errorf("gave up after %v; busy_timeout is 1000ms", waited)
 	}
 	if two.Stats().Busy != 1 {
 		t.Errorf("busy count is %d, want 1", two.Stats().Busy)
@@ -220,7 +220,7 @@ func TestOpeningAnOldStoreMovesItsProseOut(t *testing.T) {
 	long := "do the whole thing " + time.Now().Format(time.RFC3339Nano)
 	old := `{"task_id":"a4","title":"t","instructions":"` + long + `","result":{"status":"success","summary":"` + long + `"}}`
 	for id, record := range map[string]string{"a4": old, "a5": `{"task_id": "a5", "instr`} {
-		if _, err := s.db.Exec(`INSERT INTO broker_tasks (id, project, assistant, state, created_at, updated_at, secret_hash, record)
+		if _, err := s.base.Writer().Exec(`INSERT INTO broker_tasks (id, project, assistant, state, created_at, updated_at, secret_hash, record)
 		   VALUES (?, '/p', 'claude', 'success', 1, 1, 'h', ?)`, id, record); err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +249,7 @@ func TestOpeningAnOldStoreMovesItsProseOut(t *testing.T) {
 		t.Fatalf("the record after the move: %s", row.Record)
 	}
 	var broken string
-	if err := s.db.QueryRow(`SELECT record FROM broker_tasks WHERE id = 'a5'`).Scan(&broken); err != nil || broken != `{"task_id": "a5", "instr` {
+	if err := s.base.Writer().QueryRow(`SELECT record FROM broker_tasks WHERE id = 'a5'`).Scan(&broken); err != nil || broken != `{"task_id": "a5", "instr` {
 		t.Fatalf("an unreadable record was rewritten: %q %v", broken, err)
 	}
 }

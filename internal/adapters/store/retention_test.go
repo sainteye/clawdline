@@ -9,7 +9,7 @@ import (
 
 func seedEffect(t *testing.T, s *Store, kind, subject, state string, finished time.Time) int64 {
 	t.Helper()
-	res, err := s.db.Exec(`INSERT INTO outbox (kind, subject, state, owner, created_at, finished_at)
+	res, err := s.base.Writer().Exec(`INSERT INTO outbox (kind, subject, state, owner, created_at, finished_at)
 	  VALUES (?, ?, ?, 'gone', ?, ?)`, kind, subject, state, finished.Add(-time.Second).Unix(), finished.Unix())
 	if err != nil {
 		t.Fatal(err)
@@ -20,7 +20,7 @@ func seedEffect(t *testing.T, s *Store, kind, subject, state string, finished ti
 
 func outboxIDs(t *testing.T, s *Store) map[int64]bool {
 	t.Helper()
-	rows, err := s.db.Query(`SELECT id FROM outbox`)
+	rows, err := s.base.Writer().Query(`SELECT id FROM outbox`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestPruneReceiptTombstonesNeverTouchesContentDerivedKeys(t *testing.T) {
 	now := time.Now()
 	seed := func(key, state string, created time.Time) {
 		t.Helper()
-		if _, err := s.db.Exec(`INSERT INTO request_receipts (scope, actor, key, digest, state, created_at)
+		if _, err := s.base.Writer().Exec(`INSERT INTO request_receipts (scope, actor, key, digest, state, created_at)
 		  VALUES ('t', 'a', ?, 'd', ?, ?)`, key, state, created.Unix()); err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestPruneReceiptTombstonesNeverTouchesContentDerivedKeys(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("pruned %d tombstones (%v), want 1", n, err)
 	}
-	rows, err := s.db.Query(`SELECT key FROM request_receipts ORDER BY key`)
+	rows, err := s.base.Writer().Query(`SELECT key FROM request_receipts ORDER BY key`)
 	if err != nil {
 		t.Fatal(err)
 	}

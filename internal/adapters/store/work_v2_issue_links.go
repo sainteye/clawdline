@@ -131,7 +131,7 @@ func (s *Store) IssueLinks(ctx context.Context, ids []string) (map[string]IssueL
 		for i, id := range chunk {
 			args[i] = id
 		}
-		rows, err := s.rd.QueryContext(ctx, `SELECT `+issueLinkColumns+` FROM work_v2_issue_links l
+		rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+issueLinkColumns+` FROM work_v2_issue_links l
 		  WHERE l.work_id IN (?`+strings.Repeat(",?", len(chunk)-1)+`)`, args...)
 		if err != nil {
 			return nil, err
@@ -158,7 +158,7 @@ func (s *Store) PendingIssueLinks(ctx context.Context, now time.Time, limit int)
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+issueLinkColumns+`, i.title, i.description, i.phase
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+issueLinkColumns+`, i.title, i.description, i.phase
 	  FROM work_v2_issue_links l JOIN work_v2_items i ON i.id = l.work_id
 	  WHERE l.next_attempt_at <= ? AND (
 	    (l.observed = '' AND i.phase IN ('implementing', 'verifying', 'merging', 'deploying')) OR

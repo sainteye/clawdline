@@ -28,7 +28,7 @@ func voiceWorkState(raw []byte) (voicework.State, error) {
 
 func (s *Store) VoiceWork(ctx context.Context) (voicework.State, error) {
 	var raw []byte
-	err := s.rd.QueryRowContext(ctx, `SELECT body FROM voice_assistant_workspace WHERE id=1`).Scan(&raw)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT body FROM voice_assistant_workspace WHERE id=1`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return voicework.New(""), nil
 	}

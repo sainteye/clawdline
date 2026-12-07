@@ -110,7 +110,7 @@ func TestLegacyLandingCopiesBecomeRootLandingsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, e := range events {
-		if _, err := s.db.Exec(`INSERT INTO work_v2_events (work_id, kind, actor, previous_version, next_version, payload, at)
+		if _, err := s.base.Writer().Exec(`INSERT INTO work_v2_events (work_id, kind, actor, previous_version, next_version, payload, at)
 		  VALUES (?, 'item.phase_changed', 'session-old', 1, 1, ?, ?)`, e.work, e.payload, at.Unix()+int64(i)); err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +179,7 @@ func TestALegacyLandingCopyDoesNotOverfillAnItem(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO work_v2_events (work_id, kind, actor, previous_version, next_version, payload, at)
+	if _, err := s.base.Writer().Exec(`INSERT INTO work_v2_events (work_id, kind, actor, previous_version, next_version, payload, at)
 	  VALUES ('w-full', 'item.phase_changed', 'session-old', 1, 1, ?, ?)`,
 		`{"landing":{"commit":"late","target":"main","target_commit":"t","remote":"origin","remote_commit":"t"}}`, at.Unix()); err != nil {
 		t.Fatal(err)

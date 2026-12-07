@@ -1,6 +1,6 @@
 //go:build !unix
 
-package store
+package sqlitedb
 
 // processGone has no answer on this platform yet, and no answer is not
 // "gone": an effect whose owner cannot be proved dead is left for a person

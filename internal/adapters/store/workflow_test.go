@@ -201,7 +201,7 @@ func TestWorkflowHistoryDoesNotRefuseNewStandardLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.db.ExecContext(ctx, `WITH RECURSIVE slots(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM slots WHERE n<5000)
+	_, err = s.base.Writer().ExecContext(ctx, `WITH RECURSIVE slots(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM slots WHERE n<5000)
  INSERT INTO workflow_launches(id,snapshot_id,state,created_at) SELECT 'history-'||n,?,'failed',1 FROM slots`, first.SnapshotID)
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestWorkflowCorruptSnapshotFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, document := range []string{`{"schema":1}`, strings.Repeat("x", MaxWorkflowSnapshotBytes+1)} {
-		if _, err := s.db.ExecContext(ctx, `UPDATE workflow_snapshots SET document=? WHERE id=?`, document, first.SnapshotID); err != nil {
+		if _, err := s.base.Writer().ExecContext(ctx, `UPDATE workflow_snapshots SET document=? WHERE id=?`, document, first.SnapshotID); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok, err := s.WorkflowSnapshotForConversation(ctx, "conversation"); err == nil || ok {

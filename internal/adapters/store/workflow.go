@@ -57,13 +57,13 @@ func (s *Store) ensureWorkflowSchema(ctx context.Context) error {
 	// The last-created table is the completion marker. Normal reads stay on
 	// the read pool instead of queuing schema statements behind all writes.
 	var initialized bool
-	if err := s.rd.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workflow_conversations')`).Scan(&initialized); err != nil {
+	if err := s.base.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workflow_conversations')`).Scan(&initialized); err != nil {
 		return classify(err)
 	}
 	if initialized {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, workflowSchema)
+	_, err := s.base.Writer().ExecContext(ctx, workflowSchema)
 	return classify(err)
 }
 
@@ -91,7 +91,7 @@ func (s *Store) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Sna
 	if err != nil {
 		return WorkflowLaunch{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return WorkflowLaunch{}, classify(err)
 	}
@@ -129,7 +129,7 @@ func (s *Store) RecordWorkflowTerminal(ctx context.Context, launchID, terminalID
 	if err := s.ensureWorkflowSchema(ctx); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return classify(err)
 	}
@@ -167,7 +167,7 @@ func (s *Store) BindWorkflowConversation(ctx context.Context, launchID, terminal
 	if err := s.ensureWorkflowSchema(ctx); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return classify(err)
 	}
@@ -214,7 +214,7 @@ func (s *Store) FailWorkflowLaunch(ctx context.Context, launchID string) error {
 	if err := s.ensureWorkflowSchema(ctx); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return classify(err)
 	}
@@ -250,7 +250,7 @@ func (s *Store) WorkflowSnapshotForConversation(ctx context.Context, conversatio
 	}
 	var document []byte
 	var snapshotID string
-	err := s.rd.QueryRowContext(ctx, `SELECT s.id,substr(s.document,1,?) FROM workflow_snapshots s JOIN workflow_conversations c ON s.id=c.snapshot_id WHERE c.conversation_id=?`, MaxWorkflowSnapshotBytes+1, conversationID).Scan(&snapshotID, &document)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT s.id,substr(s.document,1,?) FROM workflow_snapshots s JOIN workflow_conversations c ON s.id=c.snapshot_id WHERE c.conversation_id=?`, MaxWorkflowSnapshotBytes+1, conversationID).Scan(&snapshotID, &document)
 	if errors.Is(err, sql.ErrNoRows) {
 		return workflow.Snapshot{}, false, nil
 	}
@@ -271,7 +271,7 @@ func (s *Store) WorkflowLaunchByID(ctx context.Context, id string) (WorkflowLaun
 	}
 	var l WorkflowLaunch
 	var document []byte
-	err := s.rd.QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,l.state,l.created_at,substr(s.document,1,?) FROM workflow_launches l JOIN workflow_snapshots s ON l.snapshot_id=s.id WHERE l.id=?`, MaxWorkflowSnapshotBytes+1, id).Scan(&l.ID, &l.SnapshotID, &l.TerminalID, &l.ConversationID, &l.State, &l.CreatedAt, &document)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,l.state,l.created_at,substr(s.document,1,?) FROM workflow_launches l JOIN workflow_snapshots s ON l.snapshot_id=s.id WHERE l.id=?`, MaxWorkflowSnapshotBytes+1, id).Scan(&l.ID, &l.SnapshotID, &l.TerminalID, &l.ConversationID, &l.State, &l.CreatedAt, &document)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkflowLaunch{}, false, nil
 	}
@@ -316,6 +316,6 @@ func (s *Store) WorkflowUsage(ctx context.Context) (WorkflowCounts, error) {
 		return WorkflowCounts{}, err
 	}
 	var counts WorkflowCounts
-	err := s.rd.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM workflow_launches), (SELECT coalesce(max(length(CAST(document AS BLOB))),0) FROM workflow_snapshots)`).Scan(&counts.Launches, &counts.LargestSnapshotBytes)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM workflow_launches), (SELECT coalesce(max(length(CAST(document AS BLOB))),0) FROM workflow_snapshots)`).Scan(&counts.Launches, &counts.LargestSnapshotBytes)
 	return counts, classify(err)
 }

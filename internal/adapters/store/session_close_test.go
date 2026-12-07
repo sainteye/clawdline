@@ -24,7 +24,7 @@ func TestCloseResponsibilityReadSeparatesOpenFromCompletedWork(t *testing.T) {
  ('done-dispatch','finished','dispatch','done','landed',1,2)`,
 	}
 	for _, stmt := range statements {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := s.base.Writer().ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,7 +64,7 @@ func TestCloseResponsibilityReadSeparatesUnstartedBoardItems(t *testing.T) {
  VALUES ('a','stepped','one',1,0,'test',1),('b','fresh','two',0,0,'test',1)`,
 	}
 	for _, stmt := range statements {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := s.base.Writer().ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
 	}

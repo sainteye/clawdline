@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS discovery_discarded (
 
 func (s *Store) DiscoveryProfile(ctx context.Context, machine, project string) (*work.DiscoveryProfile, error) {
 	var raw []byte
-	err := s.rd.QueryRowContext(ctx, `SELECT data FROM discovery_profiles WHERE machine=? AND project_id=?`, machine, project).Scan(&raw)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT data FROM discovery_profiles WHERE machine=? AND project_id=?`, machine, project).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -75,7 +75,7 @@ func (t *WorkV2Tx) discoveryWrite(query string, args ...any) error {
 }
 
 func (s *Store) DiscoveryRules(ctx context.Context, machine, project string, offset, limit int) ([]work.DiscoveryRule, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT id,topic,reason FROM discovery_rules WHERE machine=? AND project_id=? ORDER BY topic,id LIMIT ? OFFSET ?`, machine, project, limit, offset)
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,topic,reason FROM discovery_rules WHERE machine=? AND project_id=? ORDER BY topic,id LIMIT ? OFFSET ?`, machine, project, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (s *Store) DiscoveryHandoff(ctx context.Context, h work.DiscoveryHandoff) (
 	var p work.ProposalV2
 	var f work.DiscoveryFinding
 	var data []byte
-	err := s.rd.QueryRowContext(ctx, `SELECT p.id,p.project_id,p.project_path,p.title,p.description,p.suggested_acceptance,f.data
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT p.id,p.project_id,p.project_path,p.title,p.description,p.suggested_acceptance,f.data
 		FROM discovery_findings f JOIN discovery_rounds d ON d.id=f.round_id
 		JOIN work_v2_proposals p ON p.id=f.proposal_id JOIN work_v2_items w ON w.id=p.accepted_work_id
 		WHERE d.machine=? AND d.bot=? AND w.id=? AND w.phase NOT IN ('done','cancelled') AND p.state='accepted'`,
@@ -226,7 +226,7 @@ const discoveryRoundFrom = ` FROM discovery_rounds d JOIN project_assistant_back
  ) AS tally ON tally.round_id=d.id`
 
 func (s *Store) DiscoveryProjects(ctx context.Context, machine, bot string) ([]work.DiscoveryProject, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT d.project_id, max(d.project_name), sum(coalesce(tally.pending,0)), count(*),
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT d.project_id, max(d.project_name), sum(coalesce(tally.pending,0)), count(*),
 		max(b.state IN ('waiting','active')),
 		max(b.state='succeeded' AND d.seen_at IS NULL AND coalesce(tally.pending,0)=0)`+
 		discoveryRoundFrom+` WHERE d.machine=? AND d.bot=? GROUP BY d.project_id ORDER BY 3 DESC, 2, 1`, machine, bot)
@@ -289,7 +289,7 @@ WHERE w.id=p.accepted_work_id
 ORDER BY json_extract(l.data,'$.started_at') DESC,json_extract(l.data,'$.task_id') DESC LIMIT 1)`
 
 func (s *Store) discoveryRounds(ctx context.Context, machine, bot, project, messageIDs string, offset, limit int) ([]work.DiscoveryRound, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT d.id,d.project_id,d.project_name,d.focus,d.title,d.sources,d.card_message_id,
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT d.id,d.project_id,d.project_name,d.focus,d.title,d.sources,d.card_message_id,
 		b.started_at,b.ended_at,d.seen_at,d.time_budget,b.state,d.looking_at,
 		b.state='waiting' AND EXISTS(SELECT 1 FROM project_assistant_bot_facts origin
 			WHERE origin.machine=d.machine AND origin.bot=d.bot AND origin.collection='Turns'
@@ -333,7 +333,7 @@ const discoveryRank = `coalesce(json_extract(CAST(f.data AS TEXT),'$.after.compa
 const discoveryCursorRank = `coalesce(json_extract(CAST(cursor_finding.data AS TEXT),'$.after.comparable'),0)`
 
 func (s *Store) DiscoveryProposals(ctx context.Context, machine, bot, project, kind, group, after string, limit int) ([]work.DiscoveryProposal, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT p.id,p.title,f.data,p.state,f.revisit,f.reason,p.accepted_work_id,
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT p.id,p.title,f.data,p.state,f.revisit,f.reason,p.accepted_work_id,
 		`+discoveryDeployment+`,p.version,`+discoveryWorkData+`
 		FROM discovery_findings f JOIN discovery_rounds d ON d.id=f.round_id
 		JOIN work_v2_proposals p ON p.id=f.proposal_id LEFT JOIN work_v2_items w ON w.id=p.accepted_work_id
@@ -374,7 +374,7 @@ func (s *Store) DiscoveryProposals(ctx context.Context, machine, bot, project, k
 }
 
 func (s *Store) DiscoveryDiscarded(ctx context.Context, machine, bot, round string, offset, limit int) ([]work.DiscoveryCandidate, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT c.id,c.title,c.reason,c.round_id
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT c.id,c.title,c.reason,c.round_id
 		FROM discovery_discarded c JOIN discovery_rounds d ON d.id=c.round_id
 		WHERE d.machine=? AND d.bot=? AND d.id=? ORDER BY c.rowid LIMIT ? OFFSET ?`, machine, bot, round, limit, offset)
 	if err != nil {

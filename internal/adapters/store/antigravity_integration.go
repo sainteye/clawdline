@@ -153,7 +153,7 @@ func (s *Store) AntigravityProjectConsent(ctx context.Context, root string) (Ant
 	if err := reading(); err != nil {
 		return AntigravityProjectConsent{}, AntigravityConsentUnreadable
 	}
-	return scanAntigravityConsent(s.rd.QueryRowContext(ctx, `SELECT `+antigravityConsentColumns+` FROM antigravity_project_consent WHERE project_root = ?`, root))
+	return scanAntigravityConsent(s.base.Reader().QueryRowContext(ctx, `SELECT `+antigravityConsentColumns+` FROM antigravity_project_consent WHERE project_root = ?`, root))
 }
 
 func decideAntigravityConsent(cur AntigravityProjectConsent, cmd AntigravityConsentCommand) (AntigravityProjectConsent, AntigravityConsentError) {
@@ -252,7 +252,7 @@ func (s *Store) ApplyAntigravityProjectConsent(ctx context.Context, cmd Antigrav
 				answer.State, answer.Code = cur, AntigravityConsentCapacity
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO request_receipts (scope, actor, key, digest, state, owner, created_at) VALUES (?, ?, ?, ?, 'pending', ?, ?)`, k.Scope, k.Actor, k.Key, hex.EncodeToString(digest[:]), s.owner.String(), time.Now().Unix()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO request_receipts (scope, actor, key, digest, state, owner, created_at) VALUES (?, ?, ?, ?, 'pending', ?, ?)`, k.Scope, k.Actor, k.Key, hex.EncodeToString(digest[:]), s.Owner(), time.Now().Unix()); err != nil {
 			return 0, err
 		}
 		if answer.Code == "" {

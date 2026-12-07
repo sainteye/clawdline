@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"sync/atomic"
 	"time"
 )
 
@@ -117,7 +116,7 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 		if err != nil {
 			return 0, err
 		}
-		s.reads.records.Add(1)
+		s.base.RecordRead(1, 0)
 		if row.Texts, err = s.readTexts(ctx, sqlTx, id); err != nil {
 			return 0, err
 		}
@@ -188,19 +187,11 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 	return out, ids, nil
 }
 
-// readStats counts what the store handed back to readers, so "the beat no
-// longer reads the whole table" is a number a test can hold (G33).
-type readStats struct {
-	// records is how many task rows were returned with their record.
-	records atomic.Int64
-	// texts is how many long-prose bodies were returned.
-	texts atomic.Int64
-}
-
 // ReadCounts is how many task records and long-prose bodies this handle has
 // returned since it opened.
 func (s *Store) ReadCounts() (records, texts int64) {
-	return s.reads.records.Load(), s.reads.texts.Load()
+	counts := s.base.ReadStats()
+	return counts.Records, counts.Texts
 }
 
 // openW2 creates the tables W2 added — long prose, the outbox and the request

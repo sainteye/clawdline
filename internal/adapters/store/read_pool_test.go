@@ -81,7 +81,7 @@ func TestTheReadPoolRefusesWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.rd.ExecContext(context.Background(),
+	if _, err := s.base.Reader().ExecContext(context.Background(),
 		`INSERT INTO events (at, kind, subject, payload) VALUES (1, 'x', 'y', '')`); err == nil {
 		t.Fatal("the read-only pool accepted a write")
 	}

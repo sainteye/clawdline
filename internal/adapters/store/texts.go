@@ -51,7 +51,7 @@ func (s *Store) readTexts(ctx context.Context, q querier, taskID string) (map[st
 		}
 		out[field] = body
 	}
-	s.reads.texts.Add(int64(len(out)))
+	s.base.RecordRead(0, int64(len(out)))
 	return out, rows.Err()
 }
 

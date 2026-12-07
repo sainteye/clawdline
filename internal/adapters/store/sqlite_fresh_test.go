@@ -15,7 +15,7 @@ func TestAFreshDatabaseIsBackAtFullSyncWhenOpenReturns(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		var level int
-		if err := s.db.QueryRow("PRAGMA synchronous").Scan(&level); err != nil {
+		if err := s.base.Writer().QueryRow("PRAGMA synchronous").Scan(&level); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if level != 2 {

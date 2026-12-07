@@ -92,7 +92,7 @@ func TestAWebhookBindingLeavesWithItsSchedule(t *testing.T) {
 
 	// A binding an older daemon left behind: its schedule row is gone, the
 	// binding is not.
-	if _, err := st.db.ExecContext(ctx, `DELETE FROM schedule_files WHERE id = 'second'`); err != nil {
+	if _, err := st.base.Writer().ExecContext(ctx, `DELETE FROM schedule_files WHERE id = 'second'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.BindScheduleWebhook(ctx, hook, "third", "", at); err != nil {

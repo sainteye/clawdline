@@ -89,7 +89,7 @@ func (s *Store) SquadBindingForSession(ctx context.Context, terminalID, conversa
 	if terminalID == "" || conversationID == "" {
 		return SquadSessionBinding{}, false, nil
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT l.terminal_id,l.conversation_id,l.snapshot_id,s.document
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT l.terminal_id,l.conversation_id,l.snapshot_id,s.document
 		FROM squad_launches l JOIN squad_snapshots s ON s.id=l.snapshot_id
 		WHERE l.terminal_id=? AND l.conversation_id=? AND l.state='bound' LIMIT 2`, terminalID, conversationID)
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *Store) SquadRoleForLaunch(ctx context.Context, launchID, terminalID str
 	}
 	var document []byte
 	var snapshotID string
-	err := s.rd.QueryRowContext(ctx, `SELECT s.document,s.id FROM squad_launches l
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT s.document,s.id FROM squad_launches l
 		JOIN squad_snapshots s ON s.id=l.snapshot_id
 		WHERE l.id=? AND l.terminal_id=? AND l.state!='failed'`, launchID, terminalID).Scan(&document, &snapshotID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -189,7 +189,7 @@ func (s *Store) PrepareSquadLaunch(ctx context.Context, document json.RawMessage
 		return SquadLaunch{}, err
 	}
 	now := time.Now().Unix()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return SquadLaunch{}, classify(err)
 	}
@@ -220,7 +220,7 @@ func (s *Store) PrepareSquadResume(ctx context.Context, conversationID string) (
 	if err != nil {
 		return SquadLaunch{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return SquadLaunch{}, classify(err)
 	}
@@ -252,7 +252,7 @@ func (s *Store) RecordSquadTerminal(ctx context.Context, launchID, terminalID st
 	if launchID == "" || terminalID == "" {
 		return ErrSquadLaunchConflict
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE squad_launches SET terminal_id=?,updated_at=?
+	result, err := s.base.Writer().ExecContext(ctx, `UPDATE squad_launches SET terminal_id=?,updated_at=?
 		WHERE id=? AND state='pending' AND terminal_id=''`, terminalID, time.Now().Unix(), launchID)
 	if err != nil {
 		return classify(err)
@@ -261,7 +261,7 @@ func (s *Store) RecordSquadTerminal(ctx context.Context, launchID, terminalID st
 		return nil
 	}
 	var existing, state string
-	err = s.rd.QueryRowContext(ctx, `SELECT terminal_id,state FROM squad_launches WHERE id=?`, launchID).Scan(&existing, &state)
+	err = s.base.Reader().QueryRowContext(ctx, `SELECT terminal_id,state FROM squad_launches WHERE id=?`, launchID).Scan(&existing, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrSquadLaunchUnknown
 	}
@@ -280,7 +280,7 @@ func (s *Store) BindSquadConversation(ctx context.Context, launchID, conversatio
 	if launchID == "" || conversationID == "" {
 		return ErrSquadLaunchConflict
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return classify(err)
 	}
@@ -331,7 +331,7 @@ func (s *Store) RebindSquadConversation(ctx context.Context, launchID, terminalI
 	if launchID == "" || terminalID == "" || conversationID == "" {
 		return ErrSquadLaunchConflict
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return classify(err)
 	}
@@ -375,7 +375,7 @@ func (s *Store) RebindSquadConversation(ctx context.Context, launchID, terminalI
 func (s *Store) SquadSnapshotForConversation(ctx context.Context, conversationID string) (json.RawMessage, string, bool, error) {
 	var document []byte
 	var snapshotID string
-	err := s.rd.QueryRowContext(ctx, `SELECT s.document,s.id FROM squad_launches l
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT s.document,s.id FROM squad_launches l
 		JOIN squad_snapshots s ON s.id=l.snapshot_id
 		WHERE l.conversation_id=? AND l.state='bound'
 		ORDER BY l.created_at,l.id LIMIT 1`, conversationID).Scan(&document, &snapshotID)
@@ -394,7 +394,7 @@ func (s *Store) SquadSnapshotForConversation(ctx context.Context, conversationID
 
 func (s *Store) SquadLargestSnapshotBytes(ctx context.Context) (int64, error) {
 	var bytes int64
-	err := s.rd.QueryRowContext(ctx, `SELECT COALESCE(MAX(LENGTH(document)),0) FROM squad_snapshots`).Scan(&bytes)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(LENGTH(document)),0) FROM squad_snapshots`).Scan(&bytes)
 	return bytes, classify(err)
 }
 
@@ -407,7 +407,7 @@ func (s *Store) AuthenticateSquadActor(ctx context.Context, capability string) (
 	sum := sha256.Sum256([]byte(capability))
 	var actor SquadActor
 	var document []byte
-	err := s.rd.QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,s.document
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,s.document
 		FROM squad_launches l JOIN squad_snapshots s ON s.id=l.snapshot_id
 		WHERE l.actor_hash=? AND l.state='bound'`, hex.EncodeToString(sum[:])).Scan(
 		&actor.LaunchID, &actor.SnapshotID, &actor.TerminalID, &actor.ConversationID, &document)
@@ -436,7 +436,7 @@ func (s *Store) SquadHasLaunchForSession(ctx context.Context, terminalID, conver
 		return false, nil
 	}
 	var exists int
-	err := s.rd.QueryRowContext(ctx, `SELECT 1 FROM squad_launches
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT 1 FROM squad_launches
 		WHERE terminal_id=? AND (state='pending' OR (state='bound' AND conversation_id=?)) LIMIT 1`, terminalID, conversationID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -447,7 +447,7 @@ func (s *Store) SquadHasLaunchForSession(ctx context.Context, terminalID, conver
 // FailSquadLaunch records an opening that never produced a terminal. An
 // intent with a terminal remains pending for recovery instead of being lost.
 func (s *Store) FailSquadLaunch(ctx context.Context, launchID string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE squad_launches SET state='failed',updated_at=?
+	result, err := s.base.Writer().ExecContext(ctx, `UPDATE squad_launches SET state='failed',updated_at=?
 		WHERE id=? AND state='pending' AND terminal_id=''`, time.Now().Unix(), launchID)
 	if err != nil {
 		return classify(err)
@@ -471,7 +471,7 @@ func (s *Store) PendingSquadLaunches(ctx context.Context) ([]PendingSquadLaunch,
 // PendingSquadLaunchesAfter reads one bounded page. The cursor is taken from
 // the last row of the preceding page, even if that launch remains pending.
 func (s *Store) PendingSquadLaunchesAfter(ctx context.Context, createdAt int64, id string) ([]PendingSquadLaunch, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT id,terminal_id,created_at FROM squad_launches
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,terminal_id,created_at FROM squad_launches
 		WHERE state='pending' AND (created_at > ? OR (created_at = ? AND id > ?))
 		ORDER BY created_at,id LIMIT ?`, createdAt, createdAt, id, MaxSquadRecoveryRows)
 	if err != nil {

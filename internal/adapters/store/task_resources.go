@@ -90,7 +90,7 @@ func (s *Store) TaskResource(ctx context.Context, id string) (taskresource.Resou
 		return taskresource.Resource{}, err
 	}
 	var raw string
-	if err := s.rd.QueryRowContext(ctx, "SELECT record FROM broker_task_resources WHERE id=?", id).Scan(&raw); err != nil {
+	if err := s.base.Reader().QueryRowContext(ctx, "SELECT record FROM broker_task_resources WHERE id=?", id).Scan(&raw); err != nil {
 		return taskresource.Resource{}, classify(err)
 	}
 	return decodeTaskResource(raw)
@@ -141,7 +141,7 @@ func (s *Store) TaskResourcePage(ctx context.Context, after string, limit int, a
 		q += " AND state!='removed'"
 	}
 	q += " ORDER BY id LIMIT ?"
-	rows, err := s.rd.QueryContext(ctx, q, after, limit)
+	rows, err := s.base.Reader().QueryContext(ctx, q, after, limit)
 	if err != nil {
 		return nil, "", classify(err)
 	}

@@ -262,7 +262,7 @@ func TestRecordBootKeepsOnlyTheCurrentAndThePreviousBoot(t *testing.T) {
 		t.Fatalf("the previous boot's rows were not kept: %+v", rows)
 	}
 	var boots int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM restore_boots`).Scan(&boots); err != nil || boots != 2 {
+	if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM restore_boots`).Scan(&boots); err != nil || boots != 2 {
 		t.Fatalf("boots = %d, %v", boots, err)
 	}
 }

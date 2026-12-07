@@ -2,15 +2,10 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
@@ -92,48 +87,8 @@ type Effect struct {
 	Receipt *ReceiptKey
 }
 
-// owner is a handle's name on the effects and receipts it holds.
-type owner struct {
-	pid   int
-	nonce string
-}
-
-func newOwner() owner {
-	buf := make([]byte, 8)
-	_, _ = rand.Read(buf)
-	return owner{pid: os.Getpid(), nonce: hex.EncodeToString(buf)}
-}
-
-func (o owner) String() string { return strconv.Itoa(o.pid) + ":" + o.nonce }
-
 // Owner is this handle's name, as it is written on what it owns.
-func (s *Store) Owner() string { return s.owner.String() }
-
-// ownerGone reports whether the owner named is provably not running. Anything
-// that cannot be proved — a name this code cannot parse, a process table that
-// will not answer — is not gone.
-func (s *Store) ownerGone(name string) bool {
-	if name == s.owner.String() {
-		return false
-	}
-	pidText, _, ok := strings.Cut(name, ":")
-	if !ok {
-		return false
-	}
-	pid, err := strconv.Atoi(pidText)
-	if err != nil || pid <= 0 {
-		return false
-	}
-	if pid == s.owner.pid {
-		// This pid under another nonce: an earlier handle of this process, or
-		// an earlier process the system has since given this pid to. Either
-		// way it is not running any more. (A process holding two handles at
-		// once would take over its own work; the daemon holds one.)
-		return true
-	}
-	gone, known := processGone(pid)
-	return known && gone
-}
+func (s *Store) Owner() string { return s.base.Owner().String() }
 
 // AppendEffectTx shares an existing transaction on this Store's primary database.
 // The composition owner supplies that transaction; no network or nested write lock is used.
@@ -150,7 +105,7 @@ func (s *Store) insertEffect(ctx context.Context, tx *sql.Tx, e Effect) (int64, 
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO outbox (kind, subject, payload, state, owner, created_at, receipt_scope, receipt_actor, receipt_key)
 		 VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
-		e.Kind, e.Subject, string(e.Payload), s.owner.String(), time.Now().Unix(), scope, actor, key)
+		e.Kind, e.Subject, string(e.Payload), s.Owner(), time.Now().Unix(), scope, actor, key)
 	if err != nil {
 		return 0, err
 	}
@@ -194,7 +149,7 @@ func (s *Store) StartEffect(ctx context.Context, id int64) (Effect, error) {
 		if err != nil {
 			return 0, err
 		}
-		if e.Owner != s.owner.String() || (e.State != EffectPending && e.State != EffectStarted) {
+		if e.Owner != s.Owner() || (e.State != EffectPending && e.State != EffectStarted) {
 			return 0, ErrEffectTaken
 		}
 		before = e
@@ -238,7 +193,7 @@ func (s *Store) finishEffect(ctx context.Context, tx *sql.Tx, id int64, state, o
 	if err != nil {
 		return 0, err
 	}
-	if e.Owner != s.owner.String() || (e.State != EffectStarted && !(state == EffectUnknown && e.State == EffectPending)) {
+	if e.Owner != s.Owner() || (e.State != EffectStarted && !(state == EffectUnknown && e.State == EffectPending)) {
 		return 0, ErrEffectTaken
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -286,11 +241,11 @@ func (s *Store) AdoptEffects(ctx context.Context) ([]Effect, error) {
 		}
 		changed := int64(0)
 		for _, e := range open {
-			if !s.ownerGone(e.Owner) {
+			if !s.OwnerGone(e.Owner) {
 				continue
 			}
 			res, err := tx.ExecContext(ctx,
-				`UPDATE outbox SET owner = ? WHERE id = ? AND owner = ?`, s.owner.String(), e.ID, e.Owner)
+				`UPDATE outbox SET owner = ? WHERE id = ? AND owner = ?`, s.Owner(), e.ID, e.Owner)
 			if err != nil {
 				return 0, err
 			}
@@ -300,11 +255,11 @@ func (s *Store) AdoptEffects(ctx context.Context) ([]Effect, error) {
 				if e.Receipt != nil {
 					if _, err := tx.ExecContext(ctx,
 						`UPDATE request_receipts SET owner = ? WHERE scope = ? AND actor = ? AND key = ? AND state = 'pending'`,
-						s.owner.String(), e.Receipt.Scope, e.Receipt.Actor, e.Receipt.Key); err != nil {
+						s.Owner(), e.Receipt.Scope, e.Receipt.Actor, e.Receipt.Key); err != nil {
 						return 0, err
 					}
 				}
-				e.Owner = s.owner.String()
+				e.Owner = s.Owner()
 				out = append(out, e)
 				changed++
 			}
@@ -334,9 +289,9 @@ func (s *Store) OwnOpenEffects(ctx context.Context) ([]Effect, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx,
+	rows, err := s.base.Reader().QueryContext(ctx,
 		`SELECT `+effectColumns+` FROM outbox WHERE state IN ('pending', 'started') AND owner = ? ORDER BY id ASC`,
-		s.owner.String())
+		s.Owner())
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +319,7 @@ func (s *Store) OutboxCounts(ctx context.Context) (OutboxCounts, error) {
 	if err := reading(); err != nil {
 		return out, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT state, COUNT(*) FROM outbox GROUP BY state`)
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT state, COUNT(*) FROM outbox GROUP BY state`)
 	if err != nil {
 		return out, err
 	}
@@ -390,7 +345,7 @@ func (s *Store) OutboxCounts(ctx context.Context) (OutboxCounts, error) {
 	}
 	rows.Close()
 	var oldest sql.NullInt64
-	if err := s.rd.QueryRowContext(ctx,
+	if err := s.base.Reader().QueryRowContext(ctx,
 		`SELECT MIN(created_at) FROM outbox WHERE state IN ('pending', 'started')`).Scan(&oldest); err != nil {
 		return out, err
 	}
@@ -406,7 +361,7 @@ func (s *Store) Effects(ctx context.Context, kind, subject string) ([]Effect, er
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx,
+	rows, err := s.base.Reader().QueryContext(ctx,
 		`SELECT `+effectColumns+` FROM outbox WHERE kind = ? AND subject = ? ORDER BY id ASC`, kind, subject)
 	if err != nil {
 		return nil, err
@@ -425,7 +380,7 @@ func (s *Store) Effects(ctx context.Context, kind, subject string) ([]Effect, er
 
 // OwnerGone reports whether the store handle named — a task's dispatcher, an
 // effect's owner — is provably not running any more.
-func (s *Store) OwnerGone(name string) bool { return s.ownerGone(name) }
+func (s *Store) OwnerGone(name string) bool { return s.base.Owner().Gone(name) }
 
 // RecordIntent records events and the effects they owe, in one transaction,
 // for an intent that belongs to no task row — a message one session sends

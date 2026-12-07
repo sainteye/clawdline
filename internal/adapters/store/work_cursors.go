@@ -155,7 +155,7 @@ func (s *Store) WorkCursorCount(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	var n int64
-	err := s.rd.QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_work_cursors`).Scan(&n)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_work_cursors`).Scan(&n)
 	return n, classify(err)
 }
 
@@ -176,7 +176,7 @@ func (s *Store) WorkCursorsBetween(ctx context.Context, since, until time.Time, 
 	if !until.IsZero() {
 		end = until.UnixNano()
 	}
-	units, err := s.rd.QueryContext(ctx, `SELECT unit_kind, unit_id, cycle, MAX(at) AS last FROM usage_work_cursors
+	units, err := s.base.Reader().QueryContext(ctx, `SELECT unit_kind, unit_id, cycle, MAX(at) AS last FROM usage_work_cursors
     WHERE at >= ? AND at <= ? GROUP BY unit_kind, unit_id, cycle ORDER BY last DESC, unit_kind, unit_id, cycle LIMIT ?`,
 		since.UnixNano(), end, limit+1)
 	if err != nil {
@@ -217,7 +217,7 @@ func (s *Store) WorkCursorsOf(ctx context.Context, k WorkCursorUnit) ([]WorkCurs
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+workCursorColumns+` FROM usage_work_cursors
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+workCursorColumns+` FROM usage_work_cursors
     WHERE unit_kind=? AND unit_id=? AND cycle=? ORDER BY seq`, k.Kind, k.ID, k.Cycle)
 	if err != nil {
 		return nil, classify(err)
@@ -233,7 +233,7 @@ func (s *Store) WorkCursorsAwaitingSettlement(ctx context.Context, behind string
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+prefixed("c.", workCursorColumns)+` FROM usage_work_cursors c
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+prefixed("c.", workCursorColumns)+` FROM usage_work_cursors c
     WHERE c.edge IN (?, ?) AND c.state = ? AND c.session <> '' AND NOT EXISTS (
       SELECT 1 FROM usage_work_cursors s WHERE s.unit_kind=c.unit_kind AND s.unit_id=c.unit_id
         AND s.cycle=c.cycle AND s.edge=? || ':' || c.edge AND s.session=c.session)
@@ -253,7 +253,7 @@ func (s *Store) WorkCursorEndsWithoutSessions(ctx context.Context, kind string, 
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+prefixed("c.", workCursorColumns)+` FROM usage_work_cursors c
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+prefixed("c.", workCursorColumns)+` FROM usage_work_cursors c
     WHERE c.unit_kind = ? AND c.edge = ? AND c.session = '' AND c.state = '' AND c.at >= ? AND NOT EXISTS (
       SELECT 1 FROM usage_work_cursors s WHERE s.unit_kind=c.unit_kind AND s.unit_id=c.unit_id
         AND s.cycle=c.cycle AND s.session <> '' AND s.edge IN (?, ?))

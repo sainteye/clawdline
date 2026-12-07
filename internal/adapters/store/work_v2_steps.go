@@ -4,7 +4,7 @@ import "context"
 
 func (s *Store) workV2StepCounts(ctx context.Context, ids string) (map[string]WorkV2StepCounts, error) {
 	out := map[string]WorkV2StepCounts{}
-	rows, err := s.rd.QueryContext(ctx, `SELECT work_id,
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT work_id,
       COUNT(*),
       SUM(CASE WHEN done = 1 AND cancelled_at IS NULL THEN 1 ELSE 0 END),
       SUM(CASE WHEN cancelled_at IS NOT NULL THEN 1 ELSE 0 END)

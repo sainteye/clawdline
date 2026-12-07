@@ -87,13 +87,8 @@ type EventPrune struct {
 	Took time.Duration
 }
 
-// eventPruneStats is this handle's account of its prunes, for the capacity
-// register's reading, and where the last prune stopped.
-type eventPruneStats struct {
-	mu      sync.Mutex
-	removed int64
-	last    time.Time
-
+// eventPruneState tracks where the last events prune stopped.
+type eventPruneState struct {
 	// running holds one prune at a time; cursor and mark are its state.
 	running sync.Mutex
 	// cursor is the newest row the walk has decided. Every row at or before it
@@ -109,9 +104,7 @@ type eventPruneStats struct {
 // EventPruneStats is how many rows this handle's prunes have removed, and
 // when the newest prune finished.
 func (s *Store) EventPruneStats() (removed int64, last time.Time) {
-	s.prunes.mu.Lock()
-	defer s.prunes.mu.Unlock()
-	return s.prunes.removed, s.prunes.last
+	return s.base.PruneStats()
 }
 
 // PruneEvents deletes the rows the retention rule no longer keeps, as of now,
@@ -135,7 +128,7 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 		return out, err
 	}
 	var total, top int64
-	if err := s.rd.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM events`).Scan(&total, &top); err != nil {
+	if err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM events`).Scan(&total, &top); err != nil {
 		return out, classify(err)
 	}
 	cutoff := now.Add(-age).Unix()
@@ -293,7 +286,7 @@ func (s *Store) newestKeptSince(ctx context.Context, after, through int64) ([]ke
 	for kind := range eventKindsReadLatest {
 		kinds = append(kinds, kind)
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT kind, subject, MAX(seq) FROM events
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT kind, subject, MAX(seq) FROM events
 		WHERE seq > ? AND seq <= ? AND kind IN (?`+strings.Repeat(",?", len(eventKindsReadLatest)-1)+`)
 		GROUP BY kind, subject`, kinds...)
 	if err != nil {
@@ -349,9 +342,6 @@ func deleteSeqs(ctx context.Context, tx *sql.Tx, seqs []int64) (int64, error) {
 
 func (s *Store) notePrune(out EventPrune, began time.Time) EventPrune {
 	out.Took = time.Since(began)
-	s.prunes.mu.Lock()
-	s.prunes.removed += out.Removed
-	s.prunes.last = time.Now()
-	s.prunes.mu.Unlock()
+	s.base.RecordPrune(out.Removed)
 	return out
 }

@@ -12,7 +12,7 @@ func (s *Store) TaskResourceSourcePage(ctx context.Context, after string) ([]Bro
 	if err := reading(); err != nil {
 		return nil, "", err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+brokerColumns+` FROM broker_tasks WHERE id>? ORDER BY id LIMIT ?`, after, taskresource.PageRowsLimit)
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+brokerColumns+` FROM broker_tasks WHERE id>? ORDER BY id LIMIT ?`, after, taskresource.PageRowsLimit)
 	if err != nil {
 		return nil, "", classify(err)
 	}

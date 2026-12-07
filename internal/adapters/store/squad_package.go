@@ -43,7 +43,7 @@ func (s *Store) SquadPackagePreviewUsage(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	var n int64
-	err := s.rd.QueryRowContext(ctx, `SELECT COUNT(*) FROM squad_package_previews`).Scan(&n)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM squad_package_previews`).Scan(&n)
 	return n, classify(err)
 }
 
@@ -200,19 +200,20 @@ func (c PackageCatalog) Snapshot(ctx context.Context) (squadpackages.Snapshot, e
 		return squadpackages.Snapshot{}, err
 	}
 	var version int64
-	if err := c.Store.db.QueryRowContext(ctx,
+	writer := c.Store.DB().Writer()
+	if err := writer.QueryRowContext(ctx,
 		`SELECT version FROM squad_catalog_state WHERE singleton=1`).Scan(&version); err != nil {
 		return squadpackages.Snapshot{}, classify(err)
 	}
-	rows, err := packageActiveRows(ctx, c.Store.db)
+	rows, err := packageActiveRows(ctx, writer)
 	if err != nil {
 		return squadpackages.Snapshot{}, classify(err)
 	}
-	existing, err := packageExisting(ctx, c.Store.db, rows)
+	existing, err := packageExisting(ctx, writer, rows)
 	if err != nil {
 		return squadpackages.Snapshot{}, err
 	}
-	settings, err := packageSettingsDigest(ctx, c.Store.db)
+	settings, err := packageSettingsDigest(ctx, writer)
 	if err != nil {
 		return squadpackages.Snapshot{}, classify(err)
 	}
@@ -243,7 +244,7 @@ func (c PackageCatalog) Replay(ctx context.Context, actor, key, fingerprint stri
 		return squadpackages.Receipt{}, false, err
 	}
 	var savedFingerprint, raw string
-	err := c.Store.db.QueryRowContext(ctx,
+	err := c.Store.DB().Writer().QueryRowContext(ctx,
 		`SELECT fingerprint,receipt FROM squad_package_receipts WHERE actor=? AND request_id=?`, actor, key).
 		Scan(&savedFingerprint, &raw)
 	if errors.Is(err, sql.ErrNoRows) {

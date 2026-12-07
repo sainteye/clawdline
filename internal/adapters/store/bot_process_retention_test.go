@@ -18,18 +18,18 @@ func seedBotProcessBacklog(t *testing.T, st *Store) {
 		// "busy" is running turn "live"; "idle" has no active turn.
 		`INSERT INTO project_assistant_bots VALUES('m','busy',1,'{"Conversation":{"active_turn_id":"live"}}'),('m','idle',1,'{"Conversation":{"active_turn_id":""}}')`,
 	} {
-		if _, err := st.db.Exec(statement); err != nil {
+		if _, err := st.base.Writer().Exec(statement); err != nil {
 			t.Fatal(err)
 		}
 	}
 	event := func(bot, id, kind, turn, category string) {
 		data := fmt.Sprintf(`{"kind":%q,"trace":{"turn_id":%q,"category":%q,"text":"x"}}`, kind, turn, category)
-		if _, err := st.db.Exec(`INSERT INTO project_assistant_events(machine,bot,event_id,data) VALUES('m',?,?,?)`, bot, id, data); err != nil {
+		if _, err := st.base.Writer().Exec(`INSERT INTO project_assistant_events(machine,bot,event_id,data) VALUES('m',?,?,?)`, bot, id, data); err != nil {
 			t.Fatal(err)
 		}
 	}
 	receipt := func(bot, key string) {
-		if _, err := st.db.Exec(`INSERT INTO project_assistant_receipts VALUES('m',?,'send',?,?,'{}')`, bot, key, bot+key); err != nil {
+		if _, err := st.base.Writer().Exec(`INSERT INTO project_assistant_receipts VALUES('m',?,'send',?,?,'{}')`, bot, key, bot+key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,7 +48,7 @@ func seedBotProcessBacklog(t *testing.T, st *Store) {
 	receipt("idle", "person-send")
 	for i := 0; i < 4; i++ {
 		for _, bot := range []string{"busy", "idle"} {
-			if _, err := st.db.Exec(`INSERT INTO project_assistant_roster_changes(machine,bot,project,conversation,generation,binding,removed) VALUES('m',?,'{}','c',1,'b',0)`, bot); err != nil {
+			if _, err := st.base.Writer().Exec(`INSERT INTO project_assistant_roster_changes(machine,bot,project,conversation,generation,binding,removed) VALUES('m',?,'{}','c',1,'b',0)`, bot); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -61,13 +61,13 @@ func seedBotProcessBacklog(t *testing.T, st *Store) {
 func TestOpenClearsFinishedBotTurnsProcess(t *testing.T) {
 	st := openEventStore(t)
 	seedBotProcessBacklog(t, st)
-	out, err := clearBotProcessBacklog(st.db, 0, true)
+	out, err := clearBotProcessBacklog(st.base.Writer(), 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ids := func(query string) []string {
 		t.Helper()
-		rows, err := st.db.Query(query)
+		rows, err := st.base.Writer().Query(query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,7 +95,7 @@ func TestOpenClearsFinishedBotTurnsProcess(t *testing.T) {
 		t.Fatalf("deleted: %+v", out.Deleted)
 	}
 	// A second Open finds nothing left to do.
-	again, err := clearBotProcessBacklog(st.db, 0, true)
+	again, err := clearBotProcessBacklog(st.base.Writer(), 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestOpenClearsFinishedBotTurnsProcess(t *testing.T) {
 
 func TestOpenWithoutBotTablesHasNoProcessToClear(t *testing.T) {
 	st := openEventStore(t)
-	out, err := clearBotProcessBacklog(st.db, 0, true)
+	out, err := clearBotProcessBacklog(st.base.Writer(), 0, true)
 	if err != nil || len(out.Deleted) != 0 || out.Vacuumed {
 		t.Fatalf("%+v %v", out, err)
 	}
@@ -119,16 +119,16 @@ func TestOpenWithoutBotTablesHasNoProcessToClear(t *testing.T) {
 func TestOpenLeavesWhatItsBudgetCannotClearForLater(t *testing.T) {
 	st := openEventStore(t)
 	seedBotProcessBacklog(t, st)
-	out, err := clearBotProcessBacklog(st.db, time.Nanosecond, true)
+	out, err := clearBotProcessBacklog(st.base.Writer(), time.Nanosecond, true)
 	if err != nil || out.Finished || out.Vacuumed {
 		t.Fatalf("an exhausted budget: %+v %v", out, err)
 	}
 	st.maintainBotProcessBacklog()
 	var traces int
-	if err := st.db.QueryRow(`SELECT count(*) FROM project_assistant_events WHERE event_id LIKE 'old-%'`).Scan(&traces); err != nil || traces != 0 {
+	if err := st.base.Writer().QueryRow(`SELECT count(*) FROM project_assistant_events WHERE event_id LIKE 'old-%'`).Scan(&traces); err != nil || traces != 0 {
 		t.Fatalf("finished-turn traces after maintenance = %d, %v", traces, err)
 	}
-	again, err := clearBotProcessBacklog(st.db, BotProcessOpenBudgetLimit, true)
+	again, err := clearBotProcessBacklog(st.base.Writer(), BotProcessOpenBudgetLimit, true)
 	if err != nil || !again.Finished {
 		t.Fatalf("the next Open: %+v %v", again, err)
 	}

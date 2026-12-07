@@ -35,7 +35,7 @@ func TestOpeningAnOlderWorkStoreAddsTheRequestedUserAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	has, err := hasColumn(s.db, "work_v2_items", "user_action")
+	has, err := hasColumn(s.base.Writer(), "work_v2_items", "user_action")
 	if err != nil || !has {
 		t.Fatalf("user_action migration: has=%v err=%v", has, err)
 	}
@@ -205,10 +205,10 @@ VALUES ('doc-a','item-a','test','Existing test','green','',0,1,1,1)`)
 	}
 	defer s.Close()
 	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM work_v2_documents WHERE id='doc-a' AND role='test'`).Scan(&count); err != nil || count != 1 {
+	if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM work_v2_documents WHERE id='doc-a' AND role='test'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("preserved document: count=%d err=%v", count, err)
 	}
-	_, err = s.db.Exec(`INSERT INTO work_v2_documents
+	_, err = s.base.Writer().Exec(`INSERT INTO work_v2_documents
       (id,work_id,role,title,body,reference,position,version,created_at,updated_at)
       VALUES ('doc-b','item-a','completion_report','Completion report','root cause','',1,1,2,2)`)
 	if err != nil {
@@ -262,18 +262,18 @@ VALUES ('doc-a','item-e','completion_report','Report','why','',0,1,1,1),
 		t.Fatal(err)
 	}
 	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM work_v2_documents WHERE work_id='item-e'`).Scan(&count); err != nil || count != 2 {
+	if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM work_v2_documents WHERE work_id='item-e'`).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("preserved documents: count=%d err=%v", count, err)
 	}
 	for i, role := range []string{"plan", "plan_review"} {
-		if _, err := s.db.Exec(`INSERT INTO work_v2_documents
+		if _, err := s.base.Writer().Exec(`INSERT INTO work_v2_documents
       (id,work_id,role,title,body,reference,position,version,created_at,updated_at)
       VALUES (?,'item-e',?,'t','b','',?,1,2,2)`, "doc-"+role, role, 2+i); err != nil {
 			t.Fatalf("%s after migration: %v", role, err)
 		}
 	}
 	var ddl string
-	if err := s.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='work_v2_documents'`).Scan(&ddl); err != nil {
+	if err := s.base.Writer().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='work_v2_documents'`).Scan(&ddl); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -286,13 +286,13 @@ VALUES ('doc-a','item-e','completion_report','Report','why','',0,1,1,1),
 	defer again.Close()
 	var ddlAgain string
 	var leftovers int
-	if err := again.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='work_v2_documents'`).Scan(&ddlAgain); err != nil {
+	if err := again.base.Writer().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='work_v2_documents'`).Scan(&ddlAgain); err != nil {
 		t.Fatal(err)
 	}
-	if err := again.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'work_v2_documents_before%'`).Scan(&leftovers); err != nil {
+	if err := again.base.Writer().QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'work_v2_documents_before%'`).Scan(&leftovers); err != nil {
 		t.Fatal(err)
 	}
-	if err := again.db.QueryRow(`SELECT COUNT(*) FROM work_v2_documents WHERE work_id='item-e'`).Scan(&count); err != nil {
+	if err := again.base.Writer().QueryRow(`SELECT COUNT(*) FROM work_v2_documents WHERE work_id='item-e'`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if ddlAgain != ddl || leftovers != 0 || count != 4 {
@@ -358,7 +358,7 @@ INSERT INTO session_direct_todo_images VALUES ('32000000-0000-4000-8000-00000000
 		}
 	}
 	for _, table := range []string{"work_v2_images", "session_direct_todo_images"} {
-		if has, err := hasColumn(s.db, table, "data"); err != nil || has {
+		if has, err := hasColumn(s.base.Writer(), table, "data"); err != nil || has {
 			t.Fatalf("%s still has its data column: %v %v", table, has, err)
 		}
 	}
@@ -374,7 +374,7 @@ INSERT INTO session_direct_todo_images VALUES ('32000000-0000-4000-8000-00000000
 	}); err != nil {
 		t.Fatalf("a JPEG reference after the migration: %v", err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO work_v2_images (id,work_id,title,media_type,sha256,byte_count,width,height,position,created_by,created_at)
+	if _, err := s.base.Writer().Exec(`INSERT INTO work_v2_images (id,work_id,title,media_type,sha256,byte_count,width,height,position,created_by,created_at)
     VALUES ('32000000-0000-4000-8000-00000000000c','item-a','x.gif','image/gif','',1,1,1,2,'local',3)`); err == nil {
 		t.Fatal("a media type Normalize never writes was stored")
 	}
@@ -382,7 +382,7 @@ INSERT INTO session_direct_todo_images VALUES ('32000000-0000-4000-8000-00000000
 		t.Fatalf("the JPEG reference is not readable: %v %v", ok, err)
 	}
 	// The cascade still reaches the rebuilt table.
-	if _, err := s.db.Exec(`DELETE FROM session_direct_todos WHERE id='todo-a'`); err != nil {
+	if _, err := s.base.Writer().Exec(`DELETE FROM session_direct_todos WHERE id='todo-a'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok, _ := s.WorkV2ImageBytes(ctx, timgA); ok {
@@ -431,7 +431,7 @@ func TestWorkV2StoresVersionedItemsAndAppendOnlyEvents(t *testing.T) {
 	if err != nil || len(events) != 2 || events[1].PreviousVersion != 1 || events[1].NextVersion != 2 {
 		t.Fatalf("events %+v, %v", events, err)
 	}
-	if _, err := s.db.Exec(`UPDATE work_v2_events SET actor='somebody'`); err == nil {
+	if _, err := s.base.Writer().Exec(`UPDATE work_v2_events SET actor='somebody'`); err == nil {
 		t.Fatal("event history was editable")
 	}
 }
@@ -930,7 +930,7 @@ func TestTheExplicitV1ResetDoesNotTouchV2OrBrokerHistory(t *testing.T) {
 	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(newItem, "local", `{}`) }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO broker_tasks
+	if _, err := s.base.Writer().Exec(`INSERT INTO broker_tasks
       (id,project,repository,assistant,state,created_at,updated_at,secret_hash,record,version) VALUES
       ('task-kept','/kept','','codex','queued',?,?,'hash','{}',0)`, at.Unix(), at.Unix()); err != nil {
 		t.Fatal(err)
@@ -943,7 +943,7 @@ func TestTheExplicitV1ResetDoesNotTouchV2OrBrokerHistory(t *testing.T) {
 		t.Fatalf("v2 item was touched: %v", err)
 	}
 	var tasks int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM broker_tasks WHERE id='task-kept'`).Scan(&tasks); err != nil || tasks != 1 {
+	if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM broker_tasks WHERE id='task-kept'`).Scan(&tasks); err != nil || tasks != 1 {
 		t.Fatalf("broker history was touched: %d %v", tasks, err)
 	}
 }

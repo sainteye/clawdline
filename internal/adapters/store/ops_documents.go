@@ -134,7 +134,7 @@ func (s *Store) OpsList(ctx context.Context, key string) ([]opsdocs.Collection, 
 	if err := reading(); err != nil {
 		return nil, nil, err
 	}
-	return opsList(ctx, s.rd, key)
+	return opsList(ctx, s.base.Reader(), key)
 }
 
 // OpsEntry is one entry by id, whatever Project it belongs to.
@@ -142,7 +142,7 @@ func (s *Store) OpsEntry(ctx context.Context, id string) (opsdocs.Entry, error) 
 	if err := reading(); err != nil {
 		return opsdocs.Entry{}, err
 	}
-	return scanOpsEntry(s.rd.QueryRowContext(ctx, `SELECT `+opsEntryColumns+` FROM ops_entries WHERE id=?`, id))
+	return scanOpsEntry(s.base.Reader().QueryRowContext(ctx, `SELECT `+opsEntryColumns+` FROM ops_entries WHERE id=?`, id))
 }
 
 // OpsPendingRenames is every rename recorded and not yet settled.
@@ -150,7 +150,7 @@ func (s *Store) OpsPendingRenames(ctx context.Context) ([]opsdocs.PendingRename,
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT entry_id,project_key,from_path,to_path FROM ops_pending_renames ORDER BY rowid`)
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT entry_id,project_key,from_path,to_path FROM ops_pending_renames ORDER BY rowid`)
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -173,7 +173,7 @@ func (s *Store) OpsTodoState(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	var sent, read, completed sql.NullInt64
-	err := s.rd.QueryRowContext(ctx, `SELECT sent_at,read_at,completed_at FROM session_direct_todos WHERE id=?`, id).
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT sent_at,read_at,completed_at FROM session_direct_todos WHERE id=?`, id).
 		Scan(&sent, &read, &completed)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

@@ -56,7 +56,7 @@ func (s *Store) GoCachesByOwner(ctx context.Context, kind, id string) ([]GoCache
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT path, owner_kind, owner_id, purpose, rebuildable,
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT path, owner_kind, owner_id, purpose, rebuildable,
 		created_at, last_outcome, last_reason, last_at FROM broker_go_caches
 		WHERE owner_kind = ? AND owner_id = ? ORDER BY path`, kind, id)
 	if err != nil {

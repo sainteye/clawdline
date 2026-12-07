@@ -60,7 +60,7 @@ func TestDailyProjectMigrationPreservesHistoricalTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Recreate the previous on-disk shape, rather than only testing a fresh DB.
-	if _, err := s.db.Exec(`ALTER TABLE usage_daily DROP COLUMN project_key`); err != nil {
+	if _, err := s.base.Writer().Exec(`ALTER TABLE usage_daily DROP COLUMN project_key`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -142,7 +142,7 @@ func BenchmarkDailyWorktreeAttribution(b *testing.B) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	_, err = s.db.ExecContext(ctx, `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<2000)
+	_, err = s.base.Writer().ExecContext(ctx, `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<2000)
  INSERT INTO broker_tasks(id,project,repository,assistant,state,created_at,updated_at,secret_hash,record)
  SELECT 't-'||x,'/example/source','/example/source','claude','success',0,0,'',json_object('worktree',json_object('path','/removed/'||x)) FROM n;
  WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<2000)
@@ -228,7 +228,7 @@ func TestDailyCapacityEvictionIsDurablyVisible(t *testing.T) {
 	ctx := context.Background()
 	// Fill the production bound in one synthetic transaction; no private
 	// transcripts or daemon database are used by this test.
-	_, err = s.db.ExecContext(ctx, `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<?) INSERT INTO usage_daily(assistant,conversation,date,project,input,cache_read,cache_write,output) SELECT 'claude','seed-'||x,'2026-10-01','',1,0,0,0 FROM n`, UsageDailyRowLimit)
+	_, err = s.base.Writer().ExecContext(ctx, `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<?) INSERT INTO usage_daily(assistant,conversation,date,project,input,cache_read,cache_write,output) SELECT 'claude','seed-'||x,'2026-10-01','',1,0,0,0 FROM n`, UsageDailyRowLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
