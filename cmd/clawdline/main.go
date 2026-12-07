@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/shellenv"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -355,48 +354,7 @@ func serve() {
 		}
 	}
 	defer stopProjectAssistants()
-	stopAntigravityProjects, projectConsentErr := srv.StartAntigravityProjectConsent(cloudCtx)
-	if projectConsentErr != nil {
-		log.Print("antigravity: antigravity_project_consent_unavailable")
-	}
-	stopAntigravityContext, contextErr := srv.StartAntigravityLaunchStore(cloudCtx)
-	if contextErr != nil {
-		log.Print("antigravity: antigravity_context_unavailable")
-	}
-	stopAntigravity, antigravityErr := srv.StartAntigravity(cloudCtx, srv.ManagedAntigravityOptions())
-	if antigravityErr != nil {
-		var typed *antigravity.BridgeError
-		if errors.As(antigravityErr, &typed) {
-			log.Printf("antigravity: %s", typed.Code)
-		} else {
-			log.Print("antigravity: antigravity_runtime_failed")
-		}
-	}
-	stopAntigravitySessions, sessionsErr := srv.StartAntigravitySessions(cloudCtx)
-	if sessionsErr != nil {
-		log.Print("antigravity: owned_session_start_failed")
-	}
-	stopGrokSessions, grokErr := srv.StartGrokSessions(cloudCtx)
-	if grokErr != nil {
-		log.Print("grok: owned_session_start_failed")
-	}
-	stopAntigravityAll := func() {
-		if stopGrokSessions != nil {
-			stopGrokSessions()
-		}
-		if stopAntigravitySessions != nil {
-			stopAntigravitySessions()
-		}
-		if stopAntigravity != nil {
-			stopAntigravity()
-		}
-		if stopAntigravityContext != nil {
-			stopAntigravityContext()
-		}
-		if stopAntigravityProjects != nil {
-			stopAntigravityProjects()
-		}
-	}
+	stopAntigravityAll := srv.StartAntigravityRuntime(cloudCtx)
 	defer stopAntigravityAll()
 	stopOwnedHosts := func() {
 		stopProjectAssistants()

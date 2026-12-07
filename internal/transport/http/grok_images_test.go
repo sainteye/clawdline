@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,19 +28,19 @@ func TestGrokImageSendBindsNextReply(t *testing.T) {
 	s := capacityServer(t)
 	s.icons = &icon.Registry{}
 	s.broker = newBroker(s)
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	h, err := antigravitysession.New(t.Context(), s.grokHostOptions(exe, dir, []string{"-test.run=^TestOwnedHTTPPeer$"}))
+	h, err := antigravitysession.New(t.Context(), mountAntigravityFixture(s).GrokHostOptions(exe, dir, []string{"-test.run=^TestOwnedHTTPPeer$"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Shutdown() })
-	s.grokSessions.Store(h)
+	s.setOwnedFixtureHost(session.AssistantGrok, h)
 	row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)

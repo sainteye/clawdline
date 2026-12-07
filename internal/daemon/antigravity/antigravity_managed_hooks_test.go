@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"bytes"
@@ -95,7 +95,7 @@ func TestManagedAntigravityAuthenticatesThenPreparesOriginalContext(t *testing.T
 			if err := os.Mkdir(home, 0700); err != nil {
 				t.Fatal(err)
 			}
-			s.inventory.Identity.(*transcript.Host).Home = home
+			s.identity.Home = home
 			const conversation = "74000000-0000-4000-8000-000000000003"
 			path, _ := transcript.AntigravityPath(home, conversation)
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

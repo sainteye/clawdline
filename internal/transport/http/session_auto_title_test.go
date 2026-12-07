@@ -26,7 +26,7 @@ func automaticGeminiFixture(t *testing.T) (*Server, session.Session) {
 	s := capacityServer(t)
 	s.icons = &icon.Registry{}
 	s.broker = newBroker(s)
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "antigravity-acp"), 0700); err != nil {
@@ -43,12 +43,12 @@ func automaticGeminiFixture(t *testing.T) (*Server, session.Session) {
 	if err := os.WriteFile(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	stop, err := s.StartAntigravitySessions(t.Context())
+	stop, err := s.startAntigravityFixture(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	row, err := s.antigravitySessions.Load().Open(t.Context(), ports.OpenRequest{Cwd: dir})
+	row, err := s.ownedHost(session.AssistantAntigravity).Open(t.Context(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestGeminiAutomaticNamingRunsAfterItsTurnAndPersists(t *testing.T) {
 		}
 		return "Calendar reminders", nil
 	}
-	h := s.antigravitySessions.Load()
+	h := s.ownedHost(session.AssistantAntigravity)
 	if err := h.Send(t.Context(), row, "Build a calendar"); err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +96,8 @@ func TestGeminiAutomaticNamingRunsAfterItsTurnAndPersists(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatal("named conversation spent another turn")
 	}
-	s.antigravitySessions.Store(nil)
-	stop, err := s.StartAntigravitySessions(t.Context())
+	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
+	stop, err := s.startAntigravityFixture(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +105,11 @@ func TestGeminiAutomaticNamingRunsAfterItsTurnAndPersists(t *testing.T) {
 	// "Add reminders" was still running at Shutdown, so the restart sends its
 	// continuation; it holds the host's opening slot that Past also needs.
 	waitGeminiSettled(t, s, row.ID)
-	inv, _ = s.antigravitySessions.Load().Inventory(t.Context())
+	inv, _ = s.ownedHost(session.AssistantAntigravity).Inventory(t.Context())
 	if len(inv.Sessions) != 1 || inv.Sessions[0].Rungs.Thread != "Calendar reminders" {
 		t.Fatal("title did not survive restart")
 	}
-	past, _, err := s.antigravitySessions.Load().Past(t.Context(), row.CWD, "", 10)
+	past, _, err := s.ownedHost(session.AssistantAntigravity).Past(t.Context(), row.CWD, "", 10)
 	if err != nil || len(past) != 1 || past[0].Title != "Calendar reminders" {
 		t.Fatal("history picker lost automatic title", err)
 	}
@@ -183,17 +183,17 @@ func TestGeminiFailedAutomaticNamingIsNotRetriedAfterRestart(t *testing.T) {
 		t.Fatal("naming did not start")
 	}
 	sendAutomaticFixture(t, s, row, "Second request")
-	if err := s.antigravitySessions.Load().Shutdown(); err != nil {
+	if err := s.ownedHost(session.AssistantAntigravity).Shutdown(); err != nil {
 		t.Fatal(err)
 	}
-	s.antigravitySessions.Store(nil)
-	stop, err := s.StartAntigravitySessions(t.Context())
+	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
+	stop, err := s.startAntigravityFixture(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
 	sendAutomaticFixture(t, s, row, "Third request after restart")
-	if err := s.antigravitySessions.Load().Shutdown(); err != nil {
+	if err := s.ownedHost(session.AssistantAntigravity).Shutdown(); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 {
@@ -230,7 +230,7 @@ func TestGeminiNamingDoesNotBlockInputOrOverwriteManualName(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	var current session.Session
 	for time.Now().Before(deadline) {
-		inv, _ := s.antigravitySessions.Load().Inventory(t.Context())
+		inv, _ := s.ownedHost(session.AssistantAntigravity).Inventory(t.Context())
 		if len(inv.Sessions) == 1 {
 			current = inv.Sessions[0]
 			if current.Rungs.Thread == "Model name" {
@@ -277,7 +277,7 @@ func TestGeminiAutomaticNamingOffDuringTurnPreventsPublication(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("naming did not settle")
 	}
-	inv, _ := s.antigravitySessions.Load().Inventory(t.Context())
+	inv, _ := s.ownedHost(session.AssistantAntigravity).Inventory(t.Context())
 	if calls.Load() != 1 || len(inv.Sessions) != 1 || inv.Sessions[0].Rungs.Thread != "" {
 		t.Fatal("disabled naming published a title")
 	}
@@ -294,7 +294,7 @@ func TestGeminiAutomaticNamingResolvesSessionModelToAntigravity(t *testing.T) {
 		askedAssistant = assistant
 		return "Antigravity generated title", nil
 	}
-	h := s.antigravitySessions.Load()
+	h := s.ownedHost(session.AssistantAntigravity)
 	if err := h.Send(t.Context(), row, "Build an analytics dashboard"); err != nil {
 		t.Fatal(err)
 	}
@@ -327,12 +327,12 @@ func TestGrokAutomaticNamingRunsAfterItsTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	h, err := antigravitysession.New(t.Context(), s.grokHostOptions(exe, dir, []string{"-test.run=^TestOwnedHTTPPeer$"}))
+	h, err := antigravitysession.New(t.Context(), mountAntigravityFixture(s).GrokHostOptions(exe, dir, []string{"-test.run=^TestOwnedHTTPPeer$"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Shutdown() })
-	s.grokSessions.Store(h)
+	s.setOwnedFixtureHost(session.AssistantGrok, h)
 	if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"codex_auto_name": true}); err != nil {
 		t.Fatal(err)
 	}

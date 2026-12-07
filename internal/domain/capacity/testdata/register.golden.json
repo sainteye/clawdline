@@ -16851,7 +16851,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.antigravityConsentBodyBytesLimit",
+      "internal/daemon/antigravity.antigravityConsentBodyBytesLimit",
       "internal/domain/capacity.AntigravityConsentRequestBytesLimit"
     ]
   },

@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package antigravity
 
 import (
 	"context"
@@ -38,7 +38,7 @@ func (r *policyReader) ReadAntigravityExecutionPlan(ctx context.Context, _ int) 
 }
 
 type productionPolicyFixture struct {
-	server  *Server
+	server  *Service
 	owner   *antigravitylaunch.Store
 	reader  *policyReader
 	inputs  *antigravityPolicyInputs
@@ -71,8 +71,8 @@ func newProductionPolicyFixture(t *testing.T) *productionPolicyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.SetAntigravityBridge(bridge)
-	t.Cleanup(func() { s.SetAntigravityBridge(nil) })
+	s.antigravityBridge.Store(bridge)
+	t.Cleanup(func() { s.antigravityBridge.Store(nil) })
 	image, err := bridge.ImageFingerprint(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestProductionAntigravityRejectsChangedInputsBeforeEffects(t *testing.T) {
 			case "project-owner":
 				f.server.antigravityProjectOwner.Store(&antigravityproject.Manager{})
 			case "runtime":
-				f.server.SetAntigravityBridge(nil)
+				f.server.antigravityBridge.Store(nil)
 			case "inputs":
 				f.server.antigravityPolicyInputs.Store(&antigravityPolicyInputs{})
 			case "owner-during-inspection":
@@ -278,7 +278,7 @@ func TestProductionAntigravityRevokedManagedProcessCannotBecomeUnmanaged(t *test
 				if err == nil || len(response) != 0 {
 					t.Fatal("unavailable managed tool used observer fallback", err)
 				}
-				if err := f.server.checkAntigravityActionPolicy(context.Background(), binding); err == nil {
+				if err := f.server.CheckActionPolicy(context.Background(), binding); err == nil {
 					t.Fatal("managed action borrowed unmanaged IO")
 				}
 				if _, err := f.server.managedAntigravityResponse(context.Background(), binding); kind != "missing-owner" && err == nil {
@@ -289,7 +289,7 @@ func TestProductionAntigravityRevokedManagedProcessCannotBecomeUnmanaged(t *test
 	}
 	f := newProductionPolicyFixture(t)
 	binding := ports.AntigravityBinding{Process: f.reader.process, ConversationID: uuid.NewString(), Event: "PreToolUse", Verified: true}
-	if err := f.server.checkAntigravityActionPolicy(context.Background(), binding); err != nil {
+	if err := f.server.CheckActionPolicy(context.Background(), binding); err != nil {
 		t.Fatal("positively unmanaged process blocked", err)
 	}
 	response, err := f.server.managedAntigravityToolResponse(context.Background(), binding)

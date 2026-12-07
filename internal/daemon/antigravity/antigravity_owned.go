@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -29,12 +29,12 @@ import (
 
 // The indirection is installed before inventory captures its sources. Its
 // default is a complete empty owned source; reading it never launches a CLI.
-type ownedAntigravityTerminal struct{ server *Server }
+type ownedAntigravityTerminal struct{ server *Service }
 
 func (p ownedAntigravityTerminal) Name() string { return "owned" }
 func (p ownedAntigravityTerminal) Inventory(ctx context.Context) (session.Inventory, error) {
 	inv := session.Inventory{Complete: true, Provenance: "owned", Sessions: []session.Session{}}
-	for _, h := range p.server.ownedHosts() {
+	for _, h := range p.server.OwnedHosts() {
 		rows, err := h.Inventory(ctx)
 		if err != nil {
 			inv.Complete = false
@@ -51,7 +51,7 @@ func (p ownedAntigravityTerminal) Inventory(ctx context.Context) (session.Invent
 // readers are the console transcript lease and the Cloud receipt, which the
 // close checks separately. A row no owned Host lists stays unknown.
 func (p ownedAntigravityTerminal) SessionAttached(_ context.Context, s session.Session) (attached, known bool) {
-	for _, h := range p.server.ownedHosts() {
+	for _, h := range p.server.OwnedHosts() {
 		if h.OwnsProtocol(s) {
 			return false, true
 		}
@@ -70,12 +70,6 @@ func (p ownedAntigravityTerminal) Open(ctx context.Context, r ports.OpenRequest)
 	return session.Session{}, ownedAntigravityUnavailable()
 }
 
-// Prepare role files and shared memory through the same Starter as the other
-// providers. No model input is sent while opening the blank conversation.
-func (s *Server) openOwnedAntigravity(ctx context.Context, starter app.Starter, place projects.Place, persona, model string, addDirs []string) (session.Session, error) {
-	return s.openOwnedAssistant(ctx, starter, place, persona, model, addDirs, projects.AssistantAntigravity)
-}
-
 func hasKnownEffortSuffix(model string) bool {
 	for _, e := range modelcatalog.Efforts(modelcatalog.Antigravity) {
 		if strings.HasSuffix(model, "-"+e) {
@@ -85,7 +79,8 @@ func hasKnownEffortSuffix(model string) bool {
 	return false
 }
 
-func (s *Server) openOwnedAssistant(ctx context.Context, starter app.Starter, place projects.Place, persona, model string, addDirs []string, assistant string) (session.Session, error) {
+// OwnedModel resolves the model and reasoning effort for an owned Session.
+func (s *Service) OwnedModel(starter app.Starter, model, assistant string) string {
 	if model == "" && starter.DefaultModel != nil {
 		model = starter.DefaultModel(assistant)
 	}
@@ -94,6 +89,13 @@ func (s *Server) openOwnedAssistant(ctx context.Context, starter app.Starter, pl
 			model = model + "-" + effort
 		}
 	}
+	return model
+}
+
+// Prepare role files and shared memory through the same Starter as the other
+// providers. No model input is sent while opening the blank conversation.
+func (s *Service) OpenOwnedAssistant(ctx context.Context, starter app.Starter, place projects.Place, persona, model string, addDirs []string, assistant string) (session.Session, error) {
+	model = s.OwnedModel(starter, model, assistant)
 	prepared, err := starter.PrepareOwnedContextFor(ctx, place, persona, assistant)
 	if err != nil {
 		return session.Session{}, err
@@ -101,11 +103,11 @@ func (s *Server) openOwnedAssistant(ctx context.Context, starter app.Starter, pl
 	if assistant == projects.AssistantAntigravity {
 		s.ensureAutoAntigravitySessions()
 	}
-	h := s.ownedHost(session.Assistant(assistant))
+	h := s.OwnedHost(session.Assistant(assistant))
 	if h == nil {
 		prepared.Workflow.Fail(ctx)
 		if prepared.LaunchID != "" {
-			_ = s.store.FailSquadLaunch(ctx, prepared.LaunchID)
+			_ = s.runtime.Store.FailSquadLaunch(ctx, prepared.LaunchID)
 		}
 		return session.Session{}, ownedAntigravityUnavailable()
 	}
@@ -127,7 +129,7 @@ func (s *Server) openOwnedAssistant(ctx context.Context, starter app.Starter, pl
 	if err != nil {
 		prepared.Workflow.Fail(ctx)
 		if prepared.LaunchID != "" {
-			_ = s.store.FailSquadLaunch(ctx, prepared.LaunchID)
+			_ = s.runtime.Store.FailSquadLaunch(ctx, prepared.LaunchID)
 		}
 		return session.Session{}, err
 	}
@@ -137,9 +139,9 @@ func (s *Server) openOwnedAssistant(ctx context.Context, starter app.Starter, pl
 		if err := squadfiles.RecordTerminal(prepared.Files, row.ID); err != nil {
 			log.Print(ownedLabel(assistant) + ": squad terminal receipt pending")
 		}
-		if err := s.store.RecordSquadTerminal(ctx, prepared.LaunchID, row.ID); err != nil {
+		if err := s.runtime.Store.RecordSquadTerminal(ctx, prepared.LaunchID, row.ID); err != nil {
 			log.Print(ownedLabel(assistant) + ": squad terminal binding pending")
-		} else if err := s.store.BindSquadConversation(ctx, prepared.LaunchID, row.ConversationID); err != nil {
+		} else if err := s.runtime.Store.BindSquadConversation(ctx, prepared.LaunchID, row.ConversationID); err != nil {
 			log.Print(ownedLabel(assistant) + ": squad conversation binding pending")
 		}
 	}
@@ -156,10 +158,6 @@ func ownedInstructions(text string) string {
 		return antigravitysession.TurnEndInstruction
 	}
 	return text + "\n\n" + antigravitysession.TurnEndInstruction
-}
-
-func ownedAntigravityContext(place projects.Place, prepared app.OwnedContext) antigravitysession.LaunchContext {
-	return ownedContextFor(place, prepared, projects.AssistantAntigravity)
 }
 
 func ownedContextFor(place projects.Place, prepared app.OwnedContext, assistant string) antigravitysession.LaunchContext {
@@ -185,7 +183,7 @@ func (p ownedAntigravityTerminal) Send(ctx context.Context, s session.Session, t
 	return p.SendProtocol(ctx, s, text, nil)
 }
 func (p ownedAntigravityTerminal) SendProtocol(ctx context.Context, s session.Session, text string, before func() error) error {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.SendProtocol(ctx, s, text, before)
 	}
 	return ownedAntigravityUnavailable()
@@ -194,23 +192,23 @@ func (p ownedAntigravityTerminal) SendProtocol(ctx context.Context, s session.Se
 // SendBoundProtocol carries a Bot's follow-up to the live process of the work
 // Session it dispatched.
 func (p ownedAntigravityTerminal) SendBoundProtocol(ctx context.Context, s session.Session, text string, before func() error) error {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.SendBoundProtocol(ctx, s, text, before)
 	}
 	return ownedAntigravityUnavailable()
 }
 func (p ownedAntigravityTerminal) SendProtocolPictures(ctx context.Context, s session.Session, text string, pictures []string, before func() error) error {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.SendProtocolPictures(ctx, s, text, pictures, before)
 	}
 	return ownedAntigravityUnavailable()
 }
 func (p ownedAntigravityTerminal) OwnsProtocol(s session.Session) bool {
-	h := p.server.ownedHost(s.Assistant)
+	h := p.server.OwnedHost(s.Assistant)
 	return h != nil && h.OwnsProtocol(s)
 }
 func (p ownedAntigravityTerminal) SelectProtocol(ctx context.Context, s session.Session, digit int, expect string, before func() error) error {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.SelectProtocol(ctx, s, digit, expect, before)
 	}
 	return ownedAntigravityUnavailable()
@@ -219,7 +217,7 @@ func (p ownedAntigravityTerminal) Interrupt(ctx context.Context, s session.Sessi
 	return p.InterruptProtocol(ctx, s, nil)
 }
 func (p ownedAntigravityTerminal) InterruptProtocol(ctx context.Context, s session.Session, before func() error) error {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.InterruptProtocol(ctx, s, before)
 	}
 	return ownedAntigravityUnavailable()
@@ -228,25 +226,25 @@ func (p ownedAntigravityTerminal) Reveal(context.Context, session.Session, bool)
 	return ownedAntigravityUnavailable()
 }
 func (p ownedAntigravityTerminal) NativeTerminalIdentity(ctx context.Context, s session.Session) (string, error) {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.NativeTerminalIdentity(ctx, s)
 	}
 	return "", ownedAntigravityUnavailable()
 }
 func (p ownedAntigravityTerminal) Keystroke(ctx context.Context, s session.Session, b []byte) error {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.Keystroke(ctx, s, b)
 	}
 	return ownedAntigravityUnavailable()
 }
 func (p ownedAntigravityTerminal) Screen(ctx context.Context, s session.Session, cols int) (string, bool) {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.Screen(ctx, s, cols)
 	}
 	return "", false
 }
 func (p ownedAntigravityTerminal) Close(ctx context.Context, s session.Session) error {
-	if h := p.server.ownedHost(s.Assistant); h != nil {
+	if h := p.server.OwnedHost(s.Assistant); h != nil {
 		return h.Close(ctx, s)
 	}
 	return ownedAntigravityUnavailable()
@@ -309,47 +307,11 @@ func ensureDefaultAntigravityAccountDir(stateDir string) (string, error) {
 // on a supported platform, a compatible standalone agy CLI is enabled
 // automatically with a personal-OAuth, AI-Credits-off settings directory. It
 // neither signs in nor starts a child process until a Session is opened.
-func (s *Server) StartAntigravitySessions(ctx context.Context) (func(), error) {
+func (s *Service) StartAntigravitySessions(ctx context.Context) (func(), error) {
 	pilotPath := filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json")
 	f, err := os.Open(pilotPath)
 	if errors.Is(err, os.ErrNotExist) {
-		if !ownedAntigravityPlatformSupported() {
-			return func() {}, nil
-		}
-		runCtx, cancel := context.WithCancel(ctx)
-		s.antigravityOwnedMu.Lock()
-		s.antigravityOwnedCtx = runCtx
-		s.antigravityOwnedCancel = cancel
-		s.antigravityOwnedAuto = true
-		startErr := s.startDefaultAntigravitySessionsLocked(ctx)
-		if startErr != nil {
-			s.antigravityOwnedAuto = false
-			s.antigravityOwnedCtx = nil
-			s.antigravityOwnedCancel = nil
-			s.antigravityOwnedMu.Unlock()
-			cancel()
-			return nil, startErr
-		}
-		s.antigravityOwnedMu.Unlock()
-		var once sync.Once
-		return func() {
-			once.Do(func() {
-				s.antigravityOwnedMu.Lock()
-				s.antigravityOwnedAuto = false
-				if s.antigravityOwnedCancel != nil {
-					s.antigravityOwnedCancel()
-					s.antigravityOwnedCancel = nil
-				}
-				s.antigravityOwnedCtx = nil
-				h := s.antigravitySessions.Swap(nil)
-				s.antigravityOwnedMu.Unlock()
-				if h != nil {
-					if err := h.Shutdown(); err != nil {
-						log.Print("antigravity: owned_session_cleanup_failed")
-					}
-				}
-			})
-		}, nil
+		return s.startAutoAntigravitySessions(ctx)
 	}
 	if err != nil {
 		return nil, ownedAntigravityUnavailable()
@@ -376,11 +338,11 @@ func (s *Server) StartAntigravitySessions(ctx context.Context) (func(), error) {
 	if err := s.resolveOwnedAntigravityExecutable(ctx, &cfg.Executable, &cfg.Args); err != nil {
 		return nil, err
 	}
-	h, err := antigravitysession.New(ctx, antigravitysession.Options{Executable: cfg.Executable, AccountDir: cfg.AccountDir, Args: cfg.Args, StateDir: filepath.Join(s.cfg.Dir, "antigravity-sessions"), NewSessionMode: "yolo", RawTrace: cfg.RawTrace, TurnComplete: s.automaticOwnedTitle, PromptAccepted: s.automaticOwnedTitle, OnQuota: s.recordNativeGeminiQuota, SteerHelper: ownedSteerHelper()})
+	h, err := antigravitysession.New(ctx, antigravitysession.Options{Executable: cfg.Executable, AccountDir: cfg.AccountDir, Args: cfg.Args, StateDir: filepath.Join(s.cfg.Dir, "antigravity-sessions"), NewSessionMode: "yolo", RawTrace: cfg.RawTrace, TurnComplete: s.runtime.Title, PromptAccepted: s.runtime.Title, OnQuota: s.runtime.GeminiQuota, SteerHelper: ownedSteerHelper()})
 	if err != nil {
 		return nil, err
 	}
-	if !s.antigravitySessions.CompareAndSwap(nil, h) {
+	if !s.CompareAndSwapOwnedHost(session.AssistantAntigravity, nil, h) {
 		_ = h.Shutdown()
 		return nil, ownedAntigravityUnavailable()
 	}
@@ -393,12 +355,52 @@ func (s *Server) StartAntigravitySessions(ctx context.Context) (func(), error) {
 			if err := h.Shutdown(); err != nil {
 				log.Print("antigravity: owned_session_cleanup_failed")
 			}
-			s.antigravitySessions.CompareAndSwap(h, nil)
+			s.CompareAndSwapOwnedHost(session.AssistantAntigravity, h, nil)
 		})
 	}, nil
 }
 
-func (s *Server) ensureAutoAntigravitySessions() {
+func (s *Service) startAutoAntigravitySessions(ctx context.Context) (func(), error) {
+	if !ownedAntigravityPlatformSupported() {
+		return func() {}, nil
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	s.antigravityOwnedMu.Lock()
+	s.antigravityOwnedCtx = runCtx
+	s.antigravityOwnedCancel = cancel
+	s.antigravityOwnedAuto = true
+	startErr := s.startDefaultAntigravitySessionsLocked(ctx)
+	if startErr != nil {
+		s.antigravityOwnedAuto = false
+		s.antigravityOwnedCtx = nil
+		s.antigravityOwnedCancel = nil
+		s.antigravityOwnedMu.Unlock()
+		cancel()
+		return nil, startErr
+	}
+	s.antigravityOwnedMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.antigravityOwnedMu.Lock()
+			s.antigravityOwnedAuto = false
+			if s.antigravityOwnedCancel != nil {
+				s.antigravityOwnedCancel()
+				s.antigravityOwnedCancel = nil
+			}
+			s.antigravityOwnedCtx = nil
+			h := s.antigravitySessions.Swap(nil)
+			s.antigravityOwnedMu.Unlock()
+			if h != nil {
+				if err := h.Shutdown(); err != nil {
+					log.Print("antigravity: owned_session_cleanup_failed")
+				}
+			}
+		})
+	}, nil
+}
+
+func (s *Service) ensureAutoAntigravitySessions() {
 	if s.antigravitySessions.Load() != nil {
 		return
 	}
@@ -414,7 +416,7 @@ func (s *Server) ensureAutoAntigravitySessions() {
 	}
 }
 
-func (s *Server) startDefaultAntigravitySessionsLocked(probeCtx context.Context) error {
+func (s *Service) startDefaultAntigravitySessionsLocked(probeCtx context.Context) error {
 	if s.antigravitySessions.Load() != nil || !s.antigravityOwnedAuto || s.antigravityOwnedCtx == nil || s.antigravityOwnedCtx.Err() != nil {
 		return nil
 	}
@@ -422,11 +424,7 @@ func (s *Server) startDefaultAntigravitySessionsLocked(probeCtx context.Context)
 	if _, err := os.Stat(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json")); err == nil {
 		return nil
 	}
-	installation := s.antigravityInstallation
-	if installation == nil {
-		installation = func(ctx context.Context) antigravity.Installation { return antigravityResolver().Snapshot(ctx) }
-	}
-	info := installation(probeCtx)
+	info := s.installation(probeCtx)
 	if !info.InstalledKnown || !info.Installed || !info.Compatible || !filepath.IsAbs(info.Path) {
 		return nil
 	}
@@ -441,15 +439,15 @@ func (s *Server) startDefaultAntigravitySessionsLocked(probeCtx context.Context)
 		Args:           args,
 		StateDir:       filepath.Join(s.cfg.Dir, "antigravity-sessions"),
 		NewSessionMode: "yolo",
-		TurnComplete:   s.automaticOwnedTitle,
-		PromptAccepted: s.automaticOwnedTitle,
-		OnQuota:        s.recordNativeGeminiQuota,
+		TurnComplete:   s.runtime.Title,
+		PromptAccepted: s.runtime.Title,
+		OnQuota:        s.runtime.GeminiQuota,
 		SteerHelper:    ownedSteerHelper(),
 	})
 	if err != nil {
 		return err
 	}
-	if !s.antigravitySessions.CompareAndSwap(nil, h) {
+	if !s.CompareAndSwapOwnedHost(session.AssistantAntigravity, nil, h) {
 		_ = h.Shutdown()
 		return ownedAntigravityUnavailable()
 	}
@@ -473,14 +471,10 @@ func ownedSteerHelper() string {
 // Older pilots pinned an extracted server inside a disposable evaluation tree.
 // Recover only that known default, using the installed CLI's public ACP entry
 // point. Custom executables, arguments and profiles are never silently replaced.
-func (s *Server) resolveOwnedAntigravityExecutable(ctx context.Context, executable *string, args *[]string) error {
+func (s *Service) resolveOwnedAntigravityExecutable(ctx context.Context, executable *string, args *[]string) error {
 	st, err := os.Stat(*executable)
 	if errors.Is(err, os.ErrNotExist) && filepath.IsAbs(*executable) && filepath.Base(*executable) == "agy_acp_server.par" && len(*args) == 0 {
-		installation := s.antigravityInstallation
-		if installation == nil {
-			installation = func(ctx context.Context) antigravity.Installation { return antigravityResolver().Snapshot(ctx) }
-		}
-		info := installation(ctx)
+		info := s.installation(ctx)
 		if !info.InstalledKnown || !info.Installed || !info.Compatible || !filepath.IsAbs(info.Path) {
 			return ownedAntigravityUnavailable()
 		}
@@ -494,11 +488,14 @@ func (s *Server) resolveOwnedAntigravityExecutable(ctx context.Context, executab
 	return nil
 }
 
-func (s *Server) availableAssistants() []contract.StartAssistant {
+func (s *Service) AvailableAssistants() []contract.StartAssistant {
 	s.ensureAutoAntigravitySessions()
-	rows := installedAssistants()
+	rows := []contract.StartAssistant{
+		antigravityStartAssistant(antigravityResolver().Snapshot(context.Background())),
+		grokStartAssistant(grokResolver().Snapshot(context.Background())),
+	}
 	for _, assistant := range []session.Assistant{session.AssistantAntigravity, session.AssistantGrok} {
-		if h := s.ownedHost(assistant); h != nil {
+		if h := s.OwnedHost(assistant); h != nil {
 			for n := range rows {
 				if rows[n].ID != string(assistant) {
 					continue
@@ -523,17 +520,12 @@ func (s *Server) availableAssistants() []contract.StartAssistant {
 
 // The broker has already published its immutable role snapshot with the task's
 // claims. Reuse it and configure the native worker before its one first input.
-func (s *Server) openOwnedAntigravityChild(ctx context.Context, r orchestrator.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (orchestrator.OwnedChild, error) {
-	h := s.ownedHost(session.Assistant(r.Assistant))
+func (s *Service) OpenOwnedChild(ctx context.Context, r orchestrator.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (orchestrator.OwnedChild, error) {
+	h := s.OwnedHost(session.Assistant(r.Assistant))
 	if h == nil {
 		return orchestrator.OwnedChild{}, ownedAntigravityUnavailable()
 	}
-	starter := app.Starter{Memory: s.memoryLaunchText, Language: func(assistant string) string {
-		if s.broker == nil {
-			return ""
-		}
-		return s.broker.SessionLanguage(assistant)
-	}, GeminiStepExplanations: func() bool {
+	starter := app.Starter{Memory: s.runtime.Memory, Language: s.runtime.Language, GeminiStepExplanations: func() bool {
 		values, err := nextconfig.Open(s.cfg.Dir).Read()
 		if err != nil {
 			return true
@@ -566,9 +558,9 @@ func (s *Server) openOwnedAntigravityChild(ctx context.Context, r orchestrator.R
 	return result, err
 }
 
-func (s *Server) stopOwnedAntigravityChild(ctx context.Context, id, native, cwd string) error {
+func (s *Service) StopOwnedChild(ctx context.Context, id, native, cwd string) error {
 	for _, assistant := range []session.Assistant{session.AssistantAntigravity, session.AssistantGrok} {
-		h := s.ownedHost(assistant)
+		h := s.OwnedHost(assistant)
 		if h == nil {
 			continue
 		}
@@ -586,7 +578,7 @@ func (s *Server) stopOwnedAntigravityChild(ctx context.Context, id, native, cwd 
 
 // grokFullPermission reads the person's machine setting. An unreadable
 // settings file keeps the supervised default rather than granting more.
-func (s *Server) grokFullPermission() bool {
-	values, err := s.settingsFile().Read()
+func (s *Service) grokFullPermission() bool {
+	values, err := s.settings.Read()
 	return err == nil && values.GrokFullPermission()
 }

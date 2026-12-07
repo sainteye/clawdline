@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -42,8 +43,8 @@ func TestOwnedBusyCloseUsesConfirmedHTTPRouteAndKeepsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Shutdown()
-	s.antigravitySessions.Store(h)
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	s.broker = newBroker(s)
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
@@ -106,8 +107,8 @@ func TestOwnedInterruptUsesNativeChannelWithoutTerminalFacts(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	s.antigravitySessions.Store(h)
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
 	if err != nil {

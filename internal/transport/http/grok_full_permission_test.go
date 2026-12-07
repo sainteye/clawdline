@@ -33,7 +33,7 @@ func TestGrokFullPermissionSettingStartsNewSessionsWithoutAsking(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	s.grokSessions.Store(h)
+	s.setOwnedFixtureHost(session.AssistantGrok, h)
 	open := func() session.Session {
 		t.Helper()
 		row, err := s.openOwnedAssistant(t.Context(), app.Starter{}, projects.Place{Path: dir}, "", "", nil, projects.AssistantGrok)

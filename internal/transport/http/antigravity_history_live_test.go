@@ -65,7 +65,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 	raw := geminiLiveConfiguration(t)
 	s := capacityServer(t)
 	s.icons = &icon.Registry{}
-	host := ownedAntigravityTerminal{s}
+	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	s.broker = newBroker(s)
@@ -83,7 +83,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 	if len(places) != 1 {
 		t.Fatal("isolated workspace unavailable")
 	}
-	stop, err := s.StartAntigravitySessions(context.Background())
+	stop, err := s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 	send("Remember this synthetic marker: ORCHARD-67148. Reply only SAVED. Do not use tools.")
 	original := await("SAVED")
 	stop()
-	stop, err = s.StartAntigravitySessions(context.Background())
+	stop, err = s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 		t.Fatal("resumed a different native conversation")
 	}
 	stop()
-	stop, err = s.StartAntigravitySessions(context.Background())
+	stop, err = s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 	}
 	s := capacityServer(t)
 	s.icons = &icon.Registry{}
-	host := ownedAntigravityTerminal{s}
+	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	s.broker = newBroker(s)
@@ -209,7 +209,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 	if len(places) != 1 {
 		t.Fatal("exact import workspace unavailable")
 	}
-	stop, err := s.StartAntigravitySessions(context.Background())
+	stop, err := s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 		t.Fatal("native replay was not completely imported")
 	}
 	stop()
-	stop, err = s.StartAntigravitySessions(context.Background())
+	stop, err = s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

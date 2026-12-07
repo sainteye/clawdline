@@ -1,24 +1,22 @@
 //go:build darwin || linux
 
-package http
+package antigravity
 
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravityproject"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/config"
 )
 
 func TestAntigravityProjectConsentOwnerStopsWithoutPublishingPermission(t *testing.T) {
-	fixture := projectCloudStandIn(t)
-	s := fixture.server
-	project, ok := s.workV2Project(context.Background(), fixture.place)
-	if !ok {
-		t.Fatal("synthetic Project unavailable")
-	}
-	if _, err := s.antigravityProjectRoot(context.Background(), project.Path); err != nil {
+	s, project, catalog := projectConsentService(t)
+	if _, err := s.antigravityProjectRoot(context.Background(), project); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -35,24 +33,22 @@ func TestAntigravityProjectConsentOwnerStopsWithoutPublishingPermission(t *testi
 	if s.antigravityPolicyInputs.Load() != nil {
 		t.Fatal("consent startup enabled native permission inputs")
 	}
-	if _, err := owner.Preview(ctx, project.Path); err != nil {
+	if _, err := owner.Preview(ctx, project); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.StartAntigravityProjectConsent(ctx); err != antigravityproject.Changed {
 		t.Fatal("duplicate owner", err)
 	}
-	if _, err := s.antigravityProjectRoot(ctx, filepath.Dir(project.Path)); err != antigravityproject.Unverified {
+	if _, err := s.antigravityProjectRoot(ctx, filepath.Dir(project)); err != antigravityproject.Unverified {
 		t.Fatal("unknown path borrowed Project", err)
 	}
-	readers := s.projectReaders()
-	originalPlaces := readers.places.Fixture
-	readers.places.Fixture = []string{t.TempDir()}
-	if _, err := owner.Preview(ctx, project.Path); err != antigravityproject.Unverified {
+	delete(catalog, project)
+	if _, err := owner.Preview(ctx, project); err != antigravityproject.Unverified {
 		t.Fatal("removed catalog membership remained authorized", err)
 	}
-	readers.places.Fixture = originalPlaces
+	catalog[project] = true
 	cancel()
-	if _, err := owner.Preview(context.Background(), project.Path); err != antigravityproject.Unverified {
+	if _, err := owner.Preview(context.Background(), project); err != antigravityproject.Unverified {
 		t.Fatal("cancelled owner still resolves Project", err)
 	}
 	stop()
@@ -65,7 +61,7 @@ func TestAntigravityProjectConsentOwnerStopsWithoutPublishingPermission(t *testi
 		t.Fatal(err)
 	}
 	defer stopAgain()
-	if _, err := owner.Preview(context.Background(), project.Path); err != antigravityproject.Unverified {
+	if _, err := owner.Preview(context.Background(), project); err != antigravityproject.Unverified {
 		t.Fatal("old owner borrowed restart", err)
 	}
 	if s.antigravityPolicyInputs.Load() != nil {
@@ -73,13 +69,35 @@ func TestAntigravityProjectConsentOwnerStopsWithoutPublishingPermission(t *testi
 	}
 }
 func TestAntigravityProjectConsentOwnerCancelledBeforeStartup(t *testing.T) {
-	fixture := projectCloudStandIn(t)
+	s, _, _ := projectConsentService(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if stop, err := fixture.server.StartAntigravityProjectConsent(ctx); stop != nil || !errors.Is(err, context.Canceled) {
+	if stop, err := s.StartAntigravityProjectConsent(ctx); stop != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("stop registered=%t error=%v", stop != nil, err)
 	}
-	if fixture.server.antigravityProjectOwner.Load() != nil {
+	if s.antigravityProjectOwner.Load() != nil {
 		t.Fatal("cancelled startup published owner")
 	}
+}
+
+func projectConsentService(t *testing.T) (*Service, string, map[string]bool) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(root, "project")
+	if err := os.Mkdir(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "state")
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	catalog := map[string]bool{project: true}
+	s := New(config.Config{Dir: dir}, nil)
+	s.BindRuntime(Runtime{Store: st, RegisteredProject: func(_ context.Context, path string) bool { return catalog[path] }})
+	return s, project, catalog
 }

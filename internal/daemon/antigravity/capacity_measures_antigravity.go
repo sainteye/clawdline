@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -11,10 +11,11 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-// SetAntigravityBridge publishes the same verified bridge used by inventory.
-func (s *Server) SetAntigravityBridge(bridge *antigravity.Bridge) { s.antigravityBridge.Store(bridge) }
+func noteReading(note string) func() capacity.Reading {
+	return func() capacity.Reading { return capacity.Reading{Known: true, Note: note} }
+}
 
-func (s *Server) antigravityLaunchReader() func(part string) capacity.Reading {
+func (s *Service) antigravityLaunchReader() func(part string) capacity.Reading {
 	// Each capacity pass rebuilds this map. Share one integrity-checked snapshot
 	// across its owned rows, never five complete filesystem reads or a boot cache.
 	var once sync.Once
@@ -53,7 +54,7 @@ func (s *Server) antigravityLaunchReader() func(part string) capacity.Reading {
 	}
 }
 
-func (s *Server) antigravityBridgeReading(part string) capacity.Reading {
+func (s *Service) antigravityBridgeReading(part string) capacity.Reading {
 	b := s.antigravityBridge.Load()
 	if b == nil {
 		return capacity.Reading{Known: true, Note: "bridge inactive; no runtime observation cache is allocated"}
@@ -78,7 +79,7 @@ func (s *Server) antigravityBridgeReading(part string) capacity.Reading {
 	return capacity.Unmeasured("unknown bridge measure")
 }
 
-func (s *Server) antigravityTraceReading(part string) capacity.Reading {
+func (s *Service) antigravityTraceReading(part string) capacity.Reading {
 	h := s.antigravitySessions.Load()
 	if h == nil {
 		return capacity.Reading{Known: true}
@@ -109,7 +110,7 @@ func (s *Server) antigravityTraceReading(part string) capacity.Reading {
 	return capacity.Reading{Known: true, Used: n}
 }
 
-func (s *Server) antigravitySessionReading(part string) capacity.Reading {
+func (s *Service) antigravitySessionReading(part string) capacity.Reading {
 	h := s.antigravitySessions.Load()
 	switch part {
 	case "history_connections":
@@ -146,7 +147,7 @@ func (s *Server) antigravitySessionReading(part string) capacity.Reading {
 	return capacity.Unmeasured("unknown antigravity session measure")
 }
 
-func (s *Server) antigravityCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 	launchReading := s.antigravityLaunchReader()
 	perOp := noteReading("per-operation guard; no retained buffer")
 	return map[string]func() capacity.Reading{

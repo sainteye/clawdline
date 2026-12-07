@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -11,9 +11,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/process"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -24,7 +26,7 @@ type AntigravityRuntimeOptions struct {
 	AfterObservation      antigravity.HookObservation
 }
 
-type antigravityRuntimePort struct{ server *Server }
+type antigravityRuntimePort struct{ server *Service }
 
 func (p antigravityRuntimePort) VerifyAntigravityProcess(ctx context.Context, pid int) (ports.AntigravityProcess, error) {
 	if b := p.server.antigravityBridge.Load(); b != nil {
@@ -41,13 +43,13 @@ func (p antigravityRuntimePort) AntigravityBinding(ctx context.Context, s sessio
 
 // wireAntigravity installs indirections before inventory's method value is
 // captured. Start only publishes one bridge; no copied inventory becomes stale.
-func (s *Server) wireAntigravity() {
+func (s *Service) wireAntigravity(processes *process.PS) {
 	port := antigravityRuntimePort{s}
-	if p, ok := s.inventory.Process.(*process.PS); ok {
-		p.Antigravity = port
+	if processes != nil {
+		processes.Antigravity = port
 	}
-	if h, ok := s.inventory.Identity.(*transcript.Host); ok {
-		h.SetAntigravityBindings(port)
+	if s.identity != nil {
+		s.identity.SetAntigravityBindings(port)
 	}
 	for _, h := range s.terminals {
 		if t, ok := h.(*terminal.Tmux); ok {
@@ -82,10 +84,17 @@ func (r normalizedAntigravityReader) ReadAntigravityExecutionPlan(ctx context.Co
 	return plan, err
 }
 
+func (s *Service) installation(ctx context.Context) antigravity.Installation {
+	if s.antigravityInstallation != nil {
+		return s.antigravityInstallation(ctx)
+	}
+	return antigravityResolver().Snapshot(ctx)
+}
+
 // StartAntigravity owns cancellation, Close and the Serve join. Construction
 // and inactive installation checks start no listener or background goroutine.
 // stop is concurrent-safe and idempotent. No stale socket is ever unlinked.
-func (s *Server) StartAntigravity(ctx context.Context, options AntigravityRuntimeOptions) (func(), error) {
+func (s *Service) StartAntigravity(ctx context.Context, options AntigravityRuntimeOptions) (func(), error) {
 	s.antigravityRuntimeMu.Lock()
 	defer s.antigravityRuntimeMu.Unlock()
 	if ctx.Err() != nil {
@@ -94,11 +103,7 @@ func (s *Server) StartAntigravity(ctx context.Context, options AntigravityRuntim
 	if s.antigravityRuntimeStarted {
 		return nil, &antigravity.BridgeError{Code: "antigravity_runtime_started"}
 	}
-	installation := s.antigravityInstallation
-	if installation == nil {
-		installation = func(ctx context.Context) antigravity.Installation { return antigravityResolver().Snapshot(ctx) }
-	}
-	info := installation(ctx)
+	info := s.installation(ctx)
 	if !info.InstalledKnown {
 		return nil, &antigravity.BridgeError{Code: "antigravity_runtime_installation_unavailable"}
 	}
@@ -146,7 +151,7 @@ func (s *Server) StartAntigravity(ctx context.Context, options AntigravityRuntim
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	s.antigravityRuntimeStarted = true
-	s.SetAntigravityBridge(bridge)
+	s.antigravityBridge.Store(bridge)
 	withdrawPolicy := s.publishAntigravityPolicy(runCtx)
 	go func() {
 		defer close(done)
@@ -177,9 +182,28 @@ func (s *Server) StartAntigravity(ctx context.Context, options AntigravityRuntim
 
 // Runtime identity and private proof use the same native record home. Tests
 // supply an isolated transcript Host; production never guesses from a payload.
-func (s *Server) antigravityRecordHome() (string, error) {
-	if host, ok := s.inventory.Identity.(*transcript.Host); ok && host.Home != "" {
-		return host.Home, nil
+func (s *Service) antigravityRecordHome() (string, error) {
+	if s.identity != nil && s.identity.Home != "" {
+		return s.identity.Home, nil
 	}
 	return os.UserHomeDir()
+}
+
+var antigravityResolver = sync.OnceValue(func() *antigravity.Resolver {
+	return antigravity.NewResolver(antigravity.DefaultCandidates(), nil)
+})
+
+func antigravityStartAssistant(info antigravity.Installation) contract.StartAssistant {
+	state := contract.StartIntegrationStateMissing
+	if info.Installed && info.Reason == "provider_cli_incompatible" {
+		state = contract.StartIntegrationStateIncompatible
+	}
+	var installed *bool
+	if info.InstalledKnown {
+		installed = &info.Installed
+	}
+	return contract.StartAssistant{ID: projects.AssistantAntigravity, Label: "Gemini",
+		Availability: contract.StartAvailabilityUnknown, Installed: installed,
+		Version: info.Version, AuthState: contract.StartAuthState(info.AuthState),
+		IntegrationState: state, Capabilities: &contract.StartCapabilities{}}
 }

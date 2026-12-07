@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/antigravity"
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
@@ -49,6 +50,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
+	ag := antigravity.New(cfg, httptransport.SettingsFile(cfg.Dir))
 	jira := NewJiraAdapter(cfg.Dir)
 	projects, err := projectsops.New(projectsops.Options{
 		StateDir:    cfg.Dir,
@@ -99,6 +101,9 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithSessionRecapMode(voice.SessionRecapMode),
 		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
 		httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures),
+		httptransport.WithAntigravityService(ag),
+		httptransport.WithCapacityArea("antigravity", ag.CapacityMeasures),
+		httptransport.WithCloseHook(ag.Close),
 		httptransport.WithRouteModule(browser),
 		httptransport.WithBrowserService(browser),
 		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
@@ -153,6 +158,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	if err != nil {
 		return nil, nil, err
 	}
+	bindAntigravityRuntime(ag, srv)
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	bots.BindRuntime(projectassistants.Runtime{
 		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: srv.ProjectIcons(), Thumbs: srv.ArtifactThumbnails(),
@@ -243,4 +249,12 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		Inventory:          srv.CloudInventory,
 	})
 	return srv, cloud, nil
+}
+
+func bindAntigravityRuntime(ag *antigravity.Service, srv *httptransport.Server) {
+	title, quota, memory := srv.OwnedSessionCallbacks()
+	ag.BindRuntime(antigravity.Runtime{
+		Store: srv.Store(), RegisteredProject: srv.RegisteredProjectPath, Language: srv.OrchestratorBroker().SessionLanguage,
+		Title: title, GeminiQuota: quota, Memory: memory,
+	})
 }

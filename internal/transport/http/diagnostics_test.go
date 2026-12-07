@@ -46,7 +46,7 @@ func capacityServer(t *testing.T) *Server {
 		inventory:           app.Inventory{Identity: transcript.NewHost()},
 		screenBus:           newScreenBus(),
 		pictures:            pictures{store: artifacts.NewStore(dir), drops: artifacts.NewDrops(dir)}}
-	stop, err := srv.StartAntigravityLaunchStore(context.Background())
+	stop, err := mountAntigravityFixture(srv).StartAntigravityLaunchStore(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

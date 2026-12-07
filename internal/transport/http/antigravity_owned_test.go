@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
@@ -232,11 +231,11 @@ func ownedPermissionHTTPTest(t *testing.T, assistant session.Assistant) {
 		}
 	}()
 	if assistant == session.AssistantGrok {
-		s.grokSessions.Store(h)
+		s.setOwnedFixtureHost(session.AssistantGrok, h)
 	} else {
-		s.antigravitySessions.Store(h)
+		s.setOwnedFixtureHost(session.AssistantAntigravity, h)
 	}
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
@@ -317,19 +316,16 @@ func ownedPermissionHTTPTest(t *testing.T, assistant session.Assistant) {
 func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	s := capacityServer(t)
 	s.icons = &icon.Registry{}
-	host := ownedAntigravityTerminal{s}
+	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	s.broker = newBroker(s)
-	s.antigravityInstallation = func(context.Context) antigravity.Installation {
-		return antigravity.Installation{InstalledKnown: true, Installed: false, Reason: "provider_cli_missing"}
-	}
-	stop, err := s.StartAntigravitySessions(context.Background())
+	stop, err := s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop()
-	if s.antigravitySessions.Load() != nil {
+	if s.ownedHost(session.AssistantAntigravity) != nil {
 		t.Fatal("absent configuration and missing CLI enabled runtime")
 	}
 	dir := t.TempDir()
@@ -349,7 +345,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json"), cfg, 0600); err != nil {
 		t.Fatal(err)
 	}
-	stop, err = s.StartAntigravitySessions(context.Background())
+	stop, err = s.startAntigravityFixture(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,11 +508,11 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	}
 	// Sample the recorder used by this real-pipe owner, then read the public panel.
 	deadline = time.Now().Add(3 * time.Second)
-	for s.antigravitySessions.Load().WireTraceStats().QueueRecords != 0 && time.Now().Before(deadline) {
+	for s.ownedHost(session.AssistantAntigravity).WireTraceStats().QueueRecords != 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
 	readings := map[string]capacity.Reading{}
-	for name, measure := range s.antigravityCapacityMeasures() {
+	for name, measure := range mountAntigravityFixture(s).CapacityMeasures() {
 		if strings.HasPrefix(name, "antigravity.acp_trace_") {
 			readings[name] = measure()
 		}
@@ -545,6 +541,21 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	s.sessionInfoRoute(summaryResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
 	if json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || summary.Info.Limits.At != observedAt || len(summary.Info.Limits.Windows) != 2 || summary.Info.Limits.Windows[0].UsedPercent != 38 {
 		t.Fatalf("summary diverged from full info: %s", summaryResponse.Body.String())
+	}
+	footerResponse := httptest.NewRecorder()
+	s.providerQuotas(footerResponse, httptest.NewRequest(http.MethodGet, "/v1/provider-quotas", nil))
+	var footerSnap contract.ProviderQuotaSnapshot
+	if footerResponse.Code != 200 || json.Unmarshal(footerResponse.Body.Bytes(), &footerSnap) != nil {
+		t.Fatalf("footer quota=%d %s", footerResponse.Code, footerResponse.Body.String())
+	}
+	var geminiFooter *contract.ProviderQuotaRow
+	for i := range footerSnap.Providers {
+		if footerSnap.Providers[i].ID == "gemini" {
+			geminiFooter = &footerSnap.Providers[i]
+		}
+	}
+	if geminiFooter == nil || geminiFooter.ObservedAt == 0 || geminiFooter.ObservedAt != observedAt || len(geminiFooter.Windows) != 2 || geminiFooter.Windows[0].UsedPercent != 38 {
+		t.Fatalf("footer diverged from session info: %+v", geminiFooter)
 	}
 	usage, _ := os.ReadFile(filepath.Join(dir, "usage"))
 	if string(usage) != "usage\n" {
@@ -591,8 +602,8 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = h.Shutdown() }()
-	s.antigravitySessions.Store(h)
-	s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
@@ -651,7 +662,7 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.antigravitySessions.Store(h)
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
 	rec := act(t, s, "smart-title", row.ID, "name-owned", `{}`)
 	replay := act(t, s, "smart-title", row.ID, "name-owned", `{}`)
 	if rec.Code != 200 || replay.Code != 200 || runs != 1 {
@@ -664,7 +675,7 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	if processes, _ := h.Stats(); processes != 0 {
 		t.Fatal("naming resumed the provider")
 	}
-	s.antigravitySessions.Store(nil)
+	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
 	if _, err := s.firstRequest(row); err == nil {
 		t.Fatal("missing host was treated as empty history")
 	}
@@ -673,209 +684,78 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	}
 }
 
-func TestOwnedSessionReportsMissingProfileInsteadOfGenericDisabled(t *testing.T) {
-	s := capacityServer(t)
+func TestNativeGeminiAccountQuotaReachesFooterWithoutAUserConversation(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("CLW_HTTP_PEER", "yes")
+	if err := os.MkdirAll(filepath.Join(root, "antigravity-acp"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "antigravity-acp", "settings.json"), []byte(`{"useG1Credits":false,"auth":{"type":"oauth-personal"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, _ := json.Marshal(map[string]any{"executable": exe, "accountDir": filepath.Join(t.TempDir(), "removed-account")})
-	if err := os.WriteFile(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json"), cfg, 0600); err != nil {
+	h, err := antigravitysession.New(context.Background(), antigravitysession.Options{Executable: exe, AccountDir: root, Args: []string{"-test.run=^TestOwnedHTTPPeer$"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	stop, err := s.StartAntigravitySessions(context.Background())
-	if stop != nil {
-		stop()
+	t.Cleanup(func() {
+		if err := h.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	})
+	s := &Server{}
+	// Initialize the quota service before the native host attaches to guard
+	// against startup-order drift back to retired Gemini CLI credentials.
+	_ = s.providerQuotaReader().Inspect(time.Now())
+	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	read := func() contract.ProviderQuotaSnapshot {
+		rec := httptest.NewRecorder()
+		s.providerQuotas(rec, httptest.NewRequest("GET", "/v1/provider-quotas", nil))
+		if rec.Code != 200 {
+			t.Fatalf("quota endpoint: %d", rec.Code)
+		}
+		var out contract.ProviderQuotaSnapshot
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
-	if err == nil {
-		t.Fatal("a deleted account directory was advertised as usable")
+	out := read()
+	deadline := time.Now().Add(3 * time.Second)
+	for out.Updating && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+		out = read()
 	}
-	for _, row := range s.availableAssistants() {
-		if row.ID == "antigravity" && row.IntegrationState != contract.StartIntegrationStateMissing {
-			t.Fatalf("missing setup became %+v", row)
+	var gemini *contract.ProviderQuotaRow
+	for i := range out.Providers {
+		if out.Providers[i].ID == "gemini" {
+			gemini = &out.Providers[i]
 		}
 	}
-}
-
-func TestOwnedSessionReplacesOnlyAMissingLegacyExecutable(t *testing.T) {
-	s := capacityServer(t)
-	dir := t.TempDir()
-	exe, err := os.Executable()
+	if gemini == nil || gemini.Source != "provider_cli" || len(gemini.Windows) != 2 || gemini.Windows[0].UsedPercent != 38 || gemini.Windows[1].Name != "Argon 7d" || gemini.Windows[1].UsedPercent != 100 || gemini.Windows[1].ResetsAt != time.Date(2026, 11, 6, 2, 0, 0, 0, time.UTC).Unix() || gemini.Stale {
+		t.Fatalf("Gemini footer=%+v", gemini)
+	}
+	inv, err := h.Inventory(context.Background())
+	if err != nil || len(inv.Sessions) != 0 {
+		t.Fatalf("quota created a visible Session: %+v %v", inv, err)
+	}
+	rawPrompt, err := os.ReadFile(filepath.Join(root, "last-prompt.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.antigravityInstallation = func(context.Context) antigravity.Installation {
-		return antigravity.Installation{InstalledKnown: true, Installed: true, Compatible: true, Path: exe, Version: "1.5.0"}
+	var prompt []struct {
+		Text string `json:"text"`
 	}
-	cfg, _ := json.Marshal(map[string]any{"executable": filepath.Join(dir, "deleted-evaluation", "agy_acp_server.par"), "accountDir": dir})
-	if err := os.WriteFile(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json"), cfg, 0600); err != nil {
-		t.Fatal(err)
+	if json.Unmarshal(rawPrompt, &prompt) != nil || len(prompt) != 1 || prompt[0].Text != "/usage" {
+		t.Fatal("quota sent a model turn instead of the fixed metadata command")
 	}
-	stop, err := s.StartAntigravitySessions(context.Background())
-	if err != nil {
-		t.Fatalf("installed CLI could not replace removed evaluation binary: %v", err)
-	}
-	defer stop()
-	if s.antigravitySessions.Load() == nil {
-		t.Fatal("runtime was not restored")
-	}
-}
-
-func TestLegacyExecutableRecoveryPreservesProfileAndCustomLaunches(t *testing.T) {
-	s := capacityServer(t)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.antigravityInstallation = func(context.Context) antigravity.Installation {
-		return antigravity.Installation{InstalledKnown: true, Installed: true, Compatible: true, Path: exe}
-	}
-	for _, tc := range []struct {
-		name    string
-		args    []string
-		recover bool
-	}{
-		{"agy_acp_server.par", nil, true}, {"custom-server", nil, false}, {"agy_acp_server.par", []string{"custom"}, false},
-	} {
-		path := filepath.Join(t.TempDir(), tc.name)
-		args := append([]string(nil), tc.args...)
-		err := s.resolveOwnedAntigravityExecutable(context.Background(), &path, &args)
-		if tc.recover {
-			if err != nil || path != exe || !reflect.DeepEqual(args, []string{"acp", "--app-data-dir", "antigravity-acp"}) {
-				t.Fatalf("recovery = %q %v %v", path, args, err)
-			}
-		} else if err == nil {
-			t.Fatalf("custom launch %s was replaced", tc.name)
-		}
-	}
-}
-
-func TestOwnedSessionAutoEnablesCompatibleCLIWithoutPilotFile(t *testing.T) {
-	s := capacityServer(t)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.antigravityInstallation = func(context.Context) antigravity.Installation {
-		return antigravity.Installation{InstalledKnown: true, Installed: true, Compatible: true, Path: exe, Version: "1.5.16"}
-	}
-	stop, err := s.StartAntigravitySessions(context.Background())
-	if err != nil {
-		t.Fatalf("auto-enable failed: %v", err)
-	}
-	if s.antigravitySessions.Load() == nil {
-		t.Fatal("compatible CLI did not auto-enable owned runtime")
-	}
-	settingsPath := filepath.Join(s.cfg.Dir, "antigravity-account", "antigravity-acp", "settings.json")
-	raw, err := os.ReadFile(settingsPath)
-	if err != nil {
-		t.Fatalf("default settings missing: %v", err)
-	}
-	if string(raw) != defaultAntigravityPersonalSettings {
-		t.Fatalf("default settings = %q, want %q", string(raw), defaultAntigravityPersonalSettings)
-	}
-	// Existing settings must not be overwritten on a later startup.
-	custom := `{"useG1Credits":false,"auth":{"type":"oauth-personal"},"toolPermission":"always-proceed"}`
-	if err := os.WriteFile(settingsPath, []byte(custom), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ensureDefaultAntigravityAccountDir(s.cfg.Dir); err != nil {
-		t.Fatalf("ensureDefaultAntigravityAccountDir failed: %v", err)
-	}
-	if after, err := os.ReadFile(settingsPath); err != nil || string(after) != custom {
-		t.Fatalf("existing settings overwritten: %q %v", string(after), err)
-	}
-	found := false
-	for _, row := range s.availableAssistants() {
-		if row.ID != "antigravity" {
-			continue
-		}
-		found = true
-		if row.IntegrationState != contract.StartIntegrationStateActive || row.Capabilities == nil || !row.Capabilities.Start {
-			t.Fatalf("auto-enabled assistant not active/startable: %+v", row)
-		}
-	}
-	if !found {
-		t.Fatal("antigravity missing from availableAssistants")
-	}
-	stop()
-	if s.antigravitySessions.Load() != nil {
-		t.Fatal("stop did not clear auto-enabled runtime")
-	}
-}
-
-func TestOwnedSessionAutoEnablesAfterLateCLIInstall(t *testing.T) {
-	s := capacityServer(t)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	installed := false
-	s.antigravityInstallation = func(context.Context) antigravity.Installation {
-		if !installed {
-			return antigravity.Installation{InstalledKnown: true, Installed: false, Reason: "provider_cli_missing"}
-		}
-		return antigravity.Installation{InstalledKnown: true, Installed: true, Compatible: true, Path: exe, Version: "1.5.16"}
-	}
-	stop, err := s.StartAntigravitySessions(context.Background())
-	if err != nil {
-		t.Fatalf("StartAntigravitySessions failed: %v", err)
-	}
-	defer stop()
-	if s.antigravitySessions.Load() != nil {
-		t.Fatal("missing CLI enabled runtime")
-	}
-	installed = true
-	var got contract.StartAssistant
-	for _, row := range s.availableAssistants() {
-		if row.ID == "antigravity" {
-			got = row
-		}
-	}
-	if s.antigravitySessions.Load() == nil || got.IntegrationState != contract.StartIntegrationStateActive || got.Capabilities == nil || !got.Capabilities.Start {
-		t.Fatalf("late CLI install did not auto-enable runtime: %+v", got)
-	}
-	stop()
-	if s.antigravitySessions.Load() != nil {
-		t.Fatal("stop did not clean up late-started runtime")
-	}
-}
-
-func TestOwnedSessionAutoEnableRefusesIncompatibleCLIAndAccountDirFailure(t *testing.T) {
-	s := capacityServer(t)
-	s.antigravityInstallation = func(context.Context) antigravity.Installation {
-		return antigravity.Installation{InstalledKnown: true, Installed: true, Compatible: false, Reason: "provider_cli_incompatible"}
-	}
-	stop, err := s.StartAntigravitySessions(context.Background())
-	if err != nil {
-		t.Fatalf("incompatible CLI returned startup error: %v", err)
-	}
-	stop()
-	if s.antigravitySessions.Load() != nil {
-		t.Fatal("incompatible CLI enabled runtime")
-	}
-
-	s2 := capacityServer(t)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s2.antigravityInstallation = func(context.Context) antigravity.Installation {
-		return antigravity.Installation{InstalledKnown: true, Installed: true, Compatible: true, Path: exe, Version: "1.5.16"}
-	}
-	// Block creation of the default account directory with a regular file.
-	if err := os.WriteFile(filepath.Join(s2.cfg.Dir, "antigravity-account"), []byte("blocked"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	stop2, err := s2.StartAntigravitySessions(context.Background())
-	if stop2 != nil {
-		stop2()
-	}
-	if err == nil {
-		t.Fatal("unwritable default account directory was silently ignored")
-	}
-	if s2.antigravitySessions.Load() != nil {
-		t.Fatal("failed account directory setup still published runtime")
+	usage, err := os.ReadFile(filepath.Join(root, "usage"))
+	if err != nil || string(usage) != "usage\n" {
+		t.Fatalf("metadata read was replayed: %q %v", usage, err)
 	}
 }
 
@@ -917,7 +797,7 @@ func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
 			h := openHost()
 			defer func() { _ = h.Shutdown() }()
 			s := capacityServer(t)
-			s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+			s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 			s.inventory = app.Inventory{Terminals: s.terminals}
 			row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
 			if err != nil {
@@ -928,7 +808,7 @@ func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
 			}
 			check := func() {
 				t.Helper()
-				s.antigravitySessions.Store(h)
+				s.setOwnedFixtureHost(session.AssistantAntigravity, h)
 				stored, err := h.TranscriptPage(t.Context(), row, 200, 0, "")
 				if err != nil || len(stored.Entries) == 0 || stored.Entries[0].Text != tc.input || stored.Entries[0].Role != "user" {
 					t.Fatalf("original input unavailable: %+v, %v", stored.Entries, err)
@@ -997,11 +877,11 @@ func testOwnedPromptSuggestions(t *testing.T, assistant session.Assistant) {
 	s := &Server{cfg: config.Config{Dir: filepath.Join(dir, "machine")}, screenBus: newScreenBus(), screens: app.NewScreens(nil, nil, nil)}
 	t.Cleanup(s.screens.Stop)
 	if assistant == session.AssistantAntigravity {
-		s.antigravitySessions.Store(h)
+		s.setOwnedFixtureHost(session.AssistantAntigravity, h)
 	} else {
-		s.grokSessions.Store(h)
+		s.setOwnedFixtureHost(session.AssistantGrok, h)
 	}
-	s.inventory = app.Inventory{Terminals: []ports.TerminalHost{ownedAntigravityTerminal{s}}}
+	s.inventory = app.Inventory{Terminals: []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}}
 	s.promptSuggestions = s.newPromptSuggestions(planner.Planner{})
 	type modelCall struct{ user, reply string }
 	calls := make(chan modelCall, 8)

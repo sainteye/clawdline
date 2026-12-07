@@ -1,4 +1,4 @@
-package http
+package antigravity
 
 import (
 	"context"
@@ -23,10 +23,10 @@ func TestAntigravityLaunchCapacityTracksItsActualOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.Config{Dir: root}}
+	s := &Service{cfg: config.Config{Dir: root}}
 	rows := []string{"antigravity.saved_launches", "antigravity.context_history", "antigravity.context_receipts", "antigravity.context_index_bytes", "antigravity.launch_context_bytes", "antigravity.first_input_slots"}
 	for _, row := range rows {
-		if s.antigravityCapacityMeasures()[row]().Known {
+		if s.CapacityMeasures()[row]().Known {
 			t.Fatal("absent owner became zero:", row)
 		}
 	}
@@ -39,7 +39,7 @@ func TestAntigravityLaunchCapacityTracksItsActualOwner(t *testing.T) {
 		t.Fatal("duplicate owner admitted")
 	}
 	for _, row := range rows {
-		if r := s.antigravityCapacityMeasures()[row](); !r.Known || r.Used != 0 {
+		if r := s.CapacityMeasures()[row](); !r.Known || r.Used != 0 {
 			t.Fatalf("allocated empty owner %s: %+v", row, r)
 		}
 	}
@@ -48,7 +48,7 @@ func TestAntigravityLaunchCapacityTracksItsActualOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readings := s.antigravityCapacityMeasures()
+	readings := s.CapacityMeasures()
 	if r := readings[rows[0]](); !r.Known || r.Used != 1 {
 		t.Fatalf("real launch not measured: %+v", r)
 	}
@@ -65,13 +65,13 @@ func TestAntigravityLaunchCapacityTracksItsActualOwner(t *testing.T) {
 	if _, grant, err := owner.ReserveFirstInput(context.Background(), prepared.Record.ID, "74000000-0000-4000-8000-000000000098", fmt.Sprintf("%x", sha256.Sum256([]byte("synthetic first input"))), p); err != nil || grant == nil {
 		t.Fatal("reservation failed", err)
 	}
-	if r := s.antigravityCapacityMeasures()[rows[5]](); !r.Known || r.Used != 1 {
+	if r := s.CapacityMeasures()[rows[5]](); !r.Known || r.Used != 1 {
 		t.Fatalf("actual first-input reservation not measured: %+v", r)
 	}
 	if err := os.WriteFile(prepared.Record.ContextPath, []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if r := s.antigravityCapacityMeasures()[rows[4]](); r.Known {
+	if r := s.CapacityMeasures()[rows[4]](); r.Known {
 		t.Fatal("tampered context became a known reading")
 	}
 	var wg sync.WaitGroup
@@ -81,7 +81,7 @@ func TestAntigravityLaunchCapacityTracksItsActualOwner(t *testing.T) {
 	}
 	wg.Wait()
 	for _, row := range rows {
-		if s.antigravityCapacityMeasures()[row]().Known {
+		if s.CapacityMeasures()[row]().Known {
 			t.Fatal("closed owner became zero:", row)
 		}
 	}

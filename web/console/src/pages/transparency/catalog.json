@@ -2471,12 +2471,12 @@
           "symbol": "HookService.receive"
         },
         {
-          "path": "internal/transport/http/antigravity_managed_hooks.go",
-          "symbol": "Server.managedAntigravityResponse"
+          "path": "internal/daemon/antigravity/antigravity_managed_hooks.go",
+          "symbol": "Service.managedAntigravityResponse"
         },
         {
-          "path": "internal/transport/http/antigravity_launch_store.go",
-          "symbol": "Server.StartAntigravityLaunchStore"
+          "path": "internal/daemon/antigravity/antigravity_launch_store.go",
+          "symbol": "Service.StartAntigravityLaunchStore"
         },
         {
           "path": "cmd/clawdline/main.go",
@@ -2499,16 +2499,16 @@
           "symbol": "Store.VerifyContextLoaded"
         },
         {
-          "path": "internal/transport/http/antigravity_policy.go",
-          "symbol": "Server.currentAntigravityPolicy"
+          "path": "internal/daemon/antigravity/antigravity_policy.go",
+          "symbol": "Service.currentAntigravityPolicy"
         },
         {
-          "path": "internal/transport/http/antigravity_project_owner.go",
-          "symbol": "Server.publishAntigravityPolicy"
+          "path": "internal/daemon/antigravity/antigravity_project_owner.go",
+          "symbol": "Service.publishAntigravityPolicy"
         },
         {
-          "path": "internal/transport/http/antigravity_runtime.go",
-          "symbol": "Server.StartAntigravity"
+          "path": "internal/daemon/antigravity/antigravity_runtime.go",
+          "symbol": "Service.StartAntigravity"
         }
       ],
       "original": [
@@ -2604,12 +2604,12 @@
           "symbol": "LaunchContext.validate"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go",
+          "path": "internal/daemon/antigravity/antigravity_owned.go",
           "symbol": "ownedAntigravityTerminal.Inventory"
         },
         {
-          "path": "internal/transport/http/antigravity_history.go",
-          "symbol": "Server.pastOwnedAssistant"
+          "path": "internal/daemon/antigravity/antigravity_history.go",
+          "symbol": "Service.OwnedHistory"
         }
       ],
       "original": [
@@ -2739,7 +2739,7 @@
           "path": "internal/adapters/antigravitylaunch/store.go"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go"
+          "path": "internal/daemon/antigravity/antigravity_owned.go"
         },
         {
           "path": "internal/adapters/antigravitysession/context.go"
@@ -2879,7 +2879,7 @@
           "path": "internal/adapters/antigravitylaunch/store.go"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go"
+          "path": "internal/daemon/antigravity/antigravity_owned.go"
         },
         {
           "path": "internal/adapters/antigravitysession/context.go"
@@ -2976,8 +2976,8 @@
           "path": "internal/adapters/antigravitysession/naming.go"
         },
         {
-          "path": "internal/transport/http/grok_owned.go",
-          "symbol": "Server.grokHostOptions"
+          "path": "internal/daemon/antigravity/grok_owned.go",
+          "symbol": "Service.GrokHostOptions"
         },
         {
           "path": "internal/adapters/planner/planner.go",
@@ -3177,8 +3177,8 @@
           "symbol": "TurnEndInstruction"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go",
-          "symbol": "Server.openOwnedAssistant"
+          "path": "internal/daemon/antigravity/antigravity_owned.go",
+          "symbol": "Service.OpenOwnedAssistant"
         },
         {
           "path": "internal/adapters/antigravitysession/watchdog.go"
@@ -3485,10 +3485,10 @@
           "path": "internal/adapters/antigravitysession/grok.go"
         },
         {
-          "path": "internal/transport/http/grok_owned.go"
+          "path": "internal/daemon/antigravity/grok_owned.go"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go"
+          "path": "internal/daemon/antigravity/antigravity_owned.go"
         },
         {
           "path": "internal/adapters/antigravityprocess/grok_routing.go"

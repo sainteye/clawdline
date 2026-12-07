@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // ObservabilityService is the daemon's diagnostics module
@@ -235,7 +236,7 @@ func (s *Server) BotShellState() ports.BotShellState { return s.botShellObservat
 // AntigravityAccountQuota is the live Antigravity host's account quota
 // reader, or nil when no host runs.
 func (s *Server) AntigravityAccountQuota() func(context.Context) (*contract.SessionLimits, error) {
-	host := s.antigravitySessions.Load()
+	host := s.ownedHost(session.AssistantAntigravity)
 	if host == nil {
 		return nil
 	}

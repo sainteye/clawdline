@@ -4,6 +4,7 @@ package http
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,7 +32,7 @@ func TestGeminiStartAppliesOfferedModelBeforePublishing(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			s.startPlace(rec, httptest.NewRequest(http.MethodPost, "/v1/places/fixture/start/antigravity/"+model, nil), places[0].ID, "antigravity", model, "")
-			h := s.antigravitySessions.Load()
+			h := s.ownedHost(session.AssistantAntigravity)
 			inv, _ := h.Inventory(t.Context())
 			if model == "unoffered" {
 				if rec.Code != 409 || len(inv.Sessions) != 1 {

@@ -11,16 +11,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
 func TestAntigravityConsentHTTPRecoveryRevocationAndCloud(t *testing.T) {
 	f := projectCloudStandIn(t)
 	project, _ := f.server.workV2Project(t.Context(), f.place)
-	stop, err := f.server.StartAntigravityProjectConsent(t.Context())
+	stop, err := mountAntigravityFixture(f.server).StartAntigravityProjectConsent(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestAntigravityConsentHTTPRecoveryRevocationAndCloud(t *testing.T) {
 	if out := request("POST", path, enable, "", local); out.Code != 400 {
 		t.Fatal("missing key", out.Code)
 	}
-	if out := request("POST", path, strings.Repeat(" ", antigravityConsentBodyBytesLimit+1), "large", local); out.Code != 413 {
+	if out := request("POST", path, strings.Repeat(" ", capacity.AntigravityConsentRequestBytesLimit+1), "large", local); out.Code != 413 {
 		t.Fatal("body guard", out.Code)
 	}
 	if out := request("GET", path, "x", "", local); out.Code != 400 {
@@ -155,46 +155,5 @@ func TestAntigravityConsentHTTPRecoveryRevocationAndCloud(t *testing.T) {
 	}
 	if read().Phase != "active" {
 		t.Fatal("Cloud write did not reach durable consent")
-	}
-	if f.server.antigravityPolicyInputs.Load() != nil {
-		t.Fatal("HTTP consent enabled unverified native modes")
-	}
-}
-func TestAntigravityConsentReadAfterCleanupFailureRemainsRevoked(t *testing.T) {
-	f := projectCloudStandIn(t)
-	project, _ := f.server.workV2Project(t.Context(), f.place)
-	stop, err := f.server.StartAntigravityProjectConsent(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stop()
-	owner := f.server.antigravityProjectOwner.Load()
-	p, err := owner.Preview(t.Context(), project.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := owner.Enable(t.Context(), p, "device", "enable", "operation")
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings := filepath.Join(project.Path, ".agents", "hooks.json")
-	if err := os.WriteFile(settings, []byte("malformed"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.Disable(t.Context(), project.Path, out.Consent.Revision, "device", "disable", "revoke"); err == nil {
-		t.Fatal("malformed cleanup accepted")
-	}
-	status, err := owner.Status(t.Context(), project.Path)
-	if err != nil || status.Consent.Phase != store.AntigravityConsentDisabled || status.Hooks != "unknown" || status.Preview != nil {
-		t.Fatal(status, err)
-	}
-	stop()
-	local, _, _ := f.server.CloudCredentials()
-	r := httptest.NewRequest("GET", "http://127.0.0.1:7757/v1/projects/"+f.place+"/antigravity-consent", nil)
-	r.Header.Set("Authorization", "Bearer "+local)
-	res := httptest.NewRecorder()
-	f.handler.ServeHTTP(res, r)
-	if res.Code != 503 {
-		t.Fatal("stopped owner", res.Code)
 	}
 }
