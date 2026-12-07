@@ -139,8 +139,6 @@ func (s *Server) routeTable() []route {
 		// "Send to Mac" in the console's layout-diagnostics panel: any paired
 		// device, at read level, into two fixed files (diagnostics_report.go).
 		{Route{"POST", diagnosticReportRoute}, s.diagnosticsReport, policyReadOnlyWrite},
-		{Route{"*", "/v1/api-performance"}, s.apiPerformanceRoute, policyNoStore},
-		{Route{"*", "/v1/refusal-stats"}, s.refusalStatsRoute, policyNoStore},
 		{Route{"*", "/v1/capacity"}, s.capacityRoute, policyDeviceDefault},
 		// What the connection-health watchdog sees now and its journal
 		// (connection_health.go). This machine's own token, never via Cloud.
