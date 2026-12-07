@@ -247,6 +247,8 @@ func (f *computerFixture) do(t *testing.T, who computerCaller, method, path stri
 
 func TestComputerNotePersistsForALiveSession(t *testing.T) {
 	f := newComputerFixture(t)
+	bindTestWorkModule(f.s)
+	f.h = f.s.Handler()
 	const path = "/v1/work/v2/agent/human-interventions"
 	created := f.do(t, func(r *http.Request) {
 		f.asMachine()(r)
