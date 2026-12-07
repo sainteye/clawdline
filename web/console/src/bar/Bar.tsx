@@ -9,7 +9,7 @@ import { RefusalError } from "@clawdline/core"
 import { client } from "../client.js"
 import { useBarFleet } from "./fleet.js"
 import * as L from "../legacy/bridge.js"
-import { askFocus } from "../legacy/screen-bridge.js"
+import { askFocus } from "../session/screen-runtime.ts"
 import { words, agentsSaid, placeholderFor, shellsSaid } from "./words.js"
 import {
   BAR_HIDDEN_EVENT,

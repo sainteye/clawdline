@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { PromptSuggestion, SessionRow } from "@clawdline/contract"
 import { mayWriteThroughCurrentTransport, watchLocalScreen } from "../client.js"
-import { readScreen, visibleInterval } from "../legacy/screen-bridge.js"
+import { readScreen, visibleInterval } from "./screen-runtime.ts"
 import { composerDraftKey } from "./composer-drafts.js"
 
 import { PromptSuggestionState } from "./prompt-suggestion-state.js"

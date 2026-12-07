@@ -27,9 +27,9 @@ import { S } from "./js/core/state.js"
 import { T, applyStrings, words } from "./js/core/i18n.js"
 import { atMac as atMacOriginal, hasKeyboard } from "./js/core/env.js"
 import { projectLabel as projectLabelOriginal } from "./js/view/project-mark.js"
-import { copyForUserMessages } from "./js/view/user-messages-data.js"
+import { copyForUserMessages } from "../session/user-messages-data.ts"
 import { copyCodeBlock, inlineMd, richText } from "./js/view/markdown.js"
-import { boardWorkflowRecordHTML, parseBoardWorkflowRecord } from "./js/view/board-workflow-record.js"
+import { boardWorkflowRecordHTML, parseBoardWorkflowRecord } from "../session/board-workflow.ts"
 import {
   ASSISTANT_LOGOS,
   assistantLogo,
@@ -263,7 +263,7 @@ export const inlineMdHTML = inlineMd as (text: string) => string
 export const copyCode = copyCodeBlock as (text: string) => void
 /** A board-workflow record inside a message, if there is one; null otherwise. */
 export const parseWorkflowRecord = parseBoardWorkflowRecord as (text: string, role: string) => unknown
-export const workflowRecordHTML = boardWorkflowRecordHTML as (record: unknown, options?: Record<string, unknown>) => string
+export const workflowRecordHTML = boardWorkflowRecordHTML as unknown as (record: unknown, options?: Record<string, unknown>) => string
 
 /* Small helpers the transcript uses, from the typed pure helpers module. */
 export const escapeHTML = escapeHTMLTS
@@ -287,7 +287,7 @@ export const markForSession = (session: unknown, _projectKey?: string): (Icon & 
 }
 export const projectLabel = projectLabelOriginal as (key: string | undefined) => string
 /** The "my messages" copy in the page's language, from that module's own table. */
-export const userMessagesCopy = copyForUserMessages as (language: string) => { title: string } & Record<string, string>
+export const userMessagesCopy = copyForUserMessages
 
 /* The render seam the copied modules call back through (and `thawOrder` too). */
 /** Tell the copied modules how to redraw this page's list. */
