@@ -10,86 +10,16 @@ import {
   declaredCommands,
   failure,
   headerOf,
+  machineAction,
   rejectAnyQuery,
   requireIdempotencyKey,
   requireMachineRequest,
   requireMachineRequestAs,
   type WriteContext,
+  type NonComputerWriteRoute,
   type WriteHandlerTable,
 } from "./relay-write-helpers.ts"
 import type { WriteRoute } from "./relay-write-routes.ts"
-
-type MachineWriteOp =
-  | "voice-preview"
-  | "voice"
-  | "voice-source"
-  | "intents"
-  | "usage"
-  | "usage-compare"
-  | "api-performance"
-  | "refusal-stats"
-  | "usage-overview"
-  | "usage-work-samples"
-  | "chrome-tab-status"
-  | "chrome-setup"
-  | "chrome-tab-activity"
-  | "chrome-tab-screenshot"
-  | "chrome-settings"
-  | "chrome-audit"
-  | "chrome-tab-input"
-  | "chrome-tab-control"
-  | "chrome-tab-mute"
-  | "chrome-tab-open"
-  | "chrome-remind"
-  | "chrome-stop"
-  | "chrome-settings-update"
-  | "chrome-prepare"
-  | "chrome-launch"
-  | "doctor"
-  | "provider-quotas"
-  | "provider-quotas-refresh"
-  | "capacity"
-  | "default-models"
-  | "voice-settings"
-  | "copilot-settings"
-  | "notification-rules"
-  | "work-gate-settings"
-  | "integration-settings"
-  | "issue-tracker-read"
-  | "workflow-settings"
-  | "notification-settings"
-  | "machine-read"
-  | "update"
-  | "update-fresh"
-  | "update-apply"
-  | "restorable"
-  | "archived"
-  | "forget-archived"
-  | "restore-archived"
-  | "restore"
-  | "push-subscribe"
-  | "push-unsubscribe"
-  | "push-test"
-  | "default-models-update"
-  | "copilot-settings-update"
-  | "voice-settings-update"
-  | "notification-rules-update"
-  | "voice-live-transcription"
-  | "copilot-session"
-  | "copilot-briefing"
-  | "copilot-live"
-  | "copilot-decide"
-  | "copilot-question"
-  | "copilot-recap"
-  | "copilot-work"
-  | "copilot-work-update"
-  | "copilot-journal"
-  | "work-gate-settings-update"
-  | "integration-settings-update"
-  | "workflow-settings-update"
-  | "issue-tracker-write"
-  | "issue-sync-retry"
-  | "notification-settings-update"
 
 async function handleVoicePreview(ctx: WriteContext, route: Extract<WriteRoute, { op: "voice-preview" }>): Promise<unknown> {
   const body = await bodyOf(ctx.init)
@@ -228,42 +158,31 @@ async function handleNoQueryMachineRead(
   return machineRequest(target, route.word, {}, "read")
 }
 
-async function handleForgetArchived(ctx: WriteContext, route: Extract<WriteRoute, { op: "forget-archived" }>): Promise<unknown> {
+async function handleArchiveChange(
+  ctx: WriteContext, route: Extract<WriteRoute, { op: "forget-archived" | "restore-archived" | "restore" }>,
+): Promise<unknown> {
   const request = requireIdempotencyKey(ctx.init, `${route.word} needs an Idempotency-Key`, "bad_request")
-  const machineRequestAs = requireMachineRequestAs(ctx.client, route.word)
+  const ask = requireMachineRequestAs(ctx.client, route.word)
   const sent = await bodyOf(ctx.init)
-  return machineRequestAs(request, ctx.machine, route.word, { conversation: sent.conversation }, "action")
+  // A dismissal with no list dismisses every row on offer. An empty list names none.
+  const conversations = Array.isArray(sent.conversations) ? sent.conversations : undefined
+  const body = route.op === "forget-archived" ? { conversation: sent.conversation }
+    : route.op === "restore-archived" ? { conversations: conversations ?? [] }
+    : conversations ? { conversations } : {}
+  return ask(request, ctx.machine, route.word, body, "action")
 }
 
-async function handleRestoreArchived(ctx: WriteContext, route: Extract<WriteRoute, { op: "restore-archived" }>): Promise<unknown> {
-  const request = requireIdempotencyKey(ctx.init, `${route.word} needs an Idempotency-Key`, "bad_request")
-  const machineRequestAs = requireMachineRequestAs(ctx.client, route.word)
-  const sent = await bodyOf(ctx.init)
-  const conversations = Array.isArray(sent.conversations) ? sent.conversations : []
-  return machineRequestAs(request, ctx.machine, route.word, { conversations }, "action")
-}
-
-async function handleRestore(ctx: WriteContext, route: Extract<WriteRoute, { op: "restore" }>): Promise<unknown> {
-  const request = requireIdempotencyKey(ctx.init, `${route.word} needs an Idempotency-Key`, "bad_request")
-  const machineRequestAs = requireMachineRequestAs(ctx.client, route.word)
-  const sent = await bodyOf(ctx.init)
-  // A dismissal that names no list dismisses every row on offer; an empty list
-  // names none. Leave `conversations` out rather than sending it empty.
-  const body: Record<string, unknown> = {}
-  if (Array.isArray(sent.conversations)) body.conversations = sent.conversations
-  return machineRequestAs(request, ctx.machine, route.word, body, "action")
-}
-
-async function handleUsageCompare(ctx: WriteContext, route: Extract<WriteRoute, { op: "usage-compare" }>): Promise<unknown> {
-  const machineRequest = requireMachineRequest(ctx.client, route.word)
-  const body: { since?: string } = {}
+async function handleUsageWindow(ctx: WriteContext, route: Extract<WriteRoute, { op: "usage-compare" | "usage-work-samples" }>): Promise<unknown> {
+  const ask = requireMachineRequest(ctx.client, route.word)
+  const body: Record<string, string> = {}
+  const allowed = route.op === "usage-compare" ? ["since"] : ["since", "until"]
   for (const [key, value] of ctx.url.searchParams) {
-    if (key !== "since" || "since" in body) {
+    if (!allowed.includes(key) || key in body) {
       throw failure("cloud_not_carried", `${ctx.url.pathname}?${key}= is not carried over Clawdline Cloud: read it on the machine.`, 501)
     }
-    body.since = value
+    body[key] = value
   }
-  return machineRequest(ctx.machine, route.word, body, "read")
+  return ask(ctx.machine, route.word, body, "read")
 }
 
 async function handleMachineHistoryStats(
@@ -281,18 +200,6 @@ async function handleUsageOverview(ctx: WriteContext, route: Extract<WriteRoute,
   if (!body) throw failure("invalid_query", "Usage overview accepts days=7 or days=28 and one project.", 400)
   const machineRequest = requireMachineRequest(ctx.client, route.word)
   return machineRequest(ctx.machine, route.word, body, "read", undefined, { signal: ctx.init?.signal ?? undefined })
-}
-
-async function handleUsageWorkSamples(ctx: WriteContext, route: Extract<WriteRoute, { op: "usage-work-samples" }>): Promise<unknown> {
-  const machineRequest = requireMachineRequest(ctx.client, route.word)
-  const body: { since?: string; until?: string } = {}
-  for (const [key, value] of ctx.url.searchParams) {
-    if ((key !== "since" && key !== "until") || key in body) {
-      throw failure("cloud_not_carried", `${ctx.url.pathname}?${key}= is not carried over Clawdline Cloud: read it on the machine.`, 501)
-    }
-    body[key] = value
-  }
-  return machineRequest(ctx.machine, route.word, body, "read")
 }
 
 async function handlePushSubscribe(ctx: WriteContext): Promise<unknown> {
@@ -323,12 +230,12 @@ async function handleChangesSettingsUpdate(
 ): Promise<unknown> {
   rejectAnyQuery(ctx.url, ": change it on the machine")
   const target = route.op === "copilot-settings-update" && isVoiceCall(ctx.init) ? ctx.callMachine(ctx.client) : ctx.machine
-  return ctx.machineWorkV2(ctx.client, route.word, { changes: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key"), target)
+  return machineAction(ctx, route, { changes: await bodyOf(ctx.init) }, target)
 }
 
 async function handleNotificationRulesUpdate(ctx: WriteContext, route: Extract<WriteRoute, { op: "notification-rules-update" }>): Promise<unknown> {
   rejectAnyQuery(ctx.url)
-  return ctx.machineWorkV2(ctx.client, route.word, { changes: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key"))
+  return machineAction(ctx, route, { changes: await bodyOf(ctx.init) })
 }
 
 async function handleEmptyMachineAction(
@@ -336,7 +243,7 @@ async function handleEmptyMachineAction(
   route: Extract<WriteRoute, { op: "voice-live-transcription" | "chrome-launch" }>,
 ): Promise<unknown> {
   rejectAnyQuery(ctx.url)
-  return ctx.machineWorkV2(ctx.client, route.word, {}, headerOf(ctx.init, "idempotency-key"))
+  return machineAction(ctx, route, {})
 }
 
 async function handleCopilotSessionOrBriefing(
@@ -345,7 +252,7 @@ async function handleCopilotSessionOrBriefing(
 ): Promise<unknown> {
   rejectAnyQuery(ctx.url)
   if (route.op === "copilot-briefing") {
-    return ctx.machineWorkV2(ctx.client, route.word, {}, headerOf(ctx.init, "idempotency-key"), ctx.callMachine(ctx.client))
+    return machineAction(ctx, route, {}, ctx.callMachine(ctx.client))
   }
   return ctx.copilotSession(ctx.client, headerOf(ctx.init, "idempotency-key"))
 }
@@ -366,10 +273,9 @@ async function handleCopilotDecide(ctx: WriteContext, route: Extract<WriteRoute,
   rejectAnyQuery(ctx.url)
   const sent = await bodyOf(ctx.init)
   const sessions = Array.isArray(sent.sessions) ? sent.sessions : []
-  return ctx.machineWorkV2(
-    ctx.client, route.word,
+  return machineAction(
+    ctx, route,
     { decision: { said: String(sent.said ?? ""), ...(sessions.length ? { sessions } : {}) } },
-    headerOf(ctx.init, "idempotency-key"),
     ctx.callMachine(ctx.client),
   )
 }
@@ -383,7 +289,7 @@ async function handleCopilotQuestion(ctx: WriteContext, route: Extract<WriteRout
       .map((key) => [key, sent[key]]),
   )
   if (typeof sent.allow_source_fallback === "boolean") question.allow_source_fallback = sent.allow_source_fallback
-  return ctx.machineWorkV2(ctx.client, route.word, { question }, headerOf(ctx.init, "idempotency-key"), unopenedMachine(ctx.init) ?? ctx.machine)
+  return machineAction(ctx, route, { question }, unopenedMachine(ctx.init) ?? ctx.machine)
 }
 
 async function handleCopilotRecap(ctx: WriteContext, route: Extract<WriteRoute, { op: "copilot-recap" }>): Promise<unknown> {
@@ -395,7 +301,7 @@ async function handleCopilotRecap(ctx: WriteContext, route: Extract<WriteRoute, 
     ...(sent.fork === true ? { fork: true } : {}),
     ...(typeof sent.language === "string" && sent.language ? { language: sent.language } : {}),
   }
-  return ctx.machineWorkV2(ctx.client, route.word, { recap }, headerOf(ctx.init, "idempotency-key"), unopenedMachine(ctx.init) ?? ctx.machine)
+  return machineAction(ctx, route, { recap }, unopenedMachine(ctx.init) ?? ctx.machine)
 }
 
 async function handleCopilotWork(ctx: WriteContext, route: Extract<WriteRoute, { op: "copilot-work" }>): Promise<unknown> {
@@ -406,16 +312,15 @@ async function handleCopilotWork(ctx: WriteContext, route: Extract<WriteRoute, {
 
 async function handleCopilotWorkUpdate(ctx: WriteContext, route: Extract<WriteRoute, { op: "copilot-work-update" }>): Promise<unknown> {
   if (ctx.url.search) throw failure("invalid_query", "Voice work has no query parameters.", 400)
-  return ctx.machineWorkV2(ctx.client, route.word, { work: await bodyOf(ctx.init) }, headerOf(ctx.init, "idempotency-key"), ctx.callMachine(ctx.client))
+  return machineAction(ctx, route, { work: await bodyOf(ctx.init) }, ctx.callMachine(ctx.client))
 }
 
 async function handleCopilotJournal(ctx: WriteContext, route: Extract<WriteRoute, { op: "copilot-journal" }>): Promise<unknown> {
   rejectAnyQuery(ctx.url)
   const sent = await bodyOf(ctx.init)
-  return ctx.machineWorkV2(
-    ctx.client, route.word,
+  return machineAction(
+    ctx, route,
     { journal: { call: String(sent.call ?? ""), entries: Array.isArray(sent.entries) ? sent.entries : [] } },
-    headerOf(ctx.init, "idempotency-key"),
     unopenedMachine(ctx.init) ?? ctx.callMachine(ctx.client),
   )
 }
@@ -426,7 +331,7 @@ async function handleUpdateApply(ctx: WriteContext, route: Extract<WriteRoute, {
   if (Object.keys(sent).length > 0) {
     throw failure("cloud_not_carried", "Choosing a release is not carried over Clawdline Cloud: run clawdline update on the machine.", 501)
   }
-  return ctx.machineWorkV2(ctx.client, route.word, {}, headerOf(ctx.init, "idempotency-key"))
+  return machineAction(ctx, route, {})
 }
 
 async function handleChromeActionBody(
@@ -434,7 +339,7 @@ async function handleChromeActionBody(
   route: Extract<WriteRoute, { op: "chrome-tab-input" | "chrome-tab-control" | "chrome-tab-mute" | "chrome-tab-open" | "chrome-remind" | "chrome-stop" }>,
 ): Promise<unknown> {
   rejectAnyQuery(ctx.url)
-  return ctx.machineWorkV2(ctx.client, route.word, await bodyOf(ctx.init), headerOf(ctx.init, "idempotency-key"))
+  return machineAction(ctx, route, await bodyOf(ctx.init))
 }
 
 async function handleChromePrepare(ctx: WriteContext, route: Extract<WriteRoute, { op: "chrome-prepare" }>): Promise<unknown> {
@@ -442,31 +347,31 @@ async function handleChromePrepare(ctx: WriteContext, route: Extract<WriteRoute,
   if (Object.keys(await bodyOf(ctx.init)).length > 0) {
     throw failure("cloud_not_carried", "Extension preparation does not accept a folder or other options over Clawdline Cloud.", 501)
   }
-  return ctx.machineWorkV2(ctx.client, route.word, {}, headerOf(ctx.init, "idempotency-key"))
+  return machineAction(ctx, route, {})
 }
 
 async function handleIssueTrackerWrite(ctx: WriteContext, route: Extract<WriteRoute, { op: "issue-tracker-write" }>): Promise<unknown> {
   rejectAnyQuery(ctx.url)
   const fields = route.word === "jira-connect" ? { connection: await bodyOf(ctx.init) } : {}
-  return ctx.machineWorkV2(ctx.client, route.word, fields, headerOf(ctx.init, "idempotency-key"))
+  return machineAction(ctx, route, fields)
 }
 
 async function handleIssueSyncRetry(ctx: WriteContext, route: Extract<WriteRoute, { op: "issue-sync-retry" }>): Promise<unknown> {
   rejectAnyQuery(ctx.url)
-  return ctx.machineWorkV2(ctx.client, route.word, { id: route.id }, headerOf(ctx.init, "idempotency-key"))
+  return machineAction(ctx, route, { id: route.id })
 }
 
-export const MACHINE_WRITE_HANDLERS: WriteHandlerTable<MachineWriteOp> = {
+export const MACHINE_WRITE_HANDLERS = {
   "voice-preview": handleVoicePreview,
   voice: handleVoice,
   "voice-source": handleVoiceSource,
   intents: handleIntents,
   usage: handleUsage,
-  "usage-compare": handleUsageCompare,
+  "usage-compare": handleUsageWindow,
   "api-performance": handleMachineHistoryStats,
   "refusal-stats": handleMachineHistoryStats,
   "usage-overview": handleUsageOverview,
-  "usage-work-samples": handleUsageWorkSamples,
+  "usage-work-samples": handleUsageWindow,
   "chrome-tab-status": handleChromeTabStatusOrSetup,
   "chrome-setup": handleChromeTabStatusOrSetup,
   "chrome-tab-activity": handleChromeTabActivity,
@@ -501,9 +406,9 @@ export const MACHINE_WRITE_HANDLERS: WriteHandlerTable<MachineWriteOp> = {
   "update-apply": handleUpdateApply,
   restorable: handleNoQueryMachineRead,
   archived: handleNoQueryMachineRead,
-  "forget-archived": handleForgetArchived,
-  "restore-archived": handleRestoreArchived,
-  restore: handleRestore,
+  "forget-archived": handleArchiveChange,
+  "restore-archived": handleArchiveChange,
+  restore: handleArchiveChange,
   "push-subscribe": handlePushSubscribe,
   "push-unsubscribe": handlePushUnsubscribe,
   "push-test": handlePushTest,
@@ -527,4 +432,4 @@ export const MACHINE_WRITE_HANDLERS: WriteHandlerTable<MachineWriteOp> = {
   "issue-tracker-write": handleIssueTrackerWrite,
   "issue-sync-retry": handleIssueSyncRetry,
   "notification-settings-update": handleChangesSettingsUpdate,
-}
+} satisfies Partial<WriteHandlerTable<NonComputerWriteRoute["op"]>>

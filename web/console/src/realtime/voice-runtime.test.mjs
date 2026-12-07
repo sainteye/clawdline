@@ -95,7 +95,7 @@ function harness(options = {}) {
     require(path) {
       if (path.endsWith("/voice-dictation.js")) return dictation
       if (path.endsWith("next-strings.js")) return { nextWord: key => english[`next.${key}`] }
-      if (path.endsWith("cloud/install.js")) return { captureMachineFetch: () => ({ current: () => true }) }
+      if (path.endsWith("api-client.js")) return { captureApiTarget: () => ({ mode: "local", current: () => true }) }
       if (path.endsWith("traditional-dictation.generated.js")) return script.exports
       if (path.endsWith("chime.js")) return { borrowAudioSession: options.borrowAudioSession ?? (() => () => {}) }
       if (path.endsWith("whisper-preview.js")) return { startWhisperPreview: options.preview }

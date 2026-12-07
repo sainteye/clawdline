@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { captureMachineFetch } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import { computerApi, type ComputerFetch } from "./api.js"
 import { canSendInput, ComputerLive, hasSize, pictureClick, type LiveState } from "./live.js"
 import { cw, computerFailure, computerWhy, notifyHandbackFailure } from "./words.js"
@@ -21,7 +21,7 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
     const focused = document.activeElement
     const trigger = opener?.current ?? (focused instanceof HTMLElement ? focused : null)
     let reported: unknown = null
-    const session = new ComputerLive(computerApi(fetchFn ?? captureMachineFetch().fetch), "panel-" + crypto.randomUUID(), (next) => {
+    const session = new ComputerLive(computerApi(fetchFn ?? captureApiTarget().fetch), "panel-" + crypto.randomUUID(), (next) => {
       if (live.current === session) setState(next)
       else if (next.handbackError && next.handbackError !== reported) {
         reported = next.handbackError

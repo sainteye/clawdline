@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import type { WorkflowSettingsRequest, WorkflowSettingsSnapshot } from "@clawdline/contract"
 import { catalogFormat, catalogWord } from "../../catalog.js"
 import * as L from "../../session/fleet-bridge.js"
-import { captureMachineFetch } from "../../cloud/install.js"
+import { captureApiTarget } from "../../api-client.js"
 import { onMachineChanged } from "../../cloud/machine-switch.js"
 import { identityOf, useRead, type ReadState } from "../../reads/hooks.js"
 import { readWorkflowSettings, writeWorkflowSettings } from "./api.js"
@@ -16,7 +16,7 @@ const codexPermissions = ["full", "auto_review", "native"] as const
 const terminals = ["auto", "iterm", "iterm_native", "tmux"] as const
 const word = (key: string) => catalogWord("workflowSettings", key)
 
-type MachineFetch = ReturnType<typeof captureMachineFetch>
+type MachineFetch = ReturnType<typeof captureApiTarget>
 const unanswered = new Promise<never>(() => {})
 
 /** The settings of `target`; once another machine is shown, no answer at all, as if it had not arrived. */
@@ -42,7 +42,7 @@ const ALL_ROWS: readonly WorkflowRow[] = ["codex_permission", ...SWITCH_KEYS, "t
 export function WorkflowSettingsBlock({ shown, codexOnly = false, machine, rows, title }: {
   shown: boolean
   codexOnly?: boolean
-  machine?: ReturnType<typeof captureMachineFetch>
+  machine?: ReturnType<typeof captureApiTarget>
   rows?: readonly WorkflowRow[]
   title?: string
 }) {
@@ -51,9 +51,9 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine, rows,
   const [open, setOpen] = useState<Key | null>(null)
   const [retry, setRetry] = useState(0)
   const generation = useRef(0)
-  const [activeMachine, setActiveMachine] = useState(captureMachineFetch)
+  const [activeMachine, setActiveMachine] = useState(captureApiTarget)
   const target = machine ?? activeMachine
-  useEffect(() => onMachineChanged(() => setActiveMachine(captureMachineFetch())), [])
+  useEffect(() => onMachineChanged(() => setActiveMachine(captureApiTarget())), [])
   // The machine is in the key: an answer, or a save, for one machine is never drawn under another.
   const key = shown ? `workflow-settings:${identityOf(target)}:${retry}` : null
   const keyRef = useRef(key)

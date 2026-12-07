@@ -15,9 +15,9 @@ const { outputFiles } = await build({
   bundle: true, platform: "node", format: "cjs", packages: "external", write: false,
   jsx: "automatic", loader: { ".css": "empty" },
   plugins: [{ name: "update-banner-machine-fixture", setup(builder) {
-    builder.onResolve({ filter: /^(\.\/update\.js|\.\.\/client\.js|\.\/restart-app\.js|\.{1,2}\/(?:(?:legacy\/js\/)?core\/|lib\/)?util\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
+    builder.onResolve({ filter: /^(\.\/update\.js|\.\.\/api-client\.js|\.\/restart-app\.js|\.{1,2}\/(?:(?:legacy\/js\/)?core\/|lib\/)?util\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ contents:
-      path.includes("util") ? "export const toast = () => {}" : path.includes("client") ? "export const followsRelay = () => false"
+      path.includes("util") ? "export const toast = () => {}" : path.includes("api-client") ? "export const apiClient = { isCloud: () => false }"
         : path.includes("restart-app") ? "export const canRestartStagedApp = () => false; export const restartStagedApp = () => false"
           : `export const currentUpdateRead = () => globalThis.updateBannerFixture.read;
              export const subscribeUpdate = () => () => {};

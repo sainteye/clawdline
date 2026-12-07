@@ -1,6 +1,6 @@
-import type { captureMachineFetch } from "../cloud/install.js"
+import type { captureApiTarget } from "../api-client.js"
 
-export type DictationConnection = ReturnType<typeof captureMachineFetch>
+export type DictationConnection = Pick<ReturnType<typeof captureApiTarget>, "fetch" | "current">
 
 export type DictationEngine = "whisper" | "openai_realtime"
 

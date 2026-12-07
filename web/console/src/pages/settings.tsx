@@ -17,7 +17,7 @@ import {
 } from "./settings/settings-model.js"
 import { pushShape, sendPushTest, startPush, subscribePush, togglePush } from "../push/push.js"
 import { legacyState } from "../overlays/overlay-bridge.js"
-import { followsRelay } from "../client.js"
+import { apiClient } from "../api-client.js"
 import { SettingsWindow } from "./settings/window/SettingsWindow.js"
 import { addressedSection, sectionScope, type SettingsSection } from "./settings/navigation.js"
 import { SettingsAreas, SettingsNav, areaTitle, navWord } from "./settings/SettingsAreas.js"
@@ -91,7 +91,7 @@ function notifySay(T: Record<string, string>, state: string): string {
 
 function SettingsPage({ shown }: { shown: boolean }) {
   const T = L.strings
-  const cloud = followsRelay()
+  const cloud = apiClient.isCloud()
   const owner = useLocalOwner() === true
   // The area on screen. On a phone the page first lists the areas (`listing`)
   // and opens one when it is picked; an address that names an area opens it.

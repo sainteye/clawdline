@@ -10,8 +10,8 @@ import type { AssistantSkill, SessionRow } from "@clawdline/contract"
 import { assistantComposeAdmits, assistantProtocolOwned, assistantLabel, assistantUnavailable, type AssistantFacts } from "./antigravity-ui.js"; import { executionModeBlocksInput, executionModeReadOnlyNote } from "./execution-mode.js"
 import { currentCatalogTag, catalogWord } from "../catalog.js"
 import { RefusalError } from "@clawdline/core"
-import { client, followsRelay } from "../client.js"
-import { captureMachineFetch } from "../cloud/install.js"
+import { client } from "../client.js"
+import { apiClient, captureApiTarget } from "../api-client.js"
 import { primeChime } from "../realtime/chime.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import * as L from "./fleet-bridge.js"
@@ -209,7 +209,7 @@ export function Composer({
   const voiceJob = useRef<V.VoiceJob | null>(null)
   // The machine on screen when the send control was pressed. Its words go
   // there or nowhere: the page may have moved to another machine since.
-  const voiceTarget = useRef<ReturnType<typeof captureMachineFetch> | null>(null)
+  const voiceTarget = useRef<ReturnType<typeof captureApiTarget> | null>(null)
   // The voice copilot's done chime, opened in the send tap so iOS lets it
   // sound later, and played only once the machine has the message.
   const voiceChime = useRef<ReturnType<typeof primeChime> | null>(null)
@@ -637,7 +637,7 @@ export function Composer({
       send: (said) => dictationSender.current(said),
       // The row's Send runs this in its own tap, before the recording stops.
       beforeSend: () => {
-        voiceTarget.current = remote ? null : captureMachineFetch()
+        voiceTarget.current = remote ? null : captureApiTarget()
         voiceChime.current?.drop()
         voiceChime.current = primeChime()
       },
@@ -691,7 +691,7 @@ export function Composer({
         const owner = row ? L.machineFor(row) : null
         Start.openResume({
           assistant: plan.assistant, cwd: row?.cwd, query: plan.query,
-          ...(followsRelay() && (remote?.machineID || owner?.id) ? {
+          ...(apiClient.isCloud() && (remote?.machineID || owner?.id) ? {
             machine: { id: remote?.machineID || owner!.id, name: owner?.label || remote!.machineID },
           } : {}),
         })
@@ -1035,7 +1035,7 @@ function VoiceInstallDialog({
                   {nextWord("voiceInstallPromptLater")}
                 </button>
                 <button type="button" className="chip primary" onClick={() => {
-                  if (followsRelay()) {
+                  if (apiClient.isCloud()) {
                     onChange({ ...state, help: true })
                     return
                   }

@@ -6,7 +6,7 @@ import { nextWord, type NextWord } from "../next-strings.js"
 import { readChromeSettings, writeChromeSettings, type BrowserStatus } from "../pages/settings/api.js"
 import { browserCall } from "./browser-call.js"
 import { chromeExtensionOutdated } from "./browser-extension.js"
-import { followsRelay } from "../client.js"
+import { apiClient } from "../api-client.js"
 import "../setup/setup.css"
 import "./browser-setup.css"
 import { useEvery, useRead } from "../reads/hooks.js"
@@ -202,7 +202,7 @@ function UserChromeGuide({ onClose }: { onClose: () => void }) {
 function ConnectChrome() {
   const [state, setState] = useState<"idle" | "busy" | "done">("idle")
   const [error, setError] = useState("")
-  if (followsRelay()) return <p className="browser-guide-wait">{nextWord("browserGuideConnectOnComputer")}</p>
+  if (apiClient.isCloud()) return <p className="browser-guide-wait">{nextWord("browserGuideConnectOnComputer")}</p>
   const connect = async () => {
     if (state === "busy") return
     setState("busy"); setError("")

@@ -232,16 +232,20 @@ export function failureCode(error: unknown): string {
   return typeof code === "string" && code ? code : "unanswered"
 }
 
+function singlePathParam(path: string, prefix: string, suffix = ""): string {
+  path = path.slice(path.indexOf("/"))
+  if (!path.startsWith(prefix) || !path.endsWith(suffix)) return ""
+  const value = path.slice(prefix.length, path.length - suffix.length)
+  if (value.includes("/")) return ""
+  try { return decodeURIComponent(value) } catch { return "" }
+}
+
 export function scheduleDetailID(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 5 || parts[1] !== "v1" || parts[2] !== "orchestrator" || parts[3] !== "schedules") return ""
-  try { return decodeURIComponent(parts[4]) } catch { return "" }
+  return singlePathParam(path, "/v1/orchestrator/schedules/")
 }
 
 export function worktreeLifecycleProject(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 5 || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "worktrees") return ""
-  try { return decodeURIComponent(parts[3]) } catch { return "" }
+  return projectUnifyRoute(path, "worktrees")
 }
 
 export function projectFileRoute(path: string): { project: string; file?: string } | null {
@@ -256,9 +260,7 @@ export function projectFileRoute(path: string): { project: string; file?: string
 }
 
 export function projectUnifyRoute(path: string, suffix = "unify"): string {
-  const parts = path.split("/")
-  if (parts.length !== 5 || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== suffix) return ""
-  try { return decodeURIComponent(parts[3]) } catch { return "" }
+  return singlePathParam(path, "/v1/projects/", "/" + suffix)
 }
 
 export function projectOpsRoute(path: string): { project: string; entry: string } | null {
@@ -282,35 +284,23 @@ export function projectTreeRoute(path: string): { project: string; file: boolean
 }
 
 export function workV2SessionTodosTerminal(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "session-todos") return ""
-  try { return decodeURIComponent(parts[5]) } catch { return "" }
+  return singlePathParam(path, "/v1/work/v2/session-todos/")
 }
 
 export function workV2HumanInterventionConversation(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "human-interventions") return ""
-  try {
-    const conversation = decodeURIComponent(parts[5])
-    return /^conversation:[0-9a-f-]{36}$/.test(conversation) ? conversation : ""
-  } catch { return "" }
+  const conversation = singlePathParam(path, "/v1/work/v2/human-interventions/")
+  return /^conversation:[0-9a-f-]{36}$/.test(conversation) ? conversation : ""
 }
 
 export function workV2ItemID(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "items") return ""
-  try { return decodeURIComponent(parts[5]) } catch { return "" }
+  return singlePathParam(path, "/v1/work/v2/items/")
 }
 
 export function workV2ItemActionID(path: string, action: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 7 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "items" || parts[6] !== action) return ""
-  try { return decodeURIComponent(parts[5]) } catch { return "" }
+  return singlePathParam(path, "/v1/work/v2/items/", "/" + action)
 }
 
-export function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
-}
+export { json } from "./relay-response.ts"
 
 export function consoleRow(row: CloudRow): SessionRow {
   const { optimisticIdentity: _optimistic, ...rest } = row as CloudRow & { optimisticIdentity?: unknown }

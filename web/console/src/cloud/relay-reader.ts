@@ -1625,6 +1625,22 @@ export class RelayReader {
       agent_count_unknown: data.agent_count_unknown === true }
   }
 
+  private heldRichSession(client: CloudReadClient, row: CloudRow, id: string) {
+    const target = this.options.fleetTarget?.()
+    const opened = target?.machineID === this.machine && target.sessionID === id &&
+      target.executionGeneration === row.execution_generation ? target : null
+    const key = this.machine + "\u0000" + id
+    const rich = ((opened ? client.detailSnapshots?.get(key) : undefined) ?? client.sessionSnapshots?.get(key)) as
+      | { machine?: unknown; session?: unknown; execution_generation?: unknown; state?: unknown;
+        agents?: unknown; agents_reading?: { state?: unknown }; source?: { freshness?: unknown; observed_at?: unknown };
+        menu?: { options?: unknown }; screen_reading?: unknown; activity?: { at?: unknown } } | undefined
+    const observedAt = Number(rich?.source?.observed_at) * 1000
+    const current = rich && rich.machine === this.machine && rich.session === id &&
+      rich.execution_generation === row.execution_generation && rich.source?.freshness === "current" &&
+      Number.isFinite(observedAt) && Math.abs(this.now() - observedAt) <= RICH_MENU_FRESH_MS ? rich : undefined
+    return { opened, rich, observedAt, current }
+  }
+
   /**
    * The compact display list carries no provider work. Restore it from the
    * authenticated s/ row for this exact execution, including complete zero
@@ -1640,25 +1656,14 @@ export class RelayReader {
     const source = row.source as { freshness?: unknown } | undefined
     if (typeof id !== "string" || !id || typeof row.execution_generation !== "string" ||
       source?.freshness !== "current") return row
-    const target = this.options.fleetTarget?.()
-    const opened = target?.machineID === this.machine && target.sessionID === id &&
-      target.executionGeneration === row.execution_generation ? target : null
-    const key = this.machine + "\u0000" + id
-    const rich = ((opened ? client.detailSnapshots?.get(key) : undefined) ??
-      (client as { sessionSnapshots?: ReadonlyMap<string, unknown> }).sessionSnapshots?.get(key)) as
-      | { machine?: unknown; session?: unknown; execution_generation?: unknown; agents?: unknown;
-        agents_reading?: { state?: unknown }; source?: { freshness?: unknown; observed_at?: unknown } } | undefined
-    const observedAt = Number(rich?.source?.observed_at) * 1000
-    if (!rich || rich.machine !== this.machine || rich.session !== id ||
-      rich.execution_generation !== row.execution_generation || rich.source?.freshness !== "current" ||
-      !Number.isFinite(observedAt) || Math.abs(this.now() - observedAt) > RICH_MENU_FRESH_MS ||
-      !["complete", "unknown"].includes(String(rich.agents_reading?.state))) {
+    const { opened, current } = this.heldRichSession(client, row, id)
+    if (!current || !["complete", "unknown"].includes(String(current.agents_reading?.state))) {
       // A waiting row already requests its missing question below. Share that
       // request and its throttle rather than issue a second read for work.
       if (opened && row.state !== "waiting" && this.machineImplements("sessions.row")) this.askForOpenedQuestion(opened)
       return row
     }
-    return { ...row, agents: Array.isArray(rich.agents) ? rich.agents : [], agents_reading: rich.agents_reading }
+    return { ...row, agents: Array.isArray(current.agents) ? current.agents : [], agents_reading: current.agents_reading }
   }
 
   /**
@@ -1677,41 +1682,19 @@ export class RelayReader {
     const id = typeof row.session === "string" ? row.session : row.id
     if (typeof id !== "string" || !id || row.state !== "waiting" ||
       typeof row.execution_generation !== "string") return row
-    // Every waiting row takes the question its held rich row carries, not only
-    // the opened one: the one-machine page has no fleet target at all, and on
-    // 2026-10-12 a phone on it drew "could not read its choices" for a Session
-    // whose rich row it held. Asking the machine, and reporting a question that
-    // did not come, stay with the opened Session.
-    const target = this.options.fleetTarget?.()
-    const opened = !!target && target.machineID === this.machine && id === target.sessionID &&
-      row.execution_generation === target.executionGeneration ? target : null
-    // The detail's own copy is emptied each time the detail is opened and
-    // filled only by a row that arrives afterwards; a Session stopped on a
-    // question sends none, so the row this client already holds stands in.
-    // On 2026-10-12 the page's report read `rich=false snapshot=true
-    // snapshot_options=5` while the options came and went with the moment the
-    // detail was opened. Either way the machine checks the question's
-    // fingerprint before a press is typed (`menuFingerprint`).
-    const key = this.machine + "\u0000" + id
-    const rich = ((opened ? client.detailSnapshots?.get(key) : undefined) ??
-      (client as { sessionSnapshots?: ReadonlyMap<string, unknown> }).sessionSnapshots?.get(key)) as
-      | { machine?: unknown; session?: unknown; execution_generation?: unknown; state?: unknown;
-        menu?: { options?: unknown }; screen_reading?: unknown; activity?: { at?: unknown };
-        source?: { freshness?: unknown; observed_at?: unknown } } | undefined
-    const observedAt = Number(rich?.source?.observed_at) * 1000
-    if (!rich || rich.machine !== this.machine || rich.session !== id ||
-      rich.execution_generation !== row.execution_generation || rich.state !== "waiting" ||
-      rich.source?.freshness !== "current" || !Number.isFinite(observedAt) ||
-      Math.abs(this.now() - observedAt) > RICH_MENU_FRESH_MS ||
-      this.movedSince(client, id, row.execution_generation, rich.activity?.at) ||
-      !Array.isArray(rich.menu?.options) || !rich.menu.options.length) {
+    // Every waiting row can reuse its held question. Restatement and diagnostics
+    // require an opened destination because only that execution can receive its detail row.
+    const { opened, rich, observedAt, current } = this.heldRichSession(client, row, id)
+    if (!current || current.state !== "waiting" ||
+      this.movedSince(client, id, row.execution_generation, current.activity?.at) ||
+      !Array.isArray(current.menu?.options) || !current.menu.options.length) {
       if (!opened) return row
       if (this.askForOpenedQuestion(opened)) this.reportMissingQuestion(client, opened, rich, observedAt)
       // Asked for and on its way: the card says so rather than that the
       // machine could not read a question it has not been asked to send yet.
       return { ...row, menu_arriving: true }
     }
-    return { ...row, menu: rich.menu, ...(typeof rich.screen_reading === "string" ? { screen_reading: rich.screen_reading } : {}) }
+    return { ...row, menu: current.menu, ...(typeof current.screen_reading === "string" ? { screen_reading: current.screen_reading } : {}) }
   }
 
   /**

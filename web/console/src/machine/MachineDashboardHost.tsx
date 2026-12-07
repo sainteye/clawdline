@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import type { SessionRow } from "@clawdline/contract"
-import { followsRelay } from "../client.js"
+import { apiClient } from "../api-client.js"
 import { MachineDashboard, type DashboardSource } from "./MachineDashboard.js"
 import { registerMachineDashboardOpener, type MachineDashboardPane } from "./dashboard-trigger.js"
 
@@ -21,7 +21,7 @@ export function MachineDashboardHost({
   fallbackSessions: readonly SessionRow[]
   onClawdfather: (id: string | null) => void
 }) {
-  const storageAvailable = !followsRelay()
+  const storageAvailable = apiClient.capabilities().supportsLocalStorage()
   const [pane, setPane] = useState<MachineDashboardPane>("resources")
 
   useEffect(() => registerMachineDashboardOpener((nextPane) => {

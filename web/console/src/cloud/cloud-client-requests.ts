@@ -2,24 +2,33 @@
 import type { CloudClient } from "./cloud-runtime.ts"
 import { boardReportSelection, placeInventory, DIAGNOSTIC_REPORT_MAX_BYTES, RELAY_CTL_MAX_BYTES, asCloudFailure, cloudFailure, VIEWER_EVENTS_COMMAND, ViewerEventLog, textEncoder, MACHINE_DESCRIPTOR_CACHE, VOICE_HOST_CHOICE, UNIVERSAL_COMMANDS, readSubject, missingSubject, BOARD_ITEMS_READ, MACHINE_REPLY_SESSION, requestID, cloudPlaceID, cloudError, actionNotSent, descriptorCommands } from "./cloud-client-shared.ts"
 
+function requestMachine(client: CloudClient, machine: string | undefined, word: string, feature: string): string {
+  if (machine !== undefined && (!machine || !client._knownMachines().includes(machine))) {
+    throw cloudError("cloud_machine_unavailable", "this machine has not published a current Cloud inventory")
+  }
+  return machine || client._accountMachine(word, { feature })
+}
+
+function withReadMachine(answer: unknown, machine: string): unknown {
+  return answer && typeof answer === "object" && !Array.isArray(answer) ? { ...answer, machine } : answer
+}
+
 export const cloudClientPart3 = {
 
   /** Stores the voice host for this browser. Only a current candidate can be chosen. */
-  setVoiceHost(this: CloudClient, machine?: any) {
-      try {
-          var id = typeof machine === "string" ? machine : "";
-          if (!id || this._voiceHost().candidates.indexOf(id) < 0) {
-              throw cloudError("cloud_voice_host_unavailable",
-                  "this machine cannot transcribe voice input for this browser");
-          }
-          this.voiceHostChoice = id;
-          var key = this._voiceHostStorageKey();
-          if (key && this.voiceHostStorage && typeof this.voiceHostStorage.setItem === "function") {
-              try { this.voiceHostStorage.setItem(key, id); }
-              catch (e: any) { /* private mode or quota: the choice holds for this page */ }
-          }
-          return this.voiceHost();
-      } catch (error: any) { return Promise.reject(error); }
+  async setVoiceHost(this: CloudClient, machine?: any) {
+      var id = typeof machine === "string" ? machine : "";
+      if (!id || this._voiceHost().candidates.indexOf(id) < 0) {
+          throw cloudError("cloud_voice_host_unavailable",
+              "this machine cannot transcribe voice input for this browser");
+      }
+      this.voiceHostChoice = id;
+      var key = this._voiceHostStorageKey();
+      if (key && this.voiceHostStorage && typeof this.voiceHostStorage.setItem === "function") {
+          try { this.voiceHostStorage.setItem(key, id); }
+          catch (e: any) { /* private mode or quota: the choice holds for this page */ }
+      }
+      return this.voiceHost();
   },
 
 
@@ -133,30 +142,28 @@ export const cloudClientPart3 = {
    * without spending a sequence, rather than being dropped at one end and timing out at the
    * other. The browser's recent-command trail rides along — sequences, steps and codes only.
    */
-  diagnosticsReport(this: CloudClient, report?: any, machine?: any) {
-      try {
-          if (!report || typeof report !== "object" || Array.isArray(report)) {
-              throw cloudError("report_not_json", "a diagnostics report must be a JSON object");
-          }
-          var body = Object.assign({}, report, { cloud_trail: this.trail.snapshot() });
-          var bytes = textEncoder.encode(JSON.stringify(body)).length;
-          var limit = Math.min(DIAGNOSTIC_REPORT_MAX_BYTES, RELAY_CTL_MAX_BYTES);
-          if (bytes > limit) {
-              throw cloudFailure("report_too_large", "the report is " + bytes +
-                  " bytes and the limit is " + limit, { detail: {} });
-          }
-          if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
-              throw cloudError("cloud_machine_unavailable",
-                  "this machine has not published a current Cloud inventory");
-          }
-          var target = machine || this._accountMachine("diagnostics.report", { feature: "diagnostics" });
-          if (!this.macCapabilities.has(target)) {
-              throw cloudError("cloud_feature_unavailable",
-                  "this machine build does not support Cloud diagnostics reports");
-          }
-          return this._machineRequest(target,
-              "diagnostics.report", { report: body }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async diagnosticsReport(this: CloudClient, report?: any, machine?: any) {
+      if (!report || typeof report !== "object" || Array.isArray(report)) {
+          throw cloudError("report_not_json", "a diagnostics report must be a JSON object");
+      }
+      var body = Object.assign({}, report, { cloud_trail: this.trail.snapshot() });
+      var bytes = textEncoder.encode(JSON.stringify(body)).length;
+      var limit = Math.min(DIAGNOSTIC_REPORT_MAX_BYTES, RELAY_CTL_MAX_BYTES);
+      if (bytes > limit) {
+          throw cloudFailure("report_too_large", "the report is " + bytes +
+              " bytes and the limit is " + limit, { detail: {} });
+      }
+      if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
+          throw cloudError("cloud_machine_unavailable",
+              "this machine has not published a current Cloud inventory");
+      }
+      var target = machine || this._accountMachine("diagnostics.report", { feature: "diagnostics" });
+      if (!this.macCapabilities.has(target)) {
+          throw cloudError("cloud_feature_unavailable",
+              "this machine build does not support Cloud diagnostics reports");
+      }
+      return this._machineRequest(target,
+          "diagnostics.report", { report: body }, "action");
   },
 
 
@@ -688,11 +695,7 @@ export const cloudClientPart3 = {
               "a Project worktree read needs a bounded Project id"));
       }
       try {
-          if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
-              throw cloudError("cloud_machine_unavailable",
-                  "this machine has not published a current Cloud inventory");
-          }
-          var route = machine || this._accountMachine(type, { feature: "Project worktrees" });
+          var route = requestMachine(this, machine, type, "Project worktrees");
           var timeout = type === "project-worktree-lifecycle-refresh" ? 130000 : undefined;
           return this._machineRequest(route, type, { project: project }, "read", timeout)
               .then(function (answer?: any) { return Object.assign({}, answer, { machine: route }); });
@@ -700,22 +703,13 @@ export const cloudClientPart3 = {
   },
 
 
-  board(this: CloudClient, project?: any, item?: any, report?: any, machine?: any) {
-      try {
-          if (report) item = boardReportSelection(item, report);
-          if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
-              throw cloudError("cloud_machine_unavailable",
-                  "this machine has not published a current Cloud inventory");
-          }
-          var route = machine || this._accountMachine("board", { feature: "Project Board" });
-          // The answer names the machine it came from, so a Project read here without a machine —
-          // the Projects page, Settings — can route what it opens next to that same machine.
-          return Promise.resolve(this._machineRequest(route, "board", { project: project || "", item: item || "" }, "read"))
-              .then(function (answer) {
-                  return answer && typeof answer === "object" && !Array.isArray(answer)
-                      ? Object.assign({}, answer, { machine: route }) : answer;
-              });
-      } catch (error: any) { return Promise.reject(error); }
+  async board(this: CloudClient, project?: any, item?: any, report?: any, machine?: any) {
+      if (report) item = boardReportSelection(item, report);
+      const route = requestMachine(this, machine, "board", "Project Board");
+      // The answer names the machine it came from, so a Project read here without a machine —
+      // the Projects page, Settings — can route what it opens next to that same machine.
+      return Promise.resolve(this._machineRequest(route, "board", { project: project || "", item: item || "" }, "read"))
+          .then((answer) => withReadMachine(answer, route));
   },
 
 
@@ -729,104 +723,66 @@ export const cloudClientPart3 = {
    * back to the read every Mac has always answered. A page that works against one Mac and
    * silently fails against another is the failure this gate exists to prevent.
    */
-  boardItems(this: CloudClient, project?: any, audience?: any, cursor?: any, limit?: any, machine?: any) {
-      try {
-          if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
-              throw cloudError("cloud_machine_unavailable",
-                  "this machine has not published a current Cloud inventory");
-          }
-          var route = machine || this._accountMachine("board", { feature: "Project Board" });
-          if (!this._machineHasFeature(route, BOARD_ITEMS_READ)) {
-              return this.board(project, null, null, machine);
-          }
-          var body = {
-              project: project || "",
-              audience: audience || "human",
-              cursor: Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 0,
-              limit: Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 200) : 200
-          };
-          return Promise.resolve(this._machineRequest(route, BOARD_ITEMS_READ, body, "read"))
-              .then(function (answer) {
-                  return answer && typeof answer === "object" && !Array.isArray(answer)
-                      ? Object.assign({}, answer, { machine: route }) : answer;
-              });
-      } catch (error: any) { return Promise.reject(error); }
+  async boardItems(this: CloudClient, project?: any, audience?: any, cursor?: any, limit?: any, machine?: any) {
+      const route = requestMachine(this, machine, "board", "Project Board");
+      if (!this._machineHasFeature(route, BOARD_ITEMS_READ)) {
+          return this.board(project, null, null, machine);
+      }
+      var body = {
+          project: project || "",
+          audience: audience || "human",
+          cursor: Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 0,
+          limit: Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 200) : 200
+      };
+      return Promise.resolve(this._machineRequest(route, BOARD_ITEMS_READ, body, "read"))
+          .then((answer) => withReadMachine(answer, route));
   },
 
 
-  boardCommand(this: CloudClient, body?: any, machine?: any) {
-      try {
-          if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
-              throw cloudError("cloud_machine_unavailable",
-                  "this machine has not published a current Cloud inventory");
-          }
-          return this._machineRequest(machine || this._accountMachine("board-command", { feature: "Project Board" }),
-              "board-command", { command: body }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async boardCommand(this: CloudClient, body?: any, machine?: any) {
+      return this._machineRequest(requestMachine(this, machine, "board-command", "Project Board"),
+          "board-command", { command: body }, "action");
   },
 
 
-  timeline(this: CloudClient, project?: any, entry?: any, cursor?: any, environment?: any, category?: any, includeUpcoming?: any, machine?: any) {
-      try {
-          if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
-              throw cloudError("cloud_machine_unavailable",
-                  "this machine has not published a current Cloud inventory");
-          }
-          return this._machineRequest(machine || this._accountMachine("timeline", { feature: "Project Timeline" }), "timeline", {
-              project: project || "", entry: entry || "", cursor: cursor ? String(cursor) : "",
-              environment: environment || "production", category: category || "",
-              upcoming: !!includeUpcoming
-          }, "read");
-      } catch (error: any) { return Promise.reject(error); }
+  async timeline(this: CloudClient, project?: any, entry?: any, cursor?: any, environment?: any, category?: any, includeUpcoming?: any, machine?: any) {
+      return this._machineRequest(requestMachine(this, machine, "timeline", "Project Timeline"), "timeline", {
+          project: project || "", entry: entry || "", cursor: cursor ? String(cursor) : "",
+          environment: environment || "production", category: category || "",
+          upcoming: !!includeUpcoming
+      }, "read");
   },
 
 
-  timelineCommand(this: CloudClient, body?: any, machine?: any) {
-      try {
-          if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
-              throw cloudError("cloud_machine_unavailable",
-                  "this machine has not published a current Cloud inventory");
-          }
-          return this._machineRequest(machine || this._accountMachine("timeline-command", { feature: "Project Timeline" }),
-              "timeline-command", { command: body }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async timelineCommand(this: CloudClient, body?: any, machine?: any) {
+      return this._machineRequest(requestMachine(this, machine, "timeline-command", "Project Timeline"),
+          "timeline-command", { command: body }, "action");
   },
 
 
-  pastSessions(this: CloudClient, place?: any, assistant?: any, cursor?: any) {
-      try {
-          var route = this._place(place);
-          var body: any = { place: route.id, assistant: assistant || "" };
-          if (cursor) body.cursor = cursor;
-          return this._machineRequest(route.machine, "past-sessions", body, "read");
-      } catch (error: any) { return Promise.reject(error); }
+  async pastSessions(this: CloudClient, place?: any, assistant?: any, cursor?: any) {
+      const route = this._place(place);
+      var body: any = { place: route.id, assistant: assistant || "" };
+      if (cursor) body.cursor = cursor;
+      return this._machineRequest(route.machine, "past-sessions", body, "read");
   },
 
 
-  startPlace(this: CloudClient, place?: any, assistant?: any, model?: any) {
-      try {
-          var route = this._place(place);
-          return this._machineRequest(route.machine, "start", {
-              place: route.id, assistant: assistant || "", model: model || ""
-          }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async startPlace(this: CloudClient, place?: any, assistant?: any, model?: any) {
+      const route = this._place(place);
+      return this._machineRequest(route.machine, "start", {
+          place: route.id, assistant: assistant || "", model: model || ""
+      }, "action");
   },
 
 
-  resumePlace(this: CloudClient, place?: any, past?: any, assistant?: any, actionRequestId?: any) {
-      try {
-          var route = this._place(place);
-          if (actionRequestId) {
-              return this._read({ machine: route.machine, session: MACHINE_REPLY_SESSION }, "resume", {
-                  request: actionRequestId, place: route.id, past: String(past || ""), assistant: assistant || ""
-              }, "action:" + actionRequestId);
-          }
-          return this._machineRequest(route.machine, "resume", {
-              place: route.id, past: String(past || ""), assistant: assistant || ""
-          }, "action");
-      } catch (error: any) { return Promise.reject(error); }
+  async resumePlace(this: CloudClient, place?: any, past?: any, assistant?: any, actionRequestId?: any) {
+      const route = this._place(place)
+      const fields = { place: route.id, past: String(past || ""), assistant: assistant || "" }
+      return actionRequestId
+          ? this._read({ machine: route.machine, session: MACHINE_REPLY_SESSION }, "resume", { request: actionRequestId, ...fields }, "action:" + actionRequestId)
+          : this._machineRequest(route.machine, "resume", fields, "action")
   },
-
 
   /** End the session on the Mac that published it, with the same two close gates as HTTP. */
   end(this: CloudClient, value?: any, acceptLoss?: any, closeabilityVersion?: any) {
@@ -879,11 +835,9 @@ export const cloudClientPart3 = {
   },
 
 
-  schedule(this: CloudClient, id?: any) {
-      try {
-          var schedule = String(id || "");
-          var machine = this._scheduleMachine(schedule);
-          return this._machineRequest(machine, "schedule", { id: schedule }, "read");
-      } catch (error: any) { return Promise.reject(error); }
+  async schedule(this: CloudClient, id?: any) {
+      var schedule = String(id || "");
+      const machine = this._scheduleMachine(schedule);
+      return this._machineRequest(machine, "schedule", { id: schedule }, "read");
   },
 }

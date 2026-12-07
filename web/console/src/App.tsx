@@ -15,7 +15,8 @@ import { syncCloudScopeForPage } from "./cloud/board-machine-switch.js"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { SessionRow } from "@clawdline/contract"
 import { ClawdlineClient } from "@clawdline/core"
-import { client, followsRelay, retryConnectionReads, retryFleetStream } from "./client.js"
+import { client, retryConnectionReads, retryFleetStream } from "./client.js"
+import { apiClient } from "./api-client.js"
 import { detailSessionName } from "./brand-mark.js"
 import "./session/first-run.css"
 import { connectionLightState, connectionLightWords, type ConnectionLight } from "./connection-state.js"
@@ -429,7 +430,7 @@ export default function App({
   useChannel(COPILOT_SESSION_BOARDS, () => boardTargets)
 
   const openStarted = (answer: StartAnswer, place: StartPlaceRow | null, finish: () => boolean): boolean => {
-    if (followsRelay() || import.meta.env.VITE_HOSTED_CONSOLE) return false
+    if (apiClient.isCloud() || import.meta.env.VITE_HOSTED_CONSOLE) return false
     const row = startedRow(answer, place)
     if (!row) return false
     if (!finish()) return true
@@ -700,7 +701,7 @@ export default function App({
 function useConnectionLight(live: boolean, onRetry: () => void): ConnectionLight {
   const read = useMemo(() => () => client.health(), [])
   const [answered, setAnswered] = useState(false)
-  const relayed = followsRelay() || !!import.meta.env.VITE_HOSTED_CONSOLE
+  const relayed = apiClient.isCloud() || !!import.meta.env.VITE_HOSTED_CONSOLE
   const { data, error: healthError, poke } = usePoll(read, healthPace({ live, answered, relayed }))
   useEffect(() => { setHealthAsker(poke); return () => setHealthAsker(null) }, [poke])
   useEffect(() => { if (data !== null) setAnswered(true) }, [data])

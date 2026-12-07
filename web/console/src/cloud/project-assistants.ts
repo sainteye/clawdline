@@ -1,3 +1,9 @@
+import {
+  assistantRelayRequest, browserRelayRequest, charterRelayRequest, chartersPath, knownProjectsAPILevel,
+  libraryRelayRequest, modelCatalogRelayRequest, projectCatalogPath, registeredProjectID,
+  PROJECT_ASSISTANTS_COMMANDS_API_LEVEL, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL,
+  PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL, type RegisterBotProject,
+} from "./project-assistants-relay.ts"
 import type {WorkDestination} from "../project-assistants/work-destination"
 import type {DiscoveryActionBody} from "../project-assistants/discovery-model.ts"
 import {discoveryClient} from "./discovery-relay.ts"
@@ -8,12 +14,7 @@ import type * as W from "@clawdline/contract"
 import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { ArtifactAssetRequest, ArtifactAssetResult, ArtifactViewRequest, ArtifactViewResponse, CharterRequestBody, MemoryReadDetail, OutputThumbRequest, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
-import { libraryRelayRequest, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL } from "./library-relay.ts"
-import { modelCatalogRelayRequest, PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL } from "./read-relay.ts"
 export { modelCatalogRelayRequest }
-import { knownProjectsAPILevel, projectCatalogPath, registeredProjectID, type RegisterBotProject } from "./project-catalog-relay.ts"
-import { PROJECT_ASSISTANTS_COMMANDS_API_LEVEL } from "./command-relay.ts"
-import { assistantRelayRequest, browserRelayRequest, charterRelayRequest, chartersPath } from "./project-assistants-relay.ts"
 import { fetchArtifactAsset, fetchOutputRaw, fetchOutputThumb, type MediaTransportContext } from "./project-assistants-media.ts"
 export { assistantRelayRequest, charterRelayRequest }
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"

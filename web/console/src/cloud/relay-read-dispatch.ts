@@ -108,6 +108,13 @@ function resolveReaderPlace(
   return place
 }
 
+const PROJECT_READS = [
+  ["devstack", "project-devstack", []],
+  ["codegraph", "project-codegraph", ["This console cannot resolve this Project.", "This Project belongs to another machine."]],
+  ["antigravity-consent", "project-antigravity-consent-status", []],
+  ["unify", "project-unify-plan", []],
+] as const satisfies readonly [string, CarriedWord, readonly [] | readonly [string, string]][]
+
 function dispatchProjectRead(
   ctx: ReadDispatchContext,
   url: URL,
@@ -115,17 +122,12 @@ function dispatchProjectRead(
   path: string,
   signal: AbortSignal | null | undefined,
 ): Promise<Response> | Response | null {
-  const devStackProject = projectUnifyRoute(path, "devstack")
-  if (devStackProject) {
+  for (const [route, word, messages] of PROJECT_READS) {
+    const project = projectUnifyRoute(path, route)
+    if (!project) continue
     ctx.only(url, path)
-    const place = resolveReaderPlace(ctx, devStackProject)
-    return ctx.machineRead(signal, method, path, "project-devstack", { project: place.id })
-  }
-  const graphProject = projectUnifyRoute(path, "codegraph")
-  if (graphProject) {
-    ctx.only(url, path)
-    const place = resolveReaderPlace(ctx, graphProject, "This console cannot resolve this Project.", "This Project belongs to another machine.")
-    return ctx.machineRead(signal, method, path, "project-codegraph", { project: place.id })
+    const place = resolveReaderPlace(ctx, project, messages[0], messages[1])
+    return ctx.machineRead(signal, method, path, word, { project: place.id })
   }
   const projectMemory = /^\/v1\/projects\/([^/]+)\/(memory-dream|memory-search|memory)(?:\/([a-z0-9-]{1,64}))?$/u.exec(path)
   if (projectMemory && !(projectMemory[2] !== "memory" && projectMemory[3])) {
@@ -151,18 +153,6 @@ function dispatchProjectRead(
     return ctx.machineRead(signal, method, path,
       projectFile.file ? "project-file-read" : "project-file-list",
       { project: place.id, ...(projectFile.file ? { file: projectFile.file } : {}) })
-  }
-  const consentProject = projectUnifyRoute(path, "antigravity-consent")
-  if (consentProject) {
-    ctx.only(url, path)
-    const place = resolveReaderPlace(ctx, consentProject)
-    return ctx.machineRead(signal, method, path, "project-antigravity-consent-status", { project: place.id })
-  }
-  const unifyProject = projectUnifyRoute(path)
-  if (unifyProject) {
-    ctx.only(url, path)
-    const place = resolveReaderPlace(ctx, unifyProject)
-    return ctx.machineRead(signal, method, path, "project-unify-plan", { project: place.id })
   }
   const ops = projectOpsRoute(path)
   if (ops) {
@@ -451,10 +441,11 @@ async function handlePersonasRead(ctx: ReadDispatchContext, url: URL, method: st
   return response
 }
 
-function simpleMachineRead(word: CarriedWord): ExactReadHandler {
+function machineRead(word: CarriedWord, fields: readonly string[] = [], selectMachine = false): ExactReadHandler {
   return (ctx, url, method, path, init) => {
-    ctx.only(url, path)
-    return ctx.machineRead(init?.signal, method, path, word, {})
+    const q = ctx.only(url, path, ...fields, ...(selectMachine ? ["machine"] : []))
+    const body = Object.fromEntries(fields.map((key) => [key, q[key] ?? ""]))
+    return ctx.machineRead(init?.signal, method, path, word, body, selectMachine ? q.machine || undefined : undefined)
   }
 }
 
@@ -472,9 +463,9 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
     if (!body) return ctx.refuse(method, path, 400, "invalid_query", "Usage overview accepts days=7 or days=28 and one project.")
     return ctx.machineRead(init?.signal, method, path, "usage.overview", body)
   },
-  "/v1/tool-library": simpleMachineRead("tools.catalog"),
-  "/v1/squad/catalog": simpleMachineRead("squad.catalog"),
-  "/v1/squad/scopes": simpleMachineRead("squad.scopes"),
+  "/v1/tool-library": machineRead("tools.catalog"),
+  "/v1/squad/catalog": machineRead("squad.catalog"),
+  "/v1/squad/scopes": machineRead("squad.scopes"),
   "/v1/squad/skill-sources": (ctx, url, method, path, init) => {
     const q = ctx.only(url, path, "provider", "place_id", "id", "folder")
     if (!q.provider || !["project", "claude-code", "codex"].includes(q.provider) ||
@@ -501,7 +492,7 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
       ctx.machineImplements("squad-session-snapshots", machine, activeClient),
       (word, body) => ctx.machineRead(init?.signal, method, path, word, body, machine))
   },
-  "/v1/squad/session-bindings": simpleMachineRead("squad-session-bindings"),
+  "/v1/squad/session-bindings": machineRead("squad-session-bindings"),
   "/v1/squad/events/head": (ctx, url, method, path, init) => {
     const machine = ctx.only(url, path, "machine").machine || ctx.machine
     return ctx.machineRead(init?.signal, method, path, "squad-event-head", {}, machine)
@@ -526,9 +517,9 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
     ctx.note(method, path, "local")
     return json(200, list)
   },
-  "/v1/orchestrator/leases": simpleMachineRead("coordination.leases"),
-  "/v1/orchestrator/waits": simpleMachineRead("coordination.waits"),
-  "/v1/orchestrator/pauses": simpleMachineRead("coordination.pauses"),
+  "/v1/orchestrator/leases": machineRead("coordination.leases"),
+  "/v1/orchestrator/waits": machineRead("coordination.waits"),
+  "/v1/orchestrator/pauses": machineRead("coordination.pauses"),
   "/v1/orchestrator/schedules": (ctx, url, method, path, init) => ctx.scheduleList(method, path, url, init?.signal ?? undefined),
   "/v1/playbook-project": (ctx, url, method, path, init) => {
     const selectedSession = url.searchParams.get("session")
@@ -538,7 +529,7 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
   "/v1/snippets": (ctx, url, method, path) => handleSnippetsRead(ctx, url, method, path),
   "/v1/transcript": handleTranscriptRead,
   "/v1/health": handleHealthRead,
-  "/v1/update": simpleMachineRead("update"),
+  "/v1/update": machineRead("update"),
   "/v1/push/key": async (ctx, _url, method, path) => {
     const client = ctx.connected()
     if (typeof client.pushKey !== "function") {
@@ -548,47 +539,18 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
     ctx.note(method, path, "relay", undefined, { word: "push-key" })
     return json(200, key)
   },
-  "/v1/board": (ctx, url, method, path, init) => {
-    const q = ctx.only(url, path, "project", "item")
-    return ctx.machineRead(init?.signal, method, path, "board", { project: q.project ?? "", item: q.item ?? "" })
-  },
-  "/v1/work/proposals": (ctx, url, method, path, init) => {
-    const q = ctx.only(url, path, "project")
-    return ctx.machineRead(init?.signal, method, path, "work.proposals", { project: q.project ?? "" })
-  },
-  "/v1/work/decisions": (ctx, url, method, path, init) => {
-    const q = ctx.only(url, path, "machine")
-    return ctx.machineRead(init?.signal, method, path, "work.decisions", {}, q.machine || undefined)
-  },
-  "/v1/work/digests": (ctx, url, method, path, init) => {
-    const q = ctx.only(url, path, "kind")
-    return ctx.machineRead(init?.signal, method, path, "work.digests", { kind: q.kind ?? "" })
-  },
-  "/v1/work/v2/items": (ctx, url, method, path, init) =>
-    readWorkV2ItemsRoute({
-      machine: ctx.machine,
-      only: ctx.only,
-      refuse: (m, p, s, c, d) => ctx.refuse(m, p, s, c, d),
-      connected: ctx.connected,
-      machineImplements: ctx.machineImplements,
-      machineRead: ctx.machineRead,
-    }, url, path, method, init?.signal),
-  "/v1/work/v2/proposals": (ctx, url, method, path, init) => {
-    const q = ctx.only(url, path, "state", "machine")
-    return ctx.machineRead(init?.signal, method, path, "work.v2.proposals", { state: q.state ?? "" }, q.machine || undefined)
-  },
-  "/v1/projects": simpleMachineRead("projects"),
-  "/v1/project-folders": (ctx, url, method, path, init) => {
-    const q = ctx.only(url, path, "path", "machine")
-    return ctx.machineRead(init?.signal, method, path, "project-folders", { path: q.path ?? "" }, q.machine || undefined)
-  },
+  "/v1/board": machineRead("board", ["project", "item"]),
+  "/v1/work/proposals": machineRead("work.proposals", ["project"]),
+  "/v1/work/decisions": machineRead("work.decisions", [], true),
+  "/v1/work/digests": machineRead("work.digests", ["kind"]),
+  "/v1/work/v2/items": (ctx, url, method, path, init) => readWorkV2ItemsRoute(ctx, url, path, method, init?.signal),
+  "/v1/work/v2/proposals": machineRead("work.v2.proposals", ["state"], true),
+  "/v1/projects": machineRead("projects"),
+  "/v1/project-folders": machineRead("project-folders", ["path"], true),
   "/v1/personas": handlePersonasRead,
-  "/v1/project-sync/manifest": simpleMachineRead("project-manifest"),
-  "/v1/project-sync/entry": (ctx, url, method, path, init) => {
-    const q = ctx.only(url, path, "repo")
-    return ctx.machineRead(init?.signal, method, path, "project-entry", { repo: q.repo ?? "" })
-  },
-  "/v1/project-sync/mirror": simpleMachineRead("project-mirror"),
+  "/v1/project-sync/manifest": machineRead("project-manifest"),
+  "/v1/project-sync/entry": machineRead("project-entry", ["repo"]),
+  "/v1/project-sync/mirror": machineRead("project-mirror"),
   "/v1/strings": async (ctx, _url, method, path) => {
     const words = ctx.strings ? await ctx.strings() : {}
     ctx.note(method, path, "local", Object.keys(words).length ? undefined : "no_catalog")

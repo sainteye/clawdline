@@ -4,7 +4,7 @@ import "./action-confirm.css"
 import { playbookRunOf } from "../session/playbook-run.js"
 import { playbookWord } from "../playbook-words.js"
 import { client } from "../client.js"
-import { captureMachineFetch } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import { beginClosingRow, closingRowKey, settleClosingRow, type ClosingRow } from "../session/closing-rows.js"
 import { playSessionCloseMotion } from "../session/close-motion.js"
 import { focusModalContainer } from "../modal-focus.js"
@@ -795,7 +795,7 @@ function endSession({ id, request, force, closeabilityVersion, target }: Pending
   }
   const key = closingRowKey(target.machine, target.row)
   if (!beginClosingRow(key, target.machine)) return
-  const machine = captureMachineFetch()
+  const machine = captureApiTarget()
   // Dispatch while the Cloud reader still has the exact fleet destination selected.
   const sent = client.close(id, force, request, closeabilityVersion ?? undefined)
   const leavingDetail = host.openId() === id

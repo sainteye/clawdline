@@ -106,6 +106,7 @@ export interface CloudReadClient {
   readonly machineDescriptors?: Map<string, unknown>
   readonly machineLacks?: Map<string, unknown>
   readonly detailSnapshots?: ReadonlyMap<string, unknown>
+  readonly sessionSnapshots?: ReadonlyMap<string, unknown>
   _sessionRowMark?(machine: string, session: string): number
   _applyAnsweredSessionRow?(machine: string, session: string, payload: unknown, mark: number): boolean
   events(listener: (event: CloudEvent) => void): () => void

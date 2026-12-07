@@ -17,7 +17,8 @@ import { CHECK_ICON, COPY_ICON, maskedWebhookURL } from "../schedule-webhook-url
 import { runScheduleWithForce } from "../schedule-force-run.js"
 import { laneOnScreen, laneOwesRead, scheduleRetryDelayMs, SCHEDULE_READ_DEADLINE_MS } from "./schedules-lane.js"
 import { HeldReads } from "../poll.js"
-import { client, followsRelay, readWithConnectionRetry } from "../client.js"
+import { client, readWithConnectionRetry } from "../client.js"
+import { apiClient } from "../api-client.js"
 import { ModelCatalogReader } from "../model-catalog/reader.js"
 import { machineCatalogSource } from "../model-catalog/machine.js"
 import { catalogPicker } from "../model-catalog/picker.js"
@@ -91,7 +92,6 @@ import {
 import "./schedules/machines.css"
 import "./schedules/history.css"
 import overlaysMarkup from "./schedules/overlays.html?raw"
-
 /**
  * Schedules: `details#schedules` under the session list, and the three sheets
  * it opens — `#schedule-history` (a schedule's retained runs), `#schedule-form`
@@ -386,7 +386,7 @@ function schedulesVisible(): boolean {
 }
 
 function readSchedules(machine: string | undefined, key: string, late: (data: ScheduleList) => void): Promise<ScheduleList> {
-  if (!followsRelay()) return scheduleReads.read(key, () => scheduleApi.schedules(machine), late)
+  if (!apiClient.isCloud()) return scheduleReads.read(key, () => scheduleApi.schedules(machine), late)
   return readWithConnectionRetry((signal) => scheduleApi.schedules(machine, signal), schedulesVisible,
     { deadlineMs: SCHEDULE_READ_DEADLINE_MS })
 }

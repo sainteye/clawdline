@@ -24,7 +24,8 @@ import { newRequestID, PendingSends, turnWords, type PendingSend } from "./pendi
 import { Cards, type CardStore } from "./persist.js"
 import { SessionFacts } from "../overlays/facts.js"
 import { postCard, postEnter, readTranscript, Sender } from "./sender.js"
-import { captureMachineFetch, retryCloudConnection } from "../cloud/install.js"
+import { retryCloudConnection } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import { readWorkflowSettings, writeWorkflowSettings } from "../pages/settings/api.js"
 import { byId } from "./fleet-bridge.js"
 import { askInterrupt } from "./screen-runtime.ts"
@@ -106,7 +107,7 @@ const sender = new Sender({
   now: () => Date.now(),
   wakeConnection: retryCloudConnection,
   post: async (card) => {
-    const target = captureMachineFetch()
+    const target = captureApiTarget()
     const iterm = byId(card.session)?.backend === "iterm"
     const posted = await postCard(target.fetch, url, card)
     SessionFacts.drop(card.session)

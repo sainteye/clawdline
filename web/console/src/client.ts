@@ -1,25 +1,11 @@
-import { ClawdlineClient, RefusalError, nativeEventSourceTransport, pollingTransport, type StreamHandle, type StreamHandlers, type StreamTransport } from "@clawdline/core"
+import { RefusalError, nativeEventSourceTransport, pollingTransport, type StreamHandle, type StreamHandlers, type StreamTransport } from "@clawdline/core"
 import { closedForGood, shareLocalEvents } from "./local-events.js"
 import { ReadDeadlineError } from "./poll.js"
 
-/**
- * One client for the whole console.
- *
- * It takes no base URL: the console is served by the daemon it talks to, and in
- * development Vite proxies /v1 to the same place. The code that runs in the
- * browser is therefore the same either way, and no build flag decides where the
- * data comes from.
- *
- * `fetch` is looked up when a request is made, not when this module loads. A
- * console built for Clawdline Cloud answers its own-origin `/v1/…` requests
- * from the relay (`cloud/install.ts`), and so do the panels that call `fetch`
- * themselves; one place decides that for both. Served by the daemon, this is
- * the browser's own `fetch`, as it always was.
- */
-export const client = new ClawdlineClient({ fetch: (input, init) => globalThis.fetch(input, init) })
+import { apiClient } from "./api-client.js"
 
-let fleetStream: StreamTransport | null = null
-let fleetMayWrite: (() => boolean) | null = null
+export { apiClient as client }
+
 const native = nativeEventSourceTransport(["sessions", "orchestrator", "screen"])
 const localStream = native && shareLocalEvents(native)
 
@@ -28,7 +14,7 @@ const localStream = native && shareLocalEvents(native)
  * the relay's when the page reads a machine through Clawdline Cloud.
  */
 export function fleetTransport(): StreamTransport | undefined {
-  return fleetStream ?? quietableTransport()
+  return apiClient.transport().stream()
 }
 
 // A visible terminal has its own stream. Its tab polls the fleet while the
@@ -39,7 +25,7 @@ const fleetRetryRequested = new Set<() => void>()
 
 /** Reconnect a local fleet stream whose retry is pending or was refused access. */
 export function retryFleetStream(): void {
-  if (fleetStream) return
+  if (apiClient.isCloud()) return
   for (const retry of fleetRetryRequested) retry()
 }
 
@@ -205,7 +191,7 @@ interface ReconnectLadder {
 }
 
 function reconnectLadder(
-  read: () => ReturnType<typeof client.sessions>,
+  read: () => ReturnType<typeof apiClient.sessions>,
   reopen: () => void,
   pause: () => void,
 ): ReconnectLadder {
@@ -266,10 +252,10 @@ function reconnectLadder(
 
 function fleetRecovery(handlers: StreamHandlers, polling: () => boolean, reopen: () => void, pause: () => void) {
   // The fallback poll and the access probe can come due together.
-  let reading: ReturnType<typeof client.sessions> | undefined
+  let reading: ReturnType<typeof apiClient.sessions> | undefined
   const read = () => {
     if (reading) return reading
-    const pending = client.sessions().finally(() => {
+    const pending = apiClient.sessions().finally(() => {
       if (reading === pending) reading = undefined
     })
     reading = pending
@@ -296,7 +282,7 @@ function fleetRecovery(handlers: StreamHandlers, polling: () => boolean, reopen:
   return { reads, polled, ladder, retryNow }
 }
 
-function quietableTransport(): StreamTransport | undefined {
+export function localFleetTransport(): StreamTransport | undefined {
   const stream = localStream
   if (!stream) return undefined
   return {
@@ -420,13 +406,13 @@ function quietableTransport(): StreamTransport | undefined {
  * that would open its own EventSource asks the machine instead.
  */
 export function followsRelay(): boolean {
-  return fleetStream !== null
+  return apiClient.isCloud()
 }
 
 /** Screen observations only exist on the machine's own event stream. */
 export function watchLocalScreen(onFrame: (data: string) => void, onOpen?: () => void, onError?: () => void): StreamHandle | undefined {
-  if (followsRelay()) return undefined
-  return localStream?.open(client.url("/v1/events"), {
+  if (!apiClient.capabilities().supportsLocalScreen()) return undefined
+  return localStream?.open(apiClient.url("/v1/events"), {
     onFrame: (event, data) => { if (event === "screen") onFrame(data) },
     onOpen, onError,
   })
@@ -434,14 +420,24 @@ export function watchLocalScreen(onFrame: (data: string) => void, onOpen?: () =>
 
 /** A presentation hint; the daemon still checks every write. */
 export function mayWriteThroughCurrentTransport(): boolean {
-  return fleetMayWrite?.() ?? true
+  return apiClient.capabilities().mayWrite()
 }
 
-/** Follow `transport` instead of `/v1/events`. Set once, before the console is drawn. */
-export function followFleetFrom(transport: StreamTransport): void {
-  fleetStream = transport
-}
-
-export function followFleetWriteAccess(read: () => boolean): void {
-  fleetMayWrite = read
+/** Hosts with an already-routed fetch can supply their own fleet stream. */
+export function followFleetFrom(stream: StreamTransport): void {
+  const current = apiClient.transport()
+  apiClient.useTransport({
+    mode: "cloud",
+    fetch: current.fetch.bind(current),
+    stream: () => stream,
+    capabilities: () => ({
+      mode: "cloud",
+      mayWrite: () => current.capabilities().mayWrite(),
+      supportsLocalScreen: () => false,
+      supportsLocalStorage: () => false,
+      isRemote: () => true,
+    }),
+    captureTarget: () => ({ ...current.captureTarget(), mode: "cloud" }),
+    forMachine: current.forMachine?.bind(current),
+  })
 }

@@ -31,24 +31,3 @@ export function discoveryClient(apiLevel:()=>number,request:Request,check:(key:P
     },
   }
 }
-
-export function discoveryRelayRequest(url:URL,method:string,init?:RequestInit) {
-  const match=/^\/v1\/project-assistants\/([^/]+)\/discovery$/.exec(url.pathname)
-  if(!match)return
-  const bot_id=decodeURIComponent(match[1])
-  if(method==="GET"){
-    const keys=["machine_id","collection","project_id","round_id","group","type","offset"]
-    const q=Object.fromEntries(url.searchParams)
-    const offset=Number(q.offset)
-    if(init?.body!=null||url.searchParams.size!==keys.length||keys.some(k=>url.searchParams.getAll(k).length!==1)||
-      !q.machine_id||!q.collection||!/^(0|[1-9][0-9]*)$/.test(q.offset)||!Number.isSafeInteger(offset))throw failure("pa_invalid")
-    return {word:"project-assistants.discovery",kind:"read" as const,id:"",
-      fields:{bot_id,machine_id:q.machine_id,collection:q.collection,project_id:q.project_id,round_id:q.round_id,
-        group:q.group,type_filter:q.type,offset}}
-  }
-  if(method!=="POST"||url.search||typeof init?.body!=="string")throw failure("pa_invalid")
-  const fields=JSON.parse(init.body)
-  const id=fields?.idempotency_key
-  if(typeof id!=="string"||!id||new Headers(init.headers).get("Idempotency-Key")!==id)throw failure("pa_invalid")
-  return {word:"project-assistants.discovery-action",kind:"action" as const,id,fields:{...fields,bot_id}}
-}

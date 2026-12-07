@@ -1,8 +1,8 @@
-import { captureMachineFetch } from "../cloud/install.js"
+import { captureApiTarget } from "../api-client.js"
 import type { Library, Prepared, Project } from "./model.js"
 
 export function libraryConnection() {
-  const target = captureMachineFetch()
+  const target = captureApiTarget()
   async function request(path: string, signal: AbortSignal, body?: unknown, key?: string): Promise<unknown> {
     const response = await target.fetch(path, { signal, cache: "no-store", ...(body === undefined ? {} : {
       method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key || crypto.randomUUID() }, body: JSON.stringify(body),

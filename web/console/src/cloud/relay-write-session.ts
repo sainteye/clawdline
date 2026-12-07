@@ -9,39 +9,10 @@ import {
   requireMachineRequest,
   requireRead,
   type WriteContext,
+  type NonComputerWriteRoute,
   type WriteHandlerTable,
 } from "./relay-write-helpers.ts"
 import type { WriteRoute } from "./relay-write-routes.ts"
-
-type SessionWriteOp =
-  | "native-terminal-screen"
-  | "native-terminal-input"
-  | "send"
-  | "answer"
-  | "end"
-  | "archive"
-  | "focus"
-  | "smart-title"
-  | "interrupt"
-  | "codegraph-guidance"
-  | "title"
-  | "session-receipt"
-  | "info"
-  | "skills"
-  | "outputs"
-  | "output-file"
-  | "git"
-  | "screen"
-  | "git-diff"
-  | "places"
-  | "past"
-  | "start"
-  | "resume"
-  | "image"
-  | "video"
-  | "documents"
-  | "document"
-  | "session-codegraph-build"
 
 async function handleNativeTerminalScreen(ctx: WriteContext, route: Extract<WriteRoute, { op: "native-terminal-screen" }>): Promise<unknown> {
   if (ctx.fleetTarget(route.session)) return ctx.pinnedRead(ctx.client, route.session, route.word, {}, ctx.init?.signal)
@@ -366,7 +337,7 @@ async function handleSessionCodegraphBuild(ctx: WriteContext, route: Extract<Wri
   return current._read!(identity, route.word, { request, execution_generation: generation }, "action:" + request)
 }
 
-export const SESSION_WRITE_HANDLERS: WriteHandlerTable<SessionWriteOp> = {
+export const SESSION_WRITE_HANDLERS = {
   "native-terminal-screen": handleNativeTerminalScreen,
   "native-terminal-input": handleNativeTerminalInput,
   send: handleSend,
@@ -395,4 +366,4 @@ export const SESSION_WRITE_HANDLERS: WriteHandlerTable<SessionWriteOp> = {
   documents: handleDocumentOrList,
   document: handleDocumentOrList,
   "session-codegraph-build": handleSessionCodegraphBuild,
-}
+} satisfies Partial<WriteHandlerTable<NonComputerWriteRoute["op"]>>

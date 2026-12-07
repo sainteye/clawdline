@@ -21,8 +21,9 @@ import type {
   SettleResult,
   TranscriptPage,
 } from "@clawdline/contract"
-import { RefusalError, TransportError, isRefusal } from "./refusal.js"
-import { routes, sessionRoutes } from "./routes.js"
+import { LocalHttpTransport, type ApiTarget, type ApiTransport, type ApiTransportCapabilities } from "./api-client.ts"
+import { RefusalError, TransportError, isRefusal } from "./refusal.ts"
+import { routes, sessionRoutes } from "./routes.ts"
 
 /**
  * What this package needs from its host. `fetch` is the whole list, and both a
@@ -32,19 +33,56 @@ import { routes, sessionRoutes } from "./routes.js"
 export interface ClientOptions {
   baseUrl?: string
   fetch?: typeof globalThis.fetch
+  transport?: ApiTransport
   /** Milliseconds before a request is abandoned. A hung read is a failure. */
   timeoutMs?: number
 }
 
 export class ClawdlineClient {
   private readonly baseUrl: string
-  private readonly doFetch: typeof globalThis.fetch
+  private activeTransport: ApiTransport
+  private transportRevision = 0
   private readonly timeoutMs: number
 
   constructor(opts: ClientOptions = {}) {
     this.baseUrl = (opts.baseUrl ?? "").replace(/\/+$/, "")
-    this.doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis)
+    this.activeTransport = opts.transport ?? this.localTransport(opts.fetch)
     this.timeoutMs = opts.timeoutMs ?? 10_000
+  }
+
+  private localTransport(fetcher = globalThis.fetch.bind(globalThis)): ApiTransport {
+    return new LocalHttpTransport(() => fetcher)
+  }
+
+  useTransport(transport: ApiTransport): void {
+    if (this.activeTransport === transport) return
+    this.activeTransport = transport
+    this.transportRevision += 1
+  }
+
+  transport(): ApiTransport {
+    return this.activeTransport
+  }
+
+  capabilities(): ApiTransportCapabilities {
+    return this.activeTransport.capabilities()
+  }
+
+  captureTarget(): ApiTarget {
+    const revision = this.transportRevision
+    const target = this.activeTransport.captureTarget()
+    return { ...target, current: () => revision === this.transportRevision && target.current() }
+  }
+
+  async forMachine(machineID: string): Promise<ApiTransport> {
+    const transport = this.activeTransport
+    if (transport.forMachine) return transport.forMachine(machineID)
+    if (transport.mode === "local") return transport
+    throw new Error("This transport cannot select another machine")
+  }
+
+  isCloud(): boolean {
+    return this.activeTransport.mode === "cloud"
   }
 
   url(path: string): string {
@@ -250,9 +288,10 @@ export class ClawdlineClient {
     try {
       if (init.signal?.aborted) abort()
       if (controller.signal.aborted) throw controller.signal.reason ?? new Error("Request canceled")
-      res = await this.doFetch(this.url(path), { ...init, signal: controller.signal })
+      res = await this.activeTransport.fetch(this.url(path), { ...init, signal: controller.signal })
       text = await res.text()
     } catch (cause) {
+      if (cause instanceof RefusalError) throw cause
       throw new TransportError(`${init.method ?? "GET"} ${path} did not complete`, cause)
     } finally {
       clearTimeout(timer)

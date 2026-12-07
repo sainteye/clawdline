@@ -1,8 +1,7 @@
 import type { SessionRow } from "@clawdline/contract"
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { identityOf, useRead } from "../reads/hooks.js"
-import { followsRelay, mayWriteThroughCurrentTransport } from "../client.js"
-import { captureMachineFetch } from "../cloud/install.js"
+import { apiClient, captureApiTarget } from "../api-client.js"
 import { toast } from "../overlays/toast.js"
 import * as L from "./fleet-bridge.js"
 import { nextWord } from "../next-strings.js"
@@ -93,12 +92,12 @@ function assistantName(row: SessionRow | null): string {
 export function BrowserPanel({ row = null, target: destination, open, onClose, activityScope }: { row?: SessionRow | null; target?: BrowserPanelTarget; open: boolean; activityScope?: string; onClose: (restore: boolean) => void }) {
   const target=destination?.kind==="bot"?destination:undefined
   row=destination?.kind==="session"?destination.row:row
-  const relay = target ? target.remote : followsRelay()
+  const relay = target ? target.remote : apiClient.isCloud()
   const conversation = target?.conversation ?? row?.sessionId ?? ""
   const [closing, setClosing] = useState(false)
   const sessionBrowser = useMemo(() => {
     if (target || !open || !conversation) return null
-    const machine = captureMachineFetch()
+    const machine = captureApiTarget()
     const request: BrowserCall = (method, path, body) => defaultCall(method, path, body, machine.fetch)
     const handback = createBrowserHandback(request, conversation)
     return { handback, call: ((method, path, body) => {
@@ -146,7 +145,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
   const close = async () => {
     const handback = sessionBrowser?.handback
     const controlsTab = status?.status.tabs.some(tab => tab.person && tab.conversation === conversation)
-    if (!handback || !mayWriteThroughCurrentTransport() || (!handback.hadControlWrite() && !controlsTab)) {
+    if (!handback || !apiClient.capabilities().mayWrite() || (!handback.hadControlWrite() && !controlsTab)) {
       onClose(true)
       return
     }

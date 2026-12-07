@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { UpdateStatus } from "@clawdline/contract"
 import { catalogWordLanguage } from "../catalog.js"
 import { nextWord } from "../next-strings.js"
-import { followsRelay } from "../client.js"
+import { apiClient } from "../api-client.js"
 import { currentCloudMachineID, onMachineChanged } from "../cloud/machine-switch.js"
 import { applyUpdate, currentUpdateRead, publishUpdateRead, refreshUpdate, requestDevRelease, subscribeUpdate } from "./update.js"
 import { canRestartStagedApp, restartStagedApp } from "./restart-app.js"
@@ -57,7 +57,7 @@ function MachineUpdateBanner({ dismissalKey, embedded }: { dismissalKey: string;
   const version = availableVersion === dismissed ? null : availableVersion
   const view = updatePanel({
     read, last: last.current, following, sending, pressRefused, pressOlder,
-    overCloud: followsRelay(), autoSaving: false, autoFailed: "",
+    overCloud: apiClient.isCloud(), autoSaving: false, autoFailed: "",
   }, nextWord, (at) => new Date(at).toLocaleString(document.documentElement.lang || undefined))
   const problem = target && (!version || version === target) ? view.problem : null
   const finishedVersion = last.current?.apply?.state === "healthy" ? last.current.apply.to : ""
@@ -109,7 +109,7 @@ function MachineUpdateBanner({ dismissalKey, embedded }: { dismissalKey: string;
     }
   }
 
-  const overCloud = followsRelay()
+  const overCloud = apiClient.isCloud()
   const dev = devStrip(read?.kind === "status" ? read.status : last.current, overCloud, nextWord)
   const visible = Boolean(dev || version || sending || following || releaseSaid || (!dismissedResult && (
     showCompleted || pressRefused || pressOlder || problem || view.progress || (done && dismissed !== finishedVersion)

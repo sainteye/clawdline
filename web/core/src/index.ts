@@ -5,6 +5,7 @@
 // explicit — fetch, and a stream transport if it has one — so a second front
 // end costs a view layer rather than a second implementation of the rules.
 export * from "./client.js"
+export * from "./api-client.js"
 export * from "./fleet.js"
 export * from "./refusal.js"
 export * from "./routes.js"
