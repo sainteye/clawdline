@@ -87,7 +87,7 @@ func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 				t.Fatal(err)
 			}
 			b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
-			b.ProcessCWDs = func(context.Context) ([]string, error) { return nil, nil }
+			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 			row := b.row(ctx, r, time.Now(), b.occupancySnapshot(ctx))
 			if row.Do != tc.wantDo || row.Why != tc.wantWhy {
 				t.Fatalf("do=%s why=%q want %s %q repo=%s", row.Do, row.Why, tc.wantDo, tc.wantWhy, repo)

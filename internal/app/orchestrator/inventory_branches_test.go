@@ -75,7 +75,7 @@ func TestInventoryBranchReadingIsFreshAndMatchesIndividualReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
-	b.ProcessCWDs = func(_ context.Context) ([]string, error) { return nil, nil }
+	b.testProcesses().OnCWDs = func(_ context.Context) ([]string, error) { return nil, nil }
 	read := func(want int) Inventory {
 		t.Helper()
 		inv, err := b.ReadInventory(ctx, repo, nil)
@@ -162,7 +162,7 @@ func TestInventoryExistingCheckoutDoesNotUseEarlierBranchAbsence(t *testing.T) {
 	r.Worktree.Branch, r.Worktree.Path = "delivery", repo
 	r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
 	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return nil, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 	lookup := b.branchPresence([]Record{r})
 	if exists, known := lookup(ctx, repo, "delivery"); exists || !known {
 		t.Fatal("expected the initial branch to be absent")
@@ -246,7 +246,7 @@ func TestInventoryMissingCheckoutRestoredDuringRequestStaysVisible(t *testing.T)
 	}
 	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
 	created := false
-	b.ProcessCWDs = func(context.Context) ([]string, error) {
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 		if !created {
 			// The first cleanup row has already read the batch. Restore the
 			// later legacy task's branch before that task is classified.
@@ -291,7 +291,7 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 	repo := gitRepo(t)
 	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
 		sources: map[string]bool{"tmux": true}, complete: true})
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 
 	// checkout dispatches an isolated task, gives it a checkout on disk,
 	// optionally commits one file in it, and settles it with its tab gone.

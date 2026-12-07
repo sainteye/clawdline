@@ -717,9 +717,9 @@ func (b *Broker) readProcessCWDs(parent context.Context) ([]string, error) {
 	if err := p.acquire(ctx); err != nil {
 		return nil, classify(err)
 	}
-	read := b.ProcessCWDs
-	if read == nil {
-		read = lsofCWDs
+	read := lsofCWDs
+	if b.Processes != nil && b.Processes.SupportsCWDs() {
+		read = b.Processes.CWDs
 	}
 	type result struct {
 		paths []string

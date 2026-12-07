@@ -107,11 +107,13 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 	now := time.Unix(1793957000, 0)
 	b := &Broker{
 		Clock: func() time.Time { return now },
-		DefaultModel: func(assistant string) string {
-			if assistant == "antigravity" {
-				return "gemini-3.8-flash"
-			}
-			return ""
+		Settings: &SettingsPolicyPortFuncs{
+			OnDefaultModel: func(assistant string) string {
+				if assistant == "antigravity" {
+					return "gemini-3.8-flash"
+				}
+				return ""
+			},
 		},
 		OwnedChildren: &OwnedChildPortFuncs{
 			OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {

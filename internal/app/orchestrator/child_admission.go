@@ -44,8 +44,8 @@ func (b *Broker) checkChildLaunch(ctx context.Context, record Record) error {
 // effectiveModel is the model a child is launched with: the one the task
 // names, else the machine's saved default (spawn applies the same rule).
 func (b *Broker) effectiveModel(assistant, model string) string {
-	if model == "" && b.DefaultModel != nil {
-		model = b.DefaultModel(assistant)
+	if model == "" {
+		model = b.defaultModel(assistant)
 	}
 	return model
 }

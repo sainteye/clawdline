@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 
-	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -134,10 +133,10 @@ func runBotCompletedPush(ctx context.Context, b *Broker, e store.Effect) effectR
 		// the person may find nothing new where it leads.
 		return effectResult{state: store.EffectDone, outcome: "superseded_no_message"}
 	}
-	if b.PushEnabled != nil && !b.PushEnabled("push_on_bot_done") {
+	if !b.pushEnabled("push_on_bot_done", true) {
 		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	language := b.botNotificationLanguage()
@@ -146,8 +145,8 @@ func runBotCompletedPush(ctx context.Context, b *Broker, e store.Effect) effectR
 	if p.Preview != "" {
 		body = productcopy.Format(language, "bot.message.body", map[string]string{"preview": p.Preview})
 	}
-	target := adapterpush.WithBotMessage(adapterpush.WithBotDestination(ctx, p.Bot, p.Conversation), p.Message)
-	sent, failed, err := b.Push(target, title, body, "", p.Tag)
+	dest := PushDestination{Bot: p.Bot, Conversation: p.Conversation, Message: p.Message}
+	sent, failed, err := b.sendPush(ctx, title, body, "", p.Tag, dest)
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "bot": p.Bot, "turn": p.Turn, "message": p.Message, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "bot.completed.pushed", Subject: e.Subject, Payload: result}}
 	switch {

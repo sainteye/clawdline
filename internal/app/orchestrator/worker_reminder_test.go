@@ -40,7 +40,7 @@ func TestObserveAssistantWorkSessionReportsLiveStateIdleAndTail(t *testing.T) {
 			}},
 		}
 	}
-	b.WorkSessionTail = func(s session.Session) string {
+	b.testSessions().OnWorkSessionTail = func(s session.Session) string {
 		return "Finished round 1 and waiting."
 	}
 

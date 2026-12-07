@@ -178,7 +178,7 @@ func TestAMessageWhoseTypingWasInterruptedIsNeverTypedTwice(t *testing.T) {
 
 func TestRelayCarriesTheConversationAndPublishedTitle(t *testing.T) {
 	b, _ := w2Broker(t, t.TempDir())
-	b.MessageSourceLabel = func(source session.Session) string {
+	b.testSessions().OnMessageSourceLabel = func(source session.Session) string {
 		if source.ID != w2Source {
 			t.Fatalf("resolved the target as sender: %q", source.ID)
 		}

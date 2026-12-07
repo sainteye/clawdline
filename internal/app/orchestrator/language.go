@@ -3,46 +3,62 @@ package orchestrator
 import (
 	"context"
 	"strings"
+	"unicode"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/whisper"
 )
 
 // DisplayLanguage follows the same answers as dictation: Clawdline's setting,
 // the machine-language reader, then the catalog this daemon was given. It is
 // read at notification time so changing language needs no daemon restart.
 func (b *Broker) DisplayLanguage() string {
-	values, err := nextconfig.Open(b.Dir).Read()
 	setting := ""
-	if err == nil {
-		if language, ok := values.String("language"); ok {
-			setting = language
-		}
+	var machine []string
+	if b.Settings != nil {
+		setting = b.Settings.LanguageSetting()
+		machine = b.Settings.MachineLanguages(context.Background())
 	}
-	return displayLanguage(setting, (whisper.Machine{}).Languages(context.Background()), b.Language)
+	return displayLanguage(setting, machine, b.Language)
 }
 
 // ProductLanguage is only for daemon-authored notifications. It never enters
 // SessionLanguage or dictation's voice-language selection.
 func (b *Broker) ProductLanguage() string {
-	values, err := nextconfig.Open(b.Dir).Read()
-	if err != nil {
+	if b.Settings == nil {
 		return "en"
 	}
-	return nextconfig.ProductLanguage(values)
+	if lang := strings.TrimSpace(b.Settings.ProductLanguage()); lang != "" {
+		return lang
+	}
+	return "en"
 }
 
-func displayLanguage(setting string, machine []whisper.Answer, catalog string) string {
-	if whisper.Usable(setting) {
+func usableLanguageTag(tag string) bool {
+	t := strings.TrimSpace(tag)
+	if i := strings.IndexAny(t, ".@"); i >= 0 {
+		t = t[:i]
+	}
+	t = strings.ReplaceAll(t, "_", "-")
+	if t == "" || strings.EqualFold(t, "auto") {
+		return false
+	}
+	lower := strings.ToLower(t)
+	if lower == "c" || lower == "posix" {
+		return false
+	}
+	return unicode.IsLetter(rune(t[0]))
+}
+
+func displayLanguage(setting string, machine []string, catalog string) string {
+	if usableLanguageTag(setting) {
 		return setting
 	}
-	for _, answer := range machine {
-		if whisper.Usable(answer.Tag) {
-			return answer.Tag
+	for _, tag := range machine {
+		if usableLanguageTag(tag) {
+			return tag
 		}
 	}
-	if fallback := strings.TrimSpace(catalog); whisper.Usable(fallback) {
+	if fallback := strings.TrimSpace(catalog); usableLanguageTag(fallback) {
 		return fallback
 	}
 	return "zh-Hant"
@@ -55,7 +71,7 @@ func displayLanguage(setting string, machine []whisper.Answer, catalog string) s
 func (b *Broker) SessionLanguage(assistant string) string {
 	switch assistant {
 	case projects.AssistantClaude:
-		if b.ClaudeSetsLanguage == nil || b.ClaudeSetsLanguage() {
+		if b.claudeSetsLanguage() {
 			return ""
 		}
 		return projects.ClaudeLanguage(b.DisplayLanguage())

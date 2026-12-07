@@ -211,9 +211,9 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		AssistantAuthority: authority,
 		Launcher:           launcher,
 		ScreenReadEvery:    time.Millisecond,
-		Terminal:           func() projects.TerminalChoice { return projects.TerminalTmux },
+		Settings:           orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
 		Live:               func(context.Context) []session.Session { return []session.Session{workerSession} },
-		WorkSessionTail:    func(session.Session) string { return observedTail },
+		Sessions:           orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }},
 		TerminalIO: &orchestrator.TerminalPortFuncs{
 			OnScreen: func(context.Context, string) (string, bool) { return string(screenBytes), true },
 			OnType:   func(context.Context, string, string) error { return nil },

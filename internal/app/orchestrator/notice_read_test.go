@@ -26,7 +26,7 @@ func TestANoticeTheRootHasReadIsNotTypedAgain(t *testing.T) {
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	read := false
 	asked := 0
-	b.NoticeRead = func(_ context.Context, root session.Session, noticeID string) (bool, error) {
+	b.testSessions().OnNoticeRead = func(_ context.Context, root session.Session, noticeID string) (bool, error) {
 		asked++
 		if root.ConversationID != rootConversation {
 			t.Fatalf("asked about %q, not the root", root.ConversationID)
@@ -78,7 +78,7 @@ func TestANoticeWhoseReadCannotBeCheckedIsTypedAgain(t *testing.T) {
 		b.Clock = func() time.Time { return now }
 		typed := 0
 		termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
-		b.NoticeRead = func(context.Context, session.Session, string) (bool, error) { return false, failure }
+		b.testSessions().OnNoticeRead = func(context.Context, session.Session, string) (bool, error) { return false, failure }
 		finished(t, b, ctx, "f1e00000-0000-4000-8000-000000000002")
 		b.PumpNotices(ctx)
 		now = start.Add(ackWaitBase)
@@ -103,7 +103,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	seen := finished(t, b, ctx, "f1e00000-0000-4000-8000-000000000004")
 	b.PumpNotices(ctx)
 	// The second one is read before the daemon stops.
-	b.NoticeRead = func(_ context.Context, _ session.Session, id string) (bool, error) { return id == seen.Notice.ID, nil }
+	b.testSessions().OnNoticeRead = func(_ context.Context, _ session.Session, id string) (bool, error) { return id == seen.Notice.ID, nil }
 	now = start.Add(ackWaitBase)
 	b.PumpNotices(ctx)
 	if err := b.Store.Close(); err != nil {
@@ -118,8 +118,10 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	typedFor := map[string]int{}
 	restarted := &Broker{Store: st, Tasks: taskdir.New(b.Dir), Git: b.Git, Dir: b.Dir, Live: b.Live,
 		Clock: func() time.Time { return now },
-		NoticeRead: func(context.Context, session.Session, string) (bool, error) {
-			return false, nil
+		Sessions: &SessionObserverPortFuncs{
+			OnNoticeRead: func(context.Context, session.Session, string) (bool, error) {
+				return false, nil
+			},
 		},
 	}
 	termIO(restarted).OnType = func(_ context.Context, _ string, text string) error {

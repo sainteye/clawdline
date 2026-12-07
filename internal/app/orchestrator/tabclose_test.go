@@ -237,7 +237,7 @@ func TestAFinishedITermChildIsClosedEvenWhenITermCannotListEveryWindow(t *testin
 	b.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{}
 	b.Launcher = launcher
-	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "7ab00001-0000-4000-8000-000000000001"
 	r := settledChild(t, b, ctx, id, "iterm", "GUID-1", StateSuccess, nil)
 
@@ -271,7 +271,7 @@ func TestAnITermTabThatWasNotSeenIsNotCalledGone(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{}
 	b.Launcher = launcher
-	b.ChildLinger = func() time.Duration { return 0 }
+	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00002-0000-4000-8000-000000000002"
 	settledChild(t, b, ctx, id, "iterm", "GUID-2", StateFailure, nil)
@@ -304,7 +304,7 @@ func TestATabUsedAfterItsTaskEndedIsLeftOpen(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	launcher := &fakeLauncher{}
 	b.Launcher = launcher
-	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	resumed := "7ab00003-0000-4000-8000-000000000003"
 	other := "7ab00004-0000-4000-8000-000000000004"
 	moved := "7ab00005-0000-4000-8000-000000000005"
@@ -345,7 +345,7 @@ func TestAScheduledRunFollowsItsCloseTab(t *testing.T) {
 	now := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	b.Launcher = &fakeLauncher{}
-	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	cases := []struct {
 		id, closeTab string
 		end          State
@@ -405,7 +405,7 @@ func TestAScheduledDispatchCarriesItsCloseTab(t *testing.T) {
 func TestTheSettlementSaysWhatItDidToTheTab(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.Launcher = &fakeLauncher{}
-	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "7ab00030-0000-4000-8000-000000000030"
 	settledChild(t, b, ctx, id, "tmux", "%61", StateTimeout, nil)
 	body, _ := latestEvent(t, b, ctx, "task.timeout", id)
@@ -420,7 +420,7 @@ func TestTheSettlementSaysWhatItDidToTheTab(t *testing.T) {
 // copies from stays about the work.
 func TestTheBriefingSaysNothingAboutTheTab(t *testing.T) {
 	b, _ := newTestBroker(t)
-	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	r := Record{ID: "7ab00040-0000-4000-8000-000000000040", Title: "t", TimeoutMinutes: 30}
 	scheduled := r
 	scheduled.ScheduleID, scheduled.ScheduleTitle, scheduled.ScheduleCloseTab = "5c000000-0000-4000-8000-000000000003", "daily", "never"
@@ -543,7 +543,7 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{answer: terminal.Unconfirmed{Why: "iTerm2 did not answer in time."}}
 	b.Launcher = launcher
-	b.ChildLinger = func() time.Duration { return 0 }
+	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
 	first := "7ab00050-0000-4000-8000-000000000050"
 	second := "7ab00051-0000-4000-8000-000000000051"
@@ -581,7 +581,7 @@ func TestOneITermCloseIsMadePerPass(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	launcher := &itermChildCloser{}
 	b.Launcher = launcher
-	b.ChildLinger = func() time.Duration { return 0 }
+	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
 	settledChild(t, b, ctx, "7ab00070-0000-4000-8000-000000000070", "iterm", "GUID-C", StateSuccess, nil)
 	settledChild(t, b, ctx, "7ab00071-0000-4000-8000-000000000071", "iterm", "GUID-D", StateSuccess, nil)
@@ -603,7 +603,7 @@ func TestALingerNothingCanDecideIsLetGoAfterADay(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	launcher := &fakeLauncher{}
 	b.Launcher = launcher
-	b.ChildLinger = func() time.Duration { return 0 }
+	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00060-0000-4000-8000-000000000060"
 	settledChild(t, b, ctx, id, "tmux", "%71", StateSuccess, nil)
@@ -634,7 +634,7 @@ func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	launcher := &fakeLauncher{}
 	b.Launcher = launcher
-	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	talked := "7ab00006-0000-4000-8000-000000000006"
 	quiet := "7ab00007-0000-4000-8000-000000000007"
 	settledChild(t, b, ctx, talked, "tmux", "%44", StateSuccess, nil)

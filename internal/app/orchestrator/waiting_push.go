@@ -50,13 +50,13 @@ func runWaitingPush(ctx context.Context, b *Broker, e store.Effect) effectResult
 	default:
 		return effectResult{state: store.EffectFailed, outcome: "unknown provider block"}
 	}
-	if (!p.Custom || p.Reason != "") && b.PushEnabled != nil && !b.PushEnabled(preference) {
+	if (!p.Custom || p.Reason != "") && !b.pushEnabled(preference, true) {
 		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
-	sent, failed, err := b.Push(ctx, p.Title, p.Body, p.Terminal, p.Tag)
+	sent, failed, err := b.sendPush(ctx, p.Title, p.Body, p.Terminal, p.Tag, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"effect": e.ID, "terminal": p.Terminal, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "session.waiting.pushed", Subject: p.Key, Payload: body}}
 	switch {

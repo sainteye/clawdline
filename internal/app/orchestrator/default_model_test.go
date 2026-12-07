@@ -9,8 +9,8 @@ import (
 
 func TestAChildUsesTheMachinesDefaultModelUnlessItsBriefOverridesIt(t *testing.T) {
 	b, _ := newTestBroker(t)
-	b.DefaultReasoningEffort = func(string) string { return "high" }
-	b.DefaultModel = func(assistant string) string {
+	b.testSettings().OnDefaultReasoningEffort = func(string) string { return "high" }
+	b.testSettings().OnDefaultModel = func(assistant string) string {
 		if assistant == "codex" {
 			return "gpt-6-sol"
 		}
@@ -22,8 +22,8 @@ func TestAChildUsesTheMachinesDefaultModelUnlessItsBriefOverridesIt(t *testing.T
 	}
 
 	b, _ = newTestBroker(t)
-	b.DefaultModel = func(string) string { return "gpt-6-sol" }
-	b.DefaultReasoningEffort = func(string) string { return "high" }
+	b.testSettings().OnDefaultModel = func(string) string { return "gpt-6-sol" }
+	b.testSettings().OnDefaultReasoningEffort = func(string) string { return "high" }
 	r, line = dispatchWith(t, b, "c2800012-0000-4000-8000-000000000012", "codex",
 		map[string]any{"model": "gpt-5.6-luna", "reasoning_effort": "xhigh"})
 	if r.Model != "gpt-5.6-luna" || !strings.Contains(line, "--model gpt-5.6-luna") || strings.Contains(line, "gpt-6-sol") || r.ReasoningEffort != "xhigh" || !strings.Contains(line, "model_reasoning_effort=xhigh") {
@@ -33,7 +33,7 @@ func TestAChildUsesTheMachinesDefaultModelUnlessItsBriefOverridesIt(t *testing.T
 
 func TestABrokerOpenedSessionUsesTheMachinesDefaultModel(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.DefaultModel = func(assistant string) string {
+	b.testSettings().OnDefaultModel = func(assistant string) string {
 		if assistant == "claude" {
 			return "claude-opus-5-5"
 		}
@@ -59,7 +59,7 @@ func TestANativeChildSelectsItsOwnDefaultBeforeFailingClosedWithoutContext(t *te
 	for _, explicit := range []string{"", "max"} {
 		b, ctx := newTestBroker(t)
 		reads := 0
-		b.DefaultReasoningEffort = func(assistant string) string {
+		b.testSettings().OnDefaultReasoningEffort = func(assistant string) string {
 			reads++
 			if assistant != projects.AssistantAntigravity {
 				t.Errorf("wrong provider %q", assistant)

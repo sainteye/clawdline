@@ -234,10 +234,7 @@ func (h *Host) makeService() error {
 	if h.o.Broker.Store != nil {
 		h.store.PersonIntent = h.o.Broker.BotPersonMessageIntent
 		h.store.DecisionIntent = h.o.Broker.BotDecisionIntent
-		if h.o.Broker.BotPermission == nil {
-			store := h.store
-			h.o.Broker.BotPermission = store.Permission
-		}
+		h.o.Broker.AttachBotPermission(h.store.Permission)
 	}
 	views := h.o.ReadViews
 	if views == nil && h.o.Reader != nil {

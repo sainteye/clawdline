@@ -19,7 +19,7 @@ func enableTestResources(t *testing.T, b *Broker) {
 	t.Helper()
 	// Policy fixtures own their process observation. Native adapters are
 	// exercised separately; a hosted runner may have unreadable processes.
-	b.ProcessUses = func(context.Context, string) string { return "absent" }
+	b.testProcesses().OnUses = func(context.Context, string) string { return "absent" }
 	if err := b.EnableTaskResources(); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestManagedRootNeedsBothSafeCloseAndSavedDelivery(t *testing.T) {
 		return session.Inventory{Sessions: rows, Sources: map[string]bool{"tmux": true}}
 	}
 	b.Live = func(ctx context.Context) []session.Session { return b.Reading(ctx).Sessions }
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 	if _, err := b.ReportSessionDelivery(ctx, closed.ID, "Saved Root result."); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestProcessUseObservationProtectsManagedScratchAndRawLogs(t *testing.T) {
 	now := r.FinishedAt.Add(8 * 24 * time.Hour)
 	b.Resources.Clock = func() time.Time { return now }
 	for _, observation := range []string{"unknown", "present"} {
-		b.ProcessUses = func(context.Context, string) string { return observation }
+		b.testProcesses().OnUses = func(context.Context, string) string { return observation }
 		page, err := b.Resources.Inventory(ctx, ResourceOwnerScope(), "", 2)
 		if err != nil || len(page.Items) != 2 {
 			t.Fatal(page, err)
@@ -345,7 +345,7 @@ func TestProcessUseObservationProtectsManagedScratchAndRawLogs(t *testing.T) {
 			t.Fatal("protected raw log removed", err)
 		}
 	}
-	b.ProcessUses = func(context.Context, string) string { return "absent" }
+	b.testProcesses().OnUses = func(context.Context, string) string { return "absent" }
 	result, _, err := b.SweepTaskResources(ctx, "")
 	if err != nil || len(result.Items) != 2 {
 		t.Fatal(result, err)

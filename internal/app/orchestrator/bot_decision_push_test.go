@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -14,11 +13,10 @@ import (
 type sentPush struct{ bot, conversation, decision, title, body, terminal, tag string }
 
 func decisionBroker(t *testing.T, s *store.Store, dir string, sent *[]sentPush) *Broker {
-	return &Broker{Store: s, Dir: dir, Push: func(ctx context.Context, title, body, terminal, tag string) (int, int, error) {
-		bot, conversation := adapterpush.BotDestinationFromContext(ctx)
-		*sent = append(*sent, sentPush{bot, conversation, adapterpush.BotDecisionFromContext(ctx), title, body, terminal, tag})
+	return &Broker{Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+		*sent = append(*sent, sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag})
 		return 1, 0, nil
-	}}
+	}}}
 }
 
 func TestABotDecisionPushesOnceAndNotAgainAfterARestart(t *testing.T) {
@@ -100,7 +98,7 @@ func TestMemoryProposalNeverPushesThePerson(t *testing.T) {
 	}
 
 	// Also suppress an effect queued by a daemon that treated proposals as questions.
-	b.BotPermission = func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) { return offer, nil }
+	b.testNotifications().OnBotPermission = func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) { return offer, nil }
 	payload, _ := json.Marshal(botDecisionPush{Machine: "m", Bot: "b", Conversation: "chat", Permission: offer.ID, Name: "Bot", Tag: "tag"})
 	if r := runBotDecisionPush(ctx, b, store.Effect{Payload: payload}); r.outcome != "memory_panel" || len(sent) != 0 {
 		t.Fatalf("legacy proposal effect = %+v, sent %d pushes", r, len(sent))
@@ -113,7 +111,7 @@ func TestADecisionAnsweredBeforeItsPushIsNotPushed(t *testing.T) {
 	payload, _ := json.Marshal(p)
 	var sent []sentPush
 	b := decisionBroker(t, nil, "", &sent)
-	b.BotPermission = func(_ context.Context, key pa.BotKey, id string) (pa.PermissionOffer, error) {
+	b.testNotifications().OnBotPermission = func(_ context.Context, key pa.BotKey, id string) (pa.PermissionOffer, error) {
 		if key.BotID != "b" || id != "decision-2" {
 			t.Fatalf("read %v %s", key, id)
 		}
@@ -122,8 +120,8 @@ func TestADecisionAnsweredBeforeItsPushIsNotPushed(t *testing.T) {
 	if r := runBotDecisionPush(ctx, b, store.Effect{Payload: payload}); r.outcome != "already_closed" || len(sent) != 0 {
 		t.Fatalf("an answered question pushed: %+v %d", r, len(sent))
 	}
-	b.BotPermission = nil
-	b.PushEnabled = func(key string) bool { return key != "push_on_waiting" }
+	b.testNotifications().OnBotPermission = nil
+	b.testNotifications().OnPushEnabled = func(key string) bool { return key != "push_on_waiting" }
 	if r := runBotDecisionPush(ctx, b, store.Effect{Payload: payload}); r.outcome != "disabled_by_user" || len(sent) != 0 {
 		t.Fatalf("muted push sent: %+v", r)
 	}
@@ -159,7 +157,7 @@ func TestBotDecisionPushUsesTheBotReplyLanguage(t *testing.T) {
 	if b.ProductLanguage() != "en" {
 		t.Fatal("fixture must start with an English product language")
 	}
-	b.BotReplyLanguage = func() string { return "zh-Hant" }
+	b.testNotifications().OnBotReplyLanguage = func() string { return "zh-Hant" }
 	if result := runBotDecisionPush(t.Context(), b, store.Effect{Payload: payload}); result.outcome != "pushed" {
 		t.Fatalf("decision push: %+v", result)
 	}

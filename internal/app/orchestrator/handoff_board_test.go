@@ -255,7 +255,7 @@ func newHandoffMessageBoardFixture(t *testing.T) *handoffMessageBoardFixture {
 	sender := session.Session{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation, CWD: project.Key}
 	b.Live = func(context.Context) []session.Session { return []session.Session{sender, f.receiver} }
 	b.Clock = func() time.Time { return now }
-	b.ProcessStart = func(int) time.Time { return f.receiverStart }
+	b.testProcesses().OnStart = func(int) time.Time { return f.receiverStart }
 	b.Launcher = &openingLauncher{pane: f.receiver.ID}
 	termIO(b).OnType = (&typedKeys{}).Type
 	return f

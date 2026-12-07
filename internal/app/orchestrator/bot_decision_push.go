@@ -9,7 +9,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -106,13 +105,13 @@ func runBotDecisionPush(ctx context.Context, b *Broker, e store.Effect) effectRe
 	if json.Unmarshal(e.Payload, &p) != nil || p.Bot == "" || p.Conversation == "" || p.Permission == "" || p.Tag == "" || p.Name == "" {
 		return effectResult{state: store.EffectFailed, outcome: "the effect carries no waiting Bot decision"}
 	}
-	if b.PushEnabled != nil && !b.PushEnabled("push_on_waiting") {
+	if !b.pushEnabled("push_on_waiting", true) {
 		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
 	}
 	// The question may have been answered, withdrawn or expired between the
 	// commit and this run; a push about a closed question is noise.
-	if b.BotPermission != nil {
-		offer, err := b.BotPermission(ctx, pa.BotKey{MachineID: p.Machine, BotID: p.Bot}, p.Permission)
+	if b.canCheckBotPermission() {
+		offer, err := b.botPermission(ctx, pa.BotKey{MachineID: p.Machine, BotID: p.Bot}, p.Permission)
 		if err == nil && offer.Decision != nil && offer.Decision.Memory != "" {
 			return effectResult{state: store.EffectDone, outcome: "memory_panel"}
 		}
@@ -120,7 +119,7 @@ func runBotDecisionPush(ctx context.Context, b *Broker, e store.Effect) effectRe
 			return effectResult{state: store.EffectDone, outcome: "already_closed"}
 		}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	language := b.botNotificationLanguage()
@@ -129,8 +128,8 @@ func runBotDecisionPush(ctx context.Context, b *Broker, e store.Effect) effectRe
 	if p.Summary != "" {
 		body = productcopy.Format(language, "bot.decision.body", map[string]string{"question": p.Summary})
 	}
-	target := adapterpush.WithBotDecision(adapterpush.WithBotDestination(ctx, p.Bot, p.Conversation), p.Permission)
-	sent, failed, err := b.Push(target, title, body, "", p.Tag)
+	dest := PushDestination{Bot: p.Bot, Conversation: p.Conversation, Permission: p.Permission}
+	sent, failed, err := b.sendPush(ctx, title, body, "", p.Tag, dest)
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "bot": p.Bot, "permission": p.Permission, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "bot.decision.pushed", Subject: e.Subject, Payload: result}}
 	switch {
@@ -171,7 +170,7 @@ func runBotDecisionRetract(ctx context.Context, b *Broker, e store.Effect) effec
 	}
 	// Only a notification that reached a push service has anything to
 	// replace; a held, muted or unsubscribed push showed nothing.
-	pushes, err := b.Store.Effects(ctx, EffectBotDecisionPush, p.Tag)
+	pushes, err := b.outboxStore().Effects(ctx, EffectBotDecisionPush, p.Tag)
 	if err != nil {
 		return effectResult{state: store.EffectFailed, outcome: err.Error()}
 	}
@@ -182,14 +181,14 @@ func runBotDecisionRetract(ctx context.Context, b *Broker, e store.Effect) effec
 	if !shown {
 		return effectResult{state: store.EffectDone, outcome: "never_pushed"}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	language := b.botNotificationLanguage()
 	title := productcopy.Format(language, "bot.decision.closed.title", map[string]string{"name": p.Name})
 	body := productcopy.Format(language, "bot.decision.closed.body", nil)
-	target := adapterpush.WithQuiet(adapterpush.WithBotDestination(ctx, p.Bot, p.Conversation))
-	sent, failed, err := b.Push(target, title, body, "", p.Tag)
+	dest := PushDestination{Bot: p.Bot, Conversation: p.Conversation, Quiet: true}
+	sent, failed, err := b.sendPush(ctx, title, body, "", p.Tag, dest)
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "bot": p.Bot, "permission": p.Permission, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "bot.decision.retracted", Subject: e.Subject, Payload: result}}
 	switch {

@@ -109,7 +109,7 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 		t.Fatalf("no push at all: %v", err)
 	}
 	var pushed []string
-	b.Push = func(_ context.Context, title, _, terminal, tag string) (int, int, error) {
+	b.testNotifications().OnPush = func(_ context.Context, title, _, terminal, tag string) (int, int, error) {
 		pushed = append(pushed, title+"|"+terminal+"|"+tag)
 		return 1, 0, nil
 	}
@@ -139,7 +139,7 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 	}
 
 	// The switch is asked first, of both routes.
-	b.NotifyEnabled = func() bool { return false }
+	b.testNotifications().OnNotifyEnabled = func() bool { return false }
 	if _, err := b.MachineNotify(ctx, "t", "b", ""); refusalCode(err) != "agent_notify_disabled" {
 		t.Fatalf("switched off, root: %v", err)
 	}

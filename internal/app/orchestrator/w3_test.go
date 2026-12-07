@@ -536,7 +536,7 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 	}
 	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
 		sources: map[string]bool{"tmux": true}, complete: true})
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 	if inv, err = b.ReadInventory(ctx, repo, nil); err != nil {
 		t.Fatal(err)
 	}

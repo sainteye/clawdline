@@ -62,7 +62,7 @@ func pushBeat(t *testing.T, s *Server, readings map[string]capacity.Reading, lim
 			return capacity.Reading{Known: true}
 		}
 	}
-	broker := &orchestrator.Broker{Store: s.store, Push: p.push}
+	broker := &orchestrator.Broker{Store: s.store, Notifications: orchestrator.NotificationPortFuncs{OnPush: p.push}}
 	b := &capacityBeat{resolved: resolved, tracker: capacity.NewTracker(),
 		measure: func() map[string]func() capacity.Reading { return measures },
 		record:  s.store.Append, since: time.Now(), started: time.Now(), tick: time.Minute,

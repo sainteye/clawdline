@@ -46,13 +46,13 @@ func runCapacityPush(ctx context.Context, b *Broker, e store.Effect) effectResul
 	if err := json.Unmarshal(e.Payload, &p); err != nil || p.Name == "" || p.Title == "" {
 		return effectResult{state: store.EffectFailed, outcome: "the effect carries no notice"}
 	}
-	if b.PushEnabled != nil && !b.PushEnabled("push_on_capacity") {
+	if !b.pushEnabled("push_on_capacity", true) {
 		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
-	sent, failed, err := b.Push(ctx, p.Title, p.Body, "", p.Tag)
+	sent, failed, err := b.sendPush(ctx, p.Title, p.Body, "", p.Tag, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"name": p.Name, "state": p.State, "effect": e.ID,
 		"sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "capacity.notify.pushed", Subject: p.Name, Payload: body}}

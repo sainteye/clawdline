@@ -67,8 +67,8 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	if err := outside(); err != nil {
 		return openedSession{}, err
 	}
-	if model == "" && b.DefaultModel != nil {
-		model = b.DefaultModel(assistant)
+	if model == "" {
+		model = b.defaultModel(assistant)
 	}
 	if assistant == projects.AssistantGrok {
 		if !b.canOpenOwnedSessionFor() {
@@ -94,11 +94,11 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		return openedSession{}, errors.New("this daemon cannot open a terminal")
 	}
 	effort := rootLaunchEffort(ctx)
-	if effort == "" && (assistant == projects.AssistantCodex || assistant == projects.AssistantAntigravity) && b.DefaultReasoningEffort != nil {
-		effort = b.DefaultReasoningEffort(assistant)
+	if effort == "" && (assistant == projects.AssistantCodex || assistant == projects.AssistantAntigravity) {
+		effort = b.defaultReasoningEffort(assistant)
 	}
 	preflightPersona := persona
-	if b.ResolveSquadSnapshot != nil && persona != "" {
+	if b.Squad != nil && b.Squad.SupportsResolveSnapshot() && persona != "" {
 		preflightPersona = ""
 	}
 	memory := b.memoryFor(cwd)
@@ -194,10 +194,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	}
 	itermOpen, _ := b.Launcher.ITermRunning(ctx)
 	reach := projects.TmuxReach(b.Launcher.TmuxReach(ctx))
-	choice := projects.TerminalAuto
-	if b.Terminal != nil {
-		choice = b.Terminal()
-	}
+	choice := b.terminalChoice()
 	plan := projects.ChoosePlan(choice, itermOpen, reach)
 	out := openedSession{AutoCompactWindow: window}
 	switch plan {
@@ -1034,14 +1031,14 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 	id := b.newID()
 	dir := filepath.Join(b.AssignmentRoot(), id)
 	resolvedModel := req.Model
-	if (resolvedModel == "" || resolvedModel == "default") && b.DefaultModel != nil {
-		if def := b.DefaultModel(req.Assistant); def != "" {
+	if resolvedModel == "" || resolvedModel == "default" {
+		if def := b.defaultModel(req.Assistant); def != "" {
 			resolvedModel = def
 		}
 	}
 	resolvedEffort := req.ReasoningEffort
-	if resolvedEffort == "" && (req.Assistant == projects.AssistantCodex || req.Assistant == projects.AssistantAntigravity) && b.DefaultReasoningEffort != nil {
-		resolvedEffort = b.DefaultReasoningEffort(req.Assistant)
+	if resolvedEffort == "" && (req.Assistant == projects.AssistantCodex || req.Assistant == projects.AssistantAntigravity) {
+		resolvedEffort = b.defaultReasoningEffort(req.Assistant)
 	}
 	a := RootAssignment{
 		ID: id, RequestID: req.RequestID, Assistant: req.Assistant, Model: resolvedModel, ReasoningEffort: resolvedEffort,

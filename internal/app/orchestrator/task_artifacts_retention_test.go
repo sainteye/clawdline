@@ -112,7 +112,7 @@ func TestTaskArtifactsStayWhenAnyAnswerIsMissing(t *testing.T) {
 			}
 		}, why: WhyPinned},
 		"being read": {setup: func(t *testing.T, b *Broker, r Record) {
-			b.ProcessUses = func(_ context.Context, path string) string {
+			b.testProcesses().OnUses = func(_ context.Context, path string) string {
 				if filepath.Base(path) == "artifacts" {
 					return "present"
 				}
@@ -120,7 +120,7 @@ func TestTaskArtifactsStayWhenAnyAnswerIsMissing(t *testing.T) {
 			}
 		}, why: WhyOwnerPresent},
 		"readers unknown": {setup: func(t *testing.T, b *Broker, r Record) {
-			b.ProcessUses = func(context.Context, string) string { return "unknown" }
+			b.testProcesses().OnUses = func(context.Context, string) string { return "unknown" }
 		}, why: WhyOwnerUnknown},
 	}
 	for name, c := range cases {

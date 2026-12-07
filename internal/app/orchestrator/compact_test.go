@@ -98,7 +98,7 @@ func TestAClaudeChildIsLaunchedWithTheMachinesWindow(t *testing.T) {
 	}
 
 	b, _ = newTestBroker(t)
-	b.AutoCompactWindow = windowOf(120_000)
+	b.testSettings().OnAutoCompactWindow = windowOf(120_000)
 	r, line = dispatchWith(t, b, "c2800002-0000-4000-8000-000000000002", "claude", nil)
 	if !strings.HasPrefix(line, "env -u CLAUDECODE ") || !strings.Contains(line, " "+AutoCompactEnv+"=120000 "+projects.ClawdlinePathEnv()+" claude ") {
 		t.Fatalf("the window is not in the child's environment:\n%s", line)
@@ -113,7 +113,7 @@ func TestAClaudeChildIsLaunchedWithTheMachinesWindow(t *testing.T) {
 // a number is that window, null is none whatever the setting says.
 func TestATaskOverridesTheWindowForItself(t *testing.T) {
 	b, _ := newTestBroker(t)
-	b.AutoCompactWindow = windowOf(120_000)
+	b.testSettings().OnAutoCompactWindow = windowOf(120_000)
 	r, line := dispatchWith(t, b, "c2800003-0000-4000-8000-000000000003", "claude",
 		map[string]any{"auto_compact_window": 60_000})
 	if !strings.Contains(line, AutoCompactEnv+"=60000 ") || strings.Contains(line, "120000") {
@@ -124,7 +124,7 @@ func TestATaskOverridesTheWindowForItself(t *testing.T) {
 	}
 
 	b, _ = newTestBroker(t)
-	b.AutoCompactWindow = windowOf(120_000)
+	b.testSettings().OnAutoCompactWindow = windowOf(120_000)
 	id := "c2800004-0000-4000-8000-000000000004"
 	r, line = dispatchWith(t, b, id, "claude", map[string]any{"auto_compact_window": nil})
 	if strings.Contains(line, AutoCompactEnv) {
@@ -152,7 +152,7 @@ func TestATaskOverridesTheWindowForItself(t *testing.T) {
 // names one for a Codex child is refused by name rather than run without it.
 func TestCodexIsNeverGivenTheWindow(t *testing.T) {
 	b, _ := newTestBroker(t)
-	b.AutoCompactWindow = windowOf(120_000)
+	b.testSettings().OnAutoCompactWindow = windowOf(120_000)
 	r, line := dispatchWith(t, b, "c2800005-0000-4000-8000-000000000005", "codex", nil)
 	if strings.Contains(line, AutoCompactEnv) || strings.Contains(line, "120000") {
 		t.Fatalf("a Codex child's line carries the window:\n%s", line)
@@ -213,7 +213,7 @@ func TestTheWindowIsBounded(t *testing.T) {
 	}
 	// A hand-edited settings file with a value out of range is read as none,
 	// not clamped into a window nobody chose.
-	b.AutoCompactWindow = windowOf(10)
+	b.testSettings().OnAutoCompactWindow = windowOf(10)
 	if w := b.autoCompactFor("claude", nil); !windowIs(w, 0) {
 		t.Fatalf("an out-of-range setting launches with %v", w)
 	}
@@ -233,7 +233,7 @@ func toInt(v any) int64 {
 // opens too: it carries the machine's window, and its record says which.
 func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.AutoCompactWindow = windowOf(200_000)
+	b.testSettings().OnAutoCompactWindow = windowOf(200_000)
 	launcher := &recordingLauncher{pane: "%91"}
 	b.Launcher = launcher
 	project := t.TempDir()
@@ -256,7 +256,7 @@ func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 		t.Fatalf("a Codex session was given the window (%v):\n%s", opened.AutoCompactWindow, launcher.line())
 	}
 
-	b.AutoCompactWindow = nil
+	b.testSettings().OnAutoCompactWindow = nil
 	opened, err = b.openSession(ctx, project, "clawdline-root-test3", "claude", "", "", []string{b.Dir})
 	if err != nil {
 		t.Fatal(err)

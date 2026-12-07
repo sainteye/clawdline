@@ -27,7 +27,7 @@ func withBotAgent(b *Broker) {
 func TestABotAgentSendsAsTheBot(t *testing.T) {
 	b, _ := w2Broker(t, t.TempDir())
 	withBotAgent(b)
-	b.MessageSourceLabel = func(session.Session) string {
+	b.testSessions().OnMessageSourceLabel = func(session.Session) string {
 		t.Fatal("a Bot sender has no published Session title to read")
 		return ""
 	}

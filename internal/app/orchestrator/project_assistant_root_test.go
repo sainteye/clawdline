@@ -353,7 +353,7 @@ func TestMessageWorkToARunningRootReplaysItsDelivery(t *testing.T) {
 				t.Fatalf("Root dispatch = %s, %v", a.State, err)
 			}
 			worker.ConversationID = rootConversation
-			b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+			b.testSessions().OnMatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
 			writes := 0
 			termIO(b).OnType = func(_ context.Context, id, line string) error {
 				if id != worker.ID || !strings.Contains(line, "Check the new requirement.") {
@@ -387,7 +387,7 @@ func TestRootMessageRechecksTheAssignmentInsideTheTerminalLane(t *testing.T) {
 			worker := session.Session{ID: a.Executor.TerminalID, Backend: session.BackendTmux,
 				Assistant: session.AssistantCodex, ConversationID: rootConversation}
 			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-			b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+			b.testSessions().OnMatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
 
 			writes := 0
 			termIO(b).OnTypeBoundWork = func(ctx context.Context, target session.Session, _ string, before func(context.Context, session.Session) error) error {
@@ -429,7 +429,7 @@ func TestRootMessageRetryDuringWriteReplaysTheSameDelivery(t *testing.T) {
 	worker := session.Session{ID: a.Executor.TerminalID, Backend: session.BackendTmux,
 		Assistant: session.AssistantCodex, ConversationID: rootConversation}
 	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-	b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+	b.testSessions().OnMatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
 
 	var writes atomic.Int32
 	started := make(chan struct{})

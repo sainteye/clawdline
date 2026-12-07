@@ -34,17 +34,16 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	}
 	defer later.Close()
 	pushes := 0
-	b := &Broker{Store: later, Dir: dir, Push: func(ctx context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{Store: later, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 		pushes++
-		bot, conversation := adapterpush.BotDestinationFromContext(ctx)
-		if bot != p.Bot || conversation != p.Conversation || adapterpush.BotMessageFromContext(ctx) != p.Message || terminal != "" || tag != p.Tag {
-			t.Fatalf("wrong destination %q %q %q %q", bot, conversation, terminal, tag)
+		if dest.Bot != p.Bot || dest.Conversation != p.Conversation || dest.Message != p.Message || terminal != "" || tag != p.Tag {
+			t.Fatalf("wrong destination %q %q %q %q", dest.Bot, dest.Conversation, terminal, tag)
 		}
 		if title != productcopy.Format("en", "bot.message.title", map[string]string{"name": p.Name}) || title != "Synthetic Bot" || body != "The report is ready" {
 			t.Fatalf("push reads %q / %q", title, body)
 		}
 		return 1, 0, nil
-	}}
+	}}}
 	if n := b.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d", n)
 	}
@@ -55,7 +54,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	if len(effects) != 1 || effects[0].Outcome != "pushed" {
 		t.Fatalf("effects %+v", effects)
 	}
-	b.PushEnabled = func(key string) bool {
+	b.testNotifications().OnPushEnabled = func(key string) bool {
 		if key != "push_on_bot_done" {
 			t.Fatalf("wrong preference %s", key)
 		}
@@ -71,7 +70,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 func TestAQueuedCompletionWithoutAMessageDoesNotPush(t *testing.T) {
 	payload, _ := json.Marshal(botCompletedPush{Bot: "bot", Conversation: "chat", Turn: "turn", Name: "Synthetic Bot", Tag: "bot-completed-machine-bot-turn"})
 	pushes := 0
-	b := &Broker{Push: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}
+	b := &Broker{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}
 	if got := runBotCompletedPush(context.Background(), b, store.Effect{Payload: payload}); got.outcome != "superseded_no_message" || pushes != 0 {
 		t.Fatalf("legacy completion %+v / %d", got, pushes)
 	}
@@ -169,9 +168,9 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		t.Fatalf("payload %+v", payload)
 	}
 	const wantPreview = "已開始驗證。接下來：重跑檢查 · 回報結果"
-	b.Push = func(ctx context.Context, _, body, _, _ string) (int, int, error) {
-		if body != wantPreview || adapterpush.BotMessageFromContext(ctx) != reply.ID {
-			t.Fatalf("push body = %q, destination message = %q", body, adapterpush.BotMessageFromContext(ctx))
+	b.testNotifications().OnSend = func(_ context.Context, _, body, _, _ string, dest PushDestination) (int, int, error) {
+		if body != wantPreview || dest.Message != reply.ID {
+			t.Fatalf("push body = %q, destination message = %q", body, dest.Message)
 		}
 		message, shortened, ok := adapterpush.Build(adapterpush.Notification{Title: bot.Name, Body: body}, adapterpush.Subscription{
 			Endpoint: "https://web.push.apple.com/synthetic", Origin: "https://console.example",

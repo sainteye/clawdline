@@ -4,6 +4,7 @@ package orchestrator
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,8 +12,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/sainteye/clawdline/internal/adapters/supervisor"
 )
 
 // callbackSupported: this platform can stop a command's whole tree.
@@ -174,7 +173,23 @@ func stopGroup(pgid int, grace time.Duration) error {
 	if err := outside(); err != nil {
 		return err
 	}
-	return (&supervisor.Process{PGID: pgid}).Stop(grace)
+	if pgid == 0 {
+		return fmt.Errorf("there is no process group to stop")
+	}
+	if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
+		return err
+	}
+	deadline := time.Now().Add(grace)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(-pgid, 0); err == syscall.ESRCH {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+		return err
+	}
+	return nil
 }
 
 // writeSynced writes path and its bytes to disk before it answers.

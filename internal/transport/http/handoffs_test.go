@@ -109,7 +109,7 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 	s.broker.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sessions: []session.Session{{ID: "%8"}}, Sources: map[string]bool{"tmux": true}}
 	}
-	s.broker.ProcessCWDs = func(context.Context) ([]string, error) { return nil, nil }
+	s.broker.Processes = orchestrator.ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) { return nil, nil }}
 	req := httptest.NewRequest(http.MethodGet, "/v1/orchestrator/root-assignments/"+a.ID, nil)
 	req = req.WithContext(context.WithValue(ctx, accessKey{}, access{machine: true}))
 	rec := httptest.NewRecorder()

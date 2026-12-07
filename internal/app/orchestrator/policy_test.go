@@ -82,7 +82,7 @@ func TestAnOversizedLocalFileIsNeverCut(t *testing.T) {
 func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 	dir := t.TempDir()
 	b := &Broker{Tasks: taskdir.New(t.TempDir()), Dir: dir,
-		Policy: func() (string, string) { return string(ShippedPolicy()), "Never touch the billing module." }}
+		Settings: &SettingsPolicyPortFuncs{OnPolicy: func() (string, string) { return string(ShippedPolicy()), "Never touch the billing module." }}}
 	r := Record{ID: "a7000000-0000-4000-8000-000000000009", Title: "slim", Kind: "custom",
 		TimeoutMinutes: 30, ProjectDir: "/p", Assistant: "claude",
 		Root: &RootRef{SessionID: "conv", Assistant: "claude"}}
@@ -105,11 +105,11 @@ func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 
 	// With no local file the pointer is still there; with no policy at all
 	// the section is absent.
-	b.Policy = func() (string, string) { return string(ShippedPolicy()), "" }
+	b.testSettings().OnPolicy = func() (string, string) { return string(ShippedPolicy()), "" }
 	if brief := b.ChildBrief(r, "/p"); !strings.Contains(brief, PolicyBaseFile) || strings.Contains(brief, "House rules the person wrote") {
 		t.Error("a machine with only the base does not point at it, or claims rules the person did not write")
 	}
-	b.Policy = nil
+	b.testSettings().OnPolicy = nil
 	if strings.Contains(b.ChildBrief(r, "/p"), "## What this machine says") {
 		t.Error("a broker with no policy still writes the section")
 	}

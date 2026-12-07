@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -148,9 +149,11 @@ func paneServer(t *testing.T, p *pane) *Server {
 	}
 	t.Cleanup(func() { st.Close() })
 	hosts := []ports.TerminalHost{p}
-	return &Server{store: st, terminals: hosts,
-		inventory: app.Inventory{Terminals: hosts, Screen: p},
-		broker:    &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}}
+	s := &Server{cfg: config.Config{Dir: dir}, store: st, terminals: hosts,
+		inventory: app.Inventory{Terminals: hosts, Screen: p}}
+	s.broker = &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir,
+		Settings: serverSettingsPolicyPort{s}, Processes: serverProcessPort{}}
+	return s
 }
 
 // act posts one session action as a device that may send.

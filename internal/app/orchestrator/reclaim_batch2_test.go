@@ -160,11 +160,13 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 
 	b := &Broker{
 		Tasks: taskdir.Root{Dir: tasksDir},
-		ProcessUses: func(_ context.Context, path string) string {
-			if path == activeDir || path == activeCache {
-				return "present"
-			}
-			return "absent"
+		Processes: &ProcessPortFuncs{
+			OnUses: func(_ context.Context, path string) string {
+				if path == activeDir || path == activeCache {
+					return "present"
+				}
+				return "absent"
+			},
 		},
 	}
 

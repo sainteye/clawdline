@@ -123,8 +123,10 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 				t.Fatal(err)
 			}
 			actor := explicitCloseActor(t, s, repo, a.BotOwner.Fence)
-			s.broker.MatchRootWorkProcess = func(root orchestrator.RootAssignment, row session.Session) bool {
-				return root.ID == id && row.ConversationID == p.s.ConversationID && row.PID == p.s.PID
+			s.broker.Sessions = orchestrator.SessionObserverPortFuncs{
+				OnMatchRootWorkProcess: func(root orchestrator.RootAssignment, row session.Session) bool {
+					return root.ID == id && row.ConversationID == p.s.ConversationID && row.PID == p.s.PID
+				},
 			}
 			wrote := false
 			s.broker.TerminalIO = &orchestrator.TerminalPortFuncs{

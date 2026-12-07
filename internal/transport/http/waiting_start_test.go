@@ -50,13 +50,15 @@ func TestObserveWaitingPushesModelCapacityWithIndependentPreference(t *testing.T
 		t.Fatal(err)
 	}
 	calls := 0
-	s.broker.PushEnabled = s.notificationEnabled
-	s.broker.Push = func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
-		calls++
-		if terminal != row.ID || tag != "model-capacity-"+row.ID || title != "Model at capacity: root 7" {
-			t.Fatalf("push %q %q %q", terminal, tag, title)
-		}
-		return 1, 0, nil
+	s.broker.Notifications = orchestrator.NotificationPortFuncs{
+		OnPushEnabled: s.notificationEnabled,
+		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+			calls++
+			if terminal != row.ID || tag != "model-capacity-"+row.ID || title != "Model at capacity: root 7" {
+				t.Fatalf("push %q %q %q", terminal, tag, title)
+			}
+			return 1, 0, nil
+		},
 	}
 	observe := func() {
 		t.Helper()

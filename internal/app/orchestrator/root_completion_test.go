@@ -74,7 +74,7 @@ func TestForcedRootCloseIsNotCompletion(t *testing.T) {
 		t.Fatalf("forced close was treated as safe: %+v", got.Closure)
 	}
 	rd := reading{sessions: map[string]session.Session{"%8": {ID: "%8"}}, sources: map[string]bool{"tmux": true}}
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return nil, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 	p := b.rootCleanup(ctx, rd, got)
 	if p.Completion || p.Eligible || p.Reason != "close_forced_or_uncertain" {
 		t.Fatalf("forced cleanup: %+v", p)
@@ -107,7 +107,7 @@ func TestRootCleanupKeepsActiveUnknownAndUnregisteredScratch(t *testing.T) {
 	if err := os.Symlink(thatDir, filepath.Join(a.ProjectDir, "linked-output")); err != nil {
 		t.Fatal(err)
 	}
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return nil, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 	absent := reading{sessions: map[string]session.Session{"%8": {ID: "%8"}}, sources: map[string]bool{"tmux": true}}
 	p := b.rootCleanup(ctx, absent, a)
 	if !p.Completion || p.Owner != "absent" || p.Scratch != "unregistered" ||
@@ -120,7 +120,7 @@ func TestRootCleanupKeepsActiveUnknownAndUnregisteredScratch(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(a.ProjectDir, "linked-output")); err != nil {
 		t.Fatalf("symlink was changed: %v", err)
 	}
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return nil, errors.New("process table unavailable") }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, errors.New("process table unavailable") }
 	if p := b.rootCleanup(ctx, absent, a); p.Owner != "unknown" || p.Eligible {
 		t.Fatalf("unreadable process table: %+v", p)
 	}
@@ -136,7 +136,7 @@ func TestRootCleanupListReadsProcessDirectoriesOnce(t *testing.T) {
 			Sources: map[string]bool{"tmux": true}}
 	}
 	reads := 0
-	b.ProcessCWDs = func(context.Context) ([]string, error) {
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 		reads++
 		return nil, nil
 	}

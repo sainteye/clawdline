@@ -110,7 +110,7 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 			testBotHost(b).OnCloseBotRoot = func(context.Context, RootAssignment) error {
 				return &BotRootCloseRefusal{Code: "session_not_found"}
 			}
-			b.WithAbsentOwnedRoot = func(_ context.Context, assistant session.Assistant, terminal string, record func() error) error {
+			b.testSessions().OnWithAbsentOwnedRoot = func(_ context.Context, assistant session.Assistant, terminal string, record func() error) error {
 				if string(assistant) != a.Assistant || terminal != a.Executor.TerminalID {
 					t.Errorf("unexpected owned terminal %s for %s", terminal, assistant)
 				}

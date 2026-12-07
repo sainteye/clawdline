@@ -53,7 +53,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	b.TerminalCapabilities = fakeTerminals(lacks(ports.CapReadScreen, "no terminal"), lacks(ports.CapSendKeys, "no terminal"))
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { t.Fatal("owned screen read"); return "", false }
 	resolved, opens, sends := 0, 0, 0
-	b.ResolveSquadSnapshot = func(_ context.Context, role, cwd string) (json.RawMessage, error) {
+	b.testSquad().OnResolveSnapshot = func(_ context.Context, role, cwd string) (json.RawMessage, error) {
 		resolved++
 		return json.RawMessage(`{"definition_id":"clawdline.persona.backend","scope_id":"global","definition":{"version":"1","body":"Synthetic role"}}`), nil
 	}
@@ -133,7 +133,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		t.Fatal("existing settlement not used")
 	}
 	pushed := 0
-	b.Push = func(context.Context, string, string, string, string) (int, int, error) {
+	b.testNotifications().OnPush = func(context.Context, string, string, string, string) (int, int, error) {
 		pushed++
 		return 1, 0, nil
 	}
@@ -278,7 +278,7 @@ func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			now := time.Now()
 			b.Clock = func() time.Time { return now }
-			b.ChildLinger = func() time.Duration { return 0 }
+			b.testSettings().OnChildLinger = func() time.Duration { return 0 }
 			b.lingerStarted = now.Add(-time.Minute)
 			owned := ownedFixture(b.Dir)
 			r := Record{Protocol: Protocol, ID: "d8300005-0000-4000-8000-000000000005", Assistant: "antigravity", State: StateBriefed,

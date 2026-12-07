@@ -12,7 +12,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -302,11 +301,11 @@ func (b *Broker) admitOwned(id string, d draft, scheduled, detached, assistant b
 		}
 	}
 	if permission == "" {
-		values, err := nextconfig.Open(b.Dir).Read()
+		var err error
+		permission, err = b.dispatchPermission()
 		if err != nil {
 			return Record{}, refuse(http.StatusServiceUnavailable, "settings_unreadable", "Dispatch permission settings could not be read")
 		}
-		permission = values.DispatchPermission()
 	}
 	switch permission {
 	case "ask", "edits", "full":

@@ -51,7 +51,7 @@ func (s *Server) rootReminderPass(ctx context.Context, rows []session.Session, n
 		}
 		row := live[a.Executor.TerminalID]
 		start := time.Unix(a.BriefedAt, 0)
-		if !orchestrator.RootExecutorMatches(a, row) {
+		if !s.broker.RootExecutorMatches(a, row) {
 			continue
 		}
 		var idleSince time.Time

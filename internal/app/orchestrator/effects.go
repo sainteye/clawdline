@@ -825,7 +825,7 @@ func heldReasonLanguage(language, code string) string {
 // runDeadLetterPush sends the one push a dead letter owes. Tapping it opens
 // the root the notice was for, when this machine is watching it.
 func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
-	if b.PushEnabled != nil && !b.PushEnabled("push_on_dead_letter") {
+	if !b.pushEnabled("push_on_dead_letter", true) {
 		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
 	}
 	var d deadLetterEffect
@@ -834,7 +834,7 @@ func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 	if err != nil {
 		return effectResult{state: store.EffectFailed, outcome: "task unreadable: " + err.Error()}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	title := r.Title
@@ -846,7 +846,7 @@ func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 		language = "zh-Hant" // Effect recorded before language was persisted.
 	}
 	pushTitle, said := deadLetterText(language, title, string(r.State), d.Attempts, d.Reason)
-	sent, failed, err := b.Push(ctx, pushTitle, said, r.RootTerminalID, "dead-letter-"+r.ID)
+	sent, failed, err := b.sendPush(ctx, pushTitle, said, r.RootTerminalID, "dead-letter-"+r.ID, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"task": r.ID, "notice": d.Notice, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "task.completion.dead_letter.pushed", Subject: r.ID, Payload: body}}
 	switch {

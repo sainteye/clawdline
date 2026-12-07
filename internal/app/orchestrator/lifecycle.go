@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -670,11 +669,11 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 	if err := notifyFields(title, body); err != nil {
 		return NotifyResult{}, err
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return NotifyResult{}, refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	perTask, perHour, err := b.Store.NotificationCounts(ctx, id)
+	perTask, perHour, err := b.outboxStore().NotificationCounts(ctx, id)
 	if err != nil {
 		return NotifyResult{}, err
 	}
@@ -692,7 +691,7 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 	}
 	// Tapping it opens the root the task reports to, when that root is a
 	// session this machine is watching (D24).
-	return b.sendNotify(ctx, id, label+": "+title, title, body, r.RootTerminalID, "agent-task-"+id)
+	return b.sendNotify(ctx, id, label+": "+title, title, body, r.RootTerminalID, "agent-task-"+id, PushDestination{})
 }
 
 // MachineNotify is POST /v1/orchestrator/notify: a root — which holds this
@@ -706,17 +705,21 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 // machine is watching: the token proves this machine's person asked, never which
 // session did.
 func (b *Broker) MachineNotify(ctx context.Context, title, body, session string) (NotifyResult, error) {
+	return b.machineNotify(ctx, title, body, session, PushDestination{})
+}
+
+func (b *Broker) machineNotify(ctx context.Context, title, body, session string, dest PushDestination) (NotifyResult, error) {
 	if err := b.notifyAllowed(); err != nil {
 		return NotifyResult{}, err
 	}
 	if err := notifyFields(title, body); err != nil {
 		return NotifyResult{}, err
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return NotifyResult{}, refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	_, perHour, err := b.Store.NotificationCounts(ctx, machineNotifyTask)
+	_, perHour, err := b.outboxStore().NotificationCounts(ctx, machineNotifyTask)
 	if err != nil {
 		return NotifyResult{}, err
 	}
@@ -724,7 +727,7 @@ func (b *Broker) MachineNotify(ctx context.Context, title, body, session string)
 		return NotifyResult{}, refuse(http.StatusTooManyRequests, "rate_limited",
 			"Too many agent notifications; wait for the hourly window.")
 	}
-	return b.sendNotify(ctx, machineNotifyTask, "Clawdline: "+title, title, body, session, "agent-root")
+	return b.sendNotify(ctx, machineNotifyTask, "Clawdline: "+title, title, body, session, "agent-root", dest)
 }
 
 // MachineNotifyBot spends exactly the same switch, hourly allowance and ledger
@@ -733,7 +736,7 @@ func (b *Broker) MachineNotifyBot(ctx context.Context, title, body, bot, convers
 	if bot == "" || conversation == "" {
 		return NotifyResult{}, refuse(http.StatusBadRequest, "bad_request", "A Bot destination needs its current conversation.")
 	}
-	return b.MachineNotify(adapterpush.WithBotDestination(ctx, bot, conversation), title, body, "")
+	return b.machineNotify(ctx, title, body, "", PushDestination{Bot: bot, Conversation: conversation})
 }
 
 // machineNotifyTask is the task id a root's own notification is recorded
@@ -743,7 +746,7 @@ const machineNotifyTask = ""
 // notifyAllowed is the person's `orchestrator_agent_notify` setting, asked of
 // both routes before anything else about the request is judged.
 func (b *Broker) notifyAllowed() error {
-	if b.NotifyEnabled != nil && !b.NotifyEnabled() {
+	if !b.notifyEnabled() {
 		return refuse(http.StatusConflict, "agent_notify_disabled",
 			"Agent notifications were turned off by the user. Turn them on in Notifications.")
 	}
@@ -765,11 +768,11 @@ func notifyFields(title, body string) error {
 
 // sendNotify pushes one notification and records it once a device took it.
 // A push nobody could receive is not recorded, so it spends no allowance.
-func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, terminal, tag string) (NotifyResult, error) {
+func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, terminal, tag string, dest PushDestination) (NotifyResult, error) {
 	if err := outside(); err != nil {
 		return NotifyResult{}, err
 	}
-	sent, failed, err := b.Push(ctx, displayed, body, terminal, tag)
+	sent, failed, err := b.sendPush(ctx, displayed, body, terminal, tag, dest)
 	if err != nil {
 		return NotifyResult{}, refuse(http.StatusBadGateway, "push_failed",
 			"One or more push services did not accept the notification.")
@@ -778,7 +781,7 @@ func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, t
 		return NotifyResult{}, refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	if _, _, err := b.Store.RecordNotification(ctx, task, title, body); err != nil {
+	if _, _, err := b.outboxStore().RecordNotification(ctx, task, title, body); err != nil {
 		return NotifyResult{}, err
 	}
 	if failed > 0 {

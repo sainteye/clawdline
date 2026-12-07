@@ -271,9 +271,11 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	type sentPush struct{ title, body, terminal, tag string }
 	pushes := make(chan sentPush, 2)
-	s.broker.Push = func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
-		pushes <- sentPush{title, body, terminal, tag}
-		return 1, 0, nil
+	s.broker.Notifications = orchestrator.NotificationPortFuncs{
+		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+			pushes <- sentPush{title, body, terminal, tag}
+			return 1, 0, nil
+		},
 	}
 	path := "/v1/work/v2/agent/human-interventions"
 	input := humanInterventionBody(source)
@@ -336,9 +338,11 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 func TestAgentNoteRemainsReadableWhenPushFails(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	attempted := make(chan struct{}, 1)
-	s.broker.Push = func(context.Context, string, string, string, string) (int, int, error) {
-		attempted <- struct{}{}
-		return 0, 1, errors.New("push service unavailable")
+	s.broker.Notifications = orchestrator.NotificationPortFuncs{
+		OnPush: func(context.Context, string, string, string, string) (int, int, error) {
+			attempted <- struct{}{}
+			return 0, 1, errors.New("push service unavailable")
+		},
 	}
 	created := httptest.NewRecorder()
 	s.workV2Route(created, agentWorkV2Request(http.MethodPost, "/v1/work/v2/agent/human-interventions",

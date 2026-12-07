@@ -64,10 +64,12 @@ const itermCloseQuiet = time.Minute
 const lingerGiveUp = 24 * time.Hour
 
 func (b *Broker) childLinger() time.Duration {
-	if b.ChildLinger == nil {
-		return LingerDefault
+	if b.Settings != nil {
+		if d, ok := b.Settings.ChildLinger(); ok {
+			return d
+		}
 	}
-	return b.ChildLinger()
+	return LingerDefault
 }
 
 // The tab policy: what a task's end does to its child's tab, decided in one

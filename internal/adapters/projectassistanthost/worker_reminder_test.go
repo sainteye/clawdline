@@ -33,9 +33,9 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 				}},
 			}
 		}
-		b.WorkSessionTail = func(session.Session) string {
+		b.Sessions = orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string {
 			return "Finished edits but did not run task finish."
-		}
+		}}
 	})
 	ctx, b := t.Context(), n.f.o.Broker
 	link := dispatchUnrequested(t, n, "worker-reminder-dispatch")

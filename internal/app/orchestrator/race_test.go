@@ -27,10 +27,12 @@ func newTestBroker(t *testing.T) (*Broker, context.Context) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	b := &Broker{
-		Store: st,
-		Tasks: taskdir.New(dir),
-		Git:   git.New(),
-		Dir:   dir,
+		Store:     st,
+		Tasks:     taskdir.New(dir),
+		Git:       git.New(),
+		Dir:       dir,
+		Settings:  testSettingsFromDir(dir),
+		Processes: testProcessPort(),
 		// The briefing waits step Clock; the pause between screen
 		// readings is real time, and 2 s of it was most of a dozen tests.
 		ScreenReadEvery: 10 * time.Millisecond,

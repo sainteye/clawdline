@@ -205,8 +205,8 @@ func (b *Broker) processProof(pid int, start time.Time) string {
 	if gone {
 		return "gone"
 	}
-	if !start.IsZero() && b.ProcessStart != nil {
-		now := b.ProcessStart(pid)
+	if !start.IsZero() && b.canCheckProcessStart() {
+		now := b.processStartTime(pid)
 		if now.IsZero() {
 			return "unknown"
 		}

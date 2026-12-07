@@ -22,6 +22,7 @@ import (
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -118,11 +119,14 @@ func TestBotPushKeepsTheAgentSwitchAndLedger(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.s.executionMachineID = f.key.MachineID
 	var destination string
-	f.s.broker.Push = func(ctx context.Context, _, _, session, _ string) (int, int, error) {
-		destination = f.s.pushDestinationURL(ctx, session)
-		return 1, 0, nil
+	notifyEnabled := true
+	f.s.broker.Notifications = orchestrator.NotificationPortFuncs{
+		OnSend: func(ctx context.Context, _, _, session, _ string, dest orchestrator.PushDestination) (int, int, error) {
+			destination = f.s.pushDestinationURL(applyPushDestination(ctx, dest), session)
+			return 1, 0, nil
+		},
+		OnNotifyEnabled: func() bool { return notifyEnabled },
 	}
-	f.s.broker.NotifyEnabled = func() bool { return true }
 	if _, err := f.s.broker.MachineNotifyBot(t.Context(), "Bot notice", "Synthetic site", f.key.BotID, "current"); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +139,7 @@ func TestBotPushKeepsTheAgentSwitchAndLedger(t *testing.T) {
 	if err != nil || hour != 1 {
 		t.Fatalf("ledger = %d %v", hour, err)
 	}
-	f.s.broker.NotifyEnabled = func() bool { return false }
+	notifyEnabled = false
 	if _, err := f.s.broker.MachineNotifyBot(t.Context(), "Bot notice", "Synthetic site", f.key.BotID, "current"); err == nil || !strings.Contains(err.Error(), "turned off") {
 		t.Fatalf("disabled = %v", err)
 	}
@@ -177,11 +181,13 @@ func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
 	f := newBotTargetFixture(t)
 	f.s.executionMachineID = f.key.MachineID
 	destinations := make(chan string, 1)
-	f.s.broker.Push = func(ctx context.Context, _, _, session, _ string) (int, int, error) {
-		destinations <- f.s.pushDestinationURL(ctx, session)
-		return 1, 0, nil
+	f.s.broker.Notifications = orchestrator.NotificationPortFuncs{
+		OnSend: func(ctx context.Context, _, _, session, _ string, dest orchestrator.PushDestination) (int, int, error) {
+			destinations <- f.s.pushDestinationURL(applyPushDestination(ctx, dest), session)
+			return 1, 0, nil
+		},
+		OnNotifyEnabled: func() bool { return true },
 	}
-	f.s.broker.NotifyEnabled = func() bool { return true }
 	if _, err := f.s.settingsFile().Set(map[string]any{"browser_notify_new_site": true}); err != nil {
 		t.Fatal(err)
 	}

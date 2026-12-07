@@ -72,9 +72,11 @@ func TestCompletingAnAssignedItemRecordsAndSendsItsNotification(t *testing.T) {
 		TargetCommit: strings.Repeat("b", 40), Remote: "origin", RemoteCommit: strings.Repeat("c", 40)}, "")
 
 	var pushed orchestrator.WorkItemCompletedPush
-	s.broker.Push = func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
-		pushed = orchestrator.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal, Title: title, Body: body, Tag: tag}
-		return 1, 0, nil
+	s.broker.Notifications = orchestrator.NotificationPortFuncs{
+		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+			pushed = orchestrator.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal, Title: title, Body: body, Tag: tag}
+			return 1, 0, nil
+		},
 	}
 	body, _ := json.Marshal(map[string]any{"expected_version": owned.Item.Version, "session_id": p.s.ConversationID,
 		"next": "done", "deployment": "production receipt"})
