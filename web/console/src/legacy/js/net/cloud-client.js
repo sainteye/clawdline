@@ -33,9 +33,8 @@ import {
 import {
     documentAnswer, documentListing, normalizeDocumentIdentity, normalizeDocumentLocator
 } from "./document-links.js";
-import {
-    PAGE_TAB_ID, VIEWER_EVENTS_COMMAND, ViewerEventLog, envelopeMetadata, errorFields, pageContext
-} from "./cloud-viewer-events.js";
+import { PAGE_TAB_ID, VIEWER_EVENTS_COMMAND, ViewerEventLog, pageContext } from "../../../cloud/viewer-events.ts";
+import { envelopeMetadata, errorFields } from "../../../cloud/viewer-event-fields.ts";
 
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
@@ -545,7 +544,7 @@ export class CloudClient {
         // first time, or a different descriptor `commands` list (the `orch/` branch of `_applySnapshot`).
         this.machineLacks = new Map();
         // What this browser saw fail, kept until the paired Mac's receipt names it
-        // (`cloud-viewer-events.js`). The log outlives a renewal like the trail. Delivery runs only
+        // (`cloud/viewer-events.ts`). The log outlives a renewal like the trail. Delivery runs only
         // for a log the composition root handed in, so a client a test builds never sends on its
         // own and never adds a timer to the read timers a test counts.
         var handedLog = options.viewerEvents instanceof ViewerEventLog;
@@ -1110,7 +1109,7 @@ export class CloudClient {
     }
 
     /**
-     * One envelope, and — when it fails — one row saying where and why (`cloud-viewer-events.js`).
+     * One envelope, and — when it fails — one row saying where and why (`cloud/viewer-events.ts`).
      *
      * The row is written here, at the failure, rather than by whoever listens to the `error`
      * event: by then `unreadable_envelope` has already replaced the exception that meant

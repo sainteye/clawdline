@@ -1,5 +1,5 @@
 import { bytesBase64 } from "./crypto.ts"
-import { pageContext } from "../legacy/js/net/cloud-viewer-events.js"
+import { pageContext } from "./viewer-events.ts"
 import type { TerminalEnvelope } from "./terminal-transport.js"
 
 /** The browser's numbers from "Direct carrier" in docs/cloud-terminal-wire.md. */
@@ -229,7 +229,7 @@ export function directSelectedPair(stats: Iterable<DirectStatsEntry>): string | 
 }
 
 /**
- * The recorder a client's failure log offers (`cloud-viewer-events.js`), as a trace's `report`, or
+ * The recorder a client's failure log offers (`viewer-events.ts`), as a trace's `report`, or
  * null when this client has none. The machine writes the row into its log beside its own line.
  */
 export function directAttemptRecorder(client: unknown, machine: string): ((data: Record<string, unknown>) => void) | null {

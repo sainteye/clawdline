@@ -27,12 +27,9 @@ web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/bridge.ts
 web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/js/session/selection.js
 web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-boot.js
 web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-onboarding.js
-web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-pairing.js
 web/console/src/cloud/direct-carrier.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/cloud/document-target.ts	web/console/src/legacy/js/net/document-links.js
-web/console/src/cloud/health-owner/identity-pair.ts	web/console/src/legacy/js/net/cloud-pairing.js
 web/console/src/cloud/install.ts	web/console/src/legacy/images-bridge.ts
-web/console/src/cloud/pair-pending.ts	web/console/src/legacy/js/net/cloud-pairing.js
 web/console/src/cloud/project-assistants.ts	web/console/src/legacy/js/net/cloud-failure.js
 web/console/src/cloud/read-efficiency.bench.ts	web/console/src/legacy/js/net/cloud-failure.js
 web/console/src/cloud/refusal-client.js	web/console/src/legacy/js/net/cloud-client.js
@@ -44,7 +41,6 @@ web/console/src/cloud/schedule-clock.ts	web/console/src/legacy/schedules-bridge.
 web/console/src/cloud/schedule-webhooks.ts	web/console/src/legacy/schedules-bridge.ts
 web/console/src/cloud/session-row-read.js	web/console/src/legacy/js/net/cloud-client.js
 web/console/src/cloud/status-source.ts	web/console/src/legacy/images-bridge.ts
-web/console/src/cloud/terminal-direct.ts	web/console/src/legacy/js/net/cloud-viewer-events.js
 web/console/src/cloud/terminal-transport.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/codegraph/CodeGraphViewer.tsx	web/console/src/legacy/bridge.ts
 web/console/src/codegraph/session-guidance.ts	web/console/src/legacy/js/session/selection.js
@@ -114,7 +110,6 @@ web/console/src/project-assistants/BotRoster.tsx	web/console/src/legacy/bridge.t
 web/console/src/project-assistants/Composer.tsx	web/console/src/legacy/bridge.ts
 web/console/src/project-assistants/OutputViewer.tsx	web/console/src/legacy/js/net/document-links.js
 web/console/src/project-assistants/room-pictures.ts	web/console/src/legacy/bridge.ts
-web/console/src/project-assistants/roster-recovery.fixture.tsx	web/console/src/legacy/js/net/cloud-viewer-events.js
 web/console/src/provider-quota/QuotaBar.tsx	web/console/src/legacy/bridge.ts
 web/console/src/push/push.ts	web/console/src/legacy/bridge.ts
 web/console/src/push/push.ts	web/console/src/legacy/js/core/layout-diagnostics.js

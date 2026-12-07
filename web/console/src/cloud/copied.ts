@@ -16,7 +16,7 @@ import {
   pairViewerFromInvitation as pairViewerFromInvitationOriginal,
   readCloudConfig as readCloudConfigOriginal,
 } from "../legacy/js/net/cloud-boot.js"
-import { decodePairingInvitation as decodePairingInvitationOriginal } from "../legacy/js/net/cloud-pairing.js"
+import type { PairingInvitation, WrappedPairingKey } from "./pairing.ts"
 import {
   cloudOnboardingMode as cloudOnboardingModeOriginal,
   cloudViewerDeviceMetadata as cloudViewerDeviceMetadataOriginal,
@@ -226,19 +226,6 @@ export const keepConnected = keepConnectedOriginal as (
   },
 ) => CloudConnection
 
-/** A machine's link, decoded and checked (`decodePairingInvitation`); throws `invitation_expired` or `bad_*`. */
-export interface PairingInvitation {
-  invitation_id: string
-  expires_at: number
-}
-
-/** A durable offer's local encrypted private key and its non-extractable wrapping key. */
-export interface WrappedPairingKey {
-  key: CryptoKey
-  iv: Uint8Array
-  ciphertext: ArrayBuffer
-}
-
 /** The browser half needed to claim a handover. */
 export interface PendingPairing extends PendingOffer {
   claimNonce: string
@@ -246,8 +233,6 @@ export interface PendingPairing extends PendingOffer {
   ephemeralPrivateKey: CryptoKey
   wrappedPrivateKey?: WrappedPairingKey
 }
-
-export const decodePairingInvitation = decodePairingInvitationOriginal as (fragment: string, nowMilliseconds: number) => PairingInvitation
 
 interface PairingHooks {
   onOffer?: (pending: PendingOffer) => void

@@ -29,6 +29,9 @@ web/console/src/legacy/devices-bridge.test.ts	"a Mac is still called one, and th
 web/console/src/cloud/relay-writer.test.ts	"a Mac that answers without checking (a Swift app)"
 internal/config/retiredapp_test.go	"PENDING: says that app is running on this same Mac right now; rewrite as why the identities must stay apart"
 
+# Exact diagnostic match for the legacy Cloud client's fixed receive error.
+web/console/src/cloud/viewer-event-fields.ts	"this browser cannot decrypt the paired Mac's Session data"
+
 # What a browser calls itself. Read off navigator, not off this machine.
 web/console/src/door/Door.tsx	"Mac"
 

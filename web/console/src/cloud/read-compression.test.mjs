@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { gzipSync } from "node:zlib"
-import { unpackReadPayload, READ_PLAINTEXT_BYTES_LIMIT } from "../legacy/js/net/read-compression.js"
+import { unpackReadPayload, READ_PLAINTEXT_BYTES_LIMIT } from "./read-compression.ts"
 import { sealEnvelope, openEnvelope } from "../legacy/js/net/cloud-crypto.js"
 
 const framed = bytes => new Uint8Array(Buffer.concat([Buffer.from([103,122,49,0]), gzipSync(bytes)]))

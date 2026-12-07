@@ -5,8 +5,7 @@
 web/console/src/cloud/admin/health/words.ts	2529
 web/console/src/cloud/relay-reader.ts	2012
 web/console/src/legacy/js/net/cloud-boot.js	1475
-web/console/src/legacy/js/net/cloud-client.js	4441
-web/console/src/legacy/js/net/cloud-viewer-events.js	1096
+web/console/src/legacy/js/net/cloud-client.js	4440
 web/console/src/next-strings.ts	6716
 web/console/src/overlays/info.ts	1243
 web/console/src/pages/schedules.tsx	3041

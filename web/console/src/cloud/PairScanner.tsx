@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type RefObject } from "react"
 import { nextWord } from "../next-strings.js"
-import { decodePairingInvitation, pairingFragmentFromScan } from "./copied.js"
+import { pairingFragmentFromScan } from "./copied.js"
+import { decodePairingInvitation } from "./pairing.ts"
 import { PairCamera, invitationError, type CameraIssue, type CameraState } from "./pair-camera.js"
 import { loadPairQrDecoder } from "./pair-qr-decoder.js"
 
