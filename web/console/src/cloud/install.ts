@@ -1,7 +1,7 @@
 import { attachVoiceDiagnostics } from "../realtime/voice-events.js"
 import { followFleetFrom, followFleetWriteAccess } from "../client.js"
 import { readingThrough } from "./machine-switch.js"
-import { carryPictures } from "../legacy/images-bridge.js"
+import { carryPictures } from "../session/media/transcript-images.js"
 import type { StreamHandle, StreamHandlers, StreamTransport } from "@clawdline/core"
 import type { RelayReader } from "./relay-reader.js"
 

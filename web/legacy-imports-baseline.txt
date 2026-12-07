@@ -23,7 +23,6 @@ web/console/src/cloud/FleetSessionList.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/JoinPage.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/PairPanel.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/PendingRemoteTurn.tsx	web/console/src/legacy/bridge.ts
-web/console/src/cloud/all-machine-sessions.ts	web/console/src/legacy/images-bridge.ts
 web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/bridge.ts
 web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/js/session/selection.js
 web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-boot.js
@@ -32,7 +31,6 @@ web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-pairing.js
 web/console/src/cloud/direct-carrier.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/cloud/document-target.ts	web/console/src/legacy/js/net/document-links.js
 web/console/src/cloud/health-owner/identity-pair.ts	web/console/src/legacy/js/net/cloud-pairing.js
-web/console/src/cloud/install.ts	web/console/src/legacy/images-bridge.ts
 web/console/src/cloud/pair-pending.ts	web/console/src/legacy/js/net/cloud-pairing.js
 web/console/src/cloud/project-assistants.ts	web/console/src/legacy/js/net/cloud-failure.js
 web/console/src/cloud/read-efficiency.bench.ts	web/console/src/legacy/js/net/cloud-failure.js
@@ -44,7 +42,6 @@ web/console/src/cloud/runtime-sinks.ts	web/console/src/legacy/devices-bridge.ts
 web/console/src/cloud/schedule-clock.ts	web/console/src/legacy/schedules-bridge.ts
 web/console/src/cloud/schedule-webhooks.ts	web/console/src/legacy/schedules-bridge.ts
 web/console/src/cloud/session-row-read.js	web/console/src/legacy/js/net/cloud-client.js
-web/console/src/cloud/status-source.ts	web/console/src/legacy/images-bridge.ts
 web/console/src/cloud/terminal-direct.ts	web/console/src/legacy/js/net/cloud-viewer-events.js
 web/console/src/cloud/terminal-transport.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/codegraph/CodeGraphViewer.tsx	web/console/src/legacy/bridge.ts
@@ -110,7 +107,6 @@ web/console/src/pages/work/WorkGate.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/WorkModelChoice.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/WorkV2.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/shared.ts	web/console/src/legacy/bridge.ts
-web/console/src/pages/work/useReferenceImage.ts	web/console/src/legacy/images-bridge.ts
 web/console/src/playbook-source.ts	web/console/src/legacy/snippets-bridge.ts
 web/console/src/playbook-words.ts	web/console/src/legacy/snippets-bridge.ts
 web/console/src/project-assistants/AgentMark.tsx	web/console/src/legacy/js/core/assistant-logos.js
@@ -131,12 +127,10 @@ web/console/src/session/AsyncQuestion.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/AsyncQuestion.tsx	web/console/src/legacy/js/core/state.js
 web/console/src/session/BackgroundStrip.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/BrowserActivity.tsx	web/console/src/legacy/bridge.ts
-web/console/src/session/BrowserActivity.tsx	web/console/src/legacy/images-bridge.ts
 web/console/src/session/BrowserActivity.tsx	web/console/src/legacy/js/view/document-html-images.js
 web/console/src/session/BrowserPanel.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/BrowserPanel.tsx	web/console/src/legacy/screen-bridge.ts
 web/console/src/session/BrowserSetup.tsx	web/console/src/legacy/bridge.ts
-web/console/src/session/BrowserViewport.tsx	web/console/src/legacy/js/view/transcript-images.js
 web/console/src/session/ClawdfatherActions.tsx	web/console/src/legacy/snippets-bridge.ts
 web/console/src/session/CloudAllTerminalList.tsx	web/console/src/legacy/devices-bridge.ts
 web/console/src/session/Command.tsx	web/console/src/legacy/bridge.ts
@@ -159,7 +153,6 @@ web/console/src/session/Interventions.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/Interventions.tsx	web/console/src/legacy/documents-bridge.ts
 web/console/src/session/List.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/NativeTerminalPanel.tsx	web/console/src/legacy/screen-bridge.ts
-web/console/src/session/OutputFiles.tsx	web/console/src/legacy/images-bridge.ts
 web/console/src/session/OutputFiles.tsx	web/console/src/legacy/js/net/document-links.js
 web/console/src/session/OutputFiles.tsx	web/console/src/legacy/js/view/document-html.js
 web/console/src/session/PersonaBot.tsx	web/console/src/legacy/bridge.ts
@@ -184,7 +177,6 @@ web/console/src/session/TerminalGlyph.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/TerminalList.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/Todos.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/Transcript.tsx	web/console/src/legacy/bridge.ts
-web/console/src/session/Transcript.tsx	web/console/src/legacy/images-bridge.ts
 web/console/src/session/UserMessages.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/UserMessages.tsx	web/console/src/legacy/user-messages-bridge.ts
 web/console/src/session/VideoCards.tsx	web/console/src/legacy/documents-bridge.ts
@@ -198,6 +190,8 @@ web/console/src/session/composer-drafts.ts	web/console/src/legacy/js/session/sel
 web/console/src/session/intervention-composer.ts	web/console/src/legacy/start-bridge.ts
 web/console/src/session/media/shots.ts	web/console/src/legacy/js/core/esc.js
 web/console/src/session/media/shots.ts	web/console/src/legacy/js/core/i18n.js
+web/console/src/session/media/transcript-images.ts	web/console/src/legacy/js/core/esc.js
+web/console/src/session/media/transcript-images.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/session/output-files-api.ts	web/console/src/legacy/js/net/document-links.js
 web/console/src/session/pending-copy.ts	web/console/src/legacy/bridge.ts
 web/console/src/session/prompt-suggestions.ts	web/console/src/legacy/screen-bridge.ts

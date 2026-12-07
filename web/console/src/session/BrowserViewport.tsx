@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
-import { createImageZoom } from "../legacy/js/view/transcript-images.js"
+import { createImageZoom } from "./media/image-zoom.js"
 import { nextWord } from "../next-strings.js"
 import type { InputReceipt } from "./browser-keyboard.js"
 import { ControlIcon } from "../ui/ControlIcon.js"

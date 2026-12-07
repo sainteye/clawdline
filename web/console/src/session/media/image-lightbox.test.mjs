@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createImageLightbox, createImageZoom } from '../legacy/js/view/transcript-images.js';
+import { createImageLightbox } from './image-lightbox.ts';
+import { createImageZoom } from './image-zoom.ts';
 
 class Node {
     dataset = {};

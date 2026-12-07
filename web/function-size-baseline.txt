@@ -26,8 +26,6 @@ web/console/src/legacy/js/view/devices.js	bindDevicesPage	141	28
 web/console/src/legacy/js/view/documents.js	bindDocumentsPage	287	61
 web/console/src/legacy/js/view/plan.js	bindPlanPage	304	55
 web/console/src/legacy/js/view/projects.js	bindProjectsPage	169	45
-web/console/src/legacy/js/view/transcript-images.js	connectArtifactTile	121	28
-web/console/src/legacy/js/view/transcript-images.js	createImageLightbox	274	66
 web/console/src/legacy/voice-bridge.ts	open	110	30
 web/console/src/machine/MachineDashboard.tsx	MachineDashboard	66	41
 web/console/src/machine/UpdateBanner.tsx	MachineUpdateBanner	96	53

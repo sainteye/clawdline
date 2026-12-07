@@ -1,5 +1,5 @@
 import type { AssistantSkill, Icon, SessionExecutionMode, SessionRow, TranscriptEntry } from "@clawdline/contract"
-import type { ArtifactRef } from "../legacy/images-bridge.js"
+import type { ArtifactRef } from "../session/media/artifact-tile.js"
 
 /**
  * The hosted fleet view consumes only the content-free session status projection.
