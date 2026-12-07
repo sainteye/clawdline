@@ -9,10 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/limits"
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -20,12 +21,12 @@ import (
 // Runtime is what the composition root binds once the transport Server exists.
 // A missing broker fails closed with a store_unavailable refusal.
 type Runtime struct {
+	httptransport.OrchestratorHostPorts
 	Broker             *orchestrator.Broker
 	Store              *store.Store
 	StateDir           string
 	StartedAt          int64
 	Runs               *app.Runs
-	TaskRow            func(context.Context, orchestrator.Record) contract.BrokerTask
 	Reading            func(context.Context) session.Inventory
 	FreshReading       func(context.Context) session.Inventory
 	SessionSubroute    func(http.ResponseWriter, *http.Request, string, string)
@@ -55,9 +56,6 @@ func (s *Service) BindRuntime(rt Runtime) {
 	defer s.mu.Unlock()
 	if rt.Broker == nil {
 		rt.Broker = s.rt.Broker
-	}
-	if rt.TaskRow == nil {
-		rt.TaskRow = s.rt.TaskRow
 	}
 	if rt.Runs == nil && rt.Store != nil {
 		rt.Runs = &app.Runs{Store: rt.Store}
@@ -95,13 +93,6 @@ func (s *Service) now() time.Time {
 		return now()
 	}
 	return time.Now()
-}
-
-func (s *Service) taskRow(ctx context.Context, r orchestrator.Record) contract.BrokerTask {
-	if f := s.snapshot().TaskRow; f != nil {
-		return f(ctx, r)
-	}
-	return contract.BrokerTask{ID: r.ID, State: contract.TaskState(r.State), Title: r.Title}
 }
 
 // errNoBroker is reported when a route runs before BindRuntime attached a broker.
@@ -156,6 +147,18 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 		return route(pattern, s.attached(h), httptransport.PolicyOrchestrator)
 	}
 	return []httptransport.RouteSpec{
+		route("/v1/orchestrator/tasks", s.attached(s.tasksRoute), httptransport.PolicyMachineHandler),
+		route("/v1/orchestrator/tasks/", s.attached(s.orchestratorTaskRoute), httptransport.PolicyOrchestratorTasks),
+		broker("/v1/orchestrator/inventory", s.brokerInventory),
+		broker("/v1/orchestrator/inflight", s.brokerInflight),
+		broker("/v1/orchestrator/messages", s.brokerMessages),
+		broker("/v1/orchestrator/whoami", s.brokerWhoAmI),
+		broker("/v1/orchestrator/sessions", s.brokerAddressBook),
+		route("/v1/orchestrator/assistants", s.brokerAssistants, httptransport.PolicyOrchestrator),
+		broker("/v1/orchestrator/landings", s.brokerLandings),
+		broker("/v1/orchestrator/notify", s.brokerMachineNotify),
+		broker("/v1/orchestrator/leases", s.leasesRoute),
+		broker("/v1/orchestrator/leases/", s.leasesRoute),
 		broker("/v1/orchestrator/waits", s.waitsRoute),
 		broker("/v1/orchestrator/waits/", s.waitsRoute),
 		broker("/v1/orchestrator/completions", s.completionsRoute),
@@ -189,4 +192,36 @@ func StaticRoutes() []httptransport.Route {
 		out = append(out, sp.Route)
 	}
 	return out
+}
+
+// TransportHooks connects the remaining core Session and diagnostics callers.
+func (s *Service) TransportHooks() httptransport.OrchestratorHooks {
+	return httptransport.OrchestratorHooks{
+		OwnCrown: OwnCrown, StartCoordinator: s.StartCoordinator, PrepareWorkflow: s.PrepareWorkflowForAudience,
+		FillWorkflowInfo: s.FillWorkflowInfo, WorkflowRetired: s.WorkflowRetired, LowDiskSources: s.LowDiskSources,
+		MatchRootWorkProcess: MatchRootWorkProcess, OwnChild: OwnChild,
+		OwnOverlay: s.OwnOverlay, OwnOverlayOf: s.OwnOverlayOf, TaskPage: s.TaskPage,
+		LifecycleEvidence: s.LifecycleEvidence, TaskProjectDirs: s.TaskProjectDirs,
+		BrokerDiagnostics: s.Diagnostics, StartBroker: s.StartBroker, StartWorkGateCoordinator: s.StartWorkGateCoordinator,
+	}
+}
+
+func (s *Service) quota(assistant string, now time.Time) limits.Quota {
+	if read := s.snapshot().Quota; read != nil {
+		return read(assistant, now)
+	}
+	return limits.Quota{}
+}
+
+func (s *Service) publishedSessions(ctx context.Context, inv session.Inventory) httptransport.PublishedSessions {
+	if read := s.snapshot().PublishedSessions; read != nil {
+		return read(ctx, inv)
+	}
+	return httptransport.PublishedSessions{}
+}
+
+// MatchRootWorkProcess checks an opening receipt against a live process.
+func MatchRootWorkProcess(a orchestrator.RootAssignment, live ownrecords.Live) bool {
+	return ownOpenedIdentity(a.Executor.TerminalID, a.Assistant, a.Executor.OpenedAt, a.BriefedAt,
+		map[string]ownrecords.Live{live.TerminalID: live}) != nil
 }

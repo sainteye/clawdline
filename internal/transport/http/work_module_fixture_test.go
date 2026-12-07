@@ -20,6 +20,7 @@ var configureTestWorkModule func(*Server, string, WorkRuntime) (RouteModule, Tes
 var testRoutePolicies = sync.OnceValue(func() *routePolicyTable {
 	s := &Server{}
 	bindTestWorkModule(s)
+	mountOrchestratorTest(s)
 	return buildRoutePolicyTable(s.routeTable())
 })
 

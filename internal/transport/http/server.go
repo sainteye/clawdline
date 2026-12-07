@@ -109,10 +109,8 @@ type Server struct {
 	// screenBus carries a moved screen's revision to every open event stream.
 	screenBus         *screenBus
 	promptSuggestions *promptSuggestions
-	// broker is the loop from a root asking for work to a child reporting that
-	// the work is done: /v1/orchestrator/*. It owns this daemon's own task
-	// records — the Swift store is read for the Swift app's tasks and never
-	// written (plan.md §4).
+	// broker is bound by the daemon. Session and Board callers still share
+	// the same broker as the orchestrator route module.
 	broker *orchestrator.Broker
 	intentState
 }
@@ -236,10 +234,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		h.Titles().SetLimit(CapacityLimit(capacity.CacheTranscriptTitles))
 		h.Movements().SetLimit(CapacityLimit(capacity.CacheSessionActivity))
 	}
-	srv.broker = newBroker(srv)
-	if err := srv.broker.EnableTaskResources(); err != nil {
-		log.Print("task resources: ownership root unavailable; new heavy work remains fenced")
-	}
 	srv.screenBus = newScreenBus()
 	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
 	srv.reloadPromptSuggestions()
@@ -331,7 +325,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		Version:    s.version,
 		APILevel:   APILevel,
 	}
-	s.brokerHealth(&h)
 	s.capacityHealth(&h)
 	if s.ext != nil {
 		for _, fn := range s.ext.healthHooks {
@@ -352,7 +345,10 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 	if !requireLocal(w, r) {
 		return
 	}
-	broker := s.brokerDiagnostics(r.Context())
+	var broker *contract.BrokerDiagnostics
+	if read := s.orchestratorHooks().BrokerDiagnostics; read != nil {
+		broker = read(r.Context())
+	}
 	capacity, capacityOK := s.capacityDiagnostics()
 	out := contract.Diagnostics{
 		OK:        (broker == nil || !broker.Beat.Stalled) && capacityOK,

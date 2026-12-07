@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -6,17 +6,16 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // tasksRoute reads the tasks this daemon knows about, or accepts a new one.
 // A new one goes to the broker (orchestrator.go), which is the one way work is
 // dispatched on this daemon — a schedule's run included (D07).
-func (s *Server) tasksRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) tasksRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		s.brokerDispatch(w, r)
 		return
@@ -32,7 +31,7 @@ func (s *Server) tasksRoute(w http.ResponseWriter, r *http.Request) {
 // The copied console needs the finished ones too: a child whose task ended
 // still sits under its root while its tab is open, and the detail header names
 // the task that opened a session long after it finished.
-func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
+func (s *Service) tasksList(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	cursor, _ := strconv.Atoi(q.Get("cursor"))
 	limit := 50
@@ -41,7 +40,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 	}
 	var list contract.TaskList
 	var err error
-	if cursor == 0 && limit == 50 {
+	if firstPage := s.snapshot().FirstTaskPage; cursor == 0 && limit == 50 && firstPage != nil {
 		// The first page is the product every stream's `orchestrator` frame
 		// reads, when it is not older than one tick (producer.go). The Cloud
 		// publisher asks for exactly this page, which is why the cache is
@@ -51,15 +50,15 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 		// written, when it states everything again, or on the
 		// `cloud.task_list_reread_seconds` floor
 		// (internal/transport/cloud tasklist.go).
-		list, err = s.lists().taskList()
+		list, err = firstPage()
 		// A copy, because the cached page is shared; never nil, because an
 		// empty list is `[]` on the wire, not `null`.
 		list.Tasks = append(make([]contract.TaskRow, 0, len(list.Tasks)), list.Tasks...)
 	} else {
-		list, err = s.tasksPayload(r.Context(), cursor, limit)
+		list, err = s.TaskPage(r.Context(), cursor, limit)
 	}
 	if err != nil {
-		writeRawRefusal(w, http.StatusInternalServerError, "store_unreadable", err.Error())
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "store_unreadable", err.Error())
 		return
 	}
 	if state := q.Get("state"); state != "" {
@@ -71,12 +70,12 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 		}
 		list.Tasks = kept
 	}
-	writeJSON(w, list)
+	httptransport.WriteJSON(w, list)
 }
 
-// tasksPayload builds the task list the route and the stream's `orchestrator`
+// TaskPage builds the task list the route and the stream's `orchestrator`
 // frame both publish.
-func (s *Server) tasksPayload(ctx context.Context, cursor, limit int) (contract.TaskList, error) {
+func (s *Service) TaskPage(ctx context.Context, cursor, limit int) (contract.TaskList, error) {
 	// The broker's own tasks, which live in this daemon's store rather than in
 	// the Swift app's. Without this the console would show a child this daemon
 	// dispatched only while the Swift app also happened to know about it, which
@@ -93,13 +92,17 @@ func (s *Server) tasksPayload(ctx context.Context, cursor, limit int) (contract.
 	// the end of this page. Thousands of tasks that finished before them are
 	// counted, not built into rows that the page would only throw away.
 	start := max(cursor, 0)
-	window, err := s.broker.TaskWindow(ctx, start+pageWindow(limit))
+	window, err := s.broker().TaskWindow(ctx, start+pageWindow(limit))
 	if err != nil {
 		return contract.TaskList{}, err
 	}
-	own := s.ownTaskRows(window.Unreadable, append(window.Live, window.Finished...), s.screen(ctx))
+	var screen []ownrecords.OnScreen
+	if read := s.snapshot().Screen; read != nil {
+		screen = read(ctx)
+	}
+	own := s.ownTaskRows(window.Unreadable, append(window.Live, window.Finished...), screen)
 	rows, page := ownrecords.TaskPage(own, cursor, limit)
-	lingers, err := s.broker.Store.Lingers(ctx)
+	lingers, err := s.broker().Store.Lingers(ctx)
 	if err != nil {
 		return contract.TaskList{}, err
 	}
@@ -135,7 +138,7 @@ func (s *Server) tasksPayload(ctx context.Context, cursor, limit int) (contract.
 
 // ownTaskRows is the broker's tasks as the list's rows: every unreadable row,
 // then the records, in the order given.
-func (s *Server) ownTaskRows(unreadable []orchestrator.Unreadable, records []orchestrator.Record, screen []ownrecords.OnScreen) []contract.TaskRow {
+func (s *Service) ownTaskRows(unreadable []orchestrator.Unreadable, records []orchestrator.Record, screen []ownrecords.OnScreen) []contract.TaskRow {
 	own := []contract.TaskRow{}
 	for _, u := range unreadable {
 		created := u.CreatedAt.Unix()
@@ -148,7 +151,7 @@ func (s *Server) ownTaskRows(unreadable []orchestrator.Unreadable, records []orc
 			State:      contract.TaskState(orchestrator.StateUnreadable),
 			Created:    created,
 			CreatedAt:  created,
-			Dir:        s.broker.Tasks.Path(u.ID),
+			Dir:        s.broker().Tasks.Path(u.ID),
 		})
 	}
 	for _, t := range records {
@@ -195,82 +198,4 @@ func callbackIntentOf(t orchestrator.Record) string {
 		return ""
 	}
 	return t.Callback.Intent
-}
-
-// screen is the sessions on screen, for resolving which tab a task's root is
-// in. The session list keeps the last one it built; a task list asked for when
-// nobody has read the sessions lately reads the machine itself.
-func (s *Server) screen(ctx context.Context) []ownrecords.OnScreen {
-	if held := s.lastScreen.Load(); held != nil && time.Since(held.at) < screenMaxAge {
-		return held.rows
-	}
-	inv := s.reading(ctx)
-	rows := onScreen(inv.Sessions)
-	s.lastScreen.Store(&screenReading{at: time.Now(), rows: rows})
-	return rows
-}
-
-const screenMaxAge = 10 * time.Second
-
-type screenReading struct {
-	at   time.Time
-	rows []ownrecords.OnScreen
-}
-
-func onScreen(items []session.Session) []ownrecords.OnScreen {
-	out := make([]ownrecords.OnScreen, 0, len(items))
-	for _, item := range items {
-		if !item.IsAssistant() {
-			continue
-		}
-		// A retained row is for drawing only. Stamping it into lastScreen as
-		// just seen would let task placement turn an earlier observation into
-		// a present-tense identity binding.
-		if item.Observation.Freshness == session.FreshnessUnverified || item.Observation.Freshness == session.FreshnessMissing {
-			continue
-		}
-		out = append(out, ownrecords.OnScreen{
-			TerminalID:     item.ID,
-			Assistant:      string(item.Assistant),
-			ConversationID: item.ConversationID,
-		})
-	}
-	return out
-}
-
-// strings answers with the localisation catalog, from the console bundle.
-//
-// The catalog ships beside the console rather than inside this binary because
-// it belongs to the screen. Local and hosted consoles use the same catalogs
-// under web/console/public/catalogs, including the metadata and partial
-// secondary-language policy.
-//
-// An unavailable English catalog answers a typed 503. Invalid selected
-// catalogs answer with the complete English catalog and its actual language.
-//
-// This is the one route with no generated type, because its keys are the
-// catalog's own and a schema listing them would be the catalog.
-func (s *Server) strings(w http.ResponseWriter, r *http.Request) {
-	values, present := r.URL.Query()["lang"]
-	lang := ""
-	if present {
-		if len(values) != 1 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "that is not a language tag")
-			return
-		}
-		lang = values[0]
-	}
-	if !present {
-		lang = defaultCatalog
-	}
-	if !validCatalogTag(lang) {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "that is not a language tag")
-		return
-	}
-	catalog, err := loadCatalog(WebRoot(), nextconfig.ResolveProductLanguage(lang))
-	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "catalog_unreadable", "English console catalog is unavailable")
-		return
-	}
-	writeJSON(w, catalog)
 }

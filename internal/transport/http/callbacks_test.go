@@ -30,7 +30,7 @@ func TestTheCallbackRouteStartsACommandForTheOrchestratorTokenOnly(t *testing.T)
 		req := httptest.NewRequest(method, "/v1/orchestrator/callbacks", strings.NewReader(b))
 		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, who))
 		rec := httptest.NewRecorder()
-		s.brokerCallback(rec, req)
+		orchestratorTestHandler(t, s, "/v1/orchestrator/callbacks")(rec, req)
 		return rec
 	}
 	machine := access{machine: true, verdict: auth.Verdict{Allowed: true}}

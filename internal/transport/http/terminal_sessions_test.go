@@ -39,7 +39,7 @@ func TestTerminalSessionScreensUseTheDaemonsTerminalServer(t *testing.T) {
 		t.Fatalf("private Terminal: %s %v", out, err)
 	}
 	t.Cleanup(func() { _ = exec.Command(bin, "-S", sock, "kill-server").Run() })
-	srv, err := New(config.Config{Dir: dir})
+	srv, err := newOrchestratorTestServer(config.Config{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

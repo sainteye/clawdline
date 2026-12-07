@@ -238,13 +238,13 @@ func TestHomeDocumentStartsHiddenInEnglishAndEmbedsOnlyValidEnglish(t *testing.T
 func TestProductEnglishDefaultLeavesAgentAndVoiceSettingsIndependent(t *testing.T) {
 	dir := t.TempDir()
 	s := &Server{cfg: config.Config{Dir: dir}}
-	if defaultCatalog != "en" || brokerLanguage(s) != "zh-Hant" {
-		t.Fatalf("product=%q agent=%q", defaultCatalog, brokerLanguage(s))
+	if defaultCatalog != "en" || AgentLanguage(s.cfg.Dir) != "zh-Hant" {
+		t.Fatalf("product=%q agent=%q", defaultCatalog, AgentLanguage(s.cfg.Dir))
 	}
 	if _, err := nextconfig.Open(dir).Set(map[string]any{"language": "ja", "voice_language": "ko", "product_language": "de"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := brokerLanguage(s); got != "ja" {
+	if got := AgentLanguage(s.cfg.Dir); got != "ja" {
 		t.Fatalf("agent language changed: %q", got)
 	}
 	values, err := nextconfig.Open(dir).Read()

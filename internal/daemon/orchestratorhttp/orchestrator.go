@@ -1,25 +1,23 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
-	"github.com/sainteye/clawdline/internal/productcopy"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The broker's routes.
@@ -41,19 +39,19 @@ import (
 // Go's mux matches prefixes rather than patterns — and because the order the
 // suffixes are tested in is a correctness property: `/completion/ack` has to be
 // recognised before anything that treats the rest of the path as an id.
-func (s *Server) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(routePath(r), "/v1/orchestrator/tasks/")
+func (s *Service) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/tasks/")
 	if rest == "" {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	id, action := rest, ""
 	if i := strings.Index(rest, "/"); i >= 0 {
 		id, action = rest[:i], rest[i+1:]
 	}
-	id = decodeSegment(id)
+	id = httptransport.DecodeSegment(id)
 	if id == "" {
-		writeBrokerRefusal(w, orchestrator.Refusal{
+		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{
 			Status: http.StatusBadRequest, Code: "bad_request", Message: "The route must name one task id."})
 		return
 	}
@@ -85,14 +83,14 @@ func (s *Server) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) {
 	case action == "cancel" && r.Method == http.MethodPost:
 		s.brokerCancel(w, r, id)
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
 }
 
-func (s *Server) brokerGateEvidence(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) brokerGateEvidence(w http.ResponseWriter, r *http.Request, id string) {
 	byteCount, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get("X-Clawdline-Byte-Count")), 10, 64)
 	if err != nil {
-		writeBrokerError(w, orchestrator.Refusal{Status: http.StatusUnprocessableEntity, Code: "invalid_gate_evidence_size", Message: "X-Clawdline-Byte-Count must be a non-negative integer."})
+		httptransport.WriteBrokerError(w, orchestrator.Refusal{Status: http.StatusUnprocessableEntity, Code: "invalid_gate_evidence_size", Message: "X-Clawdline-Byte-Count must be a non-negative integer."})
 		return
 	}
 	meta := contract.WorkGateEvidenceSubmission{
@@ -101,43 +99,36 @@ func (s *Server) brokerGateEvidence(w http.ResponseWriter, r *http.Request, id s
 		Sha256:     strings.TrimSpace(r.Header.Get("X-Clawdline-Content-SHA256")),
 		ByteCount:  byteCount,
 	}
-	receipt, err := s.broker.SubmitGateEvidence(r.Context(), id, taskSecret(r),
+	receipt, err := s.broker().SubmitGateEvidence(r.Context(), id, httptransport.TaskSecret(r),
 		strings.TrimSpace(r.Header.Get("Idempotency-Key")), meta, r.Body)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, receipt)
+	httptransport.WriteJSON(w, receipt)
 }
 
-func (s *Server) brokerGateResult(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) brokerGateResult(w http.ResponseWriter, r *http.Request, id string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, int64(contract.WorkGateResultBytesLimit)+1))
 	if err != nil {
-		writeRefusal(w, http.StatusBadRequest, "invalid_gate_result", "The gate result body could not be read.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_gate_result", "The gate result body could not be read.")
 		return
 	}
-	receipt, err := s.broker.SubmitGateResult(r.Context(), id, taskSecret(r),
+	receipt, err := s.broker().SubmitGateResult(r.Context(), id, httptransport.TaskSecret(r),
 		strings.TrimSpace(r.Header.Get("Idempotency-Key")), body)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	writeJSON(w, receipt)
-}
-
-// taskSecret is the credential a child presents. Header only on the two routes
-// where the Swift app accepts nothing else; the body is read by the caller for
-// the two where it does.
-func taskSecret(r *http.Request) string {
-	return strings.TrimSpace(r.Header.Get("X-Clawdline-Task-Secret"))
+	httptransport.WriteJSON(w, receipt)
 }
 
 // brokerInventory answers what is already going on in a repository.
-func (s *Server) brokerInventory(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerInventory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the inventory is read with GET")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the inventory is read with GET")
 		return
 	}
 	q := r.URL.Query()
@@ -149,23 +140,23 @@ func (s *Server) brokerInventory(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	defer func() {
 		summary := timing.Summary()
-		noteSlowDetail(r, summary)
+		httptransport.NoteSlowDetail(r, summary)
 		if elapsed := time.Since(start); elapsed >= time.Duration(apiperformance.SlowThresholdMS)*time.Millisecond {
 			log.Printf("slow-stages: route=%q total_ms=%d %s", "GET /v1/orchestrator/inventory", elapsed.Milliseconds(), summary)
 		}
 	}()
-	inv, err := s.broker.ReadInventory(orchestrator.WithInventoryTiming(r.Context(), &timing), project, orchestrator.ParseClaims(q.Get("claims")))
+	inv, err := s.broker().ReadInventory(orchestrator.WithInventoryTiming(r.Context(), &timing), project, orchestrator.ParseClaims(q.Get("claims")))
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, orchestrator.InventoryPayload(inv))
+	httptransport.WriteJSON(w, orchestrator.InventoryPayload(inv))
 }
 
 // brokerDispatch accepts one task and starts it.
-func (s *Server) brokerDispatch(w http.ResponseWriter, r *http.Request) {
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Dispatching needs the orchestrator token.")
+func (s *Service) brokerDispatch(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "Dispatching needs the orchestrator token.")
 		return
 	}
 	var body struct {
@@ -174,15 +165,15 @@ func (s *Server) brokerDispatch(w http.ResponseWriter, r *http.Request) {
 		Generation *json.RawMessage `json:"inventory_generation"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "task_id and secret are required.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "task_id and secret are required.")
 		return
 	}
 	if body.TaskID == "" || body.Secret == "" {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "task_id and secret are required.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "task_id and secret are required.")
 		return
 	}
 	req := orchestrator.DispatchRequest{TaskID: body.TaskID, Secret: body.Secret,
-		ActorCapability: r.Header.Get(squadSessionCapabilityHeader)}
+		ActorCapability: r.Header.Get(httptransport.SquadSessionCapabilityHeader)}
 	if body.Generation != nil {
 		// A non-string value fails the cast and is treated exactly as absent,
 		// as in the Swift app: a caller that sent a number did not read the
@@ -200,57 +191,43 @@ func (s *Server) brokerDispatch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
 
-	out, err := s.broker.Dispatch(ctx, req)
+	out, err := s.broker().Dispatch(ctx, req)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerDispatchResult{
+	httptransport.WriteJSON(w, contract.BrokerDispatchResult{
 		OK:       true,
-		Task:     s.brokerTaskRow(ctx, out.Record),
+		Task:     s.TaskRow(ctx, out.Record),
 		Replayed: out.Replayed,
-		Warnings: brokerWarnings(out.Warnings),
+		Warnings: httptransport.BrokerWarnings(out.Warnings),
 	})
 }
 
-func brokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]contract.BrokerWarning, 0, len(in))
-	for _, w := range in {
-		out = append(out, contract.BrokerWarning{
-			Code: w.Code, Message: w.Message, Task: w.Task,
-			Paths: w.Paths, AgeSeconds: int64(w.Age), RootKey: w.RootKey,
-		})
-	}
-	return out
-}
-
-func (s *Server) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id string) {
-	record, _, err := s.broker.Record(r.Context(), id)
+func (s *Service) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id string) {
+	record, _, err := s.broker().Record(r.Context(), id)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	row := s.brokerTaskRow(r.Context(), record)
+	row := s.TaskRow(r.Context(), record)
 	// Only the one task's detail asks the reclaim ledger: a list of every
 	// task must not cost one lookup per row.
-	if expired, ok := s.broker.ArtifactsExpired(r.Context(), id); ok {
+	if expired, ok := s.broker().ArtifactsExpired(r.Context(), id); ok {
 		row.ArtifactsExpired = &contract.BrokerArtifactsExpired{At: expired.FirstAt.Unix(), Bytes: expired.Bytes,
 			Reason: orchestrator.WhyArtifactRetention, RetentionSeconds: taskresource.ArtifactRetentionSecondsLimit}
 	}
-	writeJSON(w, contract.BrokerTaskEnvelope{Task: row})
+	httptransport.WriteJSON(w, contract.BrokerTaskEnvelope{Task: row})
 }
 
-func (s *Server) childTaskRecord(w http.ResponseWriter, r *http.Request, id string) {
-	task, _, err := s.broker.Record(r.Context(), id)
+func (s *Service) childTaskRecord(w http.ResponseWriter, r *http.Request, id string) {
+	task, _, err := s.broker().Record(r.Context(), id)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	if !task.KeepsChildRecord() {
-		writeRefusal(w, http.StatusNotFound, "not_found", "No finished child task record.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "not_found", "No finished child task record.")
 		return
 	}
 	reply := contract.ChildTaskRecord{ID: task.ID, Title: task.Title,
@@ -260,94 +237,98 @@ func (s *Server) childTaskRecord(w http.ResponseWriter, r *http.Request, id stri
 	} else {
 		reply.Summary = task.Verdict
 	}
-	writeJSON(w, reply)
+	httptransport.WriteJSON(w, reply)
 }
 
-func (s *Server) brokerProgress(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) brokerProgress(w http.ResponseWriter, r *http.Request, id string) {
 	var body struct {
 		Note string `json:"note"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	record, err := s.broker.Progress(r.Context(), id, taskSecret(r), body.Note)
+	record, err := s.broker().Progress(r.Context(), id, httptransport.TaskSecret(r), body.Note)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerProgressResult{OK: true, Task: s.brokerTaskRow(r.Context(), record)})
+	httptransport.WriteJSON(w, contract.BrokerProgressResult{OK: true, Task: s.TaskRow(r.Context(), record)})
 }
 
 // brokerAccepted is the child signing for its briefing (D10). Header only: it
 // is a new route, and the Swift app's body-secret fallback exists for routes
 // older children already call that way.
-func (s *Server) brokerAccepted(w http.ResponseWriter, r *http.Request, id string) {
-	record, err := s.broker.Accept(r.Context(), id, taskSecret(r))
+func (s *Service) brokerAccepted(w http.ResponseWriter, r *http.Request, id string) {
+	record, err := s.broker().Accept(r.Context(), id, httptransport.TaskSecret(r))
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerProgressResult{OK: true, Task: s.brokerTaskRow(r.Context(), record)})
+	httptransport.WriteJSON(w, contract.BrokerProgressResult{OK: true, Task: s.TaskRow(r.Context(), record)})
 }
 
 // brokerComplete asks for the task's result.json to be collected now (D15).
 // A body is read only for the secret an older child may put there; `status`
 // and `summary` in it are ignored, because the file is the result.
-func (s *Server) brokerComplete(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) brokerComplete(w http.ResponseWriter, r *http.Request, id string) {
 	switch r.URL.Query().Get("mode") {
 	case "close_amendment", "close_revision":
-		s.brokerWorkCloseAmendment(w, r, id)
+		if amend := s.snapshot().WorkCloseAmendment; amend != nil {
+			amend(w, r, id)
+		} else {
+			httptransport.WriteNoSuchRoute(w, r)
+		}
 		return
 	}
-	secret := completionTaskSecret(r)
+	secret := httptransport.CompletionTaskSecret(r)
 	var err error
 	if r.URL.Query().Has("report_round") {
 		round, parseErr := strconv.Atoi(r.URL.Query().Get("report_round"))
 		if parseErr != nil || round < 1 {
-			writeAuthRefusal(w, http.StatusBadRequest, "work_report_round", "Provide a positive report round. / 請提供正整數回報輪次。", workArgumentDetails("work_report_round"))
+			httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "work_report_round", "Provide a positive report round. / 請提供正整數回報輪次。", httptransport.WorkArgumentDetails("work_report_round"))
 			return
 		}
-		err = s.broker.CompleteReport(r.Context(), id, secret, round)
+		err = s.broker().CompleteReport(r.Context(), id, secret, round)
 	} else {
-		err = s.broker.Complete(r.Context(), id, secret)
+		err = s.broker().Complete(r.Context(), id, secret)
 	}
 	if err != nil {
-		writeWorkCommunicationRefusal(w, err, "result")
+		httptransport.WriteWorkCommunicationRefusal(w, err, "result")
 		return
 	}
-	writeJSON(w, contract.BrokerAccepted{OK: true})
+	httptransport.WriteJSON(w, contract.BrokerAccepted{OK: true})
 }
 
-func (s *Server) brokerAck(w http.ResponseWriter, r *http.Request, id string) {
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
+func (s *Service) brokerAck(w http.ResponseWriter, r *http.Request, id string) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden",
 			"Acknowledging completion needs the orchestrator token.")
 		return
 	}
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request",
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request",
 			"The closed ACK schema requires only notice_id.")
 		return
 	}
 	noticeID, ok := body["notice_id"].(string)
 	if !ok {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request",
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request",
 			"The closed ACK schema requires only notice_id.")
 		return
 	}
-	changed, err := s.broker.Acknowledge(r.Context(), id, noticeID)
+	changed, err := s.broker().Acknowledge(r.Context(), id, noticeID)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerAckResult{
+	httptransport.WriteJSON(w, contract.BrokerAckResult{
 		OK: true, Acknowledged: true, Changed: changed, NoticeID: strings.ToLower(noticeID),
 	})
 }
 
-func (s *Server) brokerLanding(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) brokerLanding(w http.ResponseWriter, r *http.Request, id string) {
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request",
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request",
 			"state must be pending, landed, incorporated, abandoned, or nothing_to_land.")
 		return
 	}
@@ -360,55 +341,56 @@ func (s *Server) brokerLanding(w http.ResponseWriter, r *http.Request, id string
 		}
 	}
 	if len(unknown) > 0 {
-		writeRawAuthRefusal(w, http.StatusBadRequest, "bad_request",
-			"Unknown landing field(s): "+strings.Join(sortedStrings(unknown), ", ")+".")
+		slices.Sort(unknown)
+		httptransport.WriteRawAuthRefusal(w, http.StatusBadRequest, "bad_request",
+			"Unknown landing field(s): "+strings.Join(unknown, ", ")+".")
 		return
 	}
 	str := func(key string) string {
 		v, _ := body[key].(string)
 		return strings.TrimSpace(v)
 	}
-	record, err := s.broker.Land(r.Context(), id, orchestrator.LandingRequest{
+	record, err := s.broker().Land(r.Context(), id, orchestrator.LandingRequest{
 		State:       str("state"),
 		Target:      str("target"),
 		Delivery:    str("delivery"),
 		Commit:      str("commit"),
 		CarrierTask: str("carrier_task"),
 		Note:        str("note"),
-		Machine:     machineAuthed(r),
-		Secret:      taskSecret(r),
+		Machine:     httptransport.MachineAuthed(r),
+		Secret:      httptransport.TaskSecret(r),
 	})
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerProgressResult{OK: true, Task: s.brokerTaskRow(r.Context(), record)})
+	httptransport.WriteJSON(w, contract.BrokerProgressResult{OK: true, Task: s.TaskRow(r.Context(), record)})
 }
 
-func (s *Server) brokerNotify(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) brokerNotify(w http.ResponseWriter, r *http.Request, id string) {
 	var body struct {
 		Title  string `json:"title"`
 		Body   string `json:"body"`
 		Secret string `json:"secret"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	secret := taskSecret(r)
+	secret := httptransport.TaskSecret(r)
 	if secret == "" {
 		secret = body.Secret
 	}
-	out, err := s.broker.AgentNotify(r.Context(), id, secret, body.Title, body.Body)
+	out, err := s.broker().AgentNotify(r.Context(), id, secret, body.Title, body.Body)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerNotifyResult{OK: true, Sent: int64(out.Sent), Failed: int64(out.Failed)})
+	httptransport.WriteJSON(w, contract.BrokerNotifyResult{OK: true, Sent: int64(out.Sent), Failed: int64(out.Failed)})
 }
 
 // brokerRespawn retries a task whose tab never opened. Local credential only,
 // like dispatch itself: this opens a session.
-func (s *Server) brokerRespawn(w http.ResponseWriter, r *http.Request, id string) {
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Respawning a task needs the orchestrator token.")
+func (s *Service) brokerRespawn(w http.ResponseWriter, r *http.Request, id string) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "Respawning a task needs the orchestrator token.")
 		return
 	}
 	// The body is optional and has one key; anything unreadable is read as
@@ -420,16 +402,16 @@ func (s *Server) brokerRespawn(w http.ResponseWriter, r *http.Request, id string
 	// Opening a tab outlives the caller's patience, as a dispatch does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
-	out, err := s.broker.Respawn(ctx, id, body.Secret)
+	out, err := s.broker().Respawn(ctx, id, body.Secret)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerRespawnResult{
+	httptransport.WriteJSON(w, contract.BrokerRespawnResult{
 		OK:           true,
-		Task:         s.brokerTaskRow(ctx, out.Record),
+		Task:         s.TaskRow(ctx, out.Record),
 		Replayed:     out.Replayed,
-		Warnings:     brokerWarnings(out.Warnings),
+		Warnings:     httptransport.BrokerWarnings(out.Warnings),
 		Secret:       out.Secret,
 		RespawnOf:    out.From,
 		OriginalTask: out.Original,
@@ -440,68 +422,68 @@ func (s *Server) brokerRespawn(w http.ResponseWriter, r *http.Request, id string
 // (orchestrator.CancelTask). Two doors: a Session with the orchestrator token,
 // which the broker then holds to being the task's root, and the person's own
 // console — this machine's browser, or a paired device that may send.
-func (s *Server) brokerCancel(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) brokerCancel(w http.ResponseWriter, r *http.Request, id string) {
 	var body contract.BrokerCancelRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, workBodyLimit))
+	dec := json.NewDecoder(io.LimitReader(r.Body, httptransport.WorkBodyLimit()))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 			Message: "A cancel is {\"reason\": \"…\"}, with session_id from a Session that carries no squad capability."})
 		return
 	}
 	caller := orchestrator.CancelCaller{}
-	if machineAuthed(r) {
-		caller.Capability = strings.TrimSpace(r.Header.Get(squadSessionCapabilityHeader))
+	if httptransport.MachineAuthed(r) {
+		caller.Capability = strings.TrimSpace(r.Header.Get(httptransport.SquadSessionCapabilityHeader))
 		caller.SessionID = body.SessionID
 	} else {
-		v := accessOf(r).verdict
+		v := httptransport.AccessOf(r).Verdict()
 		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			writeAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not cancel a task.")
+			httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not cancel a task.")
 			return
 		}
 		if body.SessionID != "" {
-			writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 				Message: "session_id is how a Session names itself; a person cancels as themselves."})
 			return
 		}
-		caller.Person, caller.Principal = true, personPrincipal(r)
+		caller.Person, caller.Principal = true, httptransport.PersonPrincipal(r)
 	}
-	out, err := s.broker.CancelTask(r.Context(), id, body.Reason, r.Header.Get("Idempotency-Key"), caller)
+	out, err := s.broker().CancelTask(r.Context(), id, body.Reason, r.Header.Get("Idempotency-Key"), caller)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerCancelResult{OK: true, Task: s.brokerTaskRow(r.Context(), out.Record),
+	httptransport.WriteJSON(w, contract.BrokerCancelResult{OK: true, Task: s.TaskRow(r.Context(), out.Record),
 		Replayed: out.Replayed})
 }
 
 // brokerInflightForTask is the per-task form: the repository comes from the
 // task, so a child cannot ask about one it was not sent to.
-func (s *Server) brokerInflightForTask(w http.ResponseWriter, r *http.Request, id string) {
-	repo, rows, err := s.broker.InflightFor(r.Context(), id, taskSecret(r))
+func (s *Service) brokerInflightForTask(w http.ResponseWriter, r *http.Request, id string) {
+	repo, rows, err := s.broker().InflightFor(r.Context(), id, httptransport.TaskSecret(r))
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, s.inflightPayload(r, repo, rows))
+	httptransport.WriteJSON(w, s.inflightPayload(r, repo, rows))
 }
 
 // brokerInflight is the repository-wide form.
-func (s *Server) brokerInflight(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerInflight(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	project := q.Get("project")
 	if project == "" {
 		project = q.Get("project_dir")
 	}
-	repo, rows, err := s.broker.ReadInflight(r.Context(), project)
+	repo, rows, err := s.broker().ReadInflight(r.Context(), project)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, s.inflightPayload(r, repo, rows))
+	httptransport.WriteJSON(w, s.inflightPayload(r, repo, rows))
 }
 
-func (s *Server) inflightPayload(r *http.Request, repo string, rows []orchestrator.InventoryRow) contract.BrokerInflight {
+func (s *Service) inflightPayload(r *http.Request, repo string, rows []orchestrator.InventoryRow) contract.BrokerInflight {
 	out := contract.BrokerInflight{
 		Repository: repo,
 		Inflight:   make([]contract.BrokerInflightRow, 0, len(rows)),
@@ -525,7 +507,7 @@ func (s *Server) inflightPayload(r *http.Request, repo string, rows []orchestrat
 			})
 			continue
 		}
-		record, _, err := s.broker.Record(r.Context(), row.Task)
+		record, _, err := s.broker().Record(r.Context(), row.Task)
 		if err != nil {
 			// Read a moment ago and unreadable now: still not absent.
 			out.Inflight = append(out.Inflight, contract.BrokerInflightRow{
@@ -557,7 +539,7 @@ func (s *Server) inflightPayload(r *http.Request, repo string, rows []orchestrat
 			item.Worktree = brokerWorktree(record)
 		}
 		if record.Landing != nil {
-			item.Landing = brokerLanding(record.Landing, s.broker.Obligation(record))
+			item.Landing = brokerLanding(record.Landing, s.broker().Obligation(record))
 		}
 		out.Inflight = append(out.Inflight, item)
 	}
@@ -565,19 +547,19 @@ func (s *Server) inflightPayload(r *http.Request, repo string, rows []orchestrat
 }
 
 // brokerMessages relays one session's message into another's composer.
-func (s *Server) brokerMessages(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerMessages(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "a message is sent with POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "a message is sent with POST")
 		return
 	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden",
 			"Relaying a session message needs the orchestrator token.")
 		return
 	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key == "" {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "That needs an Idempotency-Key header.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "That needs an Idempotency-Key header.")
 		return
 	}
 	var body struct {
@@ -586,7 +568,7 @@ func (s *Server) brokerMessages(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request",
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request",
 			"The closed body needs only from_session, to_session and 0…100000 characters of text.")
 		return
 	}
@@ -598,9 +580,9 @@ func (s *Server) brokerMessages(w http.ResponseWriter, r *http.Request) {
 	// a browser closed mid-send leaves the message owed, typed and recorded,
 	// so the resend gets the answer rather than `request_in_progress` for
 	// ever (orchestrator/effects.go).
-	sent, err := s.broker.Relay(r.Context(), orchestrator.Message{From: body.From, To: body.To, Text: body.Text}, key)
+	sent, err := s.broker().Relay(r.Context(), orchestrator.Message{From: body.From, To: body.To, Text: body.Text}, key)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	if sent.Replayed {
@@ -613,29 +595,29 @@ func (s *Server) brokerMessages(w http.ResponseWriter, r *http.Request) {
 	if accepted.IsZero() {
 		accepted = sent.At
 	}
-	writeJSON(w, contract.BrokerMessageResult{OK: true, AcceptedAt: accepted.Unix(), At: sent.At.Unix(),
+	httptransport.WriteJSON(w, contract.BrokerMessageResult{OK: true, AcceptedAt: accepted.Unix(), At: sent.At.Unix(),
 		Stage: contract.DeliveryStage(sent.Stage)})
 }
 
 // brokerWhoAmI answers which tab a conversation is in.
-func (s *Server) brokerWhoAmI(w http.ResponseWriter, r *http.Request) {
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
+func (s *Service) brokerWhoAmI(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden",
 			"Resolving session identity needs the orchestrator token.")
 		return
 	}
 	q := r.URL.Query()
 	if len(q) != 1 || len(q["conversation_id"]) != 1 {
-		writeAuthRefusal(w, http.StatusBadRequest, "conversation_id_required",
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "conversation_id_required",
 			"The closed query needs exactly one conversation_id.")
 		return
 	}
-	id, err := s.broker.WhoAmI(r.Context(), q.Get("conversation_id"))
+	id, err := s.broker().WhoAmI(r.Context(), q.Get("conversation_id"))
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerWhoAmI{
+	httptransport.WriteJSON(w, contract.BrokerWhoAmI{
 		ConversationID: id.ConversationID,
 		TerminalID:     id.TerminalID,
 		Assistant:      contract.Assistant(id.Assistant),
@@ -649,86 +631,6 @@ func (s *Server) brokerWhoAmI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ServeOrchestratorSessionSubroute handles core Session actions on the orchestrator prefix.
-func (s *Server) ServeOrchestratorSessionSubroute(w http.ResponseWriter, r *http.Request, id, action string) {
-	// The to-do list is named by conversation id, not by terminal (todos.go).
-	if action == "todos" && r.Method == http.MethodGet {
-		s.sessionTodos(w, r, id)
-		return
-	}
-	// Smart naming for the Session that asks (`clawdline session smart-title`):
-	// the same turn as Session info's button, which a paired device reaches
-	// through /v1/sessions/<id>/smart-title. An agent's token cannot use that
-	// route, so a Session told to "use smart naming" had no way to.
-	if action == "smart-title" && r.Method == http.MethodPost {
-		if !machineAuthed(r) {
-			writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Smart naming a Session needs the orchestrator token.")
-			return
-		}
-		if strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
-			writeRefusal(w, http.StatusBadRequest, "bad_request",
-				"smart naming needs an Idempotency-Key so one confirmation can spend at most one model turn")
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		s.smartSessionTitle(w, r, id, ctx)
-		return
-	}
-	if action != "complete" || r.Method != http.MethodPost {
-		writeNoSuchRoute(w, r)
-		return
-	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
-			"Reporting root delivery needs the orchestrator token.")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, sessionDeliveryRequestBodyBytesLimit)
-	var body struct {
-		Summary     string                               `json:"summary"`
-		Evidence    json.RawMessage                      `json:"delivery_evidence,omitempty"`
-		Landing     *orchestrator.SessionDeliveryLanding `json:"landing,omitempty"`
-		Close       json.RawMessage                      `json:"close,omitempty"`
-		ReportFiles []session.ReportFile                 `json:"report_files,omitempty"`
-	}
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeAuthRefusal(w, http.StatusRequestEntityTooLarge, "request_too_large", "The delivery report body exceeds the maximum allowed size.")
-			return
-		}
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "The body must contain string summary and optional string delivery_evidence.")
-		return
-	}
-	evidence := ""
-	if body.Evidence != nil {
-		if json.Unmarshal(body.Evidence, &evidence) != nil || string(body.Evidence) == "null" {
-			writeAuthRefusal(w, http.StatusBadRequest, "delivery_evidence_invalid", "delivery_evidence_invalid")
-			return
-		}
-		if evidence == "" {
-			writeAuthRefusal(w, http.StatusBadRequest, "delivery_evidence_invalid", "delivery_evidence_invalid")
-			return
-		}
-		if r.Header.Get("Idempotency-Key") == "" {
-			writeAuthRefusal(w, http.StatusBadRequest, "idempotency_key_required", "idempotency_key_required")
-			return
-		}
-	}
-	if key := r.Header.Get("Idempotency-Key"); key != "" {
-		payload, _ := json.Marshal(body)
-		s.receipted(w, r, store.ReceiptKey{Scope: "session-delivery", Actor: id, Key: key}, requestDigest(payload),
-			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
-				s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
-			})
-		return
-	}
-	s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
-}
-
 // brokerAssistants is GET /v1/orchestrator/assistants: what this Mac can say
 // about each assistant's account quota, the check a root runs before choosing
 // whom to dispatch to. Read-level, as in the Swift app: a paired device reads
@@ -740,15 +642,15 @@ func (s *Server) ServeOrchestratorSessionSubroute(w http.ResponseWriter, r *http
 // means those files said nothing, and `unknown_reason` says which kind of
 // nothing — an assistant that has never run on this machine has no record at
 // all, and one dispatch, even a failed one, is what gives it a signal.
-func (s *Server) brokerAssistants(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerAssistants(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the assistants are read with GET")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the assistants are read with GET")
 		return
 	}
 	now := time.Now()
 	out := contract.AssistantList{At: now.Unix(), Assistants: []contract.AssistantQuota{}}
 	for _, a := range limits.Assistants {
-		q := s.quotaReader().Quota(a, now)
+		q := s.quota(a, now)
 		row := contract.AssistantQuota{
 			ID:           contract.Assistant(a),
 			Label:        assistantLabel(a),
@@ -760,12 +662,12 @@ func (s *Server) brokerAssistants(w http.ResponseWriter, r *http.Request) {
 			ResetsAt:      q.ResetsAt,
 			Stale:         q.Stale,
 			Detail:        q.Detail,
-			Windows:       wireWindows(q.Windows),
+			Windows:       httptransport.WireWindows(q.Windows),
 			LastKnown:     contract.AssistantAvailability(q.LastKnown),
 			UnknownReason: contract.AssistantUnknownReason(q.Reason),
 		}
 		if q.ObservedAt != nil {
-			row.AgeSeconds = ageSeconds(*q.ObservedAt, now)
+			row.AgeSeconds = httptransport.AgeSeconds(*q.ObservedAt, now)
 		}
 		if q.FreshFor > 0 {
 			fresh := q.FreshFor
@@ -773,7 +675,7 @@ func (s *Server) brokerAssistants(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Assistants = append(out.Assistants, row)
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 func assistantLabel(id string) string {
@@ -789,21 +691,25 @@ func assistantLabel(id string) string {
 // The sessions are read once and projected once — the same rows /v1/sessions
 // publishes — so a landing's owner is placed with the work state the session
 // list shows for it, from the same moment.
-func (s *Server) brokerLandings(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the landings are read with GET")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the landings are read with GET")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	if r.URL.Query().Has("work_id") {
-		s.itemLandings(w, r.WithContext(ctx), r.URL.Query().Get("work_id"))
+		if landings := s.snapshot().ItemLandings; landings != nil {
+			landings(w, r.WithContext(ctx), r.URL.Query().Get("work_id"))
+		} else {
+			httptransport.WriteNoSuchRoute(w, r)
+		}
 		return
 	}
 	inv := s.reading(ctx)
-	snap := s.sessionsPayloadFrom(ctx, inv)
+	snap := s.publishedSessions(ctx, inv)
 	rd := orchestrator.LandingReading{Processes: inv.Sources["ps"]}
-	for _, row := range snap.Sessions {
+	for _, row := range snap.Rows {
 		rd.Sessions = append(rd.Sessions, orchestrator.LandingSession{
 			TerminalID:     row.ID,
 			Assistant:      string(row.Assistant),
@@ -814,9 +720,9 @@ func (s *Server) brokerLandings(w http.ResponseWriter, r *http.Request) {
 			rd.Anonymous = true
 		}
 	}
-	rows, err := s.broker.PendingLandings(ctx, rd)
+	rows, err := s.broker().PendingLandings(ctx, rd)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	now := time.Now()
@@ -838,8 +744,8 @@ func (s *Server) brokerLandings(w http.ResponseWriter, r *http.Request) {
 		var rootAssistant *string
 		var rootLabel *string
 		if rec.Root != nil {
-			rootAssistant = optionalString(rec.Root.Assistant)
-			rootLabel = optionalString(rec.Root.Label)
+			rootAssistant = httptransport.OptionalString(rec.Root.Assistant)
+			rootLabel = httptransport.OptionalString(rec.Root.Label)
 		}
 		age := int64(now.Sub(p.Since) / time.Second)
 		if age < 0 {
@@ -848,14 +754,14 @@ func (s *Server) brokerLandings(w http.ResponseWriter, r *http.Request) {
 		out.Landings = append(out.Landings, contract.BrokerPendingLanding{
 			ID:         rec.ID,
 			Title:      rec.Title,
-			RootKey:    optionalString(p.RootKey),
+			RootKey:    httptransport.OptionalString(p.RootKey),
 			RootLabel:  rootLabel,
 			Paths:      p.Paths,
 			Since:      p.Since.Unix(),
 			AgeSeconds: age,
-			Target:     optionalString(rec.Landing.Target),
+			Target:     httptransport.OptionalString(rec.Landing.Target),
 			Settlement: contract.BrokerLandingSettlement(rec.Landing.Settlement),
-			Note:       optionalString(rec.Landing.Note),
+			Note:       httptransport.OptionalString(rec.Landing.Note),
 			Obligation: contract.BrokerLandingObligation(p.Obligation),
 			Ownership: contract.BrokerLandingOwnership{
 				Version:           1,
@@ -864,34 +770,14 @@ func (s *Server) brokerLandings(w http.ResponseWriter, r *http.Request) {
 				Reason:            p.Ownership.Reason,
 				TaskID:            rec.ID,
 				TaskState:         contract.TaskState(rec.State),
-				RootKey:           optionalString(p.RootKey),
+				RootKey:           httptransport.OptionalString(p.RootKey),
 				RootAssistant:     rootAssistant,
-				ObservedWorkState: optionalString(p.Ownership.WorkState),
+				ObservedWorkState: httptransport.OptionalString(p.Ownership.WorkState),
 				Evidence:          sources,
 			},
 		})
 	}
-	writeJSON(w, out)
-}
-
-// itemLandings is GET /v1/orchestrator/landings?work_id=<item>: every landing
-// recorded for one Board item, read by the same code and projected by the
-// same function as the item's own `landings`.
-func (s *Server) itemLandings(w http.ResponseWriter, r *http.Request, id string) {
-	if !workID(id) {
-		writeRefusal(w, http.StatusBadRequest, "invalid_work_id", "work_id names no Board item id.")
-		return
-	}
-	rows, err := s.workV2().ItemLandings(r.Context(), id)
-	if err != nil {
-		writeWorkV2Error(w, err)
-		return
-	}
-	out := contract.ItemLandingList{WorkID: id, Landings: RecordedLandingsWire(rows), At: time.Now().Unix()}
-	if out.Landings == nil {
-		out.Landings = []contract.RecordedLanding{}
-	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 // landingsFreshness is the ledger's own word, decided from the rows it is
@@ -936,26 +822,26 @@ type addressBookWire struct {
 // `GET /v1/sessions` is the paired device's, and this is its row with the
 // screen taken out — the same projection, so the two lists cannot disagree
 // about a session's state, only about how much of it they show.
-func (s *Server) brokerAddressBook(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerAddressBook(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the sessions are read with GET")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "the sessions are read with GET")
 		return
 	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden",
 			"Reading the sessions a wait can name needs the orchestrator token.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	snap := s.sessionsPayload(ctx)
+	snap := s.publishedSessions(ctx, s.reading(ctx))
 	// The task each tab was opened for: a live task of this broker's naming
 	// that terminal as its child's. Only a live one — a finished task's
 	// terminal id can have been reused by a later, unrelated pane (tmux
 	// numbers panes again after its server restarts), and a stale match would
 	// name the wrong task rather than none. Records come newest first.
 	opened := map[string]string{}
-	if records, _, err := s.broker.Records(ctx); err == nil {
+	if records, _, err := s.broker().Records(ctx); err == nil {
 		for _, rec := range records {
 			if rec.ChildTerminalID == "" || rec.State.Terminal() {
 				continue
@@ -966,7 +852,7 @@ func (s *Server) brokerAddressBook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := addressBookWire{Sessions: []addressRowWire{}, At: snap.At}
-	for _, row := range snap.Sessions {
+	for _, row := range snap.Rows {
 		book := contract.BrokerAddressRow{
 			ID:             row.ID,
 			Label:          row.Label,
@@ -990,86 +876,39 @@ func (s *Server) brokerAddressBook(w http.ResponseWriter, r *http.Request) {
 			d.Title = ""
 			book.Disposition = &d
 		}
-		out.Sessions = append(out.Sessions, addressRowWire{BrokerAddressRow: book, WorkPersonNeeded: row.WorkPersonNeeded})
+		out.Sessions = append(out.Sessions, addressRowWire{BrokerAddressRow: book, WorkPersonNeeded: row.PersonNeeded})
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 // brokerMachineNotify is POST /v1/orchestrator/notify: a root's own push to
 // the person, on the orchestrator token (orchestrator.MachineNotify).
-func (s *Server) brokerMachineNotify(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerMachineNotify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "a notification is sent with POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "a notification is sent with POST")
 		return
 	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Agent notification needs the orchestrator token.")
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "Agent notification needs the orchestrator token.")
 		return
 	}
 	// Read as the Swift app reads it: a missing or unreadable field is empty,
 	// and the empty title or body is what gets refused, by name.
 	var body contract.BrokerMachineNotifyRequest
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	out, err := s.broker.MachineNotify(r.Context(), body.Title, body.Body, body.SessionID)
+	out, err := s.broker().MachineNotify(r.Context(), body.Title, body.Body, body.SessionID)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	writeJSON(w, contract.BrokerNotifyResult{OK: true, Sent: int64(out.Sent), Failed: int64(out.Failed)})
+	httptransport.WriteJSON(w, contract.BrokerNotifyResult{OK: true, Sent: int64(out.Sent), Failed: int64(out.Failed)})
 }
 
-// writeBrokerError sends a typed refusal in the Swift app's envelope, with the
-// extras merged inside `error` where the Swift app puts them.
-func writeBrokerError(w http.ResponseWriter, err error) {
-	if ref, ok := err.(orchestrator.Refusal); ok {
-		writeBrokerRefusal(w, ref)
-		return
-	}
-	writeRawAuthRefusal(w, http.StatusInternalServerError, "internal", err.Error())
-}
-
-func writeBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) {
-	body := map[string]any{
-		"code":       ref.Code,
-		"message":    ref.Message,
-		"request_id": requestID(),
-	}
-	if !ref.RawMessage {
-		if key := productcopy.HTTPRefusalKey(ref.Message); key != "" {
-			body["detail_key"] = key
-			markFixedRefusalKey(w, key)
-			markRefusalRule(w, key)
-		}
-	}
-	markRefusalCode(w, ref.Code)
-	for k, v := range ref.Extra {
-		// The envelope's own three keys are never overwritten by an extra: a
-		// refusal that could rename its own code is a refusal a caller cannot
-		// branch on.
-		if k == "code" || k == "message" || k == "request_id" || k == "detail_key" {
-			continue
-		}
-		body[k] = v
-	}
-	if ref.RetryAfterSeconds > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(ref.RetryAfterSeconds))
-		body["retry_after"] = ref.RetryAfterSeconds
-	}
-	status := ref.Status
-	if status == 0 {
-		status = http.StatusInternalServerError
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(map[string]any{"error": body})
-}
-
-// brokerTaskRow projects a record onto the wire.
-func (s *Server) brokerTaskRow(ctx context.Context, r orchestrator.Record) contract.BrokerTask {
+// TaskRow projects a record onto the wire.
+func (s *Service) TaskRow(ctx context.Context, r orchestrator.Record) contract.BrokerTask {
 	// `claims` is the lease; the declared list travels as declared_writes
 	// (D21), so an isolated task's list is never read as "writes nothing".
+	broker := s.broker()
 	claims := r.Lease()
 	row := contract.BrokerTask{
 		ID:             r.ID,
@@ -1113,7 +952,7 @@ func (s *Server) brokerTaskRow(ctx context.Context, r orchestrator.Record) contr
 	row.AutoCompactRequested = r.AutoCompactRequested
 	// What the beat last saw of the child's session: live, from memory, and
 	// never from the store (observe.go).
-	if e, ok := s.broker.ExecutorOf(r.ID); ok && !r.State.Terminal() {
+	if e, ok := broker.ExecutorOf(r.ID); ok && !r.State.Terminal() {
 		row.Executor = brokerExecutor("", e)
 	}
 	if !r.SpawnedAt.IsZero() {
@@ -1131,7 +970,7 @@ func (s *Server) brokerTaskRow(ctx context.Context, r orchestrator.Record) contr
 	// What this task's end does to its child's tab, so that "is this tab still
 	// being open normal or not" is answered here rather than only inside the
 	// child's own CHILD.md (linger.go).
-	row.Tab = brokerTab(s.broker.TabPolicy(ctx, r))
+	row.Tab = brokerTab(broker.TabPolicy(ctx, r))
 	if r.Root != nil {
 		row.Root = &contract.BrokerRoot{
 			SessionID:  r.Root.SessionID,
@@ -1145,7 +984,7 @@ func (s *Server) brokerTaskRow(ctx context.Context, r orchestrator.Record) contr
 		row.Worktree = brokerWorktree(r)
 	}
 	if r.Landing != nil {
-		row.Landing = brokerLanding(r.Landing, s.broker.Obligation(r))
+		row.Landing = brokerLanding(r.Landing, broker.Obligation(r))
 	}
 	if r.Notice != nil {
 		row.CompletionDelivery = brokerNotice(r.Notice)
@@ -1179,7 +1018,7 @@ func (s *Server) brokerTaskRow(ctx context.Context, r orchestrator.Record) contr
 		// sentence is shown as that, under `verdict`, and never as a result.
 		row.Summary = r.Verdict
 	}
-	if notes, err := s.broker.Notes(ctx, r.ID); err == nil && len(notes) > 0 {
+	if notes, err := broker.Notes(ctx, r.ID); err == nil && len(notes) > 0 {
 		for _, n := range notes {
 			row.Progress = append(row.Progress, contract.BrokerProgressNote{Note: n.Note, At: n.At.Unix()})
 		}
@@ -1310,16 +1149,6 @@ func brokerNotice(n *orchestrator.Notice) *contract.BrokerNotice {
 	if n.LastError != nil {
 		out.LastError = &contract.BrokerNoticeError{
 			Code: n.LastError.Code, Message: n.LastError.Message, At: n.LastError.At.Unix(),
-		}
-	}
-	return out
-}
-
-func sortedStrings(in []string) []string {
-	out := append([]string{}, in...)
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
 		}
 	}
 	return out

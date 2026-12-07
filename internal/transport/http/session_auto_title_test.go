@@ -26,6 +26,7 @@ func automaticGeminiFixture(t *testing.T) (*Server, session.Session) {
 	s := capacityServer(t)
 	bindFixtureProjects(s, &icon.Registry{})
 	s.broker = newBroker(s)
+	mountOrchestratorTest(s)
 	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
 	dir := t.TempDir()
@@ -322,6 +323,7 @@ func TestGrokAutomaticNamingRunsAfterItsTurn(t *testing.T) {
 	s := capacityServer(t)
 	bindFixtureProjects(s, &icon.Registry{})
 	s.broker = newBroker(s)
+	mountOrchestratorTest(s)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

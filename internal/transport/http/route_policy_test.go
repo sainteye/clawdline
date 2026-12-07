@@ -146,7 +146,8 @@ func RunRoutePolicyMatrix(t *testing.T, mount MountBrowser) {
 		{http.MethodGet, "/v1/orchestrator/tasks/t1/inflight", true},
 		{http.MethodPost, "/v1/orchestrator/tasks/t1/inflight", false},
 	} {
-		if got := taskSecretRoute(tc.method, tc.path); got != tc.want {
+		pol, _ := testRoutePolicies().lookup(tc.path)
+		if got := pol.allowsTaskSecret(tc.method, tc.path); got != tc.want {
 			t.Errorf("taskSecretRoute(%s, %q) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}

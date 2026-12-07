@@ -208,7 +208,7 @@ func (s *Server) WorkRuntime() WorkRuntime {
 		WorkflowSettingsChanged: s.applyWorkflowSettings,
 		Close: WorkCloseRuntime{
 			StateDir:         s.cfg.Dir,
-			ReminderLanguage: func() string { return brokerLanguage(s) },
+			ReminderLanguage: func() string { return AgentLanguage(s.cfg.Dir) },
 			ReviewSettled:    s.workReviewSettled,
 			AuditClose:       s.auditWorkClose,
 

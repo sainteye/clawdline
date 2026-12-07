@@ -40,7 +40,7 @@ func (s *Server) restoreChildren(ctx context.Context, rows []session.Session) ma
 		if rec.ChildTerminalID == "" || !ok {
 			continue
 		}
-		if ownChild(rec, liveOf(row)) {
+		if ownChild := s.orchestratorHooks().OwnChild; ownChild != nil && ownChild(rec, liveOf(row)) {
 			out[row.ID] = true
 		}
 	}

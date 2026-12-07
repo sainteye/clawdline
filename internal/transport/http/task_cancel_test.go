@@ -60,7 +60,7 @@ func TestTheCancelRouteAdmitsTheRootAndThePersonOnly(t *testing.T) {
 
 	send := func(id, body, key string, who access) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		s.orchestratorTaskRoute(rec, cancelRequest(id, body, key, who))
+		orchestratorTestHandler(t, s, "/v1/orchestrator/tasks/")(rec, cancelRequest(id, body, key, who))
 		return rec
 	}
 

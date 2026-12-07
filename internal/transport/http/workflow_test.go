@@ -38,7 +38,7 @@ func w8Request(method, target, body string, machine bool, header map[string]stri
 func TestTheAddressBookIsRefusedByName(t *testing.T) {
 	s := w8Server(t)
 	rec := httptest.NewRecorder()
-	s.brokerAddressBook(rec, w8Request(http.MethodGet, "/v1/orchestrator/sessions", "", false, nil))
+	orchestratorTestHandler(t, s, "/v1/orchestrator/sessions")(rec, w8Request(http.MethodGet, "/v1/orchestrator/sessions", "", false, nil))
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "a wait can name") {
 		t.Fatalf("address book without the token: %d %s", rec.Code, rec.Body)
 	}

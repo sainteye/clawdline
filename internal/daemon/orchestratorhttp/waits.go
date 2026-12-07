@@ -236,6 +236,6 @@ func (s *Service) brokerDetached(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerDispatchResult{
-		OK: true, Task: s.taskRow(ctx, out.Record), Replayed: out.Replayed, Warnings: httptransport.BrokerWarnings(out.Warnings),
+		OK: true, Task: s.TaskRow(ctx, out.Record), Replayed: out.Replayed, Warnings: httptransport.BrokerWarnings(out.Warnings),
 	})
 }

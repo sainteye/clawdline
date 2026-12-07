@@ -58,7 +58,7 @@ func TestHealthSaysTheVersionAndTheAPILevel(t *testing.T) {
 	cfg := config.Load()
 	cfg.Dir = filepath.Join(t.TempDir(), "next")
 	cfg.Port = 7757
-	s, err := New(cfg)
+	s, err := newOrchestratorTestServer(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

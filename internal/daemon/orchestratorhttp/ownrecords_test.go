@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"encoding/json"
@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // A task of this daemon's is tied to the session in its child terminal only
@@ -194,7 +195,7 @@ func TestSessionLabelsIdentifyBotDispatchedTasks(t *testing.T) {
 				ChildConversationID: tc.child, State: orchestrator.StateBriefed, ScheduleID: tc.schedule, AssistantOwner: tc.owner}
 			snapshot := (ownrecords.Snapshot{}).With(ownrecords.Own{Tasks: ownTasks([]orchestrator.Record{r}, nil)})
 			titles := snapshot.TitleOf(live, "", []ownrecords.Live{live})
-			if got := rowLabel(session.Session{}, titles, ""); got != tc.want {
+			if got := httptransport.SessionRowLabel(session.Session{}, titles, ""); got != tc.want {
 				t.Fatalf("Session label = %q, want %q", got, tc.want)
 			}
 			if (titles.BotDispatch != nil) != tc.wantDispatch {
@@ -231,7 +232,7 @@ func TestSessionLabelsIdentifyBotOpenedRoots(t *testing.T) {
 			roots := ownAssignments([]orchestrator.RootAssignment{assignment}, map[string]ownrecords.Live{"%1": live})
 			snapshot := (ownrecords.Snapshot{}).With(ownrecords.Own{RootAssignments: roots})
 			titles := snapshot.TitleOf(live, "", []ownrecords.Live{live})
-			if got := rowLabel(session.Session{}, titles, ""); got != tc.wantLabel {
+			if got := httptransport.SessionRowLabel(session.Session{}, titles, ""); got != tc.wantLabel {
 				t.Fatalf("Session label = %q, want %q", got, tc.wantLabel)
 			}
 			if (titles.BotDispatch != nil) != tc.wantDispatch {

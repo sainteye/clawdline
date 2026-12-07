@@ -1,17 +1,19 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The open health route says the beat stopped, within three ticks of it
@@ -32,10 +34,18 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 				<-release
 			}
 		}}
-	s := &Server{broker: b, store: st}
+	svc := New(Runtime{Broker: b, Store: st})
+	core, err := httptransport.New(config.Config{Dir: t.TempDir()}, httptransport.WithHealthHook(svc.PopulateHealth))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Store().Close() })
+	handler := core.Handler()
 	read := func() contract.Health {
 		rec := httptest.NewRecorder()
-		s.health(rec, httptest.NewRequest("GET", "/v1/health", nil))
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/health", nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		handler.ServeHTTP(rec, req)
 		var h contract.Health
 		if err := json.Unmarshal(rec.Body.Bytes(), &h); err != nil {
 			t.Fatal(err)
@@ -78,42 +88,8 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	diag := s.brokerDiagnostics(ctx)
+	diag := svc.Diagnostics(ctx)
 	if !diag.Beat.Stalled || !diag.Beat.InPass || diag.Beat.Passes != 2 || diag.Store.Status != contract.BrokerStoreStatusReady {
 		t.Fatalf("diagnostics = %+v", diag.Beat)
-	}
-}
-
-// A connection is sent each note once: the snapshot and the live feed can
-// both carry a note accepted while the connection opened, and notes can
-// arrive out of order, so identity is the note's row and not a high-water
-// mark.
-func TestAProgressNoteIsSentOncePerConnection(t *testing.T) {
-	rec := httptest.NewRecorder()
-	f := &progressFeed{sent: map[int64]bool{}}
-	at := time.Unix(1789700000, 0)
-	f.emit(rec, rec, []store.BrokerNote{{Seq: 1, TaskID: "t", Note: "one", At: at}, {Seq: 3, TaskID: "t", Note: "three", At: at}})
-	f.write(rec, rec, store.BrokerNote{Seq: 3, TaskID: "t", Note: "three", At: at})
-	f.write(rec, rec, store.BrokerNote{Seq: 2, TaskID: "u", Note: "two", At: at})
-	f.write(rec, rec, store.BrokerNote{Seq: 1, TaskID: "t", Note: "one", At: at})
-	frames := strings.Split(strings.TrimSpace(rec.Body.String()), "\n\n")
-	if len(frames) != 2 {
-		t.Fatalf("wrote %d frames, want 2:\n%s", len(frames), rec.Body.String())
-	}
-	var seqs []int64
-	for _, frame := range frames {
-		if !strings.HasPrefix(frame, "event: orchestrator-progress\ndata: ") {
-			t.Fatalf("frame shape: %q", frame)
-		}
-		var body contract.BrokerProgressFrame
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(frame, "event: orchestrator-progress\ndata: ")), &body); err != nil {
-			t.Fatal(err)
-		}
-		for _, n := range body.Notes {
-			seqs = append(seqs, n.Seq)
-		}
-	}
-	if len(seqs) != 3 || seqs[0] != 1 || seqs[1] != 3 || seqs[2] != 2 {
-		t.Fatalf("sent notes %v, want [1 3 2]", seqs)
 	}
 }

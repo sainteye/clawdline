@@ -37,7 +37,7 @@ func daemonFixture(t *testing.T, cfg config.Config) (http.Handler, string) {
 	if cfg.Port == 0 {
 		cfg.Port = 7757
 	}
-	s, err := New(cfg)
+	s, err := newOrchestratorTestServer(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestTheScheduleImportRouteIsGone(t *testing.T) {
 	t.Setenv("CLAWDLINE_NEXT_WEB", "")
 	cfg := config.Load()
 	cfg.Dir, cfg.Port = filepath.Join(t.TempDir(), "next"), 7757
-	s, err := New(cfg)
+	s, err := newOrchestratorTestServer(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

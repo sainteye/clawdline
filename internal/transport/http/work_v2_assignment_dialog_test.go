@@ -56,8 +56,8 @@ func dialogServer(t *testing.T) (*Server, *pane, app.WorkV2View, *sync.Mutex, *s
 	shown := orchestratorScreen(t, "codex-update")
 	dir := s.broker.Dir
 	s.broker = &orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
-		Settings:        serverSettingsPolicyPort{s},
-		Processes:       serverProcessPort{},
+		Settings:        OrchestratorTestSettings(s.cfg.Dir),
+		Processes:       OrchestratorTestProcesses,
 		ScreenReadEvery: 10 * time.Millisecond,
 		Launcher:        oneTmuxPane{pane: p.s.ID},
 		Live:            func(context.Context) []session.Session { return []session.Session{p.s} },
