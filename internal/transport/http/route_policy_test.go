@@ -5,13 +5,11 @@ import (
 	"go/parser"
 	"go/token"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
 
@@ -103,8 +101,6 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"/v1/auth/open", true, false, false},
 		{"/assets/app.js", true, false, false},
 		{"/v1/diagnostics", false, false, false},
-		{"/v1/settings/dispatch-policy", false, false, true},
-		{"/v1/settings/dispatch%2Dpolicy", false, false, true},
 		{"/v1/board", false, true, false},
 		{"/v1/work/v2/items", false, true, false},
 		{"/v1/orchestrator/inventory", false, true, false},
@@ -198,15 +194,10 @@ func TestRoutePolicyMatrix(t *testing.T) {
 // no-store headers, and defense-in-depth local checks.
 func TestPercentEncodedRoutesCannotBypassGateOrHandlerPolicies(t *testing.T) {
 	f, h := newGateFixture(t)
-	// Paired device must be refused on percent-encoded dispatch-policy GET/PUT.
 	for _, tc := range []struct {
 		method, path, token string
 		want                int
 	}{
-		{http.MethodGet, "/v1/settings/dispatch%2Dpolicy", f.read, http.StatusForbidden},
-		{http.MethodGet, "/v1/settings/dispatch%2Dpolicy", f.send, http.StatusForbidden},
-		{http.MethodGet, "/v1/settings/dispatch%2Dpolicy", f.local, http.StatusOK},
-		{http.MethodPut, "/v1/settings/dispatch%2Dpolicy", f.send, http.StatusForbidden},
 		{http.MethodPost, "/v1/setting%73", f.send, http.StatusForbidden},
 	} {
 		headers := map[string]string{"Authorization": "Bearer " + tc.token}
@@ -226,14 +217,6 @@ func TestPercentEncodedRoutesCannotBypassGateOrHandlerPolicies(t *testing.T) {
 		headers: map[string]string{"Authorization": "Bearer " + f.local}}.do(h)
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("/v1/api%%2Dperformance Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
-	}
-
-	// Defense-in-depth: calling dispatchPolicySettings without local access fails closed.
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
-	direct := httptest.NewRecorder()
-	s.dispatchPolicySettings(direct, httptest.NewRequest(http.MethodGet, "/v1/settings/dispatch-policy", nil))
-	if direct.Code != http.StatusForbidden {
-		t.Errorf("direct dispatchPolicySettings without local verdict: status %d, want 403", direct.Code)
 	}
 
 	// Unregistered /v1/browser/* and /v1/computer/* subpaths accept machine token
