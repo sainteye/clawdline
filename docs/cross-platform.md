@@ -1234,7 +1234,7 @@ Things drawn on screen that don't work yet, listed here so they are not mistaken
 
 | Item | Today | To wire it up |
 |---|---|---|
-| Microphone (⌘L, `hintVoice`, "voice") | The button is drawn, `disabled`, with the old `hintVoice` as its `title` | `POST /v1/voice` already exists (wave 8, B); the recording part is in `legacy/voice-bridge.ts`, but it is tied to the composer's DOM and has to be split out |
+| Microphone (⌘L, `hintVoice`, "voice") | The button is drawn, `disabled`, with the old `hintVoice` as its `title` | `POST /v1/voice` already exists (wave 8, B); the recording part is in `realtime/voice-runtime.ts`, but it is tied to the composer's DOM and has to be split out |
 | ⌘J, `hintOutput` ("show output") | On the hint row; pressing it does nothing | In the old version it is the whole output panel of `Controller.refreshOutput`; needs `/v1/transcript` and a new panel |
 | ⌘M `hintMascot` ("change character") | Same | This app doesn't draw the mascot yet |
 | ⌘F `hintFullscreen` ("full screen"), ⌘R `hintOrder` ("reverse order"), ⌘+ `hintTextSize` ("text size") | Same | All three only make sense for the output panel, and will come with ⌘J |

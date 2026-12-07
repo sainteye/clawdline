@@ -95,8 +95,8 @@ test("modern console files cannot add new direct code imports into legacy/ (incl
   assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.ts"), "web/console/src/legacy/documents-bridge.ts")
   // TS-ESM `.js` and extensionless specifiers targeting `.ts` bridges normalize to the real `.ts` file on disk.
   assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/bridge.js", realWeb), "web/console/src/legacy/bridge.ts")
-  assert.equal(legacyImportTarget("console/src/project-assistants/BotCall.tsx", "../legacy/voice-bridge", realWeb), "web/console/src/legacy/voice-bridge.ts")
-  assert.equal(legacyImportTarget("console/src/project-assistants/Composer.tsx", "../legacy/voice-bridge.js", realWeb), "web/console/src/legacy/voice-bridge.ts")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge", realWeb), "web/console/src/legacy/documents-bridge.ts")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.js", realWeb), "web/console/src/legacy/documents-bridge.ts")
   // Legacy internals and static CSS stylesheets remain exempt from code-coupling edges.
   assert.equal(legacyImportTarget("console/src/legacy/documents-bridge.ts", "./js/core/state.js"), "")
   assert.equal(legacyImportTarget("console/src/legacy/js/view/a.js", "../core/esc.js"), "")

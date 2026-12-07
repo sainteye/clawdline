@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
 import { createPortal } from "react-dom"
-import * as V from "../legacy/voice-bridge.js"
+import * as V from "../realtime/voice-runtime.js"
 import * as L from "../legacy/bridge.js"
 import { byteWords, nextWord } from "../next-strings.js"
 import { toast } from "../overlays/toast.js"

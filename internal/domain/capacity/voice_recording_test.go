@@ -9,7 +9,7 @@ import (
 )
 
 func TestVoiceRecoveryBudgetsMatchTheBrowser(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/legacy/voice-bridge.ts"))
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/realtime/voice-dictation.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}

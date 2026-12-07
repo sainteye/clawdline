@@ -9,7 +9,7 @@
 // say which of the two was happening.
 //
 // **The camera is not granted, and that is not caution for its own sake.** The
-// console asks for `{ audio: true }` and nothing else (`legacy/voice-bridge.ts`),
+// console asks for `{ audio: true }` and nothing else (`realtime/voice-runtime.ts`),
 // so a camera request from this page would mean the page is not the page this
 // shell shipped. Answering `.deny` for it costs a feature that does not exist
 // and closes the one that would matter.

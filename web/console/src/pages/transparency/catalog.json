@@ -3078,7 +3078,7 @@
           "path": "web/console/src/session/live-dictation.ts"
         },
         {
-          "path": "web/console/src/legacy/voice-bridge.ts"
+          "path": "web/console/src/realtime/voice-runtime.ts"
         },
         {
           "path": "web/console/src/pages/settings/window/VoiceSettingsCards.tsx"
@@ -5908,7 +5908,7 @@
     "web/console/src/cloud/project-assistants.ts": "f24a3a2af2c91d0092a2c483a0b434ee31d821ff35d2ed69fcd8b835d8bd28ce",
     "web/console/src/cloud/relay-writer.ts": "f74ad500d8f17721fb02b9724fb882b8a6c0761845c1f5cd2690a0ab8c7e5ae1",
     "web/console/src/codegraph/session-guidance.ts": "88db5cc28b248e12c57cee05a637009652e23e1b3085bc42857d51b5160175fd",
-    "web/console/src/legacy/voice-bridge.ts": "707920d600061924dc7f7ad62a63da66529499765d12bcb3d7163369f66cbf4b",
+    "web/console/src/realtime/voice-runtime.ts": "707920d600061924dc7f7ad62a63da66529499765d12bcb3d7163369f66cbf4b",
     "web/console/src/next-strings.ts": "ca871a74f12cd231c424161e59fa7265b90ffad15c9274e8909945cf43b11bdc",
     "web/console/src/overlays/info.ts": "b32786b586995dc2ab2b7819e1229dc382e7d1c3368f8fd3bbd52bf57e7571de",
     "web/console/src/pages/settings/window/CopilotSettingsCard.tsx": "37bc0c9dd0bba97f4bd3870bc7f47a37f66a0188d50a9d3de2a640cbd6c0ae3c",

@@ -12,7 +12,7 @@
 // 16 kHz. Not a preference — whisper.cpp takes 16 kHz and nothing else, and
 // the WAV header is written around these bytes here rather than shelling out
 // to a converter this machine may not have. The browser resamples before it
-// uploads for the same reason (`legacy/voice-bridge.ts`).
+// uploads for the same reason (`realtime/voice-dictation.ts`).
 //
 // **One run at a time, per process.** Two whispers at once on one machine are
 // slower than two in a row, so the lock is not a resource limit, it is the
