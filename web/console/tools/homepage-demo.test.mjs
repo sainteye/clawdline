@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import vm from "node:vm"
 import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
-import { artifactPresentation } from "../src/legacy/js/view/transcript-images.js"
+import { artifactPresentation } from "../src/session/media/artifact-tile.ts"
 
 const entry = fileURLToPath(new URL("../demo/bridge.ts", import.meta.url))
 const bundle = await build({ entryPoints: [entry], bundle: true, write: false, format: "iife", platform: "browser", loader: { ".png": "dataurl" } })

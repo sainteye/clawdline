@@ -49,7 +49,7 @@ import { useTranscriptPokes } from "./accepted-poke.js"
 import { sharedTranscripts } from "./transcript-share.js"
 import * as L from "../legacy/bridge.js"
 import { controlIconHTML } from "../ui/control-icon.js"
-import { ArtifactTiles, artifactTilesHTML, artifactsKey, type PictureSource } from "../legacy/images-bridge.js"
+import { ArtifactTiles, artifactTilesHTML, artifactsKey, type PictureSource } from "./media/transcript-images.js"
 import { byteWords, nextWord } from "../next-strings.js"
 import type { PendingSend } from "./pending.js"
 import { pendingFailureCanRetry, pendingFailureSentence } from "./pending-copy.js"
@@ -124,8 +124,8 @@ import { transcriptSkillCards, useSessionSkills } from "./SkillUse.js"
  *
  * Pictures are the original's too: an assistant turn or a Clawdline message
  * with `artifacts` carries `artifactTilesHTML`'s static tiles, numbered into one
- * queue in the order they are drawn, and `legacy/images-bridge.ts` connects them
- * after the draw with the original's own `transcript-images.js`.
+ * queue in the order they are drawn, and `media/transcript-images.ts` connects
+ * them after the draw.
  *
  * The composer's pending turns are the original's `.entry.pending`, at the
  * newest end, one per message this page sent and has not read back yet

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react"
 import { referenceImages } from "./reference-images.js"
 import { failureWords } from "./shared.js"
-import { openImagePreview } from "../../legacy/images-bridge.js"
+import { openImagePreview } from "../../session/media/transcript-images.js"
 import "../../session/lightbox-steps.css"
 
 /**

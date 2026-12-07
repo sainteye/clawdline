@@ -1,7 +1,7 @@
 import designURL from "./session-design.png"
 import story from "./story.json" with { type: "json" }
 import type { TranscriptEntry } from "@clawdline/contract"
-import { carryPictures } from "../src/legacy/images-bridge.js"
+import { carryPictures } from "../src/session/media/transcript-images.js"
 import english from "../public/catalogs/en.json" with { type: "json" }
 import chinese from "../public/catalogs/zh-Hant.json" with { type: "json" }
 

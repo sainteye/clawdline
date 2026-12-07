@@ -37,7 +37,7 @@ test("an unsupported image type remains a typed bad payload", async () => {
 
 
 // Exercise the tile with events, independent of React's markup or a browser's network.
-import { connectArtifactTile, releaseArtifactTile } from "../legacy/js/view/transcript-images.js"
+import { connectArtifactTile as connectTile, releaseArtifactTile as releaseTile } from "../session/media/artifact-tile.ts"
 
 class ImageNode extends EventTarget {
   hidden = true
@@ -56,6 +56,10 @@ class ImageTile extends ImageNode {
 }
 const picture = { id: "12000000-0000-4000-8000-000000000001", media_type: "image/png", byte_count: 100,
   width: 1600, height: 900, expires_at: 4102444800 }
+// The stand-ins carry only what a tile reads, so they cross the DOM types here.
+const connectArtifactTile = (tile: ImageTile, ...rest: Parameters<typeof connectTile> extends [unknown, ...infer R] ? R : never) =>
+  connectTile(tile as unknown as HTMLElement, ...rest)
+const releaseArtifactTile = (tile: ImageTile) => releaseTile(tile as unknown as Element)
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 test("a picture waits until visible, reads a thumbnail, and reads its original only on a press", async () => {

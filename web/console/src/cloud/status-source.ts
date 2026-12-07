@@ -1,7 +1,7 @@
 import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment } from "./client-identity.ts"
 import type { AssistantSkill, Icon, SessionRow, TranscriptEntry } from "@clawdline/contract"
 import { ProjectAssistantShapeValues } from "../../../contract/src/generated.ts"
-import type { ArtifactRef } from "../legacy/images-bridge.js"
+import type { ArtifactRef } from "../session/media/artifact-tile.js"
 import { menuFingerprint } from "../session/fingerprint.ts"
 import { parseExecutionMode } from "../session/execution-mode-parse.ts"
 import type { MachineSessionProjection, SessionContent, SessionDestination, MachineListPresentation, SessionOlderPage,

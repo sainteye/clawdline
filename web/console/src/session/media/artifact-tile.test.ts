@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { newestImageTiles } from "./image-read-order.ts"
+import { newestImageTiles } from "./artifact-tile.ts"
 
 test("newest image requests go first even if the transcript is drawn oldest first", () => {
   const tiles = [0, 1, 2, 3, 4, 5].map((slot) => ({ dataset: { artifactSlot: String(slot) } }))
