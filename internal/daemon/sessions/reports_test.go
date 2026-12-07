@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/turnreport"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -28,18 +29,25 @@ func (testTurnReports) PruneStored(dir string) (int, int64, error) {
 
 // turnReportServer is the whole handler, gate included, with one report kept in
 // its state directory the way `clawdline report` keeps one.
-func turnReportServer(t *testing.T) (*Server, http.Handler, string, string) {
+func turnReportServer(t *testing.T) (string, http.Handler, string, string) {
 	t.Helper()
-	p := shellPane("")
-	s, handler, local, machine := wholeServer(t, p, p)
-	s.turnReports = testTurnReports{}
+	dir := t.TempDir()
+	handler, gate := newSessionRouter(t, config.Config{Dir: dir}, New(Options{StateDir: dir, TurnReports: testTurnReports{}}), Runtime{})
+	local, err := gate.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := gate.MachineToken()
+	if err != nil {
+		t.Fatal(err)
+	}
 	page, err := turnreport.Render(&turnreport.Collection{}, turnreport.Status{Cards: []turnreport.Card{{Title: "✅ Done"}}},
 		"en", "2026-10-05", "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeReportPage(t, s.cfg.Dir, reportID, page)
-	return s, handler, local, machine
+	writeReportPage(t, dir, reportID, page)
+	return dir, handler, local, machine
 }
 
 func writeReportPage(t *testing.T, stateDir, id string, page []byte) string {
@@ -139,15 +147,15 @@ func TestAReportIsRefusedThroughTailscaleAndFromElsewhere(t *testing.T) {
 // request, and a file that is a link, or that `clawdline report` did not
 // write, is not found.
 func TestOnlyAReportsOwnPageIsAnswered(t *testing.T) {
-	s, handler, local, _ := turnReportServer(t)
+	stateDir, handler, local, _ := turnReportServer(t)
 	secret := filepath.Join(t.TempDir(), "secret.html")
 	if err := os.WriteFile(secret, []byte(`<meta name="generator" content="clawdline report">secret`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A page without the generator's mark, in a directory of the right shape.
-	writeReportPage(t, s.cfg.Dir, "2026-10-05-ffffffffffffffffffffffffffffffff", []byte("<script>alert(1)</script>"))
+	writeReportPage(t, stateDir, "2026-10-05-ffffffffffffffffffffffffffffffff", []byte("<script>alert(1)</script>"))
 	// A page that is a link to a file elsewhere.
-	linkDir := filepath.Join(turnreport.ReportsDir(s.cfg.Dir), "2026-10-05-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+	linkDir := filepath.Join(turnreport.ReportsDir(stateDir), "2026-10-05-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
 	if err := os.MkdirAll(linkDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -157,12 +165,12 @@ func TestOnlyAReportsOwnPageIsAnswered(t *testing.T) {
 	writeReportPage(t, other, reportID, []byte(`<meta name="generator" content="clawdline report">secret`))
 	if linked {
 		if err := os.Symlink(filepath.Join(turnreport.ReportsDir(other), reportID),
-			filepath.Join(turnreport.ReportsDir(s.cfg.Dir), "2026-10-05-dddddddddddddddddddddddddddddddd")); err != nil {
+			filepath.Join(turnreport.ReportsDir(stateDir), "2026-10-05-dddddddddddddddddddddddddddddddd")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// A file beside the reports.
-	if err := os.WriteFile(filepath.Join(turnreport.ReportsDir(s.cfg.Dir), "2026-10-05-demo.html"),
+	if err := os.WriteFile(filepath.Join(turnreport.ReportsDir(stateDir), "2026-10-05-demo.html"),
 		[]byte(`<meta name="generator" content="clawdline report">secret`), 0o600); err != nil {
 		t.Fatal(err)
 	}

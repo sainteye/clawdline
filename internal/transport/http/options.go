@@ -166,10 +166,6 @@ func WithSubagents(p SubagentsPort) Option {
 	return func(s *Server) { s.agents = p }
 }
 
-func WithTurnReports(p TurnReportPort) Option {
-	return func(s *Server) { s.turnReports = p }
-}
-
 func WithAPIPerformanceStore(opener apiperformance.StoreOpener) Option {
 	return func(s *Server) { s.apiPerfStore = opener }
 }

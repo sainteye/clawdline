@@ -206,8 +206,5 @@ func (s *Server) ComputerRuntime() ComputerService {
 // QuotaReader returns the daemon's configured provider quota reader.
 func (s *Server) QuotaReader() *limits.Reader { return s.quotaReader() }
 
-// TurnReports returns the configured reader and maintenance port.
-func (s *Server) TurnReports() TurnReportPort { return s.turnReports }
-
 // ProjectRegistry returns the shared registry used by the Session picker.
 func (s *Server) ProjectRegistry() *projects.PlaceRegistry { return s.projectReaders().registry }

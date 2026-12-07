@@ -25,6 +25,7 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions/"}, Handle: s.sessionRoute, Policy: httptransport.PolicySessions},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals"}, Handle: s.terminalsRoute, Policy: httptransport.PolicyReadOnlyWrite},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals/"}, Handle: s.terminalRoute, Policy: httptransport.PolicyReadOnlyWrite},
+		{Route: httptransport.Route{Method: "*", Pattern: "/reports/"}, Handle: s.reportRoute, Policy: httptransport.PolicyDeviceDefault},
 	}
 }
 

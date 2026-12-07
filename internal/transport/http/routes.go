@@ -202,7 +202,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
 		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute, policyMachine},
 		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute, policyDeviceDefault},
-		{Route{"*", "/reports/"}, s.reportRoute, policyDeviceDefault},
 		{Route{"*", "/v1/intents"}, s.intentRoute, policyDeviceDefault},
 	}...)
 	return table
