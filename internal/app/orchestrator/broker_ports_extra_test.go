@@ -90,7 +90,7 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 	if !b.notifyEnabled() || !b.pushEnabled("push_on_waiting", true) || b.pushEnabled("smart_notifications", false) {
 		t.Fatal("nil notification port fallback semantics mismatch")
 	}
-	if b.canCheckBotPermission() {
+	if b.Bots.PermissionReader(b.Outbox.Notifications) != nil {
 		t.Fatal("nil broker unexpectedly has bot permission reader")
 	}
 
@@ -111,7 +111,7 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 		}()
 		go func() {
 			defer wg.Done()
-			got, err := b.botPermission(context.Background(), pa.BotKey{BotID: "b"}, "p")
+			got, err := b.Bots.PermissionReader(b.Outbox.Notifications)(context.Background(), pa.BotKey{BotID: "b"}, "p")
 			if err != nil || got.ID != firstOffer.ID {
 				t.Errorf("unexpected attached offer: %+v err=%v", got, err)
 			}
@@ -120,12 +120,12 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 	wg.Wait()
 
 	// Explicit NotificationPort BotPermission takes precedence over late-attached reader.
-	b.Notifications = NotificationPortFuncs{
+	b.Outbox.Notifications = NotificationPortFuncs{
 		OnBotPermission: func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) {
 			return secondOffer, nil
 		},
 	}
-	got, err := b.botPermission(context.Background(), pa.BotKey{BotID: "b"}, "p")
+	got, err := b.Bots.PermissionReader(b.Outbox.Notifications)(context.Background(), pa.BotKey{BotID: "b"}, "p")
 	if err != nil || got.ID != secondOffer.ID {
 		t.Fatalf("explicit NotificationPort BotPermission did not take precedence: %+v err=%v", got, err)
 	}
@@ -183,12 +183,12 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 	var gotDest PushDestination
 	b := &Broker{
 		Store: fake,
-		Notifications: NotificationPortFuncs{
+		Outbox: OutboxService{Notifications: NotificationPortFuncs{
 			OnSend: func(_ context.Context, _, _, _, _ string, dest PushDestination) (int, int, error) {
 				gotDest = dest
 				return 1, 0, nil
 			},
-		},
+		}},
 	}
 
 	// MachineNotifyBot records via OutboxStorePort without touching SQLite.
@@ -202,7 +202,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 
 	// runEffect starts and finishes entirely via OutboxStorePort with Store == nil.
 	out, err := b.runEffect(ctx, 2)
-	if err != nil || out.state != store.EffectDone || out.outcome != "retracted" || !gotDest.Quiet {
+	if err != nil || out.State != store.EffectDone || out.Outcome != "retracted" || !gotDest.Quiet {
 		t.Fatalf("runEffect = (%+v, %v), dest=%+v", out, err, gotDest)
 	}
 	if fake.finishedID != 2 || fake.finishedOut != "retracted" {
@@ -315,11 +315,11 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 	ctx := context.Background()
 	b := &Broker{
-		Notifications: NotificationPortFuncs{
+		Outbox: OutboxService{Notifications: NotificationPortFuncs{
 			OnSend: func(_ context.Context, _, _, _, _ string, _ PushDestination) (int, int, error) {
 				return 1, 0, nil
 			},
-		},
+		}},
 	}
 	if _, err := b.MachineNotify(ctx, "Notice", "Ready", ""); err == nil {
 		t.Fatal("MachineNotify with nil outboxStore succeeded, want error")

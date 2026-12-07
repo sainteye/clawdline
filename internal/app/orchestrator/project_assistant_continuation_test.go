@@ -101,7 +101,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := dispatched.Record.ID
-			_, secret, err := taskdir.LoadCredential(b.Tasks.Path(id))
+			_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(id))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +112,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			brief, err := os.ReadFile(filepath.Join(b.Tasks.Path(id), "CHILD.md"))
+			brief, err := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(id), "CHILD.md"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -123,7 +123,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "result.json"), body, 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0600); err != nil {
 					t.Fatal(err)
 				}
 				if err := b.Complete(ctx, id, secret); err != nil {
@@ -170,7 +170,7 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, secret, err := taskdir.LoadCredential(b.Tasks.Path(out.Record.ID))
+	_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(out.Record.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 
 func sendAssistantRoundReport(t *testing.T, b *Broker, ctx context.Context, r Record, secret string, round int) {
 	t.Helper()
-	dir := b.Tasks.Path(r.ID)
+	dir := b.Resources.Tasks.Path(r.ID)
 	draft, err := json.Marshal(map[string]any{"clawdline_protocol": Protocol, "task_id": r.ID, "status": "success", "summary": "Worker result."})
 	if err != nil {
 		t.Fatal(err)
@@ -365,14 +365,13 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	}
 	defer reopened.Close()
 	var latest pa.WorkLink
-	restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Live: b.Live,
-		AssistantBridge: &AssistantBridgeFuncs{
-			OnWorkCompleted: testBridge(b).OnWorkCompleted,
-			OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
-				latest = snapshot.Link
-				return nil
-			},
+	restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live, Bots: BotService{AssistantBridge: &AssistantBridgeFuncs{
+		OnWorkCompleted: testBridge(b).OnWorkCompleted,
+		OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+			latest = snapshot.Link
+			return nil
 		},
+	}},
 	}
 	restarted.Pass(ctx)
 	if latest.State != pa.WorkCompleted || latest.ReviewEndReason != assistantReviewClosed || wakes != 1 {
@@ -396,8 +395,7 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	}
 	defer reopened.Close()
 	var reviews int
-	restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Launcher: b.Launcher, Live: b.Live,
-		AssistantAuthority: b.AssistantAuthority,
+	restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Launcher: b.Launcher, Live: b.Live, Bots: BotService{AssistantAuthority: b.Bots.AssistantAuthority,
 		AssistantBridge: &AssistantBridgeFuncs{
 			OnWorkChanged: testBridge(b).OnWorkChanged,
 			OnWorkCompleted: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
@@ -407,7 +405,7 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 				}
 				return nil
 			},
-		},
+		}},
 	}
 	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {
 		t.Fatal(err)
@@ -463,7 +461,7 @@ func TestBotWorkReviewDeadlineLeavesTheUnlandedWorkerAndBranch(t *testing.T) {
 	if _, err := os.Stat(pending); err != nil {
 		t.Fatal("unlanded worktree was lost:", err)
 	}
-	if exists, known := b.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
+	if exists, known := b.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
 		t.Fatal("unlanded branch was lost")
 	}
 	if owner, err := b.resourceOwner(ctx, "task", r.ID); err != nil || !owner.Complete || !owner.OutputsSaved {
@@ -501,7 +499,7 @@ func TestFinishedBotWorkAcceptsLateCloseDecision(t *testing.T) {
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	dir := b.Tasks.Path(r.ID)
+	dir := b.Resources.Tasks.Path(r.ID)
 	draft, err := json.Marshal(map[string]any{
 		"clawdline_protocol": Protocol, "task_id": r.ID, "status": "success",
 		"summary": "Nothing else to do.", "close": session.ReportClose{Decision: "ready"},
@@ -552,7 +550,7 @@ func TestDelayedCloseReportCannotCoverNewBotInput(t *testing.T) {
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	dir := b.Tasks.Path(r.ID)
+	dir := b.Resources.Tasks.Path(r.ID)
 	body := fmt.Sprintf(`{"clawdline_protocol":1,"task_id":%q,"status":"success","summary":"Old ready","close":{"decision":"ready"}}`, r.ID)
 	if err := os.WriteFile(filepath.Join(dir, "report-2.json.tmp"), []byte(body), 0600); err != nil {
 		t.Fatal(err)

@@ -15,12 +15,12 @@ import (
 )
 
 func testBridge(b *Broker) *AssistantBridgeFuncs {
-	if f, ok := b.AssistantBridge.(*AssistantBridgeFuncs); ok && f != nil {
+	if f, ok := b.Bots.AssistantBridge.(*AssistantBridgeFuncs); ok && f != nil {
 		return f
 	}
 	f := &AssistantBridgeFuncs{}
-	if b.AssistantBridge != nil {
-		base := b.AssistantBridge
+	if b.Bots.AssistantBridge != nil {
+		base := b.Bots.AssistantBridge
 		f.OnWorkChanged = base.WorkChanged
 		f.OnWorkCompleted = base.WorkCompleted
 		f.OnWorkCloseBlocked = base.WorkCloseBlocked
@@ -32,23 +32,23 @@ func testBridge(b *Broker) *AssistantBridgeFuncs {
 		f.OnLegacyRootOpener = base.LegacyRootOpener
 		f.OnIsPeerOriginTurn = base.IsPeerOriginTurn
 	}
-	b.AssistantBridge = f
+	b.Bots.AssistantBridge = f
 	return f
 }
 
 func testBotHost(b *Broker) *BotLifecycleHostFuncs {
-	if f, ok := b.BotHost.(*BotLifecycleHostFuncs); ok && f != nil {
+	if f, ok := b.Bots.BotHost.(*BotLifecycleHostFuncs); ok && f != nil {
 		return f
 	}
 	f := &BotLifecycleHostFuncs{}
-	if b.BotHost != nil {
-		base := b.BotHost
+	if b.Bots.BotHost != nil {
+		base := b.Bots.BotHost
 		f.OnBotAgent = base.BotAgent
 		f.OnCloseBotRoot = base.CloseBotRoot
 		f.OnCancelBotRoot = base.CancelBotRoot
 		f.OnCloseBotChild = base.CloseBotChild
 	}
-	b.BotHost = f
+	b.Bots.BotHost = f
 	return f
 }
 
@@ -90,9 +90,9 @@ func TestBrokerAssistantPortsFailClosedWhenUnwiredOrTypedNil(t *testing.T) {
 	}{
 		{name: "nil broker", broker: nil},
 		{name: "nil ports", broker: &Broker{}},
-		{name: "empty funcs structs", broker: &Broker{AssistantBridge: AssistantBridgeFuncs{}, BotHost: BotLifecycleHostFuncs{}}},
-		{name: "typed nil funcs pointers", broker: &Broker{AssistantBridge: (*AssistantBridgeFuncs)(nil), BotHost: (*BotLifecycleHostFuncs)(nil)}},
-		{name: "arbitrary typed nil port pointers", broker: &Broker{AssistantBridge: (*customTypedNilBridge)(nil), BotHost: (*customTypedNilBotHost)(nil)}},
+		{name: "empty funcs structs", broker: &Broker{Bots: BotService{AssistantBridge: AssistantBridgeFuncs{}, BotHost: BotLifecycleHostFuncs{}}}},
+		{name: "typed nil funcs pointers", broker: &Broker{Bots: BotService{AssistantBridge: (*AssistantBridgeFuncs)(nil), BotHost: (*BotLifecycleHostFuncs)(nil)}}},
+		{name: "arbitrary typed nil port pointers", broker: &Broker{Bots: BotService{AssistantBridge: (*customTypedNilBridge)(nil), BotHost: (*customTypedNilBotHost)(nil)}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,7 +138,7 @@ func TestEmbeddedFuncsWrapperOverridesAreDispatched(t *testing.T) {
 	ctx := context.Background()
 	bw := &overridingBridgeWrapper{}
 	hw := &overridingBotHostWrapper{}
-	b := &Broker{AssistantBridge: bw, BotHost: hw}
+	b := &Broker{Bots: BotService{AssistantBridge: bw, BotHost: hw}}
 
 	sink := b.workCompletedSink()
 	if sink == nil {
@@ -229,14 +229,14 @@ func TestWorkChangedOnlyBridgeFallbackForNonContinuingTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	var changedCalls atomic.Int32
-	b.AssistantBridge = &AssistantBridgeFuncs{
+	b.Bots.AssistantBridge = &AssistantBridgeFuncs{
 		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error {
 			changedCalls.Add(1)
 			return nil
 		},
 	}
 	res := runAssistantWorkCompleted(ctx, b, store.Effect{Kind: EffectAssistantWorkCompleted, Subject: id})
-	if res.state != store.EffectDone || changedCalls.Load() != 1 {
+	if res.State != store.EffectDone || changedCalls.Load() != 1 {
 		t.Fatalf("fallback result = %+v, changedCalls = %d; want done, 1", res, changedCalls.Load())
 	}
 }
@@ -254,8 +254,7 @@ func (l *stubKillLauncher) CloseTmuxSession(_ context.Context, pane, _ string) (
 func TestCancelRootLaunchFallsBackToTmuxLauncherWithoutCancelBotRoot(t *testing.T) {
 	launcher := &stubKillLauncher{}
 	b := &Broker{
-		Launcher: launcher,
-		BotHost:  &BotLifecycleHostFuncs{},
+		Launcher: launcher, Bots: BotService{BotHost: &BotLifecycleHostFuncs{}},
 	}
 	b.closeCancelledRootSession(context.Background(), RootAssignment{ID: "r1"}, openedSession{Backend: "tmux", TerminalID: "%42"})
 	if len(launcher.closed) != 1 || launcher.closed[0] != "%42" {
@@ -351,7 +350,7 @@ func TestAttachAssistantHostDoesNotPanicOnValueBridgeAndResetIsRaceFree(t *testi
 
 	// ResetAssistantHost must not race with lock-free fallback readers and must
 	// allow subsequent re-attachment on the same Broker instance.
-	b2 := &Broker{AssistantAuthority: auth, AssistantBridge: &AssistantBridgeFuncs{}}
+	b2 := &Broker{Bots: BotService{AssistantAuthority: auth, AssistantBridge: &AssistantBridgeFuncs{}}}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {

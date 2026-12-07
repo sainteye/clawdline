@@ -582,10 +582,10 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 			ids = ids[:run]
 		}
 		for _, res := range b.runRecorded(ctx, ids) {
-			if res.state == ledger.EffectDone && res.outcome == "closed" {
+			if res.State == ledger.EffectDone && res.Outcome == "closed" {
 				n++
 			}
-			if iterm && res.state == ledger.EffectUnknown {
+			if iterm && res.State == ledger.EffectUnknown {
 				b.lingers.quietFor(b.now(), itermCloseQuiet)
 			}
 		}

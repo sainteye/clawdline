@@ -71,11 +71,11 @@ func (b *Broker) testSquad() *SquadPortFuncs {
 }
 
 func (b *Broker) testNotifications() *NotificationPortFuncs {
-	if f, ok := b.Notifications.(*NotificationPortFuncs); ok && f != nil {
+	if f, ok := b.Outbox.Notifications.(*NotificationPortFuncs); ok && f != nil {
 		return f
 	}
 	f := &NotificationPortFuncs{}
-	b.Notifications = f
+	b.Outbox.Notifications = f
 	return f
 }
 

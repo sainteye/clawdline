@@ -42,7 +42,7 @@ func TestManagedResourceHTTPRequiresMachineAuthorityAndReviewedPlan(t *testing.T
 	}
 	now := time.Now()
 	owner := taskresources.OwnerState{Owner: taskresource.Owner{Kind: "task", ID: uuid.NewString(), Project: filepath.Dir(output)}, OutputRoot: output, EvidenceDigest: "synthetic accepted completion", Presence: "absent", UsePresence: "absent"}
-	service := b.Resources
+	service := b.Resources.Managed
 	service.Uses = func(context.Context, taskresource.Resource) string { return "absent" }
 	service.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) { return owner, nil }
 	service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
@@ -133,7 +133,7 @@ func TestManagedResourceHTTPRequiresMachineAuthorityAndReviewedPlan(t *testing.T
 func TestResourceAdmissionClientTimeoutDoesNotEraseTheServerRefusal(t *testing.T) {
 	b, h, _, machine := resourceRouter(t)
 	entered, finished := make(chan struct{}), make(chan struct{})
-	b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		close(entered)
 		<-c.Done()
 		return taskresource.Usage{}, c.Err()

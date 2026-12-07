@@ -77,7 +77,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Helper()
 		// A broker of its own, so nothing this one holds stands in for
 		// reading the table.
-		fresh := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: broker.Tasks, Dir: broker.Dir}
+		fresh := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Resources.Tasks}, Dir: broker.Dir}
 		records, unreadable, err := fresh.Records(ctx)
 		if err != nil {
 			t.Fatal(err)

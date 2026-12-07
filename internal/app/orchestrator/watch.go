@@ -268,7 +268,7 @@ const (
 // first version dropped it without a word, so a child whose sentence ran to
 // 301 characters looked exactly like a child that had said nothing (G34).
 func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
-	note, _, ok := b.Tasks.ReadProgress(r.ID)
+	note, _, ok := b.Resources.Tasks.ReadProgress(r.ID)
 	if !ok {
 		return noteNone
 	}
@@ -329,7 +329,7 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 	if !added {
 		return noteNone
 	}
-	b.progress.publish(stored)
+	b.Outbox.PublishProgress(stored)
 	if now, err := b.promote(ctx, r.ID); err == nil {
 		*r = now
 	}
@@ -344,7 +344,7 @@ func (b *Broker) collectAccepted(ctx context.Context, r *Record) {
 	if !r.AcceptedAt.IsZero() {
 		return
 	}
-	receipt, ok := b.Tasks.ReadAccepted(r.ID)
+	receipt, ok := b.Resources.Tasks.ReadAccepted(r.ID)
 	if !ok || b.observed.acceptedKnown(r.ID, receipt.Secret) {
 		return
 	}
@@ -402,21 +402,21 @@ func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
 	if r.Gate != nil || r.Kind == TaskKindVerificationGate {
 		return b.collectGate(ctx, r)
 	}
-	result, _, err := b.Tasks.ReadResult(r.ID)
+	result, _, err := b.Resources.Tasks.ReadResult(r.ID)
 	if errors.Is(err, task.ErrNoResult) {
 		// A validated result its child never renamed is published here, and
 		// only when the marker still binds the exact bytes on disk. Age is not
 		// consent, which is why the marker carries a hash and not a timestamp.
-		ready, body, ok := b.Tasks.ReadReady(r.ID)
+		ready, body, ok := b.Resources.Tasks.ReadReady(r.ID)
 		if !ok || !b.authentic(ctx, r, ready) {
 			return false, task.ErrNoResult
 		}
 		// Create-if-absent (D16): a result.json the child renamed into place
 		// meanwhile is the child's, and adoption stands aside for it.
-		if err := b.Tasks.AdoptReady(r.ID, body); err != nil && !errors.Is(err, task.ErrResultExists) {
+		if err := b.Resources.Tasks.AdoptReady(r.ID, body); err != nil && !errors.Is(err, task.ErrResultExists) {
 			return false, err
 		}
-		result, _, err = b.Tasks.ReadResult(r.ID)
+		result, _, err = b.Resources.Tasks.ReadResult(r.ID)
 	}
 	if err != nil {
 		if errors.Is(err, task.ErrNoResult) {
@@ -540,7 +540,7 @@ func (b *Broker) runClocks(ctx context.Context, rd reading, r Record, p *Pulse) 
 			if _, ids, err := b.settle(ctx, r.ID, state, why, nil, b.closeChild(r, present)...); err == nil {
 				p.SpawnFail++
 				for _, res := range b.runRecorded(ctx, ids) {
-					if res.state == ledger.EffectDone && res.outcome == "closed" {
+					if res.State == ledger.EffectDone && res.Outcome == "closed" {
 						p.Closed++
 					}
 				}

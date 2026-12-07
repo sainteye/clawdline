@@ -97,7 +97,7 @@ func (part *coordinationAssembly) coordinator() *app.Coordinator {
 
 func (part *coordinationAssembly) CloseTaskResources() error {
 	s := part.server
-	if s.broker != nil && s.broker.Resources != nil {
+	if s.broker != nil && s.broker.Resources.Managed != nil {
 		return s.broker.CloseTaskResources()
 	}
 	return nil

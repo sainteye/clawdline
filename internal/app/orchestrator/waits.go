@@ -230,17 +230,17 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 		return WaitOutcome{}, storeError(err)
 	}
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state == ledger.EffectDone {
+		if res.State == ledger.EffectDone {
 			continue
 		}
 		out.Wait = b.reloadWait(ctx, out.Wait)
-		if res.outcome == "owner_busy" {
+		if res.Outcome == "owner_busy" {
 			return out, refuseWith(http.StatusConflict, "owner_busy",
 				"The owner is showing a menu; nothing was typed and the wait stays recorded, undelivered. Ask again once the menu is gone.",
 				map[string]any{"wait_id": out.Wait.ID})
 		}
 		return out, refuseRawWith(http.StatusBadGateway, "request_delivery_failed",
-			"The wait is recorded but its owner could not be told: "+res.outcome,
+			"The wait is recorded but its owner could not be told: "+res.Outcome,
 			map[string]any{"wait_id": out.Wait.ID})
 	}
 	out.Wait = b.reloadWait(ctx, out.Wait)
@@ -313,7 +313,7 @@ func (b *Broker) ReleaseWait(ctx context.Context, id, owner, commit, note string
 	}
 	sent, pending := 0, 0
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state == ledger.EffectDone {
+		if res.State == ledger.EffectDone {
 			sent++
 		} else {
 			pending++
@@ -437,25 +437,25 @@ func noticeLine(obj map[string]any) (string, error) {
 func runWaitDelivery(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var d waitDelivery
 	if err := json.Unmarshal(e.Payload, &d); err != nil {
-		return effectResult{state: ledger.EffectFailed, outcome: "unreadable effect: " + err.Error()}
+		return effectResult{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
 	}
 	target, err := b.terminalFor(ctx, d.Session, "")
 	if err != nil {
-		return effectResult{state: ledger.EffectFailed, outcome: "session_not_found"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "session_not_found"}
 	}
 	if b.isChoosing(ctx, target.ID) {
 		outcome := "waiter_busy"
 		if d.Audience == "owner" {
 			outcome = "owner_busy"
 		}
-		return effectResult{state: ledger.EffectFailed, outcome: outcome}
+		return effectResult{State: ledger.EffectFailed, Outcome: outcome}
 	}
 	if err := b.typeLine(ctx, target.ID, d.Wire); err != nil {
 		var busy lane.Busy
 		if errors.As(err, &busy) {
-			return effectResult{state: ledger.EffectFailed, outcome: "terminal_busy"}
+			return effectResult{State: ledger.EffectFailed, Outcome: "terminal_busy"}
 		}
-		return effectResult{state: ledger.EffectFailed, outcome: err.Error()}
+		return effectResult{State: ledger.EffectFailed, Outcome: err.Error()}
 	}
 	at := b.now()
 	_, err = b.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
@@ -492,10 +492,10 @@ func runWaitDelivery(ctx context.Context, b *Broker, e ledger.Effect) effectResu
 		return change, nil
 	})
 	payload, _ := json.Marshal(map[string]any{"wait": d.Wait, "audience": d.Audience, "terminal": target.ID})
-	res := effectResult{state: ledger.EffectDone, outcome: "typed",
-		events: []ledger.Event{{Kind: "wait.delivered", Subject: d.Wait, Payload: payload}}}
+	res := effectResult{State: ledger.EffectDone, Outcome: "typed",
+		Events: []ledger.Event{{Kind: "wait.delivered", Subject: d.Wait, Payload: payload}}}
 	if err != nil {
-		res.outcome = "typed; the delivery could not be stamped: " + err.Error()
+		res.Outcome = "typed; the delivery could not be stamped: " + err.Error()
 	}
 	return res
 }

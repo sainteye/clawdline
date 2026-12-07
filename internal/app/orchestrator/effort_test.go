@@ -147,13 +147,13 @@ func TestABriefWithAWrongTypeNamesTheField(t *testing.T) {
 			t.Errorf("%v still reads as a missing file: %q", c.brief, said)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "task.json"), []byte(`{"title": `), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "task.json"), []byte(`{"title": `), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.ReadDraft(id); !strings.HasPrefix(refusalMessage(err), "task.json is not valid JSON at byte") {
 		t.Errorf("a truncated task.json refused as %q", refusalMessage(err))
 	}
-	if err := os.Remove(filepath.Join(b.Tasks.Path(id), "task.json")); err != nil {
+	if err := os.Remove(filepath.Join(b.Resources.Tasks.Path(id), "task.json")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.ReadDraft(id); !strings.HasPrefix(refusalMessage(err), "No readable task.json") {

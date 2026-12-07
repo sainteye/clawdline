@@ -114,7 +114,7 @@ func TestBotWorkerCanWaitOnItsCallbackPastTheIdleWindow(t *testing.T) {
 	if err := b.save(ctx, callback, "", "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	b.callbacks.put(id, 0)
+	b.Bots.RememberCallback(id, 0)
 	now = now.Add(2 * time.Duration(capacity.MaximumBotWorkerIdleSeconds) * time.Second)
 	b.Pass(ctx)
 	current, _, err := b.Record(ctx, r.ID)
@@ -259,7 +259,7 @@ func TestAChildIdleAfterItsBriefingIsNudgedOnceThenReportedStalled(t *testing.T)
 	if len(got) != 1 {
 		t.Fatalf("a child idle past its interval was typed %d lines, want one nudge: %q", len(got), got)
 	}
-	childMD := filepath.Join(x.b.Tasks.Path(x.id), "CHILD.md")
+	childMD := filepath.Join(x.b.Resources.Tasks.Path(x.id), "CHILD.md")
 	if !strings.Contains(got[0], childMD) {
 		t.Errorf("the nudge %q does not name %s", got[0], childMD)
 	}
@@ -381,7 +381,7 @@ func TestANudgeIsNeverRepeatedAcrossARestart(t *testing.T) {
 	if got := x.nudges(); len(got) != 1 {
 		t.Fatalf("typed %d lines, want the nudge", len(got))
 	}
-	restarted := &Broker{Store: x.b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live}
+	restarted := &Broker{Store: x.b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git}, Dir: x.b.Dir, Live: x.b.Live}
 	x.wire(restarted)
 	x.b = restarted
 	x.run(stallIdleLimit + time.Minute)

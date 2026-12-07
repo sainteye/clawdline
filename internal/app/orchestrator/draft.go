@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -211,16 +212,16 @@ func jsonKind(t reflect.Type) string {
 // readDraftAs is readDraft for the detached route too: a detached brief is
 // admitted only with `root.session_id: null` and `root.poll_only: true`.
 func (b *Broker) readDraftAs(id string, scheduled, detached bool) (Record, error) {
-	path := filepath.Join(b.Tasks.Path(id), "task.json")
+	path := filepath.Join(b.Resources.Tasks.Path(id), "task.json")
 	body, err := os.ReadFile(path)
 	if err != nil {
 		return Record{}, refuseRaw(http.StatusUnprocessableEntity, "bad_task",
-			"No readable task.json under "+b.Tasks.Path(id)+"/.")
+			"No readable task.json under "+b.Resources.Tasks.Path(id)+"/.")
 	}
 	var d draft
 	if err := json.Unmarshal(body, &d); err != nil {
 		return Record{}, refuseRaw(http.StatusUnprocessableEntity, "bad_task",
-			draftDecodeProblem(err)+" (task.json under "+b.Tasks.Path(id)+"/)")
+			draftDecodeProblem(err)+" (task.json under "+b.Resources.Tasks.Path(id)+"/)")
 	}
 	return b.admit(id, d, scheduled, detached)
 }
@@ -628,20 +629,8 @@ const (
 		"root.assistant. Only unattended automation may use poll-only, through POST /v1/orchestrator/detached-tasks."
 )
 
-// IsTaskID is the id shape the protocol accepts: 36 characters of lowercase
-// hex and hyphens. It is deliberately not a UUID parse — the Swift app accepts
-// this alphabet, and an id it minted must not be refused here.
-func IsTaskID(v string) bool {
-	if len(v) != 36 {
-		return false
-	}
-	for _, r := range v {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || r == '-') {
-			return false
-		}
-	}
-	return true
-}
+// IsTaskID reports whether a task identifier has its wire spelling.
+func IsTaskID(v string) bool { return model.IsTaskID(v) }
 
 // IsTaskSecret is 64 lowercase hex characters, and nothing else.
 func IsTaskSecret(v string) bool {

@@ -142,7 +142,7 @@ func (s *Service) ownTaskRows(unreadable []orchestrator.Unreadable, records []or
 	own := []contract.TaskRow{}
 	for _, u := range unreadable {
 		dir := u.ID
-		if tasks := s.broker().Tasks; tasks != nil {
+		if tasks := s.broker().Resources.Tasks; tasks != nil {
 			dir = tasks.Path(u.ID)
 		}
 		created := u.CreatedAt.Unix()

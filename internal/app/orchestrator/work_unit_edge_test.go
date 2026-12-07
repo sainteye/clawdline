@@ -15,7 +15,7 @@ func TestATaskEndIsToldOnceWithItsOutcomeHoweverItEnds(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			type edge struct{ task, edge, outcome string }
 			var told []edge
-			b.WorkUnitEdge = func(taskID, e, outcome string, at time.Time) {
+			b.Outbox.WorkUnitEdge = func(taskID, e, outcome string, at time.Time) {
 				if at.IsZero() {
 					t.Errorf("the %s edge of %s has no time", e, taskID)
 				}

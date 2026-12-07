@@ -19,7 +19,7 @@ import (
 
 func TestTheCallbackShellRouteKeepsOwnershipAndCompletionReceipts(t *testing.T) {
 	s := newCloseFixture(t)
-	s.broker.Git = git.New()
+	s.broker.Resources.Git = git.New()
 	ctx := context.Background()
 	id := "c5100000-0000-4000-8000-000000000001"
 	_, err := s.broker.StartCallback(ctx, orchestrator.CallbackRequest{TaskID: id, Title: "Verify background output", Argv: []string{"sh", "-c", "printf 'background ready\\n'"}, Dir: t.TempDir(), TimeoutMinutes: 5, Root: orchestrator.RootRef{SessionID: s.row.ConversationID, Assistant: "claude"}})

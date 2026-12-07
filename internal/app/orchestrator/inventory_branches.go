@@ -26,7 +26,7 @@ func (b *Broker) branchPresence(records []Record) branchPresenceReader {
 			// the old unknown/error behavior, including on older Git builds
 			// or an argument list too large for the operating system.
 			start := time.Now()
-			presence, _ = b.Git.ReadBranchPresence(ctx, repo, requests[repo])
+			presence, _ = b.Resources.Git.ReadBranchPresence(ctx, repo, requests[repo])
 			if t := inventoryTimingOf(ctx); t != nil {
 				t.Branches += time.Since(start)
 			}
@@ -41,7 +41,7 @@ func (b *Broker) branchPresence(records []Record) branchPresenceReader {
 
 func (b *Broker) branchExistsTimed(ctx context.Context, repo, branch string) (bool, bool) {
 	start := time.Now()
-	exists, ok := b.Git.BranchExists(ctx, repo, branch)
+	exists, ok := b.Resources.Git.BranchExists(ctx, repo, branch)
 	if t := inventoryTimingOf(ctx); t != nil {
 		t.Branches += time.Since(start)
 	}

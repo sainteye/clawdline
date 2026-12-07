@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"testing"
 	"time"
 
@@ -273,7 +274,7 @@ func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 	if !b.RootExecutorMatches(owned, respawned) {
 		t.Fatal("restarted owned:acp: Root should match its assignment")
 	}
-	if !matchesRootDelivery(owned, respawned, opened.Add(31*time.Minute).Unix()) {
+	if !botsvc.MatchesRootDelivery(owned, respawned, opened.Add(31*time.Minute).Unix()) {
 		t.Fatal("restarted owned:acp: Root delivery should match its assignment")
 	}
 	resting := session.Session{

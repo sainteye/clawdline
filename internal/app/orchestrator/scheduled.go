@@ -87,7 +87,7 @@ func (b *Broker) DispatchScheduled(ctx context.Context, run ScheduledRun) (Sched
 		if run.Template["kind"] != schedulewebhook.InvestigationKind || run.Investigation.Validate() != nil {
 			return ScheduledDispatch{Absent: true}, refuse(422, "schedule_invalid", "The schedule is not investigation-bound.")
 		}
-		path, err := b.Tasks.WriteInvestigationEvidence(run.TaskID, run.InvestigationBundle)
+		path, err := b.Resources.Tasks.WriteInvestigationEvidence(run.TaskID, run.InvestigationBundle)
 		if err != nil {
 			return ScheduledDispatch{Absent: true}, refuse(500, "investigation_evidence_unavailable", "The investigation evidence could not be saved.")
 		}
@@ -100,7 +100,7 @@ func (b *Broker) DispatchScheduled(ctx context.Context, run ScheduledRun) (Sched
 	if err := b.writeBriefOnce(run.TaskID, brief); err != nil {
 		// A capacity refusal or crash may leave the brief before admission.
 		// Only the identical bounded file can be retried under this task id.
-		if !os.IsExist(err) || !b.Tasks.MatchesScheduledBrief(run.TaskID, brief) {
+		if !os.IsExist(err) || !b.Resources.Tasks.MatchesScheduledBrief(run.TaskID, brief) {
 			return ScheduledDispatch{Absent: true}, refuse(http.StatusInternalServerError, "internal",
 				"Could not write the scheduled task file.")
 		}

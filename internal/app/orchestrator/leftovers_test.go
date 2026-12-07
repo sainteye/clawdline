@@ -15,7 +15,7 @@ import (
 // there is something there and what it costs to raise it — and, for a task
 // with nothing left over, says nothing at all.
 func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir())}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}}
 	r := Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", State: StateSuccess,
 		Notice: &Notice{ID: "n1"},
 		Result: &taskdir.Result{Status: "success", Leftovers: []work.Leftover{
@@ -72,7 +72,7 @@ func TestTheFinishedLineCarriesWhatIsLeftOver(t *testing.T) {
 // not a new obligation. A field no briefing mentions is a field no child ever
 // writes, which is how this whole path would have been inert.
 func TestTheBriefingAsksForLeftoversWithoutRequiringThem(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir())}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}}
 	r := Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", Kind: "custom",
 		TimeoutMinutes: 30, ProjectDir: "/p", Assistant: "claude",
 		Root: &RootRef{SessionID: "conv", Assistant: "claude"}}

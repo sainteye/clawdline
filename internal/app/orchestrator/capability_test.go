@@ -84,7 +84,7 @@ func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T)
 	if _, _, err := b.Record(ctx, id); !isNotFound(err) {
 		t.Fatalf("a refused dispatch left a record: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(b.Tasks.Path(id), "CHILD.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(b.Resources.Tasks.Path(id), "CHILD.md")); !os.IsNotExist(err) {
 		t.Fatalf("a refused dispatch wrote CHILD.md: %v", err)
 	}
 	if len(b.dispatches) != 0 {
@@ -195,7 +195,7 @@ func TestAResultFinishedWithoutNodeIsTheOneCollected(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "w7", State: StateBriefed,
 		Claims: []string{}, TimeoutMinutes: 240}
 	r.CreatedAt = b.now()
-	r.Dir = b.Tasks.Path(id)
+	r.Dir = b.Resources.Tasks.Path(id)
 	if err := b.save(ctx, r, HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestAResultFinishedWithoutNodeIsTheOneCollected(t *testing.T) {
 	if !strings.Contains(brief, want) || strings.Contains(brief, "node ") {
 		t.Fatalf("the briefing's finishing line is not %q:\n%s", want, brief)
 	}
-	if _, err := b.Tasks.Write(r.Brief(), brief); err != nil {
+	if _, err := b.Resources.Tasks.Write(r.Brief(), brief); err != nil {
 		t.Fatal(err)
 	}
 	result := `{"clawdline_protocol": 1, "task_id": "` + id + `", "task_secret": "` + w1Secret + `",

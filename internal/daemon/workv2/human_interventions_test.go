@@ -155,10 +155,10 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 	target := session.Session{ID: "pane-target", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000002", State: session.StateWorking, Label: "Delivery"}
 	broker := &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
-		Dir:   dir,
-		Tasks: taskdir.New(dir),
-		Live:  func(context.Context) []session.Session { return []session.Session{source, target} },
+		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+		Dir: dir,
+
+		Live: func(context.Context) []session.Session { return []session.Session{source, target} },
 	}
 	actions := app.Actions{Inventory: app.Inventory{Process: todoProcesses{session.Inventory{
 		Sessions: []session.Session{target}, Complete: true, Provenance: "ps", Sources: map[string]bool{"ps": true},
@@ -294,7 +294,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	type sentPush struct{ title, body, terminal, tag string }
 	pushes := make(chan sentPush, 2)
-	s.broker.Notifications = orchestrator.NotificationPortFuncs{
+	s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 			pushes <- sentPush{title, body, terminal, tag}
 			return 1, 0, nil
@@ -361,7 +361,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 func TestAgentNoteRemainsReadableWhenPushFails(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	attempted := make(chan struct{}, 1)
-	s.broker.Notifications = orchestrator.NotificationPortFuncs{
+	s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
 		OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 			attempted <- struct{}{}
 			return 0, 1, errors.New("push service unavailable")

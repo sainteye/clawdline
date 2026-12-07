@@ -135,7 +135,7 @@ func TestBotSettlementSavesVerifiedPatchWhenBranchCannotAdvance(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	r, _, _ := startAssistantReview(t, b, ctx, q)
 	writeWorkerFile(t, r, "a.go", "keep these bytes\n")
-	snap, err := b.Git.SnapshotCheckout(ctx, r.Worktree.Path)
+	snap, err := b.Resources.Git.SnapshotCheckout(ctx, r.Worktree.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestBotSettlementSavesVerifiedPatchWhenBranchCannotAdvance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := b.Git.ApplyToTree(ctx, r.Worktree.Repository, saved.Base, patch)
+	got, err := b.Resources.Git.ApplyToTree(ctx, r.Worktree.Repository, saved.Base, patch)
 	if err != nil || got != snap.Tree {
 		t.Fatalf("re-applying patch gave %s, want %s: %v", got, snap.Tree, err)
 	}

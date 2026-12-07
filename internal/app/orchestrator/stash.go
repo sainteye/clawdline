@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"strings"
 	"time"
 
@@ -66,7 +67,7 @@ var vimMarkers = []string{"-- INSERT --", "-- NORMAL --", "-- VISUAL --"}
 // Prepare runs inside the send's turn of the terminal's lane, before any of the
 // notice is typed: press writes raw key bytes, look captures the screen. An
 // error means nothing may be typed.
-type Prepare func(ctx context.Context, press func([]byte) error, look func() (string, bool)) error
+type Prepare = outboxsvc.Prepare
 
 // stashPauses are the looks after the keystroke. Claude Code redraws in tens of
 // milliseconds; a second and a half without a change is a keystroke that did

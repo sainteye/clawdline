@@ -4,8 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
@@ -17,8 +18,8 @@ import (
 )
 
 var (
-	errOutboxStoreUnavailable = errors.New("orchestrator outbox store unavailable")
-	errLedgerStoreUnavailable = errors.New("orchestrator ledger store unavailable")
+	errOutboxStoreUnavailable = outboxsvc.ErrOutboxStoreUnavailable
+	errLedgerStoreUnavailable = outboxsvc.ErrLedgerStoreUnavailable
 )
 
 // OutboxStorePort is the narrow storage boundary needed by outbox effect

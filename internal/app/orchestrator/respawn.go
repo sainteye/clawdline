@@ -78,7 +78,7 @@ func (b *Broker) Respawn(ctx context.Context, id, supplied string) (Respawned, e
 		return Respawned{}, refuse(http.StatusUnprocessableEntity, "bad_task",
 			"secret must be 64 hex characters.")
 	}
-	body, err := os.ReadFile(filepath.Join(b.Tasks.Path(id), "task.json"))
+	body, err := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(id), "task.json"))
 	var brief map[string]any
 	if err == nil {
 		err = json.Unmarshal(body, &brief)
@@ -123,7 +123,7 @@ func (b *Broker) Respawn(ctx context.Context, id, supplied string) (Respawned, e
 // modes an ordinary brief gets: 0700 directory, 0600 file, the mode passed to
 // the create rather than applied after it, and never over a file already there.
 func (b *Broker) writeBriefOnce(id string, brief map[string]any) error {
-	dir := b.Tasks.Path(id)
+	dir := b.Resources.Tasks.Path(id)
 	if err := os.MkdirAll(filepath.Join(dir, "artifacts"), 0o700); err != nil {
 		return err
 	}

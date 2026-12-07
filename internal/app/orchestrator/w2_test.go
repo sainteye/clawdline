@@ -39,10 +39,9 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 		t.Fatal(err)
 	}
 	b := &Broker{
-		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
-		Tasks: taskdir.New(dir),
-		Git:   git.New(),
-		Dir:   dir,
+		Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+
+		Dir: dir,
 		Live: func(context.Context) []session.Session {
 			return []session.Session{
 				{ID: w2Source, Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -104,7 +103,7 @@ func TestW2HelperProcess(t *testing.T) {
 		return
 	}
 	b, _ := w2Broker(t, dir)
-	b.EffectFault = func(p string, _ store.Effect) {
+	b.Outbox.EffectFault = func(p string, _ store.Effect) {
 		if p == point {
 			self, _ := os.FindProcess(os.Getpid())
 			_ = self.Kill()
@@ -353,14 +352,14 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 		t.Fatal("the checkout exists before its effect ran")
 	}
 	res := b.runRecorded(ctx, ids)
-	if len(res) != 1 || res[0].state != store.EffectDone || !dirExists(w.Path) {
+	if len(res) != 1 || res[0].State != store.EffectDone || !dirExists(w.Path) {
 		t.Fatalf("the effect ran as %+v and the checkout is there: %v", res, dirExists(w.Path))
 	}
 	// A second attempt — a recovery after a crash between the checkout and
 	// its record — finds it made and does not fail or make another.
 	again := runWorktree(ctx, b, store.Effect{Subject: id, Payload: []byte(`{"repository":"` + w.Repository +
 		`","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
-	if again.state != store.EffectDone || again.outcome != "already there" {
+	if again.State != store.EffectDone || again.Outcome != "already there" {
 		t.Fatalf("a second attempt answered %+v", again)
 	}
 }

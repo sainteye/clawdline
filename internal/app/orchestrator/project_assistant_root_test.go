@@ -289,7 +289,7 @@ func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing
 	ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
 	issue := func(lifetime context.Context) pa.AssistantExecutionActor {
 		t.Helper()
-		actor, err := b.AssistantAuthority.IssueForTurn(ctx, q.Actor.Fence, ops, q.TurnID, lifetime)
+		actor, err := b.Bots.AssistantAuthority.IssueForTurn(ctx, q.Actor.Fence, ops, q.TurnID, lifetime)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -297,7 +297,7 @@ func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing
 	}
 	q.Actor = issue(execution)
 	var acceptedID string
-	b.EffectFault = func(point string, e store.Effect) {
+	b.Outbox.EffectFault = func(point string, e store.Effect) {
 		if point == "root_assignment.accepted" && acceptedID == "" {
 			acceptedID = e.Subject
 			end()

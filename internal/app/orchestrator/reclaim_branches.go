@@ -27,7 +27,7 @@ const (
 // out in any worktree. All non-task branches, squash/incorporated landings, and
 // branches with new commits are preserved untouched.
 func (b *Broker) reclaimMergedBranches(ctx context.Context, records []Record, rep *ReclaimReport, dryRun bool) {
-	if b.Git == nil {
+	if b.Resources.Git == nil {
 		return
 	}
 	retention := time.Duration(MergedBranchRetentionSecondsLimit) * time.Second
@@ -55,12 +55,12 @@ func (b *Broker) reclaimMergedBranches(ctx context.Context, records []Record, re
 		}
 		repo := r.Worktree.Repository
 		ref := "refs/heads/" + expectedBranch
-		expectedSHA, err := b.Git.RefCommit(ctx, repo, ref)
+		expectedSHA, err := b.Resources.Git.RefCommit(ctx, repo, ref)
 		if err != nil || len(expectedSHA) != 40 {
 			continue
 		}
 		targetRef := qualifyBranchRef(r.Landing.Target)
-		isAnc, err := b.Git.IsAncestor(ctx, repo, expectedSHA, targetRef)
+		isAnc, err := b.Resources.Git.IsAncestor(ctx, repo, expectedSHA, targetRef)
 		if err != nil {
 			continue
 		}
@@ -70,7 +70,7 @@ func (b *Broker) reclaimMergedBranches(ctx context.Context, records []Record, re
 			}), dryRun)
 			continue
 		}
-		wts, err := b.Git.Worktrees(ctx, repo)
+		wts, err := b.Resources.Git.Worktrees(ctx, repo)
 		if err != nil {
 			continue
 		}
@@ -98,12 +98,12 @@ func (b *Broker) reclaimMergedBranches(ctx context.Context, records []Record, re
 			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyUnrecorded, map[string]any{"intent": err.Error()}), false)
 			continue
 		}
-		wts2, err := b.Git.Worktrees(ctx, repo)
+		wts2, err := b.Resources.Git.Worktrees(ctx, repo)
 		if err != nil || branchCheckedOut(wts2, ref) {
 			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyBranchCheckedOut, map[string]any{"sha": expectedSHA}), false)
 			continue
 		}
-		if err := b.Git.DeleteRefCAS(ctx, repo, ref, expectedSHA); err != nil {
+		if err := b.Resources.Git.DeleteRefCAS(ctx, repo, ref, expectedSHA); err != nil {
 			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyBranchChanged, map[string]any{
 				"sha": expectedSHA, "error": err.Error(),
 			}), false)

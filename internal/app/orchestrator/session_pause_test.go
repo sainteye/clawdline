@@ -85,7 +85,7 @@ func TestFailedPauseDeliveryStaysAcceptedAndCanBeRetriedAfterRestart(t *testing.
 		t.Fatalf("unseen request acknowledged: %v", err)
 	}
 	// A fresh broker instance uses the same durable store, as a restarted daemon does.
-	next := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Live: b.Live}
+	next := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Live: b.Live}
 	termIO(next).OnType = func(_ context.Context, terminal, line string) error { *lines = append(*lines, line); return nil }
 	p, err = next.RetryPauseDelivery(ctx, req.ID)
 	if err != nil || pauseState(p) != "delivered" || len(*lines) != 1 {

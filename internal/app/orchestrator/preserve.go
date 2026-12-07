@@ -55,13 +55,13 @@ func (b *Broker) preserveBotWork(ctx context.Context, r Record) (*WorkPreservati
 	if entry == nil {
 		return nil, errors.New("the repository does not list this checkout")
 	}
-	if nested, err := b.Git.NestedRepository(w.Path); err != nil || nested != "" {
+	if nested, err := b.Resources.Git.NestedRepository(w.Path); err != nil || nested != "" {
 		return nil, errors.New("a nested repository may hold changes outside the snapshot")
 	}
-	if filtered, err := b.Git.Filtered(ctx, w.Path); err != nil || filtered {
+	if filtered, err := b.Resources.Git.Filtered(ctx, w.Path); err != nil || filtered {
 		return nil, errors.New("the checkout's content filters prevent a reliable snapshot")
 	}
-	snap, staged, err := b.Git.SnapshotWorkerCheckout(ctx, w.Path)
+	snap, staged, err := b.Resources.Git.SnapshotWorkerCheckout(ctx, w.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func (b *Broker) preserveBotWork(ctx context.Context, r Record) (*WorkPreservati
 	// still the worker's original index. Recognize that version on retry.
 	title := "Preserve work from Clawdline task " + r.ID
 	marker := title + "\n\nStaged tree: " + staged
-	message, err := b.Git.CommitMessage(ctx, w.Repository, snap.Head)
+	message, err := b.Resources.Git.CommitMessage(ctx, w.Repository, snap.Head)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (b *Broker) preserveBotWork(ctx context.Context, r Record) (*WorkPreservati
 	if !snap.Dirty() && staged == snap.HeadTree {
 		return nil, nil
 	}
-	check, checkStaged, err := b.Git.SnapshotWorkerCheckout(ctx, w.Path)
+	check, checkStaged, err := b.Resources.Git.SnapshotWorkerCheckout(ctx, w.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -93,13 +93,13 @@ func (b *Broker) preserveBotWork(ctx context.Context, r Record) (*WorkPreservati
 	if entry.Branch == "refs/heads/"+w.Branch && !entry.Locked {
 		base := snap.Head
 		if staged != snap.HeadTree && staged != snap.Tree {
-			base, err = b.Git.CommitTree(ctx, w.Repository, staged, base, title+" (staged version)")
+			base, err = b.Resources.Git.CommitTree(ctx, w.Repository, staged, base, title+" (staged version)")
 		}
 		if err == nil {
 			var tip string
-			tip, err = b.Git.CommitTree(ctx, w.Repository, snap.Tree, base, marker)
+			tip, err = b.Resources.Git.CommitTree(ctx, w.Repository, snap.Tree, base, marker)
 			if err == nil {
-				err = b.Git.AdvanceBranch(ctx, w.Repository, w.Branch, snap.Head, tip)
+				err = b.Resources.Git.AdvanceBranch(ctx, w.Repository, w.Branch, snap.Head, tip)
 				if err == nil {
 					saved.Base, saved.Commit = "", tip
 					return saved, nil
@@ -124,11 +124,11 @@ func (b *Broker) saveWorkerPatches(ctx context.Context, r Record, snap repositor
 	dir := filepath.Join(parent, fmt.Sprintf("worker-%x", key))
 	repo := r.Worktree.Repository
 	save := func(tree, name string) (string, error) {
-		patch, err := b.Git.BinaryDiff(ctx, repo, snap.Head, tree)
+		patch, err := b.Resources.Git.BinaryDiff(ctx, repo, snap.Head, tree)
 		if err != nil {
 			return "", err
 		}
-		proved, err := b.Git.ApplyToTree(ctx, repo, snap.Head, patch)
+		proved, err := b.Resources.Git.ApplyToTree(ctx, repo, snap.Head, patch)
 		if err != nil || proved != tree {
 			return "", errors.New("the recovery patch could not reproduce its snapshot")
 		}

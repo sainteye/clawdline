@@ -21,7 +21,7 @@ func stuckBroker(t *testing.T) (*Broker, context.Context, *stuckClock, *[]RootAs
 	clock := &stuckClock{at: time.Unix(1_790_000_000, 0)}
 	b.Clock = clock.now
 	settled := &[]RootAssignment{}
-	b.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { *settled = append(*settled, a) }
+	b.Outbox.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { *settled = append(*settled, a) }
 	return b, ctx, clock, settled
 }
 

@@ -81,7 +81,7 @@ func TestAnOversizedLocalFileIsNeverCut(t *testing.T) {
 // by none of the twelve child transcripts read on 2026-09-25.
 func TestAChildBriefingCarriesThePersonsRulesAndPointsAtTheBase(t *testing.T) {
 	dir := t.TempDir()
-	b := &Broker{Tasks: taskdir.New(t.TempDir()), Dir: dir,
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}, Dir: dir,
 		Settings: &SettingsPolicyPortFuncs{OnPolicy: func() (string, string) { return string(ShippedPolicy()), "Never touch the billing module." }}}
 	r := Record{ID: "a7000000-0000-4000-8000-000000000009", Title: "slim", Kind: "custom",
 		TimeoutMinutes: 30, ProjectDir: "/p", Assistant: "claude",

@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 // What is already going on in a repository, and the receipt that says a caller
@@ -30,18 +33,14 @@ import (
 // InventorySchema is the version the digest is salted with.
 const InventorySchema = 1
 
-// Visibility is which section a row is in.
-type Visibility string
+type Visibility = outboxsvc.Visibility
 
 const (
-	VisibilityLive     Visibility = "live"
-	VisibilityUnlanded Visibility = "unlanded"
-	VisibilitySettled  Visibility = "settled"
-	VisibilityUnmerged Visibility = "unmerged"
-	// VisibilityUnreadable is a stored row nobody can decode (D05 ②). It is a
-	// section of its own because it belongs to none of the others: whether it
-	// is running, delivered or settled is exactly what cannot be read.
-	VisibilityUnreadable Visibility = "unreadable"
+	VisibilityLive       = outboxsvc.VisibilityLive
+	VisibilityUnlanded   = outboxsvc.VisibilityUnlanded
+	VisibilitySettled    = outboxsvc.VisibilitySettled
+	VisibilityUnmerged   = outboxsvc.VisibilityUnmerged
+	VisibilityUnreadable = outboxsvc.VisibilityUnreadable
 )
 
 // The `do` a row suggests.
@@ -62,73 +61,8 @@ const (
 	DoInspect = "inspect"
 )
 
-// InventoryRow is one row of one section, in the wire's own vocabulary.
-//
-// It is one struct for three sections because the digest treats them as one,
-// and because a reader comparing sections should not have to compare struct
-// shapes as well. The JSON each section publishes is assembled in the transport
-// from these fields; a key absent from a section is absent there, not empty.
-type InventoryRow struct {
-	Section   Visibility
-	Task      string
-	Title     string
-	State     State
-	Assistant string
-	Claims    []string
-	Age       int
-	Do        string
-	RootLabel string
-	RootKey   string
-	Branch    string
-	Head      string
-	Landing   LandingState
-	Why       string
-	Path      string
-	OnDisk    bool
-	Branched  bool
-	Overlaps  []string
-	// DeclaredWrites is what the task said at dispatch it would write — the
-	// landing write set — whatever its lease became (D21). Nil when it cannot
-	// be known: an unreadable row, or one written before W1 by a broker that
-	// erased an isolated task's list.
-	DeclaredWrites []string
-	LeaseScope     string
-	// Target is the branch the landing record names, empty while the root
-	// has not named one (D19). Merged is whether the delivery branch is on
-	// that target — nil when it cannot be said, which includes every row
-	// with no target: the repository's HEAD is not a stand-in for a
-	// decision nobody made.
-	Target string
-	Merged *bool
-	// Obligation is what a pending landing means now (#35), derived from the
-	// beat's last reading and never stored.
-	Obligation Obligation
-	// StoredState and Cause are an unreadable row's lifted state column and
-	// the decoder's own sentence; Project and Created are the columns stored
-	// beside its record, which stay readable when the record does not.
-	StoredState string
-	Cause       string
-	Project     string
-	Created     time.Time
-}
-
-// Inventory is the whole answer.
-type Inventory struct {
-	Schema     int
-	Repository string
-	Generation string
-	Live       []InventoryRow
-	Unlanded   []InventoryRow
-	Droppable  []InventoryRow
-	Unreadable []InventoryRow
-	At         time.Time
-	// TaskRoot is where this daemon's task directories live. **It is this
-	// daemon's own addition**: the Swift broker hardcodes /tmp/.clawdline, and
-	// a caller that must write task.json before dispatching has to be able to
-	// find out where. It is outside the digest, because it is a fact about the
-	// daemon and not about the repository's work.
-	TaskRoot string
-}
+type InventoryRow = outboxsvc.InventoryRow
+type Inventory = outboxsvc.Inventory
 
 // Digest fields, published so a reader can see what the receipt is over.
 var (
@@ -192,7 +126,7 @@ func (b *Broker) ReadInventory(ctx context.Context, project string, claims []str
 		Schema:     InventorySchema,
 		Repository: repo,
 		At:         b.now(),
-		TaskRoot:   taskRoot(b.Tasks),
+		TaskRoot:   taskRoot(b.Resources.Tasks),
 		Live:       []InventoryRow{},
 		Unlanded:   []InventoryRow{},
 		Droppable:  []InventoryRow{},
@@ -223,7 +157,7 @@ func (b *Broker) repositoryOf(ctx context.Context, project string) (string, erro
 		return "", refuse(http.StatusBadRequest, "bad_request",
 			"project must be an absolute path inside a Git repository.")
 	}
-	repo, err := b.Git.Toplevel(ctx, project)
+	repo, err := b.Resources.Git.Toplevel(ctx, project)
 	if err != nil || repo == "" || !strings.HasPrefix(repo, "/") {
 		return "", refuse(http.StatusBadRequest, "bad_request",
 			"project must be an absolute path inside a Git repository.")
@@ -332,7 +266,7 @@ func settledLanding(state LandingState) bool {
 // could read is not permission to dispose of a checkout. That rule is the
 // reason this reads as much as it does.
 func (b *Broker) row(ctx context.Context, r Record, now time.Time, occupied func(...string) (string, error)) InventoryRow {
-	return b.rowWithBranches(ctx, r, now, occupied, b.Git.BranchExists)
+	return b.rowWithBranches(ctx, r, now, occupied, b.Resources.Git.BranchExists)
 }
 
 func (b *Broker) rowWithBranches(ctx context.Context, r Record, now time.Time, occupied func(...string) (string, error), branches branchPresenceReader) InventoryRow {
@@ -387,7 +321,7 @@ func (b *Broker) rowWithBranches(ctx context.Context, r Record, now time.Time, o
 	dirty, dirtyKnown := false, false
 	kept := ""
 	if row.OnDisk {
-		dirty, dirtyKnown = b.Git.Dirty(ctx, r.Worktree.Path)
+		dirty, dirtyKnown = b.Resources.Git.Dirty(ctx, r.Worktree.Path)
 	} else {
 		// A checkout the sweep took is not unknown: what it held was
 		// recorded before it went (reclaim.go).
@@ -418,7 +352,7 @@ func (b *Broker) rowWithBranches(ctx context.Context, r Record, now time.Time, o
 	// they were not. No target on the record is no answer.
 	merged, mergedKnown := false, false
 	if branchKnown && exists && row.Target != "" {
-		merged, mergedKnown = b.Git.Merged(ctx, r.Worktree.Repository, r.Worktree.Branch, "refs/heads/"+row.Target)
+		merged, mergedKnown = b.Resources.Git.Merged(ctx, r.Worktree.Repository, r.Worktree.Branch, "refs/heads/"+row.Target)
 	}
 	if mergedKnown {
 		row.Merged = &merged
@@ -441,7 +375,7 @@ func (b *Broker) rowWithBranches(ctx context.Context, r Record, now time.Time, o
 		case exists && mergedKnown && merged:
 			// Only disposal's reason needs the count here. Settled rows that
 			// cannot offer disposal never expose it or use it in their receipt.
-			commits, commitsKnown := b.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
+			commits, commitsKnown := b.Resources.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
 			row.Do = DoDispose
 			if commitsKnown && commits == 0 {
 				row.Why = WhyBranchEmpty
@@ -459,7 +393,7 @@ func (b *Broker) rowWithBranches(ctx context.Context, r Record, now time.Time, o
 	// there (D13, G22): `dispose` is advice to remove it, and advice the
 	// sweep would refuse is not advice. The beat's last reading answers.
 	if row.Do == DoDispose {
-		if gone, _, _ := ownerGoneWithOccupancy(b.lastReading(), r, occupied, r.Worktree.Path); !gone {
+		if gone, _, _ := resourcesvc.OwnerGone(reclaimTabsOrEmpty(b.Resources.Reclamation.LastTabs()), resourceTask(r), occupied, r.Worktree.Path); !gone {
 			row.Do, row.Why = "", ""
 		}
 	}
@@ -485,7 +419,7 @@ func (b *Broker) rowWithBranches(ctx context.Context, r Record, now time.Time, o
 
 	// Unresolved work still needs its full count, including failed reads:
 	// unknown is advice to inspect, never permission to discard work.
-	commits, commitsKnown := b.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
+	commits, commitsKnown := b.Resources.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
 	row.Do, row.Why = landingAdvice(r, commits, commitsKnown, dirty, dirtyKnown, kept)
 	return row
 }
@@ -510,7 +444,7 @@ func (b *Broker) settledUnmergedDisposal(ctx context.Context, r Record) string {
 	}
 	switch r.Landing.State {
 	case LandingNothingToLand, LandingAbandoned:
-		if commits, known := b.Git.Commits(ctx, w.Repository, w.Base, w.Branch); known && commits == 0 {
+		if commits, known := b.Resources.Git.Commits(ctx, w.Repository, w.Base, w.Branch); known && commits == 0 {
 			return WhyBranchEmpty
 		}
 	case LandingIncorporated:
@@ -523,10 +457,10 @@ func (b *Broker) settledUnmergedDisposal(ctx context.Context, r Record) string {
 			carrier.Landing.Commit != l.Commit || carrier.Landing.Target != l.Target {
 			return ""
 		}
-		if on, err := b.Git.IsAncestor(ctx, w.Repository, l.Commit, "refs/heads/"+l.Target); err != nil || !on {
+		if on, err := b.Resources.Git.IsAncestor(ctx, w.Repository, l.Commit, "refs/heads/"+l.Target); err != nil || !on {
 			return ""
 		}
-		if commits, known := b.Git.Commits(ctx, w.Repository, l.DeliveryHead, w.Branch); known && commits == 0 {
+		if commits, known := b.Resources.Git.Commits(ctx, w.Repository, l.DeliveryHead, w.Branch); known && commits == 0 {
 			return WhyCarriedByLanding
 		}
 	}

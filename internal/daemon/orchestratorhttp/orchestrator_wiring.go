@@ -47,32 +47,34 @@ func outboxFault() func(point string, e store.Effect) {
 // NewBroker constructs the broker and binds the daemon-owned adapters.
 func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*orchestrator.Broker)) *orchestrator.Broker {
 	b := &orchestrator.Broker{
-		EffectFault:        outboxFault(),
-		Store:              store.NewBrokerStore(st),
-		Projects:           projects.BrokerProjects{},
-		ResourceFS:         brokerfs.Resources{},
-		SquadActorRequired: true,
-		Tasks:              taskdir.New(dir),
-		Git:                git.New(),
-		Fault:              beatFault(),
-		AssistantQuotas:    s.assistantQuotas,
-
-		// A scheduled Codex run's conversation leaves Codex's list once its
-		// tab is closed, when its schedule asks (conversation_archive.go).
-		ArchiveConversation: func(ctx context.Context, assistant, conversation string) error {
-			if assistant != projects.AssistantCodex {
-				return errors.New("archiving is supported for Codex conversations only")
-			}
-			return projects.CodexArchive(ctx, conversation)
+		Store: store.NewBrokerStore(st),
+		Bots:  orchestrator.BotService{BotPresence: &orchestrator.BotPresence{}},
+		Resources: orchestrator.ResourceService{
+			Projects:       projects.BrokerProjects{},
+			FS:             brokerfs.Resources{},
+			Tasks:          taskdir.New(dir),
+			Git:            git.New(),
+			AsyncAdmission: true,
+			ReclaimAuto:    os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
+			ReclaimGrace:   reclaimGrace(),
 		},
-		// Live-read machine settings, dispatch policy, language preferences,
-		// and model/linger defaults.
-		Settings: SettingsPort{StateDir: dir},
-		// What this machine's terminals can do, asked before a dispatch is
-		// admitted (orchestrator capability.go, W7).
+		Outbox: orchestrator.OutboxService{
+			EffectFault: outboxFault(),
+			// A scheduled Codex conversation leaves its list after its tab
+			// closes when the schedule asks for archiving.
+			ArchiveConversation: func(ctx context.Context, assistant, conversation string) error {
+				if assistant != projects.AssistantCodex {
+					return errors.New("archiving is supported for Codex conversations only")
+				}
+				return projects.CodexArchive(ctx, conversation)
+			},
+		},
+		SquadActorRequired:   true,
+		Fault:                beatFault(),
+		AssistantQuotas:      s.assistantQuotas,
+		Settings:             SettingsPort{StateDir: dir},
 		TerminalCapabilities: terminal.NewLauncher().Capabilities,
 		Lanes:                app.TerminalLanes(),
-		BotPresence:          &orchestrator.BotPresence{},
 		Processes:            ProcessPort{},
 		LeaseLine:            int(httptransport.CapacityLimit(capacity.LeasesQueue)),
 		OpenWaits:            int(httptransport.CapacityLimit(capacity.WaitsOpen)),
@@ -80,11 +82,8 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 		Dir:                  dir,
 		Language:             daemonports.AgentLanguage(dir),
 		MaxChildren:          brokerMaxChildren(dir),
-
-		ReclaimAuto:       os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
-		ResourceAdmission: orchestrator.ResourceAdmission{AsyncResourceAdmission: true},
-		ReclaimGrace:      reclaimGrace(),
 	}
+
 	if bind != nil {
 		bind(b)
 	}

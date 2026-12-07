@@ -161,7 +161,7 @@ func TestABotMessageResumesAFinishedTaskWhoseSessionIsStillOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, secret, err := taskdir.LoadCredential(b.Tasks.Path(out.Record.ID))
+	_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(out.Record.ID))
 	if err != nil {
 		t.Fatal(err)
 	}

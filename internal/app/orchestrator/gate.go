@@ -130,7 +130,7 @@ func (b *Broker) SubmitGateEvidence(ctx context.Context, id, secret, key string,
 	}
 	b.gateMu.Lock()
 	defer b.gateMu.Unlock()
-	ids, used, err := b.Tasks.GateEvidenceUsage(id)
+	ids, used, err := b.Resources.Tasks.GateEvidenceUsage(id)
 	if err != nil {
 		return contract.WorkGateEvidenceReceipt{}, gateStoreFailure(err)
 	}
@@ -146,7 +146,7 @@ func (b *Broker) SubmitGateEvidence(ctx context.Context, id, secret, key string,
 			return contract.WorkGateEvidenceReceipt{}, gateContractFailure(err)
 		}
 	}
-	receipt, err := b.Tasks.StoreGateEvidence(id, key, meta, src, b.now())
+	receipt, err := b.Resources.Tasks.StoreGateEvidence(id, key, meta, src, b.now())
 	if err != nil {
 		return contract.WorkGateEvidenceReceipt{}, gateStoreFailure(err)
 	}
@@ -184,7 +184,7 @@ func (b *Broker) SubmitGateResult(ctx context.Context, id, secret, key string, b
 		return contract.WorkGateResultReceipt{}, err
 	}
 	b.gateMu.Lock()
-	receipt, err := b.Tasks.StoreGateResult(id, key, body, result.Verdict, b.now())
+	receipt, err := b.Resources.Tasks.StoreGateResult(id, key, body, result.Verdict, b.now())
 	b.gateMu.Unlock()
 	if err != nil {
 		return contract.WorkGateResultReceipt{}, gateStoreFailure(err)
@@ -225,7 +225,7 @@ func (b *Broker) validateGateArtifacts(taskID string, result contract.WorkGateRe
 				continue
 			}
 			seen[artifactID] = true
-			if _, _, err := b.Tasks.ReadGateEvidence(taskID, artifactID); err != nil {
+			if _, _, err := b.Resources.Tasks.ReadGateEvidence(taskID, artifactID); err != nil {
 				var storage *task.GateStorageError
 				if errors.As(err, &storage) && storage.Code == "gate_evidence_not_found" {
 					return refuseRaw(http.StatusUnprocessableEntity, "gate_evidence_not_found", "The result names evidence that was not durably uploaded: "+artifactID+".")
@@ -240,7 +240,7 @@ func (b *Broker) validateGateArtifacts(taskID string, result contract.WorkGateRe
 // collectGate is the only path that turns durable gate bytes into a task
 // result. It deliberately never reads ordinary result.json.
 func (b *Broker) collectGate(ctx context.Context, r Record) (bool, error) {
-	receipt, body, err := b.Tasks.ReadGateResult(r.ID)
+	receipt, body, err := b.Resources.Tasks.ReadGateResult(r.ID)
 	if err != nil {
 		return false, err
 	}
@@ -260,7 +260,7 @@ func (b *Broker) collectGate(ctx context.Context, r Record) (bool, error) {
 	if r.Worktree == nil || !r.Worktree.Detached || r.Gate == nil {
 		return false, refuse(http.StatusConflict, "gate_checkout_invalid", "The verification gate has no detached candidate checkout.")
 	}
-	snapshot, err := b.Git.SnapshotCheckout(ctx, r.Worktree.Path)
+	snapshot, err := b.Resources.Git.SnapshotCheckout(ctx, r.Worktree.Path)
 	if err != nil {
 		return false, refuseRaw(http.StatusConflict, "gate_checkout_unreadable", "The checker checkout could not be independently read: "+err.Error())
 	}

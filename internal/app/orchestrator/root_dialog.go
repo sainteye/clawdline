@@ -94,8 +94,8 @@ func (b *Broker) tendRootDialogs(ctx context.Context, rd reading) int {
 		}
 		if out, done := b.tendRootDialog(ctx, rd, a); done {
 			settled++
-			if b.RootAssignmentSettled != nil {
-				b.RootAssignmentSettled(ctx, out)
+			if b.Outbox.RootAssignmentSettled != nil {
+				b.Outbox.RootAssignmentSettled(ctx, out)
 			}
 		}
 	}

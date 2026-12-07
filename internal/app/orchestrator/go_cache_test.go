@@ -20,12 +20,12 @@ func cacheTask(t *testing.T, pane string, register bool, states ...State) (*Brok
 	t.Helper()
 	b, ctx := newTestBroker(t)
 	id := "b7310000-0000-4000-8000-000000000001"
-	work := filepath.Join(b.Tasks.Path(id), "work")
+	work := filepath.Join(b.Resources.Tasks.Path(id), "work")
 	cache := filepath.Join(work, "cache")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := Record{Protocol: Protocol, ID: id, Assistant: "codex", Title: "gate", Dir: b.Tasks.Path(id),
+	r := Record{Protocol: Protocol, ID: id, Assistant: "codex", Title: "gate", Dir: b.Resources.Tasks.Path(id),
 		State: StateSuccess, CreatedAt: time.Now().Add(-26 * time.Hour), FinishedAt: time.Now().Add(-25 * time.Hour),
 		ChildBackend: "tmux", ChildTerminalID: pane, Gate: &GateOrigin{}}
 	if len(states) > 0 {
@@ -239,9 +239,16 @@ func TestGateGoCacheKeepsUnknownAndPresentOwnersThenRemovesReadOnlyScratch(t *te
 	}
 }
 
+type interruptedScratchRemoval struct{ ResourceFSPort }
+
+func (interruptedScratchRemoval) RemoveLegacyScratchRooted(string, string) error {
+	return errors.New("injected interruption")
+}
+
 func TestGateGoCacheRemovalFailureRetriesAndInterruptedIntentRecovers(t *testing.T) {
 	b, ctx, r, cache := cacheTask(t, "%child", true)
-	b.removeTaskScratch = func(_, _, _ string) error { return errors.New("injected interruption") }
+	fs := b.Resources.FS
+	b.Resources.FS = interruptedScratchRemoval{fs}
 	rep, err := b.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +262,7 @@ func TestGateGoCacheRemovalFailureRetriesAndInterruptedIntentRecovers(t *testing
 	if _, err := os.Stat(cache); err != nil {
 		t.Fatalf("cache lost after injected failure: %v", err)
 	}
-	b.removeTaskScratch = nil
+	b.Resources.FS = fs
 	if _, err := b.Reclaim(ctx, false); err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +297,7 @@ func TestLegacyResourceUsageCountsGateCacheOnceInsideScratch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.Dir, "work", "other-temporary"), []byte("scratch"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	usage, err := b.legacyResourceUsage(ctx)
+	usage, err := b.resourceService().LegacyUsage(ctx)
 	if err != nil || !usage.Known {
 		t.Fatal(usage, err)
 	}

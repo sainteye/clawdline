@@ -86,7 +86,7 @@ func announce(title, language string) string {
 // a child cannot do its work without: the task, the commands with this task's
 // paths in them, and the result.json contract.
 func (b *Broker) ChildBrief(r Record, cwd string) string {
-	dir := b.Tasks.Path(r.ID)
+	dir := b.Resources.Tasks.Path(r.ID)
 	port := b.Port
 	if port == 0 {
 		port = 7727
@@ -314,7 +314,7 @@ func canCommitWorktree(r Record) bool {
 // Match the result preflight's review requirement, including graph review nodes.
 func briefRequiresReview(r Record) bool {
 	if r.Graph != nil {
-		if node, ok := r.Graph.node(r.Graph.CurrentNode); ok {
+		if node, ok := r.Graph.Node(r.Graph.CurrentNode); ok {
 			return node.Kind == "review"
 		}
 	}

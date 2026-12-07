@@ -45,7 +45,7 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 	if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
 		t.Fatal(err)
 	}
-	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, SquadActorRequired: true,
+	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, SquadActorRequired: true,
 		Squad: &SquadPortFuncs{
 			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
@@ -126,7 +126,7 @@ func TestSquadDispatchAllowsCrossProjectRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var checkedProject string
-	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, SquadActorRequired: true,
+	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, SquadActorRequired: true,
 		Squad: &SquadPortFuncs{
 			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {

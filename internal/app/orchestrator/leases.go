@@ -291,9 +291,9 @@ func sessionIsTerminal(value string) Refusal {
 // id: the holder asking again is a renewal, a waiter asking again keeps its
 // place and proves it is still there.
 func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, error) {
-	if b.AsyncResourceAdmission && req.Resource == ResourceCompile {
-		b.resourcePreparation.moveMu.Lock()
-		defer b.resourcePreparation.moveMu.Unlock()
+	if b.Resources.AsyncAdmission && req.Resource == ResourceCompile {
+		unlock := b.Resources.LockCompileMove()
+		defer unlock()
 	}
 
 	if err := validLeaseRequest(req); err != nil {
@@ -314,10 +314,10 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 	ownsPreparedGrant := false
 	defer func() {
 		if ownsPreparedGrant {
-			b.finishResourceGrant(req.RequestID)
+			b.Resources.FinishGrant(req.RequestID)
 		}
 	}()
-	admitted := req.Resource != ResourceCompile || (b.Resources == nil && !b.ResourceServiceRequired)
+	admitted := req.Resource != ResourceCompile || (b.Resources.Managed == nil && !b.Resources.ServiceRequired)
 	needsStorageAdmission := errors.New("storage_admission_required")
 	for {
 		callbackMoved = false
@@ -398,7 +398,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 				// Never scan or reclaim inside a write transaction. Only a prospective
 				// grant requests preflight; queue polls and holder renewals remain cheap.
 				if !admitted {
-					if b.AsyncResourceAdmission {
+					if b.Resources.AsyncAdmission {
 						w := waiters[mine]
 						preparing = &w
 						change.PutWaiters = append(change.PutWaiters, w)
@@ -526,9 +526,9 @@ func (b *Broker) Cancel(ctx context.Context, o LeaseOwner) (LeaseAnswer, error) 
 }
 
 func (b *Broker) ownerMove(ctx context.Context, o LeaseOwner, move string) (LeaseAnswer, error) {
-	if b.AsyncResourceAdmission && o.Resource == ResourceCompile {
-		b.resourcePreparation.moveMu.Lock()
-		defer b.resourcePreparation.moveMu.Unlock()
+	if b.Resources.AsyncAdmission && o.Resource == ResourceCompile {
+		unlock := b.Resources.LockCompileMove()
+		defer unlock()
 	}
 	return b.moveOwnerLease(ctx, o, move)
 }
@@ -550,10 +550,10 @@ func (b *Broker) moveOwnerLease(ctx context.Context, o LeaseOwner, move string) 
 			body["resource"], body["key"], body["request"] = o.Resource, key, o.RequestID
 			payload, _ := json.Marshal(body)
 			change.Events = append(change.Events, ledger.Event{Kind: kind, Subject: o.Resource + ":" + key, Payload: payload})
-			if kind == "lease.cancelled" && b.AsyncResourceAdmission && o.Resource == ResourceCompile {
+			if kind == "lease.cancelled" && b.Resources.AsyncAdmission && o.Resource == ResourceCompile {
 				change.Events = append(change.Events, ledger.Event{Kind: "resource.preparation.cancelled", Subject: o.RequestID, Payload: payload})
 			}
-			if kind == "lease.released" && b.AsyncResourceAdmission && o.Resource == ResourceCompile {
+			if kind == "lease.released" && b.Resources.AsyncAdmission && o.Resource == ResourceCompile {
 				change.Events = append(change.Events, ledger.Event{Kind: "resource.preparation.completed", Subject: o.RequestID, Payload: payload})
 			}
 		}
@@ -610,7 +610,7 @@ func (b *Broker) moveOwnerLease(ctx context.Context, o LeaseOwner, move string) 
 		return LeaseAnswer{}, leaseStoreError(err)
 	}
 	if o.Resource == ResourceCompile && move != "renewed" {
-		b.cancelResourcePreparation(o.RequestID)
+		b.Resources.CancelPreparation(o.RequestID)
 	}
 	if callbackMoved {
 		b.taskListChanged()

@@ -127,7 +127,7 @@ func intSessRootReminderFixture(t *testing.T, s *Server, p *intSessPane, repo st
 	}
 	var got []orchestrator.RootReminder
 	s.broker.Clock = func() time.Time { return time.Now().Add(intSessWorkAutoCloseIdleLimit) }
-	s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+	s.broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
 		OnRootReminded: func(_ context.Context, d orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
 			if owner.Fence != a.BotOwner.Fence {
 				t.Errorf("reminder used another owner: %+v", owner)

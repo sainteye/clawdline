@@ -47,25 +47,25 @@ func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane str
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
+	if err := b.Resources.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
 	if shape != nil {
 		shape(path)
 	}
 	head := w6Git(t, path, "rev-parse", "HEAD")
-	if err := os.MkdirAll(b.Tasks.Path(id), 0o700); err != nil {
+	if err := os.MkdirAll(b.Resources.Tasks.Path(id), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.WriteFile(filepath.Join(b.Tasks.Path(id), "result.json"), []byte(`{"status":"success"}`), 0o600)
-	_ = os.MkdirAll(filepath.Join(b.Tasks.Path(id), "work", "tmp"), 0o700)
-	_ = os.WriteFile(filepath.Join(b.Tasks.Path(id), "work", "tmp", "scratch"), []byte("scratch"), 0o600)
-	_ = os.MkdirAll(filepath.Join(b.Tasks.Path(id), "artifacts"), 0o700)
-	_ = os.WriteFile(filepath.Join(b.Tasks.Path(id), "artifacts", "report.md"), []byte("# report"), 0o600)
+	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), []byte(`{"status":"success"}`), 0o600)
+	_ = os.MkdirAll(filepath.Join(b.Resources.Tasks.Path(id), "work", "tmp"), 0o700)
+	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "work", "tmp", "scratch"), []byte("scratch"), 0o600)
+	_ = os.MkdirAll(filepath.Join(b.Resources.Tasks.Path(id), "artifacts"), 0o700)
+	_ = os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "artifacts", "report.md"), []byte("# report"), 0o600)
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: id[:8], State: StateSuccess,
 		CreatedAt: time.Now().Add(-time.Hour), FinishedAt: time.Now().Add(-time.Hour), Claims: []string{"a.go"},
 		LeaseScope: LeaseWorktree, Isolation: IsolationWorktree, ProjectDir: repo, Repository: repo,
-		Dir: b.Tasks.Path(id), ChildTerminalID: pane, ChildBackend: "tmux",
+		Dir: b.Resources.Tasks.Path(id), ChildTerminalID: pane, ChildBackend: "tmux",
 		Worktree: &Worktree{Repository: repo, Path: path, Branch: BranchName(id), Base: base, Head: head},
 		Landing:  &Landing{State: LandingPending}}
 	r.Result = &taskdir.Result{Protocol: Protocol, TaskID: id, Status: "success", Summary: "Saved fixture report", Artifacts: []string{"artifacts/report.md"}}
@@ -113,7 +113,7 @@ func reclaimEvents(t *testing.T, b *Broker, prefix string) int {
 func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	repo := gitRepo(t)
-	b.ReclaimGrace = -1
+	b.Resources.ReclaimGrace = -1
 	reading := session.Inventory{
 		Sessions: []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -154,7 +154,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(path, "untracked.txt"), []byte("only here\n"), 0o644)
 	})
 	w6Checkout(t, b, ctx, repo, empty, "%23", nil)
-	module := filepath.Join(b.Tasks.Path(empty), "work", "go-mod", "example.invalid", "module@v1")
+	module := filepath.Join(b.Resources.Tasks.Path(empty), "work", "go-mod", "example.invalid", "module@v1")
 	if err := os.MkdirAll(module, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	}
 	// The branches stay, every one of them.
 	for id := range want {
-		if exists, known := b.Git.BranchExists(ctx, repo, BranchName(id)); !known || !exists {
+		if exists, known := b.Resources.Git.BranchExists(ctx, repo, BranchName(id)); !known || !exists {
 			t.Errorf("the delivery branch of %s is gone", id[:8])
 		}
 	}
@@ -270,7 +270,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := b.Git.ApplyToTree(ctx, repo, d.Evidence["head"].(string), patch)
+	tree, err := b.Resources.Git.ApplyToTree(ctx, repo, d.Evidence["head"].(string), patch)
 	if err != nil || tree != d.Evidence["tree"] {
 		t.Fatalf("the saved patch does not give the snapshot's tree: %v %s", err, tree)
 	}
@@ -286,13 +286,13 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	// Task directories: only work/ goes, and only where the owner is gone;
 	// the brief, the result and the artifacts stay everywhere.
 	for id := range want {
-		work := dirExists(filepath.Join(b.Tasks.Path(id), "work"))
+		work := dirExists(filepath.Join(b.Resources.Tasks.Path(id), "work"))
 		ownerHere := id == present || id == unknown || id == occupied
 		if work != ownerHere {
 			t.Errorf("%s: work/ on disk=%v", id[:8], work)
 		}
 		for _, keep := range []string{"result.json", "artifacts/report.md"} {
-			if _, err := os.Stat(filepath.Join(b.Tasks.Path(id), keep)); err != nil {
+			if _, err := os.Stat(filepath.Join(b.Resources.Tasks.Path(id), keep)); err != nil {
 				t.Errorf("%s: %s was removed", id[:8], keep)
 			}
 		}
@@ -347,7 +347,7 @@ func TestACheckoutWrittenDuringTheSweepIsKept(t *testing.T) {
 	repo := gitRepo(t)
 	id := "c6100001-0000-4000-8000-000000000001"
 	r := w6Checkout(t, b, ctx, repo, id, "%31", nil)
-	snap, err := b.Git.SnapshotCheckout(ctx, r.Worktree.Path)
+	snap, err := b.Resources.Git.SnapshotCheckout(ctx, r.Worktree.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	// A new broker on the same store, an hour later.
 	later := now.Add(time.Hour)
 	launcher := &fakeLauncher{}
-	b2 := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
+	b2 := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Launcher: launcher,
 		Clock: func() time.Time { return later }}
 	full := reading{sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateIdle}},
 		sources: map[string]bool{"tmux": true}, complete: true}

@@ -389,12 +389,8 @@ type observations struct {
 	sources    map[string]bool
 	sessions   int
 	executors  map[string]Executor
-	deferred   map[string]time.Time
-	// drafts is the composer text a held notice was last held for, so a
-	// stash is only tried on text that stood still for a whole hold.
-	drafts   map[string]string
-	progress map[string]string
-	accepted map[string]string
+	progress   map[string]string
+	accepted   map[string]string
 	// seen is who the last reading showed, for a pending landing's owner
 	// (landing.go). Replaced whole by every pass.
 	seen presence
@@ -405,55 +401,6 @@ func (o *observations) presence() presence {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.seen
-}
-
-// deferredUntil is when a deferred notice may be tried again, zero when it is
-// not deferred. A deferral that has passed is forgotten on the way out, so the
-// map holds only waits that are still running.
-func (o *observations) deferredUntil(noticeID string, now time.Time) time.Time {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	until, ok := o.deferred[noticeID]
-	if ok && !until.After(now) {
-		delete(o.deferred, noticeID)
-		return time.Time{}
-	}
-	return until
-}
-
-func (o *observations) deferNotice(noticeID string, until time.Time) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.deferred == nil {
-		o.deferred = map[string]time.Time{}
-	}
-	o.deferred[noticeID] = until
-}
-
-func (o *observations) forgetNotice(noticeID string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	delete(o.deferred, noticeID)
-	delete(o.drafts, noticeID)
-}
-
-func (o *observations) forgetDraft(noticeID string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	delete(o.drafts, noticeID)
-}
-
-// sawDraft records the composer text a notice is held for and answers what it
-// was at the look before, "" the first time.
-func (o *observations) sawDraft(noticeID, text string) string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.drafts == nil {
-		o.drafts = map[string]string{}
-	}
-	was := o.drafts[noticeID]
-	o.drafts[noticeID] = text
-	return was
 }
 
 // progressKnown answers whether this exact progress.json body was already
@@ -504,7 +451,7 @@ func (b *Broker) Observed() Observations {
 	defer o.mu.Unlock()
 	out := Observations{
 		Generation: o.generation, At: o.at, Complete: o.complete, Sessions: o.sessions,
-		Executors: make(map[string]Executor, len(o.executors)), Deferred: len(o.deferred),
+		Executors: make(map[string]Executor, len(o.executors)), Deferred: b.Outbox.DeferredNotices(),
 		Sources: make(map[string]bool, len(o.sources)),
 	}
 	for name, complete := range o.sources {
@@ -664,47 +611,10 @@ func (b *Broker) observe(ctx context.Context, rd reading, live []Record) {
 	}
 }
 
-// progressBus hands each accepted note to every open stream.
-//
-// A subscriber that does not keep up loses notes rather than slowing the
-// broker: the send is non-blocking, and the note is still in the store, where
-// the stream's own reconnect snapshot and GET /tasks/:id both find it. A
-// stream is a view; the store is the record.
-type progressBus struct {
-	mu   sync.Mutex
-	next int
-	subs map[int]chan ledger.BrokerNote
-}
-
-func (p *progressBus) publish(n ledger.BrokerNote) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, ch := range p.subs {
-		select {
-		case ch <- n:
-		default:
-		}
-	}
-}
-
 // SubscribeProgress opens a feed of accepted notes. The caller must call the
 // returned function when it stops reading.
 func (b *Broker) SubscribeProgress() (<-chan ledger.BrokerNote, func()) {
-	p := &b.progress
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.subs == nil {
-		p.subs = map[int]chan ledger.BrokerNote{}
-	}
-	p.next++
-	id := p.next
-	ch := make(chan ledger.BrokerNote, 64)
-	p.subs[id] = ch
-	return ch, func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		delete(p.subs, id)
-	}
+	return b.Outbox.SubscribeProgress(make(chan ledger.BrokerNote, 64))
 }
 
 // RecentProgress is the newest notes of every live task, oldest first, for a

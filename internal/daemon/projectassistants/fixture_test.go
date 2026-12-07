@@ -66,7 +66,7 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 	}
 	s := New(cfg)
 	broker := &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Projects: projectadapter.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New(),
+		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projectadapter.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New()},
 	}
 	s.BindRuntime(Runtime{
 		Store: st, Broker: broker, Icons: icons, Memory: memory.New(cfg.Dir),
@@ -119,8 +119,8 @@ func (s *testService) coreHandler() http.Handler {
 		)
 
 		s.coreBroker = coordination.NewBroker(s.store, s.cfg.Dir, s.cfg.Port, func(b *orchestrator.Broker) {
-			b.BotHost = orchestrator.BotLifecycleHostFuncs{OnBotAgent: s.BrokerBotAgent}
-			b.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(s.cfg) }
+			b.Bots.BotHost = orchestrator.BotLifecycleHostFuncs{OnBotAgent: s.BrokerBotAgent}
+			b.Bots.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(s.cfg) }
 		})
 		s.t.Cleanup(func() { _ = s.coreBroker.CloseTaskResources() })
 		coordination.BindRuntime(orchestratorhttp.Runtime{Broker: s.coreBroker, Store: s.store, StateDir: s.cfg.Dir})

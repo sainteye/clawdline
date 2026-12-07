@@ -100,7 +100,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		if strings.Contains(line, w1Secret) {
 			t.Fatal("synthetic credential reached the owned Gemini first input")
 		}
-		_, secret, err := taskdir.LoadCredential(b.Tasks.Path(id))
+		_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(id))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,7 +123,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	}
 	result := taskdir.Result{Protocol: Protocol, TaskID: id, Secret: w1Secret, Status: "success", Summary: "Synthetic completion"}
 	body, _ := json.Marshal(result)
-	if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "result.json"), body, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := b.collect(ctx, out.Record); !ok || err != nil {
@@ -144,7 +144,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	if _, err := b.Land(ctx, id, LandingRequest{State: string(LandingLanded), Secret: w1Secret}); refusalCode(err) != "forbidden" {
 		t.Fatalf("child credential gained formal landing authority: %v", err)
 	}
-	if err := os.Remove(filepath.Join(b.Tasks.Path(id), "credential")); err != nil {
+	if err := os.Remove(filepath.Join(b.Resources.Tasks.Path(id), "credential")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AgentNotify(ctx, id, w1Secret, "Finished", "Synthetic late notification."); refusalCode(err) != "task_credential_unavailable" || pushed != 1 {
@@ -246,8 +246,8 @@ func TestOwnedChildCloseRequiresExactBinding(t *testing.T) {
 			}
 			got := runCloseChild(ctx, b, effects[0])
 			wantDone := mode == "exact" || mode == "gone" || mode == "unknown"
-			if (got.state == store.EffectDone) != wantDone {
-				t.Fatalf("state %s", got.state)
+			if (got.State == store.EffectDone) != wantDone {
+				t.Fatalf("state %s", got.State)
 			}
 			if closes != 1 {
 				t.Fatal("exact Host callback must decide the stop")

@@ -140,7 +140,7 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 				}
 			}
 			if tc.brokenGit {
-				b.Git.(*git.Git).Binary = filepath.Join(t.TempDir(), "missing-git")
+				b.Resources.Git.(*git.Git).Binary = filepath.Join(t.TempDir(), "missing-git")
 			}
 			row := b.row(ctx, r, time.Now(), b.occupancySnapshot(ctx))
 			if row.Section != tc.want || (row.Do == DoDispose) != tc.disposable {
@@ -284,7 +284,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			t.Fatal(err)
 		}
 		b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
-		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.08", false)}
+		b.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.08", false)}
 		b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 			time.Sleep(80 * time.Millisecond)
 			return nil, errors.New("proc scan unavailable")
@@ -319,7 +319,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 				t.Fatal(err)
 			}
 		}
-		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "0.08", "", false)}
+		b.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "0.08", "", false)}
 		timing := readTiming(t, b, ctx, repo)
 		if timing.Branches < 60*time.Millisecond {
 			t.Fatalf("expected batch branch read in Branches (>=60ms), got %s (%s)", timing.Branches, timing.Summary())
@@ -347,7 +347,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 				t.Fatal(err)
 			}
 		}
-		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.06", true)}
+		b.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.06", true)}
 		timing := readTiming(t, b, ctx, repo)
 		if timing.Branches < 200*time.Millisecond {
 			t.Fatalf("expected cumulative fallback BranchExists in Branches (>=200ms), got %s (%s)", timing.Branches, timing.Summary())

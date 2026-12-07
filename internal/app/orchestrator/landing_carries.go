@@ -58,7 +58,7 @@ func (b *Broker) carriedPatchesRefusal(ctx context.Context, r, carrier Record) s
 	if head == "" {
 		return "its delivery head is unknown"
 	}
-	missing, total, err := b.Git.PatchesIn(ctx, landingRepository(r), carrier.Landing.Commit, head, r.Worktree.Base)
+	missing, total, err := b.Resources.Git.PatchesIn(ctx, landingRepository(r), carrier.Landing.Commit, head, r.Worktree.Base)
 	switch {
 	case err != nil:
 		return "git could not compare its commits with the carrier's landing commit"
@@ -92,18 +92,18 @@ const landingEquivalentNote = "recorded by the broker: git found every commit of
 func (b *Broker) detectEquivalent(ctx context.Context, r Record, head, target string) (bool, error) {
 	w := r.Worktree
 	repo := w.Repository
-	tip, err := b.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
+	tip, err := b.Resources.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
 	if err != nil {
 		return false, errors.New("its target " + target + " could not be resolved")
 	}
-	missing, total, err := b.Git.PatchesIn(ctx, repo, tip, head, w.Base)
+	missing, total, err := b.Resources.Git.PatchesIn(ctx, repo, tip, head, w.Base)
 	if err != nil {
 		return false, errors.New("git could not compare its commits with " + target + ": " + err.Error())
 	}
 	if total == 0 || missing > 0 {
 		return false, nil
 	}
-	found, err := b.Git.UpstreamEquivalents(ctx, repo, tip, head, w.Base)
+	found, err := b.Resources.Git.UpstreamEquivalents(ctx, repo, tip, head, w.Base)
 	if err != nil {
 		return false, errors.New("git could not name the commits on " + target + " equivalent to its delivery: " + err.Error())
 	}
@@ -147,21 +147,21 @@ func (b *Broker) detectEquivalent(ctx context.Context, r Record, head, target st
 //     than revertedRefusal, because no carrier vouches for this one.
 func (b *Broker) proveEquivalent(ctx context.Context, r Record, commit, target string) (landingProof, branchHead, error) {
 	repo := landingRepository(r)
-	if repo == "" || !b.Git.ValidBranchName(ctx, target) {
+	if repo == "" || !b.Resources.Git.ValidBranchName(ctx, target) {
 		return landingProof{}, branchHead{}, unverified(UnverifiedTarget,
 			"The target must be a local branch of the task's repository.")
 	}
-	c, err := b.Git.ResolveCommit(ctx, repo, commit)
+	c, err := b.Resources.Git.ResolveCommit(ctx, repo, commit)
 	if err != nil {
 		return landingProof{}, branchHead{}, unverified(UnverifiedCommit,
 			"The commit does not resolve in the task's repository.")
 	}
-	t, err := b.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
+	t, err := b.Resources.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
 	if err != nil {
 		return landingProof{}, branchHead{}, unverified(UnverifiedTarget,
 			"The target branch does not resolve in the task's repository.")
 	}
-	if on, err := b.Git.IsAncestor(ctx, repo, c, t); err != nil || !on {
+	if on, err := b.Resources.Git.IsAncestor(ctx, repo, c, t); err != nil || !on {
 		return landingProof{}, branchHead{}, unverified(UnverifiedNotOn,
 			"The commit must be contained by the named local target branch.")
 	}
@@ -178,28 +178,28 @@ func (b *Broker) proveEquivalent(ctx context.Context, r Record, commit, target s
 		return landingProof{}, head, unverified(UnverifiedDelivery,
 			"The delivery branch is gone and no delivery head was recorded when the task settled.")
 	}
-	resolvedHead, err := b.Git.ResolveCommit(ctx, repo, h)
+	resolvedHead, err := b.Resources.Git.ResolveCommit(ctx, repo, h)
 	if err != nil {
 		return landingProof{}, head, unverified(UnverifiedDelivery,
 			"The delivery head no longer resolves in the task's repository.")
 	}
-	base, err := b.Git.ResolveCommit(ctx, repo, r.Worktree.Base)
+	base, err := b.Resources.Git.ResolveCommit(ctx, repo, r.Worktree.Base)
 	if err != nil {
 		return landingProof{}, head, unverified(UnverifiedBase,
 			"The delivery's recorded base no longer resolves in the task's repository.")
 	}
-	if under, err := b.Git.IsAncestor(ctx, repo, resolvedHead, base); err != nil || under {
+	if under, err := b.Resources.Git.IsAncestor(ctx, repo, resolvedHead, base); err != nil || under {
 		return landingProof{}, head, unverified(UnverifiedNothing,
 			"The delivery carries nothing past its recorded base.")
 	}
-	if carried, err := b.Git.IsAncestor(ctx, repo, resolvedHead, c); err != nil {
+	if carried, err := b.Resources.Git.IsAncestor(ctx, repo, resolvedHead, c); err != nil {
 		return landingProof{}, head, unverified(UnverifiedDelivery,
 			"Git could not compare the delivery with the commit.")
 	} else if carried {
 		return landingProof{}, head, unverified(UnverifiedAlreadyCarried,
 			"The commit already contains the delivery commit by ancestry; record it as landed instead.")
 	}
-	missing, total, err := b.Git.PatchesIn(ctx, repo, c, resolvedHead, base)
+	missing, total, err := b.Resources.Git.PatchesIn(ctx, repo, c, resolvedHead, base)
 	switch {
 	case err != nil:
 		return landingProof{}, head, unverified(UnverifiedDelivery,
@@ -216,7 +216,7 @@ func (b *Broker) proveEquivalent(ctx context.Context, r Record, commit, target s
 		trees = append(trees, t)
 	}
 	for _, at := range trees {
-		p, err := b.Git.DeliveryPresence(ctx, repo, base, resolvedHead, at)
+		p, err := b.Resources.Git.DeliveryPresence(ctx, repo, base, resolvedHead, at)
 		if err != nil {
 			return landingProof{}, head, unverified(UnverifiedDelivery,
 				"Git could not compare the delivery "+shortCommit(resolvedHead)+" with the tree of "+shortCommit(at)+".")

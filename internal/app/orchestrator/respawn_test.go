@@ -20,7 +20,7 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 		"instructions": "do the thing", "claims": []string{}, "isolation": "none", "timeout_minutes": 30,
 		"root": map[string]any{"session_id": rootConversation, "assistant": "claude", "label": "root"},
 	}
-	dir := b.Tasks.Path(original)
+	dir := b.Resources.Tasks.Path(original)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

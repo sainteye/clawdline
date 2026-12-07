@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
@@ -37,40 +39,31 @@ const Protocol = 1
 // State is where a dispatched task is. Eight values, five terminal, spelled as
 // the Swift app spells them because a child, a console and a person all read
 // this word (OrchestratorTaskShape.swift).
-type State string
+type State = model.State
 
 const (
-	StateQueued      State = "queued"
-	StateSpawning    State = "spawning"
-	StateBriefed     State = "briefed"
-	StateSuccess     State = "success"
-	StateFailure     State = "failure"
-	StateTimeout     State = "timeout"
-	StateCancelled   State = "cancelled"
-	StateSpawnFailed State = "spawn_failed"
+	StateQueued      = model.StateQueued
+	StateSpawning    = model.StateSpawning
+	StateBriefed     = model.StateBriefed
+	StateSuccess     = model.StateSuccess
+	StateFailure     = model.StateFailure
+	StateTimeout     = model.StateTimeout
+	StateCancelled   = model.StateCancelled
+	StateSpawnFailed = model.StateSpawnFailed
 )
-
-// Terminal reports whether a state is one nothing moves out of.
-func (s State) Terminal() bool {
-	switch s {
-	case StateSuccess, StateFailure, StateTimeout, StateCancelled, StateSpawnFailed:
-		return true
-	}
-	return false
-}
 
 // LandingState is the rung a finished task's work has reached. Delivered is not
 // reviewed and reviewed is not landed: this is the second machine, deliberately
 // apart from State, because a terminal child state is not the completion state
 // of a code-producing graph.
-type LandingState string
+type LandingState = model.LandingState
 
 const (
-	LandingPending       LandingState = "pending"
-	LandingLanded        LandingState = "landed"
-	LandingIncorporated  LandingState = "incorporated"
-	LandingAbandoned     LandingState = "abandoned"
-	LandingNothingToLand LandingState = "nothing_to_land"
+	LandingPending       = model.LandingPending
+	LandingLanded        = model.LandingLanded
+	LandingIncorporated  = model.LandingIncorporated
+	LandingAbandoned     = model.LandingAbandoned
+	LandingNothingToLand = model.LandingNothingToLand
 )
 
 // LandingSettlement is what a task's delivery branch held the moment the task
@@ -160,14 +153,7 @@ type GateOrigin struct {
 	FamilyID string `json:"family_id,omitempty"`
 }
 
-// RootRef is the session this task was dispatched by.
-type RootRef struct {
-	SessionID  string `json:"session_id"`
-	Assistant  string `json:"assistant"`
-	ProjectDir string `json:"project_dir"`
-	Label      string `json:"label"`
-	PollOnly   bool   `json:"poll_only"`
-}
+type RootRef = model.RootRef
 
 // Landing is what became of the delivery.
 //
@@ -239,125 +225,40 @@ func (l Landing) replaced() *Landing {
 // one because the two looked alike. Unknown is the third answer and not a
 // kind of either: a machine this broker cannot fully read has not said the
 // owner is gone (DG-7).
-type Obligation string
+type Obligation = model.Obligation
 
 const (
-	ObligationLive     Obligation = "pending_live"
-	ObligationOrphaned Obligation = "pending_orphaned"
-	ObligationUnknown  Obligation = "pending_unknown"
+	ObligationLive     = model.ObligationLive
+	ObligationOrphaned = model.ObligationOrphaned
+	ObligationUnknown  = model.ObligationUnknown
 )
 
 // NoticeState is where the completion notice to the root has got to.
-type NoticeState string
+type NoticeState = model.NoticeState
 
 const (
-	NoticePending      NoticeState = "pending"
-	NoticeDelivered    NoticeState = "delivered"
-	NoticeAcknowledged NoticeState = "acknowledged"
-	NoticeDeadLetter   NoticeState = "dead_letter"
+	NoticePending      = model.NoticePending
+	NoticeDelivered    = model.NoticeDelivered
+	NoticeAcknowledged = model.NoticeAcknowledged
+	NoticeDeadLetter   = model.NoticeDeadLetter
 )
 
-// NoticeError is why one delivery attempt did not happen, or why the last pass
-// held the notice back instead of typing it. The Swift app's vocabulary is
-// root_missing, identity_stale, conversation_ambiguous, root_choosing,
-// terminal_timeout, transport_failed and acknowledgement_timeout; this broker
-// adds terminal_busy and composer_occupied, the two holds (notice.go) it keeps
-// on the record rather than in memory alone, so "is there anything I have not
-// been told" can be answered from `GET /v1/orchestrator/completions`.
-type NoticeError struct {
-	Code    string    `json:"code"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
-}
+type NoticeError = model.NoticeError
 
-// Notice is the durable envelope for "tell the root this finished".
-//
-// It is a ledger rather than a flag because the thing it records is a promise
-// to somebody who is not here: a line typed into a terminal is not evidence
-// anybody read it, so a successful transport reschedules rather than stops, and
-// only an ACK ends the sequence. Eight attempts, then dead letter — a notice
-// that keeps retrying forever is a notice nobody ever has to answer.
-type Notice struct {
-	ID             string       `json:"notice_id"`
-	State          NoticeState  `json:"state"`
-	Attempts       int          `json:"attempts"`
-	CreatedAt      time.Time    `json:"created_at"`
-	LastAttemptAt  time.Time    `json:"last_attempt_at,omitempty"`
-	NextRetryAt    time.Time    `json:"next_retry_at,omitempty"`
-	DeliveredAt    time.Time    `json:"transport_delivered_at,omitempty"`
-	ObservedAt     time.Time    `json:"observed_at,omitempty"`
-	AcknowledgedAt time.Time    `json:"acknowledged_at,omitempty"`
-	DeadLetterAt   time.Time    `json:"dead_letter_at,omitempty"`
-	LastError      *NoticeError `json:"last_error,omitempty"`
-	Recipient      string       `json:"recipient,omitempty"`
-}
+type Notice = model.Notice
 
-// AttemptLimit and the two ladders one notice climbs.
-//
-// **A notice has two waits in it, and they are not the same wait.** One is
-// "nothing was typed, try again" — a root that is not on this machine yet, a
-// terminal that refused the bytes. The other is "the line is on the root's
-// screen, and nobody has said they read it". The Swift app's 5, 10, 20, 40, 80,
-// 160, 300-second ladder was measured for the first and used for both, so a
-// root that was merely busy integrating its child was told the same thing again
-// five seconds later, and again ten seconds after that: the person watching saw
-// one "task finished" four and five times inside a minute and asked whether the
-// work had been dispatched twice.
-//
-// So the delivered case climbs its own ladder, with a first rung longer than a
-// turn: 2, 4, 8, 16, 30, 30 … minutes. What it is waiting for is a person or an
-// agent finishing what it is doing and answering, and nothing about that is
-// helped by asking again inside a minute. Eight attempts in all either way, and
-// then dead letter — the whole budget is about two and a half hours of
-// unanswered delivery instead of ten minutes of shouting.
 const (
-	AttemptLimit = 8
-	retryBase    = 5 * time.Second
-	retryCeiling = 300 * time.Second
-	ackWaitBase  = 2 * time.Minute
-	// maxAckWait is the longest this broker will wait between two typings of
-	// one notice, and so the top rung of the delivered ladder.
-	maxAckWait     = 30 * time.Minute
-	NoticeProtocol = "clawdline.notice"
-	NoticeVersion  = 2
-	// CompletionNoticeVersion is the version a task's completion notice and
-	// its reminder are typed with (notice.go). The waits and handoff receipts
-	// stay at NoticeVersion: only the completion notice changed shape.
-	CompletionNoticeVersion = 3
-	// ReminderKind is the `kind` of the short line typed instead of a
-	// completion notice that has already reached its root's screen.
-	ReminderKind = "task_reminder"
+	AttemptLimit            = 8
+	maxAckWait              = 30 * time.Minute
+	NoticeProtocol          = model.NoticeProtocol
+	NoticeVersion           = model.NoticeVersion
+	CompletionNoticeVersion = model.CompletionNoticeVersion
+	ReminderKind            = model.ReminderKind
 )
 
-// RetryDelay is the wait before attempt n+1 when attempt n put nothing on the
-// root's screen, given n attempts already made.
-func RetryDelay(attempts int) time.Duration {
-	return ladder(retryBase, retryCeiling, attempts)
-}
+func RetryDelay(attempts int) time.Duration { return model.RetryDelay(attempts) }
 
-// AckWaitDelay is the wait before the same line is typed at the same root
-// again, given n attempts already made and the last one delivered.
-func AckWaitDelay(attempts int) time.Duration {
-	return ladder(ackWaitBase, maxAckWait, attempts)
-}
-
-// ladder doubles from base to ceiling. The shift is capped before it is taken:
-// a notice re-armed by hand carries its old attempt count, and shifting a
-// duration by sixty is zero rather than a long wait.
-func ladder(base, ceiling time.Duration, attempts int) time.Duration {
-	if attempts <= 0 {
-		return 0
-	}
-	shift := attempts - 1
-	if shift > 10 {
-		shift = 10
-	}
-	d := base << shift
-	if d > ceiling || d <= 0 {
-		return ceiling
-	}
-	return d
-}
+func AckWaitDelay(attempts int) time.Duration { return model.AckWaitDelay(attempts, maxAckWait) }
 
 // Record is one task as this broker holds it: the brief it was given, plus
 // everything that has happened to it since.

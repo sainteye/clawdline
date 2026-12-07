@@ -36,7 +36,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	}
 	defer later.Close()
 	pushes := 0
-	b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(later), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir, Settings: testSettingsFromDir(dir), Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 		pushes++
 		if dest.Bot != p.Bot || dest.Conversation != p.Conversation || dest.Message != p.Message || terminal != "" || tag != p.Tag {
 			t.Fatalf("wrong destination %q %q %q %q", dest.Bot, dest.Conversation, terminal, tag)
@@ -45,7 +45,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 			t.Fatalf("push reads %q / %q", title, body)
 		}
 		return 1, 0, nil
-	}}}
+	}}}}
 	if n := b.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d", n)
 	}
@@ -62,7 +62,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 		}
 		return false
 	}
-	if got := runBotCompletedPush(ctx, b, store.Effect{Payload: payload}); got.outcome != "disabled_by_user" || pushes != 1 {
+	if got := runBotCompletedPush(ctx, b, store.Effect{Payload: payload}); got.Outcome != "disabled_by_user" || pushes != 1 {
 		t.Fatalf("mute %+v / %d", got, pushes)
 	}
 }
@@ -72,8 +72,8 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 func TestAQueuedCompletionWithoutAMessageDoesNotPush(t *testing.T) {
 	payload, _ := json.Marshal(botCompletedPush{Bot: "bot", Conversation: "chat", Turn: "turn", Name: "Synthetic Bot", Tag: "bot-completed-machine-bot-turn"})
 	pushes := 0
-	b := &Broker{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}
-	if got := runBotCompletedPush(context.Background(), b, store.Effect{Payload: payload}); got.outcome != "superseded_no_message" || pushes != 0 {
+	b := &Broker{Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}}
+	if got := runBotCompletedPush(context.Background(), b, store.Effect{Payload: payload}); got.Outcome != "superseded_no_message" || pushes != 0 {
 		t.Fatalf("legacy completion %+v / %d", got, pushes)
 	}
 }
@@ -88,7 +88,7 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	b := &Broker{Store: store.NewBrokerStore(s), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir}
+	b := &Broker{Store: store.NewBrokerStore(s), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Name: "Synthetic Bot"}
 	f := pa.Fence{Key: bot.Key, ConversationID: "chat"}
 	cases := []struct {
@@ -133,7 +133,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	b := &Broker{Store: store.NewBrokerStore(s), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir}
+	b := &Broker{Store: store.NewBrokerStore(s), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Name: "Synthetic Bot"}
 	reply := pa.Message{ID: "reply-turn", TurnID: "turn", Seq: 2, Kind: pa.AssistantMessage, Text: "已開始驗證。接下來：\n- 重跑檢查\n- 回報結果\n\n這段是聊天室詳情。", Fence: pa.Fence{ConversationID: "chat"}, ForPerson: pa.ForPersonFlag(true)}
 	tx, err := s.ProjectAssistantDatabase().BeginTx(ctx, nil)
@@ -186,8 +186,8 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		}
 		return 1, 0, nil
 	}
-	if result, err := b.runEffect(ctx, effects[0].ID); err != nil || result.outcome != "pushed" {
-		t.Fatalf("push outcome = %q, error = %v", result.outcome, err)
+	if result, err := b.runEffect(ctx, effects[0].ID); err != nil || result.Outcome != "pushed" {
+		t.Fatalf("push outcome = %q, error = %v", result.Outcome, err)
 	}
 }
 

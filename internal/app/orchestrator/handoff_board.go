@@ -26,11 +26,11 @@ type handoffSessionBoards struct {
 }
 
 func (b *Broker) captureHandoffSessionBoards(ctx context.Context, sender session.Session, project string) (*handoffSessionBoards, error) {
-	source, ok := b.Projects.ResolveScope(sender.CWD)
+	source, ok := b.Resources.Projects.ResolveScope(sender.CWD)
 	if !ok {
 		return nil, nil
 	}
-	destination, ok := b.Projects.ResolveScope(project)
+	destination, ok := b.Resources.Projects.ResolveScope(project)
 	if !ok || destination.ID != source.ID {
 		return nil, nil
 	}
@@ -43,7 +43,7 @@ func (b *Broker) captureHandoffSessionBoards(ctx context.Context, sender session
 }
 
 func (b *Broker) pinHandoffSessionBoardReceiver(transfer *handoffSessionBoards, row session.Session, assistant string) bool {
-	if string(row.Assistant) != assistant || !handoffSessionBoardScopeMatches(b.Projects, transfer, row) {
+	if string(row.Assistant) != assistant || !handoffSessionBoardScopeMatches(b.Resources.Projects, transfer, row) {
 		return false
 	}
 	transfer.Conversation = row.ConversationID
@@ -72,7 +72,7 @@ func handoffSessionBoardScopeMatches(p ProjectsPort, transfer *handoffSessionBoa
 func (b *Broker) isHandoffSessionBoardReceiver(h Handoff, row session.Session, rd reading) bool {
 	transfer := h.SessionBoards
 	if string(row.Assistant) != h.Assistant || row.ConversationID == h.FromSession || h.TypeAttemptedAt == 0 ||
-		row.Activity.At.Unix() < h.TypeAttemptedAt || !handoffSessionBoardScopeMatches(b.Projects, transfer, row) ||
+		row.Activity.At.Unix() < h.TypeAttemptedAt || !handoffSessionBoardScopeMatches(b.Resources.Projects, transfer, row) ||
 		(transfer.Conversation != "" && row.ConversationID != transfer.Conversation) {
 		return false
 	}

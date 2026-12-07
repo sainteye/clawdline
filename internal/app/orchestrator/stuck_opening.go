@@ -86,8 +86,8 @@ func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason strin
 				_ = rootChanged(ctx, out.ID)
 			}
 		}
-		if b.RootAssignmentSettled != nil {
-			b.RootAssignmentSettled(ctx, out)
+		if b.Outbox.RootAssignmentSettled != nil {
+			b.Outbox.RootAssignmentSettled(ctx, out)
 		}
 	}
 	return failed

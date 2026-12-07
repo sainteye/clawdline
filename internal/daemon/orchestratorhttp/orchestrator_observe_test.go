@@ -30,7 +30,7 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 	}
 	defer st.Close()
 	entered, release := make(chan struct{}), make(chan struct{})
-	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir,
+	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
 		Fault: func(pass int64) {
 			if pass == 2 {
 				close(entered)

@@ -25,8 +25,8 @@ func enableTestResources(t *testing.T, b *Broker) {
 	if err := b.EnableTaskResources(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = b.Resources.FS.Close() })
-	b.Resources.FreeSpace = func() (int64, error) { return 1 << 40, nil }
+	t.Cleanup(func() { _ = b.Resources.Managed.FS.Close() })
+	b.Resources.Managed.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 }
 
 func TestManagedCallbackUsesRegisteredPathsAndKeepsItsResults(t *testing.T) {
@@ -49,13 +49,13 @@ func TestManagedCallbackUsesRegisteredPathsAndKeepsItsResults(t *testing.T) {
 		if res.Owner.ID != id || res.Owner.Project != req.Dir {
 			t.Fatal(res)
 		}
-		if _, err := b.Resources.Seal(ctx, ResourceOwnerScope(), res.ID); err != nil {
+		if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), res.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Isolate the retention clock; actual command and file-use checks stay real.
-	b.Resources.Clock = func() time.Time { return r.FinishedAt.Add(23 * time.Hour) }
-	page, err := b.Resources.Inventory(ctx, ResourceOwnerScope(), "", taskresource.PageRowsLimit)
+	b.Resources.Managed.Clock = func() time.Time { return r.FinishedAt.Add(23 * time.Hour) }
+	page, err := b.Resources.Managed.Inventory(ctx, ResourceOwnerScope(), "", taskresource.PageRowsLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestManagedCallbackUsesRegisteredPathsAndKeepsItsResults(t *testing.T) {
 			t.Fatal(i.Decision)
 		}
 	}
-	b.Resources.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
+	b.Resources.Managed.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
 	result, _, err := b.SweepTaskResources(ctx, "")
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestManagedCallbackUsesRegisteredPathsAndKeepsItsResults(t *testing.T) {
 func TestManagedCallbackRefusesBeforeStartingOnDiskPressure(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.Resources.FreeSpace = func() (int64, error) { return 1, nil }
+	b.Resources.Managed.FreeSpace = func() (int64, error) { return 1, nil }
 	req := callbackRequest(t, "d0000000-0000-4000-8000-000000000002", "sh", "-c", "touch should-not-run")
 	req.Intent = CallbackIntentHeavy
 	out, err := b.StartCallback(ctx, req)
@@ -123,7 +123,7 @@ func TestManagedStoragePressureKeepsCurrentCompileLease(t *testing.T) {
 	enableTestResources(t, b)
 	free := int64(1 << 40)
 	reads := 0
-	b.Resources.FreeSpace = func() (int64, error) { reads++; return free, nil }
+	b.Resources.Managed.FreeSpace = func() (int64, error) { reads++; return free, nil }
 	holder := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "existing build"}
 	if a, err := b.Acquire(ctx, holder); err != nil || a.State != "granted" {
 		t.Fatal(a, err)
@@ -162,11 +162,11 @@ func TestManagedRootNeedsBothSafeCloseAndSavedDelivery(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(filepath.Dir(a.BriefPath), "artifacts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	alloc, err := b.Resources.Allocate(ctx, ResourceOwnerScope(), "root", a.ID, taskresource.Scratch)
+	alloc, err := b.Resources.Managed.Allocate(ctx, ResourceOwnerScope(), "root", a.ID, taskresource.Scratch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Resources.Seal(ctx, ResourceOwnerScope(), alloc.Resource.ID); err == nil {
+	if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), alloc.Resource.ID); err == nil {
 		t.Fatal("unreported Root output sealed")
 	}
 	closed := session.Session{ID: a.Executor.TerminalID, Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: uuid.NewString(), CWD: a.ProjectDir}
@@ -194,10 +194,10 @@ func TestManagedRootNeedsBothSafeCloseAndSavedDelivery(t *testing.T) {
 	if err != nil || !o.Complete || !o.OutputsSaved || o.Presence != "absent" {
 		t.Fatal(o, err)
 	}
-	if _, err := b.Resources.Seal(ctx, ResourceOwnerScope(), alloc.Resource.ID); err != nil {
+	if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), alloc.Resource.ID); err != nil {
 		t.Fatal(err)
 	}
-	b.Resources.Clock = func() time.Time { return time.Unix(o.CompletedAt, 0).Add(25 * time.Hour) }
+	b.Resources.Managed.Clock = func() time.Time { return time.Unix(o.CompletedAt, 0).Add(25 * time.Hour) }
 	result, _, err := b.SweepTaskResources(ctx, "")
 	if err != nil || len(result.Items) != 1 || result.Items[0].Outcome != "removed" {
 		t.Fatal(result, err)
@@ -227,13 +227,13 @@ func TestManagedCallbackKeepsDescendantThatClosedItsInheritedLock(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Resources.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
+	b.Resources.Managed.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
 	for _, res := range rows {
-		if _, err := b.Resources.Seal(ctx, ResourceOwnerScope(), res.ID); err != nil {
+		if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), res.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	page, err := b.Resources.Inventory(ctx, ResourceOwnerScope(), "", taskresource.PageRowsLimit)
+	page, err := b.Resources.Managed.Inventory(ctx, ResourceOwnerScope(), "", taskresource.PageRowsLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestManagedCallbackWithMissingExecutionIdentityIsUnknown(t *testing.T) {
 
 func TestManagedResourceUnavailabilityFencesNewHeavyWorkWithoutStoppingReads(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.ResourceServiceRequired = true
+	b.Resources.ServiceRequired = true
 	_, err := b.Acquire(ctx, LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "new build"})
 	if refusalCode(err) != "resource_service_unavailable" {
 		t.Fatal(err)
@@ -320,15 +320,15 @@ func TestProcessUseObservationProtectsManagedScratchAndRawLogs(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 	for _, row := range rows {
-		if _, err := b.Resources.Seal(ctx, ResourceOwnerScope(), row.ID); err != nil {
+		if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), row.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	now := r.FinishedAt.Add(8 * 24 * time.Hour)
-	b.Resources.Clock = func() time.Time { return now }
+	b.Resources.Managed.Clock = func() time.Time { return now }
 	for _, observation := range []string{"unknown", "present"} {
 		b.testProcesses().OnUses = func(context.Context, string) string { return observation }
-		page, err := b.Resources.Inventory(ctx, ResourceOwnerScope(), "", 2)
+		page, err := b.Resources.Managed.Inventory(ctx, ResourceOwnerScope(), "", 2)
 		if err != nil || len(page.Items) != 2 {
 			t.Fatal(page, err)
 		}
@@ -336,7 +336,7 @@ func TestProcessUseObservationProtectsManagedScratchAndRawLogs(t *testing.T) {
 			if item.Decision.Outcome != "kept" || item.Decision.Reason != "use_"+observation {
 				t.Fatal(item.Decision)
 			}
-			if _, err := os.Stat(filepath.Join(b.Resources.FS.Path(), item.Resource.ID)); err != nil {
+			if _, err := os.Stat(filepath.Join(b.Resources.Managed.FS.Path(), item.Resource.ID)); err != nil {
 				t.Fatal(err)
 			}
 		}

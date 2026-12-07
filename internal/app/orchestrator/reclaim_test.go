@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -63,18 +64,18 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	})
 	policy := taskresource.DefaultPolicy()
 	policy.ScratchTotal = 1
-	b.Resources.Policy = func() taskresource.Policy { return policy }
-	b.Resources.FreeSpace = func() (int64, error) { return 1 << 40, nil }
-	b.ReclaimAuto = true
+	b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
+	b.Resources.Managed.FreeSpace = func() (int64, error) { return 1 << 40, nil }
+	b.Resources.ReclaimAuto = true
 	now := time.Now()
 	id := "ee3d0000-0000-4000-8000-000000000001"
-	r := Record{Protocol: Protocol, ID: id, State: StateBriefed, Dir: b.Tasks.Path(id),
+	r := Record{Protocol: Protocol, ID: id, State: StateBriefed, Dir: b.Resources.Tasks.Path(id),
 		ProjectDir: t.TempDir(), CreatedAt: now, Callback: &Callback{NotStarted: true}}
 	if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
 		t.Fatal(err)
 	}
 	scope := ResourceOwnerScope()
-	a, err := b.Resources.Allocate(ctx, scope, "task", id, taskresource.Scratch)
+	a, err := b.Resources.Managed.Allocate(ctx, scope, "task", id, taskresource.Scratch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.Path, "temporary"), []byte("rebuildable"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Resources.Seal(ctx, scope, a.Resource.ID); err != nil {
+	if _, err := b.Resources.Managed.Seal(ctx, scope, a.Resource.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.AdmitHeavyResources(ctx); err != nil {
@@ -100,9 +101,7 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 		t.Fatalf("admission ran early scratch cleanup: %v", err)
 	}
 	b.requestManagedResourceCleanup(ctx)
-	b.managedCleanup.mu.Lock()
-	done := b.managedCleanup.done
-	b.managedCleanup.mu.Unlock()
+	done := resourcesvc.CleanupProgress(&b.Resources).Done
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -140,7 +139,7 @@ func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 		id := fmt.Sprintf("ee3c0000-0000-4000-8000-%012x", i)
 		finishedAt := now.Add(-artifactRetention() - 48*time.Hour).Add(time.Duration(i) * time.Second)
 		r := Record{Protocol: Protocol, ID: id, State: StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
-			Dir: b.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "iterm"}
+			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "iterm"}
 		switch {
 		case i < reclaimSweepLimit:
 			file := reclaimFixtureArtifact(t, r)
@@ -210,7 +209,7 @@ func TestReclaimRecordsTimedOutOwnerProofAndChecksTheNextTask(t *testing.T) {
 	for i := range records {
 		id := fmt.Sprintf("ee3d0000-0000-4000-8000-%012x", i)
 		r := Record{Protocol: Protocol, ID: id, State: StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
-			Dir: b.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
+			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
 		records[i] = r
 		paths[i] = reclaimFixtureArtifact(t, r)
 		if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
@@ -258,7 +257,7 @@ func TestReclaimRecordsSweepDeadlineAndDefersTheNextTask(t *testing.T) {
 	for i := range 2 {
 		id := fmt.Sprintf("ee3d0000-0000-4000-8000-%012x", i)
 		r := Record{Protocol: Protocol, ID: id, State: StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
-			Dir: b.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
+			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
 		reclaimFixtureArtifact(t, r)
 		if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
 			t.Fatal(err)

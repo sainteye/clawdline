@@ -105,7 +105,7 @@ func briefTestRecord() Record {
 // times a session on average (measured on 2026-09-26), for a title and
 // instructions the broker already had in hand when it wrote CHILD.md.
 func TestTheBriefingCarriesTheTaskItself(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir()), Executable: "/opt/clawdline"}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}, Executable: "/opt/clawdline"}
 	r := briefTestRecord()
 	brief := b.ChildBrief(r, "/p")
 
@@ -139,10 +139,10 @@ func TestTheBriefingCarriesTheTaskItself(t *testing.T) {
 // Signing is one command and one sentence. The curl recipe and the
 // accepted.json paragraph are the command's to know.
 func TestTheBriefingSignsWithOneCommand(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir()), Executable: "/opt/clawdline", Port: 7791}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}, Executable: "/opt/clawdline", Port: 7791}
 	r := briefTestRecord()
 	brief := b.ChildBrief(r, "/p")
-	want := "'/opt/clawdline' task accept --port 7791 '" + b.Tasks.Path(r.ID) + "'"
+	want := "'/opt/clawdline' task accept --port 7791 '" + b.Resources.Tasks.Path(r.ID) + "'"
 	if !strings.Contains(brief, want) {
 		t.Errorf("CHILD.md does not sign with %q", want)
 	}
@@ -154,7 +154,7 @@ func TestTheBriefingSignsWithOneCommand(t *testing.T) {
 }
 
 func TestWorktreeBriefFollowsCommitCapability(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir())}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}}
 	record := codexCommitFixture(t)
 	for _, tc := range []struct {
 		name, assistant, mode string
@@ -193,7 +193,7 @@ func TestWorktreeBriefFollowsCommitCapability(t *testing.T) {
 // keeps what a machine reads and nothing the sentence or the command says
 // again (version 3).
 func TestTheCompletionNoticeIsShort(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir())}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}}
 	r := Record{ID: "b7000000-0000-4000-8000-000000000002", Title: strings.Repeat("t", 60), State: StateSuccess,
 		Notice: &Notice{ID: "n-0123456789abcdef"},
 		Claims: []string{"a.go"}, LeaseScope: LeaseWorktree,
@@ -253,7 +253,7 @@ func TestTheCompletionNoticeIsShort(t *testing.T) {
 // every call. The result.json contract stays, because a child that never
 // reads the guide must still be able to finish.
 func TestTheBriefingPointsAtTheSharedProtocolInsteadOfCarryingIt(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir()), Executable: "/opt/clawdline", Port: 7791}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}, Executable: "/opt/clawdline", Port: 7791}
 	r := briefTestRecord()
 	r.Persona = "backend"
 	brief := b.ChildBrief(r, "/p")
@@ -286,7 +286,7 @@ func TestTheBriefingPointsAtTheSharedProtocolInsteadOfCarryingIt(t *testing.T) {
 }
 
 func TestEnvironmentBlockedBuildKeepsAResumableFailureContract(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir()), Executable: "/opt/clawdline", Port: 7791}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}, Executable: "/opt/clawdline", Port: 7791}
 	brief := b.ChildBrief(briefTestRecord(), "/p")
 	for _, want := range []string{"shared dependency directory is not writable", "status: failure",
 		"verification.last: fail", "command to rerun", "changed source paths",

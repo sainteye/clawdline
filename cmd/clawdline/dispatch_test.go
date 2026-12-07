@@ -327,7 +327,7 @@ func TestCLIBriefPassesDaemonProjectAdmission(t *testing.T) {
 			if err := os.WriteFile(path, changed, 0600); err != nil {
 				t.Fatal(err)
 			}
-			broker := &orchestrator.Broker{Tasks: taskdir.Root{Dir: w.root}}
+			broker := &orchestrator.Broker{Resources: orchestrator.ResourceService{Tasks: taskdir.Root{Dir: w.root}}}
 			record, err := broker.ReadDraft(dispatchID)
 			if tc.want == "" {
 				if err != nil {

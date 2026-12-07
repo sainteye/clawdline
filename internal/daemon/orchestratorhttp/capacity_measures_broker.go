@@ -27,7 +27,7 @@ func (s *Service) BrokerCapacityMeasures() map[string]func() capacity.Reading {
 			if b == nil {
 				return capacity.Unmeasured("no broker")
 			}
-			return capacity.Reading{Known: true, Used: int64(b.BotPresence.Count())}
+			return capacity.Reading{Known: true, Used: int64(b.Bots.ViewingCount())}
 		},
 		"orchestrator.result_carries": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-result admission guard"}

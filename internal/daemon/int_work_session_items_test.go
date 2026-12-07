@@ -380,7 +380,7 @@ func TestMachineItemReceiptFailureKeepsTheCreatedItemForReplay(t *testing.T) {
 func TestMachineItemNewSessionDialogIsAwaitingUserNotAssigned(t *testing.T) {
 	s, machine, projectPane, project := intWorkRegisteredMachineItemServer(t)
 	dir := s.broker.Dir
-	*s.broker = orchestrator.Broker{Store: store.NewBrokerStore(s.store), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir,
+	*s.broker = orchestrator.Broker{Store: store.NewBrokerStore(s.store), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
 		ScreenReadEvery: 10 * time.Millisecond,
 		Launcher:        intWorkOneTmuxPane{terminal: projectPane.s.ID},
 		Live:            func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} },

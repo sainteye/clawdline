@@ -1284,7 +1284,7 @@
       ],
       "sources": [
         {
-          "path": "internal/app/orchestrator/notice.go",
+          "path": "internal/app/orchestrator/outboxsvc/notice_wire.go",
           "symbol": "ShowCommand"
         },
         {
@@ -1331,7 +1331,7 @@
           "symbol": "Broker.childPolicy"
         },
         {
-          "path": "internal/app/orchestrator/detached_pairing.go",
+          "path": "internal/app/orchestrator/outboxsvc/detached_pairing.go",
           "symbol": "pairingAgentTemplate"
         }
       ],
@@ -3040,7 +3040,7 @@
           "symbol": "Service.NameUntitledHandoff"
         },
         {
-          "path": "internal/app/orchestrator/milestone_name.go",
+          "path": "internal/app/orchestrator/outboxsvc/milestone_name.go",
           "symbol": "MilestoneNamingText"
         },
         {
@@ -5334,7 +5334,7 @@
           "symbol": "Host.current"
         },
         {
-          "path": "internal/app/orchestrator/project_assistant_actor.go",
+          "path": "internal/app/orchestrator/botsvc/authority.go",
           "symbol": "checkCurrentState"
         }
       ],
@@ -5368,7 +5368,7 @@
           "path": "internal/adapters/projectassistantacp/mcp_message_work.go"
         },
         {
-          "path": "internal/app/orchestrator/project_assistant_message.go"
+          "path": "internal/app/orchestrator/botsvc/message.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
@@ -5435,7 +5435,7 @@
           "symbol": "Broker.ChildBrief"
         },
         {
-          "path": "internal/app/orchestrator/assistant_work_completion.go",
+          "path": "internal/app/orchestrator/botsvc/work_completion.go",
           "symbol": "EffectAssistantWorkWaiting"
         },
         {
@@ -5776,26 +5776,28 @@
     "internal/app/botnetwork/routes.go": "2ce97e7608f8668d38cd4050786a1cc9265cc5b6b44942373e37710f0b4ed2d9",
     "internal/app/botnetwork/service.go": "41e78b7e53c91425b9431bc179e5997d554f49036fd303b13cb190792b2aa13f",
     "internal/app/browserbridge/profiles.go": "8088462c32df54ad8a2ca9b1c184a2f431656dc30908572f1704c9a66867bcd2",
-    "internal/app/orchestrator/assistant_work_completion.go": "665d773d75fbe79d01c2e4d87fd7faa68fccb3b86741dfa035e5b30569c50068",
-    "internal/app/orchestrator/brief.go": "97216ecdf3d7c76d4fdc615d9316af85df6a8e14fce406c0b4d4c0a7847751aa",
+    "internal/app/orchestrator/botsvc/authority.go": "f533a8a059d02ff652328bf5dc8b188ebade117a197e9858bb23071970a1e0fe",
+    "internal/app/orchestrator/botsvc/message.go": "b14d9009bd2602287cd50e1078e6bcab8c5ba68d60d2defe7a481a56ef53dfc0",
+    "internal/app/orchestrator/botsvc/work_completion.go": "25e6de129056e0f63e03cfd20cc96ec9705165a0c8083c026f49703181e71aee",
+    "internal/app/orchestrator/brief.go": "ef6ea99445bcb3489581d000d0e9999fd199ab1149ff034528b4ca321633428a",
     "internal/app/orchestrator/child_guide.go": "758e2d25062a46d24a8b8d360f65f0b3411e3de6d1e6a5ded7f5257daed08d5a",
     "internal/app/orchestrator/compact.go": "f73b0d3887a6dde3cc4a5c6ace3bb080189b4cb9ac6a89696f921a3883cf7615",
-    "internal/app/orchestrator/detached_pairing.go": "a7fb88d602c51199d38046bf6d421f5d5c8cbe8edaa84899d80c62c0387c95f2",
     "internal/app/orchestrator/dispatch-policy.md": "76f7655bba762fe92b17f5018f42cb556a539c2bf4347ad666fc5a322f5c99e2",
-    "internal/app/orchestrator/dispatch.go": "badf7353c86d86e7238eec9e75fbe1a64afa696e615011124a2a78bd5073de70",
+    "internal/app/orchestrator/dispatch.go": "e732bc49fe18e2cee8a1d78ce01274095ca14e10f13d6a573e4a8c90430ecc3f",
     "internal/app/orchestrator/handoff_pack.go": "5e52c5471634c056c3409ea22131535ea8d2ffec1aaf2128c1fe1951195727c4",
-    "internal/app/orchestrator/handoffs.go": "76e372d4c9604c95ccb833bdbea9725e90bd4e575b923cca6ea6cf0100ca4aea",
+    "internal/app/orchestrator/handoffs.go": "4f7aeaca68a6e52c22eab78245a5d3f75e4e020d68df9c89675e04fd1a6cb8b2",
     "internal/app/orchestrator/language.go": "e437c61457409c3b49c47c59c793625746f30c9f70edd7c38c8e7f0d2ee5fe2a",
-    "internal/app/orchestrator/milestone_name.go": "590d98d9d1842636dc58613f86c4e088483f860c098aba0ab9f82eb292a7c641",
-    "internal/app/orchestrator/notice.go": "a3809be13c7be238e7e6fd455cbc5d0cc172bc0e669c83d3dc4efa6031ff5881",
-    "internal/app/orchestrator/owned_child.go": "2019a994059eb30c6879551486ab5267c6a84a5ff4725221e59c21b6873e4b5d",
+    "internal/app/orchestrator/notice.go": "5711d7738a399358e4eae902f2abec33791c3e928d4baff2cae6e78d25f2755b",
+    "internal/app/orchestrator/outboxsvc/detached_pairing.go": "1ebc2abd9b8b13854bfd3321176bc6046ce0658f7f0a7d98997f5f32613afc84",
+    "internal/app/orchestrator/outboxsvc/milestone_name.go": "e2920044060f489ace6af95d2cad02ab8127cf76a8dc35173107a327cfa049ed",
+    "internal/app/orchestrator/outboxsvc/notice_wire.go": "81a89a04d5d7c3da9e4913def63409272874b39fbb1902affb04fbca7a262c58",
+    "internal/app/orchestrator/owned_child.go": "75cbd0fe432c942ed40dfbff40e098371d70db67f3017450415cd5ae6654ec19",
     "internal/app/orchestrator/policy.go": "f165e3bbc9b3c96b60a9a14de6b7cbd942eed6146771a4cd59ae2c7a4385624f",
     "internal/app/orchestrator/policy_projection.go": "964d5d2db030ae7a489bfc00d393c68c74d8aaef05be70c3dd489cf45191d925",
-    "internal/app/orchestrator/project_assistant_actor.go": "5c5b3f28bda5793baefeadb3680a09a2303557b7168c1bf550164e22f91e0111",
-    "internal/app/orchestrator/project_assistant_message.go": "93cd6e9fb6677a4801426a7db53d4d266f74ef3a215fac596e7ed04c8fda44d9",
-    "internal/app/orchestrator/scheduled.go": "2555cdca780f69a4e7d3123ed34b5e5138e74932275c2e503b6214ac80481bbf",
-    "internal/app/orchestrator/session_pause.go": "0767816ee02f731bb35bf39062f8eda2d123cd056561f15516a665733e578a7d",
-    "internal/app/orchestrator/work_auto_close.go": "0d3dcf9bc7bba936de21dc316ea608f8c8c812b52dee800a71efcfccd713e2d5",
+    "internal/app/orchestrator/project_assistant_actor.go": "9c88301112f22cbb1b972fbf07323e96ca8769c69f90cd59478c288e20a58f2f",
+    "internal/app/orchestrator/scheduled.go": "79dc87825b5b0d05af4534312b6e1b1eaa25aadcb2602d4e3acc530f2d1b14d4",
+    "internal/app/orchestrator/session_pause.go": "b055ade53243a08c847939df61dd5f145d4b5215b18ed7de83ae1349b64efbfd",
+    "internal/app/orchestrator/work_auto_close.go": "31782237ecc5adcb83d148ba03c6b8b78ae245b59ad8bf463762806c9cf2fcda",
     "internal/app/owned_context.go": "e509fed28f92238ee7095e992f4e99ea8fb6c5ba86d9060c3b7bfa8644c05bfd",
     "internal/app/projectassistant/artifact_titles.go": "17b45f2bd68c73f5f323822ca753035dfb0b526fd126658a69089d355ab7d342",
     "internal/app/projectassistant/attempt.go": "35e890094c340f77ffee8bbfc92a6894273301b59713647bfcd17c1eccea70b7",

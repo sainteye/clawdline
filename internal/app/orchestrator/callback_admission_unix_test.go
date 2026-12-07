@@ -21,7 +21,7 @@ func TestCallbackAcceptanceDoesNotWaitForResourceAdmission(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
-	b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		close(entered)
 		select {
 		case <-release:
@@ -83,7 +83,7 @@ func TestCallbackAdmissionFailureIsRecordedAfterItsContextExpires(t *testing.T) 
 	}
 	attempt, cancel := context.WithCancel(ctx)
 	defer cancel()
-	b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		cancel()
 		return taskresource.Usage{}, context.DeadlineExceeded
 	}
@@ -106,7 +106,7 @@ func TestCallbackCancelledDuringAdmissionNeverStarts(t *testing.T) {
 	entered, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
-	b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		close(entered)
 		<-release
 		close(finished)

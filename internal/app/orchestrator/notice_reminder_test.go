@@ -139,7 +139,7 @@ func TestANoticeThatCouldNotBeTypedArrivesWholeWhenItFinallyCan(t *testing.T) {
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000001")
 
 	for i := 0; i < 3; i++ {
-		pumpAt(b, ctx, &now, now.Add(retryCeiling))
+		pumpAt(b, ctx, &now, now.Add(maxNoticeAttemptDelay))
 	}
 	lines := y.all(t)
 	if len(lines) != 1 || !whole(b, r, lines[0]) {
@@ -165,7 +165,7 @@ func TestADeliveredNoticeIsRemindedNotRetyped(t *testing.T) {
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000002")
 
 	b.PumpNotices(ctx)
-	pumpAt(b, ctx, &now, start.Add(ackWaitBase))
+	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay))
 	lines := y.all(t)
 	if len(lines) != 2 {
 		t.Fatalf("typed %d lines, want the notice and one reminder", len(lines))
@@ -209,8 +209,8 @@ func TestALostAckLeavesTheNoticeOnItsLadder(t *testing.T) {
 	if _, err := b.Acknowledge(ctx, r.ID, "ae000000-0000-4000-8000-0000000000ff"); err == nil {
 		t.Fatal("an ACK for another notice was accepted")
 	}
-	pumpAt(b, ctx, &now, start.Add(ackWaitBase))
-	pumpAt(b, ctx, &now, start.Add(ackWaitBase+AckWaitDelay(2)))
+	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay))
+	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay+AckWaitDelay(2)))
 	lines := y.all(t)
 	if len(lines) != 3 || !whole(b, r, lines[0]) || !reminder(b, r, lines[1]) || !reminder(b, r, lines[2]) {
 		t.Fatalf("with the ACK lost the root was typed %+v, want the notice and two reminders", lines)
@@ -235,7 +235,7 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir,
+		return &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()}, Dir: dir,
 			Live: func(context.Context) []session.Session {
 				return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 			}}, st
@@ -266,7 +266,7 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	after := &typings{}
 	termIO(b).OnType = after.typer()
-	pumpAt(b, ctx, &now, start.Add(ackWaitBase))
+	pumpAt(b, ctx, &now, start.Add(firstNoticeAcknowledgementDelay))
 
 	lines := after.all(t)
 	var forSent, forUnsent []typed
@@ -317,7 +317,7 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 	// The dead-letter push is deliberately asynchronous. Its durable outcome
 	// must finish before newTestBroker closes the store and removes its home.
 	done := make(chan struct{})
-	b.pushed = func() { close(done) }
+	b.Outbox.ObserveDeadLetterPush(func() { close(done) })
 	t.Cleanup(func() {
 		select {
 		case <-done:
@@ -362,7 +362,7 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 // version 2 had already lost its separate ack step (about 70 characters), so
 // the same branch with leftovers comes in at 51% and is held to two thirds.
 func TestTheFirstNoticeAndTheReminderAreShort(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New("/Users/someone/.config/clawdline-next/tasks")}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New("/Users/someone/.config/clawdline-next/tasks")}}
 	id := "ae000000-0000-4000-8000-000000000009"
 	wt := &Worktree{Branch: "clawdline/task/" + id,
 		Path: "/Users/someone/.config/clawdline-next/worktrees/clawdline-3b9e26c1/" + id}

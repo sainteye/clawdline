@@ -49,7 +49,7 @@ func newCloseSweepFixture(t *testing.T) (*routeFixture, *closeSweepTerminal, str
 		t.Skip("no observable process start on this platform")
 	}
 	p.row.Assistant = session.AssistantClaude
-	f.broker.Git = git.New()
+	f.broker.Resources.Git = git.New()
 	f.broker.Live = func(context.Context) []session.Session { return []session.Session{p.row} }
 	f.runtime.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sessions: []session.Session{p.row}}

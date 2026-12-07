@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 )
 
 // callbackSupported: this platform can stop a command's whole tree.
@@ -93,7 +95,7 @@ func callbackEnviron(r Record) []string {
 		}
 		merged[k] = v
 	}
-	for k, v := range filterCallbackDaemonEnv(r.Callback.DaemonEnv) {
+	for k, v := range botsvc.FilterCallbackDaemonEnv(r.Callback.DaemonEnv) {
 		merged[k] = v
 	}
 	env := make([]string, 0, len(merged)+8)

@@ -28,9 +28,9 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	s := intOrchServer(t)
 	h := s.Handler()
 	_, machine := intOrchTokens(t, s)
-	s.broker.AsyncResourceAdmission = false
+	s.broker.Resources.AsyncAdmission = false
 	ctx := context.Background()
-	service := s.broker.Resources
+	service := s.broker.Resources.Managed
 	service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 	service.Uses = func(context.Context, taskresource.Resource) string { return "absent" }
 	project, output := t.TempDir(), t.TempDir()
@@ -102,7 +102,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	// The dev installer submits the same compile lease identity until storage
 	// preparation has a durable outcome. Even another sweep before the lease
 	// poll must leave the prepared admission usable.
-	s.broker.AsyncResourceAdmission = true
+	s.broker.Resources.AsyncAdmission = true
 	id := uuid.NewString()
 	leaseBody := `{"resource":"heavy_compile","request_id":"` + id + `","holder":"dev-install fixture"}`
 	rec = post("/v1/orchestrator/leases", leaseBody)
@@ -150,18 +150,18 @@ func TestResourceFailureHTTPDistinguishesLeaseAdmitCancellationAndMissingRecord(
 			s := intOrchServer(t)
 			h := s.Handler()
 			_, machine := intOrchTokens(t, s)
-			s.broker.AsyncResourceAdmission = false
+			s.broker.Resources.AsyncAdmission = false
 			const secretData = "private database query contents"
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			service := s.broker.Resources
+			service := s.broker.Resources.Managed
 			owner := taskresource.Owner{Kind: "task", ID: uuid.NewString(), Project: t.TempDir()}
 			service.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
 				return taskresources.OwnerState{Owner: owner}, nil
 			}
 			service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 			scans := 0
-			s.broker.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+			s.broker.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 				scans++
 				if kind == "canceled admit" {
 					cancel()
@@ -262,12 +262,12 @@ func TestCompileHTTPReturnsQueuedWhileDiskPreparationContinues(t *testing.T) {
 	s := intOrchServer(t)
 	h := s.Handler()
 	_, machine := intOrchTokens(t, s)
-	s.broker.AsyncResourceAdmission = false
-	s.broker.AsyncResourceAdmission = true
-	s.broker.Resources.FreeSpace = func() (int64, error) { return 1 << 40, nil }
+	s.broker.Resources.AsyncAdmission = false
+	s.broker.Resources.AsyncAdmission = true
+	s.broker.Resources.Managed.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 	release := make(chan struct{})
 	released := false
-	s.broker.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	s.broker.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		select {
 		case <-release:
 			return taskresource.Usage{Known: true}, nil
@@ -338,9 +338,9 @@ func TestCompileHTTPRepreparesAfterMeasurementChanged(t *testing.T) {
 	s := intOrchServer(t)
 	h := s.Handler()
 	_, machine := intOrchTokens(t, s)
-	s.broker.AsyncResourceAdmission = false
-	s.broker.AsyncResourceAdmission = true
-	service := s.broker.Resources
+	s.broker.Resources.AsyncAdmission = false
+	s.broker.Resources.AsyncAdmission = true
+	service := s.broker.Resources.Managed
 	service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
 	owner := taskresource.Owner{Kind: "task", ID: uuid.NewString(), Project: t.TempDir()}
 	service.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {

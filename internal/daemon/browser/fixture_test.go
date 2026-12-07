@@ -62,7 +62,7 @@ func browserTestBroker(t *testing.T, dir string, live ...session.Session) *orche
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Live: func(context.Context) []session.Session { return live }}
+	return &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir, Live: func(context.Context) []session.Session { return live }}
 }
 
 func newTestBrowser(t *testing.T) *Service {

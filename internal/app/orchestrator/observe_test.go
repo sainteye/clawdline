@@ -188,7 +188,7 @@ func TestObservationsAreNotWritten(t *testing.T) {
 		}
 		return inv
 	}
-	dir := b.Tasks.Path(tasks[0].ID)
+	dir := b.Resources.Tasks.Path(tasks[0].ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	}
 	typed := map[string]int{}
 	typer := func(_ context.Context, terminal, _ string) error { typed[terminal]++; return nil }
-	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
+	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)}, Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
 	id := "b1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: now, Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
@@ -344,7 +344,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	b = &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
+	b = &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)}, Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
 
 	rootHere, rootTab = true, "%7"
 	now = now.Add(5 * time.Minute)
@@ -383,7 +383,7 @@ func TestTheLastFailedAttemptDeadLetters(t *testing.T) {
 	// The dead-letter transition schedules a durable push off the beat. Join
 	// that attempt before the fixture closes SQLite and removes its directory.
 	done := make(chan struct{})
-	b.pushed = func() { close(done) }
+	b.Outbox.ObserveDeadLetterPush(func() { close(done) })
 	t.Cleanup(func() {
 		select {
 		case <-done:
@@ -398,7 +398,7 @@ func TestTheLastFailedAttemptDeadLetters(t *testing.T) {
 	r := finished(t, b, ctx, "c1111111-1111-4111-8111-111111111111")
 	for i := 0; i < AttemptLimit; i++ {
 		b.PumpNotices(ctx)
-		now = now.Add(retryCeiling + time.Second)
+		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
 	if after.Notice.State != NoticeDeadLetter || after.Notice.Attempts != AttemptLimit {
@@ -459,7 +459,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir), Dir: dir}
+	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)}, Dir: dir}
 	ctx := context.Background()
 	r, _, err := b.Record(ctx, id)
 	if err != nil {

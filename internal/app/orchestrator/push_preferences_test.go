@@ -11,13 +11,13 @@ import (
 func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 	called := 0
 	b := &Broker{
-		Notifications: &NotificationPortFuncs{
+		Outbox: OutboxService{Notifications: &NotificationPortFuncs{
 			OnPushEnabled: func(string) bool { return false },
 			OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 				called++
 				return 1, 0, nil
 			},
-		},
+		}},
 	}
 	rows := []struct {
 		name string
@@ -39,7 +39,7 @@ func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 			if row.kind == EffectWorkItemCompletedPush {
 				e.Subject = "item"
 			}
-			if got := row.run(context.Background(), b, e); got.state != store.EffectDone || got.outcome != "disabled_by_user" {
+			if got := row.run(context.Background(), b, e); got.State != store.EffectDone || got.Outcome != "disabled_by_user" {
 				t.Fatalf("disabled event = %+v", got)
 			}
 		})

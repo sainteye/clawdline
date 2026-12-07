@@ -51,7 +51,7 @@ func TestACodexRootAtItsFirstScreenDialogIsBriefedOnceThePersonAnswers(t *testin
 	tab := &changingScreen{name: "codex-update"}
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return tab.read(t), id == "%90" }
 	var settled []RootAssignment
-	b.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
+	b.Outbox.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
 
 	req := codexRootRequest(t, "c9100001-0000-4000-8000-000000000001")
 	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
@@ -103,7 +103,7 @@ func TestARootLeftAtADialogFailsWhenItsTabIsClosed(t *testing.T) {
 	}
 	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return screen(t, "codex-update"), id == "%91" }
 	var settled []RootAssignment
-	b.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
+	b.Outbox.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
 	req := codexRootRequest(t, "c9100002-0000-4000-8000-000000000002")
 	a, _, err := b.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil || a.State != AssignmentAwaitingDialog {

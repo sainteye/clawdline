@@ -7,27 +7,12 @@ import (
 	"path/filepath"
 )
 
-type GateScratch struct {
-	Build string
-	Cache string
-	Temp  string
-}
-
-func (b *Broker) gateScratch(taskID string) GateScratch {
-	root := filepath.Join(b.Tasks.Path(taskID), "work")
-	return GateScratch{
-		Build: filepath.Join(root, "build"),
-		Cache: filepath.Join(root, "cache"),
-		Temp:  filepath.Join(root, "tmp"),
-	}
-}
-
 func (b *Broker) prepareGateReadonly(r Record) error {
 	if r.Worktree == nil || !r.Worktree.Detached {
 		return fmt.Errorf("the checker checkout is not detached")
 	}
-	if filepath.Clean(r.Dir) != filepath.Clean(b.Tasks.Path(r.ID)) ||
-		!ownedPath(taskRoot(b.Tasks), r.Dir, r.ID) {
+	if filepath.Clean(r.Dir) != filepath.Clean(b.Resources.Tasks.Path(r.ID)) ||
+		!ownedPath(taskRoot(b.Resources.Tasks), r.Dir, r.ID) {
 		return fmt.Errorf("the checker task directory is not broker-owned")
 	}
 	scratch := b.gateScratch(r.ID)

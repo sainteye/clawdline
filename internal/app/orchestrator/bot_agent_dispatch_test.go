@@ -77,7 +77,7 @@ func TestABotAgentDispatchesFromTheCLIAsItsOwnDispatchWork(t *testing.T) {
 		r.Root != nil || r.RootTerminalID != "" || r.Title != "Change a.go" || len(r.Claims) != 1 || r.Claims[0] != "a.go" {
 		t.Fatalf("not the Bot's task: %+v owner %+v", r, r.AssistantOwner)
 	}
-	if _, err := os.Stat(b.Tasks.Path(id)); !os.IsNotExist(err) {
+	if _, err := os.Stat(b.Resources.Tasks.Path(id)); !os.IsNotExist(err) {
 		t.Fatalf("the CLI's unused draft stayed: %v", err)
 	}
 	if _, err = b.Settle(ctx, r.ID, StateSuccess, "", &taskdir.Result{Status: "success", Summary: "done"}); err != nil {

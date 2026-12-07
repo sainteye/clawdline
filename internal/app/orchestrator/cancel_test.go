@@ -319,7 +319,7 @@ func TestACancelledChildsCommitsAreKeptForItsRoot(t *testing.T) {
 	if want := "branch " + r.Worktree.Branch + " was kept and has 2 commit(s) to look at"; !strings.Contains(l.Note, want) {
 		t.Errorf("the landing note %q does not say %q", l.Note, want)
 	}
-	if exists, known := b.Git.BranchExists(ctx, repo, r.Worktree.Branch); !known || !exists {
+	if exists, known := b.Resources.Git.BranchExists(ctx, repo, r.Worktree.Branch); !known || !exists {
 		t.Fatal("the cancelled child's branch is gone")
 	}
 	if _, err := os.Stat(r.Worktree.Path); err != nil {
@@ -355,7 +355,7 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 	id := "ca000000-0000-4000-8000-000000000009"
 	runningChild(t, b, ctx, id)
 
-	b.EffectFault = func(p string, e store.Effect) {
+	b.Outbox.EffectFault = func(p string, e store.Effect) {
 		if p == "committed" {
 			panic("the daemon stopped")
 		}
@@ -364,7 +364,7 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 		defer func() { _ = recover() }()
 		_, _ = b.CancelTask(ctx, id, "duplicate", "key-1", asRoot())
 	}()
-	b.EffectFault = nil
+	b.Outbox.EffectFault = nil
 	if len(launcher.closed) != 0 {
 		t.Fatalf("closed before the crash point: %v", launcher.closed)
 	}
@@ -379,7 +379,7 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 
 	// The next broker, on the same store, past the age at which an unheld
 	// effect is unattended.
-	next := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
+	next := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Launcher: launcher,
 		Clock: func() time.Time { return time.Now().Add(time.Hour) }}
 	if n := next.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d effect(s), want 1", n)

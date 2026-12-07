@@ -26,7 +26,7 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 	}
 	tb.Cleanup(func() { _ = st.Close() })
 	b := &Broker{
-		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir,
+		Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()}, Dir: dir,
 		ScreenReadEvery: 10 * time.Millisecond,
 		Live: func(context.Context) []session.Session {
 			return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}

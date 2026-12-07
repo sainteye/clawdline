@@ -169,7 +169,7 @@ func (b *Broker) tendWorkerStall(ctx context.Context, rd reading, r Record, wait
 	// refresh an isolated checkout before deciding it has stalled.
 	scanGit := a.gitAt.IsZero() || now.Sub(a.quietSince) >= stallIdleLimit && now.Sub(a.gitAt) >= stallIdleLimit
 	if r.Worktree != nil && (due || scanGit) {
-		state, err := b.Git.WorktreeActivity(ctx, r.Worktree.Path)
+		state, err := b.Resources.Git.WorktreeActivity(ctx, r.Worktree.Path)
 		if err != nil {
 			b.stalls.setWorker(r.ID, workerActivity{})
 			return false
@@ -358,7 +358,7 @@ func (b *Broker) nudge(ctx context.Context, r Record, p *Pulse) {
 func (b *Broker) nudgeLine(r Record) string {
 	return fmt.Sprintf("You stopped after your Clawdline briefing without signing for it, and this tab has been idle "+
 		"for %d minutes. Read %s and follow it exactly, starting with the receipt; the task secret is in your "+
-		"first message.", int(stallIdleLimit/time.Minute), filepath.Join(b.Tasks.Path(r.ID), "CHILD.md"))
+		"first message.", int(stallIdleLimit/time.Minute), filepath.Join(b.Resources.Tasks.Path(r.ID), "CHILD.md"))
 }
 
 // reportStall ends a stalled task and opens its root's notice, in one
@@ -374,7 +374,7 @@ func (b *Broker) reportStall(ctx context.Context, rd reading, r Record, p *Pulse
 	p.Stalled++
 	p.SpawnFail++
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state == ledger.EffectDone && res.outcome == "closed" {
+		if res.State == ledger.EffectDone && res.Outcome == "closed" {
 			p.Closed++
 		}
 	}

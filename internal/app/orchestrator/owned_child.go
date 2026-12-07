@@ -181,7 +181,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 
 func (b *Broker) runCloseOwnedChild(ctx context.Context, e ledger.Effect, c closeChildEffect) effectResult {
 	fail := func(code string, err error) effectResult {
-		return effectResult{state: ledger.EffectFailed, outcome: code, err: err}
+		return effectResult{State: ledger.EffectFailed, Outcome: code, Err: err}
 	}
 	if !b.canCloseOwnedChild() {
 		return fail("owned_child_close_unavailable", nil)
@@ -195,9 +195,9 @@ func (b *Broker) runCloseOwnedChild(ctx context.Context, e ledger.Effect, c clos
 		if b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
 			return fail("owned_child_close_failed", err)
 		}
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
 	payload, _ := json.Marshal(map[string]any{"task": e.Subject, "backend": "owned", "pane": c.Pane, "closed": true})
-	return effectResult{state: ledger.EffectDone, outcome: "closed",
-		events: []ledger.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}}
+	return effectResult{State: ledger.EffectDone, Outcome: "closed",
+		Events: []ledger.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}}
 }

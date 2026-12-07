@@ -89,20 +89,20 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			}
 			switch {
 			case c.redirect:
-				if err := os.Symlink(t.TempDir(), taskRoot(b.Tasks)); err != nil {
+				if err := os.Symlink(t.TempDir(), taskRoot(b.Resources.Tasks)); err != nil {
 					t.Skipf("directory symlink unavailable: %v", err)
 				}
 			case c.external:
-				b.Tasks = taskdir.Root{Dir: t.TempDir()}
+				b.Resources.Tasks = taskdir.Root{Dir: t.TempDir()}
 			default:
-				if err := os.Mkdir(taskRoot(b.Tasks), 0o700); err != nil {
+				if err := os.Mkdir(taskRoot(b.Resources.Tasks), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
 			project := t.TempDir()
 			r := Record{Protocol: Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: "claude",
 				Title: "Bot work", PermissionMode: "auto", Worktree: &Worktree{Path: project}}
-			if err := os.MkdirAll(b.Tasks.Path(r.ID), 0o700); err != nil {
+			if err := os.MkdirAll(b.Resources.Tasks.Path(r.ID), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			if got := b.spawn(ctx, r, project, "s", func() {}); got.State == StateSpawnFailed {
@@ -113,12 +113,12 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 				t.Fatalf("launch lost its mode or combined settings: %s", line)
 			}
 			if c.redirect || c.external {
-				if strings.Contains(line, "additionalDirectories") || !strings.Contains(line, "--add-dir "+projects.ShellQuoted(b.Tasks.Path(r.ID))) {
+				if strings.Contains(line, "additionalDirectories") || !strings.Contains(line, "--add-dir "+projects.ShellQuoted(b.Resources.Tasks.Path(r.ID))) {
 					t.Fatalf("the directory must go through Claude Code's own trust dialog: %s", line)
 				}
 				return
 			}
-			real, err := filepath.EvalSymlinks(b.Tasks.Path(r.ID))
+			real, err := filepath.EvalSymlinks(b.Resources.Tasks.Path(r.ID))
 			if err != nil {
 				t.Fatal(err)
 			}

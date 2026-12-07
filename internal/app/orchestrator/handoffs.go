@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"log"
 	"net/http"
 	"os"
@@ -48,16 +50,7 @@ import (
 
 // --- opening a session --------------------------------------------------------
 
-// openedSession is a tab this broker opened for somebody who is not its child.
-type openedSession struct {
-	TerminalID string `json:"terminal_id"`
-	Backend    string `json:"backend"`
-	OpenedAt   int64  `json:"opened_at"`
-	// AutoCompactWindow is the window a Claude session was opened with, 0
-	// for none; null for Codex, which is never given one, and on a record
-	// from before it was kept (compact.go).
-	AutoCompactWindow *int64 `json:"auto_compact_window"`
-}
+type openedSession = model.OpenedSession
 
 // openSession opens a new session running assistant in cwd, in a tmux session
 // of its own named name, or an iTerm2 tab — whichever the machine's terminal
@@ -122,7 +115,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	if err != nil {
 		return openedSession{}, err
 	}
-	launch, err := b.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
+	launch, err := b.Resources.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
 		Language: b.SessionLanguage(assistant), Persona: preflightPersona, PersonaDir: b.PersonaDir(), Memory: memory, IntegrationInstructions: integrations})
 	if err != nil {
 		return openedSession{}, err
@@ -132,7 +125,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		return openedSession{}, err
 	}
 	if prepared.files.PromptPath != "" {
-		launch, err = b.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
+		launch, err = b.Resources.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
 			Language: b.SessionLanguage(assistant), Persona: persona,
 			SquadPromptPath: prepared.files.PromptPath, Memory: memory, IntegrationInstructions: integrations})
 		if err != nil {
@@ -647,7 +640,7 @@ func (b *Broker) handoffReceipt(ctx context.Context, h Handoff) {
 	}
 	outcome := ""
 	for _, res := range b.runRecorded(ctx, ids) {
-		outcome = res.outcome
+		outcome = res.Outcome
 	}
 	_, _ = b.updateHandoff(ctx, h.ID, "handoff.receipt."+state, func(x *Handoff) { x.Receipt = state + ": " + outcome })
 }
@@ -727,31 +720,18 @@ func (b *Broker) createOpened(ctx context.Context, table, id, state string, reco
 
 // --- Root Assignments -----------------------------------------------------------
 
-// Root Assignment states, the Swift app's (OrchestratorRootAssignmentShape.swift:23-26)
-// less the three this daemon does not observe yet (`prompt_ready` is folded
-// into the wait, `active` and `inactive` are a session list's reading).
 const (
-	AssignmentAccepted       = "accepted"
-	AssignmentTerminalOpened = "terminal_opened"
-	AssignmentBriefed        = "briefed"
-	AssignmentFailed         = "failed"
-	// AssignmentAwaitingDialog is a Feature Root whose first screen was a
-	// dialog, left in its tab for a person to answer (root_dialog.go).
-	AssignmentAwaitingDialog = "awaiting_dialog"
+	AssignmentAccepted       = model.AssignmentAccepted
+	AssignmentTerminalOpened = model.AssignmentTerminalOpened
+	AssignmentBriefed        = model.AssignmentBriefed
+	AssignmentFailed         = model.AssignmentFailed
+	AssignmentAwaitingDialog = model.AssignmentAwaitingDialog
 )
 
 // ScopeRootAssignments is the receipt scope of the route (D03).
 const ScopeRootAssignments = "orchestrator.root_assignments"
 
-// Assignment is the five things a Feature Root is briefed with, and nothing
-// else.
-type Assignment struct {
-	Objective          string `json:"objective"`
-	Scope              string `json:"scope"`
-	Constraints        string `json:"constraints"`
-	RelevantReferences string `json:"relevant_references"`
-	Acceptance         string `json:"acceptance"`
-}
+type Assignment = model.Assignment
 
 // RootAssignmentRequest is the closed body.
 type RootAssignmentRequest struct {
@@ -781,66 +761,11 @@ type RootAssignmentRequest struct {
 	returnOnAcceptance bool
 }
 
-// RootAssignment is one Feature Root as this broker keeps it. It carries no
-// child lineage: no task, parent, secret, timeout, result or landing — the
-// role contract says so, and a reader must be able to tell by its shape.
-type RootAssignment struct {
-	ID              string `json:"id"`
-	RequestID       string `json:"request_id"`
-	Assistant       string `json:"assistant"`
-	Model           string `json:"model"`
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	ProjectDir      string `json:"project_dir"`
-	Label           string `json:"label"`
-	// AgentNamed distinguishes a Root's own task name from the Board title
-	// that was used before the Root had read its assignment.
-	AgentNamed bool           `json:"agent_named,omitempty"`
-	State      string         `json:"state"`
-	Assignment Assignment     `json:"assignment"`
-	CreatedAt  int64          `json:"created_at"`
-	Ownership  string         `json:"ownership"`
-	Executor   *openedSession `json:"executor,omitempty"`
-	BriefPath  string         `json:"brief_path"`
-	Persona    string         `json:"persona,omitempty"`
-	// BriefLanguage preserves the launch preference through a startup dialog.
-	BriefLanguage string `json:"brief_language,omitempty"`
-	// BriefAttemptedAt is durable before the keystroke (O5).
-	BriefAttemptedAt int64  `json:"brief_attempted_at,omitempty"`
-	BriefedAt        int64  `json:"briefed_at,omitempty"`
-	Failure          string `json:"failure,omitempty"`
-	// Closure is a separate receipt: briefed remains a launch state.
-	Closure *RootAssignmentClosure `json:"closure,omitempty"`
-	// Cleanup is a fresh, read-only projection, never stored with the row.
-	Cleanup *RootCleanupEligibility `json:"cleanup,omitempty"`
-	// AwaitingDialogSince is when the briefing stopped on a dialog, zero when
-	// it never did (root_dialog.go).
-	AwaitingDialogSince int64 `json:"awaiting_dialog_since,omitempty"`
-	// BotOwner is the Bot that opened this Root, nil for every other door.
-	BotOwner *RootBotOwner `json:"bot_owner,omitempty"`
-}
+type RootAssignment = model.RootAssignment
 
-// RootAssignmentClosure records a close or a proved absence of this
-// assignment's executor. Only a safe close supplies completion evidence.
-type RootAssignmentClosure struct {
-	TerminalID     string `json:"terminal_id"`
-	ConversationID string `json:"conversation_id,omitempty"`
-	Method         string `json:"method"`
-	Forced         bool   `json:"forced"`
-	Safe           bool   `json:"safe"`
-	ClosedAt       int64  `json:"closed_at"`
-}
+type RootAssignmentClosure = model.RootAssignmentClosure
 
-// RootCleanupEligibility keeps the independent cleanup gates visible. There
-// is no aggregate deletion grant; registered resources have independent plans.
-type RootCleanupEligibility struct {
-	Eligible     bool   `json:"eligible"`
-	Reason       string `json:"reason"`
-	NextOwner    string `json:"next_owner"`
-	Completion   bool   `json:"completion"`
-	Owner        string `json:"owner"`
-	Scratch      string `json:"scratch"`
-	Preservation string `json:"preservation"`
-}
+type RootCleanupEligibility = model.RootCleanupEligibility
 
 // The assignment's limits, the Swift app's (Orchestrator.swift:3398-3466).
 const (
@@ -1237,7 +1162,7 @@ func packageRoots(state string, addDirs []string) []string {
 
 // EffectAssistantRootDelivered tells the Bot that opened a Root that the Root
 // reported delivery with `clawdline session report`.
-const EffectAssistantRootDelivered = "bot.root.delivered"
+const EffectAssistantRootDelivered = botsvc.EffectAssistantRootDelivered
 
 // EffectAssistantRootClosed tells the Bot that opened a Root that the Root
 // closed without reporting delivery so its WorkLink stops counting as running.
@@ -1255,48 +1180,23 @@ func init() {
 }
 
 // AssistantRootDelivery carries a Bot-opened Root’s report to the Bot host.
-type AssistantRootDelivery struct {
-	AssignmentID string
-	Title        string
-	Summary      string
-	ID           string
-	Close        session.ReportClose
-	ReportFiles  []session.ReportFile
-	TerminalID   string
-	// At is when the Root reported, the same on every retry.
-	At    time.Time
-	Owner RootBotOwner
-	// LastAttempt is set when the retry window has ended.
-	LastAttempt bool
-}
-
-type rootDeliveryPayload struct {
-	Summary      string               `json:"summary"`
-	Terminal     string               `json:"terminal"`
-	Conversation string               `json:"conversation,omitempty"`
-	At           int64                `json:"at"`
-	ID           string               `json:"report_id,omitempty"`
-	Close        session.ReportClose  `json:"close,omitzero"`
-	ReportFiles  []session.ReportFile `json:"report_files,omitempty"`
-}
-
 func runAssistantRootDelivered(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	a, err := b.RootAssignmentByID(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: ledger.EffectFailed, outcome: "root_missing"}
+			return effectResult{State: ledger.EffectFailed, Outcome: "root_missing"}
 		}
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
 	if a.BotOwner == nil {
-		return effectResult{state: ledger.EffectFailed, outcome: "root_not_bot_owned"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "root_not_bot_owned"}
 	}
 	var p rootDeliveryPayload
 	if json.Unmarshal(e.Payload, &p) != nil {
-		return effectResult{state: ledger.EffectFailed, outcome: "work_report_unreadable"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "work_report_unreadable"}
 	}
 	if a.BotOwner.DeliveredAt != 0 && (p.ID == "" || a.BotOwner.DeliveryID == p.ID) {
-		return effectResult{state: ledger.EffectDone, outcome: "bot_already_told"}
+		return effectResult{State: ledger.EffectDone, Outcome: "bot_already_told"}
 	}
 	a, err = b.ResolveRootOpener(ctx, a)
 	if err != nil {
@@ -1305,28 +1205,28 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e ledger.Effect) 
 	if p.ID != "" {
 		events, err := b.Store.LatestEvents(ctx, "session.delivered", []string{p.Terminal})
 		if err != nil {
-			return effectResult{deferErr: err}
+			return effectResult{DeferErr: err}
 		}
 		var latest rootDeliveryPayload
 		if json.Unmarshal(events[p.Terminal].Payload, &latest) != nil || latest.ID != p.ID || latest.Conversation != p.Conversation {
-			return effectResult{state: ledger.EffectDone, outcome: "work_report_superseded"}
+			return effectResult{State: ledger.EffectDone, Outcome: "work_report_superseded"}
 		}
 	}
 	since := time.Unix(p.At, 0)
 	sink := b.rootDeliveredSink()
 	if sink == nil {
 		if b.now().Sub(since) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{State: ledger.EffectFailed, Outcome: "bot_host_unavailable"}
 		}
-		return effectResult{deferErr: errors.New("Bot Root delivery host is unavailable")}
+		return effectResult{DeferErr: errors.New("Bot Root delivery host is unavailable")}
 	}
 	notice := AssistantRootDelivery{AssignmentID: a.ID, Title: a.Label, Summary: p.Summary, ID: p.ID, Close: session.EffectiveReportClose(p.Close), ReportFiles: p.ReportFiles, TerminalID: p.Terminal, At: since, Owner: *a.BotOwner,
 		LastAttempt: b.now().Sub(since) >= pa.CompletionWakeRetryWindow}
 	if err := sink(HostContext(ctx), notice); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || notice.LastAttempt {
-			return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
+			return effectResult{State: ledger.EffectFailed, Outcome: string(pa.Code(err))}
 		}
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
 	if _, err := b.updateAssignment(ctx, a.ID, "root_assignment.bot_told", func(x *RootAssignment) {
 		if x.BotOwner != nil && x.BotOwner.DeliveryID == a.BotOwner.DeliveryID && x.BotOwner.DeliveredAt == a.BotOwner.DeliveredAt {
@@ -1337,47 +1237,37 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e ledger.Effect) 
 			x.BotOwner.DeliveryReportFiles = notice.ReportFiles
 		}
 	}); err != nil {
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
-	return effectResult{state: ledger.EffectDone, outcome: "bot_root_delivery_told"}
+	return effectResult{State: ledger.EffectDone, Outcome: "bot_root_delivery_told"}
 }
 
 // AssistantRootClosure is what the Bot host receives when a Bot-opened Root
 // closes without having reported delivery.
-type AssistantRootClosure struct {
-	AssignmentID string
-	TerminalID   string
-	ClosedAt     time.Time
-	Safe         bool
-	Forced       bool
-	Owner        RootBotOwner
-	LastAttempt  bool
-}
-
 func runAssistantRootClosed(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	a, err := b.RootAssignmentByID(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: ledger.EffectFailed, outcome: "root_missing"}
+			return effectResult{State: ledger.EffectFailed, Outcome: "root_missing"}
 		}
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
 	if a.BotOwner == nil {
-		return effectResult{state: ledger.EffectFailed, outcome: "root_not_bot_owned"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "root_not_bot_owned"}
 	}
 	if a.BotOwner.DeliveredAt != 0 {
 		if rootChanged := b.rootChangedSink(); rootChanged != nil {
 			if err := rootChanged(HostContext(ctx), a.ID); err != nil {
 				if AssistantWorkRefused(pa.Code(err)) || b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
-					return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
+					return effectResult{State: ledger.EffectFailed, Outcome: string(pa.Code(err))}
 				}
-				return effectResult{deferErr: err}
+				return effectResult{DeferErr: err}
 			}
 		}
-		return effectResult{state: ledger.EffectDone, outcome: "bot_already_delivered"}
+		return effectResult{State: ledger.EffectDone, Outcome: "bot_already_delivered"}
 	}
 	if a.Closure == nil && a.State != AssignmentFailed {
-		return effectResult{state: ledger.EffectFailed, outcome: "root_not_closed"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "root_not_closed"}
 	}
 	closedAt := e.CreatedAt.UTC()
 	if closedAt.IsZero() {
@@ -1402,9 +1292,9 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e ledger.Effect) eff
 	sink := b.rootClosedSink()
 	if sink == nil {
 		if b.now().Sub(closedAt) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{State: ledger.EffectFailed, Outcome: "bot_host_unavailable"}
 		}
-		return effectResult{deferErr: errors.New("Bot Root closure host is unavailable")}
+		return effectResult{DeferErr: errors.New("Bot Root closure host is unavailable")}
 	}
 	notice := AssistantRootClosure{
 		AssignmentID: a.ID,
@@ -1417,36 +1307,36 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e ledger.Effect) eff
 	}
 	if err := sink(HostContext(ctx), notice); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || notice.LastAttempt {
-			return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
+			return effectResult{State: ledger.EffectFailed, Outcome: string(pa.Code(err))}
 		}
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
-	return effectResult{state: ledger.EffectDone, outcome: "bot_root_closure_synced"}
+	return effectResult{State: ledger.EffectDone, Outcome: "bot_root_closure_synced"}
 }
 
 func runAssistantRootReconciled(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	a, err := b.RootAssignmentByID(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: ledger.EffectFailed, outcome: "root_missing"}
+			return effectResult{State: ledger.EffectFailed, Outcome: "root_missing"}
 		}
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
 	if a.BotOwner == nil {
-		return effectResult{state: ledger.EffectFailed, outcome: "root_not_bot_owned"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "root_not_bot_owned"}
 	}
 	sink := b.rootChangedSink()
 	if sink == nil {
 		if b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{State: ledger.EffectFailed, Outcome: "bot_host_unavailable"}
 		}
-		return effectResult{deferErr: errors.New("Bot Root reconcile host is unavailable")}
+		return effectResult{DeferErr: errors.New("Bot Root reconcile host is unavailable")}
 	}
 	if err := sink(HostContext(ctx), a.ID); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
+			return effectResult{State: ledger.EffectFailed, Outcome: string(pa.Code(err))}
 		}
-		return effectResult{deferErr: err}
+		return effectResult{DeferErr: err}
 	}
-	return effectResult{state: ledger.EffectDone, outcome: "bot_root_reconciled"}
+	return effectResult{State: ledger.EffectDone, Outcome: "bot_root_reconciled"}
 }

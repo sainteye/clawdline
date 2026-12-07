@@ -72,7 +72,7 @@ func TestAScheduledCodexRunIsArchivedAfterItsTabCloses(t *testing.T) {
 	launcher := &fakeLauncher{}
 	b.Launcher = launcher
 	calls := &archiveCalls{}
-	b.ArchiveConversation = calls.archive
+	b.Outbox.ArchiveConversation = calls.archive
 	id := "c6900001-0000-4000-8000-000000000001"
 	settledScheduledCodexRun(t, b, ctx, id, true)
 
@@ -116,7 +116,7 @@ func TestOnlyAnAskingRunIsArchivedAndAGoneTabCounts(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	b.Launcher = &fakeLauncher{}
 	calls := &archiveCalls{}
-	b.ArchiveConversation = calls.archive
+	b.Outbox.ArchiveConversation = calls.archive
 	b.Reading = machineReading(true)
 	settledScheduledCodexRun(t, b, ctx, "c6900002-0000-4000-8000-000000000002", false)
 	b.closeLingers(ctx, idleCodexTab())
@@ -149,7 +149,7 @@ func TestAConversationWhoseTabIsStillOpenIsNotArchived(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	b.Launcher = &fakeLauncher{}
 	calls := &archiveCalls{}
-	b.ArchiveConversation = calls.archive
+	b.Outbox.ArchiveConversation = calls.archive
 	id := "c6900004-0000-4000-8000-000000000004"
 	settledScheduledCodexRun(t, b, ctx, id, true)
 	b.lingerStarted = now.Add(-time.Hour)
@@ -174,7 +174,7 @@ func archiveRefusalAfterClose(t *testing.T, id string, rd func(context.Context) 
 	b.Clock = func() time.Time { return now }
 	b.Launcher = &fakeLauncher{}
 	calls := &archiveCalls{}
-	b.ArchiveConversation = calls.archive
+	b.Outbox.ArchiveConversation = calls.archive
 	settledScheduledCodexRun(t, b, ctx, id, true)
 	b.lingerStarted = now.Add(-time.Hour)
 	b.closeLingers(ctx, idleCodexTab())

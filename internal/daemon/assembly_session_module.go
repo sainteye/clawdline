@@ -148,7 +148,7 @@ func (part *sessionAssembly) sessionMediaRuntime() daemonports.SessionMediaRunti
 		rt.WhoAmI = s.broker.WhoAmI
 		rt.TaskRecord = s.broker.Record
 		rt.LiveTasks = s.broker.LiveRecords
-		rt.TaskPath = s.broker.Tasks.Path
+		rt.TaskPath = s.broker.Resources.Tasks.Path
 	}
 	if icons := s.ProjectIcons(); icons != nil {
 		rt.ProjectScope = icons.MatchSpelled

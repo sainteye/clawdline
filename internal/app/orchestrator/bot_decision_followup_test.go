@@ -26,11 +26,12 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	t.Cleanup(func() { s.Close() })
 	now := time.Now()
 	var sent []quietPush
-	b := &Broker{Store: store.NewBrokerStore(s), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now }, BotPresence: &BotPresence{},
-		Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(s), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now },
+		Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 			sent = append(sent, quietPush{sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag}, dest.Quiet})
 			return 1, 0, nil
-		}}}
+		}}}, Bots: BotService{BotPresence: &BotPresence{}},
+	}
 	return b, &sent, &now
 }
 
@@ -105,14 +106,14 @@ func TestADecisionThatWasNeverPushedIsNotRetracted(t *testing.T) {
 
 func TestADecisionIsHeldWhileItsChatIsOnScreenAndPushedAfterwards(t *testing.T) {
 	b, sent, now := followupBroker(t)
-	b.BotPresence.Report("xavia", "chat", true, *now)
+	b.Bots.BotPresence.Report("xavia", "chat", true, *now)
 	commitDecision(t, b, decisionOffer(pa.PermissionPending))
 	beat(b, now)
 	if len(*sent) != 0 {
 		t.Fatalf("pushed while the chat was on screen")
 	}
-	b.BotPresence.Report("xavia", "other-chat", true, *now)
-	b.BotPresence.Report("xavia", "chat", false, *now)
+	b.Bots.BotPresence.Report("xavia", "other-chat", true, *now)
+	b.Bots.BotPresence.Report("xavia", "chat", false, *now)
 	beat(b, now)
 	if len(*sent) != 1 || (*sent)[0].quiet {
 		t.Fatalf("not pushed after leaving: %+v", *sent)
@@ -123,14 +124,14 @@ func TestADecisionHeldForAnOpenScreenIsPushedAtTheHoldLimit(t *testing.T) {
 	b, sent, now := followupBroker(t)
 	commitDecision(t, b, decisionOffer(pa.PermissionPending))
 	for i := 0; i < 3; i++ {
-		b.BotPresence.Report("xavia", "chat", true, *now)
+		b.Bots.BotPresence.Report("xavia", "chat", true, *now)
 		beat(b, now)
 	}
 	if len(*sent) != 0 {
 		t.Fatalf("pushed early")
 	}
 	*now = now.Add(MaxBotViewingHoldSeconds * time.Second)
-	b.BotPresence.Report("xavia", "chat", true, *now)
+	b.Bots.BotPresence.Report("xavia", "chat", true, *now)
 	beat(b, now)
 	if len(*sent) != 1 {
 		t.Fatalf("held past the limit")
@@ -159,7 +160,7 @@ func TestBotPresenceForgetsAReportAfterItsWindow(t *testing.T) {
 	for i := 0; i < MaxBotViewingChats+5; i++ {
 		p.Report("b", string(rune('a'+i%26))+time.Duration(i).String(), true, at)
 	}
-	if len(p.seen) > MaxBotViewingChats {
-		t.Fatalf("remembered %d chats", len(p.seen))
+	if p.Count() > MaxBotViewingChats {
+		t.Fatalf("remembered %d chats", p.Count())
 	}
 }

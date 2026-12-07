@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -155,21 +156,13 @@ func framedComposer(lines []string) (int, bool) {
 }
 
 // ComposerState is what a composer holds, once there is one.
-type ComposerState int
+type ComposerState = outboxsvc.ComposerState
 
 const (
-	// ComposerNone is a screen with no composer on it at all — a dialog, a
-	// session still starting. Whether anything may be typed there is
-	// ComposerReady's and Choosing's question, not this one's.
-	ComposerNone ComposerState = iota
-	// ComposerEmpty is an input line with nothing in it, or with nothing but
-	// the CLI's own hint about what could be typed.
-	ComposerEmpty
-	// ComposerQueued is an empty input line with messages behind it that the
-	// session has not read yet.
-	ComposerQueued
-	// ComposerDraft is an input line with something in it that nobody has sent.
-	ComposerDraft
+	ComposerNone   = outboxsvc.ComposerNone
+	ComposerEmpty  = outboxsvc.ComposerEmpty
+	ComposerQueued = outboxsvc.ComposerQueued
+	ComposerDraft  = outboxsvc.ComposerDraft
 )
 
 // ReadComposer answers what is in the composer, and exists because of the other

@@ -28,7 +28,7 @@ import (
 // checkout beside it: a branch cut from the repository's head, standing at it.
 func checkedOutTask(t *testing.T, b *Broker, ctx context.Context, repo, id string) Record {
 	t.Helper()
-	base, err := b.Git.ResolveCommit(ctx, repo, "HEAD")
+	base, err := b.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func checkedOutTask(t *testing.T, b *Broker, ctx context.Context, repo, id strin
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, id)
-	if err := b.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
+	if err := b.Resources.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "isolated", State: StateBriefed,
@@ -364,7 +364,7 @@ func TestAnUnlandedRowSaysWhichFactIsMissing(t *testing.T) {
 func TestASuccessfulPlanReviewOnAnItemRecordsADocumentEffect(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var handed []string
-	b.RecordPlanReview = func(ctx context.Context, taskID string) error {
+	b.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
 		row, err := testSQLite(b.Store).Tasks.Broker.BrokerTask(ctx, taskID)
 		if err != nil || row.State != string(StateSuccess) {
 			t.Errorf("handed on before the settlement committed: %+v %v", row.State, err)
@@ -418,7 +418,7 @@ func TestAReviewDocumentEffectSurvivesTheGapAfterSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := 0
-	b.RecordPlanReview = func(context.Context, string) error { called++; return nil }
+	b.Outbox.RecordPlanReview = func(context.Context, string) error { called++; return nil }
 	_, ids, err := b.settle(ctx, id, StateSuccess, "", &taskdirResultForTest)
 	if err != nil || len(ids) != 1 || called != 0 {
 		t.Fatalf("settlement must durably owe one effect before executing it: ids=%v called=%d err=%v", ids, called, err)

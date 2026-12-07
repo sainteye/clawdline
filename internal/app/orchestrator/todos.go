@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -406,4 +408,150 @@ func (b *Broker) SessionTodos(ctx context.Context, session string, filter TodoFi
 		page.Todos = append(page.Todos, TodoView{Todo: t.Todo, Escalation: signals, Landing: landings[t.Task]})
 	}
 	return page, nil
+}
+
+// lineFacts is what a record says about its line.
+func lineFacts(r Record) work.LineFacts {
+	f := work.LineFacts{Task: r.ID, Named: r.WorkID, Kind: r.Kind}
+	if r.Root != nil && !r.Root.PollOnly {
+		f.Owner = r.Root.SessionID
+	}
+	if r.Graph != nil {
+		f.Graph = r.Graph.ID
+	}
+	return f
+}
+
+// bindLine decides the line a record being admitted is on. A respawn whose
+// copied brief named no line is on the line of the task it retries, if that
+// one was bound after its brief was written. An original that cannot be read
+// refuses the dispatch: guessing its line would bind the respawn to a line it
+// can never leave.
+func (b *Broker) bindLine(ctx context.Context, r *Record) error {
+	f := lineFacts(*r)
+	if r.WorkID == "" && r.RespawnOf != "" {
+		origin, _, err := b.Record(ctx, r.RespawnOf)
+		switch {
+		case err == nil:
+			f.RespawnLine = origin.WorkID
+		case !isNotFound(err):
+			return err
+		}
+	}
+	r.WorkID, r.WorkFrom = work.LineOf(f)
+	return nil
+}
+
+func (b *Broker) lineFor(ctx context.Context, r Record) (string, string, error) {
+	return outboxsvc.LineFor(ctx, b.Store, lineFacts(r))
+}
+
+// LineOf is the line a stored task is on, or would be bound to by the rules
+// if it is on none yet: the second answer says which.
+func LineOf(r Record) (workID, from string, bound bool) {
+	if r.WorkID != "" {
+		from = r.WorkFrom
+		if from == "" {
+			from = work.WorkNamed
+		}
+		return r.WorkID, from, true
+	}
+	workID, from = work.LineOf(lineFacts(r))
+	return workID, from, false
+}
+
+// BindWork puts a task on a line of work — its record's work_id — and its
+// root's to-do with it, in one transaction, with a `task.bound` event that
+// says how. A task already on that line is left as it is; one on another line
+// is refused (409 work_id_mismatch): a task is bound once, and moving it would
+// move every fact it has to a different item.
+func (b *Broker) BindWork(ctx context.Context, taskID, workID, from string) error {
+	if !IsTaskID(taskID) || !IsTaskID(workID) {
+		return refuse(http.StatusUnprocessableEntity, "bad_task", "task_id and work_id are lowercase UUIDs.")
+	}
+	_, _, err := b.mutateEvent(ctx, taskID, "task.bound", map[string]any{"work_id": workID, "work_from": from},
+		func(_ ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
+			switch r.WorkID {
+			case workID:
+				return nil, errUnchanged
+			case "":
+				r.WorkID, r.WorkFrom = workID, from
+				return nil, nil
+			}
+			return nil, refuseWith(http.StatusConflict, "work_id_mismatch",
+				"That task is already on another line of work; a task is bound once.",
+				map[string]any{"task": taskID, "work_id": r.WorkID})
+		})
+	return err
+}
+
+// ——— The work item a dispatch names (D36, BD-4) ———
+
+// A work_id a dispatch names is the one place where a dispatch says which of
+// a person's lines it is serving, and until now the broker only checked its
+// shape. A name that matched no item bound the task to a line no board row
+// follows, and the item it was supposed to be serving stayed in the Backlog
+// with nothing on it — which is how 52 dispatches in one day came to say
+// nothing about the 14 items they were for.
+//
+// So a named item is read before anything exists (checkNamedWork), and the
+// dispatch is what puts it on the board (commitNamedWork): a root sending
+// work out has committed to it, and nothing was ever going to make a person
+// press "track" a second time to say so.
+
+// TaskFactsOf is what the board's rules read of one task record. It is here,
+// beside Decode, so that the broker and the board read a task the same way:
+// app.Facts is this function over the stored rows.
+func TaskFactsOf(r Record) work.TaskFacts {
+	f := work.TaskFacts{
+		Task: r.ID, WorkID: r.WorkID, Title: r.Title, Kind: r.Kind, Project: r.ProjectDir,
+		CreatedAt: atSecond(r.CreatedAt), State: string(r.State), Ended: r.State.Terminal(),
+		Attempt: r.RespawnGeneration, FinishedAt: atSecond(r.FinishedAt),
+	}
+	if r.Root != nil && !r.Root.PollOnly {
+		f.Owner, f.OwnerAssistant = r.Root.SessionID, r.Root.Assistant
+	}
+	if r.Landing != nil {
+		f.Landing, f.LandedAt = workLandingState(r.Landing.State), atSecond(r.Landing.At)
+		f.LandingTarget = r.Landing.Target
+	}
+	return f
+}
+
+// workLandingState maps the richer landing ledger onto the board and to-do
+// rules' older outcome vocabulary. Incorporated is a proved settlement, so it
+// closes the obligation as landed while the landing record keeps the exact
+// distinction for task and console readers.
+func workLandingState(state LandingState) string {
+	if state == LandingIncorporated {
+		return string(LandingLanded)
+	}
+	return string(state)
+}
+
+// atSecond is a time at the store's resolution, so a task's time and an
+// item's compare the way the store's own queries compare them.
+func atSecond(t time.Time) time.Time {
+	if t.IsZero() {
+		return t
+	}
+	return time.Unix(t.Unix(), 0)
+}
+
+func lineTask(r Record) outboxsvc.LineTask {
+	return outboxsvc.LineTask{WorkID: r.WorkID, WorkFrom: r.WorkFrom, Kind: r.Kind, ProjectDir: r.ProjectDir, AlsoWorkIDs: r.AlsoWorkIDs}
+}
+
+func (b *Broker) checkNamedWork(ctx context.Context, r Record) error {
+	return outboxsvc.CheckNamedWork(ctx, b.Store, lineTask(r), func(raw json.RawMessage) (work.PlanReviewSummary, bool) {
+		rec, err := Decode(raw)
+		if err != nil || rec.Result == nil {
+			return work.PlanReviewSummary{}, false
+		}
+		return work.ReadPlanReview(rec.Result.Review), true
+	})
+}
+
+func (b *Broker) commitNamedWork(ctx context.Context, r Record) error {
+	return outboxsvc.CommitNamedWork(ctx, b.Store, lineTask(r), TaskFactsOf(r), b.now)
 }

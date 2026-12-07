@@ -19,6 +19,11 @@ import (
 // from the other side — seven re-typings before an ACK for an envelope that was
 // never broken.
 
+const (
+	firstNoticeAcknowledgementDelay = 2 * time.Minute
+	maxNoticeAttemptDelay           = 5 * time.Minute
+)
+
 // The screens the hold turns on: an idle input line as Claude Code actually
 // draws one — with its own `Try "…"` hint in it — the same line with half a
 // sentence somebody is still writing, and the line while a message it has not
@@ -64,8 +69,8 @@ func TestADeliveredNoticeIsNotTypedAgainInsideAMinute(t *testing.T) {
 		t.Fatalf("the first delivery typed %d lines", typed)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
-	if got := after.Notice.NextRetryAt.Sub(start); got != ackWaitBase {
-		t.Fatalf("the next typing is armed %s after the first, want %s", got, ackWaitBase)
+	if got := after.Notice.NextRetryAt.Sub(start); got != firstNoticeAcknowledgementDelay {
+		t.Fatalf("the next typing is armed %s after the first, want %s", got, firstNoticeAcknowledgementDelay)
 	}
 	// The old ladder's first four deadlines, counted from the first delivery.
 	for _, elapsed := range []time.Duration{5 * time.Second, 15 * time.Second, 35 * time.Second, 75 * time.Second} {
@@ -79,7 +84,7 @@ func TestADeliveredNoticeIsNotTypedAgainInsideAMinute(t *testing.T) {
 	// then the ceiling. Each one is checked a second early as well, because a
 	// ladder that is only ever asked after its deadline is not a ladder.
 	spent := time.Duration(0)
-	for i, gap := range []time.Duration{ackWaitBase, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, maxAckWait} {
+	for i, gap := range []time.Duration{firstNoticeAcknowledgementDelay, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, maxAckWait} {
 		spent += gap
 		now = start.Add(spent - time.Second)
 		b.PumpNotices(ctx)
@@ -151,7 +156,7 @@ func TestALandingByTheRootEndsTheResend(t *testing.T) {
 		t.Fatalf("a landing signed with the task secret closed the root's notice: %+v", mid.Notice)
 	}
 
-	now = now.Add(ackWaitBase)
+	now = now.Add(firstNoticeAcknowledgementDelay)
 	if _, err := b.Land(ctx, r.ID, LandingRequest{State: string(LandingNothingToLand), Machine: true,
 		Note: "read it, nothing to land"}); err != nil {
 		t.Fatalf("landing: %v", err)
@@ -162,7 +167,7 @@ func TestALandingByTheRootEndsTheResend(t *testing.T) {
 		t.Fatalf("after the root landed it: %+v", after.Notice)
 	}
 	// And it is not typed again, at its rung or ever after.
-	for _, elapsed := range []time.Duration{ackWaitBase, 4 * time.Minute, maxAckWait, 3 * maxAckWait} {
+	for _, elapsed := range []time.Duration{firstNoticeAcknowledgementDelay, 4 * time.Minute, maxAckWait, 3 * maxAckWait} {
 		now = now.Add(elapsed)
 		b.PumpNotices(ctx)
 	}
@@ -240,7 +245,7 @@ func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 	var mu sync.Mutex
 	bodies := []string{}
 	done := make(chan struct{}, 4)
-	b.pushed = func() { done <- struct{}{} }
+	b.Outbox.ObserveDeadLetterPush(func() { done <- struct{}{} })
 	b.testNotifications().OnPush = func(_ context.Context, _, body, _, _ string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -306,13 +311,13 @@ func TestACopyAlreadyWaitingIsNotTypedOverAndAFirstOneStillGoes(t *testing.T) {
 
 	// Now the copy in that queue is this notice, and the ladder's next rung is
 	// not a reason to put another one behind it.
-	now = now.Add(ackWaitBase)
+	now = now.Add(firstNoticeAcknowledgementDelay)
 	b.PumpNotices(ctx)
 	if typed != 1 {
 		t.Fatalf("a second copy was typed behind the first: typed %d", typed)
 	}
 	held, _, _ := b.Record(ctx, first.ID)
-	if held.Notice.LastError == nil || held.Notice.LastError.Code != holdQueued.Code {
+	if held.Notice.LastError == nil || held.Notice.LastError.Code != "notice_queued" {
 		t.Fatalf("the hold does not say a copy is already waiting: %+v", held.Notice.LastError)
 	}
 	if held.Notice.Attempts != 1 {
@@ -394,7 +399,7 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 	var mu sync.Mutex
 	bodies := []string{}
 	done := make(chan struct{}, 4)
-	b.pushed = func() { done <- struct{}{} }
+	b.Outbox.ObserveDeadLetterPush(func() { done <- struct{}{} })
 	b.testNotifications().OnPush = func(_ context.Context, _, body, _, _ string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()

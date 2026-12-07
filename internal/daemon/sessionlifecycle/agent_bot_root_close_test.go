@@ -77,7 +77,7 @@ func explicitCloseActor(t *testing.T, s *closeFixture, repo string, fence pa.Fen
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.broker.AssistantAuthority = auth
+	s.broker.Bots.AssistantAuthority = auth
 	actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 	f.row.CWD = t.TempDir()
 	closeGit(t, f.row.CWD, "init", "-b", "main")
 	closeGit(t, f.row.CWD, "commit", "--allow-empty", "-m", "Base")
-	f.broker.Git = git.New()
+	f.broker.Resources.Git = git.New()
 	f.broker.Processes = orchestrator.ProcessPortFuncs{OnStart: ownrecords.ProcessStart}
 	f.runtime.CloseActions = func(string) daemonports.SessionLifecycleCloseActions {
 		return app.Actions{
@@ -175,7 +175,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 			RecordAuditedRootClosure: f.runtime.RecordAuditedRootClosure, RecordCloseEvent: f.RecordCloseEvent,
 			ExternalViewerRefusal:      func(context.Context, session.Session, time.Duration) string { return "" },
 			RefreshWorkAutoCloseViewer: func(context.Context, session.Session, time.Duration) {},
-			Git:                        func() daemonports.WorkCloseGit { return f.broker.Git },
+			Git:                        func() daemonports.WorkCloseGit { return f.broker.Resources.Git },
 		},
 	})
 	f.runtime.RootCloseReport = work.RootCloseReport

@@ -68,7 +68,7 @@ func writeBrief(t *testing.T, b *Broker, id, project string, extra map[string]an
 		brief[k] = v
 	}
 	body, _ := json.Marshal(brief)
-	dir := b.Tasks.Path(id)
+	dir := b.Resources.Tasks.Path(id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestATurnIsNotAReceiptAndAcceptedIs(t *testing.T) {
 
 	// Through the file, for a child with no loopback: a wrong secret is not
 	// a receipt, the right one is.
-	path := filepath.Join(b.Tasks.Path(ids[1]), "accepted.json")
+	path := filepath.Join(b.Resources.Tasks.Path(ids[1]), "accepted.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -368,10 +368,10 @@ func TestCompleteOnlyCollectsTheFile(t *testing.T) {
 		"review":       map[string]any{"verdict": "safe_to_land", "axes": []any{}},
 	}
 	body, _ := json.Marshal(result)
-	if err := os.MkdirAll(b.Tasks.Path(id), 0o700); err != nil {
+	if err := os.MkdirAll(b.Resources.Tasks.Path(id), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "result.json"), body, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Complete(ctx, id, "s"); err != nil {
@@ -580,10 +580,10 @@ func TestARefusedProgressFileIsSaidOnce(t *testing.T) {
 	}
 	long := strings.Repeat("字", progressLimit+1)
 	body, _ := json.Marshal(map[string]string{"task_secret": "s", "note": long})
-	if err := os.MkdirAll(b.Tasks.Path(id), 0o700); err != nil {
+	if err := os.MkdirAll(b.Resources.Tasks.Path(id), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "progress.json"), body, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "progress.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if p := b.Pass(ctx); p.NotesRefused != 1 || p.Notes != 0 {

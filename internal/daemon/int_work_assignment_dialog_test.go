@@ -59,7 +59,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 	var mu sync.Mutex
 	shown := intWorkOrchestratorScreen(t, "codex-update")
 	dir := s.broker.Dir
-	*s.broker = orchestrator.Broker{Store: store.NewBrokerStore(s.store), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir,
+	*s.broker = orchestrator.Broker{Store: store.NewBrokerStore(s.store), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
 		Settings:        orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir},
 		Processes:       orchestratorhttp.ProcessPort{},
 		ScreenReadEvery: 10 * time.Millisecond,
@@ -77,7 +77,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 			},
 		},
 	}
-	s.broker.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
+	s.broker.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
 		s.settleAwaitedAssignments(ctx)
 	}
 	return s, p, v, &mu, &shown

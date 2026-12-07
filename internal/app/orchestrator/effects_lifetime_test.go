@@ -34,7 +34,7 @@ func cancelAt(t *testing.T, dir, point string) (*Broker, context.Context) {
 	b, _ := w2Broker(t, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	b.EffectFault = func(p string, _ store.Effect) {
+	b.Outbox.EffectFault = func(p string, _ store.Effect) {
 		if p == point {
 			cancel()
 		}

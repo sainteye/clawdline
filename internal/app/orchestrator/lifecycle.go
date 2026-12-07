@@ -69,7 +69,7 @@ func (b *Broker) Progress(ctx context.Context, id, secret, note string) (Record,
 	if err == nil && added {
 		// After the note is durable, never before: a stream that shows a note
 		// the store does not hold is a stream a reconnect contradicts.
-		b.progress.publish(stored)
+		b.Outbox.PublishProgress(stored)
 	}
 	return record, err
 }
@@ -251,7 +251,7 @@ func (b *Broker) Acknowledge(ctx context.Context, id, noticeID string) (changed 
 			n.NextRetryAt = zeroTime
 			n.LastError = nil
 		}) {
-			b.observed.forgetNotice(r.Notice.ID)
+			b.Outbox.ForgetNotice(r.Notice.ID)
 			return true, nil
 		}
 	}
@@ -461,7 +461,7 @@ func (b *Broker) land(ctx context.Context, id string, req LandingRequest) (Recor
 		// written with, and a target that has moved on since does not make
 		// a resend of it a lie.
 		if settled {
-			if c, err := b.Git.ResolveCommit(ctx, repo, req.Commit); err == nil && c == prev.Commit &&
+			if c, err := b.Resources.Git.ResolveCommit(ctx, repo, req.Commit); err == nil && c == prev.Commit &&
 				next.Note == prev.Note {
 				return r, nil
 			}
@@ -499,7 +499,7 @@ func (b *Broker) land(ctx context.Context, id string, req LandingRequest) (Recor
 		}
 		if settled && next.CarrierTask == prev.CarrierTask && next.Note == prev.Note {
 			repo := landingRepository(r)
-			if c, err := b.Git.ResolveCommit(ctx, repo, req.Commit); err == nil && c == prev.Commit {
+			if c, err := b.Resources.Git.ResolveCommit(ctx, repo, req.Commit); err == nil && c == prev.Commit {
 				return r, nil
 			}
 		}
@@ -623,11 +623,11 @@ func (b *Broker) nothingToLandRefusal(ctx context.Context, r Record) string {
 	if r.Worktree == nil {
 		return ""
 	}
-	commits, commitsKnown := b.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
+	commits, commitsKnown := b.Resources.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
 	var dirty, dirtyKnown bool
 	kept := ""
 	if dirExists(r.Worktree.Path) {
-		dirty, dirtyKnown = b.Git.Dirty(ctx, r.Worktree.Path)
+		dirty, dirtyKnown = b.Resources.Git.Dirty(ctx, r.Worktree.Path)
 	} else {
 		// Taken by the sweep, which recorded what it held (reclaim.go).
 		dirty, kept, dirtyKnown = b.reclaimedDirty(ctx, r.ID)
@@ -863,7 +863,7 @@ func (b *Broker) InflightFor(ctx context.Context, id, secret string) (string, []
 	}
 	repo := r.Repository
 	if repo == "" {
-		resolved, err := b.Git.Toplevel(ctx, r.ProjectDir)
+		resolved, err := b.Resources.Git.Toplevel(ctx, r.ProjectDir)
 		if err != nil {
 			return "", nil, refuse(http.StatusConflict, "not_a_repository",
 				"This task's directory is not inside a Git repository.")

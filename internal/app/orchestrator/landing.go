@@ -56,7 +56,7 @@ type branchHead struct {
 // deliveryHead asks git what an isolated task's branch names now.
 func (b *Broker) deliveryHead(ctx context.Context, w *Worktree) branchHead {
 	out := branchHead{branch: w.Branch, asked: true}
-	exists, known := b.Git.BranchExists(ctx, w.Repository, w.Branch)
+	exists, known := b.Resources.Git.BranchExists(ctx, w.Repository, w.Branch)
 	if !known {
 		return out
 	}
@@ -64,7 +64,7 @@ func (b *Broker) deliveryHead(ctx context.Context, w *Worktree) branchHead {
 		out.known = true
 		return out
 	}
-	commit, err := b.Git.ResolveCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
+	commit, err := b.Resources.Git.ResolveCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
 	if err != nil {
 		return out
 	}
@@ -89,7 +89,7 @@ func (b *Broker) settlement(ctx context.Context, r Record) (branchHead, LandingS
 // was cut from. It is the same question `proveDelivery` asks a branch hours
 // later, put at the one moment the answer can still be acted on.
 func (b *Broker) branchSettlement(ctx context.Context, w *Worktree) (LandingSettlement, int) {
-	commits, known := b.Git.Commits(ctx, w.Repository, w.Base, w.Branch)
+	commits, known := b.Resources.Git.Commits(ctx, w.Repository, w.Base, w.Branch)
 	switch {
 	case !known:
 		return SettlementUnreadable, 0
@@ -212,21 +212,21 @@ func (b *Broker) proveDelivery(ctx context.Context, r Record, commit, target str
 	if r.Worktree != nil && r.Worktree.Repository != "" {
 		repo = r.Worktree.Repository
 	}
-	if repo == "" || !b.Git.ValidBranchName(ctx, target) {
+	if repo == "" || !b.Resources.Git.ValidBranchName(ctx, target) {
 		return landingProof{}, branchHead{}, unverified(UnverifiedTarget,
 			"The target must be a local branch of the task's repository.")
 	}
-	c, err := b.Git.ResolveCommit(ctx, repo, commit)
+	c, err := b.Resources.Git.ResolveCommit(ctx, repo, commit)
 	if err != nil {
 		return landingProof{}, branchHead{}, unverified(UnverifiedCommit,
 			"The commit does not resolve in the task's repository.")
 	}
-	t, err := b.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
+	t, err := b.Resources.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
 	if err != nil {
 		return landingProof{}, branchHead{}, unverified(UnverifiedTarget,
 			"The target branch does not resolve in the task's repository.")
 	}
-	if on, err := b.Git.IsAncestor(ctx, repo, c, t); err != nil || !on {
+	if on, err := b.Resources.Git.IsAncestor(ctx, repo, c, t); err != nil || !on {
 		return landingProof{}, branchHead{}, unverified(UnverifiedNotOn,
 			"The commit must resolve in the task repository and be contained by the named local target branch.")
 	}
@@ -243,7 +243,7 @@ func (b *Broker) proveDelivery(ctx context.Context, r Record, commit, target str
 	}
 	// The base itself, or anything under it, was in the repository before this
 	// task was admitted, and landing it proves nothing about this task (D51).
-	if under, err := b.Git.IsAncestor(ctx, repo, c, base); err != nil || under {
+	if under, err := b.Resources.Git.IsAncestor(ctx, repo, c, base); err != nil || under {
 		return landingProof{}, branchHead{}, refuseRawWith(http.StatusConflict, "unverified_landing",
 			"That commit was already in the repository when this task was dispatched (base "+shortCommit(base)+
 				"), so it is not this task's work. Name the commit that carries the delivery onto the target.",
@@ -268,13 +268,13 @@ func (b *Broker) proveDelivery(ctx context.Context, r Record, commit, target str
 			"The delivery branch "+r.Worktree.Branch+" could not be read and no head was recorded when the "+
 				"task settled, so there is no delivery to prove.")
 	}
-	if under, err := b.Git.IsAncestor(ctx, repo, h, base); err != nil || under {
+	if under, err := b.Resources.Git.IsAncestor(ctx, repo, h, base); err != nil || under {
 		return landingProof{}, head, refuseRawWith(http.StatusConflict, "unverified_landing",
 			"The delivery branch "+r.Worktree.Branch+" carries nothing past its base "+shortCommit(base)+
 				"; there is no delivery to land. If this task wrote nothing, record nothing_to_land.",
 			map[string]any{"reason": UnverifiedNothing, "base": base, "delivery_head": h})
 	}
-	if carried, err := b.Git.IsAncestor(ctx, repo, h, c); err != nil || !carried {
+	if carried, err := b.Resources.Git.IsAncestor(ctx, repo, h, c); err != nil || !carried {
 		return landingProof{}, head, refuseRawWith(http.StatusConflict, "unverified_landing",
 			"The commit does not carry this task's delivery head "+shortCommit(h)+
 				"; name the commit on the target that contains the delivery branch.",
@@ -305,7 +305,7 @@ func (b *Broker) revertedRefusal(ctx context.Context, repo, base, head, commit, 
 		trees = append(trees, target)
 	}
 	for _, at := range trees {
-		p, err := b.Git.DeliveryPresence(ctx, repo, base, head, at)
+		p, err := b.Resources.Git.DeliveryPresence(ctx, repo, base, head, at)
 		if err != nil {
 			return refuseRawWith(http.StatusConflict, "unverified_landing",
 				"Git could not compare the delivery "+shortCommit(head)+" with the tree of "+shortCommit(at)+
@@ -370,7 +370,7 @@ func (b *Broker) proveIncorporated(ctx context.Context, r Record, carrierID, com
 		return landingProof{}, branchHead{}, unverified(UnverifiedCarrierTarget,
 			"The carrier task's verified landing names another target.")
 	}
-	c, err := b.Git.ResolveCommit(ctx, repo, commit)
+	c, err := b.Resources.Git.ResolveCommit(ctx, repo, commit)
 	if err != nil || c != carrier.Landing.Commit {
 		return landingProof{}, branchHead{}, unverified(UnverifiedCarrierCommit,
 			"The commit must be the exact commit in the carrier task's verified landing.")
@@ -389,21 +389,21 @@ func (b *Broker) proveIncorporated(ctx context.Context, r Record, carrierID, com
 		return landingProof{}, head, unverified(UnverifiedDelivery,
 			"The original delivery branch is gone and no delivery head was recorded when the task settled.")
 	}
-	resolvedHead, err := b.Git.ResolveCommit(ctx, repo, h)
+	resolvedHead, err := b.Resources.Git.ResolveCommit(ctx, repo, h)
 	if err != nil {
 		return landingProof{}, head, unverified(UnverifiedDelivery,
 			"The original delivery head no longer resolves in the task's repository.")
 	}
-	base, err := b.Git.ResolveCommit(ctx, repo, r.Worktree.Base)
+	base, err := b.Resources.Git.ResolveCommit(ctx, repo, r.Worktree.Base)
 	if err != nil {
 		return landingProof{}, head, unverified(UnverifiedBase,
 			"The original delivery's recorded base no longer resolves in the task's repository.")
 	}
-	if under, err := b.Git.IsAncestor(ctx, repo, resolvedHead, base); err != nil || under {
+	if under, err := b.Resources.Git.IsAncestor(ctx, repo, resolvedHead, base); err != nil || under {
 		return landingProof{}, head, unverified(UnverifiedNothing,
 			"The original delivery carries nothing past its recorded base.")
 	}
-	if carried, err := b.Git.IsAncestor(ctx, repo, resolvedHead, c); err != nil {
+	if carried, err := b.Resources.Git.IsAncestor(ctx, repo, resolvedHead, c); err != nil {
 		return landingProof{}, head, unverified(UnverifiedDelivery,
 			"Git could not compare the original delivery with the carrier commit.")
 	} else if carried {
@@ -416,7 +416,7 @@ func (b *Broker) proveIncorporated(ctx context.Context, r Record, carrierID, com
 	// has not since backed the carrier's own delivery out — since that
 	// landing is the whole of the evidence here.
 	if carrier.Landing.DeliveryHead != "" && carrier.Landing.Base != "" {
-		targetNow, err := b.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
+		targetNow, err := b.Resources.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
 		if err != nil {
 			return landingProof{}, head, unverified(UnverifiedTarget,
 				"The target branch does not resolve in the task's repository.")

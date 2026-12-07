@@ -17,7 +17,7 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var mu sync.Mutex
 	var seen []pa.WorkState
-	b.AssistantBridge = &AssistantBridgeFuncs{
+	b.Bots.AssistantBridge = &AssistantBridgeFuncs{
 		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error { return nil },
 		OnWorkCompleted: func(_ context.Context, s AssistantWorkSnapshot) error {
 			mu.Lock()
@@ -79,7 +79,7 @@ func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var deliveries, reviews atomic.Int32
-	b.AssistantBridge = &AssistantBridgeFuncs{
+	b.Bots.AssistantBridge = &AssistantBridgeFuncs{
 		OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
 			if snapshot.Link.Landing != string(LandingAbandoned) {
 				t.Errorf("landing projection = %s", snapshot.Link.Landing)

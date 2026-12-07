@@ -525,7 +525,7 @@ func TestABotsNewSiteNoticeNamesTheBotNotASession(t *testing.T) {
 	}
 	type pushed struct{ title, body, terminal string }
 	got := make(chan pushed, 8)
-	f.s.broker.Notifications = orchestrator.NotificationPortFuncs{
+	f.s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, _ string) (int, int, error) {
 			got <- pushed{title, body, terminal}
 			return 1, 0, nil

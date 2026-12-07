@@ -180,7 +180,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := New(Runtime{Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
+	s := New(Runtime{Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
 		Settings: orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return 3 * time.Minute }}}})
 	w := httptest.NewRecorder()
 	s.orchestratorTaskRoute(w, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/tasks/"+id, nil))

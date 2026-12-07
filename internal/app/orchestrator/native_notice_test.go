@@ -75,7 +75,7 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 		t.Run(map[bool]string{false: "possibly-written", true: "definitely-unsent"}[unsent], func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			pushed := make(chan struct{})
-			b.pushed = func() { close(pushed) }
+			b.Outbox.ObserveDeadLetterPush(func() { close(pushed) })
 			now := time.Now()
 			b.Clock = func() time.Time { return now }
 			row := ownedFixture(b.Dir).Row

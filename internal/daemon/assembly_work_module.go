@@ -106,7 +106,7 @@ func (part *coordinationAssembly) WorkRuntime() daemonports.WorkRuntime {
 				if s.broker == nil {
 					return nil
 				}
-				return s.broker.Git
+				return s.broker.Resources.Git
 			},
 
 			Version: s.Version,

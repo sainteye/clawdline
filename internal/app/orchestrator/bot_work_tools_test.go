@@ -128,7 +128,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 	if stored.Landing == nil || stored.Landing.State != LandingPending || !strings.Contains(stored.Landing.Note, "1 commit(s) to look at") {
 		t.Fatalf("cancelled branch commits were not preserved in pending landing: %+v", stored.Landing)
 	}
-	if exists, known := b.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
+	if exists, known := b.Resources.Git.BranchExists(ctx, r.Worktree.Repository, r.Worktree.Branch); !known || !exists {
 		t.Fatal("cancelled child branch was removed instead of preserved")
 	}
 

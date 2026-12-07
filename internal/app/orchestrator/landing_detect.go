@@ -163,7 +163,7 @@ func (b *Broker) detectLanding(parent context.Context, r Record) (bool, error) {
 		// The branch is gone: what it held is a root's to say.
 		return false, nil
 	}
-	if under, err := b.Git.IsAncestor(ctx, repo, head.commit, w.Base); err != nil {
+	if under, err := b.Resources.Git.IsAncestor(ctx, repo, head.commit, w.Base); err != nil {
 		return false, errors.New("git could not compare its delivery with its base: " + err.Error())
 	} else if under {
 		// An empty delivery: abandoned is a root's to say. nothing_to_land is
@@ -187,12 +187,12 @@ func (b *Broker) detectLanding(parent context.Context, r Record) (bool, error) {
 			return b.detectEquivalent(ctx, r, head.commit, line)
 		}
 		target = named
-	} else if on, err := b.Git.IsAncestor(ctx, repo, head.commit, "refs/heads/"+target); err != nil {
+	} else if on, err := b.Resources.Git.IsAncestor(ctx, repo, head.commit, "refs/heads/"+target); err != nil {
 		return false, errors.New("git could not compare its delivery with " + target + ": " + err.Error())
 	} else if !on {
 		return b.detectEquivalent(ctx, r, head.commit, target)
 	}
-	tip, err := b.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
+	tip, err := b.Resources.Git.ResolveCommit(ctx, repo, "refs/heads/"+target)
 	if err != nil {
 		return false, errors.New("its target " + target + " could not be resolved")
 	}
@@ -301,14 +301,14 @@ func (b *Broker) settleEmpty(ctx context.Context, r Record) (bool, error) {
 // onlyTarget names the one branch a delivery can have landed on, or "" when
 // git shows none or more than one.
 func (b *Broker) onlyTarget(ctx context.Context, repo, head string) (string, error) {
-	branches, err := b.Git.BranchesContaining(ctx, repo, head)
+	branches, err := b.Resources.Git.BranchesContaining(ctx, repo, head)
 	if err != nil {
 		return "", errors.New("git could not list the branches that hold its delivery: " + err.Error())
 	}
 	if len(branches) == 0 {
 		return "", nil
 	}
-	checkouts, err := b.Git.Worktrees(ctx, repo)
+	checkouts, err := b.Resources.Git.Worktrees(ctx, repo)
 	if err != nil {
 		return "", errors.New("git could not list the repository's checkouts: " + err.Error())
 	}
@@ -353,7 +353,7 @@ func (b *Broker) onlyTarget(ctx context.Context, repo, head string) (string, err
 // none (D19): onlyTarget asks which branches hold the head itself, which no
 // branch does once the delivery was cherry-picked.
 func (b *Broker) primaryLine(ctx context.Context, repo string) (string, error) {
-	checkouts, err := b.Git.Worktrees(ctx, repo)
+	checkouts, err := b.Resources.Git.Worktrees(ctx, repo)
 	if err != nil {
 		return "", errors.New("git could not list the repository's checkouts: " + err.Error())
 	}
@@ -412,7 +412,7 @@ type LandingDetection struct {
 // answers from what is recorded. The answer says what each look found, for
 // that refusal to repeat.
 func (b *Broker) DetectLandingsFor(ctx context.Context, ids []string) []LandingDetection {
-	if b == nil || b.Git == nil || b.Store == nil {
+	if b == nil || b.Resources.Git == nil || b.Store == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, landingDetectNowBudget)

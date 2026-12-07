@@ -147,7 +147,7 @@ func (b *Broker) endDialog(ctx context.Context, r Record, why string, present bo
 	}
 	p.SpawnFail++
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state == ledger.EffectDone && res.outcome == "closed" {
+		if res.State == ledger.EffectDone && res.Outcome == "closed" {
 			p.Closed++
 		}
 	}

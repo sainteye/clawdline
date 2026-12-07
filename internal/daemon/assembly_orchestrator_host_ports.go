@@ -305,27 +305,27 @@ func (p serverLaunchPort) PrepareWorkflow(ctx context.Context, root, model, pare
 // BindOrchestratorPorts supplies the broker's terminal, Session, Board and notification adapters.
 func (part *coordinationAssembly) BindOrchestratorPorts(b *orchestrator.Broker) {
 	s := part.server
-	b.WorkUnitEdge = s.workUnitEdge()
-	b.TaskListChanged = s.noteTaskListChanged
+	b.Outbox.WorkUnitEdge = s.workUnitEdge()
+	b.Outbox.TaskListChanged = s.noteTaskListChanged
 	b.Squad = serverSquadPort{s: s}
 	b.OwnedChildren = serverOwnedChildPort{s}
 	// The beat needs a fresh reading before it settles work or closes a Session.
 	b.Live = func(ctx context.Context) []session.Session { return s.freshReading(ctx).Sessions }
 	b.Reading = s.freshReading
 	b.Sessions = serverSessionObserverPort{s}
-	b.BotHost = botLifecycleHost{s}
-	b.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(s.cfg) }
+	b.Bots.BotHost = botLifecycleHost{s}
+	b.Bots.CallbackDaemonEnv = func() map[string]string { return daemonports.CallbackDaemonEnv(s.cfg) }
 	b.TerminalIO = serverTerminalPort{s}
 	b.Launcher = daemonports.NewSessionLauncher()
 	b.Launch = serverLaunchPort{s}
-	b.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
+	b.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
 		go s.settleAwaitedAssignments(context.WithoutCancel(ctx))
 	}
-	b.RecordPlanReview = func(ctx context.Context, taskID string) error {
+	b.Outbox.RecordPlanReview = func(ctx context.Context, taskID string) error {
 		_, err := s.workV2().AddPlanReviewFromTask(ctx, taskID)
 		return err
 	}
-	b.Notifications = serverNotificationPort{s}
+	b.Outbox.Notifications = serverNotificationPort{s}
 	b.ModelAdmission = orchestrator.ModelAdmission{ModelOffered: s.modelOffered}
 }
 

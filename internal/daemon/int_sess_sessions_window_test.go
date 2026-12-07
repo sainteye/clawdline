@@ -174,7 +174,7 @@ func BenchmarkIntSessSessionListWithHistory(bm *testing.B) {
 // task the broker holds, from a broker of its own, so nothing the server's
 // broker holds stands in for reading the table.
 func intSessWholeLedger(s *Server) func(context.Context, []string) ([]orchestrator.Record, []orchestrator.Unreadable, error) {
-	fresh := &orchestrator.Broker{Store: s.broker.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: s.broker.Tasks, Dir: s.broker.Dir}
+	fresh := &orchestrator.Broker{Store: s.broker.Store, Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: s.broker.Resources.Tasks}, Dir: s.broker.Dir}
 	return func(ctx context.Context, _ []string) ([]orchestrator.Record, []orchestrator.Unreadable, error) {
 		return fresh.Records(ctx)
 	}

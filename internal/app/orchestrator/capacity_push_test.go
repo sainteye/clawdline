@@ -51,12 +51,12 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	defer later.Close()
 	var mu sync.Mutex
 	var tags []string
-	b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(later), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		tags = append(tags, tag)
 		return 1, 0, nil
-	}}}
+	}}}}
 	if n := b.RecoverEffects(ctx); n != 2 {
 		t.Fatalf("recovery settled %d, want 2", n)
 	}

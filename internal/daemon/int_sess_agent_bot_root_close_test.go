@@ -64,7 +64,7 @@ func intSessExplicitCloseActor(t *testing.T, s *Server, repo string, fence pa.Fe
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.broker.AssistantAuthority = auth
+	s.broker.Bots.AssistantAuthority = auth
 	actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)

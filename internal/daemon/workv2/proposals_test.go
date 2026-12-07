@@ -24,7 +24,7 @@ func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
 	}
 	defer st.Close()
 	dir := t.TempDir()
-	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir}
+	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir}
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: b})
 	fixture := newWorkFixture(t, dir, s)

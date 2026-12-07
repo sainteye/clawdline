@@ -20,7 +20,7 @@ import (
 // POST /v1/orchestrator/callbacks (brokerCallback, orchestrator.StartCallback).
 func TestTheCallbackRouteStartsACommandForTheOrchestratorTokenOnly(t *testing.T) {
 	broker := moduleBroker(t)
-	broker.Git = git.New()
+	broker.Resources.Git = git.New()
 	caller := session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateWorking}
 	broker.Live = func(context.Context) []session.Session { return []session.Session{caller} }

@@ -128,7 +128,7 @@ func (b *Broker) ClearBotChildClose(ctx context.Context, id string, reportAt tim
 // nothing unlanded remains.
 func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 	w, landing := r.Worktree, r.Landing
-	if b.Git == nil || w == nil || landing == nil || w.Repository == "" || w.Path == "" {
+	if b.Resources.Git == nil || w == nil || landing == nil || w.Repository == "" || w.Path == "" {
 		return "work_landing_unknown"
 	}
 	if landing.State == LandingNothingToLand {
@@ -210,10 +210,10 @@ func applySettledWorktreeHead(r *Record, commit string) {
 // deduplication), a clean checkout whose HEAD is already on the target branch
 // proves no unlanded local work remains in that checkout.
 func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a RootAssignment, row session.Session, commit, checkout, evidence string) string {
-	if b.Git == nil || a.ProjectDir == "" || row.CWD == "" {
+	if b.Resources.Git == nil || a.ProjectDir == "" || row.CWD == "" {
 		return "work_checkout_unknown"
 	}
-	repo, err := b.Git.Toplevel(ctx, a.ProjectDir)
+	repo, err := b.Resources.Git.Toplevel(ctx, a.ProjectDir)
 	if err != nil {
 		return "work_checkout_unknown"
 	}
@@ -273,18 +273,18 @@ func (b *Broker) workAutoCloseTarget(ctx context.Context, repo string) (string, 
 }
 
 func (b *Broker) proveCleanTargetCheckout(ctx context.Context, repo, path, target, expectedHead string, commits ...string) string {
-	gotRepo, err := b.Git.Toplevel(ctx, path)
+	gotRepo, err := b.Resources.Git.Toplevel(ctx, path)
 	if err != nil || gotRepo != repo {
 		return "work_checkout_unknown"
 	}
-	clean, known := b.Git.CleanForClose(ctx, path)
+	clean, known := b.Resources.Git.CleanForClose(ctx, path)
 	if !known {
 		return "work_checkout_unknown"
 	}
 	if !clean {
 		return "work_checkout_dirty"
 	}
-	head, err := b.Git.ResolveCommit(ctx, path, "HEAD")
+	head, err := b.Resources.Git.ResolveCommit(ctx, path, "HEAD")
 	if err != nil || (expectedHead != "" && head != expectedHead) {
 		return "work_checkout_head_changed"
 	}
@@ -292,7 +292,7 @@ func (b *Broker) proveCleanTargetCheckout(ctx context.Context, repo, path, targe
 }
 
 func (b *Broker) proveCommitsOnTarget(ctx context.Context, repo, target string, commits ...string) string {
-	tip, err := b.Git.RefCommit(ctx, repo, "refs/heads/"+target)
+	tip, err := b.Resources.Git.RefCommit(ctx, repo, "refs/heads/"+target)
 	if err != nil || tip == "" {
 		return "work_landing_unreadable"
 	}
@@ -300,7 +300,7 @@ func (b *Broker) proveCommitsOnTarget(ctx context.Context, repo, target string, 
 		if !WorkReportCommit(oid) {
 			return "work_landing_unknown"
 		}
-		integrated, err := b.Git.IsAncestor(ctx, repo, oid, tip)
+		integrated, err := b.Resources.Git.IsAncestor(ctx, repo, oid, tip)
 		if err != nil {
 			return "work_landing_unreadable"
 		}
@@ -333,7 +333,7 @@ func WorkAutoCloseReviewReady(r Record) bool {
 // The ordinary terminal settlement and landing detector still own the
 // durable task result and landing receipt.
 func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r Record) string {
-	if b.Git == nil || !WorkAutoCloseReviewReady(r) {
+	if b.Resources.Git == nil || !WorkAutoCloseReviewReady(r) {
 		return "work_review_pending"
 	}
 	w := r.Worktree

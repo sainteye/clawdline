@@ -53,7 +53,7 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 		t.Fatal(err)
 	}
 	svc := New(dir)
-	svc.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir}})
+	svc.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir}})
 	return svc, ctx
 }
 

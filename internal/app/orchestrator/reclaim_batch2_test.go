@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -77,7 +78,7 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		t.Fatalf("worktree task grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
-	b.ReclaimGrace = 42 * time.Second
+	b.Resources.ReclaimGrace = 42 * time.Second
 	if got := b.reclaimGraceFor(reviewOK); got != 42*time.Second {
 		t.Fatalf("explicit broker ReclaimGrace override = %v, want 42s", got)
 	}
@@ -144,7 +145,7 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 		return aDir, cDir
 	}
 
-	realReadme := goBuildCacheMarker + "\nSee go help cache.\n"
+	realReadme := resourcesvc.GoBuildCacheMarker + "\nSee go help cache.\n"
 	agedDir, agedCache := mkCache("aged-valid", realReadme, oldTime, oldTime)
 	_, freshCache := mkCache("fresh-valid", realReadme, freshTime, freshTime)
 	_, recentParentCache := mkCache("recent-parent", realReadme, oldTime, freshTime)
@@ -159,7 +160,7 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 	activeDir, activeCache := mkCache("active-old", realReadme, oldTime, oldTime)
 
 	b := &Broker{
-		Tasks: taskdir.Root{Dir: tasksDir},
+		Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}},
 		Processes: &ProcessPortFuncs{
 			OnUses: func(_ context.Context, path string) string {
 				if path == activeDir || path == activeCache {
@@ -233,7 +234,7 @@ func TestScanStorageBreakdownPerCategoryTimeoutIsolatesSlowBucket(t *testing.T) 
 		return 2048, nil
 	}
 
-	buckets, _, anyLower := scanStorageBreakdownWithMeasure(context.Background(), dir, 40*time.Millisecond, slowMeasure)
+	buckets, _, anyLower := resourcesvc.ScanStorageBreakdown(context.Background(), dir, 40*time.Millisecond, slowMeasure)
 	if !anyLower {
 		t.Fatalf("expected anyLower=true when tasks category timed out")
 	}

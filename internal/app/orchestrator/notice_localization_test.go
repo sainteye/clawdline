@@ -10,7 +10,7 @@ import (
 
 func TestDeadLetterPushTextHasNineLanguagesAndPreservesData(t *testing.T) {
 	for _, language := range productcopy.Languages {
-		for _, reason := range []string{"", holdComposer.Code, holdChoosing.Code, holdLane.Code, holdQueued.Code} {
+		for _, reason := range []string{"", holdComposer.Code, holdChoosing.Code, "terminal_busy", "notice_queued"} {
 			title, body := deadLetterText(language, "使用者寫的標題", "failed", 8, reason)
 			if title == "" || body == "" || !strings.Contains(body, "使用者寫的標題") ||
 				!strings.Contains(body, "failed") || !strings.Contains(body, "result.json") ||

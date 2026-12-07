@@ -63,11 +63,11 @@ func TestGateAdmissionPinsTheCandidateAndReadOnlyLaunch(t *testing.T) {
 	if err != nil || w.Base != commit || !w.Detached || w.Branch != "" {
 		t.Fatalf("planned checker after HEAD moved: %+v, %v", w, err)
 	}
-	r.Dir = b.Tasks.Path(id)
+	r.Dir = b.Resources.Tasks.Path(id)
 	r.Repository = w.Repository
 	r.Worktree = w
 	launch, _ := projects.Admit(projects.LaunchRequest{ProjectRoot: w.Path, Assistant: "codex"})
-	line := shellCommandWithExecutable(project.Launch(launch), r, taskRoot(b.Tasks), w.Path, b.taskExecutable())
+	line := shellCommandWithExecutable(project.Launch(launch), r, taskRoot(b.Resources.Tasks), w.Path, b.taskExecutable())
 	wantFilesystem := `permissions.clawdline-gate.filesystem={` + strings.Join([]string{
 		strconv.Quote(":minimal") + `="read"`,
 		strconv.Quote(w.Path) + `="read"`,
@@ -125,7 +125,7 @@ func storedGateTask(t *testing.T, b *Broker, repo, id string) (Record, string) {
 	t.Helper()
 	g, commit, _ := gateFixture(t, repo)
 	path := filepath.Join(t.TempDir(), "checker")
-	if err := b.Git.AddDetachedWorktree(ctxForTest(), repo, path, commit); err != nil {
+	if err := b.Resources.Git.AddDetachedWorktree(ctxForTest(), repo, path, commit); err != nil {
 		t.Fatal(err)
 	}
 	r := Record{
@@ -134,7 +134,7 @@ func storedGateTask(t *testing.T, b *Broker, repo, id string) (Record, string) {
 		ProjectDir: repo, Repository: repo, Title: "check", Instructions: "verify", TimeoutMinutes: 30,
 		CreatedAt: time.Now(), State: StateBriefed, Gate: g,
 		Worktree: &Worktree{Repository: repo, Path: path, Base: commit, Head: commit, Detached: true},
-		Dir:      b.Tasks.Path(id),
+		Dir:      b.Resources.Tasks.Path(id),
 	}
 	if err := b.save(ctxForTest(), r, HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestGateDispatchReplayRefusesADifferentImmutableIdentity(t *testing.T) {
 		PermissionMode: "ask", Claims: []string{}, Isolation: IsolationWorktree, ProjectDir: repo,
 		Title: "check", Instructions: "verify", TimeoutMinutes: 30, Persona: "reality-checker",
 		WorkID: "a7777777-7777-4777-8777-777777777777", CreatedAt: time.Now(), Gate: gate}.Brief()
-	if _, err := b.Tasks.Write(brief, ""); err != nil {
+	if _, err := b.Resources.Tasks.Write(brief, ""); err != nil {
 		t.Fatal(err)
 	}
 	changed := *gate
@@ -190,7 +190,7 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	repo := gitRepo(t)
 	id := "a7555555-5555-4555-8555-555555555555"
 	r, _ := storedGateTask(t, b, repo, id)
-	r.Dir = b.Tasks.Path(id)
+	r.Dir = b.Resources.Tasks.Path(id)
 	evidence := []byte("test output")
 	meta := contract.WorkGateEvidenceSubmission{ArtifactID: "focused-log", MediaType: "text/plain",
 		ByteCount: int64(len(evidence)), Sha256: digestGate(evidence)}
@@ -210,11 +210,11 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 
 	// A direct malformed ordinary result has no gate authority and is ignored
 	// by the collector rather than being interpreted as a gate verdict.
-	if err := os.MkdirAll(b.Tasks.Path(id), 0o700); err != nil {
+	if err := os.MkdirAll(b.Resources.Tasks.Path(id), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	direct := `{malformed ordinary result`
-	if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "result.json"), []byte(direct), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), []byte(direct), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if settled, err := b.collect(ctx, r); settled || !errors.Is(err, taskdir.ErrNoResult) {
@@ -235,7 +235,7 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	if before.State != StateBriefed {
 		t.Fatalf("settled despite injected boundary: %s", before.State)
 	}
-	restarted := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live}
+	restarted := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live}
 	receipt, err := restarted.SubmitGateResult(ctx, id, w1Secret, "result-key", body)
 	if err != nil || !receipt.Replayed {
 		t.Fatalf("replay after response loss: %+v, %v", receipt, err)
@@ -244,13 +244,13 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	if after.State != StateSuccess || after.Result == nil || after.Result.GateVerdict == nil || after.Landing != nil {
 		t.Fatalf("settled gate record: %+v", after)
 	}
-	if _, err := b.taskPreservationDigest(ctx, id); err != nil {
+	if _, err := b.resourceService().PreservationDigest(ctx, id); err != nil {
 		t.Fatal("durable gate result was not preservation proof", err)
 	}
-	if err := b.Tasks.PurgeGateSubmissions(id); err != nil {
+	if err := b.Resources.Tasks.PurgeGateSubmissions(id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.taskPreservationDigest(ctx, id); err == nil {
+	if _, err := b.resourceService().PreservationDigest(ctx, id); err == nil {
 		t.Fatal("missing gate submission still authorized scratch cleanup")
 	}
 
@@ -261,12 +261,12 @@ func TestGateCheckoutAndTaskRootAreReadOnlyExceptScratch(t *testing.T) {
 	repo := gitRepo(t)
 	id := "a7888888-8888-4888-8888-888888888888"
 	r, _ := storedGateTask(t, b, repo, id)
-	r.Dir = b.Tasks.Path(id)
+	r.Dir = b.Resources.Tasks.Path(id)
 	t.Cleanup(func() {
 		_ = makeTreeOwnerWritable(r.Worktree.Path)
 		_ = makeTreeOwnerWritable(b.Dir)
 	})
-	if _, err := b.Tasks.Write(r.Brief(), "checker brief"); err != nil {
+	if _, err := b.Resources.Tasks.Write(r.Brief(), "checker brief"); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.prepareGateReadonly(r); err != nil {
@@ -353,7 +353,7 @@ func TestGateRespawnHasOnePersistentDescendantAndNeverMovesCandidate(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.State, r.CreatedAt, r.Dir, r.Repository = StateSpawnFailed, time.Now(), b.Tasks.Path(original), repo
+	r.State, r.CreatedAt, r.Dir, r.Repository = StateSpawnFailed, time.Now(), b.Resources.Tasks.Path(original), repo
 	if err := b.save(ctx, r, HashSecret(w1Secret), "task.spawn_failed"); err != nil {
 		t.Fatal(err)
 	}

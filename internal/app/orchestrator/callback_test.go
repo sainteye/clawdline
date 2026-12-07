@@ -281,7 +281,7 @@ func stranded(t *testing.T, b *Broker, ctx context.Context, id string, pid int) 
 		CreatedAt: time.Now().Add(-time.Hour), Claims: []string{}, TimeoutMinutes: 240,
 		Root:     &RootRef{SessionID: rootConversation, Assistant: "claude"},
 		Callback: &Callback{Argv: []string{"true"}, Dir: t.TempDir(), PID: pid, PGID: pid},
-		Dir:      b.Tasks.Path(id),
+		Dir:      b.Resources.Tasks.Path(id),
 	}
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -317,7 +317,7 @@ func TestAnAttemptedCallbackWithNoExitIsNeverRunAgain(t *testing.T) {
 	_ = os.WriteFile(files.attempt(), []byte("x"), 0o600)
 	got := runCallbackStart(ctx, b, store.Effect{Kind: EffectCallbackStart, Subject: id})
 	if _, err := os.Stat(files.pid()); err == nil {
-		t.Fatalf("the command was started again: %s", got.outcome)
+		t.Fatalf("the command was started again: %s", got.Outcome)
 	}
 	r, _, _ = b.Record(ctx, id)
 	if r.State != StateFailure || !strings.HasPrefix(r.Verdict, "outcome unknown") || r.Callback.NotStarted {
@@ -338,7 +338,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			req.Intent = CallbackIntentHeavy
 			r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Kind: TaskKindCallback,
 				Title: req.Title, State: StateBriefed, CreatedAt: time.Now(), TimeoutMinutes: 5,
-				Dir: b.Tasks.Path(id), ProjectDir: req.Dir, Claims: []string{}, Root: &req.Root,
+				Dir: b.Resources.Tasks.Path(id), ProjectDir: req.Dir, Claims: []string{}, Root: &req.Root,
 				Callback: &Callback{Intent: req.Intent, Argv: req.Argv, Dir: req.Dir}}
 			if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 				t.Fatal(err)
@@ -363,13 +363,13 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				attempt, cancel = context.WithTimeout(ctx, 20*time.Millisecond)
 				defer cancel()
 			}
-			b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+			b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 				return taskresource.Usage{Known: true}, nil
 			}
 			switch phase {
 			case "admission deadline":
 				wantCause = "resource_measurement_interrupted"
-				b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+				b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 					<-c.Done()
 					return taskresource.Usage{}, c.Err()
 				}
@@ -382,9 +382,9 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 					t.Fatal(err)
 				}
 				owner := taskresource.Owner{Kind: "shared_go", ID: uuid.NewSHA1(uuid.NameSpaceURL, []byte(project)).String(), Project: t.TempDir()}
-				originalOwner := b.Resources.Owner
+				originalOwner := b.Resources.Managed.Owner
 				seeded := false
-				b.Resources.Owner = func(c context.Context, kind, id string) (taskresources.OwnerState, error) {
+				b.Resources.Managed.Owner = func(c context.Context, kind, id string) (taskresources.OwnerState, error) {
 					if !seeded {
 						seeded = true // admission has passed; inject before cache attachment
 						resourceID := uuid.NewString()
@@ -398,7 +398,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 					return originalOwner(c, kind, id)
 				}
 			default:
-				b.Resources.Owner = func(c context.Context, _, _ string) (taskresources.OwnerState, error) {
+				b.Resources.Managed.Owner = func(c context.Context, _, _ string) (taskresources.OwnerState, error) {
 					if phase == "allocation deadline" {
 						<-c.Done()
 					}
@@ -419,7 +419,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer reopened.Close()
-			restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Dir: b.Dir}
+			restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks}, Dir: b.Dir}
 			got, _, err := restarted.Record(ctx, id)
 			if err != nil {
 				t.Fatal(err)
@@ -437,7 +437,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if replay, err := restarted.StartCallback(ctx, req); err != nil || !replay.Replayed {
 				t.Fatalf("same ID was not replayed: %+v, %v", replay, err)
 			}
-			if replay := runCallbackStart(ctx, restarted, e); replay.state != store.EffectDone {
+			if replay := runCallbackStart(ctx, restarted, e); replay.State != store.EffectDone {
 				t.Fatalf("settled start was retried: %+v", replay)
 			}
 			restarted.RecoverEffects(ctx)
@@ -463,7 +463,7 @@ func TestCallbackResourceRefusalPreservesConcurrentCancellation(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
 	id := "c0000000-0000-4000-8000-000000000022"
-	b.Resources.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
+	b.Resources.Managed.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
 		if _, err := b.Settle(ctx, id, StateCancelled, "cancelled during resource preparation", nil); err != nil {
 			t.Fatal(err)
 		}
@@ -500,7 +500,7 @@ func TestARestartedDaemonAdoptsACallbackStillRunning(t *testing.T) {
 	got := runCallbackStart(ctx, b, store.Effect{Kind: EffectCallbackStart, Subject: id})
 	r, _, _ = b.Record(ctx, id)
 	if r.Callback.PID != proc.pid || r.State.Terminal() {
-		t.Fatalf("not adopted (%s): %+v, %s", got.outcome, r.Callback, r.State)
+		t.Fatalf("not adopted (%s): %+v, %s", got.Outcome, r.Callback, r.State)
 	}
 }
 

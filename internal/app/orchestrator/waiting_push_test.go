@@ -14,7 +14,7 @@ import (
 func TestModelCapacityOutboxRechecksItsOwnSwitch(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		calls := 0
-		b := &Broker{Notifications: &NotificationPortFuncs{OnPushEnabled: func(key string) bool {
+		b := &Broker{Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPushEnabled: func(key string) bool {
 			if key != "push_on_model_capacity" {
 				t.Fatalf("checked %q", key)
 			}
@@ -22,10 +22,10 @@ func TestModelCapacityOutboxRechecksItsOwnSwitch(t *testing.T) {
 		}, OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 			calls++
 			return 1, 0, nil
-		}}}
+		}}}}
 		payload, _ := json.Marshal(WaitingPush{Key: "A|c|model_capacity", Terminal: "A", Title: "Model at capacity: A", Reason: session.ProviderBlockModelCapacity})
 		result := runWaitingPush(context.Background(), b, store.Effect{Payload: payload})
-		if result.state != store.EffectDone || (calls == 1) != enabled {
+		if result.State != store.EffectDone || (calls == 1) != enabled {
 			t.Fatalf("enabled %v: calls %d, result %+v", enabled, calls, result)
 		}
 	}
@@ -68,10 +68,10 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	defer later.Close()
 	type sent struct{ terminal, tag string }
 	var pushes []sent
-	b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(later), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		pushes = append(pushes, sent{terminal, tag})
 		return 1, 0, nil
-	}}}
+	}}}}
 	if n := b.RecoverEffects(ctx); n != 2 {
 		t.Fatalf("recovery settled %d, want 2", n)
 	}
@@ -106,40 +106,40 @@ func TestAWaitingPushSaysWhatThePushServicesAnswered(t *testing.T) {
 		{0, 2, store.EffectFailed, "no push service accepted it"},
 		{1, 1, store.EffectDone, "pushed"},
 	} {
-		b := &Broker{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) {
+		b := &Broker{Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 			return c.sent, c.failed, nil
-		}}}
+		}}}}
 		got := runWaitingPush(ctx, b, e)
-		if got.state != c.state || got.outcome != c.outcome || len(got.events) != 1 ||
-			got.events[0].Kind != "session.waiting.pushed" {
+		if got.State != c.state || got.Outcome != c.outcome || len(got.Events) != 1 ||
+			got.Events[0].Kind != "session.waiting.pushed" {
 			t.Fatalf("sent %d failed %d: %+v", c.sent, c.failed, got)
 		}
 	}
-	if got := runWaitingPush(ctx, &Broker{}, e); got.state != store.EffectFailed {
+	if got := runWaitingPush(ctx, &Broker{}, e); got.State != store.EffectFailed {
 		t.Fatalf("a daemon that cannot push: %+v", got)
 	}
-	if got := runWaitingPush(ctx, &Broker{}, store.Effect{Payload: []byte(`{}`)}); got.state != store.EffectFailed {
+	if got := runWaitingPush(ctx, &Broker{}, store.Effect{Payload: []byte(`{}`)}); got.State != store.EffectFailed {
 		t.Fatalf("an effect with no stop: %+v", got)
 	}
 }
 
 func TestCustomWaitingPushWorksWhenStandardWaitingIsOff(t *testing.T) {
 	sent := 0
-	b := &Broker{Notifications: &NotificationPortFuncs{OnPushEnabled: func(string) bool { return false }, OnPush: func(_ context.Context, _, _, terminal, _ string) (int, int, error) {
+	b := &Broker{Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPushEnabled: func(string) bool { return false }, OnPush: func(_ context.Context, _, _, terminal, _ string) (int, int, error) {
 		if terminal != "session-a" {
 			t.Fatalf("opened %q", terminal)
 		}
 		sent++
 		return 1, 0, nil
-	}}}
+	}}}}
 	effect := func(custom bool) store.Effect {
 		body, _ := json.Marshal(WaitingPush{Key: "session-a|conv", Terminal: "session-a", Title: "Waiting", Custom: custom})
 		return store.Effect{Payload: body}
 	}
-	if got := runWaitingPush(context.Background(), b, effect(false)); got.outcome != "disabled_by_user" {
+	if got := runWaitingPush(context.Background(), b, effect(false)); got.Outcome != "disabled_by_user" {
 		t.Fatalf("standard: %+v", got)
 	}
-	if got := runWaitingPush(context.Background(), b, effect(true)); got.outcome != "pushed" || sent != 1 {
+	if got := runWaitingPush(context.Background(), b, effect(true)); got.Outcome != "pushed" || sent != 1 {
 		t.Fatalf("custom: %+v, sent=%d", got, sent)
 	}
 }

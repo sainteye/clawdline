@@ -42,7 +42,7 @@ func TestANoticeTheRootHasReadIsNotTypedAgain(t *testing.T) {
 		t.Fatalf("the first delivery typed %d lines and asked %d times; a notice never typed cannot have been read", typed, asked)
 	}
 	read = true
-	for _, elapsed := range []time.Duration{ackWaitBase, ackWaitBase + 4*time.Minute, 3 * time.Hour} {
+	for _, elapsed := range []time.Duration{firstNoticeAcknowledgementDelay, firstNoticeAcknowledgementDelay + 4*time.Minute, 3 * time.Hour} {
 		now = start.Add(elapsed)
 		b.PumpNotices(ctx)
 	}
@@ -83,7 +83,7 @@ func TestANoticeWhoseReadCannotBeCheckedIsTypedAgain(t *testing.T) {
 		b.testSessions().OnNoticeRead = func(context.Context, session.Session, string) (bool, error) { return false, failure }
 		finished(t, b, ctx, "f1e00000-0000-4000-8000-000000000002")
 		b.PumpNotices(ctx)
-		now = start.Add(ackWaitBase)
+		now = start.Add(firstNoticeAcknowledgementDelay)
 		b.PumpNotices(ctx)
 		if typed != 2 {
 			t.Fatalf("with %v: typed %d times, want 2", failure, typed)
@@ -106,7 +106,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	b.PumpNotices(ctx)
 	// The second one is read before the daemon stops.
 	b.testSessions().OnNoticeRead = func(_ context.Context, _ session.Session, id string) (bool, error) { return id == seen.Notice.ID, nil }
-	now = start.Add(ackWaitBase)
+	now = start.Add(firstNoticeAcknowledgementDelay)
 	b.PumpNotices(ctx)
 	if err := testSQLite(b.Store).Close(); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	typedFor := map[string]int{}
-	restarted := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Git, Dir: b.Dir, Live: b.Live,
+	restarted := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live,
 		Clock: func() time.Time { return now },
 		Sessions: &SessionObserverPortFuncs{
 			OnNoticeRead: func(context.Context, session.Session, string) (bool, error) {
@@ -134,7 +134,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 		}
 		return nil
 	}
-	now = start.Add(ackWaitBase + 4*time.Minute)
+	now = start.Add(firstNoticeAcknowledgementDelay + 4*time.Minute)
 	restarted.PumpNotices(ctx)
 	if typedFor[unread.Notice.ID] != 1 {
 		t.Fatalf("the unread notice was typed %d times after the restart, want 1", typedFor[unread.Notice.ID])

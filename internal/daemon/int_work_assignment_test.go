@@ -67,7 +67,7 @@ func TestCompletingAnAssignedItemRecordsAndSendsItsNotification(t *testing.T) {
 		TargetCommit: strings.Repeat("b", 40), Remote: "origin", RemoteCommit: strings.Repeat("c", 40)}, "")
 
 	var pushed orchestrator.WorkItemCompletedPush
-	s.broker.Notifications = orchestrator.NotificationPortFuncs{
+	s.broker.Outbox.Notifications = orchestrator.NotificationPortFuncs{
 		OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 			pushed = orchestrator.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal, Title: title, Body: body, Tag: tag}
 			return 1, 0, nil

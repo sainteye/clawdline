@@ -12,13 +12,13 @@ func landedOnTarget(ctx context.Context, b *Broker, r Record, head string, evide
 	evidence["landing_state"] = r.Landing.State
 	evidence["landing_target"] = r.Landing.Target
 	evidence["landing_commit"] = r.Landing.Commit
-	on, err := b.Git.IsAncestor(ctx, r.Worktree.Repository, head, "refs/heads/"+r.Landing.Target)
+	on, err := b.Resources.Git.IsAncestor(ctx, r.Worktree.Repository, head, "refs/heads/"+r.Landing.Target)
 	if err != nil {
 		evidence["landing_proof"] = err.Error()
 		return false
 	}
 	evidence["head_on_target"] = on
-	if tc, err := b.Git.RefCommit(ctx, r.Worktree.Repository, "refs/heads/"+r.Landing.Target); err == nil {
+	if tc, err := b.Resources.Git.RefCommit(ctx, r.Worktree.Repository, "refs/heads/"+r.Landing.Target); err == nil {
 		evidence["target_commit"] = tc
 	}
 	return on

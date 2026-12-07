@@ -46,7 +46,7 @@ func (b *Broker) DispatchGate(ctx context.Context, in GateDispatch) (Dispatched,
 		if !errors.Is(err, os.ErrExist) {
 			return Dispatched{}, err
 		}
-		existingBody, readErr := os.ReadFile(filepath.Join(b.Tasks.Path(in.TaskID), "task.json"))
+		existingBody, readErr := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(in.TaskID), "task.json"))
 		var existing task.Brief
 		if readErr != nil || json.Unmarshal(existingBody, &existing) != nil {
 			return Dispatched{}, refuse(409, "gate_replay_mismatch", "The existing checker brief cannot prove the requested replay identity.")
@@ -85,5 +85,5 @@ func (b *Broker) FindGateRespawn(ctx context.Context, parent string) (Record, bo
 }
 
 func (b *Broker) PurgeGateSubmissions(taskID string) error {
-	return b.Tasks.PurgeGateSubmissions(taskID)
+	return b.Resources.Tasks.PurgeGateSubmissions(taskID)
 }

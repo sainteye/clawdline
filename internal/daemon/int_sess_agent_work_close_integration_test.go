@@ -82,7 +82,7 @@ func intSessAutoCloseFixture(t *testing.T) (*Server, *intSessPane, string, strin
 	dir := t.TempDir()
 	intSessAutoCloseGit(t, dir, "init", "-b", "main")
 	intSessAutoCloseGit(t, dir, "commit", "--allow-empty", "-m", "Base")
-	repo, err := s.broker.Git.Toplevel(t.Context(), dir)
+	repo, err := s.broker.Resources.Git.Toplevel(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func intSessAutoCloseFixture(t *testing.T) (*Server, *intSessPane, string, strin
 
 func intSessAutoCloseBind(s *Server, p intSessAutoClosePane) {
 	s.cfg.Dir = s.broker.Dir
-	s.broker.Git = git.New()
+	s.broker.Resources.Git = git.New()
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
 	intSessSetWorkSweep(s, func(context.Context, pa.WorkLink, bool) bool { return true })
 	s.Inventory().Terminals = []ports.TerminalHost{p}
@@ -216,7 +216,7 @@ func TestIntSessWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 			}
 			intSessAutoCloseInsertTask(t, s, p, repo, w, base, tc.task)
 			var notices []orchestrator.WorkCloseBlocked
-			s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+			s.broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
 				OnWorkCloseBlocked: func(_ context.Context, d orchestrator.WorkCloseBlocked) error {
 					notices = append(notices, d)
 					return nil
@@ -669,7 +669,7 @@ func TestIntSessBotCloseChildAuditsAndClosesLandedOrNoChangeSession(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, repo, w, base := intSessAutoCloseFixture(t)
-			s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+			s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
 			if tc.resetBase {
 				intSessAutoCloseGit(t, w, "reset", "--hard", base)
 			}
@@ -694,7 +694,7 @@ func TestIntSessBotCloseChildAuditsAndClosesLandedOrNoChangeSession(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.broker.AssistantAuthority = auth
+			s.broker.Bots.AssistantAuthority = auth
 			actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 			if err != nil {
 				t.Fatal(err)
@@ -770,7 +770,7 @@ func TestIntSessWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, repo, w, base := intSessAutoCloseFixture(t)
-			s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+			s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
 			intSessAutoCloseGit(t, repo, "merge", "--ff-only", intSessAutoCloseBranch)
 			cloud := &intSessAutoCloseProbingCloud{watching: true, afterProbe: tc.afterProbe}
 			httptransport.SetCloudLine(s.cfg.Dir, cloud)
@@ -794,7 +794,7 @@ func TestIntSessWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				s.broker.AssistantAuthority = auth
+				s.broker.Bots.AssistantAuthority = auth
 				actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 				if err != nil {
 					t.Fatal(err)
@@ -927,7 +927,7 @@ func TestIntSessWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing
 
 	t.Run("bot close after merging and removing worktree and branch records landed and closes", func(t *testing.T) {
 		s, p, repo, w, base := intSessAutoCloseFixture(t)
-		s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+		s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
 		key := pa.BotKey{MachineID: "m", BotID: "fixture-bot"}
 		scope := pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject}
 		fence := pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "bind", Generation: 1}
@@ -946,7 +946,7 @@ func TestIntSessWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.broker.AssistantAuthority = auth
+		s.broker.Bots.AssistantAuthority = auth
 		actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 		if err != nil {
 			t.Fatal(err)
@@ -982,7 +982,7 @@ func TestIntSessAmendedLandedChildCanCloseAfterItsReply(t *testing.T) {
 		Project: pa.ProjectScope{MachineID: "m", ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject},
 	}
 	actor := intSessExplicitCloseActor(t, s, repo, fence)
-	s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
+	s.broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
 	c := intSessAutoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
 		disabled := false
 		r.AssistantOwner = &orchestrator.AssistantOwner{Fence: fence, AutoClose: &disabled}

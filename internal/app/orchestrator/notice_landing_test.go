@@ -20,7 +20,7 @@ import (
 // it declared, explicitly, that it writes nothing.
 func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string, root bool) Record {
 	t.Helper()
-	base, err := b.Git.ResolveCommit(ctx, repo, "HEAD")
+	base, err := b.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string,
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, id)
-	if err := b.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
+	if err := b.Resources.Git.AddWorktree(ctx, repo, path, BranchName(id), base); err != nil {
 		t.Fatal(err)
 	}
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "read-only", State: StateBriefed,

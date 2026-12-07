@@ -116,7 +116,7 @@ func TestTheFixedLaunchAdditionsAreMeasured(t *testing.T) {
 func launchBytesBroker(t *testing.T, language string) *Broker {
 	t.Helper()
 	dir := t.TempDir()
-	b := &Broker{Dir: dir, Settings: testSettingsFromDir(dir), Tasks: taskdir.New("/Users/someone/.config/clawdline-next"), Executable: "/Applications/Clawdline Next.app/Contents/MacOS/clawdline", Port: 7727}
+	b := &Broker{Dir: dir, Settings: testSettingsFromDir(dir), Resources: ResourceService{Tasks: taskdir.New("/Users/someone/.config/clawdline-next")}, Executable: "/Applications/Clawdline Next.app/Contents/MacOS/clawdline", Port: 7727}
 	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"language": language}); err != nil {
 		t.Fatal(err)
 	}

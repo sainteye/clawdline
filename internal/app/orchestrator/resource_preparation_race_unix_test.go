@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -21,10 +22,10 @@ import (
 func TestAPollThatReadAnOldReceiptDoesNotMeasureAgain(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	var calls atomic.Int32
 	release := make(chan struct{})
-	b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		if calls.Add(1) == 1 {
 			<-release
 		}
@@ -35,18 +36,18 @@ func TestAPollThatReadAnOldReceiptDoesNotMeasureAgain(t *testing.T) {
 		t.Fatal(a, err)
 	}
 	var once sync.Once
-	b.resourcePreparation.beforeRestart = func() {
+	resourcesvc.SetPreparationRestartHook(&b.Resources, func() {
 		once.Do(func() {
 			// This poll has read no fresh receipt. Let the running
 			// preparation finish and write one before the poll goes on.
 			close(release)
 			waitPreparationIdle(t, b)
 		})
-	}
+	})
 	if _, err := b.Acquire(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	b.resourcePreparation.beforeRestart = nil
+	resourcesvc.SetPreparationRestartHook(&b.Resources, nil)
 	preparedLease(t, b, ctx, req)
 	waitPreparationIdle(t, b)
 	if got := calls.Load(); got != 1 {

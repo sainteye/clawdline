@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 
@@ -22,11 +23,11 @@ import (
 func TestStoragePreparationOutlivesTheShortLeaseRequest(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	defer func() { close(release); waitPreparationIdle(t, b) }()
-	b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -59,7 +60,7 @@ func TestStoragePreparationOutlivesTheShortLeaseRequest(t *testing.T) {
 func TestNewCompileWaiterSurvivesStorageMaintenance(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	now := time.Unix(1700000000, 123000000)
 	b.Clock = func() time.Time { return now }
 
@@ -68,7 +69,7 @@ func TestNewCompileWaiterSurvivesStorageMaintenance(t *testing.T) {
 	releaseMaintenance := sync.OnceFunc(func() { close(release) })
 	maintenanceDone := make(chan error, 1)
 	go func() {
-		maintenanceDone <- b.Resources.Maintenance(ctx, func() error {
+		maintenanceDone <- b.Resources.Managed.Maintenance(ctx, func() error {
 			close(entered)
 			<-release
 			return nil
@@ -87,9 +88,7 @@ func TestNewCompileWaiterSurvivesStorageMaintenance(t *testing.T) {
 	if answer, err := b.Acquire(ctx, req); err != nil || answer.HoldReason != "storage_preparing" {
 		t.Fatal(answer, err)
 	}
-	b.resourcePreparation.mu.Lock()
-	finished := b.resourcePreparation.done
-	b.resourcePreparation.mu.Unlock()
+	finished := resourcesvc.PreparationProgress(&b.Resources).Done
 	select {
 	case <-finished:
 		t.Fatal("the first liveness check cancelled a fresh persisted waiter")
@@ -111,9 +110,7 @@ func waitPreparationIdle(t *testing.T, b *Broker) {
 	t.Helper()
 	end := time.Now().Add(3 * time.Second)
 	for {
-		b.resourcePreparation.mu.Lock()
-		busy := b.resourcePreparation.running
-		b.resourcePreparation.mu.Unlock()
+		busy := resourcesvc.PreparationProgress(&b.Resources).Running
 		if !busy {
 			return
 		}
@@ -143,11 +140,11 @@ func preparedLease(t *testing.T, b *Broker, ctx context.Context, req LeaseReques
 func TestPreparationCoalescesPollsAndOnlyGrantsAfterReadiness(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	var calls atomic.Int32
 	release := make(chan struct{})
 	closed := false
-	b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		calls.Add(1)
 		select {
 		case <-release:
@@ -161,7 +158,7 @@ func TestPreparationCoalescesPollsAndOnlyGrantsAfterReadiness(t *testing.T) {
 		if !closed {
 			close(release)
 		}
-		b.cancelResourcePreparation(req.RequestID)
+		b.Resources.CancelPreparation(req.RequestID)
 		waitPreparationIdle(t, b)
 	})
 	for i := 0; i < 10; i++ {
@@ -188,9 +185,9 @@ func TestPreparationCoalescesPollsAndOnlyGrantsAfterReadiness(t *testing.T) {
 func TestCancelledInFlightPreparationStopsWithoutALateResult(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	entered := make(chan struct{})
-	b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		close(entered)
 		<-c.Done()
 		return taskresource.Usage{}, c.Err()
@@ -216,9 +213,9 @@ func TestCancelledInFlightPreparationStopsWithoutALateResult(t *testing.T) {
 func TestStoppingResourceWorkersPreservesTheWaiterWithoutGranting(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	entered := make(chan struct{})
-	b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 		close(entered)
 		<-c.Done()
 		return taskresource.Usage{}, c.Err()
@@ -241,7 +238,7 @@ func TestStoppingResourceWorkersPreservesTheWaiterWithoutGranting(t *testing.T) 
 func TestCancelledPreparationCannotLaterGrantOrReuseItsReadyResult(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic cancellation"}
 	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {
 		t.Fatal(a, err)
@@ -261,16 +258,16 @@ func TestCancelledPreparationCannotLaterGrantOrReuseItsReadyResult(t *testing.T)
 func TestPreparationRestartRequiresAFreshServiceProof(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic restart"}
 	if _, err := b.Acquire(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	waitPreparationIdle(t, b)
-	old := b.Resources
-	next := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, ResourceAdmission: ResourceAdmission{AsyncResourceAdmission: true}, Resources: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}}
+	old := b.Resources.Managed
+	next := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, AsyncAdmission: true, Managed: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}}}
 	var calls atomic.Int32
-	next.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	next.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		calls.Add(1)
 		return taskresource.Usage{Known: true}, nil
 	}
@@ -287,9 +284,9 @@ func TestPreparationRestartRequiresAFreshServiceProof(t *testing.T) {
 func TestExpiredPreparationRequiresAnotherMeasurement(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	var calls atomic.Int32
-	b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		calls.Add(1)
 		return taskresource.Usage{Known: true}, nil
 	}
@@ -302,7 +299,7 @@ func TestExpiredPreparationRequiresAnotherMeasurement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var result resourcePreparationResult
+	var result resourcesvc.PreparationReceipt
 	if err := json.Unmarshal(events[req.RequestID].Payload, &result); err != nil {
 		t.Fatal(err)
 	}
@@ -323,8 +320,8 @@ func TestExpiredPreparationRequiresAnotherMeasurement(t *testing.T) {
 func TestPreparationReturnsDurableHardCapacityRefusalWithoutHoldingLease(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
-	b.Resources.FreeSpace = func() (int64, error) { return 1, nil }
+	b.Resources.AsyncAdmission = true
+	b.Resources.Managed.FreeSpace = func() (int64, error) { return 1, nil }
 	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic reserve pressure"}
 	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {
 		t.Fatal(a, err)
@@ -350,10 +347,10 @@ func TestPreparationReturnsDurableHardCapacityRefusalWithoutHoldingLease(t *test
 func TestPreparationIgnoresAnOlderMeasurementChangedReceipt(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.AsyncResourceAdmission = true
+	b.Resources.AsyncAdmission = true
 	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic old measurement refusal"}
-	old := resourcePreparationResult{
-		Identity: preparationIdentity(store.LeaseRow{}),
+	old := resourcesvc.PreparationReceipt{
+		Identity: resourcesvc.PreparationIdentity(store.LeaseRow{}),
 		Refusal:  &Refusal{Status: 503, Code: "resource_measurement_changed"},
 	}
 	payload, err := json.Marshal(old)

@@ -66,7 +66,7 @@ func (b *Broker) RequestPause(ctx context.Context, req PauseRequest) (ledger.Pau
 		return ledger.PauseRow{}, leaseStoreError(err)
 	}
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state != ledger.EffectDone {
+		if res.State != ledger.EffectDone {
 			break
 		}
 	}
@@ -254,14 +254,14 @@ func (b *Broker) RetryPauseDelivery(ctx context.Context, id string) (ledger.Paus
 func runPauseDelivery(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var d pauseEffect
 	if json.Unmarshal(e.Payload, &d) != nil {
-		return effectResult{state: ledger.EffectFailed, outcome: "bad_pause_effect"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "bad_pause_effect"}
 	}
 	p, err := b.Store.Pause(ctx, d.ID)
 	if err != nil || p.Target != d.Target {
-		return effectResult{state: ledger.EffectFailed, outcome: "pause_not_found"}
+		return effectResult{State: ledger.EffectFailed, Outcome: "pause_not_found"}
 	}
 	if d.Kind == "pause" && !p.DeliveredAt.IsZero() || d.Kind == "wake" && !p.WakeDeliveredAt.IsZero() {
-		return effectResult{state: ledger.EffectDone, outcome: "already_delivered", stage: StageDelivered}
+		return effectResult{State: ledger.EffectDone, Outcome: "already_delivered", Stage: StageDelivered}
 	}
 	outcome := ""
 	target, err := b.terminalFor(ctx, p.Target, "")
@@ -290,7 +290,7 @@ func runPauseDelivery(ctx context.Context, b *Broker, e ledger.Effect) effectRes
 			}
 			return &next, nil, nil
 		})
-		return effectResult{state: ledger.EffectFailed, outcome: outcome}
+		return effectResult{State: ledger.EffectFailed, Outcome: outcome}
 	}
 	_, _, err = b.Store.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old == nil || old.ID != p.ID {
@@ -307,9 +307,9 @@ func runPauseDelivery(ctx context.Context, b *Broker, e ledger.Effect) effectRes
 		return &next, nil, nil
 	})
 	if err != nil {
-		return effectResult{state: ledger.EffectUnknown, outcome: "typed_but_receipt_unavailable"}
+		return effectResult{State: ledger.EffectUnknown, Outcome: "typed_but_receipt_unavailable"}
 	}
-	return effectResult{state: ledger.EffectDone, outcome: "typed", stage: StageDelivered}
+	return effectResult{State: ledger.EffectDone, Outcome: "typed", Stage: StageDelivered}
 }
 
 func pauseState(p ledger.PauseRow) string {

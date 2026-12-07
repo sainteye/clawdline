@@ -27,7 +27,7 @@ func (b *Broker) collectCloseAmendment(ctx context.Context, r Record, round int)
 	if round != r.Result.ReportRound+1 {
 		return closeAmendmentRefusal("report_round", "Use the next round after the settled report, or run clawdline session report --close from the worker Session. / 請用已結算回報的下一輪，或在原工作階段執行 clawdline session report --close。")
 	}
-	result, _, err := b.Tasks.ReadReport(r.ID, round)
+	result, _, err := b.Resources.Tasks.ReadReport(r.ID, round)
 	switch {
 	case errors.Is(err, task.ErrNoResult):
 		return closeAmendmentRefusal("report_round", "Publish the signed round report with clawdline task finish, or run clawdline session report --close from the worker Session. / 請用 clawdline task finish 送出簽署回報，或在原工作階段執行 clawdline session report --close。")

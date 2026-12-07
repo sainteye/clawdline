@@ -16,25 +16,25 @@ import (
 func TestCompletionPushUsesSessionAndPreference(t *testing.T) {
 	var pushes []string
 	b := &Broker{
-		Notifications: &NotificationPortFuncs{
+		Outbox: OutboxService{Notifications: &NotificationPortFuncs{
 			OnPushEnabled: func(key string) bool { return key != "smart_notifications" },
 			OnPush: func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
 				pushes = append(pushes, terminal+":"+body)
 				return 1, 0, nil
 			},
-		},
+		}},
 	}
 	ctx := context.Background()
 	e := store.Effect{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: []byte(`{"terminal":"%1","tag":"delivery","summary":"The work is ready.","language":"en"}`)}
-	if got := runCompletionPush(ctx, b, e); got.state != store.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
+	if got := runCompletionPush(ctx, b, e); got.State != store.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
 		t.Fatalf("generic delivery push = %+v, %v", got, pushes)
 	}
 	b.testNotifications().OnPushEnabled = func(string) bool { return true }
-	if got := runCompletionPush(ctx, b, e); got.state != store.EffectDone || !strings.Contains(pushes[1], "The work is ready") {
+	if got := runCompletionPush(ctx, b, e); got.State != store.EffectDone || !strings.Contains(pushes[1], "The work is ready") {
 		t.Fatalf("detailed delivery push = %+v, %v", got, pushes)
 	}
 	b.testNotifications().OnPushEnabled = func(key string) bool { return key != "push_on_delivery" }
-	if got := runCompletionPush(ctx, b, e); got.outcome != "disabled_by_user" || len(pushes) != 2 {
+	if got := runCompletionPush(ctx, b, e); got.Outcome != "disabled_by_user" || len(pushes) != 2 {
 		t.Fatalf("disabled delivery = %+v, %v", got, pushes)
 	}
 }
@@ -181,8 +181,8 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 				State: session.StateWorking, Evidence: session.EvidenceRegistry,
 				Observation: session.Observation{ObservedAt: at.Add(time.Second), Freshness: session.FreshnessCurrent}}
 			pushes := 0
-			b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Live: func(context.Context) []session.Session { return []session.Session{row} },
-				Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}
+			b := &Broker{Store: store.NewBrokerStore(later), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Live: func(context.Context) []session.Session { return []session.Session{row} },
+				Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}}
 			b.RecoverEffects(ctx)
 			if pushes != 0 {
 				t.Fatal("restart pushed before the final answer ended")

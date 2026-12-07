@@ -32,10 +32,10 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	}
 	defer later.Close()
 	var got WorkItemCompletedPush
-	b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(later), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		got = WorkItemCompletedPush{WorkID: "item-a", Terminal: terminal, Title: title, Body: body, Tag: tag}
 		return 1, 0, nil
-	}}}
+	}}}}
 	if n := b.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d, want 1", n)
 	}
@@ -64,19 +64,19 @@ func TestACompletedWorkItemPushRecordsThePushServiceAnswer(t *testing.T) {
 		{0, 1, store.EffectFailed, "no push service accepted it"},
 		{1, 1, store.EffectDone, "pushed"},
 	} {
-		b := &Broker{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) {
+		b := &Broker{Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) {
 			return c.sent, c.failed, nil
-		}}}
+		}}}}
 		got := runWorkItemCompletedPush(ctx, b, e)
-		if got.state != c.state || got.outcome != c.outcome || len(got.events) != 1 ||
-			got.events[0].Kind != "work.item.completed.pushed" {
+		if got.State != c.state || got.Outcome != c.outcome || len(got.Events) != 1 ||
+			got.Events[0].Kind != "work.item.completed.pushed" {
 			t.Fatalf("sent %d failed %d: %+v", c.sent, c.failed, got)
 		}
 	}
-	if got := runWorkItemCompletedPush(ctx, &Broker{}, e); got.state != store.EffectFailed {
+	if got := runWorkItemCompletedPush(ctx, &Broker{}, e); got.State != store.EffectFailed {
 		t.Fatalf("no push seam: %+v", got)
 	}
-	if got := runWorkItemCompletedPush(ctx, &Broker{}, store.Effect{Payload: []byte(`{}`)}); got.state != store.EffectFailed {
+	if got := runWorkItemCompletedPush(ctx, &Broker{}, store.Effect{Payload: []byte(`{}`)}); got.State != store.EffectFailed {
 		t.Fatalf("empty effect: %+v", got)
 	}
 }

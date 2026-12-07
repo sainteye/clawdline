@@ -25,6 +25,11 @@ import (
 
 func assistantBrokerFixture(t *testing.T) (*Broker, context.Context, *AssistantCurrent, pa.WorkRequest, *atomic.Int64) {
 	t.Helper()
+	return assistantBrokerFixtureWithAuthority(t, time.Now, nil)
+}
+
+func assistantBrokerFixtureWithAuthority(t *testing.T, now func() time.Time, resolve func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)) (*Broker, context.Context, *AssistantCurrent, pa.WorkRequest, *atomic.Int64) {
+	t.Helper()
 	b, ctx := newTestBroker(t)
 	repo := gitRepo(t)
 	key := pa.BotKey{MachineID: "source", BotID: "bot"}
@@ -37,11 +42,11 @@ func assistantBrokerFixture(t *testing.T) (*Broker, context.Context, *AssistantC
 			return AssistantCurrent{}, assistantFailure(pa.ScopeDenied, "bot")
 		}
 		return *c, nil
-	}, Clock: time.Now})
+	}, Clock: now, ResolveProject: resolve})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.AssistantAuthority = authority
+	b.Bots.AssistantAuthority = authority
 	testBridge(b).OnWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return nil }
 	b.SquadActorRequired = true
 	b.Launcher = &recordingLauncher{pane: "%80"}
@@ -155,7 +160,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 		t.Fatal(err)
 	}
 	public, _ := json.Marshal(r)
-	brief, err := os.ReadFile(filepath.Join(b.Tasks.Path(r.ID), "CHILD.md"))
+	brief, err := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(r.ID), "CHILD.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,9 +209,10 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 }
 
 func TestAssistantBrokerRejectsForgedExpiredRevokedAndCrossScopeActors(t *testing.T) {
+	var clock func() time.Time
 	cases := map[string]func(*Broker, *AssistantCurrent, *pa.WorkRequest){
-		"missing validator": func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.AssistantAuthority = nil },
-		"missing sink":      func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.AssistantBridge = nil },
+		"missing validator": func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.Bots.AssistantAuthority = nil },
+		"missing sink":      func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.Bots.AssistantBridge = nil },
 		"forged credential": func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) {
 			q.Actor.CapabilityID = strings.Repeat("b", 64)
 		},
@@ -219,8 +225,8 @@ func TestAssistantBrokerRejectsForgedExpiredRevokedAndCrossScopeActors(t *testin
 		"old generation":   func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Fence.Generation++ },
 		"old binding":      func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Fence.BindingID = "new" },
 		"old conversation": func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Fence.ConversationID = "new" },
-		"expired": func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) {
-			b.AssistantAuthority.o.Clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
+		"expired": func(_ *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) {
+			clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
 		},
 		"revoked binding":    func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.BindingRevoked = true },
 		"revoked source":     func(_ *Broker, c *AssistantCurrent, _ *pa.WorkRequest) { c.Source.State = pa.SourceRevoked },
@@ -256,7 +262,8 @@ func TestAssistantBrokerRejectsForgedExpiredRevokedAndCrossScopeActors(t *testin
 	}
 	for name, alter := range cases {
 		t.Run(name, func(t *testing.T) {
-			b, ctx, c, q, calls := assistantBrokerFixture(t)
+			clock = time.Now
+			b, ctx, c, q, calls := assistantBrokerFixtureWithAuthority(t, func() time.Time { return clock() }, nil)
 			alter(b, c, &q)
 			if _, err := b.DispatchAssistant(ctx, q); err == nil {
 				t.Fatal("invalid actor/request accepted")
@@ -306,7 +313,7 @@ func TestAssistantBrokerIdempotencyCapacityAndHistoricalRead(t *testing.T) {
 	}
 	c.Fence.Generation++
 	c.Fence.BindingID = "next-binding"
-	actor, err := b.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+	actor, err := b.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +332,7 @@ func TestAssistantBrokerIdempotencyCapacityAndHistoricalRead(t *testing.T) {
 
 func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *testing.T) {
 	b, ctx, c, q, calls := assistantBrokerFixture(t)
-	b.EffectFault = func(point string, _ store.Effect) {
+	b.Outbox.EffectFault = func(point string, _ store.Effect) {
 		if point == "started" {
 			panic("crash after durable acceptance")
 		}
@@ -342,15 +349,15 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 	if err != nil || held.State != StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
-	restarted := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, AssistantBridge: b.AssistantBridge}
-	restarted.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
+	restarted := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, Bots: BotService{AssistantBridge: b.Bots.AssistantBridge}}
+	restarted.Bots.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = restarted.AssistantStatus(ctx, q.Actor, held.ID); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("restart kept old credential: %v", err)
 	}
-	q.Actor, err = restarted.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
+	q.Actor, err = restarted.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +467,7 @@ func TestAssistantBrokerRejectsSymlinkAndDirectoryClaims(t *testing.T) {
 
 func TestAssistantTurnCapabilityIsBoundToItsTurnAndExecution(t *testing.T) {
 	b, ctx, current, request, _ := assistantBrokerFixture(t)
-	authority := b.AssistantAuthority
+	authority := b.Bots.AssistantAuthority
 	ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
 	first, endFirst := context.WithCancel(ctx)
 	defer endFirst()
@@ -487,12 +494,12 @@ func TestAssistantTurnCapabilityIsBoundToItsTurnAndExecution(t *testing.T) {
 	if err := b.ValidateAssistantWork(ctx, request); pa.Code(err) != pa.Revoked {
 		t.Fatalf("cancelled execution dispatched with the same active turn: %v", err)
 	}
-	if _, err := authority.verify(ctx, old, pa.ReadWork); pa.Code(err) != pa.Revoked {
+	if _, err := authority.Verify(ctx, old, pa.ReadWork); pa.Code(err) != pa.Revoked {
 		t.Fatalf("cancelled execution read work: %v", err)
 	}
 	forged := reopened
 	forged.CapabilityID = old.CapabilityID
-	if _, err := authority.verify(ctx, forged, pa.ReadWork); pa.Code(err) != pa.ScopeDenied {
+	if _, err := authority.Verify(ctx, forged, pa.ReadWork); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("old signature accepted with a different lifetime: %v", err)
 	}
 	request.Actor = reopened
@@ -505,11 +512,11 @@ func TestAssistantTurnCapabilityIsBoundToItsTurnAndExecution(t *testing.T) {
 	if err := b.ValidateAssistantWork(ctx, request); pa.Code(err) != pa.StaleVersion {
 		t.Fatalf("old execution dispatched for a replacement turn: %v", err)
 	}
-	if _, err := authority.verify(ctx, reopened, pa.ReadWork); pa.Code(err) != pa.StaleVersion {
+	if _, err := authority.Verify(ctx, reopened, pa.ReadWork); pa.Code(err) != pa.StaleVersion {
 		t.Fatalf("old execution read in a replacement turn: %v", err)
 	}
 	current.ActiveTurnID = ""
-	if _, err := authority.verify(ctx, reopened, pa.ReadWork); pa.Code(err) != pa.StaleVersion {
+	if _, err := authority.Verify(ctx, reopened, pa.ReadWork); pa.Code(err) != pa.StaleVersion {
 		t.Fatalf("ended turn read work with an uncancelled lifetime: %v", err)
 	}
 }
@@ -521,12 +528,15 @@ func TestAssistantDispatchDropsAdmissionWhenTheTurnEndsDuringValidation(t *testi
 			name = "child"
 		}
 		t.Run(name, func(t *testing.T) {
-			b, ctx, current, request, calls := assistantBrokerFixture(t)
+			var resolveProject func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)
+			b, ctx, current, request, calls := assistantBrokerFixtureWithAuthority(t, time.Now, func(ctx context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
+				return resolveProject(ctx, q)
+			})
 			lifetime, end := context.WithCancel(ctx)
 			defer end()
 			ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
 			var err error
-			request.Actor, err = b.AssistantAuthority.IssueForTurn(ctx, current.Fence, ops, request.TurnID, lifetime)
+			request.Actor, err = b.Bots.AssistantAuthority.IssueForTurn(ctx, current.Fence, ops, request.TurnID, lifetime)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -534,7 +544,7 @@ func TestAssistantDispatchDropsAdmissionWhenTheTurnEndsDuringValidation(t *testi
 			request.TargetProject = current.Project.Scope
 			request.Choice.Mode = mode
 			reads := 0
-			b.AssistantAuthority.o.ResolveProject = func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error) {
+			resolveProject = func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error) {
 				reads++
 				// The child resolves the target once before Dispatch and again at
 				// each of its two admission checks. The root has one entry check.
@@ -561,12 +571,13 @@ func TestAssistantDispatchDropsAdmissionWhenTheTurnEndsDuringValidation(t *testi
 }
 
 func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
-	b, ctx, c, q, calls := assistantBrokerFixture(t)
+	clock := time.Now
+	b, ctx, c, q, calls := assistantBrokerFixtureWithAuthority(t, func() time.Time { return clock() }, nil)
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	readActor, err := b.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+	readActor, err := b.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +587,7 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 	c.DispatchAllowed = false
 	c.Source.Access = pa.HistoryOnly
 	c.Source.Writable = false
-	newReader, err := b.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+	newReader, err := b.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("execution revocation removed historical read authority: %v", err)
 	}
@@ -588,7 +599,7 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 	if _, err = b.AssistantStatus(ctx, q.Actor, out.Record.ID); err == nil {
 		t.Fatal("mixed execution actor silently downgraded to history")
 	}
-	if _, err = b.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour)); err == nil {
+	if _, err = b.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour)); err == nil {
 		t.Fatal("revoked execution authority reissued")
 	}
 	if _, err = b.DispatchAssistant(ctx, q); err == nil {
@@ -619,11 +630,11 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 	if _, err = b.AssistantStatus(ctx, forged, out.Record.ID); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("forged history credential: %v", err)
 	}
-	b.AssistantAuthority.o.Clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
 	if _, err = b.AssistantStatus(ctx, newReader, out.Record.ID); pa.Code(err) != pa.Expired {
 		t.Fatalf("expired history credential: %v", err)
 	}
-	b.AssistantAuthority.o.Clock = time.Now
+	clock = time.Now
 	// Every Bot of the Project on this machine reads the work, in any of its
 	// conversations; it never was the credential's business which one.
 	for name, alter := range map[string]func(){
@@ -633,7 +644,7 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			*c = base
 			alter()
-			reader, e := b.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+			reader, e := b.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -654,7 +665,7 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			*c = base
 			alter()
-			reader, e := b.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+			reader, e := b.Bots.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -719,12 +730,15 @@ func TestAssistantWorkSnapshotShowsAWorkerWaitingForThePerson(t *testing.T) {
 }
 
 func TestAssistantProjectDispatchRejectsLostOrChangedAuthority(t *testing.T) {
-	b, ctx, current, q, _ := assistantBrokerFixture(t)
+	var resolveProject func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)
+	b, ctx, current, q, _ := assistantBrokerFixtureWithAuthority(t, time.Now, func(ctx context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
+		return resolveProject(ctx, q)
+	})
 	target := current.Project
 	target.Scope.ProjectID = "destination"
 	target.Scope.CanonicalID = "destination"
 	q.TargetProject = target.Scope
-	b.AssistantAuthority.o.ResolveProject = func(_ context.Context, selection pa.ProjectSelection) (pa.ProjectResolution, error) {
+	resolveProject = func(_ context.Context, selection pa.ProjectSelection) (pa.ProjectResolution, error) {
 		if selection.ProjectID != q.TargetProject.ProjectID || selection.MachineID != current.Fence.Key.MachineID {
 			t.Fatalf("wrong destination lookup: %+v", selection)
 		}
@@ -747,12 +761,15 @@ func TestAssistantProjectDispatchRejectsLostOrChangedAuthority(t *testing.T) {
 // A non-lead Bot may only reach another Project after the person approved
 // that exact destination; asking alone admits nothing.
 func TestAssistantProjectDispatchNeedsTheApprovedDestination(t *testing.T) {
-	b, ctx, current, q, _ := assistantBrokerFixture(t)
+	var resolveProject func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)
+	b, ctx, current, q, _ := assistantBrokerFixtureWithAuthority(t, time.Now, func(ctx context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
+		return resolveProject(ctx, q)
+	})
 	target := current.Project
 	target.Scope.ProjectID = "destination"
 	target.Scope.CanonicalID = "destination"
 	q.TargetProject = target.Scope
-	b.AssistantAuthority.o.ResolveProject = func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error) {
+	resolveProject = func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error) {
 		return target, nil
 	}
 	current.ProjectDispatchAskable = true
@@ -812,7 +829,7 @@ func TestBotChildSettlementSurvivesCancellationAfterAdmission(t *testing.T) {
 	ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
 	issue := func(lifetime context.Context) pa.AssistantExecutionActor {
 		t.Helper()
-		actor, err := b.AssistantAuthority.IssueForTurn(ctx, q.Actor.Fence, ops, q.TurnID, lifetime)
+		actor, err := b.Bots.AssistantAuthority.IssueForTurn(ctx, q.Actor.Fence, ops, q.TurnID, lifetime)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -820,7 +837,7 @@ func TestBotChildSettlementSurvivesCancellationAfterAdmission(t *testing.T) {
 	}
 	q.Actor = issue(execution)
 	id := AssistantTaskID(q.Command)
-	b.WorkUnitEdge = func(task, edge, state string, _ time.Time) {
+	b.Outbox.WorkUnitEdge = func(task, edge, state string, _ time.Time) {
 		if task == id && edge == "start" && state == string(StateQueued) {
 			end()
 		}

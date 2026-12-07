@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 
 	"github.com/google/uuid"
@@ -61,7 +62,7 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 	if err != nil || st.Holder != nil || len(st.Waiters) > 0 {
 		t.Fatal("ordinary checks reserved native compilation", st, err)
 	}
-	plan, err := b.Resources.Plan(ctx, ResourceOwnerScope(), []string{first.Resource.ID})
+	plan, err := b.Resources.Managed.Plan(ctx, ResourceOwnerScope(), []string{first.Resource.ID})
 	if err != nil || plan.Items[0].Decision.Outcome != "kept" {
 		t.Fatal("active ordinary check cache became disposable", plan, err)
 	}
@@ -74,7 +75,7 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 func TestCompletionNotifiesManagedReclaimerWithoutWaitingForLegacyInterval(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	enableTestResources(t, b)
-	b.ReclaimAuto = true
+	b.Resources.ReclaimAuto = true
 	req := callbackRequest(t, uuid.NewString(), "sh", "-c", `printf temporary > "$GOCACHE/rebuildable"; printf retained > "$CLAWDLINE_ARTIFACT_DIR/result.txt"`)
 	if _, err := b.StartCallback(ctx, req); err != nil {
 		t.Fatal(err)
@@ -87,9 +88,7 @@ func TestCompletionNotifiesManagedReclaimerWithoutWaitingForLegacyInterval(t *te
 			t.Fatal(err)
 		}
 		removed := row.Class == taskresource.Cache && row.LastOutcome == "removed"
-		b.managedCleanup.mu.Lock()
-		running := b.managedCleanup.running
-		b.managedCleanup.mu.Unlock()
+		running := resourcesvc.CleanupProgress(&b.Resources).Running
 		if removed && !running {
 			break
 		}

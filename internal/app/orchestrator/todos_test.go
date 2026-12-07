@@ -118,10 +118,10 @@ func writeResult(t *testing.T, b *Broker, id, status string) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"clawdline_protocol": 1, "task_id": id, "task_secret": "s",
 		"status": status, "summary": "done"})
-	if err := os.MkdirAll(b.Tasks.Path(id), 0o700); err != nil {
+	if err := os.MkdirAll(b.Resources.Tasks.Path(id), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "result.json"), body, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -504,7 +504,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	start := func() *Broker {
-		nb := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir, Clock: clock.now}
+		nb := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()}, Dir: dir, Clock: clock.now}
 		seen(nb, true, rootConversation)
 		stopped, cancel := context.WithCancel(ctx)
 		cancel()
@@ -619,7 +619,7 @@ func TestADispatchCarriesItsWorkID(t *testing.T) {
 		t.Fatalf("record %q, to-do %q", out.Record.WorkID, todoOf(t, b, ctx, id).WorkID)
 	}
 	var brief map[string]any
-	body, _ := os.ReadFile(filepath.Join(b.Tasks.Path(id), "task.json"))
+	body, _ := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(id), "task.json"))
 	if err := json.Unmarshal(body, &brief); err != nil || brief["work_id"] != workID {
 		t.Fatalf("task.json lost the work id: %v %v", brief["work_id"], err)
 	}

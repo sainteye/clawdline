@@ -18,7 +18,7 @@ import (
 // conversation showed the raw envelope instead of a card. Whatever this
 // package writes, that one must read.
 func TestEveryFinishedNoticeIsReadBackAsANotice(t *testing.T) {
-	b := &Broker{Tasks: taskdir.New(t.TempDir())}
+	b := &Broker{Resources: ResourceService{Tasks: taskdir.New(t.TempDir())}}
 	base := Record{ID: "a7000000-0000-4000-8000-000000000001", Title: "half of it", State: StateSuccess,
 		Notice: &Notice{ID: "a7000000-0000-4000-8000-00000000000a"}}
 	cases := map[string]*taskdir.Result{

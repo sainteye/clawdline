@@ -130,18 +130,18 @@ func TestSharedGoTrimUsesChildLifetimeWithoutAResult(t *testing.T) {
 			}
 			policy := taskresource.DefaultPolicy()
 			policy.CacheBytes = 1
-			b.Resources.Policy = func() taskresource.Policy { return policy }
+			b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 
 			r := Record{Protocol: Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
 				ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.now()}
-			r.Dir = b.Tasks.Path(r.ID)
+			r.Dir = b.Resources.Tasks.Path(r.ID)
 			if err := os.MkdirAll(filepath.Join(r.Dir, "artifacts"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 				t.Fatal(err)
 			}
-			r, err := b.attachSharedGoCache(ctx, r, true)
+			r, err := attachTestSharedGoCache(b, ctx, r, true)
 			if err != nil || r.SharedGoCache == nil {
 				t.Fatal(r.SharedGoCache, err)
 			}
@@ -202,12 +202,12 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			scope := ResourceOwnerScope()
 			policy := taskresource.DefaultPolicy()
 			policy.CacheBytes = 1
-			b.Resources.Policy = func() taskresource.Policy { return policy }
+			b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 			b.Reading = func(context.Context) session.Inventory {
 				return session.Inventory{Sessions: []session.Session{{ID: "%other", Backend: session.BackendTmux}}, Sources: map[string]bool{"tmux": true}}
 			}
 			atFinalCheck := false
-			b.Resources.Fault = func(point, _ string) error {
+			b.Resources.Managed.Fault = func(point, _ string) error {
 				if point == "after_intent" {
 					atFinalCheck = true
 				}
@@ -225,14 +225,14 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 
 			r := Record{Protocol: Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
 				ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.now()}
-			r.Dir = b.Tasks.Path(r.ID)
+			r.Dir = b.Resources.Tasks.Path(r.ID)
 			if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
 			if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 				t.Fatal(err)
 			}
-			r, err := b.attachSharedGoCache(ctx, r, true)
+			r, err := attachTestSharedGoCache(b, ctx, r, true)
 			if err != nil || r.SharedGoCache == nil {
 				t.Fatal(r.SharedGoCache, err)
 			}
@@ -252,7 +252,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := b.Resources.Plan(ctx, scope, []string{cache.ID})
+			plan, err := b.Resources.Managed.Plan(ctx, scope, []string{cache.ID})
 			if err != nil || len(plan.Items) != 1 || plan.Items[0].Decision.Outcome != "eligible" {
 				t.Fatalf("expected an eligible cache: %+v, %v", plan, err)
 			}
@@ -269,7 +269,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			}
 			applied := make(chan outcome, 1)
 			workers.Go(func() {
-				result, err := b.Resources.Apply(applyCtx, scope, plan, uuid.NewString())
+				result, err := b.Resources.Managed.Apply(applyCtx, scope, plan, uuid.NewString())
 				applied <- outcome{result, err}
 			})
 			used := make(chan error, 1)
@@ -284,7 +284,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 					t.Fatal("Apply did not reach the final process-table check")
 				}
 				workers.Go(func() {
-					used <- b.Resources.UseSharedGo(ctx, scope, cache.Project, func(resource taskresource.Resource, _ string) error {
+					used <- b.Resources.Managed.UseSharedGo(ctx, scope, cache.Project, func(resource taskresource.Resource, _ string) error {
 						if resource.ID != cache.ID {
 							return fmt.Errorf("attached cache %s, want %s", resource.ID, cache.ID)
 						}
@@ -335,19 +335,19 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	enableTestResources(t, b)
 	policy := taskresource.DefaultPolicy()
 	policy.CacheBytes, policy.CacheTotal = 1, 1
-	b.Resources.Policy = func() taskresource.Policy { return policy }
+	b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 
 	r := Record{Protocol: Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
 		ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.now()}
-	r.Dir = b.Tasks.Path(r.ID)
+	r.Dir = b.Resources.Tasks.Path(r.ID)
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.attachSharedGoCache(ctx, r, true)
+	r, err := attachTestSharedGoCache(b, ctx, r, true)
 	if err != nil || r.SharedGoCache == nil {
 		t.Fatal(r.SharedGoCache, err)
 	}
@@ -365,7 +365,7 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := ResourceOwnerScope()
-	plan, err := b.Resources.Plan(ctx, scope, []string{r.SharedGoCache.ID})
+	plan, err := b.Resources.Managed.Plan(ctx, scope, []string{r.SharedGoCache.ID})
 	if err != nil || len(plan.Items) != 1 || plan.Items[0].Decision.Outcome != "eligible" {
 		t.Fatalf("expected an eligible cache before saturation: %+v, %v", plan, err)
 	}
@@ -425,14 +425,14 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	}
 
 	start := time.Now()
-	page, err := b.Resources.Inventory(ctx, scope, "", taskresource.PageRowsLimit)
+	page, err := b.Resources.Managed.Inventory(ctx, scope, "", taskresource.PageRowsLimit)
 	elapsed := time.Since(start)
 	if elapsed > time.Second || err != nil || len(page.Items) != 1 || page.Items[0].Decision.Reason != taskresource.ProcessTableStalled {
 		t.Fatalf("inventory took %s, expected a prompt process_table_stalled decision: %+v, %v", elapsed, page, err)
 	}
 	t.Logf("inventory refused to infer idle in %s", elapsed)
 	start = time.Now()
-	_, err = b.Resources.Apply(ctx, scope, plan, uuid.NewString())
+	_, err = b.Resources.Managed.Apply(ctx, scope, plan, uuid.NewString())
 	var failure taskresources.Failure
 	if elapsed := time.Since(start); elapsed > time.Second || !errors.As(err, &failure) || failure.Code != taskresource.ProcessTableStalled {
 		t.Fatalf("apply took %s, expected process_table_stalled: %v", elapsed, err)
@@ -440,7 +440,7 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	if err := b.AdmitHeavyResources(ctx); err != nil {
 		t.Fatal("an affordable build waited for optional cleanup", err)
 	}
-	b.Resources.FreeSpace = func() (int64, error) { return policy.DiskReserve - 1, nil }
+	b.Resources.Managed.FreeSpace = func() (int64, error) { return policy.DiskReserve - 1, nil }
 	start = time.Now()
 	err = b.AdmitHeavyResources(ctx)
 	refusal, ok := err.(Refusal)
@@ -485,7 +485,7 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 	enableTestResources(t, b)
 	policy := taskresource.DefaultPolicy()
 	policy.CacheBytes = 1
-	b.Resources.Policy = func() taskresource.Policy { return policy }
+	b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 
 	const consumers = 4
 	project := t.TempDir()
@@ -493,14 +493,14 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 	for i := 1; i <= consumers; i++ {
 		r := Record{Protocol: Protocol, ID: fmt.Sprintf("d0000000-0000-4000-8000-%012d", i), Title: "Fixture",
 			Assistant: "codex", ProjectDir: project, State: StateQueued, CreatedAt: b.now()}
-		r.Dir = b.Tasks.Path(r.ID)
+		r.Dir = b.Resources.Tasks.Path(r.ID)
 		if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.attachSharedGoCache(ctx, r, true); err != nil {
+		if _, err := attachTestSharedGoCache(b, ctx, r, true); err != nil {
 			t.Fatal(err)
 		}
 		var err error
@@ -645,7 +645,7 @@ func TestHeavyCallbackCanContinueWithAnActiveOverTargetCache(t *testing.T) {
 	}
 	p := taskresource.DefaultPolicy()
 	p.CacheBytes, p.CacheTotal = 1, 1
-	b.Resources.Policy = func() taskresource.Policy { return p }
+	b.Resources.Managed.Policy = func() taskresource.Policy { return p }
 	if err := b.AdmitHeavyResources(ctx); err != nil {
 		t.Fatal("active callback could not acquire its next compile", err)
 	}
@@ -705,23 +705,23 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := b.sharedGoOwner(ctx, resource.Owner.ID)
+	owner, err := b.resourceOwner(ctx, "shared_go", resource.Owner.ID)
 	if err != nil || !owner.Complete || !owner.OutputsSaved || owner.Presence != "absent" {
 		t.Fatal(owner, err)
 	}
 	if !b.callbackResourceMetadataNeeded(ctx, first.ID) {
 		t.Fatal("shared consumer exit proof can expire")
 	}
-	if _, err := b.Resources.Seal(ctx, ResourceOwnerScope(), resource.ID); err != nil {
+	if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), resource.ID); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := b.Resources.Plan(ctx, ResourceOwnerScope(), []string{resource.ID})
+	plan, err := b.Resources.Managed.Plan(ctx, ResourceOwnerScope(), []string{resource.ID})
 	if err != nil || plan.Items[0].Decision.Outcome != "eligible" {
 		t.Fatal(plan, err)
 	}
 	// An unregistered filename is retained. Below-budget shared entries remain
 	// reusable, while all ordinary task caches keep independent ownership.
-	result, err := b.Resources.Apply(ctx, ResourceOwnerScope(), plan, uuid.NewString())
+	result, err := b.Resources.Managed.Apply(ctx, ResourceOwnerScope(), plan, uuid.NewString())
 	if err != nil || result.Items[0].Reason != "shared_cache_within_budget" {
 		t.Fatal(result, err)
 	}
@@ -756,15 +756,15 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	active, err := b.Resources.Plan(ctx, ResourceOwnerScope(), []string{resource.ID})
+	active, err := b.Resources.Managed.Plan(ctx, ResourceOwnerScope(), []string{resource.ID})
 	if err != nil || active.Items[0].Decision.Outcome == "eligible" {
 		t.Fatal(active, err)
 	}
-	if _, err := b.Resources.Apply(ctx, ResourceOwnerScope(), plan, uuid.NewString()); err == nil {
+	if _, err := b.Resources.Managed.Apply(ctx, ResourceOwnerScope(), plan, uuid.NewString()); err == nil {
 		t.Fatal("stale consumer plan accepted")
 	}
 	denied := taskresources.Scope{Actor: "future-bot", Project: t.TempDir(), Inspect: true, Reclaim: true}
-	if _, err := b.Resources.Plan(ctx, denied, []string{resource.ID}); err == nil {
+	if _, err := b.Resources.Managed.Plan(ctx, denied, []string{resource.ID}); err == nil {
 		t.Fatal("cross-project cache inspection allowed")
 	}
 	settledWithin(t, b, ctx, req.TaskID, 10*time.Second)
@@ -774,12 +774,21 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 		if row.Class != taskresource.Cache {
 			continue
 		}
-		if _, err := b.Resources.Seal(ctx, ResourceOwnerScope(), row.ID); err != nil {
+		if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), row.ID); err != nil {
 			t.Fatal(err)
 		}
-		p, err := b.Resources.Plan(ctx, ResourceOwnerScope(), []string{row.ID})
+		p, err := b.Resources.Managed.Plan(ctx, ResourceOwnerScope(), []string{row.ID})
 		if err != nil || p.Items[0].Decision.Outcome != "eligible" {
 			t.Fatal(p, err)
 		}
 	}
+}
+
+func attachTestSharedGoCache(b *Broker, ctx context.Context, r Record, beforeStart bool) (Record, error) {
+	updated := r
+	next, err := b.resourceService().AttachSharedGoCache(ctx, resourceTask(r), beforeStart, resourceMutator(b, &updated))
+	if next.ID == "" {
+		return Record{}, err
+	}
+	return updated, err
 }

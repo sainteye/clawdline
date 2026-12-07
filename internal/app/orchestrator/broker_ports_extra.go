@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/project"
@@ -18,10 +19,6 @@ var (
 	errSessionObserverUnavailable  = errors.New("broker session observer port does not support requested operation")
 	errProcessPortUnavailable      = errors.New("broker process port does not support requested operation")
 )
-
-// processStartTolerance accounts for clock granularity when matching a launch
-// record to a running process start time.
-const processStartTolerance = 5 * time.Second
 
 // SquadPort encapsulates squad catalog lookup and auto-dispatch policy queries.
 type SquadPort interface {
@@ -66,28 +63,8 @@ func (f SquadPortFuncs) ResolveSnapshot(ctx context.Context, personaID, projectP
 	return f.OnResolveSnapshot(ctx, personaID, projectPath)
 }
 
-// PushDestination carries optional Bot routing metadata for a push delivery
-// without coupling orchestrator to internal/adapters/push context helpers.
-type PushDestination struct {
-	Bot          string
-	Conversation string
-	Message      string
-	Permission   string
-	Quiet        bool
-}
-
-// NotificationPort encapsulates push delivery, push preference toggles, Bot
-// reply language, and live Bot permission inspection.
-type NotificationPort interface {
-	SupportsPush() bool
-	Send(ctx context.Context, title, body, terminal, tag string, dest PushDestination) (sent, failed int, err error)
-	NotifyEnabled() bool
-	SupportsPushEnabled() bool
-	PushEnabled(key string) bool
-	BotReplyLanguage() (string, bool)
-	SupportsBotPermission() bool
-	BotPermission(ctx context.Context, key pa.BotKey, permissionID string) (pa.PermissionOffer, error)
-}
+type PushDestination = outboxsvc.PushDestination
+type NotificationPort = outboxsvc.NotificationPort
 
 // NotificationPortFuncs adapts function callbacks to NotificationPort for tests.
 // Nil NotifyEnabled defaults to true; PushEnabled falls back to the caller's
@@ -391,64 +368,20 @@ func (f ProcessPortFuncs) Uses(ctx context.Context, path string) string {
 
 // Nil-safe broker accessors for Squad, Notifications, Sessions, Settings, and Processes.
 
-func (b *Broker) canPush() bool {
-	return b.Notifications != nil && b.Notifications.SupportsPush()
-}
+func (b *Broker) canPush() bool { return b.Outbox.CanPush() }
 
 func (b *Broker) sendPush(ctx context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
-	if !b.canPush() {
-		return 0, 0, errNotificationPortUnavailable
-	}
-	return b.Notifications.Send(ctx, title, body, terminal, tag, dest)
+	return b.Outbox.SendPush(ctx, title, body, terminal, tag, dest)
 }
 
-func (b *Broker) notifyEnabled() bool {
-	if b.Notifications == nil {
-		return true
-	}
-	return b.Notifications.NotifyEnabled()
-}
+func (b *Broker) notifyEnabled() bool { return b.Outbox.NotifyEnabled() }
 
 func (b *Broker) pushEnabled(key string, fallback bool) bool {
-	if b.Notifications == nil || !b.Notifications.SupportsPushEnabled() {
-		return fallback
-	}
-	return b.Notifications.PushEnabled(key)
+	return b.Outbox.PushEnabled(key, fallback)
 }
 
 func (b *Broker) botReplyLanguageSetting() (string, bool) {
-	if b.Notifications == nil {
-		return "", false
-	}
-	return b.Notifications.BotReplyLanguage()
-}
-
-// AttachBotPermission registers a late-bound Bot permission reader (used when
-// the Project Assistant host initializes after the Broker). It only installs fn
-// if no reader has been attached yet and is safe under concurrent access.
-func (b *Broker) AttachBotPermission(fn func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)) {
-	if fn == nil {
-		return
-	}
-	b.botPermissionReader.CompareAndSwap(nil, &fn)
-}
-
-func (b *Broker) canCheckBotPermission() bool {
-	if b.Notifications != nil && b.Notifications.SupportsBotPermission() {
-		return true
-	}
-	fn := b.botPermissionReader.Load()
-	return fn != nil && *fn != nil
-}
-
-func (b *Broker) botPermission(ctx context.Context, key pa.BotKey, permissionID string) (pa.PermissionOffer, error) {
-	if b.Notifications != nil && b.Notifications.SupportsBotPermission() {
-		return b.Notifications.BotPermission(ctx, key, permissionID)
-	}
-	if fn := b.botPermissionReader.Load(); fn != nil && *fn != nil {
-		return (*fn)(ctx, key, permissionID)
-	}
-	return pa.PermissionOffer{}, errNotificationPortUnavailable
+	return b.Outbox.BotReplyLanguage()
 }
 
 func (b *Broker) canCheckProcessStart() bool {

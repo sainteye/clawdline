@@ -10,6 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -18,22 +22,13 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
-// AssistantReview is admitted once, with a new Bot child. The current round
-// awaits the dispatcher when that same round already has a collected result.
-type AssistantReview struct {
-	Round           int       `json:"round"`
-	ReportedAt      time.Time `json:"reported_at,omitzero"`
-	RoundStartedAt  time.Time `json:"round_started_at,omitzero"`
-	EndReason       string    `json:"end_reason,omitempty"`
-	Pending         string    `json:"pending,omitempty"`
-	DeliveryUnknown bool      `json:"delivery_unknown,omitempty"`
-}
+type AssistantReview = model.AssistantReview
 
 const (
-	assistantReviewClosed       = "closed"
-	assistantReviewCancelled    = "cancelled"
-	assistantReviewTimeout      = "timed_out"
-	assistantReviewSessionEnded = "session_ended"
+	assistantReviewClosed       = botsvc.ReviewClosed
+	assistantReviewCancelled    = botsvc.ReviewCancelled
+	assistantReviewTimeout      = botsvc.ReviewTimeout
+	assistantReviewSessionEnded = botsvc.ReviewSessionEnded
 )
 
 func (b *Broker) assistantContinuationEnabled() bool {
@@ -43,36 +38,21 @@ func (b *Broker) assistantContinuationEnabled() bool {
 	return b.Settings.BotWorkContinuationEnabled()
 }
 
-func (r Record) awaitingDispatcher() bool {
-	return r.State == StateBriefed && r.AssistantReview != nil &&
-		r.Result != nil && r.Result.ReportRound == r.AssistantReview.Round
+func (r Record) botReview() botsvc.ReviewState {
+	return botsvc.ReviewState{State: r.State, Review: r.AssistantReview, Report: r.Result, Executor: botChildExecutor(r)}
 }
 
-func (r Record) assistantReviewDeadline() time.Time {
-	if r.awaitingDispatcher() && r.AssistantReview.Pending == "" && !r.AssistantReview.ReportedAt.IsZero() {
-		return r.AssistantReview.ReportedAt.Add(pa.WorkDispatcherWaitLimit)
-	}
-	return time.Time{}
-}
-
-func (r Record) assistantReviewExpired(now time.Time) bool {
-	due := r.assistantReviewDeadline()
-	return !due.IsZero() && !now.Before(due)
-}
-
-func (r Record) expectedReportRound() int {
-	if r.AssistantReview.Pending != "" {
-		return r.AssistantReview.Round + 1
-	}
-	return r.AssistantReview.Round
-}
+func (r Record) awaitingDispatcher() bool                  { return r.botReview().AwaitingDispatcher() }
+func (r Record) assistantReviewDeadline() time.Time        { return r.botReview().Deadline() }
+func (r Record) assistantReviewExpired(now time.Time) bool { return r.botReview().Expired(now) }
+func (r Record) expectedReportRound() int                  { return r.botReview().ExpectedRound() }
 
 func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, error) {
 	if r.State != StateBriefed || (r.awaitingDispatcher() && r.AssistantReview.Pending == "") || r.assistantReviewExpired(b.now()) {
 		return false, task.ErrNoResult
 	}
 	round := r.expectedReportRound()
-	result, _, err := b.Tasks.ReadReport(r.ID, round)
+	result, _, err := b.Resources.Tasks.ReadReport(r.ID, round)
 	if err != nil {
 		if errors.Is(err, task.ErrNoResult) {
 			return false, err
@@ -109,15 +89,7 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 			return nil, errUnchanged
 		}
 		current.Result = &result
-		current.ReportedInputRevision = r.WorkInputRevision
-		if result.CloseInputRevision != nil && *result.CloseInputRevision <= r.WorkInputRevision {
-			current.ReportedInputRevision = *result.CloseInputRevision
-		}
-		current.AssistantReview.Round = round
-		current.AssistantReview.Pending = ""
-		current.AssistantReview.DeliveryUnknown = false
-		current.AssistantReview.RoundStartedAt = time.Time{}
-		current.AssistantReview.ReportedAt = b.now()
+		current.ReportedInputRevision = botsvc.ConfirmReport(current.AssistantReview, result, r.WorkInputRevision, b.now())
 		if head.asked && current.Worktree != nil && current.Worktree.Branch == head.branch {
 			current.Worktree.Head = head.commit
 		}
@@ -134,8 +106,7 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 }
 
 func sameAssistantWorkSession(r Record, s session.Session) bool {
-	return r.ChildConversationID != "" && r.ChildTerminalID == s.ID && r.ChildConversationID == s.ConversationID &&
-		r.Assistant == string(s.Assistant) && s.IsAssistant()
+	return botChildExecutor(r).Matches(s)
 }
 
 func (b *Broker) assistantRoundInstruction(r Record, round int) string {
@@ -143,27 +114,17 @@ func (b *Broker) assistantRoundInstruction(r Record, round int) string {
 	if port == 0 {
 		port = 7727
 	}
-	dir := b.Tasks.Path(r.ID)
-	return fmt.Sprintf("Work round %d. Write report-%d.json.tmp in %s using the result format from CHILD.md, then run %s --report-round %d. End your turn after reporting and wait for the dispatcher. / 第 %d 輪。請依 CHILD.md 的格式寫回報草稿，執行上述指令後結束本輪並等待派工者。",
-		round, round, dir, b.finishCommand(dir, port), round, round)
+	dir := b.Resources.Tasks.Path(r.ID)
+	return botsvc.RoundInstruction(round, dir, b.finishCommand(dir, port))
 }
 
 func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected Record, message messageEffect, event ledger.Event, receipt receipt.Key) ([]int64, error) {
 	_, ids, err := b.mutateTx(ctx, expected.ID, "task.work_message", func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
-		if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
-			return nil, assistantFailure(pa.Expired, "work_finished")
+		requiresContinuation, err := botsvc.AdmitReviewMessage(r.botReview(), expected.botReview(), receipt.Key, b.now)
+		if err != nil {
+			return nil, err
 		}
-		if r.State != StateBriefed || r.AssistantReview.Round != expected.AssistantReview.Round ||
-			r.awaitingDispatcher() != expected.awaitingDispatcher() ||
-			r.ChildTerminalID != expected.ChildTerminalID || r.ChildConversationID != expected.ChildConversationID {
-			return nil, errAssistantReviewChanged
-		}
-		if r.AssistantReview.Pending != "" {
-			return nil, assistantFailure(pa.OutcomeUnknown, "work_continuation_pending")
-		}
-		if r.awaitingDispatcher() {
-			r.AssistantReview.Pending = receipt.Key
-			r.AssistantReview.RoundStartedAt = b.now()
+		if requiresContinuation {
 			message.WorkContinuation = true
 		}
 		if err := tx.AppendEvent(event); err != nil {
@@ -182,51 +143,20 @@ func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m messageEffect,
 		ref := refuse(http.StatusServiceUnavailable, "work_state_unavailable", "The work Session's current task state could not be read.")
 		return &ref
 	}
-	if m.WorkFinished && r.State.Terminal() && sameAssistantWorkSession(r, target) {
-		return nil
-	}
-	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
-		ref := refuse(http.StatusConflict, "work_finished", "The work Session's task has ended.")
-		return &ref
-	}
-	if !sameAssistantWorkSession(r, target) {
-		ref := refuse(http.StatusNotFound, "target_not_found", "The original work Session is no longer at that terminal.")
-		return &ref
-	}
-	if r.State != StateBriefed || r.AssistantReview == nil || r.expectedReportRound() != m.WorkRound ||
-		(m.WorkContinuation && (receipt == nil || r.AssistantReview.Pending != receipt.Key)) ||
-		(!m.WorkContinuation && r.awaitingDispatcher()) {
-		ref := refuse(http.StatusConflict, "work_report_round", "The work Session is now in a different round or has already reported.")
-		return &ref
-	}
-	return nil
+	return botsvc.CheckReviewMessage(r.botReview(), botsvc.ReviewMessage{
+		Finished: m.WorkFinished, Continuation: m.WorkContinuation, Round: m.WorkRound, Receipt: receipt,
+	}, target, b.now)
+
 }
 
 func (b *Broker) finishAssistantContinuation(ctx context.Context, e ledger.Effect, m messageEffect, res effectResult, answer *receipt.Answer) error {
 	_, _, err := b.mutateTx(ctx, m.WorkTask, "task.work_message.settled", func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
-		if err := tx.FinishEffect(e.ID, res.state, res.outcome, res.events, answer); err != nil {
+		if err := tx.FinishEffect(e.ID, res.State, res.Outcome, res.Events, answer); err != nil {
 			return nil, err
 		}
-		if r.State.Terminal() || r.AssistantReview == nil || e.Receipt == nil || r.AssistantReview.Pending != e.Receipt.Key {
+		if !botsvc.RecordReviewMessage(r.botReview(), e.Receipt, res, m.WorkRound, b.now) {
 			return nil, errUnchanged
 		}
-		switch {
-		case res.stage == StageDelivered:
-			r.AssistantReview.Round = m.WorkRound
-			r.AssistantReview.RoundStartedAt = b.now()
-		case !res.unsent:
-			// A crash or an uncertain write keeps the original key protected.
-			// The next signed report can still prove the worker received it.
-			r.AssistantReview.DeliveryUnknown = true
-			if r.AssistantReview.RoundStartedAt.IsZero() {
-				r.AssistantReview.RoundStartedAt = b.now()
-			}
-			return nil, nil
-		default:
-			r.AssistantReview.RoundStartedAt = time.Time{}
-		}
-		r.AssistantReview.Pending = ""
-		r.AssistantReview.DeliveryUnknown = false
 		return nil, nil
 	})
 	return err
@@ -237,7 +167,7 @@ func (b *Broker) finishAssistantContinuation(ctx context.Context, e ledger.Effec
 // when round is 0. Repeating the same close returns the stored outcome,
 // including after a restart.
 func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error) {
-	current, err := b.assistantAuthority().verify(ctx, actor, pa.DispatchWork)
+	current, err := b.assistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -324,7 +254,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 // closes the worker's terminal or owned ACP session, and is idempotent on
 // repeat cancellation by the same owning Bot.
 func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExecutionActor, id, reason, key string) (pa.WorkLink, error) {
-	current, err := b.assistantAuthority().verify(ctx, actor, pa.DispatchWork)
+	current, err := b.assistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -435,7 +365,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) (pa.Work
 		}
 	}
 	if r.Landing != nil && r.Landing.State == LandingPending &&
-		b.Git != nil && r.Worktree != nil && !r.Worktree.Detached &&
+		b.Resources.Git != nil && r.Worktree != nil && !r.Worktree.Detached &&
 		r.Worktree.Head != "" && r.Worktree.Base != "" && r.Worktree.Head != r.Worktree.Base {
 		if deleted, code := b.proveChildBranch(ctx, r.Worktree, r.Worktree.Head); deleted && code == "" {
 			if target, tcode := b.workAutoCloseTarget(ctx, r.Worktree.Repository); tcode == "" &&
@@ -453,7 +383,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) (pa.Work
 		}
 	}
 	if r.Landing != nil && r.Landing.State == LandingPending &&
-		b.Git != nil && r.Worktree != nil &&
+		b.Resources.Git != nil && r.Worktree != nil &&
 		r.Result != nil && r.Result.Status == "success" &&
 		session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&
 		b.nothingToLandRefusal(ctx, r) == "" {
@@ -472,7 +402,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) (pa.Work
 	}
 	if !workAutoCloseChildSettledLanding(r) {
 		field := "work_landing_pending"
-		if r.Worktree != nil && b.Git != nil {
+		if r.Worktree != nil && b.Resources.Git != nil {
 			if target, code := b.workAutoCloseTarget(ctx, r.Worktree.Repository); code == "" {
 				if code := b.proveCleanTargetCheckout(ctx, r.Worktree.Repository, r.Worktree.Path, target, ""); code != "" {
 					field = code
@@ -549,4 +479,4 @@ func (b *Broker) tendAssistantReview(ctx context.Context, rd reading, r Record) 
 	return true, expired
 }
 
-var errAssistantReviewChanged = assistantFailure(pa.ContextStale, "work_report_round")
+var errAssistantReviewChanged = botsvc.ErrReviewChanged

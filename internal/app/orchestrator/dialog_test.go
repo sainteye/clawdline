@@ -73,16 +73,16 @@ func newDialogRig(t *testing.T, id string) *stallRig {
 	x := newStallRigWithHash(t, id, localCredentialPrefix+hash)
 	brief := x.record().Brief()
 	brief.CredentialSHA256 = hash
-	if _, err := x.b.Tasks.Write(brief, ""); err != nil {
+	if _, err := x.b.Resources.Tasks.Write(brief, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := x.b.Tasks.WriteCredential(id, dialogSecret); err != nil {
+	if err := x.b.Resources.Tasks.WriteCredential(id, dialogSecret); err != nil {
 		t.Fatal(err)
 	}
 	x.show(bypassScreen)
 	if _, err := x.b.mutate(x.ctx, id, "task.spawned", func(r *Record) error {
 		r.AwaitingDialogSince = x.now
-		r.Dir = x.b.Tasks.Path(id)
+		r.Dir = x.b.Resources.Tasks.Path(id)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: x.b.Tasks, Dir: x.b.Dir, Git: x.b.Git}
+	restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git}, Dir: x.b.Dir}
 	x.wire(restarted)
 	x.b = restarted
 	x.show(stalledScreen)
@@ -185,7 +185,7 @@ func TestADialogAnsweredByLeavingEndsTheTask(t *testing.T) {
 // A revoked credential prevents a delayed send.
 func TestADialogOutlivingItsSecretEndsTheTask(t *testing.T) {
 	x := newDialogRig(t, "d1a10004-0000-4000-8000-000000000004")
-	if err := os.Remove(filepath.Join(x.b.Tasks.Path(x.id), "credential")); err != nil {
+	if err := os.Remove(filepath.Join(x.b.Resources.Tasks.Path(x.id), "credential")); err != nil {
 		t.Fatal(err)
 	}
 	x.show(stalledScreen)

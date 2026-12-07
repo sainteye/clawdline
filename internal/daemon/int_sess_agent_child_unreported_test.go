@@ -38,7 +38,7 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 	s.broker.Clock = func() time.Time { return start }
 
 	var notices []orchestrator.WorkerReminder
-	s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+	s.broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
 		OnWorkReminded: func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
 			notices = append(notices, d)
 			return nil
@@ -177,7 +177,7 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 	s.broker.Clock = func() time.Time { return start }
 
 	var notices []orchestrator.WorkerReminder
-	s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+	s.broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
 		OnWorkReminded: func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
 			notices = append(notices, d)
 			return nil

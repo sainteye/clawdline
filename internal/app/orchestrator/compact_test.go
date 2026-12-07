@@ -136,7 +136,7 @@ func TestATaskOverridesTheWindowForItself(t *testing.T) {
 	}
 	// The file a respawn copies still says null: the retried half of a
 	// comparison runs with the same window.
-	body, err := os.ReadFile(filepath.Join(b.Tasks.Path(id), "task.json"))
+	body, err := os.ReadFile(filepath.Join(b.Resources.Tasks.Path(id), "task.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

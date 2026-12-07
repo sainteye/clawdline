@@ -221,7 +221,7 @@ func (b *Broker) ProjectRootCleanup(ctx context.Context, assignments []RootAssig
 // A Root projection is not an aggregate deletion grant. Registered resource
 // plans independently show retention, output manifests, pins and live readers.
 func (b *Broker) projectRegisteredRootResources(ctx context.Context, id string, p *RootCleanupEligibility) {
-	if b.Resources == nil {
+	if b.Resources.Managed == nil {
 		return
 	}
 	rows, _, err := b.Store.TaskResourcesByOwnerPage(ctx, "root", id, "")

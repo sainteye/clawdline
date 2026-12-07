@@ -36,11 +36,11 @@ func TestAnUnreadableCredentialPassDoesNotDiscardOfflineReceipts(t *testing.T) {
 			{ID: "%7", Backend: session.BackendTmux, Assistant: session.AssistantClaude, State: session.StateWorking},
 		}}
 	}
-	dir := b.Tasks.Path(id)
+	dir := b.Resources.Tasks.Path(id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Tasks.WriteCredential(id, secret); err != nil {
+	if err := b.Resources.Tasks.WriteCredential(id, secret); err != nil {
 		t.Fatal(err)
 	}
 	if err := taskdir.WriteReceipt(dir, taskdir.Progress{Secret: secret}); err != nil {

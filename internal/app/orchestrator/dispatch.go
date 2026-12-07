@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"log"
 	"net/http"
 	"os"
@@ -11,7 +12,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/lane"
@@ -258,8 +258,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	// Capacity and claims share one live inventory across Bot dispatchers.
 	unlockAdmission := func() {}
 	if req.assistant != nil {
-		b.assistantMu.Lock()
-		unlockAdmission = sync.OnceFunc(b.assistantMu.Unlock)
+		unlockAdmission = b.Bots.LockAdmission()
 		defer unlockAdmission()
 	}
 	live, err := b.liveTasks(ctx)
@@ -362,7 +361,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 
 	// The repository this task belongs to, recorded now: an inventory read a
 	// week later must not depend on the directory still existing.
-	if repo, err := b.Git.Toplevel(ctx, record.ProjectDir); err == nil {
+	if repo, err := b.Resources.Git.Toplevel(ctx, record.ProjectDir); err == nil {
 		record.Repository = repo
 		// And where that repository stood, for a task that will write it in
 		// place (D17). A commit this task lands has to be one it could have
@@ -370,7 +369,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		// was admitted. Unreadable stays empty: an unknown line proves
 		// nothing, and the landing says so rather than guessing one.
 		if record.Isolation != IsolationWorktree {
-			if head, err := b.Git.ResolveCommit(ctx, repo, "HEAD"); err == nil {
+			if head, err := b.Resources.Git.ResolveCommit(ctx, repo, "HEAD"); err == nil {
 				record.DispatchBase = head
 			}
 		}
@@ -403,7 +402,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	}()
 
 	record.CreatedAt = b.now()
-	record.Dir = b.Tasks.Path(record.ID)
+	record.Dir = b.Resources.Tasks.Path(record.ID)
 	record.State = StateQueued
 	record.Dispatcher = b.Store.Owner()
 
@@ -449,8 +448,8 @@ func (b *Broker) finishChildDispatch(ctx context.Context, record Record, cwd, se
 
 	// The checkout, now that the task that owes it is durable.
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state != ledger.EffectDone {
-			settled, _ := b.settleChildOpeningFailure(ctx, record.ID, "Could not make the isolated checkout: "+res.outcome)
+		if res.State != ledger.EffectDone {
+			settled, _ := b.settleChildOpeningFailure(ctx, record.ID, "Could not make the isolated checkout: "+res.Outcome)
 			return Dispatched{Record: settled, Warnings: warnings}, nil
 		}
 	}
@@ -458,7 +457,7 @@ func (b *Broker) finishChildDispatch(ctx context.Context, record Record, cwd, se
 	// The brief the child reads, beside the task.json the caller wrote.
 	brief := record.Brief()
 	brief.CredentialSHA256 = hash
-	if _, err := b.Tasks.Write(brief, b.ChildBrief(record, cwd)); err != nil {
+	if _, err := b.Resources.Tasks.Write(brief, b.ChildBrief(record, cwd)); err != nil {
 		// The caller's task.json is already there; failing to add CHILD.md is
 		// still a failure to brief, and a child told to read a file that is not
 		// there is worse than one that never started.
@@ -607,40 +606,16 @@ func (b *Broker) dispatchForBotAgent(ctx context.Context, req DispatchRequest, r
 	}
 	link, err := bot.Dispatch(HostContext(ctx), req.TaskID, record.Title, record.Instructions, record.Claims, record.Persona)
 	if err != nil {
-		return Dispatched{}, botAgentRefusal(err)
+		return Dispatched{}, botsvc.BotAgentRefusal(err)
 	}
 	r, _, err := b.Record(ctx, link.TaskID)
 	if err != nil {
 		return Dispatched{}, err
 	}
 	if r.ID != req.TaskID {
-		_ = os.RemoveAll(b.Tasks.Path(req.TaskID))
+		_ = os.RemoveAll(b.Resources.Tasks.Path(req.TaskID))
 	}
 	return Dispatched{Record: r, Warnings: quotaWarnings(r.Assistant, r.AssistantQuota)}, nil
-}
-
-// botAgentRefusal says a Bot admission's answer as a broker refusal, so the
-// CLI prints a code and the route logs it. A turn that is over is its own
-// code: the agent's command outlived the turn that may act as the Bot.
-func botAgentRefusal(err error) error {
-	var ref Refusal
-	if errors.As(err, &ref) {
-		return ref
-	}
-	var f *pa.Failure
-	if !errors.As(err, &f) {
-		return err
-	}
-	switch f.Code {
-	case pa.Revoked, pa.StaleGeneration, pa.StaleVersion:
-		return refuse(http.StatusConflict, "bot_turn_ended",
-			"The Bot turn this agent ran under has ended, so it no longer acts as the Bot; nothing was started.")
-	case pa.CapacityFull:
-		return refuseWith(http.StatusTooManyRequests, "over_capacity",
-			"All child slots for this Bot are busy; retry when one finishes.", map[string]any{"retry_after": max(f.RetryAfterSeconds, 60)})
-	}
-	return refuseRaw(http.StatusForbidden, "bot_dispatch_refused",
-		"The Bot's dispatch refused this: "+string(f.Code)+" ("+f.Field+"); nothing was started.")
 }
 
 const claimsMissingMessage = "This task declared no claims, so nothing reserves the paths it is about to write " +
@@ -704,11 +679,11 @@ func (b *Broker) planWorktree(ctx context.Context, r Record) (*Worktree, []Warni
 	bad := func(msg string) (*Worktree, []Warning, error) {
 		return nil, nil, refuse(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
-	repo, err := b.Git.Toplevel(ctx, r.ProjectDir)
+	repo, err := b.Resources.Git.Toplevel(ctx, r.ProjectDir)
 	if err != nil || repo == "" {
 		return bad(`isolation:"worktree" needs project_dir to be inside a Git repository.`)
 	}
-	base, err := b.Git.ResolveCommit(ctx, repo, "HEAD")
+	base, err := b.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil || base == "" {
 		return nil, nil, refuse(http.StatusConflict, "worktree_unavailable",
 			"This repository has no commit to use as a worktree base.")
@@ -721,12 +696,12 @@ func (b *Broker) planWorktree(ctx context.Context, r Record) (*Worktree, []Warni
 		return nil, nil, err
 	}
 	branch := BranchName(r.ID)
-	if exists, known := b.Git.BranchExists(ctx, repo, branch); !known || exists {
+	if exists, known := b.Resources.Git.BranchExists(ctx, repo, branch); !known || exists {
 		return nil, nil, refuseRaw(http.StatusConflict, "worktree_unavailable",
 			"The delivery branch "+branch+" already exists, or this machine could not tell whether it does.")
 	}
 	warnings := []Warning{}
-	if dirty, known := b.Git.Dirty(ctx, repo); known && dirty {
+	if dirty, known := b.Resources.Git.Dirty(ctx, repo); known && dirty {
 		warnings = append(warnings, Warning{
 			Code: "dirty_worktree_base",
 			Message: "The base tree has uncommitted files; the worktree starts from commit " +
@@ -746,22 +721,22 @@ func (b *Broker) planGateWorktree(ctx context.Context, r Record) (*Worktree, []W
 		return bad("gate_origin_missing", "The verification checker has no immutable origin.")
 	}
 	candidate := r.Gate.Candidate
-	repo, err := b.Git.Toplevel(ctx, r.ProjectDir)
+	repo, err := b.Resources.Git.Toplevel(ctx, r.ProjectDir)
 	if err != nil || filepath.Clean(repo) != filepath.Clean(candidate.Repository) {
 		return bad("gate_repository_mismatch", "The checker project does not resolve to its frozen candidate repository.")
 	}
-	if sourceRepo, err := b.Git.Toplevel(ctx, candidate.Worktree); err != nil || filepath.Clean(sourceRepo) != filepath.Clean(repo) {
+	if sourceRepo, err := b.Resources.Git.Toplevel(ctx, candidate.Worktree); err != nil || filepath.Clean(sourceRepo) != filepath.Clean(repo) {
 		return bad("gate_source_unreadable", "The frozen candidate source checkout is not readable in its repository.")
 	}
-	commit, err := b.Git.ResolveCommit(ctx, repo, candidate.Commit)
+	commit, err := b.Resources.Git.ResolveCommit(ctx, repo, candidate.Commit)
 	if err != nil || commit != candidate.Commit {
 		return bad("gate_candidate_unresolved", "The frozen candidate commit is not the exact commit in this repository.")
 	}
-	tree, err := b.Git.Tree(ctx, repo, commit)
+	tree, err := b.Resources.Git.Tree(ctx, repo, commit)
 	if err != nil || tree != candidate.Tree {
 		return bad("gate_candidate_tree_mismatch", "The frozen candidate commit does not have the recorded tree.")
 	}
-	base, err := b.Git.ResolveCommit(ctx, repo, r.Gate.BaseCommit)
+	base, err := b.Resources.Git.ResolveCommit(ctx, repo, r.Gate.BaseCommit)
 	if err != nil || base != r.Gate.BaseCommit {
 		return bad("gate_base_unresolved", "The frozen gate base is not an exact commit in this repository.")
 	}
@@ -854,7 +829,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		Memory:                  memory,
 		IntegrationInstructions: integrations,
 	}
-	launch, err := b.Projects.Admit(request)
+	launch, err := b.Resources.Projects.Admit(request)
 	if err != nil {
 		r.State = StateSpawnFailed
 		r.SpawnError = err.Error()
@@ -872,7 +847,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		request.Persona = r.Persona
 		request.PersonaDir = ""
 		request.SquadPromptPath = prepared.files.PromptPath
-		launch, err = b.Projects.Admit(request)
+		launch, err = b.Resources.Projects.Admit(request)
 		if err != nil {
 			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 			r.State = StateSpawnFailed
@@ -996,7 +971,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 
 func (b *Broker) prepareChildTaskFiles(ctx context.Context, r Record, secret string) error {
 	if r.Dir != "" {
-		if err := b.Tasks.WriteCredential(r.ID, secret); err != nil {
+		if err := b.Resources.Tasks.WriteCredential(r.ID, secret); err != nil {
 			return credentialUnavailable()
 		}
 	}
@@ -1095,12 +1070,12 @@ func shellCommandWithExecutable(l project.Launch, r Record, taskRoot, cwd, taskE
 
 func (b *Broker) childLaunchDirectories(r Record) (addDir, settingsDir string) {
 	if r.Assistant != project.AssistantClaude || r.Gate != nil || r.Kind == TaskKindSupportAnswer {
-		return taskRoot(b.Tasks), ""
+		return taskRoot(b.Resources.Tasks), ""
 	}
 	if dir := b.claudeTaskDirectory(r.ID); dir != "" {
 		return "", dir
 	}
-	return b.Tasks.Path(r.ID), ""
+	return b.Resources.Tasks.Path(r.ID), ""
 }
 
 // permissionArgs is the ceiling the dispatcher asked for, spelled the way each
@@ -1621,8 +1596,8 @@ func (b *Broker) settleGuarded(ctx context.Context, id string, state State, why 
 	r, ids, err := b.settleOnce(ctx, id, state, why, result, before, effects...)
 	// A callback has no session for the usage ledger to read, so it is given
 	// no end marker that could never be settled.
-	if err == nil && b.WorkUnitEdge != nil && r.Callback == nil {
-		b.WorkUnitEdge(id, "end", string(state), r.FinishedAt)
+	if err == nil && b.Outbox.WorkUnitEdge != nil && r.Callback == nil {
+		b.Outbox.WorkUnitEdge(id, "end", string(state), r.FinishedAt)
 	}
 	if err == nil {
 		b.requestManagedResourceCleanup(ctx)

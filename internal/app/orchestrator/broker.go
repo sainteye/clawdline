@@ -15,15 +15,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
-	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // Broker is the loop: dispatch, spawn, brief, watch, collect, notify,
@@ -34,39 +33,16 @@ import (
 // concern is reachable from. The Swift app's Orchestrator is 10,745 lines for
 // exactly that reason.
 type Broker struct {
-	Store BrokerStorePort
-	// Resources owns only newly allocated disposable directories. Legacy paths are never adopted.
-	Resources *taskresources.Service
-	ResourceAdmission
-	resourcePreparation resourcePreparationState
-	managedCleanup      managedResourceCleanup
-	// AssistantAuthority and AssistantBridge are opt-in; production attaches
-	// them with DiscoveryHandoff atomically via AttachAssistantHost.
-	AssistantAuthority *AssistantAuthority
-	AssistantBridge    AssistantBridge
-	DiscoveryHandoff   func(context.Context, work.DiscoveryHandoff) (string, error)
-	assistantHostMu    sync.Mutex
-	assistantHost      atomic.Pointer[assistantHostWiring]
-	// BotHost provides Bot caller identity and Bot-initiated Root/Child close
-	// or cancel through the daemon's closeability audit. Nil admits no Bot
-	// caller and refuses Bot Root/Child closures (fail-closed).
-	BotHost BotLifecycleHost
-	// CallbackDaemonEnv returns the accepting daemon's fixed installation
-	// target environment (state dir, install root, XDG dirs, port/host) so
-	// handed-off commands such as dev install target this same installation.
-	CallbackDaemonEnv func() map[string]string
-	// Serializes Bot child capacity and claims checks through durable creation.
-	assistantMu sync.Mutex
+	Store     BrokerStorePort
+	Bots      BotService
+	Resources ResourceService
+	Outbox    OutboxService
 	// SquadActorRequired makes agent dispatch prove the bound launch and root
 	// conversation. Production enables it; isolated broker tests can exercise
 	// legacy protocol behavior without a squad catalog.
 	SquadActorRequired bool
 	// Squad encapsulates squad catalog lookup and auto-dispatch policy queries.
-	Squad      SquadPort
-	Tasks      TaskDirPort
-	Git        GitPort
-	Projects   ProjectsPort
-	ResourceFS ResourceFSPort
+	Squad SquadPort
 	// AssistantQuotas reads the account-level evidence used when this dispatch
 	// chose an assistant. The result is copied into the task record: a later
 	// reader must be able to answer what the broker knew then, rather than
@@ -103,19 +79,6 @@ type Broker struct {
 	// Launch prepares project-level launch context: Claude workspace trust,
 	// shared memory text, integration instructions, and workflow preparation.
 	Launch LaunchPort
-	// RootAssignmentSettled is told when a Feature Root left at a dialog
-	// (root_dialog.go) was briefed after all, or failed while it waited, so
-	// whoever asked for it — a Board item's new Session — can settle its own
-	// side. Nil tells nobody.
-	RootAssignmentSettled func(ctx context.Context, a RootAssignment)
-	// ArchiveConversation archives one assistant conversation in that
-	// assistant's own list (conversation_archive.go). Nil archives nothing,
-	// and an archive owed is recorded as failed.
-	ArchiveConversation func(ctx context.Context, assistant, conversation string) error
-	// RecordPlanReview handles the durable effect owed by a successful
-	// plan_review child on an item. It must be idempotent: recovery may run it
-	// again after the document was written but before the effect was settled.
-	RecordPlanReview func(ctx context.Context, taskID string) error
 	// Settings encapsulates live-read machine settings, dispatch policy,
 	// language preferences, and model/linger defaults. Production always wires
 	// this via orchestrator_wiring.go; nil uses permissive defaults for isolated
@@ -148,54 +111,12 @@ type Broker struct {
 	// orchestrator_wiring.go; nil conservatively returns zero start times and
 	// disables process-start matching and CWD inspection.
 	Processes ProcessPort
-	// Notifications encapsulates push delivery, notification preference
-	// toggles, Bot reply language, and live Bot permission inspection.
-	Notifications       NotificationPort
-	botPermissionReader atomic.Pointer[func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)]
-	// BotPresence holds a decision push while a console reports its chat on
-	// screen. Nil never holds.
-	BotPresence *BotPresence
-	// WorkUnitEdge is told a task's admission (edge "start") and its end
-	// (edge "end", with its terminal state) after each has committed, so the
-	// token ledger can take a cursor (docs/token-ledger.md "One unit of
-	// work"). It must return at once; nil tells nobody.
-	WorkUnitEdge func(taskID, edge, outcome string, at time.Time)
-	// TaskListChanged is told, after a task row has been written, that this
-	// machine's task list is no longer what a reader last read. It must return
-	// at once; nil tells nobody.
-	//
-	// It exists so that nobody has to poll for the answer. The Cloud publisher
-	// carries the task list on its machine descriptor and used to read
-	// `GET /v1/orchestrator/tasks` on every five-second pass to find out
-	// whether it had moved: measured on the running daemon on 2026-10-10, 288
-	// of those reads in 1,426 seconds, one every 4.95 s, every one of them on
-	// a machine where no task had changed at all. This is the signal it waits
-	// for instead (internal/transport/cloud tasklist.go).
-	//
-	// It is told about a write, not about a change a reader would notice: a
-	// note appended to a task moves no field the Cloud projection carries. One
-	// read too many costs a route call; a change nobody was told about is a
-	// chip that stays on the wrong row, so the cheap error is the one made
-	// here.
-	TaskListChanged func()
-	// pushed is a test's signal that a dead letter's push, which runs off the
-	// beat's pass, has finished. Nil in production.
-	pushed func()
 	// LeaseLine and OpenWaits are the two coordination ceilings as the
 	// capacity register resolved them (`leases.queue`, `waits.open`): an
 	// override may only lower them. Zero is the registered default.
 	LeaseLine      int
 	OpenWaits      int
 	ModelAdmission // child_admission.go
-	// ReclaimAuto lets the beat start a reclamation sweep every six hours
-	// (reclaim.go); ReclaimGrace is how long after a task ends its checkout
-	// and directory are left alone — zero is the default of twenty-four
-	// hours, negative is none (for a disposable daemon's walk only).
-	ReclaimAuto  bool
-	ReclaimGrace time.Duration
-	// removeTaskScratch is a failure-injection seam for a recorded removal
-	// intent. Production always uses removeOwned.
-	removeTaskScratch func(root, path, name string) error
 	// Clock is injectable so a test does not wait out a real deadline.
 	Clock func() time.Time
 	// ScreenReadEvery is the pause between two readings of a tab's screen
@@ -216,23 +137,9 @@ type Broker struct {
 	// cannot both count the same last artifact slot. Durability and respawn
 	// concurrency are enforced separately on disk and in SQLite.
 	gateMu sync.Mutex
-	// snapshot is every task head this broker has read with its decoded
-	// record, so a list that is asked for every two seconds reads only the
-	// rows that changed since it last looked (G33, ledger.go).
-	snapshot ledgerSnapshot
-	// EffectFault is a failure-injection seam, called with the name of each
-	// point an effect passes — "committed" is after the intent is durable and
-	// before the effect is attempted. Nil in production; set only from
-	// CLAWDLINE_NEXT_OUTBOX_FAULT, so "the process died after the commit and
-	// before the effect" can be made to happen on the real daemon.
-	EffectFault func(point string, e ledger.Effect)
 	// GateFault is the failure-injection seam between durable checker bytes
 	// and their response/settlement. Production leaves it nil.
 	GateFault func(point string) error
-	// callbacks is every callback command this process started and has not
-	// yet seen exit (callback.go). In memory only: after a restart the
-	// evidence in each callback's task directory takes its place.
-	callbacks callbackRuns
 
 	// beat is the loop's account of itself (observe.go). In memory only: it
 	// describes this process, and a restart is a new beat.
@@ -247,14 +154,7 @@ type Broker struct {
 	stalls stallWatch
 	// heldBriefs is since when each held briefing has read held, and when
 	// this process first passed — in memory, forgotten by a restart (stall.go).
-	heldBriefs heldWatch
-	// progress carries each accepted note to whoever is streaming.
-	progress progressBus
-	// reclaim is the sweep's own memory, and lingerStarted when this process
-	// began closing tabs — the moment a deadline that passed while no broker
-	// ran is measured from (reclaim.go, linger.go).
-	reclaim       reclaimState
-	handoffSweep  handoffSweepState
+	heldBriefs    heldWatch
 	lingerStarted time.Time
 	// landingDetect is where the landing detector's last look stopped and what it
 	// has already logged (landing_detect.go). In memory only.
@@ -268,57 +168,9 @@ type Broker struct {
 	// owed again. A pass run by hand owes none, so its cost stays the live
 	// tasks' (G33).
 	todosOwed atomic.Bool
-
-	// effectsMu guards held, which is the effect ids something in this
-	// process is running right now (effects.go). It is in memory on purpose:
-	// the question it answers — "is anybody here still attending to this row"
-	// — is about this process and has no answer after a restart, where the
-	// durable owner name answers it instead. It has a lock of its own because
-	// it is taken around every effect and mu is taken around dispatch.
-	effectsMu sync.Mutex
-	held      map[int64]bool
-	deferred  map[int64]time.Time
 }
 
-// taskListChanged tells whoever is watching that a task row was written. It
-// is called after the commit, never from inside the write transaction: the
-// watcher reads the list back, and a read of the table from inside its own
-// write would be the deadlock this broker's transaction rules exist to
-// prevent.
-func (b *Broker) taskListChanged() {
-	if b.TaskListChanged != nil {
-		b.TaskListChanged()
-	}
-}
-
-// hold and release are this process's claim on an effect row: taken before
-// the row is attempted and given up after its outcome is recorded, so the
-// beat can tell a row somebody is running from one a departed request left
-// behind. holding answers whether it is claimed now.
-func (b *Broker) hold(id int64) bool {
-	b.effectsMu.Lock()
-	defer b.effectsMu.Unlock()
-	if b.held[id] {
-		return false
-	}
-	if b.held == nil {
-		b.held = map[int64]bool{}
-	}
-	b.held[id] = true
-	return true
-}
-
-func (b *Broker) release(id int64) {
-	b.effectsMu.Lock()
-	defer b.effectsMu.Unlock()
-	delete(b.held, id)
-}
-
-func (b *Broker) holding(id int64) bool {
-	b.effectsMu.Lock()
-	defer b.effectsMu.Unlock()
-	return b.held[id]
-}
+func (b *Broker) taskListChanged() { b.Outbox.TaskChanged() }
 
 const (
 	// rateWindow and rateLimit are the Swift app's: twenty accepted dispatches
@@ -399,7 +251,7 @@ func (b *Broker) checkLocalCredential(id, hash string) error {
 	if !local {
 		return nil
 	}
-	_, err := b.Tasks.ReadCredential(id, digest)
+	_, err := b.Resources.Tasks.ReadCredential(id, digest)
 	return err
 }
 
@@ -432,28 +284,7 @@ func (b *Broker) Records(ctx context.Context) ([]Record, []Unreadable, error) {
 	return b.ledger(ctx)
 }
 
-// Unreadable is a stored row this daemon wrote and cannot decode.
-//
-// It is not a state a task moves through. It is what the row is called while
-// nobody can say what it holds, and it is listed rather than skipped because
-// "I could not read that task" and "there is no such task" are different
-// sentences (docs/design-decisions.md D05 ②): the first time this broker met a
-// row it could not read, it `continue`d past it, and the next dispatch with the
-// same id upserted a new task over it. The columns lifted beside the record
-// are still readable, so they are carried — they say where and whose the row
-// was, never what it claims or how far it got.
-type Unreadable struct {
-	ID         string
-	Project    string
-	Repository string
-	Assistant  string
-	// StoredState is the state column as last written. It is a hint, not the
-	// task's state: the record it summarised is the part that cannot be read.
-	StoredState string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Cause       string
-}
+type Unreadable = outboxsvc.Unreadable
 
 // StateUnreadable is how an Unreadable row is spelled wherever a task state
 // is expected (the task list, the inventory).
@@ -504,41 +335,6 @@ func IsUnreadable(err error) bool {
 	return ok && ref.Code == "task_unreadable"
 }
 
-// storeUnavailable is a store that did not answer, said as the Swift app says
-// it. It is never an empty answer: "I could not read the tasks" and "there
-// are no tasks" are different sentences, and a phone told the second when the
-// first was true tells its person their work is gone.
-func storeUnavailable(err error) Refusal {
-	return refuseWith(http.StatusServiceUnavailable, "orchestrator_store_unavailable",
-		"The broker's store could not be read; nothing was changed.",
-		map[string]any{"cause": err.Error()})
-}
-
-// storeError is a store failure said as the refusal that fits it. A store
-// that was busy — another writer held it past busy_timeout — is contended,
-// not broken, and a caller told 503 `orchestrator_store_busy` with a
-// Retry-After knows to try again; a write that lost a compare-and-set is a
-// 409 `stale_write`, because what it decided was about a row that has since
-// changed (D08, G13, G16).
-func storeError(err error) error {
-	var ref Refusal
-	switch {
-	case errors.As(err, &ref):
-		return ref
-	case errors.Is(err, ledger.ErrNoTask):
-		return notFoundTask()
-	case errors.Is(err, receipt.ErrBusy):
-		return refuseWith(http.StatusServiceUnavailable, "orchestrator_store_busy",
-			"Another writer held the broker's store longer than this one waits; nothing was changed. Retry.",
-			map[string]any{"retry_after": 1, "cause": err.Error()})
-	case errors.Is(err, ledger.ErrConflict):
-		return refuseWith(http.StatusConflict, "stale_write",
-			"The task changed while this write was being decided; nothing was written. Read it again and retry.",
-			map[string]any{"cause": err.Error()})
-	}
-	return storeUnavailable(err)
-}
-
 // save writes a record back, with the event that explains the change.
 func (b *Broker) save(ctx context.Context, r Record, secretHash string, kind string) error {
 	return b.saveWith(ctx, r, secretHash, kind, nil)
@@ -587,8 +383,8 @@ func (b *Broker) create(ctx context.Context, r Record, secretHash string, effect
 	if err != nil {
 		return nil, storeError(err)
 	}
-	if b.WorkUnitEdge != nil && r.Callback == nil {
-		b.WorkUnitEdge(r.ID, "start", string(r.State), r.CreatedAt)
+	if b.Outbox.WorkUnitEdge != nil && r.Callback == nil {
+		b.Outbox.WorkUnitEdge(r.ID, "start", string(r.State), r.CreatedAt)
 	}
 	b.taskListChanged()
 	return ids, nil
@@ -900,8 +696,43 @@ func sortedUnique(in []string) []string {
 	return out
 }
 
-// ResourceAdmission controls preparation before a heavy task can start.
-type ResourceAdmission struct {
-	ResourceServiceRequired bool
-	AsyncResourceAdmission  bool
+type BotService = botsvc.Service[Record]
+type OutboxService = outboxsvc.Service[Record]
+
+// The broker's record stays with task admission and settlement. These
+// projections let the outbox decode and select rows without depending on them.
+var recordLedgerCodec = outboxsvc.LedgerCodec[Record]{
+	Decode:          Decode,
+	ID:              func(r Record) string { return r.ID },
+	Terminal:        func(r Record) bool { return r.State.Terminal() },
+	ChildTerminalID: func(r Record) string { return r.ChildTerminalID },
+	LandingPending:  func(r Record) bool { return r.Landing != nil && r.Landing.State == LandingPending },
+	SetNotice:       func(r *Record, n *Notice) { r.Notice = n },
+}
+
+type TaskWindow = outboxsvc.TaskWindow[Record]
+
+func (b *Broker) ledger(ctx context.Context) ([]Record, []Unreadable, error) {
+	return b.Outbox.Ledger(ctx, b.Store, recordLedgerCodec)
+}
+
+func (b *Broker) TaskWindow(ctx context.Context, finished int) (TaskWindow, error) {
+	return b.Outbox.TaskWindow(ctx, b.Store, recordLedgerCodec, finished)
+}
+
+func (b *Broker) SessionTasks(ctx context.Context, terminals []string) ([]Record, []Unreadable, error) {
+	return b.Outbox.SessionTasks(ctx, b.Store, recordLedgerCodec, terminals)
+}
+
+func unreadableRow(row ledger.BrokerRow, err error) Unreadable {
+	return outboxsvc.UnreadableRow(row, err)
+}
+
+// records is ledger for the callers that act on a record's contents — the
+// beat, respawn, the message route — and that have nothing they could do
+// with a row whose contents are unknown. The rows it leaves out are still
+// listed, counted and refused by id elsewhere; see Unreadable.
+func (b *Broker) records(ctx context.Context) ([]Record, error) {
+	out, _, err := b.ledger(ctx)
+	return out, err
 }

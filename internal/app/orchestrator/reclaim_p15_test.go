@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 func runGitCmd(t *testing.T, dir string, args ...string) string {
@@ -128,7 +129,7 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 		{ID: idCheckedOut, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idCheckedOut}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
 	}
 
-	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Git: g, Clock: func() time.Time { return now }}
+	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: g}, Clock: func() time.Time { return now }}
 	rep := ReclaimReport{At: now}
 	b.reclaimMergedBranches(ctx, records, &rep, false)
 
@@ -180,7 +181,7 @@ func TestReclaimRootWorktreesRemovesOldCleanLandedOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, _ := json.Marshal(rootWorktreeOwnerRecord{
+		raw, _ := json.Marshal(resourcesvc.RootWorktreeOwnerRecord{
 			Kind:       "root_checkout",
 			Repository: realRepo,
 			Path:       realWT,
@@ -200,8 +201,8 @@ func TestReclaimRootWorktreesRemovesOldCleanLandedOnly(t *testing.T) {
 	recentClean := makeRootWT("recent-clean", now.Add(-24*time.Hour), false)
 
 	b := &Broker{
-		Tasks: taskdir.Root{Dir: tasksDir},
-		Git:   g,
+		Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}, Git: g},
+
 		Clock: func() time.Time { return now },
 		Processes: &ProcessPortFuncs{
 			OnUses: func(context.Context, string) string {

@@ -2,12 +2,22 @@ package orchestrator
 
 import (
 	"context"
-	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
+
+type countingLedgerStore struct {
+	BrokerStorePort
+	fullScans int
+}
+
+func (s *countingLedgerStore) BrokerTaskHeads(ctx context.Context) ([]store.BrokerHead, error) {
+	s.fullScans++
+	return s.BrokerStorePort.BrokerTaskHeads(ctx)
+}
 
 // A writer whose clock ran ahead stamps a row with an updated_at that has
 // not happened yet. The snapshot must not then read every head after each
@@ -23,26 +33,28 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 	create := func(id string, at time.Time) {
 		t.Helper()
 		row := store.BrokerRow{ID: id, Project: "/repo", Repository: "/repo", Assistant: "claude",
-			State: string(StateBriefed), CreatedAt: at, UpdatedAt: at, Record: json.RawMessage(`{}`)}
+			State: string(StateBriefed), CreatedAt: at, UpdatedAt: at, Record: (Record{ID: id, State: StateBriefed}).Encode()}
 		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	create("skewed", time.Now().Add(time.Hour))
-	l := &ledgerSnapshot{}
-	if err := l.sync(ctx, st.Tasks.Broker); err != nil {
+	counted := &countingLedgerStore{BrokerStorePort: store.NewBrokerStore(st)}
+	b := &Broker{Store: counted}
+	if _, _, err := b.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"honest-1", "honest-2", "honest-3"} {
 		create(id, time.Now())
-		if err := l.sync(ctx, st.Tasks.Broker); err != nil {
+		rows, unreadable, err := b.Records(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := l.rows[id]; !ok {
-			t.Fatalf("%s is not in the snapshot after its sync", id)
+		if len(unreadable) != 0 || !slices.ContainsFunc(rows, func(r Record) bool { return r.ID == id }) {
+			t.Fatalf("%s is not in the readable ledger after its write", id)
 		}
 	}
-	if l.fullScans != 1 {
-		t.Fatalf("sync read every head %d times, want 1 (the first): each honest write after a future-stamped row fell back to a full scan", l.fullScans)
+	if counted.fullScans != 1 {
+		t.Fatalf("sync read every head %d times, want 1 (the first): each honest write after a future-stamped row fell back to a full scan", counted.fullScans)
 	}
 }

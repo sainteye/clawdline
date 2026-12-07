@@ -29,7 +29,7 @@ func TestUnknownResourceMeasurementDoesNotStartLegacyCleanup(t *testing.T) {
 	reads := 0
 	prior := b.Reading
 	b.Reading = func(ctx context.Context) session.Inventory { reads++; return prior(ctx) }
-	b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		return taskresource.Usage{}, errors.New("source measurement unavailable")
 	}
 	err := b.AdmitHeavyResources(ctx)
@@ -56,19 +56,19 @@ func TestCallbackRefusalRetainsResourceLookupCauseAndDeadlineAfterAttemptEnds(t 
 			if err := b.save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
-			probe, err := b.Resources.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache)
+			probe, err := b.Resources.Managed.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache)
 			if err != nil {
 				t.Fatal(err)
 			}
 			attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
-			b.Resources.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
+			b.Resources.Managed.OtherUsage = func(c context.Context) (taskresource.Usage, error) {
 				if kind == "canceled" {
 					cancel()
 				} else {
 					<-c.Done()
 				}
-				_, err := b.Resources.Plan(c, ResourceOwnerScope(), []string{probe.Resource.ID})
+				_, err := b.Resources.Managed.Plan(c, ResourceOwnerScope(), []string{probe.Resource.ID})
 				return taskresource.Usage{}, err
 			}
 			runCallbackStart(attempt, b, store.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
@@ -133,7 +133,7 @@ func TestInnerLeaseRefusalDoesNotRewriteAnExecutedCallbackAsNeverStarted(t *test
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		return taskresource.Usage{}, context.DeadlineExceeded
 	}
 	leaseID := uuid.NewString()
@@ -170,16 +170,16 @@ func TestCompileLeaseDoesNotWaitForOptionalCacheTargetMaintenance(t *testing.T) 
 	if err := b.save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Resources.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache); err != nil {
+	if _, err := b.Resources.Managed.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache); err != nil {
 		t.Fatal(err)
 	}
 	p := taskresource.DefaultPolicy()
 	measurements, ownerCalls := 0, 0
-	b.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+	b.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		measurements++
 		return taskresource.Usage{Known: true, CacheTotal: p.CacheBytes + 1, LargestCache: p.CacheBytes + 1}, nil
 	}
-	b.Resources.Owner = func(c context.Context, _, _ string) (taskresources.OwnerState, error) {
+	b.Resources.Managed.Owner = func(c context.Context, _, _ string) (taskresources.OwnerState, error) {
 		ownerCalls++
 		<-c.Done()
 		return taskresources.OwnerState{}, c.Err()

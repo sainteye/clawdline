@@ -234,7 +234,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 	var pushes []push
 	var mu sync.Mutex
 	done := make(chan struct{}, 4)
-	b.pushed = func() { done <- struct{}{} }
+	b.Outbox.ObserveDeadLetterPush(func() { done <- struct{}{} })
 	b.testNotifications().OnPush = func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -244,14 +244,14 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 	r := finished(t, b, ctx, "e1111111-1111-4111-8111-111111111111")
 	for i := 0; i < AttemptLimit-1; i++ {
 		b.PumpNotices(ctx)
-		now = now.Add(retryCeiling + time.Second)
+		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	if len(pushes) != 0 {
 		t.Fatalf("pushed before the dead letter: %+v", pushes)
 	}
 	for i := 0; i < 3; i++ {
 		b.PumpNotices(ctx)
-		now = now.Add(retryCeiling + time.Second)
+		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	after, _, _ := b.Record(ctx, r.ID)
 	if after.Notice.State != NoticeDeadLetter {
@@ -297,7 +297,7 @@ func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 	r := finished(t, b, ctx, "f1111111-1111-4111-8111-111111111111")
 	for i := 0; i < AttemptLimit+1; i++ {
 		b.PumpNotices(ctx)
-		now = now.Add(retryCeiling + time.Second)
+		now = now.Add(maxNoticeAttemptDelay + time.Second)
 	}
 	list, err := b.Completions(ctx, false)
 	if err != nil || len(list) != 1 || list[0].Notice.State != NoticeDeadLetter {
@@ -456,7 +456,7 @@ func TestTheHouseRulesAreProjectedAndTheLocalOneIsNeverWritten(t *testing.T) {
 func TestCallbackSlotChangesSignalButRetriesAndRenewalsDoNot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	signals := 0
-	b.TaskListChanged = func() { signals++ }
+	b.Outbox.TaskListChanged = func() { signals++ }
 	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
 	req := LeaseRequest{Resource: ResourceCompile, RequestID: askB, CallbackTaskID: "c6000001-0000-4000-8000-000000000001"}
 	if a := ask(t, b, ctx, req); a.State != "queued" || signals != 1 {

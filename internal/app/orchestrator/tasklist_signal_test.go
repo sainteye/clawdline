@@ -17,7 +17,7 @@ import (
 func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	told := 0
-	b.TaskListChanged = func() { told++ }
+	b.Outbox.TaskListChanged = func() { told++ }
 
 	id := "a1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
@@ -59,7 +59,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	}
 
 	// A daemon with no Cloud link tells nobody, and writes as it always did.
-	b.TaskListChanged = nil
+	b.Outbox.TaskListChanged = nil
 	if _, err := b.mutate(ctx, id, "task.test", func(r *Record) error {
 		r.Title = "written with nobody listening"
 		return nil
