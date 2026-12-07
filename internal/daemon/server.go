@@ -47,6 +47,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithDiagnosticsHook(sched.PopulateDiagnostics),
 		httptransport.WithRouteModule(comp),
 		httptransport.WithComputerService(comp),
+		httptransport.WithCapacityArea("computer", comp.CapacityMeasures),
 		httptransport.WithCloseHook(comp.Close),
 		httptransport.WithRouteModule(squads),
 		httptransport.WithCapacityArea("squad", squads.CapacityMeasures),

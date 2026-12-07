@@ -594,6 +594,111 @@ func squadIconValid(icon squad.Icon) bool {
 	return true
 }
 
+func buildSquadDefinitionRow(w http.ResponseWriter, req contract.SquadEntityRequest, catalog squad.Catalog) (store.SquadEntityRow, bool) {
+	if req.Entity.Definition == nil || req.Entity.Skill != nil || req.Entity.Team != nil {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A definition write names exactly one definition.")
+		return store.SquadEntityRow{}, false
+	}
+	raw, _ := json.Marshal(req.Entity.Definition)
+	var d squad.Definition
+	_ = json.Unmarshal(raw, &d)
+	if !squad.ValidCustomID(d.DefinitionID) || d.Builtin || d.ShortID != "" {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "builtin_read_only", "Built-in IDs and aliases cannot be changed.")
+		return store.SquadEntityRow{}, false
+	}
+	if len(d.Body) > int(httptransport.CapacityLimit(capacity.SquadBodyBytes)) || d.Version == "" ||
+		d.Source == "" || d.License == "" || d.Name.En == "" || !squadIconValid(d.Icon) {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The definition lacks required metadata or exceeds its text limit.")
+		return store.SquadEntityRow{}, false
+	}
+	if d.Teams == nil {
+		d.Teams = []squad.Reference{}
+	}
+	if d.Skills == nil {
+		d.Skills = []squad.SkillReference{}
+	}
+	if !squadReferencesValid("definition", d, squad.Team{}, catalog) {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "unknown_reference", "A team or skill reference is missing or repeated.")
+		return store.SquadEntityRow{}, false
+	}
+	given := d.Digest
+	d.Digest = ""
+	digest := squad.Digest(d)
+	if given != "" && given != digest {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "digest_mismatch", "The definition digest does not match its content.")
+		return store.SquadEntityRow{}, false
+	}
+	d.Digest = digest
+	payload, _ := json.Marshal(d)
+	return store.SquadEntityRow{Kind: "definition", ID: d.DefinitionID, Version: d.Version, Digest: digest, Payload: payload}, true
+}
+
+func buildSquadTeamRow(w http.ResponseWriter, req contract.SquadEntityRequest, catalog squad.Catalog) (store.SquadEntityRow, bool) {
+	if req.Entity.Team == nil || req.Entity.Definition != nil || req.Entity.Skill != nil {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A team write names exactly one team.")
+		return store.SquadEntityRow{}, false
+	}
+	raw, _ := json.Marshal(req.Entity.Team)
+	var d squad.Team
+	_ = json.Unmarshal(raw, &d)
+	if !squad.ValidCustomID(d.TeamID) || d.Builtin {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "builtin_read_only", "Built-in teams cannot be changed.")
+		return store.SquadEntityRow{}, false
+	}
+	if d.Version == "" || d.Source == "" || d.License == "" || d.Name.En == "" || !squadIconValid(d.Icon) {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The team lacks required metadata.")
+		return store.SquadEntityRow{}, false
+	}
+	if d.Personas == nil {
+		d.Personas = []squad.Reference{}
+	}
+	if !squadReferencesValid("team", squad.Definition{}, d, catalog) {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "unknown_reference", "A persona reference is missing or repeated.")
+		return store.SquadEntityRow{}, false
+	}
+	given := d.Digest
+	d.Digest = ""
+	digest := squad.Digest(d)
+	if given != "" && given != digest {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "digest_mismatch", "The team digest does not match its content.")
+		return store.SquadEntityRow{}, false
+	}
+	d.Digest = digest
+	payload, _ := json.Marshal(d)
+	return store.SquadEntityRow{Kind: "team", ID: d.TeamID, Version: d.Version, Digest: digest, Payload: payload}, true
+}
+
+func buildSquadSkillRow(w http.ResponseWriter, req contract.SquadEntityRequest) (store.SquadEntityRow, bool) {
+	if req.Entity.Skill == nil || req.Entity.Definition != nil || req.Entity.Team != nil {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A skill write names exactly one skill.")
+		return store.SquadEntityRow{}, false
+	}
+	raw, _ := json.Marshal(req.Entity.Skill)
+	var d squad.Skill
+	_ = json.Unmarshal(raw, &d)
+	if !squad.ValidCustomID(d.SkillID) || d.Builtin {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "builtin_read_only", "Built-in skills cannot be changed.")
+		return store.SquadEntityRow{}, false
+	}
+	if !squad.ValidSkillFiles(d.Content, d.Files) || (len(d.Files) > 0 && !d.Folder) ||
+		(d.Folder && strings.TrimSpace(d.Content) == "") || d.Version == "" ||
+		d.Source == "" || d.License == "" || d.Name.En == "" ||
+		d.Purpose.En == "" || !squadIconValid(d.Icon) {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The skill lacks required metadata or its folder files are invalid or too large.")
+		return store.SquadEntityRow{}, false
+	}
+	given := d.Digest
+	d.Digest = ""
+	digest := squad.Digest(d)
+	if given != "" && given != digest {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "digest_mismatch", "The skill digest does not match its content.")
+		return store.SquadEntityRow{}, false
+	}
+	d.Digest = digest
+	payload, _ := json.Marshal(d)
+	return store.SquadEntityRow{Kind: "skill", ID: d.SkillID, Version: d.Version, Digest: digest, Payload: payload}, true
+}
+
 func (s *Service) squadEntityWrite(w http.ResponseWriter, r *http.Request) {
 	key, ok := squadWriteDoor(w, r)
 	if !ok {
@@ -615,106 +720,16 @@ func (s *Service) squadEntityWrite(w http.ResponseWriter, r *http.Request) {
 	var row store.SquadEntityRow
 	switch req.Kind {
 	case "definition":
-		if req.Entity.Definition == nil || req.Entity.Skill != nil || req.Entity.Team != nil {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A definition write names exactly one definition.")
-			return
-		}
-		raw, _ := json.Marshal(req.Entity.Definition)
-		var d squad.Definition
-		_ = json.Unmarshal(raw, &d)
-		if !squad.ValidCustomID(d.DefinitionID) || d.Builtin || d.ShortID != "" {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "builtin_read_only", "Built-in IDs and aliases cannot be changed.")
-			return
-		}
-		if len(d.Body) > int(httptransport.CapacityLimit(capacity.SquadBodyBytes)) || d.Version == "" ||
-			d.Source == "" || d.License == "" || d.Name.En == "" || !squadIconValid(d.Icon) {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The definition lacks required metadata or exceeds its text limit.")
-			return
-		}
-		if d.Teams == nil {
-			d.Teams = []squad.Reference{}
-		}
-		if d.Skills == nil {
-			d.Skills = []squad.SkillReference{}
-		}
-		if !squadReferencesValid("definition", d, squad.Team{}, catalog) {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "unknown_reference", "A team or skill reference is missing or repeated.")
-			return
-		}
-		given := d.Digest
-		d.Digest = ""
-		digest := squad.Digest(d)
-		if given != "" && given != digest {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "digest_mismatch", "The definition digest does not match its content.")
-			return
-		}
-		d.Digest = digest
-		row.Kind, row.ID, row.Version, row.Digest = "definition", d.DefinitionID, d.Version, digest
-		row.Payload, _ = json.Marshal(d)
+		row, ok = buildSquadDefinitionRow(w, req, catalog)
 	case "team":
-		if req.Entity.Team == nil || req.Entity.Definition != nil || req.Entity.Skill != nil {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A team write names exactly one team.")
-			return
-		}
-		raw, _ := json.Marshal(req.Entity.Team)
-		var d squad.Team
-		_ = json.Unmarshal(raw, &d)
-		if !squad.ValidCustomID(d.TeamID) || d.Builtin {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "builtin_read_only", "Built-in teams cannot be changed.")
-			return
-		}
-		if d.Version == "" || d.Source == "" || d.License == "" || d.Name.En == "" || !squadIconValid(d.Icon) {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The team lacks required metadata.")
-			return
-		}
-		if d.Personas == nil {
-			d.Personas = []squad.Reference{}
-		}
-		if !squadReferencesValid("team", squad.Definition{}, d, catalog) {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "unknown_reference", "A persona reference is missing or repeated.")
-			return
-		}
-		given := d.Digest
-		d.Digest = ""
-		digest := squad.Digest(d)
-		if given != "" && given != digest {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "digest_mismatch", "The team digest does not match its content.")
-			return
-		}
-		d.Digest = digest
-		row.Kind, row.ID, row.Version, row.Digest = "team", d.TeamID, d.Version, digest
-		row.Payload, _ = json.Marshal(d)
+		row, ok = buildSquadTeamRow(w, req, catalog)
 	case "skill":
-		if req.Entity.Skill == nil || req.Entity.Definition != nil || req.Entity.Team != nil {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A skill write names exactly one skill.")
-			return
-		}
-		raw, _ := json.Marshal(req.Entity.Skill)
-		var d squad.Skill
-		_ = json.Unmarshal(raw, &d)
-		if !squad.ValidCustomID(d.SkillID) || d.Builtin {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "builtin_read_only", "Built-in skills cannot be changed.")
-			return
-		}
-		if !squad.ValidSkillFiles(d.Content, d.Files) || (len(d.Files) > 0 && !d.Folder) ||
-			(d.Folder && strings.TrimSpace(d.Content) == "") || d.Version == "" ||
-			d.Source == "" || d.License == "" || d.Name.En == "" ||
-			d.Purpose.En == "" || !squadIconValid(d.Icon) {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The skill lacks required metadata or its folder files are invalid or too large.")
-			return
-		}
-		given := d.Digest
-		d.Digest = ""
-		digest := squad.Digest(d)
-		if given != "" && given != digest {
-			httptransport.WriteRefusal(w, http.StatusBadRequest, "digest_mismatch", "The skill digest does not match its content.")
-			return
-		}
-		d.Digest = digest
-		row.Kind, row.ID, row.Version, row.Digest = "skill", d.SkillID, d.Version, digest
-		row.Payload, _ = json.Marshal(d)
+		row, ok = buildSquadSkillRow(w, req)
 	default:
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "kind must be definition, team or skill.")
+		return
+	}
+	if !ok {
 		return
 	}
 	version, err := s.core().Store.SaveSquadEntity(context.WithoutCancel(r.Context()), row,

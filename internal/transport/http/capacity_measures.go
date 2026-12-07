@@ -21,7 +21,7 @@ var capacityMeasureAreas = []struct {
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
 	{"cloud", (*Server).cloudCapacityMeasures},
-	{"computer", (*Server).computerCapacityMeasures},
+	{"computer", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the computer module.
 	{"console", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ConsoleMeasures() }},
 	{"daemon", (*Server).daemonCapacityMeasures},
 	{"intent", (*Server).intentCapacityMeasures},

@@ -1,4 +1,4 @@
-package http
+package computer
 
 import (
 	"encoding/json"
@@ -12,12 +12,12 @@ func computerSettingsBytes(st computerbridge.Status) int {
 	return len(raw)
 }
 
-// computerCapacityMeasures measures every row of the register's "computer"
-// area from the live bridge; per-call guards report no occupancy.
-func (s *Server) computerCapacityMeasures() map[string]func() capacity.Reading {
+// CapacityMeasures measures every row of the register's "computer" area from
+// the live bridge; per-call guards report no occupancy.
+func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 	live := func(read func(computerbridge.Status) int) func() capacity.Reading {
 		return func() capacity.Reading {
-			b := s.computerBridge()
+			b := s.Bridge()
 			if b == nil {
 				return capacity.Reading{Known: false, Note: "computer service not wired"}
 			}
