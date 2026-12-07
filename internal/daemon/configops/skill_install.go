@@ -1,4 +1,4 @@
-package http
+package configops
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/skills"
 )
 
@@ -17,43 +18,43 @@ import (
 // install it only when nothing is there or an older stub of ours is present.
 // A file that was edited or was never ours is left untouched.
 
-func (s *Server) skillRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) skillRoute(w http.ResponseWriter, r *http.Request) {
 	if !requireSkillLocal(w, r) {
 		return
 	}
-	if routePath(r) != "/v1/skill" {
-		writeNoSuchRoute(w, r)
+	if httptransport.RoutePath(r) != "/v1/skill" {
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The skill is read with GET and installed with POST /v1/skill/install.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The skill is read with GET and installed with POST /v1/skill/install.")
 		return
 	}
 	if s.skillInstaller == nil {
-		writeRawRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
+		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
 		return
 	}
 	targets, err := s.skillInstaller.ReadTargets(skills.Stub())
 	if err != nil {
-		writeRawRefusal(w, http.StatusInternalServerError, "skill_unreadable", err.Error())
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "skill_unreadable", err.Error())
 		return
 	}
 	if targets == nil {
 		targets = []contract.SkillTarget{}
 	}
-	writeJSON(w, contract.SkillReply{Targets: targets})
+	httptransport.WriteJSON(w, contract.SkillReply{Targets: targets})
 }
 
-func (s *Server) skillInstallRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) skillInstallRoute(w http.ResponseWriter, r *http.Request) {
 	if !requireSkillLocal(w, r) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The skill is installed with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The skill is installed with POST.")
 		return
 	}
 	if s.skillInstaller == nil {
-		writeRawRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
+		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
 		return
 	}
 	var req contract.SkillInstallRequest
@@ -61,11 +62,11 @@ func (s *Server) skillInstallRoute(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "The body must be empty or a JSON object with an optional boolean replace field.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body must be empty or a JSON object with an optional boolean replace field.")
 			return
 		} else if err == nil {
 			if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "The body must be empty or one JSON object.")
+				httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body must be empty or one JSON object.")
 				return
 			}
 		}
@@ -74,25 +75,24 @@ func (s *Server) skillInstallRoute(w http.ResponseWriter, r *http.Request) {
 	defer s.skillMu.Unlock()
 	targets, err := s.skillInstaller.InstallTargets(skills.Stub(), time.Now(), req.Replace)
 	if err != nil {
-		writeRawRefusal(w, http.StatusInternalServerError, "skill_unreadable", err.Error())
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "skill_unreadable", err.Error())
 		return
 	}
 	if targets == nil {
 		targets = []contract.SkillTarget{}
 	}
-	writeJSON(w, contract.SkillReply{Targets: targets})
+	httptransport.WriteJSON(w, contract.SkillReply{Targets: targets})
 }
 
 // requireSkillLocal is requireLocal with this route's own sentence: the
 // files are the person's assistant configuration, not a device list.
 func requireSkillLocal(w http.ResponseWriter, r *http.Request) bool {
-	v := accessOf(r).verdict
+	v := httptransport.AccessOf(r).Verdict()
 	if !v.Allowed {
-		writeAuthRefusal(w, http.StatusUnauthorized, "unauthorized", unauthorizedMessage)
-		return false
+		return httptransport.RequireLocal(w, r)
 	}
 	if !v.Local {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Only this machine's own token may read or install the assistants' skill.")
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "Only this machine's own token may read or install the assistants' skill.")
 		return false
 	}
 	return true

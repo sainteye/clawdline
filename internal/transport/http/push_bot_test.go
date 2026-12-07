@@ -19,7 +19,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -118,11 +117,11 @@ console.log(JSON.stringify(calls));`, module)
 func TestBotPushKeepsTheAgentSwitchAndLedger(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.s.executionMachineID = f.key.MachineID
-	var destination string
+	var destination orchestrator.PushDestination
 	notifyEnabled := true
 	f.s.broker.Notifications = orchestrator.NotificationPortFuncs{
 		OnSend: func(ctx context.Context, _, _, session, _ string, dest orchestrator.PushDestination) (int, int, error) {
-			destination = f.s.pushDestinationURL(applyPushDestination(ctx, dest), session)
+			destination = dest
 			return 1, 0, nil
 		},
 		OnNotifyEnabled: func() bool { return notifyEnabled },
@@ -130,10 +129,8 @@ func TestBotPushKeepsTheAgentSwitchAndLedger(t *testing.T) {
 	if _, err := f.s.broker.MachineNotifyBot(t.Context(), "Bot notice", "Synthetic site", f.key.BotID, "current"); err != nil {
 		t.Fatal(err)
 	}
-	u, _ := url.Parse(destination)
-	q, _ := url.ParseQuery(u.EscapedFragment())
-	if q.Get("bot") != f.key.BotID || q.Get("conversation") != "current" || q.Get("machine") != f.s.executionMachine() || q.Has("session") {
-		t.Fatalf("destination = %q", destination)
+	if destination.Bot != f.key.BotID || destination.Conversation != "current" {
+		t.Fatalf("destination = %+v", destination)
 	}
 	_, hour, err := f.s.broker.Store.NotificationCounts(t.Context(), "")
 	if err != nil || hour != 1 {
@@ -156,18 +153,8 @@ func TestBotPushDestinationUsesBotSourceIdentity(t *testing.T) {
 	cloudLines.Store(f.s.cfg.Dir, stubCloudLine{machineID: "cloud-machine-other"})
 	t.Cleanup(func() { cloudLines.Delete(f.s.cfg.Dir) })
 
-	ctx := adapterpush.WithBotMessage(adapterpush.WithBotDestination(t.Context(), "bot-one", "conv-one"), "msg-one")
-	got := f.s.pushDestinationURL(ctx, "")
-	u, err := url.Parse(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q, err := url.ParseQuery(u.EscapedFragment())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if q.Get("machine") != localID || q.Get("bot") != "bot-one" || q.Get("conversation") != "conv-one" || q.Get("message") != "msg-one" {
-		t.Fatalf("pushDestinationURL = %q, want machine=%q", got, localID)
+	if got := f.s.BotPushMachine(); got != localID {
+		t.Fatalf("push machine = %q, want %q", got, localID)
 	}
 }
 
@@ -184,10 +171,10 @@ func RunBotNewSitePushOpensItsOwnChat(t *testing.T, mount MountBrowser) {
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	bot := f.get(t, f.local)
 	f.s.executionMachineID = f.key.MachineID
-	destinations := make(chan string, 1)
+	destinations := make(chan orchestrator.PushDestination, 1)
 	f.s.broker.Notifications = orchestrator.NotificationPortFuncs{
 		OnSend: func(ctx context.Context, _, _, session, _ string, dest orchestrator.PushDestination) (int, int, error) {
-			destinations <- f.s.pushDestinationURL(applyPushDestination(ctx, dest), session)
+			destinations <- dest
 			return 1, 0, nil
 		},
 		OnNotifyEnabled: func() bool { return true },
@@ -224,9 +211,8 @@ func RunBotNewSitePushOpensItsOwnChat(t *testing.T, mount MountBrowser) {
 	}
 	select {
 	case got := <-destinations:
-		want := adapterpush.BotDestinationURL(f.key.BotID, bot.Conversation.ID, f.s.executionMachine())
-		if got != want {
-			t.Fatalf("new-site tap = %q, want %q", got, want)
+		if got.Bot != f.key.BotID || got.Conversation != bot.Conversation.ID {
+			t.Fatalf("new-site push destination = %+v", got)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no notice")

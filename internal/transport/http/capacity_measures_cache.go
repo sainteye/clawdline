@@ -15,11 +15,11 @@ import (
 func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"cache.model_catalog_models": func() capacity.Reading {
-			entries, _, _ := s.modelCatalog().Usage()
+			entries, _, _ := s.modelCatalogUsage()
 			return capacity.Reading{Known: true, Note: fmt.Sprintf("per-agent ceiling on catalog models; %d agents read so far, the rest of a longer answer is dropped", entries)}
 		},
 		"cache.model_catalog_refresh_seconds": func() capacity.Reading {
-			_, oldest, refreshing := s.modelCatalog().Usage()
+			_, oldest, refreshing := s.modelCatalogUsage()
 			return capacity.Reading{Known: true, Used: oldest, Note: fmt.Sprintf("age of the oldest agent answer served; %d discoveries queued or running", refreshing)}
 		},
 		"cache.model_catalog_retry_seconds": func() capacity.Reading {
@@ -75,7 +75,7 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 			}
 			return s.agents.Reading()
 		},
-		capacity.CacheSessionSkills: func() capacity.Reading { return s.skillsReading() },
+		capacity.CacheSessionSkills: configOpsReading(s.configOpsHooks().SkillsReading),
 		capacity.CacheSessionLinks:  func() capacity.Reading { return s.linksReading() },
 		// The screens the session list holds, and the captures it has in
 		// flight (internal/app/screen_held.go).

@@ -1,25 +1,26 @@
-package http
+package configops
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	neturl "net/url"
+	"os"
+	"path/filepath"
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/devices"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The /v1/push/* routes, which are the Swift app's (`RemoteServer.swift`, the
@@ -61,15 +62,15 @@ const (
 // after any failure without blocking unrelated directories.
 var pushStores retryonce.Keyed[string, *adapterpush.Store]
 
-func (s *Server) push() (*adapterpush.Store, error) {
-	return pushStores.Do(s.cfg.Dir, func() (*adapterpush.Store, error) {
-		store, err := adapterpush.Open(s.cfg.Dir, swiftDirs()...)
+func (s *Service) push() (*adapterpush.Store, error) {
+	return pushStores.Do(s.stateDir, func() (*adapterpush.Store, error) {
+		store, err := adapterpush.Open(s.stateDir, httptransport.ReservedStateDirs()...)
 		if err != nil {
-			log.Printf("push: the store at %s could not be opened; the next request tries again: %v", s.cfg.Dir, err)
+			log.Printf("push: the store at %s could not be opened; the next request tries again: %v", s.stateDir, err)
 			return nil, err
 		}
 		// A new subscription is refused at the register's limit.
-		store.SetLimit(CapacityLimit(capacity.PushSubscriptions))
+		store.SetLimit(httptransport.CapacityLimit(capacity.PushSubscriptions))
 		return store, nil
 	})
 }
@@ -77,8 +78,8 @@ func (s *Server) push() (*adapterpush.Store, error) {
 // pushRoute is every /v1/push/ path. One handler rather than four
 // registrations, so the four names are read in one place and an unknown one is
 // a 404 rather than a prefix match on the nearest.
-func (s *Server) pushRoute(w http.ResponseWriter, r *http.Request) {
-	p := routePath(r)
+func (s *Service) pushRoute(w http.ResponseWriter, r *http.Request) {
+	p := httptransport.RoutePath(r)
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
 	post := r.Method == http.MethodPost
 	switch {
@@ -91,7 +92,7 @@ func (s *Server) pushRoute(w http.ResponseWriter, r *http.Request) {
 	case post && p == "/v1/push/unsubscribe":
 		s.pushUnsubscribeRoute(w, r)
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
 }
 
@@ -101,7 +102,7 @@ func (s *Server) pushRoute(w http.ResponseWriter, r *http.Request) {
 // identity, and a machine nobody has ever asked to be notified by should not be
 // growing key material. The page asks for it at the moment somebody presses
 // "notify me", and not before.
-func (s *Server) pushKeyRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) pushKeyRoute(w http.ResponseWriter, r *http.Request) {
 	store, err := s.push()
 	if err != nil {
 		writePushStoreFailure(w, err)
@@ -112,10 +113,10 @@ func (s *Server) pushKeyRoute(w http.ResponseWriter, r *http.Request) {
 		writePushStoreFailure(w, err)
 		return
 	}
-	writeJSON(w, contract.PushKey{Key: key.PublicKey()})
+	httptransport.WriteJSON(w, contract.PushKey{Key: key.PublicKey()})
 }
 
-func (s *Server) pushSubscribeRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) pushSubscribeRoute(w http.ResponseWriter, r *http.Request) {
 	device, ok := pushDevice(w, r)
 	if !ok {
 		return
@@ -126,10 +127,10 @@ func (s *Server) pushSubscribeRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Validated rather than stored as given. See FromBrowser.
-	subscription, ok := adapterpush.FromBrowser(readBody(r), newPushID(), device,
+	subscription, ok := adapterpush.FromBrowser(httptransport.ReadObjectBody(r), newPushID(), device,
 		pushWebAppOrigin(r))
 	if !ok {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "That is not a usable push subscription.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "That is not a usable push subscription.")
 		return
 	}
 	if err := store.Add(subscription); err != nil {
@@ -144,8 +145,8 @@ func (s *Server) pushSubscribeRoute(w http.ResponseWriter, r *http.Request) {
 	if subscription.Cloud() {
 		fields["cloud_subscription_id"] = subscription.CloudID
 	}
-	s.audit("push.subscribe", fields)
-	writeJSON(w, contract.PushSubscribed{OK: true, ID: subscription.ID})
+	s.auditPush("push.subscribe", fields)
+	httptransport.WriteJSON(w, contract.PushSubscribed{OK: true, ID: subscription.ID})
 }
 
 // pushWebAppOrigin is the web app this subscription belongs to — the page that
@@ -185,7 +186,7 @@ func pushWebAppOrigin(r *http.Request) string {
 // and it is the only way to answer "did that work" without waiting for a
 // session to need you — which is a long way to go to find out whether a key was
 // minted correctly.
-func (s *Server) pushTestRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) pushTestRoute(w http.ResponseWriter, r *http.Request) {
 	device, ok := pushDevice(w, r)
 	if !ok {
 		return
@@ -201,7 +202,7 @@ func (s *Server) pushTestRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(mine) == 0 {
-		writeAuthRefusal(w, http.StatusConflict, "not_subscribed",
+		httptransport.WriteAuthRefusal(w, http.StatusConflict, "not_subscribed",
 			"This device has not asked for notifications yet.")
 		return
 	}
@@ -211,7 +212,7 @@ func (s *Server) pushTestRoute(w http.ResponseWriter, r *http.Request) {
 	// the question this route exists to answer — not only *did a notification
 	// arrive* but *does tapping one get me back to my session* — and that half
 	// was unaskable while every test push went to the list.
-	body := readBody(r)
+	body := httptransport.ReadObjectBody(r)
 	asked, _ := body["session_id"].(string)
 	url := s.pushSessionURL(r.Context(), asked)
 
@@ -222,14 +223,14 @@ func (s *Server) pushTestRoute(w http.ResponseWriter, r *http.Request) {
 	// session that needs you, so it carries no project and nothing that would
 	// replace a real notification already on the phone.
 	delivery, err := sender.Send(ctx, adapterpush.Notification{
-		Title: pushTestTitle, Body: productcopy.Format(s.productLanguage(), "push.test", nil), URL: url,
+		Title: pushTestTitle, Body: productcopy.Format(httptransport.ProductLanguage(s.stateDir), "push.test", nil), URL: url,
 	}, device)
 	if err != nil {
 		writePushStoreFailure(w, err)
 		return
 	}
-	s.audit("push.test", map[string]string{"device": device, "url": url})
-	writeJSON(w, contract.PushSent{
+	s.auditPush("push.test", map[string]string{"device": device, "url": url})
+	httptransport.WriteJSON(w, contract.PushSent{
 		OK: delivery.Sent > 0, Sent: int64(delivery.Sent), Failed: int64(delivery.Failed),
 	})
 }
@@ -240,7 +241,7 @@ func (s *Server) pushTestRoute(w http.ResponseWriter, r *http.Request) {
 // to the device asking — otherwise one paired browser could quietly stop
 // another one's notifications by naming its id. This machine's own token is
 // exempt, because it is how a script cleans up after itself.
-func (s *Server) pushUnsubscribeRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) pushUnsubscribeRoute(w http.ResponseWriter, r *http.Request) {
 	device, ok := pushDevice(w, r)
 	if !ok {
 		return
@@ -250,9 +251,9 @@ func (s *Server) pushUnsubscribeRoute(w http.ResponseWriter, r *http.Request) {
 		writePushStoreFailure(w, err)
 		return
 	}
-	id, _ := readBody(r)["id"].(string)
+	id, _ := httptransport.ReadObjectBody(r)["id"].(string)
 	if id == "" {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "That needs an id.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "That needs an id.")
 		return
 	}
 	rows, err := store.Subscriptions()
@@ -260,7 +261,7 @@ func (s *Server) pushUnsubscribeRoute(w http.ResponseWriter, r *http.Request) {
 		writePushStoreFailure(w, err)
 		return
 	}
-	local := accessOf(r).verdict.Local
+	local := httptransport.AccessOf(r).Verdict().Local
 	for _, row := range rows {
 		if row.ID != id {
 			continue
@@ -275,13 +276,13 @@ func (s *Server) pushUnsubscribeRoute(w http.ResponseWriter, r *http.Request) {
 			writePushStoreFailure(w, err)
 			return
 		}
-		s.audit("push.unsubscribe", map[string]string{"id": id, "device": row.Device})
+		s.auditPush("push.unsubscribe", map[string]string{"id": id, "device": row.Device})
 		break
 	}
 	// Ok either way. Unsubscribing twice is what a reload of the page looks
 	// like, and a browser that has already dropped its own subscription must
 	// not be told its cleanup failed.
-	writeJSON(w, contract.PushOK{OK: true})
+	httptransport.WriteJSON(w, contract.PushOK{OK: true})
 }
 
 // PushSend is the seam for everything that is not the test button: a session
@@ -291,7 +292,7 @@ func (s *Server) pushUnsubscribeRoute(w http.ResponseWriter, r *http.Request) {
 // this daemon's and not the transport's, and because nothing else may mint the
 // store. Callers pass a session id when the notification is about one, so the
 // tap lands on that session rather than on the list.
-func (s *Server) PushSend(ctx context.Context, title, body, sessionID, tag, icon string) (adapterpush.Delivery, error) {
+func (s *Service) PushSend(ctx context.Context, title, body, sessionID, tag, icon string) (adapterpush.Delivery, error) {
 	store, err := s.push()
 	if err != nil {
 		return adapterpush.Delivery{}, err
@@ -303,9 +304,9 @@ func (s *Server) PushSend(ctx context.Context, title, body, sessionID, tag, icon
 	}, "")
 }
 
-func (s *Server) pushDestinationURL(ctx context.Context, sessionID string) string {
+func (s *Service) pushDestinationURL(ctx context.Context, sessionID string) string {
 	if bot, conversation := adapterpush.BotDestinationFromContext(ctx); bot != "" && conversation != "" {
-		url := adapterpush.BotDestinationURL(bot, conversation, s.botPushMachine())
+		url := adapterpush.BotDestinationURL(bot, conversation, s.runtime.BotPushMachine())
 		if decision := adapterpush.BotDecisionFromContext(ctx); decision != "" {
 			url += "&decision=" + neturl.QueryEscape(decision)
 		}
@@ -317,37 +318,15 @@ func (s *Server) pushDestinationURL(ctx context.Context, sessionID string) strin
 	return s.pushSessionURL(ctx, sessionID)
 }
 
-// botPushMachine names the machine ID the console's Bots roster reports for
-// this daemon: the Bot source identity (local or persisted Cloud identity),
-// falling back to the live execution machine only when no Bot identity exists.
-func (s *Server) botPushMachine() string {
-	if identity, err := s.projectAssistantIdentity(); err == nil && identity.MachineID != "" {
-		return identity.MachineID
-	}
-	return s.executionMachine()
-}
-
-// cloudPushLine is the half of a Cloud link that forwards pushes. It is its
-// own interface, beside CloudLine, so a test line that answers only a status
-// still registers.
-type cloudPushLine interface {
-	PushClient() (adaptercloud.PushClient, bool)
-}
-
 // pushCourier is Cloud's `POST /v1/push/send` for this state directory, or nil
 // when no link is registered or the link has no enrolled identity. nil is not
 // an error: a subscription made against this machine's own key never needs it,
 // and one made against Cloud's is then counted as undeliverable (docs/push.md).
-func (s *Server) pushCourier() adapterpush.CloudCourier {
-	held, ok := cloudLines.Load(s.cfg.Dir)
-	if !ok {
+func (s *Service) pushCourier() adapterpush.CloudCourier {
+	if s.runtime.CloudPushClient == nil {
 		return nil
 	}
-	line, ok := held.(cloudPushLine)
-	if !ok {
-		return nil
-	}
-	client, ok := line.PushClient()
+	client, ok := s.runtime.CloudPushClient()
 	if !ok {
 		return nil
 	}
@@ -373,15 +352,15 @@ func (c cloudCourier) Forward(ctx context.Context, m adapterpush.CloudMessage) (
 // Checked before it is promised. The id comes from a browser naming what it
 // happens to have open, and an address that opens nothing would be a worse
 // answer than the list.
-func (s *Server) pushSessionURL(ctx context.Context, id string) string {
+func (s *Service) pushSessionURL(ctx context.Context, id string) string {
 	if id == "" {
 		return "/"
 	}
 	read, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	for _, row := range s.sessionsPayload(read).Sessions {
-		if row.ID == id {
-			return adapterpush.SessionDestinationURL(id, s.executionMachine(), row.ExecutionGeneration)
+	if s.runtime.SessionGeneration != nil {
+		if generation, ok := s.runtime.SessionGeneration(read, id); ok {
+			return adapterpush.SessionDestinationURL(id, s.runtime.ExecutionMachine(), generation)
 		}
 	}
 	return "/"
@@ -391,41 +370,16 @@ func (s *Server) pushSessionURL(ctx context.Context, id string) string {
 // words. Every one of these routes needs one: the gate has already required a
 // token, and this is the name behind it.
 //
-// A Cloud viewer is its own device here (`actorOf`), so two phones on the
+// A Cloud viewer is its own device here (`httptransport.ActorOf`), so two phones on the
 // account keep a subscription each, and neither can remove or test the
 // other's — nor this machine's own console's.
 func pushDevice(w http.ResponseWriter, r *http.Request) (string, bool) {
-	v := accessOf(r).verdict
+	v := httptransport.AccessOf(r).Verdict()
 	if !v.Allowed || v.Device == "" {
-		writeAuthRefusal(w, http.StatusUnauthorized, "unauthorized", "This needs a paired device.")
+		httptransport.WriteAuthRefusal(w, http.StatusUnauthorized, "unauthorized", "This needs a paired device.")
 		return "", false
 	}
-	return actorOf(r), true
-}
-
-// audit records one event in whichever of the two records it belongs to
-// (devices.SecurityEvent, design-decisions D25): the security audit, which is
-// the file the device routes write, or the operational journal, which is the
-// store's `events`. An event on neither list is kept in the security audit,
-// where nothing is deleted. A record that could not be written is not a reason
-// to fail the request that already happened; each writer counts its own
-// failures.
-func (s *Server) audit(event string, fields map[string]string) {
-	if devices.JournalEvent(event) {
-		payload, err := json.Marshal(fields)
-		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			err = s.store.Append(ctx, store.Event{Kind: event, Subject: fields["schedule"], Payload: payload})
-		}
-		if err != nil {
-			log.Printf("journal: could not record %s: %v", event, err)
-		}
-		return
-	}
-	if g := s.gate(); g != nil && g.files != nil {
-		g.files.Audit(event, fields)
-	}
+	return httptransport.ActorOf(r), true
 }
 
 // newPushID names one stored subscription. It is this machine's name for a row
@@ -450,14 +404,46 @@ func writePushStoreFailure(w http.ResponseWriter, err error) {
 	case errors.Is(err, adapterpush.ErrSubscriptionsFull), errors.Is(err, adapterpush.ErrSubscriptionsTooLarge):
 		// Full, not broken: the register's `push.subscriptions` row, which
 		// only a person makes room in.
-		writeAuthRefusal(w, http.StatusInsufficientStorage, "subscriptions_full",
+		httptransport.WriteAuthRefusal(w, http.StatusInsufficientStorage, "subscriptions_full",
 			"This machine already notifies as many devices as it keeps. Turn notifications off on one you no longer use, then try again.")
 	case errors.Is(err, adapterpush.ErrNotRegular), errors.Is(err, adapterpush.ErrUnreadable),
 		errors.Is(err, adapterpush.ErrForeignDir):
-		writeAuthRefusal(w, http.StatusServiceUnavailable, "store_unavailable",
+		httptransport.WriteAuthRefusal(w, http.StatusServiceUnavailable, "store_unavailable",
 			"The notification store could not be read.")
 	default:
-		writeAuthRefusal(w, http.StatusInternalServerError, "internal",
+		httptransport.WriteAuthRefusal(w, http.StatusInternalServerError, "internal",
 			"That could not be done.")
 	}
+}
+
+func (s *Service) auditPush(event string, fields map[string]string) {
+	if s.runtime.Audit != nil {
+		s.runtime.Audit(event, fields)
+	}
+}
+
+// PushReading supplies the live measurement in the daemon capacity report.
+func (s *Service) PushReading() capacity.Reading {
+	// Measuring does not make the push directory: a machine nobody
+	// has asked to notify them holds no subscriptions, and that is a
+	// known zero rather than a store opened to find out.
+	if _, held := pushStores.Value(s.stateDir); !held {
+		_, err := os.Lstat(filepath.Join(s.stateDir, adapterpush.DirName, adapterpush.SubscriptionsFile))
+		if errors.Is(err, os.ErrNotExist) {
+			return capacity.Reading{Known: true, Note: "nothing has subscribed on this machine"}
+		}
+	}
+	store, err := s.push()
+	if err != nil {
+		return capacity.Unmeasured(err.Error())
+	}
+	reading := store.Reading()
+	// A subscription made against Cloud's key can only be delivered
+	// through Cloud, and a machine that is not signed in never falls
+	// back to its own key, so it says here that it is holding rows it
+	// cannot send to.
+	if n := store.CloudSubscriptions(); n > 0 && s.pushCourier() == nil {
+		reading.Note = fmt.Sprintf("%d subscription(s) made through Clawdline Cloud are undeliverable: this machine is not signed in to Cloud", n)
+	}
+	return reading
 }

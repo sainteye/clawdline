@@ -271,7 +271,7 @@ func TestCloudLoginDenialKeepsItsCodeAndCanStartAgain(t *testing.T) {
 }
 
 func TestCloudViewerEnablesSameNetworkWithoutLosingItsReceipt(t *testing.T) {
-	h := newPushStandIn(t)
+	h := cloudStandIn(t)
 	h.bridge.AllowCommands = func() bool { return true }
 	file := nextconfig.Open(h.server.cfg.Dir)
 	if _, err := file.Set(map[string]any{adaptercloud.KeyEnabled: true}); err != nil {

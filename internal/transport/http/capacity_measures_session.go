@@ -86,17 +86,17 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-provider-page guard; no retained buffer"}
 		},
 		capacity.SecretHandoffBytes: func() capacity.Reading {
-			if s.secretHandoffs == nil {
+			if s.configOpsHooks().SecretUsage == nil {
 				return capacity.Reading{Known: true, Note: "no handoff service attached"}
 			}
-			_, largest := s.secretHandoffs.Usage()
+			_, largest := s.configOpsHooks().SecretUsage()
 			return capacity.Reading{Known: true, Used: largest, Note: "largest pending value; content and identifiers omitted"}
 		},
 		capacity.SecretHandoffPending: func() capacity.Reading {
-			if s.secretHandoffs == nil {
+			if s.configOpsHooks().SecretUsage == nil {
 				return capacity.Reading{Known: true, Note: "no handoff service attached"}
 			}
-			pending, _ := s.secretHandoffs.Usage()
+			pending, _ := s.configOpsHooks().SecretUsage()
 			return capacity.Reading{Known: true, Used: pending}
 		},
 		capacity.SecretHandoffSeconds: func() capacity.Reading {

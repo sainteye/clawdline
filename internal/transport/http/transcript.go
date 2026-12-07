@@ -579,7 +579,7 @@ func deref(s *string) string {
 // An agent without a catalog lists nothing rather than a guess.
 func (s *Server) catalogSessionModels(home string, assistant session.Assistant) []contract.SessionModel {
 	out := []contract.SessionModel{}
-	catalog, err := s.modelCatalog().Read(string(assistant))
+	catalog, err := s.readModelCatalog(string(assistant))
 	if err != nil {
 		return out
 	}

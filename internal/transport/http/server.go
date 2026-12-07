@@ -34,7 +34,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/workmetrics"
@@ -45,8 +44,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
 	"github.com/sainteye/clawdline/internal/domain/icon"
-	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/projectsync"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
@@ -61,13 +58,7 @@ type Server struct {
 	recaps            *recapBook
 	projectAssistants projectAssistantServer
 	// botAgents replaces the Bot host's agent registry in tests; nil reads the host.
-	botAgents func(conversationID string) (projectassistanthost.AgentCaller, bool)
-	// The daemon's one model catalog (model_catalog.go). The two func fields
-	// are private fixture seams; production reads the installed agents.
-	modelCatalogOnce    sync.Once
-	modelCatalogService *modelcatalog.Service
-	modelCatalogNative  func(string) []mc.Model
-	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
+	botAgents   func(conversationID string) (projectassistanthost.AgentCaller, bool)
 	codegraphMu sync.Mutex
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext                 *serverExtensions
@@ -115,10 +106,9 @@ type Server struct {
 	connectionHealthUpload atomic.Pointer[func() healthupload.Status]
 	// version is this build as `clawdline version` prints it, for /v1/health
 	// (SetVersion). Empty leaves `version` out of the answer.
-	version        string
-	inventory      app.Inventory
-	store          *store.Store
-	secretHandoffs *app.SecretHandoffs
+	version   string
+	inventory app.Inventory
+	store     *store.Store
 	// Tests can supply a machine identity without starting a Cloud link.
 	executionMachineID string
 
@@ -155,12 +145,6 @@ type Server struct {
 	// artifactMediaCache caches parsed HTML artifact image splits keyed by verified
 	// output SHA-256 so parallel artifact-asset reads avoid re-reading disk.
 	artifactMediaCache *projectassistantstore.ArtifactMediaCache
-	// skillMenu holds each session's slash-menu skills for five minutes
-	// (skills.go), at most the `cache.session_skills` row's limit of them.
-	skillMenu      SkillMenuPort
-	skillInstaller SkillInstallPort
-	// skillMu serialises installs of the clawdline skill.
-	skillMu sync.Mutex
 	// links holds where each project can be opened (links.go), one reading per
 	// working directory, at most the `cache.session_links` row's limit of
 	// them. A held reading is served however old it is and refreshed behind
@@ -283,7 +267,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	processes.RemoteControl = identity.RemoteControlSession
 	srv := &Server{
 		store:              st,
-		secretHandoffs:     app.NewSecretHandoffs(),
 		cfg:                cfg,
 		terminals:          hosts,
 		facts:              transcript.NewRecordFacts(),
@@ -382,10 +365,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	srv.SquadCore()
 	srv.inventory.Held.SetLimits(CapacityLimit(capacity.ScreensCaptureSlots),
 		CapacityLimit(capacity.CacheTerminalScreens))
-	// The transcript caches and the skills cache hold their register rows' limits.
-	if srv.skillMenu != nil {
-		srv.skillMenu.SetLimit(CapacityLimit(capacity.CacheSessionSkills))
-	}
 	if srv.links != nil {
 		srv.links.SetLimit(CapacityLimit(capacity.CacheSessionLinks))
 	}

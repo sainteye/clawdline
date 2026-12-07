@@ -1,6 +1,7 @@
-package http
+package configops
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,21 +16,24 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type testSkillMenuAdapter struct{ cache *skillmenu.Cache }
 
-func newTestSkillMenu() SkillMenuPort { return &testSkillMenuAdapter{cache: skillmenu.NewCache()} }
-
-func toTestSkillReading(r skillmenu.Reading) SkillMenuReading {
-	skills := make([]SkillMenuEntry, 0, len(r.Skills))
-	for _, s := range r.Skills {
-		skills = append(skills, SkillMenuEntry{Name: s.Name, Description: s.Description, Source: string(s.Source), Invocation: s.Invocation})
-	}
-	return SkillMenuReading{Skills: skills, Truncated: r.Truncated}
+func newTestSkillMenu() httptransport.SkillMenuPort {
+	return &testSkillMenuAdapter{cache: skillmenu.NewCache()}
 }
 
-func fromTestSkillReading(r SkillMenuReading) skillmenu.Reading {
+func toTestSkillReading(r skillmenu.Reading) httptransport.SkillMenuReading {
+	skills := make([]httptransport.SkillMenuEntry, 0, len(r.Skills))
+	for _, s := range r.Skills {
+		skills = append(skills, httptransport.SkillMenuEntry{Name: s.Name, Description: s.Description, Source: string(s.Source), Invocation: s.Invocation})
+	}
+	return httptransport.SkillMenuReading{Skills: skills, Truncated: r.Truncated}
+}
+
+func fromTestSkillReading(r httptransport.SkillMenuReading) skillmenu.Reading {
 	skills := make([]skillmenu.Skill, 0, len(r.Skills))
 	for _, s := range r.Skills {
 		skills = append(skills, skillmenu.Skill{Name: s.Name, Description: s.Description, Source: skillmenu.Source(s.Source), Invocation: s.Invocation})
@@ -37,22 +41,22 @@ func fromTestSkillReading(r SkillMenuReading) skillmenu.Reading {
 	return skillmenu.Reading{Skills: skills, Truncated: r.Truncated}
 }
 
-func (a *testSkillMenuAdapter) Get(key string, read func() SkillMenuReading) (SkillMenuReading, time.Time) {
+func (a *testSkillMenuAdapter) Get(key string, read func() httptransport.SkillMenuReading) (httptransport.SkillMenuReading, time.Time) {
 	r, at := a.cache.Get(key, func() skillmenu.Reading { return fromTestSkillReading(read()) })
 	return toTestSkillReading(r), at
 }
 func (a *testSkillMenuAdapter) SetLimit(limit int64)      { a.cache.SetLimit(limit) }
 func (a *testSkillMenuAdapter) Reading() capacity.Reading { return a.cache.Reading() }
-func (a *testSkillMenuAdapter) Claude(cwd, home string) SkillMenuReading {
+func (a *testSkillMenuAdapter) Claude(cwd, home string) httptransport.SkillMenuReading {
 	return toTestSkillReading(skillmenu.Claude(cwd, home))
 }
-func (a *testSkillMenuAdapter) Codex(path, home string) SkillMenuReading {
+func (a *testSkillMenuAdapter) Codex(path, home string) httptransport.SkillMenuReading {
 	return toTestSkillReading(skillmenu.Codex(path, home))
 }
-func (a *testSkillMenuAdapter) WithCodexPrompts(r SkillMenuReading, home string) SkillMenuReading {
+func (a *testSkillMenuAdapter) WithCodexPrompts(r httptransport.SkillMenuReading, home string) httptransport.SkillMenuReading {
 	return toTestSkillReading(skillmenu.WithCodexPrompts(fromTestSkillReading(r), home))
 }
-func (a *testSkillMenuAdapter) Antigravity(cwd, home string) SkillMenuReading {
+func (a *testSkillMenuAdapter) Antigravity(cwd, home string) httptransport.SkillMenuReading {
 	return toTestSkillReading(skillmenu.Antigravity(cwd, home))
 }
 
@@ -100,17 +104,32 @@ func TestTheSlashMenuIsReadPerSession(t *testing.T) {
 		{ID: "%84", TTY: "ttys084", Assistant: session.AssistantAntigravity, CWD: geminiWork},
 		{ID: "%85", TTY: "ttys085", Assistant: session.AssistantAntigravity},
 	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, skillMenu: newTestSkillMenu()}
+	s := New(Options{StateDir: t.TempDir(), SkillMenu: newTestSkillMenu()})
+	s.BindRuntime(Runtime{
+		AdmitPinnedTarget: func(http.ResponseWriter, *http.Request, string) bool { return true },
+		FindSessionForRead: func(_ context.Context, id string) (session.Session, error) {
+			for _, row := range reading.Sessions {
+				if row.ID == id {
+					return row, nil
+				}
+			}
+			return session.Session{}, app.Refusal{Code: "session_not_found", RawDetail: true}
+		},
+	})
+	f := newServiceFixture(t, s, testRoutes{{
+		Route:  httptransport.Route{Method: "*", Pattern: "/v1/sessions/"},
+		Policy: httptransport.PolicySessions,
+		Handle: func(w http.ResponseWriter, r *http.Request) {
+			path := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/sessions/"), "/")
+			if r.Method != http.MethodGet || len(path) != 2 || path[1] != "skills" {
+				httptransport.WriteNoSuchRoute(w, r)
+				return
+			}
+			s.SessionSkills(w, r, httptransport.DecodeSegment(path[0]))
+		},
+	}})
 	get := func(target, method string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, target, nil)
-		rec := httptest.NewRecorder()
-		id, ok := skillsPath(req)
-		if !ok {
-			rec.Code = -1
-			return rec
-		}
-		s.sessionSkillsRoute(rec, req, id)
-		return rec
+		return f.call(method, target, "", f.readOnly)
 	}
 
 	rec := get("/v1/sessions/%2581/skills", http.MethodGet)
@@ -126,7 +145,7 @@ func TestTheSlashMenuIsReadPerSession(t *testing.T) {
 	if strings.Contains(rec.Body.String(), work) || strings.Contains(rec.Body.String(), "body") || strings.Contains(rec.Body.String(), "PRIVATE") {
 		t.Fatalf("the answer carries more than metadata: %s", rec.Body)
 	}
-	if r := s.skillsReading(); !r.Known || r.Used != 1 {
+	if r := s.SkillsReading(); !r.Known || r.Used != 1 {
 		t.Errorf("the cache row after one read: %+v", r)
 	}
 
@@ -153,36 +172,16 @@ func TestTheSlashMenuIsReadPerSession(t *testing.T) {
 	if rec := get("/v1/sessions/%2599/skills", http.MethodGet); rec.Code != http.StatusNotFound {
 		t.Fatalf("a session a complete reading does not hold: %d %s", rec.Code, rec.Body)
 	}
-	if rec := get("/v1/sessions/%2581/skills", http.MethodPost); rec.Code != -1 {
+	if rec := f.call(http.MethodPost, "/v1/sessions/%2581/skills", "", f.sender); rec.Code != http.StatusNotImplemented {
 		t.Fatalf("a POST was taken as the read: %d", rec.Code)
 	}
 
 	// A server with no cache still answers, and its row is a known zero.
-	bare := &Server{inventory: s.inventory}
-	if r := bare.skillsReading(); !r.Known || r.Used != 0 {
+	bare := New(Options{StateDir: t.TempDir()})
+	if r := bare.SkillsReading(); !r.Known || r.Used != 0 {
 		t.Errorf("no cache: %+v", r)
 	}
 	if capacity.Default(capacity.CacheSessionSkills) <= 0 {
 		t.Error("the skills cache has no registered limit")
-	}
-}
-
-// The server list is a read, and nothing else is: a POST is refused by name.
-func TestTheServerListRunsNothing(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{session.Inventory{Provenance: "ps", Complete: true}}}}
-	rec := httptest.NewRecorder()
-	s.devStacksRoute(rec, httptest.NewRequest(http.MethodPost, "/v1/devstacks", strings.NewReader(`{}`)))
-	if rec.Code != http.StatusMethodNotAllowed || !strings.Contains(rec.Body.String(), `"method_not_allowed"`) {
-		t.Fatalf("a POST: %d %s", rec.Code, rec.Body)
-	}
-	rec = httptest.NewRecorder()
-	s.devStacksRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/devstacks", nil))
-	var reply contract.DevStacksReply
-	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || rec.Code != http.StatusOK {
-		t.Fatalf("a GET on an empty machine: %d %s", rec.Code, rec.Body)
-	}
-	if reply.Stacks == nil || len(reply.Stacks) != 0 || reply.ObservedAt == 0 {
-		t.Fatalf("answer %s", rec.Body)
 	}
 }

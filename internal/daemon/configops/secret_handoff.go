@@ -1,4 +1,4 @@
-package http
+package configops
 
 import (
 	"bytes"
@@ -15,10 +15,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *Server) secretHandoffNote(ctx context.Context, id string) (bool, bool, string, string) {
-	note, err := s.store.HumanIntervention(ctx, id)
+func (s *Service) secretHandoffNote(ctx context.Context, id string) (bool, bool, string, string) {
+	note, err := s.runtime.Store.HumanIntervention(ctx, id)
 	if err != nil || note.Kind != "secret" {
 		return false, false, "", ""
 	}
@@ -27,26 +28,26 @@ func (s *Server) secretHandoffNote(ctx context.Context, id string) (bool, bool, 
 
 // The person-facing response contains only a receipt. In particular the
 // Note, work receipts, audit stream and Cloud response never hold the value.
-func (s *Server) personSubmitSecretHandoff(w http.ResponseWriter, r *http.Request, conversation, id, actor string) {
+func (s *Service) SubmitSecretHandoff(w http.ResponseWriter, r *http.Request, conversation, id, actor string) {
 	w.Header().Set("Cache-Control", "no-store")
-	note, err := s.store.HumanIntervention(r.Context(), id)
+	note, err := s.runtime.Store.HumanIntervention(r.Context(), id)
 	if err != nil || note.Kind != "secret" || note.TargetConversation != conversation {
-		writeRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is no longer available.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is no longer available.")
 		return
 	}
 	var body struct {
 		Value string `json:"value"`
 	}
-	_, ok := readWorkV2Body(w, r, &body)
+	_, ok := httptransport.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
 	if len(body.Value) == 0 {
-		writeRefusal(w, http.StatusUnprocessableEntity, "secret_empty", "Paste a value before submitting.")
+		httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, "secret_empty", "Paste a value before submitting.")
 		return
 	}
 	if len(body.Value) > app.MaxSecretHandoffBytes {
-		writeRefusal(w, http.StatusRequestEntityTooLarge, "secret_too_large", "This value is too large for Secret Handoff.")
+		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "secret_too_large", "This value is too large for Secret Handoff.")
 		return
 	}
 	// A digest of even a short secret is an offline guessing oracle. Bind the
@@ -54,33 +55,33 @@ func (s *Server) personSubmitSecretHandoff(w http.ResponseWriter, r *http.Reques
 	// the value or its length. Retrying that operation acknowledges its first
 	// submission; it cannot compare or replace the secret. The version marker
 	// also makes legacy, body-derived receipts fail closed on retry.
-	k, ok := s.beginWorkV2Write(w, r, actor, []byte("secret-handoff-operation-v2"))
+	k, ok := httptransport.BeginWorkV2Write(s.runtime.Store, w, r, actor, []byte("secret-handoff-operation-v2"))
 	if !ok {
 		return
 	}
 	// Replay a successful submission before checking the now-completed Note.
 	if note.ResolvedAt != nil {
-		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		writeRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is no longer available.")
+		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is no longer available.")
 		return
 	}
 	answer := []byte(`{"ok":true,"received":true}`)
 	// Completion acknowledges the person's handoff, not the tool's later
 	// claim. Commit the Note and receipt together before publishing the value.
 	if err := s.secretHandoffs.PutAndCommit(id, conversation, []byte(body.Value), func() error {
-		_, _, err := s.humanInterventions().Update(r.Context(), id, conversation, "resolve", "", note.Version, k,
+		_, _, err := app.NewHumanInterventions(s.runtime.Store).Update(r.Context(), id, conversation, "resolve", "", note.Version, k,
 			func(work.HumanIntervention) []byte { return answer })
 		return err
 	}); err != nil {
 		switch {
 		case errors.Is(err, app.ErrSecretFull):
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			writeRefusal(w, http.StatusServiceUnavailable, "secret_handoffs_full", "Too many handoffs are pending. Try again later.")
+			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "secret_handoffs_full", "Too many handoffs are pending. Try again later.")
 		case errors.Is(err, app.ErrSecretUnavailable):
-			_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			writeRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "This Secret Handoff cannot accept another value.")
+			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "This Secret Handoff cannot accept another value.")
 		default:
-			writeRefusal(w, http.StatusServiceUnavailable, "receipt_unavailable", "The handoff receipt could not be recorded. Check the Session before trying again.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "receipt_unavailable", "The handoff receipt could not be recorded. Check the Session before trying again.")
 		}
 		return
 	}
@@ -91,37 +92,37 @@ func (s *Server) personSubmitSecretHandoff(w http.ResponseWriter, r *http.Reques
 // This machine-only route is used by the local CLI. It checks that the
 // calling conversation still owns the exact target terminal. The value is
 // delivered over a one-use loopback connection, never in an HTTP response.
-func (s *Server) agentClaimSecretHandoff(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) ClaimSecretHandoff(w http.ResponseWriter, r *http.Request, id string) {
 	var body struct {
 		ConversationID string `json:"conversation_id"`
 		CallbackPort   int    `json:"callback_port"`
 		Nonce          string `json:"nonce"`
 	}
-	if _, ok := readWorkV2Body(w, r, &body); !ok {
+	if _, ok := httptransport.ReadWorkV2Body(w, r, &body); !ok {
 		return
 	}
 	nonce, nonceErr := base64.RawURLEncoding.DecodeString(body.Nonce)
 	if body.CallbackPort < 1 || body.CallbackPort > 65535 || nonceErr != nil || len(nonce) != 32 {
-		writeRefusal(w, http.StatusBadRequest, "secret_handoff_callback_invalid", "The local handoff receiver is invalid.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "secret_handoff_callback_invalid", "The local handoff receiver is invalid.")
 		return
 	}
 	valid, _, target, terminal := s.secretHandoffNote(r.Context(), id)
-	if !valid || target != body.ConversationID || s.broker == nil {
-		writeRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is not available to this Session.")
+	if !valid || target != body.ConversationID || s.runtime.LiveRootSession == nil {
+		httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is not available to this Session.")
 		return
 	}
-	live, err := s.broker.LiveRootSession(r.Context(), body.ConversationID)
+	live, err := s.runtime.LiveRootSession(r.Context(), body.ConversationID)
 	if err != nil || live.ID != terminal {
-		writeRefusal(w, http.StatusConflict, "secret_handoff_target_changed", "The target Session is no longer live at this terminal.")
+		httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_target_changed", "The target Session is no longer live at this terminal.")
 		return
 	}
 	value, err := s.secretHandoffs.Take(id, target)
 	if err != nil {
-		writeRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "The value was already claimed, expired, or has not arrived.")
+		httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "The value was already claimed, expired, or has not arrived.")
 		return
 	}
-	if note, err := s.store.HumanIntervention(r.Context(), id); err == nil {
-		if _, _, err = s.humanInterventions().Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, store.ReceiptKey{}, nil); err == nil {
+	if note, err := s.runtime.Store.HumanIntervention(r.Context(), id); err == nil {
+		if _, _, err = app.NewHumanInterventions(s.runtime.Store).Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, store.ReceiptKey{}, nil); err == nil {
 			s.secretHandoffs.ForgetClaim(id)
 		}
 	}
@@ -131,11 +132,11 @@ func (s *Server) agentClaimSecretHandoff(w http.ResponseWriter, r *http.Request,
 		}
 	}()
 	if err := deliverSecretHandoff(body.CallbackPort, nonce, value); err != nil {
-		writeRefusal(w, http.StatusBadGateway, "secret_handoff_delivery_failed", "The one-time value could not reach the local tool receiver. It was consumed.")
+		httptransport.WriteRefusal(w, http.StatusBadGateway, "secret_handoff_delivery_failed", "The one-time value could not reach the local tool receiver. It was consumed.")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]bool{"ok": true, "delivered": true})
+	httptransport.WriteJSON(w, map[string]bool{"ok": true, "delivered": true})
 }
 
 func deliverSecretHandoff(port int, nonce, value []byte) error {
@@ -161,4 +162,14 @@ func deliverSecretHandoff(port int, nonce, value []byte) error {
 		return errors.New("the local receiver did not acknowledge")
 	}
 	return nil
+}
+
+// SecretPending reports whether a Note has an unclaimed value.
+func (s *Service) SecretPending(id, conversation string) bool {
+	return s.secretHandoffs.Pending(id, conversation)
+}
+
+// SecretUsage measures pending entries and the largest value in bytes.
+func (s *Service) SecretUsage() (int64, int64) {
+	return s.secretHandoffs.Usage()
 }

@@ -1,7 +1,6 @@
-package http
+package configops
 
 import (
-	"context"
 	"net/http"
 	"os"
 	"time"
@@ -10,18 +9,18 @@ import (
 	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/contract"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // modelCatalog is the daemon's one model catalog (docs/model-catalog.md),
 // built on first use. The fast tier reads the agent's own files or CLI; the
 // agent tier asks the agent itself through the Bots discovery slot, under
 // the machine's own model-catalog identity, and only while Bots are enabled.
-func (s *Server) modelCatalog() *modelcatalog.Service {
+func (s *Service) modelCatalog() *modelcatalog.Service {
 	s.modelCatalogOnce.Do(func() {
 		probe := s.modelCatalogProbe
 		if probe == nil {
-			probe = s.discoverModels
+			probe = s.runtime.DiscoverModels
 		}
 		native := s.modelCatalogNative
 		if native == nil {
@@ -42,39 +41,19 @@ func nativeModels(agent string) []mc.Model {
 	return modelcatalog.FromNative(out)
 }
 
-// discoverModels runs the existing ACP configuration probe without a Bot: in
-// the model-catalog identity's own empty personal workspace, with the
-// person's own login. A Host that is not running or not enabled means no
-// agent tier, never a Bots setup started by a model read.
-func (s *Server) discoverModels(ctx context.Context, agent string) (pa.ConfigurationCatalog, error) {
-	p := &s.projectAssistants
-	p.mu.RLock()
-	h, allowed, machine := p.host, p.allowed, p.machine
-	p.mu.RUnlock()
-	if h == nil || !allowed {
-		return pa.ConfigurationCatalog{}, paHTTPFailure(pa.Disabled, "model_catalog_bots")
-	}
-	bot := pa.ModelCatalogBot(machine, pa.Agent(agent))
-	workspace, err := projectAssistantProjects{s}.personalWorkspace(pa.ProjectSelection{MachineID: machine, ProjectID: bot.Project.ProjectID}, true)
-	if err != nil {
-		return pa.ConfigurationCatalog{}, err
-	}
-	return h.DiscoverModels(ctx, pa.Agent(agent), workspace.Directory)
-}
-
 // modelCatalogRoute answers GET /v1/model-catalog: every agent, or the one
 // named by ?agent=. It never waits for an agent: a read that starts a
 // background discovery says so with refreshing, and the reader polls.
-func (s *Server) modelCatalogRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) modelCatalogRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
 	for key := range q {
 		if key != "agent" {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "the only parameter is agent")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "the only parameter is agent")
 			return
 		}
 	}
@@ -82,14 +61,14 @@ func (s *Server) modelCatalogRoute(w http.ResponseWriter, r *http.Request) {
 	if agent := q.Get("agent"); q.Has("agent") {
 		c, err := s.modelCatalog().Read(agent)
 		if err != nil {
-			writeRefusal(w, http.StatusBadRequest, "unknown_agent", "agent is one of claude, codex, antigravity, grok")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "unknown_agent", "agent is one of claude, codex, antigravity, grok")
 			return
 		}
 		catalogs = []mc.Catalog{c}
 	} else {
 		catalogs = s.modelCatalog().ReadAll()
 	}
-	writeJSON(w, modelCatalogAnswer(catalogs))
+	httptransport.WriteJSON(w, modelCatalogAnswer(catalogs))
 }
 
 func modelCatalogAnswer(catalogs []mc.Catalog) contract.ModelCatalogAnswer {
@@ -111,12 +90,12 @@ func modelCatalogAnswer(catalogs []mc.Catalog) contract.ModelCatalogAnswer {
 	return out
 }
 
-// modelOffered checks a model against the agent's own catalog answer. Only
+// ModelOffered checks a model against the agent's own catalog answer. Only
 // Antigravity is checked: its ACP answer is the list its launch selects from,
 // and a saved value outside it fails as model_not_offered after the child
 // opened. Other agents accept aliases their lists do not show. The read never
 // waits for an agent; without the agent's answer the model is admitted.
-func (s *Server) modelOffered(agent, model string) (bool, []string) {
+func (s *Service) ModelOffered(agent, model string) (bool, []string) {
 	if agent != mc.Antigravity {
 		return true, nil
 	}
@@ -128,4 +107,14 @@ func (s *Server) modelOffered(agent, model string) (bool, []string) {
 		return false, mc.Values(c)
 	}
 	return true, nil
+}
+
+// ReadModelCatalog supplies a catalog to the transport's remaining Session settings and transcript callers.
+func (s *Service) ReadModelCatalog(agent string) (mc.Catalog, error) {
+	return s.modelCatalog().Read(agent)
+}
+
+// ModelCatalogUsage supplies the live readings for the shared capacity report.
+func (s *Service) ModelCatalogUsage() (int, int64, int) {
+	return s.modelCatalog().Usage()
 }

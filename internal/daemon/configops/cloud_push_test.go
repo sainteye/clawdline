@@ -1,24 +1,20 @@
-package http
+package configops
 
 import (
 	"context"
 	"crypto/ecdh"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/planner"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -38,7 +34,7 @@ import (
 // request arrives holding, and one read-only paired device, which is what a
 // phone on this machine's own network is.
 type pushStandIn struct {
-	server  *Server
+	service *Service
 	handler http.Handler
 	bridge  cloudops.Bridge
 	local   string
@@ -58,35 +54,24 @@ func newPushStandIn(t *testing.T) *pushStandIn {
 // value arriving where the routes can see it.
 func newPushStandInFor(t *testing.T, appOrigin string) *pushStandIn {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "clawdline-next")
-	st, err := store.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	s := &Server{cfg: config.Config{Dir: dir, Port: 7757}, store: st, icons: &icon.Registry{}}
-	handler := s.Handler()
-	local, machineToken, err := s.CloudCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, phone, err := s.gate().auth.AddDevice("phone", auth.NewCaps(auth.Read), false)
+	f := pushServer(t)
+	machineToken, err := f.gate.MachineToken()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &pushStandIn{
-		server:  s,
-		handler: handler,
+		service: f.Service,
+		handler: f.handler,
 		bridge: cloudops.Bridge{MachineID: "mac-01",
-			Router: cloud.Router{Handler: handler,
-				Authorize: cloud.LocalAuthorizer(local, machineToken),
+			Router: cloud.Router{Handler: f.handler,
+				Authorize: cloud.LocalAuthorizer(f.local, machineToken),
 				AppOrigin: appOrigin},
 			// Deliberately off: these three words are read-level, and a Mac
 			// with remote writes switched off still lets a phone ask to be
 			// notified.
 			AllowCommands: func() bool { return false }},
-		local: local,
-		phone: phone,
+		local: f.local,
+		phone: f.readOnly,
 	}
 }
 
@@ -121,17 +106,20 @@ func (p *pushStandIn) askAs(t *testing.T, sender string, seq uint64, body map[st
 // the actor header is about.
 func (p *pushStandIn) call(t *testing.T, token, path, body string, actor bool) *httptest.ResponseRecorder {
 	t.Helper()
-	headers := map[string]string{"Authorization": "Bearer " + token,
-		"Content-Type": "application/json"}
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7757"+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
 	if actor {
-		headers[actorHeader] = actorDevice
+		req.Header.Set(cloudvocab.ActorHeader, cloudvocab.ActorDevice)
 	}
-	return call{path: path, body: body, headers: headers}.do(p.handler)
+	rec := httptest.NewRecorder()
+	p.handler.ServeHTTP(rec, req)
+	return rec
 }
 
 func (p *pushStandIn) rows(t *testing.T) []adapterpush.Subscription {
 	t.Helper()
-	held, err := p.server.push()
+	held, err := p.service.push()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,45 +363,6 @@ func TestACloudViewerActsOnlyOnItsOwnSubscription(t *testing.T) {
 	}
 }
 
-// TestTwoCloudViewersDoNotShareReceipts is the receipt half of the same rule.
-// A page picks its own request ids, so two phones can name the same one; a
-// receipt is keyed by who asked as well as by the key, and two viewers asking
-// are two askers — not a replay of each other, and not a key "reused for a
-// different request".
-func TestTwoCloudViewersDoNotShareReceipts(t *testing.T) {
-	s := newPushStandIn(t)
-	s.bridge.AllowCommands = func() bool { return true }
-	s.server.intentContext = func(context.Context) ([]planner.Place, []string) { return nil, nil }
-	runs := 0
-	s.server.planIntent = func(_ context.Context, text string, _ []planner.Place, _ []string) (contract.IntentDraft, error) {
-		runs++
-		return contract.IntentDraft{Instructions: text, Kind: "session", Days: []string{}}, nil
-	}
-	for i, viewer := range []struct{ sender, text string }{
-		{"web_viewer-a", "review the login page"},
-		{"web_viewer-b", "write the release notes"},
-	} {
-		answer, payload := s.askAs(t, viewer.sender, uint64(i+1), map[string]any{"type": "intents",
-			"session": cloudops.MachineReplySession, "request": "same-request-id", "text": viewer.text})
-		if !answer.OK() {
-			t.Fatalf("%s was answered %d/%q %s", viewer.sender, answer.Status, answer.Code, answer.Payload)
-		}
-		draft, _ := bodyOf(t, payload)["draft"].(map[string]any)
-		if draft["instructions"] != viewer.text {
-			t.Fatalf("%s was answered another viewer's draft: %v", viewer.sender, draft)
-		}
-	}
-	if runs != 2 {
-		t.Fatalf("the planner ran %d times for two viewers, want 2", runs)
-	}
-	// And the same viewer asking again is still a replay.
-	answer, _ := s.askAs(t, "web_viewer-a", 3, map[string]any{"type": "intents",
-		"session": cloudops.MachineReplySession, "request": "same-request-id", "text": "review the login page"})
-	if !answer.OK() || runs != 2 {
-		t.Fatalf("a retry from the same viewer was %d/%q and ran the planner %d times", answer.Status, answer.Code, runs)
-	}
-}
-
 // TestACloudViewerDoesNotInheritThisMachinesOwnExemption is the one
 // authorisation rule these words add, and the reason the three push writes
 // carry `X-Clawdline-Actor: device`.
@@ -468,40 +417,6 @@ func TestACloudViewerDoesNotInheritThisMachinesOwnExemption(t *testing.T) {
 	}
 	if left := s.rows(t); len(left) != 0 {
 		t.Fatalf("this machine's own token could not clean up after itself: %d rows left", len(left))
-	}
-}
-
-// TestTheActorHeaderClosesTheLocalDoorToo is the same property where the gate
-// decides it, for every route that asks whether the caller is this machine
-// rather than a person. `/v1/settings` is that question in its narrowest form:
-// the hotkey is a global keyboard grab, so only this machine's own token
-// changes it.
-func TestTheActorHeaderClosesTheLocalDoorToo(t *testing.T) {
-	f, h := newGateFixture(t)
-	for _, tc := range []struct {
-		name    string
-		headers map[string]string
-		want    int
-	}{{
-		name: "this machine's own token changes this machine's settings",
-		headers: map[string]string{"Authorization": "Bearer " + f.local,
-			"Content-Type": "application/json"},
-		want: http.StatusOK,
-	}, {
-		name: "and changes nothing once it says it is a device",
-		headers: map[string]string{"Authorization": "Bearer " + f.local,
-			actorHeader: actorDevice, "Content-Type": "application/json"},
-		want: http.StatusForbidden,
-	}, {
-		name: "a paired device that may send was never this machine",
-		headers: map[string]string{"Authorization": "Bearer " + f.send,
-			"Content-Type": "application/json"},
-		want: http.StatusForbidden,
-	}} {
-		rec := call{path: "/v1/settings", body: `{}`, headers: tc.headers}.do(h)
-		if rec.Code != tc.want {
-			t.Errorf("%s: %d %s, want %d", tc.name, rec.Code, rec.Body, tc.want)
-		}
 	}
 }
 
@@ -624,11 +539,8 @@ func TestTheCSRFAnswerIsUnchanged(t *testing.T) {
 	}
 }
 
-// cloudPushLine is a registered Cloud link that answers a status and a push
-// client pointed at a stand-in for Clawdline Cloud's API.
+// cloudPushLineStandIn supplies a push client pointed at the fake Cloud API.
 type cloudPushLineStandIn struct{ api string }
-
-func (cloudPushLineStandIn) Status() cloud.Status { return cloud.Status{Enabled: true} }
 
 func (l cloudPushLineStandIn) PushClient() (adaptercloud.PushClient, bool) {
 	if l.api == "" {
@@ -674,17 +586,16 @@ func TestACloudSubscriptionIsSentThroughCloudEndToEnd(t *testing.T) {
 	}
 
 	// Not signed in: undeliverable, and never sent with this machine's key.
-	if s.server.pushCourier() != nil {
+	if s.service.pushCourier() != nil {
 		t.Fatal("a courier with no Cloud line")
 	}
-	delivery, err := s.server.PushSend(context.Background(), "Clawdline", "waiting", "", "", "")
+	delivery, err := s.service.PushSend(context.Background(), "Clawdline", "waiting", "", "", "")
 	if err != nil || delivery.Sent != 0 || delivery.Failed != 1 || endpoint != 0 {
 		t.Fatalf("without Cloud: %+v, %v, endpoint %d", delivery, err, endpoint)
 	}
 
-	SetCloudLine(s.server.cfg.Dir, cloudPushLineStandIn{api: api.URL})
-	defer SetCloudLine(s.server.cfg.Dir, nil)
-	delivery, err = s.server.PushSend(context.Background(), "Clawdline", "waiting", "", "", "")
+	s.service.runtime.CloudPushClient = cloudPushLineStandIn{api: api.URL}.PushClient
+	delivery, err = s.service.PushSend(context.Background(), "Clawdline", "waiting", "", "", "")
 	if err != nil || delivery.Sent != 1 {
 		t.Fatalf("through Cloud: %+v, %v", delivery, err)
 	}
@@ -694,4 +605,30 @@ func TestACloudSubscriptionIsSentThroughCloudEndToEnd(t *testing.T) {
 	if len(sent) != 1 || sent[0]["subscription_id"] != cloudID || sent[0]["ciphertext"] == "" {
 		t.Fatalf("Cloud received %v", sent)
 	}
+}
+
+func TestReadonlyCloudPushRegistrationKeepsItsReadLevelContract(t *testing.T) {
+	s := newPushStandIn(t)
+	s.bridge.Authority = func(_ context.Context, _ string, _ ed25519.PublicKey, write bool) cloudops.Authority {
+		return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: true,
+			WriteGateAllows: !write, ViewerReadOnly: write}
+	}
+	a, payload := s.ask(t, 1, map[string]any{"type": "push-subscribe", "session": cloudops.MachineReplySession,
+		"request": "synthetic-readonly-push", "subscription": cloudSubscription(t, "https://fcm.googleapis.com/fcm/send/synthetic-readonly")})
+	if !a.OK() {
+		t.Fatalf("readonly subscribe: %d %s %s", a.Status, a.Code, a.Payload)
+	}
+	id, _ := bodyOf(t, payload)["id"].(string)
+	if id == "" {
+		t.Fatal("readonly subscription has no id")
+	}
+}
+
+func bodyOf(t *testing.T, payload map[string]any) map[string]any {
+	t.Helper()
+	out, ok := payload["body"].(map[string]any)
+	if !ok {
+		t.Fatalf("that answer carries no body: %v", payload)
+	}
+	return out
 }

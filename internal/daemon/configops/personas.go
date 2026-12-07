@@ -1,4 +1,4 @@
-package http
+package configops
 
 import (
 	"crypto/sha256"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/persona"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // personasRoute is GET /v1/personas: the built-in catalog a start, a resume, a
@@ -16,20 +17,20 @@ import (
 // the place list it is picked beside. The texts stay on this machine; a page
 // needs the names, the summaries and the bot, and nothing it draws is the
 // definition itself.
-func (s *Server) personasRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) personasRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Personas are read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Personas are read with GET.")
 		return
 	}
 	view, version := r.URL.Query().Get("view"), r.URL.Query().Get("version")
 	if (view != "" && view != "display-v1") || (version != "" && (view == "" || !personaCatalogVersion(version))) {
-		writeRefusal(w, http.StatusBadRequest, "invalid_persona_view", "Use display-v1 and a SHA-256 catalog version.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_persona_view", "Use display-v1 and a SHA-256 catalog version.")
 		return
 	}
 	out := personaCatalog()
-	catalog, err := s.squadCatalog(r.Context())
+	catalog, err := s.runtime.SquadCatalog(r.Context())
 	if err != nil {
-		squadFailure(w, err, true)
+		httptransport.WriteSquadFailure(w, err, true)
 		return
 	}
 	for _, d := range catalog.Definitions {
@@ -53,10 +54,10 @@ func (s *Server) personasRoute(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if view == "display-v1" {
-		writeJSON(w, personaDisplay(out, version))
+		httptransport.WriteJSON(w, personaDisplay(out, version))
 		return
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 func personaCatalog() contract.PersonaCatalog {

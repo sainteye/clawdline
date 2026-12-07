@@ -119,8 +119,8 @@ func (s *Server) workV2HumanInterventions(w http.ResponseWriter, r *http.Request
 		out := make([]humanInterventionWire, 0, len(rows))
 		for _, row := range rows {
 			wire := humanInterventionOf(row)
-			if row.Kind == "secret" && row.ResolvedAt == nil {
-				wire.SecretReceived = s.secretHandoffs.Pending(row.ID, conversation)
+			if pending := s.configOpsHooks().SecretPending; pending != nil && row.Kind == "secret" && row.ResolvedAt == nil {
+				wire.SecretReceived = pending(row.ID, conversation)
 			}
 			out = append(out, wire)
 		}
@@ -128,7 +128,11 @@ func (s *Server) workV2HumanInterventions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(parts) == 3 && workID(parts[1]) && parts[2] == "handoff" && r.Method == http.MethodPost {
-		s.personSubmitSecretHandoff(w, r, conversation, parts[1], actor)
+		if submit := s.configOpsHooks().SubmitSecretHandoff; submit != nil {
+			submit(w, r, conversation, parts[1], actor)
+		} else {
+			writeNoSuchRoute(w, r)
+		}
 		return
 	}
 	if len(parts) == 3 && workID(parts[1]) && r.Method == http.MethodPost {

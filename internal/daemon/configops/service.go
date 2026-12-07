@@ -1,10 +1,22 @@
-// Package configops serves machine configuration routes: integration opt-ins
-// and the local dispatch policy.
+// Package configops owns machine configuration, notification delivery, and
+// the catalogs and handoffs used by Sessions.
 package configops
 
 import (
+	"context"
+	"net/http"
+	"sync"
+
+	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/squad"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -12,19 +24,77 @@ import (
 // settings routes do.
 const settingsRequestBodyLimit = capacity.DefaultModelsBodyBytes
 
-// Options selects the module's state directory.
+// Options supplies the state directory and the assistant skill adapters.
 type Options struct {
-	StateDir string
+	StateDir       string
+	SkillMenu      httptransport.SkillMenuPort
+	SkillInstaller httptransport.SkillInstallPort
+}
+
+// Runtime provides the shared state and live daemon operations used by these routes.
+type Runtime struct {
+	Store              *store.Store
+	FindSession        func(context.Context, string) (session.Session, error)
+	FindSessionForRead func(context.Context, string) (session.Session, error)
+	LiveRootSession    func(context.Context, string) (session.Session, error)
+	AdmitPinnedTarget  func(http.ResponseWriter, *http.Request, string) bool
+	SessionGeneration  func(context.Context, string) (string, bool)
+	ExecutionMachine   func() string
+	BotPushMachine     func() string
+	CloudPushClient    func() (adaptercloud.PushClient, bool)
+	Audit              func(string, map[string]string)
+	DiscoverModels     func(context.Context, string) (pa.ConfigurationCatalog, error)
+	SquadCatalog       func(context.Context) (squad.Catalog, error)
 }
 
 // Service owns the configuration HTTP routes.
 type Service struct {
 	stateDir string
+	runtime  Runtime
+
+	modelCatalogOnce    sync.Once
+	modelCatalogService *modelcatalog.Service
+	modelCatalogNative  func(string) []mc.Model
+	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
+	secretHandoffs      *app.SecretHandoffs
+	skillMenu           httptransport.SkillMenuPort
+	skillInstaller      httptransport.SkillInstallPort
+	skillMu             sync.Mutex
 }
 
 // New constructs a standalone configuration module.
 func New(opts Options) *Service {
-	return &Service{stateDir: opts.StateDir}
+	if opts.SkillMenu != nil {
+		opts.SkillMenu.SetLimit(httptransport.CapacityLimit(capacity.CacheSessionSkills))
+	}
+	return &Service{
+		stateDir:       opts.StateDir,
+		secretHandoffs: app.NewSecretHandoffs(),
+		skillMenu:      opts.SkillMenu,
+		skillInstaller: opts.SkillInstaller,
+	}
+}
+
+// BindRuntime attaches the daemon's live operations before the router is served.
+func (s *Service) BindRuntime(runtime Runtime) { s.runtime = runtime }
+
+// Hooks supplies the operations used by routes and workers shared with the transport.
+func (s *Service) Hooks() httptransport.ConfigOpsHooks {
+	return httptransport.ConfigOpsHooks{
+		PushSend:                 s.PushSend,
+		NotificationEnabled:      s.NotificationEnabled,
+		ReadModelCatalog:         s.ReadModelCatalog,
+		ModelOffered:             s.ModelOffered,
+		ModelCatalogUsage:        s.ModelCatalogUsage,
+		SubmitSecretHandoff:      s.SubmitSecretHandoff,
+		ClaimSecretHandoff:       s.ClaimSecretHandoff,
+		SecretPending:            s.SecretPending,
+		SecretUsage:              s.SecretUsage,
+		SessionSkills:            s.SessionSkills,
+		SkillsReading:            s.SkillsReading,
+		PushReading:              s.PushReading,
+		NotificationRulesReading: s.NotificationRulesReading,
+	}
 }
 
 func (s *Service) settingsFile() *nextconfig.File {

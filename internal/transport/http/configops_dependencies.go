@@ -1,0 +1,163 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/devices"
+	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
+	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+// audit records one event in whichever of the two records it belongs to
+// (devices.SecurityEvent, design-decisions D25): the security audit, which is
+// the file the device routes write, or the operational journal, which is the
+// store's `events`. An event on neither list is kept in the security audit,
+// where nothing is deleted. A record that could not be written is not a reason
+// to fail the request that already happened; each writer counts its own
+// failures.
+func (s *Server) audit(event string, fields map[string]string) {
+	if devices.JournalEvent(event) {
+		payload, err := json.Marshal(fields)
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			err = s.store.Append(ctx, store.Event{Kind: event, Subject: fields["schedule"], Payload: payload})
+		}
+		if err != nil {
+			log.Printf("journal: could not record %s: %v", event, err)
+		}
+		return
+	}
+	if g := s.gate(); g != nil && g.files != nil {
+		g.files.Audit(event, fields)
+	}
+}
+
+// DiscoverModels runs the existing ACP configuration probe without a Bot: in
+// the model-catalog identity's own empty personal workspace, with the
+// person's own login. A Host that is not running or not enabled means no
+// agent tier, never a Bots setup started by a model read.
+func (s *Server) DiscoverModels(ctx context.Context, agent string) (pa.ConfigurationCatalog, error) {
+	p := &s.projectAssistants
+	p.mu.RLock()
+	h, allowed, machine := p.host, p.allowed, p.machine
+	p.mu.RUnlock()
+	if h == nil || !allowed {
+		return pa.ConfigurationCatalog{}, paHTTPFailure(pa.Disabled, "model_catalog_bots")
+	}
+	bot := pa.ModelCatalogBot(machine, pa.Agent(agent))
+	workspace, err := projectAssistantProjects{s}.personalWorkspace(pa.ProjectSelection{MachineID: machine, ProjectID: bot.Project.ProjectID}, true)
+	if err != nil {
+		return pa.ConfigurationCatalog{}, err
+	}
+	return h.DiscoverModels(ctx, pa.Agent(agent), workspace.Directory)
+}
+
+// BotPushMachine names the machine ID the console's Bots roster reports for
+// this daemon: the Bot source identity (local or persisted Cloud identity),
+// falling back to the live execution machine only when no Bot identity exists.
+func (s *Server) BotPushMachine() string {
+	if identity, err := s.projectAssistantIdentity(); err == nil && identity.MachineID != "" {
+		return identity.MachineID
+	}
+	return s.executionMachine()
+}
+
+// cloudPushLine is the half of a Cloud link that forwards pushes. It is its
+// own interface, beside CloudLine, so a test line that answers only a status
+// still registers.
+type cloudPushLine interface {
+	PushClient() (adaptercloud.PushClient, bool)
+}
+
+// CloudPushClient returns the optional push capability of the registered Cloud link.
+func (s *Server) CloudPushClient() (adaptercloud.PushClient, bool) {
+	held, _ := cloudLines.Load(s.cfg.Dir)
+	if line, ok := held.(cloudPushLine); ok {
+		return line.PushClient()
+	}
+	return adaptercloud.PushClient{}, false
+}
+
+// SessionGenerationForPush resolves the same row and generation the console displays.
+func (s *Server) SessionGenerationForPush(ctx context.Context, id string) (string, bool) {
+	for _, row := range s.sessionsPayload(ctx).Sessions {
+		if row.ID == id {
+			return row.ExecutionGeneration, true
+		}
+	}
+	return "", false
+}
+
+// LiveRootSession resolves only root Sessions for the one-time secret receiver.
+func (s *Server) LiveRootSession(ctx context.Context, conversation string) (session.Session, error) {
+	if s.broker == nil {
+		return session.Session{}, errors.New("session registry unavailable")
+	}
+	return s.broker.LiveRootSession(ctx, conversation)
+}
+
+// AdmitPinnedTarget applies the shared execution fence to a module request.
+func (s *Server) AdmitPinnedTarget(w http.ResponseWriter, r *http.Request, id string) bool {
+	return s.admitPinnedTarget(w, r, id)
+}
+
+// ExecutionMachine identifies the daemon executing a Session action.
+func (s *Server) ExecutionMachine() string { return s.executionMachine() }
+
+// Audit records an event under the daemon's security or journal policy.
+func (s *Server) Audit(event string, fields map[string]string) { s.audit(event, fields) }
+
+// ReservedStateDirs names the legacy paths a writable state store must reject.
+func ReservedStateDirs() []string { return swiftDirs() }
+
+// PushSend sends a daemon notification through the registered configuration module.
+func (s *Server) PushSend(ctx context.Context, title, body, sessionID, tag, icon string) (adapterpush.Delivery, error) {
+	if send := s.configOpsHooks().PushSend; send != nil {
+		return send(ctx, title, body, sessionID, tag, icon)
+	}
+	return adapterpush.Delivery{}, errors.New("push service unavailable")
+}
+
+func (s *Server) notificationEnabled(key string) bool {
+	enabled := s.configOpsHooks().NotificationEnabled
+	return enabled != nil && enabled(key)
+}
+
+func (s *Server) readModelCatalog(agent string) (mc.Catalog, error) {
+	if read := s.configOpsHooks().ReadModelCatalog; read != nil {
+		return read(agent)
+	}
+	return mc.Catalog{}, errors.New("model catalog unavailable")
+}
+
+func (s *Server) modelOffered(agent, model string) (bool, []string) {
+	if offered := s.configOpsHooks().ModelOffered; offered != nil {
+		return offered(agent, model)
+	}
+	return true, nil
+}
+
+func (s *Server) modelCatalogUsage() (int, int64, int) {
+	if usage := s.configOpsHooks().ModelCatalogUsage; usage != nil {
+		return usage()
+	}
+	return 0, 0, 0
+}
+
+func configOpsReading(read func() capacity.Reading) func() capacity.Reading {
+	if read != nil {
+		return read
+	}
+	return func() capacity.Reading { return capacity.Unmeasured("configuration service unavailable") }
+}

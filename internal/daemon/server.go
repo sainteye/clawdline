@@ -41,7 +41,9 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	jira := NewJiraAdapter(cfg.Dir)
 	projects := projectsops.New(projectsops.Options{Jira: jira})
 	observe := observability.New(cfg.Dir)
-	configs := configops.New(configops.Options{StateDir: cfg.Dir})
+	configs := configops.New(configops.Options{
+		StateDir: cfg.Dir, SkillMenu: NewSkillMenuAdapter(), SkillInstaller: NewSkillInstallAdapter(cfg.Dir),
+	})
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -75,12 +77,12 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithRouteModule(projects),
 		httptransport.WithRouteModule(configs),
+		httptransport.WithCapacityArea("toollibrary", configs.ToolLibraryCapacityMeasures),
+		httptransport.WithConfigOps(configs.Hooks()),
 		httptransport.WithJira(jira),
 		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
 		httptransport.WithOpsDocs(NewOpsDocsFactory()),
-		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
 		httptransport.WithTurnReports(NewTurnReportAdapter()),
-		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
 		httptransport.WithQuotaReader(quotas),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
@@ -100,6 +102,20 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	if err != nil {
 		return nil, err
 	}
+	configs.BindRuntime(configops.Runtime{
+		Store:              srv.Store(),
+		FindSession:        srv.FindSession,
+		FindSessionForRead: srv.FindSessionForRead,
+		LiveRootSession:    srv.LiveRootSession,
+		AdmitPinnedTarget:  srv.AdmitPinnedTarget,
+		SessionGeneration:  srv.SessionGenerationForPush,
+		ExecutionMachine:   srv.ExecutionMachine,
+		BotPushMachine:     srv.BotPushMachine,
+		CloudPushClient:    srv.CloudPushClient,
+		Audit:              srv.Audit,
+		DiscoverModels:     srv.DiscoverModels,
+		SquadCatalog:       srv.SquadCore().Catalog,
+	})
 	sched.BindRuntime(srv.ScheduleRuntime())
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{

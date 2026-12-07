@@ -68,7 +68,11 @@ func (s *Server) workV2AgentHumanInterventions(w http.ResponseWriter, r *http.Re
 	case len(parts) == 3 && workID(parts[1]) && parts[2] == "withdraw" && r.Method == http.MethodPost:
 		s.agentManageHumanInterventions(w, r, parts[1])
 	case len(parts) == 3 && workID(parts[1]) && parts[2] == "claim" && r.Method == http.MethodPost:
-		s.agentClaimSecretHandoff(w, r, parts[1])
+		if claim := s.configOpsHooks().ClaimSecretHandoff; claim != nil {
+			claim(w, r, parts[1])
+		} else {
+			writeNoSuchRoute(w, r)
+		}
 	default:
 		writeNoSuchRoute(w, r)
 	}

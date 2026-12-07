@@ -667,6 +667,11 @@ func (s *Server) beginWorkV2Write(w http.ResponseWriter, r *http.Request, actor 
 	return beginWorkV2Write(s.store, w, r, actor, raw)
 }
 
+// BeginWorkV2Write applies the shared work receipt protocol for a module mutation.
+func BeginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, raw []byte) (store.ReceiptKey, bool) {
+	return beginWorkV2Write(st, w, r, actor, raw)
+}
+
 func beginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, raw []byte) (store.ReceiptKey, bool) {
 	k, ok := workKey(w, r, actor)
 	if !ok {

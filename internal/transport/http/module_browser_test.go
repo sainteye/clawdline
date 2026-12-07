@@ -6,6 +6,8 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
 	"github.com/sainteye/clawdline/internal/daemon/computer"
+	"github.com/sainteye/clawdline/internal/daemon/configops"
+	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -59,5 +61,19 @@ func TestEveryRegisteredRowIsMeasured(t *testing.T) {
 
 func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	mountBrowser(s, cfg)
-	httptransport.WithComputerService(computer.New(computer.Options{StateDir: cfg.Dir}))(s)
+	comp := computer.New(computer.Options{StateDir: cfg.Dir})
+	httptransport.WithComputerService(comp)(s)
+	httptransport.WithCapacityArea("computer", comp.CapacityMeasures)(s)
+	squad := squadhttp.New(squadhttp.Options{Core: s.SquadCore()})
+	httptransport.WithCapacityArea("squad", squad.CapacityMeasures)(s)
+	httptransport.WithCapacityArea("squadpackage", squad.PackageCapacityMeasures)(s)
+	settings := configops.New(configops.Options{StateDir: cfg.Dir})
+	settings.BindRuntime(configops.Runtime{Store: s.Store()})
+	httptransport.WithConfigOps(httptransport.ConfigOpsHooks{
+		ModelCatalogUsage:        settings.ModelCatalogUsage,
+		SkillsReading:            settings.SkillsReading,
+		PushReading:              settings.PushReading,
+		NotificationRulesReading: settings.NotificationRulesReading,
+	})(s)
+	httptransport.WithCapacityArea("toollibrary", settings.ToolLibraryCapacityMeasures)(s)
 }

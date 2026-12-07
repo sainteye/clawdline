@@ -1,4 +1,4 @@
-package http
+package configops
 
 import (
 	"context"
@@ -11,14 +11,10 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// skillsPath recognises GET /v1/sessions/{id}/skills and returns the id.
-func skillsPath(r *http.Request) (string, bool) {
-	return sessionVerbIs(r, "skills", http.MethodGet)
-}
-
-// sessionSkillsRoute answers the slash menu: the skills this particular
+// SessionSkills answers the slash menu: the skills this particular
 // session can invoke (skills.schema.json).
 //
 // **Read level.** It names commands and one line of description each; it
@@ -29,43 +25,43 @@ func skillsPath(r *http.Request) (string, bool) {
 // its own rollout — the key carries the assistant as well as the place,
 // because one key for both would hand a Codex session Claude's skills, a wrong
 // answer served quickly.
-func (s *Server) sessionSkillsRoute(w http.ResponseWriter, r *http.Request, id string) {
-	if !s.admitPinnedTarget(w, r, id) {
+func (s *Service) SessionSkills(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.runtime.AdmitPinnedTarget(w, r, id) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().FindForRead(ctx, id)
+	item, err := s.runtime.FindSessionForRead(ctx, id)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
 	home, _ := os.UserHomeDir()
 	var key string
-	var read func() SkillMenuReading
+	var read func() httptransport.SkillMenuReading
 	switch item.Assistant {
 	case session.AssistantClaude:
 		// No working directory is this daemon not knowing where the session
 		// is, the Swift route's 404, not a session with no skills.
 		if strings.TrimSpace(item.CWD) == "" {
-			writeRefusal(w, http.StatusNotFound, "not_found",
+			httptransport.WriteRefusal(w, http.StatusNotFound, "not_found",
 				"Could not find that session's working directory")
 			return
 		}
 		if s.skillMenu == nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
 			return
 		}
 		key = "claude\x00" + item.CWD
-		read = func() SkillMenuReading { return s.skillMenu.Claude(item.CWD, home) }
+		read = func() httptransport.SkillMenuReading { return s.skillMenu.Claude(item.CWD, home) }
 	case session.AssistantCodex:
 		if s.skillMenu == nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
 			return
 		}
 		key = "codex\x00" + item.ConversationID + "\x00" + item.CWD
-		read = func() SkillMenuReading {
-			var reading SkillMenuReading
+		read = func() httptransport.SkillMenuReading {
+			var reading httptransport.SkillMenuReading
 			if item.ConversationID != "" {
 				if path := transcript.CodexPath(home, item.ConversationID); path != "" {
 					reading = s.skillMenu.Codex(path, home)
@@ -75,31 +71,31 @@ func (s *Server) sessionSkillsRoute(w http.ResponseWriter, r *http.Request, id s
 		}
 	case session.AssistantAntigravity:
 		if strings.TrimSpace(item.CWD) == "" {
-			writeRefusal(w, http.StatusNotFound, "not_found",
+			httptransport.WriteRefusal(w, http.StatusNotFound, "not_found",
 				"Could not find that session's working directory")
 			return
 		}
 		if s.skillMenu == nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
 			return
 		}
 		key = "antigravity\x00" + item.CWD
-		read = func() SkillMenuReading { return s.skillMenu.Antigravity(item.CWD, home) }
+		read = func() httptransport.SkillMenuReading { return s.skillMenu.Antigravity(item.CWD, home) }
 	default:
-		if !s.admitPinnedTarget(w, r, id) {
+		if !s.runtime.AdmitPinnedTarget(w, r, id) {
 			return
 		}
-		writeSkills(w, SkillMenuReading{Skills: []SkillMenuEntry{}}, time.Now())
+		writeSkills(w, httptransport.SkillMenuReading{Skills: []httptransport.SkillMenuEntry{}}, time.Now())
 		return
 	}
 	reading, at := s.skillMenu.Get(key, read)
-	if !s.admitPinnedTarget(w, r, id) {
+	if !s.runtime.AdmitPinnedTarget(w, r, id) {
 		return
 	}
 	writeSkills(w, reading, at)
 }
 
-func writeSkills(w http.ResponseWriter, r SkillMenuReading, at time.Time) {
+func writeSkills(w http.ResponseWriter, r httptransport.SkillMenuReading, at time.Time) {
 	reply := contract.SkillsReply{
 		Skills:     make([]contract.AssistantSkill, 0, len(r.Skills)),
 		ObservedAt: float64(at.UnixMilli()) / 1000,
@@ -113,12 +109,12 @@ func writeSkills(w http.ResponseWriter, r SkillMenuReading, at time.Time) {
 			Invocation:  sk.Invocation,
 		})
 	}
-	writeJSON(w, reply)
+	httptransport.WriteJSON(w, reply)
 }
 
-// skillsReading is the `cache.session_skills` row. A server built without the
+// SkillsReading is the `cache.session_skills` row. A server built without the
 // cache has asked for nobody's skills, which is a known zero.
-func (s *Server) skillsReading() capacity.Reading {
+func (s *Service) SkillsReading() capacity.Reading {
 	if s.skillMenu == nil {
 		return capacity.Reading{Known: true, Note: "nothing has asked for a session's skills"}
 	}

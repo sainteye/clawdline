@@ -36,7 +36,7 @@ var capacityMeasureAreas = []struct {
 	{"session", (*Server).sessionCapacityMeasures},
 	{"sessions", (*Server).sessionsCapacityMeasures},
 	{"store", (*Server).storeCapacityMeasures},
-	{"toollibrary", (*Server).toolLibraryCapacityMeasures},
+	{"toollibrary", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the configuration module.
 	{"terminal", (*Server).terminalCapacityMeasures},
 	{"update", func(*Server) map[string]func() capacity.Reading { return capacityprobe.UpdateMeasures() }},
 	{"work", (*Server).workCapacityMeasures},
