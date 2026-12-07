@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 )
@@ -74,6 +75,10 @@ func (s *Server) usageDiagnostics() *contract.UsageDiagnostics {
 func (s *Server) usageRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The token ledger is read with GET.")
+		return
+	}
+	if routePath(r) == workmetrics.Path {
+		s.botWorkMetrics(w, r)
 		return
 	}
 	if routePath(r) == "/v1/usage/compare-compaction" {

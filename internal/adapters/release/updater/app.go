@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/install"
@@ -173,16 +174,21 @@ func (e Env) settleApp(ctx context.Context, running func(context.Context, string
 	if err != nil {
 		return false, nil
 	}
-	staged, err := e.swapApp(ctx, a.StagedApp, a.From, running)
-	unlock()
-	if err != nil {
+	unlock = sync.OnceFunc(unlock)
+	defer unlock()
+	// The apply could have changed while the first read was outside the lock.
+	a, err = e.ReadApply()
+	if err != nil || a.State != contract.UpdateApplyStateHealthy || a.StagedApp == "" {
 		return false, err
 	}
-	if staged != "" {
-		return false, nil
+	staged, err := e.swapApp(ctx, a.StagedApp, a.From, running)
+	if err != nil || staged != "" {
+		return false, err
 	}
-	if err := e.record(contract.UpdateApplyStateHealthy, a.From, a.To, nil, ""); err != nil {
+	a.StagedApp = ""
+	if err := writeJSON(e.statusPath(), a); err != nil {
 		return true, err
 	}
+	unlock()
 	return true, e.pruneReleases(a.To, "")
 }

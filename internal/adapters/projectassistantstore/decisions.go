@@ -2,9 +2,7 @@ package projectassistantstore
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"strconv"
 	"time"
 
@@ -59,9 +57,8 @@ func (s *Store) OfferDecision(ctx context.Context, fence pa.Fence, turnID string
 			return pa.PermissionOffer{}, err
 		}
 	}
-	sum := sha256.Sum256([]byte(turnID + "\x00" + q.Question + "\x00" + q.Memory))
-	id := "decision-" + hex.EncodeToString(sum[:12])
-	d := pa.DecisionRequest{Question: q.Question}
+	id := pa.DecisionOfferID(t.ID, q.Question, q.Memory)
+	d := pa.DecisionRequest{Question: q.Question, RequestTurnID: t.ID}
 	owner := a
 	if pa.IsPeerRequest(t.Origin) {
 		if t.ExchangeID == "" || t.ExchangeID != x.ID {
@@ -86,7 +83,7 @@ func (s *Store) OfferDecision(ctx context.Context, fence pa.Fence, turnID string
 				return pa.PermissionOffer{}, failure(pa.ScopeDenied, "decision_owner")
 			}
 		}
-		d.ExchangeID, d.SourceBotID, d.RequestTurnID = x.ID, x.Source.Key.BotID, t.ID
+		d.ExchangeID, d.SourceBotID = x.ID, x.Source.Key.BotID
 		d.Request = pa.ClipUTF8(x.Request, pa.MaxDecisionRequestQuoteBytes)
 	} else if a.Bot.Hidden {
 		return pa.PermissionOffer{}, failure(pa.ScopeDenied, "decision_owner")
