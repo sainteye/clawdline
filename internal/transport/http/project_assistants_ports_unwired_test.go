@@ -97,4 +97,57 @@ func TestProjectAssistantOmittedPortsStayVisibleAndSafe(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"webhook_unavailable"`) {
 		t.Fatalf("expected 500 webhook_unavailable on unwired webhook delivery, got %d %s", rec.Code, rec.Body.String())
 	}
+
+	// 4. Omitting BotACPPort degrades safely and fails closed:
+	//    - first-run reports unsupported agents
+	//    - bots.server_probe_readers reports Known=false (never invents 0)
+	//    - Claude local rules route returns 501 pa_unsupported instead of 200 empty list
+	//    - StartRefusalMetrics starts and stops cleanly
+	rec = do(http.MethodGet, "/v1/project-assistants/first-run", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unwired first-run: %d %s", rec.Code, rec.Body.String())
+	}
+	var firstRun contract.ProjectAssistantFirstRun
+	if err := json.Unmarshal(rec.Body.Bytes(), &firstRun); err != nil || len(firstRun.Agents) == 0 {
+		t.Fatalf("decode unwired first-run: %v %s", err, rec.Body.String())
+	}
+	for _, agent := range firstRun.Agents {
+		if agent.State != contract.ProjectAssistantFirstRunStateUnsupported {
+			t.Fatalf("expected unsupported state for %s when BotACPPort is omitted, got %s", agent.Agent, agent.State)
+		}
+	}
+	if reading := s2.botServerProbeReadersMeasure(); reading.Known {
+		t.Fatalf("expected bots.server_probe_readers Known=false when BotACPPort is omitted, got %+v", reading)
+	}
+	stopRefusals := s2.StartRefusalMetrics(context.Background())
+	stopRefusals()
+}
+
+func TestUnwiredBotACPRulesFailsClosedForClaudeAndKeepsCodex(t *testing.T) {
+	f := newPAServerFixture(t, true)
+	f.s.projectAssistants.acpPort = nil
+	f.enable(t)
+
+	codexReq := f.create()
+	codexReq.Command.Key.BotID = "bot-codex-unwired"
+	codexReq.Command.IdempotencyKey = "create-codex-unwired"
+	codexReq.Settings.Agent = contract.ProjectAssistantAgentCodex
+	paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants", f.local, codexReq))
+
+	claudeReq := f.create()
+	claudeReq.Command.Key.BotID = "bot-claude-unwired"
+	claudeReq.Command.IdempotencyKey = "create-claude-unwired"
+	claudeReq.Settings.Agent = contract.ProjectAssistantAgentClaude
+	paServerOK(t, f.request(t, http.MethodPost, "/v1/project-assistants", f.local, claudeReq))
+
+	// Claude Bot must fail closed with 501 pa_unsupported instead of 200 empty rules.
+	claudeRules := f.request(t, http.MethodGet, "/v1/project-assistants/bot-claude-unwired/rules?machine_id="+f.key.MachineID, f.local, nil)
+	if claudeRules.Code != http.StatusNotImplemented || !strings.Contains(claudeRules.Body.String(), `"pa_unsupported"`) {
+		t.Fatalf("expected 501 pa_unsupported for unwired Claude rules, got %d %s", claudeRules.Code, claudeRules.Body.String())
+	}
+	// Non-Claude Bot keeps its source rules list (HTTP 200).
+	codexRules := f.request(t, http.MethodGet, "/v1/project-assistants/bot-codex-unwired/rules?machine_id="+f.key.MachineID, f.local, nil)
+	if codexRules.Code != http.StatusOK {
+		t.Fatalf("expected 200 for Codex Bot source rules even without BotACPPort, got %d %s", codexRules.Code, codexRules.Body.String())
+	}
 }

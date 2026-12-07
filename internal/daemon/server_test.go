@@ -154,7 +154,7 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 	for _, e := range panel.Capacity.Entries {
 		entries[e.Name] = e
 	}
-	for _, name := range []string{"diagnostics.doctor_history_rows", "cache.background_agents", "projects.codegraph_service_roots", "projects.ops_github_cache"} {
+	for _, name := range []string{"diagnostics.doctor_history_rows", "cache.background_agents", "projects.codegraph_service_roots", "projects.ops_github_cache", "bots.server_probe_readers"} {
 		e, ok := entries[name]
 		if !ok || e.Used == nil {
 			t.Fatalf("expected known capacity reading for %s, got %+v", name, e)
@@ -437,5 +437,42 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 	rec = do(unwiredNet.Handler(), unwiredNetToken, http.MethodPost, "/v1/bot-network/consents/auth-test-1/sync", "")
 	if !strings.Contains(rec.Body.String(), "bot_cloud_unconfigured") {
 		t.Fatalf("expected nil BotNetworkPort to report bot_cloud_unconfigured, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Default daemon.New wires WithBotACP (bots.server_probe_readers is Known=true),
+	//    while overriding WithBotACP(nil) degrades it to Known=false.
+	probeKnown := func(s *httptransport.Server, tok string) bool {
+		t.Helper()
+		capCtx, cancelCap := context.WithCancel(context.Background())
+		s.StartCapacity(capCtx)
+		defer cancelCap()
+		h := s.Handler()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			r := do(h, tok, http.MethodGet, "/v1/capacity", "")
+			if r.Code != http.StatusOK {
+				t.Fatalf("GET /v1/capacity: %d %s", r.Code, r.Body.String())
+			}
+			var panel contract.CapacityPanel
+			if err := json.Unmarshal(r.Body.Bytes(), &panel); err == nil && panel.Capacity.Beat.Passes >= 1 {
+				for _, entry := range panel.Capacity.Entries {
+					if entry.Name == "bots.server_probe_readers" {
+						return entry.Used != nil
+					}
+				}
+				t.Fatal("bots.server_probe_readers missing from /v1/capacity")
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for capacity pass")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if !probeKnown(srv, token) {
+		t.Fatal("WithBotACP not wired by daemon.New: bots.server_probe_readers reported Known=false")
+	}
+	unwiredACP, unwiredACPToken := makeServer(t, "no-bot-acp", httptransport.WithBotACP(nil))
+	if probeKnown(unwiredACP, unwiredACPToken) {
+		t.Fatal("expected nil BotACPPort to report bots.server_probe_readers Known=false")
 	}
 }

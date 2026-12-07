@@ -159,7 +159,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	if p.provider != nil {
 		defaultLeadAgent = p.defaultLeadAgent
 	}
-	var rules app.RuleStore
+	var rules app.RuleStore = unwiredBotRules{}
 	if p.acpPort != nil {
 		rules = p.acpPort.LocalRules()
 	}
@@ -774,4 +774,16 @@ func (s *Server) projectAssistantDispatchPolicy(context.Context, pa.BotKey) (pro
 // projectAssistantAttachments is where pictures sent to Bots are kept.
 func (s *Server) projectAssistantAttachments() projectassistantstore.Attachments {
 	return projectassistantstore.Attachments{Dir: filepath.Join(s.cfg.Dir, "project-assistants", "attachments")}
+}
+
+// unwiredBotRules fails closed when BotACPPort is omitted so Claude rule reads
+// and revocations report pa_unsupported rather than appearing as an empty list.
+type unwiredBotRules struct{}
+
+func (unwiredBotRules) List(string) ([]pa.PermissionRule, error) {
+	return nil, paHTTPFailure(pa.Unsupported, "local_rules_unwired")
+}
+
+func (unwiredBotRules) Remove(string, pa.PermissionRule) error {
+	return paHTTPFailure(pa.Unsupported, "local_rules_unwired")
 }
