@@ -1,7 +1,12 @@
 import type { ApiTarget, ApiTransport, ApiTransportCapabilities, StreamTransport } from "@clawdline/core"
-import { CARRY_TABLE } from "./carry.ts"
+import { CARRIED, CARRY_TABLE } from "./carry.ts"
 import { RelayReader, type CloudReadClient, type RelayReaderOptions } from "./relay-reader.ts"
 import { RelayWriter, writeRoute, type WriteRoute } from "./relay-writer.ts"
+
+import { relayRequestURL } from "./relay-read-helpers.ts"
+
+const PINNED_MACHINE_READS = ["machine-usage", "api-performance", "refusal-stats"] as const
+const PINNED_MACHINE_PATHS = new Set(["/v1/health", ...PINNED_MACHINE_READS.map((word) => CARRIED[word].slice(4))])
 
 type CloudConnection = () => CloudReadClient | null
 type RouteFilter = (route: WriteRoute) => boolean
@@ -80,16 +85,15 @@ export class CloudRelayTransport implements ApiTransport {
     }
     const reader = relayWithWrites(machineID, { carry: CARRY_TABLE }, (route) =>
       route.op === "computer-read" || route.op === "computer-write" ||
-      route.word === "machine-usage" || route.op === "api-performance" || route.op === "refusal-stats")
+      PINNED_MACHINE_READS.some((word) => route.word === word))
     // Only carry routes whose relay address comes from the pinned reader.
     // Fleet discovery and actions with their own machine address use the active transport.
     const origin = globalThis.location?.origin ?? "http://relay.invalid"
     return new CloudRelayTransport(reader, connected, undefined, (input) => {
-      const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
-      let url: URL
-      try { url = new URL(href, origin) } catch { return false }
-      return url.origin === origin && (url.pathname.startsWith("/v1/computer/") ||
-        ["/v1/health", "/v1/machine/usage", "/v1/api-performance", "/v1/refusal-stats"].includes(url.pathname))
+      try {
+        const url = relayRequestURL(input, origin)
+        return url.origin === origin && (url.pathname.startsWith("/v1/computer/") || PINNED_MACHINE_PATHS.has(url.pathname))
+      } catch { return false }
     })
   }
 }

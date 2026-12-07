@@ -1,7 +1,4 @@
-// The console's writes, carried to a machine across the relay.
-//
-// The copied client checks the machine's advertised words before sending.
-// Refusals preserve whether a write was never sent or its outcome is unknown.
+// Writes preserve the distinction between a refusal before publication and an unknown outcome.
 import type { CarriedWord } from "./carry.js"
 import { videoChunkAnswer } from "../legacy/js/net/video.js"
 import { VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../pages/documents/document-links.ts"
@@ -19,10 +16,13 @@ import {
   HTTP_STATUS,
   outcomeOf,
   spellingOf,
+  writePolicy,
   writeRoute,
   type ComputerRoute,
   type Spelling,
+  type VideoRoute,
   type WriteRoute,
+  type PolicyOperation,
 } from "./relay-write-routes.ts"
 import { authenticatedRefusalKey } from "./refusal-client.js"
 import { machineCommands } from "./machine-commands.ts"
@@ -39,7 +39,6 @@ import {
   resolvePlace,
   type NonComputerWriteRoute,
   type SessionContentTarget,
-  type WriteContext,
   type WriteHandler,
   type WriteHandlerTable,
 } from "./relay-write-helpers.ts"
@@ -47,11 +46,13 @@ import { SESSION_WRITE_HANDLERS } from "./relay-write-session.ts"
 import { MACHINE_WRITE_HANDLERS } from "./relay-write-machine.ts"
 import { PROJECT_WRITE_HANDLERS } from "./relay-write-project.ts"
 import { WORK_WRITE_HANDLERS } from "./relay-write-work.ts"
+import { executeWritePolicy } from "./relay-write-policy.ts"
 
 export type { CloudWriteClient, WriteRoute }
 export { CARRIED_READS, cloudProjectID, outcomeOf, writeRoute }
 
-const WRITE_HANDLERS: WriteHandlerTable<NonComputerWriteRoute["op"]> = {
+type CustomOperation = Exclude<NonComputerWriteRoute["op"], PolicyOperation>
+const WRITE_HANDLERS: WriteHandlerTable<CustomOperation> = {
   ...SESSION_WRITE_HANDLERS,
   ...MACHINE_WRITE_HANDLERS,
   ...PROJECT_WRITE_HANDLERS,
@@ -66,12 +67,7 @@ export interface WriteHost {
   resolveSession?(machine: string, session: string): Promise<{ machineID: string; sessionID: string; executionGeneration: string } | null>
   /** The client, or a throw coded `offline` when the line is not up. */
   connected(): CloudWriteClient
-  /**
-   * For a carried read: the connected client, or the next one `keepConnected`
-   * attaches within the reader's bound when the attached one says one is
-   * coming. Null when none does; rejects as an abandoned read when `signal`
-   * fires first, so the caller's own deadline still ends the wait.
-   */
+  /** Follow a renewing connection within the caller's deadline. */
   connectedFor(signal: AbortSignal | null | undefined, word: string): Promise<CloudWriteClient | null>
   /** Wait for the full live descriptor when the saved 64-word prefix cannot decide a write. */
   settledWords?(word: string, machine: string, signal?: AbortSignal | null): Promise<void>
@@ -120,11 +116,7 @@ export class RelayWriter {
     }
     let client: CloudWriteClient
     if (method === "GET" && CARRIED_READS.has(route.op) || route.op === "send" || route.op === "voice-preview") {
-      // Reads, receipt-keyed sends and short voice previews wait out a renewal
-      // of this page's own connection. Measured in a production browser: `GET
-      // /v1/places` answered `offline` for minutes while the relay socket
-      // renewed, with the machine online. An abandoned wait is thrown, not
-      // refused: a fetch whose signal fired rejects.
+      // Reads and receipt-keyed sends can wait for a renewed viewer connection; other writes refuse immediately.
       const next = await this.host.connectedFor(init?.signal, route.word)
       if (!next) {
         return this.refuse(route, method, path, started, spelling, {
@@ -157,10 +149,7 @@ export class RelayWriter {
       const session = route.op === "focus" ? null : sessionOf(route)
       if (session) this.host.wrote(session, "done")
       this.host.note({ method, path, answer: "relay", word: route.word, ms })
-      // A unify apply that stopped part-way crosses as its body beside a 500
-      // (`cloudops.stoppedUnify`), so the copied client settles it rather than
-      // filtering it to a code. It is the local route's answer again: a 500
-      // whose body says what ran, what failed and the plan read again.
+      // A stopped unify apply carries its partial result with the original 500 status.
       if (route.op === "project-unify-apply" && isStoppedUnify(body)) return json(500, cleanAnswer(body))
       const response = json(200, cleanAnswer(body))
       if (computer || route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
@@ -209,64 +198,55 @@ export class RelayWriter {
     return machineRequest(this.host.machine, route.word, fields, "read", undefined, { signal: init?.signal ?? undefined })
   }
 
-  private writeContext(client: CloudWriteClient, url: URL, init?: RequestInit): WriteContext {
+  private writeContext(client: CloudWriteClient, url: URL, init?: RequestInit) {
     return {
       machine: this.host.machine,
       client,
       url,
       init,
       exactTarget: () => this.host.exactTarget?.() ?? null,
-      connectedFor: (signal, word) => this.host.connectedFor(signal, word),
-      settledWords: async (word, machine, signal) => {
+      connectedFor: (signal: AbortSignal | null | undefined, word: string) => this.host.connectedFor(signal, word),
+      settledWords: async (word: string, machine: string, signal?: AbortSignal | null) => {
         if (signal === undefined) await this.host.settledWords?.(word, machine)
         else await this.host.settledWords?.(word, machine, signal)
       },
-      closed: (session, generation) => this.host.closed(session, generation),
-      requestID: () => this.requestID(),
-      namedMachine: (u) => this.namedMachine(u),
-      snippetIdentity: (u) => this.snippetIdentity(u),
-      callMachine: (c) => this.callMachine(c),
-      copilotSession: (c, req, word, body) => this.copilotSession(c, req, word, body),
-      machineWorkV2: (c, word, body, req, machine, signal, timeout) => this.machineWorkV2(c, word, body, req, machine, signal, timeout),
-      asPersona: (c, word, placeID, fields, persona, key) => this.asPersona(c, word, placeID, fields, persona, key),
-      press: (c, id, key, expect, req, gen, typed) => this.press(c, id, key, expect, req, gen, typed),
-      dictate: (c, audio, rate) => this.dictate(c, audio, rate),
-      identity: (c, session) => this.identity(c, session),
-      mutationTarget: (c, session, word, unopened, machine, pinned) => this.mutationTarget(c, session, word, unopened, machine, pinned),
-      panelTarget: (session, signal) => this.panelTarget(session, signal),
-      fleetTarget: (session) => this.fleetTarget(session),
-      contentTarget: (session, signal, resolveUnopened, machine) => this.contentTarget(session, signal, resolveUnopened, machine),
-      contentRead: (c, target, word, fields, signal) => this.contentRead(c, target, word, fields, signal),
-      pinnedRead: (c, session, word, fields, signal) => this.pinnedRead(c, session, word, fields, signal),
-      readScreen: (c, session, u, i) => this.readScreen(c, session, u, i),
-      readVideo: (c, route, u, i) => this.readVideo(c, route, u, i),
-      row: (c, session) => this.row(c, session),
+      closed: this.host.closed.bind(this.host),
+      requestID: this.requestID.bind(this),
+      namedMachine: this.namedMachine.bind(this),
+      snippetIdentity: this.snippetIdentity.bind(this),
+      callMachine: this.callMachine.bind(this),
+      copilotSession: this.copilotSession.bind(this),
+      machineWorkV2: this.machineWorkV2.bind(this),
+      asPersona: this.asPersona.bind(this),
+      press: this.press.bind(this),
+      dictate: this.dictate.bind(this),
+      identity: this.identity.bind(this),
+      mutationTarget: this.mutationTarget.bind(this),
+      panelTarget: this.panelTarget.bind(this),
+      fleetTarget: this.fleetTarget.bind(this),
+      contentTarget: this.contentTarget.bind(this),
+      contentRead: this.contentRead.bind(this),
+      pinnedRead: this.pinnedRead.bind(this),
+      readScreen: this.readScreen.bind(this),
+      readVideo: this.readVideo.bind(this),
+      row: this.row.bind(this),
     }
   }
 
   private carry(client: CloudWriteClient, route: NonComputerWriteRoute, url: URL, init?: RequestInit): Promise<unknown> {
-    const handler = WRITE_HANDLERS[route.op] as WriteHandler<NonComputerWriteRoute["op"]>
-    return handler(this.writeContext(client, url, init), route)
+    const ctx = this.writeContext(client, url, init)
+    const policy = writePolicy(route.word)
+    if (policy) return executeWritePolicy(ctx, route, policy)
+    const handler = WRITE_HANDLERS[route.op as CustomOperation] as WriteHandler<NonComputerWriteRoute["op"]>
+    return handler(ctx, route)
   }
 
-  /**
-   * The machine that holds this page's voice call: the one that gave its pass,
-   * or, before a pass, the one that will be asked first (`copilotMachines`).
-   * The call's settings, voice work, briefing, decisions and journal all go
-   * there, so a call on the Mac never reads a Linux machine's mode.
-   */
+  /** Voice work follows the current call, or the first candidate before a call starts. */
   private callMachine(client: CloudWriteClient): string {
     return this.copilotMachine ?? copilotMachines(client, this.host.machine)[0]!
   }
 
-  /**
-   * A call pass from a machine that can give one, as dictation asks only a
-   * machine that transcribes (`_machinesFor("voice")`, status-client.js): a
-   * current Mac first, then the reading machine, then each other current
-   * machine that declares `copilot-session`. A machine without the word, or without an OpenAI key,
-   * passes the call to the next; the first other refusal is the answer. The
-   * machine that answers also prepares the call's briefing.
-   */
+  /** Try another machine only after a refusal known to leave the call unstarted. */
   private async copilotSession(client: CloudWriteClient, request: string, word: "copilot-session" | "copilot-live" = "copilot-session", body: Record<string, unknown> = {}): Promise<unknown> {
     const machines = copilotMachines(client, this.host.machine)
     let refused: unknown = null
@@ -295,34 +275,8 @@ export class RelayWriter {
     return client._machineRequest(machine, word, body, "action", timeout, signal && { signal })
   }
 
-  /**
-   * A waiting card's press, answered by the machine rather than by the relay, and
-   * only at the question it was chosen for (F1).
-   *
-   * The press names that question — `expect`, the fingerprint of the menu the
-   * card drew (`session/fingerprint.ts`) — and the machine types nothing unless the
-   * question on its screen still has it. So a press is sent only where that
-   * check happens: to a machine that lists `answer` in its descriptor and has not
-   * shown `cloud_status`, which is the Go daemon (`decodeAnswer` in
-   * internal/app/cloudops/ops.go takes `expect`, and refuses an answer without
-   * one). Everywhere else it is refused here, before anything is sealed:
-   *
-   * - no `expect` — a page that could not name the question;
-   * - no descriptor yet — the machine's words are not known, and the copied
-   *   `answer` would settle on the relay's `delivered`, which proves only
-   *   that the envelope reached the machine's socket (F7);
-   * - a machine that has shown `cloud_status` — the Swift app, whose `answer`
-   *   checks its key set exactly, would refuse `expect`, and without it would
-   *   press the digit at whatever question is up.
-   *
-   * The card's own key is the request when it sent one, so a press retried
-   * after its answer was lost is the same request to the machine's receipt.
-   *
-   * `enter` answers no question: it submits a send the machine typed and held
-   * Enter back on, and names those words (`typed`) instead of a question, which
-   * the machine checks are still in the input line before it presses
-   * (`app.SubmitTyped`). It goes only where that check happens, too.
-   */
+  /** Only transmit a press when the daemon verifies the menu fingerprint or held input.
+     * The caller's key binds retries to the original machine receipt. */
   private press(client: CloudWriteClient, identity: CloudIdentity, key: string, expect: string, request: string, generation: string, typed?: string): Promise<unknown> {
     const listed = declaredCommands(client, identity.machine)
     const checks = !client.macCapabilities?.has(identity.machine) && !!listed?.includes("answer") && typeof client._read === "function"
@@ -355,13 +309,7 @@ export class RelayWriter {
     }
   }
 
-  /**
-   * The relay's name for a console row: its own identity when the client
-   * holds one. A session this page holds no row for is refused rather than
-   * addressed by the raw id (F5): a terminal id outlives the conversation in
-   * it, and words for a row that has gone could land in whatever that
-   * terminal holds now.
-   */
+  /** A retained row supplies the Session identity; the terminal ID alone cannot authorize a write. */
   private async identity(client: CloudWriteClient, session: string): Promise<CloudIdentity> {
     const row = await this.row(client, session)
     if (!row) throw failure("session_unknown", "This page cannot verify that Session yet.", 409)
@@ -373,19 +321,12 @@ export class RelayWriter {
 
   private async mutationTarget(client: CloudWriteClient, session: string, word: string, unopened = false,
     machine: string | null = null, pinned?: SessionContentTarget | null): Promise<{ identity: CloudIdentity; generation: string; client: CloudWriteClient }> {
-    // The voice copilot acting on a Session other than the opened one
-    // (`unopened-read.ts`): that Session's current execution, resolved and
-    // admitted exactly as a newly started Session's is, never the opened one's.
-    // The same applies to messages sent to a background Session while another
-    // is open, e.g. when voice dictation finishes transcribing after switching away.
+    // Background sends resolve and admit that Session independently of the opened one.
     const opened = this.host.exactTarget?.() ?? null
     const useUnopened = unopened || (opened !== null && opened.sessionID !== session && word === "send" && !!this.host.resolveSession)
     const exact = useUnopened ? await this.unopenedMutationTarget(session, machine ?? this.host.machine)
       : pinned === undefined ? this.fleetTarget(session) : pinned
-    // The opened fleet detail is pinned to an exact execution. Its current
-    // status projection is checked below. The legacy rich-row replay is a
-    // separate stream and can temporarily omit that Session during recovery;
-    // its absence is not evidence that the execution has gone away.
+    // The exact status projection can authorize a target before its rich row arrives.
     let identity: CloudIdentity
     let generation: string
     if (exact) {
@@ -449,11 +390,7 @@ export class RelayWriter {
     try {
       reply = await client.listPresentationsForMachine!(this.host.machine, new AbortController().signal, { fresh: true })
     } catch (error) {
-      // A daemon from before `fresh` refuses the whole read as malformed. Its
-      // plain list is still the machine's own answer, and its send admission
-      // rechecks the generation, so a stale tick is refused there rather than
-      // delivered. Measured on 2026-10-15: every single-machine send to such a
-      // daemon stopped here while the same Session sent from All machines.
+      // Older daemons reject the fresh flag; their send admission still rechecks the execution.
       if ((error as { code?: unknown } | null)?.code !== "malformed_read") {
         throw failure("execution_check_unavailable", "The machine's current Session list could not be read.", 503)
       }
@@ -531,7 +468,7 @@ export class RelayWriter {
     return target
   }
 
-  private async readVideo(client: CloudWriteClient, route: Extract<WriteRoute, { op: "video" }>, url: URL, init?: RequestInit): Promise<unknown> {
+  private async readVideo(client: CloudWriteClient, route: VideoRoute, url: URL, init?: RequestInit): Promise<unknown> {
     const read = requireRead(client, route.word)
     const allowed = ["machine", "offset", "revision"]
     if (allowed.some((key) => url.searchParams.getAll(key).length !== 1) ||
@@ -602,31 +539,7 @@ export class RelayWriter {
     }
   }
 
-  /**
-   * Which machine a snippet write changes, from the session the sheet was opened
-   * on.
-   *
-   * Only the `machine` half is read on the other side (`_snippetRequest`), and
-   * this seam already answers for one machine, so nothing here has to be
-   * looked up in a session list — which also means a write does not wait on
-   * one. The session travels anyway because it is what makes the identity
-   * true: a snippet saved from this sheet is saved on the machine this session is
-   * on, and an identity that named a machine and no session would be a
-   * different claim.
-   *
-   * A write that names no session is refused rather than aimed at a guess.
-   * Both halves of the sheet name one (`session/snippets-api.ts`), so this is
-   * a caller that is not this sheet.
-   */
-  /**
-   * The machine a schedule request names with `?machine=`, else this page's.
-   *
-   * A schedule lives on the machine that runs it, and the list shows every
-   * machine's rows, so an action on a row names the row's machine. The name is
-   * an authenticated channel's, never a descriptor's: the copied client refuses
-   * one it has no route to (`_machineRequest`, `places`), and a machine this
-   * browser is not paired with cannot be written to at all.
-   */
+  /** Explicit machine routing is authenticated by the copied client. */
   private namedMachine(url: URL): string {
     const named = url.searchParams.get("machine")
     return named ? named : this.host.machine
@@ -704,17 +617,7 @@ export class RelayWriter {
   }
 }
 
-/**
- * The machines to ask for a call pass, in order: every Mac before every other
- * machine, and among each, `reading` first, then every current machine that
- * declares `copilot-session`. Without a fleet view the reading machine alone
- * is asked.
- *
- * On 2026-11-13 a page reading a Linux machine started its calls there, and
- * the person asked for the Mac by default whenever there are several
- * machines: the copilot's voice and its key live on the Mac they use. A Mac
- * that refuses the pass still hands the call on to the next machine.
- */
+/** Prefer capable, current macOS machines and retain the reading machine as a candidate. */
 export function copilotMachines(client: Pick<CloudWriteClient, "_machinesFor" | "machineDescriptor">, reading: string): string[] {
   const found = typeof client._machinesFor === "function" ? client._machinesFor("copilot-session") : null
   const out = [reading]

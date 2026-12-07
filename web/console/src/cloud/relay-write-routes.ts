@@ -1,7 +1,16 @@
 import type { CarriedWord } from "./carry.js"
-import { CARRIED } from "./carry.ts"
+import { CARRIED, decodedRelayPath } from "./carry.ts"
+import {
+  archiveBody, chromeActivity, chromeAudit, chromeScreenshot, chromeSelector, copilotDecision, copilotJournal,
+  copilotQuestion, copilotRecap, emptyBody, historyStats, rejectQuery, usageOverview, usageWindow,
+} from "./relay-write-machine.ts"
+import { bodyOf, failure, rejectAnyQuery, type WriteContext } from "./relay-write-helpers.ts"
 import type { CloudFailureLike } from "./cloud-client-contract.js"
-import { matchWorkV2ItemAction, type WorkV2ItemActionRoute } from "./relay-work-write.ts"
+import {
+  keyedChanges, machineActionPolicy, machineBodyAction, machineChanges, machineReadPolicy,
+  sessionWorkPolicy, workItemPolicy, type WritePolicy,
+} from "./relay-write-policy.ts"
+import { isWorkV2ItemActionWord, matchWorkV2ItemAction, type WorkV2ItemActionRoute } from "./relay-work-write.ts"
 
 /** Ties a route's Cloud command word to the generated CARRIED vocabulary at compile time. */
 type Carried<K extends CarriedWord> = K
@@ -15,64 +24,20 @@ export const COMPUTER_ROUTES = new Map<string, ComputerWord>(Object.entries(CARR
 // The daemon allows three minutes for installation. Leave time for its relay reply.
 export const COMPUTER_INSTALL_REPLY_TIMEOUT_MS = 190_000
 
-export type WriteRoute =
+export type VideoRoute = { op: "video"; word: "video"; session: string; scope: "project" | "task"; task: string; path: string }
+
+type ExtendedRoute =
   | ComputerRoute
-  | StaticRoute
-  | { op: "native-terminal-screen"; word: Carried<"native-terminal-screen">; session: string }
-  | { op: "native-terminal-input"; word: Carried<"native-terminal-input">; session: string }
-  | { op: "project-codegraph-build"; word: Carried<"project-codegraph-build">; project: string }
-  | { op: "session-codegraph-build"; word: Carried<"session-codegraph-build">; session: string }
-  | { op: "project-memory-write"; word: Carried<"project-memory-restore" | "project-memory-review">; project: string; entry: string }
-  | { op: "project-file-save"; word: Carried<"project-file-save">; project: string; file: string }
-  | { op: "project-ops-write"; word: Carried<"project-ops-create" | "project-ops-update" | "project-ops-delete" | "project-ops-resolve-request">; project: string; id: string }
-  | { op: "project-antigravity-consent-change"; word: Carried<"project-antigravity-consent-change">; project: string }
-  | { op: "project-unify-apply"; word: Carried<"project-unify-apply">; project: string }
-  | { op: "send"; word: Carried<"send">; session: string }
-  | { op: "session-receipt"; word: Carried<"session-receipt">; session: string; request: string }
-  | { op: "info"; word: Carried<"info">; session: string }
-  | { op: "skills"; word: Carried<"skills">; session: string }
-  | { op: "git"; word: Carried<"git">; session: string }
-  | { op: "outputs"; word: Carried<"outputs">; session: string }
-  | { op: "output-file"; word: Carried<"output-file">; session: string; id: string }
-  | { op: "git-diff"; word: Carried<"git-diff">; session: string }
-  | { op: "screen"; word: Carried<"screen">; session: string }
-  | { op: "documents"; word: Carried<"documents">; session: string }
-  | { op: "video"; word: Carried<"video">; session: string; scope: "project" | "task"; task: string; path: string }
-  | { op: "document"; word: Carried<"document">; session: string; scope: "project" | "task"; task: string; path: string }
-  | { op: "answer"; word: Carried<"answer">; session: string }
-  | { op: "end"; word: Carried<"end">; session: string }
-  | { op: "focus"; word: Carried<"focus">; session: string }
-  | { op: "smart-title"; word: Carried<"smart-title">; session: string }
-  | { op: "title"; word: Carried<"title">; session: string }
-  | { op: "codegraph-guidance"; word: Carried<"codegraph-guidance">; session: string }
-  | { op: "interrupt"; word: Carried<"interrupt">; session: string }
-  | { op: "start"; word: Carried<"start">; place: string; assistant: string; model: string; persona: string }
-  | { op: "resume"; word: Carried<"resume">; place: string; assistant: string; past: string; persona: string }
-  | { op: "past"; word: Carried<"past-sessions">; place: string; assistant: string }
-  | { op: "image"; word: Carried<"image">; artifact: string }
-  | { op: "work-v2-image"; word: Carried<"work.v2.image">; artifact: string }
-  | { op: "usage"; word: Carried<"usage.session" | "usage.task" | "usage.item">; id: string }
-  | { op: "issue-sync-retry"; word: Carried<"issue-sync.retry">; id: string }
-  | { op: "archive"; word: Carried<"archive-session">; session: string }
-  | { op: "schedule-update"; word: Carried<"schedule-update">; schedule: string }
-  | { op: "schedule-delete"; word: Carried<"schedule-delete">; schedule: string }
-  | { op: "schedule-run"; word: Carried<"schedule-run">; schedule: string }
-  | { op: "snippet-update"; word: Carried<"snippet-update">; snippet: string }
-  | { op: "snippet-delete"; word: Carried<"snippet-delete">; snippet: string }
-  | { op: "worktree-refresh"; word: Carried<"project-worktree-lifecycle-refresh">; project: string }
-  | { op: "worktree-remove"; word: Carried<"project-worktree-remove">; project: string; worktree: string }
-  | { op: "work-v2-create"; word: Carried<"work.v2.create"> }
-  | { op: "work-decision-answer"; word: Carried<"work.decision-answer">; id: string }
-  | { op: "work-decision-dismiss"; word: Carried<"work.decision-dismiss">; id: string }
-  | { op: "work-v2-edit"; word: Carried<"work.v2.edit">; id: string }
   | WorkV2ItemActionRoute
-  | { op: "work-v2-image-delete"; word: Carried<"work.v2.image-delete">; id: string; image: string }
-  | { op: "work-v2-proposal-resolve"; word: Carried<"work.v2.proposal-resolve">; id: string; decision: "accept" | "reject" }
-  | { op: "work-v2-todo-create"; word: Carried<"work.v2.todo-create">; terminal: string }
-  | { op: "work-v2-todo-image-create"; word: Carried<"work.v2.todo-image-create">; terminal: string; id: string }
-  | { op: "work-v2-todo-action"; word: Carried<"work.v2.todo-action">; terminal: string; id: string; action: "send" | "complete" | "reopen" | "delete" | "edit" }
-  | { op: "work-v2-human-intervention-action"; word: Carried<"work.v2.human-intervention-action">; terminal: string; id: string; action: "read" | "resolve" | "reopen" | "handoff" }
+  | { op: "usage"; word: "usage.session" | "usage.task" | "usage.item"; id: string }
+  | { op: "start"; word: "start"; place: string; assistant: string; model: string; persona: string }
+  | { op: "resume"; word: "resume"; place: string; assistant: string; past: string; persona: string }
+  | { op: "past"; word: "past-sessions"; place: string; assistant: string }
+  | VideoRoute
+  | { op: "document"; word: "document"; session: string; scope: "project" | "task"; task: string; path: string }
   | { op: "uncarried"; word: string; session?: string }
+
+export type WriteRoute = ExtendedRoute | TableRoute
 
 export function computerRoute(method: "GET" | "POST", path: string): ComputerRoute | null {
   const word = COMPUTER_ROUTES.get(`${method} ${path}`)
@@ -83,10 +48,6 @@ const USAGE_WORD = new Map<string, Carried<"usage.session" | "usage.task" | "usa
   ["sessions", "usage.session"],
   ["tasks", "usage.task"],
   ["items", "usage.item"],
-])
-
-const NO_CLOUD_WORD = new Map<string, string>([
-  ["rename", "title"],
 ])
 
 const SENT_UNANSWERED = new Set([
@@ -134,258 +95,296 @@ export const HTTP_STATUS: Readonly<Record<string, number>> = {
   cloud_not_carried: 501,
 }
 
-type StaticSpec = readonly [path: string, word: CarriedWord, operation?: string]
+// A colon names one decoded segment; encoded slashes cannot become route separators.
+type Capture<Path extends string> = Path extends `${infer First}/${infer Rest}`
+  ? Capture<First> | Capture<Rest> : Path extends `:${infer Key}` ? Key : never
 
-type StaticRouteOf<T extends StaticSpec> =
-  T extends readonly [string, infer W extends CarriedWord, infer O extends string] ? { op: O; word: W }
-    : T extends readonly [string, infer W extends CarriedWord] ? { op: W; word: W } : never
-
-function staticRoutes<const T extends readonly StaticSpec[]>(entries: T): ReadonlyMap<string, StaticRouteOf<T[number]>> {
-  return new Map(entries.map(([path, word, op]) => [path, { op: op ?? word, word } as StaticRouteOf<T[number]>]))
+type Constraint = RegExp | readonly string[] | ((value: string) => boolean)
+type RouteOptions<Path extends string> = {
+  op?: string
+  flat?: true
+  policy?: WritePolicy
+  checks?: Partial<Record<Capture<Path>, Constraint>>
+  defaults?: Record<string, string>
+}
+type CaptureValue<Checks, Key> = Key extends keyof Checks
+  ? Checks[Key] extends readonly (infer Value extends string)[] ? Value : string : string
+type Captures<Path extends string, Options> = {
+  [Key in Capture<Path>]: CaptureValue<Options extends { checks: infer Checks } ? Checks : never, Key>
 }
 
-type StaticRoute = NonNullable<ReturnType<typeof STATIC_GET_ROUTES.get> | ReturnType<typeof STATIC_POST_ROUTES.get>
-  | ReturnType<typeof STATIC_PUT_ROUTES.get> | ReturnType<typeof STATIC_DELETE_ROUTES.get>>
-
-const STATIC_GET_ROUTES = staticRoutes([
-  ["voice/source", "voice", "voice-source"],
-  ["usage/overview", "usage.overview", "usage-overview"],
-  ["usage/compare-compaction", "usage.compare-compaction", "usage-compare"],
-  ["usage/compare-handoff", "usage.compare-handoff", "usage-compare"],
-  ["usage/work-units", "usage.work-units", "usage-compare"],
-  ["usage/work-samples", "usage.work-samples", "usage-work-samples"],
-  ["doctor", "doctor"],
-  ["provider-quotas", "provider-quotas"],
-  ["provider-quotas/refresh", "provider-quotas-refresh"],
-  ["browser/status", "chrome-tab-status"],
-  ["browser/screenshot", "chrome-tab-screenshot"],
-  ["browser/activity", "chrome-tab-activity"],
-  ["browser/settings", "chrome-settings"],
-  ["browser/audit", "chrome-audit"],
-  ["browser/setup", "chrome-setup"],
-  ["capacity", "capacity"],
-  ["settings/default-models", "default-models"],
-  ["settings/voice", "voice-settings"],
-  ["settings/copilot", "copilot-settings"],
-  ["notification-rules", "notification-rules"],
-  ["settings/work-gates", "work-gate-settings"],
-  ["settings/workflow", "workflow-settings"],
-  ["settings/integrations", "integration-settings"],
-  ["integrations/github", "github-connection", "issue-tracker-read"],
-  ["integrations/jira", "jira-connection", "issue-tracker-read"],
-  ["integrations/jira/projects", "jira-projects", "issue-tracker-read"],
-  ["settings/notifications", "notification-settings"],
-  ["sessions/restorable", "restorable-sessions", "restorable"],
-  ["sessions/archived", "archived-sessions", "archived"],
-  ["voice/copilot-work", "copilot-work"],
-  ["api-performance", "api-performance"],
-  ["refusal-stats", "refusal-stats"],
-  ["machine/usage", "machine-usage", "machine-read"],
-  ["model-catalog", "model-catalog", "machine-read"],
-  ["update", "update"],
-  ["update/fresh", "update-fresh"],
-  ["places", "places"],
-])
-
-const STATIC_POST_ROUTES = staticRoutes([
-  ["project-folders", "project-folder-create"],
-  ["places", "project-add"],
-  ["tool-library", "tools.save", "tool-library-write"],
-  ["tool-library/prepare", "tools.prepare", "tool-library-write"],
-  ["integrations/github/device", "github-connect", "issue-tracker-write"],
-  ["integrations/jira", "jira-connect", "issue-tracker-write"],
-  ["squad/catalog", "squad.catalog.update", "squad-write"],
-  ["squad/role-draft", "squad.role-draft", "squad-write"],
-  ["squad-packages/preview", "squad.packages.preview", "squad-package"],
-  ["squad-packages/adopt", "squad.packages.adopt", "squad-package"],
-  ["squad-packages/export", "squad.packages.export", "squad-package"],
-  ["settings/default-models", "default-models-update"],
-  ["settings/voice", "voice-settings-update"],
-  ["settings/copilot", "copilot-settings-update"],
-  ["voice/copilot-session", "copilot-session"],
-  ["voice/preview", "voice-preview"],
-  ["voice/live-transcription", "voice-live-transcription"],
-  ["voice/copilot-live", "copilot-live"],
-  ["voice/copilot-briefing", "copilot-briefing"],
-  ["voice/copilot-decide", "copilot-decide"],
-  ["voice/copilot-question", "copilot-question"],
-  ["voice/copilot-recap", "copilot-recap"],
-  ["voice/copilot-work", "copilot-work-update"],
-  ["voice/copilot-journal", "copilot-journal"],
-  ["notification-rules", "notification-rules-update"],
-  ["update/apply", "update-apply"],
-  ["settings/work-gates", "work-gate-settings-update"],
-  ["settings/workflow", "workflow-settings-update"],
-  ["settings/integrations", "integration-settings-update"],
-  ["browser/person", "chrome-tab-input"],
-  ["browser/control", "chrome-tab-control"],
-  ["browser/mute", "chrome-tab-mute"],
-  ["browser/open", "chrome-tab-open"],
-  ["browser/settings", "chrome-settings-update"],
-  ["browser/stop", "chrome-stop"],
-  ["browser/reminder", "chrome-remind"],
-  ["browser/prepare", "chrome-prepare"],
-  ["browser/launch", "chrome-launch"],
-  ["settings/notifications", "notification-settings-update"],
-  ["board", "board-command"],
-  ["project-sync/mirror", "project-mirror-apply"],
-  ["snippets", "snippet-create"],
-  ["snippets/order", "snippet-order"],
-  ["orchestrator/schedules", "schedule-create"],
-  ["sessions/restorable/restore", "restore-sessions", "restore"],
-  ["sessions/restorable/dismiss", "dismiss-restorable", "restore"],
-  ["sessions/archived/restore", "restore-archived"],
-  ["sessions/archived/forget", "forget-archived"],
-  ["voice", "voice"],
-  ["intents", "intents"],
-  ["push/subscribe", "push-subscribe"],
-  ["push/unsubscribe", "push-unsubscribe"],
-  ["push/test", "push-test"],
-])
-
-const STATIC_PUT_ROUTES = staticRoutes([
-  ["squad/settings", "squad.settings.update", "squad-write"],
-  ["squad/motion", "squad.motion.update", "squad-write"],
-])
-
-const STATIC_DELETE_ROUTES = staticRoutes([
-  ["integrations/github", "github-disconnect", "issue-tracker-write"],
-  ["integrations/jira", "jira-disconnect", "issue-tracker-write"],
-  ["places", "project-hide"],
-  ["project-sync/mirror", "project-mirror-detach"],
-])
-
-const STATIC_ROUTES: ReadonlyMap<string, ReadonlyMap<string, StaticRoute>> = new Map<string, ReadonlyMap<string, StaticRoute>>([
-  ["GET", STATIC_GET_ROUTES], ["POST", STATIC_POST_ROUTES],
-  ["PUT", STATIC_PUT_ROUTES], ["DELETE", STATIC_DELETE_ROUTES],
-])
-
-export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set<WriteRoute["op"]>([
-  ...Array.from(STATIC_GET_ROUTES.values(), (route) => route.op),
-  "computer-read",
-  "native-terminal-screen",
-  "work-v2-image",
-  "usage",
-  "past",
-  "image",
-  "info",
-  "skills",
-  "git",
-  "git-diff",
-  "outputs",
-  "output-file",
-  "screen",
-  "documents",
-  "document",
-  "video",
-  "session-receipt",
-])
-
-// Match literals against decoded segments, never against joined captures:
-// an encoded slash in an ID cannot turn it into another route.
-type Pattern = readonly [method: string, path: string, build: (captures: string[]) => WriteRoute | null]
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const TODO_ACTIONS = ["send", "complete", "reopen", "delete", "edit"] as const
-const INTERVENTION_ACTIONS = ["read", "resolve", "reopen", "handoff"] as const
-
-function member<const T extends string>(values: readonly T[], value: string): value is T {
-  return values.some((entry) => entry === value)
-}
-
-const PATTERNS: readonly Pattern[] = [
-  ["GET", "sessions/:session/cloud-receipts/:request", ([session, request]) => ({ op: "session-receipt", word: "session-receipt", session, request })],
-  ["GET", "sessions/:session/outputs/:id", ([session, id]) => ({ op: "output-file", word: "output-file", session, id })],
-  ["GET", "sessions/:session/git/diff", ([session]) => ({ op: "git-diff", word: "git-diff", session })],
-  ["GET", "work/v2/images/:artifact", ([artifact]) => ({ op: "work-v2-image", word: "work.v2.image", artifact })],
-  ["GET", "usage/:category/:id", ([category, id]) => {
-    const word = USAGE_WORD.get(category)
-    return word ? { op: "usage", word, id } : null
-  }],
-  ["GET", "artifacts/images/:artifact", ([artifact]) => ({ op: "image", word: "image", artifact })],
-  ["POST", "projects/:project/memory/:entry/:action", ([project, entry, action]) => {
-    if (!/^[a-z0-9-]{1,64}$/u.test(entry) || (action !== "restore" && action !== "review")) return null
-    return { op: "project-memory-write", word: action === "restore" ? "project-memory-restore" : "project-memory-review", project, entry }
-  }],
-  ["PUT", "projects/:project/files/:file", ([project, file]) => /^[0-9a-f]{32}$/.test(file)
-    ? { op: "project-file-save", word: "project-file-save", project, file } : null],
-  ["POST", "projects/:project/ops", ([project]) => ({ op: "project-ops-write", word: "project-ops-create", project, id: "" })],
-  ["PATCH", "projects/:project/ops/:id", ([project, id]) => ({ op: "project-ops-write", word: "project-ops-update", project, id })],
-  ["DELETE", "projects/:project/ops/:id", ([project, id]) => ({ op: "project-ops-write", word: "project-ops-delete", project, id })],
-  ["POST", "projects/:project/ops/:id/resolve-request", ([project, id]) => ({ op: "project-ops-write", word: "project-ops-resolve-request", project, id })],
-  ["POST", "projects/:project/antigravity-consent", ([project]) => ({ op: "project-antigravity-consent-change", word: "project-antigravity-consent-change", project })],
-  ["POST", "projects/:project/codegraph", ([project]) => ({ op: "project-codegraph-build", word: "project-codegraph-build", project })],
-  ["POST", "projects/:project/unify", ([project]) => ({ op: "project-unify-apply", word: "project-unify-apply", project })],
-  ["DELETE", "projects/:project/worktrees/:worktree", ([project, worktree]) => /^wt-[0-9a-f]{24}$/.test(worktree)
-    ? { op: "worktree-remove", word: "project-worktree-remove", project, worktree } : null],
-  ["POST", "projects/:project/worktrees/refresh", ([project]) => ({ op: "worktree-refresh", word: "project-worktree-lifecycle-refresh", project })],
-  ["PATCH|PUT", "orchestrator/schedules/:schedule", ([schedule]) => ({ op: "schedule-update", word: "schedule-update", schedule })],
-  ["DELETE", "orchestrator/schedules/:schedule", ([schedule]) => ({ op: "schedule-delete", word: "schedule-delete", schedule })],
-  ["POST", "orchestrator/schedules/:schedule/run", ([schedule]) => ({ op: "schedule-run", word: "schedule-run", schedule })],
-  ["PATCH|PUT", "snippets/:snippet", ([snippet]) => snippet !== "order" ? { op: "snippet-update", word: "snippet-update", snippet } : null],
-  ["DELETE", "snippets/:snippet", ([snippet]) => snippet !== "order" ? { op: "snippet-delete", word: "snippet-delete", snippet } : null],
-  ["DELETE", "work/v2/items/:id/images/:image", ([id, image]) => ({ op: "work-v2-image-delete", word: "work.v2.image-delete", id, image })],
-  ["PATCH", "work/v2/items/:id", ([id]) => ({ op: "work-v2-edit", word: "work.v2.edit", id })],
-  ["POST", "work/decisions/:id", ([id]) => UUID_RE.test(id) ? { op: "work-decision-answer", word: "work.decision-answer", id } : null],
-  ["POST", "work/decisions/:id/dismiss", ([id]) => UUID_RE.test(id) ? { op: "work-decision-dismiss", word: "work.decision-dismiss", id } : null],
-  ["POST", "work/v2/items", () => ({ op: "work-v2-create", word: "work.v2.create" })],
-  ["POST", "work/v2/items/:id/:action", ([id, action]) => matchWorkV2ItemAction(id, action)],
-  ["POST", "work/v2/proposals/:id/:decision", ([id, decision]) => member(["accept", "reject"], decision)
-    ? { op: "work-v2-proposal-resolve", word: "work.v2.proposal-resolve", id, decision } : null],
-  ["POST", "work/v2/session-todos/:terminal", ([terminal]) => ({ op: "work-v2-todo-create", word: "work.v2.todo-create", terminal })],
-  ["POST", "work/v2/session-todos/:terminal/:id/images", ([terminal, id]) => ({ op: "work-v2-todo-image-create", word: "work.v2.todo-image-create", terminal, id })],
-  ["POST", "work/v2/session-todos/:terminal/:id/:action", ([terminal, id, action]) => member(TODO_ACTIONS, action)
-    ? { op: "work-v2-todo-action", word: "work.v2.todo-action", terminal, id, action } : null],
-  ["POST", "work/v2/human-interventions/:terminal/:id/:action", ([terminal, id, action]) => member(INTERVENTION_ACTIONS, action)
-    ? { op: "work-v2-human-intervention-action", word: "work.v2.human-intervention-action", terminal, id, action } : null],
-  ["POST", "issue-sync/:id/retry", ([id]) => ({ op: "issue-sync-retry", word: "issue-sync.retry", id })],
-  ["POST", "sessions/:session/codegraph", ([session]) => ({ op: "session-codegraph-build", word: "session-codegraph-build", session })],
-]
-
-const METHODS = new Map<string, { parts: string[]; build: Pattern[2] }[]>()
-for (const [methods, pattern, build] of PATTERNS) {
-  const parts = pattern.split("/")
-  for (const method of methods.split("|")) {
-    const routes = METHODS.get(method) ?? []
-    routes.push({ parts, build })
-    METHODS.set(method, routes)
+function route<const Method extends string, const Path extends string, const Word extends CarriedWord,
+  const Options extends RouteOptions<Path> = Record<never, never>>(
+  method: Method, path: Path, word: Word, options?: Options,
+) {
+  type Head = { op: Options extends { op: infer Op } ? Op : Word; word: Word }
+  type Fields = Captures<Path, Options> & (Options extends { defaults: infer Defaults } ? Defaults : object)
+  const head = { op: options?.op ?? word, word } as Head
+  return {
+    method, parts: path.split("/"), head, options: (options ?? {}) as Options,
+    withCaptures: (fields: Record<string, string>) => ({ ...head, ...fields }) as Head & Fields,
   }
 }
 
-function matchPattern(method: string, segments: string[]): WriteRoute | null {
-  for (const { parts, build } of METHODS.get(method) ?? []) {
-    if (parts.length !== segments.length) continue
-    if (!parts.every((part, i) => part.startsWith(":") ? !!segments[i] : part === segments[i])) continue
-    return build(segments.filter((_, i) => parts[i].startsWith(":")))
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const MEMORY_ENTRY = /^[a-z0-9-]{1,64}$/u
+const activeSession = (session: string) => session !== "restorable" && session !== "archived"
+const notOrder = (snippet: string) => snippet !== "order"
+
+const projectOpsPolicy = { kind: "project", queryError: "Ops writes take no query fields.", idempotency: "An Ops change needs an Idempotency-Key." } as const
+const projectSettingsPolicy = { kind: "project", queryError: "Project settings changes take no query fields.", idempotency: "Changing Project settings needs an Idempotency-Key.", body: "item" } as const
+const projectMemoryPolicy = { kind: "project", queryError: "Project memory changes take no query fields.", badQuery: true, idempotency: "Changing Project memory needs an Idempotency-Key.", fields: ["entry"] } as const
+const projectFilePolicy = { kind: "project", queryError: "Project file saves take no query fields.", idempotency: "Saving a Project file needs an Idempotency-Key.", fields: ["file"], body: "item" } as const
+
+async function restoreMemoryBody(ctx: WriteContext) {
+  if (Object.keys(await bodyOf(ctx.init)).length) throw failure("bad_request", "Restore takes no fields.", 400)
+  return {}
+}
+
+async function scheduleRunBody(ctx: WriteContext) {
+  return (await bodyOf(ctx.init)).force === true ? { force: true } : {}
+}
+
+async function workDecisionAnswer(ctx: WriteContext) {
+  const body = await bodyOf(ctx.init)
+  if (Object.keys(body).length !== 1 || typeof body.answer !== "string" || !body.answer.trim() || body.answer.length > 4096) {
+    throw failure("invalid_command", "A decision answer is required.", 400)
+  }
+  return { answer: body.answer }
+}
+
+async function workDecisionDismiss(ctx: WriteContext) {
+  if (Object.keys(await bodyOf(ctx.init)).length) throw failure("invalid_command", "A dismissal carries no answer.", 400)
+  return {}
+}
+
+const rejectVoiceWorkQuery = rejectQuery("Voice work has no query parameters.")
+const voiceWorkQuery = (ctx: WriteContext) => { rejectVoiceWorkQuery(ctx); return {} }
+const chromeSettingsQuery = ({ url }: WriteContext) => { rejectAnyQuery(url); return {} }
+const updateQuery = (ctx: WriteContext) => rejectAnyQuery(ctx.url, ": update on the machine")
+
+const ROUTES = [
+  route("GET", "voice/source", "voice", { op: "voice-source" }),
+  route("GET", "usage/overview", "usage.overview", { op: "usage-overview", flat: true, policy: { kind: "read", signal: true, queryFields: usageOverview } }),
+  route("GET", "usage/compare-compaction", "usage.compare-compaction", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
+  route("GET", "usage/compare-handoff", "usage.compare-handoff", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
+  route("GET", "usage/work-units", "usage.work-units", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
+  route("GET", "usage/work-samples", "usage.work-samples", { op: "usage-work-samples", flat: true, policy: { kind: "read", body: usageWindow(true) } }),
+  route("GET", "doctor", "doctor", { policy: machineReadPolicy }),
+  route("GET", "provider-quotas", "provider-quotas", { policy: machineReadPolicy }),
+  route("GET", "provider-quotas/refresh", "provider-quotas-refresh", { policy: machineReadPolicy }),
+  route("GET", "browser/status", "chrome-tab-status", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeSelector("conversation") } }),
+  route("GET", "browser/screenshot", "chrome-tab-screenshot", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeScreenshot } }),
+  route("GET", "browser/activity", "chrome-tab-activity", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeActivity } }),
+  route("GET", "browser/settings", "chrome-settings", { flat: true, policy: { kind: "read", queryFields: chromeSettingsQuery, signal: true } }),
+  route("GET", "browser/audit", "chrome-audit", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeAudit } }),
+  route("GET", "browser/setup", "chrome-setup", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeSelector("browser_mode") } }),
+  route("GET", "capacity", "capacity", { policy: machineReadPolicy }),
+  route("GET", "settings/default-models", "default-models", { flat: true, policy: machineReadPolicy }),
+  route("GET", "settings/voice", "voice-settings", { flat: true, policy: machineReadPolicy }),
+  route("GET", "settings/copilot", "copilot-settings", { flat: true, policy: { ...machineReadPolicy, scope: "voice-call" } }),
+  route("GET", "notification-rules", "notification-rules", { flat: true, policy: machineReadPolicy }),
+  route("GET", "settings/work-gates", "work-gate-settings", { flat: true, policy: machineReadPolicy }),
+  route("GET", "settings/workflow", "workflow-settings", { flat: true, policy: machineReadPolicy }),
+  route("GET", "settings/integrations", "integration-settings", { flat: true, policy: machineReadPolicy }),
+  route("GET", "integrations/github", "github-connection", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
+  route("GET", "integrations/jira", "jira-connection", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
+  route("GET", "integrations/jira/projects", "jira-projects", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
+  route("GET", "settings/notifications", "notification-settings", { flat: true, policy: machineReadPolicy }),
+  route("GET", "sessions/restorable", "restorable-sessions", { op: "restorable", flat: true, policy: machineReadPolicy }),
+  route("GET", "sessions/archived", "archived-sessions", { op: "archived", flat: true, policy: machineReadPolicy }),
+  route("GET", "voice/copilot-work", "copilot-work", { flat: true, policy: { kind: "read", signal: true, scope: "call", queryFields: voiceWorkQuery } }),
+  route("GET", "api-performance", "api-performance", { policy: { kind: "read", signal: true, queryFields: historyStats("api-performance") } }),
+  route("GET", "refusal-stats", "refusal-stats", { policy: { kind: "read", signal: true, queryFields: historyStats("refusal-stats") } }),
+  route("GET", "machine/usage", "machine-usage", { op: "machine-read", policy: machineReadPolicy }),
+  route("GET", "model-catalog", "model-catalog", { op: "machine-read", policy: machineReadPolicy }),
+  route("GET", "update", "update", { policy: machineReadPolicy }),
+  route("GET", "update/fresh", "update-fresh", { policy: machineReadPolicy }),
+  route("GET", "places", "places"),
+  route("POST", "project-folders", "project-folder-create", { flat: true }),
+  route("POST", "places", "project-add", { flat: true }),
+  route("POST", "tool-library", "tools.save", { op: "tool-library-write", flat: true, policy: keyedChanges }),
+  route("POST", "tool-library/prepare", "tools.prepare", { op: "tool-library-write", flat: true, policy: keyedChanges }),
+  route("POST", "integrations/github/device", "github-connect", { op: "issue-tracker-write", flat: true, policy: machineActionPolicy }),
+  route("POST", "integrations/jira", "jira-connect", { op: "issue-tracker-write", flat: true, policy: { ...machineActionPolicy, body: "connection" } }),
+  route("POST", "squad/catalog", "squad.catalog.update", { op: "squad-write", flat: true, policy: keyedChanges }),
+  route("POST", "squad/role-draft", "squad.role-draft", { op: "squad-write", flat: true, policy: keyedChanges }),
+  route("POST", "squad-packages/preview", "squad.packages.preview", { op: "squad-package", flat: true }),
+  route("POST", "squad-packages/adopt", "squad.packages.adopt", { op: "squad-package", flat: true }),
+  route("POST", "squad-packages/export", "squad.packages.export", { op: "squad-package", flat: true }),
+  route("POST", "settings/default-models", "default-models-update", { flat: true, policy: machineChanges }),
+  route("POST", "settings/voice", "voice-settings-update", { flat: true, policy: machineChanges }),
+  route("POST", "settings/copilot", "copilot-settings-update", { flat: true, policy: { ...machineChanges, scope: "voice-call" } }),
+  route("POST", "voice/copilot-session", "copilot-session", { flat: true }),
+  route("POST", "voice/preview", "voice-preview", { flat: true }),
+  route("POST", "voice/live-transcription", "voice-live-transcription", { flat: true, policy: machineActionPolicy }),
+  route("POST", "voice/copilot-live", "copilot-live", { flat: true }),
+  route("POST", "voice/copilot-briefing", "copilot-briefing", { flat: true, policy: { ...machineActionPolicy, scope: "call" } }),
+  route("POST", "voice/copilot-decide", "copilot-decide", { flat: true, policy: { ...machineActionPolicy, scope: "call", body: copilotDecision } }),
+  route("POST", "voice/copilot-question", "copilot-question", { flat: true, policy: { kind: "action", scope: "unopened", query: rejectQuery("Question analysis has no query parameters."), body: copilotQuestion } }),
+  route("POST", "voice/copilot-recap", "copilot-recap", { flat: true, policy: { ...machineActionPolicy, scope: "unopened", body: copilotRecap } }),
+  route("POST", "voice/copilot-work", "copilot-work-update", { flat: true, policy: { kind: "action", scope: "call", query: rejectVoiceWorkQuery, body: "work" } }),
+  route("POST", "voice/copilot-journal", "copilot-journal", { flat: true, policy: { ...machineActionPolicy, scope: "unopened-call", body: copilotJournal } }),
+  route("POST", "notification-rules", "notification-rules-update", { flat: true, policy: { ...machineActionPolicy, body: "changes" } }),
+  route("POST", "update/apply", "update-apply", { flat: true, policy: { kind: "action", query: updateQuery, body: emptyBody("Choosing a release is not carried over Clawdline Cloud: run clawdline update on the machine.") } }),
+  route("POST", "settings/work-gates", "work-gate-settings-update", { flat: true, policy: machineChanges }),
+  route("POST", "settings/workflow", "workflow-settings-update", { flat: true, policy: machineChanges }),
+  route("POST", "settings/integrations", "integration-settings-update", { flat: true, policy: machineChanges }),
+  route("POST", "browser/person", "chrome-tab-input", { flat: true, policy: machineBodyAction }),
+  route("POST", "browser/control", "chrome-tab-control", { flat: true, policy: machineBodyAction }),
+  route("POST", "browser/mute", "chrome-tab-mute", { flat: true, policy: machineBodyAction }),
+  route("POST", "browser/open", "chrome-tab-open", { flat: true, policy: machineBodyAction }),
+  route("POST", "browser/settings", "chrome-settings-update", { flat: true, policy: machineChanges }),
+  route("POST", "browser/stop", "chrome-stop", { flat: true, policy: machineBodyAction }),
+  route("POST", "browser/reminder", "chrome-remind", { flat: true, policy: machineBodyAction }),
+  route("POST", "browser/prepare", "chrome-prepare", { flat: true, policy: { ...machineActionPolicy, body: emptyBody("Extension preparation does not accept a folder or other options over Clawdline Cloud.") } }),
+  route("POST", "browser/launch", "chrome-launch", { flat: true, policy: machineActionPolicy }),
+  route("POST", "settings/notifications", "notification-settings-update", { flat: true, policy: machineChanges }),
+  route("POST", "board", "board-command", { flat: true }),
+  route("POST", "project-sync/mirror", "project-mirror-apply", { flat: true, policy: { kind: "action", body: "item" } }),
+  route("POST", "snippets", "snippet-create", { flat: true }),
+  route("POST", "snippets/order", "snippet-order", { flat: true }),
+  route("POST", "orchestrator/schedules", "schedule-create"),
+  route("POST", "sessions/restorable/restore", "restore-sessions", { op: "restore", flat: true, policy: { kind: "keyed-action", body: archiveBody("restorable") } }),
+  route("POST", "sessions/restorable/dismiss", "dismiss-restorable", { op: "restore", flat: true, policy: { kind: "keyed-action", body: archiveBody("restorable") } }),
+  route("POST", "sessions/archived/restore", "restore-archived", { flat: true, policy: { kind: "keyed-action", body: archiveBody("archived") } }),
+  route("POST", "sessions/archived/forget", "forget-archived", { flat: true, policy: { kind: "keyed-action", body: archiveBody("one") } }),
+  route("POST", "voice", "voice"),
+  route("POST", "intents", "intents"),
+  route("POST", "push/subscribe", "push-subscribe"),
+  route("POST", "push/unsubscribe", "push-unsubscribe"),
+  route("POST", "push/test", "push-test"),
+  route("PUT", "squad/settings", "squad.settings.update", { op: "squad-write", flat: true, policy: keyedChanges }),
+  route("PUT", "squad/motion", "squad.motion.update", { op: "squad-write", flat: true, policy: keyedChanges }),
+  route("DELETE", "integrations/github", "github-disconnect", { op: "issue-tracker-write", flat: true, policy: machineActionPolicy }),
+  route("DELETE", "integrations/jira", "jira-disconnect", { op: "issue-tracker-write", flat: true, policy: machineActionPolicy }),
+  route("DELETE", "places", "project-hide", { flat: true }),
+  route("DELETE", "project-sync/mirror", "project-mirror-detach", { flat: true, policy: { kind: "action", body: ({ url }: WriteContext) => ({ repo: url.searchParams.get("repo") ?? "" }) } }),
+
+  route("GET", "sessions/:session/cloud-receipts/:request", "session-receipt"),
+  route("GET", "sessions/:session/outputs/:id", "output-file", { flat: true }),
+  route("GET", "sessions/:session/git/diff", "git-diff", { flat: true }),
+  route("GET", "work/v2/images/:artifact", "work.v2.image", { op: "work-v2-image" }),
+  route("GET", "artifacts/images/:artifact", "image"),
+  route("POST", "projects/:project/memory/:entry/restore", "project-memory-restore", { op: "project-memory-write", flat: true, policy: { ...projectMemoryPolicy, body: restoreMemoryBody }, checks: { entry: MEMORY_ENTRY } }),
+  route("POST", "projects/:project/memory/:entry/review", "project-memory-review", { op: "project-memory-write", flat: true, policy: { ...projectMemoryPolicy, body: "item" }, checks: { entry: MEMORY_ENTRY } }),
+  route("PUT", "projects/:project/files/:file", "project-file-save", { flat: true, policy: projectFilePolicy, checks: { file: /^[0-9a-f]{32}$/ } }),
+  route("POST", "projects/:project/ops", "project-ops-create", { op: "project-ops-write", flat: true, policy: { ...projectOpsPolicy, body: "item" }, defaults: { id: "" } }),
+  route("PATCH", "projects/:project/ops/:id", "project-ops-update", { op: "project-ops-write", flat: true, policy: { ...projectOpsPolicy, fields: ["id"], body: "item" } }),
+  route("DELETE", "projects/:project/ops/:id", "project-ops-delete", { op: "project-ops-write", flat: true, policy: { ...projectOpsPolicy, fields: ["id"] } }),
+  route("POST", "projects/:project/ops/:id/resolve-request", "project-ops-resolve-request", { op: "project-ops-write", flat: true, policy: { ...projectOpsPolicy, fields: { entry: "id" }, body: "item" } }),
+  route("POST", "projects/:project/antigravity-consent", "project-antigravity-consent-change", { flat: true, policy: projectSettingsPolicy }),
+  route("POST", "projects/:project/codegraph", "project-codegraph-build", { flat: true }),
+  route("POST", "projects/:project/unify", "project-unify-apply", { flat: true, policy: projectSettingsPolicy }),
+  route("DELETE", "projects/:project/worktrees/:worktree", "project-worktree-remove", { op: "worktree-remove", flat: true, policy: { kind: "direct-action", fields: ["project", "worktree"] }, checks: { worktree: /^wt-[0-9a-f]{24}$/ } }),
+  route("POST", "projects/:project/worktrees/refresh", "project-worktree-lifecycle-refresh", { op: "worktree-refresh", flat: true, policy: { kind: "direct-action", fields: ["project"] } }),
+  route("PATCH|PUT", "orchestrator/schedules/:schedule", "schedule-update"),
+  route("DELETE", "orchestrator/schedules/:schedule", "schedule-delete", { policy: { kind: "direct-action", fields: { id: "schedule" }, scope: "named" } }),
+  route("POST", "orchestrator/schedules/:schedule/run", "schedule-run", { policy: { kind: "direct-action", fields: { id: "schedule" }, scope: "named", body: scheduleRunBody } }),
+  route("PATCH|PUT", "snippets/:snippet", "snippet-update", { flat: true, checks: { snippet: notOrder } }),
+  route("DELETE", "snippets/:snippet", "snippet-delete", { flat: true, checks: { snippet: notOrder } }),
+  route("DELETE", "work/v2/items/:id/images/:image", "work.v2.image-delete", { op: "work-v2-image-delete", flat: true, policy: { ...workItemPolicy, fields: ["id", "image"] } }),
+  route("PATCH", "work/v2/items/:id", "work.v2.edit", { op: "work-v2-edit", flat: true, policy: { ...workItemPolicy, fields: ["id"] } }),
+  route("POST", "work/decisions/:id", "work.decision-answer", { op: "work-decision-answer", policy: { kind: "action", scope: "query", fields: ["id"], body: workDecisionAnswer }, checks: { id: UUID } }),
+  route("POST", "work/decisions/:id/dismiss", "work.decision-dismiss", { op: "work-decision-dismiss", policy: { kind: "action", scope: "query", fields: ["id"], body: workDecisionDismiss }, checks: { id: UUID } }),
+  route("POST", "work/v2/items", "work.v2.create", { op: "work-v2-create", flat: true }),
+  route("POST", "work/v2/proposals/:id/:decision", "work.v2.proposal-resolve", { op: "work-v2-proposal-resolve", flat: true, policy: { ...workItemPolicy, fields: ["id", "decision"] }, checks: { decision: ["accept", "reject"] } }),
+  route("POST", "work/v2/session-todos/:terminal", "work.v2.todo-create", { op: "work-v2-todo-create", flat: true, policy: { ...sessionWorkPolicy, fields: ["terminal"] } }),
+  route("POST", "work/v2/session-todos/:terminal/:id/images", "work.v2.todo-image-create", { op: "work-v2-todo-image-create", flat: true, policy: { ...sessionWorkPolicy, fields: ["terminal", "id"] } }),
+  route("POST", "work/v2/session-todos/:terminal/:id/:action", "work.v2.todo-action", { op: "work-v2-todo-action", flat: true, policy: { ...sessionWorkPolicy, fields: ["terminal", "id", "action"] }, checks: { action: ["send", "complete", "reopen", "delete", "edit"] } }),
+  route("POST", "work/v2/human-interventions/:terminal/:id/:action", "work.v2.human-intervention-action", { op: "work-v2-human-intervention-action", policy: { ...sessionWorkPolicy, fields: ["terminal", "id", "action"] }, checks: { action: ["read", "resolve", "reopen", "handoff"] } }),
+  route("POST", "issue-sync/:id/retry", "issue-sync.retry", { op: "issue-sync-retry", flat: true, policy: { ...machineActionPolicy, fields: ["id"] } }),
+  route("POST", "sessions/:session/codegraph", "session-codegraph-build", { flat: true }),
+  route("GET", "sessions/:session/info", "info", { flat: true }),
+  route("GET", "sessions/:session/skills", "skills", { flat: true }),
+  route("GET", "sessions/:session/outputs", "outputs", { flat: true }),
+  route("GET", "sessions/:session/git", "git", { flat: true }),
+  route("GET", "sessions/:session/native-terminal", "native-terminal-screen", { flat: true }),
+  route("GET", "sessions/:session/screen", "screen", { flat: true }),
+  route("GET", "sessions/:session/documents", "documents", { flat: true }),
+  route("POST", "sessions/:session/native-terminal", "native-terminal-input", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/send", "send", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/key", "answer", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/close", "end", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/archive", "archive-session", { op: "archive", flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/focus", "focus", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/smart-title", "smart-title", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/title", "title", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/codegraph-guidance", "codegraph-guidance", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/interrupt", "interrupt", { flat: true, checks: { session: activeSession } }),
+] as const
+
+type Entry = typeof ROUTES[number]
+type TableRoute = ReturnType<Entry["withCaptures"]>
+export type PolicyOperation = Extract<Entry, { options: { policy: WritePolicy } }>["head"]["op"] | "work-v2-item-action"
+
+const readOnlyRoutes = ROUTES.filter(({ method }) => method === "GET").map(({ head }) => head.op)
+export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set([
+  ...readOnlyRoutes, "computer-read", "usage", "past", "document", "video",
+])
+
+const flatRoutes: ReadonlySet<WriteRoute["op"]> = new Set([
+  ...ROUTES.flatMap(({ head, options }) => ("flat" in options ? [head.op] : [])),
+  "video", "document", "uncarried", "usage", "work-v2-item-action",
+])
+
+type RouteEntry = {
+  parts: string[]
+  head: { op: string; word: CarriedWord }
+  options: RouteOptions<string>
+  withCaptures: (fields: Record<string, string>) => TableRoute
+}
+const policies = new Map<CarriedWord, WritePolicy>()
+const exactRoutes = new Map<string, RouteEntry>()
+const patternRoutes = new Map<string, RouteEntry[]>()
+for (const { method: methods, ...entry } of ROUTES) {
+  if ("policy" in entry.options) policies.set(entry.head.word, entry.options.policy)
+  for (const method of methods.split("|")) {
+    if (entry.parts.some((part) => part.startsWith(":"))) {
+      const index = method + " " + entry.parts[0]
+      const alternatives = patternRoutes.get(index) ?? []
+      alternatives.push(entry)
+      patternRoutes.set(index, alternatives)
+    } else {
+      exactRoutes.set(method + " " + entry.parts.join("/"), entry)
+    }
+  }
+}
+
+export function writePolicy(word: CarriedWord): WritePolicy | undefined {
+  return policies.get(word) ?? (isWorkV2ItemActionWord(word) ? { ...workItemPolicy, fields: ["id"] } : undefined)
+}
+
+function accepts(value: string, constraint: Constraint | undefined): boolean {
+  if (!constraint) return true
+  if (constraint instanceof RegExp) return constraint.test(value)
+  return typeof constraint === "function" ? constraint(value) : constraint.includes(value)
+}
+
+function patternFields(entry: RouteEntry, segments: string[]): Record<string, string> | null {
+  if (entry.parts.length !== segments.length) return null
+  const fields = { ...entry.options.defaults }
+  const checks = entry.options.checks as Record<string, Constraint> | undefined
+  for (const [index, part] of entry.parts.entries()) {
+    const value = segments[index]
+    if (part.startsWith(":")) {
+      const key = part.slice(1)
+      if (!value || !accepts(value, checks?.[key])) return null
+      fields[key] = value
+    } else if (value !== part) return null
+  }
+  return fields
+}
+
+function matchTable(method: string, segments: string[]): TableRoute | null {
+  const exact = segments.every((segment) => !segment.includes("/"))
+    ? exactRoutes.get(method + " " + segments.join("/")) : undefined
+  if (exact) return exact.head as TableRoute
+  for (const entry of patternRoutes.get(method + " " + segments[0]) ?? []) {
+    const captures = patternFields(entry, segments)
+    if (captures) return entry.withCaptures(captures)
   }
   return null
-}
-
-const SESSION_GET = staticRoutes([
-  ["info", "info"], ["skills", "skills"], ["outputs", "outputs"], ["git", "git"],
-  ["native-terminal", "native-terminal-screen"], ["screen", "screen"], ["documents", "documents"],
-])
-const SESSION_POST = staticRoutes([
-  ["native-terminal", "native-terminal-input"], ["send", "send"], ["key", "answer"], ["close", "end"],
-  ["archive", "archive-session", "archive"], ["focus", "focus"], ["smart-title", "smart-title"],
-  ["title", "title"], ["codegraph-guidance", "codegraph-guidance"], ["interrupt", "interrupt"],
-])
-
-function matchSession(method: string, segments: string[]): WriteRoute | null {
-  const [, session, sub] = segments
-  if (!session || !sub) return null
-  if (method === "GET") {
-    if (segments.length === 3) {
-      const route = SESSION_GET.get(sub)
-      return route ? { ...route, session } : null
-    }
-    return sub === "documents" ? matchDocument(session, segments.slice(3)) : null
-  }
-  if (method !== "POST" || segments.length !== 3 || session === "restorable" || session === "archived") return null
-  const route = SESSION_POST.get(sub)
-  if (route) return { ...route, session }
-  const word = NO_CLOUD_WORD.get(sub)
-  return word ? { op: "uncarried", word, session } : null
 }
 
 function matchDocument(session: string, tail: string[]): WriteRoute | null {
@@ -422,67 +421,40 @@ function matchPostPlaceRoute(segments: string[]): WriteRoute | null {
   return null
 }
 
-/** Parse the console path without allowing an escaped slash to create another route segment. */
+/** Parse the console path without letting a captured ID introduce a route segment. */
 export function writeRoute(method: string, path: string): WriteRoute | null {
-  const parts = path.split("/").slice(1)
-  if (parts[0] !== "v1") return null
-  let segments: string[]
-  try {
-    segments = parts.slice(1).map((part) => decodeURIComponent(part))
-  } catch {
+  const segments = decodedRelayPath(path)
+  if (!segments) return null
+  const route = matchTable(method, segments)
+  if (route) return route
+  const [head, id, sub, tail] = segments
+  if (head === "sessions") {
+    if (!id) return null
+    if (method === "GET" && sub === "documents") return matchDocument(id, segments.slice(3))
+    if (method === "POST" && activeSession(id) && sub === "rename" && segments.length === 3) {
+      return { op: "uncarried", word: "title", session: id }
+    }
     return null
   }
-  const exact = STATIC_ROUTES.get(method)
-  const fixed = segments.every((part) => !part.includes("/")) ? exact?.get(segments.join("/")) : undefined
-  if (fixed) return fixed
-  const match = matchPattern(method, segments)
-  if (match) return match
-  const [head, place, action, assistant] = segments
-  if (head === "sessions") return matchSession(method, segments)
   if (head === "places") {
     if (method === "POST") return matchPostPlaceRoute(segments)
-    if (method === "GET" && place && action === "sessions" && segments.length <= 4) {
-      return { op: "past", word: "past-sessions", place, assistant: assistant ?? "" }
+    if (method === "GET" && id && sub === "sessions" && segments.length <= 4) {
+      return { op: "past", word: "past-sessions", place: id, assistant: tail ?? "" }
     }
+  }
+  if (method === "POST" && head === "work" && id === "v2" && sub === "items" && tail && segments[4] && segments.length === 5) {
+    return matchWorkV2ItemAction(tail, segments[4])
+  }
+  if (method === "GET" && head === "usage" && sub && segments.length === 3) {
+    const word = USAGE_WORD.get(id)
+    return word ? { op: "usage", word, id: sub } : null
   }
   return method === "GET" || method === "POST" ? computerRoute(method, path) : null
 }
 
 export type Spelling = "flat" | "nested" | "computer"
 
-const FLAT_SPELLING_OPS: ReadonlySet<WriteRoute["op"]> = new Set<WriteRoute["op"]>([
-  "native-terminal-screen", "native-terminal-input", "send", "codegraph-guidance", "answer", "end",
-  "archive", "focus", "smart-title", "title", "interrupt", "info", "skills", "git", "git-diff",
-  "outputs", "output-file", "screen", "video", "document", "documents", "uncarried",
-  "chrome-tab-status", "chrome-tab-screenshot", "chrome-tab-activity", "chrome-tab-input",
-  "chrome-tab-control", "chrome-tab-mute", "chrome-tab-open", "chrome-settings",
-  "chrome-settings-update", "chrome-remind", "chrome-stop", "chrome-audit", "chrome-setup",
-  "chrome-launch", "chrome-prepare",
-  "snippet-create", "snippet-update", "snippet-delete", "snippet-order",
-  "worktree-refresh", "worktree-remove", "default-models", "default-models-update",
-  "voice-settings", "voice-settings-update", "copilot-settings", "copilot-settings-update",
-  "copilot-session", "copilot-live", "voice-preview", "voice-live-transcription",
-  "copilot-briefing", "copilot-decide", "copilot-question", "copilot-recap",
-  "copilot-work", "copilot-work-update", "copilot-journal",
-  "notification-rules", "notification-rules-update", "work-gate-settings",
-  "integration-settings", "workflow-settings", "work-gate-settings-update",
-  "integration-settings-update", "workflow-settings-update",
-  "issue-tracker-read", "issue-tracker-write", "issue-sync-retry",
-  "notification-settings", "notification-settings-update",
-  "tool-library-write", "squad-write", "squad-package", "board-command",
-  "project-hide", "project-add", "project-folder-create", "project-file-save",
-  "project-memory-write", "project-ops-write", "project-codegraph-build",
-  "session-codegraph-build", "project-antigravity-consent-change",
-  "project-unify-apply", "project-mirror-apply", "project-mirror-detach",
-  "update-apply",
-  "work-v2-create", "work-v2-edit", "work-v2-item-action", "work-v2-image-delete",
-  "work-v2-proposal-resolve", "work-v2-todo-create", "work-v2-todo-image-create",
-  "work-v2-todo-action",
-  "usage", "usage-compare", "usage-overview", "usage-work-samples",
-  "restorable", "restore", "archived", "restore-archived", "forget-archived",
-])
-
 /** The refusal envelope spelling each route's console reader parses. */
 export function spellingOf(route: WriteRoute): Spelling {
-  return FLAT_SPELLING_OPS.has(route.op) ? "flat" : "nested"
+  return flatRoutes.has(route.op) ? "flat" : "nested"
 }

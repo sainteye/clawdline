@@ -1,6 +1,8 @@
+import type { CloudIdentity, CloudWriteClient } from "./cloud-client-contract.ts"
 import { machineCommands } from "./machine-commands.ts"
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
 import {
+  admitIndexBuild,
   bodyOf,
   declaredCommands,
   failure,
@@ -14,94 +16,95 @@ import {
 } from "./relay-write-helpers.ts"
 import type { WriteRoute } from "./relay-write-routes.ts"
 
-async function handleNativeTerminalScreen(ctx: WriteContext, route: Extract<WriteRoute, { op: "native-terminal-screen" }>): Promise<unknown> {
-  if (ctx.fleetTarget(route.session)) return ctx.pinnedRead(ctx.client, route.session, route.word, {}, ctx.init?.signal)
-  const target = await ctx.contentTarget(route.session, ctx.init?.signal, true)
-  if (!target) throw failure("execution_target_required", "The terminal needs an exact Session execution.", 409)
-  return ctx.contentRead(ctx.client, target, route.word, {}, ctx.init?.signal)
+type SessionActionTarget = { identity: CloudIdentity; generation?: string; client: CloudWriteClient }
+type SessionRoute = { session: string; word: string }
+
+function sessionAction(target: SessionActionTarget, word: string, request: string, fields: Record<string, unknown> = {}) {
+  return target.client._read!(target.identity, word, {
+    ...fields, request, ...(target.generation === undefined ? {} : { execution_generation: target.generation }),
+  }, "action:" + request)
+}
+
+function requireCardRequest(ctx: WriteContext): string {
+  return requireIdempotencyKey(ctx.init, "This action needs an Idempotency-Key.", "idempotency_key_required", true)
+}
+
+function admitSession(ctx: WriteContext, route: SessionRoute) {
+  return ctx.mutationTarget(ctx.client, route.session, route.word, isUnopenedRead(ctx.init), unopenedMachine(ctx.init))
+}
+
+async function exactContent(ctx: WriteContext, route: SessionRoute, fields: Record<string, unknown>, missing: string) {
+  const signal = ctx.init?.signal
+  if (ctx.fleetTarget(route.session)) return ctx.pinnedRead(ctx.client, route.session, route.word, fields, signal)
+  const target = await ctx.contentTarget(route.session, signal, true)
+  if (!target) throw failure("execution_target_required", missing, 409)
+  return ctx.contentRead(ctx.client, target, route.word, fields, signal)
 }
 
 async function handleNativeTerminalInput(ctx: WriteContext, route: Extract<WriteRoute, { op: "native-terminal-input" }>): Promise<unknown> {
   const body = await bodyOf(ctx.init)
-  const request = requireIdempotencyKey(ctx.init, "This action needs an Idempotency-Key.", "idempotency_key_required", true)
-  const { identity, generation, client: current } = await ctx.mutationTarget(ctx.client, route.session, route.word)
-  const read = requireRead(current, route.word)
-  return read(identity, route.word, {
-    request,
-    execution_generation: generation,
-    expect: body.expect,
-    ...(typeof body.key === "string" && body.key ? { key: body.key } : { text: body.text }),
-  }, "action:" + request)
+  const request = requireCardRequest(ctx)
+  const target = await ctx.mutationTarget(ctx.client, route.session, route.word)
+  requireRead(target.client, route.word)
+  return sessionAction(target, route.word, request, {
+    expect: body.expect, ...(typeof body.key === "string" && body.key ? { key: body.key } : { text: body.text }),
+  })
 }
 
 async function handleSend(ctx: WriteContext, route: Extract<WriteRoute, { op: "send" }>): Promise<unknown> {
   const body = await bodyOf(ctx.init)
   const text = typeof body.text === "string" ? body.text : ""
   const images = Array.isArray(body.images) ? body.images.filter((x): x is string => typeof x === "string") : []
-  const { identity, generation, client: current } = await ctx.mutationTarget(
-    ctx.client, route.session, route.word, isUnopenedRead(ctx.init), unopenedMachine(ctx.init),
-  )
-  // F2: use the card's current request, so an unanswered attempt keeps its receipt.
-  const request = requireIdempotencyKey(ctx.init, "This action needs an Idempotency-Key.", "idempotency_key_required", true)
-  const guidance = declaredCommands(current, identity.machine)?.includes("codegraph-guidance") && typeof body.conversation === "string"
+  const target = await admitSession(ctx, route)
+  const request = requireCardRequest(ctx)
+  const guidance = declaredCommands(target.client, target.identity.machine)?.includes("codegraph-guidance") && typeof body.conversation === "string"
     ? { conversation: body.conversation } : {}
-  return current._read!(identity, "send", { request, execution_generation: generation, text, images, ...guidance }, "action:" + request)
+  return sessionAction(target, route.word, request, { text, images, ...guidance })
 }
 
 async function handleAnswer(ctx: WriteContext, route: Extract<WriteRoute, { op: "answer" }>): Promise<unknown> {
   const body = await bodyOf(ctx.init)
   const expect = typeof body.expect === "string" ? body.expect : ""
   const typed = typeof body.typed === "string" ? body.typed : undefined
-  const { identity, generation, client: current } = await ctx.mutationTarget(
-    ctx.client, route.session, route.word, isUnopenedRead(ctx.init), unopenedMachine(ctx.init),
-  )
+  const { identity, generation, client: current } = await admitSession(ctx, route)
   return ctx.press(current, identity, String(body.key ?? ""), expect, headerOf(ctx.init, "idempotency-key"), generation, typed)
 }
 
-async function handleEnd(ctx: WriteContext, route: Extract<WriteRoute, { op: "end" }>): Promise<unknown> {
-  const unopened = isUnopenedRead(ctx.init)
-  const pinned = unopened ? undefined : ctx.fleetTarget(route.session)
-  const body = await bodyOf(ctx.init)
-  const { identity, generation, client: current } = await ctx.mutationTarget(
-    ctx.client, route.session, route.word, unopened, unopenedMachine(ctx.init), pinned,
-  )
-  let version = typeof body.expected_closeability_version === "string" ? body.expected_closeability_version : ""
-  if (!version) {
-    const row = await ctx.row(current, route.session)
-    const closeability = row?.closeability as { version?: unknown } | undefined
-    if (typeof closeability?.version === "string") version = closeability.version
-  }
-  const request = requireIdempotencyKey(ctx.init, "This action needs an Idempotency-Key.", "idempotency_key_required", true)
-  const answer = await current._read!(identity, "end", {
-    request, execution_generation: generation, accept_loss: body.force === true, expected_closeability_version: version,
-  }, "action:" + request)
-  ctx.closed(route.session, generation)
-  return answer
+async function closeabilityVersion(ctx: WriteContext, client: CloudWriteClient, session: string): Promise<string> {
+  const row = await ctx.row(client, session)
+  const version = (row?.closeability as { version?: unknown } | undefined)?.version
+  return typeof version === "string" ? version : ""
 }
 
-async function handleArchive(ctx: WriteContext, route: Extract<WriteRoute, { op: "archive" }>): Promise<unknown> {
-  const request = requireIdempotencyKey(ctx.init, `${route.word} needs an Idempotency-Key`, "bad_request")
-  requireRead(ctx.client, route.word)
+async function handleClose(ctx: WriteContext, route: Extract<WriteRoute, { op: "end" | "archive" }>): Promise<unknown> {
+  const archive = route.op === "archive"
+  const request = archive ? requireIdempotencyKey(ctx.init, `${route.word} needs an Idempotency-Key`, "bad_request") : undefined
+  if (archive) requireRead(ctx.client, route.word)
+  const unopened = !archive && isUnopenedRead(ctx.init)
+  const pinned = archive || unopened ? undefined : ctx.fleetTarget(route.session)
   const body = await bodyOf(ctx.init)
-  const { identity, generation, client: current } = await ctx.mutationTarget(ctx.client, route.session, route.word)
-  const row = await ctx.row(current, route.session)
-  const closeability = row?.closeability as { version?: unknown } | undefined
-  const version = typeof body.expected_closeability_version === "string" && body.expected_closeability_version
-    ? body.expected_closeability_version : typeof closeability?.version === "string" ? closeability.version : ""
-  const answer = await current._read!(identity, route.word, {
-    request, execution_generation: generation, force: body.force === true, expected_closeability_version: version,
-  }, "action:" + request)
-  ctx.closed(route.session, generation)
-  return answer
+  const target = archive ? await ctx.mutationTarget(ctx.client, route.session, route.word)
+    : await ctx.mutationTarget(ctx.client, route.session, route.word, unopened, unopenedMachine(ctx.init), pinned)
+  const version = typeof body.expected_closeability_version === "string" ? body.expected_closeability_version : ""
+  const fallback = archive || !version ? await closeabilityVersion(ctx, target.client, route.session) : ""
+  const reply = await sessionAction(target, route.word, request ?? requireCardRequest(ctx), {
+    [archive ? "force" : "accept_loss"]: body.force === true, expected_closeability_version: version || fallback,
+  })
+  ctx.closed(route.session, target.generation)
+  return reply
 }
 
 async function handleFocus(ctx: WriteContext, route: Extract<WriteRoute, { op: "focus" }>): Promise<unknown> {
   if (ctx.exactTarget()) {
-    const { identity, generation, client: current } = await ctx.mutationTarget(ctx.client, route.session, route.word)
-    const request = headerOf(ctx.init, "idempotency-key") || ctx.requestID()
-    return current._read!(identity, "focus", { request, execution_generation: generation }, "action:" + request)
+    const target = await ctx.mutationTarget(ctx.client, route.session, route.word)
+    return sessionAction(target, route.word, headerOf(ctx.init, "idempotency-key") || ctx.requestID())
   }
   return ctx.client.focus(await ctx.identity(ctx.client, route.session))
+}
+
+async function metadataAction(ctx: WriteContext, route: SessionRoute, request: string, target: SessionActionTarget | null,
+  fields?: Record<string, unknown>): Promise<unknown> {
+  return sessionAction(target ?? { client: ctx.client, identity: await ctx.identity(ctx.client, route.session) }, route.word, request, fields)
 }
 
 async function handleSmartTitleOrInterrupt(
@@ -120,19 +123,14 @@ async function handleSmartTitleOrInterrupt(
   if (expected !== undefined && expected !== target?.generation) {
     throw failure("execution_generation_changed", "The named Session has a different execution from the one selected.", 409)
   }
-  return (target?.client ?? ctx.client)._read!(
-    target?.identity ?? await ctx.identity(ctx.client, route.session),
-    route.word,
-    { request, ...(target ? { execution_generation: target.generation } : {}) },
-    "action:" + request,
-  )
+  return metadataAction(ctx, route, request, target)
 }
 
 async function handleCodegraphGuidance(ctx: WriteContext, route: Extract<WriteRoute, { op: "codegraph-guidance" }>): Promise<unknown> {
   const body = await bodyOf(ctx.init)
   const request = requireIdempotencyKey(ctx.init)
   const target = await ctx.mutationTarget(ctx.client, route.session, route.word)
-  return target.client._read!(target.identity, route.word, { ...body, request, execution_generation: target.generation }, "action:" + request)
+  return sessionAction(target, route.word, request, body)
 }
 
 async function handleTitle(ctx: WriteContext, route: Extract<WriteRoute, { op: "title" }>): Promise<unknown> {
@@ -143,12 +141,7 @@ async function handleTitle(ctx: WriteContext, route: Extract<WriteRoute, { op: "
   requireRead(ctx.client, route.word)
   const request = headerOf(ctx.init, "idempotency-key") || ctx.requestID()
   const target = ctx.exactTarget() ? await ctx.mutationTarget(ctx.client, route.session, route.word) : null
-  return (target?.client ?? ctx.client)._read!(
-    target?.identity ?? await ctx.identity(ctx.client, route.session),
-    route.word,
-    { request, text: body.title, ...(target ? { execution_generation: target.generation } : {}) },
-    "action:" + request,
-  )
+  return metadataAction(ctx, route, request, target, { text: body.title })
 }
 
 const RECEIPT_ACTIONS = new Set(["send", "answer", "key", "interrupt", "end", "archive-session", "native-terminal-input"])
@@ -216,10 +209,7 @@ async function handleOutputs(ctx: WriteContext, route: Extract<WriteRoute, { op:
   if (route.op === "output-file" && (!/^(0|[1-9][0-9]*)$/.test(String(fields.offset)) || !["", "thumb"].includes(String(fields.size)))) {
     throw failure("malformed_read", "An output read needs an exact offset and size.", 400)
   }
-  if (ctx.fleetTarget(route.session)) return ctx.pinnedRead(ctx.client, route.session, route.word, fields, ctx.init?.signal)
-  const target = await ctx.contentTarget(route.session, ctx.init?.signal, true)
-  if (!target) throw failure("execution_target_required", "An output read needs an exact Session execution.", 409)
-  return ctx.contentRead(ctx.client, target, route.word, fields, ctx.init?.signal)
+  return exactContent(ctx, route, fields, "An output read needs an exact Session execution.")
 }
 
 async function handleGit(ctx: WriteContext, route: Extract<WriteRoute, { op: "git" }>): Promise<unknown> {
@@ -328,22 +318,18 @@ async function handleDocumentOrList(ctx: WriteContext, route: Extract<WriteRoute
 }
 
 async function handleSessionCodegraphBuild(ctx: WriteContext, route: Extract<WriteRoute, { op: "session-codegraph-build" }>): Promise<unknown> {
-  if (ctx.client.allowWrites !== true) throw failure("send_disabled", "Building an index needs send access to this machine.", 403)
-  if ([...ctx.url.searchParams].length || Object.keys(await bodyOf(ctx.init)).length) {
-    throw failure("bad_request", "An index build accepts only an empty JSON object.", 400)
-  }
+  await admitIndexBuild(ctx)
   const request = requireIdempotencyKey(ctx.init, "An index build needs an Idempotency-Key.")
-  const { identity, generation, client: current } = await ctx.mutationTarget(ctx.client, route.session, route.word)
-  return current._read!(identity, route.word, { request, execution_generation: generation }, "action:" + request)
+  return sessionAction(await ctx.mutationTarget(ctx.client, route.session, route.word), route.word, request)
 }
 
 export const SESSION_WRITE_HANDLERS = {
-  "native-terminal-screen": handleNativeTerminalScreen,
+  "native-terminal-screen": (ctx, route) => exactContent(ctx, route, {}, "The terminal needs an exact Session execution."),
   "native-terminal-input": handleNativeTerminalInput,
   send: handleSend,
   answer: handleAnswer,
-  end: handleEnd,
-  archive: handleArchive,
+  end: handleClose,
+  archive: handleClose,
   focus: handleFocus,
   "smart-title": handleSmartTitleOrInterrupt,
   interrupt: handleSmartTitleOrInterrupt,

@@ -3,6 +3,8 @@ import type {DiscoveryActionBody,DiscoveryAnswer,DiscoveryQuery,DiscoverySource}
 import {failure} from "../project-assistants/client.ts"
 
 const discoveryAPILevel=144
+export const discoveryRoute = /^\/v1\/project-assistants\/([^/]+)\/discovery$/
+export const discoveryQueryFields = ["machine_id", "collection", "project_id", "round_id", "group", "type", "offset"] as const
 type Request=<T>(path:string,signal:AbortSignal,body:DiscoveryActionBody|undefined,method:"GET"|"POST",level:number)=>Promise<T>
 type DiscoveryEnvelope<T>={contract_version:string;key:ProjectAssistantBotKey;discovery:T}
 function discoveryAnswer<T>(key:ProjectAssistantBotKey,answer:DiscoveryEnvelope<T>):T {
@@ -18,8 +20,9 @@ export function discoveryClient(apiLevel:()=>number,request:Request,check:(key:P
     canDiscovery:()=>apiLevel()>=discoveryAPILevel,
     discovery:<T>(key:ProjectAssistantBotKey,q:DiscoveryQuery,signal:AbortSignal)=>{
       check(key)
-      const params=new URLSearchParams({machine_id:key.machine_id,collection:q.collection,project_id:q.project_id??"",
-        round_id:q.cursor??q.round_id??"",group:q.group??"",type:q.type??"",offset:String(q.offset??0)})
+      const fields = {machine_id:key.machine_id,collection:q.collection,project_id:q.project_id??"",
+        round_id:q.cursor??q.round_id??"",group:q.group??"",type:q.type??"",offset:String(q.offset??0)}
+      const params = new URLSearchParams(discoveryQueryFields.map((field) => [field, fields[field]]))
       return request<DiscoveryEnvelope<T>>(discoveryPath(key)+"?"+params.toString(),signal,undefined,"GET",discoveryAPILevel).then(answer=>discoveryAnswer(key,answer))
     },
     discoveryAction:(key,q,signal)=>{

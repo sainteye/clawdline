@@ -3,6 +3,44 @@ import type { SessionDestination } from "./all-machine-sessions.js"
 import type { CloudReadClient, CloudRow, CloudTasks } from "./cloud-client-contract.js"
 import { MAX_SQUAD_EVENT_CONVERSATIONS, squadEventIDValid } from "../session/skill-event-bounds.ts"
 
+interface RetainedStatus {
+  at?: unknown
+  complete?: unknown
+  inventory?: { version?: unknown; sessions?: unknown }
+  snapshot_generation?: unknown
+  presentation_generation?: unknown
+  execution_generation?: unknown
+  projected_at?: unknown
+  machine_id?: unknown
+  session_id?: unknown
+  assistant?: unknown
+  backend?: unknown
+  execution_mode?: unknown
+  state?: unknown
+  parent_session_id?: unknown
+  last_movement_at?: unknown
+  last_reply_at?: unknown
+  running_agent_count?: unknown
+  agent_count_unknown?: unknown
+  source?: { freshness?: unknown; observed_at?: unknown }
+}
+
+export function statusEnvelope(client: CloudReadClient | null, machine: string, session: unknown) {
+  return client?.statusSnapshots?.get(JSON.stringify([machine, session])) as { payload?: RetainedStatus } | undefined
+}
+
+export function sameExecution(a: SessionDestination, b: SessionDestination): boolean {
+  return a.machineID === b.machineID && a.sessionID === b.sessionID && a.executionGeneration === b.executionGeneration
+}
+
+export function viewerEvents(client: CloudReadClient | null) {
+  return (client as { viewerEvents?: { record?(event: string, data: Record<string, unknown>, key?: string): unknown } } | null)?.viewerEvents
+}
+
+export function connectionState(client: CloudReadClient | null): "none" | "not_ready" | "ready" {
+  return !client ? "none" : client.ready === false ? "not_ready" : "ready"
+}
+
 export const TRANSCRIPT_LINE_REREAD_MS = 15_000
 export const MACHINE_LACKS_WORD: ReadonlySet<string> = new Set(["unknown_command", "cloud_feature_unavailable", "cloud_machine_unsupported"])
 export const FEATURE_WAIT_MS = 5_000
@@ -178,53 +216,76 @@ export class NotConnected extends Error {
   }
 }
 
-export function sessionShell(path: string): { session: string; shell: string } | null {
+function sessionResource(path: string, resource: "agents" | "shells"): [string, string] | null {
   const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "sessions" || parts[4] !== "shells") return null
+  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "sessions" || parts[4] !== resource) return null
   try {
     const session = decodeURIComponent(parts[3])
-    const shell = decodeURIComponent(parts[5])
-    return session && shell ? { session, shell } : null
-  } catch {
-    return null
-  }
+    const id = decodeURIComponent(parts[5])
+    return session && id ? [session, id] : null
+  } catch { return null }
+}
+
+export function sessionShell(path: string): { session: string; shell: string } | null {
+  const match = sessionResource(path, "shells")
+  return match && { session: match[0], shell: match[1] }
 }
 
 export function sessionAgent(path: string): { session: string; agent: string } | null {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "sessions" || parts[4] !== "agents") return null
-  try {
-    const session = decodeURIComponent(parts[3])
-    const agent = decodeURIComponent(parts[5])
-    return session && agent ? { session, agent } : null
-  } catch {
-    return null
-  }
+  const match = sessionResource(path, "agents")
+  return match && { session: match[0], agent: match[1] }
+}
+
+export function relayRequestURL(input: RequestInfo | URL, origin = "http://relay.invalid/"): URL {
+  return new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, origin)
 }
 
 export function readFailureWord(input: RequestInfo | URL, init?: RequestInit): { word: string; session: string | null; machine?: string } | null {
   try {
     const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase()
-    if (method !== "GET") return null
-    const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
-    const url = new URL(href, "http://relay.invalid/")
-    const path = url.pathname
-    if (path === "/v1/transcript") {
-      return { word: url.searchParams.has("before") ? "transcript_page" : "transcript", session: url.searchParams.get("session") }
-    }
-    if (path === "/v1/sessions") return { word: "session_list", session: null }
-    if (path === "/v1/orchestrator/schedules") return { word: "schedules", session: null,
-      machine: url.searchParams.get("machine") || undefined }
-    if (path === "/v1/personas") return { word: "personas", session: null,
-      machine: url.searchParams.get("machine") || undefined }
-    const todos = workV2SessionTodosTerminal(path)
-    if (todos) return { word: "session_todos", session: todos }
-    const info = /^\/v1\/sessions\/([^/]+)\/info$/u.exec(path)
-    if (info) return { word: "info", session: decodeURIComponent(info[1]!) }
-    return null
-  } catch {
-    return null
+    return method === "GET" ? readFailureRoute(relayRequestURL(input)) : null
+  } catch { return null }
+}
+
+export function readFailureRoute(url: URL): ReturnType<typeof readFailureWord> {
+  const path = url.pathname
+  if (path === "/v1/transcript") return { word: url.searchParams.has("before") ? "transcript_page" : "transcript",
+    session: url.searchParams.get("session") }
+  const reading = ROUTE_DIAGNOSTICS.get(path)
+  if (reading) return { word: reading, session: null, ...(reading === "session_list" ? {} : { machine: url.searchParams.get("machine") || undefined }) }
+  const todos = workV2SessionTodosTerminal(path)
+  if (todos) return { word: "session_todos", session: todos }
+  const info = /^\/v1\/sessions\/([^/]+)\/info$/u.exec(path)
+  if (info) {
+    try { return { word: "info", session: decodeURIComponent(info[1]) } }
+    catch { return null }
   }
+  return null
+}
+
+const ROUTE_DIAGNOSTICS = new Map([
+  ["/v1/sessions", "session_list"], ["/v1/orchestrator/schedules", "schedules"], ["/v1/personas", "personas"],
+])
+
+/** Bound a subscription by the caller and release it even if admission finishes synchronously. */
+export function waitForRelay(ms: number, signal: AbortSignal | null | undefined,
+  subscribe: (finish: () => void) => (() => void)): Promise<void> {
+  return new Promise((resolve) => {
+    let finished = false
+    let unsubscribe: (() => void) | undefined
+    const finish = () => {
+      if (finished) return
+      finished = true
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", finish)
+      unsubscribe?.()
+      resolve()
+    }
+    const timer = setTimeout(finish, ms)
+    signal?.addEventListener("abort", finish)
+    unsubscribe = subscribe(finish)
+    if (finished) unsubscribe()
+  })
 }
 
 export function failureCode(error: unknown): string {
@@ -248,14 +309,23 @@ export function worktreeLifecycleProject(path: string): string {
   return projectUnifyRoute(path, "worktrees")
 }
 
-export function projectFileRoute(path: string): { project: string; file?: string } | null {
-  const parts = path.split("/")
-  if ((parts.length !== 5 && parts.length !== 6) || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "files") return null
+function projectResource(path: string, resource: string): [project: string, suffix: string | undefined] | null {
+  const [, version, group, rawProject, name, suffix, ...rest] = path.split("/")
+  if (version !== "v1" || group !== "projects" || name !== resource || rest.length) return null
   try {
-    const project = decodeURIComponent(parts[3])
-    const file = parts[5] ? decodeURIComponent(parts[5]) : undefined
-    if (!project || parts.length === 6 && !/^[0-9a-f]{32}$/.test(file ?? "")) return null
-    return { project, ...(file ? { file } : {}) }
+    const project = decodeURIComponent(rawProject)
+    return project ? [project, suffix] : null
+  } catch { return null }
+}
+
+export function projectFileRoute(path: string): { project: string; file?: string } | null {
+  const match = projectResource(path, "files")
+  if (!match) return null
+  const [project, suffix] = match
+  if (suffix === undefined) return { project }
+  try {
+    const file = decodeURIComponent(suffix)
+    return /^[0-9a-f]{32}$/.test(file) ? { project, file } : null
   } catch { return null }
 }
 
@@ -264,23 +334,21 @@ export function projectUnifyRoute(path: string, suffix = "unify"): string {
 }
 
 export function projectOpsRoute(path: string): { project: string; entry: string } | null {
-  const parts = path.split("/")
-  if ((parts.length !== 5 && parts.length !== 6) || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "ops") return null
+  const match = projectResource(path, "ops")
+  if (!match) return null
+  const [project, suffix] = match
+  if (suffix === undefined) return { project, entry: "" }
   try {
-    const project = decodeURIComponent(parts[3])
-    const entry = parts.length === 6 ? decodeURIComponent(parts[5]) : ""
-    return project && (parts.length === 5 || entry) ? { project, entry } : null
+    const entry = decodeURIComponent(suffix)
+    return entry ? { project, entry } : null
   } catch { return null }
 }
 
 export function projectTreeRoute(path: string): { project: string; file: boolean } | null {
-  const parts = path.split("/")
-  if ((parts.length !== 5 && parts.length !== 6) || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "tree" ||
-    parts.length === 6 && parts[5] !== "file") return null
-  try {
-    const project = decodeURIComponent(parts[3])
-    return project ? { project, file: parts.length === 6 } : null
-  } catch { return null }
+  const match = projectResource(path, "tree")
+  if (!match) return null
+  const [project, suffix] = match
+  return suffix === undefined || suffix === "file" ? { project, file: suffix === "file" } : null
 }
 
 export function workV2SessionTodosTerminal(path: string): string {

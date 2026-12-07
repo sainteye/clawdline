@@ -1,5 +1,6 @@
 import type { CarriedWord } from "./carry.ts"
-import type { CloudIdentity, CloudRow, CloudWriteClient } from "./cloud-client-contract.ts"
+import type { CloudWriteClient } from "./cloud-client-contract.ts"
+import type { RelayWriter } from "./relay-writer.ts"
 import { machineCommands } from "./machine-commands.ts"
 import type { ComputerRoute, WriteRoute } from "./relay-write-routes.ts"
 
@@ -21,87 +22,7 @@ export type SessionContentTarget = { machineID: string; sessionID: string; execu
 
 export type NonComputerWriteRoute = Exclude<WriteRoute, ComputerRoute | { op: "uncarried" }>
 
-export interface WriteContext {
-  readonly machine: string
-  readonly client: CloudWriteClient
-  readonly url: URL
-  readonly init: RequestInit | undefined
-  readonly exactTarget: () => SessionContentTarget | null
-  readonly connectedFor: (signal: AbortSignal | null | undefined, word: string) => Promise<CloudWriteClient | null>
-  readonly settledWords: (word: string, machine: string, signal?: AbortSignal | null) => Promise<void>
-  readonly closed: (session: string, generation?: string) => void
-  readonly requestID: () => string
-  readonly namedMachine: (url: URL) => string
-  readonly snippetIdentity: (url: URL) => CloudIdentity
-  readonly callMachine: (client: CloudWriteClient) => string
-  readonly copilotSession: (
-    client: CloudWriteClient,
-    request: string,
-    word?: "copilot-session" | "copilot-live",
-    body?: Record<string, unknown>,
-  ) => Promise<unknown>
-  readonly machineWorkV2: (
-    client: CloudWriteClient,
-    word: CarriedWord,
-    body: Record<string, unknown>,
-    request: string,
-    machine?: string,
-    signal?: AbortSignal,
-    timeout?: number,
-  ) => Promise<unknown>
-  readonly asPersona: (
-    client: CloudWriteClient,
-    word: "start" | "resume",
-    placeID: string,
-    fields: Record<string, string>,
-    persona: string,
-    key: string,
-  ) => Promise<unknown>
-  readonly press: (
-    client: CloudWriteClient,
-    identity: CloudIdentity,
-    key: string,
-    expect: string,
-    request: string,
-    generation: string,
-    typed?: string,
-  ) => Promise<unknown>
-  readonly dictate: (client: CloudWriteClient, audio: string, rate: number) => Promise<unknown>
-  readonly identity: (client: CloudWriteClient, session: string) => Promise<CloudIdentity>
-  readonly mutationTarget: (
-    client: CloudWriteClient,
-    session: string,
-    word: string,
-    unopened?: boolean,
-    machine?: string | null,
-    pinned?: SessionContentTarget | null,
-  ) => Promise<{ identity: CloudIdentity; generation: string; client: CloudWriteClient }>
-  readonly panelTarget: (session: string, signal?: AbortSignal | null) => Promise<SessionContentTarget | null>
-  readonly fleetTarget: (session: string) => SessionContentTarget | null
-  readonly contentTarget: (
-    session: string,
-    signal?: AbortSignal | null,
-    resolveUnopened?: boolean,
-    machine?: string,
-  ) => Promise<SessionContentTarget | null>
-  readonly contentRead: (
-    client: CloudWriteClient,
-    target: SessionContentTarget,
-    word: string,
-    fields: Record<string, unknown>,
-    signal?: AbortSignal | null,
-  ) => Promise<unknown>
-  readonly pinnedRead: (
-    client: CloudWriteClient,
-    session: string,
-    word: string,
-    fields: Record<string, unknown>,
-    signal?: AbortSignal | null,
-  ) => Promise<unknown>
-  readonly readScreen: (client: CloudWriteClient, session: string, url: URL, init?: RequestInit) => Promise<unknown>
-  readonly readVideo: (client: CloudWriteClient, route: Extract<WriteRoute, { op: "video" }>, url: URL, init?: RequestInit) => Promise<unknown>
-  readonly row: (client: CloudWriteClient, session: string) => Promise<CloudRow | undefined>
-}
+export type WriteContext = ReturnType<RelayWriter["writeContext"]>
 
 export type WriteHandler<K extends NonComputerWriteRoute["op"]> = (
   ctx: WriteContext,
@@ -170,6 +91,13 @@ export function requireIdempotencyKey(
   const request = headerOf(init, "idempotency-key")
   if (trim ? !request.trim() : !request) throw failure(code, message, 400)
   return request
+}
+
+export async function admitIndexBuild(ctx: WriteContext): Promise<void> {
+  if (ctx.client.allowWrites !== true) throw failure("send_disabled", "Building an index needs send access to this machine.", 403)
+  if (ctx.url.searchParams.size || Object.keys(await bodyOf(ctx.init)).length) {
+    throw failure("bad_request", "An index build accepts only an empty JSON object.", 400)
+  }
 }
 
 export async function bodyOf(init?: RequestInit, objectOnly = false): Promise<Record<string, unknown>> {
