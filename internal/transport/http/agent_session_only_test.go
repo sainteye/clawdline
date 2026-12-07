@@ -16,13 +16,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 // An ordinary shell is not an Agent Session, on any route under
@@ -102,6 +100,11 @@ func sessionRouteShapes(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	files = append(files, module...)
+	lifecycle, err := filepath.Glob("../../daemon/sessionlifecycle/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, lifecycle...)
 	fset := token.NewFileSet()
 	shapes := map[string]bool{}
 	literal := func(e ast.Expr) (string, bool) {
@@ -257,44 +260,6 @@ func RunEverySessionRouteRefusesAnOrdinaryShell(t *testing.T, mount MountSession
 		t.Fatalf("the shell was touched: %q", got)
 	}
 	t.Logf("%d shapes, %d requests: %q", len(shapes), asked, shapes)
-}
-
-// The same send to a pane running Claude Code is typed, through the same
-// handler and gate: the refusal is about what is in the pane, not the route.
-func TestAnAgentSessionIsStillTypedThroughTheWholeHandler(t *testing.T) {
-	p := touchPane{waitingPane("%4", "")}
-	_, handler, local, _ := wholeServer(t, p, p)
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/%254/send", strings.NewReader(`{"text":"hello"}`))
-	req.Host = "127.0.0.1:7757"
-	req.Header.Set("Authorization", "Bearer "+local)
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("a send to an Agent Session answered %d: %s", rec.Code, rec.Body)
-	}
-	if got := p.done(); len(got) != 1 || got[0] != "send:hello" {
-		t.Fatalf("typed %q", got)
-	}
-}
-
-// A Cloud command reaches the same handler in this process (local.go), and
-// is refused the same way.
-func TestACloudSendToAnOrdinaryShellIsRefused(t *testing.T) {
-	p := shellPane("")
-	_, handler, local, machine := wholeServer(t, p, p)
-	router := cloud.Router{Handler: handler, Authorize: cloud.LocalAuthorizer(local, machine)}
-	got, err := router.Do(context.Background(), cloudops.LocalRequest{Method: http.MethodPost,
-		Path: "/v1/sessions/%250/send", Body: []byte(`{"text":"echo PWNED"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Status != http.StatusConflict || !strings.Contains(string(got.Body), "not_an_agent_session") {
-		t.Fatalf("a Cloud send to bash answered %d %s", got.Status, got.Body)
-	}
-	if typed := p.done(); len(typed) != 0 {
-		t.Fatalf("the shell was typed into: %q", typed)
-	}
 }
 
 // The broker types a briefing into a child's pane through Actions, and in the

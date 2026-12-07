@@ -1,4 +1,4 @@
-package http
+package sessionlifecycle
 
 import (
 	"net/http"
@@ -7,19 +7,20 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // CallbackShellPrefix identifies a broker callback in the Session shell list.
-const CallbackShellPrefix = "callback-"
+const CallbackShellPrefix = httptransport.CallbackShellPrefix
 
-func callbackShell(record orchestrator.Record, places map[string]HeavySlotPlace) contract.SessionShell {
+func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace) contract.SessionShell {
 	cb := record.Callback
 	phase := "queued"
 	if !cb.StartedAt.IsZero() {
 		phase = "running"
 	}
 	if p, ok := places[record.ID]; ok {
-		phase = p.Phase
+		phase = p.Phase()
 	}
 	if record.State.Terminal() {
 		phase = string(record.State)
@@ -31,10 +32,10 @@ func callbackShell(record orchestrator.Record, places map[string]HeavySlotPlace)
 	return row
 }
 
-// callbackShells is each root's live callbacks, newest first, from tasks
+// CallbackShells is each root's live callbacks, newest first, from tasks
 // already read: every live task must be among them.
-func callbackShells(records []orchestrator.Record, bad []orchestrator.Unreadable, err error,
-	places map[string]HeavySlotPlace) (map[string][]contract.SessionShell, bool) {
+func (s *Service) CallbackShells(records []orchestrator.Record, bad []orchestrator.Unreadable, err error,
+	places map[string]heavySlotPlace) (map[string][]contract.SessionShell, bool) {
 	out := map[string][]contract.SessionShell{}
 	if err != nil || len(bad) > 0 {
 		return nil, false
@@ -52,21 +53,21 @@ func callbackShells(records []orchestrator.Record, bad []orchestrator.Unreadable
 	return out, true
 }
 
-func (s *Server) sessionCallbackOutput(w http.ResponseWriter, r *http.Request, sessionID, shellID string) {
-	if s.broker == nil {
-		writeRefusal(w, http.StatusNotFound, "not_found", "This daemon has no background callback.")
+func (s *Service) SessionCallbackOutput(w http.ResponseWriter, r *http.Request, sessionID, shellID string) {
+	if s.runtime.Broker == nil {
+		httptransport.WriteRefusal(w, http.StatusNotFound, "not_found", "This daemon has no background callback.")
 		return
 	}
-	item, err := s.actions().Find(r.Context(), sessionID)
+	item, err := s.runtime.Actions().Find(r.Context(), sessionID)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
-	record, out, err := s.broker.ReadCallbackOutput(r.Context(), strings.TrimPrefix(shellID, CallbackShellPrefix), item.ConversationID)
+	record, out, err := s.runtime.Broker.ReadCallbackOutput(r.Context(), strings.TrimPrefix(shellID, CallbackShellPrefix), item.ConversationID)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
-	_, _, places := s.runningHeavyCallback(r.Context())
-	writeJSON(w, contract.ShellOutputReply{Shell: callbackShell(record, places), Text: out.Text, Truncated: out.Truncated, Ended: record.State.Terminal(), Signature: out.Signature})
+	_, _, places := s.RunningHeavyCallback(r.Context())
+	httptransport.WriteJSON(w, contract.ShellOutputReply{Shell: callbackShell(record, places), Text: out.Text, Truncated: out.Truncated, Ended: record.State.Terminal(), Signature: out.Signature})
 }

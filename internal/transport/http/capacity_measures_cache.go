@@ -111,7 +111,7 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 		// reading, which would be this row measuring itself into existence.
 		capacity.CacheAssistantQuota: func() capacity.Reading { return s.quotaReader().Reading() },
 		capacity.CacheSessionExecutionMemo: func() capacity.Reading {
-			held, skipped := s.executions.reading()
+			held, skipped := s.executionMemoReading()
 			return capacity.Reading{Known: true, Used: int64(held),
 				Note: strconv.FormatInt(skipped, 10) + " unchanged scan(s) answered without a write"}
 		},

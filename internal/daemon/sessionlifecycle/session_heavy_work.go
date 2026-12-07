@@ -1,24 +1,25 @@
-package http
+package sessionlifecycle
 
 import (
 	"context"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// runningHeavyCallback returns the one callback that both declared heavy work
+// RunningHeavyCallback returns the one callback that both declared heavy work
 // and presently owns the machine's compile slot. A queued callback, a callback
 // waiting for another result, and a direct heavy command are not this marker.
 //
 // The same one lease reading also answers, for every heavy callback that is in
 // the compile slot or in line for it, what it runs and where it stands, which
 // is how a Session waiting on one says what it waits for.
-func (s *Server) runningHeavyCallback(ctx context.Context) (string, *contract.SessionHeavyWork, map[string]HeavySlotPlace) {
-	if s.broker == nil {
+func (s *Service) RunningHeavyCallback(ctx context.Context) (string, *contract.SessionHeavyWork, map[string]heavySlotPlace) {
+	if s.runtime.Broker == nil {
 		return "", nil, nil
 	}
-	leases, err := s.broker.Leases(ctx)
+	leases, err := s.runtime.Broker.Leases(ctx)
 	if err != nil {
 		return "", nil, nil
 	}
@@ -31,7 +32,7 @@ func (s *Server) runningHeavyCallback(ctx context.Context) (string, *contract.Se
 		if holder == nil || holder.CallbackTaskID == "" || holder.Session == "" {
 			return "", nil, places
 		}
-		record, _, err := s.broker.Record(ctx, holder.CallbackTaskID)
+		record, _, err := s.runtime.Broker.Record(ctx, holder.CallbackTaskID)
 		if err != nil {
 			return "", nil, places
 		}
@@ -41,26 +42,21 @@ func (s *Server) runningHeavyCallback(ctx context.Context) (string, *contract.Se
 	return "", nil, nil
 }
 
-// HeavySlotPlace is a callback's place at the compile slot: holding it, or in
-// line for it, with the reason its heavy command declared.
-type HeavySlotPlace struct {
-	Reason string
-	Phase  string
-}
+type heavySlotPlace = httptransport.SessionLifecycleHeavyPlace
 
-func heavySlotPlaces(lease orchestrator.LeaseView) map[string]HeavySlotPlace {
-	places := map[string]HeavySlotPlace{}
+func heavySlotPlaces(lease orchestrator.LeaseView) map[string]heavySlotPlace {
+	places := map[string]heavySlotPlace{}
 	if h := lease.Holder; h != nil && h.CallbackTaskID != "" {
 		// A holder still waiting for memory has not started its command.
 		phase := "queued"
 		if h.Phase == "running" {
 			phase = "running"
 		}
-		places[h.CallbackTaskID] = HeavySlotPlace{Reason: h.Reason, Phase: phase}
+		places[h.CallbackTaskID] = httptransport.NewSessionLifecycleHeavyPlace(h.Reason, phase)
 	}
 	for _, w := range lease.Queue {
 		if w.CallbackTaskID != "" {
-			places[w.CallbackTaskID] = HeavySlotPlace{Reason: w.Reason, Phase: "queued"}
+			places[w.CallbackTaskID] = httptransport.NewSessionLifecycleHeavyPlace(w.Reason, "queued")
 		}
 	}
 	return places

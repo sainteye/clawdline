@@ -57,9 +57,6 @@ type Server struct {
 	store     *store.Store
 
 	terminals []ports.TerminalHost
-	// closes is the Sessions' own closes waiting for their turn to end
-	// (agent_close_schedule.go).
-	closes closeSchedule
 	// liveContext is each Session's window reading for its list row, renewed
 	// from a short tail at most every LiveContextRefreshSecondsLimit.
 	liveContext *liveContext
@@ -80,9 +77,7 @@ type Server struct {
 	// Made on first use by lists().
 	listsOnce     sync.Once
 	listsProducer *listProducer
-	// executions remembers what observeExecutions last committed, so an
-	// unchanged scan does not open a write transaction (execution_memo.go).
-	executionState
+	lifecycle     SessionLifecycleService
 	// signInChecks caches proven signed-in CLI probes per binary stamp
 	// (start_auth_cache.go) so repeated Session starts skip redundant subprocesses.
 	signInChecks signInCheckCache

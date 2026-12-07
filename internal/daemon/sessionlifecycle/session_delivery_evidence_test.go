@@ -1,4 +1,4 @@
-package http
+package sessionlifecycle
 
 import (
 	"context"
@@ -6,13 +6,61 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+type deliveryFixture struct {
+	*Service
+	store   *store.Store
+	broker  *orchestrator.Broker
+	handler http.Handler
+	token   string
+}
+
+func newDeliveryFixture(t *testing.T) (*deliveryFixture, session.Session) {
+	t.Helper()
+	st, broker := fixtureStore(t)
+	row := session.Session{ID: "pane-9", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
+		ConversationID: "10000000-0000-4000-8000-000000000009", State: session.StateIdle}
+	broker.Live = func(context.Context) []session.Session { return []session.Session{row} }
+	f := &deliveryFixture{Service: New(), store: st, broker: broker}
+	f.BindRuntime(httptransport.SessionLifecycleRuntime{
+		Store: st, Broker: broker, WorkViewerChanged: func() {},
+		OpenDeliveredTodos: app.NewWorkSystemV2(st).OpenDeliveredTodos,
+	})
+	handler, gate := mountRoute(t, "/v1/orchestrator/sessions/", httptransport.PolicyOrchestrator,
+		func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/sessions/")
+			id, action, ok := strings.Cut(path, "/")
+			if !ok || action != "complete" || r.Method != http.MethodPost {
+				httptransport.WriteNoSuchRoute(w, r)
+				return
+			}
+			f.SessionDelivery(w, r, httptransport.DecodeSegment(id))
+		})
+	f.handler = handler
+	var err error
+	f.token, err = gate.MachineToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, row
+}
+
+func (f *deliveryFixture) serve(w http.ResponseWriter, r *http.Request) {
+	r.Header.Set("X-Clawdline-Orchestrator", f.token)
+	f.handler.ServeHTTP(w, r)
+}
 
 func reportEvidenceFixture(n int, summary string) string {
 	commits := make([]string, n)
@@ -23,23 +71,23 @@ func reportEvidenceFixture(n int, summary string) string {
 	raw, _ := json.Marshal(v)
 	return string(raw)
 }
-func evidenceReport(t *testing.T, s *Server, terminal, summary, evidence, key string) *httptest.ResponseRecorder {
+func evidenceReport(t *testing.T, s *deliveryFixture, terminal, summary, evidence, key string) *httptest.ResponseRecorder {
 	t.Helper()
 	body := map[string]string{"summary": summary}
 	if evidence != "" {
 		body["delivery_evidence"] = evidence
 	}
 	raw, _ := json.Marshal(body)
-	req := w8Request(http.MethodPost, "/v1/orchestrator/sessions/"+terminal+"/complete", string(raw), true, nil)
+	req := localRequest(http.MethodPost, "/v1/orchestrator/sessions/"+terminal+"/complete", string(raw))
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}
 	rec := httptest.NewRecorder()
-	s.brokerSessionRoute(rec, req)
+	s.serve(rec, req)
 	return rec
 }
 func TestSessionDeliveryStoresAllEvidenceAndReplaysOnce(t *testing.T) {
-	s, sess := reportServer(t)
+	s, sess := newDeliveryFixture(t)
 	raw := reportEvidenceFixture(219, "Verified.")
 	first := evidenceReport(t, s, sess.ID, "Verified.", raw, "batch")
 	if first.Code != 200 {
@@ -78,7 +126,7 @@ func TestSessionDeliveryStoresAllEvidenceAndReplaysOnce(t *testing.T) {
 	}
 }
 func TestSessionDeliveryEvidenceRejectsWithoutRecording(t *testing.T) {
-	s, sess := reportServer(t)
+	s, sess := newDeliveryFixture(t)
 	for _, tc := range []struct{ summary, evidence, key, code string }{
 		{"Changed.", reportEvidenceFixture(1, "Verified."), "mismatch", "delivery_evidence_mismatch"},
 		{"Verified.", strings.Replace(reportEvidenceFixture(1, "Verified."), `"ok":true`, `"ok":false`, 1), "failed", "delivery_evidence_unverified"},
@@ -96,7 +144,7 @@ func TestSessionDeliveryEvidenceRejectsWithoutRecording(t *testing.T) {
 	}
 }
 func TestSessionDeliveryKeeps500CharacterBoundaryAndLegacyBehavior(t *testing.T) {
-	s, sess := reportServer(t)
+	s, sess := newDeliveryFixture(t)
 	for _, withEvidence := range []bool{false, true} {
 		for _, n := range []int{500, 501} {
 			summary := strings.Repeat("字", n)
@@ -122,14 +170,14 @@ func TestSessionDeliveryKeeps500CharacterBoundaryAndLegacyBehavior(t *testing.T)
 }
 
 func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T) {
-	s, sess := reportServer(t)
+	s, sess := newDeliveryFixture(t)
 	raw := reportEvidenceFixture(1, "Verified.")
 	key := store.ReceiptKey{Scope: "session-delivery", Actor: sess.ID, Key: "crashed"}
 	body, _ := json.Marshal(struct {
 		Summary  string  `json:"summary"`
 		Evidence *string `json:"delivery_evidence,omitempty"`
 	}{"Verified.", &raw})
-	if _, err := s.store.ClaimReceipt(context.Background(), key, requestDigest(body), store.ReceiptPolicy{}, time.Now()); err != nil {
+	if _, err := s.store.ClaimReceipt(context.Background(), key, httptransport.RequestDigest(body), store.ReceiptPolicy{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.broker.ReportSessionDeliveryWithEvidence(context.Background(), sess.ID, "Verified.", raw); err != nil {
@@ -145,6 +193,7 @@ func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T)
 	}
 	t.Cleanup(func() { reopened.Close() })
 	s.store = reopened
+	s.runtime.Store = reopened
 	s.broker.Store = reopened
 	for i := 0; i < 2; i++ {
 		rec := evidenceReport(t, s, sess.ID, "Verified.", raw, "crashed")
@@ -158,10 +207,10 @@ func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T)
 }
 
 func TestNullEvidenceCannotFallBackToLegacyCompletion(t *testing.T) {
-	s, sess := reportServer(t)
-	req := w8Request(http.MethodPost, "/v1/orchestrator/sessions/"+sess.ID+"/complete", `{"summary":"Verified.","delivery_evidence":null}`, true, nil)
+	s, sess := newDeliveryFixture(t)
+	req := localRequest(http.MethodPost, "/v1/orchestrator/sessions/"+sess.ID+"/complete", `{"summary":"Verified.","delivery_evidence":null}`)
 	rec := httptest.NewRecorder()
-	s.brokerSessionRoute(rec, req)
+	s.serve(rec, req)
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "delivery_evidence_invalid") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}

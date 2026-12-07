@@ -1,4 +1,4 @@
-package http
+package sessionlifecycle
 
 import (
 	"context"
@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// refuseOrdinaryShell answers 409 not_an_agent_session, and true, when the
+// RefuseOrdinaryShell answers 409 not_an_agent_session, and true, when the
 // session named by `/v1/sessions/{id}/…` is a terminal running an ordinary
 // shell rather than Claude or Codex.
 //
@@ -30,19 +31,19 @@ import (
 // The broker's own typing (orchestrator_wiring.go) goes through app.Actions and
 // never through here: a child's pane runs its shell for the first seconds
 // before claude replaces it, and the briefing has to reach it.
-func (s *Server) refuseOrdinaryShell(w http.ResponseWriter, r *http.Request) bool {
-	rest, _ := strings.CutPrefix(routePath(r), "/v1/sessions/")
+func (s *Service) RefuseOrdinaryShell(w http.ResponseWriter, r *http.Request) bool {
+	rest, _ := strings.CutPrefix(httptransport.RoutePath(r), "/v1/sessions/")
 	parts := strings.Split(rest, "/")
 	if len(parts) < 2 || parts[0] == "" {
 		return false
 	}
-	id := decodeSegment(parts[0])
+	id := httptransport.DecodeSegment(parts[0])
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	// A read may use the row the list already showed, as the reads themselves
 	// do (Actions.FindForRead); anything else is about to act on the terminal
 	// and asks a reading taken now, as the action will.
-	actions := s.actions()
+	actions := s.runtime.Actions()
 	var err error
 	var assistant bool
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -67,7 +68,7 @@ func (s *Server) refuseOrdinaryShell(w http.ResponseWriter, r *http.Request) boo
 	if err != nil || assistant {
 		return false
 	}
-	writeRefusal(w, http.StatusConflict, "not_an_agent_session",
+	httptransport.WriteRefusal(w, http.StatusConflict, "not_an_agent_session",
 		"That terminal is running an ordinary shell, not Claude or Codex, so it is not a Session here.")
 	return true
 }

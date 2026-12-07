@@ -21,8 +21,8 @@ func TestAWaitTargetSaysWhatTheWorkIsNotWhatItWillSayWhenDone(t *testing.T) {
 		{ID: "unstarted", Title: "Fix the list"},
 	}
 	places := map[string]httptransport.HeavySlotPlace{
-		"heavy-running": {Reason: "go test ./...", Phase: "running"},
-		"heavy-queued":  {Reason: "npm run build", Phase: "queued"},
+		"heavy-running": httptransport.NewSessionLifecycleHeavyPlace("go test ./...", "running"),
+		"heavy-queued":  httptransport.NewSessionLifecycleHeavyPlace("npm run build", "queued"),
 	}
 	got, omitted := (&Service{}).WaitTargets(context.Background(), tasks, map[string]string{"%9": "The child Session"}, places)
 	want := []string{

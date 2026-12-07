@@ -339,7 +339,7 @@ func (s *Server) sessionsPayloadRead(ctx context.Context, inv session.Inventory,
 	heavySession, heavyWork, heavyPlaces := s.runningHeavyCallback(records)
 	callbacks, callbacksKnown := map[string][]contract.SessionShell{}, true
 	if s.broker != nil {
-		callbacks, callbacksKnown = callbackShells(tasks, unreadableTasks, tasksErr, heavyPlaces)
+		callbacks, callbacksKnown = s.callbackShells(tasks, unreadableTasks, tasksErr, heavyPlaces)
 	}
 	// One database read for the entire fleet. An error leaves the count
 	// unknown on every row, rather than turning it into zero.
@@ -1069,7 +1069,7 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 		Bound: in.live.Assistant != "" && in.live.PID != 0 &&
 			!in.live.ProcessStart.IsZero() && (in.live.ConversationID != "" ||
 			item.Assistant == session.AssistantCodex && item.Binding == session.BindingNoRecord) ||
-			protocolOwnedConversation(item),
+			ProtocolOwnedConversation(item),
 		Matches: in.matches,
 		// The completeness that decides whether this row's reading is stale is
 		// the completeness of the source that lists this row, not the AND over

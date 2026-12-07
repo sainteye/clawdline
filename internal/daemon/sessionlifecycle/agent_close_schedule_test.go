@@ -1,4 +1,4 @@
-package http
+package sessionlifecycle
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func working(terminal string) contract.CloseReason {
@@ -58,7 +59,7 @@ func TestARepeatedScheduleIsOneEntry(t *testing.T) {
 
 func TestTheScheduleRefusesAtItsCap(t *testing.T) {
 	c := &closeSchedule{}
-	for i := 0; i < maxScheduledCloses; i++ {
+	for i := 0; i < httptransport.ScheduledCloseCapacity(); i++ {
 		if _, _, err := c.add(fmt.Sprintf("%%%d", i), "conv", "local"); err != nil {
 			t.Fatalf("%d: %v", i, err)
 		}
@@ -141,7 +142,7 @@ func TestTheSweepDropsAnExpiredTurn(t *testing.T) {
 	now := time.Unix(1000, 0)
 	c := scheduled(t, &now)
 	f := &sweepFake{audit: blockedAudit("%84", "self", working("%84"))}
-	now = now.Add(maxScheduledCloseWait - time.Second)
+	now = now.Add(httptransport.ScheduledCloseWindow() - time.Second)
 	c.sweep(context.Background(), f.do())
 	if c.count() != 1 {
 		t.Fatal("dropped before its expiry")
@@ -176,7 +177,8 @@ func TestTheSweepWaitsOutAnUnreadInventory(t *testing.T) {
 // Through the route: a working Session whose evidence is also unreadable is
 // unknown, and an unknown close is refused, never scheduled.
 func TestAnUnknownOwnCloseIsRefusedNotScheduled(t *testing.T) {
-	s, _ := ownTodoServer(t)
+	s := newCloseFixture(t)
+	s.evidence.Closeability.State = contract.CloseabilityStateUnknown
 	status, code, body := agentCloseCode(t, s, http.MethodPost, "/v1/work/v2/agent/sessions/pane-4/close",
 		`{"session_id":"10000000-0000-4000-8000-000000000004"}`)
 	if status != http.StatusConflict || code != "closeability_unknown" || s.closes.count() != 0 {

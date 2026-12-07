@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -416,54 +414,11 @@ func (s *Server) ServeOrchestratorSessionSubroute(w http.ResponseWriter, r *http
 		writeNoSuchRoute(w, r)
 		return
 	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
-			"Reporting root delivery needs the orchestrator token.")
+	if s.lifecycle == nil {
+		writeNoSuchRoute(w, r)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, sessionDeliveryRequestBodyBytesLimit)
-	var body struct {
-		Summary     string                               `json:"summary"`
-		Evidence    json.RawMessage                      `json:"delivery_evidence,omitempty"`
-		Landing     *orchestrator.SessionDeliveryLanding `json:"landing,omitempty"`
-		Close       json.RawMessage                      `json:"close,omitempty"`
-		ReportFiles []session.ReportFile                 `json:"report_files,omitempty"`
-	}
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeAuthRefusal(w, http.StatusRequestEntityTooLarge, "request_too_large", "The delivery report body exceeds the maximum allowed size.")
-			return
-		}
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "The body must contain string summary and optional string delivery_evidence.")
-		return
-	}
-	evidence := ""
-	if body.Evidence != nil {
-		if json.Unmarshal(body.Evidence, &evidence) != nil || string(body.Evidence) == "null" {
-			writeAuthRefusal(w, http.StatusBadRequest, "delivery_evidence_invalid", "delivery_evidence_invalid")
-			return
-		}
-		if evidence == "" {
-			writeAuthRefusal(w, http.StatusBadRequest, "delivery_evidence_invalid", "delivery_evidence_invalid")
-			return
-		}
-		if r.Header.Get("Idempotency-Key") == "" {
-			writeAuthRefusal(w, http.StatusBadRequest, "idempotency_key_required", "idempotency_key_required")
-			return
-		}
-	}
-	if key := r.Header.Get("Idempotency-Key"); key != "" {
-		payload, _ := json.Marshal(body)
-		s.receipted(w, r, store.ReceiptKey{Scope: "session-delivery", Actor: id, Key: key}, requestDigest(payload),
-			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
-				s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
-			})
-		return
-	}
-	s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
+	s.lifecycle.SessionDelivery(w, r, id)
 }
 
 // itemLandings is GET /v1/orchestrator/landings?work_id=<item>: every landing

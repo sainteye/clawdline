@@ -40,8 +40,8 @@ func (s *Service) WaitTargets(ctx context.Context, tasks []*ownrecords.Task, lab
 		switch {
 		case t.CallbackIntent == orchestrator.CallbackIntentHeavy:
 			target.Kind = "heavy"
-			if place, ok := places[t.ID]; ok && place.Reason != "" {
-				target.Label, target.Phase = place.Reason, place.Phase
+			if place, ok := places[t.ID]; ok && place.Reason() != "" {
+				target.Label, target.Phase = place.Reason(), place.Phase()
 			} else if reason := s.heavyCallbackReason(ctx, t.ID); reason != "" {
 				target.Label = reason
 			}
