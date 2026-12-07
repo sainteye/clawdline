@@ -1,13 +1,15 @@
-package http
+package sessionlifecycle
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // An agent closing a finished Session: `clawdline session close`.
@@ -22,22 +24,12 @@ import (
 //	     {"session_id": "<caller>", "expected_closeability_version": "…"}
 
 // agentCloseRequest is the body of an agent's close.
+type agentCloseAudit = httptransport.WorkCloseAudit
+
 type agentCloseRequest struct {
 	SessionID                   string `json:"session_id"`
 	ExpectedCloseabilityVersion string `json:"expected_closeability_version"`
 	Force                       bool   `json:"force"`
-}
-
-// agentCloseAudit is everything the close looked at, as the agent reads it.
-type WorkCloseAudit struct {
-	TerminalID string                 `json:"terminal_id"`
-	State      string                 `json:"state"`
-	Version    string                 `json:"version"`
-	Reasons    []contract.CloseReason `json:"reasons"`
-	// Authority is self for the caller's own Session, agent for any other.
-	Authority      string          `json:"authority"`
-	RootAssignment string          `json:"-"`
-	Target         session.Session `json:"-"`
 }
 
 // agentCloseRefusal is a refusal before anything was closed.
@@ -46,42 +38,42 @@ type agentCloseRefusal struct {
 	code, message string
 }
 
-func (s *Server) agentSessions(w http.ResponseWriter, r *http.Request, parts []string) {
+func (s *Service) AgentSessions(w http.ResponseWriter, r *http.Request, parts []string) {
 	if len(parts) != 3 {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	// The route reads the escaped path (routePath), and a tmux pane's name
 	// `%84` arrives as `%2584`: the segment is a name, so it is decoded.
-	terminal := decodeSegment(parts[1])
+	terminal := httptransport.DecodeSegment(parts[1])
 	switch {
 	case parts[2] == "closeability" && r.Method == http.MethodGet:
 		audit, refusal := s.agentAuditClose(r.Context(), r.URL.Query().Get("session_id"), terminal)
 		if refusal != nil {
-			writeRefusal(w, refusal.status, refusal.code, refusal.message)
+			httptransport.WriteRefusal(w, refusal.status, refusal.code, refusal.message)
 			return
 		}
-		writeJSON(w, audit)
+		httptransport.WriteJSON(w, audit)
 	case parts[2] == "close" && r.Method == http.MethodPost:
 		s.agentCloseSession(w, r, terminal)
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
 }
 
-func (s *Server) agentCloseSession(w http.ResponseWriter, r *http.Request, terminal string) {
+func (s *Service) agentCloseSession(w http.ResponseWriter, r *http.Request, terminal string) {
 	var body agentCloseRequest
-	if _, ok := readWorkV2Body(w, r, &body); !ok {
+	if _, ok := httptransport.ReadWorkV2Body(w, r, &body); !ok {
 		return
 	}
 	if body.Force {
-		writeRefusal(w, http.StatusUnprocessableEntity, "force_refused",
+		httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, "force_refused",
 			"An agent cannot force a close. Clear what the Session still owes, or ask the person to close it.")
 		return
 	}
 	audit, refusal := s.agentAuditClose(r.Context(), body.SessionID, terminal)
 	if refusal != nil {
-		writeRefusal(w, refusal.status, refusal.code, refusal.message)
+		httptransport.WriteRefusal(w, refusal.status, refusal.code, refusal.message)
 		return
 	}
 	if audit.Authority == "self" && onlyThisTurn(audit) {
@@ -90,31 +82,19 @@ func (s *Server) agentCloseSession(w http.ResponseWriter, r *http.Request, termi
 	}
 	switch {
 	case audit.State == string(contract.CloseabilityStateBlocked):
-		key := fixedRefusalKey("This Session still has unfinished work.")
-		markFixedRefusalKey(w, key)
-		markRefusalCode(w, "close_blocked")
-		markRefusalRule(w, key)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(closeRefusalWire("close_blocked", "This Session still has unfinished work.", audit.Reasons))
+		httptransport.WriteLifecycleCloseRefusal(w, "close_blocked", "This Session still has unfinished work.", audit.Reasons)
 		return
 	case audit.State != string(contract.CloseabilityStateSafe):
-		key := fixedRefusalKey("What this Session owes could not be read clearly enough to close it.")
-		markFixedRefusalKey(w, key)
-		markRefusalCode(w, "closeability_unknown")
-		markRefusalRule(w, key)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(closeRefusalWire("closeability_unknown", "What this Session owes could not be read clearly enough to close it.", audit.Reasons))
+		httptransport.WriteLifecycleCloseRefusal(w, "closeability_unknown", "What this Session owes could not be read clearly enough to close it.", audit.Reasons)
 		return
 	case (audit.Authority == "agent" || body.ExpectedCloseabilityVersion != "") && body.ExpectedCloseabilityVersion != audit.Version:
-		writeRefusal(w, http.StatusConflict, "close_not_proven",
+		httptransport.WriteRefusal(w, http.StatusConflict, "close_not_proven",
 			"The Session changed since it was read. Read its closeability again before closing.")
 		return
 	}
-	ctx, more := context.WithTimeout(r.Context(), closeBudget)
+	ctx, more := context.WithTimeout(r.Context(), httptransport.CloseBudget)
 	defer more()
-	actions := s.closeActions(r)
+	actions := s.runtime.CloseActions(httptransport.PersonPrincipal(r))
 	var closed session.Session
 	var err error
 	if audit.Authority == "agent" {
@@ -133,34 +113,34 @@ func (s *Server) agentCloseSession(w http.ResponseWriter, r *http.Request, termi
 		closed, err = actions.Close(ctx, terminal, false)
 	}
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
-	if err := s.recordAuditedRootClosure(ctx, audit, closed, "close"); err != nil {
-		writeRootCloseReceiptRefusal(w)
+	if err := s.runtime.RecordAuditedRootClosure(ctx, audit, closed, "close"); err != nil {
+		httptransport.WriteLifecycleRootCloseReceiptRefusal(w)
 		return
 	}
-	writeJSON(w, contract.ActionResult{OK: true, ID: terminal, Action: "closed"})
+	httptransport.WriteJSON(w, contract.ActionResult{OK: true, ID: terminal, Action: "closed"})
 }
 
 // scheduleOwnClose is a Session's close of itself while the one thing left is
 // the turn it is running: recorded, and carried out when that turn ends
 // (agent_close_schedule.go). An Epic owner closes only an idle Session and is
 // never scheduled.
-func (s *Server) scheduleOwnClose(w http.ResponseWriter, r *http.Request, body agentCloseRequest, audit agentCloseAudit) {
+func (s *Service) scheduleOwnClose(w http.ResponseWriter, r *http.Request, body agentCloseRequest, audit agentCloseAudit) {
 	if body.ExpectedCloseabilityVersion != "" && body.ExpectedCloseabilityVersion != audit.Version {
-		writeRefusal(w, http.StatusConflict, "close_not_proven",
+		httptransport.WriteRefusal(w, http.StatusConflict, "close_not_proven",
 			"The Session changed since it was read. Read its closeability again before closing.")
 		return
 	}
-	sc, added, err := s.closes.add(audit.TerminalID, body.SessionID, personPrincipal(r))
+	sc, added, err := s.closes.add(audit.TerminalID, body.SessionID, httptransport.PersonPrincipal(r))
 	if err != nil {
-		writeRefusal(w, http.StatusTooManyRequests, "close_schedule_full",
+		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "close_schedule_full",
 			"Too many Sessions are already waiting to close when their turn ends. Run the close again after this turn.")
 		return
 	}
 	if added {
-		s.recordCloseEvent(r.Context(), "session.close_scheduled", sc.Terminal,
+		s.RecordCloseEvent(r.Context(), "session.close_scheduled", sc.Terminal,
 			map[string]any{"conversation": sc.Caller, "reasons": audit.Reasons})
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -178,12 +158,12 @@ func (s *Server) scheduleOwnClose(w http.ResponseWriter, r *http.Request, body a
 // The caller's own Session is "self", so its close can wait for the turn
 // it is running; any other caller is "agent" and closes only the exact
 // execution and closeability version it read.
-func (s *Server) agentAuditClose(ctx context.Context, caller, terminal string) (agentCloseAudit, *agentCloseRefusal) {
+func (s *Service) agentAuditClose(ctx context.Context, caller, terminal string) (agentCloseAudit, *agentCloseRefusal) {
 	if caller == "" {
 		return agentCloseAudit{}, &agentCloseRefusal{http.StatusBadRequest, "session_id_required",
 			"Name the calling Session's conversation as session_id."}
 	}
-	inv := s.freshReading(ctx)
+	inv := s.runtime.FreshReading(ctx)
 	var target session.Session
 	found := false
 	for _, item := range inv.Sessions {
@@ -192,15 +172,8 @@ func (s *Server) agentAuditClose(ctx context.Context, caller, terminal string) (
 			break
 		}
 	}
-	snapshot := s.sessionsPayloadFrom(ctx, inv)
-	var row *sessionRowWire
-	for i := range snapshot.Sessions {
-		if snapshot.Sessions[i].ID == terminal {
-			row = &snapshot.Sessions[i]
-			break
-		}
-	}
-	if !found || row == nil {
+	row, listed := s.runtime.CloseEvidence(ctx, inv, terminal)
+	if !found || !listed {
 		// The named session's own source says whether it is gone (D71).
 		if proves, _ := inv.ProvesAbsence(session.SourceForID(terminal)); proves {
 			return agentCloseAudit{}, &agentCloseRefusal{http.StatusNotFound, "session_not_found",
@@ -211,24 +184,20 @@ func (s *Server) agentAuditClose(ctx context.Context, caller, terminal string) (
 	}
 	authority := "self"
 	if target.ConversationID == "" || target.ConversationID != caller {
-		if target.ConversationID == "" || !currentExecution(target, inv) {
+		if target.ConversationID == "" || !httptransport.CurrentExecution(target, inv) {
 			return agentCloseAudit{}, &agentCloseRefusal{http.StatusConflict, "closeability_unknown",
 				"What this Session owes could not be read clearly enough to close it."}
 		}
 		authority = "agent"
-		target.ExpectedStart = liveOf(target).ProcessStart
+		target.ExpectedStart = ownrecords.ProcessStart(target.PID)
 	}
 	c := row.Closeability
 	reasons := append([]contract.CloseReason{}, c.Reasons...)
 	reasons = append(reasons, s.unacknowledgedCloseReasons(ctx, target.ConversationID)...)
 	reasons = append(reasons, s.childTaskCloseReasons(ctx, target.ConversationID)...)
-	rootAssignment := ""
-	if row.RootAssignment != nil {
-		rootAssignment = row.RootAssignment.ID
-	}
 	return agentCloseAudit{
 		TerminalID: terminal, State: string(agentCloseState(c.State, reasons)), Version: c.Version,
-		Reasons: reasons, Authority: authority, RootAssignment: rootAssignment, Target: target,
+		Reasons: reasons, Authority: authority, RootAssignment: row.RootAssignment, Target: target,
 	}, nil
 }
 
@@ -236,15 +205,15 @@ func (s *Server) agentAuditClose(ctx context.Context, caller, terminal string) (
 // acknowledged, read through the same ledger its turn boundary reads
 // (addUnacknowledgedCompletions), so a change to what counts as owed reaches
 // the close too. An unreadable ledger is evidence, never an empty list.
-func (s *Server) unacknowledgedCloseReasons(ctx context.Context, conversation string) []contract.CloseReason {
+func (s *Service) unacknowledgedCloseReasons(ctx context.Context, conversation string) []contract.CloseReason {
 	answer := map[string]any{}
-	s.addUnacknowledgedCompletions(ctx, answer, conversation)
+	s.runtime.AddUnacknowledgedCompletions(ctx, answer, conversation)
 	if unknown, _ := answer["unacknowledged_completions_unknown"].(bool); unknown || conversation == "" {
 		return []contract.CloseReason{{Code: "completion_notices_unreadable", Kind: "evidence",
 			Mover: contract.CloseMover{Kind: "broker"}}}
 	}
 	out := []contract.CloseReason{}
-	list, _ := answer["unacknowledged_completions"].([]UnacknowledgedCompletionWire)
+	list, _ := answer["unacknowledged_completions"].([]httptransport.UnacknowledgedCompletionWire)
 	for _, c := range list {
 		out = append(out, contract.CloseReason{Code: "completion_unacknowledged", Kind: "obligation",
 			SubjectKind: "task", SubjectID: c.TaskID, Mover: contract.CloseMover{Kind: "session", Self: true}})
@@ -258,14 +227,14 @@ func (s *Server) unacknowledgedCloseReasons(ctx context.Context, conversation st
 // (docs/worktrees.md) — the same classification `tools/check-worktrees.sh`
 // keeps a checkout for. A ledger or inventory that cannot be read is
 // evidence: the close then reads unknown, never safe.
-func (s *Server) childTaskCloseReasons(ctx context.Context, conversation string) []contract.CloseReason {
+func (s *Service) childTaskCloseReasons(ctx context.Context, conversation string) []contract.CloseReason {
 	unreadable := func(code string) []contract.CloseReason {
 		return []contract.CloseReason{{Code: code, Kind: "evidence", Mover: contract.CloseMover{Kind: "broker"}}}
 	}
-	if s.broker == nil || s.broker.Store == nil || conversation == "" {
+	if s.runtime.Broker == nil || s.runtime.Store == nil || conversation == "" {
 		return unreadable("child_tasks_unreadable")
 	}
-	records, bad, err := s.broker.Records(ctx)
+	records, bad, err := s.runtime.Broker.Records(ctx)
 	if err != nil || len(bad) > 0 {
 		return unreadable("child_tasks_unreadable")
 	}
@@ -292,7 +261,7 @@ func (s *Server) childTaskCloseReasons(ctx context.Context, conversation string)
 		}
 	}
 	for _, repo := range repos {
-		inv, err := s.broker.ReadInventory(ctx, repo, nil)
+		inv, err := s.runtime.Broker.ReadInventory(ctx, repo, nil)
 		if err != nil {
 			return append(out, unreadable("worktrees_unreadable")...)
 		}
@@ -329,5 +298,3 @@ func agentCloseState(listed contract.CloseabilityState, reasons []contract.Close
 	}
 	return listed
 }
-
-type agentCloseAudit = WorkCloseAudit

@@ -1,6 +1,7 @@
-package http
+package sessionlifecycle
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestAgentTranscriptPathSplitsBeforeItDecodes(t *testing.T) {
@@ -21,16 +23,27 @@ func TestAgentTranscriptPathSplitsBeforeItDecodes(t *testing.T) {
 	if !ok || sessionID != "%fixture" || agentID != "agent_fixture" {
 		t.Fatalf("got session=%q agent=%q ok=%v", sessionID, agentID, ok)
 	}
+	svc := New()
+	handler, gate := mountRoute(t, "/v1/sessions/", httptransport.PolicySessions, func(w http.ResponseWriter, r *http.Request) {
+		if !svc.HandleSessionRoute(w, r) {
+			httptransport.WriteNoSuchRoute(w, r)
+		}
+	})
+	token, err := gate.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{
 		"/v1/sessions/root/agents/../other",
 		"/v1/sessions/root/agents/agent%2Fother",
 		"/v1/sessions/root/agents/",
 	} {
-		request := httptest.NewRequest(http.MethodGet, path, nil)
-		if readablePath(request.URL.EscapedPath()) {
-			if _, _, ok := agentPath(request); ok {
-				t.Fatalf("unsafe path %q was accepted", path)
-			}
+		req := localRequest(http.MethodGet, path, "")
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code < 400 {
+			t.Fatalf("unsafe path %q answered %d", path, w.Code)
 		}
 	}
 }
@@ -89,12 +102,26 @@ func TestAgentTranscriptPageReadsAntigravitySubagent(t *testing.T) {
 		ConversationID: parentID,
 	}
 	reader := subagents.New(home)
-	resolved, ok := reader.AgentPath(item, subID)
-	if !ok {
-		t.Fatal("AgentPath refused owned Antigravity subagent")
+	svc := New()
+	svc.BindRuntime(httptransport.SessionLifecycleRuntime{
+		AgentPath: reader.AgentPath,
+		Actions: func() httptransport.SessionLifecycleActions {
+			return testActions{read: func(context.Context) session.Inventory {
+				return session.Inventory{Complete: true, Sessions: []session.Session{item}}
+			}}
+		},
+		TranscriptEntry: func(e transcript.Entry, _ time.Time) contract.TranscriptEntry {
+			return contract.TranscriptEntry{Role: e.Kind, Text: e.Text}
+		},
+	})
+	w := httptest.NewRecorder()
+	if !svc.HandleSessionRoute(w, localRequest(http.MethodGet, "/v1/sessions/"+item.ID+"/agents/"+subID+"?limit=20", "")) {
+		t.Fatal("agent transcript route was not handled")
 	}
-	srv := &Server{agents: reader, pictures: newPictures(t.TempDir())}
-	page := srv.agentTranscriptPageBefore(subID, item, resolved, 20, 0)
+	var page contract.TranscriptPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("agent transcript: %d %s (%v)", w.Code, w.Body, err)
+	}
 	if page.Evidence != contract.EvidenceTranscript || len(page.Entries) != 2 {
 		t.Fatalf("antigravity agent page=%+v", page)
 	}

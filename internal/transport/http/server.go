@@ -63,9 +63,6 @@ type Server struct {
 	store     *store.Store
 
 	terminals []ports.TerminalHost
-	// closes is the Sessions' own closes waiting for their turn to end
-	// (agent_close_schedule.go).
-	closes closeSchedule
 	// facts holds the model and spend read out of each record, keyed on the
 	// file's size and time, so the status line's minute-by-minute read of an
 	// unchanged session opens nothing.
@@ -97,9 +94,7 @@ type Server struct {
 	// Made on first use by lists().
 	listsOnce     sync.Once
 	listsProducer *listProducer
-	// executions remembers what observeExecutions last committed, so an
-	// unchanged scan does not open a write transaction (execution_memo.go).
-	executionState
+	lifecycle     SessionLifecycleService
 	// signInChecks caches proven signed-in CLI probes per binary stamp
 	// (start_auth_cache.go) so repeated Session starts skip redundant subprocesses.
 	signInChecks signInCheckCache

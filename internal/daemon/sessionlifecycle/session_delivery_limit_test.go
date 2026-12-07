@@ -1,18 +1,20 @@
-package http
+package sessionlifecycle
 
 import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestSessionDeliveryRejectsOversizedBodyWith413(t *testing.T) {
-	s, _, _, _, _ := autoCloseFixture(t)
-	oversized := `{"summary":"` + strings.Repeat("a", sessionDeliveryRequestBodyBytesLimit+1024) + `"}`
-	req := w8Request(http.MethodPost, "/v1/orchestrator/sessions/pane-4/complete", oversized, true, nil)
+	s, _ := newDeliveryFixture(t)
+	oversized := `{"summary":"` + strings.Repeat("a", int(httptransport.SessionDeliveryBodyBytes())+1024) + `"}`
+	req := localRequest(http.MethodPost, "/v1/orchestrator/sessions/pane-4/complete", oversized)
 	rec := httptest.NewRecorder()
-	s.brokerSessionRoute(rec, req)
+	s.serve(rec, req)
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized delivery status = %d, want 413; body=%s", rec.Code, rec.Body.String())
 	}

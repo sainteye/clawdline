@@ -198,8 +198,7 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
-	if sessionID, agentID, ok := agentPath(r); ok {
-		s.sessionAgentRoute(w, r, sessionID, agentID)
+	if s.lifecycle != nil && s.lifecycle.HandleSessionRoute(w, r) {
 		return
 	}
 	if id, file, ok := outputPath(r); ok {

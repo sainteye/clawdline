@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package http
+package sessionlifecycle
 
 import (
 	"context"
@@ -18,11 +18,11 @@ import (
 )
 
 func TestTheCallbackShellRouteKeepsOwnershipAndCompletionReceipts(t *testing.T) {
-	s, p := ownTodoServer(t)
+	s := newCloseFixture(t)
 	s.broker.Git = git.New()
 	ctx := context.Background()
 	id := "c5100000-0000-4000-8000-000000000001"
-	_, err := s.broker.StartCallback(ctx, orchestrator.CallbackRequest{TaskID: id, Title: "Verify background output", Argv: []string{"sh", "-c", "printf 'background ready\\n'"}, Dir: t.TempDir(), TimeoutMinutes: 5, Root: orchestrator.RootRef{SessionID: p.s.ConversationID, Assistant: "claude"}})
+	_, err := s.broker.StartCallback(ctx, orchestrator.CallbackRequest{TaskID: id, Title: "Verify background output", Argv: []string{"sh", "-c", "printf 'background ready\\n'"}, Dir: t.TempDir(), TimeoutMinutes: 5, Root: orchestrator.RootRef{SessionID: s.row.ConversationID, Assistant: "claude"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestTheCallbackShellRouteKeepsOwnershipAndCompletionReceipts(t *testing.T) 
 	read := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/root/shells/callback-"+id, nil)
 		out := httptest.NewRecorder()
-		s.sessionCallbackOutput(out, req, p.s.ID, CallbackShellPrefix+id)
+		s.SessionCallbackOutput(out, req, s.row.ID, CallbackShellPrefix+id)
 		return out
 	}
 	out := read()
@@ -56,7 +56,7 @@ func TestTheCallbackShellRouteKeepsOwnershipAndCompletionReceipts(t *testing.T) 
 	if err != nil || !reflect.DeepEqual(before.Notice, after.Notice) {
 		t.Fatal("view acknowledged the completion")
 	}
-	p.s.ConversationID = "c5100000-0000-4000-8000-000000000002"
+	s.row.ConversationID = "c5100000-0000-4000-8000-000000000002"
 	if out := read(); out.Code != http.StatusNotFound {
 		t.Fatalf("rebound Session read another root: %d %s", out.Code, out.Body)
 	}

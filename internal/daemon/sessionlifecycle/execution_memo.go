@@ -1,4 +1,4 @@
-package http
+package sessionlifecycle
 
 import (
 	"sort"
@@ -8,15 +8,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// ExecutionMemoLimit is how many terminals one remembered scan may name. A
-// scan past it is not remembered and goes to the store every time, as every
-// scan did before the memo; it is the store's own row limit, which no scan
-// that the store would accept can pass.
-const ExecutionMemoLimit = store.ExecutionRecordsLimit
-
-// executionMemo is what observeExecutions last committed, and for which scan.
+// executionMemo is what ObserveExecutions last committed, and for which scan.
 //
 // Every session list used to open a write transaction on the store: it read
 // every execution row, compared, and committed even when nothing differed,
@@ -30,7 +25,7 @@ const ExecutionMemoLimit = store.ExecutionRecordsLimit
 // scan remembered — so its answer is the remembered one and the store is not
 // opened.
 //
-// It is held across the store call. observeExecutions is the only writer of
+// It is held across the store call. ObserveExecutions is the only writer of
 // those rows in this process, and two scans committing in one order and
 // remembered in the other would leave a memo that disagrees with the store.
 type executionMemo struct {
@@ -46,7 +41,7 @@ type executionMemo struct {
 // is too large to remember.
 func executionScanKey(machine string, seen []store.ExecutionSeen, present map[string]bool,
 	inv session.Inventory) (string, bool) {
-	if len(seen) > ExecutionMemoLimit || len(present) > ExecutionMemoLimit {
+	if len(seen) > httptransport.ExecutionMemoLimit || len(present) > httptransport.ExecutionMemoLimit {
 		return "", false
 	}
 	var b strings.Builder

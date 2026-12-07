@@ -27,6 +27,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/sessionlifecycle"
 	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
@@ -79,6 +80,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	cloud := cloudhttp.New(cloudhttp.Options{StateDir: cfg.Dir})
 	bots := projectassistants.New(cfg)
 	work := workv2.New(cfg.Dir)
+	lifecycle := sessionlifecycle.New()
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(bots),
 		httptransport.WithProjectAssistantRuntime(bots),
@@ -91,6 +93,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithCapacityArea("work", work.WorkCapacityMeasures),
 		httptransport.WithCapacityArea("work_gate", work.WorkGateCapacityMeasures),
 		httptransport.WithRouteModule(sess),
+		httptransport.WithRouteModule(lifecycle),
+		httptransport.WithSessionLifecycleService(lifecycle),
 		httptransport.WithCapacityArea("iterm", sess.ITermCapacityMeasures),
 		httptransport.WithCapacityArea("terminal", sess.TerminalCapacityMeasures),
 		httptransport.WithCloseHook(sess.Close),
@@ -165,6 +169,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 
 	broker := orch.NewBroker(srv.Store(), cfg.Dir, cfg.Port, srv.BindOrchestratorPorts)
 	srv.SetOrchestratorBroker(broker)
+	lifecycle.BindRuntime(srv.SessionLifecycleRuntime())
 	orch.BindRuntime(orchestratorhttp.Runtime{
 		OrchestratorHostPorts: srv.OrchestratorHostPorts(),
 		Broker:                broker, Store: srv.Store(), StateDir: cfg.Dir,

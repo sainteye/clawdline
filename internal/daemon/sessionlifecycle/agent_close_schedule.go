@@ -1,4 +1,4 @@
-package http
+package sessionlifecycle
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // A Session's own close, carried out when its turn ends.
@@ -27,18 +28,6 @@ import (
 //
 // The requests live in memory. A daemon restart drops them; the agent, or the
 // person, can ask again.
-
-const (
-	// maxScheduledCloses is how many closes may wait at once
-	// (capacity.SessionCloseScheduled).
-	maxScheduledCloses = 16
-	// maxScheduledClosesPerTerminal is one: a repeat is the same request
-	// (capacity.SessionCloseScheduledPerTerminal).
-	maxScheduledClosesPerTerminal = 1
-	// maxScheduledCloseWait is how long a request waits for its turn to end
-	// before it is dropped (capacity.SessionCloseScheduledSeconds).
-	maxScheduledCloseWait = 15 * time.Minute
-)
 
 // errCloseScheduleFull is a request refused at maxScheduledCloses.
 var errCloseScheduleFull = errors.New("close_schedule_full")
@@ -83,7 +72,7 @@ func (c *closeSchedule) add(terminal, caller, actor string) (scheduledClose, boo
 		return have, false, nil
 	}
 	_, replacing := c.pending[terminal]
-	if !replacing && len(c.pending) >= maxScheduledCloses {
+	if !replacing && len(c.pending) >= httptransport.ScheduledCloseCapacity() {
 		return scheduledClose{}, false, errCloseScheduleFull
 	}
 	sc := scheduledClose{Terminal: terminal, Caller: caller, Actor: actor, At: c.clock()}
@@ -152,7 +141,7 @@ func (c *closeSchedule) sweep(ctx context.Context, do closeSweep) {
 		if ctx.Err() != nil {
 			return
 		}
-		expired := c.clock().Sub(sc.At) >= maxScheduledCloseWait
+		expired := c.clock().Sub(sc.At) >= httptransport.ScheduledCloseWindow()
 		drop := func(why string, reasons []contract.CloseReason) {
 			c.settle(sc)
 			payload := map[string]any{"why": why, "conversation": sc.Caller}
@@ -199,38 +188,38 @@ func (c *closeSchedule) sweep(ctx context.Context, do closeSweep) {
 }
 
 // scheduledCloseSweep is the server's pass: its own audit, close and store.
-func (s *Server) scheduledCloseSweep(ctx context.Context) {
+func (s *Service) scheduledCloseSweep(ctx context.Context) {
 	if s.closes.count() == 0 {
 		return
 	}
 	s.closes.sweep(ctx, closeSweep{
 		audit: s.agentAuditClose,
 		close: func(ctx context.Context, sc scheduledClose) (session.Session, error) {
-			ctx, more := context.WithTimeout(ctx, closeBudget)
+			ctx, more := context.WithTimeout(ctx, httptransport.CloseBudget)
 			defer more()
-			return s.closeActionsAs(sc.Actor).Close(ctx, sc.Terminal, false)
+			return s.runtime.CloseActions(sc.Actor).Close(ctx, sc.Terminal, false)
 		},
-		record: s.recordCloseEvent,
+		record: s.RecordCloseEvent,
 		closed: func(ctx context.Context, audit agentCloseAudit, closed session.Session) error {
-			return s.recordAuditedRootClosure(ctx, audit, closed, "scheduled")
+			return s.runtime.RecordAuditedRootClosure(ctx, audit, closed, "scheduled")
 		},
 	})
 }
 
-// recordCloseEvent writes one scheduled close's event, and logs it.
-func (s *Server) recordCloseEvent(ctx context.Context, kind, terminal string, payload map[string]any) {
+// RecordCloseEvent writes one scheduled close's event, and logs it.
+func (s *Service) RecordCloseEvent(ctx context.Context, kind, terminal string, payload map[string]any) {
 	raw, _ := json.Marshal(payload)
 	log.Printf("session close: %s %s %s", kind, terminal, raw)
-	if s.store == nil {
+	if s.runtime.Store == nil {
 		return
 	}
-	if err := s.store.Append(ctx, store.Event{Kind: kind, Subject: terminal, Payload: raw}); err != nil {
+	if err := s.runtime.Store.Append(ctx, store.Event{Kind: kind, Subject: terminal, Payload: raw}); err != nil {
 		log.Printf("session close: %s for %s could not be recorded: %v", kind, terminal, err)
 	}
 }
 
-// runScheduledCloses is the sweep's beat, for as long as ctx lives.
-func (s *Server) runScheduledCloses(ctx context.Context, tick time.Duration) {
+// RunScheduledCloses is the sweep's beat, for as long as ctx lives.
+func (s *Service) RunScheduledCloses(ctx context.Context, tick time.Duration) {
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	for {
@@ -243,7 +232,7 @@ func (s *Server) runScheduledCloses(ctx context.Context, tick time.Duration) {
 	}
 }
 
-// scheduledClosesReading is capacity.SessionCloseScheduled.
-func (s *Server) scheduledClosesReading() capacity.Reading {
+// ScheduledClosesReading is capacity.SessionCloseScheduled.
+func (s *Service) ScheduledClosesReading() capacity.Reading {
 	return capacity.Reading{Known: true, Used: int64(s.closes.count()), Note: "in memory; a restart drops them"}
 }
