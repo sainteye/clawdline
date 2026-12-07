@@ -50,7 +50,7 @@ export const cloudClientPart3 = {
       if (found.length === 1) return found[0];
       if (found.length > 1) {
           throw cloudError("cloud_schedule_ambiguous",
-              "more than one Mac published this schedule id");
+              "more than one machine published this schedule id");
       }
       throw cloudError("not_found", "this schedule is not in the Cloud inventory");
   },
@@ -64,7 +64,7 @@ export const cloudClientPart3 = {
   /** `_machineRequest` under a request id the caller keeps, so a resend is the same request. */
   _machineRequestAs(this: CloudClient, request?: any, machine?: any, type?: any, extra?: any, kind?: any, timeoutMs?: any, readOptions?: any) {
       if (typeof machine !== "string" || !machine) {
-          var error = cloudError("cloud_read_unavailable", "no Mac has published an inventory to this account yet");
+          var error = cloudError("cloud_read_unavailable", "no machine has published an inventory to this account yet");
           return Promise.reject(kind === "action" ? actionNotSent(error) : error);
       }
       return this._read({ machine: machine, session: MACHINE_REPLY_SESSION }, type,
@@ -82,7 +82,7 @@ export const cloudClientPart3 = {
       if (machine !== undefined && machine !== null) {
           if (typeof machine !== "string" || !machine) {
               return Promise.reject(cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory"));
+                  "this machine has not published a current Cloud inventory"));
           }
           return this._readCloudStatus(machine, undefined)
               .then(function (status?: any) { return { machine: machine, status: status }; });
@@ -90,7 +90,7 @@ export const cloudClientPart3 = {
       var machines = this._knownMachines();
       if (!machines.length) {
           return Promise.reject(cloudError("cloud_read_unavailable",
-              "no Mac has published an inventory to this account yet"));
+              "no machine has published an inventory to this account yet"));
       }
       var self = this;
       return Promise.all(machines.map(function (name?: any) {
@@ -147,12 +147,12 @@ export const cloudClientPart3 = {
           }
           if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
               throw cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory");
+                  "this machine has not published a current Cloud inventory");
           }
           var target = machine || this._accountMachine("diagnostics.report", { feature: "diagnostics" });
           if (!this.macCapabilities.has(target)) {
               throw cloudError("cloud_feature_unavailable",
-                  "this Mac build does not support Cloud diagnostics reports");
+                  "this machine build does not support Cloud diagnostics reports");
           }
           return this._machineRequest(target,
               "diagnostics.report", { report: body }, "action");
@@ -200,7 +200,7 @@ export const cloudClientPart3 = {
       }, this);
       if (candidates.length > 1) {
           throw cloudError("cloud_machine_ambiguous",
-              "viewer events need one paired Mac, and this browser has authenticated more than one");
+              "viewer events need one paired machine, and this browser has authenticated more than one");
       }
       if (candidates.length === 1) {
           if (remember) this.viewerEvents.rememberTarget(candidates[0]);
@@ -213,10 +213,10 @@ export const cloudClientPart3 = {
       }
       if (incapable) {
           throw cloudError("cloud_feature_unavailable",
-              "no paired machine that may be a Mac has published cloud_status, so none takes viewer events");
+              "no paired host machine has published cloud_status, so none takes viewer events");
       }
       throw cloudError("cloud_machine_unavailable",
-          "no paired Mac has published an authenticated snapshot to this browser yet");
+          "no paired machine has published an authenticated snapshot to this browser yet");
   },
 
 
@@ -540,7 +540,7 @@ export const cloudClientPart3 = {
           return self._machineRequestAs(outbox.request, target.machine, VIEWER_EVENTS_COMMAND,
               { batch: batch }, "action", undefined, { probe: false }).then(function (receipt?: any) {
               if (!receipt || receipt.batch_id !== outbox.batch_id || receipt.rows !== outbox.rows) {
-                  var wrong = cloudError("bad_payload", "the Mac's receipt does not name this batch");
+                  var wrong = cloudError("bad_payload", "the machine's receipt does not name this batch");
                   log.noteFailure(wrong);
                   return Object.assign({ state: "failed", failure: wrong }, route);
               }
@@ -612,7 +612,7 @@ export const cloudClientPart3 = {
       }
       if (!known.length) {
           return Promise.reject(cloudError("cloud_read_unavailable",
-              "no Mac has published an inventory to this account yet"));
+              "no machine has published an inventory to this account yet"));
       }
       var found = this._machinesFor("places");
       return this._askEach(found.capable.map(function (row?: any) { return row.id; }), function (machine?: any) {
@@ -651,7 +651,7 @@ export const cloudClientPart3 = {
   _place(this: CloudClient, value?: any) {
       var id = value && typeof value === "object" ? value.id : value;
       var route = this.placeRoutes.get(String(id || ""));
-      if (!route) throw cloudError("not_found", "this Project has not been read from a Mac");
+      if (!route) throw cloudError("not_found", "this Project has not been read from a machine");
       return route;
   },
 
@@ -690,7 +690,7 @@ export const cloudClientPart3 = {
       try {
           if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
               throw cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory");
+                  "this machine has not published a current Cloud inventory");
           }
           var route = machine || this._accountMachine(type, { feature: "Project worktrees" });
           var timeout = type === "project-worktree-lifecycle-refresh" ? 130000 : undefined;
@@ -705,7 +705,7 @@ export const cloudClientPart3 = {
           if (report) item = boardReportSelection(item, report);
           if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
               throw cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory");
+                  "this machine has not published a current Cloud inventory");
           }
           var route = machine || this._accountMachine("board", { feature: "Project Board" });
           // The answer names the machine it came from, so a Project read here without a machine —
@@ -733,7 +733,7 @@ export const cloudClientPart3 = {
       try {
           if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
               throw cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory");
+                  "this machine has not published a current Cloud inventory");
           }
           var route = machine || this._accountMachine("board", { feature: "Project Board" });
           if (!this._machineHasFeature(route, BOARD_ITEMS_READ)) {
@@ -758,7 +758,7 @@ export const cloudClientPart3 = {
       try {
           if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
               throw cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory");
+                  "this machine has not published a current Cloud inventory");
           }
           return this._machineRequest(machine || this._accountMachine("board-command", { feature: "Project Board" }),
               "board-command", { command: body }, "action");
@@ -770,7 +770,7 @@ export const cloudClientPart3 = {
       try {
           if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
               throw cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory");
+                  "this machine has not published a current Cloud inventory");
           }
           return this._machineRequest(machine || this._accountMachine("timeline", { feature: "Project Timeline" }), "timeline", {
               project: project || "", entry: entry || "", cursor: cursor ? String(cursor) : "",
@@ -785,7 +785,7 @@ export const cloudClientPart3 = {
       try {
           if (machine !== undefined && (!machine || !this._knownMachines().includes(machine))) {
               throw cloudError("cloud_machine_unavailable",
-                  "this Mac has not published a current Cloud inventory");
+                  "this machine has not published a current Cloud inventory");
           }
           return this._machineRequest(machine || this._accountMachine("timeline-command", { feature: "Project Timeline" }),
               "timeline-command", { command: body }, "action");

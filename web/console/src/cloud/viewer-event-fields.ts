@@ -81,7 +81,7 @@ const OWN_ERROR_MESSAGES = Object.freeze([
     "the paired machine keys are extractable",
     "the envelope does not match the selected machine's pairing", "the envelope sender is not paired",
     "this browser holds no pairing for the envelope's machine",
-    "this browser cannot decrypt the paired Mac's Session data",
+    "this browser cannot decrypt the paired machine's Session data",
     "the authenticated machine channel does not match its paired sender",
     "the legacy machine pairing could not be persisted",
     "the retained channel sequence did not advance", "the envelope sequence did not advance",
