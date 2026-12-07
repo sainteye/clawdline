@@ -17,7 +17,7 @@ import { T } from "../core/i18n.js";
 import { placeInventory } from "./cloud-places.js";
 import { ViewerRekey, validRekeyControl } from "../../../cloud/viewer-rekey.ts";
 import { MachineKeyRing } from "../../../cloud/machine-key-ring.ts";
-import { MachineOfflineBackoff, PendingRequestTable, ctlChannelMachine, isMachineOffline, pendingAckSequences, pendingMatchesChannel, rememberMachineOffline, takePendingSequence } from "../../../cloud/pending-requests.ts";
+import { cloneMachineOfflineMap, ctlChannelMachine, isMachineOffline, pendingAckSequences, pendingMatchesChannel, rememberMachineOffline, takePendingSequence } from "../../../cloud/pending-requests.ts";
 import {
     RELAY_SUBSCRIPTION_LIMIT,
     RESUBSCRIBE_LIMIT,
@@ -201,11 +201,6 @@ const IMAGE_CACHE_MAX_ENTRY_BYTES = 8 * 1024 * 1024;
  * it still receives every other device's answers on it.
  */
 // Subscription bounds live in cloud/subscription-leases.ts.
-
-/**
- * How long a machine the relay called `machine_offline` is not asked again: five seconds, doubling
- * while it stays offline, never more than five minutes. A live envelope from it ends the wait.
- */
 
 /**
  * How long a command that waits only for the relay's word waits for it. The relay answers every
@@ -497,10 +492,7 @@ export class CloudClient {
             ? prior.imageCache : { entries: new Map(), bytes: 0 };
         // Machines the relay just said are not connected (`machine_offline`), with a window that
         // doubles while they stay so. Any live envelope from the machine ends it.
-        this.machineOffline = new MachineOfflineBackoff({
-            now: this.now,
-            initial: sameViewer ? prior.machineOffline : null
-        });
+        this.machineOffline = cloneMachineOfflineMap(sameViewer ? prior.machineOffline : null);
         this.imageReadsInFlight = options.imageReadsInFlight || IMAGE_READS_IN_FLIGHT;
         this.imageReadQueue = [];
         this.imageReadsRunning = 0;
@@ -586,7 +578,7 @@ export class CloudClient {
         // renewed client still knows a Linux executor from a Mac before any snapshot is realigned.
         this.machineDescriptors = sameViewer
             ? new Map(prior.machineDescriptors) : this._loadMachineDescriptors();
-        this.pendingBySequence = new PendingRequestTable(channelSegment);
+        this.pendingBySequence = new Map();
         this.lastRelayError = null;
         this.closedFailure = null;
         this.ackTimeoutMs = options.ackTimeoutMs || ACK_TIMEOUT_MS;
