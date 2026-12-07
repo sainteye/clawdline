@@ -1,4 +1,5 @@
 import type { SessionRow, TranscriptPage } from "@clawdline/contract"
+import { bytesBase64 } from "./crypto.ts"
 
 /** One machine and one of its sessions, as the relay's channels name them. */
 export interface CloudIdentity {
@@ -6,7 +7,6 @@ export interface CloudIdentity {
   session: string
 }
 
-/** A row as `CloudClient` holds it: the machine's own row, plus where it came from. */
 export type CloudRow = Record<string, unknown> & {
   id?: string
   machine?: string
@@ -16,7 +16,6 @@ export type CloudRow = Record<string, unknown> & {
   sessionBinding?: SessionRow["identity"]
 }
 
-/** `CloudClient.sessions()`'s answer (`_sessionResponse`). */
 export interface CloudSessions {
   sessions: CloudRow[]
   at: number
@@ -27,18 +26,14 @@ export interface CloudSessions {
   }
 }
 
-/** One task as the machine published it, plus the machine it came from. */
 export type CloudTask = Record<string, unknown> & { machine?: string }
 
-/** `CloudClient.tasks()`'s answer: every machine's rows, merged. */
 export interface CloudTasks {
   tasks?: CloudTask[]
 }
 
-/** One schedule row as the machine's list answers it, plus the machine it came from. */
 export type CloudSchedule = Record<string, unknown> & { machine?: string }
 
-/** `CloudClient.schedules()`'s answer: every machine's rows, merged, plus unsettled machines. */
 export interface CloudSchedules {
   schedules?: CloudSchedule[]
   at?: number
@@ -46,16 +41,13 @@ export interface CloudSchedules {
   unconfirmed?: string[]
 }
 
-/** One snippet as the machine's list answers it, plus the machine it came from. */
 export type CloudSnippet = Record<string, unknown> & { machine?: string }
 
-/** `CloudClient.snippets()`'s answer for one machine: its rows, and when they were read. */
 export interface CloudSnippets {
   snippets?: CloudSnippet[]
   at?: number
 }
 
-/** What `CloudClient.events()` hands a listener; only these fields are read. */
 export interface CloudEvent {
   realign?: boolean
   type: string
@@ -65,7 +57,6 @@ export interface CloudEvent {
   error?: unknown
 }
 
-/** A typed failure as the copied Cloud modules raise it (`cloud-failure.js`). */
 export interface CloudFailureLike {
   code?: unknown
   message?: unknown
@@ -81,15 +72,10 @@ export interface CloudFailureLike {
   codegraph_suffix?: unknown
 }
 
-/** The machine's descriptor as `CloudClient.machineDescriptor` returns it. */
 export interface RememberedDescriptor {
   machine?: { commands?: unknown; name?: unknown; platform?: unknown }
 }
 
-/**
- * The part of `CloudClient` that read seams depend on.
- * Writes are declared on `CloudWriteClient` below.
- */
 export interface CloudReadClient {
   refreshSessionStatus?(machine: string, session: string, signal?: AbortSignal, options?: { fullReplyWindow?: boolean }): Promise<unknown>
   readonly account?: string | null
@@ -133,9 +119,6 @@ export interface CloudReadClient {
   _place?(value: unknown): { machine: string; id: string; path: string }
 }
 
-/**
- * The part of `CloudClient` that write and session-scoped read seams call.
- */
 export interface CloudWriteClient extends CloudReadClient {
   readonly macCapabilities?: Set<string>
   machineDescriptor?(machine: string): RememberedDescriptor | null
@@ -192,13 +175,8 @@ export interface CloudWriteClient extends CloudReadClient {
   ): Promise<unknown>
 }
 
-/**
- * Encodes a machine-local Project id into the account-safe `cloud.<base64url>`
- * spelling used across the Cloud console (`cloudPlaceID` in `cloud-client.js`).
- */
+// Encode the routing identity as cloud.<base64url>.
 export function cloudProjectID(machine: string, project: string): string {
   const bytes = new TextEncoder().encode(JSON.stringify([machine, project]))
-  let raw = ""
-  for (const byte of bytes) raw += String.fromCharCode(byte)
-  return "cloud." + btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+  return "cloud." + bytesBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }

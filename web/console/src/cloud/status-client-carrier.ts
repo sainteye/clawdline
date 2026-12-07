@@ -1,38 +1,24 @@
 import { SESSION_INVENTORY_ID, channelSegment, decodedChannelSegment } from "./client-identity.ts"
-import { bytesBase64, envelopeSigningBytes, importMasterSecret, openEnvelope, sealEnvelope, validateEnvelope, type CloudEnvelope } from "./crypto.ts"
+import { bytesBase64, openEnvelope, validateEnvelope, type CloudEnvelope } from "./crypto.ts"
 import type { CarrierOffer, DirectTry } from "./direct-carrier.ts"
 import {
   CARRIER_RECEIVE_BYTES,
   CARRIER_RECEIVE_ROWS,
   refused,
 } from "./status-client-protocol.ts"
-import type {
-  EnvelopeProbe,
-  MachineDescriptorRecord,
-  MachinePairingRecord,
-  PendingSequenceRegistration,
-  PublishPendingContext,
-  ReadRequestOptions,
-  ReadWaiterEntry,
-  ReadWaitersGroup,
-  ViewerEventsLog,
-} from "./refusal-client.d.ts"
-import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "./viewer-health-hook.ts"
+import type { CatalogCloudClient, PublishPendingContext, ReadRequestOptions, ReadWaitersGroup } from "./refusal-client.d.ts"
+import { classifyViewerError, viewerHealthFailed } from "./viewer-health-hook.ts"
+
+import {
+  envelopeProbe, holdChannel, holdReadSubscription, joinWireRead, publishWireRead, requireEnvelopePairing,
+  prepareStatusCommand, sealRenamedCommand, sendWirePublish, type WireCommandHost, type WireReadHost, type WireReceiveHost,
+} from "./cloud-wire-shared.ts"
 
 const decoder = new TextDecoder()
 
-/**
- * The read word a carrier offer is published and answered as.
- *
- * It is not one of the machine's routed words: the offer leaves as a signed `termi` request,
- * which the machine answers from its terminal lane rather than its read queue, and the only
- * reason it has a read word at all is that the answer is an ordinary read answer and the whole
- * waiter, timeout and settle machinery then works unchanged. `_machineImplements` is what
- * decides whether a machine has it, from the one flag its descriptor carries.
- */
+// The offer leaves on termi/, but its answer uses the ordinary machine reply channel.
 export const CARRIER_WORD = "carrier-offer"
 export const CARRIER_SESSION = "__clawdline_machine__"
-/** A carrier either negotiates in a few seconds or is not available on this network. */
 export const CARRIER_TIMEOUT_MS = 15_000
 
 export interface CarrierCapabilityState {
@@ -80,22 +66,12 @@ export interface CarrierOfferAnswer {
   directLocalNetwork: boolean | undefined
 }
 
-export interface CarrierHost {
-  account: string | null
-  deviceID: string | null
-  devicePrivateKey?: CryptoKey | null
-  ready?: boolean
-  retired?: boolean
-  allowWrites?: boolean
-  closedFailure?: Error | null
-  selectionTransportIdentity?: string
+type CarrierClient = Pick<CatalogCloudClient, "account" | "selectionTransportIdentity" | "subscriptionHolds" |
+  "subscribe" | "machineDescriptor" | "_applySnapshot" | "_subscriptionRoom" | "_read" | "_publishCommand"> &
+  Partial<Pick<CatalogCloudClient, "retired" | "allowWrites" | "viewerEvents">>
+
+export interface CarrierHost extends WireReadHost, WireCommandHost, WireReceiveHost, CarrierClient {
   carrierCredentialRenewed?: boolean
-  readTimeoutMs: number
-  viewerEvents?: ViewerEventsLog
-  machineOffline?: Map<string, unknown>
-  readWaiters: Map<string, ReadWaitersGroup>
-  pendingBySequence: Map<number, PendingSequenceRegistration>
-  subscriptionHolds?: Map<string, number>
   carrierCapabilities?: Map<string, CarrierCapabilityState>
   carrierSequences: Map<string, CarrierSequenceFloor>
   carrierRowSequences: Map<string, number>
@@ -108,63 +84,17 @@ export interface CarrierHost {
   carrierWatched: WeakMap<object, () => void>
   carrierMachines: Set<string>
 
-  setTimeout: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> | number
-  nextSequence?: ((sender: string) => Promise<number>) | null
-  subscribe(channels: string[]): void
-  machineDescriptor(machine: string): MachineDescriptorRecord | null
   _carrierFor(machine: string): StatusClientCarrierHandle | null
   _carrierDown(machine: string, code: string): void
-  _carrierReadInterrupted(machine: string): void
-  _offlineRefusal(machine: string): Error | null
-  _outboundMachinePairing(machine: string): Promise<MachinePairingRecord>
-  _machinePairing(machine: string, probe?: EnvelopeProbe): Promise<MachinePairingRecord | null>
-  _compareKeyID(envelope: CloudEnvelope, machine: string, keyID: string): void
-  _sawAuthenticatedEnvelope(envelope: CloudEnvelope, channel: { kind: string }, machine: string): void
-  _applySnapshot(
-    channel: unknown,
-    payload: Record<string, unknown> | null,
-    envelope: CloudEnvelope,
-    realign: boolean,
-    receivedAt?: number,
-    openingAt?: number,
-  ): unknown
-  _recordReceiveFailure(error: unknown, envelope: unknown, realign: boolean, probe?: EnvelopeProbe | Record<string, unknown>): void
-  _send(frame: Record<string, unknown>): void
-  _abortedRead(): Error & { code: string }
-  _watchReadAbort(key: string, waiters: ReadWaitersGroup, waiter: ReadWaiterEntry): void
-  _readTimedOut(key: string, waiters: ReadWaitersGroup, probe: boolean): void
-  _subscriptionRoom(channel: string): Error | null
-  _settleRead(key: string, body: unknown, error: unknown): unknown
-  _read(
-    value: unknown,
-    type: string,
-    extra: Record<string, unknown> | undefined,
-    answer: string,
-    timeoutMs?: number,
-    readOptions?: ReadRequestOptions,
-  ): Promise<unknown>
-  _publishCommand(
-    machine: string,
-    type: string,
-    body: Record<string, unknown>,
-    envelopeClass: "ctl",
-    pending?: PublishPendingContext,
-  ): Promise<unknown>
   _relayAfterCarrier(key: string, cause: unknown, keepIfUnavailable?: boolean): void
 }
 
-/** Whether this machine's own descriptor says it opens carriers. */
 export function carrierSupported(host: CarrierHost, machine: string): boolean {
   if (host.carrierCapabilities?.get(machine)?.supported === true) return true
   return host.machineDescriptor(machine)?.machine?.session_carrier_v1 === true
 }
 
-/**
- * What this page's carrier to that machine is doing, for the dot the machine's
- * row draws. It opens nothing and asks nothing: both facts are already here,
- * and `known` is false until this browser has read that machine's descriptor,
- * because "not supported" and "not read yet" are different sentences.
- */
+// Report a carrier and advertised support without opening a connection.
 export function carrierFacts(host: CarrierHost, machine: string): { known: boolean; supported: boolean; open: boolean } {
   const known = host.carrierCapabilities?.has(machine) === true || !!host.machineDescriptor(machine)
   return {
@@ -174,7 +104,6 @@ export function carrierFacts(host: CarrierHost, machine: string): { known: boole
   }
 }
 
-/** The carrier for this machine, or null when this page has none to offer. */
 export function carrierFor(host: CarrierHost, machine: string): StatusClientCarrierHandle | null {
   if (!host.directCarriers || typeof machine !== "string" || !machine || host.carrierPairingRefusals?.has(machine)) {
     return null
@@ -183,21 +112,14 @@ export function carrierFor(host: CarrierHost, machine: string): StatusClientCarr
   try { carrier = host.directCarriers.for(machine) } catch { return null }
   if (carrier && !host.carrierWatched.has(carrier)) {
     const stopDown = carrier.whenDown((code) => host._carrierDown(machine, code))
-    const stopInterrupted = carrier.whenReadInterrupted(() => host._carrierReadInterrupted(machine))
+    const stopInterrupted = carrier.whenReadInterrupted(() => carrierReadInterrupted(host, machine))
     host.carrierWatched.set(carrier, () => { stopDown(); stopInterrupted() })
     host.carrierMachines.add(machine)
   }
   return carrier
 }
 
-/**
- * Publishes one `carrier_offer` and resolves with the machine's answer.
- *
- * The offer is a signed `termi` request because that lane is the machine's own, off its read
- * queue: gathering ICE candidates takes a round trip to a STUN server and a transcript waiting
- * in the read queue must not wait behind it. The answer is an ordinary read answer on the
- * machine reply channel, which this page already reads `sessions.list` from.
- */
+// ICE gathering runs on the terminal lane so it cannot stall the read queue.
 export async function publishCarrierOffer(
   host: CarrierHost,
   machine: string,
@@ -237,13 +159,10 @@ export async function sealAndPublishCarrierOffer(
   pending?: PublishPendingContext,
 ): Promise<CloudEnvelope> {
   if (!host.ready) throw host.closedFailure || refused("offline", "the Cloud connection is not ready")
-  if (!host.devicePrivateKey || !host.deviceID) throw refused("missing_device_key", "the viewer key is unavailable")
-  const offline = host._offlineRefusal(machine)
-  if (offline) throw offline
-  const pairing = await host._outboundMachinePairing(machine)
-  if (!host.nextSequence) throw refused("cloud_read_unavailable", "no sequence generator is configured")
-  const sequence = await host.nextSequence(host.deviceID)
-  if (!Number.isSafeInteger(sequence) || sequence < 0) throw refused("bad_sequence", "invalid envelope sequence")
+  const { sequence, pairing, deviceID, devicePrivateKey } = await prepareStatusCommand(host, machine, refused, () => {
+    const offline = host._offlineRefusal(machine)
+    if (offline) throw offline
+  })
   const request = {
     v: 1,
     type: "terminal_request",
@@ -254,53 +173,17 @@ export async function sealAndPublishCarrierOffer(
     key: body.key,
     body: { sdp: body.sdp },
   }
-  const master = typeof CryptoKey !== "undefined" && pairing.masterKey instanceof CryptoKey
-    ? pairing.masterKey
-    : await importMasterSecret(pairing.masterKey as Exclude<typeof pairing.masterKey, CryptoKey>)
-  const envelope = await sealEnvelope({
-    ch: "ctl/" + channelSegment(machine),
-    seq: sequence,
-    ts: Date.now(),
-    class: "ctl",
-    key_id: pairing.keyID,
-    sender: host.deviceID,
-  }, JSON.stringify(request), master, host.devicePrivateKey)
-  envelope.ch = "termi/" + channelSegment(machine) + "/" + channelSegment(host.deviceID)
-  envelope.sig = bytesBase64(await crypto.subtle.sign(
-    { name: "Ed25519" },
-    host.devicePrivateKey,
-    envelopeSigningBytes(envelope),
-  ))
-  const ref = {
-    sender: host.deviceID,
-    seq: sequence,
-    request: typeof body.request === "string" ? body.request : null,
-  }
-  if (pending?.waiters) {
-    if (!pending.key || host.readWaiters.get(pending.key) !== pending.waiters) {
-      throw refused("cloud_read_settled", "the carrier offer settled before it was sent")
-    }
-    pending.waiters.ref = ref
-    pending.registered = { ref, machine, key: pending.key || null, ack: null }
-    host.pendingBySequence.set(sequence, pending.registered)
-  }
-  try {
-    host._send({ type: "publish", envelope })
-  } catch (error) {
-    host.pendingBySequence.delete(sequence)
-    if (pending?.waiters) pending.waiters.ref = null
-    throw host.closedFailure || error
-  }
-  return envelope
+  const envelope = await sealRenamedCommand({
+    seq: sequence, class: "ctl", key_id: pairing.keyID, sender: deviceID,
+  }, machine, "termi/" + channelSegment(machine) + "/" + channelSegment(deviceID),
+  request, pairing.masterKey, devicePrivateKey)
+  return sendWirePublish(host, {
+    envelope, machine, request: body.request, pending: pending?.waiters ? pending : undefined,
+    refuse: refused, settledMessage: "the carrier offer settled before it was sent",
+  })
 }
 
-/**
- * One envelope the carrier delivered, admitted through a bounded wire-ordered queue.
- *
- * Everything the relay path checks is checked here — the ten envelope fields, the channel, the
- * machine's pairing and key id, its signature, the account content key — except the sequence,
- * which is the carrier's own.
- */
+// Authenticate in wire order under the carrier receive budget and its independent replay floor.
 export function enqueueCarrierEnvelope(
   host: CarrierHost,
   machine: string,
@@ -343,19 +226,7 @@ async function processCarrierEnvelope(
   channelGeneration: number,
   receivedAt: number,
 ): Promise<void> {
-  const probe: EnvelopeProbe = {
-    stage: "channel_parse",
-    original: null,
-    cause: null,
-    senderKeyFound: null,
-    senderKeySource: null,
-    senderKeyLookupMs: null,
-    routedMachine: machine,
-    pairing: undefined,
-    pairingSource: null,
-    pairingLookupMs: null,
-    pairingFoundBefore: null,
-  }
+  const probe = envelopeProbe("channel_parse", machine)
   let row = false
   try {
     const channel = validateEnvelope(envelope)
@@ -370,14 +241,8 @@ async function processCarrierEnvelope(
     if (row && decodedChannelSegment(channel.session) === SESSION_INVENTORY_ID) {
       throw refused("bad_channel", "the carrier may not carry a machine's Session inventory")
     }
-    probe.stage = "machine_pairing_lookup"
-    const pairing = await host._machinePairing(machine, probe)
-    if (!pairing) throw refused("machine_not_paired", "this browser is not paired with the carrier's machine")
-    probe.stage = "pairing_key_id"
-    host._compareKeyID(envelope, machine, pairing.keyID)
-    if (pairing.keyID !== envelope.key_id || pairing.senderID !== envelope.sender) {
-      throw refused("unknown_sender", "the carrier's machine does not match its pairing")
-    }
+    const pairing = await requireEnvelopePairing(host, envelope, machine, probe, refused,
+      "this browser is not paired with the carrier's machine", "the carrier's machine does not match its pairing")
     probe.stage = "signature_verify"
     const openingAt = performance.now()
     const clear = await openEnvelope(envelope, pairing.masterKey, pairing.senderKey, probe)
@@ -420,10 +285,7 @@ async function processCarrierEnvelope(
   }
 }
 
-/**
- * A read on the carrier: the copied reader's waiter, timeout and abort machinery, with no
- * subscription and the request written to the data channel.
- */
+// A carrier read uses the shared waiter without opening a relay subscription.
 export function readOnCarrier(
   host: CarrierHost,
   identity: { machine: string; session: string },
@@ -435,61 +297,20 @@ export function readOnCarrier(
   readOptions?: ReadRequestOptions,
 ): Promise<unknown> {
   const key = identity.machine + "\u0000" + identity.session + "\u0000" + answer
-  return new Promise((resolve, reject) => {
-    const signal = readOptions && readOptions.signal
-    if (signal && signal.aborted) { reject(host._abortedRead()); return }
-    const waiter: ReadWaiterEntry = { resolve, reject, signal, aborted: null }
-    const existing = host.readWaiters.get(key)
-    if (existing) {
-      existing.waiting.push(waiter)
-      host._watchReadAbort(key, existing, waiter)
-      return
-    }
-    const waiters: ReadWaitersGroup = {
-      waiting: [waiter],
-      timer: null,
-      ref: null,
-      machine: identity.machine,
-      type,
-      request: extra && typeof extra.request === "string" ? extra.request : null,
-      action: false,
-      channel: null,
-      retireUncertain: !!(readOptions && readOptions.retireUncertain),
-      observeBotRead: readOptions && readOptions.observeBotRead,
-      health: viewerHealthBegin("viewer_request_issued", "read"),
-    }
-    host.readWaiters.set(key, waiters)
-    host._watchReadAbort(key, waiters, waiter)
-    if (host.readWaiters.get(key) !== waiters) return
-    waiters.timer = host.setTimeout(() => {
-      if (host.readWaiters.get(key) !== waiters) return
-      waiters.timer = null
-      host.carrierReads.delete(key)
-      host._readTimedOut(key, waiters, !(readOptions && readOptions.probe === false))
-    }, timeoutMs || host.readTimeoutMs)
-    host.carrierReads.set(key, { identity, type, extra, waiters })
-    Promise.resolve()
-      .then(() => host._publishCommand(
-        identity.machine,
-        type,
-        Object.assign({ session: identity.session }, extra),
-        "ctl",
-        { key, waiters, carrier },
-      ))
-      .catch((error) => {
-        if (host.readWaiters.get(key) !== waiters) return
-        host._relayAfterCarrier(key, error)
+  return joinWireRead(host, {
+    key, identity, type, extra, timeoutMs, options: readOptions,
+    onTimeout: () => { host.carrierReads.delete(key) },
+    start(waiters) {
+      host.carrierReads.set(key, { identity, type, extra, waiters })
+      void Promise.resolve().then(() => publishWireRead(host, identity, type, extra, { key, waiters, carrier })).catch((error) => {
+        if (host.readWaiters.get(key) === waiters) host._relayAfterCarrier(key, error)
       })
+    },
   })
 }
 
 /** Asks a carrier read again on the relay, keeping the waiter the caller already holds. */
-export function relayAfterCarrier(
-  host: CarrierHost,
-  key: string,
-  cause: unknown,
-  keepIfUnavailable = false,
-): void {
+export function relayAfterCarrier(host: CarrierHost, key: string, cause: unknown, keepIfUnavailable = false): void {
   const flight = host.carrierReads.get(key)
   if (!flight) return
   const waiters = flight.waiters
@@ -500,15 +321,9 @@ export function relayAfterCarrier(
   const settle = (error: unknown) => {
     if (host.readWaiters.get(key) === waiters) host._settleRead(key, null, error)
   }
-  const channel = "t/" + channelSegment(flight.identity.machine) + "/" + channelSegment(flight.identity.session)
-  let full: Error | null = null
+  let full: Error | null
   try {
-    full = host._subscriptionRoom(channel)
-    if (!full) {
-      host.subscribe([channel])
-      waiters.channel = channel
-      host.subscriptionHolds?.set(channel, (host.subscriptionHolds.get(channel) || 0) + 1)
-    }
+    full = holdReadSubscription(host, flight.identity, waiters, (channel) => holdChannel(host.subscriptionHolds, channel))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (!keepIfUnavailable) settle(cause || refused("malformed_read", message))
@@ -527,22 +342,12 @@ export function relayAfterCarrier(
     ? "network_unreachable"
     : cause ? classifyViewerError(cause, "read") : "carrier_closed"
   waiters.health?.mark("viewer_carrier_replace", "viewer_stage_failed", { error: errorWord, outcome: "error" })
-  Promise.resolve()
-    .then(() => host._publishCommand(
-      flight.identity.machine,
-      flight.type,
-      Object.assign({ session: flight.identity.session }, flight.extra),
-      "ctl",
-      { key, waiters },
-    ))
-    .catch((error) => settle(error))
+  const { identity, type, extra } = flight
+  void Promise.resolve().then(() => publishWireRead(host, identity, type, extra, { key, waiters })).catch(settle)
 }
 
 export function carrierReadInterrupted(host: CarrierHost, machine: string): void {
-  if (!host.ready || host._offlineRefusal(machine)) return
-  for (const [key, flight] of [...host.carrierReads]) {
-    if (flight.identity.machine === machine) host._relayAfterCarrier(key, null, true)
-  }
+  if (host.ready && !host._offlineRefusal(machine)) retryCarrierReads(host, machine, true)
 }
 
 /** The carrier went: every read it was holding is asked again on the relay. */
@@ -552,8 +357,12 @@ export function carrierDown(host: CarrierHost, machine: string, code: string): v
     host.carrierPairingRefusals.add(machine)
     host.viewerEvents?.record?.("cloud.carrier.fallback", { machine, code, stage: "carrier_refused" })
   }
+  retryCarrierReads(host, machine)
+}
+
+function retryCarrierReads(host: CarrierHost, machine: string, keepIfUnavailable?: true): void {
   for (const [key, flight] of [...host.carrierReads]) {
-    if (flight.identity.machine === machine) host._relayAfterCarrier(key, null)
+    if (flight.identity.machine === machine) host._relayAfterCarrier(key, null, keepIfUnavailable)
   }
 }
 
