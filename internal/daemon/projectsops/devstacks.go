@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/devstack"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // devStacksRoute answers the input bar's server list (devstacks.schema.json).
@@ -28,16 +29,16 @@ import (
 // **Read level**, and no cache: a discovery is a few hundred stats, and every
 // port on loopback answers at once or not at all. The bar asks while its list
 // is open, which is when the Swift app refreshed it.
-func (s *Server) devStacksRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) devStacksRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
 			"The server list is read with GET. This daemon runs none of a project's own commands.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	home, _ := os.UserHomeDir()
-	found := devstack.Discover(projects.RegistryPaths(), s.liveDirectories(ctx), home)
+	found := devstack.Discover(projects.RegistryPaths(), s.runtime.LiveDirectories(ctx), home)
 	stacks := devstack.Read(ctx, found.Specs, devstack.Listening)
 	reply := contract.DevStacksReply{
 		Stacks:     make([]contract.DevStack, 0, len(stacks)),
@@ -47,10 +48,10 @@ func (s *Server) devStacksRoute(w http.ResponseWriter, r *http.Request) {
 	for _, st := range stacks {
 		reply.Stacks = append(reply.Stacks, s.wireDevStack(st))
 	}
-	writeJSON(w, reply)
+	httptransport.WriteJSON(w, reply)
 }
 
-func (s *Server) wireDevStack(st devstack.Stack) contract.DevStack {
+func (s *Service) wireDevStack(st devstack.Stack) contract.DevStack {
 	out := contract.DevStack{
 		Name:      st.Name,
 		Root:      st.Root,
@@ -59,8 +60,8 @@ func (s *Server) wireDevStack(st devstack.Stack) contract.DevStack {
 		Processes: make([]contract.DevProcess, 0, len(st.Processes)),
 		Commands:  make([]contract.DevStackCommand, 0, len(st.Commands)),
 	}
-	if s.icons != nil {
-		out.Icon = wireIcon(s.icons.For(st.Root))
+	if s.runtime.ProjectIcon != nil {
+		out.Icon = s.runtime.ProjectIcon(st.Root)
 	}
 	for _, p := range st.Processes {
 		out.Processes = append(out.Processes, contract.DevProcess{

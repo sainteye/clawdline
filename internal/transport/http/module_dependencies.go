@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/sainteye/clawdline/internal/adapters/githubissues"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -66,6 +65,3 @@ func (s *Server) ProjectPaths(limit int) []string {
 	}
 	return paths
 }
-
-// GitHubConnection returns this machine's shared GitHub authorization.
-func (s *Server) GitHubConnection() *githubissues.Connection { return s.githubIntegration() }

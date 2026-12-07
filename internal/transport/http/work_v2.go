@@ -304,6 +304,11 @@ func (s *Server) writeWorkV2Error(w http.ResponseWriter, err error) {
 }
 
 func writeWorkV2Error(w http.ResponseWriter, err error) {
+	WriteWorkV2Error(w, err)
+}
+
+// WriteWorkV2Error encodes shared work-system errors.
+func WriteWorkV2Error(w http.ResponseWriter, err error) {
 	workV2BodyCodec.WriteError(w, err)
 }
 
@@ -696,4 +701,31 @@ func workV2CompletionEffect(v app.WorkV2View, session, language string) store.Ef
 	payload, _ := json.Marshal(orchestrator.WorkItemCompletedPush{WorkID: v.Item.ID, Terminal: terminal,
 		Title: title, Body: body, Tag: "work-item-" + v.Item.ID})
 	return store.Effect{Kind: orchestrator.EffectWorkItemCompletedPush, Subject: v.Item.ID, Payload: payload}
+}
+
+// issueSyncWire is what a card shows. State is waiting (no issue yet),
+// open, closed, or failed (the last call failed; it is tried again).
+type issueSyncWire = workv2.IssueSyncWire
+
+func issueSyncWireOf(l *store.IssueLink) *issueSyncWire {
+	if l == nil {
+		return nil
+	}
+	out := &issueSyncWire{Provider: string(l.Target.Provider), Repo: l.Target.Repo, JiraSite: l.Target.JiraSite,
+		JiraProject: l.Target.JiraProject, ExternalKey: l.ExternalKey, URL: l.URL, Error: l.LastError}
+	switch {
+	case l.LastError != "":
+		out.State = "failed"
+		if !l.NextAttemptAt.IsZero() {
+			at := l.NextAttemptAt.Unix()
+			out.RetryAt = &at
+		}
+	case l.Observed == work.IssueOpen:
+		out.State = "open"
+	case l.Observed == work.IssueClosed:
+		out.State = "closed"
+	default:
+		out.State = "waiting"
+	}
+	return out
 }

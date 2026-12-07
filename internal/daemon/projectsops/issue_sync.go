@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"context"
@@ -14,50 +14,15 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/issuesync"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
-// issueSyncRequest is the person's choice on the create and assign forms.
-// A GitHub target is the Project's own repository; a Jira target is a
-// project and issue type on the site this machine is connected to.
-type issueSyncRequest struct {
-	Provider      string `json:"provider"`
-	JiraProject   string `json:"jira_project"`
-	JiraIssueType string `json:"jira_issue_type"`
-}
-
-// issueSyncWire is what a card shows. State is waiting (no issue yet),
-// open, closed, or failed (the last call failed; it is tried again).
-type issueSyncWire = workv2.IssueSyncWire
-
-func issueSyncWireOf(l *store.IssueLink) *issueSyncWire {
-	if l == nil {
-		return nil
-	}
-	out := &issueSyncWire{Provider: string(l.Target.Provider), Repo: l.Target.Repo, JiraSite: l.Target.JiraSite,
-		JiraProject: l.Target.JiraProject, ExternalKey: l.ExternalKey, URL: l.URL, Error: l.LastError}
-	switch {
-	case l.LastError != "":
-		out.State = "failed"
-		if !l.NextAttemptAt.IsZero() {
-			at := l.NextAttemptAt.Unix()
-			out.RetryAt = &at
-		}
-	case l.Observed == work.IssueOpen:
-		out.State = "open"
-	case l.Observed == work.IssueClosed:
-		out.State = "closed"
-	default:
-		out.State = "waiting"
-	}
-	return out
-}
-
-// issueSyncTarget resolves the person's choice for a Project and applies
+// IssueSyncTarget resolves the person's choice for a Project and applies
 // IssueSyncGate. It answers nil, true when nothing was chosen. Without an
 // authorization it refuses with issue_sync_authorization_required and
 // writes nothing: the Console authorizes and sends the same request again.
-func (s *Server) issueSyncTarget(w http.ResponseWriter, r *http.Request, projectPath string, req *issueSyncRequest) (*work.IssueTarget, bool) {
+func (s *Service) IssueSyncTarget(w http.ResponseWriter, r *http.Request, projectPath string, req *workv2.IssueSyncRequest) (*work.IssueTarget, bool) {
 	if req == nil {
 		return nil, true
 	}
@@ -67,23 +32,23 @@ func (s *Server) issueSyncTarget(w http.ResponseWriter, r *http.Request, project
 	case work.IssueProviderGitHub:
 		t, err := githubissues.TargetFor(r.Context(), gitadapter.New(), projectPath)
 		if err != nil {
-			writeRefusal(w, http.StatusConflict, err.Error(), issueSyncRemoteMessage(err))
+			httptransport.WriteRefusal(w, http.StatusConflict, err.Error(), issueSyncRemoteMessage(err))
 			return nil, false
 		}
-		target, authorized = t, s.githubIntegration().Authorized()
+		target, authorized = t, s.GitHubConnection().Authorized()
 	case work.IssueProviderJira:
 		var site string
-		if jira := s.jiraPort(); jira != nil {
+		if jira := s.jira; jira != nil {
 			site, authorized = jira.ConnectedSite()
 		}
 		if !authorized {
-			writeRefusal(w, http.StatusConflict, "issue_sync_authorization_required", "Connect Jira on this machine before syncing this item.")
+			httptransport.WriteRefusal(w, http.StatusConflict, "issue_sync_authorization_required", "Connect Jira on this machine before syncing this item.")
 			return nil, false
 		}
 		target = work.IssueTarget{Provider: work.IssueProviderJira, JiraSite: site,
 			JiraProject: strings.TrimSpace(req.JiraProject), JiraIssueType: strings.TrimSpace(req.JiraIssueType)}
 	default:
-		writeRefusal(w, http.StatusBadRequest, "issue_sync_target_invalid", "Issue sync is GitHub or Jira.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "issue_sync_target_invalid", "Issue sync is GitHub or Jira.")
 		return nil, false
 	}
 	if err := work.IssueSyncGate(target, authorized); err != nil {
@@ -93,7 +58,7 @@ func (s *Server) issueSyncTarget(w http.ResponseWriter, r *http.Request, project
 		if refusal.Code == "issue_sync_authorization_required" {
 			status = http.StatusConflict
 		}
-		writeRefusal(w, status, refusal.Code, refusal.Message)
+		httptransport.WriteRefusal(w, status, refusal.Code, refusal.Message)
 		return nil, false
 	}
 	return &target, true
@@ -146,7 +111,7 @@ type issueSyncWorker struct {
 	wake chan struct{}
 }
 
-func (s *Server) issueSyncWorker() *issueSyncWorker {
+func (s *Service) issueSyncWorker() *issueSyncWorker {
 	s.githubMu.Lock()
 	defer s.githubMu.Unlock()
 	if s.issueSync == nil {
@@ -155,29 +120,29 @@ func (s *Server) issueSyncWorker() *issueSyncWorker {
 	return s.issueSync
 }
 
-// wakeIssueSync asks for a pass now, after a person linked an item.
-func (s *Server) wakeIssueSync() {
+// WakeIssueSync asks for a pass now, after a person linked an item.
+func (s *Service) WakeIssueSync() {
 	select {
 	case s.issueSyncWorker().wake <- struct{}{}:
 	default:
 	}
 }
 
-func (s *Server) issueReconciler() *issuesync.Reconciler {
-	conn := s.githubIntegration()
+func (s *Service) issueReconciler() *issuesync.Reconciler {
+	conn := s.GitHubConnection()
 	trackers := map[work.IssueProvider]issuesync.Tracker{
 		work.IssueProviderGitHub: issuesync.GitHubTracker{Conn: conn, Client: conn.Client()},
 	}
-	if jira := s.jiraPort(); jira != nil {
+	if jira := s.jira; jira != nil {
 		if tracker := jira.Tracker(); tracker != nil {
 			trackers[work.IssueProviderJira] = tracker
 		}
 	}
-	return &issuesync.Reconciler{Store: issueSyncStore{s.store}, Trackers: trackers}
+	return &issuesync.Reconciler{Store: issueSyncStore{s.runtime.Store}, Trackers: trackers}
 }
 
 // StartIssueSync runs the reconciler until ctx ends.
-func (s *Server) StartIssueSync(ctx context.Context) func() {
+func (s *Service) StartIssueSync(ctx context.Context) func() {
 	worker := s.issueSyncWorker()
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -211,27 +176,27 @@ func (s *Server) StartIssueSync(ctx context.Context) func() {
 
 // issueSyncRoute is POST /v1/issue-sync/<item>/retry: the person's Retry on
 // a failed link, which makes it due now.
-func (s *Server) issueSyncRoute(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(routePath(r), "/v1/issue-sync/")
+func (s *Service) issueSyncRoute(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(httptransport.RoutePath(r), "/v1/issue-sync/")
 	id, action, ok := strings.Cut(rest, "/")
 	if !ok || action != "retry" || id == "" {
-		writeRefusal(w, http.StatusNotFound, "not_found", "POST /v1/issue-sync/<item>/retry")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "not_found", "POST /v1/issue-sync/<item>/retry")
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST")
 		return
 	}
-	found, err := s.store.RetryIssueLink(r.Context(), id, time.Now())
+	found, err := s.runtime.Store.RetryIssueLink(r.Context(), id, time.Now())
 	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The retry could not be recorded.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The retry could not be recorded.")
 		return
 	}
 	if !found {
-		writeRefusal(w, http.StatusNotFound, "issue_sync_not_linked", "This item is not synced to an issue.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "issue_sync_not_linked", "This item is not synced to an issue.")
 		return
 	}
-	s.wakeIssueSync()
+	s.WakeIssueSync()
 	w.WriteHeader(http.StatusAccepted)
-	writeJSON(w, map[string]any{"accepted": true})
+	httptransport.WriteJSON(w, map[string]any{"accepted": true})
 }

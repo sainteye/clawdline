@@ -35,7 +35,6 @@ func testProjectAssistantOptions() []Option {
 		WithBotNetwork(testBotNetworkAdapter{}),
 		WithBotACP(testBotACPAdapter{}),
 		WithProjectSync(testProjectSyncFactory()),
-		WithProjectLinks(newTestProjectLinksPort()),
 		WithUpdateChecker(func(webRoot string) UpdateCheckerPort { return updatecheck.New(webRoot) }),
 	}
 }

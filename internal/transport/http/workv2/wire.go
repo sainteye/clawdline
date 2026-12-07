@@ -228,3 +228,12 @@ func EncodeAnswer(v ItemWire) []byte {
 	b, _ := json.Marshal(map[string]any{"ok": true, "item": v})
 	return b
 }
+
+// IssueSyncRequest is the person's choice on the create and assign forms.
+// A GitHub target is the Project's own repository; a Jira target is a
+// project and issue type on the site this machine is connected to.
+type IssueSyncRequest struct {
+	Provider      string `json:"provider"`
+	JiraProject   string `json:"jira_project"`
+	JiraIssueType string `json:"jira_issue_type"`
+}

@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"bytes"
@@ -10,107 +10,100 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func sessionSubresourcePath(r *http.Request, name string) (string, bool) {
-	parts := strings.Split(strings.TrimPrefix(routePath(r), "/v1/sessions/"), "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] != name {
-		return "", false
-	}
-	return decodeSegment(parts[0]), true
-}
-
 // The machine switch is checked before resolving a directory or reading an index.
-func (s *Server) codegraphAdmission(w http.ResponseWriter, r *http.Request) bool {
+func (s *Service) codegraphAdmission(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		writeRefusal(w, 405, "method_not_allowed", "GET or POST only")
+		httptransport.WriteRefusal(w, 405, "method_not_allowed", "GET or POST only")
 		return false
 	}
 	if r.URL.RawQuery != "" {
-		writeRefusal(w, 400, "bad_request", "CodeGraph takes no query fields.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "CodeGraph takes no query fields.")
 		return false
 	}
 	cg := s.codegraphBuilds()
 	if cg == nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
+		httptransport.WriteRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return false
 	}
 	if r.Method == http.MethodPost {
-		if !maySend(r) || actorOf(r) == "" {
-			writeRefusal(w, 403, "forbidden", "Building an index needs send access to this machine.")
+		if !httptransport.MaySend(r) || httptransport.ActorOf(r) == "" {
+			httptransport.WriteRefusal(w, 403, "forbidden", "Building an index needs send access to this machine.")
 			return false
 		}
 		key := r.Header.Get("Idempotency-Key")
 		if key == "" || len(key) > store.AntigravityConsentIdentityBytesLimit || strings.ContainsFunc(key, func(c rune) bool { return c < 33 || c > 126 }) {
-			writeRefusal(w, 400, "bad_request", "An index build needs a visible ASCII Idempotency-Key of at most 128 bytes.")
+			httptransport.WriteRefusal(w, 400, "bad_request", "An index build needs a visible ASCII Idempotency-Key of at most 128 bytes.")
 			return false
 		}
 		limit := cg.BuildBodyBytesLimit()
 		body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 		var input map[string]any
 		if err != nil || int64(len(body)) > limit || json.Unmarshal(body, &input) != nil || input == nil || len(input) != 0 {
-			writeRefusal(w, 400, "bad_request", "An index build accepts only an empty JSON object.")
+			httptransport.WriteRefusal(w, 400, "bad_request", "An index build accepts only an empty JSON object.")
 			return false
 		}
 		r.Body = io.NopCloser(bytes.NewReader([]byte("{}")))
 	} else if r.Body != nil {
 		probe, err := io.ReadAll(io.LimitReader(r.Body, 1))
 		if err != nil || len(probe) > 0 {
-			writeRefusal(w, 400, "bad_request", "A CodeGraph read takes no body.")
+			httptransport.WriteRefusal(w, 400, "bad_request", "A CodeGraph read takes no body.")
 			return false
 		}
 	}
-	values, err := s.settingsFile().Read()
+	values, err := httptransport.SettingsFile(s.stateDir).Read()
 	if err != nil {
-		writeSettingsFailure(w, s.settingsFile(), err)
+		httptransport.WriteSettingsFailure(w, httptransport.SettingsFile(s.stateDir), err)
 		return false
 	}
 	enabled, _ := values.Bool("codegraph_enabled")
 	if !enabled {
-		writeRefusal(w, 403, "codegraph_disabled", "Enable CodeGraph in this machine's integration settings to view a graph.")
+		httptransport.WriteRefusal(w, 403, "codegraph_disabled", "Enable CodeGraph in this machine's integration settings to view a graph.")
 		return false
 	}
 	return true
 }
 
-func (s *Server) projectCodeGraphRoute(w http.ResponseWriter, r *http.Request, place string) {
+func (s *Service) projectCodeGraphRoute(w http.ResponseWriter, r *http.Request, place string) {
 	if !s.codegraphAdmission(w, r) {
 		return
 	}
-	project, found := s.workV2Project(r.Context(), place)
+	project, found := s.runtime.Project(r.Context(), place)
 	if !found {
-		writeRefusal(w, 404, "project_not_found", "Choose a Project that this machine currently lists.")
+		httptransport.WriteRefusal(w, 404, "project_not_found", "Choose a Project that this machine currently lists.")
 		return
 	}
 	s.codegraphResponse(w, r, project.Path)
 }
 
-func (s *Server) sessionCodeGraphRoute(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) sessionCodeGraphRoute(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.codegraphAdmission(w, r) {
 		return
 	}
-	item, err := s.actions().FindForRead(r.Context(), id)
+	item, err := s.runtime.FindSessionForRead(r.Context(), id)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
 	if item.CWD == "" {
-		writeRefusal(w, 404, "codegraph_directory_missing", "This Session has no local working directory.")
+		httptransport.WriteRefusal(w, 404, "codegraph_directory_missing", "This Session has no local working directory.")
 		return
 	}
-	if !s.admitPinnedTarget(w, r, id) {
+	if !s.runtime.AdmitPinnedTarget(w, r, id) {
 		return
 	}
 	s.codegraphResponse(w, r, item.CWD)
 }
 
-func (s *Server) codegraphEnabled() bool {
-	values, err := s.settingsFile().Read()
+func (s *Service) codegraphEnabled() bool {
+	values, err := httptransport.SettingsFile(s.stateDir).Read()
 	enabled, _ := values.Bool("codegraph_enabled")
 	return err == nil && enabled
 }
 
-func (s *Server) codegraphBuilds() CodeGraphPort {
+func (s *Service) codegraphBuilds() CodeGraphPort {
 	s.codegraphMu.Lock()
 	defer s.codegraphMu.Unlock()
 	if s.codegraphPort == nil && s.codegraphFactory != nil {
@@ -119,7 +112,7 @@ func (s *Server) codegraphBuilds() CodeGraphPort {
 	return s.codegraphPort
 }
 
-func (s *Server) StopCodeGraph(ctx context.Context) error {
+func (s *Service) StopCodeGraph(ctx context.Context) error {
 	cg := s.codegraphBuilds()
 	if cg == nil {
 		return nil
@@ -127,7 +120,7 @@ func (s *Server) StopCodeGraph(ctx context.Context) error {
 	return cg.Close(ctx)
 }
 
-func (s *Server) codegraphResponse(w http.ResponseWriter, r *http.Request, root string) {
+func (s *Service) codegraphResponse(w http.ResponseWriter, r *http.Request, root string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
 		s.writeCodeGraphView(w, r, root)
@@ -135,13 +128,13 @@ func (s *Server) codegraphResponse(w http.ResponseWriter, r *http.Request, root 
 	}
 	cg := s.codegraphBuilds()
 	if cg == nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
+		httptransport.WriteRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return
 	}
 	// Durable HTTP acceptance receipts prevent a lost answer or daemon restart
 	// from running the same command again. Current progress is always a GET.
-	key := requestDigest([]byte(routePath(r)), []byte(r.Header.Get("Idempotency-Key")))
-	s.receipted(w, r, store.ReceiptKey{Scope: scopePlaces, Actor: actorOf(r), Key: key}, requestDigest([]byte(r.Method), []byte(routePath(r)), []byte("{}")),
+	key := httptransport.RequestDigest([]byte(httptransport.RoutePath(r)), []byte(r.Header.Get("Idempotency-Key")))
+	httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), []byte("{}")),
 		func(status int) bool { return status != 429 && status != 503 }, func(w http.ResponseWriter) {
 			out, err := cg.Start(root, key)
 			if err != nil {
@@ -159,7 +152,7 @@ func (s *Server) codegraphResponse(w http.ResponseWriter, r *http.Request, root 
 				if code == "unavailable" {
 					status = 503
 				}
-				writeRefusal(w, status, "codegraph_"+code, "The local index build was not started. Read its status before retrying.")
+				httptransport.WriteRefusal(w, status, "codegraph_"+code, "The local index build was not started. Read its status before retrying.")
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -168,50 +161,50 @@ func (s *Server) codegraphResponse(w http.ResponseWriter, r *http.Request, root 
 		})
 }
 
-func (s *Server) writeCodeGraphView(w http.ResponseWriter, r *http.Request, root string) {
+func (s *Service) writeCodeGraphView(w http.ResponseWriter, r *http.Request, root string) {
 	cg := s.codegraphBuilds()
 	if cg == nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
+		httptransport.WriteRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return
 	}
 	view, err := cg.View(r.Context(), root)
 	if err != nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
+		httptransport.WriteRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return
 	}
 	// Recheck after scanning, so an off switch during the read does not publish data.
-	values, err := s.settingsFile().Read()
+	values, err := httptransport.SettingsFile(s.stateDir).Read()
 	enabled, _ := values.Bool("codegraph_enabled")
 	if err != nil || !enabled {
-		writeRefusal(w, 403, "codegraph_disabled", "CodeGraph is disabled or its setting is unavailable.")
+		httptransport.WriteRefusal(w, 403, "codegraph_disabled", "CodeGraph is disabled or its setting is unavailable.")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, view)
+	httptransport.WriteJSON(w, view)
 }
 
 // This route is deliberately local-orchestrator-only. Cloud and device tokens
 // cannot supply filesystem roots or invoke the native query service.
-func (s *Server) codegraphQueryRoute(w http.ResponseWriter, r *http.Request) {
-	if !machineAuthed(r) {
-		writeRefusal(w, 403, "forbidden", "Only this machine may query a local code index.")
+func (s *Service) codegraphQueryRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, 403, "forbidden", "Only this machine may query a local code index.")
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeRefusal(w, 405, "method_not_allowed", "POST only")
+		httptransport.WriteRefusal(w, 405, "method_not_allowed", "POST only")
 		return
 	}
 	if !s.codegraphEnabled() {
-		writeRefusal(w, 403, "codegraph_disabled", "CodeGraph is disabled or its setting is unavailable.")
+		httptransport.WriteRefusal(w, 403, "codegraph_disabled", "CodeGraph is disabled or its setting is unavailable.")
 		return
 	}
 	if r.URL.RawQuery != "" {
-		writeRefusal(w, 400, "bad_request", "A local code query takes no URL query fields.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "A local code query takes no URL query fields.")
 		return
 	}
 	cg := s.codegraphBuilds()
 	if cg == nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
+		httptransport.WriteRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return
 	}
 	var in struct {
@@ -223,7 +216,7 @@ func (s *Server) codegraphQueryRoute(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if readErr != nil || int64(len(raw)) > bodyLimit || decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || !filepath.IsAbs(in.Directory) || len(in.Query) == 0 || len(in.Query) > cg.QueryBytesLimit() {
-		writeRefusal(w, 400, "bad_request", "A local code query needs an absolute directory and a bounded question.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "A local code query needs an absolute directory and a bounded question.")
 		return
 	}
 	answer, err := cg.Query(r.Context(), in.Directory, in.Query)
@@ -232,9 +225,9 @@ func (s *Server) codegraphQueryRoute(w http.ResponseWriter, r *http.Request) {
 		if c, ok := cg.ErrorCode(err); ok {
 			code = c
 		}
-		writeRefusal(w, 409, "codegraph_"+code, "The local code query was refused. Use current source search or refresh the index.")
+		httptransport.WriteRefusal(w, 409, "codegraph_"+code, "The local code query was refused. Use current source search or refresh the index.")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, answer)
+	httptransport.WriteJSON(w, answer)
 }

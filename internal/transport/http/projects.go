@@ -484,12 +484,7 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 	for i, part := range parts {
 		parts[i] = decodeSegment(part)
 	}
-	if len(parts) >= 2 && parts[0] != "" && parts[1] == "ops" && len(parts) <= 4 {
-		s.opsRoute(w, r, parts[0], parts[2:])
-		return
-	}
-	if len(parts) == 2 && parts[0] != "" && parts[1] == "codegraph" {
-		s.projectCodeGraphRoute(w, r, parts[0])
+	if svc := s.projectsOps(); svc != nil && svc.HandleProjectRoute(w, r, parts) {
 		return
 	}
 	if len(parts) >= 2 && parts[0] != "" && parts[1] == "files" && len(parts) <= 3 {
@@ -531,10 +526,6 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 2 && parts[0] != "" && parts[1] == "antigravity-consent" {
 		s.antigravityProjectConsentRoute(w, r, parts[0])
-		return
-	}
-	if len(parts) == 2 && parts[0] != "" && parts[1] == "devstack" {
-		s.projectDevStackRoute(w, r, parts[0])
 		return
 	}
 	if len(parts) == 2 && parts[0] != "" && parts[1] == "unify" {

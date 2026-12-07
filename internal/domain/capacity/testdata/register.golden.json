@@ -16831,7 +16831,7 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/adapters/projectfiles.MaxWriteBytes",
-      "internal/transport/http.opsBodyLimit"
+      "internal/daemon/projectsops.opsBodyLimit"
     ]
   },
   {

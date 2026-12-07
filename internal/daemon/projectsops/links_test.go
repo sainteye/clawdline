@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"encoding/json"
@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectlinks"
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -37,21 +36,15 @@ func TestTheLinksSheetIsReadPerSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reading := session.Inventory{Provenance: "ps", Complete: true, Sessions: []session.Session{
-		{ID: "%81", TTY: "ttys081", Assistant: session.AssistantClaude, CWD: work},
-		{ID: "%82", TTY: "ttys082", Assistant: session.AssistantClaude},
-	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, links: newTestProjectLinksPort()}
+	t.Setenv("USERPROFILE", home)
+	svc := New(Options{StateDir: t.TempDir(), Links: newTestProjectLinksPort()})
+	f := newRouterFixture(t, svc, subroutes{svc})
+	f.bindSessions(
+		session.Session{ID: "%81", Assistant: session.AssistantClaude, CWD: work},
+		session.Session{ID: "%82", Assistant: session.AssistantClaude},
+	)
 	get := func(target, method string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, target, nil)
-		rec := httptest.NewRecorder()
-		id, ok := linksPath(req)
-		if !ok {
-			rec.Code = -1
-			return rec
-		}
-		s.sessionLinksRoute(rec, req, id)
-		return rec
+		return f.request(method, target, "", "", f.local)
 	}
 
 	rec := get("/v1/sessions/%2581/links", http.MethodGet)
@@ -70,7 +63,7 @@ func TestTheLinksSheetIsReadPerSession(t *testing.T) {
 	if len(reply.Links) != 1 || reply.Links[0].Kind != "run" || !reply.Links[0].Local {
 		t.Fatalf("the local run should be the one row: %s", rec.Body)
 	}
-	if r := s.linksReading(); !r.Known || r.Used != 1 {
+	if r := svc.LinksReading(); !r.Known || r.Used != 1 {
 		t.Errorf("the cache row after one read: %+v", r)
 	}
 
@@ -81,13 +74,13 @@ func TestTheLinksSheetIsReadPerSession(t *testing.T) {
 	if rec := get("/v1/sessions/%2599/links", http.MethodGet); rec.Code != http.StatusNotFound {
 		t.Fatalf("a session a complete reading does not hold: %d %s", rec.Code, rec.Body)
 	}
-	if rec := get("/v1/sessions/%2581/links", http.MethodPost); rec.Code != -1 {
+	if rec := get("/v1/sessions/%2581/links", http.MethodPost); rec.Code != http.StatusNotImplemented {
 		t.Fatalf("a POST was taken as the read: %d", rec.Code)
 	}
 
 	// A server with no projection still answers, and its row is a known zero.
-	bare := &Server{inventory: s.inventory}
-	if r := bare.linksReading(); !r.Known || r.Used != 0 {
+	bare := New(Options{})
+	if r := bare.LinksReading(); !r.Known || r.Used != 0 {
 		t.Errorf("no projection: %+v", r)
 	}
 	if capacity.Default(capacity.CacheSessionLinks) <= 0 {

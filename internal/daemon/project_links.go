@@ -8,21 +8,21 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectlinks"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type projectLinksAdapter struct {
 	cache *projectlinks.Cache
 }
 
-func newProjectLinksAdapter() httptransport.ProjectLinksPort {
+func newProjectLinksAdapter() projectsops.ProjectLinksPort {
 	return projectLinksAdapter{cache: projectlinks.NewCache()}
 }
 
 // Get walks project links using a fresh reader per walk so the current home
 // directory is always respected (the cache still bounds walk frequency).
-func (a projectLinksAdapter) Get(ctx context.Context, cwd string) (httptransport.ProjectLinksReading, time.Time) {
+func (a projectLinksAdapter) Get(ctx context.Context, cwd string) (projectsops.ProjectLinksReading, time.Time) {
 	read := func(ctx context.Context) projectlinks.Reading {
 		home, _ := os.UserHomeDir()
 		reader := projectlinks.NewReader(home, nil)
@@ -36,7 +36,7 @@ func (a projectLinksAdapter) Get(ctx context.Context, cwd string) (httptransport
 	} else {
 		reading, at = a.cache.Get(ctx, cwd, read)
 	}
-	return httptransport.ProjectLinksReading{
+	return projectsops.ProjectLinksReading{
 		Links:       wireProjectLinks(reading.Links),
 		Repo:        contract.ProjectRepository(reading.Repo),
 		Unreadable:  contract.ProjectGitFailure(reading.Unreadable),

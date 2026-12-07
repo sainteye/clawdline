@@ -245,7 +245,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/orchestrator/session-boards"}, s.sessionBoardsRoute, policyMachineOrSendMsg("This device may read, and not change Session message boards.")},
 		{Route{"*", "/v1/orchestrator/session-boards/inbox"}, s.sessionBoardInbox, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/whoami"}, s.brokerWhoAmI, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/codegraph/query"}, s.codegraphQueryRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/sessions"}, s.brokerAddressBook, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/sessions/"}, s.brokerSessionRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/assistants"}, s.brokerAssistants, policyOrchestrator},
@@ -285,20 +284,14 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/settings/work-gates"}, s.workGateSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/settings/workflow"}, s.workflowSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/settings/integrations"}, s.integrationSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
-		{Route{"*", "/v1/integrations/github"}, s.githubIntegrationRoute, policyLocalOrSend("This device may read, and not change the issue tracker connections.")},
-		{Route{"*", "/v1/integrations/github/device"}, s.githubDeviceRoute, policyLocalOrSend("This device may read, and not change the issue tracker connections.")},
-		{Route{"*", "/v1/issue-sync/"}, s.issueSyncRoute, policyLocalOrSend("This device may read, and not change the issue tracker connections.")},
 		{Route{"*", "/v1/places"}, s.placesRoute, policyMachine},
 		{Route{"*", "/v1/project-folders"}, s.projectFoldersRoute, policyDeviceDefault},
-		{Route{"*", "/v1/devstacks"}, s.devStacksRoute, policyMachine},
 		{Route{"*", "/v1/places/"}, s.placeRoute, policyDeviceDefault},
 		{Route{"*", "/v1/personas"}, s.personasRoute, policyDeviceDefault},
 		{Route{"*", "/v1/tool-library"}, s.toolLibraryRoute, policyToolLibrary},
 		{Route{"*", "/v1/tool-library/"}, s.toolLibraryRoute, policyToolLibrary},
 		{Route{"*", "/v1/projects"}, s.projectCatalogRoute, policyDeviceDefault},
 		{Route{"*", "/v1/projects/"}, s.projectsRoute, policyProjects},
-		{Route{"*", "/v1/ops"}, s.opsAgentRoute, policyMachine},
-		{Route{"*", "/v1/ops/"}, s.opsAgentRoute, policyMachine},
 		{Route{"*", "/v1/project-sync/"}, s.projectSyncRoute, policyDeviceDefault},
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
 		{Route{"*", "/v1/usage/"}, s.usageRoute, policyMachine},
@@ -344,8 +337,7 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 		s.sessionOutputs(w, r, id, file)
 		return
 	}
-	if id, ok := sessionSubresourcePath(r, "codegraph"); ok {
-		s.sessionCodeGraphRoute(w, r, id)
+	if svc := s.projectsOps(); svc != nil && svc.HandleSessionRoute(w, r) {
 		return
 	}
 	if id, ok := infoPath(r); ok {
@@ -387,12 +379,6 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 	// A read (skills.go): the slash menu, asked for when `/` opens it.
 	if id, ok := skillsPath(r); ok {
 		s.sessionSkillsRoute(w, r, id)
-		return
-	}
-	// A read (links.go): everything this project has an address for,
-	// asked for when the Links sheet opens.
-	if id, ok := linksPath(r); ok {
-		s.sessionLinksRoute(w, r, id)
 		return
 	}
 	s.sessionAction(w, r)

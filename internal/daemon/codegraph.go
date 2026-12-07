@@ -6,17 +6,17 @@ import (
 	"path/filepath"
 
 	"github.com/sainteye/clawdline/internal/adapters/codegraph"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 )
 
-// CodeGraphAdapter adapts *codegraph.Builder to httptransport.CodeGraphPort.
+// CodeGraphAdapter adapts *codegraph.Builder to projectsops.CodeGraphPort.
 type CodeGraphAdapter struct {
 	builder *codegraph.Builder
 }
 
 // NewCodeGraphFactory returns a lazy CodeGraphPort constructor scoped to stateDir.
-func NewCodeGraphFactory(stateDir string) func(enabled func() bool) httptransport.CodeGraphPort {
-	return func(enabled func() bool) httptransport.CodeGraphPort {
+func NewCodeGraphFactory(stateDir string) func(enabled func() bool) projectsops.CodeGraphPort {
+	return func(enabled func() bool) projectsops.CodeGraphPort {
 		return &CodeGraphAdapter{
 			builder: codegraph.NewBuilder(filepath.Join(stateDir, "integrations", "codegraph"), enabled, nil),
 		}

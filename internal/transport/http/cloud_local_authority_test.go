@@ -95,7 +95,7 @@ func askBridge(t *testing.T, b cloudops.Bridge, seq uint64, body map[string]any)
 		Sequence: seq, Plaintext: plaintext})
 }
 
-// TestEveryLocalWordThatNeedsThisMachineSaysSo is the guard on the one way a
+// RunEveryLocalWordThatNeedsThisMachineSaysSo is the guard on the one way a
 // Cloud viewer wears this machine's own exemption.
 //
 // A word routed as Local reaches its route holding this machine's token with
@@ -112,12 +112,14 @@ func askBridge(t *testing.T, b cloudops.Bridge, seq uint64, body map[string]any)
 // only `Local` missing. A 403 there is a route that tells this machine apart,
 // and the word must carry the flag; a flagged word whose route does not is a
 // flag that no longer says anything.
-func TestEveryLocalWordThatNeedsThisMachineSaysSo(t *testing.T) {
+func RunEveryLocalWordThatNeedsThisMachineSaysSo(t *testing.T, mount func(*Server, config.Config)) {
 	ops, err := cloudvocab.Operations()
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := newLocalAuthorityStandIn(t)
+	mount(s.server, s.server.cfg)
+	s.handler = s.server.Handler()
 	stamp := cloud.LocalAuthorizer(s.local, s.machine)
 	// The status the route itself wrote, not the bridge's answer: the bridge
 	// refuses some words on some rails before any route is asked, and that

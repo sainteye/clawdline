@@ -4,8 +4,11 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
 	"github.com/sainteye/clawdline/internal/daemon/computer"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
+	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -59,5 +62,28 @@ func TestEveryRegisteredRowIsMeasured(t *testing.T) {
 
 func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	mountBrowser(s, cfg)
+	mountProjectsOps(s, cfg)
+	squads := squadhttp.New(squadhttp.Options{Core: s.SquadCore()})
+	httptransport.WithCapacityArea("squad", squads.CapacityMeasures)(s)
+	httptransport.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures)(s)
 	httptransport.WithComputerService(computer.New(computer.Options{StateDir: cfg.Dir}))(s)
+}
+
+func mountProjectsOps(s *httptransport.Server, cfg config.Config) {
+	module := projectsops.New(projectsops.Options{
+		StateDir:  cfg.Dir,
+		CodeGraph: daemon.NewCodeGraphFactory(cfg.Dir),
+		OpsDocs:   daemon.NewOpsDocsFactory(),
+	})
+	module.BindRuntime(s.ProjectsOpsRuntime())
+	httptransport.WithProjectsOpsService(module)(s)
+	httptransport.WithRouteModule(module)(s)
+}
+
+func TestCodegraphGuidanceHTTPOnceCommandsReplaysAndConversationChange(t *testing.T) {
+	httptransport.RunCodegraphGuidanceHTTPOnceCommandsReplaysAndConversationChange(t, mountProjectsOps)
+}
+
+func TestEveryLocalWordThatNeedsThisMachineSaysSo(t *testing.T) {
+	httptransport.RunEveryLocalWordThatNeedsThisMachineSaysSo(t, mountProjectsOps)
 }

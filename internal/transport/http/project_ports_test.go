@@ -3,68 +3,16 @@ package http
 import (
 	"context"
 	"errors"
-	"os"
-	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectlinks"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domain "github.com/sainteye/clawdline/internal/domain/projectsync"
 )
 
-type testProjectLinksPort struct {
-	cache *projectlinks.Cache
-}
+type testDeploySetup struct{ ProjectsOpsService }
 
-func newTestProjectLinksPort() ProjectLinksPort {
-	return testProjectLinksPort{cache: projectlinks.NewCache()}
-}
-
-func (a testProjectLinksPort) Get(ctx context.Context, cwd string) (ProjectLinksReading, time.Time) {
-	read := func(ctx context.Context) projectlinks.Reading {
-		home, _ := os.UserHomeDir()
-		reader := projectlinks.NewReader(home, nil)
-		reader.Registry = projects.RegistryRow
-		return reader.Read(ctx, cwd)
-	}
-	var reading projectlinks.Reading
-	var at time.Time
-	if a.cache == nil {
-		reading, at = read(ctx), time.Now()
-	} else {
-		reading, at = a.cache.Get(ctx, cwd, read)
-	}
-	links := make([]contract.ProjectLink, 0, len(reading.Links))
-	for _, row := range reading.Links {
-		links = append(links, contract.ProjectLink{
-			Label: row.Label, URL: row.URL, Kind: row.Kind,
-			State: row.State, Status: row.Status, Why: row.Why, Local: row.Local,
-			StartedAt: row.StartedAt, TypicalSeconds: row.TypicalSeconds,
-			Phase:         row.Phase,
-			UnknownReason: contract.ProjectServerUnknown(row.UnknownReason),
-		})
-	}
-	var quiet *contract.ProjectDeployQuiet
-	if reading.DeployQuiet != nil {
-		quiet = &contract.ProjectDeployQuiet{
-			Kind:      contract.ProjectDeployQuietKind(reading.DeployQuiet.Kind),
-			State:     reading.DeployQuiet.State,
-			Why:       reading.DeployQuiet.Why,
-			UpdatedAt: reading.DeployQuiet.UpdatedAt,
-		}
-	}
-	return ProjectLinksReading{
-		Links:       links,
-		Repo:        contract.ProjectRepository(reading.Repo),
-		Unreadable:  contract.ProjectGitFailure(reading.Unreadable),
-		DeployQuiet: quiet,
-		Truncated:   reading.Truncated,
-	}, at
-}
-
-func (a testProjectLinksPort) ReadDeploySetup(statusDir, cwd, key string, now float64) (contract.ProjectDeploySetup, contract.ProjectDeployActivity) {
+func (a testDeploySetup) ReadDeploySetup(statusDir, cwd, key string, now float64) (contract.ProjectDeploySetup, contract.ProjectDeployActivity) {
 	status := projectlinks.ReadStatus(statusDir, cwd, key, now)
 	switch {
 	case status.Deploy != nil:
@@ -86,18 +34,6 @@ func (a testProjectLinksPort) ReadDeploySetup(statusDir, cwd, key string, now fl
 		return contract.ProjectDeploySetupMissing, contract.ProjectDeployActivityUnknown
 	default:
 		return contract.ProjectDeploySetupAttention, contract.ProjectDeployActivityUnknown
-	}
-}
-
-func (a testProjectLinksPort) Reading() capacity.Reading {
-	if a.cache == nil {
-		return capacity.Reading{Known: true, Note: "nothing has asked where a project can be opened"}
-	}
-	return a.cache.Reading()
-}
-func (a testProjectLinksPort) SetLimit(limit int64) {
-	if a.cache != nil {
-		a.cache.SetLimit(limit)
 	}
 }
 

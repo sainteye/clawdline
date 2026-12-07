@@ -236,7 +236,7 @@ func TestCodeGraphNativeProject(t *testing.T) {
 		t.Fatal("native project build failed")
 	}
 	answer, err := nativeQuery(t, b, root, "codegraphQueryRoute")
-	if err != nil || !strings.Contains(answer.Text, "internal/transport/http/codegraph.go") {
+	if err != nil || !strings.Contains(answer.Text, "internal/daemon/projectsops/codegraph.go") {
 		t.Fatal("project query", answer, err)
 	}
 	view, err := b.View(t.Context(), root)

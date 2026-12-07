@@ -38,7 +38,13 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
 	jira := NewJiraAdapter(cfg.Dir)
-	projects := projectsops.New(projectsops.Options{Jira: jira})
+	projects := projectsops.New(projectsops.Options{
+		StateDir:  cfg.Dir,
+		Jira:      jira,
+		CodeGraph: NewCodeGraphFactory(cfg.Dir),
+		OpsDocs:   NewOpsDocsFactory(),
+		Links:     newProjectLinksAdapter(),
+	})
 	observe := observability.New(cfg.Dir)
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
@@ -71,9 +77,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithBotWorkMetrics(workmetrics.NewReader),
 		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithRouteModule(projects),
-		httptransport.WithJira(jira),
-		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
-		httptransport.WithOpsDocs(NewOpsDocsFactory()),
+		httptransport.WithProjectsOpsService(projects),
 		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
 		httptransport.WithTurnReports(NewTurnReportAdapter()),
 		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
@@ -86,7 +90,6 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithBotNetwork(newBotNetworkAdapter()),
 		httptransport.WithBotACP(newBotACPAdapter()),
 		httptransport.WithProjectSync(newProjectSyncFactory()),
-		httptransport.WithProjectLinks(newProjectLinksAdapter()),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
 			return updatecheck.New(webRoot)
 		}),
@@ -96,6 +99,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	if err != nil {
 		return nil, err
 	}
+	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	sched.BindRuntime(srv.ScheduleRuntime())
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
@@ -116,7 +120,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		WorkSystem:         srv.WorkSystem,
 		Recaps:             srv.SessionRecaps(),
 		ProjectPaths:       srv.ProjectPaths,
-		GitHubConnection:   srv.GitHubConnection,
+		GitHubConnection:   projects.GitHubConnection,
 	})
 	browser.BindRuntime(browserhttp.Runtime{
 		Broker:    srv.BrowserBroker(),

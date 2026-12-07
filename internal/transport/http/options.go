@@ -109,29 +109,6 @@ type JiraPort interface {
 	Tracker() issuesync.Tracker
 }
 
-// CodeGraphPort owns local CodeGraph indexing, status views, and queries.
-type CodeGraphPort interface {
-	BuildBodyBytesLimit() int64
-	QueryBodyBytesLimit() int64
-	QueryBytesLimit() int
-	Start(root, key string) (any, error)
-	View(ctx context.Context, root string) (any, error)
-	Query(ctx context.Context, dir, query string) (any, error)
-	ServiceCount() int64
-	Counts() (active, held int64)
-	Close(ctx context.Context) error
-	ErrorCode(err error) (string, bool)
-}
-
-// OpsDocsPort inspects and probes a Project's Ops repository setup.
-type OpsDocsPort interface {
-	Setup(ctx context.Context, key string) contract.OpsSetup
-	Probe(ctx context.Context, key string, setup *contract.OpsSetup)
-	SetExcluded(ctx context.Context, key string, exclude bool) error
-	IsNoRepository(err error) bool
-	Cached() int
-}
-
 // SkillInstallPort inspects and installs the bundled Clawdline assistant skill stub.
 // Callers must serialize InstallTargets (e.g. under Server.skillMu) so the adapter's
 // check-then-install re-read stays atomic across concurrent requests.
@@ -198,18 +175,6 @@ func WithDoctor(p DoctorPort) Option {
 	return func(s *Server) { s.doctor = p }
 }
 
-func WithJira(p JiraPort) Option {
-	return func(s *Server) { s.ensureExt().jira = p }
-}
-
-func WithCodeGraph(factory func(enabled func() bool) CodeGraphPort) Option {
-	return func(s *Server) { s.codegraphFactory = factory }
-}
-
-func WithOpsDocs(factory func(token func(context.Context) string) OpsDocsPort) Option {
-	return func(s *Server) { s.opsDocsFactory = factory }
-}
-
 func WithSkillInstaller(p SkillInstallPort) Option {
 	return func(s *Server) { s.skillInstaller = p }
 }
@@ -262,8 +227,10 @@ func WithProjectSync(factory ProjectSyncFactory) Option {
 	return func(s *Server) { s.projectSyncFactory = factory }
 }
 
-func WithProjectLinks(p ProjectLinksPort) Option {
-	return func(s *Server) { s.links = p }
+// WithProjectsOpsService supplies the module for shared route dispatch, work
+// actions, diagnostics, and the existing daemon startup and shutdown sequence.
+func WithProjectsOpsService(svc ProjectsOpsService) Option {
+	return func(s *Server) { s.ensureExt().projectsOps = svc }
 }
 
 // WithCapacityArea registers or overrides the measurement provider for one

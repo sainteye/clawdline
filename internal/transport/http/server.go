@@ -20,7 +20,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/githubissues"
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
@@ -68,22 +67,15 @@ type Server struct {
 	modelCatalogService *modelcatalog.Service
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-	codegraphMu sync.Mutex
+
 	// ext holds registered vertical feature modules and lifecycle hooks.
-	ext                 *serverExtensions
-	codegraphFactory    func(enabled func() bool) CodeGraphPort
-	codegraphPort       CodeGraphPort
-	githubMu            sync.Mutex
-	githubConn          *githubissues.Connection
-	issueSync           *issueSyncWorker
+	ext *serverExtensions
+
 	claudeRemote        ClaudeRemotePort
 	bootID              BootIDFunc
 	desktopCapabilities DesktopCapabilitiesFunc
 	treeBytes           TreeBytesFunc
-	opsMu               sync.Mutex
-	opsDocSvc           *app.OpsDocuments
-	opsDocsFactory      func(token func(context.Context) string) OpsDocsPort
-	opsDocsPort         OpsDocsPort
+
 	transcriptBaselines transcriptBaselines
 	antigravityState
 	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
@@ -161,12 +153,6 @@ type Server struct {
 	skillInstaller SkillInstallPort
 	// skillMu serialises installs of the clawdline skill.
 	skillMu sync.Mutex
-	// links holds where each project can be opened (links.go), one reading per
-	// working directory, at most the `cache.session_links` row's limit of
-	// them. A held reading is served however old it is and refreshed behind
-	// the request, so the walk's one subprocess is never on a request a person
-	// is waiting on twice.
-	links ProjectLinksPort
 	// agents reads provider-native background threads. Broker children are
 	// already first-class records and are joined with these in the console.
 	agents SubagentsPort
@@ -385,9 +371,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	// The transcript caches and the skills cache hold their register rows' limits.
 	if srv.skillMenu != nil {
 		srv.skillMenu.SetLimit(CapacityLimit(capacity.CacheSessionSkills))
-	}
-	if srv.links != nil {
-		srv.links.SetLimit(CapacityLimit(capacity.CacheSessionLinks))
 	}
 	srv.setSubagentLimit(CapacityLimit(capacity.CacheBackgroundAgents))
 	srv.inventory.Activity.SetLimit(CapacityLimit(capacity.SessionsActivityReads))

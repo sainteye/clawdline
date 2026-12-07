@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 func (s *Server) workV2Create(w http.ResponseWriter, r *http.Request) {
@@ -22,14 +23,14 @@ func (s *Server) workV2Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ProjectID          string            `json:"project_id"`
-		Kind               string            `json:"kind"`
-		Title              string            `json:"title"`
-		Description        string            `json:"description"`
-		AcceptanceCriteria string            `json:"acceptance_criteria"`
-		DeploymentPolicy   string            `json:"deployment_policy"`
-		ReviewRequired     bool              `json:"review_required"`
-		IssueSync          *issueSyncRequest `json:"issue_sync"`
+		ProjectID          string                   `json:"project_id"`
+		Kind               string                   `json:"kind"`
+		Title              string                   `json:"title"`
+		Description        string                   `json:"description"`
+		AcceptanceCriteria string                   `json:"acceptance_criteria"`
+		DeploymentPolicy   string                   `json:"deployment_policy"`
+		ReviewRequired     bool                     `json:"review_required"`
+		IssueSync          *workv2.IssueSyncRequest `json:"issue_sync"`
 	}
 	raw, ok := readWorkV2Body(w, r, &body)
 	if !ok {
@@ -251,7 +252,7 @@ func (s *Server) workV2PersonAction(w http.ResponseWriter, r *http.Request, id, 
 		Reason          string    `json:"reason"`
 		Note            string    `json:"note"`
 		// IssueSync opts the item into issue sync as it is assigned.
-		IssueSync *issueSyncRequest `json:"issue_sync"`
+		IssueSync *workv2.IssueSyncRequest `json:"issue_sync"`
 	}
 	raw, ok := readWorkV2Body(w, r, &body)
 	if !ok {
