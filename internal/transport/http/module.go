@@ -86,6 +86,7 @@ type serverExtensions struct {
 	backgroundHooks  []func(context.Context)
 	closeHooks       []func() error
 	computer         ComputerService
+	squad            *SquadCore
 }
 
 func (s *Server) ensureExt() *serverExtensions {

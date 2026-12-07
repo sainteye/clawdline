@@ -250,57 +250,9 @@ func squadBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
-func squadLimits() store.SquadLimits {
-	return store.SquadLimits{
-		Entities:     CapacityLimit(capacity.SquadEntities),
-		SettingsRows: CapacityLimit(capacity.SquadSettingsRows),
-		Receipts:     CapacityLimit(capacity.SquadReceipts),
-	}
-}
 
-func squadFailure(w http.ResponseWriter, err error, read bool) {
-	var conflict store.SquadVersionConflict
-	switch {
-	case errors.As(err, &conflict):
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(contract.SquadRefusal{
-			Error: "version_conflict", Detail: "The settings changed; reload the current version.",
-			CurrentVersion: conflict.Current})
-	case errors.Is(err, store.ErrSquadReceiptConflict):
-		writeRefusal(w, http.StatusConflict, "idempotency_conflict", "That retry key already names a different write.")
-	case errors.Is(err, store.ErrSquadVersionContent):
-		writeRefusal(w, http.StatusConflict, "definition_version_conflict", "That immutable version already has different content.")
-	case errors.Is(err, store.ErrSquadCapacityFull):
-		writeRefusal(w, http.StatusInsufficientStorage, "capacity_full", "The squad store is full.")
-	case errors.Is(err, store.ErrBusy):
-		writeRefusal(w, http.StatusTooManyRequests, "busy", "Another writer held the store; retry.")
-	case read:
-		writeRefusal(w, http.StatusInternalServerError, "store_unreadable", "The squad store could not be read.")
-	default:
-		writeRefusal(w, http.StatusInternalServerError, "write_failed", "The squad change could not be saved.")
-	}
-}
 
-func (s *Server) squadKnownPlace(ctx context.Context, placeID string) (projects.Scope, bool) {
-	if s.squadPlace != nil {
-		return s.squadPlace(ctx, placeID)
-	}
-	for _, p := range s.squadListedPlaces(ctx) {
-		if p.ID == placeID {
-			return projects.ResolveScope(p.Path)
-		}
-	}
-	return projects.Scope{}, false
-}
 
-func (s *Server) squadListedPlaces(ctx context.Context) []projects.Place {
-	if s.squadPlaces != nil {
-		return s.squadPlaces(ctx)
-	}
-	return s.projectReaders().places.List(s.liveDirectories(ctx),
-		int(CapacityLimit(capacity.SquadPlaceLookup)))
-}
 
 func (s *Server) squadScopesRead(w http.ResponseWriter, r *http.Request) {
 	saved, err := s.store.SquadScopes(r.Context())
@@ -334,42 +286,6 @@ func (s *Server) squadScopesRead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-func (s *Server) squadCatalog(ctx context.Context) (squad.Catalog, error) {
-	version, rows, err := s.store.SquadCatalogRows(ctx, false)
-	if err != nil {
-		return squad.Catalog{}, err
-	}
-	out := squad.Builtins()
-	out.CatalogVersion = version
-	for _, row := range rows {
-		switch row.Kind {
-		case "definition":
-			var d squad.Definition
-			if err := json.Unmarshal(row.Payload, &d); err != nil || d.DefinitionID != row.ID ||
-				d.Version != row.Version || d.Digest != row.Digest {
-				return squad.Catalog{}, errors.New("invalid catalog definition")
-			}
-			out.Definitions = append(out.Definitions, d)
-		case "team":
-			var d squad.Team
-			if err := json.Unmarshal(row.Payload, &d); err != nil || d.TeamID != row.ID ||
-				d.Version != row.Version || d.Digest != row.Digest {
-				return squad.Catalog{}, errors.New("invalid catalog team")
-			}
-			out.Teams = append(out.Teams, d)
-		case "skill":
-			var d squad.Skill
-			if err := json.Unmarshal(row.Payload, &d); err != nil || d.SkillID != row.ID ||
-				d.Version != row.Version || d.Digest != row.Digest {
-				return squad.Catalog{}, errors.New("invalid catalog skill")
-			}
-			out.Skills = append(out.Skills, d)
-		default:
-			return squad.Catalog{}, errors.New("invalid catalog kind")
-		}
-	}
-	return out, nil
-}
 
 func (s *Server) squadCatalogRead(w http.ResponseWriter, r *http.Request) {
 	c, err := s.squadCatalog(r.Context())
@@ -432,128 +348,11 @@ func (s *Server) squadDefinitionRead(w http.ResponseWriter, r *http.Request) {
 	writeRefusal(w, http.StatusNotFound, "unknown_definition", "No definition has that ID and version.")
 }
 
-func squadRows(rows []store.SquadSettingRow) (map[string]store.SquadSettingRow, error) {
-	out := map[string]store.SquadSettingRow{}
-	for _, row := range rows {
-		if !json.Valid(row.Payload) {
-			return nil, errors.New("invalid setting payload")
-		}
-		out[row.DefinitionID] = row
-	}
-	return out, nil
-}
 
-func squadOverrideRow(row store.SquadSettingRow) (squad.Override, error) {
-	if row.Version == 0 {
-		return squad.Override{}, nil
-	}
-	var v squad.Override
-	err := json.Unmarshal(row.Payload, &v)
-	return v, err
-}
 
-func squadMotionRow(row store.SquadSettingRow) (squad.MotionOverride, error) {
-	if row.Version == 0 {
-		return squad.MotionOverride{}, nil
-	}
-	var v squad.MotionOverride
-	err := json.Unmarshal(row.Payload, &v)
-	return v, err
-}
 
-func (s *Server) squadAutoDispatchEnabled(ctx context.Context) (bool, error) {
-	rows, err := s.store.SquadSettings(ctx, "global")
-	if err != nil {
-		return false, err
-	}
-	settings, err := squadRows(rows)
-	if err != nil {
-		return false, err
-	}
-	value, err := squadMotionRow(settings[""])
-	if err != nil {
-		return false, err
-	}
-	return value.AutoDispatch == nil || *value.AutoDispatch, nil
-}
 
-func squadDefaultChoices(d squad.Definition) []squad.Choice {
-	out := make([]squad.Choice, 0, len(d.Skills))
-	for _, r := range d.Skills {
-		out = append(out, squad.Choice{ID: r.ID, Version: r.Version, Enabled: r.Enabled})
-	}
-	return out
-}
 
-func (s *Server) squadEffective(ctx context.Context, scope projects.Scope, placeID string) (squad.Effective, error) {
-	catalog, err := s.squadCatalog(ctx)
-	if err != nil {
-		return squad.Effective{}, err
-	}
-	globalRows, err := s.store.SquadSettings(ctx, "global")
-	if err != nil {
-		return squad.Effective{}, err
-	}
-	global, err := squadRows(globalRows)
-	if err != nil {
-		return squad.Effective{}, err
-	}
-	project := map[string]store.SquadSettingRow{}
-	if scope.ID != "global" {
-		rows, err := s.store.SquadSettings(ctx, scope.ID)
-		if err != nil {
-			return squad.Effective{}, err
-		}
-		project, err = squadRows(rows)
-		if err != nil {
-			return squad.Effective{}, err
-		}
-	}
-	gm, err := squadMotionRow(global[""])
-	if err != nil {
-		return squad.Effective{}, err
-	}
-	pm, err := squadMotionRow(project[""])
-	if err != nil {
-		return squad.Effective{}, err
-	}
-	out := squad.Effective{
-		PlaceID: placeID, ScopeID: scope.ID, ScopeKind: scope.Kind,
-		Motion:              squad.Resolve(true, gm.Motion, global[""].Version, pm.Motion, project[""].Version),
-		AutoDispatch:        squad.Resolve(true, gm.AutoDispatch, global[""].Version, (*bool)(nil), 0),
-		AutoDispatchVersion: global[""].Version,
-		Personas:            make([]squad.EffectivePersona, 0, len(catalog.Definitions)),
-	}
-	out.MotionSettingsVersion = project[""].Version
-	if scope.ID == "global" {
-		out.MotionSettingsVersion = global[""].Version
-	}
-	for _, d := range catalog.Definitions {
-		gRow, pRow := global[d.DefinitionID], project[d.DefinitionID]
-		g, err := squadOverrideRow(gRow)
-		if err != nil {
-			return squad.Effective{}, err
-		}
-		p, err := squadOverrideRow(pRow)
-		if err != nil {
-			return squad.Effective{}, err
-		}
-		defaultEligible := d.Builtin
-		version := pRow.Version
-		if scope.ID == "global" {
-			version = gRow.Version
-		}
-		e := squad.EffectivePersona{
-			DefinitionID: d.DefinitionID, Version: version,
-			Handbook:       squad.Resolve("", g.Handbook, gRow.Version, p.Handbook, pRow.Version),
-			GlobalHandbook: squad.Resolve("", g.Handbook, gRow.Version, (*string)(nil), 0),
-			AutoAssign:     squad.Resolve(defaultEligible, g.AutoAssign, gRow.Version, p.AutoAssign, pRow.Version),
-			Skills:         squad.Resolve(squadDefaultChoices(d), g.Skills, gRow.Version, p.Skills, pRow.Version),
-		}
-		out.Personas = append(out.Personas, e)
-	}
-	return out, nil
-}
 
 func (s *Server) squadSettingsRead(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -942,12 +741,3 @@ func (s *Server) squadEntityWrite(w http.ResponseWriter, r *http.Request) {
 		CatalogVersion: version, ID: row.ID, Version: row.Version, Digest: row.Digest})
 }
 
-// squadAgentPath is the explicit local Agent contract. It does not grant AI
-// drafting, package imports, Session telemetry, or paired-device permissions.
-func squadAgentPath(path string) bool {
-	switch path {
-	case "/v1/squad/catalog", "/v1/squad/settings", "/v1/squad/scopes":
-		return true
-	}
-	return strings.HasPrefix(path, "/v1/squad/definitions/")
-}

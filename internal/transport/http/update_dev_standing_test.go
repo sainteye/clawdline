@@ -78,11 +78,11 @@ func TestAnUnknownStandingIsAskedAgain(t *testing.T) {
 	repo, dev, release := devAndRelease(t)
 	var mu sync.Mutex
 	var listed []projects.Place
-	s := &Server{squadPlaces: func(context.Context) []projects.Place {
+	s := serverWithPlaces(func(context.Context) []projects.Place {
 		mu.Lock()
 		defer mu.Unlock()
 		return listed
-	}}
+	})
 	st := standingStatus(dev, release)
 	if got := settledStanding(t, s, st); got.Relation != contract.UpdateDevRelationUnknown {
 		t.Fatalf("with no Project listed: %+v, want unknown", got)
@@ -108,13 +108,13 @@ func TestReadingTheStandingNeverHoldsTheRoute(t *testing.T) {
 	_, dev, release := devAndRelease(t)
 	stuck := make(chan struct{})
 	defer close(stuck)
-	s := &Server{squadPlaces: func(ctx context.Context) []projects.Place {
+	s := serverWithPlaces(func(ctx context.Context) []projects.Place {
 		select {
 		case <-stuck:
 		case <-ctx.Done():
 		}
 		return nil
-	}}
+	})
 	st := standingStatus(dev, release)
 	for i := 0; i < 3; i++ {
 		done := make(chan contract.UpdateStatus, 1)
@@ -168,9 +168,9 @@ func TestPlacesUnderLibraryAreNotLookedIn(t *testing.T) {
 	t.Setenv("HOME", home)
 	inside := filepath.Join(home, "Library", "CloudStorage", "Dropbox", "work")
 	beside := filepath.Join(home, "LibraryNotes")
-	s := &Server{squadPlaces: func(context.Context) []projects.Place {
+	s := serverWithPlaces(func(context.Context) []projects.Place {
 		return []projects.Place{{Path: inside}, {Path: beside}, {Path: filepath.Join(home, "code", "app")}}
-	}}
+	})
 	got := s.placeDirectories(context.Background())
 	want := []string{beside, filepath.Join(home, "code", "app")}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
@@ -189,8 +189,14 @@ func TestDevStandingDoesNotProbePersonalProjectDirectories(t *testing.T) {
 	for _, name := range []string{"Desktop", "Documents", "Downloads", "Pictures", "Music", "Movies", "Library"} {
 		rows = append(rows, projects.Place{Path: filepath.Join(home, name, "project")})
 	}
-	s := &Server{squadPlaces: func(context.Context) []projects.Place { return rows }}
+	s := serverWithPlaces(func(context.Context) []projects.Place { return rows })
 	if got := s.placeDirectories(context.Background()); len(got) != 1 || got[0] != code {
 		t.Fatalf("dev ancestry probes: %v", got)
 	}
+}
+
+func serverWithPlaces(list func(context.Context) []projects.Place) *Server {
+	s := &Server{}
+	s.SquadCore().PlaceList = list
+	return s
 }
