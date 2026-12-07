@@ -48,6 +48,14 @@ func (s *ingressScheduler) log(format string, args ...any) {
 	}
 }
 
+// run sorts decrypted requests into independent execution lanes without ever
+// blocking the dispatcher goroutine. Commands run serially on one worker so
+// typing into a session never reorders; reads run concurrently on a fixed
+// worker pool with a bounded FIFO so pickers and dialogs do not stall behind
+// a slow command; Bot chat follow reads use their own bounded slot pool; and
+// lane overflows enqueue a typed cloud_ingress_busy reply on an independent
+// refusal worker so a stalled carrier or spool cannot block new commands.
+// Every started worker is joined via answers.Wait before run returns.
 func (s *ingressScheduler) run(ctx context.Context) error {
 	var answers sync.WaitGroup
 	defer answers.Wait()

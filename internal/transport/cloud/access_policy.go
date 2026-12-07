@@ -178,6 +178,17 @@ func (p accessPolicy) terminalAuthority(device string, withKey bool) (TerminalVe
 	return TerminalDenied, "the account has no such device"
 }
 
+// publicKeyFor decides which Ed25519 key verifies an envelope.
+//
+// The order is PROTOCOL.md §3's "held locally, not trusted from the cloud":
+//
+//  1. A device this machine revoked is refused regardless of the roster.
+//  2. A local pin wins because it came from a sealed offer opened here.
+//  3. The account roster is the fallback for viewers paired before pins
+//     existed, except invited browsers which always require a live local pin.
+//
+// An unreadable pin file fails closed so it can never fall through to roster
+// key substitution.
 func (p accessPolicy) publicKeyFor(sender string) (ed25519.PublicKey, bool) {
 	if p.pinned != nil {
 		refused, err := p.pinned.Refused(sender)
@@ -218,6 +229,12 @@ func (p accessPolicy) rosterInvited(sender string) bool {
 	return false
 }
 
+// authority is cloudops' re-read at the point of no return.
+//
+// The roster belongs to the account, so a device removed in the hosted console
+// stops acting here at the next refresh. A local revocation always beats the
+// roster, a local pin overrides the roster key, and write operations recheck
+// both the machine's Cloud enabled setting and the viewer's local scope.
 func (p accessPolicy) authority(_ context.Context, sender string, verifiedKey ed25519.PublicKey, requiresWriteGate bool) cloudops.Authority {
 	readable := false
 	if p.roster != nil {
@@ -289,6 +306,14 @@ func (p accessPolicy) authority(_ context.Context, sender string, verifiedKey ed
 	return a
 }
 
+// transcriptAuthority never relies on the relay's earlier capability check:
+// a viewer can lose its key, pairing, or read_transcript cap while a local
+// transcript route is running, so the bridge checks before and after the read.
+//
+// It uses rosterFresh (2 s singleflight freshness) instead of an unconditional
+// GET /v1/devices per read — measured 2026-10-11 at 570 ms out of a 580 ms
+// direct-carrier read, and the 2 s revocation bound was explicitly chosen to
+// match the terminal lane.
 func (p accessPolicy) transcriptAuthority(ctx context.Context, sender string, verifiedKey ed25519.PublicKey) cloudops.Authority {
 	a := cloudops.Authority{ClockReady: true}
 	if p.roster == nil || p.rosterFresh == nil || p.rosterFresh() != nil {

@@ -116,8 +116,8 @@ func claudeEntries(line []byte, sidechains bool) []Entry {
 		return claudeQueueOperationEntry(row, at)
 	}
 
-	blocks, ok := claudeMessageBlocks(row)
-	if !ok {
+	blocks := claudeMessageBlocks(row)
+	if len(blocks) == 0 {
 		return nil
 	}
 	if typ == "user" {
@@ -193,18 +193,18 @@ func claudeQueueOperationEntry(row object, at int64) []Entry {
 	return []Entry{{Kind: KindUser, Text: text, At: at, ImageCount: images}}
 }
 
-func claudeMessageBlocks(row object) ([]object, bool) {
+func claudeMessageBlocks(row object) []object {
 	message, ok := row.object("message")
 	if !ok {
-		return nil, false
+		return nil
 	}
 	if list, ok := message.objects("content"); ok {
-		return list, true
+		return list
 	}
 	if text, ok := message.str("content"); ok {
-		return []object{textBlock(text)}, true
+		return []object{textBlock(text)}
 	}
-	return nil, true
+	return nil
 }
 
 func claudeUserSpecialEntry(blocks []object, at int64) ([]Entry, bool) {
@@ -285,7 +285,7 @@ func claudeBlockEntries(row object, typ string, blocks []object, at int64) []Ent
 				prose(raw)
 				continue
 			}
-			out = append(out, claudeUserTextEntries(raw, at)...)
+			out = appendClaudeUserTextEntries(out, raw, at)
 		case "tool_use":
 			out = append(out, claudeToolUseEntry(b, at))
 		case "tool_result":
@@ -309,10 +309,9 @@ func claudeBlockEntries(row object, typ string, blocks []object, at int64) []Ent
 	return out
 }
 
-func claudeUserTextEntries(raw string, at int64) []Entry {
+func appendClaudeUserTextEntries(out []Entry, raw string, at int64) []Entry {
 	// A slash or `!` command goes back in as the line that was typed, and what
 	// it printed is filed as that call's result.
-	var out []Entry
 	text := strings.TrimSpace(withoutMachineBlocks(raw))
 	for _, command := range []func(string) (string, bool){slashCommand, bashCommand} {
 		if typed, ok := command(raw); ok {

@@ -356,6 +356,22 @@ func TestAccessPolicyAuthorityAndTranscriptAuthority(t *testing.T) {
 		if mismatch.RosterAllowsSender {
 			t.Fatalf("expected key mismatch to fail write gate authority: %+v", mismatch)
 		}
+		disabled := p
+		disabled.readSettings = func() (adaptercloud.Settings, error) {
+			return adaptercloud.Settings{Enabled: false}, nil
+		}
+		gotDisabled := disabled.authority(context.Background(), "v1", pub, true)
+		if !gotDisabled.RosterAllowsSender || gotDisabled.WriteGateAllows {
+			t.Fatalf("disabled Cloud settings must deny write gate: %+v", gotDisabled)
+		}
+	})
+
+	t.Run("nil roster reports unreadable and denies authority", func(t *testing.T) {
+		l := &Link{settings: adaptercloud.Settings{Enabled: true}}
+		got := l.authority(context.Background(), "v1", pub, true)
+		if got.RosterReadable || got.RosterAllowsSender || got.WriteGateAllows {
+			t.Fatalf("nil roster must fail closed: %+v", got)
+		}
 	})
 
 	t.Run("invited browser requires live local pin", func(t *testing.T) {
