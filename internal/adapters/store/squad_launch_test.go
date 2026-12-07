@@ -175,7 +175,7 @@ func TestSquadLaunchPrepareIsAtomicAndBounded(t *testing.T) {
 	if _, err := s.PrepareSquadLaunch(ctx, tooLarge); !errors.Is(err, ErrSquadSnapshotTooLarge) {
 		t.Fatalf("large snapshot = %v", err)
 	}
-	if _, err := s.db.Exec(`CREATE TRIGGER refuse_squad_intent BEFORE INSERT ON squad_launches
+	if _, err := s.base.Writer().Exec(`CREATE TRIGGER refuse_squad_intent BEFORE INSERT ON squad_launches
 		BEGIN SELECT RAISE(ABORT, 'injected intent failure'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -183,10 +183,10 @@ func TestSquadLaunchPrepareIsAtomicAndBounded(t *testing.T) {
 		t.Fatal("injected intent failure was ignored")
 	}
 	var snapshots, launches int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM squad_snapshots`).Scan(&snapshots); err != nil {
+	if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM squad_snapshots`).Scan(&snapshots); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM squad_launches`).Scan(&launches); err != nil {
+	if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM squad_launches`).Scan(&launches); err != nil {
 		t.Fatal(err)
 	}
 	if snapshots != 0 || launches != 0 {
@@ -227,7 +227,7 @@ func TestSquadRoleFollowsTheLiveLaunchAndTerminal(t *testing.T) {
 	if got, err := s.SquadRoleForLaunch(ctx, launch.ID, "%1"); err != nil || got != "personal.persona.editor" {
 		t.Fatalf("bound launch role=%q err=%v", got, err)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE squad_snapshots SET document=? WHERE id=?`, []byte(`{"definition_id":"personal.persona.changed"}`), launch.SnapshotID); err != nil {
+	if _, err := s.base.Writer().ExecContext(ctx, `UPDATE squad_snapshots SET document=? WHERE id=?`, []byte(`{"definition_id":"personal.persona.changed"}`), launch.SnapshotID); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.SquadRoleForLaunch(ctx, launch.ID, "%1"); err == nil || got != "" {

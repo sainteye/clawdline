@@ -173,7 +173,7 @@ func (t *WorkV2Tx) BrokerTask(id string) (BrokerRow, error) {
 }
 
 func (s *Store) WorkV2Documents(ctx context.Context, workID string) ([]work.DocumentV2, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT id,work_id,role,title,body,reference,position,version,created_at,updated_at
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,work_id,role,title,body,reference,position,version,created_at,updated_at
     FROM work_v2_documents WHERE work_id=? ORDER BY position,id`, workID)
 	if err != nil {
 		return nil, err
@@ -276,7 +276,7 @@ func (t *WorkV2Tx) DeleteImage(id string) error {
 }
 
 func (s *Store) WorkV2Images(ctx context.Context, workID string) ([]work.ImageV2, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+workV2ImageColumns+`
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+workV2ImageColumns+`
     FROM work_v2_images WHERE work_id=? ORDER BY position,id`, workID)
 	if err != nil {
 		return nil, err
@@ -375,7 +375,7 @@ func (t *WorkV2Tx) PutStep(prev, next work.StepV2) error {
 }
 
 func (s *Store) WorkV2Steps(ctx context.Context, workID string) ([]work.StepV2, error) {
-	return queryWorkV2Steps(ctx, s.rd, workID)
+	return queryWorkV2Steps(ctx, s.base.Reader(), workID)
 }
 
 func queryWorkV2Steps(ctx context.Context, q interface {

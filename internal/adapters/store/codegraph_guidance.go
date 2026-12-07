@@ -25,13 +25,13 @@ type CodegraphGuidance struct {
 
 func (s *Store) ensureCodegraphGuidance(ctx context.Context) error {
 	var exists bool
-	if err := s.rd.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='codegraph_guidance')`).Scan(&exists); err != nil {
+	if err := s.base.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='codegraph_guidance')`).Scan(&exists); err != nil {
 		return classify(err)
 	}
 	if exists {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, codegraphGuidanceSchema)
+	_, err := s.base.Writer().ExecContext(ctx, codegraphGuidanceSchema)
 	return classify(err)
 }
 func readCodegraphGuidance(ctx context.Context, q interface {
@@ -48,7 +48,7 @@ func (s *Store) CodegraphGuidance(ctx context.Context, conversation string) (Cod
 	if err := s.ensureCodegraphGuidance(ctx); err != nil {
 		return CodegraphGuidance{}, false, err
 	}
-	return readCodegraphGuidance(ctx, s.rd, conversation)
+	return readCodegraphGuidance(ctx, s.base.Reader(), conversation)
 }
 
 // Configure uses a compare-and-swap so two browsers cannot overwrite an unseen
@@ -60,7 +60,7 @@ func (s *Store) ConfigureCodegraphGuidance(ctx context.Context, conversation str
 	if err := s.ensureCodegraphGuidance(ctx); err != nil {
 		return CodegraphGuidance{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return CodegraphGuidance{}, classify(err)
 	}
@@ -99,7 +99,7 @@ func (s *Store) ClaimCodegraphGuidance(ctx context.Context, conversation string)
 	if err := s.ensureCodegraphGuidance(ctx); err != nil {
 		return CodegraphGuidance{}, false, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return CodegraphGuidance{}, false, classify(err)
 	}
@@ -118,6 +118,6 @@ func (s *Store) FinishCodegraphGuidance(ctx context.Context, conversation string
 	if state != "pending" && state != "provided" && state != "unknown" {
 		return ErrCodegraphGuidanceChanged
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE codegraph_guidance SET state=? WHERE conversation=? AND revision=? AND state='unknown'`, state, conversation, revision)
+	_, err := s.base.Writer().ExecContext(ctx, `UPDATE codegraph_guidance SET state=? WHERE conversation=? AND revision=? AND state='unknown'`, state, conversation, revision)
 	return classify(err)
 }

@@ -131,7 +131,7 @@ func (s *Store) CompactMissingUsageTranscripts(ctx context.Context, now time.Tim
 		rowid int64
 		raw   string
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT rowid, state FROM usage_transcripts
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT rowid, state FROM usage_transcripts
 	  WHERE reason = ? AND read_at > 0 AND read_at < ?
 	    AND COALESCE(json_extract(state, '$.compacted'), 0) = 0
 	  ORDER BY read_at ASC LIMIT ?`, UsageTranscriptMissing, cutoff, RetentionPruneBatchLimit)
@@ -213,7 +213,7 @@ func compactUsageStateJSON(raw string) string {
 // workflow_conversations are never deleted.
 func (s *Store) PruneFailedWorkflows(ctx context.Context, now time.Time) (int64, int64, error) {
 	var tables int
-	if err := s.rd.QueryRowContext(ctx,
+	if err := s.base.Reader().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('workflow_launches','workflow_snapshots','workflow_conversations')`).Scan(&tables); err != nil {
 		return 0, 0, err
 	}

@@ -74,7 +74,7 @@ func TestPackageAdoptionIsAtomicIdempotentAndPrivateSafeAcrossRestart(t *testing
 		t.Fatal(err)
 	}
 	input := packageTestInput(preview, archive, "adopt-1", true)
-	if _, err := s.db.Exec(`CREATE TRIGGER fail_package_source BEFORE INSERT ON squad_package_sources
+	if _, err := s.base.Writer().Exec(`CREATE TRIGGER fail_package_source BEFORE INSERT ON squad_package_sources
 	 WHEN NEW.id='example.squad.persona.writer' BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -87,14 +87,14 @@ func TestPackageAdoptionIsAtomicIdempotentAndPrivateSafeAcrossRestart(t *testing
 	if rows, err := s.SquadSettings(ctx, "project-abc"); err != nil || len(rows) != 0 {
 		t.Fatalf("partial private settings after failure: %+v, %v", rows, err)
 	}
-	if _, err := s.db.Exec(`DROP TRIGGER fail_package_source`); err != nil {
+	if _, err := s.base.Writer().Exec(`DROP TRIGGER fail_package_source`); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := service.Adopt(ctx, input)
 	if err != nil || receipt.CatalogVersion != 1 || len(receipt.AdoptedIDs) != 3 {
 		t.Fatalf("adoption = %+v, %v", receipt, err)
 	}
-	active, err := packageActiveRows(ctx, s.db)
+	active, err := packageActiveRows(ctx, s.base.Writer())
 	if err != nil || len(active) != 3 {
 		t.Fatalf("active rows after adoption = %d, %v", len(active), err)
 	}

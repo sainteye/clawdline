@@ -153,12 +153,12 @@ func (s *Store) WorkV2Assignment(ctx context.Context, id string) (work.Assignmen
 	if err := reading(); err != nil {
 		return work.AssignmentV2{}, err
 	}
-	return scanAssignmentV2(s.rd.QueryRowContext(ctx, `SELECT `+assignmentV2Columns+`
+	return scanAssignmentV2(s.base.Reader().QueryRowContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE id=?`, id))
 }
 
 func (s *Store) WorkV2Assignments(ctx context.Context, workID string) ([]work.AssignmentV2, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+assignmentV2Columns+`
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? ORDER BY created_at, id`, workID)
 	if err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func (s *Store) WorkV2Assignments(ctx context.Context, workID string) ([]work.As
 // Feature Root that was opened and is waiting for a person to answer its first
 // screen. Pending rows are bounded by WorkV2AssignmentLimit.
 func (s *Store) WorkV2AwaitedAssignments(ctx context.Context) ([]work.AssignmentV2, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+assignmentV2Columns+`
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE state='assigning' AND root_assignment_id<>'' ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
@@ -199,7 +199,7 @@ func (s *Store) WorkV2AwaitedAssignments(ctx context.Context) ([]work.Assignment
 // WorkV2ActiveClaim is the person's message a Session claimed an item on,
 // when the item's active assignment is such a claim; nil otherwise.
 func (s *Store) WorkV2ActiveClaim(ctx context.Context, workID string) (*work.CreatedViaV2, error) {
-	a, err := scanAssignmentV2(s.rd.QueryRowContext(ctx, `SELECT `+assignmentV2Columns+`
+	a, err := scanAssignmentV2(s.base.Reader().QueryRowContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? AND state='active' AND claimed_via <> ''`, workID))
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -273,7 +273,7 @@ func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details b
 	out.Progress = progress
 
 	if details {
-		documents, err := s.rd.QueryContext(ctx, `SELECT id,work_id,role,title,body,reference,position,version,created_at,updated_at
+		documents, err := s.base.Reader().QueryContext(ctx, `SELECT id,work_id,role,title,body,reference,position,version,created_at,updated_at
     FROM work_v2_documents WHERE work_id IN (SELECT value FROM json_each(?)) ORDER BY work_id,position,id`, ids)
 		if err != nil {
 			return out, err
@@ -297,7 +297,7 @@ func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details b
 			return out, err
 		}
 
-		images, err := s.rd.QueryContext(ctx, `SELECT `+workV2ImageColumns+`
+		images, err := s.base.Reader().QueryContext(ctx, `SELECT `+workV2ImageColumns+`
     FROM work_v2_images WHERE work_id IN (SELECT value FROM json_each(?)) ORDER BY work_id,position,id`, ids)
 		if err != nil {
 			return out, err
@@ -318,7 +318,7 @@ func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details b
 			return out, err
 		}
 
-		steps, err := s.rd.QueryContext(ctx, `SELECT id,work_id,title,done,position,created_by,completed_by,created_at,completed_at,version,cancelled_at,cancelled_by,cancel_reason
+		steps, err := s.base.Reader().QueryContext(ctx, `SELECT id,work_id,title,done,position,created_by,completed_by,created_at,completed_at,version,cancelled_at,cancelled_by,cancel_reason
     FROM work_v2_steps WHERE work_id IN (SELECT value FROM json_each(?)) ORDER BY work_id,position,id`, ids)
 		if err != nil {
 			return out, err
@@ -347,7 +347,7 @@ func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details b
 	}
 	out.StepCounts = stepCounts
 
-	claims, err := s.rd.QueryContext(ctx, `SELECT `+assignmentV2Columns+`
+	claims, err := s.base.Reader().QueryContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id IN (SELECT value FROM json_each(?))
       AND state='active' AND claimed_via <> '' ORDER BY work_id,created_at,id`, ids)
 	if err != nil {
@@ -386,7 +386,7 @@ func (s *Store) WorkV2CardProgress(ctx context.Context, workIDs []string) (map[s
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `WITH latest AS (
+	rows, err := s.base.Reader().QueryContext(ctx, `WITH latest AS (
 		SELECT work_id, MAX(seq) AS seq FROM work_v2_events
 		WHERE work_id IN (SELECT value FROM json_each(?)) AND kind='item.phase_changed'
 		GROUP BY work_id
@@ -449,7 +449,7 @@ func (s *Store) WorkV2RootAssignmentsForSessions(ctx context.Context, projectPat
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT a.session_id, a.root_assignment_id
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT a.session_id, a.root_assignment_id
 		FROM work_v2_assignments a JOIN work_v2_items i ON i.id=a.work_id
 		WHERE a.session_id IN (SELECT value FROM json_each(?)) AND a.assistant=? AND (?='' OR i.project_path=?)
 		  AND a.mode='new_session' AND a.root_assignment_id<>'' AND a.state IN ('active','released')
@@ -491,7 +491,7 @@ func (s *Store) WorkV2EpicRootParentsForSessions(ctx context.Context, assistant 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT a.session_id, a.human_actor, i.parent_id
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT a.session_id, a.human_actor, i.parent_id
 		FROM work_v2_assignments a JOIN work_v2_items i ON i.id=a.work_id
 		JOIN work_v2_items epic ON epic.id=i.parent_id AND epic.kind='epic' AND epic.project_id=i.project_id
 		WHERE a.session_id IN (SELECT value FROM json_each(?)) AND a.assistant=?
@@ -519,7 +519,7 @@ func (s *Store) WorkV2EpicRootParentsForSessions(ctx context.Context, assistant 
 }
 
 func (s *Store) WorkV2Events(ctx context.Context, workID string, after int64, limit int) ([]work.EventV2, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT seq, work_id, kind, actor, previous_version, next_version, payload, at
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT seq, work_id, kind, actor, previous_version, next_version, payload, at
     FROM work_v2_events WHERE work_id=? AND seq>? ORDER BY seq LIMIT ?`, workID, after, limit)
 	if err != nil {
 		return nil, err

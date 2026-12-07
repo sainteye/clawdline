@@ -122,7 +122,7 @@ func scanDirectTodoImageV2(sc scanner) (work.DirectTodoImageV2, error) {
 const directTodoImageV2Columns = `id,todo_id,title,media_type,byte_count,width,height,position,created_by,created_at`
 
 func (s *Store) DirectTodoV2Images(ctx context.Context, todoID string) ([]work.DirectTodoImageV2, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+directTodoImageV2Columns+`
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+directTodoImageV2Columns+`
     FROM session_direct_todo_images WHERE todo_id=? ORDER BY position,id`, todoID)
 	if err != nil {
 		return nil, err
@@ -152,7 +152,7 @@ func (s *Store) DirectTodoV2ImagePayloads(ctx context.Context, todoID string) ([
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT `+directTodoImageV2Columns+`,sha256
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+directTodoImageV2Columns+`,sha256
     FROM session_direct_todo_images WHERE todo_id=? ORDER BY position,id`, todoID)
 	if err != nil {
 		return nil, err
@@ -319,7 +319,7 @@ func (s *Store) DirectTodosV2(ctx context.Context, session string, includeComple
 		return nil
 	}
 	if !markRead {
-		err := read(s.rd)
+		err := read(s.base.Reader())
 		return out, truncated, err
 	}
 	err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
@@ -357,7 +357,7 @@ func (s *Store) WorkV2Counts(ctx context.Context) (map[string]int64, error) {
 		"proposals": `SELECT COUNT(*) FROM work_v2_proposals`,
 	} {
 		var n int64
-		if err := s.rd.QueryRowContext(ctx, q).Scan(&n); err != nil {
+		if err := s.base.Reader().QueryRowContext(ctx, q).Scan(&n); err != nil {
 			return nil, err
 		}
 		out[name] = n
@@ -383,7 +383,7 @@ func (s *Store) WorkV2ProjectCounts(ctx context.Context) (map[string]WorkV2Proje
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT project_path,COUNT(*),
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT project_path,COUNT(*),
     SUM(CASE WHEN phase NOT IN ('done','cancelled') THEN 1 ELSE 0 END)
     FROM work_v2_items GROUP BY project_id`)
 	if err != nil {
@@ -431,7 +431,7 @@ func (s *Store) WorkV2CapacityCounts(ctx context.Context) (map[string]int64, err
 	}
 	for name, query := range queries {
 		var n int64
-		if err := s.rd.QueryRowContext(ctx, query).Scan(&n); err != nil {
+		if err := s.base.Reader().QueryRowContext(ctx, query).Scan(&n); err != nil {
 			return nil, err
 		}
 		out[name] = n
@@ -447,7 +447,7 @@ func (s *Store) WorkV2ItemsAtDocumentLimit(ctx context.Context, closed bool) ([]
 	if closed {
 		condition = "i.closed_at IS NOT NULL"
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT i.id FROM work_v2_items i
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT i.id FROM work_v2_items i
       JOIN work_v2_documents d ON d.work_id=i.id
       WHERE d.role<>'completion_report' AND `+condition+`
       GROUP BY i.id HAVING COUNT(*) >= ? ORDER BY i.id LIMIT 4`, WorkV2DocumentLimit)
@@ -473,14 +473,14 @@ func (s *Store) WorkV1Counts(ctx context.Context) (map[string]int64, error) {
 	counts := map[string]int64{}
 	for _, table := range []string{"proposals", "decisions", "digests", "todos", "moves", "board_items", "backlog", "work"} {
 		var exists int
-		if err := s.rd.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&exists); err != nil {
+		if err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&exists); err != nil {
 			return nil, err
 		}
 		if exists == 0 {
 			continue
 		}
 		var n int64
-		if err := s.rd.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil {
+		if err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil {
 			return nil, err
 		}
 		counts[table] = n
@@ -540,7 +540,7 @@ func (s *Store) WorkV2DoneSince(ctx context.Context, since time.Time, limit int)
 	if limit <= 0 {
 		return nil, false, fmt.Errorf("work v2 limit is required")
 	}
-	items, err := queryWorkV2(ctx, s.rd, `SELECT `+workV2Columns+` FROM work_v2_items
+	items, err := queryWorkV2(ctx, s.base.Reader(), `SELECT `+workV2Columns+` FROM work_v2_items
 	  WHERE phase='done' AND closed_at >= ? AND kind IN ('feature','issue','refactor')
 	  ORDER BY closed_at DESC, id DESC LIMIT ?`, since.Unix(), limit+1)
 	if len(items) > limit {
@@ -552,7 +552,7 @@ func (s *Store) WorkV2DoneSince(ctx context.Context, since time.Time, limit int)
 // HasPendingDirectTodos avoids terminal scans on ordinary, already-bound queues.
 func (s *Store) HasPendingDirectTodos(ctx context.Context) (bool, error) {
 	var found bool
-	err := s.rd.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_direct_todos WHERE session_id LIKE 'pending:%')`).Scan(&found)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_direct_todos WHERE session_id LIKE 'pending:%')`).Scan(&found)
 	return found, err
 }
 

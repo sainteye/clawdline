@@ -13,7 +13,7 @@ func TestProjectAssistantReaderBorrowsExistingQueryOnlyPool(t *testing.T) {
 	}
 	defer s.Close()
 	reader := s.ProjectAssistantReader()
-	if reader != s.rd || s.ProjectAssistantDatabase() != s.db || reader == s.db {
+	if reader != s.DB().Reader() || s.ProjectAssistantDatabase() != s.DB().Writer() || reader == s.DB().Writer() {
 		t.Fatal("feature opened or borrowed the wrong pool")
 	}
 	if reader.Stats().MaxOpenConnections != ReadConnectionsLimit {

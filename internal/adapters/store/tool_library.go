@@ -53,7 +53,7 @@ func toolLibraryRead(ctx context.Context, db interface {
 // ToolLibrary reads one WAL snapshot so a version can never describe another
 // writer's rows. The catalog remains private to this machine's paired readers.
 func (s *Store) ToolLibrary(ctx context.Context) (ToolLibrary, error) {
-	tx, err := s.rd.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.base.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return ToolLibrary{}, classify(err)
 	}
@@ -81,7 +81,7 @@ func (s *Store) ChangeToolProject(ctx context.Context, expected int64, id string
 			return ToolLibrary{}, err
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return ToolLibrary{}, classify(err)
 	}

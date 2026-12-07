@@ -13,7 +13,7 @@ func (s *Store) TaskResourcesByOwnerPage(ctx context.Context, kind, id, after st
 	if err := reading(); err != nil {
 		return nil, "", err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT record FROM broker_task_resources
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT record FROM broker_task_resources
 	 WHERE owner_kind=? AND owner_id=? AND id>? AND state!='removed' ORDER BY id LIMIT ?`, kind, id, after, taskresource.PageRowsLimit)
 	if err != nil {
 		return nil, "", classify(err)

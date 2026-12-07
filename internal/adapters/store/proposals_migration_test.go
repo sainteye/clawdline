@@ -127,7 +127,7 @@ VALUES
 		t.Fatalf("linked decision after cleanup: %+v", rows)
 	}
 	for _, workID := range []any{nil, ""} {
-		_, err = st.db.Exec(`INSERT INTO decisions
+		_, err = st.base.Writer().Exec(`INSERT INTO decisions
   (id,session,work_id,project,question,options,default_option,blocking,state,created_at,due_at,push)
 VALUES ('again','session-a',?,'/p','No context','[]','yes',0,'open',40,50,'none')`, workID)
 		if err == nil {
@@ -218,7 +218,7 @@ VALUES
 			if err != nil {
 				t.Fatalf("withdrawn on the migrated table: %v", err)
 			}
-			if _, err := st.db.Exec(`UPDATE decisions SET answer = NULL WHERE id = 'kept'`); err == nil {
+			if _, err := st.base.Writer().Exec(`UPDATE decisions SET answer = NULL WHERE id = 'kept'`); err == nil {
 				t.Fatal("an answered decision without its answer was accepted")
 			}
 		} else if byID["waiting"].State != work.DecisionWithdrawn || byID["waiting"].Answer != "" {

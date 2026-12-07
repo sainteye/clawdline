@@ -18,7 +18,7 @@ func openEventStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if _, err := st.db.Exec(`DELETE FROM events`); err != nil {
+	if _, err := st.base.Writer().Exec(`DELETE FROM events`); err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -27,7 +27,7 @@ func openEventStore(t *testing.T) *Store {
 // seedEvents writes rows with their own times, in one transaction, in order.
 func seedEvents(t *testing.T, st *Store, rows [][3]any) {
 	t.Helper()
-	tx, err := st.db.Begin()
+	tx, err := st.base.Writer().Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func seedEvents(t *testing.T, st *Store, rows [][3]any) {
 
 func eventRows(t *testing.T, st *Store) map[string]int {
 	t.Helper()
-	rows, err := st.db.Query(`SELECT kind, subject, at FROM events`)
+	rows, err := st.base.Writer().Query(`SELECT kind, subject, at FROM events`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestThePruneResumesWhereTheLastOneStopped(t *testing.T) {
 	rows = append(rows, [3]any{old, "lease.granted", "x"}, [3]any{now.Unix(), "lease.granted", "y"})
 	seedEvents(t, st, rows)
 	var lastOld int64
-	if err := st.db.QueryRow(`SELECT MAX(seq) FROM events WHERE at = ?`, old).Scan(&lastOld); err != nil {
+	if err := st.base.Writer().QueryRow(`SELECT MAX(seq) FROM events WHERE at = ?`, old).Scan(&lastOld); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -383,7 +383,7 @@ func TestTheKeepSetOnAFourMonthFixture(t *testing.T) {
 		}
 		// The keep-set: the subjects of the kept kinds that still have a row.
 		var n int
-		if err := st.db.QueryRow(`SELECT COUNT(*) FROM (SELECT DISTINCT kind, subject FROM events
+		if err := st.base.Writer().QueryRow(`SELECT COUNT(*) FROM (SELECT DISTINCT kind, subject FROM events
 			WHERE kind IN ('run.latest', 'session.delivered', 'session.waiting'))`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -442,7 +442,7 @@ func TestARowSupersededDuringAPassGoesOnTheNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := st.db.QueryRow(`SELECT COUNT(*) FROM events WHERE kind = 'run.latest' AND subject = 'superseded'`).Scan(&n); err != nil {
+	if err := st.base.Writer().QueryRow(`SELECT COUNT(*) FROM events WHERE kind = 'run.latest' AND subject = 'superseded'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {

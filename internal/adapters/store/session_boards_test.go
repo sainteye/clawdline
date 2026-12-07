@@ -117,7 +117,7 @@ func TestSessionBoardAddsRolesToAnExistingStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"session_board_members", "session_board_posts"} {
-		if _, err := st.db.Exec("ALTER TABLE " + table + " DROP COLUMN persona"); err != nil {
+		if _, err := st.base.Writer().Exec("ALTER TABLE " + table + " DROP COLUMN persona"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -161,7 +161,7 @@ func TestSessionBoardMigratesReplyRecipients(t *testing.T) {
 	board := change(lead, sb.Command{Action: "create", Name: "Review", Text: "Topic"}, "create").ID
 	original := change(lead, sb.Command{Action: "post", Board: board, Text: "Original"}, "original")
 	reply := change(sb.Actor{}, sb.Command{Action: "post", Board: board, Text: "Reply", ReplyTo: original.Seq}, "reply")
-	if _, err := st.db.Exec("ALTER TABLE session_board_posts DROP COLUMN reply_actor"); err != nil {
+	if _, err := st.base.Writer().Exec("ALTER TABLE session_board_posts DROP COLUMN reply_actor"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
@@ -171,7 +171,7 @@ func TestSessionBoardMigratesReplyRecipients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.db.Exec("DELETE FROM session_board_posts WHERE board=? AND seq=?", board, original.Seq); err != nil {
+	if _, err := st.base.Writer().Exec("DELETE FROM session_board_posts WHERE board=? AND seq=?", board, original.Seq); err != nil {
 		t.Fatal(err)
 	}
 	inbox, err := st.SessionBoardInbox(ctx, "project", lead.ID, board, 0, 0)
@@ -528,18 +528,18 @@ func TestSessionBoardLegacyRosterMovesWithoutLosingPosts(t *testing.T) {
 	next := change(sb.Actor{}, newOnly, sb.Command{Action: "create", Name: "New", Text: "Purpose"}, "new")
 	// Reproduce the pre-upgrade database: creation time wasn't recorded and
 	// seven actors, including the old Lead, were enrolled on both boards.
-	if _, err := st.db.Exec(`UPDATE session_boards SET created_at=0;
+	if _, err := st.base.Writer().Exec(`UPDATE session_boards SET created_at=0;
 		INSERT INTO session_board_members(board,actor,label) VALUES(?,?,'Lead');`, next, lead.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 23 {
 		member := sb.Actor{ID: fmt.Sprintf("codex:old-%02d", i), Label: "Old member", Persona: "architect"}
-		if _, err := st.db.Exec(`INSERT INTO session_board_members(board,actor,label,persona) VALUES(?,?,?,?)`,
+		if _, err := st.base.Writer().Exec(`INSERT INTO session_board_members(board,actor,label,persona) VALUES(?,?,?,?)`,
 			old, member.ID, member.Label, member.Persona); err != nil {
 			t.Fatal(err)
 		}
 		if i < 6 {
-			if _, err := st.db.Exec(`INSERT INTO session_board_members(board,actor,label) VALUES(?,?,?)`,
+			if _, err := st.base.Writer().Exec(`INSERT INTO session_board_members(board,actor,label) VALUES(?,?,?)`,
 				next, member.ID, member.Label); err != nil {
 				t.Fatal(err)
 			}

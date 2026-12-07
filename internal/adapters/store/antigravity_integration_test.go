@@ -176,7 +176,7 @@ func TestAntigravityConsentFailureRollsBackStateAndReceipt(t *testing.T) {
 			if fault == "receipt" {
 				target, operation = "request_receipts", "UPDATE"
 			}
-			_, err := s.db.Exec(`CREATE TRIGGER consent_fault BEFORE ` + operation + ` ON ` + target + ` BEGIN SELECT RAISE(ABORT, 'synthetic private path'); END`)
+			_, err := s.base.Writer().Exec(`CREATE TRIGGER consent_fault BEFORE ` + operation + ` ON ` + target + ` BEGIN SELECT RAISE(ABORT, 'synthetic private path'); END`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -188,7 +188,7 @@ func TestAntigravityConsentFailureRollsBackStateAndReceipt(t *testing.T) {
 			if err != nil || receipt.Outcome != ReceiptMissing {
 				t.Fatal(receipt, err)
 			}
-			if _, err := s.db.Exec(`DROP TRIGGER consent_fault`); err != nil {
+			if _, err := s.base.Writer().Exec(`DROP TRIGGER consent_fault`); err != nil {
 				t.Fatal(err)
 			}
 			consentApply(t, s, c, nil)
@@ -316,14 +316,14 @@ func TestAntigravityConsentUnreadableAndBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	tx, err := other.db.Begin()
+	tx, err := other.base.Writer().Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
 	consentApply(t, s, c, AntigravityConsentBusy)
 	tx.Rollback()
 	consentApply(t, s, c, nil)
-	if _, err := s.db.Exec(`DROP TABLE antigravity_project_consent`); err != nil {
+	if _, err := s.base.Writer().Exec(`DROP TABLE antigravity_project_consent`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AntigravityProjectConsent(context.Background(), c.ProjectRoot); err != AntigravityConsentUnreadable {
@@ -342,7 +342,7 @@ func TestAntigravityConsentDeletionCannotResetRevision(t *testing.T) {
 	c.Action = AntigravityConsentDisable
 	c.HelperSHA256, c.PlanSHA256 = "", ""
 	revoked := consentApply(t, s, c, nil)
-	if _, err := s.db.Exec(`DELETE FROM antigravity_project_consent WHERE project_root = ?`, c.ProjectRoot); err == nil {
+	if _, err := s.base.Writer().Exec(`DELETE FROM antigravity_project_consent WHERE project_root = ?`, c.ProjectRoot); err == nil {
 		t.Fatal("deleting a revocation allowed the revision to reset")
 	}
 	if got := consentRead(t, s, c.ProjectRoot); got != revoked {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 )
 
@@ -184,7 +185,7 @@ func (s *Store) Coordinator(ctx context.Context) (*coordinator.Record, Coordinat
 	if err := reading(); err != nil {
 		return nil, "", err
 	}
-	return scanCoordinator(s.rd.QueryRowContext(ctx, coordinatorSelect))
+	return scanCoordinator(s.base.Reader().QueryRowContext(ctx, coordinatorSelect))
 }
 
 const coordinatorSelect = `SELECT record_id, label, terminal_id, conversation_id, assistant, pid,
@@ -426,7 +427,7 @@ func (s *Store) Lease(ctx context.Context, resource, key string) (LeaseState, er
 	if err := reading(); err != nil {
 		return LeaseState{}, err
 	}
-	st, err := readLease(ctx, s.rd, resource, key)
+	st, err := readLease(ctx, s.base.Reader(), resource, key)
 	return st, classify(err)
 }
 
@@ -435,7 +436,7 @@ func (s *Store) Leases(ctx context.Context) ([]LeaseState, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT resource, key FROM leases
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT resource, key FROM leases
 	   UNION SELECT resource, key FROM lease_waiters ORDER BY 1, 2`)
 	if err != nil {
 		return nil, classify(err)
@@ -453,7 +454,7 @@ func (s *Store) Leases(ctx context.Context) ([]LeaseState, error) {
 	rows.Close()
 	out := make([]LeaseState, 0, len(keys))
 	for _, x := range keys {
-		st, err := readLease(ctx, s.rd, x.r, x.k)
+		st, err := readLease(ctx, s.base.Reader(), x.r, x.k)
 		if err != nil {
 			return nil, classify(err)
 		}
@@ -529,10 +530,7 @@ func (s *Store) DecideLease(ctx context.Context, resource, key string, decide fu
 // ("no such process"), and known false is a system that would not say —
 // which is never a reason to treat the process as gone.
 func ProcessGone(pid int) (gone, known bool) {
-	if pid <= 0 {
-		return false, false
-	}
-	return processGone(pid)
+	return sqlitedb.ProcessGone(pid)
 }
 
 // --- file waits ---------------------------------------------------------------
@@ -571,7 +569,7 @@ func (s *Store) OpenWaits(ctx context.Context) ([]WaitRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return openWaits(ctx, s.rd)
+	return openWaits(ctx, s.base.Reader())
 }
 
 // WaitByID reads a wait including a fully released one. A pause may wake on
@@ -583,7 +581,7 @@ func (s *Store) WaitByID(ctx context.Context, id string) (WaitRow, error) {
 	var w WaitRow
 	var paths string
 	var created, released int64
-	err := s.rd.QueryRowContext(ctx, `SELECT id, repository, paths, owner, release_condition, created_at,
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT id, repository, paths, owner, release_condition, created_at,
 	 released_at, release_commit, release_note FROM waits WHERE id = ?`, id).Scan(&w.ID, &w.Repository, &paths,
 		&w.Owner, &w.ReleaseCondition, &created, &released, &w.ReleaseCommit, &w.ReleaseNote)
 	if err != nil {
@@ -591,7 +589,7 @@ func (s *Store) WaitByID(ctx context.Context, id string) (WaitRow, error) {
 	}
 	_ = json.Unmarshal([]byte(paths), &w.Paths)
 	w.CreatedAt, w.ReleasedAt = timeOrZero(created), timeOrZero(released)
-	w.Waiters, err = waitersOf(ctx, s.rd, id)
+	w.Waiters, err = waitersOf(ctx, s.base.Reader(), id)
 	return w, classify(err)
 }
 
@@ -724,7 +722,7 @@ func (s *Store) OpenWaitCount(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	var n int
-	err := s.rd.QueryRowContext(ctx, `SELECT COUNT(*) FROM waits WHERE released_at = 0`).Scan(&n)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM waits WHERE released_at = 0`).Scan(&n)
 	return n, classify(err)
 }
 
@@ -743,7 +741,7 @@ func (s *Store) CompletionNotices(ctx context.Context, since time.Time, all bool
 		q = `SELECT ` + noticeColumns + ` FROM broker_notices WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`
 		args = []any{unixOrZeroTime(since), limit}
 	}
-	rows, err := s.rd.QueryContext(ctx, q, args...)
+	rows, err := s.base.Reader().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, classify(err)
 	}

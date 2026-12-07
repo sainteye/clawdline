@@ -23,7 +23,7 @@ func (s *Store) ReserveScheduleWebhookDelivery(ctx context.Context, fresh Schedu
 	if err != nil {
 		return ScheduleWebhookDelivery{}, false, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO schedule_webhook_deliveries
+	res, err := s.base.Writer().ExecContext(ctx, `INSERT OR IGNORE INTO schedule_webhook_deliveries
 		(delivery_id, delivery_digest, state, updated_at, body) VALUES (?, ?, ?, ?, ?)`,
 		fresh.DeliveryID, fresh.DeliveryDigest, fresh.State, fresh.UpdatedAt, string(body))
 	if err != nil {
@@ -42,7 +42,7 @@ func (s *Store) ReserveScheduleWebhookDelivery(ctx context.Context, fresh Schedu
 
 func (s *Store) ScheduleWebhookDelivery(ctx context.Context, id string) (ScheduleWebhookDelivery, error) {
 	var raw string
-	err := s.rd.QueryRowContext(ctx, `SELECT body FROM schedule_webhook_deliveries WHERE delivery_id = ?`, id).Scan(&raw)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT body FROM schedule_webhook_deliveries WHERE delivery_id = ?`, id).Scan(&raw)
 	if err != nil {
 		return ScheduleWebhookDelivery{}, err
 	}
@@ -58,7 +58,7 @@ func (s *Store) SaveScheduleWebhookDelivery(ctx context.Context, row ScheduleWeb
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE schedule_webhook_deliveries
+	res, err := s.base.Writer().ExecContext(ctx, `UPDATE schedule_webhook_deliveries
 		SET state = ?, updated_at = ?, body = ? WHERE delivery_id = ? AND delivery_digest = ?`,
 		row.State, row.UpdatedAt, string(body), row.DeliveryID, row.DeliveryDigest)
 	if err != nil {
@@ -71,7 +71,7 @@ func (s *Store) SaveScheduleWebhookDelivery(ctx context.Context, row ScheduleWeb
 }
 
 func (s *Store) ScheduleWebhookDeliveriesToResume(ctx context.Context) ([]ScheduleWebhookDelivery, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT body FROM schedule_webhook_deliveries
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT body FROM schedule_webhook_deliveries
 		ORDER BY updated_at, delivery_id`)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (s *Store) ScheduleWebhookDeliveriesToResume(ctx context.Context) ([]Schedu
 }
 
 func (s *Store) CleanupScheduleWebhookDeliveries(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM schedule_webhook_deliveries
+	_, err := s.base.Writer().ExecContext(ctx, `DELETE FROM schedule_webhook_deliveries
 		WHERE updated_at < ? AND state IN ('schedule_dispatch_refused','task_execution_terminal','outcome_unknown','expired','canceled')`, before.Unix())
 	return err
 }
@@ -111,7 +111,7 @@ func sameInvestigation(a, b *schedulewebhook.InvestigationRef) bool {
 // belonging to the journal's exact task and schedule. Never read a live file.
 func (s *Store) InvestigationTaskReport(ctx context.Context, taskID, scheduleID string) (*schedulewebhook.InvestigationReport, error) {
 	var raw string
-	err := s.rd.QueryRowContext(ctx, `SELECT t.record FROM broker_tasks t JOIN schedule_runs r ON r.task_id=t.id WHERE t.id=? AND r.schedule_id=?`, taskID, scheduleID).Scan(&raw)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT t.record FROM broker_tasks t JOIN schedule_runs r ON r.task_id=t.id WHERE t.id=? AND r.schedule_id=?`, taskID, scheduleID).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}

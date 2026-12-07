@@ -104,7 +104,7 @@ type UsageDailyRow struct {
 
 // UsageDaily reads only persisted primitive summaries, never transcript state.
 func (s *Store) UsageDaily(ctx context.Context, since, until string) ([]UsageDailyRow, error) {
-	rows, err := s.rd.QueryContext(ctx, usageProjectSQL+`,
+	rows, err := s.base.Reader().QueryContext(ctx, usageProjectSQL+`,
  cwd_prefixes(path,prefix,rest) AS (
  SELECT DISTINCT project,'',replace(project,char(92),'/')||'/' FROM usage_daily WHERE project<>''
  UNION ALL
@@ -169,15 +169,15 @@ func (s *Store) UsageDaily(ctx context.Context, since, until string) ([]UsageDai
 
 // UsageDailyCoverage counts sources independently from token-bearing rows.
 func (s *Store) UsageDailyCoverage(ctx context.Context) (read, total, evicted int64, err error) {
-	err = s.rd.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN json_valid(state) AND json_extract(state,'$.daily_version')=1 AND read_at<>0 AND more=0 AND reason='' AND json_extract(state,'$.daily_replay') IS NULL AND COALESCE(json_extract(state,'$.daily_unknown'),0)=0 THEN 1 ELSE 0 END),0),COUNT(*) FROM usage_transcripts`).Scan(&read, &total)
+	err = s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN json_valid(state) AND json_extract(state,'$.daily_version')=1 AND read_at<>0 AND more=0 AND reason='' AND json_extract(state,'$.daily_replay') IS NULL AND COALESCE(json_extract(state,'$.daily_unknown'),0)=0 THEN 1 ELSE 0 END),0),COUNT(*) FROM usage_transcripts`).Scan(&read, &total)
 	if err == nil {
-		err = s.rd.QueryRowContext(ctx, `SELECT COALESCE((SELECT evicted FROM usage_daily_meta WHERE id=1),0)`).Scan(&evicted)
+		err = s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE((SELECT evicted FROM usage_daily_meta WHERE id=1),0)`).Scan(&evicted)
 	}
 	return
 }
 
 func (s *Store) UsageDailyCount(ctx context.Context) (n int64, err error) {
-	err = s.rd.QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_daily`).Scan(&n)
+	err = s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_daily`).Scan(&n)
 	return
 }
 
@@ -193,7 +193,7 @@ type UsageOverviewTask struct {
 
 // UsageOverviewTasks projects only timing and outcome fields: no task text.
 func (s *Store) UsageOverviewTasks(ctx context.Context, since, until time.Time) ([]UsageOverviewTask, error) {
-	rows, err := s.rd.QueryContext(ctx, usageProjectSQL+` SELECT p.project,t.created_at,json_object('spawned_at',json_extract(t.record,'$.spawned_at'),'finished_at',json_extract(t.record,'$.finished_at'),'result',json_object('status',json_extract(t.record,'$.result.status'))) FROM broker_tasks t JOIN task_projects p ON p.id=t.id WHERE COALESCE(json_extract(t.record,'$.kind'),'')<>'callback' AND ((t.created_at>=? AND t.created_at<?) OR (unixepoch(json_extract(t.record,'$.finished_at'))>=? AND unixepoch(json_extract(t.record,'$.finished_at'))<?)) ORDER BY t.created_at DESC,t.id LIMIT ?`, since.Unix(), until.Unix(), since.Unix(), until.Unix(), UsageOverviewTaskLimit)
+	rows, err := s.base.Reader().QueryContext(ctx, usageProjectSQL+` SELECT p.project,t.created_at,json_object('spawned_at',json_extract(t.record,'$.spawned_at'),'finished_at',json_extract(t.record,'$.finished_at'),'result',json_object('status',json_extract(t.record,'$.result.status'))) FROM broker_tasks t JOIN task_projects p ON p.id=t.id WHERE COALESCE(json_extract(t.record,'$.kind'),'')<>'callback' AND ((t.created_at>=? AND t.created_at<?) OR (unixepoch(json_extract(t.record,'$.finished_at'))>=? AND unixepoch(json_extract(t.record,'$.finished_at'))<?)) ORDER BY t.created_at DESC,t.id LIMIT ?`, since.Unix(), until.Unix(), since.Unix(), until.Unix(), UsageOverviewTaskLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +217,6 @@ func (s *Store) UsageOverviewTasks(ctx context.Context, since, until time.Time) 
 
 // UsageDailyEvictedInRange excludes loss outside the requested period.
 func (s *Store) UsageDailyEvictedInRange(ctx context.Context, since, until string) (n int64, err error) {
-	err = s.rd.QueryRowContext(ctx, `SELECT COALESCE(SUM(evicted),0) FROM usage_daily_evictions WHERE date>=? AND date<?`, since, until).Scan(&n)
+	err = s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE(SUM(evicted),0) FROM usage_daily_evictions WHERE date>=? AND date<?`, since, until).Scan(&n)
 	return
 }

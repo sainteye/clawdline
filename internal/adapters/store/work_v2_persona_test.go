@@ -51,7 +51,7 @@ VALUES ('asg-a','item-a','new_session','conv','%1','claude','default','active','
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if has, err := hasColumn(s.db, "work_v2_assignments", "persona"); err != nil || !has {
+	if has, err := hasColumn(s.base.Writer(), "work_v2_assignments", "persona"); err != nil || !has {
 		t.Fatalf("persona migration: has=%v err=%v", has, err)
 	}
 	ctx := context.Background()

@@ -44,7 +44,7 @@ func (s *Store) Pauses(ctx context.Context) ([]PauseRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+pauseColumns+` FROM session_pauses ORDER BY accepted_at DESC, target_session`)
+	rows, err := s.base.Writer().QueryContext(ctx, `SELECT `+pauseColumns+` FROM session_pauses ORDER BY accepted_at DESC, target_session`)
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -64,7 +64,7 @@ func (s *Store) Pause(ctx context.Context, id string) (PauseRow, error) {
 	if err := reading(); err != nil {
 		return PauseRow{}, err
 	}
-	p, err := scanPause(s.db.QueryRowContext(ctx, `SELECT `+pauseColumns+` FROM session_pauses WHERE request_id = ?`, id))
+	p, err := scanPause(s.base.Writer().QueryRowContext(ctx, `SELECT `+pauseColumns+` FROM session_pauses WHERE request_id = ?`, id))
 	return p, classify(err)
 }
 

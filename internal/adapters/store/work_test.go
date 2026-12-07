@@ -31,7 +31,7 @@ func TestTheBoardTablesRefuseWhatTheRulesDoNotHave(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec := func(q string, args ...any) error {
-		_, err := s.db.ExecContext(ctx, q, args...)
+		_, err := s.base.Writer().ExecContext(ctx, q, args...)
 		return err
 	}
 	// In two places at once.
@@ -111,7 +111,7 @@ func TestBoundTasksAreFoundByTheirWorkID(t *testing.T) {
 		t.Fatalf("bound %v %v", got, err)
 	}
 	var plan string
-	if err := s.db.QueryRowContext(ctx, `EXPLAIN QUERY PLAN SELECT id FROM broker_tasks
+	if err := s.base.Writer().QueryRowContext(ctx, `EXPLAIN QUERY PLAN SELECT id FROM broker_tasks
 		WHERE json_valid(record) AND json_extract(record, '$.work_id') = ?`, w).Scan(new(int), new(int), new(int), &plan); err != nil {
 		t.Fatal(err)
 	}
@@ -159,13 +159,13 @@ func TestAnOlderStoreLearnsTheDoneElsewhereReason(t *testing.T) {
 		 VALUES ('0b0a0000-0000-4000-8000-0000000000e1', 'active', 'user', 'assigned', 1789700000, 1789700000)`,
 	}
 	for _, q := range old {
-		if _, err := s.db.ExecContext(ctx, q); err != nil {
+		if _, err := s.base.Writer().ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
 	// Red, on the old shape: the reason a person may now give is refused by
 	// the database.
-	if _, err := s.db.ExecContext(ctx, `UPDATE board_items SET state = 'done', closed_reason = 'done_elsewhere',
+	if _, err := s.base.Writer().ExecContext(ctx, `UPDATE board_items SET state = 'done', closed_reason = 'done_elsewhere',
 		closed_at = 1789700001`); err == nil {
 		t.Fatal("the old CHECK accepted done_elsewhere; this test proves nothing")
 	}
@@ -185,11 +185,11 @@ func TestAnOlderStoreLearnsTheDoneElsewhereReason(t *testing.T) {
 		!it.EvidenceAt.Equal(at) {
 		t.Fatalf("the rebuild lost the row: %+v %v", it, err)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE board_items SET state = 'done', closed_reason = 'done_elsewhere',
+	if _, err := s.base.Writer().ExecContext(ctx, `UPDATE board_items SET state = 'done', closed_reason = 'done_elsewhere',
 		closed_at = 1789700001`); err != nil {
 		t.Fatalf("after the rebuild: %v", err)
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO backlog (work_id, state) VALUES
+	if _, err := s.base.Writer().ExecContext(ctx, `INSERT INTO backlog (work_id, state) VALUES
 		('0b0a0000-0000-4000-8000-0000000000e1', 'planned')`); err == nil ||
 		!strings.Contains(err.Error(), "work_in_two_places") {
 		t.Fatalf("the place trigger did not come back: %v", err)

@@ -33,15 +33,15 @@ func TestAnOlderCoordinatorTableIsRenamedNotCopied(t *testing.T) {
 	}
 	defer st.Close()
 	for _, col := range []string{"terminal_id", "tty", "process_start", "aliases"} {
-		if has, err := hasColumn(st.db, "coordinator", col); err != nil || !has {
+		if has, err := hasColumn(st.base.Writer(), "coordinator", col); err != nil || !has {
 			t.Fatalf("column %s after opening: %v %v", col, has, err)
 		}
 	}
-	if has, _ := hasColumn(st.db, "coordinator", "session_id"); has {
+	if has, _ := hasColumn(st.base.Writer(), "coordinator", "session_id"); has {
 		t.Fatal("the second spelling of a session is still a column")
 	}
 	var terminal string
-	if err := st.db.QueryRow(`SELECT terminal_id FROM coordinator`).Scan(&terminal); err != nil || terminal != "%3" {
+	if err := st.base.Writer().QueryRow(`SELECT terminal_id FROM coordinator`).Scan(&terminal); err != nil || terminal != "%3" {
 		t.Fatalf("the old value moved to %q: %v", terminal, err)
 	}
 	rec, status, err := st.Coordinator(context.Background())

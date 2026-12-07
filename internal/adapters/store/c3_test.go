@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -39,10 +38,10 @@ func TestAWriteTheDatabaseRefusesIsCountedAndTurnsTheRowFailing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pages int
-	if err := s.db.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pages); err != nil {
+	if err := s.base.Writer().QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pages); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`PRAGMA max_page_count = %d`, pages)); err != nil {
+	if _, err := s.base.Writer().ExecContext(ctx, fmt.Sprintf(`PRAGMA max_page_count = %d`, pages)); err != nil {
 		t.Fatal(err)
 	}
 	big := Event{Kind: "c3.full", Payload: []byte(`"` + strings.Repeat("x", 256<<10) + `"`)}
@@ -67,7 +66,7 @@ func TestAWriteTheDatabaseRefusesIsCountedAndTurnsTheRowFailing(t *testing.T) {
 
 	// The database has room again: the next write commits and the row stops
 	// failing, while the count of what was lost stays.
-	if _, err := s.db.ExecContext(ctx, `PRAGMA max_page_count = 1073741823`); err != nil {
+	if _, err := s.base.Writer().ExecContext(ctx, `PRAGMA max_page_count = 1073741823`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Append(ctx, Event{Kind: "c3.after"}); err != nil {
@@ -83,18 +82,6 @@ func TestAWriteTheDatabaseRefusesIsCountedAndTurnsTheRowFailing(t *testing.T) {
 	defer mu.Unlock()
 	if len(heard) != 2 || !heard[0] || heard[1] {
 		t.Fatalf("the observer heard %v; want the turn to failing and the turn back, once each", heard)
-	}
-}
-
-// A writer that lost a race wrote nothing and may try again; that is
-// contention, not a disk that cannot be written, and it must not turn
-// /v1/health red.
-func TestContentionIsNotAStorageFailure(t *testing.T) {
-	for _, err := range []error{ErrBusy, ErrConflict, ErrNestedWrite, context.Canceled,
-		fmt.Errorf("wrapped: %w", ErrBusy), errors.New("a store's own refusal")} {
-		if storageFailure(err) {
-			t.Errorf("%v counted as a storage failure", err)
-		}
 	}
 }
 

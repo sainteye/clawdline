@@ -18,7 +18,7 @@ func openSnippetStore(t *testing.T) (*Store, context.Context) {
 	}
 	// Most store tests exercise an otherwise empty collection. The new-install
 	// starter is covered separately below; removing it here spends no write quota.
-	if _, err := st.db.Exec(`DELETE FROM snippets WHERE id IN (?, ?, ?)`, snippet.DefaultZeroReviewID, snippet.DefaultCrossReviewID, snippet.DefaultBoardDriveID); err != nil {
+	if _, err := st.base.Writer().Exec(`DELETE FROM snippets WHERE id IN (?, ?, ?)`, snippet.DefaultZeroReviewID, snippet.DefaultCrossReviewID, snippet.DefaultBoardDriveID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
@@ -431,13 +431,13 @@ func TestCrossReviewSeedPreservesAnExistingAuthoredPlaybook(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The board starter is already in the ledger; removing its row isolates the cross-review seed.
-			if _, err := st.db.Exec(`DELETE FROM snippets WHERE id IN (?, ?)`, snippet.DefaultCrossReviewID, snippet.DefaultBoardDriveID); err != nil {
+			if _, err := st.base.Writer().Exec(`DELETE FROM snippets WHERE id IN (?, ?)`, snippet.DefaultCrossReviewID, snippet.DefaultBoardDriveID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.db.Exec(`DELETE FROM snippet_seeds WHERE seed=?`, snippet.DefaultCrossReviewID); err != nil {
+			if _, err := st.base.Writer().Exec(`DELETE FROM snippet_seeds WHERE seed=?`, snippet.DefaultCrossReviewID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.db.Exec(`INSERT INTO snippets VALUES ('authored',?,'Keep my review','playbook','',900,1,2)`, title); err != nil {
+			if _, err := st.base.Writer().Exec(`INSERT INTO snippets VALUES ('authored',?,'Keep my review','playbook','',900,1,2)`, title); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.Close(); err != nil {
@@ -451,7 +451,7 @@ func TestCrossReviewSeedPreservesAnExistingAuthoredPlaybook(t *testing.T) {
 			if err != nil || len(rows) != 2 || rows[1].ID != "authored" || rows[1].Body != "Keep my review" || rows[1].Position != 900 {
 				t.Fatalf("authored review changed: %+v %v", rows, err)
 			}
-			if _, err := st.db.Exec(`DELETE FROM snippets WHERE id='authored'`); err != nil {
+			if _, err := st.base.Writer().Exec(`DELETE FROM snippets WHERE id='authored'`); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.Close(); err != nil {
@@ -480,10 +480,10 @@ func TestCrossReviewSeedWaitsForCapacityAndThenStaysDeleted(t *testing.T) {
 			}
 			defer func() { st.Close() }()
 			// The board starter is already in the ledger; removing its row isolates the cross-review seed.
-			if _, err := st.db.Exec(`DELETE FROM snippets WHERE id IN (?, ?)`, snippet.DefaultCrossReviewID, snippet.DefaultBoardDriveID); err != nil {
+			if _, err := st.base.Writer().Exec(`DELETE FROM snippets WHERE id IN (?, ?)`, snippet.DefaultCrossReviewID, snippet.DefaultBoardDriveID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.db.Exec(`DELETE FROM snippet_seeds WHERE seed=?`, snippet.DefaultCrossReviewID); err != nil {
+			if _, err := st.base.Writer().Exec(`DELETE FROM snippet_seeds WHERE seed=?`, snippet.DefaultCrossReviewID); err != nil {
 				t.Fatal(err)
 			}
 			count := SnippetTotalLimit - 1
@@ -491,7 +491,7 @@ func TestCrossReviewSeedWaitsForCapacityAndThenStaysDeleted(t *testing.T) {
 				count = SnippetScopeLimit - 1
 			}
 			for i := 0; i < count; i++ {
-				if _, err := st.db.Exec(`INSERT INTO snippets VALUES (?,?,'authored',?,'',?,1,1)`, "authored-"+strconv.Itoa(i), "Authored "+strconv.Itoa(i), scope, (i+2)*100); err != nil {
+				if _, err := st.base.Writer().Exec(`INSERT INTO snippets VALUES (?,?,'authored',?,'',?,1,1)`, "authored-"+strconv.Itoa(i), "Authored "+strconv.Itoa(i), scope, (i+2)*100); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -508,7 +508,7 @@ func TestCrossReviewSeedWaitsForCapacityAndThenStaysDeleted(t *testing.T) {
 			seeded := func() int {
 				t.Helper()
 				var n int
-				if err := st.db.QueryRow(`SELECT COUNT(*) FROM snippets WHERE id=?`, snippet.DefaultCrossReviewID).Scan(&n); err != nil {
+				if err := st.base.Writer().QueryRow(`SELECT COUNT(*) FROM snippets WHERE id=?`, snippet.DefaultCrossReviewID).Scan(&n); err != nil {
 					t.Fatal(err)
 				}
 				return n
@@ -517,14 +517,14 @@ func TestCrossReviewSeedWaitsForCapacityAndThenStaysDeleted(t *testing.T) {
 			if seeded() != 0 {
 				t.Fatal("starter exceeded capacity")
 			}
-			if _, err := st.db.Exec(`DELETE FROM snippets WHERE id='authored-0'`); err != nil {
+			if _, err := st.base.Writer().Exec(`DELETE FROM snippets WHERE id='authored-0'`); err != nil {
 				t.Fatal(err)
 			}
 			reopen()
 			if seeded() != 1 {
 				t.Fatal("available capacity did not admit deferred starter")
 			}
-			if _, err := st.db.Exec(`DELETE FROM snippets WHERE id=?`, snippet.DefaultCrossReviewID); err != nil {
+			if _, err := st.base.Writer().Exec(`DELETE FROM snippets WHERE id=?`, snippet.DefaultCrossReviewID); err != nil {
 				t.Fatal(err)
 			}
 			reopen()

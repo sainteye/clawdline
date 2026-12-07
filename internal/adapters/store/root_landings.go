@@ -151,7 +151,7 @@ func (s *Store) RootLandings(ctx context.Context, workID string) ([]RootLanding,
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return queryRootLandings(ctx, s.rd, workID)
+	return queryRootLandings(ctx, s.base.Reader(), workID)
 }
 
 // RootLandings is RootLandings inside the item's transaction.
@@ -267,5 +267,5 @@ func (s *Store) WorkV2Tasks(ctx context.Context, workID string) ([]BrokerRow, er
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return queryWorkV2Tasks(ctx, s.rd, workID)
+	return queryWorkV2Tasks(ctx, s.base.Reader(), workID)
 }

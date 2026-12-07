@@ -318,13 +318,13 @@ func (s *Store) BrokerTask(ctx context.Context, id string) (BrokerRow, error) {
 	if err := reading(); err != nil {
 		return BrokerRow{}, err
 	}
-	row, err := scanBroker(s.rd.QueryRowContext(ctx,
+	row, err := scanBroker(s.base.Reader().QueryRowContext(ctx,
 		`SELECT `+brokerColumns+` FROM broker_tasks WHERE id = ?`, id))
 	if err != nil {
 		return BrokerRow{}, err
 	}
-	s.reads.records.Add(1)
-	if row.Texts, err = s.readTexts(ctx, s.rd, id); err != nil {
+	s.base.RecordRead(1, 0)
+	if row.Texts, err = s.readTexts(ctx, s.base.Reader(), id); err != nil {
 		return BrokerRow{}, err
 	}
 	return row, nil
@@ -416,7 +416,7 @@ func (s *Store) BrokerTasksOwingLanding(ctx context.Context) ([]BrokerRow, error
 }
 
 func (s *Store) queryBroker(ctx context.Context, query string, args ...any) ([]BrokerRow, error) {
-	rows, err := s.rd.QueryContext(ctx, query, args...)
+	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +429,7 @@ func (s *Store) queryBroker(ctx context.Context, query string, args ...any) ([]B
 		}
 		out = append(out, row)
 	}
-	s.reads.records.Add(int64(len(out)))
+	s.base.RecordRead(int64(len(out)), 0)
 	return out, rows.Err()
 }
 
@@ -481,7 +481,7 @@ func (s *Store) BrokerTaskTally(ctx context.Context) (BrokerTally, error) {
 		return BrokerTally{}, err
 	}
 	var t BrokerTally
-	err := s.rd.QueryRowContext(ctx,
+	err := s.base.Reader().QueryRowContext(ctx,
 		`SELECT COUNT(*), COALESCE(SUM(version), 0), COALESCE(MAX(updated_at), 0) FROM broker_tasks`).
 		Scan(&t.Rows, &t.Versions, &t.Through)
 	return t, err
@@ -493,7 +493,7 @@ func (s *Store) queryHeads(ctx context.Context, query string, args ...any) ([]Br
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx, query, args...)
+	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +527,7 @@ func (s *Store) BrokerNoticesFor(ctx context.Context, ids []string) (map[string]
 		for i, v := range batch {
 			args[i] = v
 		}
-		rows, err := s.rd.QueryContext(ctx,
+		rows, err := s.base.Reader().QueryContext(ctx,
 			`SELECT `+noticeColumns+` FROM broker_notices WHERE task_id IN (`+marks+`)`, args...)
 		if err != nil {
 			return nil, err
@@ -589,9 +589,9 @@ func (s *Store) AppendBrokerNote(ctx context.Context, taskID, note string) (Brok
 	if InsideWrite() {
 		return out, false, ErrNestedWrite
 	}
-	err := s.timedWrite(func() (int64, error) {
+	err := s.base.TimedWrite(func() (int64, error) {
 		at := time.Now()
-		res, err := s.db.ExecContext(ctx,
+		res, err := s.base.Writer().ExecContext(ctx,
 			`INSERT OR IGNORE INTO broker_notes (task_id, at, note) VALUES (?, ?, ?)`,
 			taskID, at.Unix(), note)
 		if err != nil {
@@ -621,7 +621,7 @@ func (s *Store) HasBrokerNote(ctx context.Context, taskID, note string) (bool, e
 		return false, err
 	}
 	var n int
-	err := s.rd.QueryRowContext(ctx,
+	err := s.base.Reader().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM broker_notes WHERE task_id = ? AND note = ?`, taskID, note).Scan(&n)
 	return n > 0, err
 }
@@ -637,7 +637,7 @@ type BrokerNote struct {
 
 // BrokerNotes returns the newest `limit` notes for a task, oldest first.
 func (s *Store) BrokerNotes(ctx context.Context, taskID string, limit int) ([]BrokerNote, error) {
-	rows, err := s.rd.QueryContext(ctx,
+	rows, err := s.base.Reader().QueryContext(ctx,
 		`SELECT id, task_id, at, note FROM (
 		   SELECT id, task_id, at, note FROM broker_notes WHERE task_id = ? ORDER BY id DESC LIMIT ?
 		 ) ORDER BY id ASC`, taskID, limit)
@@ -669,8 +669,8 @@ func (s *Store) RecordNotification(ctx context.Context, taskID, title, body stri
 		return 0, 0, ErrNestedWrite
 	}
 	began := time.Now()
-	defer func() { s.stats.record(time.Since(began), 1, err) }()
-	tx, err := s.db.BeginTx(ctx, nil)
+	defer func() { s.base.RecordWrite(time.Since(began), 1, err) }()
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, classify(err)
 	}
@@ -699,11 +699,11 @@ func (s *Store) RecordNotification(ctx context.Context, taskID, title, body stri
 // NotificationCounts reads the same two numbers without sending anything, for
 // the check that happens before the push is attempted.
 func (s *Store) NotificationCounts(ctx context.Context, taskID string) (perTask, perHour int, err error) {
-	if err = s.rd.QueryRowContext(ctx,
+	if err = s.base.Reader().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM broker_notifications WHERE task_id = ?`, taskID).Scan(&perTask); err != nil {
 		return 0, 0, err
 	}
-	err = s.rd.QueryRowContext(ctx,
+	err = s.base.Reader().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM broker_notifications WHERE at >= ?`,
 		time.Now().Add(-time.Hour).Unix()).Scan(&perHour)
 	return perTask, perHour, err

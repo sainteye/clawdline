@@ -72,11 +72,11 @@ func TestReferenceImagesAreFilesNamedByIDAndType(t *testing.T) {
 			t.Fatalf("%s read: %q %q %v %v", c.id, got, mediaType, ok, err)
 		}
 		var sum string
-		if err := s.db.QueryRow(`SELECT sha256 FROM work_v2_images WHERE id=?`, c.id).Scan(&sum); err != nil || sum != hexSum(c.data) {
+		if err := s.base.Writer().QueryRow(`SELECT sha256 FROM work_v2_images WHERE id=?`, c.id).Scan(&sum); err != nil || sum != hexSum(c.data) {
 			t.Fatalf("%s row hash %q, %v", c.id, sum, err)
 		}
 	}
-	if has, err := hasColumn(s.db, "work_v2_images", "data"); err != nil || has {
+	if has, err := hasColumn(s.base.Writer(), "work_v2_images", "data"); err != nil || has {
 		t.Fatalf("a fresh store has a data column: %v %v", has, err)
 	}
 }
@@ -420,21 +420,21 @@ func TestTheMoveToFilesResumesAfterAFailureAndIsIdempotent(t *testing.T) {
 			t.Fatalf("%s after the move: %d bytes, %v %v", id, len(got), ok, err)
 		}
 		var sum string
-		if err := s.db.QueryRow(`SELECT sha256 FROM work_v2_images WHERE id=? UNION ALL
+		if err := s.base.Writer().QueryRow(`SELECT sha256 FROM work_v2_images WHERE id=? UNION ALL
         SELECT sha256 FROM session_direct_todo_images WHERE id=?`, id, id).Scan(&sum); err != nil || sum != hexSum(want) {
 			t.Fatalf("%s hash %q %v", id, sum, err)
 		}
 	}
 	for _, table := range []string{"work_v2_images", "session_direct_todo_images"} {
-		if has, err := hasColumn(s.db, table, "data"); err != nil || has {
+		if has, err := hasColumn(s.base.Writer(), table, "data"); err != nil || has {
 			t.Fatalf("%s still has its data column: %v %v", table, has, err)
 		}
 	}
 	var integrity string
-	if err := s.db.QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
+	if err := s.base.Writer().QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
 		t.Fatalf("integrity_check: %q %v", integrity, err)
 	}
-	rows, err := s.db.Query(`PRAGMA foreign_key_check`)
+	rows, err := s.base.Writer().Query(`PRAGMA foreign_key_check`)
 	if err != nil {
 		t.Fatal(err)
 	}

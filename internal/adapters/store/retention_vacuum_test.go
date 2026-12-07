@@ -22,7 +22,7 @@ func TestPruneBrokerNoticesDeletesOldAcknowledgedOnly(t *testing.T) {
 
 	insert := func(id, taskID, state string, acked time.Time) {
 		t.Helper()
-		_, err := st.db.ExecContext(ctx,
+		_, err := st.base.Writer().ExecContext(ctx,
 			`INSERT INTO broker_notices(notice_id,task_id,state,attempts,created_at,acknowledged_at) VALUES(?,?,?,1,?,?)`,
 			id, taskID, state, old.Unix(), unixOrZeroTime(acked))
 		if err != nil {
@@ -138,7 +138,7 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 	// Verify state shrunk, preserved overview fields & daily_project_version=1,
 	// and second pass converges cleanly with 0 updates.
 	var parentState, parentSpent string
-	if err := st.db.QueryRowContext(ctx,
+	if err := st.base.Writer().QueryRowContext(ctx,
 		`SELECT state, spent FROM usage_transcripts WHERE assistant='claude' AND conversation='conv-parent'`).Scan(&parentState, &parentSpent); err != nil {
 		t.Fatal(err)
 	}
@@ -159,11 +159,11 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 		t.Fatalf("second compact pass should converge to 0, got %d err=%v", second, err)
 	}
 	var recentState, activeState string
-	if err := st.db.QueryRowContext(ctx,
+	if err := st.base.Writer().QueryRowContext(ctx,
 		`SELECT state FROM usage_transcripts WHERE assistant='claude' AND conversation='conv-recent-missing'`).Scan(&recentState); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.db.QueryRowContext(ctx,
+	if err := st.base.Writer().QueryRowContext(ctx,
 		`SELECT state FROM usage_transcripts WHERE assistant='claude' AND conversation='conv-active'`).Scan(&activeState); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestPruneFailedWorkflowsPreservesBoundAndPending(t *testing.T) {
 		`INSERT INTO workflow_launches(id,snapshot_id,state,created_at) VALUES('l-old-pending','snap-old-pending','pending',` + jsonInt(old) + `)`,
 		`INSERT INTO workflow_conversations(conversation_id,snapshot_id) VALUES('conv-1','snap-conv')`,
 	} {
-		if _, err := st.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := st.base.Writer().ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -223,13 +223,13 @@ func TestPruneFailedWorkflowsPreservesBoundAndPending(t *testing.T) {
 		t.Fatalf("expected 1 failed launch and 1 orphan snapshot pruned, got launches=%d snapshots=%d", launches, snapshots)
 	}
 	var remainingLaunches, remainingSnapshots, remainingConvs int
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workflow_launches`).Scan(&remainingLaunches); err != nil {
+	if err := st.base.Writer().QueryRowContext(ctx, `SELECT COUNT(*) FROM workflow_launches`).Scan(&remainingLaunches); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workflow_snapshots`).Scan(&remainingSnapshots); err != nil {
+	if err := st.base.Writer().QueryRowContext(ctx, `SELECT COUNT(*) FROM workflow_snapshots`).Scan(&remainingSnapshots); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workflow_conversations`).Scan(&remainingConvs); err != nil {
+	if err := st.base.Writer().QueryRowContext(ctx, `SELECT COUNT(*) FROM workflow_conversations`).Scan(&remainingConvs); err != nil {
 		t.Fatal(err)
 	}
 	if remainingLaunches != 3 || remainingSnapshots != 4 || remainingConvs != 1 {
@@ -253,16 +253,16 @@ func TestOpenVacuumShrinksDatabaseAndSkipsWhenDiskLow(t *testing.T) {
 	payload := strings.Repeat("A", 4096)
 	now := time.Now().UTC()
 	for i := 0; i < 400; i++ {
-		if _, err := st.db.Exec(
+		if _, err := st.base.Writer().Exec(
 			`INSERT INTO broker_notices(notice_id,task_id,state,attempts,created_at,error_message) VALUES(?,?,'acknowledged',1,?,?)`,
 			"n-"+jsonInt(int64(i)), "t-"+jsonInt(int64(i)), now.Unix(), payload); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.db.Exec(`DELETE FROM broker_notices`); err != nil {
+	if _, err := st.base.Writer().Exec(`DELETE FROM broker_notices`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+	if _, err := st.base.Writer().Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
@@ -291,7 +291,7 @@ func TestOpenVacuumShrinksDatabaseAndSkipsWhenDiskLow(t *testing.T) {
 		t.Fatalf("Open under low disk space should succeed: %v", err)
 	}
 	var freePages int64
-	if err := stLow.db.QueryRow(`PRAGMA freelist_count`).Scan(&freePages); err != nil {
+	if err := stLow.base.Writer().QueryRow(`PRAGMA freelist_count`).Scan(&freePages); err != nil {
 		t.Fatal(err)
 	}
 	if err := stLow.Close(); err != nil {
@@ -307,7 +307,7 @@ func TestOpenVacuumShrinksDatabaseAndSkipsWhenDiskLow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open under ample disk space failed: %v", err)
 	}
-	if err := stOk.db.QueryRow(`PRAGMA freelist_count`).Scan(&freePages); err != nil {
+	if err := stOk.base.Writer().QueryRow(`PRAGMA freelist_count`).Scan(&freePages); err != nil {
 		t.Fatal(err)
 	}
 	if err := stOk.Close(); err != nil {

@@ -43,7 +43,7 @@ VALUES ('epic-a','p','/p','epic','Existing','Existing','implementing','','','age
 			t.Fatalf("open %d: %v", round, err)
 		}
 		var index int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='work_v2_items_parent'`).Scan(&index); err != nil || index != 1 {
+		if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='work_v2_items_parent'`).Scan(&index); err != nil || index != 1 {
 			t.Fatalf("open %d: parent index count %d, %v", round, index, err)
 		}
 		got, err := s.WorkV2Item(context.Background(), "epic-a")

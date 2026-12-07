@@ -141,7 +141,7 @@ func sessionBoardMembers(ctx context.Context, q sessionBoardQuery, id string) ([
 // SessionBoards returns discoverable headers. A Session sees full metadata
 // only on boards it joined; a paired person can inspect the machine's boards.
 func (s *Store) SessionBoards(ctx context.Context, project, actor string) ([]sb.Board, error) {
-	tx, err := s.rd.BeginTx(ctx, nil)
+	tx, err := s.base.Reader().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +230,7 @@ func (s *Store) ArchiveInactiveSessionBoard(ctx context.Context, board sb.Board,
 
 // ActiveSessionBoardIDs snapshots the current membership in this Project before a handoff opens.
 func (s *Store) ActiveSessionBoardIDs(ctx context.Context, project, actor string) ([]string, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT b.id FROM session_boards b
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT b.id FROM session_boards b
 		JOIN session_board_members m ON m.board=b.id
 		WHERE b.project=? AND b.archived_at=0 AND m.actor=? ORDER BY b.id`, project, actor)
 	if err != nil {
@@ -285,7 +285,7 @@ func boardMember(members []sb.Actor, id string) bool {
 }
 
 func (s *Store) SessionBoardPage(ctx context.Context, project, actor, id string, after, before int64) (sb.Page, error) {
-	tx, err := s.rd.BeginTx(ctx, nil)
+	tx, err := s.base.Reader().BeginTx(ctx, nil)
 	if err != nil {
 		return sb.Page{}, err
 	}
@@ -328,7 +328,7 @@ type sessionBoardThread struct {
 // SessionBoardThreads reads the retained reply edges and then hydrates one
 // bounded page with a single batch query in the same SQLite snapshot.
 func (s *Store) SessionBoardThreads(ctx context.Context, project, actor, id string, cursor sb.ThreadCursor) (sb.ThreadPage, error) {
-	tx, err := s.rd.BeginTx(ctx, nil)
+	tx, err := s.base.Reader().BeginTx(ctx, nil)
 	if err != nil {
 		return sb.ThreadPage{}, err
 	}
@@ -444,7 +444,7 @@ func (s *Store) SessionBoardInbox(ctx context.Context, project, actor, id string
 	if actor == "" || id == "" || (after > 0 && before > 0) {
 		return sb.Inbox{}, sb.ErrInvalid
 	}
-	tx, err := s.rd.BeginTx(ctx, nil)
+	tx, err := s.base.Reader().BeginTx(ctx, nil)
 	if err != nil {
 		return sb.Inbox{}, err
 	}
@@ -762,7 +762,7 @@ func moveSessionBoardRoster(ctx context.Context, tx *sql.Tx, sourceID string, ta
 }
 
 func (s *Store) pruneSessionBoards(ctx context.Context, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM session_boards WHERE archived_at>0 AND archived_at<=?", now.AddDate(0, 0, -sb.MaxArchiveDays).Unix())
+	_, err := s.base.Writer().ExecContext(ctx, "DELETE FROM session_boards WHERE archived_at>0 AND archived_at<=?", now.AddDate(0, 0, -sb.MaxArchiveDays).Unix())
 	return classify(err)
 }
 
@@ -779,6 +779,6 @@ func (s *Store) SessionBoardOccupancy(ctx context.Context, kind string) (int64, 
 		return 0, sb.ErrInvalid
 	}
 	var n int64
-	err := s.rd.QueryRowContext(ctx, query).Scan(&n)
+	err := s.base.Reader().QueryRowContext(ctx, query).Scan(&n)
 	return n, err
 }

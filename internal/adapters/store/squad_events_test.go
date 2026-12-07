@@ -86,7 +86,7 @@ func TestSquadSkillEventFailureDoesNotReserveReceipt(t *testing.T) {
 	}
 	defer s.Close()
 	launch := boundSquadLaunch(t, s)
-	if _, err := s.db.Exec(`CREATE TRIGGER refuse_squad_event BEFORE INSERT ON squad_skill_events
+	if _, err := s.base.Writer().Exec(`CREATE TRIGGER refuse_squad_event BEFORE INSERT ON squad_skill_events
 		BEGIN SELECT RAISE(ABORT, 'injected event failure'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestSquadSkillEventFailureDoesNotReserveReceipt(t *testing.T) {
 	if err != nil || head != 0 {
 		t.Fatalf("failed event left a receipt: head=%d err=%v", head, err)
 	}
-	if _, err := s.db.Exec(`DROP TRIGGER refuse_squad_event`); err != nil {
+	if _, err := s.base.Writer().Exec(`DROP TRIGGER refuse_squad_event`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RecordSquadSkillEvent(ctx, launch.ActorCapability, event); err != nil {

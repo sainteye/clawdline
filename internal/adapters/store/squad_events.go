@@ -123,7 +123,7 @@ func (s *Store) RecordSquadSkillEvent(ctx context.Context, capability string, ev
 	}
 	payloadSum := sha256.Sum256(payload)
 	digest := hex.EncodeToString(payloadSum[:])
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return SquadSkillReceipt{}, classify(err)
 	}
@@ -197,7 +197,7 @@ func (s *Store) RecordSquadSkillEvent(ctx context.Context, capability string, ev
 
 func (s *Store) SquadEventHead(ctx context.Context) (int64, error) {
 	var head int64
-	err := s.rd.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM squad_skill_events`).Scan(&head)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM squad_skill_events`).Scan(&head)
 	return head, classify(err)
 }
 
@@ -240,7 +240,7 @@ func (s *Store) SquadEventsAfterFor(ctx context.Context, conversations []string,
 		query = strings.Join(parts, " UNION ALL ") + ` ORDER BY seq LIMIT ?`
 		args = append(args, pageRows+1)
 	}
-	rows, err := s.rd.QueryContext(ctx, query, args...)
+	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, classify(err)
 	}

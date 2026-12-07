@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -126,21 +127,14 @@ func clearBotProcessBacklog(db *sql.DB, budget time.Duration, vacuum bool) (BotP
 		out.Took = time.Since(start)
 		return out, nil
 	}
-	var pages, size int64
-	if err := db.QueryRow(`PRAGMA freelist_count`).Scan(&pages); err != nil {
+	free, err := sqlitedb.FreelistBytes(db)
+	if err != nil {
 		return out, err
 	}
-	if err := db.QueryRow(`PRAGMA page_size`).Scan(&size); err != nil {
-		return out, err
-	}
-	out.FreeBytes = pages * size
-	if out.FreeBytes >= botProcessVacuumFree {
-		if _, err := db.Exec(`VACUUM`); err != nil {
-			out.VacuumErr = err
-		} else {
-			out.Vacuumed = true
-			_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-		}
+	out.FreeBytes = free
+	if free >= botProcessVacuumFree {
+		out.VacuumErr = sqlitedb.Vacuum(db)
+		out.Vacuumed = out.VacuumErr == nil
 	}
 	out.Took = time.Since(start)
 	return out, nil
@@ -159,7 +153,7 @@ func openUpkeep(db *sql.DB, images *imageFiles, dbPath string) error {
 		log.Printf("store: skipped open VACUUM (backlog_unfinished): deferring compaction to a later Open")
 		return nil
 	}
-	logOpenVacuum(maybeVacuumOnOpen(db, dbPath))
+	sqlitedb.LogOpenVacuum(sqlitedb.VacuumOnOpen(db, dbPath, botProcessVacuumFree, openVacuumDiskFree))
 	return nil
 }
 
@@ -171,7 +165,7 @@ func openBotProcessBacklog(db *sql.DB) bool {
 
 // maintainBotProcessBacklog deletes what Open's budget left, without VACUUM.
 func (s *Store) maintainBotProcessBacklog() {
-	logBotProcessCleanup(clearBotProcessBacklog(s.db, 0, false))
+	logBotProcessCleanup(clearBotProcessBacklog(s.base.Writer(), 0, false))
 }
 
 func logBotProcessCleanup(out BotProcessCleanup, err error) {

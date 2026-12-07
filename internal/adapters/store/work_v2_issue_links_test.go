@@ -22,7 +22,7 @@ func issueItem(t *testing.T, s *Store, id string, phase work.Phase) work.ItemV2 
 
 func setPhase(t *testing.T, s *Store, id string, phase work.Phase) {
 	t.Helper()
-	if _, err := s.db.Exec(`UPDATE work_v2_items SET phase = ? WHERE id = ?`, string(phase), id); err != nil {
+	if _, err := s.base.Writer().Exec(`UPDATE work_v2_items SET phase = ? WHERE id = ?`, string(phase), id); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -99,14 +99,14 @@ func TestOnlyLinksWhoseItemOwesACallAreDue(t *testing.T) {
 		t.Fatalf("links %+v %v", links, err)
 	}
 	var events int
-	s.db.QueryRow(`SELECT COUNT(*) FROM work_v2_events WHERE work_id = 'started' AND kind LIKE 'issue.%'`).Scan(&events)
+	s.base.Writer().QueryRow(`SELECT COUNT(*) FROM work_v2_events WHERE work_id = 'started' AND kind LIKE 'issue.%'`).Scan(&events)
 	if events != 3 { // linked, synced, failed
 		t.Fatalf("%d issue events", events)
 	}
 	if err := s.RecordIssueFailed(ctx, "started", "github_unreachable", 2, next, now); err != nil {
 		t.Fatal(err)
 	}
-	s.db.QueryRow(`SELECT COUNT(*) FROM work_v2_events WHERE work_id = 'started' AND kind LIKE 'issue.%'`).Scan(&events)
+	s.base.Writer().QueryRow(`SELECT COUNT(*) FROM work_v2_events WHERE work_id = 'started' AND kind LIKE 'issue.%'`).Scan(&events)
 	if events != 3 {
 		t.Fatalf("the same failure again wrote an event: %d", events)
 	}

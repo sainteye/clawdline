@@ -132,7 +132,7 @@ func (s *Store) WorkV2Item(ctx context.Context, id string) (work.ItemV2, error) 
 	if err := reading(); err != nil {
 		return work.ItemV2{}, err
 	}
-	return scanWorkV2(s.rd.QueryRowContext(ctx, `SELECT `+workV2Columns+` FROM work_v2_items WHERE id = ?`, id))
+	return scanWorkV2(s.base.Reader().QueryRowContext(ctx, `SELECT `+workV2Columns+` FROM work_v2_items WHERE id = ?`, id))
 }
 
 func (t *WorkV2Tx) count(where string, args ...any) (int64, error) {
@@ -401,7 +401,7 @@ func (s *Store) WorkV2PendingAcceptanceForSessions(ctx context.Context, sessionI
 	}
 	// SQLite takes the bare columns of an aggregate query from the row that
 	// gave MAX: the newest entry is the one named, the count covers the rest.
-	rows, err := s.rd.QueryContext(ctx, `SELECT owner, id, title, phase, MAX(entered_at), COUNT(*) FROM (
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT owner, id, title, phase, MAX(entered_at), COUNT(*) FROM (
 		  SELECT i.owner_session AS owner, i.id, i.title, i.phase, r.entered_at
 		  FROM work_v2_items i JOIN work_v2_phase_receipts r ON r.work_id=i.id AND r.phase=i.phase
 		  WHERE i.phase='deploying' AND r.seen_occurrence<r.occurrence
@@ -526,7 +526,7 @@ func (s *Store) WorkV2ItemsPage(ctx context.Context, project, owner, status, sea
 	}
 	stmt += ` ORDER BY updated_at DESC, id DESC LIMIT ?`
 	args = append(args, limit+1)
-	items, err := queryWorkV2(ctx, s.rd, stmt, args...)
+	items, err := queryWorkV2(ctx, s.base.Reader(), stmt, args...)
 	if len(items) > limit {
 		return items[:limit], true, err
 	}
@@ -544,7 +544,7 @@ func (s *Store) CompletedWorkV2ForSession(ctx context.Context, session string, l
 	if session == "" || limit <= 0 {
 		return nil, false, fmt.Errorf("session and work v2 limit are required")
 	}
-	rows, err := queryWorkV2(ctx, s.rd, `SELECT `+workV2ItemColumns+` FROM work_v2_items i
+	rows, err := queryWorkV2(ctx, s.base.Reader(), `SELECT `+workV2ItemColumns+` FROM work_v2_items i
     WHERE i.phase='done' AND EXISTS (
       SELECT 1 FROM work_v2_assignments a
       WHERE a.work_id=i.id AND a.session_id=? AND a.state='released' AND a.released_at=i.closed_at

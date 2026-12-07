@@ -78,7 +78,7 @@ func (s *Store) WorkV2Proposals(ctx context.Context, state string, limit int) ([
 	}
 	query += ` ORDER BY created_at,id LIMIT ?`
 	args = append(args, limit+1)
-	rows, err := s.rd.QueryContext(ctx, query, args...)
+	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}

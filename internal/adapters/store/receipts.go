@@ -118,7 +118,7 @@ func (s *Store) LookupReceipt(ctx context.Context, k ReceiptKey) (ReceiptClaim, 
 	var state, holder string
 	var status int
 	var body []byte
-	err := s.rd.QueryRowContext(ctx, `SELECT state, status, body, owner FROM request_receipts
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT state, status, body, owner FROM request_receipts
 		WHERE scope = ? AND actor = ? AND key = ?`, k.Scope, k.Actor, k.Key).
 		Scan(&state, &status, &body, &holder)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -133,7 +133,7 @@ func (s *Store) LookupReceipt(ctx context.Context, k ReceiptKey) (ReceiptClaim, 
 	case "expired":
 		return ReceiptClaim{Outcome: ReceiptExpired}, nil
 	case "pending":
-		if s.ownerGone(holder) {
+		if s.OwnerGone(holder) {
 			return ReceiptClaim{Outcome: ReceiptOrphaned}, nil
 		}
 		return ReceiptClaim{Outcome: ReceiptPending}, nil
@@ -180,7 +180,7 @@ func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO request_receipts (scope, actor, key, digest, state, owner, created_at)
 				 VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
-				k.Scope, k.Actor, k.Key, digest, s.owner.String(), now.Unix()); err != nil {
+				k.Scope, k.Actor, k.Key, digest, s.Owner(), now.Unix()); err != nil {
 				return 0, err
 			}
 			claim.Outcome = ReceiptNew
@@ -216,14 +216,14 @@ func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p
 			   AND state IN ('pending', 'started')`, k.Scope, k.Actor, k.Key).Scan(&open); err != nil {
 			return 0, err
 		}
-		if open > 0 || !s.ownerGone(holder) {
+		if open > 0 || !s.OwnerGone(holder) {
 			claim.Outcome = ReceiptPending
 			claim.RetryAfter = time.Second
 			return 0, nil
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE request_receipts SET owner = ? WHERE scope = ? AND actor = ? AND key = ? AND owner = ?`,
-			s.owner.String(), k.Scope, k.Actor, k.Key, holder); err != nil {
+			s.Owner(), k.Scope, k.Actor, k.Key, holder); err != nil {
 			return 0, err
 		}
 		claim.Outcome = ReceiptOrphaned
@@ -249,7 +249,7 @@ func (s *Store) completeReceipt(ctx context.Context, tx *sql.Tx, k ReceiptKey, a
 	res, err := tx.ExecContext(ctx,
 		`UPDATE request_receipts SET state = 'complete', status = ?, body = ?, completed_at = ?
 		 WHERE scope = ? AND actor = ? AND key = ? AND state = 'pending' AND owner = ?`,
-		a.Status, a.Body, time.Now().Unix(), k.Scope, k.Actor, k.Key, s.owner.String())
+		a.Status, a.Body, time.Now().Unix(), k.Scope, k.Actor, k.Key, s.Owner())
 	if err != nil {
 		return err
 	}
@@ -277,7 +277,7 @@ func (s *Store) ReplaceReceipt(ctx context.Context, k ReceiptKey, a ReceiptAnswe
 		res, err := tx.ExecContext(ctx,
 			`UPDATE request_receipts SET status = ?, body = ?, completed_at = ?
 			 WHERE scope = ? AND actor = ? AND key = ? AND state = 'complete' AND owner = ?`,
-			a.Status, a.Body, time.Now().Unix(), k.Scope, k.Actor, k.Key, s.owner.String())
+			a.Status, a.Body, time.Now().Unix(), k.Scope, k.Actor, k.Key, s.Owner())
 		if err != nil {
 			return 0, err
 		}
@@ -299,7 +299,7 @@ func (s *Store) ReleaseReceipt(ctx context.Context, k ReceiptKey) error {
 	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
 		res, err := tx.ExecContext(ctx,
 			`DELETE FROM request_receipts WHERE scope = ? AND actor = ? AND key = ? AND state = 'pending' AND owner = ?`,
-			k.Scope, k.Actor, k.Key, s.owner.String())
+			k.Scope, k.Actor, k.Key, s.Owner())
 		if err != nil {
 			return 0, err
 		}
@@ -338,7 +338,7 @@ func (s *Store) ReceiptUses(ctx context.Context, window time.Duration, now time.
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd.QueryContext(ctx,
+	rows, err := s.base.Reader().QueryContext(ctx,
 		`SELECT scope,
 		        SUM(CASE WHEN state IN ('pending', 'complete') AND created_at >= ? THEN 1 ELSE 0 END),
 		        SUM(CASE WHEN state = 'expired' THEN 1 ELSE 0 END)

@@ -52,7 +52,7 @@ func (s *Store) ownedBoardItems(ctx context.Context, conversation, where string)
 	if conversation == "" {
 		return nil, nil
 	}
-	rows, err := s.rd.QueryContext(ctx, `SELECT id,version FROM work_v2_items
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,version FROM work_v2_items
 		WHERE owner_session=? AND `+where+` ORDER BY id`, conversation)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func (s *Store) OpenSessionResponsibilities(ctx context.Context) ([]SessionRespo
 	}
 	out := []SessionResponsibility{}
 	for _, q := range queries {
-		rows, err := s.rd.QueryContext(ctx, q.sql)
+		rows, err := s.base.Reader().QueryContext(ctx, q.sql)
 		if err != nil {
 			return nil, err
 		}

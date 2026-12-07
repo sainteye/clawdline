@@ -40,7 +40,7 @@ func (s *Store) ObserveExecutions(ctx context.Context, machine string, seen []Ex
 	if machine == "" || provesAbsence == nil {
 		return nil, ErrExecutionSourceUnknown
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.base.Writer().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -132,7 +132,7 @@ func (s *Store) AdmitExecution(ctx context.Context, machine, id, expected string
 	}
 	var got string
 	var present bool
-	err := s.rd.QueryRowContext(ctx, `SELECT generation,present FROM session_executions WHERE machine=? AND terminal=?`, machine, id).Scan(&got, &present)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT generation,present FROM session_executions WHERE machine=? AND terminal=?`, machine, id).Scan(&got, &present)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrExecutionTargetMissing
 	}
@@ -155,7 +155,7 @@ func (s *Store) ExecutionCount(ctx context.Context, machine string) (int64, erro
 		return 0, nil
 	}
 	var count int64
-	if err := s.rd.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_executions WHERE machine=?`, machine).Scan(&count); err != nil {
+	if err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM session_executions WHERE machine=?`, machine).Scan(&count); err != nil {
 		return 0, classify(err)
 	}
 	return count, nil

@@ -7,52 +7,28 @@
 // a race. The Swift app keeps ten JSON files and two SQLite ledgers with their
 // own write paths, and a crash between two of them leaves a state nobody
 // designed.
-//
-// The driver is pure Go so that CGO stays off and one CI machine can still
-// produce every platform's binary.
 package store
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log"
-	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 )
 
 type Store struct {
-	// db is the one connection every write, and every read made inside a
-	// write, goes through; writers queue for it (D08, D25).
-	db *sql.DB
-	// rd is the read-only pool for reads made outside a write. WAL lets a
-	// reader see the last committed state while a writer holds db; before rd
-	// existed every read queued behind every write on db's one connection, so
-	// one slow commit (synchronous=FULL on a loaded disk) made every record
-	// read in a Session snapshot time out together and each row's work, title
-	// and attention turned unknown for that snapshot. query_only refuses a
-	// write here at the SQLite layer. Bounded by ReadConnectionsLimit.
-	rd *sql.DB
-	// stats is the account of this process's writes; see health.go.
-	stats *writeStats
-	// reads is what this handle has handed back to readers (G33).
-	reads readStats
-	// owner names this handle on the effects it runs (outbox.go): the process
-	// and a nonce minted at Open, so a restart is a different owner even if
-	// the operating system hands it the same pid.
-	owner owner
-	// images is where Board and to-do reference pictures keep their bytes
-	// (work_v2_image_files.go).
+	base   *sqlitedb.DB
 	images *imageFiles
-	// prunes is the events prune's account (events_retention.go).
-	prunes eventPruneStats
+	prunes eventPruneState
 }
+
+// DB lends the shared SQLite database to repositories that compose with Store.
+// Store owns its lifetime.
+func (s *Store) DB() *sqlitedb.DB { return s.base }
 
 // Event is one persisted fact. Events are never edited: a correction is another
 // event. They are deleted only by the retention rule (events_retention.go),
@@ -99,7 +75,6 @@ CREATE TABLE IF NOT EXISTS schedules (
 );
 `
 
-// Open prepares the store under the daemon's own state root.
 // migrate adds columns that CREATE TABLE IF NOT EXISTS cannot.
 //
 // A store that already exists keeps its old shape forever under that
@@ -117,242 +92,128 @@ func migrate(db *sql.DB) error {
 		{"broker_tasks", "version", "ALTER TABLE broker_tasks ADD COLUMN version INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, step := range steps {
-		has, err := hasColumn(db, step.table, step.column)
-		if err != nil {
+		if err := sqlitedb.EnsureColumn(db, step.table, step.column, step.ddl); err != nil {
 			return err
-		}
-		if has {
-			continue
-		}
-		if _, err := db.Exec(step.ddl); err != nil {
-			return fmt.Errorf("%s.%s: %w", step.table, step.column, err)
 		}
 	}
 	return nil
 }
 
 func hasColumn(db *sql.DB, table, column string) (bool, error) {
-	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return false, err
-		}
-		if name == column {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
+	return sqlitedb.HasColumn(db, table, column)
 }
 
+// Open prepares the store under the daemon's own state root.
 func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(dir, DBFile)
-	_, statErr := os.Stat(path)
-	fresh := errors.Is(statErr, os.ErrNotExist)
-	// Every setting rides on the DSN, so it is applied to each connection the
-	// pool opens and not only to the first: a pragma run once with db.Exec is
-	// lost the day the pool replaces that connection. `_txlock=immediate`
-	// makes every transaction BEGIN IMMEDIATE — the write right is taken when
-	// the transaction starts, before its first read, so a read that decides
-	// and the write it decides on cannot be split by another writer (D08).
-	// `_busy_timeout` is how long a writer waits for another connection's
-	// lock before ErrBusy (D25).
-	dsn := path + "?_txlock=immediate&_busy_timeout=" + strconv.Itoa(busyTimeoutMS) +
-		"&_journal_mode=WAL&_synchronous=FULL&_foreign_keys=1"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	// One connection per handle. Writers in this process queue for it rather
-	// than meeting each other as SQLITE_BUSY; writers in another process —
-	// a CLI, a second daemon — meet this one at SQLite's lock, and whoever
-	// waits past busy_timeout is told so (ErrBusy) rather than let through.
-	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil {
-		return nil, classify(err)
-	}
-	// A database this Open creates gets its schema without a sync per
-	// statement. Each CREATE commits on its own, and at synchronous=FULL the
-	// ~180 of them cost 325 ms a database (measured 2026-10-16), which every
-	// test that opens a store paid. Nothing is in the file yet, so nothing
-	// can be lost but the schema itself; durableAfterCreate puts FULL back and
-	// syncs it all before Open returns. An existing database is never opened
-	// this way: its migrations rewrite real rows.
-	if fresh {
-		if _, err := db.Exec("PRAGMA synchronous=OFF"); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := db.Exec(schema); err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(executionSchema); err != nil {
-		return nil, err
-	}
-	if err := openBroker(db); err != nil {
-		return nil, err
-	}
-	if err := migrate(db); err != nil {
-		return nil, err
-	}
-	if err := openSchedules(db); err != nil {
-		return nil, err
-	}
-	if err := openSessionBoards(db); err != nil {
-		return nil, err
-	}
-	if err := openSnippets(db); err != nil {
-		return nil, err
-	}
-	if err := openOps(db); err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(toolLibrarySchema); err != nil {
-		return nil, err
-	}
-	if err := openSquad(db); err != nil {
-		return nil, err
-	}
-	if err := openW2(db); err != nil {
-		return nil, err
-	}
-	if err := openTodos(db); err != nil {
-		return nil, err
-	}
-	if err := openCoordination(db); err != nil {
-		return nil, err
-	}
-	if err := openWork(db); err != nil {
-		return nil, err
-	}
-	if err := openWorkV2(db); err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(voiceWorkSchema); err != nil {
-		return nil, err
-	}
-	if err := migrateLegacyLandings(db); err != nil {
-		return nil, err
-	}
-	if err := openHumanInterventions(db); err != nil {
-		return nil, err
-	}
-	if err := openHandover(db); err != nil {
-		return nil, err
-	}
-	if err := openParticipation(db); err != nil {
-		return nil, err
-	}
-	if err := openCapacityPush(db); err != nil {
-		return nil, err
-	}
-	if err := openLatestEvents(db); err != nil {
-		return nil, err
-	}
-	if err := openUsage(db); err != nil {
-		return nil, err
-	}
-	if err := openWorkCursors(db); err != nil {
-		return nil, err
-	}
-	if err := openSessionRestore(db); err != nil {
-		return nil, err
-	}
-	if err := openSessionArchive(db); err != nil {
-		return nil, err
-	}
-	if err := openSquadLaunch(db); err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(antigravityIntegrationSchema); err != nil {
-		return nil, err
-	}
-	// The directory is already 0700, but the files carry receipts and the
-	// subjects of somebody's work, and defence in depth is two lines here.
-	// SQLite creates them through the process umask, which is not ours to
-	// assume.
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		_ = os.Chmod(path+suffix, 0o600)
-	}
 	images := &imageFiles{dir: ReferenceImagesDir(dir)}
-	if err := openUpkeep(db, images, path); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if fresh {
-		if err := durableAfterCreate(db); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	rd, err := openReader(path)
+	base, err := sqlitedb.Open(dir,
+		sqlitedb.WithSchema(schema, executionSchema),
+		sqlitedb.WithMigration(openStoreSchema),
+		sqlitedb.WithUpkeep(func(db *sql.DB) error {
+			return openUpkeep(db, images, filepath.Join(dir, DBFile))
+		}),
+	)
 	if err != nil {
-		db.Close()
 		return nil, err
 	}
-	s := &Store{db: db, rd: rd, stats: newWriteStats(), owner: newOwner(), images: images}
+	s := &Store{base: base, images: images}
 	if _, err := s.SweepReferenceImages(context.Background(), time.Now()); err != nil {
 		log.Printf("store: the reference-image sweep at open failed: %v", err)
 	}
 	return s, nil
 }
 
-// durableAfterCreate ends the unsynced schema creation of a new database:
-// synchronous=FULL again on the one write connection, then a checkpoint that
-// syncs the WAL and the database file, so what Open made is on disk when it
-// returns, as it was when every statement synced itself.
-func durableAfterCreate(db *sql.DB) error {
-	if _, err := db.Exec("PRAGMA synchronous=FULL"); err != nil {
+// openStoreSchema keeps the order in which the store's tables and migrations
+// were introduced, including the interleaved DDL for older databases.
+func openStoreSchema(db *sql.DB) error {
+	if err := openBroker(db); err != nil {
 		return err
 	}
-	_, err := db.Exec("PRAGMA wal_checkpoint(FULL)")
-	return err
-}
-
-// ReadConnectionsLimit is how many read-only connections a handle keeps for
-// reads made outside a write. A reader past it waits for one to come free, on
-// its own context; writes never wait for a reader. Four covers the readers
-// that arrive together — a Session snapshot, the broker's beat, the capacity
-// beat and a console page — without holding a file handle per goroutine.
-const ReadConnectionsLimit = 4
-
-// openReader opens the read-only pool on the same file, after Open's writer
-// has created and migrated it. Each connection carries its own busy_timeout
-// and query_only, as the writer's settings ride on its DSN.
-func openReader(path string) (*sql.DB, error) {
-	rd, err := sql.Open("sqlite", path+"?_busy_timeout="+strconv.Itoa(busyTimeoutMS)+
-		"&_foreign_keys=1&_pragma=query_only(1)")
-	if err != nil {
-		return nil, err
-	}
-	rd.SetMaxOpenConns(ReadConnectionsLimit)
-	rd.SetMaxIdleConns(ReadConnectionsLimit)
-	if err := rd.Ping(); err != nil {
-		rd.Close()
-		return nil, classify(err)
-	}
-	return rd, nil
-}
-
-// ReadPool is the read-only pool's own account, for the capacity register:
-// how many of its connections are open and in use, and how often and how
-// long a reader has waited for one.
-func (s *Store) ReadPool() sql.DBStats { return s.rd.Stats() }
-
-func (s *Store) Close() error {
-	rerr := s.rd.Close()
-	if err := s.db.Close(); err != nil {
+	if err := migrate(db); err != nil {
 		return err
 	}
-	return rerr
+	if err := openSchedules(db); err != nil {
+		return err
+	}
+	if err := openSessionBoards(db); err != nil {
+		return err
+	}
+	if err := openSnippets(db); err != nil {
+		return err
+	}
+	if err := openOps(db); err != nil {
+		return err
+	}
+	if err := sqlitedb.ApplyDDL(db, toolLibrarySchema); err != nil {
+		return err
+	}
+	if err := openSquad(db); err != nil {
+		return err
+	}
+	if err := openW2(db); err != nil {
+		return err
+	}
+	if err := openTodos(db); err != nil {
+		return err
+	}
+	if err := openCoordination(db); err != nil {
+		return err
+	}
+	if err := openWork(db); err != nil {
+		return err
+	}
+	if err := openWorkV2(db); err != nil {
+		return err
+	}
+	if err := sqlitedb.ApplyDDL(db, voiceWorkSchema); err != nil {
+		return err
+	}
+	if err := migrateLegacyLandings(db); err != nil {
+		return err
+	}
+	if err := openHumanInterventions(db); err != nil {
+		return err
+	}
+	if err := openHandover(db); err != nil {
+		return err
+	}
+	if err := openParticipation(db); err != nil {
+		return err
+	}
+	if err := openCapacityPush(db); err != nil {
+		return err
+	}
+	if err := openLatestEvents(db); err != nil {
+		return err
+	}
+	if err := openUsage(db); err != nil {
+		return err
+	}
+	if err := openWorkCursors(db); err != nil {
+		return err
+	}
+	if err := openSessionRestore(db); err != nil {
+		return err
+	}
+	if err := openSessionArchive(db); err != nil {
+		return err
+	}
+	if err := openSquadLaunch(db); err != nil {
+		return err
+	}
+	if err := sqlitedb.ApplyDDL(db, antigravityIntegrationSchema); err != nil {
+		return err
+	}
+	return nil
 }
+
+// ReadConnectionsLimit is the bound registered for the query-only pool.
+const ReadConnectionsLimit = sqlitedb.ReadConnections
+
+// ReadPool is the read-only pool's own account, for the capacity register.
+func (s *Store) ReadPool() sql.DBStats { return s.base.Reader().Stats() }
+
+func (s *Store) Close() error { return s.base.Close() }
 
 // Append records one thing that happened.
 //
@@ -362,8 +223,8 @@ func (s *Store) Close() error {
 // terminal, a session taken away — and a fact has no retry semantics. Writing
 // it through Commit would offer an idempotency this side cannot honour.
 func (s *Store) Append(ctx context.Context, e Event) error {
-	return s.timedWrite(func() (int64, error) {
-		_, err := s.db.ExecContext(ctx,
+	return s.base.TimedWrite(func() (int64, error) {
+		_, err := s.base.Writer().ExecContext(ctx,
 			`INSERT INTO events (at, kind, subject, payload) VALUES (?, ?, ?, ?)`,
 			time.Now().Unix(), e.Kind, e.Subject, string(e.Payload))
 		if err != nil {
@@ -399,7 +260,7 @@ func (s *Store) AppendWithEffects(ctx context.Context, e Event, effects ...Effec
 func (s *Store) Counts(ctx context.Context) (events, tasks int, err error) {
 	q := func(sql string) (int, error) {
 		var n int
-		e := s.rd.QueryRowContext(ctx, sql).Scan(&n)
+		e := s.base.Reader().QueryRowContext(ctx, sql).Scan(&n)
 		return n, e
 	}
 	if events, err = q(`SELECT COUNT(*) FROM events`); err != nil {

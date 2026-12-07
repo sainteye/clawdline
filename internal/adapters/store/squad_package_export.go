@@ -119,7 +119,7 @@ func (c PackageCatalog) ExportData(ctx context.Context, selected []string) (squa
 	if err := reading(); err != nil {
 		return squadpack.Manifest{}, nil, err
 	}
-	tx, err := c.Store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := c.Store.DB().Writer().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return squadpack.Manifest{}, nil, classify(err)
 	}
