@@ -8,7 +8,7 @@
 // `relay-writer.ts`) — is driven against the real Mac half: this repository's
 // `cloudops` bridge, its own HTTP routes, its receipts and its key presser,
 // served on loopback by `TestServeTheWritePathForAPage`
-// (internal/transport/http/cloud_write_path_serve_test.go), which this file
+// (internal/daemon/int_prov_cloud_write_path_serve_test.go), which this file
 // starts with `go test`.
 //
 // Only the relay and the sealing are missing. In their place `GoClient` hands
@@ -59,16 +59,17 @@ class GoClient implements CloudWriteClient {
     return () => {}
   }
   machineDescriptor() {
-    return { machine: { commands: ["send", "answer", "key", "end", "focus"] } }
+    return { machine: { commands: ["send", "answer", "key", "end", "focus", "session-receipt"] } }
   }
   async sessions() {
-    const row = (await (await fetch(mac + "/row")).json()) as { id: string; state: string; menu?: unknown }
+    const row = (await (await fetch(mac + "/row")).json()) as Pick<CloudRow, "id" | "state" | "execution_generation" | "menu">
     const one: CloudRow = {
       id: row.id,
       machine: "mac-a",
       session: row.id,
       identity: { machine: "mac-a", session: row.id },
       state: row.state,
+      execution_generation: row.execution_generation,
       ...(row.menu ? { menu: row.menu } : {}),
     } as CloudRow
     return { sessions: [one], at: Math.floor(Date.now() / 1000), scan: { emptyAuthoritative: true, recovering: [], failures: [] } }
@@ -160,7 +161,7 @@ const acts = async (): Promise<string[]> => (await (await fetch(mac + "/acts")).
 const rowMenu = async () => (await client.sessions()).sessions[0].menu as Parameters<typeof menuFingerprint>[0]
 
 before(async () => {
-  daemon = spawn("go", ["test", "./internal/transport/http", "-run", "TestServeTheWritePathForAPage", "-count=1"], {
+  daemon = spawn("go", ["test", "./internal/daemon", "-run", "TestServeTheWritePathForAPage", "-count=1"], {
     cwd: repo,
     env: { ...process.env, CLAWDLINE_WRITE_PATH_ADDR: address },
     stdio: ["ignore", "inherit", "inherit"],

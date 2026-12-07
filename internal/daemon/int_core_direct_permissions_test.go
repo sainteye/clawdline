@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -9,15 +9,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/lane"
-	"github.com/sainteye/clawdline/internal/app/terminals"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 func TestDirectPermissionManagementAndForgedGrants(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	id, token := f.device("phone", true)
+	f := intCoreNewAuthenticatedFixture(t)
+	id, token := f.intCoreDevice("phone", true)
 	path := "/v1/auth/devices/" + id + "/permission"
 	for _, caller := range []string{"", token} {
 		if got := f.do(http.MethodPost, path, caller, `{"permission":"read-and-operate"}`); got.Code != 401 && got.Code != 403 {
@@ -35,7 +34,7 @@ func TestDirectPermissionManagementAndForgedGrants(t *testing.T) {
 	if got := f.do(http.MethodPost, path, token, `{"permission":"read-and-operate"}`); got.Code != 403 {
 		t.Fatalf("reader self-promotion: %d %s", got.Code, got.Body)
 	}
-	if f.s.gate().auth.Verify(token).Caps.Has(auth.Send) {
+	if daemonports.GateForConfig(f.s.cfg).Authority().Verify(token).Caps.Has(auth.Send) {
 		t.Fatal("reader promoted itself")
 	}
 	for _, path := range []string{"/v1/sessions", "/v1/board", "/v1/voice", "/v1/projects"} {
@@ -52,14 +51,20 @@ func TestDirectPermissionManagementAndForgedGrants(t *testing.T) {
 }
 
 func TestDirectPendingPairingScopeCannotBeForged(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	started, err := f.s.gate().auth.BeginPairing("synthetic")
+	f := intCoreNewAuthenticatedFixture(t)
+	started, err := daemonports.GateForConfig(f.s.cfg).Authority().BeginPairing("synthetic")
 	if err != nil {
 		t.Fatal(err)
 	}
-	notices, cancel := f.s.gate().auth.Watch()
+	notices, cancel := daemonports.GateForConfig(f.s.cfg).Authority().Watch()
 	defer cancel()
-	notice := <-notices
+	var noticeCode string
+	select {
+	case notice := <-notices:
+		noticeCode = notice.Code
+	case <-time.After(time.Second):
+		t.Fatal("no pending pairing notice")
+	}
 	path := "/v1/auth/pairings/" + started.ID + "/permission"
 	if got := f.do(http.MethodPost, path, "", `{"permission":"read-and-operate"}`); got.Code != 401 {
 		t.Fatal(got.Code, got.Body)
@@ -67,7 +72,7 @@ func TestDirectPendingPairingScopeCannotBeForged(t *testing.T) {
 	if got := f.do(http.MethodPost, path, f.local, `{"permission":"read-only"}`); got.Code != 200 {
 		t.Fatal(got.Code, got.Body)
 	}
-	body, _ := json.Marshal(map[string]string{"pairing_id": started.ID, "code": notice.Code, "permission": "read-and-operate", "caps": "read,send"})
+	body, _ := json.Marshal(map[string]string{"pairing_id": started.ID, "code": noticeCode, "permission": "read-and-operate", "caps": "read,send"})
 	got := f.do(http.MethodPost, "/v1/auth/pair/confirm", "", string(body))
 	if got.Code != 200 {
 		t.Fatal(got.Code, got.Body)
@@ -76,56 +81,15 @@ func TestDirectPendingPairingScopeCannotBeForged(t *testing.T) {
 	if err := json.Unmarshal(got.Body.Bytes(), &signed); err != nil {
 		t.Fatal(err)
 	}
-	if v := f.s.gate().auth.Verify(signed.Token); !v.Allowed || v.Caps.Has(auth.Send) {
+	if v := daemonports.GateForConfig(f.s.cfg).Authority().Verify(signed.Token); !v.Allowed || v.Caps.Has(auth.Send) {
 		t.Fatalf("forged scope: %+v", v)
 	}
 }
 
-func TestDirectReadOnlyTerminalReadsRemainAndEffectsStop(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	term := f.open(f.local)
-	id, token := f.device("phone", true)
-	svc, err := f.s.terminalService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := terminals.Principal{Device: id}
-	if _, err := svc.SetControl(context.Background(), p, terminal.ID(term.ID), "tab", terminals.Acquire); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.gate().auth.SetPermission(id, true); err != nil {
-		t.Fatal(err)
-	}
-	svc.Revalidate()
-	if got := f.do(http.MethodGet, "/v1/terminals", token, ""); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
-	watch, err := svc.Watch(context.Background(), p, terminal.ID(term.ID), "reader")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Stop()
-	if code, ok := terminal.CodeOf(svc.Resize(context.Background(), p, terminal.ID(term.ID), "tab", 1, 80, 24)); !ok || code != terminal.CodeForbidden {
-		t.Fatalf("reader resize must fail authorization, not only lease checks: %q", code)
-	}
-	if code, ok := terminal.CodeOf(svc.Close(context.Background(), p, terminal.ID(term.ID), "tab", 1)); !ok || code != terminal.CodeForbidden {
-		t.Fatalf("reader close must fail authorization, not only lease checks: %q", code)
-	}
-	if got := f.do(http.MethodPost, "/v1/terminals", token, `{"project_id":"prj_test","cols":80,"rows":24}`); got.Code != 403 {
-		t.Fatal(got.Code, got.Body)
-	}
-	if _, got := f.control(term.ID, token, "tab", "acquire"); got.Code != 403 {
-		t.Fatal(got.Code, got.Body)
-	}
-	if got := f.input(term.ID, token, "tab", 1, 1, "forbidden"); got.Code != 403 {
-		t.Fatal(got.Code, got.Body)
-	}
-}
-
 func TestDirectQueuedSessionSendRechecksRequestGrant(t *testing.T) {
-	p := waitingPane("%4", "")
-	s, h, _, _ := wholeServer(t, touchPane{p}, touchPane{p})
-	id, token, err := s.gate().auth.AddDevice("phone", auth.NewCaps(auth.Read, auth.Send), false)
+	p := intSessWaitingPane("%4", "")
+	s, h, _, _ := intSessWholeServer(t, intSessTouchPane{p}, intSessTouchPane{p})
+	id, token, err := daemonports.GateForConfig(s.cfg).Authority().AddDevice("phone", auth.NewCaps(auth.Read, auth.Send), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +102,7 @@ func TestDirectQueuedSessionSendRechecksRequestGrant(t *testing.T) {
 	admitted := lanes.Stats().Admitted
 	done := make(chan int, 1)
 	go func() {
-		done <- call{method: http.MethodPost, path: "/v1/sessions/%254/send", body: `{"text":"never typed"}`, headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}}.do(h).Code
+		done <- intCoreCall{method: http.MethodPost, path: "/v1/sessions/%254/send", body: `{"text":"never typed"}`, headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}}.do(h).Code
 	}()
 	deadline := time.Now().Add(time.Second)
 	for lanes.Stats().Admitted <= admitted && time.Now().Before(deadline) {
@@ -147,7 +111,7 @@ func TestDirectQueuedSessionSendRechecksRequestGrant(t *testing.T) {
 	if lanes.Stats().Admitted <= admitted {
 		t.Fatal("send did not queue")
 	}
-	if err := s.gate().auth.SetPermission(id, true); err != nil {
+	if err := daemonports.GateForConfig(s.cfg).Authority().SetPermission(id, true); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -169,7 +133,7 @@ func TestDirectQueuedSessionSendRechecksRequestGrant(t *testing.T) {
 }
 
 func TestDirectBrowserPermissionAndLegacyBody(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := intCoreNewAuthenticatedFixture(t)
 	for _, body := range []string{`{}`, `{"permission":"read-only"}`} {
 		got := f.do(http.MethodPost, "/v1/auth/devices/browser", f.local, body)
 		if got.Code != 200 {
@@ -179,7 +143,7 @@ func TestDirectBrowserPermissionAndLegacyBody(t *testing.T) {
 		if err := json.Unmarshal(got.Body.Bytes(), &browser); err != nil {
 			t.Fatal(err)
 		}
-		v := f.s.gate().auth.Verify(browser.Token)
+		v := daemonports.GateForConfig(f.s.cfg).Authority().Verify(browser.Token)
 		if !v.Allowed || v.Caps.Has(auth.Send) != (body == `{}`) {
 			t.Fatalf("body %s: %+v", body, v)
 		}

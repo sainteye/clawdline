@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,12 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/adapters/devices"
 	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 type gateFixture struct {
@@ -27,11 +23,9 @@ type gateFixture struct {
 	machine string
 }
 
-func RunBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t *testing.T, mount MountBrowser) {
+func TestBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t *testing.T) {
 	f, _ := newGateFixture(t)
-	s := capacityServer(t)
-	mount(s, s.cfg)
-	h := f.g.wrapWithPolicies(buildRoutePolicyTable(s.routeTable()), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := f.g.wrapWithPolicies(testRoutePolicies(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "reached")
 	}))
 	_, read, err := f.g.auth.AddDeviceWithPermission("metadata reader", true)
@@ -74,7 +68,7 @@ func RunBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t *testing.T, mount Mo
 // answers 200 "reached", with a device of each kind.
 func newGateFixture(t *testing.T) (*gateFixture, http.Handler) {
 	t.Helper()
-	g := openGate(config.Config{Dir: filepath.Join(t.TempDir(), "next"), Port: 7757})
+	g := openGate(config.Config{Dir: filepath.Join(t.TempDir(), "next"), Port: 7757}, GateOptions{OpenDeviceFiles: openTestDeviceFiles})
 	if g.err != nil {
 		t.Fatal(g.err)
 	}
@@ -125,6 +119,63 @@ func (c call) do(h http.Handler) *httptest.ResponseRecorder {
 	return rec
 }
 
+func openTestDeviceFiles(dir string) (DeviceFiles, error) {
+	return devices.Open(dir)
+}
+
+func newTransportTestServer(t *testing.T, cfg config.Config, opts ...Option) *Server {
+	t.Helper()
+	s := New(cfg, append([]Option{WithDeviceFilesOpener(openTestDeviceFiles)}, opts...)...)
+	if err := s.AuthReady(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { gates.Delete(cfg.Dir) })
+	return s
+}
+
+type testRouteModule []RouteSpec
+
+func (m testRouteModule) Routes() []RouteSpec { return m }
+
+// These stand-in routes let the gate test each policy without running the feature handlers.
+func testRoutePolicies() *routePolicyTable {
+	module := testRouteModule{}
+	for pattern, policy := range map[string]RoutePolicy{
+		"/v1/diagnostics":                 PolicyDeviceDefault,
+		"/v1/api-performance":             PolicyNoStore,
+		"/v1/board":                       PolicyMachineBoard,
+		"/v1/work/v2/":                    PolicyMachineBoard,
+		"/v1/orchestrator/inventory":      PolicyOrchestrator,
+		"/v1/orchestrator/proposals":      PolicyOrchestratorProps,
+		"/v1/orchestrator/tasks":          PolicyOrchestratorTasks,
+		"/v1/orchestrator/tasks/":         PolicyOrchestratorTasks,
+		"/v1/next/coordinator":            PolicyMachineOnly("Moving the machine coordinator needs the orchestrator token."),
+		"/v1/sessions/":                   PolicySessions,
+		"/v1/places":                      PolicyMachine,
+		"/v1/projects/":                   PolicyProjects,
+		"/v1/project-assistants/":         PolicyProjectAssistants,
+		"/v1/project-assistant-charters/": PolicyChartersSubtree,
+		"/v1/squad/":                      PolicySquad,
+		"/v1/squad-packages/":             PolicySquadPackages,
+		"/v1/tool-library":                PolicyToolLibrary,
+		"/v1/tool-library/":               PolicyToolLibrary,
+		"/v1/push/":                       PolicyPush,
+		"/v1/settings":                    PolicyLocalOnly("Only this machine's own token may change its settings."),
+		"/v1/settings/project-assistants": PolicyLocalOnly("Only this machine's own token may change its settings."),
+		"/v1/settings/browser":            PolicyLocalOrSend("This device may read, and not change machine settings."),
+		"/v1/settings/default-models":     PolicyLocalOrSend("This device may read, and not change default models."),
+		"/v1/settings/work-gates":         PolicyLocalOrSend("This device may read, and not change work gates."),
+	} {
+		module = append(module, RouteSpec{Route: Route{Method: "*", Pattern: pattern}, Policy: policy})
+	}
+	return buildRoutePolicyTable(New(config.Config{}, WithRouteModule(module)).routeTable())
+}
+
+func testWritePolicy(method, path string, machine bool, verdict auth.Verdict) (int, string, string) {
+	policy, _ := testRoutePolicies().lookup(path)
+	return policy.checkWrite(method, path, machine, verdict)
+}
+
 func refusalCode(rec *httptest.ResponseRecorder) string {
 	var r struct {
 		Error struct {
@@ -141,8 +192,7 @@ func refusalCode(rec *httptest.ResponseRecorder) string {
 func TestGateChangeChecks(t *testing.T) {
 	f, h := newGateFixture(t)
 	// The Tailscale name, as `tailscale_hostname` sets it while remote is on.
-	f.g.setTailscale(nextconfig.Values{Raw: map[string]json.RawMessage{
-		"remote": json.RawMessage("true"), "tailscale_hostname": json.RawMessage(`"box.tailnet-example.ts.net"`)}})
+	f.g.setTailscaleHost(true, "box.tailnet-example.ts.net")
 	const board = `{"operation":"note","requestId":"r","expectedRevision":0,"actor":"t"}`
 	cookie := "clawdline-next=" + f.send
 	here := "http://127.0.0.1:7757"
@@ -326,7 +376,7 @@ func TestBrowserSettingsNeedSendWhileNativeSettingsKeepLocalToken(t *testing.T) 
 		}
 	}
 	readOnly := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}
-	if status, code, _ := writePolicy(http.MethodPost, "/v1/settings/browser", false, readOnly); status != http.StatusForbidden || code != "forbidden" {
+	if status, code, _ := testWritePolicy(http.MethodPost, "/v1/settings/browser", false, readOnly); status != http.StatusForbidden || code != "forbidden" {
 		t.Fatalf("read-only verdict: %d %q", status, code)
 	}
 }
@@ -334,18 +384,18 @@ func TestBrowserSettingsNeedSendWhileNativeSettingsKeepLocalToken(t *testing.T) 
 func TestDefaultModelsWriteNeedsLocalOrSendAuthority(t *testing.T) {
 	path := "/v1/settings/default-models"
 	readOnly := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}
-	if status, code, _ := writePolicy(http.MethodPost, path, false, readOnly); status != http.StatusForbidden || code != "forbidden" {
+	if status, code, _ := testWritePolicy(http.MethodPost, path, false, readOnly); status != http.StatusForbidden || code != "forbidden" {
 		t.Fatalf("read-capability caller: %d %q", status, code)
 	}
 	for name, verdict := range map[string]auth.Verdict{
 		"paired sender": {Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)},
 		"local console": {Allowed: true, Local: true, Caps: auth.NewCaps(auth.Read)},
 	} {
-		if status, code, message := writePolicy(http.MethodPost, path, false, verdict); status != 0 {
+		if status, code, message := testWritePolicy(http.MethodPost, path, false, verdict); status != 0 {
 			t.Fatalf("%s: %d %q %q", name, status, code, message)
 		}
 	}
-	if status, _, _ := writePolicy(http.MethodGet, path, false, readOnly); status != 0 {
+	if status, _, _ := testWritePolicy(http.MethodGet, path, false, readOnly); status != 0 {
 		t.Fatalf("read was treated as a write: %d", status)
 	}
 }
@@ -353,89 +403,19 @@ func TestDefaultModelsWriteNeedsLocalOrSendAuthority(t *testing.T) {
 func TestWorkGateSettingsWriteNeedsLocalOrSendAuthority(t *testing.T) {
 	path := "/v1/settings/work-gates"
 	readOnly := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}
-	if status, code, _ := writePolicy(http.MethodPost, path, false, readOnly); status != http.StatusForbidden || code != "forbidden" {
+	if status, code, _ := testWritePolicy(http.MethodPost, path, false, readOnly); status != http.StatusForbidden || code != "forbidden" {
 		t.Fatalf("read-capability caller: %d %q", status, code)
 	}
 	for name, verdict := range map[string]auth.Verdict{
 		"paired sender": {Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)},
 		"local console": {Allowed: true, Local: true, Caps: auth.NewCaps(auth.Read)},
 	} {
-		if status, code, message := writePolicy(http.MethodPost, path, false, verdict); status != 0 {
+		if status, code, message := testWritePolicy(http.MethodPost, path, false, verdict); status != 0 {
 			t.Fatalf("%s: %d %q %q", name, status, code, message)
 		}
 	}
-	if status, _, _ := writePolicy(http.MethodGet, path, false, readOnly); status != 0 {
+	if status, _, _ := testWritePolicy(http.MethodGet, path, false, readOnly); status != 0 {
 		t.Fatalf("read was treated as a write: %d", status)
-	}
-}
-
-// The open health says it is alive, and the two things about the door a page
-// needs before it is let in (TestHealthAnswersTheDoor), and nothing else; the
-// rest is behind this machine's own token.
-func TestHealthAndDiagnostics(t *testing.T) {
-	f, _ := newGateFixture(t)
-	s := &Server{cfg: config.Config{Dir: "/secret/state/dir", Port: 7757}}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/health", s.health)
-	mux.HandleFunc("/v1/diagnostics", s.diagnostics)
-	h := f.g.wrap(mux)
-
-	rec := call{method: http.MethodGet, path: "/v1/health"}.do(h)
-	var open map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &open); err != nil || rec.Code != http.StatusOK {
-		t.Fatalf("health: %d %s", rec.Code, rec.Body)
-	}
-	var keys []string
-	for k := range open {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	if strings.Join(keys, ",") != "api_level,at,authed,ok,password,served_by" || strings.Contains(rec.Body.String(), "/secret") {
-		t.Fatalf("the open health says more than it should: %s", rec.Body)
-	}
-
-	for _, tc := range []struct {
-		name    string
-		headers map[string]string
-		want    int
-	}{
-		{"no token", nil, http.StatusUnauthorized},
-		{"an operating paired device", map[string]string{"Authorization": "Bearer " + f.send}, http.StatusForbidden},
-		{"a read-only paired device", map[string]string{"Authorization": "Bearer " + f.read}, http.StatusForbidden},
-		{"a device actor using the local token", map[string]string{"Authorization": "Bearer " + f.local, actorHeader: actorDevice}, http.StatusForbidden},
-		// A good machine token on a device's route: refused, and told it is the
-		// wrong credential rather than a missing one.
-		{"the machine token", map[string]string{"X-Clawdline-Orchestrator": f.machine}, http.StatusForbidden},
-		{"this machine's token", map[string]string{"Authorization": "Bearer " + f.local}, http.StatusOK},
-	} {
-		health := call{method: http.MethodGet, path: "/v1/health", headers: tc.headers}.do(h)
-		var self contract.Health
-		if err := json.Unmarshal(health.Body.Bytes(), &self); err != nil || health.Code != http.StatusOK ||
-			self.LocalOwner != (tc.want == http.StatusOK) || health.Header().Get("Cache-Control") != "no-store" {
-			t.Errorf("health, %s: %d %s (decode: %v)", tc.name, health.Code, health.Body, err)
-		}
-		rec := call{method: http.MethodGet, path: "/v1/diagnostics", headers: tc.headers}.do(h)
-		if rec.Code != tc.want {
-			t.Errorf("diagnostics, %s: %d %s", tc.name, rec.Code, rec.Body)
-		}
-		if tc.want != http.StatusOK && strings.Contains(rec.Body.String(), "/secret") {
-			t.Errorf("diagnostics, %s: the path leaked", tc.name)
-		}
-		if tc.want == http.StatusOK && !strings.Contains(rec.Body.String(), `"dir":"/secret/state/dir"`) {
-			t.Errorf("diagnostics: %s", rec.Body)
-		}
-	}
-
-	router := cloud.Router{Handler: h, Host: "127.0.0.1:7757", Authorize: func(r *http.Request) {
-		r.Header.Set("Authorization", "Bearer "+f.local)
-	}}
-	reply, err := router.Do(context.Background(), cloudops.LocalRequest{Path: "/v1/health", Viewer: "paired-viewer"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var relayed contract.Health
-	if err := json.Unmarshal(reply.Body, &relayed); err != nil || reply.Status != http.StatusOK || relayed.LocalOwner {
-		t.Fatalf("Cloud viewer: %d %s (decode: %v)", reply.Status, reply.Body, err)
 	}
 }
 

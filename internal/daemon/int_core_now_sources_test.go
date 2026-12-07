@@ -1,18 +1,13 @@
-package http
+package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // Three readings, each saying what it is worth (work-system-review §5.2, W4).
@@ -34,12 +29,12 @@ import (
 // what is under ~/.config/clawdline. `missing` is the deliberate absence: this
 // route refuses rather than answering with an empty list.
 func TestTheTaskListNamesTheRetiredStoreDisabledAndItsOwnListCurrent(t *testing.T) {
-	p := &pane{s: session.Session{ID: "pane-1", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
-		State: session.StateIdle}}
-	s := paneServer(t, p)
-	list, err := s.tasksPayload(context.Background(), 0, 50)
-	if err != nil {
-		t.Fatal(err)
+	s := intSessNew(t)
+	_, machine := intSessCredentials(t, s)
+	rec := intOrchServe(s.Handler(), intOrchRequest(http.MethodGet, "/v1/orchestrator/tasks", "", "", machine, ""))
+	var list contract.TaskList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("tasks: %d %s (%v)", rec.Code, rec.Body, err)
 	}
 	if list.Store != contract.StoreReadingDisabled {
 		t.Errorf("store %q, want disabled", list.Store)
@@ -56,12 +51,10 @@ func TestTheTaskListNamesTheRetiredStoreDisabledAndItsOwnListCurrent(t *testing.
 // the schema's `tasks` is an array, and the first page is copied out of the
 // shared cache on its way to the wire.
 func TestAnEmptyTaskListIsAnArray(t *testing.T) {
-	p := &pane{s: session.Session{ID: "pane-1", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
-		State: session.StateIdle}}
-	s := paneServer(t, p)
+	s := intSessNew(t)
+	_, machine := intSessCredentials(t, s)
 	for _, target := range []string{"/v1/orchestrator/tasks", "/v1/orchestrator/tasks?limit=10"} {
-		rec := httptest.NewRecorder()
-		orchestratorTestHandler(t, s, "/v1/orchestrator/tasks")(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		rec := intOrchServe(s.Handler(), intOrchRequest(http.MethodGet, target, "", "", machine, ""))
 		var body map[string]json.RawMessage
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", target, rec.Code, rec.Body)
@@ -77,23 +70,10 @@ func TestAnEmptyTaskListIsAnArray(t *testing.T) {
 // A field a reader is written against and the route does not send is found by
 // something breaking on a phone, which is the worst place to find it.
 func TestTheWaitingRoutesCarryTheirFreshness(t *testing.T) {
-	st, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	s := &Server{store: st}
-	bindTestWorkModule(s)
-	person := access{verdict: auth.Verdict{Allowed: true, Local: true}}
-	routes := map[string]http.HandlerFunc{
-		"/v1/work/proposals": s.testWorkRoute,
-		"/v1/work/decisions": s.testWorkRoute,
-	}
-	for path, handler := range routes {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, person))
-		rec := httptest.NewRecorder()
-		handler(rec, req)
+	s := intSessNew(t)
+	local, _ := intSessCredentials(t, s)
+	for _, path := range []string{"/v1/work/proposals", "/v1/work/decisions"} {
+		rec := intOrchServe(s.Handler(), intOrchRequest(http.MethodGet, path, "", local, "", ""))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 		}

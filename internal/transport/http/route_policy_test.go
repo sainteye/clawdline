@@ -83,11 +83,8 @@ func TestRoutePolicyTableComplete(t *testing.T) {
 
 // TestRoutePolicyMatrix pins the unified declarative route policy against the
 // gate's admission, machine-scope, task-secret, and write-authorization rules.
-func RunRoutePolicyMatrix(t *testing.T, mount MountBrowser) {
-	s := capacityServer(t)
-	mount(s, s.cfg)
-	mountTestSessionFeatures(s, TestSessionFeatureOptions{})
-	table := buildRoutePolicyTable(s.routeTable())
+func TestRoutePolicyMatrix(t *testing.T) {
+	table := testRoutePolicies()
 	readOnly := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}
 	sender := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}
 	localOnly := auth.Verdict{Allowed: true, Local: true, Caps: auth.NewCaps(auth.Read)}

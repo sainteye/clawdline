@@ -1,5 +1,5 @@
 /** Library thumbnails, the space line and deleting old files, in the real UI against a task-owned Go HTTP/SQLite fixture.
- * Run through TestProjectAssistantLibraryPruneBrowser (internal/transport/http). It deletes only the fixture's files. */
+ * Run through TestProjectAssistantLibraryPruneBrowser (internal/daemon/projectassistants). It deletes only the fixture's files. */
 import assert from "node:assert/strict"
 import {createServer} from "node:http"
 import {spawn} from "node:child_process"

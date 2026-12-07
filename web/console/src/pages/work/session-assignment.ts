@@ -107,10 +107,8 @@ export const ASSIGNMENT_SETTLE_MS = 60_000
 
 /**
  * Whether a `/v1/sessions` answer may say there is nothing, by the daemon's
- * own rule for `emptyAuthoritative` (internal/transport/http/sessions.go,
- * `EmptyAuthoritative: inv.Complete && len(inv.DisabledSources) == 0`): a
- * source turned off was not looked at, so an empty list says nothing about it
- * either. Cloud's relay snapshot says `complete: false` until every machine's
+ * inventory scan (internal/daemon/sessions/session_list_projection.go). A
+ * disabled source was not scanned, so an empty list says nothing about it. Cloud's relay snapshot says `complete: false` until every machine's
  * inventory has arrived.
  */
 export function sessionListComplete(scan: Pick<Scan, "complete" | "sources">): boolean {

@@ -33,6 +33,7 @@ interface Probe {
   file: string
   all: string[]
   any?: string[]
+  none?: string[]
 }
 
 interface Rule {
@@ -122,7 +123,11 @@ const RULES: Rule[] = [
     probes: [
       { file: "internal/adapters/terminal/tmux.go", all: ["inv.Notes = append(inv.Notes", "tmux list-panes failed:"] },
       { file: "internal/adapters/terminal/iterm_darwin.go", all: ["inv.Notes = append(inv.Notes", "iTerm2 apple event failed:"] },
-      { file: "internal/transport/http/sessions.go", all: ["Complete:   inv.Complete,\n\t\t\tProvenance: inv.Provenance", "Sources: scanSources(inv.Sources, inv.Gaps)" ] },
+      {
+        file: "internal/daemon/sessions/session_list_projection.go",
+        all: ["Complete:   inv.Complete,", "Provenance: inv.Provenance", "Sources: scanSources(inv.Sources, inv.Gaps, inv.DisabledSources)"],
+        none: ["Notes:      append([]string(nil), inv.Notes...),"],
+      },
       { file: "internal/contract/zz_generated.go", all: ["type Scan struct {", "Sources []ScanSource" ] },
     ],
   },
@@ -270,6 +275,7 @@ function evidence(root: string, probe: Probe): AuditEvidence | null {
   const missing = probe.all.find((needle) => !text.includes(needle))
   if (missing) return null
   if (probe.any && !probe.any.some((needle) => text.includes(needle))) return null
+  if (probe.none?.some((needle) => text.includes(needle))) return null
   const needle = probe.all[0]!
   const offset = text.indexOf(needle)
   return { file: probe.file, line: lineAt(text, offset), excerpt: oneLine(text, offset, needle) }
