@@ -23,7 +23,7 @@ import { attentionReads, countMoveNeedsRead, unresolvedNoteCount } from "./atten
 import { onWorkItemChanged } from "../pages/work/item-changed.js"
 import { announceAttentionRead } from "./attention-changed.js"
 import { samePageTarget } from "../same-page-links.js"
-import { hasDocumentIntent } from "../legacy/documents-bridge.js"
+import { hasDocumentIntent } from "../pages/documents/document-links.ts"
 import { requestPage } from "../overlays/index.js"
 import { useRotationNote } from "./RotationNotice.js"
 import { catalogLabel, clauseSeparator, labelled } from "../punctuation.js"

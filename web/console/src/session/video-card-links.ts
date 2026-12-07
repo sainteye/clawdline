@@ -1,6 +1,5 @@
 import { videoLocatorFromLink } from "./video-preview-links.ts"
-import { documentHash } from "../legacy/js/net/document-links.js"
-import type { DocumentLocator } from "../legacy/documents-bridge.js"
+import { documentHash, type DocumentLocator } from "../pages/documents/document-links.ts"
 
 /** Read only anchors produced by the escaped Markdown renderer, never code spans. */
 export function videoCardsInMarkup(markup: string, base: string): { href: string; locator: DocumentLocator }[] {

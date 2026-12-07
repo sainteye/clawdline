@@ -1,4 +1,4 @@
-import { VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../legacy/js/net/document-links.js"
+import { VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../pages/documents/document-links.ts"
 
 export interface OutputFile {
   id: string; name: string; path: string; absolute_path: string

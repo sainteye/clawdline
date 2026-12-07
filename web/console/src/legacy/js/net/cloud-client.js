@@ -32,7 +32,7 @@ import {
 } from "./cloud-failure.js";
 import {
     documentAnswer, documentListing, normalizeDocumentIdentity, normalizeDocumentLocator
-} from "./document-links.js";
+} from "../../../pages/documents/document-links.ts";
 import {
     PAGE_TAB_ID, VIEWER_EVENTS_COMMAND, ViewerEventLog, envelopeMetadata, errorFields, pageContext
 } from "./cloud-viewer-events.js";

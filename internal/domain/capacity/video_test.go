@@ -12,7 +12,7 @@ import (
 
 // These are a wire and memory contract shared by two independent runtimes.
 func TestVideoByteBoundsAgreeAcrossReaders(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/legacy/js/net/document-links.js"))
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/pages/documents/document-links.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestVideoByteBoundsAgreeAcrossReaders(t *testing.T) {
 		{"VIDEO_MAX_BYTES", "artifacts.video_bytes", documents.MaximumVideoBytes},
 		{"VIDEO_CHUNK_BYTES", "artifacts.video_chunk_bytes", documents.MaximumVideoChunkBytes},
 	} {
-		match := regexp.MustCompile(row.symbol + ` = ([0-9]+);`).FindSubmatch(raw)
+		match := regexp.MustCompile(`(?m)^export const ` + row.symbol + ` = ([0-9]+)$`).FindSubmatch(raw)
 		if len(match) != 2 {
 			t.Fatalf("missing browser bound %s", row.symbol)
 		}

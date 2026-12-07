@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { videoChunkAnswer, loadVideo } from "../legacy/js/net/video.js"
-import { VIDEO_CHUNK_BYTES, VIDEO_MAX_BYTES, documentHash, documentLocatorFromHash, documentListing } from "../legacy/js/net/document-links.js"
+import { VIDEO_CHUNK_BYTES, VIDEO_MAX_BYTES, documentHash, documentLocatorFromHash, documentListing } from "../pages/documents/document-links.ts"
 
 const locator = { machine: "machine-a", session: "session-a", scope: "project", path: "clip.mp4" }
 function chunk(offset = 0, total = 3, revision = "rev-1") {

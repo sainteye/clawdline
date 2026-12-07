@@ -16,7 +16,19 @@
  * and the browser's Back leave full screen before they leave the document.
  */
 
+import { catalogWord } from "../../catalog.ts"
+
 export const FOLD_AFTER_MS = 3000
+
+export function paintFullscreenLabel(button: HTMLButtonElement, full: boolean): void {
+  button.title = catalogWord("documents", full ? "exitFullscreen" : "fullscreen")
+  button.setAttribute("aria-label", button.title)
+}
+
+function requestBrowserFullscreen(viewer: HTMLElement, onEntered: () => void): void {
+  const request = viewer.requestFullscreen as undefined | (() => Promise<void>)
+  if (typeof request === "function") request.call(viewer).then(onEntered, () => { /* the layer is enough */ })
+}
 
 type Step = { documentFullscreen?: boolean } | null
 
@@ -69,15 +81,15 @@ export function bindDocumentFullscreen(doc: Document): DocumentFullscreen | null
     if (on || toggle.disabled) return
     on = true
     viewer.classList.add("is-fullscreen")
+    paintFullscreenLabel(toggle, true)
     page?.classList.add("is-fullscreen")
     try {
       win.history.pushState({ ...(win.history.state ?? {}), documentFullscreen: true }, "", win.location.href)
     } catch { /* full screen still opens; Back then leaves the document */ }
-    const request = viewer.requestFullscreen as undefined | (() => Promise<void>)
     // A request can still be pending when the person has already left (two
     // quick presses): the browser then takes the window full screen after
     // `close` looked and found nothing to leave. Leave it when it lands.
-    if (typeof request === "function") request.call(viewer).then(release, () => { /* the layer is enough */ })
+    requestBrowserFullscreen(viewer, release)
     unfold()
   }
 
@@ -91,6 +103,7 @@ export function bindDocumentFullscreen(doc: Document): DocumentFullscreen | null
     if (timer !== null) clearTimeout(timer)
     timer = null
     viewer.classList.remove("is-fullscreen", "chrome-folded")
+    paintFullscreenLabel(toggle, false)
     page?.classList.remove("is-fullscreen")
     reveal.hidden = true
     release()
@@ -104,7 +117,7 @@ export function bindDocumentFullscreen(doc: Document): DocumentFullscreen | null
     else close()
   }
 
-  const onToggle = () => { if (on) leave(); else enter() }
+  const onToggle = () => on ? leave() : enter()
   const onReveal = () => {
     unfold()
     toggle.focus({ preventScroll: true })
@@ -126,13 +139,15 @@ export function bindDocumentFullscreen(doc: Document): DocumentFullscreen | null
   // The document closed under us (its way back, another document's address).
   const watch = new MutationObserver(() => { if (on && viewer.hidden) close() })
 
-  toggle.addEventListener("click", onToggle)
-  reveal.addEventListener("click", onReveal)
-  heading.addEventListener("pointerenter", onEnter)
-  heading.addEventListener("pointerleave", onLeave)
-  viewer.addEventListener("keydown", onKey)
-  win.addEventListener("popstate", onPop)
-  doc.addEventListener("fullscreenchange", onBrowserFullscreen)
+  const listeners = new AbortController()
+  const options = { signal: listeners.signal }
+  toggle.addEventListener("click", onToggle, options)
+  reveal.addEventListener("click", onReveal, options)
+  heading.addEventListener("pointerenter", onEnter, options)
+  heading.addEventListener("pointerleave", onLeave, options)
+  viewer.addEventListener("keydown", onKey, options)
+  win.addEventListener("popstate", onPop, options)
+  doc.addEventListener("fullscreenchange", onBrowserFullscreen, options)
   watch.observe(viewer, { attributes: true, attributeFilter: ["hidden"] })
 
   return {
@@ -141,13 +156,7 @@ export function bindDocumentFullscreen(doc: Document): DocumentFullscreen | null
     dispose: () => {
       close()
       watch.disconnect()
-      toggle.removeEventListener("click", onToggle)
-      reveal.removeEventListener("click", onReveal)
-      heading.removeEventListener("pointerenter", onEnter)
-      heading.removeEventListener("pointerleave", onLeave)
-      viewer.removeEventListener("keydown", onKey)
-      win.removeEventListener("popstate", onPop)
-      doc.removeEventListener("fullscreenchange", onBrowserFullscreen)
+      listeners.abort()
     },
   }
 }

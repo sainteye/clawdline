@@ -6,7 +6,7 @@ const oldDocument = globalThis.document
 Object.defineProperty(globalThis, "document", { configurable: true, value: { getElementById() { return null } } })
 const { richText } = await import("../lib/markdown.ts")
 Object.defineProperty(globalThis, "document", { configurable: true, value: oldDocument })
-import { documentHash } from "../legacy/js/net/document-links.js"
+import { documentHash } from "../pages/documents/document-links.ts"
 
 const base = "https://app.clawdline.com/#session=session-a"
 const locator = { machine: "machine-a", session: "session-a", scope: "project", path: "clip.mp4" }

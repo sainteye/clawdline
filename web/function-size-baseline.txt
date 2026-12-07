@@ -23,7 +23,6 @@ web/console/src/legacy/js/net/cloud-client.js	CloudClient.constructor	118	32
 web/console/src/legacy/js/net/video-stream-player.js	mountStreamingVideo	104	13
 web/console/src/legacy/js/net/video-stream.js	openVideoStream	118	23
 web/console/src/legacy/js/view/devices.js	bindDevicesPage	141	28
-web/console/src/legacy/js/view/documents.js	bindDocumentsPage	287	61
 web/console/src/legacy/js/view/plan.js	bindPlanPage	304	55
 web/console/src/legacy/js/view/projects.js	bindProjectsPage	169	45
 web/console/src/legacy/js/view/transcript-images.js	connectArtifactTile	121	28
@@ -37,8 +36,6 @@ web/console/src/onboarding/Survey.tsx	SurveyCoordinator	171	42
 web/console/src/overlays/action-confirm.ts	ActionConfirm.renderEnd	126	28
 web/console/src/overlays/info.ts	bindInfo	130	31
 web/console/src/pages/Squad.tsx	SquadPageView	731	178
-web/console/src/pages/documents/copy-adapter.ts	adaptDocumentsCopy	114	43
-web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34
 web/console/src/pages/ops.tsx	OpsReader	125	24
 web/console/src/pages/playbook.tsx	PlaybookPage	380	110
@@ -92,7 +89,7 @@ web/console/src/session/Transcript.tsx	TranscriptOf	412	104
 web/console/src/session/Waiting.tsx	Waiting	204	64
 web/console/src/session/lightbox-steps.ts	attachLightboxSteps	123	21
 web/console/src/session/live-dictation.ts	connectLiveDictation	101	29
-web/console/src/session/video-preview.ts	bindVideoPreview	202	37
+web/console/src/session/video-preview.ts	bindVideoPreview	198	35
 web/console/src/setup/SetupGuide.tsx	Guide	180	50
 web/console/src/support/images.tsx	useSupportImages	118	27
 web/console/src/tool-library/ToolLibrary.tsx	ToolLibrary	149	53

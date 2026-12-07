@@ -1,8 +1,9 @@
 import { publish } from "../bus/bus.ts"
 import { VIDEO_PREVIEW_SLOT } from "../bus/channels.ts"
-import { readPublishedDocument, type DocumentLocator } from "../legacy/documents-bridge.js"
+import type { DocumentLocator } from "../pages/documents/document-links.ts"
 import { videoPosterScore } from "./video-poster-quality.js"
 import { mountStreamingVideo } from "../legacy/js/net/video-stream-player.js"
+import { readPublishedVideo } from "./video-preview.ts"
 
 export const VIDEO_PREVIEW_READS = 1
 export const VIDEO_PREVIEW_SIDE = 640
@@ -29,9 +30,8 @@ export async function readVideoPoster(locator: DocumentLocator, signal: AbortSig
   const timeout = setTimeout(cancel, VIDEO_PREVIEW_MILLISECONDS)
   let best: Blob | undefined, score = -1
   try {
-    const answer = await readPublishedDocument(locator, { signal: controller.signal, poster: true,
-      byteBudget: VIDEO_PREVIEW_BYTES }) as { frames(capture: (stream: unknown, signal: AbortSignal) => Promise<void>): Promise<void> }
-    await answer.frames(async (stream, frameSignal) => {
+    const answer = await readPublishedVideo(locator, { signal: controller.signal, poster: true, byteBudget: VIDEO_PREVIEW_BYTES })
+    await answer.frames(async (stream: unknown, frameSignal: AbortSignal) => {
       const candidate = await capturePosterFrame(stream, frameSignal)
       if (candidate.score > score) { best = candidate.blob; score = candidate.score }
     })

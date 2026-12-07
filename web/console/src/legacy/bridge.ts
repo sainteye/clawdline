@@ -115,6 +115,10 @@ export function publish(
 }
 
 let taskListRead = false
+
+export function publishedSessions(): readonly SessionRow[] {
+  return S.sessions
+}
 /** Whether a task list has actually arrived; an empty list is an answer. */
 export function taskListKnown(): boolean { return taskListRead }
 

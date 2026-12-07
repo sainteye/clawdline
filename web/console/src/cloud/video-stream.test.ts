@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { openVideoStream } from "../legacy/js/net/video-stream.js"
-import { VIDEO_CHUNK_BYTES } from "../legacy/js/net/document-links.js"
+import { VIDEO_CHUNK_BYTES } from "../pages/documents/document-links.ts"
 
 const locator = { machine: "machine-a", session: "session-a", scope: "project", path: "clip.mp4" }
 const fixture = readFileSync(new URL("./testdata/video-stream.mp4", import.meta.url))

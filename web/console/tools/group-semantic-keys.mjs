@@ -29,7 +29,7 @@ const namedSources = {
   bar: "src/bar/words.ts", legacy: "src/legacy/js/core/i18n.js", next: "src/next-strings.ts",
   projects: "src/pages/projects/project-list.ts", settings: "src/pages/settings/window/copy.ts",
   squad: "src/pages/Squad.tsx",
-  documents: "src/pages/documents/copy-adapter.ts and src/legacy/js/view/documents.js",
+  documents: "src/pages/documents/documents-model.ts, src/pages/documents/fullscreen.ts and src/session/video-preview.ts",
   ui: "src/ui-language", work: "src/pages/work/words.ts",
   worktree: "src/pages/projects/pinned-worktree-copy.json",
   http: "internal/productcopy/http_refusals/en.json",

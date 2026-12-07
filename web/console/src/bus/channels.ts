@@ -16,7 +16,6 @@ import type { CopilotFleetRow } from "../realtime/copilot-tools.ts"
 import type { CopilotMachine, CopilotOpenRequest, CopilotTitleDetail } from "../realtime/copilot-open.ts"
 import type { SessionBoardTarget } from "../session/SessionBoards.tsx"
 import type { CodeGraphTarget } from "../codegraph/codegraph.ts"
-import type { DocumentsRequest } from "../legacy/documents-bridge.ts"
 import type { OpenBotRequest } from "../project-assistants/open-bot.ts"
 
 // ── Overlays and pages: a press opens something the pressed component does not own ──
@@ -45,6 +44,7 @@ export const SNIPPET_PROJECT_KNOWN = channel("clawdline:snippet-project")
 /** Open "my messages" for the Session on screen. */
 export const OPEN_USER_MESSAGES = channel("clawdline:open-user-messages")
 /** Open the Documents page on one Session. */
+export type DocumentsRequest = { id: string }
 export const OPEN_DOCUMENTS = channel<DocumentsRequest>("clawdline:open-documents")
 /** A Session documents request waits in the Documents mailbox (`pages/lazy-intents.ts`). */
 export const DOCUMENTS_REQUEST_WAITING = channel("clawdline:documents-request-waiting")
