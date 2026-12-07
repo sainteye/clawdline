@@ -110,7 +110,7 @@ func boardBounds() []Entry {
 			Limit: 500, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.ProposalOpenLimit", "internal/adapters/store.WorkV2ProposalLimit"},
+			Sources:   []string{"internal/adapters/proposalstore.ProposalOpenLimit", "internal/adapters/store.WorkV2ProposalLimit"},
 		},
 		{
 			// Decisions a session asked and nobody has answered (T4). At the
@@ -121,7 +121,7 @@ func boardBounds() []Entry {
 			Limit: 256, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.DecisionOpenLimit"},
+			Sources:   []string{"internal/adapters/proposalstore.DecisionOpenLimit"},
 		},
 	}...)
 }

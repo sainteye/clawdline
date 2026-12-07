@@ -53,7 +53,7 @@ func sessionBounds() []Entry {
 			Name: SessionExecutions, Class: Evidence, Unit: Rows,
 			Limit: 4096, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Health, Sender, Log}, EvictedBy: Person,
-			Sources: []string{"internal/adapters/store.ExecutionRecordsLimit"},
+			Sources: []string{"internal/adapters/sessionstore.ExecutionRecordsLimit"},
 		},
 		{
 			// A current record-movement observation stops being recent after
@@ -219,7 +219,7 @@ func sessionBounds() []Entry {
 			Told:      []Channel{Diagnostics, Notice, Health},
 			EvictedBy: Person,
 			Projects:  true,
-			Sources:   []string{"internal/adapters/store.SnippetTotalLimit"},
+			Sources:   []string{"internal/adapters/usagestore.SnippetTotalLimit"},
 		},
 		{
 			// One group of them: every project, or one project. The second
@@ -232,7 +232,7 @@ func sessionBounds() []Entry {
 			Told:      []Channel{Diagnostics, Notice, Health},
 			EvictedBy: Person,
 			Projects:  true,
-			Sources:   []string{"internal/adapters/store.SnippetScopeLimit"},
+			Sources:   []string{"internal/adapters/usagestore.SnippetScopeLimit"},
 		},
 		{
 			// One title write. The body holds one short string; anything larger

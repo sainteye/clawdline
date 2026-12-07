@@ -14330,7 +14330,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.DecisionOpenLimit"
+      "internal/adapters/proposalstore.DecisionOpenLimit"
     ]
   },
   {
@@ -17767,7 +17767,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.ProposalOpenLimit",
+      "internal/adapters/proposalstore.ProposalOpenLimit",
       "internal/adapters/store.WorkV2ProposalLimit"
     ]
   },
@@ -19164,7 +19164,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.ExecutionRecordsLimit"
+      "internal/adapters/sessionstore.ExecutionRecordsLimit"
     ]
   },
   {
@@ -20756,7 +20756,7 @@
     "Projects": true,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.SnippetScopeLimit"
+      "internal/adapters/usagestore.SnippetScopeLimit"
     ]
   },
   {
@@ -20777,7 +20777,7 @@
     "Projects": true,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.SnippetTotalLimit"
+      "internal/adapters/usagestore.SnippetTotalLimit"
     ]
   },
   {
@@ -20897,7 +20897,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadEventConversations"
+      "internal/adapters/squadstore.MaxSquadEventConversations"
     ]
   },
   {
@@ -20917,7 +20917,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadEventConversationsBytes"
+      "internal/adapters/squadstore.MaxSquadEventConversationsBytes"
     ]
   },
   {
@@ -20937,7 +20937,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadEventIDBytes"
+      "internal/adapters/squadstore.MaxSquadEventIDBytes"
     ]
   },
   {
@@ -20957,7 +20957,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadEventPageRows"
+      "internal/adapters/squadstore.MaxSquadEventPageRows"
     ]
   },
   {
@@ -21036,7 +21036,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadRecoveryRows"
+      "internal/adapters/squadstore.MaxSquadRecoveryRows"
     ]
   },
   {
@@ -21118,7 +21118,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadSnapshotBytes"
+      "internal/adapters/squadstore.MaxSquadSnapshotBytes"
     ]
   },
   {
@@ -21138,7 +21138,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadSnapshotConversations"
+      "internal/adapters/squadstore.MaxSquadSnapshotConversations"
     ]
   },
   {
@@ -21158,7 +21158,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.MaxSquadSnapshotConversationsBytes"
+      "internal/adapters/squadstore.MaxSquadSnapshotConversationsBytes"
     ]
   },
   {
@@ -21375,7 +21375,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.AntigravityConsentIdentityBytesLimit"
+      "internal/adapters/usagestore.AntigravityConsentIdentityBytesLimit"
     ]
   },
   {
@@ -21394,7 +21394,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.AntigravityConsentRootBytesLimit"
+      "internal/adapters/usagestore.AntigravityConsentRootBytesLimit"
     ]
   },
   {
@@ -21415,7 +21415,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.AntigravityProjectConsentLimit"
+      "internal/adapters/usagestore.AntigravityProjectConsentLimit"
     ]
   },
   {
@@ -21434,7 +21434,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.BotProcessOpenBudgetLimit"
+      "internal/adapters/usagestore.BotProcessOpenBudgetLimit"
     ]
   },
   {
@@ -21453,7 +21453,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.BotProcessPruneBatchLimit"
+      "internal/adapters/usagestore.BotProcessPruneBatchLimit"
     ]
   },
   {
@@ -21472,7 +21472,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.BotProcessVacuumFreeLimit"
+      "internal/adapters/usagestore.BotProcessVacuumFreeLimit"
     ]
   },
   {
@@ -21609,7 +21609,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.ReceiptLimit"
+      "internal/adapters/store/ledger.ReceiptLimit"
     ]
   },
   {
@@ -22118,7 +22118,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.UsageDailyRowLimit"
+      "internal/adapters/usagestore.UsageDailyRowLimit"
     ]
   },
   {
@@ -22138,7 +22138,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.UsageOverviewTaskLimit"
+      "internal/adapters/usagestore.UsageOverviewTaskLimit"
     ]
   },
   {
@@ -23384,7 +23384,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/adapters/store.DigestKeepLimit"
+      "internal/adapters/proposalstore.DigestKeepLimit"
     ]
   },
   {
