@@ -1,9 +1,8 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -18,9 +17,9 @@ import (
 )
 
 func TestAntigravityConsentHTTPRecoveryRevocationAndCloud(t *testing.T) {
-	f := projectCloudStandIn(t)
+	f := intProvProjectCloudStandIn(t)
 	project, _ := f.server.workV2Project(t.Context(), f.place)
-	stop, err := mountAntigravityFixture(f.server).StartAntigravityProjectConsent(t.Context())
+	stop, err := intProvMountAntigravityFixture(f.server).StartAntigravityProjectConsent(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,11 +86,8 @@ func TestAntigravityConsentHTTPRecoveryRevocationAndCloud(t *testing.T) {
 		}
 	}
 	// A paired read-only verdict does not acquire send capability.
-	r := httptest.NewRequest("POST", path, strings.NewReader(enable))
-	r.Header.Set("Idempotency-Key", "readonly")
-	r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Device: "reader", Caps: auth.NewCaps(auth.Read)}}))
-	out := httptest.NewRecorder()
-	f.server.antigravityProjectConsentRoute(out, r, f.place)
+	reader := intProvDevice(t, f.server, auth.NewCaps(auth.Read))
+	out := request("POST", path, enable, "readonly", reader)
 	if out.Code != 403 {
 		t.Fatal("read-only mutation", out.Code)
 	}
@@ -144,12 +140,12 @@ func TestAntigravityConsentHTTPRecoveryRevocationAndCloud(t *testing.T) {
 		t.Fatal("historical receipt reauthorized")
 	}
 	// Actual Cloud bridge + verified local authorizer, not a hand-built actor.
-	readCloud, _ := f.ask(t, 1, map[string]any{"type": "project-antigravity-consent-status", "session": cloudops.MachineReplySession, "request": "consent-read", "project": f.place})
+	readCloud, _ := f.intProvAsk(t, 1, map[string]any{"type": "project-antigravity-consent-status", "session": cloudops.MachineReplySession, "request": "consent-read", "project": f.place})
 	if !readCloud.OK() || !strings.Contains(string(readCloud.Payload), `"disabled"`) {
 		t.Fatalf("Cloud read %+v", readCloud)
 	}
 	body := map[string]any{"action": "enable", "revision": disabled.Revision, "scope": disabled.Scope, "preview": disabled.Preview}
-	change, _ := f.ask(t, 2, map[string]any{"type": "project-antigravity-consent-change", "session": cloudops.MachineReplySession, "request": "consent-cloud-enable", "project": f.place, "item": body})
+	change, _ := f.intProvAsk(t, 2, map[string]any{"type": "project-antigravity-consent-change", "session": cloudops.MachineReplySession, "request": "consent-cloud-enable", "project": f.place, "item": body})
 	if !change.OK() {
 		t.Fatalf("Cloud enable %+v", change)
 	}

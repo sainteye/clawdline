@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"bytes"
@@ -21,7 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func geminiImageFile(t *testing.T) string {
+func intProvGeminiImageFile(t *testing.T) string {
 	t.Helper()
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 3))); err != nil {
@@ -33,15 +33,15 @@ func geminiImageFile(t *testing.T) string {
 	}
 	return path
 }
-func geminiImageReply(t *testing.T, s *Server, row session.Session, text string) contract.TranscriptPage {
+func intProvGeminiImageReply(t *testing.T, s *Server, row session.Session, text string) contract.TranscriptPage {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(row.CWD, "reply-text"), []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sendAutomaticFixture(t, s, row, "Synthetic request")
+	intProvSendAutomaticFixture(t, s, row, "Synthetic request")
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		page := s.transcriptPageBeforeProjection(row.ID, row, 200, 0, true, true)
+		page := intProvTranscriptPageBeforeProjection(t, s, row.ID, 200, 0, true, true)
 		for _, e := range page.Entries {
 			if e.Role == "assistant" {
 				return page
@@ -53,13 +53,13 @@ func geminiImageReply(t *testing.T, s *Server, row session.Session, text string)
 	return contract.TranscriptPage{}
 }
 func TestGeminiImageMarkersUseExistingArtifactProjection(t *testing.T) {
-	s, row := automaticGeminiFixture(t)
-	stored, err := testPictureStore(t, s).ImportPaths(context.Background(), []string{geminiImageFile(t)}, time.Now())
+	s, row := intProvAutomaticGeminiFixture(t)
+	stored, err := artifacts.NewStore(s.cfg.Dir).ImportPaths(context.Background(), []string{intProvGeminiImageFile(t)}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := stored[0].Artifact.ID
-	page := geminiImageReply(t, s, row, "Screenshot\n"+artifacts.Marker(id))
+	page := intProvGeminiImageReply(t, s, row, "Screenshot\n"+artifacts.Marker(id))
 	for _, e := range page.Entries {
 		if e.Role != "assistant" {
 			continue
@@ -72,18 +72,19 @@ func TestGeminiImageMarkersUseExistingArtifactProjection(t *testing.T) {
 	t.Fatal("assistant missing")
 }
 func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
-	s, row := automaticGeminiFixture(t)
-	s.sessionFixture()
-	body, _ := json.Marshal(map[string]any{"terminal": row.ID, "images": []map[string]string{{"path": geminiImageFile(t)}}})
+	s, row := intProvAutomaticGeminiFixture(t)
+
+	body, _ := json.Marshal(map[string]any{"terminal": row.ID, "images": []map[string]string{{"path": intProvGeminiImageFile(t)}}})
 	req := httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", bytes.NewReader(body))
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
+	req.Header.Set("Content-Type", "application/json")
+	intProvMachineRequest(t, s, req)
 	rec := httptest.NewRecorder()
-	s.imagesRoute(rec, req)
+	intProvServe(t, s, rec, req)
 	var stored contract.ImageStoreResult
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &stored) != nil || len(stored.Artifacts) != 1 {
 		t.Fatalf("owned image send refused: %d %s", rec.Code, rec.Body)
 	}
-	page := geminiImageReply(t, s, row, "Here is the screenshot without a marker")
+	page := intProvGeminiImageReply(t, s, row, "Here is the screenshot without a marker")
 	found := false
 	for _, e := range page.Entries {
 		if e.Role == "assistant" && len(e.Artifacts) == 1 && e.Artifacts[0].ID == stored.Artifacts[0].ID {
@@ -96,12 +97,12 @@ func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(row.CWD, "reply-text"), []byte("A later reply"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sendAutomaticFixture(t, s, row, "A later request")
+	intProvSendAutomaticFixture(t, s, row, "A later request")
 	h := s.ownedHost(session.AssistantAntigravity)
 	deadline := time.Now().Add(time.Second)
 	var newest contract.TranscriptPage
 	for time.Now().Before(deadline) {
-		newest = s.transcriptPageBeforeProjection(row.ID, row, 1, 0, true, true)
+		newest = intProvTranscriptPageBeforeProjection(t, s, row.ID, 1, 0, true, true)
 		if len(newest.Entries) == 1 && newest.Entries[0].Text == "A later reply" {
 			break
 		}
@@ -111,7 +112,7 @@ func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 		t.Fatal("image moved to a later reply")
 	}
 	before := newest.NextBefore
-	older := s.transcriptPageBeforeProjection(row.ID, row, 200, before, true, true, newest.Signature)
+	older := intProvTranscriptPageBeforeProjection(t, s, row.ID, 200, before, true, true, newest.Signature)
 	count := 0
 	for _, e := range older.Entries {
 		count += len(e.Artifacts)
@@ -122,13 +123,13 @@ func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 	if err := h.Shutdown(); err != nil {
 		t.Fatal(err)
 	}
-	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
-	stop, err := s.startAntigravityFixture(t.Context())
+	intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, nil)
+	stop, err := intProvStartAntigravityFixture(s, t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
-	page = s.transcriptPageBeforeProjection(row.ID, row, 200, 0, true, true)
+	page = intProvTranscriptPageBeforeProjection(t, s, row.ID, 200, 0, true, true)
 	count = 0
 	for _, e := range page.Entries {
 		count += len(e.Artifacts)

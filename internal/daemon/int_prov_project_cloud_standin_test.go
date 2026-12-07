@@ -1,20 +1,16 @@
-package http
+package daemon
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
-func projectCloudStandIn(t *testing.T) *standIn {
+func intProvProjectCloudStandIn(t *testing.T) *intProvStandIn {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -27,29 +23,17 @@ func projectCloudStandIn(t *testing.T) *standIn {
 	if err := os.MkdirAll(project, 0700); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	icons, err := icon.NewRegistryWithOverrides(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st,
-		broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Dir: state}}
-	bindFixtureProjects(server, icons)
-	setFixtureProjectPlaces(t, project)
+	intProvSetFixtureProjectPlaces(t, project)
+	server := intProvNew(t, config.Config{Dir: state})
 	places := server.listProjectPlaces(nil, 40)
 	if len(places) != 1 {
 		t.Fatalf("fixture places: %v", places)
 	}
-	mountTestSessionFeatures(server, TestSessionFeatureOptions{})
 	handler := server.Handler()
 	local, machine, err := server.CloudCredentials()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &standIn{server: server, handler: handler, place: places[0].ID, machine: machine,
+	return &intProvStandIn{server: server, handler: handler, place: places[0].ID, machine: machine,
 		bridge: cloudops.Bridge{MachineID: "mac-01", Router: cloudtransport.Router{Handler: handler, Authorize: cloudtransport.LocalAuthorizer(local, machine)}, AllowCommands: func() bool { return true }}}
 }

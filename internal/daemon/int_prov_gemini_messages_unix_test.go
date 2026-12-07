@@ -1,22 +1,22 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"strings"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestGeminiSessionMessagesUseSharedTranscriptProjection(t *testing.T) {
-	s, row := automaticGeminiFixture(t)
+	s, row := intProvAutomaticGeminiFixture(t)
 	wire := `<clawdline-message>{"protocol":"clawdline.message","version":1,"kind":"session_message","source":{"id":"%1","assistant":"codex","label":"Synthetic coordinator"},"body":"Ready for **review**."}</clawdline-message>`
-	sendAutomaticFixture(t, s, row, wire)
+	intProvSendAutomaticFixture(t, s, row, wire)
 	// A later input puts the message on an older page as well as the full view.
-	sendAutomaticFixture(t, s, row, "Next synthetic request")
+	intProvSendAutomaticFixture(t, s, row, "Next synthetic request")
 	check := func() {
 		t.Helper()
 		h := s.ownedHost(session.AssistantAntigravity)
@@ -24,7 +24,7 @@ func TestGeminiSessionMessagesUseSharedTranscriptProjection(t *testing.T) {
 		if err != nil || len(raw.Entries) == 0 || raw.Entries[0].Role != "user" || raw.Entries[0].Text != wire {
 			t.Fatal("native history was rewritten", err)
 		}
-		page := s.transcriptPageBeforeProjection(row.ID, row, 200, 0, true, true)
+		page := intProvTranscriptPageBeforeProjection(t, s, row.ID, 200, 0, true, true)
 		assertMessage := func(e contract.TranscriptEntry) {
 			t.Helper()
 			if e.Role != "message" || e.Text != "Ready for **review**." || e.Source != "Synthetic coordinator" || e.SourceAssistant != "codex" || e.SourceMode != "clawdline" {
@@ -35,8 +35,8 @@ func TestGeminiSessionMessagesUseSharedTranscriptProjection(t *testing.T) {
 			}
 		}
 		assertMessage(page.Entries[0])
-		newest := s.transcriptPageBeforeProjection(row.ID, row, 1, 0, true, true)
-		older := s.transcriptPageBeforeProjection(row.ID, row, 200, newest.NextBefore, true, true, newest.Signature)
+		newest := intProvTranscriptPageBeforeProjection(t, s, row.ID, 1, 0, true, true)
+		older := intProvTranscriptPageBeforeProjection(t, s, row.ID, 200, newest.NextBefore, true, true, newest.Signature)
 		if newest.NextBefore == 0 || len(older.Entries) == 0 {
 			t.Fatal("older page missing")
 		}
@@ -46,8 +46,8 @@ func TestGeminiSessionMessagesUseSharedTranscriptProjection(t *testing.T) {
 	if err := s.ownedHost(session.AssistantAntigravity).Shutdown(); err != nil {
 		t.Fatal(err)
 	}
-	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
-	stop, err := s.startAntigravityFixture(t.Context())
+	intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, nil)
+	stop, err := intProvStartAntigravityFixture(s, t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestGeminiSessionMessagesUseSharedTranscriptProjection(t *testing.T) {
 }
 
 func TestGeminiMessageProjectionPreservesOrdinaryTextAndImageReferences(t *testing.T) {
-	s, row := automaticGeminiFixture(t)
+	s, row := intProvAutomaticGeminiFixture(t)
 	wire := `<clawdline-message>{"protocol":"clawdline.message","version":1,"kind":"session_message","source":{"id":"%1","assistant":"claude","label":"Synthetic sender"},"body":"Review the sample."}</clawdline-message>`
 	inputs := []string{"Ordinary request", "```\n" + wire + "\n```", strings.Replace(wire, `"version":1`, `"version":99`, 1), "Quoted: " + wire, wire}
 	image := contract.ImageArtifact{ID: "11111111-1111-4111-8111-111111111111", MediaType: "image/png", ByteCount: 12, Width: 4, Height: 3, ExpiresAt: 1900000000}
@@ -64,9 +64,9 @@ func TestGeminiMessageProjectionPreservesOrdinaryTextAndImageReferences(t *testi
 	withImage := strings.Replace(wire, `"version":1`, `"version":2,"artifacts":[`+string(ref)+`]`, 1)
 	inputs = append(inputs, withImage)
 	for _, text := range inputs {
-		sendAutomaticFixture(t, s, row, text)
+		intProvSendAutomaticFixture(t, s, row, text)
 	}
-	page := s.transcriptPageBeforeProjection(row.ID, row, 200, 0, true, true)
+	page := intProvTranscriptPageBeforeProjection(t, s, row.ID, 200, 0, true, true)
 	index := 0
 	for _, e := range page.Entries {
 		if e.Role == "assistant" {

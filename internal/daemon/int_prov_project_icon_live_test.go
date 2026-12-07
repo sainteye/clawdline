@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"encoding/json"
@@ -10,14 +10,15 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestProjectAndSessionIconReadLiveOverride(t *testing.T) {
-	home := placesHome(t)
+	home := intProvPlacesHome(t)
 	state := filepath.Join(home, ".config", "clawdline-next")
 	path := filepath.Join(home, "projects", "wave")
 	if err := os.MkdirAll(path, 0755); err != nil {
@@ -26,16 +27,12 @@ func TestProjectAndSessionIconReadLiveOverride(t *testing.T) {
 	if _, err := projects.OpenPlaceRegistry(state).Add([]string{path}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	icons, err := icon.NewRegistryWithOverrides(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}}
-	bindFixtureProjects(s, icons)
+	s := intProvNew(t, config.Config{Dir: state})
+
 	read := func() (string, string, int) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		callProjectRoute(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
+		intProvServe(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
 		if rec.Code != 200 {
 			return "", "", rec.Code
 		}
@@ -80,7 +77,7 @@ func TestProjectAndSessionIconReadLiveOverride(t *testing.T) {
 	if accent, source, code := read(); accent != "#68C8D8" || source != "override" || code != 200 {
 		t.Fatalf("created: %s %s %d", accent, source, code)
 	}
-	row := s.sessionRow(rowInput{item: session.Session{CWD: path}})
+	row := intProvSnapshotRow(t, s, session.Session{ID: "%4", Assistant: session.AssistantClaude, Backend: session.BackendTmux, CWD: path})
 	if row.Icon == nil || row.Icon.Accent != "#68C8D8" {
 		t.Fatalf("session icon: %+v", row.Icon)
 	}
@@ -88,26 +85,30 @@ func TestProjectAndSessionIconReadLiveOverride(t *testing.T) {
 	if accent, source, code := read(); accent != "#123456" || source != "override" || code != 200 {
 		t.Fatalf("replaced: %s %s %d", accent, source, code)
 	}
-	row = s.sessionRow(rowInput{item: session.Session{CWD: path}})
+	row = intProvSnapshotRow(t, s, session.Session{ID: "%4", Assistant: session.AssistantClaude, Backend: session.BackendTmux, CWD: path})
 	if row.Icon == nil || row.Icon.Accent != "#123456" {
 		t.Fatalf("session replacement: %+v", row.Icon)
 	}
-	stale := sessionsSnapshotWire{Sessions: []sessionRowWire{{SessionRow: row.SessionRow}}}
-	stale.Sessions[0].Icon.Accent = "#000000"
-	if err := s.refreshSnapshotIcons(&stale); err != nil {
-		t.Fatal(err)
+	// Populate the retained list, then edit the override without changing its Session.
+	item := session.Session{ID: "%4", Assistant: session.AssistantClaude, Backend: session.BackendTmux, CWD: path}
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{&intProvPane{s: item}}})
+	readSessions := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		intProvServe(t, s, rec, httptest.NewRequest("GET", "/v1/sessions", nil))
+		return rec
 	}
-	if stale.Sessions[0].Icon.Accent != "#123456" {
-		t.Fatalf("held Session snapshot: %+v", stale.Sessions[0].Icon)
+	if rec := readSessions(); rec.Code != 200 || !strings.Contains(rec.Body.String(), "#123456") {
+		t.Fatalf("initial Session snapshot: %d %s", rec.Code, rec.Body)
 	}
-	// An empty machine's list stays a list: it went out as `"sessions": null`
-	// and the header read that as still loading.
-	empty := sessionsSnapshotWire{Sessions: []sessionRowWire{}}
-	if err := s.refreshSnapshotIcons(&empty); err != nil {
-		t.Fatal(err)
+	write("#345678")
+	if rec := readSessions(); rec.Code != 200 || !strings.Contains(rec.Body.String(), "#345678") {
+		t.Fatalf("refreshed Session snapshot: %d %s", rec.Code, rec.Body)
 	}
-	if wire, _ := json.Marshal(empty); !strings.Contains(string(wire), `"sessions":[]`) {
-		t.Fatalf("empty snapshot: %s", wire)
+	empty := intProvNew(t, config.Config{})
+	rec := httptest.NewRecorder()
+	intProvServe(t, empty, rec, httptest.NewRequest("GET", "/v1/sessions", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"sessions":[]`) {
+		t.Fatalf("empty Session snapshot: %d %s", rec.Code, rec.Body)
 	}
 	if err := os.WriteFile(file, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
@@ -115,8 +116,8 @@ func TestProjectAndSessionIconReadLiveOverride(t *testing.T) {
 	if _, _, code := read(); code != 503 {
 		t.Fatalf("corrupt override returned %d", code)
 	}
-	if err := s.refreshSnapshotIcons(&stale); err == nil {
-		t.Fatal("corrupt override refreshed Session snapshot")
+	if rec := readSessions(); rec.Code != 503 {
+		t.Fatalf("corrupt override refreshed Session snapshot: %d %s", rec.Code, rec.Body)
 	}
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
@@ -138,7 +139,7 @@ func TestProjectAndSessionIconReadLiveOverride(t *testing.T) {
 }
 
 func TestSVGProjectAndSessionIconWire(t *testing.T) {
-	home := placesHome(t)
+	home := intProvPlacesHome(t)
 	state := filepath.Join(home, ".config", "clawdline-next")
 	path := filepath.Join(home, "projects", "vector")
 	if err := os.MkdirAll(path, 0755); err != nil {
@@ -156,10 +157,10 @@ func TestSVGProjectAndSessionIconWire(t *testing.T) {
 	if err := icons.Save(path, g, icons.For(path)); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}}
-	bindFixtureProjects(s, icons)
+	s := intProvNew(t, config.Config{Dir: state})
+
 	rec := httptest.NewRecorder()
-	callProjectRoute(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
+	intProvServe(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
 	if rec.Code != 200 {
 		t.Fatalf("places: %d %s", rec.Code, rec.Body.String())
 	}
@@ -174,7 +175,7 @@ func TestSVGProjectAndSessionIconWire(t *testing.T) {
 	if len(answer.Places) != 1 || answer.Places[0].Icon.SVG != source {
 		t.Fatal("project wire lost SVG")
 	}
-	row := s.sessionRow(rowInput{item: session.Session{CWD: path}})
+	row := intProvSnapshotRow(t, s, session.Session{ID: "%4", Assistant: session.AssistantClaude, Backend: session.BackendTmux, CWD: path})
 	if row.Icon == nil || row.Icon.Svg != source || row.Icon.Cells == nil {
 		t.Fatalf("session wire lost SVG or empty cells: %+v", row.Icon)
 	}
@@ -183,7 +184,7 @@ func TestSVGProjectAndSessionIconWire(t *testing.T) {
 // Saving or mirroring a generated creature must not turn it into a configured
 // Project identity. The same Server also exercises setup-cache transitions.
 func TestProjectSetupDoesNotCompleteStoredDefaultIcons(t *testing.T) {
-	home := placesHome(t)
+	home := intProvPlacesHome(t)
 	state := filepath.Join(home, ".config", "clawdline-next")
 	path := filepath.Join(home, "projects", "shop")
 	if err := os.MkdirAll(path, 0755); err != nil {
@@ -203,16 +204,13 @@ func TestProjectSetupDoesNotCompleteStoredDefaultIcons(t *testing.T) {
 	if err := os.WriteFile(registry, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	icons, err := icon.NewRegistryWithOverrides(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}}
-	bindFixtureProjects(s, icons)
+	s := intProvNew(t, config.Config{Dir: state})
+	icons := s.ProjectIcons()
+
 	read := func(t *testing.T, want string, grid icon.Grid) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		callProjectRoute(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
+		intProvServe(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
 		if rec.Code != 200 {
 			t.Fatalf("places returned %d: %s", rec.Code, rec.Body.String())
 		}

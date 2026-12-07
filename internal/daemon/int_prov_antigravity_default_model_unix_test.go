@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"context"
@@ -11,12 +11,13 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestOwnedAntigravitySessionUsesConfiguredDefaultModelAndEffort(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
-	s := capacityServer(t)
+	s := intProvNew(t, config.Config{})
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +38,7 @@ func TestOwnedAntigravitySessionUsesConfiguredDefaultModelAndEffort(t *testing.T
 			t.Error(err)
 		}
 	}()
-	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
 
 	starter := app.Starter{
 		DefaultModel: func(assistant string) string {

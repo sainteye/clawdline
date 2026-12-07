@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -24,7 +25,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	fixtureSecret := strings.Repeat("6a", 32)
 	t.Setenv("CLAWDLINE_TASK_SECRET", fixtureSecret)
-	s := capacityServer(t)
+	s := intProvNew(t, config.Config{})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	profile := t.TempDir()
@@ -43,10 +44,9 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Shutdown()
-	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
-	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
-	s.inventory = app.Inventory{Terminals: s.terminals}
-	s.broker = newBroker(s)
+	intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{intProvMountAntigravityFixture(s).Terminal()}})
+
 	resolved := 0
 	starter := app.Starter{Squad: s.store, SquadDir: s.cfg.Dir, ResolveSquadSnapshot: func(context.Context, string, string) (json.RawMessage, error) {
 		resolved++
@@ -104,14 +104,14 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	prompt, err := os.ReadFile(filepath.Join(profile, "last-prompt.json"))
-	if err != nil || !strings.Contains(string(prompt), "Synthetic worker role") {
+	intProvPrompt, err := os.ReadFile(filepath.Join(profile, "last-prompt.json"))
+	if err != nil || !strings.Contains(string(intProvPrompt), "Synthetic worker role") {
 		t.Fatal("published role did not reach native prompt")
 	}
-	if !strings.Contains(string(prompt), "clawdline codegraph query") || !strings.Contains(string(prompt), "Poteto workflow") {
+	if !strings.Contains(string(intProvPrompt), "clawdline codegraph query") || !strings.Contains(string(intProvPrompt), "Poteto workflow") {
 		t.Fatal("frozen workflow did not reach actual native prompt")
 	}
-	if !strings.Contains(string(prompt), r.ID) || strings.Contains(string(prompt), fixtureSecret) {
+	if !strings.Contains(string(intProvPrompt), r.ID) || strings.Contains(string(intProvPrompt), fixtureSecret) {
 		t.Fatal("native prompt lost its task identity or exposed its credential")
 	}
 	capPath, err := os.ReadFile(filepath.Join(profile, "last-capability-path"))
