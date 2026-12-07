@@ -75,7 +75,6 @@ type Server struct {
 	codegraphPort       CodeGraphPort
 	githubMu            sync.Mutex
 	githubConn          *githubissues.Connection
-	jira                JiraPort
 	issueSync           *issueSyncWorker
 	claudeRemote        ClaudeRemotePort
 	bootID              BootIDFunc

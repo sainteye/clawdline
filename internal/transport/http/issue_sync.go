@@ -73,8 +73,8 @@ func (s *Server) issueSyncTarget(w http.ResponseWriter, r *http.Request, project
 		target, authorized = t, s.githubIntegration().Authorized()
 	case work.IssueProviderJira:
 		var site string
-		if s.jira != nil {
-			site, authorized = s.jira.ConnectedSite()
+		if jira := s.jiraPort(); jira != nil {
+			site, authorized = jira.ConnectedSite()
 		}
 		if !authorized {
 			writeRefusal(w, http.StatusConflict, "issue_sync_authorization_required", "Connect Jira on this machine before syncing this item.")
@@ -168,8 +168,8 @@ func (s *Server) issueReconciler() *issuesync.Reconciler {
 	trackers := map[work.IssueProvider]issuesync.Tracker{
 		work.IssueProviderGitHub: issuesync.GitHubTracker{Conn: conn, Client: conn.Client()},
 	}
-	if s.jira != nil {
-		if tracker := s.jira.Tracker(); tracker != nil {
+	if jira := s.jiraPort(); jira != nil {
+		if tracker := jira.Tracker(); tracker != nil {
 			trackers[work.IssueProviderJira] = tracker
 		}
 	}
