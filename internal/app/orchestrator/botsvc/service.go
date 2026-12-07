@@ -31,7 +31,7 @@ type Service[R any] struct {
 
 type permissionReader func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)
 
-// LockAdmission serializes Bot capacity and claim checks through durable
+// LockAdmission serializes Bot capacity and shared claim checks through durable
 // task creation. The returned unlock function is safe to call more than once.
 func (s *Service[R]) LockAdmission() func() {
 	s.assistantMu.Lock()

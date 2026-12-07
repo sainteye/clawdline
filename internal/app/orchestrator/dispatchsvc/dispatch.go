@@ -247,9 +247,11 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 		}
 	}
 
-	// Capacity and claims share one live inventory across Bot dispatchers.
+	// Bot capacity and shared claims depend on the live inventory. Hold it
+	// through the durable create so another dispatcher cannot approve the
+	// same claim before this one becomes visible.
 	unlockAdmission := func() {}
-	if req.Assistant != nil {
+	if req.Assistant != nil || len(record.Lease()) != 0 {
 		unlockAdmission = b.bots.LockAdmission()
 		defer unlockAdmission()
 	}
