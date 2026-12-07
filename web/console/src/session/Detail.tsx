@@ -135,7 +135,7 @@ export function Detail({
   row,
   active,
   readerMachine,
-  tasks: _tasks,
+  tasks,
   messageSenders,
   onOpenMessageSender,
   messageSenderNeedsGeneration,
@@ -436,9 +436,9 @@ export function Detail({
               <span className="sub" id="detail-sub">
                 {role ? <DetailPersona head={role} bot={!skillToggle} /> : null}
                 <WorkflowProfileHeader row={row} machine={readerMachine} />
-                {detailSub(row, projectedCoordinatorBound)}
+                {detailSub(row, projectedCoordinatorBound, tasks)}
               </span>
-              {row && <ChildCloseNotice at={L.taskOfChild(row.id)?.lingerCloseAt} botWork={!!row.bot_dispatch} />}
+              {row && <ChildCloseNotice at={L.taskOfChild(row.id, tasks)?.lingerCloseAt} botWork={!!row.bot_dispatch} />}
             </span>
           </button>
         </div>
@@ -677,7 +677,7 @@ function DetailPersona({ head, bot = true }: { head: HeadPersona; bot?: boolean 
  * shaping the list: "what was this for" has an answer long after the row went
  * back to normal. No pane id.
  */
-function detailSub(row: SessionRow | null, projectedCoordinatorBound = false): string {
+function detailSub(row: SessionRow | null, projectedCoordinatorBound = false, tasks?: readonly TaskRow[] | null): string {
   if (!row) return ""
   const T = L.strings
   const sub: string[] = [L.path(row.cwd)], hasExecMode = pushDetailExecutionMode(sub, row)
@@ -689,7 +689,7 @@ function detailSub(row: SessionRow | null, projectedCoordinatorBound = false): s
   else if (row.state === "working") sub.push(T.webStateWorking)
   else if (conversationNotStarted(row)) { if (!hasExecMode) sub.push(nextWord(/^(tty|pts\/)/.test(row.id) ? "processOnlyShort" : "sessionNotStartedShort")) }
   else if (row.state === "unknown" && !hasExecMode) sub.push(nextWord("sessionStateUnrecognizedDetail"))
-  const task = L.taskOfChild(row.id)
+  const task = L.taskOfChild(row.id, tasks)
   if (task) {
     if (task.title) sub.push(task.title)
     sub.push(L.taskWord(task))
