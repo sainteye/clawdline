@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -33,6 +34,8 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
+	jira := NewJiraAdapter(cfg.Dir)
+	projects := projectsops.New(projectsops.Options{Jira: jira})
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -58,7 +61,8 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithMachineUsage(NewMachineUsageAdapter()),
 		httptransport.WithBotWorkMetrics(workmetrics.NewReader),
 		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
-		httptransport.WithJira(NewJiraAdapter(cfg.Dir)),
+		httptransport.WithRouteModule(projects),
+		httptransport.WithJira(jira),
 		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
 		httptransport.WithOpsDocs(NewOpsDocsFactory()),
 		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),

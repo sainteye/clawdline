@@ -92,6 +92,7 @@ type serverExtensions struct {
 	sessionRecapMode func() string
 	startVoiceWork   func(context.Context)
 	capacityMeasures func() map[string]func() capacity.Reading
+	jira             JiraPort
 }
 
 func (s *Server) ensureExt() *serverExtensions {
@@ -295,4 +296,12 @@ func NewRouter(cfg config.Config, modules ...RouteModule) (http.Handler, *GateHa
 	policies := buildRoutePolicyTable(routes)
 	h := g.wrapWithPolicies(policies, noteCaller(boundBodies(mux)))
 	return h, &GateHandle{gate: g, dir: cfg.Dir}, nil
+}
+
+// jiraPort returns the Jira sign-in wired by WithJira, or nil.
+func (s *Server) jiraPort() JiraPort {
+	if s.ext == nil {
+		return nil
+	}
+	return s.ext.jira
 }

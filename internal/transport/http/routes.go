@@ -290,8 +290,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/settings/integrations"}, s.integrationSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/integrations/github"}, s.githubIntegrationRoute, policyLocalOrSend("This device may read, and not change the issue tracker connections.")},
 		{Route{"*", "/v1/integrations/github/device"}, s.githubDeviceRoute, policyLocalOrSend("This device may read, and not change the issue tracker connections.")},
-		{Route{"*", "/v1/integrations/jira"}, s.jiraIntegrationRoute, policyLocalOrSend("This device may read, and not change the issue tracker connections.")},
-		{Route{"*", "/v1/integrations/jira/projects"}, s.jiraProjectsRoute, policyDeviceDefault},
 		{Route{"*", "/v1/issue-sync/"}, s.issueSyncRoute, policyLocalOrSend("This device may read, and not change the issue tracker connections.")},
 		{Route{"*", "/v1/places"}, s.placesRoute, policyMachine},
 		{Route{"*", "/v1/project-folders"}, s.projectFoldersRoute, policyDeviceDefault},

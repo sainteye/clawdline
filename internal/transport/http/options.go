@@ -199,7 +199,7 @@ func WithDoctor(p DoctorPort) Option {
 }
 
 func WithJira(p JiraPort) Option {
-	return func(s *Server) { s.jira = p }
+	return func(s *Server) { s.ensureExt().jira = p }
 }
 
 func WithCodeGraph(factory func(enabled func() bool) CodeGraphPort) Option {
