@@ -84,7 +84,11 @@ func (b *Broker) settleDeliveryPush(ctx context.Context, e store.Effect, rd read
 			return 0
 		}
 		defer b.release(e.ID)
-		started, err := b.outboxStore().StartEffect(ctx, e.ID)
+		outbox := b.outboxStore()
+		if outbox == nil {
+			return 0
+		}
+		started, err := outbox.StartEffect(ctx, e.ID)
 		if err != nil {
 			return 0
 		}

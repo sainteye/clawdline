@@ -24,7 +24,7 @@ import { currentCloseability, currentCloseabilityBadge, currentCloseabilityShape
    own, not something an import should start. */
 
 import { S } from "./js/core/state.js"
-import { T, applyStrings, fill, words } from "./js/core/i18n.js"
+import { T, applyStrings, words } from "./js/core/i18n.js"
 import { atMac as atMacOriginal, hasKeyboard } from "./js/core/env.js"
 import { projectLabel as projectLabelOriginal } from "./js/view/project-mark.js"
 import { copyForUserMessages } from "./js/view/user-messages-data.js"
@@ -46,6 +46,7 @@ import {
   accentTint as accentTintTS,
   clockOf as clockOfTS,
   escapeHTML as escapeHTMLTS,
+  fillTemplate as fillTemplateTS,
   shortPath as shortPathTS,
 } from "./format-helpers.ts"
 import {
@@ -218,7 +219,7 @@ adaptLegacyCatalog(strings, "en")
 export const wordsHTML = words as (s: string) => string
 /** Asked of the pointer each time, because a keyboard can be attached while the page is open. */
 export const keyboard = hasKeyboard as () => boolean
-export const fillString = fill as (s: string, holes: Record<string, unknown>) => string
+export const fillString = fillTemplateTS as (s: string, holes: Record<string, unknown>) => string
 
 /**
  * Load the catalog the daemon serves.
@@ -292,9 +293,10 @@ export const userMessagesCopy = copyForUserMessages as (language: string) => { t
 /** Tell the copied modules how to redraw this page's list. */
 export const bindSessionUI = bindSessionUIOriginal as (ui: Record<string, () => void>) => void
 
-/* Dispatched work and the coordinator, from the copied modules (`view/derive.js`,
-   `input/coordinator-actions.js`). They read `S.tasks` and `S.sessions`, which
-   `publish` fills. */
+/* Dispatched work helpers (backed by explicit-parameter TypeScript in
+   `session-derive.ts`, with optional fallback to `S.tasks` / `S.sessions` for
+   callers that have not passed them yet) and coordinator actions
+   (`input/coordinator-actions.js`). */
 
 /** A task as the copied modules read it: the Swift list's row. */
 export type LegacyTask = TaskRow

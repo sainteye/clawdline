@@ -818,9 +818,6 @@ func (b *Broker) stopProcessGroup(pgid int, grace time.Duration) error {
 	if err := outside(); err != nil {
 		return err
 	}
-	if b.Processes != nil && b.Processes.SupportsStopGroup() {
-		return b.Processes.StopGroup(pgid, grace)
-	}
 	return stopGroup(pgid, grace)
 }
 

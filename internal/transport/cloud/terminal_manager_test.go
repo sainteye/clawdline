@@ -156,11 +156,15 @@ func TestTerminalManagerDropIfExpiredAtomic(t *testing.T) {
 	// Settling the watch receipt clears watchReceiptDeadline so sweeping after 10s must not drop it.
 	ch := terminalReceiptChannel("mac", c)
 	m.settleReceipt("mac", ch, 5, adaptercloud.SettleDelivered)
-	if dropped, _ := m.dropIfExpired(c, func() time.Time { return base.Add(10 * time.Second) }); dropped {
-		t.Fatal("settled watch connection should not be dropped before key expiry")
+	if present, dropped, _ := m.dropIfExpired(c, func() time.Time { return base.Add(10 * time.Second) }); !present || dropped {
+		t.Fatalf("settled watch connection dropIfExpired = (present=%v, dropped=%v), want (true, false)", present, dropped)
 	}
-	if dropped, _ := m.dropIfExpired(c, func() time.Time { return base.Add(2 * time.Minute) }); !dropped {
-		t.Fatal("connection past key expiry should be dropped atomically")
+	if present, dropped, _ := m.dropIfExpired(c, func() time.Time { return base.Add(2 * time.Minute) }); !present || !dropped {
+		t.Fatalf("connection past key expiry dropIfExpired = (present=%v, dropped=%v), want (true, true)", present, dropped)
+	}
+	// Already-removed connection must report present=false so sweep skips Allow/log side effects.
+	if present, dropped, denied := m.dropIfExpired(c, func() time.Time { return base.Add(3 * time.Minute) }); present || dropped || denied {
+		t.Fatalf("already-removed connection dropIfExpired = (%v, %v, %v), want (false, false, false)", present, dropped, denied)
 	}
 }
 

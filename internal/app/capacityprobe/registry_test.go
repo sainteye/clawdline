@@ -48,3 +48,23 @@ func TestRegistryCollectAndPartialOverride(t *testing.T) {
 		t.Fatalf("extra.row = %+v, want Used=7", got)
 	}
 }
+
+func TestRegistryZeroValueNilOverrideAndClonedMap(t *testing.T) {
+	var r Registry
+	shared := map[string]func() capacity.Reading{
+		"alpha.one": func() capacity.Reading { return capacity.Reading{Known: true, Used: 5} },
+	}
+	r.Register("alpha", func() map[string]func() capacity.Reading { return shared })
+	r.Override("alpha", func() map[string]func() capacity.Reading {
+		return map[string]func() capacity.Reading{"alpha.one": nil}
+	})
+
+	got := r.MeasuresFor("alpha")
+	if got["alpha.one"] == nil || got["alpha.one"]().Used != 5 {
+		t.Fatalf("nil override clobbered valid base callback: %+v", got)
+	}
+	got["injected"] = func() capacity.Reading { return capacity.Reading{Known: true, Used: 99} }
+	if _, leaked := shared["injected"]; leaked {
+		t.Fatal("MeasuresFor returned backing map without cloning")
+	}
+}

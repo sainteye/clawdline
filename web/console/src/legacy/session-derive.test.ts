@@ -234,30 +234,37 @@ describe("session-derive (explicit parameters, zero global S)", () => {
     assert.deepEqual(tasksOfRoot(undefined, [emptyRootTask], []), [])
   })
 
-  it("preserves explicit empty-array override vs null/undefined fallback and filter safety", async () => {
+  it("matches legacy derive.js across non-empty rendered HTML states and preserves explicit [] overrides", async () => {
     const { S } = await import("./js/core/state.js")
     const legacyDerive = await import("./js/view/derive.js")
     const { T } = await import("./js/core/i18n.js")
 
-    // Parity against legacy derive.js across key states.
     const state = S as unknown as { sessions: unknown[]; tasks: unknown[] }
     const prevSessions = state.sessions
     const prevTasks = state.tasks
     try {
       const rootRow = { id: "%root", state: "idle", work_state: "waiting_session" }
+      const readyRow = { id: "%ready", state: "idle", work_state: "ready", work_note: "Waiting on review" }
+      const milestoneRow = { id: "%ms", state: "idle", work_state: "milestone_complete", work_note: "Delivered" }
+      const holdingRow = { id: "%hold", state: "idle", work_state: "holding", work_note: "Paused" }
+      const unknownRow = { id: "%unk", state: "idle", work_state: "waiting_session" }
       const liveChild = { id: "t1", state: "briefed", root: { terminalId: "%root" }, child: { terminalId: "%kid" } }
       const doneChild = { id: "t2", state: "success", finishedAt: 10, root: { terminalId: "%root" }, child: { terminalId: "%done" } }
-      state.sessions = [rootRow, { id: "%done" }]
-      state.tasks = [liveChild, doneChild]
+      const tasks = [liveChild, doneChild]
+      const sessions = [rootRow, readyRow, milestoneRow, holdingRow, unknownRow, { id: "%done" }]
+      state.sessions = sessions
+      state.tasks = tasks
 
-      assert.deepEqual(
-        projectSessionWorkState(rootRow, [liveChild, doneChild], [rootRow, { id: "%done" }]),
-        legacyDerive.projectSessionWorkState(rootRow),
-      )
-      assert.equal(
-        sessionWorkStateHTML(rootRow, [liveChild, doneChild], [rootRow, { id: "%done" }], T),
-        legacyDerive.sessionWorkStateHTML(rootRow),
-      )
+      for (const row of [readyRow, milestoneRow, holdingRow, unknownRow]) {
+        const tsState = projectSessionWorkState(row, tasks, sessions)
+        const legacyState = legacyDerive.projectSessionWorkState(row)
+        assert.deepEqual(tsState, legacyState)
+        const tsHtml = sessionWorkStateHTML(row, tasks, sessions, T)
+        const legacyHtml = legacyDerive.sessionWorkStateHTML(row)
+        assert.ok(tsHtml.length > 0, `expected non-empty HTML for ${row.id}`)
+        assert.equal(tsHtml, legacyHtml)
+      }
+      assert.deepEqual(projectSessionWorkState(rootRow, tasks, sessions), legacyDerive.projectSessionWorkState(rootRow))
       // Explicit empty tasks [] overrides published S.tasks (unlike null/undefined fallback).
       assert.deepEqual(projectSessionWorkState(rootRow, [], []), { state: "unknown", failedClosed: true })
       assert.equal(taskShaping(doneChild, [{ id: "%done" }]), true)

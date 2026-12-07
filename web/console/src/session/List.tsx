@@ -145,7 +145,7 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
       <RowActivity at={lastMovementAt ? lastMovementAt / 1000 : undefined} />
       {machineScope && coordinatorBound ? <span className="coordinator-chip" aria-hidden="true">Clawdfather</span> : null}</div>
     {status ? <StateLine row={{ ...status, id: sessionID, state, execution_mode: executionMode ?? status.execution_mode } as SessionRow}
-      role={role} suffix={freshness} runningAgents={runningAgents} machine={machineID} />
+      role={role} suffix={freshness} runningAgents={runningAgents} machine={machineID} tasks={[]} sessions={[]} />
       : <div className="state">{state === "working" && <canvas className="spin" aria-hidden="true" />}
         <span>{stateLabel}</span>{executionMode && <span className="session-activity">{executionModeShortLabel(executionMode)}</span>}<RunningAgents count={runningAgents} />{freshness && <span className="session-activity">{freshness}</span>}
         {attention && <span className="session-attention"><span className="session-attention-dot" /></span>}</div>}

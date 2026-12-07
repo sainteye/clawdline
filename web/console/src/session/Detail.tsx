@@ -521,7 +521,7 @@ export function Detail({
 
       <div className={home ? "scroller tx-scroll home" : "scroller tx-scroll"} id="tx-scroll">
         <div className={home ? "tx home" : "tx"} id="tx">
-          {row ? <Transcript id={row.id} row={row} activityScope={activityScope} agentId={selectedAgent?.id} onAgent={chooseAgent}
+          {row ? <Transcript id={row.id} row={row} tasks={tasks} activityScope={activityScope} agentId={selectedAgent?.id} onAgent={chooseAgent}
             onOpenTerminal={terminalPanelAvailable(row.assistant, row.backend) ? openNativeTerminal : undefined}
             messageSenders={messageSenders} onOpenMessageSender={onOpenMessageSender}
             messageSenderNeedsGeneration={messageSenderNeedsGeneration} /> :

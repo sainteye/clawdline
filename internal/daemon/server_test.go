@@ -197,6 +197,18 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 
 	// 10. Project Assistants production ports (RoutineWebhookPort, BotExtensionsPort, BotLoginProfilesFactory)
 	verifyProjectAssistantProductionPorts(t, h, token)
+
+	// 11. ProjectSyncPort (must answer 200 rather than 503 project_sync_unavailable)
+	rec = doReq(http.MethodGet, "/v1/project-sync/manifest")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"project_sync_unavailable"`) {
+		t.Fatalf("/v1/project-sync/manifest: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 12. ProjectLinksPort (wired cache.session_links returns live cache reading instead of unwired nil-port note)
+	linksEntry, ok := entries["cache.session_links"]
+	if !ok || linksEntry.Used == nil || linksEntry.Note == "nothing has asked where a project can be opened" {
+		t.Fatalf("ProjectLinksPort not wired: cache.session_links = %+v", linksEntry)
+	}
 }
 
 func TestDaemonNewWiresProjectAssistantPorts(t *testing.T) {

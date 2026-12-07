@@ -148,7 +148,7 @@ type Toggle = (key: string, defaultOpen?: boolean) => void
 interface TranscriptProps extends MessageSenderView {
   id: string
   activityScope: string
-  row?: SessionRow
+  row?: SessionRow; tasks?: readonly L.LegacyTask[] | null
   agentId?: string
   onAgent?: (id: string) => void
   onOpenTerminal?: () => void
@@ -198,7 +198,7 @@ async function readAppendedTranscript(id: string, was: TranscriptPage, from: num
   }
 }
 
-function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onOpenTerminal, ...senderView }: TranscriptProps & { onFilling: (filling: boolean) => void }) {
+function TranscriptOf({ id, row, tasks, agentId, onAgent, onFilling, activityScope, onOpenTerminal, ...senderView }: TranscriptProps & { onFilling: (filling: boolean) => void }) {
   // The page last read, and whether the pane is on its fast pace: the read
   // asks only for what was appended to it unless this is the safety read of
   // the whole page (`transcript-follow.ts`).
@@ -388,7 +388,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   // The list row's spinner and live line, repeated under the conversation's
   // newest end, where the reader's eye already is. Only the session's own
   // transcript: a provider subagent's page is not what the row's state is about.
-  const working = !agentId && !!session && L.workState(session).state === "working"
+  const working = !agentId && !!session && L.workState(session, tasks).state === "working"
   const heavyWork = !agentId ? session?.heavy_work : null
   const entries = useMemo<Entry[]>(() => mergeTranscriptEntries(data, earlier), [data, earlier])
   const hasReadableEntries = !!data && readableTranscriptHistory(data) && entries.length > 0
@@ -782,7 +782,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
     icons,
     slots: new Map(),
   }
-  const task = session ? L.taskOfChild(session.id) : null
+  const task = session ? L.taskOfChild(session.id, tasks) : null
   const skillCards = agentId ? [] : transcriptSkillCards(skillState, !!task && !L.taskLive(task))
   const drawn = drawTranscriptEntries(entries, session?.state === "working", newestFirst, view, queue.current, [...skillCards, ...browserCards].sort((a, b) => a.at - b.at))
   // The oldest end offers another page when the daemon names a cursor. Older
