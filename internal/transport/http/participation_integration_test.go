@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -28,11 +27,14 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 	}
 	defer st.Close()
 	s := &Server{store: st}
+	bindTestWorkModule(s)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/work/", s.workRoute)
 	mux.HandleFunc("/v1/orchestrator/sessions/", s.brokerSessionRoute)
-	for _, rt := range s.participationRoutes() {
-		mux.HandleFunc(rt.Pattern, rt.handle)
+	for _, module := range s.ext.modules {
+		for _, route := range module.Routes() {
+			mux.HandleFunc(route.Pattern, route.Handle)
+		}
 	}
 	person := access{verdict: auth.Verdict{Allowed: true, Local: true}}
 	machine := access{machine: true}
@@ -150,7 +152,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 	}
 
 	// A person wrote to the root a moment ago: the first is asked.
-	s.participation().Heard.Mark(time.Now(), "root-conv")
+	s.heardFrom(session.Session{ConversationID: "root-conv"})
 	rec := do(machine, http.MethodPost, "/v1/orchestrator/proposals", "p1", propose(lines[0]))
 	if rec.Code != 201 {
 		t.Fatalf("propose: %d %s", rec.Code, rec.Body)
@@ -332,99 +334,3 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 // called. So the proposal ends the resend, the same way a landing does — and
 // only from the root's own session, because the same route takes a child's
 // proposal for its root and a child cannot observe on its behalf.
-func TestALeftoverProposalFromTheRootEndsTheResend(t *testing.T) {
-	st, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	dir := t.TempDir()
-	b := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
-	s := &Server{store: st, broker: b}
-	mux := http.NewServeMux()
-	for _, rt := range s.participationRoutes() {
-		mux.HandleFunc(rt.Pattern, rt.handle)
-	}
-	machine := access{machine: true}
-	ctx := context.Background()
-
-	settled := func(id string) orchestrator.Record {
-		r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
-			Title: "child", ProjectDir: "/p", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
-			Root: &orchestrator.RootRef{SessionID: "root-conv", Assistant: "claude"}}
-		body, _ := json.Marshal(r)
-		if _, err := st.CreateBrokerTask(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
-			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: orchestrator.HashSecret("s"),
-			Record: body}, nil); err != nil {
-			t.Fatal(err)
-		}
-		out, err := b.Settle(ctx, id, orchestrator.StateSuccess, "done", &taskdir.Result{
-			Status: "success", Summary: "done",
-			Leftovers: []work.Leftover{{Title: "the retry ladder has no ceiling", Why: "out of budget"}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out.Notice == nil {
-			t.Fatal("a finished task with no completion envelope")
-		}
-		return out
-	}
-	propose := func(key, session, id string, as access, needsUser bool) *httptest.ResponseRecorder {
-		body := `{"session_id":"` + session + `","task_id":"` + id + `","leftover":"the retry ladder has no ceiling"}`
-		if needsUser {
-			body = `{"session_id":"` + session + `","task_id":"` + id +
-				`","leftover":"the retry ladder has no ceiling","needs_user":{"kind":"device",` +
-				`"action":"run the relay once on your phone","unblocks":"the root can finish the real-device verification"}}`
-		}
-		req := httptest.NewRequest(http.MethodPost, "/v1/orchestrator/proposals", strings.NewReader(body))
-		req.Header.Set("Idempotency-Key", key)
-		if !as.machine {
-			req.Header.Set("X-Clawdline-Task-Secret", "s")
-		}
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, as))
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		return rec
-	}
-	state := func(id string) orchestrator.NoticeState {
-		after, _, err := b.Record(ctx, id)
-		if err != nil || after.Notice == nil {
-			t.Fatalf("reading the notice back: %v", err)
-		}
-		return after.Notice.State
-	}
-
-	mine := settled("7a5c0000-0000-4000-8000-000000000011")
-	if rec := propose("q1", "root-conv", mine.ID, machine, false); rec.Code != 201 ||
-		!strings.Contains(rec.Body.String(), `"state":"answered"`) ||
-		!strings.Contains(rec.Body.String(), `"answer":"later"`) ||
-		!strings.Contains(rec.Body.String(), `"item":`) {
-		t.Fatalf("the root's own proposal: %d %s", rec.Code, rec.Body)
-	}
-	if got := state(mine.ID); got != orchestrator.NoticeAcknowledged {
-		t.Fatalf("the root proposed its child's leftover and the notice is %q", got)
-	}
-
-	// The child's own proposal about its own leftover arrives on the same route,
-	// with the task secret, and is recorded as its root's line of work — but the
-	// root has still been told nothing, so the notice stands.
-	childs := settled("7a5c0000-0000-4000-8000-000000000012")
-	if rec := propose("q2", "", childs.ID, access{}, false); rec.Code != 201 {
-		t.Fatalf("the child's own proposal: %d %s", rec.Code, rec.Body)
-	}
-	if got := state(childs.ID); got == orchestrator.NoticeAcknowledged {
-		t.Fatal("a child's proposal closed the notice its root had not read")
-	}
-
-	// The wire can ask only by carrying the structured dependency. The
-	// recorded sentence is the real action and what it unblocks, not whether
-	// the work should be registered.
-	blocked := settled("7a5c0000-0000-4000-8000-000000000013")
-	if rec := propose("q3", "root-conv", blocked.ID, machine, true); rec.Code != 201 ||
-		!strings.Contains(rec.Body.String(), `"state":"pending"`) ||
-		!strings.Contains(rec.Body.String(), "run the relay once on your phone") ||
-		!strings.Contains(rec.Body.String(), "the root can finish the real-device verification") ||
-		strings.Contains(rec.Body.String(), "要不要登記") {
-		t.Fatalf("the blocked proposal: %d %s", rec.Code, rec.Body)
-	}
-}

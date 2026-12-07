@@ -2464,7 +2464,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxDecisionTraceBodyBytes"
+      "internal/daemon/workv2.maxDecisionTraceBodyBytes"
     ]
   },
   {

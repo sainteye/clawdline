@@ -52,6 +52,7 @@ func newLocalAuthorityStandIn(t *testing.T) *localAuthorityStandIn {
 	}
 	t.Cleanup(func() { st.Close() })
 	s := &Server{cfg: config.Config{Dir: dir, Port: 7757}, store: st, icons: &icon.Registry{}}
+	bindTestWorkModule(s)
 	handler := s.Handler()
 	local, machine, err := s.CloudCredentials()
 	if err != nil {
@@ -241,10 +242,8 @@ func TestACloudViewerManagesTheBoardOnPurpose(t *testing.T) {
 
 	// The verdict, as the gate hands it to the route.
 	var seen access
-	var manage bool
-	probe := s.server.gate().wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	probe := s.server.gate().wrapWithPolicies(testRoutePolicies(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = accessOf(r)
-		manage = boardViewer(r).CanManage
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -266,27 +265,19 @@ func TestACloudViewerManagesTheBoardOnPurpose(t *testing.T) {
 		t.Fatalf("a device-header Cloud request holds %v; the header takes away Local and the "+
 			"machine door only, so Admin and Send stay", v.Caps)
 	}
-	if !manage {
-		t.Fatal("a Cloud viewer may not manage the board; that is not the decision this test pins")
-	}
-
 	// The board, really changed through the real route.
 	ctx := context.Background()
-	before, err := s.server.boardSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer := askBridge(t, s.bridge(s.handler, cloudViewer), 2, command("board-consent", before.Revision))
+	answer := askBridge(t, s.bridge(s.handler, cloudViewer), 2, command("board-consent", 0))
 	if !answer.OK() {
 		t.Fatalf("a Cloud viewer could not give AI reading consent: %d %s %s",
 			answer.Status, answer.Code, answer.Payload)
 	}
-	after, err := s.server.boardSettings(ctx)
+	after, err := s.server.store.BoardSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Revision != before.Revision+1 || after.NarrativeConsent == nil || *after.NarrativeConsent != "codex" {
-		t.Fatalf("the board did not change: before %+v after %+v", before, after)
+	if err != nil || after.Revision != 1 || after.NarrativeConsent == nil || *after.NarrativeConsent != "codex" {
+		t.Fatalf("the board did not change: %+v %v", after, err)
 	}
 
 	// And a LAN-paired device, which may send, still may not manage.

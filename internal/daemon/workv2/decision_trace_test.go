@@ -1,18 +1,18 @@
-package http
+package workv2
 
 import (
 	"bytes"
-	"context"
 	"log"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/domain/auth"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestDecisionTraceLogsOnlyIdentifiers(t *testing.T) {
+	dir := t.TempDir()
+	fixture := newWorkFixture(t, dir, New(dir), testRoute(decisionTracePath, httptransport.PolicyProjectAssistants, decisionTrace))
 	var logged bytes.Buffer
 	prev, flags := log.Writer(), log.Flags()
 	log.SetOutput(&logged)
@@ -20,12 +20,13 @@ func TestDecisionTraceLogsOnlyIdentifiers(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(prev); log.SetFlags(flags) })
 
 	post := func(body string, allowed bool) int {
-		r := httptest.NewRequest(http.MethodPost, decisionTracePath, strings.NewReader(body))
-		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: allowed}}))
-		w := httptest.NewRecorder()
-		decisionTrace(w, r)
-		return w.Code
+		r := newRequest(http.MethodPost, decisionTracePath, body, "")
+		if allowed {
+			r = fixture.person(http.MethodPost, decisionTracePath, body, "")
+		}
+		return fixture.serve(r).Code
 	}
+
 	good := `{"attempt":"dt-1","phase":"settled","bot_id":"bot-a","offer_id":"decision-abc","option":"decision-2","idempotency_key":"k-1","code":"","ms":812}`
 	if got := post(good, true); got != http.StatusNoContent {
 		t.Fatalf("a well-formed step answered %d", got)

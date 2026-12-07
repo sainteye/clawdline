@@ -338,3 +338,18 @@ func claimOnce(st *store.Store, w http.ResponseWriter, r *http.Request, k store.
 		return nil, false
 	}
 }
+
+func optionalString(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func optionalUnix(t time.Time) *int64 {
+	if t.IsZero() {
+		return nil
+	}
+	v := t.Unix()
+	return &v
+}

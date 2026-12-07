@@ -68,7 +68,7 @@ type Server struct {
 	modelCatalogService *modelcatalog.Service
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-	codegraphMu sync.Mutex
+	codegraphMu         sync.Mutex
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext                 *serverExtensions
 	codegraphFactory    func(enabled func() bool) CodeGraphPort

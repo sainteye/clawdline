@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	boardstore "github.com/sainteye/clawdline/internal/adapters/board"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -70,14 +69,13 @@ func newTracksFixture(t *testing.T) *tracksFixture {
 	}
 	t.Cleanup(func() { st.Close() })
 	s := &Server{cfg: config.Config{Dir: next}, store: st}
-	boardByServer.Store(s, &boardDeps{settings: boardstore.OpenSettings(next)})
 	tracksByServer.Store(s, &tracksDeps{
 		presence: func(context.Context) (work.Presence, work.PresenceSource) {
 			return work.Presence{}, work.PresenceSource{From: "inventory"}
 		},
 		now: func() time.Time { return time.Unix(1_790_000_000, 0) },
 	})
-	t.Cleanup(func() { boardByServer.Delete(s); tracksByServer.Delete(s) })
+	t.Cleanup(func() { tracksByServer.Delete(s) })
 	return &tracksFixture{s: s, st: st, root: root, next: next, history: history}
 }
 

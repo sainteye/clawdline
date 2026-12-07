@@ -99,7 +99,7 @@ func TestACloseLeavesTheDeployDecisionWithThePerson(t *testing.T) {
 	const asked, bare = "10000000-0000-4000-8000-000000000003", "10000000-0000-4000-8000-000000000004"
 	seedOwnedItem(t, s, asked, "conv-quiet", work.PhaseDeploying, true)
 	seedOwnedItem(t, s, bare, "conv-quiet", work.PhaseDeploying, true)
-	d, err := s.participation().OpenDecision(ctx, app.DecisionRequest{Session: "conv-quiet", WorkID: asked,
+	d, err := app.NewParticipation(s.work()).OpenDecision(ctx, app.DecisionRequest{Session: "conv-quiet", WorkID: asked,
 		Question: "Deploy it?", Default: "later", Due: time.Hour,
 		Options: []work.Option{{ID: "done", Label: "Deployed"}, {ID: "later", Label: "Later"}}}, nil)
 	if err != nil {
@@ -139,7 +139,7 @@ func TestACloseLeavesTheDeployDecisionWithThePerson(t *testing.T) {
 	if v.Item.OwnerSession != "" || v.Item.Condition != work.ConditionWaitingUser || v.Item.DecisionID != d.ID {
 		t.Fatalf("after close: %+v", v.Item)
 	}
-	if got, err := s.participation().Decision(ctx, d.ID); err != nil || got.State != work.DecisionOpen {
+	if got, err := app.NewParticipation(s.work()).Decision(ctx, d.ID); err != nil || got.State != work.DecisionOpen {
 		t.Fatalf("decision after close: %+v %v", got, err)
 	}
 	// A replayed release finds nothing left to do.

@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"context"
@@ -13,9 +13,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // todoProcesses is a process table that answers one fixed reading.
@@ -54,21 +54,22 @@ func TestAPersonReadsASessionsTodosFromItsRow(t *testing.T) {
 		{ID: "%91", TTY: "ttys091", Assistant: "claude", ConversationID: conv},
 		{ID: "%92", TTY: "ttys092", Assistant: "claude"},
 	}}
-	s := &Server{broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}, store: st,
-		inventory: app.Inventory{Process: todoProcesses{reading}}}
-	person := access{verdict: auth.Verdict{Allowed: true, Local: true, Caps: auth.NewCaps(auth.Read)}}
+	actions := app.Actions{Inventory: app.Inventory{Process: todoProcesses{reading}}}
+	s := New(dir)
+	s.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir},
+		FindSessionForRead: actions.FindForRead})
+	fixture := newWorkFixture(t, dir, s, testRoute("/v1/sessions/{id}/todos", httptransport.PolicySessions,
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				s.SessionTodosRead(w, r, r.PathValue("id"))
+				return
+			}
+			httptransport.WriteNoSuchRoute(w, r)
+		}))
 	get := func(target, method string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, target, nil)
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, person))
-		rec := httptest.NewRecorder()
-		sid, ok := todosPath(req)
-		if !ok {
-			rec.Code = -1
-			return rec
-		}
-		s.sessionTodosRead(rec, req, sid)
-		return rec
+		return fixture.serve(fixture.person(method, target, "", ""))
 	}
+
 	rec := get("/v1/sessions/%2591/todos", http.MethodGet)
 	var body struct {
 		SessionID string `json:"session_id"`
@@ -90,7 +91,7 @@ func TestAPersonReadsASessionsTodosFromItsRow(t *testing.T) {
 		t.Fatalf("a session a complete reading does not hold: %d %s", rec.Code, rec.Body)
 	}
 	// Read, never written: a POST is not this route.
-	if rec := get("/v1/sessions/%2591/todos", http.MethodPost); rec.Code != -1 {
+	if rec := get("/v1/sessions/%2591/todos", http.MethodPost); rec.Code != http.StatusNotImplemented {
 		t.Fatalf("a POST was taken as the read: %d", rec.Code)
 	}
 }
@@ -120,14 +121,23 @@ func TestASessionsTodosAreReadWithTheMachineToken(t *testing.T) {
 		func(tx *store.Tx) error { return tx.PutTodo(todo, nil) }); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}, store: st}
+	s := New(dir)
+	s.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}})
+	fixture := newWorkFixture(t, dir, s, testRoute("/v1/orchestrator/sessions/{id}/todos", httptransport.PolicyOrchestrator,
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				s.SessionTodos(w, r, r.PathValue("id"))
+				return
+			}
+			httptransport.WriteNoSuchRoute(w, r)
+		}))
 	get := func(target string, machine bool, method string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, target, nil)
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: machine}))
-		rec := httptest.NewRecorder()
-		s.brokerSessionRoute(rec, req)
-		return rec
+		if machine {
+			return fixture.serve(fixture.agent(method, target, "", ""))
+		}
+		return fixture.serve(fixture.person(method, target, "", ""))
 	}
+
 	path := "/v1/orchestrator/sessions/" + conv + "/todos"
 	if rec := get(path, false, http.MethodGet); rec.Code != http.StatusForbidden {
 		t.Fatalf("without the machine token: %d %s", rec.Code, rec.Body)

@@ -26,7 +26,7 @@ func TestDaemonProductLanguageIsIndependentOfAgentAndVoice(t *testing.T) {
 	if got := s.productLanguage(); got != "en" {
 		t.Fatalf("unset product language = %q", got)
 	}
-	if got := s.participation().ProductLanguage(); got != "en" {
+	if got := s.WorkRuntime().ProductLanguage(); got != "en" {
 		t.Fatalf("unset decision push language = %q", got)
 	}
 	file := nextconfig.Open(s.cfg.Dir)
@@ -42,7 +42,7 @@ func TestDaemonProductLanguageIsIndependentOfAgentAndVoice(t *testing.T) {
 	if got := s.productLanguage(); got != "fr" {
 		t.Fatalf("French product language = %q", got)
 	}
-	if got := s.participation().ProductLanguage(); got != "fr" {
+	if got := s.WorkRuntime().ProductLanguage(); got != "fr" {
 		t.Fatalf("decision push did not read the current product language: %q", got)
 	}
 	values, err := file.Read()

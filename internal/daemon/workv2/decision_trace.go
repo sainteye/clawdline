@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The Bots decision card's send path, step by step, in the daemon log.
@@ -19,7 +20,7 @@ import (
 // state lives only in the page. The console posts one small event per step of
 // the card (press, request start, settle, failure, unmount while sending) to
 // decisionTracePath, and the answer route logs its own arrival and outcome
-// (logDecisionAnswer). Both carry the command's idempotency key, so one grep
+// (LogDecisionAnswer). Both carry the command's idempotency key, so one grep
 // joins the page's view to the daemon's. Only ids, step names, codes and
 // durations are accepted: never the reply text.
 const decisionTracePath = "/v1/project-assistants/decision-trace"
@@ -67,25 +68,34 @@ func (e decisionTraceEvent) valid() bool {
 	return true
 }
 
+func decisionTraceSubroute(w http.ResponseWriter, r *http.Request) bool {
+	if httptransport.RoutePath(r) != decisionTracePath {
+		return false
+	}
+	decisionTrace(w, r)
+	return true
+}
+
 func decisionTrace(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A decision trace is sent with POST.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A decision trace is sent with POST.")
 		return
 	}
-	if !accessOf(r).verdict.Allowed {
-		writeAuthRefusal(w, http.StatusUnauthorized, "unauthorized", unauthorizedMessage)
+	if !httptransport.AccessOf(r).Verdict().Allowed {
+		httptransport.WriteAuthRefusal(w, http.StatusUnauthorized, "unauthorized", httptransport.UnauthorizedMessage)
 		return
 	}
 	var buf bytes.Buffer
 	if _, err := buf.ReadFrom(http.MaxBytesReader(w, r.Body, maxDecisionTraceBodyBytes)); err != nil {
-		writeAuthRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "A decision trace is at most 2 KiB.")
+		httptransport.WriteAuthRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "A decision trace is at most 2 KiB.")
 		return
 	}
 	var e decisionTraceEvent
 	d := json.NewDecoder(&buf)
 	d.DisallowUnknownFields()
 	if err := d.Decode(&e); err != nil || !e.valid() {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "A decision trace names a known step and identifiers only.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "A decision trace names a known step and identifiers only.")
 		return
 	}
 	log.Printf("bots decision trace: attempt=%s phase=%s bot=%s offer=%s option=%s key=%s code=%s ms=%d",
@@ -93,10 +103,10 @@ func decisionTrace(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// logDecisionAnswer records one answer request as the route saw it: once on
+// LogDecisionAnswer records one answer request as the route saw it: once on
 // arrival, so a request the service never returns from still leaves a line,
 // and once on return with how long the service held it and what it said.
-func logDecisionAnswer(stage, bot, offer, option, key string, typed bool, ms int64, state string, err error) {
+func LogDecisionAnswer(stage, bot, offer, option, key string, typed bool, ms int64, state string, err error) {
 	code, field := "", ""
 	var f *pa.Failure
 	if errors.As(err, &f) {

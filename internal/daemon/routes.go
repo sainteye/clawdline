@@ -6,10 +6,11 @@ import (
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	"github.com/sainteye/clawdline/internal/daemon/observability"
-	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
+	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
+	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -25,6 +26,7 @@ func Routes() []httptransport.Route {
 	out = append(out, squadhttp.StaticRoutes()...)
 	out = append(out, voicecopilot.StaticRoutes()...)
 	out = append(out, projectsops.StaticRoutes()...)
+	out = append(out, workv2.StaticRoutes()...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Pattern != out[j].Pattern {
 			return out[i].Pattern < out[j].Pattern

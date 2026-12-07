@@ -19,6 +19,7 @@ import (
 // and the owning Session is told which option was chosen.
 func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 	s, p, v := workV2AssignmentServer(t, session.StateIdle)
+	bindTestWorkModule(s)
 	ctx := context.Background()
 	assigned, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
@@ -57,7 +58,7 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 		t.Fatalf("free-text wait: %d %s", refused.Code, refused.Body)
 	}
 
-	opened := do(machine, s.sessionDecisionsRoute, http.MethodPost, "/v1/orchestrator/decisions", "ask", map[string]any{
+	opened := do(machine, s.testWorkRoute, http.MethodPost, "/v1/orchestrator/decisions", "ask", map[string]any{
 		"session_id": p.s.ConversationID, "work_id": v.Item.ID, "question": "Is the release window confirmed?",
 		"options": []map[string]string{{"id": "done", "label": "I've done it"}, {"id": "cannot", "label": "I can't"}},
 		"default": "cannot", "due_in_minutes": 60})
@@ -96,7 +97,7 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 		t.Fatalf("replayed edit: %d %s", replay.Code, replay.Body)
 	}
 
-	answered := do(person, s.workDecisionsRoute, http.MethodPost, "/v1/work/decisions/"+decision.Decision.ID, "answer",
+	answered := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+decision.Decision.ID, "answer",
 		map[string]any{"answer": "done"})
 	if answered.Code != http.StatusOK {
 		t.Fatalf("answer: %d %s", answered.Code, answered.Body)
@@ -131,6 +132,7 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 // dismissed, not answered.
 func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
 	s, p, v := workV2AssignmentServer(t, session.StateIdle)
+	bindTestWorkModule(s)
 	ctx := context.Background()
 	assigned, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
@@ -153,7 +155,7 @@ func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
 		route(rec, req)
 		return rec
 	}
-	opened := do(machine, s.sessionDecisionsRoute, http.MethodPost, "/v1/orchestrator/decisions", "ask",
+	opened := do(machine, s.testWorkRoute, http.MethodPost, "/v1/orchestrator/decisions", "ask",
 		`{"session_id":"`+p.s.ConversationID+`","work_id":"`+v.Item.ID+`","question":"Run the paid test?",`+
 			`"options":[{"id":"yes","label":"Approve"},{"id":"no","label":"No paid calls"}],"default":"no","due_in_minutes":60}`)
 	if opened.Code != http.StatusCreated {
@@ -175,15 +177,15 @@ func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
 		t.Fatalf("link decision: %d %s", linked.Code, linked.Body)
 	}
 
-	withAnswer := do(person, s.workDecisionsRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d0", `{"answer":"yes"}`)
+	withAnswer := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d0", `{"answer":"yes"}`)
 	if withAnswer.Code != http.StatusBadRequest {
 		t.Fatalf("dismissal carrying an answer: %d %s", withAnswer.Code, withAnswer.Body)
 	}
-	wrongMethod := do(person, s.workDecisionsRoute, http.MethodGet, "/v1/work/decisions/"+id+"/dismiss", "", "")
+	wrongMethod := do(person, s.testWorkRoute, http.MethodGet, "/v1/work/decisions/"+id+"/dismiss", "", "")
 	if wrongMethod.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET dismiss: %d %s", wrongMethod.Code, wrongMethod.Body)
 	}
-	dismissed := do(person, s.workDecisionsRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d1", "")
+	dismissed := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d1", "")
 	if dismissed.Code != http.StatusOK || !strings.Contains(dismissed.Body.String(), `"state":"withdrawn"`) {
 		t.Fatalf("dismiss: %d %s", dismissed.Code, dismissed.Body)
 	}
@@ -198,7 +200,7 @@ func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
 	if !strings.Contains(sent, "dismissed decision "+id) || strings.Contains(sent, "Answer:") {
 		t.Fatalf("owner notice = %q", sent)
 	}
-	again := do(person, s.workDecisionsRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d2", "{}")
+	again := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d2", "{}")
 	if again.Code != http.StatusConflict || codeOf(t, again) != "decision_withdrawn" {
 		t.Fatalf("second dismissal: %d %s", again.Code, again.Body)
 	}

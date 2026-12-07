@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	boardstore "github.com/sainteye/clawdline/internal/adapters/board"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The board's two settings, kept in clawdline.sqlite3 (design-decisions D37).
@@ -46,10 +47,10 @@ func boardSettingsError(err error) error {
 // read has a read's effect). Before the old document has been carried over,
 // it answers what that document says; a document that cannot be read is a
 // refusal, as it was before, and never a fresh board.
-func (s *Server) boardSettings(ctx context.Context) (boardstore.SettingsState, error) {
-	row, err := s.store.BoardSettings(ctx)
+func (s *Service) boardSettings(ctx context.Context) (boardstore.SettingsState, error) {
+	row, err := s.runtime.Store.BoardSettings(ctx)
 	if errors.Is(err, store.ErrNoBoardSettings) {
-		doc, found, derr := s.board().settings.Document()
+		doc, found, derr := s.settings.Document()
 		switch {
 		case derr != nil:
 			return boardstore.SettingsState{}, derr
@@ -67,21 +68,20 @@ func (s *Server) boardSettings(ctx context.Context) (boardstore.SettingsState, e
 }
 
 // carryBoardSettings writes the old document's facts into the store, once:
-// when there is no row yet and there is a document. It runs when the daemon
-// starts and before the first command, never on a read.
-func (s *Server) carryBoardSettings(ctx context.Context) error {
-	if _, err := s.store.BoardSettings(ctx); !errors.Is(err, store.ErrNoBoardSettings) {
+// when there is no row yet and there is a document. The command path runs it
+// before claiming the write receipt.
+func (s *Service) carryBoardSettings(ctx context.Context) error {
+	if _, err := s.runtime.Store.BoardSettings(ctx); !errors.Is(err, store.ErrNoBoardSettings) {
 		if err != nil {
 			return boardSettingsError(err)
 		}
 		return nil
 	}
-	d := s.board()
-	doc, found, err := d.settings.Document()
+	doc, found, err := s.settings.Document()
 	if err != nil || !found {
 		return err
 	}
-	if _, err := s.store.SeedBoardSettings(ctx, store.BoardSettings(doc), d.settings.Path()); err != nil {
+	if _, err := s.runtime.Store.SeedBoardSettings(ctx, store.BoardSettings(doc), s.settings.Path()); err != nil {
 		return boardSettingsError(err)
 	}
 	return nil
@@ -95,7 +95,7 @@ type boardReceiptAnswer struct {
 
 // boardApply carries out one board command under its receipt. answered is
 // true when the request has already been answered — refused, or in progress.
-func (s *Server) boardApply(w http.ResponseWriter, r *http.Request, actor string, c boardstore.Command, raw []byte) (boardstore.Outcome, bool) {
+func (s *Service) boardApply(w http.ResponseWriter, r *http.Request, actor string, c boardstore.Command, raw []byte) (boardstore.Outcome, bool) {
 	if err := boardstore.ValidateCommand(actor, c); err != nil {
 		writeBoardRefusal(w, err, false)
 		return boardstore.Outcome{}, true
@@ -107,12 +107,12 @@ func (s *Server) boardApply(w http.ResponseWriter, r *http.Request, actor string
 		return boardstore.Outcome{}, true
 	}
 	k := store.ReceiptKey{Scope: boardScope, Actor: actor, Key: c.RequestID}
-	policy := store.ReceiptPolicy{Limit: int(CapacityLimit(capacity.BoardReceipts))}
-	replay, proceed := s.claimOnce(w, r, k, boardstore.CommandDigest(raw), policy, "request_id_conflict")
+	policy := store.ReceiptPolicy{Limit: int(httptransport.CapacityLimit(capacity.BoardReceipts))}
+	replay, proceed := httptransport.ClaimOnce(s.runtime.Store, w, r, k, boardstore.CommandDigest(raw), policy, "request_id_conflict")
 	if replay != nil {
 		var a boardReceiptAnswer
 		if err := json.Unmarshal(replay.Body, &a); err != nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "board_store_unreadable", "The command's receipt could not be read.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "board_store_unreadable", "The command's receipt could not be read.")
 			return boardstore.Outcome{}, true
 		}
 		// The same command twice changes nothing twice, and says what the
@@ -122,7 +122,7 @@ func (s *Server) boardApply(w http.ResponseWriter, r *http.Request, actor string
 	if !proceed {
 		return boardstore.Outcome{}, true
 	}
-	next, err := s.store.ApplyBoardSettings(r.Context(), k,
+	next, err := s.runtime.Store.ApplyBoardSettings(r.Context(), k,
 		func(cur store.BoardSettings) (store.BoardSettings, error) {
 			row, err := boardstore.Transition(boardstore.SettingsRow(cur), c, time.Now())
 			return store.BoardSettings(row), err
@@ -134,7 +134,7 @@ func (s *Server) boardApply(w http.ResponseWriter, r *http.Request, actor string
 	if err != nil {
 		// Nothing was changed: the key is given back, and a resend is decided
 		// afresh.
-		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		writeBoardRefusal(w, boardSettingsError(err), false)
 		return boardstore.Outcome{}, true
 	}
@@ -143,8 +143,8 @@ func (s *Server) boardApply(w http.ResponseWriter, r *http.Request, actor string
 
 // boardReceiptReading is the `board.receipts` row: the board scope's receipts
 // inside their window.
-func (s *Server) boardReceiptReading() capacity.Reading {
-	uses, err := s.store.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
+func (s *Service) boardReceiptReading() capacity.Reading {
+	uses, err := s.runtime.Store.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
 	if err != nil {
 		return capacity.Unmeasured(err.Error())
 	}

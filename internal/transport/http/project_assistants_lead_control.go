@@ -104,6 +104,7 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 	attachments := s.projectAssistantAttachments()
 	handler := newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{
 		Service: service, MachineID: lead.MachineID, Attachments: attachments, ProjectLabels: s.registeredProjectLabels,
+		LogDecisionAnswer: s.workHooks().LogDecisionAnswer,
 		Status: func(ctx context.Context) (pa.SourceStatus, error) {
 			// Reads recheck the live role before publishing data. A write can
 			// itself transfer the role, so its receipt uses the source check.

@@ -24,6 +24,7 @@ import (
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
+	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -40,7 +41,11 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	jira := NewJiraAdapter(cfg.Dir)
 	projects := projectsops.New(projectsops.Options{Jira: jira})
 	observe := observability.New(cfg.Dir)
+	work := workv2.New(cfg.Dir)
 	base := []httptransport.Option{
+		httptransport.WithRouteModule(work),
+		httptransport.WithWorkV2Hooks(work.TransportHooks()),
+		httptransport.WithCapacityArea("board", work.BoardCapacityMeasures),
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
 		httptransport.WithBackgroundHook(sched.RunScheduler),
@@ -97,6 +102,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		return nil, err
 	}
 	sched.BindRuntime(srv.ScheduleRuntime())
+	work.BindRuntime(srv.WorkRuntime())
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
 		Core:      srv.SquadCore(),

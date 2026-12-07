@@ -208,19 +208,11 @@ func (s *Server) routeTable() []route {
 		// broker's own records, D01) and the machine coordinator.
 		{Route{"*", "/v1/next/obligations"}, s.obligations, policyDeviceDefault},
 		{Route{"*", "/v1/next/coordinator"}, s.coordinatorRoute, policyMachineOnly("Moving the machine coordinator needs the orchestrator token.")},
-		{Route{"*", "/v1/board"}, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
-				s.boardWrite(w, r)
-				return
-			}
-			s.boardRead(w, r)
-		}, policyMachineBoard},
 		{Route{"*", "/v1/board/tracks"}, s.boardTracks, policyDeviceDefault},
 		// The v2 work board; participation routes under the same prefix are
 		// registered separately.
 		{Route{"*", "/v1/work/"}, s.workRoute, policyMachineBoard},
 	}
-	table = append(table, s.participationRoutes()...)
 	if s.ext != nil {
 		for _, m := range s.ext.modules {
 			for _, sp := range m.Routes() {
@@ -379,8 +371,8 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 		s.sessionFocusRoute(w, r, id)
 		return
 	}
-	// A read (todos.go): the session detail's to-do panel.
-	if id, ok := todosPath(r); ok {
+	// A read: the session detail's to-do panel.
+	if id, ok := sessionVerbIs(r, "todos", http.MethodGet); ok {
 		s.sessionTodosRead(w, r, id)
 		return
 	}

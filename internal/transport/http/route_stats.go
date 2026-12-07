@@ -479,7 +479,7 @@ func callerKind(r *http.Request) string {
 		return callerLocal
 	case a.verdict.Allowed:
 		return callerDevice
-	case taskSecretRoute(r.Method, routePath(r)):
+	case a.taskSecretAllowed:
 		return callerTask
 	}
 	return callerAnonymous

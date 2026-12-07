@@ -67,7 +67,9 @@ func TestHTTPProductionCodeUsesRoutePath(t *testing.T) {
 // declares an explicit policy and no pattern is registered twice with
 // conflicting policies.
 func TestRoutePolicyTableComplete(t *testing.T) {
-	routes := (&Server{}).routeTable()
+	s := &Server{}
+	bindTestWorkModule(s)
+	routes := s.routeTable()
 	if len(routes) == 0 {
 		t.Fatal("routeTable returned no routes")
 	}
@@ -126,10 +128,10 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		if got := openPath(tc.path); got != tc.wantOpen {
 			t.Errorf("openPath(%q) = %v, want %v", tc.path, got, tc.wantOpen)
 		}
-		if got := machineScoped(tc.path); got != tc.wantMach {
+		pol, _ := testRoutePolicies().lookup(tc.path)
+		if got := pol.allowsMachine(tc.path); got != tc.wantMach {
 			t.Errorf("machineScoped(%q) = %v, want %v", tc.path, got, tc.wantMach)
 		}
-		pol, _ := compiledRoutePolicies().lookup(tc.path)
 		if pol.localReadOnly != tc.wantLocal {
 			t.Errorf("localReadOnly(%q) = %v, want %v", tc.path, pol.localReadOnly, tc.wantLocal)
 		}
@@ -146,7 +148,8 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{http.MethodGet, "/v1/orchestrator/tasks/t1/inflight", true},
 		{http.MethodPost, "/v1/orchestrator/tasks/t1/inflight", false},
 	} {
-		if got := taskSecretRoute(tc.method, tc.path); got != tc.want {
+		pol, _ := testRoutePolicies().lookup(tc.path)
+		if got := pol.allowsTaskSecret(tc.method, tc.path); got != tc.want {
 			t.Errorf("taskSecretRoute(%s, %q) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
@@ -185,7 +188,8 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"read-only blocked on percent-encoded bot read metadata", http.MethodPost, "/v1/project-assistants/bot-1/%72ead", false, readOnly, http.StatusForbidden, "This device may read, and not send."},
 		{"read-only blocked on bot send", http.MethodPost, "/v1/project-assistants/bot-1/messages", false, readOnly, http.StatusForbidden, "This device may read, and not send."},
 	} {
-		status, _, msg := writePolicy(tc.method, tc.path, tc.machine, tc.v)
+		pol, _ := testRoutePolicies().lookup(tc.path)
+		status, _, msg := pol.checkWrite(tc.method, tc.path, tc.machine, tc.v)
 		if status != tc.want || (tc.wantMsg != "" && msg != tc.wantMsg) {
 			t.Errorf("%s: got (%d, %q), want (%d, %q)", tc.name, status, msg, tc.want, tc.wantMsg)
 		}

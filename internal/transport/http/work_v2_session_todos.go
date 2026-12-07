@@ -378,9 +378,9 @@ const sessionTodoDecisionReadMillisecondsLimit = 300
 // Decision context is optional. A stalled or failed lookup must leave the
 // already projected todo list available with a typed missing-context hint.
 func readSessionTodoDecisions(ctx context.Context, assignedIDs map[string]bool, conversation string,
-	read func(context.Context, store.DecisionQuery) ([]work.Decision, error)) ([]decisionWire, *string) {
+	read func(context.Context, store.DecisionQuery) ([]work.Decision, error)) ([]DecisionWire, *string) {
 	if len(assignedIDs) == 0 {
-		return []decisionWire{}, nil
+		return []DecisionWire{}, nil
 	}
 	decisionContext, cancel := context.WithTimeout(ctx, time.Duration(sessionTodoDecisionReadMillisecondsLimit)*time.Millisecond)
 	defer cancel()
@@ -389,7 +389,7 @@ func readSessionTodoDecisions(ctx context.Context, assignedIDs map[string]bool, 
 	})
 	if err != nil {
 		code := "decisions_unavailable"
-		return []decisionWire{}, &code
+		return []DecisionWire{}, &code
 	}
 	if len(rows) == app.WorkPageSize {
 		code := "decisions_truncated"
@@ -398,11 +398,11 @@ func readSessionTodoDecisions(ctx context.Context, assignedIDs map[string]bool, 
 	return assignedOpenDecisions(rows, assignedIDs, conversation), nil
 }
 
-func assignedOpenDecisions(rows []work.Decision, assignedIDs map[string]bool, conversation string) []decisionWire {
-	out := make([]decisionWire, 0)
+func assignedOpenDecisions(rows []work.Decision, assignedIDs map[string]bool, conversation string) []DecisionWire {
+	out := make([]DecisionWire, 0)
 	for _, decision := range rows {
 		if assignedIDs[decision.WorkID] && decision.Session == conversation && decision.State == work.DecisionOpen {
-			out = append(out, decisionOf(decision))
+			out = append(out, DecisionOf(decision))
 		}
 	}
 	return out

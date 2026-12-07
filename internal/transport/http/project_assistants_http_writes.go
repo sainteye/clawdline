@@ -279,10 +279,15 @@ func (h *projectAssistantHTTP) writeAnswer(w http.ResponseWriter, r *http.Reques
 		return nil, paHTTPFailure(pa.ScopeDenied, "offer_id")
 	}
 	answer := pa.PermissionAnswer{Fence: fence, OfferID: request.OfferID, OptionID: request.OptionID, TurnID: request.TurnID, Text: request.Text}
-	logDecisionAnswer("arrived", command.Key.BotID, request.OfferID, request.OptionID, command.IdempotencyKey, request.Text != "", 0, "", nil)
+	logAnswer := h.options.LogDecisionAnswer
+	if logAnswer != nil {
+		logAnswer("arrived", command.Key.BotID, request.OfferID, request.OptionID, command.IdempotencyKey, request.Text != "", 0, "", nil)
+	}
 	started := time.Now()
 	receipt, err := h.options.Service.Answer(r.Context(), command, answer)
-	logDecisionAnswer("returned", command.Key.BotID, request.OfferID, request.OptionID, command.IdempotencyKey, request.Text != "", time.Since(started).Milliseconds(), string(receipt.State), err)
+	if logAnswer != nil {
+		logAnswer("returned", command.Key.BotID, request.OfferID, request.OptionID, command.IdempotencyKey, request.Text != "", time.Since(started).Milliseconds(), string(receipt.State), err)
+	}
 	return paHTTPReceipt(receipt, err)
 }
 

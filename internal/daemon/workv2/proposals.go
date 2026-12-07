@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"bytes"
@@ -8,16 +8,16 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	workwire "github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // Where a person takes part (design-decisions T4; board-redesign §4, §8).
@@ -53,76 +53,23 @@ import (
 // participationScope is the receipt scope of these routes.
 const participationScope = "participation"
 
-var participationByServer sync.Map // *Server -> *app.Participation
-
-// participation is this server's participation keeper, on its board.
-func (s *Server) participation() *app.Participation {
-	if p, ok := participationByServer.Load(s); ok {
-		return p.(*app.Participation)
-	}
-	p := app.NewParticipation(s.work())
-	p.ProductLanguage = s.productLanguage
-	p.PushEnabled = func() bool { return s.notificationEnabled("push_on_board_decision") }
-	p.ProposalLimit = CapacityLimit(capacity.ProposalsOpen)
-	p.DecisionLimit = CapacityLimit(capacity.DecisionsOpen)
-	p.DigestLimit = CapacityLimit(capacity.WorkDigests)
-	// A blocking decision goes the way every push from this daemon goes: the
-	// subscription store with its register limit, the sender with its
-	// bounded retries (push.go). Tapping it opens the list.
-	p.Push = func(ctx context.Context, title, body, tag string) (int, int, error) {
-		d, err := s.PushSend(ctx, title, body, "", tag, "")
-		return d.Sent, d.Failed, err
-	}
-	// A proposal or an answer about a task puts it on the line it names, in
-	// the broker's own transaction (orchestrator.BindWork).
-	if s.broker != nil {
-		p.Bind = s.broker.BindWork
-	}
-	// A decision whose end cleared its item's waiting_user is typed to the
-	// owning Session, as a moved item is told to its former owner: only when
-	// its terminal still holds that conversation and reads idle.
-	p.DecisionClosed = func(ctx context.Context, c app.DecisionClosure) {
-		s.tellFormerOwner(ctx, c.Owner, c.Notice())
-	}
-	got, _ := participationByServer.LoadOrStore(s, p)
-	return got.(*app.Participation)
+// HeardFrom records that a person sent a Session a message through this daemon.
+func (s *Service) HeardFrom(sess session.Session) {
+	s.participation.Heard.Mark(time.Now(), sess.ConversationID, sess.ID)
 }
 
-// heardFrom records that a person sent a session a message through this
-// daemon: the one reading that says a person is there (board-redesign §4.3).
-func (s *Server) heardFrom(sess session.Session) {
-	s.participation().Heard.Mark(time.Now(), sess.ConversationID, sess.ID)
+// SweepParticipation runs the participation half of the board sweep.
+func (s *Service) SweepParticipation(ctx context.Context) error {
+	return s.participation.Sweep(ctx)
 }
 
-// participationSweep is the board sweep's second half (app.WorkBoard.Also).
-func (s *Server) participationSweep(ctx context.Context) error {
-	return s.participation().Sweep(ctx)
-}
-
-// participationRoutes are these routes' rows of the route table. The mux sends a
-// path to its longest registered prefix, so these participation routes
-// remain reachable beside the v2 board.
-func (s *Server) participationRoutes() []route {
-	return []route{
-		{Route{"*", "/v1/orchestrator/proposals"}, s.sessionProposalsRoute, policyOrchestratorProposals},
-		{Route{"*", "/v1/orchestrator/proposals/"}, s.sessionProposalsRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/decisions"}, s.sessionDecisionsRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/decisions/"}, s.sessionDecisionsRoute, policyOrchestrator},
-		{Route{"*", "/v1/work/proposals"}, s.workProposalsRoute, policyMachineBoard},
-		{Route{"*", "/v1/work/proposals/"}, s.workProposalsRoute, policyMachineBoard},
-		{Route{"*", "/v1/work/decisions"}, s.workDecisionsRoute, policyMachineBoard},
-		{Route{"*", "/v1/work/decisions/"}, s.workDecisionsRoute, policyMachineBoard},
-		{Route{"*", "/v1/work/digests"}, s.workDigestsRoute, policyMachineBoard},
-	}
-}
-
-// proposalDiagnostics is /v1/diagnostics.proposals. A process with no store
+// ProposalDiagnostics is /v1/diagnostics.proposals. A process with no store
 // has no proposals to count, and says nothing rather than zero.
-func (s *Server) proposalDiagnostics(ctx context.Context) *contract.ProposalDiagnostics {
-	if s.store == nil {
+func (s *Service) ProposalDiagnostics(ctx context.Context) *contract.ProposalDiagnostics {
+	if s.runtime.Store == nil {
 		return nil
 	}
-	c, err := s.participation().Counts(ctx)
+	c, err := s.participation.Counts(ctx)
 	if err != nil {
 		return &contract.ProposalDiagnostics{Error: err.Error()}
 	}
@@ -181,16 +128,16 @@ func proposalOf(p work.Proposal) proposalWire {
 	for i, v := range p.Effects {
 		effects[i] = string(v)
 	}
-	return proposalWire{ID: p.ID, WorkID: p.WorkID, TaskID: optionalString(p.TaskID), SessionID: p.Session,
+	return proposalWire{ID: p.ID, WorkID: p.WorkID, TaskID: httptransport.OptionalString(p.TaskID), SessionID: p.Session,
 		Source: p.Source, Project: p.Project, Title: p.Title, Signals: signals, Effects: effects, Ask: p.Ask,
 		SubjectStatus: string(p.SubjectStatus),
-		Reason:        p.AskReason, Channel: string(p.Channel), Question: optionalString(p.Question), State: string(p.State),
-		Answer: optionalString(string(p.Answer)), AnsweredBy: optionalString(p.AnsweredBy),
-		AnsweredAt: optionalUnix(p.AnsweredAt), CreatedAt: p.CreatedAt.Unix(), ExpiresAt: p.ExpiresAt.Unix(),
-		AskedInlineAt: optionalUnix(p.AskedInlineAt), Unprompted: p.Unprompted(),
-		WithdrawnReason: optionalString(p.WithdrawnReason), WithdrawnAt: optionalUnix(p.WithdrawnAt),
-		Resolution: optionalString(p.Resolution), ResolutionEvidence: optionalString(p.ResolutionEvidence),
-		ResolvedBy: optionalString(p.ResolvedBy), ResolvedAt: optionalUnix(p.ResolvedAt),
+		Reason:        p.AskReason, Channel: string(p.Channel), Question: httptransport.OptionalString(p.Question), State: string(p.State),
+		Answer: httptransport.OptionalString(string(p.Answer)), AnsweredBy: httptransport.OptionalString(p.AnsweredBy),
+		AnsweredAt: httptransport.OptionalUnix(p.AnsweredAt), CreatedAt: p.CreatedAt.Unix(), ExpiresAt: p.ExpiresAt.Unix(),
+		AskedInlineAt: httptransport.OptionalUnix(p.AskedInlineAt), Unprompted: p.Unprompted(),
+		WithdrawnReason: httptransport.OptionalString(p.WithdrawnReason), WithdrawnAt: httptransport.OptionalUnix(p.WithdrawnAt),
+		Resolution: httptransport.OptionalString(p.Resolution), ResolutionEvidence: httptransport.OptionalString(p.ResolutionEvidence),
+		ResolvedBy: httptransport.OptionalString(p.ResolvedBy), ResolvedAt: httptransport.OptionalUnix(p.ResolvedAt),
 		Version: p.Version}
 }
 
@@ -215,17 +162,17 @@ const (
 )
 
 type proposalOneWire struct {
-	OK           bool           `json:"ok"`
-	Proposal     proposalWire   `json:"proposal"`
-	Ignored      []work.Ignored `json:"ignored,omitempty"`
-	Item         *workItemWire  `json:"item,omitempty"`
-	Instructions string         `json:"instructions,omitempty"`
+	OK           bool                    `json:"ok"`
+	Proposal     proposalWire            `json:"proposal"`
+	Ignored      []work.Ignored          `json:"ignored,omitempty"`
+	Item         *httptransport.WorkItem `json:"item,omitempty"`
+	Instructions string                  `json:"instructions,omitempty"`
 }
 
 func proposalAnswerOf(v app.ProposalView, withInstructions bool) proposalOneWire {
 	out := proposalOneWire{OK: true, Proposal: proposalOf(v.Proposal), Ignored: v.Ignored}
 	if v.Item != nil {
-		item := workItemOf(*v.Item, false)
+		item := httptransport.WorkItemOf(*v.Item, false)
 		out.Item = &item
 	}
 	if withInstructions {
@@ -257,47 +204,18 @@ type proposalListWire struct {
 	Source contract.BearingsSource `json:"source"`
 }
 
-type decisionWire struct {
-	ID         string        `json:"id"`
-	SessionID  string        `json:"session_id"`
-	WorkID     *string       `json:"work_id"`
-	TaskID     *string       `json:"task_id"`
-	Project    *string       `json:"project"`
-	Question   string        `json:"question"`
-	Options    []work.Option `json:"options"`
-	Default    string        `json:"default"`
-	Blocking   bool          `json:"blocking"`
-	State      string        `json:"state"`
-	Answer     *string       `json:"answer"`
-	AnsweredBy *string       `json:"answered_by"`
-	AnsweredAt *int64        `json:"answered_at"`
-	CreatedAt  int64         `json:"created_at"`
-	DueAt      int64         `json:"due_at"`
-	Push       string        `json:"push"`
-	PushedAt   *int64        `json:"pushed_at"`
-	Version    int64         `json:"version"`
-}
-
-func decisionOf(d work.Decision) decisionWire {
-	return decisionWire{ID: d.ID, SessionID: d.Session, WorkID: optionalString(d.WorkID), TaskID: optionalString(d.TaskID),
-		Project: optionalString(d.Project), Question: d.Question, Options: d.Options, Default: d.Default,
-		Blocking: d.Blocking, State: string(d.State), Answer: optionalString(d.Answer),
-		AnsweredBy: optionalString(d.AnsweredBy), AnsweredAt: optionalUnix(d.AnsweredAt), CreatedAt: d.CreatedAt.Unix(),
-		DueAt: d.DueAt.Unix(), Push: string(d.Push), PushedAt: optionalUnix(d.PushedAt), Version: d.Version}
-}
-
 type decisionOneWire struct {
-	OK       bool         `json:"ok"`
-	Decision decisionWire `json:"decision"`
+	OK       bool                       `json:"ok"`
+	Decision httptransport.DecisionWire `json:"decision"`
 }
 
 type decisionListWire struct {
-	OK         bool             `json:"ok"`
-	State      *string          `json:"state"`
-	Counts     map[string]int64 `json:"counts"`
-	Rows       []decisionWire   `json:"rows"`
-	NextCursor *string          `json:"next_cursor"`
-	PageSize   int              `json:"page_size"`
+	OK         bool                         `json:"ok"`
+	State      *string                      `json:"state"`
+	Counts     map[string]int64             `json:"counts"`
+	Rows       []httptransport.DecisionWire `json:"rows"`
+	NextCursor *string                      `json:"next_cursor"`
+	PageSize   int                          `json:"page_size"`
 	// As proposalListWire.Source: what this reading is worth.
 	Source contract.BearingsSource `json:"source"`
 }
@@ -314,7 +232,7 @@ type decisionListWire struct {
 //
 // That is why this is not `stale`. Nothing is missing from the answer. What
 // may be wrong is the answer itself.
-func (s *Server) participationSource() contract.BearingsSource {
+func (s *Service) participationSource() contract.BearingsSource {
 	return contract.BearingsSource{
 		ObservedAt: time.Now().Unix(),
 		Provenance: "work",
@@ -393,14 +311,14 @@ func idAfter(p, prefix string) (id, rest string, ok bool) {
 		return "", "", false
 	}
 	id, rest, _ = strings.Cut(tail, "/")
-	return id, rest, workID(id)
+	return id, rest, workwire.IsWorkID(id)
 }
 
-func (s *Server) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) {
-	p := routePath(r)
+func (s *Service) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) {
+	p := httptransport.RoutePath(r)
 	if p == "/v1/orchestrator/proposals" {
 		if r.Method != http.MethodPost {
-			writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A proposal is made with POST.")
+			httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A proposal is made with POST.")
 			return
 		}
 		s.propose(w, r)
@@ -408,11 +326,11 @@ func (s *Server) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	id, rest, ok := idAfter(p, "/v1/orchestrator/proposals/")
 	if !ok {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
-	if !machineAuthed(r) {
-		writeRefusal(w, http.StatusNotFound, "not_found", "No such proposal route.")
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusNotFound, "not_found", "No such proposal route.")
 		return
 	}
 	switch {
@@ -420,41 +338,41 @@ func (s *Server) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) {
 		s.proposalRead(w, r, id)
 	case rest == "asked" && r.Method == http.MethodPost:
 		var body askedWire
-		if _, ok := readWorkBody(w, r, &body); !ok {
+		if _, ok := httptransport.ReadWorkBody(w, r, &body); !ok {
 			return
 		}
-		v, err := s.participation().ReportAsked(r.Context(), id, strings.TrimSpace(body.SessionID))
+		v, err := s.participation.ReportAsked(r.Context(), id, strings.TrimSpace(body.SessionID))
 		if err != nil {
-			writeWorkError(w, err)
+			httptransport.WriteWorkError(w, err)
 			return
 		}
-		writeJSON(w, proposalAnswerOf(v, false))
+		httptransport.WriteJSON(w, proposalAnswerOf(v, false))
 	case rest == "resolve" && r.Method == http.MethodPost:
 		var body resolveProposalWire
-		raw, ok := readWorkBody(w, r, &body)
+		raw, ok := httptransport.ReadWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
 		session := strings.TrimSpace(body.SessionID)
 		if session == "" {
-			writeRefusal(w, http.StatusBadRequest, "session_required",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "session_required",
 				"A root resolving a proposal names its conversation in session_id.")
 			return
 		}
-		k, ok := workKey(w, r, "machine")
+		k, ok := httptransport.WorkKey(w, r, "machine")
 		if !ok {
 			return
 		}
 		k.Scope = participationScope
 		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-			_, err := s.participation().ResolveProposal(r.Context(), id, body.Resolution, body.Evidence,
+			_, err := s.participation.ResolveProposal(r.Context(), id, body.Resolution, body.Evidence,
 				"root:"+session, session, func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
 					return file(proposalAnswerOf(v, false))
 				})
 			return err
 		})
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
 			"A proposal is read with GET; POST …/asked reports that it was asked; POST …/resolve records an evidence-backed resolution.")
 	}
 }
@@ -462,9 +380,9 @@ func (s *Server) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) {
 // propose is the one door a proposal comes in by. The session is the
 // orchestrator credential; a child is its own task secret, and whatever it
 // proposes is its root's.
-func (s *Server) propose(w http.ResponseWriter, r *http.Request) {
+func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 	var body proposeWire
-	raw, ok := readWorkBody(w, r, &body)
+	raw, ok := httptransport.ReadWorkBody(w, r, &body)
 	if !ok {
 		return
 	}
@@ -482,25 +400,25 @@ func (s *Server) propose(w http.ResponseWriter, r *http.Request) {
 	// behalf.
 	seenTask := ""
 	switch {
-	case machineAuthed(r):
-		if s.broker != nil && req.Leftover != "" && req.Session != "" && orchestrator.IsTaskID(req.TaskID) {
-			if rec, _, err := s.broker.Record(r.Context(), req.TaskID); err == nil &&
+	case httptransport.MachineAuthed(r):
+		if s.runtime.Broker != nil && req.Leftover != "" && req.Session != "" && orchestrator.IsTaskID(req.TaskID) {
+			if rec, _, err := s.runtime.Broker.Record(r.Context(), req.TaskID); err == nil &&
 				rec.Root != nil && rec.Root.SessionID == req.Session {
 				seenTask = req.TaskID
 			}
 		}
-	case taskSecret(r) != "":
-		if s.broker == nil || !orchestrator.IsTaskID(req.TaskID) {
-			writeRefusal(w, http.StatusUnauthorized, "unauthorized", "A child proposes with its task_id and its task secret.")
+	case httptransport.TaskSecret(r) != "":
+		if s.runtime.Broker == nil || !orchestrator.IsTaskID(req.TaskID) {
+			httptransport.WriteRefusal(w, http.StatusUnauthorized, "unauthorized", "A child proposes with its task_id and its task secret.")
 			return
 		}
-		rec, _, err := s.broker.Authenticate(r.Context(), req.TaskID, taskSecret(r))
+		rec, _, err := s.runtime.Broker.Authenticate(r.Context(), req.TaskID, httptransport.TaskSecret(r))
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
 		if rec.Root == nil || rec.Root.SessionID == "" || rec.Root.PollOnly {
-			writeRefusal(w, http.StatusConflict, "no_root",
+			httptransport.WriteRefusal(w, http.StatusConflict, "no_root",
 				"This task has no root session to propose to; its work is nobody's line to follow.")
 			return
 		}
@@ -508,60 +426,60 @@ func (s *Server) propose(w http.ResponseWriter, r *http.Request) {
 		// own dispatch, for the root, and in the root's "to confirm" area.
 		req.Session, req.FromChild, req.ChildTask = rec.Root.SessionID, true, rec.ID
 		principal = "child:" + rec.ID
-	case accessOf(r).verdict.Allowed:
-		writeRefusal(w, http.StatusForbidden, "proposal_is_for_sessions",
+	case httptransport.AccessOf(r).Verdict().Allowed:
+		httptransport.WriteRefusal(w, http.StatusForbidden, "proposal_is_for_sessions",
 			"A person does not propose to themselves: make the item on the v2 board (POST /v1/work/v2/items).")
 		return
 	default:
-		writeRefusal(w, http.StatusUnauthorized, "unauthorized", "This needs the orchestrator token.")
+		httptransport.WriteRefusal(w, http.StatusUnauthorized, "unauthorized", "This needs the orchestrator token.")
 		return
 	}
-	k, ok := workKey(w, r, principal)
+	k, ok := httptransport.WorkKey(w, r, principal)
 	if !ok {
 		return
 	}
 	k.Scope = participationScope
 	s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-		_, err := s.participation().Propose(r.Context(), req, func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+		_, err := s.participation.Propose(r.Context(), req, func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
 			return file(proposalAnswerOf(v, true))
 		})
 		if err == nil && seenTask != "" {
-			s.broker.NoticeSeen(r.Context(), seenTask, orchestrator.SeenByProposal)
+			s.runtime.Broker.NoticeSeen(r.Context(), seenTask, orchestrator.SeenByProposal)
 		}
 		return err
 	})
 }
 
-func (s *Server) proposalRead(w http.ResponseWriter, r *http.Request, id string) {
-	if _, ok := workQuery(w, r); !ok {
+func (s *Service) proposalRead(w http.ResponseWriter, r *http.Request, id string) {
+	if _, ok := httptransport.WorkQuery(w, r); !ok {
 		return
 	}
-	p, err := s.participation().Proposal(r.Context(), id)
+	p, err := s.participation.Proposal(r.Context(), id)
 	if err != nil {
-		writeWorkError(w, err)
+		httptransport.WriteWorkError(w, err)
 		return
 	}
-	writeJSON(w, proposalAnswerOf(app.ProposalView{Proposal: p}, false))
+	httptransport.WriteJSON(w, proposalAnswerOf(app.ProposalView{Proposal: p}, false))
 }
 
-func (s *Server) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) {
-	p := routePath(r)
-	if !machineAuthed(r) {
-		writeRefusal(w, http.StatusForbidden, "decision_is_for_sessions",
+func (s *Service) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) {
+	p := httptransport.RoutePath(r)
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "decision_is_for_sessions",
 			"A session asks a person here with the orchestrator token; a person answers at /v1/work/decisions.")
 		return
 	}
 	if p == "/v1/orchestrator/decisions" {
 		if r.Method != http.MethodPost {
-			writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A decision is asked with POST.")
+			httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A decision is asked with POST.")
 			return
 		}
 		var body openDecisionWire
-		raw, ok := readWorkBody(w, r, &body)
+		raw, ok := httptransport.ReadWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
-		k, ok := workKey(w, r, "machine")
+		k, ok := httptransport.WorkKey(w, r, "machine")
 		if !ok {
 			return
 		}
@@ -571,8 +489,8 @@ func (s *Server) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 			Options: body.Options, Default: strings.TrimSpace(body.Default), Blocking: body.Blocking,
 			Due: time.Duration(body.DueInMinutes) * time.Minute}
 		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-			_, err := s.participation().OpenDecision(r.Context(), req, func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				return file(decisionOneWire{OK: true, Decision: decisionOf(d)})
+			_, err := s.participation.OpenDecision(r.Context(), req, func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
+				return file(decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
 			})
 			return err
 		})
@@ -580,35 +498,35 @@ func (s *Server) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	id, rest, ok := idAfter(p, "/v1/orchestrator/decisions/")
 	if !ok || rest != "" {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	s.decisionRead(w, r, id)
 }
 
-func (s *Server) decisionRead(w http.ResponseWriter, r *http.Request, id string) {
-	if _, ok := workQuery(w, r); !ok {
+func (s *Service) decisionRead(w http.ResponseWriter, r *http.Request, id string) {
+	if _, ok := httptransport.WorkQuery(w, r); !ok {
 		return
 	}
-	d, err := s.participation().Decision(r.Context(), id)
+	d, err := s.participation.Decision(r.Context(), id)
 	if err != nil {
-		writeWorkError(w, err)
+		httptransport.WriteWorkError(w, err)
 		return
 	}
-	writeJSON(w, decisionOneWire{OK: true, Decision: decisionOf(d)})
+	httptransport.WriteJSON(w, decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
 }
 
 // participationWrite runs one write under its receipt, as the board's routes
 // do (workWrite): the answer is filed inside the change's transaction, and a
 // refusal gives the key back.
-func (s *Server) participationWrite(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, raw []byte,
+func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, raw []byte,
 	run func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error) {
-	replay, proceed := s.claimOnce(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
+	replay, proceed := httptransport.ClaimOnce(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		store.ReceiptPolicy{}, "idempotency_key_reused")
 	if replay != nil {
 		if replay.Status >= 400 {
-			markRefusalCode(w, extractRefusalCode(replay.Body))
-			markRefusalRule(w, "receipt_replay")
+			httptransport.MarkRefusalCode(w, httptransport.ExtractRefusalCode(replay.Body))
+			httptransport.MarkRefusalRule(w, "receipt_replay")
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Idempotent-Replayed", "true")
@@ -620,7 +538,7 @@ func (s *Server) participationWrite(w http.ResponseWriter, r *http.Request, k st
 		return
 	}
 	status := http.StatusOK
-	if p := routePath(r); p == "/v1/orchestrator/proposals" || p == "/v1/orchestrator/decisions" {
+	if p := httptransport.RoutePath(r); p == "/v1/orchestrator/proposals" || p == "/v1/orchestrator/decisions" {
 		status = http.StatusCreated
 	}
 	var answer []byte
@@ -629,8 +547,8 @@ func (s *Server) participationWrite(w http.ResponseWriter, r *http.Request, k st
 		return k, store.ReceiptAnswer{Status: status, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		writeWorkError(w, err)
+		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		httptransport.WriteWorkError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -641,14 +559,14 @@ func (s *Server) participationWrite(w http.ResponseWriter, r *http.Request, k st
 // ——— A person's side ———
 
 type answerWire struct {
-	Answer string       `json:"answer"`
-	Via    *workViaWire `json:"via"`
+	Answer string                 `json:"answer"`
+	Via    *httptransport.WorkVia `json:"via"`
 }
 
-func (s *Server) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
-	p := routePath(r)
+func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
+	p := httptransport.RoutePath(r)
 	if p == "/v1/work/proposals" {
-		q, ok := workQuery(w, r, "state", "project", "cursor")
+		q, ok := httptransport.WorkQuery(w, r, "state", "project", "cursor")
 		if !ok {
 			return
 		}
@@ -660,17 +578,17 @@ func (s *Server) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 			state = ""
 		case work.ProposalPending, work.ProposalAnswered, work.ProposalExpired, work.ProposalWithdrawn, work.ProposalResolved:
 		default:
-			writeRefusal(w, http.StatusBadRequest, "invalid_state",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_state",
 				"state is pending, answered, expired, withdrawn, resolved or all.")
 			return
 		}
-		page, err := s.participation().ProposalList(r.Context(), state, q["project"], q["cursor"])
+		page, err := s.participation.ProposalList(r.Context(), state, q["project"], q["cursor"])
 		if err != nil {
-			writeWorkError(w, err)
+			httptransport.WriteWorkError(w, err)
 			return
 		}
-		out := proposalListWire{OK: true, State: optionalString(string(state)), Project: optionalString(q["project"]),
-			Counts: map[string]int64{}, Rows: []proposalWire{}, NextCursor: optionalString(page.Next),
+		out := proposalListWire{OK: true, State: httptransport.OptionalString(string(state)), Project: httptransport.OptionalString(q["project"]),
+			Counts: map[string]int64{}, Rows: []proposalWire{}, NextCursor: httptransport.OptionalString(page.Next),
 			PageSize: app.WorkPageSize, Source: s.participationSource()}
 		for _, st := range work.ProposalStates {
 			out.Counts[string(st)] = page.Counts[st]
@@ -678,36 +596,36 @@ func (s *Server) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 		for _, row := range page.Rows {
 			out.Rows = append(out.Rows, proposalOf(row))
 		}
-		writeJSON(w, out)
+		httptransport.WriteJSON(w, out)
 		return
 	}
 	id, rest, ok := idAfter(p, "/v1/work/proposals/")
 	if !ok || (rest != "" && rest != "resolve") {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	if rest == "resolve" {
 		if r.Method != http.MethodPost {
-			writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
+			httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
 				"A proposal is resolved with POST.")
 			return
 		}
 		var body personResolveProposalWire
-		raw, ok := readWorkBody(w, r, &body)
+		raw, ok := httptransport.ReadWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
-		actor, principal, _, ok := workActor(w, r, nil)
+		actor, principal, _, ok := httptransport.WorkActor(w, r, nil)
 		if !ok {
 			return
 		}
-		k, ok := workKey(w, r, principal)
+		k, ok := httptransport.WorkKey(w, r, principal)
 		if !ok {
 			return
 		}
 		k.Scope = participationScope
 		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-			_, err := s.participation().ResolveProposal(r.Context(), id, body.Resolution, body.Evidence,
+			_, err := s.participation.ResolveProposal(r.Context(), id, body.Resolution, body.Evidence,
 				actor, "", func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
 					return file(proposalAnswerOf(v, false))
 				})
@@ -720,45 +638,45 @@ func (s *Server) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 		s.proposalRead(w, r, id)
 	case http.MethodPost:
 		var body answerWire
-		raw, ok := readWorkBody(w, r, &body)
+		raw, ok := httptransport.ReadWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
 		answer, err := work.ParseAnswer(body.Answer)
 		var refused *work.Refusal
 		if errors.As(err, &refused) {
-			writeRawRefusal(w, refused.Status, refused.Code, refused.Message)
+			httptransport.WriteRawRefusal(w, refused.Status, refused.Code, refused.Message)
 			return
 		}
-		actor, principal, relay, ok := workActor(w, r, body.Via)
+		actor, principal, relay, ok := httptransport.WorkActor(w, r, body.Via)
 		if !ok {
 			return
 		}
-		k, ok := workKey(w, r, principal)
+		k, ok := httptransport.WorkKey(w, r, principal)
 		if !ok {
 			return
 		}
 		k.Scope = participationScope
 		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-			run, err := s.relayRun(r.Context(), relay)
+			run, err := s.runtime.RelayRun(r.Context(), relay)
 			if err != nil {
 				return err
 			}
-			_, err = s.participation().Answer(r.Context(), id, answer, actor, principal, run,
+			_, err = s.participation.Answer(r.Context(), id, answer, actor, principal, run,
 				func(v app.ProposalView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
 					return file(proposalAnswerOf(v, false))
 				})
 			return err
 		})
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A proposal is read with GET and answered with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A proposal is read with GET and answered with POST.")
 	}
 }
 
-func (s *Server) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
-	p := routePath(r)
+func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
+	p := httptransport.RoutePath(r)
 	if p == "/v1/work/decisions" {
-		q, ok := workQuery(w, r, "state", "session_id", "cursor")
+		q, ok := httptransport.WorkQuery(w, r, "state", "session_id", "cursor")
 		if !ok {
 			return
 		}
@@ -770,30 +688,30 @@ func (s *Server) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 			state = ""
 		case work.DecisionOpen, work.DecisionAnswered, work.DecisionDefaulted, work.DecisionWithdrawn:
 		default:
-			writeRefusal(w, http.StatusBadRequest, "invalid_state", "state is open, answered, defaulted, withdrawn or all.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_state", "state is open, answered, defaulted, withdrawn or all.")
 			return
 		}
-		page, err := s.participation().DecisionList(r.Context(), state, q["session_id"], q["cursor"])
+		page, err := s.participation.DecisionList(r.Context(), state, q["session_id"], q["cursor"])
 		if err != nil {
-			writeWorkError(w, err)
+			httptransport.WriteWorkError(w, err)
 			return
 		}
-		out := decisionListWire{OK: true, State: optionalString(string(state)), Counts: map[string]int64{},
-			Rows: []decisionWire{}, NextCursor: optionalString(page.Next), PageSize: app.WorkPageSize,
+		out := decisionListWire{OK: true, State: httptransport.OptionalString(string(state)), Counts: map[string]int64{},
+			Rows: []httptransport.DecisionWire{}, NextCursor: httptransport.OptionalString(page.Next), PageSize: app.WorkPageSize,
 			Source: s.participationSource()}
 		for _, st := range []work.DecisionState{work.DecisionOpen, work.DecisionAnswered, work.DecisionDefaulted,
 			work.DecisionWithdrawn} {
 			out.Counts[string(st)] = page.Counts[st]
 		}
 		for _, row := range page.Rows {
-			out.Rows = append(out.Rows, decisionOf(row))
+			out.Rows = append(out.Rows, httptransport.DecisionOf(row))
 		}
-		writeJSON(w, out)
+		httptransport.WriteJSON(w, out)
 		return
 	}
 	id, rest, ok := idAfter(p, "/v1/work/decisions/")
 	if !ok || (rest != "" && rest != "dismiss") {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	if rest == "dismiss" {
@@ -805,48 +723,48 @@ func (s *Server) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 		s.decisionRead(w, r, id)
 	case http.MethodPost:
 		var body answerWire
-		raw, ok := readWorkBody(w, r, &body)
+		raw, ok := httptransport.ReadWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
-		actor, principal, relay, ok := workActor(w, r, body.Via)
+		actor, principal, relay, ok := httptransport.WorkActor(w, r, body.Via)
 		if !ok {
 			return
 		}
-		k, ok := workKey(w, r, principal)
+		k, ok := httptransport.WorkKey(w, r, principal)
 		if !ok {
 			return
 		}
 		k.Scope = participationScope
 		option := strings.TrimSpace(body.Answer)
 		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-			run, err := s.relayRun(r.Context(), relay)
+			run, err := s.runtime.RelayRun(r.Context(), relay)
 			if err != nil {
 				return err
 			}
-			_, err = s.participation().AnswerDecision(r.Context(), id, option, actor, principal, run,
+			_, err = s.participation.AnswerDecision(r.Context(), id, option, actor, principal, run,
 				func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-					return file(decisionOneWire{OK: true, Decision: decisionOf(d)})
+					return file(decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
 				})
 			return err
 		})
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A decision is read with GET and answered with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A decision is read with GET and answered with POST.")
 	}
 }
 
 // decisionDismiss is a person setting a decision aside without choosing an
 // option: POST /v1/work/decisions/{id}/dismiss with an empty object.
-func (s *Server) decisionDismiss(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A decision is dismissed with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A decision is dismissed with POST.")
 		return
 	}
 	// The Cloud bridge sends a dismissal with no body at all; it means the
 	// same as an empty object.
-	peek, err := io.ReadAll(io.LimitReader(r.Body, workBodyLimit+1))
+	peek, err := io.ReadAll(io.LimitReader(r.Body, httptransport.WorkBodyLimit()+1))
 	if err != nil {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
 		return
 	}
 	if strings.TrimSpace(string(peek)) == "" {
@@ -854,56 +772,56 @@ func (s *Server) decisionDismiss(w http.ResponseWriter, r *http.Request, id stri
 	}
 	r.Body = io.NopCloser(bytes.NewReader(peek))
 	var body answerWire
-	raw, ok := readWorkBody(w, r, &body)
+	raw, ok := httptransport.ReadWorkBody(w, r, &body)
 	if !ok {
 		return
 	}
 	if strings.TrimSpace(body.Answer) != "" {
-		writeRefusal(w, http.StatusBadRequest, "invalid_body", "A dismissal carries no answer.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_body", "A dismissal carries no answer.")
 		return
 	}
-	actor, principal, relay, ok := workActor(w, r, body.Via)
+	actor, principal, relay, ok := httptransport.WorkActor(w, r, body.Via)
 	if !ok {
 		return
 	}
-	k, ok := workKey(w, r, principal)
+	k, ok := httptransport.WorkKey(w, r, principal)
 	if !ok {
 		return
 	}
 	k.Scope = participationScope
 	s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
-		run, err := s.relayRun(r.Context(), relay)
+		run, err := s.runtime.RelayRun(r.Context(), relay)
 		if err != nil {
 			return err
 		}
-		_, err = s.participation().DismissDecision(r.Context(), id, actor, principal, run,
+		_, err = s.participation.DismissDecision(r.Context(), id, actor, principal, run,
 			func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				return file(decisionOneWire{OK: true, Decision: decisionOf(d)})
+				return file(decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
 			})
 		return err
 	})
 }
 
-func (s *Server) workDigestsRoute(w http.ResponseWriter, r *http.Request) {
-	q, ok := workQuery(w, r, "kind", "cursor")
+func (s *Service) workDigestsRoute(w http.ResponseWriter, r *http.Request) {
+	q, ok := httptransport.WorkQuery(w, r, "kind", "cursor")
 	if !ok {
 		return
 	}
 	kind := work.DigestKind(q["kind"])
 	if kind != "" && kind != work.DigestDaily && kind != work.DigestWeekly {
-		writeRefusal(w, http.StatusBadRequest, "invalid_kind", "kind is daily or weekly.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_kind", "kind is daily or weekly.")
 		return
 	}
-	page, err := s.participation().DigestList(r.Context(), kind, q["cursor"])
+	page, err := s.participation.DigestList(r.Context(), kind, q["cursor"])
 	if err != nil {
-		writeWorkError(w, err)
+		httptransport.WriteWorkError(w, err)
 		return
 	}
-	out := digestListWire{OK: true, Kind: optionalString(string(kind)), Rows: []digestWire{},
-		NextCursor: optionalString(page.Next), PageSize: app.WorkPageSize}
+	out := digestListWire{OK: true, Kind: httptransport.OptionalString(string(kind)), Rows: []digestWire{},
+		NextCursor: httptransport.OptionalString(page.Next), PageSize: app.WorkPageSize}
 	for _, d := range page.Rows {
 		out.Rows = append(out.Rows, digestWire{Key: d.Key, Kind: string(d.Kind), From: d.From.Unix(), To: d.To.Unix(),
 			CreatedAt: d.CreatedAt.Unix(), Body: d.Body})
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }

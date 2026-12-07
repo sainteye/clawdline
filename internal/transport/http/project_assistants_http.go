@@ -16,13 +16,14 @@ import (
 // The host mounts this handler behind its existing gate and supplies current
 // trusted request context. Constructing it installs nothing and starts no runtime.
 type projectAssistantHTTPOptions struct {
-	Service         *app.Service
-	NativeContext   func(context.Context, pa.Fence) (app.NativeContextState, error)
-	HookPublicURL   func(context.Context, string, string) string
-	HookUnavailable bool
-	MachineID       string
-	Status          func(context.Context) (pa.SourceStatus, error)
-	ProjectLabels   func(projectIDs []string) map[string]string
+	Service           *app.Service
+	NativeContext     func(context.Context, pa.Fence) (app.NativeContextState, error)
+	HookPublicURL     func(context.Context, string, string) string
+	HookUnavailable   bool
+	MachineID         string
+	Status            func(context.Context) (pa.SourceStatus, error)
+	ProjectLabels     func(projectIDs []string) map[string]string
+	LogDecisionAnswer func(string, string, string, string, string, bool, int64, string, error)
 	// Attachments keeps the pictures sent to Bots.
 	Attachments   projectassistantstore.Attachments
 	Outputs       projectassistantstore.Outputs
