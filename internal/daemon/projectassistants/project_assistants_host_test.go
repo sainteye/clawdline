@@ -29,6 +29,7 @@ import (
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
@@ -42,6 +43,42 @@ func TestProductionBotDispatchDefaultsToClaude(t *testing.T) {
 	resolved, err := pa.ResolveDispatch(policy.Shared, policy.Agents, "any", policy.Assistant, pa.DispatchChoice{Kind: "coding"})
 	if err != nil || resolved.Assistant != projects.AssistantClaude {
 		t.Fatalf("an empty rule table changed the dispatch: %+v, %v", resolved, err)
+	}
+}
+
+type shutdownExtensionProbe struct {
+	app.ExtensionInventory
+	suspends int
+}
+
+func (p *shutdownExtensionProbe) Suspend(context.Context) error {
+	p.suspends++
+	return errors.New("fixture suspension failed")
+}
+
+func TestCloseProjectAssistantsOnceAndContinueModuleCleanup(t *testing.T) {
+	f := newPAServerFixture(t, true)
+	probe := &shutdownExtensionProbe{}
+	f.s.projectAssistants.extensions = probe
+	if _, err := f.s.ensureProjectAssistantHost(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.StopProjectAssistants(t.Context()); err == nil || probe.suspends != 1 {
+		t.Fatalf("ordered shutdown: error = %v, suspends = %d", err, probe.suspends)
+	}
+
+	sentinel := errors.New("fixture cleanup failed")
+	var completed bool
+	transport := httptransport.New(config.Config{},
+		httptransport.WithCloseHook("project assistants", f.s.Service.Close),
+		httptransport.WithCloseHook("sessions", func() error { return sentinel }),
+		httptransport.WithCloseHook("cloud", func() error { completed = true; return nil }),
+	)
+	if err := transport.Close(); !errors.Is(err, sentinel) || err.Error() != "sessions: fixture cleanup failed" {
+		t.Fatalf("module cleanup error = %v", err)
+	}
+	if !completed || probe.suspends != 1 {
+		t.Fatalf("cloud cleanup completed = %v, host suspends = %d", completed, probe.suspends)
 	}
 }
 

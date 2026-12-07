@@ -174,16 +174,29 @@ func (s *Service) pinnedReading(r *http.Request) func(context.Context) session.I
 }
 
 func (s *Service) AdmitPinnedTarget(w http.ResponseWriter, r *http.Request, id string) bool {
+	return s.admitPinnedTarget(w, r, id, false)
+}
+
+// RecheckPinnedTarget takes a fresh scan after a potentially long operation.
+func (s *Service) RecheckPinnedTarget(w http.ResponseWriter, r *http.Request, id string) bool {
+	return s.admitPinnedTarget(w, r, id, true)
+}
+
+func (s *Service) admitPinnedTarget(w http.ResponseWriter, r *http.Request, id string, recheck bool) bool {
 	machine := r.Header.Get("X-Clawdline-Target-Machine")
 	generation := r.Header.Get("X-Clawdline-Execution-Generation")
 	if machine == "" && generation == "" {
 		return true
 	}
 	admission := pinAdmission{machine: machine, id: id, generation: generation}
-	if held, ok := r.Context().Value(pinAdmissionKey{}).(pinAdmission); ok && held == admission {
+	if held, ok := r.Context().Value(pinAdmissionKey{}).(pinAdmission); !recheck && ok && held == admission {
 		return true
 	}
-	inv, err := s.admitExecution(r.Context(), machine, id, generation, s.pinnedReading(r))
+	read := s.runtime.FreshReading
+	if !recheck {
+		read = s.pinnedReading(r)
+	}
+	inv, err := s.admitExecution(r.Context(), machine, id, generation, read)
 	if err == nil {
 		// The admission and, for a write, the fresh scan it was made against
 		// travel with the request: a handler holding this *http.Request

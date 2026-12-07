@@ -256,6 +256,21 @@ func TestIntSessEverySessionRouteRefusesAnOrdinaryShell(t *testing.T) {
 	t.Logf("%d shapes, %d requests: %q", len(shapes), asked, shapes)
 }
 
+func TestAnAgentSessionIsStillTypedThroughTheWholeHandler(t *testing.T) {
+	pane := intSessTouchPane{intSessWaitingPane("%4", "")}
+	_, handler, local, _ := intSessWholeServer(t, pane, pane)
+	req := intSessRequest(http.MethodPost, "/v1/sessions/%254/send", `{"text":"hello"}`, "agent-send")
+	req.Header.Set("Authorization", "Bearer "+local)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("send to an Agent Session: %d %s", rec.Code, rec.Body)
+	}
+	if got := pane.intSessDone(); len(got) != 1 || got[0] != "send:hello" {
+		t.Fatalf("Agent Session received %q", got)
+	}
+}
+
 // The broker types a briefing into a child's pane through Actions, and in the
 // child's first seconds that pane's command is still the shell that is
 // starting claude. The refusal is on the routes only; this path still types.

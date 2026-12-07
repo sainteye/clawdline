@@ -44,7 +44,7 @@ func TestSecurityBoundaryStopsBeforeSensitiveHandlers(t *testing.T) {
 				}
 				_, _ = w.Write([]byte(content))
 			})
-			h := f.g.wrap(backend)
+			h := f.g.wrapWithPolicies(testRoutePolicies(), backend)
 			for _, scenario := range []struct {
 				name, token, host, site string
 				status                  int

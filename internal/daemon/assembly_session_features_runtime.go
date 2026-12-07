@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
@@ -26,7 +27,12 @@ func SessionFeaturesRuntimeFor(s *Server) daemonports.SessionFeaturesRuntime {
 		Find: func(ctx context.Context, id string) (session.Session, error) {
 			return s.actions().Find(ctx, id)
 		},
-		AdmitPinnedTarget:   s.admitPinnedTarget,
+		RecheckPinnedTarget: func(w http.ResponseWriter, r *http.Request, id string) bool {
+			if s.lifecycle != nil {
+				return s.lifecycle.RecheckPinnedTarget(w, r, id)
+			}
+			return s.admitPinnedTarget(w, r, id)
+		},
 		NotificationEnabled: s.notificationEnabled,
 		PromptChanged:       s.sessionPromptChanged,
 		ReadingWithin:       s.readingWithin,

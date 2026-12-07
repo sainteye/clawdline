@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/board"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/config"
@@ -20,6 +22,56 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+func TestACloudViewerManagesTheBoardOnPurpose(t *testing.T) {
+	srv := intSessNew(t)
+	local, machine := intSessCredentials(t, srv)
+	_, lan := intSessDevice(t, srv, "LAN sender", true)
+	handler := srv.Handler()
+	rec := httptest.NewRecorder()
+	srv.intSessReadRoute(rec, intSessRequest(http.MethodGet, "/v1/board", "", ""))
+	var before struct{ Board board.Envelope }
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &before) != nil {
+		t.Fatalf("board before Cloud consent: %d %s", rec.Code, rec.Body)
+	}
+
+	bridge := cloudops.Bridge{MachineID: "mac-01", AllowCommands: func() bool { return true },
+		Router: cloud.Router{Handler: handler, Authorize: cloud.LocalAuthorizer(local, machine)}}
+	answer := askBridge(t, bridge, 1, map[string]any{
+		"type": "board-command", "session": cloudops.MachineReplySession, "request": "board-consent",
+		"command": map[string]any{
+			"operation": "set_ai_consent", "provider": "codex", "enabled": true,
+			"policy": "board-reading-v1", "expectedRevision": before.Board.Revision, "requestId": "board-consent",
+		},
+	})
+	if !answer.OK() {
+		t.Fatalf("Cloud viewer could not give AI reading consent: %d %s %s", answer.Status, answer.Code, answer.Payload)
+	}
+	var reply struct {
+		Body struct{ Board board.Envelope }
+	}
+	if err := json.Unmarshal(answer.Payload, &reply); err != nil || !reply.Body.Board.Viewer.CanManage {
+		t.Fatalf("Cloud board reply lacked manage access: %s (%v)", answer.Payload, err)
+	}
+	after, err := srv.Store().BoardSettings(t.Context())
+	if err != nil || after.Revision != before.Board.Revision+1 || after.NarrativeConsent == nil || *after.NarrativeConsent != "codex" {
+		t.Fatalf("Cloud consent did not persist: before revision %d, after %+v (%v)", before.Board.Revision, after, err)
+	}
+
+	body := `{"operation":"set_enabled","requestId":"board-lan","expectedRevision":` +
+		strconv.FormatInt(after.Revision, 10) + `,"enabled":false}`
+	req := intSessRequest(http.MethodPost, "/v1/board", body, "board-lan")
+	req.Header.Set("Authorization", "Bearer "+lan)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("LAN-paired sender managed the board: %d %s", rec.Code, rec.Body)
+	}
+	final, err := srv.Store().BoardSettings(t.Context())
+	if err != nil || final.Revision != after.Revision || final.Enabled != after.Enabled {
+		t.Fatalf("refused LAN command changed board settings: %+v (%v)", final, err)
+	}
+}
 
 // askContentRail is the same plaintext on the `r/` rail, where the Session
 // content reads are answered.

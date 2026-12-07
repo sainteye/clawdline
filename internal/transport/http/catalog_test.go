@@ -96,7 +96,7 @@ func TestStringsIsReadableBeforePairing(t *testing.T) {
 	writeCatalogFixture(t, root, "en", `{"lang":"en","dir":"ltr","title":"Ready"}`)
 	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
 	rec := httptest.NewRecorder()
-	s.gate().wrap(http.HandlerFunc(s.strings)).ServeHTTP(rec,
+	s.Handler().ServeHTTP(rec,
 		httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/strings", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"lang":"en"`) {
 		t.Fatalf("unpaired catalog = %d %s", rec.Code, rec.Body.String())

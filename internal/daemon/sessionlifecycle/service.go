@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type Service struct {
@@ -25,12 +24,7 @@ func (s *Service) BindRuntime(runtime daemonports.SessionLifecycleRuntime) {
 	s.runtime = runtime
 }
 
-var _ httptransport.RouteModule = (*Service)(nil)
 var _ daemonports.SessionLifecycleService = (*Service)(nil)
-
-// Routes adds no mux patterns. The Session, Work and Orchestrator modules
-// delegate these subroutes after applying their existing shared-prefix gate.
-func (s *Service) Routes() []httptransport.RouteSpec { return nil }
 
 func (s *Service) HandleSessionRoute(w http.ResponseWriter, r *http.Request) bool {
 	sessionID, agentID, ok := agentPath(r)

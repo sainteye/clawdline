@@ -46,6 +46,14 @@ func TestRouteTableMatchesRoutesJSON(t *testing.T) {
 		t.Errorf("daemon.Routes() and api/v1/routes.json differ: only in table %v, only in file %v; "+
 			"raise APILevel if a route was added or removed, then run: go run ./tools/contract-gen", inTable, inFile)
 	}
+	srv := intSessNew(t)
+	if err := httptransport.VerifyDeclaredPolicies(srv.Server); err != nil {
+		t.Fatal(err)
+	}
+	if assembled := srv.Routes(); !reflect.DeepEqual(assembled, written) {
+		t.Errorf("assembled routes differ from the contract: only assembled %v, only in contract %v",
+			diffRoutes(assembled, written), diffRoutes(written, assembled))
+	}
 	if file.APILevel != httptransport.APILevel {
 		t.Errorf("api/v1/routes.json is at api_level %d and APILevel is %d; run: go run ./tools/contract-gen", file.APILevel, httptransport.APILevel)
 	}
@@ -237,7 +245,7 @@ func TestDaemonComputerRefusalStatsRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
 	}
-	t.Cleanup(func() { _ = srv.CloseComputer() })
+	t.Cleanup(func() { _ = srv.Close() })
 	stopMetrics := srv.StartRefusalMetrics(context.Background())
 	defer stopMetrics()
 	localToken, machineToken, err := srv.CloudCredentials()

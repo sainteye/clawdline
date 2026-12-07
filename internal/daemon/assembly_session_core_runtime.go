@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Bindings for the feature's remaining collaborators are callbacks rather than
@@ -138,15 +137,6 @@ func (part *sessionAssembly) handleSessionExtension(w http.ResponseWriter, r *ht
 	}
 	return false
 }
-
-func (part *sessionAssembly) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
-	s := part.server
-	if !s.handleSessionExtension(w, r) {
-		httptransport.WriteNoSuchRoute(w, r)
-	}
-}
-
-// Reading is this machine's current session reading.
 
 func (part *sessionAssembly) resolveSquadSnapshot(ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
 	s := part.server

@@ -88,7 +88,7 @@ func (s *Service) SmartSessionTitle(w http.ResponseWriter, r *http.Request, id s
 	}
 	// Naming can spend a model turn. The terminal ID may have been reused while
 	// that turn ran, so the title must still belong to the selected execution.
-	if !s.runtime.AdmitPinnedTarget(w, r, id) {
+	if !s.runtime.RecheckPinnedTarget(w, r, id) {
 		return
 	}
 	title, err = s.SaveSessionTitle(item, title, time.Now())

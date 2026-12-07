@@ -65,7 +65,7 @@ type SessionFeaturesRuntime struct {
 	OwnOverlay          func(context.Context, []ownrecords.Live) (ownrecords.Own, error)
 	ProjectLabel        func(string) string
 	Find                func(context.Context, string) (session.Session, error)
-	AdmitPinnedTarget   func(http.ResponseWriter, *http.Request, string) bool
+	RecheckPinnedTarget func(http.ResponseWriter, *http.Request, string) bool
 	NotificationEnabled func(string) bool
 	PromptChanged       func(string)
 	ReadingWithin       func(context.Context, time.Duration) session.Inventory

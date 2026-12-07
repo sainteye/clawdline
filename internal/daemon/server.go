@@ -105,22 +105,21 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	srv.Server = daemonports.NewHTTPServer(cfg,
 		httptransport.WithRouteModule(bots),
 		httptransport.WithBackgroundHook(bots.MaintainRuntime),
-		httptransport.WithCloseHook(bots.Close),
+		httptransport.WithCloseHook("project assistants", bots.Close),
 		httptransport.WithRouteModule(work),
 		httptransport.WithRouteModule(sess),
-		httptransport.WithRouteModule(lifecycle),
 		httptransport.WithBackgroundHook(sess.ReportOsascript),
-		httptransport.WithCloseHook(sess.Close),
+		httptransport.WithCloseHook("sessions", sess.Close),
 		httptransport.WithRouteModule(sched),
 		httptransport.WithBackgroundHook(sched.RunScheduler),
 		httptransport.WithDiagnosticsHook(sched.PopulateDiagnostics),
 		httptransport.WithRouteModule(comp),
-		httptransport.WithCloseHook(comp.Close),
+		httptransport.WithCloseHook("computer", comp.Close),
 		httptransport.WithRouteModule(squads),
 		httptransport.WithRouteModule(voice),
 		httptransport.WithRouteModule(sessFeat),
 		httptransport.WithBackgroundHook(sessFeat.MaintainSessionBoardActivity),
-		httptransport.WithCloseHook(ag.Close),
+		httptransport.WithCloseHook("antigravity", ag.Close),
 		httptransport.WithRouteModule(browser),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithRouteModule(observe),
@@ -130,7 +129,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		httptransport.WithHealthHook(orch.PopulateHealth),
 		httptransport.WithRouteModule(cloud),
 		httptransport.WithBackgroundHook(cloud.MaintainPeerStore),
-		httptransport.WithCloseHook(cloud.Close),
+		httptransport.WithCloseHook("cloud", cloud.Close),
 		httptransport.WithRouteModule(projects),
 		httptransport.WithBackgroundHook(projects.MaintainProjectMemory),
 		httptransport.WithRouteModule(configs),
@@ -316,7 +315,8 @@ func bindAntigravityRuntime(ag *antigravity.Service, srv *Server) {
 	})
 }
 
-// Option configures the daemon before its runtime callbacks are bound.
+// Option runs after transport construction and can adjust daemon bindings
+// used when the feature modules bind their runtime callbacks.
 type Option func(*Server)
 
 // WithUpdateChecker supplies the hosted build checker to observability.

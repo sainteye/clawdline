@@ -26,7 +26,8 @@ func onboardingRequest(s *routeHarness, method, path, body string, local bool) *
 func TestCloudOnboardingSwitchesRequireTheMachineAndAnApprovedIdentity(t *testing.T) {
 	s := newRouteHarness(t, New(Options{StateDir: t.TempDir()}))
 	for _, path := range []string{"/v1/cloud/login", "/v1/cloud/enabled", "/v1/cloud/commands", "/v1/cloud/direct", "/v1/cloud/direct/local-network"} {
-		if rec := onboardingRequest(s, http.MethodPost, path, `{"enabled":true}`, false); rec.Code != http.StatusForbidden {
+		if rec := onboardingRequest(s, http.MethodPost, path, `{"enabled":true}`, false); rec.Code != http.StatusForbidden ||
+			httptransport.ExtractRefusalCode(rec.Body.Bytes()) != "forbidden" {
 			t.Fatalf("paired browser changed Cloud: %d %s", rec.Code, rec.Body)
 		}
 	}

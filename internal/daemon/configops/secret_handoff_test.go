@@ -342,6 +342,17 @@ func TestSecretHandoffOnlyTargetMayClaimOnce(t *testing.T) {
 	if err != nil || note.ResolvedAt == nil || note.Resolution != "Secret Handoff used" {
 		t.Fatalf("not handled: %+v %v", note, err)
 	}
+	claimed := s.callHandoff(http.MethodGet, handoffPersonRoute+"conversation:"+target, "", "", false)
+	var handled struct {
+		Rows []struct {
+			ID             string `json:"id"`
+			SecretReceived bool   `json:"secret_received"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(claimed.Body.Bytes(), &handled); err != nil || claimed.Code != http.StatusOK ||
+		len(handled.Rows) != 1 || handled.Rows[0].ID != id || handled.Rows[0].SecretReceived || s.SecretPending(id, target) {
+		t.Fatalf("secret remained available after claim: %d %s (%v)", claimed.Code, claimed.Body, err)
+	}
 	if err := filepath.WalkDir(s.stateDir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err

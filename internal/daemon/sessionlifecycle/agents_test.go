@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -104,30 +107,61 @@ func TestAgentTranscriptPageReadsAntigravitySubagent(t *testing.T) {
 	}
 	reader := subagents.New(home)
 	svc := New()
-	svc.BindRuntime(daemonports.SessionLifecycleRuntime{
+	runtime := daemonports.SessionLifecycleRuntime{
 		AgentPath: reader.AgentPath,
 		Actions: func() daemonports.SessionLifecycleActions {
 			return testActions{read: func(context.Context) session.Inventory {
 				return session.Inventory{Complete: true, Sessions: []session.Session{item}}
 			}}
 		},
-		TranscriptEntry: func(e transcript.Entry, _ time.Time) contract.TranscriptEntry {
-			return contract.TranscriptEntry{Role: e.Kind, Text: e.Text}
-		},
-	})
-	w := httptest.NewRecorder()
-	if !svc.HandleSessionRoute(w, localRequest(http.MethodGet, "/v1/sessions/"+item.ID+"/agents/"+subID+"?limit=20", "")) {
-		t.Fatal("agent transcript route was not handled")
+		AgentTranscriptPage: sessions.New(sessions.Options{StateDir: t.TempDir()}).AgentTranscriptPage,
 	}
-	var page contract.TranscriptPage
-	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
-		t.Fatalf("agent transcript: %d %s (%v)", w.Code, w.Body, err)
+	svc.BindRuntime(runtime)
+	read := func(query string) (contract.TranscriptPage, int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		path := "/v1/sessions/" + item.ID + "/agents/" + subID + "?limit=20" + query
+		if !svc.HandleSessionRoute(w, localRequest(http.MethodGet, path, "")) {
+			t.Fatal("agent transcript route was not handled")
+		}
+		var page contract.TranscriptPage
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("agent transcript: %d %s (%v)", w.Code, w.Body, err)
+		}
+		return page, w.Body.Len()
 	}
+	page, _ := read("")
 	if page.Evidence != contract.EvidenceTranscript || len(page.Entries) != 2 {
 		t.Fatalf("antigravity agent page=%+v", page)
 	}
 	if page.Entries[0].Role != "user" || page.Entries[0].Text != "Check boundary invariants" ||
 		page.Entries[1].Role != "assistant" || page.Entries[1].Text != "All boundary invariants hold." {
 		t.Fatalf("unexpected entries=%+v", page.Entries)
+	}
+
+	earlier := strings.Repeat("a", 90<<10)
+	latest := strings.Repeat("b", 90<<10)
+	if err := os.WriteFile(subPath, []byte(subBody+
+		rowLine(2, "MODEL", "PLANNER_RESPONSE", earlier, nil)+
+		rowLine(3, "MODEL", "PLANNER_RESPONSE", latest, nil)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page, bytes := read("")
+	if page.Truncation == nil || page.Truncation.Reason != "transcript_byte_budget" ||
+		page.Truncation.EntriesOmittedCount != 3 || int64(bytes) > page.Truncation.BudgetBytes ||
+		page.NextBefore <= 0 || len(page.Entries) != 1 || page.Entries[0].Text != latest {
+		t.Fatalf("agent response missed the production byte limit: bytes=%d entries=%d cursor=%d truncation=%+v",
+			bytes, len(page.Entries), page.NextBefore, page.Truncation)
+	}
+	previous, _ := read("&before=" + strconv.FormatInt(page.NextBefore, 10))
+	if len(previous.Entries) != 3 || previous.Entries[2].Text != earlier {
+		t.Fatalf("agent cursor dropped entries: count=%d", len(previous.Entries))
+	}
+
+	runtime.AgentTranscriptPage = nil
+	svc.BindRuntime(runtime)
+	empty, _ := read("")
+	if empty.ID != subID || empty.Evidence != contract.EvidenceNone || empty.Entries == nil || len(empty.Entries) != 0 {
+		t.Fatalf("unavailable projection answered %+v", empty)
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -106,32 +105,11 @@ func (s *sessionCore) promptSuggestion(item session.Session, turn string, now ti
 	return nil
 }
 
-func (s *sessionCore) promptSuggestionUsage() (int, int) {
-	if usage := s.runtime.Core.PromptSuggestionUsage; usage != nil {
-		return usage()
-	}
-	return 0, 0
-}
-
-func (s *sessionCore) recapUsage(running bool) int {
-	if usage := s.runtime.Core.RecapUsage; usage != nil {
-		return usage(running)
-	}
-	return 0
-}
-
 func (s *sessionCore) launchHoldCount() int {
 	if usage := s.runtime.Core.LaunchHoldCount; usage != nil {
 		return usage()
 	}
 	return 0
-}
-
-func (s *sessionCore) titleReading(age bool) capacity.Reading {
-	if read := s.runtime.Core.TitleReading; read != nil {
-		return read(age)
-	}
-	return capacity.Unmeasured("Session title ledger unavailable")
 }
 
 func (s *sessionCore) recordRootClosure(ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -18,11 +19,13 @@ func TestOwnedHostsStopWhileTheCloudContextIsStillAlive(t *testing.T) {
 		order = append(order, "cloud")
 	}, func() {
 		order = append(order, "codegraph")
+	}, func() {
+		order = append(order, "modules")
 	})
 	if !aliveWhileHostsStopped {
 		t.Fatal("the Cloud context was cancelled before the owned hosts stopped")
 	}
-	if len(order) != 3 || order[0] != "hosts" || order[1] != "cloud" || order[2] != "codegraph" {
+	if !slices.Equal(order, []string{"hosts", "cloud", "codegraph", "modules"}) {
 		t.Fatalf("stop order = %v", order)
 	}
 }
