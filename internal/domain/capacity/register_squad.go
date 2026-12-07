@@ -38,7 +38,7 @@ func squadBounds() []Entry {
 			Limit: 1 << 20, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender, Health},
 			EvictedBy: Person,
-			Sources:   []string{"internal/adapters/store.MaxSquadSnapshotBytes"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadSnapshotBytes"},
 		},
 		{
 			// Console refuses another enabled skill before the complete launch
@@ -55,7 +55,7 @@ func squadBounds() []Entry {
 			Limit: 256, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.MaxSquadRecoveryRows"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadRecoveryRows"},
 		},
 		{
 			// An agent's idempotency key for one reported skill event.
@@ -63,7 +63,7 @@ func squadBounds() []Entry {
 			Limit: 128, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.MaxSquadEventIDBytes"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadEventIDBytes"},
 		},
 		{
 			// One JSON skill-event report from a local session.
@@ -80,7 +80,7 @@ func squadBounds() []Entry {
 			Limit: 100, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.MaxSquadEventPageRows"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadEventPageRows"},
 		},
 		{
 			// One filtered skill-event read names the conversations on
@@ -89,7 +89,7 @@ func squadBounds() []Entry {
 			Limit: 50, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.MaxSquadEventConversations"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadEventConversations"},
 		},
 		{
 			// The same list joined by commas, as the relay bounds it.
@@ -97,7 +97,7 @@ func squadBounds() []Entry {
 			Limit: 50*(128+1) - 1, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.MaxSquadEventConversationsBytes"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadEventConversationsBytes"},
 		},
 		{
 			// One batched launch-snapshot read names the role rows on
@@ -106,7 +106,7 @@ func squadBounds() []Entry {
 			Limit: 50, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.MaxSquadSnapshotConversations"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadSnapshotConversations"},
 		},
 		{
 			// The same list joined by commas, as the relay bounds it.
@@ -114,7 +114,7 @@ func squadBounds() []Entry {
 			Limit: 50*(128+1) - 1, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.MaxSquadSnapshotConversationsBytes"},
+			Sources:   []string{"internal/adapters/squadstore.MaxSquadSnapshotConversationsBytes"},
 		},
 		{
 			// One explicitly requested Board-role classification reads the

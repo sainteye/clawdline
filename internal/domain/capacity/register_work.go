@@ -164,7 +164,7 @@ func workBounds() []Entry {
 			Limit: 800, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.DigestKeepLimit"},
+			Sources:   []string{"internal/adapters/proposalstore.DigestKeepLimit"},
 		},
 		// Issue sync's GitHub connection (docs/issue-sync.md). Each answer
 		// is read whole and refused past the limit; nothing is retained but
