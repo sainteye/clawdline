@@ -3,14 +3,13 @@ package squadhttp
 import (
 	"context"
 	"encoding/json"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -32,7 +31,17 @@ func TestSquadEventHTTPRequiresBoundLocalActorAndReadsCursor(t *testing.T) {
 	if err := st.BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: st}
+	s := New(Options{Core: &httptransport.SquadCore{Store: st}})
+	dir := t.TempDir()
+	h, g := newRouter(t, dir, s)
+	localToken, err := g.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, deviceToken, err := g.Authority().AddDevice("sender", auth.NewCaps(auth.Read, auth.Send), false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot := httptest.NewRecorder()
 	s.squadSessionSnapshotRead(snapshot, httptest.NewRequest(http.MethodGet, "/v1/squad/session-snapshots/conversation-a", nil))
 	if snapshot.Code != http.StatusOK || !strings.Contains(snapshot.Body.String(), `"snapshot_id":"`+launch.SnapshotID+`"`) ||
@@ -45,14 +54,14 @@ func TestSquadEventHTTPRequiresBoundLocalActorAndReadsCursor(t *testing.T) {
 		t.Fatalf("legacy snapshot status = %d", missing.Code)
 	}
 	request := func(local bool, capability, body string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/v1/squad/session-events", strings.NewReader(body))
-		r.Header.Set(squadSessionCapabilityHeader, capability)
-		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{
-			verdict: auth.Verdict{Allowed: true, Local: local},
-		}))
-		w := httptest.NewRecorder()
-		s.squadSessionEvents(w, r)
-		return w
+		token := deviceToken
+		if local {
+			token = localToken
+		}
+		return call{method: http.MethodPost, path: "/v1/squad/session-events", body: body, headers: map[string]string{
+			"Authorization": "Bearer " + token, "Content-Type": "application/json",
+			httptransport.SquadSessionCapabilityHeader: capability,
+		}}.do(h)
 	}
 	body := `{"skill_id":"skill.a","skill_version":"1","client_event_id":"event-1","status":"applied"}`
 	if got := request(false, launch.ActorCapability, body).Code; got != http.StatusForbidden {
@@ -92,13 +101,13 @@ func TestSquadEventHTTPRequiresBoundLocalActorAndReadsCursor(t *testing.T) {
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("invalid cursor status = %d", bad.Code)
 	}
-	s.readings = app.NewInventoryReading(func(context.Context) session.Inventory {
+	s.BindRuntime(Options{Reading: func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sessions: []session.Session{
 			{ID: "terminal-a", Assistant: session.AssistantCodex, ConversationID: "conversation-a"},
 			{ID: "terminal-old", Assistant: session.AssistantClaude, ConversationID: "conversation-old"},
 			{ID: "terminal-unknown", Assistant: session.AssistantCodex},
 		}}
-	}, 0)
+	}})
 	bindings := httptest.NewRecorder()
 	s.squadSessionBindings(bindings, httptest.NewRequest(http.MethodGet, "/v1/squad/session-bindings", nil))
 	if bindings.Code != http.StatusOK || !strings.Contains(bindings.Body.String(), `"state":"bound"`) ||
@@ -136,7 +145,7 @@ func TestSquadEventsHTTPFiltersByConversationWithinTheBound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := &Server{store: st}
+	s := New(Options{Core: &httptransport.SquadCore{Store: st}})
 	read := func(query string) (int, string, []store.SquadSkillReceipt) {
 		w := httptest.NewRecorder()
 		s.squadEvents(w, httptest.NewRequest(http.MethodGet, "/v1/squad/events?"+query, nil))
@@ -209,12 +218,14 @@ func TestSquadSessionSnapshotsAnswerSeveralRowsInOneRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f, _ := newGateFixture(t)
-	s := &Server{cfg: config.Config{Dir: f.g.dir, Port: 7757}, store: st}
-	h := s.Handler()
+	h, g := newRouter(t, t.TempDir(), New(Options{Core: &httptransport.SquadCore{Store: st}}))
+	_, sendToken, err := g.Authority().AddDevice("sender", auth.NewCaps(auth.Read, auth.Send), false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	read := func(query string) (int, string) {
 		w := (call{method: http.MethodGet, path: "/v1/squad/session-snapshots?" + query,
-			headers: map[string]string{"Authorization": "Bearer " + f.send}}).do(h)
+			headers: map[string]string{"Authorization": "Bearer " + sendToken}}).do(h)
 		return w.Code, w.Body.String()
 	}
 	code, body := read("conversation=conversation-a,legacy-conversation&conversation=conversation-b")

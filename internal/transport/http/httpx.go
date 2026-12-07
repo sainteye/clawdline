@@ -122,3 +122,10 @@ func (s *Server) Receipted(w http.ResponseWriter, r *http.Request, k store.Recei
 	file func(status int) bool, body func(http.ResponseWriter)) {
 	s.receipted(w, r, k, digest, file, body)
 }
+
+// ReceiptedOver answers requests under durable receipts kept in st, for a
+// feature module served without a Server (its tests).
+func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(status int) bool, body func(http.ResponseWriter)) {
+	return (&Server{store: st}).receipted
+}

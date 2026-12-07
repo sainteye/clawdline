@@ -15,7 +15,7 @@ import (
 func TestRoleDraftNeedsAnExplicitWriteCapablePressAndReplaysOneTurn(t *testing.T) {
 	f := newSquadFixture(t)
 	runs := 0
-	f.s.draftRole = func(_ context.Context, description, provider string) (planner.RoleDraft, error) {
+	f.s.opts.DraftRole = func(_ context.Context, description, provider string) (planner.RoleDraft, error) {
 		runs++
 		if description != "Review release notes" || provider != "codex" {
 			t.Fatalf("description=%q provider=%q", description, provider)
