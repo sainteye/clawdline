@@ -56,15 +56,7 @@ func (l *Link) viewerPresenceState() (enabled, connected bool, pub *Publisher) {
 }
 
 func (l *Link) watchesTerminal(id string) bool {
-	l.terminalMu.Lock()
-	defer l.terminalMu.Unlock()
-	now := l.opts.Now()
-	for _, watch := range l.terminalConnections {
-		if string(watch.terminalID) == id && !watch.denied && watch.expires.After(now) {
-			return true
-		}
-	}
-	return false
+	return l.terminals.watchesTerminal(id, l.opts.Now)
 }
 
 func (p *Publisher) mayHaveSessionViewer(id string, maxAge time.Duration) bool {

@@ -78,10 +78,10 @@ func newDirectFixture(t *testing.T) *directFixture {
 		expires: time.Now().Add(time.Minute), receipts: map[string][]byte{}, terminalID: terminal.NewID()}
 	f.l = &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now},
 		settings: adaptercloud.Settings{TerminalDirect: true}, transport: tr, direct: directCarrier{loopback: true, noSTUN: true},
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): f.c}}
+		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): f.c}}}
 	f.l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: f.spool, MachineID: "machine", Signer: f.signer,
 		Secret: f.master, KeyID: adaptercloud.MasterKeyID}
-	f.l.terminalMetadata = func(_ context.Context, action string, c *terminalConnection) error {
+	f.l.terminals.metadata = func(_ context.Context, action string, c *terminalConnection) error {
 		if action == "retire" {
 			f.retired <- c.id
 		}
@@ -317,9 +317,9 @@ func (f *directFixture) connected(t *testing.T) *testBrowser {
 func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 	f := newDirectFixture(t)
 	b := f.connected(t)
-	f.l.terminalMu.Lock()
+	f.l.terminals.mu.Lock()
 	f.c.carrier = carrierDirect
-	f.l.terminalMu.Unlock()
+	f.l.terminals.mu.Unlock()
 
 	ctx := context.Background()
 	if err := f.l.sendTerminalFrame(ctx, f.svc, f.p, f.c, f.c.terminalID, terminal.Frame{Rev: "a", At: time.Now(), Lines: []string{"$ "}}); err != nil {
@@ -341,9 +341,9 @@ func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		f.l.terminalMu.Lock()
+		f.l.terminals.mu.Lock()
 		pending := f.c.framePending
-		f.l.terminalMu.Unlock()
+		f.l.terminals.mu.Unlock()
 		if !pending {
 			break
 		}
@@ -396,9 +396,9 @@ func TestDirectCarrierCarriesFramesAndInputOffTheRelay(t *testing.T) {
 
 	// A viewer that asked for them gets its typing's receipts on the channel,
 	// so typing costs the relay nothing; a read's receipt still takes the relay.
-	f.l.terminalMu.Lock()
+	f.l.terminals.mu.Lock()
 	f.c.directReceipts = true
-	f.l.terminalMu.Unlock()
+	f.l.terminals.mu.Unlock()
 	if err := f.l.sendTerminalReceipt(ctx, f.c, terminalReceipt{V: 1, Type: "terminal_receipt", RequestID: "input-1",
 		Connection: testConnection, Operation: "input", TerminalID: string(f.c.terminalID), Status: "ok"}); err != nil {
 		t.Fatal(err)
@@ -433,7 +433,7 @@ func TestARelayBusyRefusalDelaysAReceiptOrProbeInsteadOfRetiring(t *testing.T) {
 	f := newDirectFixture(t)
 	var timers []func()
 	var delays []time.Duration
-	f.l.terminalAfter = func(d time.Duration, fn func()) { delays = append(delays, d); timers = append(timers, fn) }
+	f.l.terminals.after = func(d time.Duration, fn func()) { delays = append(delays, d); timers = append(timers, fn) }
 	channel := terminalReceiptChannel("machine", f.c)
 	if err := f.l.sendTerminalReceipt(context.Background(), f.c, terminalReceipt{V: 1, Type: "terminal_receipt",
 		RequestID: "input-1", Connection: testConnection, Operation: "input", TerminalID: string(f.c.terminalID), Status: "ok"}); err != nil {
@@ -749,7 +749,7 @@ func TestDirectPeerFollowsItsOwnerAndClosesWithIt(t *testing.T) {
 	second := &terminalConnection{viewer: "viewer", id: "BBBBBBBBBBBBBBBBBBBBBB", key: f.key,
 		expires: time.Now().Add(time.Minute), carrier: carrierDirect}
 	f.c.carrier = carrierDirect
-	f.l.terminalConnections[terminalConnectionID("viewer", second.id)] = second
+	f.l.terminals.connections[terminalConnectionID("viewer", second.id)] = second
 	peer := &directPeer{l: f.l, viewer: "viewer", owner: f.c.id, pc: pc, open: true}
 	f.l.direct.peers = map[string]*directPeer{"viewer": peer}
 

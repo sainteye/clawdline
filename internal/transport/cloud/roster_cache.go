@@ -8,7 +8,7 @@ import (
 
 // rosterCache singleflights the active device-roster refresh used by terminal
 // authority and Session content reads, keeping its own lock separate from
-// Link.mu and terminalMu.
+// Link.mu and terminals.mu.
 type rosterCache struct {
 	mu       sync.Mutex
 	readAt   time.Time

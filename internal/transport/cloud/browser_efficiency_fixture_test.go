@@ -918,7 +918,7 @@ type browserFixtureDirect struct {
 
 func (f *browserFixture) newDirect(id string, v *browserFixtureViewer) *browserFixtureDirect {
 	d := &browserFixtureDirect{f: f, id: id, frames: map[string]uint64{}, terminal: v.terminal}
-	d.l = &Link{identity: adaptercloud.Identity{MachineID: "synthetic-machine"}, opts: LinkOptions{Now: time.Now}, settings: adaptercloud.Settings{TerminalDirect: true}, direct: directCarrier{loopback: true, noSTUN: true}, terminalConnections: map[string]*terminalConnection{}, terminalMetadata: func(context.Context, string, *terminalConnection) error { return nil }}
+	d.l = &Link{identity: adaptercloud.Identity{MachineID: "synthetic-machine"}, opts: LinkOptions{Now: time.Now}, settings: adaptercloud.Settings{TerminalDirect: true}, direct: directCarrier{loopback: true, noSTUN: true}, terminals: terminalManager{connections: map[string]*terminalConnection{}, metadata: func(context.Context, string, *terminalConnection) error { return nil }}}
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetIncludeLoopbackCandidate(true)
@@ -1014,9 +1014,9 @@ func (d *browserFixtureDirect) request(plain []byte) {
 				c.carrier = carrierDirect
 			}
 		}
-		d.l.terminalMu.Lock()
-		d.l.terminalConnections[terminalConnectionID(d.id, c.id)] = c
-		d.l.terminalMu.Unlock()
+		d.l.terminals.mu.Lock()
+		d.l.terminals.connections[terminalConnectionID(d.id, c.id)] = c
+		d.l.terminals.mu.Unlock()
 		result = map[string]any{"connection": c.id, "key_id": c.keyID, "expires_at": float64(c.expires.UnixMilli()) / 1000, "machine_incarnation": "synthetic-incarnation"}
 		if c.carrier == carrierDirect {
 			result.(map[string]any)["carrier"] = "direct"

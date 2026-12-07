@@ -59,8 +59,6 @@ internal/transport/cloud/pairing.go	IdentityPairing.Begin	101	27
 internal/transport/cloud/peer_control.go	Link.ControlPeer	129	46
 internal/transport/cloud/session_status.go	ProjectSessionStatus	105	33
 internal/transport/cloud/session_status.go	Publisher.publishStatuses	106	23
-internal/transport/cloud/terminal.go	Link.handleTerminal	116	28
-internal/transport/cloud/terminal.go	Link.terminalOperation	148	56
 internal/transport/http/actions.go	Server.sessionAction	113	30
 internal/transport/http/capacity_measures_antigravity.go	Server.antigravityCapacityMeasures	125	28
 internal/transport/http/capacity_measures_artifacts.go	Server.artifactsCapacityMeasures	119	13

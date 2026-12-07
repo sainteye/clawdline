@@ -98,7 +98,7 @@ func newUnverifiedFixture(t *testing.T) *unverifiedFixture {
 		}}
 	f.l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: f.spool, MachineID: "machine", Signer: f.signer,
 		Secret: master, KeyID: adaptercloud.MasterKeyID}
-	f.l.terminalMetadata = func(_ context.Context, action string, _ *terminalConnection) error {
+	f.l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
 			f.mu.Lock()
 			f.retired++
@@ -123,7 +123,7 @@ func (f *unverifiedFixture) advance(d time.Duration) {
 func (f *unverifiedFixture) register() *terminalConnection {
 	c := &terminalConnection{viewer: "viewer", id: testConnection, keyID: testKeyID, key: f.key,
 		expires: f.now.Add(time.Minute), receipts: map[string][]byte{}}
-	f.l.terminalConnections = map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}
+	f.l.terminals.connections = map[string]*terminalConnection{terminalConnectionID("viewer", testConnection): c}
 	return c
 }
 
@@ -207,9 +207,9 @@ func TestUnreadableRosterRefusesARequestAsBusyNotForbidden(t *testing.T) {
 	if len(got) != 1 || got[0]["type"] != "terminal_receipt" || got[0]["error"] != string(terminal.CodeBusy) {
 		t.Fatalf("request during an unreadable roster: %v", got)
 	}
-	f.l.terminalMu.Lock()
+	f.l.terminals.mu.Lock()
 	denied := c.denied
-	f.l.terminalMu.Unlock()
+	f.l.terminals.mu.Unlock()
 	if denied || f.l.getTerminalConnection("viewer", testConnection) != c {
 		t.Fatal("an unverified request closed the connection as if it were revoked")
 	}
@@ -249,9 +249,9 @@ func TestSweepPausesAnUnverifiedConnectionAndRetiresItWithoutRevoking(t *testing
 	if got := f.published(); len(got) != 0 {
 		t.Fatalf("an unreadable roster sent the viewer %v", got)
 	}
-	f.l.terminalMu.Lock()
+	f.l.terminals.mu.Lock()
 	denied := c.denied
-	f.l.terminalMu.Unlock()
+	f.l.terminals.mu.Unlock()
 	if denied || f.l.getTerminalConnection("viewer", testConnection) != c {
 		t.Fatal("the sweep treated an unreadable roster as a revocation")
 	}
@@ -306,9 +306,9 @@ func TestSweepRevokesOnAFreshRosterThatSaysNo(t *testing.T) {
 	if len(got) != 1 || got[0]["type"] != "terminal_notice" || got[0]["code"] != "terminal_access_revoked" {
 		t.Fatalf("a fresh roster revocation: %v", got)
 	}
-	f.l.terminalMu.Lock()
+	f.l.terminals.mu.Lock()
 	denied := c.denied
-	f.l.terminalMu.Unlock()
+	f.l.terminals.mu.Unlock()
 	if !denied {
 		t.Fatal("input stayed open after a fresh denial")
 	}
@@ -380,15 +380,15 @@ func TestABusyRefusalSaysWhyInTheLog(t *testing.T) {
 	busyLine(f, "op=list viewer=viewer why=access unverified")
 
 	g := newUnverifiedFixture(t)
-	g.l.terminalMu.Lock()
-	if g.l.terminalConnections == nil {
-		g.l.terminalConnections = map[string]*terminalConnection{}
+	g.l.terminals.mu.Lock()
+	if g.l.terminals.connections == nil {
+		g.l.terminals.connections = map[string]*terminalConnection{}
 	}
 	for i := 0; i < CloudTerminalViewerConnectionsLimit; i++ {
 		id := fmt.Sprintf("held-%d", i)
-		g.l.terminalConnections[terminalConnectionID("viewer", id)] = &terminalConnection{viewer: "viewer", id: id}
+		g.l.terminals.connections[terminalConnectionID("viewer", id)] = &terminalConnection{viewer: "viewer", id: id}
 	}
-	g.l.terminalMu.Unlock()
+	g.l.terminals.mu.Unlock()
 	g.l.handleTerminal(context.Background(), Inbound{Channel: "termi/machine/viewer", Class: string(domaincloud.ClassCtl),
 		Sender: "viewer", Plaintext: []byte(`{"v":1,"type":"terminal_request","request_id":"` + testRequestID +
 			`","connection":"` + testConnection + `","operation":"open_connection","key_id":"` + testKeyID +

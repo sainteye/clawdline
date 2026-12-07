@@ -67,9 +67,9 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 	if mode != "relay" {
 		peer = f.connected(t)
 		machinePeer = f.l.direct.peer("viewer")
-		f.l.terminalMu.Lock()
+		f.l.terminals.mu.Lock()
 		f.c.carrier = carrierDirect
-		f.l.terminalMu.Unlock()
+		f.l.terminals.mu.Unlock()
 	} else {
 		f.l.settings.TerminalDirect = false
 		relay = &wireBenchRelay{signer: f.signer}
@@ -218,8 +218,8 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 			}
 		}
 		terminalBaselineWait(t, func() bool {
-			f.l.terminalMu.Lock()
-			defer f.l.terminalMu.Unlock()
+			f.l.terminals.mu.Lock()
+			defer f.l.terminals.mu.Unlock()
 			return !f.c.framePending && f.c.frameBaseSeq == uint64(i)
 		})
 		latencies = append(latencies, time.Since(start).Nanoseconds())
@@ -258,9 +258,9 @@ func terminalCarrierBaseline(t *testing.T, mode string) {
 		if err := f.l.sendTerminalFrame(context.Background(), f.svc, f.p, f.c, f.c.terminalID, frame); !errors.Is(err, terminals.ErrFrameDeferred) {
 			t.Fatalf("wrong ACK released pending frame: %v", err)
 		}
-		f.l.terminalMu.Lock()
+		f.l.terminals.mu.Lock()
 		f.c.framePendingAt = time.Now().Add(-CloudTerminalDirectAckSecondsLimit * time.Second)
-		f.l.terminalMu.Unlock()
+		f.l.terminals.mu.Unlock()
 		f.l.sweepDirect(f.c)
 		if f.l.getTerminalConnection("viewer", f.c.id) != nil {
 			t.Fatal("late ACK did not retire connection")

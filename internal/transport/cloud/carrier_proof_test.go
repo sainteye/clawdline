@@ -32,9 +32,9 @@ func TestAnotherViewerPreservesALiveCarrierProof(t *testing.T) {
 			}))
 			defer server.Close()
 			f.l.roster = adaptercloud.NewRoster(server.URL, "credential", f.l.opts.Now)
-			f.l.terminalAuthenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
+			f.l.terminals.authenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
 			if !terminalOpen {
-				f.l.terminalConnections = map[string]*terminalConnection{}
+				f.l.terminals.connections = map[string]*terminalConnection{}
 			}
 			f.l.terminalRequests = make(chan Inbound, 1)
 			before, why := f.l.terminalAuthority("viewer", true)
@@ -67,9 +67,9 @@ func TestAPendingCarrierKeepsItsProofUntilItsReservationEnds(t *testing.T) {
 	}
 	f.l.file = file
 	f.l.settings.Enabled = true
-	f.l.terminalConnections = map[string]*terminalConnection{}
+	f.l.terminals.connections = map[string]*terminalConnection{}
 	f.l.direct.peers = map[string]*directPeer{"viewer": nil}
-	f.l.terminalAuthenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
+	f.l.terminals.authenticated = map[string]ed25519.PublicKey{"viewer": f.viewer.PublicKey()}
 	f.l.terminalRequests = make(chan Inbound, 2)
 	incoming := Inbound{Sender: "second-viewer", VerifiedKey: f.viewer.PublicKey()}
 	f.l.deliverTerminal(incoming)

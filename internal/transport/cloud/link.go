@@ -304,22 +304,9 @@ type Link struct {
 	rosterReads rosterCache
 
 	// direct owns WebRTC peers, offer rate window, API, and UDP mux behind
-	// direct.mu (order: terminalMu -> direct.mu -> peer.mu; never nest with Link.mu).
-	direct              directCarrier
-	terminalMu          sync.Mutex
-	terminalConnections map[string]*terminalConnection
-	// Only a terminal envelope that passed signature verification and decryption
-	// may establish the legacy sender key used by terminalAccess after receipt.
-	terminalAuthenticated      map[string]ed25519.PublicKey
-	terminalRetireAfterReceipt map[string]*terminalConnection
-	// terminalReceiptsEvicted counts the receipts let go early because their
-	// connection held CloudTerminalReceiptsLimit, since this process began;
-	// terminalReceiptEvictedAt is the last time.
-	terminalReceiptsEvicted  int64
-	terminalReceiptEvictedAt time.Time
-	terminalMetadata         func(context.Context, string, *terminalConnection) error
-	// terminalAfter runs f after d; tests replace it. Nil is time.AfterFunc.
-	terminalAfter      func(d time.Duration, f func())
+	// direct.mu (order: terminals.mu -> direct.mu -> peer.mu; never nest with Link.mu).
+	direct             directCarrier
+	terminals          terminalManager
 	machineIncarnation string
 	terminalRequests   chan Inbound
 	peerRequests       chan []byte
@@ -454,9 +441,7 @@ func (l *Link) terminalAuthority(device string, withKey bool) (TerminalVerdict, 
 		}
 	}
 	if withKey && pinnedKey == nil {
-		l.terminalMu.Lock()
-		authenticatedKey = l.terminalAuthenticated[device]
-		l.terminalMu.Unlock()
+		authenticatedKey = l.terminals.authenticatedKey(device)
 		if authenticatedKey == nil {
 			return TerminalDenied, "this device has not authenticated a terminal envelope for this machine"
 		}

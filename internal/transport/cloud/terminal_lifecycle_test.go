@@ -41,11 +41,11 @@ func terminalLifecycleFixture(t *testing.T) (*Link, *adaptercloud.Spool, *termin
 	svc := terminals.New(&stillCloudHost{}, func(terminals.Principal) error { return nil })
 	l := &Link{identity: adaptercloud.Identity{MachineID: "machine"}, opts: LinkOptions{Now: time.Now,
 		TerminalService: func() (*terminals.Service, error) { return svc, nil }},
-		terminalConnections: map[string]*terminalConnection{terminalConnectionID(c.viewer, c.id): c}}
+		terminals: terminalManager{connections: map[string]*terminalConnection{terminalConnectionID(c.viewer, c.id): c}}}
 	l.relay = &Relay{Transport: &adaptercloud.Transport{}, Spool: spool, MachineID: "machine", Signer: signer,
 		Secret: master, KeyID: adaptercloud.MasterKeyID}
 	retired := make(chan struct{}, 2)
-	l.terminalMetadata = func(_ context.Context, action string, _ *terminalConnection) error {
+	l.terminals.metadata = func(_ context.Context, action string, _ *terminalConnection) error {
 		if action == "retire" {
 			retired <- struct{}{}
 		}
@@ -146,7 +146,7 @@ func TestReleasedListConnectionRetiresAfterReceiptSettles(t *testing.T) {
 		t.Fatal("connection retired before release receipt settled")
 	}
 	var settled string
-	for id := range l.terminalRetireAfterReceipt {
+	for id := range l.terminals.retireAfterReceipt {
 		settled = id
 	}
 	if settled == "" {
@@ -218,15 +218,15 @@ func TestRelayDeliveredFrameDoesNotConfirmViewerConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.terminalReceiptSettled("term/machine/viewer/"+c.id, c.framePendingSeq, adaptercloud.SettleDelivered)
-	l.terminalMu.Lock()
+	l.terminals.mu.Lock()
 	deadline := c.unconfirmedDeadline
-	l.terminalMu.Unlock()
+	l.terminals.mu.Unlock()
 	if deadline.IsZero() {
 		t.Fatal("relay delivery cleared viewer confirmation deadline")
 	}
-	l.terminalMu.Lock()
+	l.terminals.mu.Lock()
 	c.unconfirmedDeadline = time.Now().Add(-time.Second)
-	l.terminalMu.Unlock()
+	l.terminals.mu.Unlock()
 	l.sweepTerminalConnections()
 	select {
 	case <-retired:
@@ -244,15 +244,15 @@ func TestTerminalOpeningReceiptNeedsSubsequentViewerRequest(t *testing.T) {
 				RequestID: testRequestID, Connection: c.id, Operation: operation, Status: "ok"}); err != nil {
 				t.Fatal(err)
 			}
-			l.terminalMu.Lock()
+			l.terminals.mu.Lock()
 			deadline := c.unconfirmedDeadline
-			l.terminalMu.Unlock()
+			l.terminals.mu.Unlock()
 			if deadline.IsZero() {
 				t.Fatal("opening receipt did not arm viewer confirmation deadline")
 			}
-			l.terminalMu.Lock()
+			l.terminals.mu.Lock()
 			c.unconfirmedDeadline = time.Now().Add(-time.Second)
-			l.terminalMu.Unlock()
+			l.terminals.mu.Unlock()
 			l.sweepTerminalConnections()
 			select {
 			case <-retired:
@@ -273,9 +273,9 @@ func TestUnacknowledgedFirstFrameReceiptExpiresWithoutFrame(t *testing.T) {
 		RequestID: testRequestID, Connection: c.id, Operation: "read", Status: "ok"}); err != nil {
 		t.Fatal(err)
 	}
-	l.terminalMu.Lock()
+	l.terminals.mu.Lock()
 	c.watchReceiptDeadline = time.Now().Add(-time.Second)
-	l.terminalMu.Unlock()
+	l.terminals.mu.Unlock()
 	l.sweepTerminalConnections()
 	select {
 	case <-retired:
@@ -374,9 +374,9 @@ func TestRekeyNeedsSameViewerAndLiveInheritedTerminal(t *testing.T) {
 		Body: json.RawMessage(`{"old_connection":"` + testConnection + `","extra":true}`)}); old != nil || code != string(terminal.CodeInvalid) {
 		t.Fatal("rekey accepted an expanded body")
 	}
-	l.terminalMu.Lock()
+	l.terminals.mu.Lock()
 	c.denied = true
-	l.terminalMu.Unlock()
+	l.terminals.mu.Unlock()
 	if old, code := l.terminalRekeySource("viewer", req); old != nil || code != string(terminal.CodeInvalid) {
 		t.Fatal("revoked old connection was inherited")
 	}
@@ -388,9 +388,9 @@ func TestCaptureWithoutClientKeepsLeaseIdentityForRekey(t *testing.T) {
 	if err := l.watchTerminal(context.Background(), svc, p, c, c.terminalID, ""); err != nil {
 		t.Fatal(err)
 	}
-	l.terminalMu.Lock()
+	l.terminals.mu.Lock()
 	client := c.client
-	l.terminalMu.Unlock()
+	l.terminals.mu.Unlock()
 	if client != "tab" {
 		t.Fatalf("capture erased lease client: %q", client)
 	}
@@ -403,9 +403,9 @@ func TestActivationRetiresOldConnectionOnlyAfterDeliveredReceipt(t *testing.T) {
 			l, _, c, _, retired := terminalLifecycleFixture(t)
 			old := &terminalConnection{viewer: c.viewer, id: "AQEBAQEBAQEBAQEBAQEBAQ", keyID: c.keyID,
 				key: c.key, expires: time.Now().Add(time.Minute), terminalID: c.terminalID, client: c.client}
-			l.terminalMu.Lock()
-			l.terminalConnections[terminalConnectionID(old.viewer, old.id)] = old
-			l.terminalMu.Unlock()
+			l.terminals.mu.Lock()
+			l.terminals.connections[terminalConnectionID(old.viewer, old.id)] = old
+			l.terminals.mu.Unlock()
 			c.rekeyPending = true
 			if err := l.sendTerminalReceipt(context.Background(), c, terminalReceipt{V: 1, Type: "terminal_receipt",
 				RequestID: testRequestID, Connection: c.id, Operation: "activate_connection", Status: "ok",
