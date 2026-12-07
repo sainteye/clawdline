@@ -41,7 +41,7 @@ func TestTheLinksSheetIsReadPerSession(t *testing.T) {
 		{ID: "%81", TTY: "ttys081", Assistant: session.AssistantClaude, CWD: work},
 		{ID: "%82", TTY: "ttys082", Assistant: session.AssistantClaude},
 	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, links: projectlinks.NewCache()}
+	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, links: newTestProjectLinksPort()}
 	get := func(target, method string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, nil)
 		rec := httptest.NewRecorder()

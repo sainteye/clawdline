@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	domain "github.com/sainteye/clawdline/internal/domain/projectsync"
 )
@@ -25,9 +24,61 @@ const CloneRootEnv = "CLAWDLINE_PROJECTS_ROOT"
 // shows forty; a manifest is every project this machine knows.
 const syncPlaces = 256
 
-// newProjectSync joins the mirror to this daemon's places and icons.
-func (s *Server) newProjectSync(mirror *domain.Mirror) *psync.Service {
-	return &psync.Service{
+// Typed refusals mapped by ProjectSyncPort implementations.
+var (
+	ErrProjectSyncSourceMismatch = errors.New("this project already mirrors another machine")
+	ErrProjectSyncCloneTarget    = errors.New("the clone destination already exists and is not this repository")
+	ErrProjectSyncCloneBusy      = errors.New("this machine is already cloning as many repositories as it will at once")
+	ErrProjectSyncNotOffered     = errors.New("this machine does not offer that repository")
+	ErrProjectSyncInvalid        = errors.New("the project settings are not valid")
+	ErrProjectSyncNoCloneRoot    = errors.New("this machine has no place to clone into")
+)
+
+// ProjectSyncCheckout is one canonical project root offered by this machine.
+type ProjectSyncCheckout struct {
+	Path  string
+	Label string
+}
+
+// ProjectSyncApplyRequest is the decoded wire request for POST /v1/project-sync/mirror.
+type ProjectSyncApplyRequest struct {
+	Source        domain.Source `json:"source"`
+	Project       domain.Entry  `json:"project"`
+	Clone         bool          `json:"clone"`
+	ReplaceSource bool          `json:"replace_source"`
+}
+
+// ProjectSyncDeps supplies daemon-owned callbacks when constructing a ProjectSyncPort.
+type ProjectSyncDeps struct {
+	Mirror    *domain.Mirror
+	Checkouts func(ctx context.Context) []ProjectSyncCheckout
+	Icon      func(path string) icon.Grid
+	CloneRoot func() string
+	Register  func(path string) error
+}
+
+// ProjectSyncPort abstracts project settings synchronization so transport/http
+// does not import internal/adapters/projectsync.
+type ProjectSyncPort interface {
+	Manifest(ctx context.Context) domain.Manifest
+	Entry(ctx context.Context, repo string) (domain.Entry, error)
+	State() any
+	Detach(repo string) (bool, error)
+	Apply(ctx context.Context, req ProjectSyncApplyRequest) (any, error)
+	MirrorCount() (int64, bool)
+	CloneCount() int64
+}
+
+// ProjectSyncFactory constructs a ProjectSyncPort bound to a Server's deps.
+type ProjectSyncFactory func(ProjectSyncDeps) ProjectSyncPort
+
+// newProjectSync joins the mirror to this daemon's places and icons via the
+// injected factory. Returns nil when no factory was wired.
+func (s *Server) newProjectSync(mirror *domain.Mirror) ProjectSyncPort {
+	if s.projectSyncFactory == nil {
+		return nil
+	}
+	return s.projectSyncFactory(ProjectSyncDeps{
 		Mirror:    mirror,
 		Checkouts: s.syncCheckouts,
 		Icon:      s.icons.For,
@@ -36,16 +87,16 @@ func (s *Server) newProjectSync(mirror *domain.Mirror) *psync.Service {
 			_, err := s.projectReaders().registry.Add([]string{path}, time.Now())
 			return err
 		},
-	}
+	})
 }
 
 // syncCheckouts are this machine's project roots: every place, folded onto
 // the repository it belongs to, so a worktree is not a second project.
-func (s *Server) syncCheckouts(ctx context.Context) []psync.Checkout {
+func (s *Server) syncCheckouts(ctx context.Context) []ProjectSyncCheckout {
 	readers := s.projectReaders()
 	list := readers.places.List(s.liveDirectories(ctx), syncPlaces)
 	seen := map[string]bool{}
-	var out []psync.Checkout
+	var out []ProjectSyncCheckout
 	for _, p := range list {
 		root, ok := projects.CanonicalProjectKey(p.Path)
 		if !ok || seen[root] {
@@ -59,7 +110,7 @@ func (s *Server) syncCheckouts(ctx context.Context) []psync.Checkout {
 		if label == "" {
 			label = filepath.Base(root)
 		}
-		out = append(out, psync.Checkout{Path: root, Label: label})
+		out = append(out, ProjectSyncCheckout{Path: root, Label: label})
 	}
 	return out
 }
@@ -129,7 +180,7 @@ func (s *Server) projectSyncRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		entry, err := s.projectSync.Entry(r.Context(), repo)
-		if errors.Is(err, psync.ErrNotOffered) {
+		if errors.Is(err, ErrProjectSyncNotOffered) {
 			writeRawRefusal(w, 404, "project_not_offered", "This machine does not offer "+repo+".")
 			return
 		}
@@ -190,7 +241,7 @@ func (s *Server) projectMirrorApply(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, 400, "bad_request", "An apply takes no query fields.")
 		return
 	}
-	var req psync.ApplyRequest
+	var req ProjectSyncApplyRequest
 	r.Body = http.MaxBytesReader(w, r.Body, domain.MaxEntryBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -213,17 +264,17 @@ func (s *Server) projectMirrorApply(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.projectSync.Apply(r.Context(), req)
 	switch {
-	case errors.Is(err, psync.ErrSourceMismatch):
+	case errors.Is(err, ErrProjectSyncSourceMismatch):
 		writeRawRefusal(w, 409, "mirror_source_mismatch", err.Error())
-	case errors.Is(err, psync.ErrCloneTarget):
+	case errors.Is(err, ErrProjectSyncCloneTarget):
 		writeRawRefusal(w, 409, "clone_target_exists", err.Error())
-	case errors.Is(err, psync.ErrCloneBusy):
+	case errors.Is(err, ErrProjectSyncCloneBusy):
 		writeRefusal(w, 429, "clone_busy", err.Error())
 	case errors.Is(err, domain.ErrMirrorCapacity):
 		writeRefusal(w, 409, "mirror_capacity", err.Error())
-	case errors.Is(err, psync.ErrInvalid):
+	case errors.Is(err, ErrProjectSyncInvalid):
 		writeRawRefusal(w, 422, "invalid_project", err.Error())
-	case errors.Is(err, psync.ErrNoCloneRoot):
+	case errors.Is(err, ErrProjectSyncNoCloneRoot):
 		writeRefusal(w, 409, "clone_root_unavailable", err.Error())
 	case err != nil:
 		writeRawRefusal(w, 503, "mirror_store_unavailable", err.Error())

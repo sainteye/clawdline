@@ -45,21 +45,19 @@ var capacityMeasureAreas = []struct {
 	{"work_gate", (*Server).workGateCapacityMeasures},
 }
 
-func (s *Server) measuresForArea(area string, fallback func(*Server) map[string]func() capacity.Reading) map[string]func() capacity.Reading {
-	base := fallback(s)
-	if s == nil || s.capacityAreaOverrides == nil {
-		return base
+func (s *Server) capacityRegistry() *capacityprobe.Registry {
+	reg := capacityprobe.NewRegistry()
+	for _, entry := range capacityMeasureAreas {
+		area := entry.area
+		fn := entry.measures
+		reg.Register(area, func() map[string]func() capacity.Reading {
+			return fn(s)
+		})
 	}
-	fn := s.capacityAreaOverrides[area]
-	if fn == nil {
-		return base
+	if s != nil {
+		for area, fn := range s.capacityAreaOverrides {
+			reg.Override(area, fn)
+		}
 	}
-	merged := make(map[string]func() capacity.Reading, len(base))
-	for name, m := range base {
-		merged[name] = m
-	}
-	for name, m := range fn() {
-		merged[name] = m
-	}
-	return merged
+	return reg
 }

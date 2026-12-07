@@ -8,7 +8,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/devstack"
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
-	"github.com/sainteye/clawdline/internal/adapters/projectlinks"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 )
@@ -17,7 +16,7 @@ import (
 // deliberately cheaper and safer than the Links sheet: no git subprocess, no
 // port probe, no repository command and no network request are made while the
 // Start sheet reads its places.
-func projectSetup(cwd, repo string, iconSource icon.Source) *contract.ProjectSetup {
+func (s *Server) projectSetup(cwd, repo string, iconSource icon.Source) *contract.ProjectSetup {
 	home, _ := os.UserHomeDir()
 	statusDir := filepath.Join(home, ".claude", "statusline-cache")
 
@@ -35,31 +34,10 @@ func projectSetup(cwd, repo string, iconSource icon.Source) *contract.ProjectSet
 		if repo != "" {
 			out.Deploy = contract.ProjectDeploySetupNotApplicable
 		}
-	} else {
+	} else if s != nil && s.links != nil {
 		key := strings.TrimPrefix(repo, "github.com/")
 		key = strings.Replace(key, "/", "-", 1)
-		status := projectlinks.ReadStatus(statusDir, cwd, key, float64(time.Now().UnixNano())/1e9)
-		switch {
-		case status.Deploy != nil:
-			out.Deploy = contract.ProjectDeploySetupReady
-			switch status.Deploy.State {
-			case "running":
-				out.DeployActivity = contract.ProjectDeployActivityRunning
-			case "ok":
-				out.DeployActivity = contract.ProjectDeployActivitySucceeded
-			case "fail":
-				out.DeployActivity = contract.ProjectDeployActivityFailed
-			}
-		case status.DeployQuiet == nil:
-			out.Deploy = contract.ProjectDeploySetupMissing
-		case status.DeployQuiet.Kind == projectlinks.DeployQuietStateNotDrawn:
-			out.Deploy = contract.ProjectDeploySetupReady
-			out.DeployActivity = contract.ProjectDeployActivityIdle
-		case status.DeployQuiet.Kind == projectlinks.DeployQuietNoFile:
-			out.Deploy = contract.ProjectDeploySetupMissing
-		default:
-			out.Deploy = contract.ProjectDeploySetupAttention
-		}
+		out.Deploy, out.DeployActivity = s.links.ReadDeploySetup(statusDir, cwd, key, float64(time.Now().UnixNano())/1e9)
 	}
 
 	out.Servers, out.ServerCount = serverSetup(cwd, home)

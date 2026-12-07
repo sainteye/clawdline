@@ -28,9 +28,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/process"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
-	"github.com/sainteye/clawdline/internal/adapters/projectlinks"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -150,7 +148,8 @@ type Server struct {
 	// reading the same registry, so the two draw the same creature.
 	icons *icon.Registry
 	// projectSync offers this machine's project settings and mirrors another's.
-	projectSync *psync.Service
+	projectSync        ProjectSyncPort
+	projectSyncFactory ProjectSyncFactory
 	// pictures is this daemon's own picture stores, the pasteboard a send
 	// lends pictures to, and the Swift app's picture store, read-only.
 	pictures pictures
@@ -172,7 +171,7 @@ type Server struct {
 	// them. A held reading is served however old it is and refreshed behind
 	// the request, so the walk's one subprocess is never on a request a person
 	// is waiting on twice.
-	links *projectlinks.Cache
+	links ProjectLinksPort
 	// agents reads provider-native background threads. Broker children are
 	// already first-class records and are joined with these in the console.
 	agents SubagentsPort
@@ -308,7 +307,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		pictures:           newPictures(cfg.Dir),
 		thumbs:             artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
 		artifactMediaCache: projectassistantstore.NewArtifactMediaCache(int(CapacityLimit("bots.artifact_asset_cache_bytes"))),
-		links:              projectlinks.NewCache(),
 		inventory: app.Inventory{
 			Process:   processes,
 			Terminals: hosts,
@@ -413,7 +411,9 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	if srv.skillMenu != nil {
 		srv.skillMenu.SetLimit(CapacityLimit(capacity.CacheSessionSkills))
 	}
-	srv.links.SetLimit(CapacityLimit(capacity.CacheSessionLinks))
+	if srv.links != nil {
+		srv.links.SetLimit(CapacityLimit(capacity.CacheSessionLinks))
+	}
 	srv.setSubagentLimit(CapacityLimit(capacity.CacheBackgroundAgents))
 	srv.inventory.Activity.SetLimit(CapacityLimit(capacity.SessionsActivityReads))
 	if h, ok := srv.inventory.Identity.(*transcript.Host); ok {

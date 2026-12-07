@@ -40,6 +40,7 @@ func syncStandIn(t *testing.T, origin, skill string) (*standIn, string) {
 		t.Fatal(err)
 	}
 	s.server.icons.SetMirror(mirrorLookup(mirror))
+	s.server.projectSyncFactory = testProjectSyncFactory()
 	s.server.projectSync = s.server.newProjectSync(mirror)
 	return s, project.Path
 }
