@@ -3,9 +3,11 @@ package http
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
@@ -215,9 +217,31 @@ func ExecutionPinned(row session.Session) bool { return executionPinned(row) }
 func CountedCapacityReading(n int64, err error, note string) capacity.Reading {
 	return countedCapacityReading(n, err, note)
 }
-func CapBytes(value string, limit int) string { return capBytes(value, limit) }
-func ScrubText(value string) string           { return scrub(value) }
-func SortedStrings(values []string) []string  { return sortedStrings(values) }
+
+var (
+	taskSecretWord = regexp.MustCompile(`TASK_SECRET=\S+`)
+	machineTag     = regexp.MustCompile(`(?s)<(system-reminder|task-notification)>.*?</(system-reminder|task-notification)>`)
+)
+
+func ScrubText(text string) string {
+	text = machineTag.ReplaceAllString(text, "")
+	text = taskSecretWord.ReplaceAllString(text, "")
+	return strings.TrimSpace(text)
+}
+
+func CapBytes(text string, limit int) string {
+	text = strings.TrimSpace(text)
+	if len(text) <= limit {
+		return text
+	}
+	text = text[:limit]
+	for !utf8.ValidString(text) && len(text) > 0 {
+		text = text[:len(text)-1]
+	}
+	return strings.TrimSpace(text)
+}
+
+func SortedStrings(values []string) []string { return sortedStrings(values) }
 func RecordedLandingsWire(in []app.ItemLandingV2) []contract.RecordedLanding {
 	if in == nil {
 		return nil

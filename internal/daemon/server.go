@@ -27,6 +27,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
 	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
@@ -52,6 +53,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	sess := sessions.New(sessions.Options{StateDir: cfg.Dir, TurnReports: reports})
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
+	sessFeat := sessionfeatures.New(sessionfeatures.Options{StateDir: cfg.Dir, RecapMode: voice.SessionRecapMode})
 	browser := browserhttp.New(cfg)
 	ag := antigravity.New(cfg, httptransport.SettingsFile(cfg.Dir))
 	jira := NewJiraAdapter(cfg.Dir)
@@ -106,7 +108,10 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithCapacityArea("squad", squads.CapacityMeasures),
 		httptransport.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures),
 		httptransport.WithRouteModule(voice),
-		httptransport.WithSessionRecapMode(voice.SessionRecapMode),
+		httptransport.WithRouteModule(sessFeat),
+		httptransport.WithSessionFeaturesHooks(sessFeat.Hooks()),
+		httptransport.WithCapacityArea("intent", sessFeat.IntentCapacityMeasures),
+		httptransport.WithBackgroundHook(sessFeat.MaintainSessionBoardActivity),
 		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
 		httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures),
 		httptransport.WithAntigravityService(ag),
@@ -165,6 +170,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	if err != nil {
 		return nil, nil, err
 	}
+	sessFeat.BindRuntime(httptransport.SessionFeaturesRuntimeFor(srv))
+	srv.ObserveSessionRecaps(sessFeat.Recaps().Observe)
 	bindAntigravityRuntime(ag, srv)
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	bots.BindRuntime(projectassistants.Runtime{
@@ -197,8 +204,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		Core:      srv.SquadCore(),
 		Reading:   srv.Reading,
 		Receipted: srv.Receipted,
-		RunIntent: srv.RunIntent,
-		DraftRole: srv.RoleDrafter(),
+		RunIntent: sessFeat.RunIntent,
+		DraftRole: sessFeat.RoleDrafter(),
 	})
 	voice.BindRuntime(voicecopilot.Runtime{
 		Store:              srv.Store(),
@@ -209,7 +216,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		TaskRecord:         srv.ReadTaskRecord,
 		TodoConversation:   work.FindTodoConversation,
 		WorkSystem:         work.WorkSystem,
-		Recaps:             srv.SessionRecaps(),
+		Recaps:             sessFeat.Recaps(),
 		ProjectPaths:       srv.ProjectPaths,
 		GitHubConnection:   projects.GitHubConnection,
 	})

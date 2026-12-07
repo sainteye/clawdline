@@ -198,12 +198,17 @@ func (s *Server) WorkRuntime() WorkRuntime {
 		DecisionAuthority:     s.workDecisionAuthority,
 
 		SessionDisplayLabel: s.sessionDisplayLabel,
-		SessionTail:         s.sessionTail,
-		IssueRun:            s.issueRun,
-		IssueSyncTarget:     s.issueSyncTarget,
-		WakeIssueSync:       s.wakeIssueSync,
-		Receipted:           s.receipted,
-		RunIntent:           s.RunIntent,
+		SessionTail: func(item session.Session) (transcript.Page, error) {
+			if tail := s.sessionFeaturesHooks().SessionTail; tail != nil {
+				return tail(item)
+			}
+			return transcript.Page{}, transcript.ErrNoRecord
+		},
+		IssueRun:        s.issueRun,
+		IssueSyncTarget: s.issueSyncTarget,
+		WakeIssueSync:   s.wakeIssueSync,
+		Receipted:       s.receipted,
+		RunIntent:       s.sessionFeaturesHooks().RunIntent,
 
 		WorkflowSettingsChanged: s.applyWorkflowSettings,
 		Close: WorkCloseRuntime{

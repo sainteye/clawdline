@@ -634,7 +634,9 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 		},
 		Models: []contract.SessionModel{},
 	}
-	info.Rotation = s.rotationInfo(ctx, item)
+	if rotation := s.sessionFeaturesHooks().Rotation; rotation != nil {
+		info.Rotation = rotation(ctx, item)
+	}
 	s.fillWorkflowInfo(ctx, item, &info)
 	s.fillCodegraphGuidance(ctx, item, &info)
 	if item.Backend == session.BackendClaudeRemote {
@@ -660,8 +662,10 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 		writeJSON(w, contract.SessionInfoReply{Info: info})
 		return
 	}
-	if naming, err := s.namingAssistantFor(item); err == nil {
-		info.Session.NamingAssistant = naming
+	if assistant := s.sessionFeaturesHooks().NamingAssistant; assistant != nil {
+		if naming, err := assistant(item); err == nil {
+			info.Session.NamingAssistant = naming
+		}
 	}
 	if item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol {
 		if h := s.ownedHost(item.Assistant); h != nil {

@@ -12,14 +12,14 @@ import (
 // CallbackShellPrefix identifies a broker callback in the Session shell list.
 const CallbackShellPrefix = "callback-"
 
-func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace) contract.SessionShell {
+func callbackShell(record orchestrator.Record, places map[string]HeavySlotPlace) contract.SessionShell {
 	cb := record.Callback
 	phase := "queued"
 	if !cb.StartedAt.IsZero() {
 		phase = "running"
 	}
 	if p, ok := places[record.ID]; ok {
-		phase = p.phase
+		phase = p.Phase
 	}
 	if record.State.Terminal() {
 		phase = string(record.State)
@@ -34,7 +34,7 @@ func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace)
 // callbackShells is each root's live callbacks, newest first, from tasks
 // already read: every live task must be among them.
 func callbackShells(records []orchestrator.Record, bad []orchestrator.Unreadable, err error,
-	places map[string]heavySlotPlace) (map[string][]contract.SessionShell, bool) {
+	places map[string]HeavySlotPlace) (map[string][]contract.SessionShell, bool) {
 	out := map[string][]contract.SessionShell{}
 	if err != nil || len(bad) > 0 {
 		return nil, false

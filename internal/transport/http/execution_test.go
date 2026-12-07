@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
@@ -84,11 +85,17 @@ func TestPinnedSmartTitleRefusesAReusedExecutionAfterNaming(t *testing.T) {
 	s := paneServer(t, p)
 	s.executionMachineID = "mac_a"
 	s.cfg = config.Config{Dir: t.TempDir()}
-	s.firstSessionRequest = func(session.Session) (string, error) { return "name this", nil }
-	s.nameSession = func(context.Context, string, string) (string, error) {
-		p.s.PID = 0 // The selected execution disappears during the model turn.
-		return "A title for the old execution", nil
+	record := filepath.Join(s.cfg.Dir, "first.jsonl")
+	if err := os.WriteFile(record, []byte(`{"type":"user","message":{"role":"user","content":"name this"}}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
+	features := mountTestSessionFeatures(s, TestSessionFeatureOptions{
+		RecordPath: func(session.Session) string { return record },
+		NameSession: func(context.Context, string, string) (string, error) {
+			p.s.PID = 0 // The selected execution disappears during the model turn.
+			return "A title for the old execution", nil
+		},
+	})
 	ctx := context.Background()
 	inv := s.freshReading(ctx)
 	items := inv.Assistants()
@@ -103,7 +110,7 @@ func TestPinnedSmartTitleRefusesAReusedExecutionAfterNaming(t *testing.T) {
 	req.Header.Set("X-Clawdline-Target-Machine", "mac_a")
 	req.Header.Set("X-Clawdline-Execution-Generation", generation)
 	rec := httptest.NewRecorder()
-	s.smartSessionTitle(rec, req, p.s.ID, ctx)
+	features.SmartTitle(rec, req, p.s.ID, ctx)
 	if rec.Code != 503 || codeOf(t, rec) != "execution_source_unknown" {
 		t.Fatalf("old execution was named: %d %s", rec.Code, rec.Body.String())
 	}

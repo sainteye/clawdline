@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"testing"
 	"time"
@@ -180,12 +181,16 @@ func TestCloudDowngradeVoidsTerminalLeaseAndPreservesReads(t *testing.T) {
 func TestTwoCloudViewersDoNotShareReceipts(t *testing.T) {
 	s := cloudStandIn(t)
 	s.bridge.AllowCommands = func() bool { return true }
-	s.server.intentContext = func(context.Context) ([]planner.Place, []string) { return nil, nil }
 	runs := 0
-	s.server.planIntent = func(_ context.Context, text string, _ []planner.Place, _ []string) (contract.IntentDraft, error) {
+	mountTestSessionFeatures(s.server, TestSessionFeatureOptions{PlanIntent: func(_ context.Context, text string, _ []planner.Place, _ []string) (contract.IntentDraft, error) {
 		runs++
 		return contract.IntentDraft{Instructions: text, Kind: "session", Days: []string{}}, nil
+	}})
+	local, machine, err := s.server.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
 	}
+	s.bridge.Router = cloudtransport.Router{Handler: s.server.Handler(), Authorize: cloudtransport.LocalAuthorizer(local, machine)}
 	askAs := func(sender string, seq uint64, body map[string]any) (cloudops.Answer, map[string]any) {
 		t.Helper()
 		plaintext, err := json.Marshal(body)

@@ -462,7 +462,7 @@ func (s *Server) sessionsPayloadRead(ctx context.Context, inv session.Inventory,
 	// One generation for the whole snapshot, taken before the rows are built,
 	// so every row's closeability names the same reading it arrived with.
 	gen := generation.Add(1)
-	recapsOn := s.recaps.On()
+	recapsOn := s.SessionRecapsOn()
 	rows := make([]sessionRowWire, 0, len(items))
 	for i, item := range items {
 		row := s.sessionRow(rowInput{
@@ -492,7 +492,7 @@ func (s *Server) sessionsPayloadRead(ctx context.Context, inv session.Inventory,
 		})
 		row.BotDispatch = botDispatches[item.ID]
 		if recapsOn {
-			row.Recap = s.recaps.For(item)
+			row.Recap = s.sessionFeaturesHooks().RecapFor(item)
 		}
 		// Every list reads what a Session waits for from the row, never from a
 		// task collection of its own: the Cloud lists do not have one.
@@ -944,7 +944,7 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 	}
 	if screens := sessionScreens(s); screens != nil && currentExecution(item, in.inv) {
 		item.ExpectedStart = in.live.ProcessStart
-		row.PromptSuggestion = s.promptSuggestions.observe(item, "", time.Now())
+		row.PromptSuggestion = s.promptSuggestion(item, "", time.Now())
 		if screens.PromptSupported(item) {
 			row.PromptSuggestion = WirePromptSuggestion(screens.Peek(item))
 			if row.PromptSuggestion == nil {

@@ -45,11 +45,3 @@ func TestRoutePolicyMatrix(t *testing.T) {
 func TestSessionWritesAndReadsAvoidDuplicateScans(t *testing.T) {
 	httptransport.RunSessionWritesAndReadsAvoidDuplicateScans(t, mountConfigOps)
 }
-
-func TestObserveWaitingPushesModelCapacityWithIndependentPreference(t *testing.T) {
-	httptransport.RunObserveWaitingPushesModelCapacityWithIndependentPreference(t, mountConfigOps)
-}
-
-func TestStartWaitingPushesAStandingQuestionOnce(t *testing.T) {
-	httptransport.RunStartWaitingPushesAStandingQuestionOnce(t, mountConfigOps)
-}

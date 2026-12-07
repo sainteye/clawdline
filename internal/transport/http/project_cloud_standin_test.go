@@ -43,6 +43,7 @@ func projectCloudStandIn(t *testing.T) *standIn {
 	if len(places) != 1 {
 		t.Fatalf("fixture places: %v", places)
 	}
+	mountTestSessionFeatures(server, TestSessionFeatureOptions{})
 	handler := server.Handler()
 	local, machine, err := server.CloudCredentials()
 	if err != nil {

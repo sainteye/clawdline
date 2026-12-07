@@ -45,14 +45,6 @@ func (s *Server) ReadTaskRecord(ctx context.Context, id string) (orchestrator.Re
 	return record, err
 }
 
-// SessionRecaps returns the shared book of Session recaps.
-func (s *Server) SessionRecaps() interface {
-	On() bool
-	Now(context.Context, session.Session) (*contract.SessionRecap, bool, error)
-} {
-	return s.recaps
-}
-
 // ProjectPaths lists paths from the same place catalog as the project picker.
 func (s *Server) ProjectPaths(limit int) []string {
 	readers := s.projectReaders()

@@ -34,7 +34,7 @@ var browserSettings = map[string]bool{
 	"mascot": true, "notch": true, "voice_language": true,
 	"voice_polish": true, "voice_polish_assistant": true, "voice_polish_level": true,
 	"voice_vocabulary": true, "voice_vocabulary_projects": true,
-	"codex_auto_name": true, "auto_name_assistant": true, promptSuggestionSetting: true,
+	"codex_auto_name": true, "auto_name_assistant": true, PromptSuggestionSetting: true,
 	"remote": true, "tailscale_hostname": true, "cloudflare_tunnel_retired": true,
 	"push_on_delivery": true, "push_on_fanout": true,
 	"smart_notifications": true, "push_on_deploy": true,
@@ -174,7 +174,7 @@ func (s *Server) settingsRoute(w http.ResponseWriter, r *http.Request) {
 			writeSettingsFailure(w, f, err)
 			return
 		}
-		if _, changed := changes[promptSuggestionSetting]; changed {
+		if _, changed := changes[PromptSuggestionSetting]; changed {
 			s.reloadPromptSuggestions()
 		}
 		// The Tailscale address follows `remote` and its own name from this
@@ -642,7 +642,7 @@ func applyITermScan(v nextconfig.Values) {
 }
 
 func (s *Server) applyWorkflowSettings(changes map[string]any, values nextconfig.Values) {
-	if _, changed := changes[promptSuggestionSetting]; changed {
+	if _, changed := changes[PromptSuggestionSetting]; changed {
 		s.reloadPromptSuggestions()
 	}
 	if _, changed := changes["iterm_integration"]; changed {

@@ -71,6 +71,7 @@ func capacityServer(t *testing.T) *Server {
 func RunEveryRegisteredRowIsMeasured(t *testing.T, mount MountBrowser) {
 	s := capacityServer(t)
 	mount(s, s.cfg)
+	mountTestSessionFeatures(s, TestSessionFeatureOptions{})
 	measures := s.capacityMeasures()
 	browserReadBounds := map[string]bool{
 		"console.quota_read_wait_milliseconds":        true,

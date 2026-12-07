@@ -17,13 +17,13 @@ func sessionBounds() []Entry {
 		{Name: "session.rotation_bytes", Class: Narrative, Unit: Bytes, Limit: 50 << 20,
 			AtLimit: Nothing, Deviation: "Reminder only; the person chooses a milestone handoff and provider files remain untouched.",
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Person,
-			Sources: []string{"internal/transport/http.RotationRecordBytesLimit"}},
+			Sources: []string{"internal/daemon/sessionfeatures.RotationRecordBytesLimit"}},
 		{Name: "session.rotation_idle_seconds", Class: Narrative, Unit: Seconds, Limit: 86400,
 			AtLimit: Nothing, Deviation: "Reminder only after delivery and known inactivity; no automatic launch or close.",
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Person,
-			Sources: []string{"internal/transport/http.RotationIdleSecondsLimit"}},
-		{Name: "session.prompt_suggestion_turns", Class: Buffer, Unit: Rows, Limit: 64, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.promptSuggestionTurnsLimit"}},
-		{Name: "session.prompt_suggestion_runs", Class: Buffer, Unit: Rows, Limit: 2, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.promptSuggestionRunsLimit"}},
+			Sources: []string{"internal/daemon/sessionfeatures.RotationIdleSecondsLimit"}},
+		{Name: "session.prompt_suggestion_turns", Class: Buffer, Unit: Rows, Limit: 64, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/sessionfeatures.promptSuggestionTurnsLimit"}},
+		{Name: "session.prompt_suggestion_runs", Class: Buffer, Unit: Rows, Limit: 2, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/sessionfeatures.promptSuggestionRunsLimit"}},
 		{Name: "session.prompt_suggestion_context_bytes", Class: UserInput, Unit: Bytes, Limit: 4096, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "session.prompt_suggestion_text_runes", Class: Buffer, Unit: Characters, Limit: 160, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "session.prompt_suggestion_age_seconds", Class: Cache, Unit: Seconds, Limit: 300, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
@@ -71,7 +71,7 @@ func sessionBounds() []Entry {
 			Limit: 8, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.MaximumWaitTargets"},
+			Sources:   []string{"internal/daemon/sessionfeatures.MaximumWaitTargets"},
 		},
 		{
 			// The Claude transcripts of one project opened, newest first, to
@@ -263,7 +263,7 @@ func sessionBounds() []Entry {
 			// conversation; the recap written longest ago gives way.
 			Name: "session.recap_rows", Class: Cache, Unit: Rows,
 			Limit: 200, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxSessionRecapRows"},
+			Sources: []string{"internal/daemon/sessionfeatures.maxSessionRecapRows"},
 		},
 		{
 			// A forked recap longer than this is cut, never refused.
@@ -282,21 +282,21 @@ func sessionBounds() []Entry {
 			// tried again after the retry wait.
 			Name: "session.recap_fork_milliseconds", Class: Buffer, Unit: Milliseconds,
 			Limit: 120000, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxSessionRecapDuration"},
+			Sources: []string{"internal/daemon/sessionfeatures.maxSessionRecapDuration"},
 		},
 		{
 			// Forks the voice copilot waits for at once; a fourth is refused
 			// as busy and the copilot asks again.
 			Name: "session.recap_on_demand_forks", Class: Buffer, Unit: Rows,
 			Limit: 3, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxSessionRecapOnDemand", "internal/transport/http.newRecapBook:chan(maxSessionRecapOnDemand)"},
+			Sources: []string{"internal/daemon/sessionfeatures.maxSessionRecapOnDemand", "internal/daemon/sessionfeatures.newRecapBook:chan(maxSessionRecapOnDemand)"},
 		},
 		{
 			// How long the copilot waits for one fork; the fork goes on and its
 			// recap is kept for the next question.
 			Name: "session.recap_wait_milliseconds", Class: Buffer, Unit: Milliseconds,
 			Limit: 45000, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxSessionRecapWait"},
+			Sources: []string{"internal/daemon/sessionfeatures.maxSessionRecapWait"},
 		},
 		{
 			// A terminal can outlive many conversations. A manual title not seen
@@ -314,7 +314,7 @@ func sessionBounds() []Entry {
 			Limit: 12 << 10, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.namingContextLimit"},
+			Sources:   []string{"internal/daemon/sessionfeatures.namingContextLimit"},
 		},
 		{
 			// The newest transcript rows a smart-title turn looks through for
@@ -323,7 +323,7 @@ func sessionBounds() []Entry {
 			Limit: 400, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.namingTailLimit"},
+			Sources:   []string{"internal/daemon/sessionfeatures.namingTailLimit"},
 		},
 		{
 			// Closes Sessions asked for themselves while still working. They

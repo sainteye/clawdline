@@ -10,12 +10,14 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/devices"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 // audit records one event in whichever of the two records it belongs to
@@ -153,4 +155,30 @@ func configOpsReading(read func() capacity.Reading) func() capacity.Reading {
 		return read
 	}
 	return func() capacity.Reading { return capacity.Unmeasured("configuration service unavailable") }
+}
+
+// productLanguage is independent of the agent and voice language settings.
+// An absent or unreadable setting uses the English source catalog.
+func (s *Server) productLanguage() string { return ProductLanguage(s.cfg.Dir) }
+
+// ProductLanguage returns the language for daemon-authored copy.
+func ProductLanguage(dir string) string {
+	values, err := nextconfig.Open(dir).Read()
+	if err != nil {
+		return "en"
+	}
+	language, _ := values.String("product_language")
+	return productcopy.Resolve(language)
+}
+
+// agentNotifyEnabled is the person's `orchestrator_agent_notify` switch, read
+// at every use so turning it off needs no restart. Session waiting has its
+// own preference; absent or unreadable is on for agent-authored pushes.
+func (s *Server) agentNotifyEnabled() bool {
+	values, err := nextconfig.Open(s.cfg.Dir).Read()
+	if err != nil {
+		return true
+	}
+	on, ok := values.Bool("orchestrator_agent_notify")
+	return !ok || on
 }

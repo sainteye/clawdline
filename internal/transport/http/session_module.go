@@ -148,9 +148,7 @@ func SessionRuntimeFor(s *Server) SessionRuntime {
 	if s.screenBus != nil {
 		rt.PublishScreen = s.screenBus.publish
 	}
-	if s.promptSuggestions != nil {
-		rt.PromptSuggestion = s.promptSuggestions.observe
-	}
+	rt.PromptSuggestion = s.promptSuggestion
 	if s.icons != nil {
 		rt.PlaceLabel = s.icons.Label
 		rt.PlaceIcon = func(cwd string) *contract.Icon { return wireIcon(s.icons.For(cwd)) }

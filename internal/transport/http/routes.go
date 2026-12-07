@@ -173,8 +173,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/orchestrator/inventory"}, s.brokerInventory, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/inflight"}, s.brokerInflight, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/messages"}, s.brokerMessages, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/session-boards"}, s.sessionBoardsRoute, policyMachineOrSendMsg("This device may read, and not change Session message boards.")},
-		{Route{"*", "/v1/orchestrator/session-boards/inbox"}, s.sessionBoardInbox, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/whoami"}, s.brokerWhoAmI, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/sessions"}, s.brokerAddressBook, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/assistants"}, s.brokerAssistants, policyOrchestrator},
@@ -182,8 +180,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/orchestrator/notify"}, s.brokerMachineNotify, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/leases"}, s.leasesRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/leases/"}, s.leasesRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/pauses"}, s.sessionPausesRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/pauses/"}, s.sessionPausesRoute, policyOrchestrator},
 		{Route{"*", "/v1/strings"}, s.strings, policyOpen},
 		{Route{"*", "/v1/settings"}, s.settingsRoute, policyLocalOnly("Only this machine's own token may change its settings.")},
 		{Route{"*", "/v1/settings/browser"}, s.settingsRoute, policyLocalOrSend("This device may read, and not change machine settings.")},
@@ -197,7 +193,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
 		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute, policyMachine},
 		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute, policyDeviceDefault},
-		{Route{"*", "/v1/intents"}, s.intentRoute, policyDeviceDefault},
 	}...)
 	return table
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +98,11 @@ func TestEveryLocalWordThatNeedsThisMachineSaysSo(t *testing.T) {
 	// handler and answers at once, so a route that panicked or is still
 	// waiting was not refused.
 	reached := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Exercise the intent route's credential check without invoking a model.
+		if httptransport.RoutePath(r) == "/v1/intents" {
+			r.Body = io.NopCloser(strings.NewReader(`{"text":""}`))
+			r.ContentLength = int64(len(`{"text":""}`))
+		}
 		rec := httptest.NewRecorder()
 		done := make(chan int, 1)
 		go func() {
