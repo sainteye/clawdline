@@ -75,8 +75,8 @@ type Server struct {
 	voiceWorkState
 	codegraphMu sync.Mutex
 	browserState
-	// computerCtl is the computer-control bridge and its seams (computer.go).
-	computerCtl         computerState
+	// ext holds registered vertical feature modules and lifecycle hooks.
+	ext *serverExtensions
 	codegraphFactory    func(enabled func() bool) CodeGraphPort
 	codegraphPort       CodeGraphPort
 	githubMu            sync.Mutex
@@ -476,10 +476,12 @@ func (s *Server) Handler() http.Handler {
 	gate := s.gate()
 	mux := http.NewServeMux()
 	stats := s.routeStatsTable()
+	table := s.routeTable()
+	policies := buildRoutePolicyTable(table)
 	wrap := func() http.Handler {
-		return stats.countRoutes(mux, gate.wrap(noteCaller(s.withDocuments(boundBodies(mux)))))
+		return stats.countRoutes(mux, gate.wrapWithPolicies(policies, noteCaller(s.withDocuments(boundBodies(mux)))))
 	}
-	for _, rt := range s.routeTable() {
+	for _, rt := range table {
 		mux.HandleFunc(rt.Pattern, rt.handle)
 	}
 	// A route this daemon does not own answers by name (notImplemented).
@@ -526,6 +528,11 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	}
 	s.brokerHealth(&h)
 	s.capacityHealth(&h)
+	if s.ext != nil {
+		for _, fn := range s.ext.healthHooks {
+			fn(&h)
+		}
+	}
 	writeJSON(w, h)
 }
 
@@ -542,7 +549,7 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 	}
 	broker := s.brokerDiagnostics(r.Context())
 	capacity, capacityOK := s.capacityDiagnostics()
-	writeJSON(w, contract.Diagnostics{
+	out := contract.Diagnostics{
 		OK:        (broker == nil || !broker.Beat.Stalled) && capacityOK,
 		Broker:    broker,
 		Capacity:  capacity,
@@ -557,7 +564,13 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 		Usage:     s.usageDiagnostics(),
 		Dir:       s.cfg.Dir,
 		At:        time.Now().Unix(),
-	})
+	}
+	if s.ext != nil {
+		for _, fn := range s.ext.diagnosticsHooks {
+			fn(r.Context(), &out)
+		}
+	}
+	writeJSON(w, out)
 }
 
 // StartScheduler runs the clock that fires stored templates. It is started by
@@ -584,6 +597,11 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	// One daemon.log line an hour counting the osascript runs behind it, so
 	// a week with iTerm2 scanning off can be compared with one with it on.
 	go runOsascriptReport(ctx, osascriptReportPeriod)
+	if s.ext != nil {
+		for _, fn := range s.ext.backgroundHooks {
+			go fn(ctx)
+		}
+	}
 }
 
 // schedulerTick is the clock's period: a minute, or CLAWDLINE_NEXT_TICK. The

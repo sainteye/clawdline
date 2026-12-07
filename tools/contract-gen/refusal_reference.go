@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -24,12 +25,16 @@ func refusalReference(root string) (map[string][]string, error) {
 	fset := token.NewFileSet()
 	dirs := []string{
 		filepath.Join(root, "internal", "transport", "http"),
+		filepath.Join(root, "internal", "daemon"),
 		filepath.Join(root, "internal", "domain", "work"),
 		filepath.Join(root, "internal", "app", "orchestrator"),
 	}
 	for _, dir := range dirs {
 		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
+				if os.IsNotExist(walkErr) && path == dir {
+					return nil
+				}
 				return walkErr
 			}
 			if entry.IsDir() {
@@ -59,7 +64,8 @@ func refusalReference(root string) (map[string][]string, error) {
 				}
 				arg := -1
 				switch name {
-				case "writeRefusal", "writeRawRefusal", "writeAuthRefusal", "writeRawAuthRefusal", "writeRefusalAbout", "refusalStatsRefusal":
+				case "writeRefusal", "writeRawRefusal", "writeAuthRefusal", "writeRawAuthRefusal", "writeRefusalAbout", "refusalStatsRefusal",
+					"WriteRefusal", "WriteRawRefusal", "WriteAuthRefusal", "WriteRefusalAbout":
 					arg = 2
 				case "refuseGate":
 					arg = 4

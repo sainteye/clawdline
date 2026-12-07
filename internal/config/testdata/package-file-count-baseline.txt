@@ -6,4 +6,4 @@
 cmd/clawdline	107
 internal/app/orchestrator	115
 internal/app/projectassistant	83
-internal/transport/http	312
+internal/transport/http	310

@@ -269,9 +269,16 @@ func maySend(r *http.Request) bool {
 func machineAuthed(r *http.Request) bool { return accessOf(r).machine }
 
 func (g *gate) wrap(next http.Handler) http.Handler {
+	return g.wrapWithPolicies(compiledRoutePolicies(), next)
+}
+
+func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) http.Handler {
+	if policies == nil {
+		policies = compiledRoutePolicies()
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := routePath(r)
-		pol, _ := compiledRoutePolicies().lookup(p)
+		pol, _ := policies.lookup(p)
 		if pol.noStore {
 			w.Header().Set("Cache-Control", "no-store")
 		}
@@ -299,14 +306,14 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 		// machine's local-token exemptions nor the orchestrator door apply.
 		device := judgedAsDevice(r) || g.viaTailscale(r)
 		machineTokenOK := !device && g.verifyMachine(r.Header.Get(machineHeader))
-		machine := machineScoped(p) && machineTokenOK
+		machine := pol.allowsMachine(p) && machineTokenOK
 		verdict := g.permission(r)
 		localBearer := verdict.Local && headerBearer(r) != ""
 		if device {
 			verdict = notThisMachine(verdict)
 		}
 		setGateCaller(r, gateAuditCaller(r, machine, machineTokenOK, verdict, p))
-		if !openPath(p) && !machine && !taskSecretRoute(r.Method, p) && !verdict.Allowed {
+		if !(pol.open || openStaticAssetPath(p)) && !machine && !pol.allowsTaskSecret(r.Method, p) && !verdict.Allowed {
 			if g.err != nil {
 				refuseGate(w, r, "gate.store_unavailable", http.StatusServiceUnavailable, "store_unavailable", "The device store could not be read, so nothing behind the gate is answered.")
 				return
@@ -319,7 +326,7 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 				refuseGate(w, r, "gate.machine_scope", http.StatusForbidden, "forbidden", machineScopeMessage)
 				return
 			}
-			refuseGate(w, r, "gate.unauthorized", http.StatusUnauthorized, "unauthorized", gateUnauthorizedMessage(p))
+			refuseGate(w, r, "gate.unauthorized", http.StatusUnauthorized, "unauthorized", gateUnauthorizedMessageWith(policies, p))
 			return
 		}
 		// Routes marked localReadOnly may include a person's private instructions.
@@ -341,7 +348,8 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 			if projectAssistantMetadataWrite(r.Method, p) && p != r.URL.EscapedPath() {
 				policyPath = ""
 			}
-			if status, code, msg := writePolicy(r.Method, policyPath, machine, verdict); status != 0 {
+			wpol, _ := policies.lookup(policyPath)
+			if status, code, msg := wpol.checkWrite(r.Method, policyPath, machine, verdict); status != 0 {
 				refuseGate(w, r, writePolicyRule(msg), status, code, msg)
 				return
 			}

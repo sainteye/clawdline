@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
+	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -25,7 +26,11 @@ import (
 func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, error) {
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
+	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
 	base := []httptransport.Option{
+		httptransport.WithRouteModule(comp),
+		httptransport.WithComputerService(comp),
+		httptransport.WithCloseHook(comp.Close),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -57,5 +62,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		}),
 	}
 	base = append(base, opts...)
-	return httptransport.New(cfg, base...)
+	srv, err := httptransport.New(cfg, base...)
+	if err != nil {
+		return nil, err
+	}
+	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
+	return srv, nil
 }

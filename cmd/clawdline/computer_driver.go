@@ -21,8 +21,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/agentdesktop"
 	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
+	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	"github.com/sainteye/clawdline/internal/domain/computer"
-	clawhttp "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // computerShutdownContext closes the driver after canceling Cloud work. The
@@ -321,7 +321,7 @@ func driverRuntimeDir(stateDir string) string {
 // The daemon's computer routes reach the pinned driver only through these
 // hooks: a transport package may not import an adapter.
 func init() {
-	clawhttp.SetComputerHooks(clawhttp.ComputerHooks{
+	computerhttp.SetHooks(computerhttp.Hooks{
 		NewDriver: func(stateDir string) computer.Driver {
 			cua := &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: stateDir, RuntimeDir: driverRuntimeDir(stateDir)})}
 			ad := newAgentDesktopDriver(stateDir)

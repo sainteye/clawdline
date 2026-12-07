@@ -9,18 +9,269 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
+
+type fakeComputerDriver struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (d *fakeComputerDriver) ListTools(context.Context) ([]string, error) {
+	return computer.AllowedTools, nil
+}
+
+func (d *fakeComputerDriver) Call(_ context.Context, req computer.CallRequest) (computer.CallResponse, error) {
+	d.mu.Lock()
+	d.calls = append(d.calls, req.Tool)
+	d.mu.Unlock()
+	switch req.Tool {
+	case computer.ToolListApps:
+		return computer.CallResponse{Result: json.RawMessage(`{"apps":[{"app_id":"com.example.notes","name":"Notes","pid":42},{"app_id":"com.example.bank","name":"Bank","pid":43}]}`)}, nil
+	case computer.ToolGetDesktopState:
+		return computer.CallResponse{Result: json.RawMessage(`{}`), Image: []byte("png"), Width: 10, Height: 10}, nil
+	}
+	return computer.CallResponse{Result: json.RawMessage(`{}`)}, nil
+}
+
+func (d *fakeComputerDriver) Close() error                         { return nil }
+func (d *fakeComputerDriver) QuarantineKill(context.Context) error { return nil }
+func (d *fakeComputerDriver) Status(context.Context) computer.DriverStatus {
+	return computer.DriverStatus{State: computer.DriverStopped}
+}
+
+func (d *fakeComputerDriver) called() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string{}, d.calls...)
+}
+
+type stubComputerService struct {
+	mu      sync.Mutex
+	s       *Server
+	bridge  *computerbridge.Bridge
+	driver  computer.Driver
+	botLive func(computer.Actor) bool
+}
+
+func (c *stubComputerService) Bridge() *computerbridge.Bridge {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.bridge
+}
+
+func (c *stubComputerService) Driver() computer.Driver {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.driver
+}
+
+func (c *stubComputerService) SetBotLiveness(check func(computer.Actor) bool) {
+	c.mu.Lock()
+	c.botLive = check
+	c.mu.Unlock()
+}
+
+func (c *stubComputerService) IsLive(actor computer.Actor) bool {
+	if actor.Kind == computer.ActorBot {
+		c.mu.Lock()
+		check := c.botLive
+		c.mu.Unlock()
+		return check != nil && check(actor)
+	}
+	if actor.Kind == computer.ActorSession && c.s.broker != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		sess, err := c.s.broker.LiveSession(ctx, actor.ID)
+		if err != nil {
+			return false
+		}
+		if actor.Incarnation != "" && sess.ID+":"+strconv.Itoa(sess.PID) != actor.Incarnation {
+			return false
+		}
+		age := time.Since(sess.Observation.ObservedAt)
+		return sess.State == session.StateWorking && sess.Observation.Freshness == session.FreshnessCurrent &&
+			age >= 0 && age <= computerbridge.HolderLapseSeconds*time.Second
+	}
+	return false
+}
+
+func (c *stubComputerService) PersonOperates(r *http.Request) bool {
+	a := accessOf(r)
+	if a.machine || a.gate == nil {
+		return false
+	}
+	v := a.gate.auth.Revalidate(a.verdict)
+	if !v.Allowed || !v.Caps.Has(auth.Read) {
+		return false
+	}
+	if cloudtransport.ViaCloud(r.Context()) {
+		return false
+	}
+	if v.Local {
+		return !a.localBearer && v.Caps.Has(auth.Send)
+	}
+	if d, held := a.gate.auth.Holds(v.Device); !held || d.Local {
+		return false
+	}
+	return v.Caps.Has(auth.Send)
+}
+
+func (c *stubComputerService) Close() error { return nil }
+
+type computerFixture struct {
+	s        *Server
+	h        http.Handler
+	driver   *fakeComputerDriver
+	stub     *stubComputerService
+	local    string
+	machine  string
+	operate  string
+	readonly string
+	revoked  string
+	browser  string
+	conv     string
+	pane     *pane
+}
+
+const computerConv = "20000000-0000-4000-8000-0000000000c1"
+
+func sessionIncarnation(id string, pid int) string { return id + ":" + strconv.Itoa(pid) }
+
+func newComputerFixture(t *testing.T) *computerFixture {
+	t.Helper()
+	live := session.Session{
+		ID: "pane-computer", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
+		ConversationID: computerConv, State: session.StateWorking, Label: "Computer test", PID: 7,
+		Observation: session.Observation{ObservedAt: time.Now(), Freshness: session.FreshnessCurrent},
+	}
+	p := &pane{s: live}
+	s := paneServer(t, p)
+	s.broker.Live = func(context.Context) []session.Session {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return []session.Session{p.s}
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	s.cfg = config.Config{Dir: dir, Port: 7757}
+	t.Cleanup(func() { gates.Delete(dir) })
+	i := cloud.Identity{AccountID: "synthetic-account", MachineID: "synthetic-machine", MachineCredential: "synthetic-credential", APIBase: "https://invalid.example"}
+	if err := cloud.NewIdentityStore(filepath.Join(dir, cloudkeys.DirName)).Save(i); err != nil {
+		t.Fatal(err)
+	}
+	d := &fakeComputerDriver{}
+	stub := &stubComputerService{s: s, driver: d}
+	stub.bridge = computerbridge.New(computerbridge.Options{
+		StateDir: filepath.Join(dir, "computer"), Driver: d, Liveness: stub,
+		Secret: computer.FailClosedSecretVerifier{}, BotPolicy: s.computerBotPolicy,
+		Platform: computerbridge.Platform{BackgroundPixelVerified: true}, RequireApproval: false,
+	})
+	WithComputerService(stub)(s)
+	f := &computerFixture{s: s, h: s.Handler(), driver: d, stub: stub, conv: computerConv, pane: p}
+	var err error
+	if f.local, f.machine, err = s.CloudCredentials(); err != nil {
+		t.Fatal(err)
+	}
+	a := s.gate().auth
+	if _, f.operate, err = a.AddDevice("phone", auth.NewCaps(auth.Read, auth.Send), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, f.readonly, err = a.AddDeviceWithPermission("reader", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, f.browser, err = a.AddDeviceWithPermission("browser", false); err != nil {
+		t.Fatal(err)
+	}
+	var revokedID string
+	if revokedID, f.revoked, err = a.AddDevice("old", auth.NewCaps(auth.Read, auth.Send), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Revoke(revokedID); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+type computerCaller func(r *http.Request)
+
+func (f *computerFixture) bearer(token string) computerCaller {
+	return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }
+}
+func (f *computerFixture) asMachine() computerCaller {
+	return func(r *http.Request) { r.Header.Set(machineHeader, f.machine) }
+}
+func (f *computerFixture) asConsole() computerCaller     { return f.cookie(f.browser) }
+func (f *computerFixture) asLocalCookie() computerCaller { return f.cookie(f.local) }
+func (f *computerFixture) cookie(token string) computerCaller {
+	return func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+		r.Header.Set("Origin", "http://127.0.0.1")
+	}
+}
+func (f *computerFixture) do(t *testing.T, who computerCaller, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var raw string
+	if body != nil {
+		b, _ := json.Marshal(body)
+		raw = string(b)
+	}
+	req := httptest.NewRequest(method, path, strings.NewReader(raw))
+	req.Host = "127.0.0.1"
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if who != nil {
+		who(req)
+	}
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, req)
+	return w
+}
+
+func TestComputerNotePersistsForALiveSession(t *testing.T) {
+	f := newComputerFixture(t)
+	const path = "/v1/work/v2/agent/human-interventions"
+	created := f.do(t, func(r *http.Request) {
+		f.asMachine()(r)
+		r.Header.Set("Idempotency-Key", "create-computer-note")
+	}, http.MethodPost, path, map[string]string{
+		"source_conversation": f.conv, "target_session": "pane-computer", "kind": "computer",
+		"title": "Take over the desktop", "summary": "A desktop dialog is open.",
+		"action": "Review the dialog and hand back control.", "reason": "The dialog needs a decision.",
+	})
+	var answer struct {
+		Note humanInterventionWire `json:"note"`
+	}
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &answer) != nil ||
+		answer.Note.ID == "" || answer.Note.Kind != "computer" || answer.Note.TargetConversation != f.conv {
+		t.Fatalf("create computer Note: %d %s", created.Code, created.Body)
+	}
+	listed := f.do(t, f.asConsole(), http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+f.conv, nil)
+	var page struct {
+		Rows []humanInterventionWire `json:"rows"`
+	}
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &page) != nil || len(page.Rows) != 1 ||
+		page.Rows[0].ID != answer.Note.ID || page.Rows[0].Kind != "computer" {
+		t.Fatalf("list computer Note: %d %s", listed.Code, listed.Body)
+	}
+}
 
 // botComputerFixture is the computer fixture with a bridge whose Bot grants
 // the test controls, the Bot access the Host would get, and one Bot turn.
@@ -44,11 +295,13 @@ func newBotComputerFixture(t *testing.T, settings computer.Settings) *botCompute
 		return f.policy, true
 	}
 	f.bridge = computerbridge.New(computerbridge.Options{
-		StateDir: filepath.Join(f.s.cfg.Dir, "computer"), Driver: f.driver, Liveness: computerLiveness{f.s},
+		StateDir: filepath.Join(f.s.cfg.Dir, "computer"), Driver: f.driver, Liveness: f.stub,
 		Platform:  computerbridge.Platform{BackgroundPixelVerified: true},
 		BotPolicy: policy, LockWait: 300 * time.Millisecond, HolderLapse: time.Minute,
 	})
-	f.s.computerCtl.bridge = f.bridge
+	f.stub.mu.Lock()
+	f.stub.bridge = f.bridge
+	f.stub.mu.Unlock()
 	if err := f.bridge.UpdateSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +352,7 @@ func enabledAllowlist(apps ...string) computer.Settings {
 // refuses before the driver is reached.
 func TestProjectAssistantComputerIsOffForABotByDefault(t *testing.T) {
 	f := newComputerFixture(t)
-	if err := f.s.computer().UpdateSettings(enabledAllowlist("com.example.notes")); err != nil {
+	if err := f.s.computerBridge().UpdateSettings(enabledAllowlist("com.example.notes")); err != nil {
 		t.Fatal(err)
 	}
 	access := f.s.projectAssistantComputer()

@@ -17,7 +17,11 @@ func computerSettingsBytes(st computerbridge.Status) int {
 func (s *Server) computerCapacityMeasures() map[string]func() capacity.Reading {
 	live := func(read func(computerbridge.Status) int) func() capacity.Reading {
 		return func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(read(s.computer().Status()))}
+			b := s.computerBridge()
+			if b == nil {
+				return capacity.Reading{Known: false, Note: "computer service not wired"}
+			}
+			return capacity.Reading{Known: true, Used: int64(read(b.Status()))}
 		}
 	}
 	guard := func(note string) func() capacity.Reading {
