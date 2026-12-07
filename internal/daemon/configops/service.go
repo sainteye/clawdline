@@ -21,7 +21,7 @@ import (
 )
 
 // settingsRequestBodyLimit bounds one settings write, as the transport's own
-// settings routes do.
+// body guard does.
 const settingsRequestBodyLimit = capacity.DefaultModelsBodyBytes
 
 // Options supplies the state directory and the assistant skill adapters.
@@ -45,6 +45,12 @@ type Runtime struct {
 	Audit              func(string, map[string]string)
 	DiscoverModels     func(context.Context, string) (pa.ConfigurationCatalog, error)
 	SquadCatalog       func(context.Context) (squad.Catalog, error)
+
+	CheckPlatformSettings   func(context.Context, map[string]any) error
+	SetMachineSettings      func(context.Context, *nextconfig.File, map[string]any) (nextconfig.Values, error)
+	ReloadPromptSuggestions func()
+	UpdateTailscale         func(nextconfig.Values)
+	ClearWarmShells         func(context.Context)
 }
 
 // Service owns the configuration HTTP routes.

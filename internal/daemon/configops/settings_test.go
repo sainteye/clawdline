@@ -1,9 +1,7 @@
-package http
+package configops
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,23 +9,17 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
-	"github.com/sainteye/clawdline/internal/app/browserbridge"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/workv2"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func settingsCall(t *testing.T, s *Server, method, contentType, body string) (*httptest.ResponseRecorder, contract.SettingsSnapshot, contract.Refusal) {
+func settingsCall(t *testing.T, s *fixture, method, contentType, body string) (*httptest.ResponseRecorder, contract.SettingsSnapshot, contract.Refusal) {
 	t.Helper()
-	req := httptest.NewRequest(method, "/v1/settings", strings.NewReader(body))
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	rec := httptest.NewRecorder()
-	s.settingsRoute(rec, req)
+	rec := settingsRequest(s, method, "/v1/settings", contentType, body)
 	var snap contract.SettingsSnapshot
 	var refusal contract.Refusal
 	if rec.Code == http.StatusOK {
@@ -41,13 +33,9 @@ func settingsCall(t *testing.T, s *Server, method, contentType, body string) (*h
 }
 
 func TestBrowserSettingsKeepInputBarAndHotkeyUnavailable(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "next")}}
+	s := newFixture(t, filepath.Join(t.TempDir(), "next"))
 	call := func(body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/v1/settings/browser", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		s.settingsRoute(rec, req)
-		return rec
+		return s.call(http.MethodPost, "/v1/settings/browser", body, s.sender)
 	}
 	for _, body := range []string{`{"hotkey":"option+space"}`, `{"scope_app":""}`, `{"width":720}`} {
 		rec := call(body)
@@ -59,8 +47,7 @@ func TestBrowserSettingsKeepInputBarAndHotkeyUnavailable(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("visible setting: %d %s", rec.Code, rec.Body)
 	}
-	read := httptest.NewRecorder()
-	s.settingsRoute(read, httptest.NewRequest(http.MethodGet, "/v1/settings/browser", nil))
+	read := s.call(http.MethodGet, "/v1/settings/browser", "", s.readOnly)
 	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), `"language":"en"`) {
 		t.Fatalf("saved browser setting: %d %s", read.Code, read.Body)
 	}
@@ -71,38 +58,31 @@ func TestBrowserSettingsKeepInputBarAndHotkeyUnavailable(t *testing.T) {
 	}
 }
 
-func defaultModelsCall(t *testing.T, s *Server, method, contentType, body string) *httptest.ResponseRecorder {
+func defaultModelsCall(t *testing.T, s *fixture, method, contentType, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "/v1/settings/default-models", strings.NewReader(body))
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	rec := httptest.NewRecorder()
-	s.defaultModelsRoute(rec, req)
-	return rec
+	return settingsRequest(s, method, "/v1/settings/default-models", contentType, body)
 }
 
-func workGateSettingsCall(t *testing.T, s *Server, method, contentType, body string) *httptest.ResponseRecorder {
+func workGateSettingsCall(t *testing.T, s *fixture, method, contentType, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "/v1/settings/work-gates", strings.NewReader(body))
+	return settingsRequest(s, method, "/v1/settings/work-gates", contentType, body)
+}
+
+func settingsRequest(f *fixture, method, path, contentType, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	req.Header.Set("Authorization", "Bearer "+f.local)
 	rec := httptest.NewRecorder()
-	s.workGateSettingsRoute(rec, req)
+	f.handler.ServeHTTP(rec, req)
 	return rec
 }
 
 func TestNotificationSettingsAreIndependentOfThisBrowser(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "next")}}
+	s := newFixture(t, filepath.Join(t.TempDir(), "next"))
 	call := func(method, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "/v1/settings/notifications", strings.NewReader(body))
-		if method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		rec := httptest.NewRecorder()
-		s.notificationSettingsRoute(rec, req)
-		return rec
+		return s.call(method, "/v1/settings/notifications", body, s.sender)
 	}
 	if rec := call(http.MethodPost, `{"push_on_waiting":false,"push_on_model_capacity":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("write: %d %s", rec.Code, rec.Body)
@@ -122,9 +102,71 @@ func TestNotificationSettingsAreIndependentOfThisBrowser(t *testing.T) {
 	}
 }
 
+func TestSettingsRoutesKeepOwnerAndDevicePermissions(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	f := newFixture(t, t.TempDir())
+	for _, path := range []string{"/v1/settings", "/v1/settings/browser", "/v1/settings/notifications", "/v1/settings/default-models"} {
+		send := http.StatusOK
+		if path == "/v1/settings" {
+			send = http.StatusForbidden
+		}
+		for _, tc := range []struct {
+			method, body, token string
+			status              int
+		}{
+			{http.MethodGet, "", f.local, http.StatusOK},
+			{http.MethodGet, "", f.readOnly, http.StatusOK},
+			{http.MethodHead, "", f.sender, http.StatusOK},
+			{http.MethodPost, "{}", f.readOnly, http.StatusForbidden},
+			{http.MethodPost, "{}", f.sender, send},
+		} {
+			if got := f.call(tc.method, path, tc.body, tc.token); got.Code != tc.status {
+				t.Errorf("%s %s: %d, want %d (%s)", tc.method, path, got.Code, tc.status, got.Body)
+			}
+		}
+	}
+}
+
+func TestMachineSettingsPublishOnlyAcceptedChanges(t *testing.T) {
+	f := newFixture(t, t.TempDir())
+	var reloads, updates int
+	f.BindRuntime(Runtime{
+		ReloadPromptSuggestions: func() {
+			reloads++
+			values, err := f.settingsFile().Read()
+			if on, _ := values.Bool(promptSuggestionSetting); err != nil || !on {
+				t.Errorf("prompt setting not saved when reloaded: %t (%v)", on, err)
+			}
+		},
+		UpdateTailscale: func(values nextconfig.Values) {
+			updates++
+			if host, _ := values.String("tailscale_hostname"); host != "fixture.example.ts.net" {
+				t.Errorf("Tailscale received %q", host)
+			}
+		},
+	})
+	const path = "/v1/settings"
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{
+		{`{"prompt_suggestions":true,"tailscale_hostname":"fixture.example.ts.net","remote":"bad"}`, http.StatusBadRequest},
+		{`{"prompt_suggestions":null}`, http.StatusOK},
+		{`{"prompt_suggestions":true,"tailscale_hostname":"fixture.example.ts.net","remote":true}`, http.StatusOK},
+	} {
+		if got := f.call(http.MethodPost, path, tc.body, f.local); got.Code != tc.status {
+			t.Fatalf("settings write: %d, want %d (%s)", got.Code, tc.status, got.Body)
+		}
+	}
+	if reloads != 1 || updates != 1 {
+		t.Errorf("prompt reloads = %d, Tailscale updates = %d, want one each", reloads, updates)
+	}
+}
+
 func TestWorkGateSettingsRouteNeverCarriesOtherSettings(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "clawdline-next")
-	s := &Server{cfg: config.Config{Dir: dir}}
+	s := newServiceFixture(t, New(Options{StateDir: dir}), workv2.New(dir))
 
 	rec := workGateSettingsCall(t, s, http.MethodGet, "", "")
 	if rec.Code != http.StatusOK || rec.Body.String() != "{\"planning_gate\":true,\"verify_gate\":false}\n" {
@@ -177,7 +219,7 @@ func TestDefaultModelsRouteNeverCarriesOtherSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(t.TempDir(), "clawdline-next")
-	s := &Server{cfg: config.Config{Dir: dir}}
+	s := newFixture(t, dir)
 
 	rec := defaultModelsCall(t, s, http.MethodPost, "application/json",
 		`{"codex_default_model":"gpt-6","claude_default_model":"claude-sonnet-4-5","codex_default_effort":"xhigh"}`)
@@ -229,7 +271,7 @@ func TestSettingsRoute(t *testing.T) {
 		t.Skip("walks the hotkey, which only the macOS shell registers")
 	}
 	dir := filepath.Join(t.TempDir(), "clawdline-next")
-	s := &Server{cfg: config.Config{Dir: dir}}
+	s := newFixture(t, dir)
 
 	rec, snap, _ := settingsCall(t, s, http.MethodGet, "", "")
 	if rec.Code != http.StatusOK || snap.Exists || snap.Hotkey != nil || snap.ScopeApp != nil {
@@ -240,7 +282,16 @@ func TestSettingsRoute(t *testing.T) {
 	}
 
 	// A simple cross-site request: plain text, no preflight.
-	rec, _, refusal := settingsCall(t, s, http.MethodPost, "text/plain", `{"hotkey":"cmd+shift+k"}`)
+	badBody := `{"hotkey":"cmd+shift+k"}`
+	if rec := settingsRequest(s, http.MethodPost, "/v1/settings", "text/plain", badBody); rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("plain text through the gate: %d %s", rec.Code, rec.Body)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/settings", strings.NewReader(badBody))
+	req.Header.Set("Content-Type", "text/plain")
+	rec = httptest.NewRecorder()
+	s.settingsRoute(rec, req)
+	var refusal contract.Refusal
+	_ = json.Unmarshal(rec.Body.Bytes(), &refusal)
 	if rec.Code != http.StatusUnsupportedMediaType || refusal.Error != "unsupported_media_type" {
 		t.Fatalf("plain text: %d %s", rec.Code, rec.Body)
 	}
@@ -305,7 +356,7 @@ func TestSettingsRoute(t *testing.T) {
 
 func TestSettingsRouteCarriesWorkGateDefaultsAndUpdates(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "clawdline-next")
-	s := &Server{cfg: config.Config{Dir: dir}}
+	s := newFixture(t, dir)
 	rec, _, _ := settingsCall(t, s, http.MethodGet, "", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"planning_gate":true`) ||
 		!strings.Contains(rec.Body.String(), `"verify_gate":false`) {
@@ -324,218 +375,9 @@ func TestSettingsRouteCarriesWorkGateDefaultsAndUpdates(t *testing.T) {
 	}
 }
 
-func RunGeneralBrowserSettingsUseTheLiveProfile(t *testing.T, mount MountBrowser) {
-	f := newBotCoreFixture(t)
-	mount(f.s, f.s.cfg)
-	f.h = f.s.Handler()
-	const native = `{"browser_policy":{"order":["native","isolated","user_chrome"],"automatic":{"native":true,"isolated":false,"user_chrome":false}}}`
-	const isolated = `{"browser_policy":{"order":["isolated","native","user_chrome"],"automatic":{"native":true,"isolated":true,"user_chrome":false}}}`
-	set := func(path, token, body string) *httptest.ResponseRecorder {
-		return f.request(t, http.MethodPost, path, token, body)
-	}
-	if w := set("/v1/settings/browser", f.lan, isolated); w.Code != http.StatusConflict || codeOf(t, w) != "browser_setup_required" {
-		t.Fatalf("general settings enabled an unconfigured profile: %d %s", w.Code, w.Body)
-	}
-	paServerOK(t, set("/v1/settings/browser", f.lan, native))
-	bridge, err := f.s.browserService().Profiles().Channel("isolated")
-	if err != nil {
-		t.Fatal(err)
-	}
-	info := browserbridge.HostInfo{Mode: "isolated", Version: "fixture"}
-	probe, cancel := context.WithCancel(t.Context())
-	cancel()
-	bridge.Poll(probe, info)
-	paServerOK(t, set("/v1/settings/browser", f.lan, isolated))
-	got := f.request(t, http.MethodGet, "/v1/settings/browser", f.lan, nil)
-	if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"order":["isolated","native","user_chrome"]`) {
-		t.Fatalf("general settings did not round-trip the policy: %d %s", got.Code, got.Body)
-	}
-	machine := call{method: http.MethodPost, path: "/v1/settings/browser", body: native, headers: map[string]string{
-		"X-Clawdline-Orchestrator": f.machine, "Content-Type": "application/json",
-	}}.do(f.h)
-	if machine.Code != http.StatusForbidden {
-		t.Fatalf("machine settings write: %d %s", machine.Code, machine.Body)
-	}
-
-	ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
-	defer stop()
-	done := make(chan error, 1)
-	go func() {
-		_, err := bridge.Do(ctx, "c1", "tabs", nil)
-		done <- err
-	}()
-	for bridge.Status().Pending == 0 && ctx.Err() == nil {
-		time.Sleep(time.Millisecond)
-	}
-	if bridge.Status().Pending != 1 {
-		t.Fatal("command did not queue")
-	}
-	paServerOK(t, set("/v1/settings", f.local, native))
-	commands := bridge.Poll(ctx, info)
-	if len(commands) != 1 {
-		t.Fatalf("settings change withdrew the queued command: %+v", commands)
-	}
-	if err := bridge.Deliver([]browserbridge.Result{{ID: commands[0].ID, OK: true, Value: json.RawMessage(`[]`)}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Every row of the native settings window, through the one route it writes.
-//
-// The window is a web page and its rows are data (web/console/src/pages/settings/window);
-// what makes a row real is that this route takes the value and hands it back. A
-// key that reaches the file but comes back missing is a control that silently
-// does nothing, which is the failure this walks the whole table to rule out.
-func RunSettingsEveryWindowRow(t *testing.T, mount MountBrowser) {
-	fixture := newBotCoreFixture(t)
-	mount(fixture.s, fixture.s.cfg)
-	fixture.h = fixture.s.Handler()
-	s, dir := fixture.s, fixture.s.cfg.Dir
-
-	// Enabling a Chrome row also requires its transport to be ready. This
-	// settings round-trip fixture supplies readiness; native installation is
-	// exercised by the separate real-profile integration test.
-	probe, cancelProbe := context.WithCancel(t.Context())
-	cancelProbe()
-	bridge, err := s.browserService().Profiles().Channel("isolated")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "settings-fixture"})
-
-	// One value per key, each inside what the file accepts.
-	sent := map[string]any{}
-	for _, key := range nextconfig.Settables {
-		// What only the macOS shell acts on is refused by name elsewhere
-		// (capabilities.go), and walked there by its own test.
-		if _, shells := platformSettings[key.Name]; shells && runtime.GOOS != "darwin" {
-			continue
-		}
-		switch key.Kind {
-		case "string":
-			switch {
-			case key.Name == "workflow_profile":
-				sent[key.Name] = "superpowers" // Consistent with the legacy opt-in written in the same fixture.
-			case len(key.Choices) > 0:
-				sent[key.Name] = key.Choices[len(key.Choices)-1]
-			case key.Name == "antigravity_default_effort":
-				sent[key.Name] = "max"
-			case key.Name == "hotkey":
-				sent[key.Name] = "cmd+shift+k"
-			case key.Name == "scope_app":
-				sent[key.Name] = "com.googlecode.iterm2,com.apple.Terminal"
-			case key.Name == "output_font":
-				sent[key.Name] = "Menlo"
-			case key.Name == "tailscale_hostname":
-				sent[key.Name] = "mac.tailnet-example.ts.net"
-			case key.Name == "setup_skipped":
-				sent[key.Name] = "browser,phone"
-			default:
-				sent[key.Name] = "clawd"
-			}
-		case "bool":
-			sent[key.Name] = true
-		case "number":
-			sent[key.Name] = (key.Min + key.Max) / 2
-		case "int":
-			sent[key.Name] = int64((key.Min + key.Max) / 2)
-		case "strings":
-			sent[key.Name] = []string{"Tailscale", "PostgreSQL"}
-		}
-	}
-	body, err := json.Marshal(sent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := fixture.request(t, http.MethodPost, "/v1/settings", fixture.local, string(body))
-	var refusal contract.Refusal
-	_ = json.Unmarshal(rec.Body.Bytes(), &refusal)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("the whole window: %d %s %s", rec.Code, refusal.Error, rec.Body)
-	}
-
-	// Read it back off disk through the route, as the window does when it opens.
-	rec = fixture.request(t, http.MethodGet, "/v1/settings", fixture.local, nil)
-	var back map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &back); err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range sent {
-		got, ok := back[name]
-		if !ok || got == nil {
-			t.Fatalf("%s: written and not answered (%v)", name, got)
-		}
-		if wantNumber, isNumber := want.(float64); isNumber {
-			if got != wantNumber {
-				t.Fatalf("%s: sent %v, answered %v", name, want, got)
-			}
-			continue
-		}
-		if wantInt, isInt := want.(int64); isInt {
-			if got != float64(wantInt) {
-				t.Fatalf("%s: sent %v, answered %v", name, want, got)
-			}
-			continue
-		}
-		if wantList, isList := want.([]string); isList {
-			if fmt.Sprint(got) != fmt.Sprint(wantList) {
-				t.Fatalf("%s: sent %v, answered %v", name, want, got)
-			}
-			continue
-		}
-		if got != want {
-			t.Fatalf("%s: sent %v, answered %v", name, want, got)
-		}
-	}
-
-	// `on_state_change` is read, never written: a hand edit reaches the window
-	// as the statement the original window shows.
-	file := filepath.Join(dir, "config.json")
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var onDisk map[string]any
-	if err := json.Unmarshal(raw, &onDisk); err != nil {
-		t.Fatal(err)
-	}
-	onDisk["on_state_change"] = []string{"/usr/local/bin/tell me", "--quiet"}
-	edited, err := json.Marshal(onDisk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, edited, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rec, snap, _ := settingsCall(t, s, http.MethodGet, "", "")
-	if rec.Code != http.StatusOK || len(snap.OnStateChange) != 2 || snap.OnStateChange[0] != "/usr/local/bin/tell me" {
-		t.Fatalf("on_state_change: %d %v", rec.Code, snap.OnStateChange)
-	}
-	rec, _, refusal = settingsCall(t, s, http.MethodPost, "application/json",
-		`{"on_state_change":["rm","-rf","/"]}`)
-	if rec.Code != http.StatusBadRequest || refusal.Error != "bad_request" {
-		t.Fatalf("on_state_change is not writable here: %d %s", rec.Code, rec.Body)
-	}
-
-	// A key whose value is the wrong shape for it is left out of the answer
-	// rather than guessed at, and the rest of the file still reads.
-	onDisk["output_size"] = "eleven"
-	edited, _ = json.Marshal(onDisk)
-	if err := os.WriteFile(file, edited, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rec, snap, _ = settingsCall(t, s, http.MethodGet, "", "")
-	if rec.Code != http.StatusOK || snap.OutputSize != nil || snap.Mascot == nil {
-		t.Fatalf("a key of the wrong shape: %d %s", rec.Code, rec.Body)
-	}
-}
-
 func TestProductLanguageSettingDoesNotRewriteAgentOrVoicePreferences(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "clawdline-next")
-	s := &Server{cfg: config.Config{Dir: dir}}
+	s := newFixture(t, dir)
 	rec, _, refusal := settingsCall(t, s, http.MethodPost, "application/json",
 		`{"language":"zh-Hant","voice_language":"ja","product_language":"fr"}`)
 	if rec.Code != http.StatusOK {
@@ -567,11 +409,11 @@ func TestITermIntegrationRequiresFreshConsentAndCanBeRevoked(t *testing.T) {
 	previous := terminal.ITermIntegration()
 	t.Cleanup(func() { terminal.SetITermIntegration(previous); terminal.SetITermScan(true) })
 	for _, legacy := range []string{`{}`, `{"iterm_scan":true,"terminal":"iterm_native"}`, `{"iterm_scan":false}`, `{"iterm_integration":"true"}`, `{"iterm_integration":null}`} {
-		s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "next")}}
-		if err := os.MkdirAll(s.cfg.Dir, 0700); err != nil {
+		s := newFixture(t, filepath.Join(t.TempDir(), "next"))
+		if err := os.MkdirAll(s.stateDir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(s.cfg.Dir, "config.json"), []byte(legacy), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.stateDir, "config.json"), []byte(legacy), 0600); err != nil {
 			t.Fatal(err)
 		}
 		v, err := s.settingsFile().Read()
@@ -579,7 +421,7 @@ func TestITermIntegrationRequiresFreshConsentAndCanBeRevoked(t *testing.T) {
 			t.Fatal(err)
 		}
 		terminal.SetITermIntegration(true)
-		applyITermScan(v)
+		httptransport.ApplyITermScan(v)
 		if terminal.ITermIntegration() || terminal.ITermScan() {
 			t.Fatalf("legacy settings enabled iTerm2: %s", legacy)
 		}
@@ -597,13 +439,9 @@ func TestITermIntegrationRequiresFreshConsentAndCanBeRevoked(t *testing.T) {
 // The settings window can write the key, and a value that could not be a
 // language is refused by name rather than stored for whisper to choke on.
 func TestVoiceLanguageIsASettableKey(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
+	s := newFixture(t, t.TempDir())
 	post := func(body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/v1/settings", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		s.settingsRoute(rec, req)
-		return rec
+		return s.call(http.MethodPost, "/v1/settings", body, s.local)
 	}
 	for _, ok := range []string{"auto", "zh-Hant", "zh-Hans", "zh_TW", "en"} {
 		if rec := post(`{"voice_language":"` + ok + `"}`); rec.Code != http.StatusOK {

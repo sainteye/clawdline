@@ -1,20 +1,14 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"reflect"
-	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -25,42 +19,6 @@ import (
 // for the same file waits on the same lock. A test server with a directory of
 // its own gets a file of its own.
 var settingsFiles sync.Map // dir -> *nextconfig.File
-
-// A paired browser may change these machine settings through the daemon's own
-// console. Native-only input bar controls and the global keyboard grab stay on
-// the shell's local-token route.
-var browserSettings = map[string]bool{
-	"language": true, "terminal": true,
-	"mascot": true, "notch": true, "voice_language": true,
-	"voice_polish": true, "voice_polish_assistant": true, "voice_polish_level": true,
-	"voice_vocabulary": true, "voice_vocabulary_projects": true,
-	"codex_auto_name": true, "auto_name_assistant": true, promptSuggestionSetting: true,
-	"remote": true, "tailscale_hostname": true, "cloudflare_tunnel_retired": true,
-	"push_on_delivery": true, "push_on_fanout": true,
-	"smart_notifications": true, "push_on_deploy": true,
-	"push_on_model_capacity": true, "push_on_waiting": true, "push_on_board_decision": true, "push_on_board_done": true, "push_on_bot_done": true,
-	"push_on_schedule_failure": true, "push_on_capacity": true, "push_on_dead_letter": true,
-	"push_on_app_release_success": true, "push_on_cloud_release_success": true,
-	"push_on_release_failure":   true,
-	"orchestrator_agent_notify": true, "orchestrator_enabled": true,
-	"orchestrator_max_children": true, "orchestrator_permission": true,
-	"orchestrator_notify_root": true, "orchestrator_child_linger": true,
-	"bot_work_continuation":      true,
-	"claude_auto_compact_window": true, "iterm_scan": true, "iterm_integration": true, "session_auto_discovery": true, "gemini_step_explanations": true, "session_todo_auto_take": true, "grok_full_permission": true, "codex_permission_mode": true, "warm_shells": true, "bot_decision_items": true,
-	"setup_mode": true, "setup_completed_at": true, "setup_app_device": true, "setup_skipped": true,
-	// The browser setup guide (web/console/src/session/BrowserSetup.tsx).
-	"browser_policy": true, "browser_mode": true, "browser_enabled": true, "browser_notify_new_site": true,
-}
-
-// notificationSettings is the machine-wide event policy. A device's ability
-// to subscribe is independent of these switches.
-var notificationSettings = map[string]bool{
-	"push_on_model_capacity": true, "push_on_waiting": true, "orchestrator_agent_notify": true,
-	"push_on_board_decision": true, "push_on_board_done": true, "push_on_bot_done": true,
-	"push_on_schedule_failure": true, "push_on_capacity": true,
-	"push_on_dead_letter": true, "push_on_app_release_success": true,
-	"push_on_cloud_release_success": true, "push_on_release_failure": true,
-}
 
 // settingsRequestBodyLimit bounds both the full local settings write and the
 // two-key route carried to Cloud. The latter has the same bound before and
@@ -90,301 +48,7 @@ func ValidateSettingsChanges(w http.ResponseWriter, body map[string]json.RawMess
 	return changes, true
 }
 
-// SettingsSnapshot reads the generated settings values for a feature's narrow reply.
-func SettingsSnapshot(f *nextconfig.File, v nextconfig.Values) contract.SettingsSnapshot {
-	return settingsSnapshot(f, v).SettingsSnapshot
-}
-
-// settingsRoute reads or changes this app's settings file.
-//
-// A write must say it is JSON. That is not pedantry: a form on any web page can
-// post plain text to a loopback port without asking, but it cannot send
-// `application/json` without the browser first asking this daemon, which does
-// not answer yes. The hotkey is a global keyboard grab; it is not something a
-// page elsewhere gets to set.
-//
-// The body is read key by key against `nextconfig.Settables` rather than into
-// the generated struct's thirty-six pointers. What each key accepts is a fact
-// about the file — the shell on this platform and the shell on the next one
-// have to agree with it — so it is stated once, where the file is, and this
-// route is the same four lines however many rows the settings window grows.
-func (s *Server) settingsRoute(w http.ResponseWriter, r *http.Request) {
-	f := s.settingsFile()
-	browser := routePath(r) == "/v1/settings/browser"
-	switch r.Method {
-	case http.MethodGet, http.MethodHead:
-		v, err := f.Read()
-		if err != nil {
-			writeSettingsFailure(w, f, err)
-			return
-		}
-		writeJSON(w, settingsSnapshot(f, v))
-	case http.MethodPost:
-		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type",
-				"a settings write is application/json")
-			return
-		}
-		body, decodeErr := decodeSettingsObject(w, r)
-		if decodeErr != nil {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a settings change")
-			return
-		}
-		changes, refusal := settingsChanges(body)
-		if refusal != nil {
-			writeRawRefusal(w, http.StatusBadRequest, refusal.code, refusal.message)
-			return
-		}
-		if browser {
-			for name, value := range changes {
-				// Dismissing the Cloudflare notice removes the retired
-				// keys; the browser asked for cloudflare_tunnel_retired.
-				if value == nextconfig.Remove {
-					continue
-				}
-				if !browserSettings[name] {
-					writeRawRefusal(w, http.StatusForbidden, "browser_setting_unavailable",
-						"This setting is not available in the browser: "+name)
-					return
-				}
-			}
-		}
-		// A key that turns on what this machine has no way to do is refused
-		// by name, not stored for nothing to act on (capabilities.go, W7).
-		if refusal := platformSettingRefusal(s.desktopCapabilitiesFor(r.Context()), runtime.GOOS, changes); refusal != nil {
-			writeRawRefusal(w, http.StatusNotImplemented, refusal.code, refusal.message)
-			return
-		}
-		var (
-			v   nextconfig.Values
-			err error
-		)
-		// Nothing to change is a read, not a write: the file is not touched and
-		// its modification time does not move.
-		if len(changes) == 0 {
-			v, err = f.Read()
-		} else {
-			v, err = s.setProjectAssistantSettings(r.Context(), f, changes)
-		}
-		if err != nil {
-			if _, changed := changes["project_assistants_enabled"]; changed {
-				paWriteHTTPFailure(w, err)
-				return
-			}
-			writeSettingsFailure(w, f, err)
-			return
-		}
-		if _, changed := changes[promptSuggestionSetting]; changed {
-			s.reloadPromptSuggestions()
-		}
-		// The Tailscale address follows `remote` and its own name from this
-		// very write, so turning either off refuses the next request.
-		if tailscaleSettingChanged(changes) {
-			s.gate().setTailscale(v)
-		}
-		_, scanChanged := changes["iterm_scan"]
-		_, integrationChanged := changes["iterm_integration"]
-		if scanChanged || integrationChanged {
-			applyITermScan(v)
-		}
-		writeJSON(w, settingsSnapshot(f, v))
-	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
-	}
-}
-
-// defaultModelsRoute is the narrow settings surface carried to a paired Cloud
-// console. It deliberately does not reuse settingsRoute's GET response: a
-// phone choosing the defaults for new Sessions has no reason to receive the
-// hotkey, remote hostname, shell or any other machine setting.
-func (s *Server) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
-	f := s.settingsFile()
-	switch r.Method {
-	case http.MethodGet, http.MethodHead:
-		v, err := f.Read()
-		if err != nil {
-			writeSettingsFailure(w, f, err)
-			return
-		}
-		writeJSON(w, s.defaultModelsSnapshot(f, v))
-	case http.MethodPost:
-		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type",
-				"a default model write is application/json")
-			return
-		}
-		var body map[string]json.RawMessage
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, settingsRequestBodyLimit))
-		if err := dec.Decode(&body); err != nil || body == nil {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a default model change")
-			return
-		}
-		for name := range body {
-			if name != "codex_default_model" && name != "claude_default_model" && name != "codex_default_effort" && name != "antigravity_default_model" && name != "antigravity_default_effort" {
-				writeRawRefusal(w, http.StatusBadRequest, "bad_request", "not a default model key: "+name)
-				return
-			}
-		}
-		changes, refusal := settingsChanges(body)
-		if refusal != nil {
-			writeRawRefusal(w, http.StatusBadRequest, refusal.code, refusal.message)
-			return
-		}
-		// A new default the agent's own list does not offer would fail every
-		// dispatch that uses it; refuse it here, naming what is offered. The
-		// value already saved is not rechecked, so other defaults stay editable.
-		if model, ok := changes["antigravity_default_model"].(string); ok && model != "" && model != s.savedDefaultModel(f, "antigravity_default_model") {
-			if offered, available := s.modelOffered(projects.AssistantAntigravity, model); !offered {
-				writeRawRefusal(w, http.StatusUnprocessableEntity, "model_not_offered",
-					"Antigravity does not offer "+model+"; available: "+strings.Join(available, ", "))
-				return
-			}
-		}
-		var (
-			v   nextconfig.Values
-			err error
-		)
-		if len(changes) == 0 {
-			v, err = f.Read()
-		} else {
-			v, err = f.Set(changes)
-		}
-		if err != nil {
-			writeSettingsFailure(w, f, err)
-			return
-		}
-		writeJSON(w, s.defaultModelsSnapshot(f, v))
-	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
-	}
-}
-
-func (s *Server) savedDefaultModel(f *nextconfig.File, key string) string {
-	v, err := f.Read()
-	if err != nil {
-		return ""
-	}
-	model, _ := v.String(key)
-	return model
-}
-
-// notificationSettingsRoute exposes only event switches to a paired console.
-// It never returns paths, remote settings, or browser subscription material.
-func (s *Server) notificationSettingsRoute(w http.ResponseWriter, r *http.Request) {
-	f := s.settingsFile()
-	read := func() (map[string]json.RawMessage, error) {
-		v, err := f.Read()
-		if err != nil {
-			return nil, err
-		}
-		answer := make(map[string]json.RawMessage)
-		for key := range notificationSettings {
-			if raw, ok := v.Raw[key]; ok {
-				var valid bool
-				if json.Unmarshal(raw, &valid) == nil && string(raw) != "null" {
-					answer[key] = raw
-				}
-			}
-		}
-		return answer, nil
-	}
-	switch r.Method {
-	case http.MethodGet, http.MethodHead:
-		answer, err := read()
-		if err != nil {
-			writeSettingsFailure(w, f, err)
-			return
-		}
-		writeJSON(w, answer)
-	case http.MethodPost:
-		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "a notification settings write is application/json")
-			return
-		}
-		var body map[string]json.RawMessage
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, settingsRequestBodyLimit))
-		if err := dec.Decode(&body); err != nil || body == nil {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a notification settings change")
-			return
-		}
-		for key := range body {
-			if !notificationSettings[key] {
-				writeRawRefusal(w, http.StatusBadRequest, "bad_request", "not a notification setting key: "+key)
-				return
-			}
-		}
-		changes, refusal := settingsChanges(body)
-		if refusal != nil {
-			writeRawRefusal(w, http.StatusBadRequest, refusal.code, refusal.message)
-			return
-		}
-		var err error
-		if len(changes) > 0 {
-			_, err = f.Set(changes)
-		}
-		if err != nil {
-			writeSettingsFailure(w, f, err)
-			return
-		}
-		answer, err := read()
-		if err != nil {
-			writeSettingsFailure(w, f, err)
-			return
-		}
-		writeJSON(w, answer)
-	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
-	}
-}
-
-type defaultModelsAnswer struct {
-	Antigravity       *string                         `json:"antigravity_default_model"`
-	AntigravityEffort *string                         `json:"antigravity_default_effort"`
-	CodexEffort       *string                         `json:"codex_default_effort"`
-	Codex             *string                         `json:"codex_default_model"`
-	Claude            *string                         `json:"claude_default_model"`
-	Models            map[string][]defaultModelOption `json:"models"`
-}
-
-type defaultModelOption struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
-}
-
-// The lists are the model catalog's (model_catalog.go), so this picker and
-// every other screen offer the same models for one agent.
-func (s *Server) defaultModelsSnapshot(f *nextconfig.File, v nextconfig.Values) defaultModelsAnswer {
-	snapshot := settingsSnapshot(f, v)
-	models := map[string][]defaultModelOption{"codex": {}, "claude": {}, "antigravity": {}}
-	for _, assistant := range []string{"codex", "claude", "antigravity"} {
-		catalog, _ := s.readModelCatalog(assistant)
-		for _, model := range catalog.Models {
-			models[assistant] = append(models[assistant], defaultModelOption{Value: model.Value, Label: model.Name})
-		}
-	}
-	// No installed native model-list source: an empty catalog means unknown.
-	var nativeModel, nativeEffort *string
-	if model, ok := v.String("antigravity_default_model"); ok && nextconfig.ValidDefaultModel(model) {
-		nativeModel = &model
-	}
-	if effort, ok := v.String("antigravity_default_effort"); ok {
-		nativeEffort = &effort
-	}
-	return defaultModelsAnswer{
-		Antigravity: nativeModel, AntigravityEffort: nativeEffort,
-		Codex: snapshot.CodexDefaultModel, CodexEffort: snapshot.CodexDefaultEffort, Claude: snapshot.ClaudeDefaultModel, Models: models,
-	}
-}
-
 type settingsRefusal struct{ code, message string }
-
-// tailscaleSettingChanged is whether a write touched what the gate admits the
-// Tailscale address on.
-func tailscaleSettingChanged(changes map[string]any) bool {
-	_, remote := changes["remote"]
-	_, name := changes["tailscale_hostname"]
-	return remote || name
-}
 
 // settingsChanges turns a request body into the keys to write.
 //
@@ -506,24 +170,16 @@ var settingsSnapshotKeys = func() map[string]bool {
 	return out
 }()
 
-// settingsSnapshot fills the generated answer from the file.
+// SettingsSnapshot fills the generated answer from the file.
 //
 // By the json tag rather than field by field, so the answer cannot fall behind
 // the schema it was generated from: a key added to `settings.schema.json` and
 // to `Settables` is carried here the moment the types are regenerated. A value
 // whose JSON is the wrong shape for its field is left out, which is what the
 // schema's null means — the file says something this app does not read.
-type settingsSnapshotWire struct {
-	contract.SettingsSnapshot
-	PlanningGate bool `json:"planning_gate"`
-	VerifyGate   bool `json:"verify_gate"`
-}
-
-func settingsSnapshot(f *nextconfig.File, v nextconfig.Values) settingsSnapshotWire {
-	gates := v.WorkGates()
-	out := settingsSnapshotWire{SettingsSnapshot: contract.SettingsSnapshot{Exists: v.Exists, Path: f.Path()},
-		PlanningGate: gates.Planning, VerifyGate: gates.Verify}
-	value := reflect.ValueOf(&out.SettingsSnapshot).Elem()
+func SettingsSnapshot(f *nextconfig.File, v nextconfig.Values) contract.SettingsSnapshot {
+	out := contract.SettingsSnapshot{Exists: v.Exists, Path: f.Path()}
+	value := reflect.ValueOf(&out).Elem()
 	fields := value.Type()
 	for i := 0; i < fields.NumField(); i++ {
 		name := strings.Split(fields.Field(i).Tag.Get("json"), ",")[0]
@@ -568,37 +224,6 @@ func settingsSnapshot(f *nextconfig.File, v nextconfig.Values) settingsSnapshotW
 	return out
 }
 
-func decodeSettingsObject(w http.ResponseWriter, r *http.Request) (map[string]json.RawMessage, error) {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, settingsRequestBodyLimit))
-	token, err := dec.Token()
-	if err != nil || token != json.Delim('{') {
-		return nil, errors.New("settings require an object")
-	}
-	body := map[string]json.RawMessage{}
-	for dec.More() {
-		token, err = dec.Token()
-		name, ok := token.(string)
-		if err != nil || !ok {
-			return nil, errors.New("settings require keys")
-		}
-		if _, duplicate := body[name]; duplicate {
-			return nil, errors.New("duplicate setting")
-		}
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return nil, err
-		}
-		body[name] = value
-	}
-	if _, err = dec.Token(); err != nil {
-		return nil, err
-	}
-	if _, err = dec.Token(); err != io.EOF {
-		return nil, errors.New("trailing settings value")
-	}
-	return body, nil
-}
-
 // writeSettingsFailure names which of the failures this was. A file somebody
 // broke by hand is theirs to fix and says where it is; the rest are this
 // daemon's.
@@ -641,20 +266,5 @@ func applyITermScan(v nextconfig.Values) {
 	terminal.SetITermScan(!ok || on)
 }
 
-func (s *Server) applyWorkflowSettings(changes map[string]any, values nextconfig.Values) {
-	if _, changed := changes[promptSuggestionSetting]; changed {
-		s.reloadPromptSuggestions()
-	}
-	if _, changed := changes["iterm_integration"]; changed {
-		applyITermScan(values)
-	}
-	if _, changed := changes["warm_shells"]; changed && !values.WarmShells() {
-		// Turned off: the shells already waiting are closed now, not at
-		// the next start.
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			s.warmShells().Clear(ctx, newLauncher().TmuxBinary(ctx))
-		}()
-	}
-}
+// ApplyITermScan applies the same consent and scan switches as daemon startup.
+func ApplyITermScan(v nextconfig.Values) { applyITermScan(v) }

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"runtime"
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/devices"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -110,6 +112,30 @@ func (s *Server) ExecutionMachine() string { return s.executionMachine() }
 
 // Audit records an event under the daemon's security or journal policy.
 func (s *Server) Audit(event string, fields map[string]string) { s.audit(event, fields) }
+
+// CheckPlatformSettings refuses changes that require unavailable desktop features.
+func (s *Server) CheckPlatformSettings(ctx context.Context, changes map[string]any) error {
+	if refusal := platformSettingRefusal(s.desktopCapabilitiesFor(ctx), runtime.GOOS, changes); refusal != nil {
+		return errors.New(refusal.message)
+	}
+	return nil
+}
+
+// SetMachineSettings saves machine settings through the Bot and browser services.
+func (s *Server) SetMachineSettings(ctx context.Context, f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
+	return s.setProjectAssistantSettings(ctx, f, changes)
+}
+
+// ReloadPromptSuggestions applies the saved suggestion switch to live Sessions.
+func (s *Server) ReloadPromptSuggestions() { s.reloadPromptSuggestions() }
+
+// UpdateTailscale applies the saved settings to the gate's Tailscale admission.
+func (s *Server) UpdateTailscale(v nextconfig.Values) { s.gate().setTailscale(v) }
+
+// ClearWarmShells closes the spare shells held for new Sessions.
+func (s *Server) ClearWarmShells(ctx context.Context) {
+	s.warmShells().Clear(ctx, newLauncher().TmuxBinary(ctx))
+}
 
 // ReservedStateDirs names the legacy paths a writable state store must reject.
 func ReservedStateDirs() []string { return swiftDirs() }
