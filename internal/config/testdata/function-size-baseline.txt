@@ -36,8 +36,6 @@ internal/adapters/store/session_boards.go	changeSessionBoard	128	49
 internal/adapters/store/sqlite.go	Open	123	39
 internal/adapters/store/work_v2.go	openWorkV2	111	44
 internal/adapters/subagents/reader.go	Reader.readClaude	104	35
-internal/adapters/transcript/turns.go	claudeEntries	177	61
-internal/adapters/transcript/turns.go	decodeNotice	107	25
 internal/app/browserbridge/bridge.go	Bridge.run	140	46
 internal/app/orchestrator/callback.go	Broker.StartCallback	105	36
 internal/app/orchestrator/dispatch.go	Broker.Dispatch	163	58
