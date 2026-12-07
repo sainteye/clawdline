@@ -1,5 +1,5 @@
 /** The Playbook surface's English source and Taiwan Traditional Chinese copy. */
-import type { Snippet } from "./legacy/snippets-bridge.js"
+import type { Snippet } from "./session/snippets-data.ts"
 import { catalogWord, type CatalogTag } from "./catalog.ts"
 const en = {
   reload: "Reload", intro: "Save a launch message for this Project or every Project on this machine. Linked Skills and commands supply the name and message.",

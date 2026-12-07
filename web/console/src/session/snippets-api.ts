@@ -1,4 +1,4 @@
-import type { Snippet, SnippetAnswer, SnippetControls, PlaybookSource } from "../legacy/snippets-bridge.js"
+import type { Snippet, SnippetAnswer, SnippetControls, PlaybookSource } from "./snippets-data.ts"
 import { localizedPlaybook } from "../playbook-words.ts"
 
 /**

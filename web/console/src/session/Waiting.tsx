@@ -11,8 +11,8 @@ import "./iterm-consent.css"
 import type { SessionMenu, SessionMenuOption, SessionMenuStep, SessionMenuSubmit, SessionRow } from "@clawdline/contract"
 import { toast, toastFailure } from "../overlays/toast.js"
 import * as L from "../legacy/bridge.js"
-import { askInterrupt } from "../legacy/screen-bridge.js"
-import { menuKey, pressKey, rereadSession, waitingHTML, type KeyFailure } from "../legacy/waiting-bridge.js"
+import { askInterrupt } from "./screen-runtime.ts"
+import { menuKey, pressKey, rereadSession, waitingHTML, type KeyFailure } from "./waiting-model.ts"
 import { nextWord } from "../next-strings.js"
 import { MenuFollow } from "./menu-follow.js"
 import { FOLLOW_MS } from "./transcript-follow.js"
@@ -41,7 +41,7 @@ const PRESS_SHOWN_MS = 150
  * stopped to ask something (`view/composer.js` `renderWaiting`).
  *
  * The markup is the original's, built by the same string code
- * (`legacy/waiting-bridge.ts`) and written the way the original writes it —
+ * (`session/waiting-model.ts`) and written the way the original writes it —
  * `innerHTML` only when it changed, so the button somebody is reaching for is
  * not replaced under them every beat, and `hidden` beside it. React renders
  * the element once and never its children.

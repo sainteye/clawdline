@@ -15,10 +15,10 @@
 import type { Screen } from "@clawdline/contract"
 import { RefusalError, TransportError, isRefusal } from "@clawdline/core"
 import { client } from "../client.js"
-import { esc } from "./js/core/esc.js"
-import { T } from "./js/core/i18n.js"
-import { uuid } from "./js/core/util.js"
-import { createVisibleInterval } from "./js/core/visibility.js"
+import { esc } from "../legacy/js/core/esc.js"
+import { T } from "../legacy/js/core/i18n.js"
+import { uuid } from "../legacy/js/core/util.js"
+import { createVisibleInterval } from "../legacy/js/core/visibility.js"
 
 const e = esc as (s: unknown) => string
 const S = T as Record<string, string>

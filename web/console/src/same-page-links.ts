@@ -3,7 +3,7 @@
  *
  * Every renderer here writes links with `target="_blank"`: the transcript's
  * Markdown (`legacy/js/view/markdown.js`, all three kinds of link), a
- * terminal's OSC 8 links (`legacy/screen-bridge.ts`), the info sheet, the
+ * terminal's OSC 8 links (`session/screen-runtime.ts`), the info sheet, the
  * board. Their reason is good and still holds: the panel is somebody's
  * session, and following a link in place loses the screen they were reading.
  *

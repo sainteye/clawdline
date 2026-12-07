@@ -1,7 +1,7 @@
-// The waiting card's markup: `node --test web/console/src/legacy/waiting-bridge.test.ts`.
+// The waiting card's markup: `node --test web/console/src/session/waiting-model.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { menuKey, waitingHTML, type WaitingModel } from "./waiting-bridge.ts"
+import { menuKey, waitingHTML, type WaitingModel } from "./waiting-model.ts"
 import { nextWord } from "../next-strings.ts"
 
 const unread: WaitingModel = {

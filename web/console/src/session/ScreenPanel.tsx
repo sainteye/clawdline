@@ -11,7 +11,7 @@ import {
   readScreen,
   screenBadgeHTML,
   visibleInterval,
-} from "../legacy/screen-bridge.js"
+} from "./screen-runtime.ts"
 
 /**
  * The terminal itself, as it is right now, in the transcript's space

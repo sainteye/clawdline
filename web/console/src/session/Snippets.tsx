@@ -11,7 +11,7 @@ import type { SessionRow, TranscriptPage } from "@clawdline/contract"
 import { client } from "../client.js"
 import { nextWord } from "../next-strings.js"
 import * as L from "../legacy/bridge.js"
-import { userMessageEntries } from "../legacy/user-messages-bridge.js"
+import { userMessageEntries } from "./user-messages-data.ts"
 import {
   announceSnippetProject,
   appendToComposer,
@@ -35,7 +35,7 @@ import {
   type SnippetAnswer,
   type SnippetDraft,
   type SnippetModel,
-} from "../legacy/snippets-bridge.js"
+} from "./snippets-data.ts"
 import {
   SNIPPET_CONTROLS,
   createSnippet,
@@ -75,7 +75,7 @@ import { ControlIcon } from "../ui/ControlIcon.js"
  * `legacy/snippets.css` is the copied stylesheet that names it. Everything it
  * decides before writing HTML — which rows this session sees, in which two
  * groups, what each request's body is, which controls may be drawn, and the
- * markup of the list itself — is the copied `view/snippets-data.js`, so nothing
+ * markup of the list itself — is `session/snippets-data.ts`, so nothing
  * about this feature is decided twice.
  *
  * **Pressing a row puts the text in the composer and closes the sheet. It never

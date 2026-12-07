@@ -5,7 +5,7 @@ import { localizedPlaybook } from "../playbook-words.ts"
 import { activateCatalog, resetCatalogForTest } from "../catalog.ts"
 import english from "../../public/catalogs/en.json" with { type: "json" }
 import traditionalChinese from "../../public/catalogs/zh-Hant.json" with { type: "json" }
-import type { Snippet } from "../legacy/snippets-bridge.js"
+import type { Snippet } from "./snippets-data.ts"
 
 const ID = "00000000-0000-4000-8000-000000000041"
 

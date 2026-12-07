@@ -27,9 +27,9 @@ import { requestConfirm, requestInfo, useClosingId } from "../overlays/index.js"
 import { toast, toastFailure } from "../overlays/toast.js"
 import * as L from "../legacy/bridge.js"
 import { requestDocuments } from "../legacy/documents-bridge.js"
-import { requestUserMessages } from "../legacy/user-messages-bridge.js"
-import { requestSnippets, snippetProjectFor } from "../legacy/snippets-bridge.js"
-import { askInterrupt } from "../legacy/screen-bridge.js"
+import { requestUserMessages } from "./user-messages-data.ts"
+import { requestSnippets, snippetProjectFor } from "./snippets-data.ts"
+import { askInterrupt } from "./screen-runtime.ts"
 import type { FleetDetailProblem } from "../cloud/all-machine-sessions.js"
 import { Transcript } from "./Transcript.js"
 import { HoldGesture } from "./hold-gesture.js"
@@ -77,7 +77,7 @@ import "./detail-head.css"; import "./detail-loading.css"
 
 /**
  * Whether this transport can read a project's snippets — `snippetControls(api).read`
- * in `view/snippets-data.js`. This daemon owns the five routes now
+ * in `session/snippets-data.ts`. This daemon owns the five routes now
  * (internal/transport/http/snippets.go), so the answer is yes, and the header's
  * mark and the `⋯` row both take their shape from this one answer, as they take
  * it from one function there.
@@ -1188,7 +1188,7 @@ function documentsMenuWord(): string {
   return catalogWord("literal", "6a2079c8124f")
 }
 
-/** `copyForUserMessages(lang).title`, from the copied `view/user-messages-data.js`. */
+/** `copyForUserMessages(lang).title`, from `session/user-messages-data.ts`. */
 function userMessagesTitle(): string {
   return L.userMessagesCopy(document.documentElement.lang || "").title
 }

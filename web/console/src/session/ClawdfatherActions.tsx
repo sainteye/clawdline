@@ -1,6 +1,6 @@
 import { catalogWord } from "../catalog.js"
 import { SidebarIcon, type SidebarIconName } from "../SidebarIcon.js"
-import type { Snippet } from "../legacy/snippets-bridge.js"
+import type { Snippet } from "./snippets-data.ts"
 import "./clawdfather-suggestions.css"
 import { ControlIcon } from "../ui/ControlIcon.js"
 

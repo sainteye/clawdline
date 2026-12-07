@@ -23,7 +23,7 @@ import {
   userMessageEntries,
   userMessagePosition,
   userMessagesCopy,
-} from "../legacy/user-messages-bridge.js"
+} from "./user-messages-data.ts"
 
 /**
  * "My messages": every turn the person wrote in this session, newest first, and
@@ -36,7 +36,7 @@ import {
  * list and the one chip — and `legacy/user-messages.css` is the copied
  * stylesheet that names it.
  *
- * Its three data functions are the copied `view/user-messages-data.js`, which
+ * Its three data functions are `session/user-messages-data.ts`, which
  * this repository already had: `userMessageEntries`, `filterUserMessages` and
  * `userMessagePosition`. Nothing about which turns are shown, in what order, or
  * which row one of them is in the transcript is decided here.

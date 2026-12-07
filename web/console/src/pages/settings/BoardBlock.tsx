@@ -7,7 +7,7 @@ import {
   boardMode,
   refreshBoardMode,
   subscribeBoardMode,
-} from "../../legacy/board-bridge.js"
+} from "../../session/board-workflow.ts"
 
 /**
  * The settings page's Project Board block: `#settings-board` in `index.html`,
@@ -16,7 +16,7 @@ import {
  * `apply` draws from the last board answer that said whether the board is on,
  * whoever read it — this page on arrival (`Settings.enter` →
  * `BoardControls.refresh`), the Board page on each of its reads — which is
- * `board-bridge.ts`'s `boardMode`. Until one has arrived the block is as the
+ * `session/board-workflow.ts`'s `boardMode`. Until one has arrived the block is as the
  * markup has it: English, and its toggle "Loading…" and off.
  *
  * The toggle follows `bind`'s listener rule for rule: one command at a time;

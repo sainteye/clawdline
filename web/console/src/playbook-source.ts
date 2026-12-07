@@ -1,4 +1,4 @@
-import type { PlaybookSource } from "./legacy/snippets-bridge.js"
+import type { PlaybookSource } from "./session/snippets-data.ts"
 import type { ProjectFile } from "./pages/projects/project-files-api.js"
 import { playbookWord, playbookWordFor } from "./playbook-words.js"
 
