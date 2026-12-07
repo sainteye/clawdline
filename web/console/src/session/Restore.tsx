@@ -4,7 +4,7 @@ import { nextWord } from "../next-strings.js"
 import { lastActivityRelative } from "../relative-time.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { failureSentence } from "./fleet-bridge.js"
-import { uuid } from "../legacy/js/core/util.js"
+import { uuid } from "../lib/util.js"
 import {
   allOpened,
   allTicked,

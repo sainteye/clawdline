@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CloudClient } from "./cloud-runtime.ts"
-import { importMasterSecret, importSenderPublicKey, openEnvelope, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
+import { importMasterSecret, importSenderPublicKey, openEnvelope, sealEnvelope } from "./crypto.ts"
 import { ViewerRekey, VIEWER_REKEY_COOLDOWN_MS } from "./viewer-rekey.ts"
 import { sealRekeyAnswer, rekeyKeyID, rekeyCanonical, openRekeyAnswer } from "./rekey-crypto.ts"
 import { storedPairing } from "./viewer-rekey-storage.test.ts"

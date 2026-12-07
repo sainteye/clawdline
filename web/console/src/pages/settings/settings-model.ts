@@ -6,7 +6,7 @@
 // state goes through this file, so the one object both halves share has one
 // way in. Root re-exports this from bridge.ts; until then the page imports it
 // directly.
-import { S, storeBool } from "../../legacy/js/core/state.js"
+import { S, storeBool } from "../../lib/console-state.js"
 import { Diagnostics } from "../../lib/layout-diagnostics.ts"
 
 type SettingsState = { assistantIcons: boolean; newestFirst: boolean; version: string }

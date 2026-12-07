@@ -1,6 +1,6 @@
 // Production modules bundled unchanged; this file orchestrates synthetic measurements only.
 import { CloudClient } from '../src/cloud/cloud-runtime.ts';
-import { importMasterSecret, importSenderPublicKey, bytesBase64 } from '../src/legacy/js/net/cloud-crypto.js';
+import { importMasterSecret, importSenderPublicKey, bytesBase64 } from '../src/cloud/crypto.ts';
 import { TerminalChannelTransport } from '../src/cloud/terminal-transport.ts';
 import { CloudTerminalSession } from '../src/cloud/terminal-session.ts';
 const post = async (path, body) => { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(`fixture HTTP ${r.status}`); return r.json(); };

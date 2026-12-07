@@ -66,7 +66,7 @@ test("a Cloud refusal keeps its code", async () => {
 
 test("a confirmed later-epoch identity grant opens ordinary envelopes with the full durable ID", async () => {
   const { canonicalJSON, ed25519Fingerprint, derivePhaseKey, identityPhaseDigest } = await import("../pairing.ts")
-  const { sealEnvelope, openEnvelope } = await import("../../legacy/js/net/cloud-crypto.js")
+  const { sealEnvelope, openEnvelope } = await import("../crypto.ts")
   const machine = await crypto.subtle.generateKey("X25519", true, ["deriveBits"]) as CryptoKeyPair
   const signer = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair
   const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", signer.publicKey))

@@ -13,10 +13,10 @@ import { ViewerHealthProducer, VIEWER_HEALTH_LIMITS } from "./producer.ts"
 import { startViewerHealth, stopViewerHealth } from "./install.ts"
 import { FakeCloud, parseViewerBody, refused } from "./fake-cloud.ts"
 import { VIEWER_ERRORS, VIEWER_STAGES } from "./record.ts"
-import { installViewerHealthObserver, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
+import { installViewerHealthObserver, viewerHealthBegin, viewerHealthFailed } from "../cloud/viewer-health-hook.ts"
 import { keepConnected } from "../cloud/cloud-boot.ts"
 import { CloudClient } from "../cloud/cloud-runtime.ts"
-import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
+import { parseEnvelopeChannel } from "../cloud/crypto.ts"
 
 /** One clock for the wall, the page's uptime and every timer. */
 function fakeClock(start = Date.UTC(2026, 9, 20, 12, 0, 0)) {

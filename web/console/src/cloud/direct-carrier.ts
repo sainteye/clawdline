@@ -20,7 +20,7 @@ import { DirectLink, DIRECT_BUSY_RETRY_MS, DIRECT_RETRY_MS, browserDirectPeers, 
 import type { SharedCarrier, TerminalEnvelope } from "./terminal-transport.js"
 import { base64Bytes, bytesBase64 } from "./crypto.ts"
 import { recordDirectAttempt } from "./direct-history.ts"
-import { viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
+import { viewerHealthBegin, viewerHealthFailed } from "./viewer-health-hook.ts"
 import { directCarrierHealthError } from "../health-viewer/direct-words.ts"
 
 const enc = new TextEncoder()

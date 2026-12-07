@@ -149,6 +149,6 @@ async function startupSmoke() {
 
 function sourceDigest(read = path => readFileSync(resolve(root,path))) {
  const h = createHash('sha256');
- for (const path of ['internal/domain/persona/catalog/performance.md','internal/transport/cloud/browser_efficiency_fixture_test.go','web/console/tools/cloud-browser-baseline-entry.mjs','web/console/tools/cloud-browser-baseline.mjs','web/console/src/cloud/cloud-runtime.ts','web/console/src/cloud/cloud-client-shared.ts','web/console/src/cloud/cloud-client-part-1.ts','web/console/src/cloud/cloud-client-part-2.ts','web/console/src/cloud/cloud-client-part-3.ts','web/console/src/cloud/cloud-client-part-4.ts','web/console/src/cloud/cloud-client-part-5.ts','web/console/src/legacy/js/net/cloud-crypto.js']) { h.update(path); h.update(read(path)); }
+ for (const path of ['internal/domain/persona/catalog/performance.md','internal/transport/cloud/browser_efficiency_fixture_test.go','web/console/tools/cloud-browser-baseline-entry.mjs','web/console/tools/cloud-browser-baseline.mjs','web/console/src/cloud/cloud-runtime.ts','web/console/src/cloud/cloud-client-shared.ts','web/console/src/cloud/cloud-client-lifecycle.ts','web/console/src/cloud/cloud-client-snapshots.ts','web/console/src/cloud/cloud-client-requests.ts','web/console/src/cloud/cloud-client-reads.ts','web/console/src/cloud/cloud-client-commands.ts','web/console/src/legacy/js/net/cloud-crypto.js']) { h.update(path); h.update(read(path)); }
  return h.digest('hex');
 }

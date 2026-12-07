@@ -1,4 +1,4 @@
-import { esc } from "./esc.js";
+import { escapeHTML as esc } from "../../../lib/format-helpers.ts";
 
 /* ==========================================================================
    Words

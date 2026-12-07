@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { StatusCloudClient, applyTranscriptDelta, pinnedReplyMatches, statusChannel } from "./status-client.ts"
 import { refreshSessionStatus } from "./session-row-read.js"
-import { base64Bytes, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
+import { base64Bytes, envelopeSigningBytes } from "./crypto.ts"
 
 const zero = (length) => Buffer.alloc(length).toString("base64")
 const envelope = (ch) => ({ v: 1, ch, seq: 1, ts: 1, class: "stream", key_id: "key", nonce: zero(12),

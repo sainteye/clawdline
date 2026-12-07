@@ -19,7 +19,7 @@
 //   daemon; a send with no pictures still goes through the shared client.
 import { RefusalError, TransportError } from "@clawdline/core"
 import { T, fill } from "../../legacy/js/core/i18n.js"
-import { esc } from "../../legacy/js/core/esc.js"
+import { escapeHTML as esc } from "../../lib/format-helpers.ts"
 import { controlIconHTML } from "../../ui/control-icon.js"
 import { failureSentence } from "../../lib/failure-text.js"
 import { isSVG, rasterizeSVG } from "./shots-svg.js"

@@ -1,5 +1,5 @@
-import { reduced } from "./env.js";
-import { createVisibleInterval } from "./visibility.js";
+import { reduced } from "../legacy/js/core/env.js";
+import { createVisibleInterval } from "../legacy/js/core/visibility.js";
 
 /* ==========================================================================
    3. Pixels
@@ -12,9 +12,9 @@ import { createVisibleInterval } from "./visibility.js";
 function dpr() { return Math.max(1, Math.min(3, window.devicePixelRatio || 1)); }
 
 // Project images share one bounded renderer across legacy and React views.
-export { drawIcon, drawIconOnce } from "../../../lib/project-icon.ts";
+export { drawIcon, drawIconOnce } from "./project-icon.ts";
 
-export { ASSISTANT_LOGOS, assistantLogo, assistantName } from "./assistant-logos.js";
+export { ASSISTANT_LOGOS, assistantLogo, assistantName } from "../legacy/js/core/assistant-logos.js";
 
 /**
  * The bar's spinner, ported cell for cell: eight cells around a three-by-three ring with the

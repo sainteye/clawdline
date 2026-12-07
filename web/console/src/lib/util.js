@@ -1,5 +1,5 @@
-import { T, fill } from "./i18n.js";
-import { els } from "./dom.js";
+import { T, fill } from "../legacy/js/core/i18n.js";
+import { els } from "../legacy/js/core/dom.js";
 
 /* ==========================================================================
    2. Small helpers
@@ -60,7 +60,7 @@ export function tint(hex) {
     return "rgb(" + rgb.join(",") + ")";
 }
 
-export { uuid } from "../../../lib/format-helpers.ts";
+export { uuid } from "./format-helpers.ts";
 
 var toastTimer = null;
 export function toast(text, bad, onPress) {

@@ -3,7 +3,7 @@ import test from "node:test"
 import type { DirectChannelLike, DirectPeerLike } from "../cloud/terminal-direct.js"
 import { TerminalChannelTransport, freshTerminalConnection, type TerminalCloudClient } from "../cloud/terminal-transport.ts"
 import { DirectCarrier } from "../cloud/direct-carrier.ts"
-import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
+import { installViewerHealthObserver } from "../cloud/viewer-health-hook.ts"
 
 // A terminal that negotiates its own direct channel (`TerminalChannelTransport.prepareDirect`)
 // records the same `viewer_carrier_replace` stage a Session read's negotiation does

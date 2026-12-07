@@ -1,9 +1,9 @@
 // Promoted from web/console/src/legacy/js/net/cloud-client.js.
-import { cloudClientPart1 } from "./cloud-client-part-1.ts"
-import { cloudClientPart2 } from "./cloud-client-part-2.ts"
-import { cloudClientPart3 } from "./cloud-client-part-3.ts"
-import { cloudClientPart4 } from "./cloud-client-part-4.ts"
-import { cloudClientPart5 } from "./cloud-client-part-5.ts"
+import { cloudClientPart1 } from "./cloud-client-lifecycle.ts"
+import { cloudClientPart2 } from "./cloud-client-snapshots.ts"
+import { cloudClientPart3 } from "./cloud-client-requests.ts"
+import { cloudClientPart4 } from "./cloud-client-reads.ts"
+import { cloudClientPart5 } from "./cloud-client-commands.ts"
 import { ViewerRekey, cloneMachineOfflineMap, RELAY_SUBSCRIPTION_LIMIT, SUBSCRIPTION_IDLE_MS, CloudTrail, ViewerEventLog, READ_TIMEOUT_MS, SESSION_SNAPSHOT_SETTLE_MS, SESSION_SNAPSHOT_TIMEOUT_MS, SESSION_SNAPSHOT_RETRY_MS, SESSION_SNAPSHOT_ROWS_GRACE_MS, SESSION_REFRESH_WAIT_MS, IMAGE_READS_IN_FLIGHT, ACK_TIMEOUT_MS, STATUS_PROBE_TIMEOUT_MS, TAB_ID, cloudError, socketURL } from "./cloud-client-shared.ts"
 export { MACHINE_REPLY_SESSION, imageAnswerBytes, readKey } from "./cloud-client-shared.ts"
 
