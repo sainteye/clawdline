@@ -23,6 +23,47 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
+var (
+	mountObservabilityFixture func(*Server, config.Config)
+	setCapacityFixtureLog     func(string, *logs.Writer)
+)
+
+func RegisterTestObservability(mount func(*Server, config.Config), setLog func(string, *logs.Writer)) {
+	mountObservabilityFixture, setCapacityFixtureLog = mount, setLog
+}
+
+type capacityFixtureService interface {
+	CapacityDiagnostics() (contract.CapacityDiagnostics, bool)
+	Measures() map[string]func() capacity.Reading
+	MeasuresFor(string) map[string]func() capacity.Reading
+}
+
+func (s *Server) capacityFixture() capacityFixtureService {
+	if s.observabilityService() == nil {
+		mountObservabilityFixture(s, s.cfg)
+	}
+	return s.observabilityService().Capacity().(capacityFixtureService)
+}
+
+func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
+	s.serveDiagnosticFixture(w, r, "/v1/diagnostics")
+}
+
+func (s *Server) capacityRoute(w http.ResponseWriter, r *http.Request) {
+	s.serveDiagnosticFixture(w, r, "/v1/capacity")
+}
+
+func (s *Server) serveDiagnosticFixture(w http.ResponseWriter, r *http.Request, path string) {
+	s.capacityFixture()
+	for _, spec := range s.observabilityService().(RouteModule).Routes() {
+		if spec.Pattern == path {
+			spec.Handle(w, r)
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
 func capacityServer(t *testing.T) *Server {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "next")
@@ -37,12 +78,13 @@ func capacityServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = w.Close(); daemonLogs.Delete(dir) })
-	SetDaemonLog(dir, w)
+	t.Cleanup(func() { _ = w.Close(); setCapacityFixtureLog(dir, nil) })
+	setCapacityFixtureLog(dir, w)
 	srv := &Server{cfg: config.Config{Dir: dir}, store: st, agents: subagents.New(t.TempDir()),
 		desktopCapabilities: testDesktopCapabilities,
-		inventory:           app.Inventory{Identity: transcript.NewHost()},
+		SessionProviders:    &SessionProviders{inventory: app.Inventory{Identity: transcript.NewHost()}},
 		screenBus:           newScreenBus()}
+	srv.capacityFixture()
 	stop, err := mountAntigravityFixture(srv).StartAntigravityLaunchStore(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +111,7 @@ func RunEveryRegisteredRowIsMeasured(t *testing.T, mount MountBrowser) {
 	s := capacityServer(t)
 	mount(s, s.cfg)
 	mountTestSessionFeatures(s, TestSessionFeatureOptions{})
-	measures := s.capacityMeasures()
+	measures := s.capacityFixture().Measures()
 	browserReadBounds := map[string]bool{
 		"console.quota_read_wait_milliseconds":        true,
 		"console.schedule_read_wait_milliseconds":     true,
@@ -158,7 +200,7 @@ func TestWorkGateCapacityReadsPersistedCardinality(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	measures := s.capacityMeasures()
+	measures := s.capacityFixture().Measures()
 	wants := map[string]int64{
 		capacity.WorkGateRoundDetailsPerItem:  2,
 		capacity.WorkGateRoundDetailsPerStore: 3,
@@ -173,7 +215,7 @@ func TestWorkGateCapacityReadsPersistedCardinality(t *testing.T) {
 }
 
 func TestWorkGateTransientLimitsSayTheyRetainNoBuffer(t *testing.T) {
-	measures := capacityServer(t).capacityMeasures()
+	measures := capacityServer(t).capacityFixture().Measures()
 	for _, name := range []string{
 		capacity.WorkGateClaimsPerRound,
 		capacity.WorkGateEvidenceStringsPerClaim,
@@ -195,31 +237,24 @@ func TestWorkGateTransientLimitsSayTheyRetainNoBuffer(t *testing.T) {
 	}
 }
 
-// fakeBeat installs a beat over rows the test chooses, measured by readings the
-// test chooses, and runs one pass of it.
-func fakeBeat(t *testing.T, s *Server, rows map[string]capacity.Reading, limits map[string]int64) *capacityBeat {
+func startCapacityFixture(t *testing.T, s *Server) {
 	t.Helper()
-	var resolved []capacity.Resolved
-	measures := map[string]func() capacity.Reading{}
-	for _, e := range capacity.Register() {
-		r, ok := rows[e.Name]
-		if !ok {
-			r = capacity.Reading{Known: true}
+	hooks := s.orchestratorHooks()
+	hooks.LowDiskSources = nil
+	WithOrchestratorHooks(hooks)(s)
+	s.StartCapacity(t.Context())
+}
+
+func waitForCapacity(t *testing.T, s *Server, ready func(contract.CapacityDiagnostics) bool) contract.CapacityDiagnostics {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		d, _ := s.capacityFixture().CapacityDiagnostics()
+		if d.Beat.Passes > 0 && ready(d) {
+			return d
 		}
-		limit := e.Limit
-		if l, ok := limits[e.Name]; ok {
-			limit = l
-		}
-		resolved = append(resolved, capacity.Resolved{Entry: e, Limit: limit, Overridden: limit != e.Limit})
-		measures[e.Name] = func() capacity.Reading { return r }
 	}
-	b := &capacityBeat{resolved: resolved, tracker: capacity.NewTracker(),
-		measure: func() map[string]func() capacity.Reading { return measures },
-		record:  s.store.Append, since: time.Now(), started: time.Now(), tick: time.Minute}
-	capacityByServer.Store(s, b)
-	t.Cleanup(func() { capacityByServer.Delete(s) })
-	b.pass(context.Background())
-	return b
+	t.Fatal("capacity did not publish the expected reading")
+	return contract.CapacityDiagnostics{}
 }
 
 func healthOf(t *testing.T, s *Server) contract.Health {
@@ -285,12 +320,17 @@ func TestClosedDocumentLimitDoesNotKeepMachineHealthRed(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("completion report at the ordinary document limit: %v", err)
 	}
-	measure := s.capacityMeasures()[capacity.WorkDocumentsPerItem]
+	measure := s.capacityFixture().Measures()[capacity.WorkDocumentsPerItem]
 	active := measure()
 	if active.Used != store.WorkV2DocumentLimit || !strings.Contains(active.Note, item.ID) {
 		t.Fatalf("active document reading = %+v", active)
 	}
-	fakeBeat(t, s, map[string]capacity.Reading{capacity.WorkDocumentsPerItem: active}, nil)
+	t.Setenv("CLAWDLINE_NEXT_TICK", "10ms")
+	startCapacityFixture(t, s)
+	measured := waitForCapacity(t, s, func(d contract.CapacityDiagnostics) bool {
+		row := entry(t, d, capacity.WorkDocumentsPerItem)
+		return row.Used != nil && *row.Used == active.Used
+	})
 	if h := healthOf(t, s); h.OK || h.Reason != contract.HealthReasonCapacityExhausted {
 		t.Fatalf("active item at limit did not alarm: %+v", h)
 	}
@@ -306,185 +346,21 @@ func TestClosedDocumentLimitDoesNotKeepMachineHealthRed(t *testing.T) {
 	if reading.Used != 0 || !strings.Contains(reading.Note, "Closed items retained") || !strings.Contains(reading.Note, item.ID) {
 		t.Fatalf("closed document reading = %+v", reading)
 	}
-	fakeBeat(t, s, map[string]capacity.Reading{capacity.WorkDocumentsPerItem: reading}, nil)
+	waitForCapacity(t, s, func(d contract.CapacityDiagnostics) bool {
+		row := entry(t, d, capacity.WorkDocumentsPerItem)
+		return d.Beat.Passes > measured.Beat.Passes && row.Used != nil && *row.Used == reading.Used
+	})
 	if h := healthOf(t, s); !h.OK {
 		t.Fatalf("closed item kept machine health red: %+v", h)
 	}
-	if e := entry(t, func() contract.CapacityDiagnostics { d, _ := s.capacityDiagnostics(); return d }(), capacity.WorkDocumentsPerItem); !strings.Contains(e.Note, item.ID) {
+	if e := entry(t, func() contract.CapacityDiagnostics { d, _ := s.capacityFixture().CapacityDiagnostics(); return d }(), capacity.WorkDocumentsPerItem); !strings.Contains(e.Note, item.ID) {
 		t.Fatalf("diagnostics lost the closed item: %+v", e)
-	}
-}
-
-// Full is not one behaviour. Evidence that is full turns the open health route
-// red; a full idempotency ledger and a full request queue are seen in
-// diagnostics and heard as notices, and health stays ok; a security audit at
-// its segment size rotates and is not an alarm unless it cannot be written.
-func TestOnlyExhaustedEvidenceTurnsHealthRed(t *testing.T) {
-	cases := []struct {
-		name    string
-		rows    map[string]capacity.Reading
-		limits  map[string]int64
-		ok      bool
-		reason  contract.HealthReason
-		full    string
-		evicted int64
-	}{
-		{name: "nothing full", ok: true},
-		{
-			name:   "store.db full",
-			rows:   map[string]capacity.Reading{capacity.StoreDB: {Known: true, Used: 300 << 10}},
-			limits: map[string]int64{capacity.StoreDB: 200 << 10},
-			ok:     false, reason: contract.HealthReasonCapacityExhausted, full: capacity.StoreDB,
-		},
-		{
-			name:   "board.receipts full and evicting",
-			rows:   map[string]capacity.Reading{capacity.BoardReceipts: {Known: true, Used: 4, Counters: capacity.Counters{Evicted: 3}, DurableCounters: true}},
-			limits: map[string]int64{capacity.BoardReceipts: 4},
-			ok:     true, full: capacity.BoardReceipts, evicted: 3,
-		},
-		{
-			name:   "cloud.relay_queue full",
-			rows:   map[string]capacity.Reading{capacity.CloudRelayQueue: {Known: true, Used: 8, Counters: capacity.Counters{Dropped: 2}}},
-			limits: map[string]int64{capacity.CloudRelayQueue: 8},
-			ok:     true, full: capacity.CloudRelayQueue,
-		},
-		{
-			name:   "audit.security at its segment size",
-			rows:   map[string]capacity.Reading{capacity.AuditSecurity: {Known: true, Used: 5000}},
-			limits: map[string]int64{capacity.AuditSecurity: 4096},
-			ok:     true, full: capacity.AuditSecurity,
-		},
-		{
-			name: "audit.security cannot be written",
-			rows: map[string]capacity.Reading{capacity.AuditSecurity: {Known: true, Used: 10, Failing: true,
-				Note: "the last audit line was not written: disk full"}},
-			ok: false, reason: contract.HealthReasonCapacityExhausted,
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			s := capacityServer(t)
-			fakeBeat(t, s, c.rows, c.limits)
-			h := healthOf(t, s)
-			if h.OK != c.ok || h.Reason != c.reason {
-				t.Fatalf("health %+v, want ok=%v reason=%q", h, c.ok, c.reason)
-			}
-			d, ok := s.capacityDiagnostics()
-			if ok != c.ok {
-				t.Fatalf("diagnostics says ok=%v, health %v", ok, h.OK)
-			}
-			if c.full != "" {
-				e := entry(t, d, c.full)
-				if e.State != contract.CapacityStateFull || e.Used == nil || *e.Used < e.Limit {
-					t.Fatalf("%s: %+v", c.full, e)
-				}
-				if e.Exhausted == c.ok {
-					t.Fatalf("%s exhausted=%v with health ok=%v", c.full, e.Exhausted, c.ok)
-				}
-				if e.Evicted != c.evicted {
-					t.Fatalf("%s evicted %d", c.full, e.Evicted)
-				}
-				if e.Notices != 1 {
-					t.Fatalf("%s: %d notices on becoming full", c.full, e.Notices)
-				}
-			}
-		})
-	}
-}
-
-// Every row on the wire answers the four questions, and a row that could not
-// be read says null, not zero.
-func TestTheWireCarriesTheFourCellsAndUnknownIsNull(t *testing.T) {
-	s := capacityServer(t)
-	fakeBeat(t, s, map[string]capacity.Reading{capacity.StoreDB: capacity.Unmeasured("stat: permission denied")}, nil)
-	d, _ := s.capacityDiagnostics()
-	if len(d.Entries) != len(capacity.Register()) || !d.Beat.Running || d.Beat.Passes != 1 || d.Beat.At == 0 {
-		t.Fatalf("%+v", d)
-	}
-	body, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wire struct {
-		Entries []map[string]any `json:"entries"`
-	}
-	if err := json.Unmarshal(body, &wire); err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range wire.Entries {
-		for _, cell := range []string{"limit", "unit", "at_limit", "told", "evicted_by", "state", "used", "ratio"} {
-			if _, ok := e[cell]; !ok {
-				t.Errorf("%v has no %s", e["name"], cell)
-			}
-		}
-		if told, _ := e["told"].([]any); len(told) == 0 {
-			t.Errorf("%v tells nobody", e["name"])
-		}
-		if e["name"] == capacity.StoreDB {
-			if e["used"] != nil || e["ratio"] != nil || e["state"] != "unknown" || e["error"] == "" {
-				t.Errorf("an unreadable store.db on the wire: %v", e)
-			}
-		} else if e["used"] == nil {
-			t.Errorf("%v: a known reading without used", e["name"])
-		}
-	}
-}
-
-// The beat is watched the way the broker's is: no finished pass in three
-// ticks is ok:false on the open route, and before the beat was started every
-// row is unknown rather than zero.
-func TestAStoppedCapacityBeatTurnsHealthRed(t *testing.T) {
-	s := capacityServer(t)
-	b := fakeBeat(t, s, nil, nil)
-	if h := healthOf(t, s); !h.OK {
-		t.Fatalf("a beat that just passed: %+v", h)
-	}
-	b.mu.Lock()
-	b.at = time.Now().Add(-3*b.tick - time.Second)
-	b.mu.Unlock()
-	if h := healthOf(t, s); h.OK || h.Reason != contract.HealthReasonCapacityBeatStalled {
-		t.Fatalf("a beat quiet for three ticks: %+v", h)
-	}
-
-	idle := capacityServer(t)
-	d, ok := idle.capacityDiagnostics()
-	if !ok || d.Beat.Running || len(d.Entries) != len(capacity.Register()) {
-		t.Fatalf("a daemon that never started the beat: %+v", d)
-	}
-	for _, e := range d.Entries {
-		if e.State != contract.CapacityStateUnknown || e.Used != nil || e.Error == "" {
-			t.Fatalf("before any pass: %+v", e)
-		}
-	}
-	if h := healthOf(t, idle); !h.OK {
-		t.Fatalf("a beat never started is absent, not stalled: %+v", h)
-	}
-}
-
-// What a pass saw is in the store: the transition, the notice and the batch
-// of evictions, one event each.
-func TestAPassRecordsItsEvents(t *testing.T) {
-	s := capacityServer(t)
-	before, _, err := s.store.Counts(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := fakeBeat(t, s, map[string]capacity.Reading{capacity.StoreDB: {Known: true, Used: 10}}, map[string]int64{capacity.StoreDB: 10})
-	after, _, _ := s.store.Counts(context.Background())
-	// store.db first seen full: one state event and one notice.
-	if after-before != 2 {
-		t.Fatalf("%d events for a row first seen full", after-before)
-	}
-	b.pass(context.Background())
-	again, _, _ := s.store.Counts(context.Background())
-	if again != after {
-		t.Fatalf("a pass that saw nothing new wrote %d events", again-after)
 	}
 }
 
 func TestSessionPresentationOccupancyIsUnknownWithoutBrowserEvidence(t *testing.T) {
 	s := capacityServer(t)
-	measures := s.capacityMeasures()
+	measures := s.capacityFixture().Measures()
 	tracker := capacity.NewTracker()
 	checked := 0
 	for _, entry := range capacity.Register() {

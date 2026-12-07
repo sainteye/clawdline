@@ -41,10 +41,9 @@ type Server struct {
 	bootID              BootIDFunc
 	desktopCapabilities DesktopCapabilitiesFunc
 
-	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
-	apiPerfStore          apiperformance.StoreOpener
-	refusalMetricsStore   refusalmetrics.StoreOpener
-	cfg                   config.Config
+	apiPerfStore        apiperformance.StoreOpener
+	refusalMetricsStore refusalmetrics.StoreOpener
+	cfg                 config.Config
 	// routeStats counts every API call by route and caller (route_stats.go).
 	routeStats     *routeStats
 	routeStatsOnce sync.Once
@@ -234,52 +233,13 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		Version:    s.version,
 		APILevel:   APILevel,
 	}
-	s.capacityHealth(&h)
+	s.CapacityHealth(&h)
 	if s.ext != nil {
 		for _, fn := range s.ext.healthHooks {
 			fn(&h)
 		}
 	}
 	writeJSON(w, h)
-}
-
-// diagnostics is what health used to say about this process: where its state
-// is, which ports it holds, and the clock's last pass. Only this machine's own
-// token reads it — a paired phone has no use for a path on this disk.
-func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Diagnostics are read with GET.")
-		return
-	}
-	if !requireLocal(w, r) {
-		return
-	}
-	var broker *contract.BrokerDiagnostics
-	if read := s.orchestratorHooks().BrokerDiagnostics; read != nil {
-		broker = read(r.Context())
-	}
-	capacity, capacityOK := s.capacityDiagnostics()
-	out := contract.Diagnostics{
-		OK:        (broker == nil || !broker.Beat.Stalled) && capacityOK,
-		Broker:    broker,
-		Capacity:  capacity,
-		Console:   consoleReading(WebRoot()),
-		Platform:  s.platformDiagnostics(r.Context()),
-		Proposals: s.proposalDiagnostics(r.Context()),
-		Routes:    s.routeStatsTable().reading(),
-		Terminals: terminalDiagnostics(s),
-		ServedBy:  servedBy,
-		Port:      int64(s.cfg.Port),
-		Usage:     s.usageDiagnostics(),
-		Dir:       s.cfg.Dir,
-		At:        time.Now().Unix(),
-	}
-	if s.ext != nil {
-		for _, fn := range s.ext.diagnosticsHooks {
-			fn(r.Context(), &out)
-		}
-	}
-	writeJSON(w, out)
 }
 
 // StartScheduler starts the daemon's background maintenance loops and every

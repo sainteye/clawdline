@@ -155,8 +155,6 @@ func (s *Server) coreRouteTable() []route {
 	table := []route{
 		{Route{"*", "/v1/auth/"}, s.authRoute, policyOpenReadOnlyWrite},
 		{Route{"*", "/v1/health"}, s.health, policyOpen},
-		{Route{"*", "/v1/diagnostics"}, s.diagnostics, policyDeviceDefault},
-		{Route{"*", "/v1/capacity"}, s.capacityRoute, policyDeviceDefault},
 		{Route{"*", "/v1/events"}, s.events, policyDeviceDefault},
 	}
 	table = append(table, []route{

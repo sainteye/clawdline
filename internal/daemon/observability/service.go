@@ -48,8 +48,9 @@ type Runtime struct {
 // Service owns the observability HTTP handlers and the update and
 // connection-health state behind them.
 type Service struct {
-	dir     string
-	runtime Runtime
+	dir      string
+	runtime  Runtime
+	capacity *capacityState
 
 	// connectionHealth is the daemon's per-boot connection-health runtime
 	// (connection_health.go); nil when monitoring is off.
@@ -81,6 +82,8 @@ var _ httptransport.RouteModule = (*Service)(nil)
 // New constructs an observability service for the daemon state directory.
 func New(dir string, opts ...Option) *Service {
 	s := &Service{dir: dir}
+	s.capacity = &capacityState{owner: s}
+	s.capacity.registerDefaultAreas()
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -93,6 +96,8 @@ func (s *Service) BindRuntime(runtime Runtime) { s.runtime = runtime }
 // Routes returns the observability routes and their gate policies.
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
+		{Route: httptransport.Route{Method: "*", Pattern: diagnosticsPath}, Handle: s.capacity.diagnosticsRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: capacityPath}, Handle: s.capacity.capacityRoute, Policy: httptransport.PolicyDeviceDefault},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/api-performance"}, Handle: s.apiPerformanceRoute, Policy: httptransport.PolicyNoStore},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/refusal-stats"}, Handle: s.refusalStatsRoute, Policy: httptransport.PolicyNoStore},
 		{Route: httptransport.Route{Method: "POST", Pattern: diagnosticReportRoute}, Handle: s.diagnosticsReport, Policy: httptransport.PolicyReadOnlyWrite},
@@ -112,7 +117,7 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 
 // StaticRoutes supplies the observability route inventory for contract generation.
 func StaticRoutes() []httptransport.Route {
-	var s *Service
+	var s Service
 	specs := s.Routes()
 	routes := make([]httptransport.Route, 0, len(specs))
 	for _, spec := range specs {

@@ -1,10 +1,9 @@
-package http
+package observability
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +42,7 @@ func (p *pushes) sent() []string {
 // that runs it against p, and the read-back of the last pushes. readings is
 // read on every pass, so a test moves a row by writing to it. seed=false leaves
 // the read-back out, for the control that shows what it holds back.
-func pushBeat(t *testing.T, s *Server, readings map[string]capacity.Reading, limits map[string]int64,
+func pushBeat(t *testing.T, s *capacityState, readings map[string]capacity.Reading, limits map[string]int64,
 	p *pushes, seed bool) *capacityBeat {
 	t.Helper()
 	var resolved []capacity.Resolved
@@ -62,18 +61,17 @@ func pushBeat(t *testing.T, s *Server, readings map[string]capacity.Reading, lim
 			return capacity.Reading{Known: true}
 		}
 	}
-	broker := &orchestrator.Broker{Store: s.store, Notifications: orchestrator.NotificationPortFuncs{OnPush: p.push}}
+	broker := &orchestrator.Broker{Store: s.store(), Notifications: orchestrator.NotificationPortFuncs{OnPush: p.push}}
 	b := &capacityBeat{resolved: resolved, tracker: capacity.NewTracker(),
 		measure: func() map[string]func() capacity.Reading { return measures },
-		record:  s.store.Append, since: time.Now(), started: time.Now(), tick: time.Minute,
-		intent: s.store.RecordIntent, run: broker.RunEffects, loc: time.UTC}
+		record:  s.store().Append, since: time.Now(), started: time.Now(), tick: time.Minute,
+		intent: s.store().RecordIntent, run: broker.RunEffects, loc: time.UTC}
 	if seed {
 		b.latest = func(ctx context.Context) ([]store.Effect, error) {
-			return s.store.LatestEffects(ctx, orchestrator.EffectCapacityPush)
+			return s.store().LatestEffects(ctx, orchestrator.EffectCapacityPush)
 		}
 	}
-	capacityByServer.Store(s, b)
-	t.Cleanup(func() { capacityByServer.Delete(s) })
+	installTestBeat(s, b)
 	return b
 }
 
@@ -82,9 +80,9 @@ func passAndSend(b *capacityBeat) {
 	b.sending.Wait()
 }
 
-func eventCount(t *testing.T, s *Server, kind string) int {
+func eventCount(t *testing.T, s *capacityState, kind string) int {
 	t.Helper()
-	n, err := s.store.EventCount(context.Background(), kind)
+	n, err := s.store().EventCount(context.Background(), kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,14 +108,14 @@ func TestANoticeOwesOnePushSentAfterItsCommit(t *testing.T) {
 	if eventCount(t, s, capacity.EventNotify) != 1 || eventCount(t, s, "capacity.notify.pushed") != 1 {
 		t.Fatalf("notify %d, pushed %d", eventCount(t, s, capacity.EventNotify), eventCount(t, s, "capacity.notify.pushed"))
 	}
-	effects, err := s.store.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
+	effects, err := s.store().Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone || effects[0].Outcome != "pushed" {
 		t.Fatalf("the outbox: %+v %v", effects, err)
 	}
 
 	// The wire reads the push back once it has finished.
 	b.pass(context.Background())
-	d, _ := s.capacityDiagnostics()
+	d, _ := s.CapacityDiagnostics()
 	e := entry(t, d, capacity.StoreDB)
 	if e.LastPush == nil || e.LastPush.Push != contract.CapacityPushStatePushed ||
 		e.LastPush.State != contract.CapacityStateFull || e.LastPush.FinishedAt == 0 || e.LastNoticeAt == 0 {
@@ -147,7 +145,7 @@ func TestManagedStorageTotalsPushWithoutExhaustingCapacity(t *testing.T) {
 	if len(got) != 2 || eventCount(t, s, capacity.EventNotify) != 2 {
 		t.Fatalf("expected one capacity notice per managed total: %q", got)
 	}
-	d, _ := s.capacityDiagnostics()
+	d, _ := s.CapacityDiagnostics()
 	for _, name := range []string{cache, scratch} {
 		e := entry(t, d, name)
 		if e.Exhausted || e.State != contract.CapacityStateFull || e.LastPush == nil ||
@@ -165,7 +163,7 @@ func TestCapacityPushKeepsLanguageChosenAtIntent(t *testing.T) {
 	language := "ja"
 	b.language = func() string { return language }
 	passAndSend(b)
-	effects, err := s.store.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
+	effects, err := s.store().Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("effects: %+v %v", effects, err)
 	}
@@ -198,10 +196,10 @@ func TestOnlyARowThatTellsAPersonPushes(t *testing.T) {
 	if eventCount(t, s, capacity.EventNotify) != 1 {
 		t.Fatal("the notice was not written down")
 	}
-	if effects, _ := s.store.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.LeasesQueue); len(effects) != 0 {
+	if effects, _ := s.store().Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.LeasesQueue); len(effects) != 0 {
 		t.Fatalf("a push was owed: %+v", effects)
 	}
-	d, _ := s.capacityDiagnostics()
+	d, _ := s.CapacityDiagnostics()
 	if e := entry(t, d, capacity.LeasesQueue); e.LastPush != nil || e.LastNoticeAt == 0 {
 		t.Fatalf("leases.queue on the wire: %+v", e)
 	}
@@ -217,7 +215,7 @@ func TestARestartDoesNotSpendTheDailyPushAgain(t *testing.T) {
 	full := map[string]capacity.Reading{capacity.StoreDB: {Known: true, Used: 10}}
 	limits := map[string]int64{capacity.StoreDB: 10}
 	passAndSend(pushBeat(t, s, full, limits, p, true))
-	first, _ := s.capacityDiagnostics()
+	first, _ := s.CapacityDiagnostics()
 	pushedAt := entry(t, first, capacity.StoreDB).LastNoticeAt
 
 	restarted := pushBeat(t, s, full, limits, p, true)
@@ -225,7 +223,7 @@ func TestARestartDoesNotSpendTheDailyPushAgain(t *testing.T) {
 	if len(p.sent()) != 1 {
 		t.Fatalf("the restart pushed again: %q", p.sent())
 	}
-	d, _ := s.capacityDiagnostics()
+	d, _ := s.CapacityDiagnostics()
 	e := entry(t, d, capacity.StoreDB)
 	// The earlier notice's time as the outbox kept it, to the second it was
 	// committed in.
@@ -256,7 +254,7 @@ func TestANoticeTheStoreRefusedIsNotPushed(t *testing.T) {
 	if len(p.sent()) != 0 {
 		t.Fatalf("pushed %q for a notice with no record", p.sent())
 	}
-	d, _ := s.capacityDiagnostics()
+	d, _ := s.CapacityDiagnostics()
 	if d.Beat.EventErrors != 1 || !strings.Contains(d.Beat.LastEventError, "disk is full") {
 		t.Fatalf("beat: %+v", d.Beat)
 	}
@@ -275,7 +273,7 @@ func TestAPushNobodyAcceptedIsFailedAndNotRetried(t *testing.T) {
 	if len(p.sent()) != 1 {
 		t.Fatalf("pushed %q", p.sent())
 	}
-	d, _ := s.capacityDiagnostics()
+	d, _ := s.CapacityDiagnostics()
 	e := entry(t, d, capacity.AuditSecurity)
 	if e.LastPush == nil || e.LastPush.Push != contract.CapacityPushStateFailed ||
 		e.LastPush.State != contract.CapacityStateCritical || !strings.Contains(e.LastPush.Detail, "no push service") {
@@ -290,7 +288,7 @@ func TestTheAgentsSpentHourDoesNotSilenceCapacity(t *testing.T) {
 	s := capacityServer(t)
 	ctx := context.Background()
 	for i := 0; i < 30; i++ {
-		if _, _, err := s.store.RecordNotification(ctx, "some-task", "t", "b"); err != nil {
+		if _, _, err := s.store().RecordNotification(ctx, "some-task", "t", "b"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -300,44 +298,7 @@ func TestTheAgentsSpentHourDoesNotSilenceCapacity(t *testing.T) {
 	if len(p.sent()) != 1 {
 		t.Fatalf("pushed %q with the agents' hour spent", p.sent())
 	}
-	if _, perHour, _ := s.store.NotificationCounts(ctx, "some-task"); perHour != 30 {
+	if _, perHour, _ := s.store().NotificationCounts(ctx, "some-task"); perHour != 30 {
 		t.Fatalf("the agents' hour counts %d; a capacity push was charged to it", perHour)
-	}
-}
-
-// The panel is a person's screen, and a person reads it from a browser that is
-// a paired device: /v1/capacity answers a caller with read capability where
-// /v1/diagnostics refuses the same device, and it says nothing about where this
-// daemon keeps its state. Without a token it is refused like any other read.
-func TestAPairedDeviceReadsTheCapacityPanel(t *testing.T) {
-	f, _ := newGateFixture(t)
-	s := capacityServer(t)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/capacity", s.capacityRoute)
-	mux.HandleFunc("/v1/diagnostics", s.diagnostics)
-	h := f.g.wrap(mux)
-	fakeBeat(t, s, map[string]capacity.Reading{capacity.StoreDB: {Known: true, Used: 10}},
-		map[string]int64{capacity.StoreDB: 10})
-
-	reader := map[string]string{"Authorization": "Bearer " + f.read}
-	rec := call{method: http.MethodGet, path: "/v1/capacity", headers: reader}.do(h)
-	var panel contract.CapacityPanel
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &panel) != nil {
-		t.Fatalf("a caller with read capability: %d %s", rec.Code, rec.Body)
-	}
-	if e := entry(t, panel.Capacity, capacity.StoreDB); e.State != contract.CapacityStateFull || !e.Exhausted {
-		t.Fatalf("store.db on the panel: %+v", e)
-	}
-	if panel.Completions == nil || panel.CompletionsError != "" {
-		t.Fatalf("the completion notices: %+v %q", panel.Completions, panel.CompletionsError)
-	}
-	if strings.Contains(rec.Body.String(), s.cfg.Dir) || strings.Contains(rec.Body.String(), `"dir"`) {
-		t.Fatalf("the panel named this disk: %s", rec.Body)
-	}
-	if rec := (call{method: http.MethodGet, path: "/v1/diagnostics", headers: reader}).do(h); rec.Code != http.StatusForbidden {
-		t.Fatalf("the same device read /v1/diagnostics: %d", rec.Code)
-	}
-	if rec := (call{method: http.MethodGet, path: "/v1/capacity"}).do(h); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("no token: %d %s", rec.Code, rec.Body)
 	}
 }

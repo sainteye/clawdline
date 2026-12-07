@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -38,7 +39,7 @@ func daemonLog(cfg config.Config) {
 	// After the move, so that anything resolving the overrides says so in
 	// the file.
 	w.SetLimit(httptransport.CapacityLimit(capacity.LogDaemon))
-	httptransport.SetDaemonLog(cfg.Dir, w)
+	observability.SetDaemonLog(cfg.Dir, w)
 }
 
 func stderrIsTerminal() bool {

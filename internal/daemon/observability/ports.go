@@ -84,10 +84,10 @@ func (s *Service) broker() *orchestrator.Broker {
 }
 
 func (s *Service) machineDiskSummary() contract.MachineDiskSummary {
-	if s.runtime.DiskSummary == nil {
-		return contract.MachineDiskSummary{}
+	if s.runtime.DiskSummary != nil {
+		return s.runtime.DiskSummary()
 	}
-	return s.runtime.DiskSummary()
+	return s.capacity.MachineDiskSummary()
 }
 
 func (s *Service) botShellState() ports.BotShellState {
