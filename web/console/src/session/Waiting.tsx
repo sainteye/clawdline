@@ -83,12 +83,20 @@ const PRESS_SHOWN_MS = 150
  * cut the top off; the card told the person to answer "on the Mac", and there
  * was nothing on the phone that could move it.
  */
+function usePermissionTarget(row: SessionRow | null) {
+  const rowKey = `${row?.id ?? ""}\0${row?.execution_generation ?? ""}`
+  const [state, setState] = useState<{ key: string; target: ReturnType<typeof captureMachineFetch> } | null>(null)
+  useEffect(() => onMachineChanged(() => setState(null)), [])
+  const target = state && state.key === rowKey ? state.target : null
+  const open = (currentRow: SessionRow) => setState({ key: `${currentRow.id}\0${currentRow.execution_generation ?? ""}`, target: captureMachineFetch() })
+  const close = () => setState(null)
+  return { target, open, close }
+}
+
 export function Waiting({ row, write, onScreen, assistantFacts }: { row: SessionRow | null; write: boolean; assistantFacts?: AssistantFacts; onScreen?: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  const [permissionTarget, setPermissionTarget] = useState<ReturnType<typeof captureMachineFetch> | null>(null)
-  useEffect(() => onMachineChanged(() => setPermissionTarget(null)), [])
-  useEffect(() => setPermissionTarget(null), [row?.id, row?.execution_generation])
+  const { target: permissionTarget, open: openPermissionTarget, close: closePermissionTarget } = usePermissionTarget(row)
   useEffect(() => {
     const opened = dialog.current
     if (permissionTarget) showModalWithoutChoice(opened)
@@ -353,7 +361,7 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
 
       if (target.closest("[data-codex-permissions]")) {
         if (open?.state === "waiting" && open.assistant === "codex" && open.menu?.command_approval && current.current.write) {
-          setPermissionTarget(captureMachineFetch())
+          openPermissionTarget(open)
         }
         return
       }
@@ -403,12 +411,12 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
     <div ref={box} className="waiting" id="waiting" role="status" hidden></div>
     {permissionTarget?.current() && <dialog ref={dialog} data-modal-dismiss="true" className="iterm-consent-dialog"
       aria-labelledby="approval-codex-permission-title" aria-describedby="approval-codex-permission-scope"
-      onCancel={event => { event.preventDefault(); setPermissionTarget(null) }}>
+      onCancel={event => { event.preventDefault(); closePermissionTarget() }}>
       <h2 id="approval-codex-permission-title">{catalogWord("workflowSettings", "codexPermissionShortcut")}</h2>
       <p id="approval-codex-permission-scope">{catalogWord("workflowSettings", "codexPermissionPendingApproval")}</p>
       <WorkflowSettingsBlock shown codexOnly machine={permissionTarget} />
       <div className="buttons">
-        <button type="button" className="chip" onClick={() => setPermissionTarget(null)}>{L.strings.webClose}</button>
+        <button type="button" className="chip" onClick={closePermissionTarget}>{L.strings.webClose}</button>
       </div>
     </dialog>}
   </>

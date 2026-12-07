@@ -88,7 +88,6 @@ web/console/src/pages/projects/ProjectMemory.tsx	2	0	0
 web/console/src/pages/projects/ProjectSetup.tsx	1	0	1
 web/console/src/pages/projects/ProjectSync.tsx	1	0	1
 web/console/src/pages/projects/ProjectUnify.tsx	2	0	0
-web/console/src/pages/refusal-stats.tsx	1	0	0
 web/console/src/pages/schedules.tsx	3	2	0
 web/console/src/pages/settings.tsx	4	0	0
 web/console/src/pages/settings/BoardBlock.tsx	1	0	1
@@ -111,7 +110,6 @@ web/console/src/pages/terminal/TerminalConnectionsDialog.tsx	2	0	1
 web/console/src/pages/terminal/TerminalPane.tsx	3	0	0
 web/console/src/pages/terminal/TerminalView.tsx	13	0	6
 web/console/src/pages/transparency.tsx	1	0	0
-web/console/src/pages/usage.tsx	1	0	0
 web/console/src/pages/usage/UsageOverview.tsx	5	0	1
 web/console/src/pages/voice-assistant-usage.tsx	1	0	0
 web/console/src/pages/voice-assistant.tsx	1	0	0
@@ -140,7 +138,6 @@ web/console/src/project-assistants/BotRoster.tsx	3	0	0
 web/console/src/project-assistants/BotSettings.tsx	1	0	0
 web/console/src/project-assistants/BotSidePanel.tsx	3	0	0
 web/console/src/project-assistants/BotTemplate.tsx	1	0	1
-web/console/src/project-assistants/BotToolsSettings.tsx	1	0	0
 web/console/src/project-assistants/BotVoicePanel.tsx	2	0	0
 web/console/src/project-assistants/Bots.tsx	16	0	3
 web/console/src/project-assistants/BotsSettingsModal.tsx	7	0	0
@@ -280,7 +277,7 @@ web/console/src/session/ToolResult.tsx	2	0	0
 web/console/src/session/Transcript.tsx	26	0	3
 web/console/src/session/UserMessages.tsx	4	0	0
 web/console/src/session/VideoCards.tsx	1	0	1
-web/console/src/session/Waiting.tsx	6	1	1
+web/console/src/session/Waiting.tsx	5	1	1
 web/console/src/session/accepted-poke.ts	2	0	0
 web/console/src/session/assistant-facts.ts	2	0	1
 web/console/src/session/board-avatars.tsx	1	0	0

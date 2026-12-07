@@ -129,6 +129,15 @@ list that had to follow each edit would repeat the hand-synced catalog line numb
 2026-11-29. A listed file that is gone or fits the limit must leave the list; the tighten mode
 also lowers each ceiling to the current length.
 
+`TestStructsDoNotGrowPastTheirSize` and `TestPackagesDoNotGrowPastTheirFileCount` add
+architecture-level ratchets in the same file: no production Go type may grow past 40 struct fields
+or 100 distinct receiver methods (`internal/config/testdata/struct-size-baseline.txt`, covering
+`http.Server`, `orchestrator.Broker`, `cloud.Link`, `store.Store` and other existing large types),
+and no Go package may grow past 80 non-test, non-generated Go files
+(`internal/config/testdata/package-file-count-baseline.txt`, covering `internal/transport/http`,
+`internal/app/orchestrator`, `cmd/clawdline` and `internal/app/projectassistant`). Both enforce
+strict ratchets that lower or remove entries via `CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1`.
+
 `tools/check-web-code-shape.mjs` applies the same two ratchets to the console's TypeScript and
 runs with the web checks. `web/contract` imports nothing outside itself; `web/core` imports only
 itself and `@clawdline/contract`, with no stylesheet or bundler query import and no
@@ -139,7 +148,10 @@ Go, measured from the outermost function so that a component's handlers count to
 component; `?:` counts as a branch, and JSX is an expression. The 111 functions already over a
 limit are in `web/function-size-baseline.txt`; `--tighten` lowers and removes entries only.
 The same file ceiling applies: the 26 console files over 1,000 lines on 2026-11-30 (25 once the voice copilot tools were split the same day) are in
-`web/file-size-baseline.txt`.
+`web/file-size-baseline.txt`. Direct code imports from modern console files into any module under
+`web/console/src/legacy/` (including `legacy/js/` and all `legacy/*-bridge.ts` modules, excluding
+static CSS/assets) are frozen in `web/legacy-imports-baseline.txt`, which also shrinks only via
+`--tighten`.
 
 `web/console/tools/check-timer-workarounds.mjs` keeps the console from ordering its own work by
 waiting for the browser: two nested `requestAnimationFrame` calls, or a `setTimeout` callback
