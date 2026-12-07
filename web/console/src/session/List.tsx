@@ -4,7 +4,7 @@ import { TerminalGlyph } from "./TerminalGlyph.js"
 import { catalogFormat } from "../catalog.js"
 import { catalogWord } from "../catalog.js"
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from "react"
-import type { SessionRow } from "@clawdline/contract"
+import type { SessionRow, TaskRow } from "@clawdline/contract"
 import * as L from "../legacy/bridge.js"
 import { nextWord } from "../next-strings.js"
 import { lastActivityRelative } from "../relative-time.js"
@@ -192,7 +192,11 @@ export function Mark({ icon, cellPx, id }: { icon: SessionRow["icon"]; cellPx: n
  * This console has no optimistic sends and no in-flight close, so `kind` is the
  * row's own state: the original's `closing` and `pending` branches never apply.
  */
-function stateLine(row: SessionRow): { html: string; shape: string } {
+function stateLine(
+  row: SessionRow,
+  tasks?: readonly TaskRow[] | null,
+  sessions?: readonly SessionRow[] | null,
+): { html: string; shape: string } {
   const T = L.strings
   const coordination = row.coordination
   const waitingOn = coordination?.waitingOn ?? []
@@ -200,7 +204,7 @@ function stateLine(row: SessionRow): { html: string; shape: string } {
   const callbackLabel = nextWord("sessionCallbackActive")
   const callbackDetail = [callbackLabel, row.heavy_work?.reason].filter(Boolean).join(" · ")
   const callbackSaid = row.heavy_work
-    ? `<span class="session-callback-active" title="${L.escapeHTML(callbackDetail)}"><span aria-hidden="true">🏗️</span><span class="session-callback-label">${L.escapeHTML(row.heavy_work.reason || callbackLabel)}</span>${L.workState(row).state === "working" ? "" : '<canvas class="spin" aria-hidden="true"></canvas>'}</span>`
+    ? `<span class="session-callback-active" title="${L.escapeHTML(callbackDetail)}"><span aria-hidden="true">🏗️</span><span class="session-callback-label">${L.escapeHTML(row.heavy_work.reason || callbackLabel)}</span>${L.workState(row, tasks, sessions).state === "working" ? "" : '<canvas class="spin" aria-hidden="true"></canvas>'}</span>`
     : ""
   const n = runningShellCount(row)
   const shellsSaid = n
@@ -237,7 +241,7 @@ function stateLine(row: SessionRow): { html: string; shape: string } {
   // `waiting_for`. No list re-proves it from a task collection of its own:
   // the Cloud lists have none, and a second proof is how the scopes drifted.
   const brokerWait = row.state === "idle" && row.work_state === "waiting_session" && row.work_provenance !== "self"
-  const work = brokerWait ? { state: "waiting_session" } : L.workState(row)
+  const work = brokerWait ? { state: "waiting_session" } : L.workState(row, tasks, sessions)
   const waitingFor = waitingForWords(row, nextWord)
   if (waitingFor.text) {
     peerSaid += `<span class="coordination-wait" title="${L.escapeHTML(waitingFor.title)}">${L.glyphHTML("⏳", waitingFor.text)}</span>`
@@ -277,7 +281,7 @@ function stateLine(row: SessionRow): { html: string; shape: string } {
   // neither: there is nothing yet to have a state.
   const idleCopyCovered = row.state === "idle" && !!waitingFor.text && ["unknown", "ready", "holding"].includes(work.state)
   const workSaid = notStarted ? "" : work.state === "waiting_session" || idleCopyCovered
-    ? L.owedBadgeHTML(row) : L.workStateHTML(row)
+    ? L.owedBadgeHTML(row) : L.workStateHTML(row, tasks, sessions)
 
   const waitShape = [
     ...waitingOn.map((wait) => [wait.id || "wait", wait.ownerLabel || wait.ownerSessionId || "", wait.releaseCondition || ""].join(":")),
@@ -346,10 +350,11 @@ function ReportCloseReason({ close }: { close: SessionRow["report_close"] }) {
   return <p className="session-report-close">{catalogFormat("session", "reportCloseKeep", [reason ?? ""])}</p>
 }
 
-function StateLine({ row, role, suffix = "", runningAgents = listRunningAgents(row), machine = null }: { row: SessionRow; role: ReturnType<typeof rowPersonaLine>;
+function StateLine({ row, role, tasks, sessions, suffix = "", runningAgents = listRunningAgents(row), machine = null }: { row: SessionRow; role: ReturnType<typeof rowPersonaLine>;
+  tasks?: readonly TaskRow[] | null; sessions?: readonly SessionRow[] | null;
   suffix?: string; runningAgents?: number | null; machine?: string | null }) {
   const ref = useRef<HTMLDivElement>(null)
-  const { html, shape } = stateLine(row)
+  const { html, shape } = stateLine(row, tasks, sessions)
   // A Skill the role reports, beside its bot (SkillUse.tsx); one shared feed per machine for every row,
   // an all-machines row reading its own machine's.
   const skill = useRowSkills(role ? row : { persona: undefined, sessionId: undefined }, machine)
@@ -400,16 +405,21 @@ type TaskChip = {
   failed?: boolean
 }
 
-function taskPlace(row: SessionRow, depth: number): {
+function taskPlace(
+  row: SessionRow,
+  depth: number,
+  tasks?: readonly TaskRow[] | null,
+  sessions?: readonly SessionRow[] | null,
+): {
   depth: number
   chip: TaskChip | null
   lingerCloseAt?: number
 } {
   const T = L.strings
-  const featureRoot = L.featureRootChip(row)
-  const task = L.taskOfChild(row.id)
-  const kid = task && L.taskShaping(task) ? task : null
-  const roots = L.tasksOfRoot(row.id)
+  const featureRoot = L.featureRootChip(row, tasks, sessions)
+  const task = L.taskOfChild(row.id, tasks)
+  const kid = task && L.taskShaping(task, sessions) ? task : null
+  const roots = L.tasksOfRoot(row.id, tasks, sessions)
   const titles = () => T.webTaskTasks + ": " + roots.map((t) => t.title || t.id).join(" · ")
   if (kid) {
     return {
@@ -470,6 +480,8 @@ export function sessionActivityRelative(
  */
 export function Row({
   row,
+  tasks,
+  sessions,
   depth,
   branchThrough,
   ancestorThrough,
@@ -480,6 +492,8 @@ export function Row({
   boardLead = false, boardAvatar,
 }: {
   row: SessionRow
+  tasks?: readonly TaskRow[] | null
+  sessions?: readonly SessionRow[] | null
   boardLead?: boolean
   boardAvatar?: SessionRow["icon"] | null
   depth: number
@@ -493,7 +507,7 @@ export function Row({
 }) {
   const coordinator = L.coordinatorRowModel(row)
   const bound = sessionCoordinatorBound(row)
-  const place = taskPlace(row, depth)
+  const place = taskPlace(row, depth, tasks, sessions)
   const waiting = (row.coordination?.waitingOn ?? []).length
   const owed = (row.coordination?.waitedOnBy ?? []).length
   // `fillRow` turns the two classes on and off on the node it already has, so
@@ -583,7 +597,7 @@ export function Row({
           </> : null}
         </span>
       </div>
-      <StateLine row={row} role={role} />
+      <StateLine row={row} role={role} tasks={tasks} sessions={sessions} />
       <ReportCloseReason close={row.report_close} />
       {place.lingerCloseAt && <ChildCloseNotice at={place.lingerCloseAt} botWork={!!row.bot_dispatch} />}
       {row.machine_scope && !bound ? (
