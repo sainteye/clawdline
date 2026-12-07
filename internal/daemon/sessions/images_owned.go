@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // ownedProtocolImages is a Gemini or Grok Session whose history this daemon
@@ -22,7 +22,7 @@ func ownedProtocolImages(row session.Session) bool {
 
 // Keep artifact liveness dynamic at the shared HTTP projection boundary. Stored
 // native text and its generation stay intact; markers inside fences stay text.
-func (s *Server) showOwnedPictures(ctx context.Context, h *antigravitysession.Host, item session.Session, rows []contract.TranscriptEntry, now time.Time) {
+func (p pictures) projectOwnedPictureMarkers(rows []contract.TranscriptEntry, now time.Time) {
 	for i := range rows {
 		if rows[i].Role != "assistant" {
 			continue
@@ -30,14 +30,18 @@ func (s *Server) showOwnedPictures(ctx context.Context, h *antigravitysession.Ho
 		text, ids := transcript.AssistantImageMarkers(rows[i].Text)
 		if len(ids) > 0 {
 			rows[i].Text = strings.TrimSpace(text)
-			for _, image := range s.pictures.wireArtifacts(transcript.Entry{ArtifactIDs: ids}, now) {
+			for _, image := range p.wireArtifacts(transcript.Entry{ArtifactIDs: ids}, now) {
 				if !slices.ContainsFunc(rows[i].Artifacts, func(a contract.ImageArtifact) bool { return a.ID == image.ID }) {
 					rows[i].Artifacts = append(rows[i].Artifacts, image)
 				}
 			}
 		}
 	}
-	if s.pictures.store == nil {
+}
+
+func (p pictures) showOwnedPictures(ctx context.Context, h httptransport.SessionOwnedHistory, item session.Session, rows []contract.TranscriptEntry, now time.Time) {
+	p.projectOwnedPictureMarkers(rows, now)
+	if p.store == nil {
 		return
 	}
 	record, _, err := h.ImageAddress(ctx, item)
@@ -45,14 +49,14 @@ func (s *Server) showOwnedPictures(ctx context.Context, h *antigravitysession.Ho
 		return
 	}
 	generation := record[strings.LastIndex(record, ":")+1:]
-	for _, picture := range s.pictures.store.ShownIn(record, now) {
+	for _, picture := range p.store.ShownIn(record, now) {
 		anchor := picture.Anchor
 		if anchor < 0 {
 			anchor, err = h.ImageReplyOrdinal(ctx, item, record, picture.Offset)
 			if err != nil || anchor < 0 {
 				continue
 			}
-			s.pictures.store.SetAnchor(picture.ID, anchor)
+			p.store.SetAnchor(picture.ID, anchor)
 		}
 		for i := range rows {
 			row := &rows[i]
@@ -63,7 +67,7 @@ func (s *Server) showOwnedPictures(ctx context.Context, h *antigravitysession.Ho
 				continue
 			}
 			if !slices.ContainsFunc(row.Artifacts, func(a contract.ImageArtifact) bool { return a.ID == picture.ID }) {
-				row.Artifacts = append(row.Artifacts, s.pictures.resolve(picture.ID, now))
+				row.Artifacts = append(row.Artifacts, p.resolve(picture.ID, now))
 			}
 			break
 		}

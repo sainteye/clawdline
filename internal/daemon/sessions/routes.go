@@ -23,6 +23,11 @@ func StaticRoutes() []httptransport.Route {
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions/"}, Handle: s.sessionRoute, Policy: httptransport.PolicySessions},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/transcript"}, Handle: s.ServeTranscript, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/artifacts/images"}, Handle: s.imagesRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/artifacts/images/"}, Handle: s.imageRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/snippets"}, Handle: s.snippetsRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/snippets/"}, Handle: s.snippetRoute, Policy: httptransport.PolicyMachine},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals"}, Handle: s.terminalsRoute, Policy: httptransport.PolicyReadOnlyWrite},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals/"}, Handle: s.terminalRoute, Policy: httptransport.PolicyReadOnlyWrite},
 		{Route: httptransport.Route{Method: "*", Pattern: "/reports/"}, Handle: s.reportRoute, Policy: httptransport.PolicyDeviceDefault},
@@ -49,6 +54,14 @@ func (s *Service) sessionRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, ok := focusPath(r); ok {
 		s.sessionFocusRoute(w, r, id)
+		return
+	}
+	if id, file, ok := outputPath(r); ok {
+		s.sessionOutputs(w, r, id, file)
+		return
+	}
+	if id, ok := infoPath(r); ok {
+		s.ServeSessionInfo(w, r, id)
 		return
 	}
 	if s.runtime.SessionFallback != nil {

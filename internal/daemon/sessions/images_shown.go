@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"bytes"
@@ -59,19 +59,19 @@ func recordEnd(record string) (int64, bool) {
 
 // showPictures adds to rows the pictures shown in record under the entry each
 // one's reply is. rows and entries are one page, index for index.
-func (s *Server) showPictures(item session.Session, record string, entries []transcript.Entry, rows []contract.TranscriptEntry, now time.Time) {
-	if s.pictures.store == nil || len(entries) == 0 {
+func (p pictures) showPictures(item session.Session, record string, entries []transcript.Entry, rows []contract.TranscriptEntry, now time.Time) {
+	if p.store == nil || len(entries) == 0 {
 		return
 	}
-	shown := s.pictures.store.ShownIn(record, now)
+	shown := p.store.ShownIn(record, now)
 	for _, picture := range shown {
 		anchor := picture.Anchor
 		if anchor < 0 {
-			anchor = s.findReply(item, record, picture.Offset)
+			anchor = p.findReply(item, record, picture.Offset)
 			if anchor < 0 {
 				continue
 			}
-			s.pictures.store.SetAnchor(picture.ID, anchor)
+			p.store.SetAnchor(picture.ID, anchor)
 		}
 		for i, e := range entries {
 			if e.Before != anchor || e.Kind != transcript.KindAssistant {
@@ -80,7 +80,7 @@ func (s *Server) showPictures(item session.Session, record string, entries []tra
 			if slices.ContainsFunc(rows[i].Artifacts, func(a contract.ImageArtifact) bool { return a.ID == picture.ID }) {
 				break
 			}
-			rows[i].Artifacts = append(rows[i].Artifacts, s.pictures.resolve(picture.ID, now))
+			rows[i].Artifacts = append(rows[i].Artifacts, p.resolve(picture.ID, now))
 			break
 		}
 	}
@@ -88,7 +88,7 @@ func (s *Server) showPictures(item session.Session, record string, entries []tra
 
 // findReply is the start of the row of the first assistant entry at or after
 // offset, or -1 while there is none.
-func (s *Server) findReply(item session.Session, record string, offset int64) int64 {
+func (p pictures) findReply(item session.Session, record string, offset int64) int64 {
 	var read transcript.Page
 	var err error
 	if item.Assistant == session.AssistantCodex {

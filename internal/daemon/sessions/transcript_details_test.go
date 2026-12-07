@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"encoding/json"
@@ -36,7 +36,8 @@ func TestExpandedToolBodiesReadTheirExactStoredContent(t *testing.T) {
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{executionState: executionState{executionMachineID: "machine-fixture"}}
+	s := newMediaTestService(t)
+	s.runtime.Media.ExecutionMachine = func() string { return "machine-fixture" }
 	full := s.transcriptPageBeforeView(item.ID, item, 20, 0, true)
 	compact := s.transcriptPageBeforeProjection(item.ID, item, 20, 0, true, true)
 	if len(full.Entries) != 3 || len(compact.Entries) != 3 {
@@ -74,16 +75,16 @@ func TestExpandedToolBodiesReadTheirExactStoredContent(t *testing.T) {
 		}
 	}
 
-	live := paneServer(t, &pane{s: item})
-	live.executionMachineID = "machine-fixture"
+	live := newMediaTestService(t, item)
+	live.runtime.Media.ExecutionMachine = func() string { return "machine-fixture" }
 	first := httptest.NewRecorder()
-	live.transcriptRoute(first, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v2", nil))
+	live.ServeTranscript(first, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v2", nil))
 	var routed contract.TranscriptPage
 	if err := json.Unmarshal(first.Body.Bytes(), &routed); err != nil || first.Code != 200 || routed.Entries[1].Detail == nil {
 		t.Fatalf("versioned route: %d %v", first.Code, err)
 	}
 	same := httptest.NewRecorder()
-	live.transcriptRoute(same, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v2:"+routed.Version, nil))
+	live.ServeTranscript(same, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v2:"+routed.Version, nil))
 	var held map[string]any
 	json.Unmarshal(same.Body.Bytes(), &held)
 	if held["unchanged"] != true {
@@ -98,11 +99,11 @@ func TestExpandedToolBodiesReadTheirExactStoredContent(t *testing.T) {
 			t.Fatalf("other execution accepted: %d", w.Code)
 		}
 	}
-	s.executionMachineID = "other-machine"
+	s.runtime.Media.ExecutionMachine = func() string { return "other-machine" }
 	if w := read(text.Detail.Reference, item); w.Code != 409 {
 		t.Fatalf("other machine accepted: %d", w.Code)
 	}
-	s.executionMachineID = "machine-fixture"
+	s.runtime.Media.ExecutionMachine = func() string { return "machine-fixture" }
 	// Appending preserves an old reference; replacing the same row does not.
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
@@ -163,7 +164,8 @@ func TestClaudeStoredToolOutputKeepsEveryEntryOfItsNativeRow(t *testing.T) {
 	if err := os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{executionState: executionState{executionMachineID: "machine-fixture"}}
+	s := newMediaTestService(t)
+	s.runtime.Media.ExecutionMachine = func() string { return "machine-fixture" }
 	compact := s.transcriptPageBeforeProjection(item.ID, item, 20, 0, true, true)
 	if len(compact.Entries) != 2 || compact.Entries[0].Detail != nil || compact.Entries[1].Detail == nil {
 		t.Fatalf("Claude projection: %+v", compact)
@@ -208,7 +210,8 @@ func TestRepeatedToolBodiesHaveDistinctStableReferencesAcrossBothPageDirections(
 	if err := os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{executionState: executionState{executionMachineID: "machine-fixture"}}
+	s := newMediaTestService(t)
+	s.runtime.Media.ExecutionMachine = func() string { return "machine-fixture" }
 	full := s.transcriptPageBeforeProjection(item.ID, item, 20, 0, true, true)
 	after, stale := s.transcriptPageAfterProjection(item.ID, item, 20, 0, true, true)
 	if stale || len(full.Entries) != 2 || len(after.Entries) != 2 {

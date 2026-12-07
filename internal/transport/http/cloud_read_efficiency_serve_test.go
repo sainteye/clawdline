@@ -34,7 +34,7 @@ func RunServeCloudReadEfficiency(t *testing.T, mount MountSessions) {
 	if ready == "" {
 		t.Skip("set CLAWDLINE_READ_BENCH_READY to a task-owned ready file")
 	}
-	item, _, _ := recordSession(t)
+	item := session.Session{ID: "%7", Assistant: session.AssistantClaude}
 	// Stable synthetic path keeps serialized payload size fixed across arms.
 	home := filepath.Join(filepath.Dir(ready), "fixture-home")
 	t.Setenv("HOME", home)

@@ -30,8 +30,8 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 		"cache.model_name_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "longest launchable model name; a longer name is refused, never offered"}
 		},
-		"cache.transcript_delta_pages": func() capacity.Reading { return s.transcriptBaselines.reading(true) },
-		"cache.transcript_delta_bytes": func() capacity.Reading { return s.transcriptBaselines.reading(false) },
+		"cache.transcript_delta_pages": func() capacity.Reading { return s.transcriptBaselinesReading(true) },
+		"cache.transcript_delta_bytes": func() capacity.Reading { return s.transcriptBaselinesReading(false) },
 		"cache.provider_quota":         s.providerQuotaReading,
 		"cache.provider_quota_response_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read ceiling on credential and provider response bytes; oversized data is refused"}
@@ -116,10 +116,10 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 				Note: strconv.FormatInt(skipped, 10) + " unchanged scan(s) answered without a write"}
 		},
 		capacity.CacheImageThumbs: func() capacity.Reading {
-			held, entries, evicted, lastAt := s.thumbs.Reading()
-			return capacity.Reading{Known: true, Used: held,
-				Counters: capacity.Counters{Evicted: evicted, LastActionAt: lastAt},
-				Note:     fmt.Sprintf("%d thumbnail(s) held", entries)}
+			if svc := sessionService(s); svc != nil {
+				return svc.ThumbnailReading()
+			}
+			return capacity.Unmeasured("no Session media service is attached")
 		},
 	}
 }

@@ -14,10 +14,10 @@ var capacityMeasureAreas = []struct {
 	measures func(*Server) map[string]func() capacity.Reading
 }{
 	{"antigravity", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the antigravity module.
-	{"artifacts", (*Server).artifactsCapacityMeasures},
-	{"board", func(*Server) map[string]func() capacity.Reading { return nil }},   // Provided by the workv2 module.
-	{"broker", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the orchestrator module.
-	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the browser module.
+	{"artifacts", func(*Server) map[string]func() capacity.Reading { return nil }},   // Provided by sessions and voicecopilot.
+	{"board", func(*Server) map[string]func() capacity.Reading { return nil }},       // Provided by the workv2 module.
+	{"broker", func(*Server) map[string]func() capacity.Reading { return nil }},      // Provided by the orchestrator module.
+	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }},     // Provided by the browser module.
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
 	{"cloud", func(*Server) map[string]func() capacity.Reading { return nil }},    // Provided by cloudhttp and observability modules.

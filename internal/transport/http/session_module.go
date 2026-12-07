@@ -5,17 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
+	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/app/terminals"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -57,6 +63,45 @@ type SessionRuntime struct {
 	PrepareStarter    func(session.Inventory) func(string) app.Starter
 	Import            func(context.Context, string, string, string) (session.Session, error)
 	CloseAndArchive   func(http.ResponseWriter, *http.Request, string, contract.ArchiveRequest) (store.ArchiveRow, bool)
+	Media             SessionMediaRuntime
+}
+
+// SessionOwnedHistory reads a native Session's messages, facts and image anchors.
+type SessionOwnedHistory interface {
+	TranscriptPage(context.Context, session.Session, int, int64, string, ...bool) (contract.TranscriptPage, error)
+	ToolEntry(context.Context, session.Session, string) (contract.TranscriptEntry, error)
+	Facts(session.Session) (antigravitysession.Facts, error)
+	ImageAddress(context.Context, session.Session) (string, int64, error)
+	ImageReplyOrdinal(context.Context, session.Session, string, int64) (int64, error)
+}
+
+// SessionMediaRuntime supplies the core authorities used by Session media and Playbooks.
+type SessionMediaRuntime struct {
+	Find               func(context.Context, string) (session.Session, error)
+	RecordPath         func(session.Session) string
+	AdmitPinnedTarget  func(http.ResponseWriter, *http.Request, string) bool
+	ExecutionMachine   func() string
+	OwnedHistory       func(session.Assistant) SessionOwnedHistory
+	RemotePage         func(context.Context, session.Session, int, int64, int64, string) (contract.TranscriptPage, error)
+	RemoteControls     ports.ClaudeRemoteControls
+	WireMenu           func(session.Session) any
+	DescribeSession    func(context.Context, session.Session, *contract.SessionInfo)
+	DescribeProject    func(context.Context, string, *contract.SessionInfo)
+	NamingAssistant    func(session.Session) (string, error)
+	Screen             ports.ScreenHost
+	SessionLimits      func(session.Assistant, time.Time) *contract.SessionLimits
+	SpecialLimits      func(session.Assistant, time.Time) *contract.SessionLimits
+	ReadModelCatalog   func(string) (mc.Catalog, error)
+	WhoAmI             func(context.Context, string) (orchestrator.Identity, error)
+	TaskRecord         func(context.Context, string) (orchestrator.Record, string, error)
+	LiveTasks          func(context.Context) ([]orchestrator.Record, error)
+	TaskPath           func(string) string
+	BotImageOutputs    func(string) (projectassistant.OutputTools, bool)
+	Receipted          func(http.ResponseWriter, *http.Request, store.ReceiptKey, string, func(int) bool, func(http.ResponseWriter))
+	Audit              func(string, map[string]string)
+	ProjectScope       func(string, func(string) string) (string, string, bool)
+	SavedIcons         func() int64
+	ScreenCaptureSlots func() capacity.Reading
 }
 
 // SessionService connects the module to the core Session actions, diagnostics,
@@ -70,6 +115,13 @@ type SessionService interface {
 	Screens() *app.Screens
 	TerminalService() (*terminals.Service, error)
 	TerminalStats() (leases, streams int)
+	AgentTranscriptPage(string, session.Session, string, int, int64) contract.TranscriptPage
+	ActionPictures() app.Pictures
+	OnPicturesStored(func())
+	ArtifactThumbnail(string, []byte) (artifacts.Thumbnail, error)
+	ThumbnailReading() capacity.Reading
+	TranscriptBaselinesReading(bool) capacity.Reading
+	SnippetsReading(bool) capacity.Reading
 }
 
 // WithSessionService attaches a bound Sessions module to the shared runtime.
@@ -98,6 +150,20 @@ func sessionScreens(s *Server) *app.Screens {
 		return svc.Screens()
 	}
 	return nil
+}
+
+func (s *Server) transcriptBaselinesReading(rows bool) capacity.Reading {
+	if svc := sessionService(s); svc != nil {
+		return svc.TranscriptBaselinesReading(rows)
+	}
+	return capacity.Unmeasured("no Session media service is attached")
+}
+
+func (s *Server) snippetsReading(fullest bool) capacity.Reading {
+	if svc := sessionService(s); svc != nil {
+		return svc.SnippetsReading(fullest)
+	}
+	return capacity.Unmeasured("no Session media service is attached")
 }
 
 // SessionRuntimeFor returns the capabilities to bind after transport construction.
@@ -144,6 +210,7 @@ func SessionRuntimeFor(s *Server) SessionRuntime {
 		},
 		Import:          s.importSession,
 		CloseAndArchive: s.closeAndArchive,
+		Media:           s.sessionMediaRuntime(),
 	}
 	if s.screenBus != nil {
 		rt.PublishScreen = s.screenBus.publish
@@ -154,6 +221,65 @@ func SessionRuntimeFor(s *Server) SessionRuntime {
 	if icons := s.ProjectIcons(); icons != nil {
 		rt.PlaceLabel = icons.Label
 		rt.PlaceIcon = func(cwd string) *contract.Icon { return wireIcon(icons.For(cwd)) }
+	}
+	return rt
+}
+
+func (s *Server) sessionMediaRuntime() SessionMediaRuntime {
+	rt := SessionMediaRuntime{
+		Find:              s.FindSession,
+		RecordPath:        s.recordPath,
+		AdmitPinnedTarget: s.admitPinnedTarget,
+		ExecutionMachine:  s.executionMachine,
+		OwnedHistory: func(assistant session.Assistant) SessionOwnedHistory {
+			if h := s.ownedHost(assistant); h != nil {
+				return h
+			}
+			return nil
+		},
+		WireMenu: func(item session.Session) any { return wireMenu(item) },
+		DescribeSession: func(ctx context.Context, item session.Session, info *contract.SessionInfo) {
+			info.Rotation = s.rotationInfo(ctx, item)
+			s.fillWorkflowInfo(ctx, item, info)
+			s.fillCodegraphGuidance(ctx, item, info)
+		},
+		DescribeProject: func(ctx context.Context, cwd string, info *contract.SessionInfo) {
+			s.fillSessionLinks(ctx, cwd, info)
+			info.DevStack = s.sessionDevStackSetup(cwd)
+		},
+		NamingAssistant: s.namingAssistantFor,
+		Screen:          s.inventory.Screen,
+		SessionLimits:   s.sessionLimits,
+		SpecialLimits: func(assistant session.Assistant, at time.Time) *contract.SessionLimits {
+			if assistant == session.AssistantGrok {
+				return s.grokSessionLimits(at)
+			}
+			return s.geminiSessionLimits(at)
+		},
+		ReadModelCatalog: s.readModelCatalog,
+		BotImageOutputs:  s.botImageOutputs,
+		Receipted:        s.receipted,
+		Audit:            s.audit,
+	}
+	if s.claudeRemote != nil {
+		rt.RemotePage = s.claudeRemote.Page
+		rt.RemoteControls, _ = s.claudeRemote.(ports.ClaudeRemoteControls)
+	}
+	if s.broker != nil {
+		rt.WhoAmI = s.broker.WhoAmI
+		rt.TaskRecord = s.broker.Record
+		rt.LiveTasks = s.broker.LiveRecords
+		rt.TaskPath = s.broker.Tasks.Path
+	}
+	if icons := s.ProjectIcons(); icons != nil {
+		rt.ProjectScope = icons.MatchSpelled
+		rt.SavedIcons = icons.SavedCount
+	}
+	if s.inventory.Held != nil {
+		rt.ScreenCaptureSlots = func() capacity.Reading {
+			_, slots := s.inventory.Held.Reading()
+			return slots
+		}
 	}
 	return rt
 }
@@ -220,4 +346,28 @@ func (s *Server) sessionArchiveWrite(w http.ResponseWriter, r *http.Request, id 
 	}, func(w http.ResponseWriter, raw []byte) {
 		svc.Archive(w, r, id, raw)
 	})
+}
+
+// recordPath is where an assistant keeps its own account of one session.
+//
+// Empty means there is nothing to read, which is different from a file that
+// could not be read: a session whose conversation id was never recovered from
+// its command line has no record to point at, and saying "unreadable" there
+// would blame the disk for a missing identifier.
+//
+// The answer is transcript.Host.RecordPath's, the one rule every reader of a
+// Session's record shares: a Claude record is under the directory the
+// registry says the session was launched in, and only without that under the
+// directory the scan found the process in.
+func (s *Server) recordPath(item session.Session) string {
+	if h, ok := s.inventory.Identity.(*transcript.Host); ok {
+		return h.RecordPath(item)
+	}
+	// A daemon whose identity port is not the host has no registry, so the
+	// same rule falls back to the scan's directory.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return (&transcript.Host{Home: home}).RecordPath(item)
 }

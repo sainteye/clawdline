@@ -485,12 +485,12 @@ func sessionWriteFiled(status int) bool {
 func (s *Server) actions() app.Actions {
 	a := app.Actions{Inventory: s.inventory, Reading: s.readings, Terminals: s.terminals, Store: s.store,
 		Processes: terminal.ProcessCloser{},
-		Pictures:  app.Pictures{Drops: s.pictures.drops, Pasteboard: s.pictures.pasteboard},
 		Owed: func(ctx context.Context) ([]task.Obligation, error) {
 			return s.owed(ctx, s.reading(ctx).Sessions)
 		}}
 	if svc := sessionService(s); svc != nil {
 		a.Restore, a.Archives = svc.Records()
+		a.Pictures = svc.ActionPictures()
 	}
 	if s.claudeRemote != nil {
 		a.RemoteControl = s.claudeRemote

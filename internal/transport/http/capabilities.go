@@ -40,7 +40,12 @@ func (s *Server) desktopCapabilitiesFor(ctx context.Context) ports.Capabilities 
 	if s.desktopCapabilities == nil {
 		return nil
 	}
-	return s.desktopCapabilities(ctx, s.pictures.pasteboard.Available())
+	available := false
+	if svc := sessionService(s); svc != nil {
+		pictures := svc.ActionPictures()
+		available = pictures.Pasteboard != nil && pictures.Pasteboard.Available()
+	}
+	return s.desktopCapabilities(ctx, available)
 }
 
 // platformDiagnostics is /v1/diagnostics.platform.

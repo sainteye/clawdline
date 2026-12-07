@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -93,7 +94,8 @@ func TestAgentTranscriptPageReadsAntigravitySubagent(t *testing.T) {
 	if !ok {
 		t.Fatal("AgentPath refused owned Antigravity subagent")
 	}
-	srv := &Server{agents: reader, pictures: newPictures(t.TempDir())}
+	srv := &Server{agents: reader, cfg: config.Config{Dir: t.TempDir()}}
+	srv.sessionFixture()
 	page := srv.agentTranscriptPageBefore(subID, item, resolved, 20, 0)
 	if page.Evidence != contract.EvidenceTranscript || len(page.Entries) != 2 {
 		t.Fatalf("antigravity agent page=%+v", page)

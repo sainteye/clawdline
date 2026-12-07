@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
@@ -43,8 +42,7 @@ func capacityServer(t *testing.T) *Server {
 	srv := &Server{cfg: config.Config{Dir: dir}, store: st, agents: subagents.New(t.TempDir()),
 		desktopCapabilities: testDesktopCapabilities,
 		inventory:           app.Inventory{Identity: transcript.NewHost()},
-		screenBus:           newScreenBus(),
-		pictures:            pictures{store: artifacts.NewStore(dir), drops: artifacts.NewDrops(dir)}}
+		screenBus:           newScreenBus()}
 	stop, err := mountAntigravityFixture(srv).StartAntigravityLaunchStore(context.Background())
 	if err != nil {
 		t.Fatal(err)

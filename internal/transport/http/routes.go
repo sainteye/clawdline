@@ -161,10 +161,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/events"}, s.events, policyDeviceDefault},
 	}
 	table = append(table, []route{
-		// The text somebody wrote once and presses instead of typing it again
-		// (snippets.go). This daemon's own store, never the Swift app's directory.
-		{Route{"*", "/v1/snippets"}, s.snippetsRoute, policyMachine},
-		{Route{"*", "/v1/snippets/"}, s.snippetRoute, policyMachine},
 		{Route{"*", "/v1/orchestrator/session-boards"}, s.sessionBoardsRoute, policyMachineOrSendMsg("This device may read, and not change Session message boards.")},
 		{Route{"*", "/v1/orchestrator/session-boards/inbox"}, s.sessionBoardInbox, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/pauses"}, s.sessionPausesRoute, policyOrchestrator},
@@ -174,9 +170,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/settings/browser"}, s.settingsRoute, policyLocalOrSend("This device may read, and not change machine settings.")},
 		{Route{"*", "/v1/settings/notifications"}, s.notificationSettingsRoute, policyLocalOrSend("This device may read, and not change notification preferences.")},
 		{Route{"*", "/v1/settings/default-models"}, s.defaultModelsRoute, policyLocalOrSend("This device may read, and not change default models.")},
-		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
-		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute, policyMachine},
-		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute, policyDeviceDefault},
 		{Route{"*", "/v1/intents"}, s.intentRoute, policyDeviceDefault},
 	}...)
 	return table
@@ -202,15 +195,7 @@ func (s *Server) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
 		s.sessionAgentRoute(w, r, sessionID, agentID)
 		return
 	}
-	if id, file, ok := outputPath(r); ok {
-		s.sessionOutputs(w, r, id, file)
-		return
-	}
 	if svc := s.projectsOps(); svc != nil && svc.HandleSessionRoute(w, r) {
-		return
-	}
-	if id, ok := infoPath(r); ok {
-		s.sessionInfoRoute(w, r, id)
 		return
 	}
 	if id, ok := sessionVerbIs(r, "native-terminal", http.MethodGet); ok {

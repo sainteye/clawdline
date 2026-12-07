@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -45,7 +44,7 @@ func TestGrokImageSendBindsNextReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.pictures.store = artifacts.NewStore(t.TempDir())
+	s.sessionFixture()
 	body, _ := json.Marshal(map[string]any{"terminal": row.ID, "images": []map[string]string{{"path": geminiImageFile(t)}}})
 	req := httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", bytes.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))

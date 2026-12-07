@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -42,20 +42,19 @@ func TestAntigravityHTTPRevisionFencesNativePages(t *testing.T) {
 		}
 	}
 	write(data)
-	p := waitingPane("%fixture-native", "")
-	p.s.Assistant, p.s.ConversationID = session.AssistantAntigravity, conversation
+	item := session.Session{ID: "%fixture-native", Assistant: session.AssistantAntigravity, ConversationID: conversation}
 	host := transcript.NewHost()
 	host.Home = home
 	host.SetAntigravityBindings(revisionBindingFixture{ports.AntigravityBinding{
 		ConversationID: conversation, TranscriptPath: path, Verified: true,
-		Process: ports.AntigravityProcess{TerminalID: p.s.ID}}})
-	s := paneServer(t, p)
-	s.inventory.Identity = host
-	server := httptest.NewServer(http.HandlerFunc(s.transcriptRoute))
+		Process: ports.AntigravityProcess{TerminalID: item.ID}}})
+	s := newMediaTestService(t, item)
+	s.runtime.Media.RecordPath = host.RecordPath
+	server := httptest.NewServer(http.HandlerFunc(s.ServeTranscript))
 	defer server.Close()
 	read := func(query string, status int) contract.TranscriptPage {
 		t.Helper()
-		response, err := server.Client().Get(server.URL + "/v1/transcript?session=" + url.QueryEscape(p.s.ID) + "&limit=1" + query)
+		response, err := server.Client().Get(server.URL + "/v1/transcript?session=" + url.QueryEscape(item.ID) + "&limit=1" + query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +137,7 @@ func TestAntigravityHTTPUsesNativeParserAndPreservesToolFailure(t *testing.T) {
 
 func TestAntigravityHTTPUnknownBindingDoesNotChooseNearbyRecord(t *testing.T) {
 	item := session.Session{ID: "%synthetic", Assistant: session.AssistantAntigravity, Binding: session.BindingUnreadable, CWD: t.TempDir()}
-	page := (&Server{}).transcriptPage(item.ID, item, 200)
+	page := (&Service{}).transcriptPage(item.ID, item, 200)
 	if page.Evidence != "none" || page.Note == "" || len(page.Entries) != 0 {
 		t.Fatalf("unknown binding read another record: %+v", page)
 	}

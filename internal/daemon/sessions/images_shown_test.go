@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"bytes"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -42,7 +43,7 @@ func appendRows(t *testing.T, path string, rows ...string) {
 	}
 }
 
-func shownPicture(t *testing.T, s *Server, record string) string {
+func shownPicture(t *testing.T, s *Service, record string) string {
 	t.Helper()
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 3)))
@@ -80,7 +81,7 @@ func TestAPictureShownInASessionAppearsUnderItsNextReply(t *testing.T) {
 	appendRows(t, record,
 		claudeRow("2026-10-15T10:00:00Z", "before the picture"),
 		toolRow("2026-10-15T10:00:01Z"))
-	s := &Server{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
+	s := &Service{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
 	id := shownPicture(t, s, record)
 	item := session.Session{Assistant: session.AssistantClaude}
 
@@ -93,7 +94,7 @@ func TestAPictureShownInASessionAppearsUnderItsNextReply(t *testing.T) {
 		for i, e := range page.Entries {
 			rows[i] = transcriptEntry(e)
 		}
-		s.showPictures(item, record, page.Entries, rows, time.Now())
+		s.pictures.showPictures(item, record, page.Entries, rows, time.Now())
 		return rows
 	}
 	if got := picturesIn(read()); len(got) != 0 {
@@ -122,7 +123,7 @@ func TestAPictureShownInASessionAppearsUnderItsNextReply(t *testing.T) {
 	for i, e := range page.Entries {
 		rows[i] = transcriptEntry(e)
 	}
-	s.showPictures(item, record, page.Entries, rows, time.Now())
+	s.pictures.showPictures(item, record, page.Entries, rows, time.Now())
 	if got := picturesIn(rows); len(got) != 1 || len(got["here are the designs"]) != 1 {
 		t.Fatalf("rows after the cursor drew %v", got)
 	}
@@ -132,7 +133,7 @@ func TestAPictureShownInASessionAppearsUnderItsNextReply(t *testing.T) {
 	appendRows(t, other, claudeRow("2026-10-15T10:00:09Z", "elsewhere"))
 	otherPage, _ := transcript.ReadClaudeBefore(other, 200, 0)
 	otherRows := []contract.TranscriptEntry{transcriptEntry(otherPage.Entries[0])}
-	s.showPictures(item, other, otherPage.Entries, otherRows, time.Now())
+	s.pictures.showPictures(item, other, otherPage.Entries, otherRows, time.Now())
 	if got := picturesIn(otherRows); len(got) != 0 {
 		t.Fatalf("another record drew %v", got)
 	}
@@ -142,7 +143,7 @@ func TestAPictureShownInASessionAppearsUnderItsNextReply(t *testing.T) {
 func TestAShownPictureWithItsMarkerIsDrawnOnce(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "conversation.jsonl")
 	appendRows(t, record, toolRow("2026-10-15T10:00:01Z"))
-	s := &Server{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
+	s := &Service{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
 	id := shownPicture(t, s, record)
 	appendRows(t, record, claudeRow("2026-10-15T10:00:02Z", `see <clawdline-image id=\"`+id+`\">`))
 	page, err := transcript.ReadClaudeBefore(record, 200, 0)
@@ -154,7 +155,7 @@ func TestAShownPictureWithItsMarkerIsDrawnOnce(t *testing.T) {
 		rows[i] = transcriptEntry(e)
 		rows[i].Artifacts = s.pictures.wireArtifacts(e, time.Now())
 	}
-	s.showPictures(session.Session{Assistant: session.AssistantClaude}, record, page.Entries, rows, time.Now())
+	s.pictures.showPictures(session.Session{Assistant: session.AssistantClaude}, record, page.Entries, rows, time.Now())
 	n := 0
 	for _, r := range rows {
 		n += len(r.Artifacts)
@@ -181,7 +182,12 @@ func TestRecordEndStopsAtTheLastCompleteRow(t *testing.T) {
 
 // The body takes images and, besides them, only a terminal named by a string.
 func TestTheImagesBodyTakesASessionAndNothingElse(t *testing.T) {
-	s := &Server{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
+	s := newMediaTestService(t)
+	h, gate := newSessionRouter(t, config.Config{Dir: s.dir}, s, s.runtime)
+	machine, err := gate.MachineToken()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, body := range []string{
 		`{"images":[{"path":"/tmp/a.png"}],"other":1}`,
 		`{"images":[{"path":"/tmp/a.png"}],"terminal":""}`,
@@ -189,9 +195,11 @@ func TestTheImagesBodyTakesASessionAndNothingElse(t *testing.T) {
 		`{"terminal":"%1"}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", strings.NewReader(body))
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
+		req.Host = "127.0.0.1:7757"
+		req.Header.Set("X-Clawdline-Orchestrator", machine)
+		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
-		s.imagesRoute(w, req)
+		h.ServeHTTP(w, req)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s, want 400", body, w.Code, w.Body.String())
 		}
@@ -202,7 +210,12 @@ func TestTheImagesBodyTakesASessionAndNothingElse(t *testing.T) {
 // pictures are shown nowhere yet and how to show them: a 200 used to be the
 // only thing an agent saw, and it said nothing of the sort.
 func TestAnUploadThatNamesNoSessionIsToldItShowedNothing(t *testing.T) {
-	s := &Server{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
+	s := newMediaTestService(t)
+	h, gate := newSessionRouter(t, config.Config{Dir: s.dir}, s, s.runtime)
+	machine, err := gate.MachineToken()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 3)))
 	src := filepath.Join(t.TempDir(), "shot.png")
@@ -210,9 +223,11 @@ func TestAnUploadThatNamesNoSessionIsToldItShowedNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", strings.NewReader(`{"images":[{"path":"`+src+`"}]}`))
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
+	req.Host = "127.0.0.1:7757"
+	req.Header.Set("X-Clawdline-Orchestrator", machine)
+	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	s.imagesRoute(w, req)
+	h.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}

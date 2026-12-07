@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"fmt"
@@ -57,7 +57,7 @@ func pathFree(t *testing.T, what, note, path, home string) {
 // signature — and not an error with the operating system's words in it.
 func TestANewSessionsTranscriptIsEmptyNotAnError(t *testing.T) {
 	item, path, home := recordSession(t)
-	s := &Server{}
+	s := newMediaTestService(t)
 
 	page := s.transcriptPage(item.ID, item, 200)
 	if page.Evidence == contract.EvidenceNone || page.Note != "" {
@@ -72,12 +72,12 @@ func TestANewSessionsTranscriptIsEmptyNotAnError(t *testing.T) {
 
 func TestAnUnboundNewSessionsTranscriptIsEmptyNotAnError(t *testing.T) {
 	item := session.Session{ID: "%8", Assistant: session.AssistantCodex, Binding: session.BindingNoRecord}
-	page := (&Server{}).transcriptPage(item.ID, item, 200)
+	page := (&Service{}).transcriptPage(item.ID, item, 200)
 	if page.Evidence != contract.EvidenceTranscript || page.Note != "" || len(page.Entries) != 0 {
 		t.Fatalf("new session without a conversation id: evidence=%q note=%q entries=%d", page.Evidence, page.Note, len(page.Entries))
 	}
 	item.Binding = session.BindingUnreadable
-	page = (&Server{}).transcriptPage(item.ID, item, 200)
+	page = (&Service{}).transcriptPage(item.ID, item, 200)
 	if page.Evidence != contract.EvidenceNone || page.Note == "" {
 		t.Fatalf("unreadable binding must remain a failure: evidence=%q note=%q", page.Evidence, page.Note)
 	}
@@ -88,7 +88,7 @@ func TestAnUnboundNewSessionsTranscriptIsEmptyNotAnError(t *testing.T) {
 func TestAnUnreadableTranscriptFailsWithoutNamingItsPath(t *testing.T) {
 	item, path, home := recordSession(t)
 	unreadableRecord(t, path)
-	s := &Server{}
+	s := newMediaTestService(t)
 
 	page := s.transcriptPage(item.ID, item, 200)
 	if page.Evidence != contract.EvidenceNone || page.Note == "" {
@@ -110,7 +110,7 @@ func TestTranscriptByteBudgetPagesDoNotSkipOlderEntries(t *testing.T) {
 	if err := os.WriteFile(path, []byte(record.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{}
+	s := newMediaTestService(t)
 	var pages [][]string
 	before := int64(0)
 	for {
@@ -159,7 +159,7 @@ func TestTranscriptAfterCursorReadsOnlyWhatWasAppended(t *testing.T) {
 	if err := os.WriteFile(path, []byte(row("one")+row("two")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{}
+	s := newMediaTestService(t)
 	whole := s.transcriptPageBefore(item.ID, item, 200, 0)
 	if whole.NextAfter == 0 || len(whole.Entries) != 2 {
 		t.Fatalf("a whole read carries no cursor: %+v", whole)
@@ -191,10 +191,10 @@ func TestTranscriptAfterCursorReadsOnlyWhatWasAppended(t *testing.T) {
 }
 
 func TestTranscriptAfterCursorMustBeANonnegativeIntegerAlone(t *testing.T) {
-	s := &Server{}
+	s := newMediaTestService(t)
 	for _, query := range []string{"after=-1", "after=x", "after=10&before=20"} {
 		w := httptest.NewRecorder()
-		s.transcriptRoute(w, httptest.NewRequest("GET", "/v1/transcript?session=%257&"+query, nil))
+		s.ServeTranscript(w, httptest.NewRequest("GET", "/v1/transcript?session=%257&"+query, nil))
 		if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid_cursor") {
 			t.Errorf("%s answered %d %s", query, w.Code, w.Body.String())
 		}

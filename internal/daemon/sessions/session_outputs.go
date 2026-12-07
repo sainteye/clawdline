@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -12,10 +12,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func outputPath(r *http.Request) (string, string, bool) {
-	rest, ok := strings.CutPrefix(routePath(r), "/v1/sessions/")
+	rest, ok := strings.CutPrefix(httptransport.RoutePath(r), "/v1/sessions/")
 	if !ok {
 		return "", "", false
 	}
@@ -25,12 +26,12 @@ func outputPath(r *http.Request) (string, string, bool) {
 	}
 	file := ""
 	if len(p) == 3 {
-		file = decodeSegment(p[2])
+		file = httptransport.DecodeSegment(p[2])
 		if len(file) != 64 {
 			return "", "", false
 		}
 	}
-	return decodeSegment(p[0]), file, true
+	return httptransport.DecodeSegment(p[0]), file, true
 }
 func outputKey(item session.Session) string {
 	if item.ConversationID == "" {
@@ -38,13 +39,13 @@ func outputKey(item session.Session) string {
 	}
 	return string(item.Assistant) + ":" + item.ConversationID
 }
-func (s *Server) sessionOutputs(w http.ResponseWriter, r *http.Request, id, file string) {
+func (s *Service) sessionOutputs(w http.ResponseWriter, r *http.Request, id, file string) {
 	if r.Method != http.MethodGet && !(r.Method == http.MethodPost && file == "") {
-		writeRefusal(w, 405, "method_not_allowed", "Outputs are read with GET and registered with POST.")
+		httptransport.WriteRefusal(w, 405, "method_not_allowed", "Outputs are read with GET and registered with POST.")
 		return
 	}
-	if r.Method == http.MethodPost && !machineAuthed(r) {
-		writeRefusal(w, 403, "forbidden", "Only the machine may register Session outputs.")
+	if r.Method == http.MethodPost && !httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, 403, "forbidden", "Only the machine may register Session outputs.")
 		return
 	}
 	if !s.admitPinnedTarget(w, r, id) {
@@ -52,17 +53,17 @@ func (s *Server) sessionOutputs(w http.ResponseWriter, r *http.Request, id, file
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().FindForRead(ctx, id)
+	item, err := s.runtime.FindForRead(ctx, id)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
 	key := outputKey(item)
 	if key == "" {
-		writeRefusal(w, 409, "output_identity_unavailable", "The Session conversation identity is unavailable.")
+		httptransport.WriteRefusal(w, 409, "output_identity_unavailable", "The Session conversation identity is unavailable.")
 		return
 	}
-	store := sessionfiles.New(s.cfg.Dir)
+	store := sessionfiles.New(s.dir)
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Method == http.MethodPost {
@@ -70,10 +71,10 @@ func (s *Server) sessionOutputs(w http.ResponseWriter, r *http.Request, id, file
 			Path string `json:"path"`
 			Kind string `json:"kind"`
 		}
-		decoder := json.NewDecoder(io.LimitReader(r.Body, sendBodyLimit))
+		decoder := json.NewDecoder(io.LimitReader(r.Body, httptransport.SendBodyLimit))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.Path == "" || (input.Kind != "published" && input.Kind != "created" && input.Kind != "modified") {
-			writeRefusal(w, 400, "output_path_invalid", "Register an exact output path and its kind.")
+			httptransport.WriteRefusal(w, 400, "output_path_invalid", "Register an exact output path and its kind.")
 			return
 		}
 		found, e := store.Register(key, item.CWD, input.Path, input.Kind, "published", 0, -1)
@@ -84,7 +85,7 @@ func (s *Server) sessionOutputs(w http.ResponseWriter, r *http.Request, id, file
 		found.ContentRevision = ""
 		found.Root = ""
 		found.Relative = ""
-		writeJSON(w, found)
+		httptransport.WriteJSON(w, found)
 		return
 	}
 	if file == "" {
@@ -96,7 +97,7 @@ func (s *Server) sessionOutputs(w http.ResponseWriter, r *http.Request, id, file
 		if !s.admitPinnedTarget(w, r, id) {
 			return
 		}
-		writeJSON(w, answer)
+		httptransport.WriteJSON(w, answer)
 		return
 	}
 	query := r.URL.Query()
@@ -127,7 +128,7 @@ func (s *Server) sessionOutputs(w http.ResponseWriter, r *http.Request, id, file
 	if !s.admitPinnedTarget(w, r, id) {
 		return
 	}
-	writeJSON(w, answer)
+	httptransport.WriteJSON(w, answer)
 }
 func outputRefusal(w http.ResponseWriter, err error) {
 	status, code, message := 503, "output_index_unavailable", "The Session output index could not be read or saved."
@@ -145,5 +146,5 @@ func outputRefusal(w http.ResponseWriter, err error) {
 	case errors.Is(err, sessionfiles.ErrRange):
 		status, code, message = 416, "output_range_invalid", "Read an output with an explicit chunk offset and revision."
 	}
-	writeRefusal(w, status, code, message)
+	httptransport.WriteRefusal(w, status, code, message)
 }

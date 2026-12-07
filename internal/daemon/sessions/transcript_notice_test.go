@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"

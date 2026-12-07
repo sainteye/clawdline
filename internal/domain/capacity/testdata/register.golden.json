@@ -7054,7 +7054,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.transcriptDeltaBytesLimit"
+      "internal/daemon/sessions.transcriptDeltaBytesLimit"
     ]
   },
   {
@@ -7073,7 +7073,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.transcriptDeltaPagesLimit"
+      "internal/daemon/sessions.transcriptDeltaPagesLimit"
     ]
   },
   {
@@ -19344,7 +19344,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.transcriptInlineToolBytesLimit"
+      "internal/daemon/sessions.transcriptInlineToolBytesLimit"
     ]
   },
   {
@@ -19543,7 +19543,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.transcriptPatchDetailLinesLimit"
+      "internal/daemon/sessions.transcriptPatchDetailLinesLimit"
     ]
   },
   {
@@ -20172,7 +20172,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.transcriptToolPreviewRunesLimit"
+      "internal/daemon/sessions.transcriptToolPreviewRunesLimit"
     ]
   },
   {
@@ -20191,7 +20191,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.transcriptDeltaRowsLimit"
+      "internal/daemon/sessions.transcriptDeltaRowsLimit"
     ]
   },
   {

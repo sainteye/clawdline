@@ -2,14 +2,36 @@ package http
 
 import (
 	"bytes"
+	"context"
+	"image"
+	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
+
+func storedSecurityFixtureImage(t *testing.T, store *artifacts.Store) string {
+	t.Helper()
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "fixture.png")
+	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.ImportPaths(context.Background(), []string{path}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored[0].Artifact.ID
+}
 
 // These are existing sensitive route shapes, not an invented authorization
 // policy. A spy immediately behind the real gate proves that refusal happens
@@ -121,9 +143,9 @@ func TestSecurityBoundaryRouterDeniesContentAndSessionSideEffects(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(p.s.CWD, "artifacts", "report.md"), []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, h, local, _ := wholeServer(t, touchPane{p}, touchPane{p})
-	pictures, imageID := picturesFixture(t)
-	s.pictures = pictures.pictures
+	s, _, local, _ := wholeServer(t, touchPane{p}, touchPane{p})
+	imageID := storedSecurityFixtureImage(t, testPictureStore(t, s))
+	h := s.Handler()
 	id, token, err := s.gate().auth.AddDevice("synthetic browser", auth.NewCaps(auth.Read, auth.Send), false)
 	if err != nil {
 		t.Fatal(err)

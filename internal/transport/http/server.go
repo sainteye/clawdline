@@ -18,7 +18,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
@@ -48,7 +47,6 @@ type Server struct {
 	bootID              BootIDFunc
 	desktopCapabilities DesktopCapabilitiesFunc
 
-	transcriptBaselines   transcriptBaselines
 	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
 	apiPerfStore          apiperformance.StoreOpener
 	refusalMetricsStore   refusalmetrics.StoreOpener
@@ -66,20 +64,9 @@ type Server struct {
 	// closes is the Sessions' own closes waiting for their turn to end
 	// (agent_close_schedule.go).
 	closes closeSchedule
-	// facts holds the model and spend read out of each record, keyed on the
-	// file's size and time, so the status line's minute-by-minute read of an
-	// unchanged session opens nothing.
-	facts *transcript.RecordFacts
 	// liveContext is each Session's window reading for its list row, renewed
 	// from a short tail at most every LiveContextRefreshSecondsLimit.
 	liveContext *liveContext
-	// pictures is this daemon's own picture stores, the pasteboard a send
-	// lends pictures to, and the Swift app's picture store, read-only.
-	pictures pictures
-	// thumbs holds the reference-image thumbnails Board cards and to-do rows
-	// ask for, at most the `cache.image_thumbs` row's limit of bytes. Nil
-	// caches nothing: every thumbnail is drawn when it is asked for.
-	thumbs *artifacts.ThumbnailCache
 	// agents reads provider-native background threads. Broker children are
 	// already first-class records and are joined with these in the console.
 	agents SubagentsPort
@@ -136,10 +123,7 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		store:       st,
 		cfg:         cfg,
 		terminals:   hosts,
-		facts:       transcript.NewRecordFacts(),
 		liveContext: newLiveContext(),
-		pictures:    newPictures(cfg.Dir),
-		thumbs:      artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
 		inventory: app.Inventory{
 			Process:   processes,
 			Terminals: hosts,
@@ -278,7 +262,7 @@ func (s *Server) Handler() http.Handler {
 	table := s.routeTable()
 	policies := buildRoutePolicyTable(table)
 	wrap := func() http.Handler {
-		return stats.countRoutes(mux, gate.wrapWithPolicies(policies, noteCaller(s.withDocuments(boundBodies(mux)))))
+		return stats.countRoutes(mux, gate.wrapWithPolicies(policies, noteCaller(withRawModulePaths(boundBodies(mux), s.routeModules()))))
 	}
 	for _, rt := range table {
 		mux.HandleFunc(rt.Pattern, rt.handle)

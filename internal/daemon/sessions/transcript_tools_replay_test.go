@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"

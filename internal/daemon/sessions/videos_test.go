@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"encoding/json"
@@ -20,7 +20,7 @@ func TestVideoPublicationNeedsExplicitRangeAndReturnsOnlyChunkJSON(t *testing.T)
 	}{{"", 400}, {"?offset=0&revision=", 200}, {"?offset=0&offset=0&revision=", 400}, {"?offset=0&revision=&extra=1", 400}, {"?offset=1&revision=", 416}, {"?offset=0&revision=stale", 409}} {
 		r := httptest.NewRequest("GET", "/v1/sessions/s/documents/project/clip.mp4"+row.query, nil)
 		w := httptest.NewRecorder()
-		(&Server{}).servePublishedFile(w, r, root, "project", "", "clip.mp4")
+		servePublishedFile(w, r, root, "project", "", "clip.mp4")
 		if w.Code != row.status {
 			t.Fatalf("%s: %d %s", row.query, w.Code, w.Body)
 		}

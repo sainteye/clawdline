@@ -1,8 +1,9 @@
 //go:build darwin || linux
 
-package http
+package sessions
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -14,14 +15,57 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
+func TestSessionTranscriptPeer(t *testing.T) {
+	if os.Getenv("CLW_TRANSCRIPT_PEER") != "yes" {
+		return
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	encoder := json.NewEncoder(os.Stdout)
+	const conversation = "synthetic-http-native"
+	for scanner.Scan() {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			t.Fatal(err)
+		}
+		var result any = map[string]any{}
+		switch req.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"name": "antigravity-acp", "version": "1.4.1"}}
+		case "session/new":
+			result = map[string]any{"sessionId": conversation}
+		case "session/prompt":
+			for _, update := range []map[string]any{
+				{"sessionUpdate": "tool_call", "toolCallId": "read-fixture", "title": "Running view_file", "kind": "read", "status": "in_progress"},
+				{"sessionUpdate": "tool_call_update", "toolCallId": "read-fixture", "rawOutput": strings.Repeat("complete native output 😀\n", 2000), "status": "completed"},
+			} {
+				if err := encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": conversation, "update": update}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result = map[string]any{"stopReason": "end_turn"}
+		}
+		if len(req.ID) != 0 {
+			if err := encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
 func TestOwnedNativeToolDetailCrossesHTTPBoundary(t *testing.T) {
-	t.Setenv("CLW_HTTP_PEER", "yes")
-	t.Setenv("CLW_HTTP_TOOLS", "yes")
+	t.Setenv("CLW_TRANSCRIPT_PEER", "yes")
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "antigravity-acp"), 0700); err != nil {
 		t.Fatal(err)
@@ -33,15 +77,13 @@ func TestOwnedNativeToolDetailCrossesHTTPBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := antigravitysession.New(context.Background(), antigravitysession.Options{Executable: exe, AccountDir: dir, StateDir: filepath.Join(dir, "history"), Args: []string{"-test.run=^TestOwnedHTTPPeer$"}})
+	h, err := antigravitysession.New(context.Background(), antigravitysession.Options{Executable: exe, AccountDir: dir, StateDir: filepath.Join(dir, "history"), Args: []string{"-test.run=^TestSessionTranscriptPeer$"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer h.Shutdown()
-	s := capacityServer(t)
-	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
-	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
-	s.inventory = app.Inventory{Terminals: s.terminals}
+	s := newMediaTestService(t)
+	s.runtime.Media.OwnedHistory = func(session.Assistant) httptransport.SessionOwnedHistory { return h }
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)

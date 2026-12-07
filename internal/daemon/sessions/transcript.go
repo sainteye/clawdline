@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"bytes"
@@ -13,34 +13,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
-
-// recordPath is where an assistant keeps its own account of one session.
-//
-// Empty means there is nothing to read, which is different from a file that
-// could not be read: a session whose conversation id was never recovered from
-// its command line has no record to point at, and saying "unreadable" there
-// would blame the disk for a missing identifier.
-//
-// The answer is transcript.Host.RecordPath's, the one rule every reader of a
-// Session's record shares: a Claude record is under the directory the
-// registry says the session was launched in, and only without that under the
-// directory the scan found the process in.
-func (s *Server) recordPath(item session.Session) string {
-	if h, ok := s.inventory.Identity.(*transcript.Host); ok {
-		return h.RecordPath(item)
-	}
-	// A daemon whose identity port is not the host has no registry, so the
-	// same rule falls back to the scan's directory.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return (&transcript.Host{Home: home}).RecordPath(item)
-}
 
 // unlocatedNote is what a person reads when the session has no record to read
 // because nothing named the conversation.
@@ -78,12 +54,12 @@ func recordNote(err error) string {
 	return "this session's record could not be read"
 }
 
-// transcriptRoute returns the newest entries of one session, in the shape the
+// ServeTranscript returns the newest entries of one session, in the shape the
 // Swift app's transcript route writes them.
-func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) ServeTranscript(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("session")
 	if id == "" {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "name a session")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "name a session")
 		return
 	}
 	if !s.admitPinnedTarget(w, r, id) {
@@ -92,7 +68,7 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 	view := r.URL.Query().Get("view")
 	compact, known, valid := transcriptView(view)
 	if !valid && !strings.HasPrefix(view, "tool-v1:") && !strings.HasPrefix(view, "tool-v1z:") && !strings.HasPrefix(view, "entry-v1:") && !strings.HasPrefix(view, "entry-v1z:") {
-		writeRefusal(w, 400, "invalid_transcript_view", "unknown transcript view")
+		httptransport.WriteRefusal(w, 400, "invalid_transcript_view", "unknown transcript view")
 		return
 	}
 	// The Swift app's bounds: 200 unless asked, never fewer than 1 or more
@@ -107,7 +83,7 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 		var err error
 		before, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || before < 1 {
-			writeRefusal(w, http.StatusBadRequest, "invalid_cursor", "before must be a positive byte cursor")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_cursor", "before must be a positive byte cursor")
 			return
 		}
 	}
@@ -120,19 +96,21 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 		var err error
 		after, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || after < 0 || r.URL.Query().Has("before") {
-			writeRefusal(w, http.StatusBadRequest, "invalid_cursor", "after must be a nonnegative byte cursor, and not beside before")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_cursor", "after must be a nonnegative byte cursor, and not beside before")
 			return
 		}
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().FindForRead(ctx, id)
+	item, err := s.runtime.FindForRead(ctx, id)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
-	s.viewWorkSession(item.ID, time.Now())
+	if s.runtime.NoteView != nil {
+		s.runtime.NoteView(item.ID, time.Now())
+	}
 	if strings.HasPrefix(view, "tool-v1:") || strings.HasPrefix(view, "tool-v1z:") {
 		s.transcriptToolRead(w, r, id, item, view)
 		return
@@ -141,27 +119,27 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 		s.transcriptEntryDetail(w, r, id, item, view)
 		return
 	}
-	if item.Backend == session.BackendClaudeRemote && item.RemoteSessionID != "" && s.claudeRemote != nil {
+	if item.Backend == session.BackendClaudeRemote && item.RemoteSessionID != "" && s.runtime.Media.RemotePage != nil {
 		// Native quota errors can leave neither registry nor JSONL. The persisted
 		// controller log remains the authoritative read for these headless workers.
-		page, err := s.claudeRemote.Page(ctx, item, limit, before, after, r.URL.Query().Get("revision"))
+		page, err := s.runtime.Media.RemotePage(ctx, item, limit, before, after, r.URL.Query().Get("revision"))
 		if err != nil {
 			if errors.Is(err, transcript.ErrCursorStale) {
-				writeRefusal(w, 409, "transcript_cursor_stale", "the transcript changed in a way this cursor cannot follow; read the newest page")
+				httptransport.WriteRefusal(w, 409, "transcript_cursor_stale", "the transcript changed in a way this cursor cannot follow; read the newest page")
 				return
 			}
-			writeRawRefusal(w, 502, "claude_remote_read_failed", err.Error())
+			httptransport.WriteRawRefusal(w, 502, "claude_remote_read_failed", err.Error())
 			return
 		}
 		if !s.admitPinnedTarget(w, r, id) {
 			return
 		}
-		writeJSON(w, page)
+		httptransport.WriteJSON(w, page)
 		return
 	}
 	delta := strings.HasPrefix(view, "delta-v1")
 	if delta && (before != 0 || after >= 0) {
-		writeRefusal(w, 400, "invalid_transcript_view", "incremental views require the newest full page")
+		httptransport.WriteRefusal(w, 400, "invalid_transcript_view", "incremental views require the newest full page")
 		return
 	}
 	projection := compact
@@ -171,14 +149,14 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 		var stale bool
 		page, stale = s.transcriptPageAfterProjection(id, item, limit, after, projection, lazy, r.URL.Query().Get("revision"))
 		if stale {
-			writeRefusal(w, http.StatusConflict, "transcript_cursor_stale",
+			httptransport.WriteRefusal(w, http.StatusConflict, "transcript_cursor_stale",
 				"the transcript changed in a way this cursor cannot follow; read the newest page")
 			return
 		}
 	} else {
 		page = s.transcriptPageBeforeProjection(id, item, limit, before, projection, lazy, r.URL.Query().Get("revision"))
 		if item.Assistant == session.AssistantAntigravity && page.Note == recordNote(transcript.ErrCursorStale) {
-			writeRefusal(w, http.StatusConflict, "transcript_cursor_stale", "the transcript changed in a way this cursor cannot follow; read the newest page")
+			httptransport.WriteRefusal(w, http.StatusConflict, "transcript_cursor_stale", "the transcript changed in a way this cursor cannot follow; read the newest page")
 			return
 		}
 	}
@@ -189,7 +167,7 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 	if compact {
 		page.Version = transcriptVersion(page, s.executionMachine()+"\x00"+id+"\x00"+toolResultScope(id, item))
 		if known == page.Version {
-			writeJSON(w, map[string]any{"unchanged": true, "version": known})
+			httptransport.WriteJSON(w, map[string]any{"unchanged": true, "version": known})
 			return
 		}
 	}
@@ -198,26 +176,13 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 		if delta {
 			held = known
 		}
-		writeJSON(w, s.transcriptDeltaAnswer(page, held, s.executionMachine()+"\x00"+toolResultScope(id, item), limit))
+		httptransport.WriteJSON(w, s.transcriptDeltaAnswer(page, held, s.executionMachine()+"\x00"+toolResultScope(id, item), limit))
 		return
 	}
-	writeJSON(w, page)
+	httptransport.WriteJSON(w, page)
 }
 
-// transcriptPage is the newest `limit` entries of one session's own record.
-func (s *Server) transcriptPage(id string, item session.Session, limit int) contract.TranscriptPage {
-	return s.transcriptPageBefore(id, item, limit, 0)
-}
-
-func (s *Server) transcriptPageBefore(id string, item session.Session, limit int, before int64, revision ...string) contract.TranscriptPage {
-	return s.transcriptPageBeforeView(id, item, limit, before, false, revision...)
-}
-
-func (s *Server) transcriptPageBeforeView(id string, item session.Session, limit int, before int64, compact bool, revision ...string) contract.TranscriptPage {
-	return s.transcriptPageBeforeProjection(id, item, limit, before, compact, false, revision...)
-}
-
-func (s *Server) transcriptPageBeforeProjection(id string, item session.Session, limit int, before int64, compact, lazy bool, revision ...string) contract.TranscriptPage {
+func (s *Service) transcriptPageBeforeProjection(id string, item session.Session, limit int, before int64, compact, lazy bool, revision ...string) contract.TranscriptPage {
 	page := contract.TranscriptPage{ID: id, Entries: []contract.TranscriptEntry{}}
 	if item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol {
 		if h := s.ownedHost(item.Assistant); h != nil {
@@ -246,7 +211,7 @@ func (s *Server) transcriptPageBeforeProjection(id string, item session.Session,
 					projected.Artifacts = s.pictures.wireArtifacts(entry, now)
 					snapshot.Entries[i] = projected
 				}
-				s.showOwnedPictures(context.Background(), h, item, snapshot.Entries, now)
+				s.pictures.showOwnedPictures(context.Background(), h, item, snapshot.Entries, now)
 				return snapshot
 			} else {
 				var typed *antigravitysession.Error
@@ -310,7 +275,7 @@ func (s *Server) transcriptPageBeforeProjection(id string, item session.Session,
 		row.Artifacts = s.pictures.wireArtifacts(e, now)
 		entries = append(entries, row)
 	}
-	s.showPictures(item, path, read.Entries, entries, now)
+	s.pictures.showPictures(item, path, read.Entries, entries, now)
 	kept, omitted := boundedTranscriptRows(entries, read.Entries)
 	page.Entries = kept
 	page.NextBefore = read.NextBefore
@@ -339,22 +304,7 @@ func (s *Server) transcriptPageBeforeProjection(id string, item session.Session,
 	return page
 }
 
-// transcriptPageAfter is the rows appended at or after the byte cursor
-// `after`, oldest first, for a page that already holds everything before it.
-// It answers stale, and the route refuses the cursor, whenever merging these
-// rows could show something a whole read would not: a cursor that no longer
-// meets the record, more new rows than one page, rows the byte budget would
-// cut, or a record that could not be read at all. NextBefore is left out: the
-// page keeps the one its whole read gave it.
-func (s *Server) transcriptPageAfter(id string, item session.Session, limit int, after int64, revision ...string) (contract.TranscriptPage, bool) {
-	return s.transcriptPageAfterView(id, item, limit, after, false, revision...)
-}
-
-func (s *Server) transcriptPageAfterView(id string, item session.Session, limit int, after int64, compact bool, revision ...string) (contract.TranscriptPage, bool) {
-	return s.transcriptPageAfterProjection(id, item, limit, after, compact, false, revision...)
-}
-
-func (s *Server) transcriptPageAfterProjection(id string, item session.Session, limit int, after int64, compact, lazy bool, revision ...string) (contract.TranscriptPage, bool) {
+func (s *Service) transcriptPageAfterProjection(id string, item session.Session, limit int, after int64, compact, lazy bool, revision ...string) (contract.TranscriptPage, bool) {
 	page := contract.TranscriptPage{ID: id, Entries: []contract.TranscriptEntry{}}
 	path := s.recordPath(item)
 	if path == "" {
@@ -395,7 +345,7 @@ func (s *Server) transcriptPageAfterProjection(id string, item session.Session, 
 		row.Artifacts = s.pictures.wireArtifacts(e, now)
 		entries = append(entries, row)
 	}
-	s.showPictures(item, path, read.Entries, entries, now)
+	s.pictures.showPictures(item, path, read.Entries, entries, now)
 	kept, omitted := boundedTranscriptRows(entries, read.Entries)
 	if omitted > 0 {
 		return page, true
@@ -577,9 +527,9 @@ func deref(s *string) string {
 // is resolved through the installed Claude Code's own rows first, then the
 // moving aliases this package knows; a value neither names is its own id.
 // An agent without a catalog lists nothing rather than a guess.
-func (s *Server) catalogSessionModels(home string, assistant session.Assistant) []contract.SessionModel {
+func (s *Service) catalogSessionModels(home string, assistant session.Assistant) []contract.SessionModel {
 	out := []contract.SessionModel{}
-	catalog, err := s.readModelCatalog(string(assistant))
+	catalog, err := s.runtime.Media.ReadModelCatalog(string(assistant))
 	if err != nil {
 		return out
 	}
@@ -606,46 +556,46 @@ func (s *Server) catalogSessionModels(home string, assistant session.Assistant) 
 
 // infoPath recognises GET /v1/sessions/{id}/info and returns the id, decoded.
 func infoPath(r *http.Request) (string, bool) {
-	return sessionVerbIs(r, "info", http.MethodGet)
+	return httptransport.SessionVerbIs(r, "info", http.MethodGet)
 }
 
-// sessionInfoRoute answers the status line under an open session: which model
+// ServeSessionInfo answers the status line under an open session: which model
 // it is on and what it has spent, in the shape the Swift app's `/info` route
 // writes them.
 //
 // It follows /v1/sessions: whichever daemon answers the list answers this, so
 // an id always means the same session to both reads.
-func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) ServeSessionInfo(w http.ResponseWriter, r *http.Request, id string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().FindForRead(ctx, id)
+	item, err := s.runtime.FindForRead(ctx, id)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
 	home, _ := os.UserHomeDir()
 	info := contract.SessionInfo{
 		Session: contract.SessionInfoSession{
 			ID:        item.ID,
-			Title:     s.sessionDisplayLabel(ctx, item),
+			Title:     s.runtime.ArchiveTitle(ctx, item),
 			Assistant: contract.Assistant(item.Assistant),
 			SessionID: item.ConversationID,
 			CWD:       item.CWD,
 		},
 		Models: []contract.SessionModel{},
 	}
-	info.Rotation = s.rotationInfo(ctx, item)
-	s.fillWorkflowInfo(ctx, item, &info)
-	s.fillCodegraphGuidance(ctx, item, &info)
+	if s.runtime.Media.DescribeSession != nil {
+		s.runtime.Media.DescribeSession(ctx, item, &info)
+	}
 	if item.Backend == session.BackendClaudeRemote {
-		if controls, ok := s.claudeRemote.(ports.ClaudeRemoteControls); ok && r.URL.Query().Get("parts") == "remote-permission" {
+		if controls := s.runtime.Media.RemoteControls; controls != nil && r.URL.Query().Get("parts") == "remote-permission" {
 			if menu, err := controls.InspectRemote(ctx, item); err == nil {
 				info.RemotePermissionKnown = true
 				if menu != nil {
 					row := item
 					row.State = session.StateWaiting
 					row.Menu = menu
-					raw, _ := json.Marshal(wireMenu(row))
+					raw, _ := json.Marshal(s.runtime.Media.WireMenu(row))
 					var wire contract.SessionMenu
 					if json.Unmarshal(raw, &wire) == nil {
 						info.RemotePermission = &wire
@@ -657,10 +607,10 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 		if !s.admitPinnedTarget(w, r, id) {
 			return
 		}
-		writeJSON(w, contract.SessionInfoReply{Info: info})
+		httptransport.WriteJSON(w, contract.SessionInfoReply{Info: info})
 		return
 	}
-	if naming, err := s.namingAssistantFor(item); err == nil {
+	if naming, err := s.runtime.Media.NamingAssistant(item); err == nil {
 		info.Session.NamingAssistant = naming
 	}
 	if item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol {
@@ -705,12 +655,12 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 		}
 		// Before the first turn Codex may have no record naming its model yet.
 		// Its startup card is direct evidence; machine defaults are not.
-		if info.Session.Model == "" && item.Assistant == session.AssistantCodex && s.inventory.Screen != nil {
-			if screen, ok := s.inventory.Screen.Capture(ctx, item); ok {
+		if info.Session.Model == "" && item.Assistant == session.AssistantCodex && s.runtime.Media.Screen != nil {
+			if screen, ok := s.runtime.Media.Screen.Capture(ctx, item); ok {
 				info.Session.Model, info.Session.Effort = session.ReadStartupSettings(screen, item.Assistant)
 			}
 		}
-		info.Limits = s.sessionLimits(item.Assistant, time.Now())
+		info.Limits = s.runtime.Media.SessionLimits(item.Assistant, time.Now())
 	}
 	// Where this project can be opened, from the same maintained projection
 	// the Links sheet reads (links.go), so the card, the sheet and the status
@@ -720,18 +670,15 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 	// handed back, so the summary carries them too — which is what puts the
 	// chip under the conversation rather than only inside an opened card.
 	if cwd := strings.TrimSpace(item.CWD); cwd != "" {
-		s.fillSessionLinks(ctx, cwd, &info)
-		info.DevStack = s.sessionDevStackSetup(cwd)
+		s.runtime.Media.DescribeProject(ctx, cwd, &info)
 	}
 	if !s.admitPinnedTarget(w, r, id) {
 		return
 	}
-	if item.Assistant == session.AssistantGrok {
-		info.Limits = s.grokSessionLimits(time.Now())
-	} else if item.Assistant == session.AssistantAntigravity {
-		info.Limits = s.geminiSessionLimits(time.Now())
+	if item.Assistant == session.AssistantGrok || item.Assistant == session.AssistantAntigravity {
+		info.Limits = s.runtime.Media.SpecialLimits(item.Assistant, time.Now())
 	}
-	writeJSON(w, contract.SessionInfoReply{Info: info})
+	httptransport.WriteJSON(w, contract.SessionInfoReply{Info: info})
 }
 
 // wireSessionUsage carries a spend across, with the cost the Swift app would
@@ -790,4 +737,46 @@ func wireSessionContext(facts transcript.Facts, assistant session.Assistant, sta
 		out.WindowTokens = at.WindowTokens
 	}
 	return out
+}
+
+func (s *Service) AgentTranscriptPage(id string, item session.Session, path string, limit int, before int64) contract.TranscriptPage {
+	page := contract.TranscriptPage{ID: id, Entries: []contract.TranscriptEntry{}}
+	var read transcript.Page
+	var err error
+	switch item.Assistant {
+	case session.AssistantClaude:
+		read, err = transcript.ReadClaudeAgentBefore(path, limit, before)
+	case session.AssistantAntigravity:
+		read, err = transcript.ReadAntigravityAgentBefore(path, limit, before)
+	default:
+		read, err = transcript.ReadCodexBefore(path, limit, before)
+	}
+	if errors.Is(err, transcript.ErrNoRecord) {
+		page.Evidence = contract.EvidenceTranscript
+		return page
+	}
+	if err != nil {
+		page.Evidence = contract.EvidenceNone
+		page.Note = recordNote(err)
+		return page
+	}
+	page.Evidence = contract.EvidenceTranscript
+	page.Signature = read.Signature
+	entries := make([]contract.TranscriptEntry, 0, len(read.Entries))
+	now := time.Now()
+	for _, entry := range read.Entries {
+		row := transcriptEntry(entry)
+		row.Artifacts = s.pictures.wireArtifacts(entry, now)
+		entries = append(entries, row)
+	}
+	page.Entries, _ = boundedTranscriptRows(entries, read.Entries)
+	page.NextBefore = read.NextBefore
+	if omitted := len(entries) - len(page.Entries); omitted > 0 {
+		page.NextBefore = read.Entries[omitted].Before
+		page.Truncation = &contract.TranscriptTruncation{Reason: "transcript_byte_budget", EntriesOmittedCount: int64(omitted), BudgetBytes: transcriptBudget}
+	}
+	if read.Unread > 0 {
+		page.Unread = &contract.TranscriptUnread{Reason: "transcript_read_window", Bytes: read.Unread, WindowBytes: transcript.ReadBudget}
+	}
+	return page
 }

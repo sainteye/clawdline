@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"encoding/json"
@@ -25,6 +25,10 @@ type transcriptBaselines struct {
 	rows    []transcriptBaseline
 	bytes   int
 	evicted int64
+}
+
+func (s *Service) TranscriptBaselinesReading(rows bool) capacity.Reading {
+	return s.transcriptBaselines.reading(rows)
 }
 
 func (c *transcriptBaselines) get(key string) []byte {
@@ -124,7 +128,7 @@ func transcriptDelta(base, page contract.TranscriptPage) contract.TranscriptDelt
 
 // The same projected page is recomputed before diffing, so rewrites, completed
 // tools, attachments and native history replacement follow full-read semantics.
-func (s *Server) transcriptDeltaAnswer(page contract.TranscriptPage, known, scope string, limit int) any {
+func (s *Service) transcriptDeltaAnswer(page contract.TranscriptPage, known, scope string, limit int) any {
 	if len(page.Entries) > transcriptDeltaRowsLimit {
 		return page
 	}

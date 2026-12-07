@@ -189,7 +189,6 @@ func (s *Server) WorkRuntime() WorkRuntime {
 		ProjectCatalog:      s.projectCatalogFrom,
 		FindProject:         s.workV2Project,
 
-		Thumbnails:            s.thumbs,
 		AgentSessions:         s.agentSessions,
 		Actions:               s.actions,
 		Coordinator:           s.coordinator,

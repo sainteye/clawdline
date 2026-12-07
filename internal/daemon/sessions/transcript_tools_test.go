@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"bytes"
@@ -31,7 +31,7 @@ func TestCompactToolPageReadsTheSameStoredResultAndRejectsOtherExecutions(t *tes
 	if err := os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{}
+	s := newMediaTestService(t)
 	old := s.transcriptPageBefore(item.ID, item, 20, 0)
 	compact := s.transcriptPageBeforeView(item.ID, item, 20, 0, true)
 	if len(compact.Entries) != 1 || compact.Entries[0].Activity.ToolResult == nil {
@@ -81,15 +81,15 @@ func TestCompactToolPageReadsTheSameStoredResultAndRejectsOtherExecutions(t *tes
 			t.Fatalf("invalid view accepted: %s", bad)
 		}
 	}
-	live := paneServer(t, &pane{s: item})
+	live := newMediaTestService(t, item)
 	initial := httptest.NewRecorder()
-	live.transcriptRoute(initial, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v1", nil))
+	live.ServeTranscript(initial, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v1", nil))
 	var initialPage contract.TranscriptPage
 	if err := json.Unmarshal(initial.Body.Bytes(), &initialPage); err != nil || initialPage.Version == "" {
 		t.Fatalf("initial: %d %s %v", initial.Code, initial.Body.String(), err)
 	}
 	same := httptest.NewRecorder()
-	live.transcriptRoute(same, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v1:"+initialPage.Version, nil))
+	live.ServeTranscript(same, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v1:"+initialPage.Version, nil))
 	var reuse map[string]any
 	_ = json.Unmarshal(same.Body.Bytes(), &reuse)
 	if same.Code != 200 || reuse["unchanged"] != true || reuse["entries"] != nil {
@@ -99,7 +99,7 @@ func TestCompactToolPageReadsTheSameStoredResultAndRejectsOtherExecutions(t *tes
 	_, _ = f.WriteString(`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"new turn"}]}}}` + "\n")
 	f.Close()
 	changed := httptest.NewRecorder()
-	live.transcriptRoute(changed, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v1:"+initialPage.Version, nil))
+	live.ServeTranscript(changed, httptest.NewRequest("GET", "/v1/transcript?session=%257&view=tools-v1:"+initialPage.Version, nil))
 	var changedPage contract.TranscriptPage
 	_ = json.Unmarshal(changed.Body.Bytes(), &changedPage)
 	if changedPage.Version == initialPage.Version || len(changedPage.Entries) != 2 {
@@ -142,7 +142,7 @@ func TestStoredToolImagesAreLazyAndNeverRepairTruncatedBase64(t *testing.T) {
 		}
 		for _, variant := range []string{"image-0-thumb", "image-0-original"} {
 			w := httptest.NewRecorder()
-			(&Server{}).transcriptToolImage(w, httptest.NewRequest("GET", "/", nil), "s", result, variant)
+			(&Service{}).transcriptToolImage(w, httptest.NewRequest("GET", "/", nil), "s", result, variant)
 			if stored != url {
 				if w.Code != 404 {
 					t.Fatalf("clipped image accepted: %d", w.Code)

@@ -1,8 +1,7 @@
-package http
+package sessions
 
 import (
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -10,42 +9,45 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestOutputRoutesGateRegistrationAndBindFilesToConversation(t *testing.T) {
-	f, _ := newGateFixture(t)
 	cwd := t.TempDir()
 	file := filepath.Join(cwd, "plan.md")
 	os.WriteFile(file, []byte("session output"), 0600)
 	inv := session.Inventory{Sessions: []session.Session{{ID: "%91", CWD: cwd, Assistant: session.AssistantCodex, ConversationID: "10000000-0000-4000-8000-000000000001"}, {ID: "%92", CWD: cwd, Assistant: session.AssistantCodex, ConversationID: "10000000-0000-4000-8000-000000000002"}}}
-	s := &Server{cfg: config.Config{Dir: f.g.dir, Port: 7757}, inventory: app.Inventory{Process: todoProcesses{inv}}}
-	handler := f.g.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, output, ok := outputPath(r)
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		s.sessionOutputs(w, r, id, output)
-	}))
+	s := newMediaTestService(t, inv.Sessions...)
+	handler, gate := newSessionRouter(t, config.Config{Dir: s.dir}, s, s.runtime)
+	machine, err := gate.MachineToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := gate.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, reader, err := gate.Authority().AddDeviceWithPermission("reader", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	body, _ := json.Marshal(map[string]string{"path": file, "kind": "created"})
 	for _, row := range []struct {
 		headers map[string]string
 		status  int
-	}{{nil, 401}, {map[string]string{"Authorization": "Bearer " + f.read}, 403}, {map[string]string{"Authorization": "Bearer " + f.local}, 403}, {map[string]string{machineHeader: f.machine}, 200}} {
+	}{{nil, 401}, {map[string]string{"Authorization": "Bearer " + reader}, 403}, {map[string]string{"Authorization": "Bearer " + local}, 403}, {map[string]string{"X-Clawdline-Orchestrator": machine}, 200}} {
 		headers := row.headers
 		if headers != nil {
 			headers["Content-Type"] = "application/json"
 		}
-		got := call{method: "POST", path: "/v1/sessions/%2591/outputs", body: string(body), headers: headers}.do(handler)
+		got := mediaCall{method: "POST", path: "/v1/sessions/%2591/outputs", body: string(body), headers: headers}.do(handler)
 		if got.Code != row.status {
 			t.Fatalf("registration gate: %d %s", got.Code, got.Body)
 		}
 	}
 	read := func(path string) *httptest.ResponseRecorder {
-		return call{method: "GET", path: path, headers: map[string]string{"Authorization": "Bearer " + f.read}}.do(handler)
+		return mediaCall{method: "GET", path: path, headers: map[string]string{"Authorization": "Bearer " + reader}}.do(handler)
 	}
 	list := read("/v1/sessions/%2591/outputs")
 	var answer sessionfiles.Listing

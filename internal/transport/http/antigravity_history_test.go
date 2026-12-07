@@ -9,12 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -123,7 +123,7 @@ func TestGeminiHistoryAndResumeUseExistingProjectRoutesAfterRestart(t *testing.T
 		t.Fatalf("older=%+v", older)
 	}
 	stale := s.transcriptPageBefore(started.ID, inv.Sessions[0], 1, page.NextBefore, "acp2:other-generation:1")
-	if stale.Note != recordNote(transcript.ErrCursorStale) {
+	if !strings.Contains(stale.Note, "transcript_cursor_stale") {
 		t.Fatalf("stale cursor not exposed=%+v", stale)
 	}
 	past := httptest.NewRecorder()

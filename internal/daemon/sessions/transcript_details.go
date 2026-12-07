@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"crypto/sha256"
@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const transcriptInlineToolBytesLimit = 1200
@@ -20,7 +21,7 @@ const transcriptPatchDetailLinesLimit = 18
 
 var transcriptHunk = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@`)
 
-func (s *Server) entryDetailScope(id string, item session.Session) string {
+func (s *Service) entryDetailScope(id string, item session.Session) string {
 	scope := toolResultScope(id, item)
 	if scope == "" {
 		return ""
@@ -125,11 +126,11 @@ func compactEntryDetails(row contract.TranscriptEntry, e transcript.Entry, scope
 	return row
 }
 
-func (s *Server) transcriptEntryDetail(w http.ResponseWriter, r *http.Request, id string, item session.Session, view string) {
+func (s *Service) transcriptEntryDetail(w http.ResponseWriter, r *http.Request, id string, item session.Session, view string) {
 	parts := strings.Split(view, ":")
 	owned := (item.Assistant == session.AssistantAntigravity || item.Assistant == session.AssistantGrok) && item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol
 	if len(parts) != 3 || parts[0] != "entry-v1" && parts[0] != "entry-v1z" || len(parts[2]) != sha256.Size*2 || !owned && item.Assistant != session.AssistantCodex && item.Assistant != session.AssistantClaude {
-		writeRefusal(w, 400, "invalid_tool_result", "name a stored tool result and representation")
+		httptransport.WriteRefusal(w, 400, "invalid_tool_result", "name a stored tool result and representation")
 		return
 	}
 	if owned {
@@ -138,21 +139,21 @@ func (s *Server) transcriptEntryDetail(w http.ResponseWriter, r *http.Request, i
 				if !s.admitPinnedTarget(w, r, id) {
 					return
 				}
-				writeJSON(w, map[string]any{"reference": parts[1] + ":" + parts[2], "entry": row})
+				httptransport.WriteJSON(w, map[string]any{"reference": parts[1] + ":" + parts[2], "entry": row})
 				return
 			}
 		}
-		writeRefusal(w, 409, "tool_result_stale", "the stored tool result changed or is unavailable; read the conversation again")
+		httptransport.WriteRefusal(w, 409, "tool_result_stale", "the stored tool result changed or is unavailable; read the conversation again")
 		return
 	}
 	offset, err := strconv.ParseInt(parts[1], 10, 64)
 	if _, bad := hex.DecodeString(parts[2]); err != nil || offset < 0 || bad != nil {
-		writeRefusal(w, 400, "invalid_tool_result", "name a stored tool result and representation")
+		httptransport.WriteRefusal(w, 400, "invalid_tool_result", "name a stored tool result and representation")
 		return
 	}
 	scope := s.entryDetailScope(id, item)
 	if scope == "" {
-		writeRefusal(w, 409, "execution_source_unknown", "the Session execution cannot be verified")
+		httptransport.WriteRefusal(w, 409, "execution_source_unknown", "the Session execution cannot be verified")
 		return
 	}
 	candidates, err := transcript.ReadRowEntries(s.recordPath(item), string(item.Assistant), offset)
@@ -163,10 +164,10 @@ func (s *Server) transcriptEntryDetail(w http.ResponseWriter, r *http.Request, i
 				if !s.admitPinnedTarget(w, r, id) {
 					return
 				}
-				writeJSON(w, map[string]any{"reference": parts[1] + ":" + parts[2], "entry": row})
+				httptransport.WriteJSON(w, map[string]any{"reference": parts[1] + ":" + parts[2], "entry": row})
 				return
 			}
 		}
 	}
-	writeRefusal(w, 409, "tool_result_stale", "the stored tool result changed or is unavailable; read the conversation again")
+	httptransport.WriteRefusal(w, 409, "tool_result_stale", "the stored tool result changed or is unavailable; read the conversation again")
 }

@@ -108,7 +108,13 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithRouteModule(voice),
 		httptransport.WithSessionRecapMode(voice.SessionRecapMode),
 		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
-		httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures),
+		httptransport.WithCapacityArea("artifacts", func() map[string]func() capacity.Reading {
+			out := sess.ArtifactsCapacityMeasures()
+			for name, measure := range voice.CapacityMeasures() {
+				out[name] = measure
+			}
+			return out
+		}),
 		httptransport.WithAntigravityService(ag),
 		httptransport.WithCapacityArea("antigravity", ag.CapacityMeasures),
 		httptransport.WithCloseHook(ag.Close),
@@ -175,8 +181,10 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	})
 	bindAntigravityRuntime(ag, srv)
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
+	sess.BindRuntime(httptransport.SessionRuntimeFor(srv))
+	httptransport.WithSessionService(sess)(srv)
 	bots.BindRuntime(projectassistants.Runtime{
-		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: srv.ArtifactThumbnails(),
+		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: sess.ArtifactThumbnails(),
 		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,
 		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: srv.SquadCatalog,
 		OwnedAgent: srv.OwnedAgent, ModelOffered: srv.ModelOffered, ReleaseStatus: srv.ReleaseStatus,
@@ -196,10 +204,10 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		DiscoverModels:     srv.DiscoverModels,
 		SquadCatalog:       srv.SquadCore().Catalog,
 	})
-	sess.BindRuntime(httptransport.SessionRuntimeFor(srv))
-	httptransport.WithSessionService(sess)(srv)
 	sched.BindRuntime(srv.ScheduleRuntime())
-	work.BindRuntime(srv.WorkRuntime())
+	workRT := srv.WorkRuntime()
+	workRT.Thumbnails = sess.ArtifactThumbnails()
+	work.BindRuntime(workRT)
 	comp.BindRuntime(srv.LiveSession, bots.CloudAccountID, bots.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
 		Core:      srv.SquadCore(),
@@ -211,7 +219,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	voice.BindRuntime(voicecopilot.Runtime{
 		Store:              srv.Store(),
 		Sessions:           srv.ServeSessions,
-		Transcript:         srv.ServeTranscript,
+		Transcript:         sess.ServeTranscript,
 		FindSession:        srv.FindSession,
 		FindSessionForRead: srv.FindSessionForRead,
 		TaskRecord:         srv.ReadTaskRecord,

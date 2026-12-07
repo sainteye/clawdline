@@ -1,15 +1,8 @@
 package http
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/png"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +69,7 @@ func TestAStreamTooFarBehindIsEndedAndCounted(t *testing.T) {
 func TestAPictureStoredIsMeasuredAtOnce(t *testing.T) {
 	t.Setenv("CLAWDLINE_NEXT_TICK", "1h")
 	s := capacityServer(t)
+	svc := s.sessionFixture()
 	// The low-disk notice can scan unrelated caches and the shared temporary
 	// directory before the first pass publishes its rows. This fixture owns
 	// only the picture store.
@@ -99,31 +93,8 @@ func TestAPictureStoredIsMeasuredAtOnce(t *testing.T) {
 	}
 	waitFor(0)
 	// artifacts.drops reads bytes: the three this picture holds.
-	if _, err := s.pictures.drops.Store([]byte("png"), time.Now()); err != nil {
+	if _, err := svc.ActionPictures().Drops.Store([]byte("png"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(3)
-}
-
-// A picture let go to make room answers with the same code as one whose day
-// was up, and a sentence that says which.
-func TestAnEvictedPictureSaysItWasLetGo(t *testing.T) {
-	s, own := picturesFixture(t)
-	s.pictures.store.Policy.MaxCount = 1
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2)))
-	src := filepath.Join(t.TempDir(), "b.png")
-	if err := os.WriteFile(src, buf.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// A second picture into a store that keeps one: the fixture's is the oldest.
-	if _, err := s.pictures.store.ImportPaths(context.Background(), []string{src}, time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	s.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+own, nil))
-	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "artifact_expired") ||
-		!strings.Contains(rec.Body.String(), "let go to make room") {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
-	}
 }

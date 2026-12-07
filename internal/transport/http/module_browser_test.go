@@ -11,8 +11,10 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
+	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -20,7 +22,7 @@ import (
 func mountBrowser(s *httptransport.Server, cfg config.Config) {
 	b := browser.New(cfg)
 	bots := projectassistants.New(cfg)
-	bots.BindRuntime(projectassistants.Runtime{Store: s.Store(), Broker: s.BrowserBroker(), Icons: s.ProjectIcons(), Thumbs: s.ArtifactThumbnails(), Memory: s.ProjectMemory(), Browser: b})
+	bots.BindRuntime(projectassistants.Runtime{Store: s.Store(), Broker: s.BrowserBroker(), Icons: s.ProjectIcons(), Memory: s.ProjectMemory(), Browser: b})
 	httptransport.WithProjectAssistantRuntime(bots)(s)
 	httptransport.WithRouteModule(bots)(s)
 	httptransport.WithCapacityArea("projectassistant", bots.CapacityMeasures)(s)
@@ -52,7 +54,7 @@ func TestEveryRegisteredRowIsMeasured(t *testing.T) {
 
 func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	mountBrowser(s, cfg)
-	mountSessionCapacity(s, cfg)
+	sess := mountSessionCapacity(s, cfg)
 	projects := attachProjectsOps(s, cfg, nil)
 	httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures)(s)
 	httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures)(s)
@@ -66,7 +68,7 @@ func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	httptransport.WithCapacityArea("squad", squad.CapacityMeasures)(s)
 	httptransport.WithCapacityArea("squadpackage", squad.PackageCapacityMeasures)(s)
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
-	httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures)(s)
+	mountArtifactCapacity(s, sess, voice)
 	obs := observability.New(cfg.Dir)
 	httptransport.WithRouteModule(obs)(s)
 	httptransport.WithObservabilityService(obs)(s)
@@ -79,6 +81,16 @@ func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 		NotificationRulesReading: settings.NotificationRulesReading,
 	})(s)
 	httptransport.WithCapacityArea("toollibrary", settings.ToolLibraryCapacityMeasures)(s)
+}
+
+func mountArtifactCapacity(s *httptransport.Server, sess *sessions.Service, voice *voicecopilot.Service) {
+	httptransport.WithCapacityArea("artifacts", func() map[string]func() capacity.Reading {
+		out := sess.ArtifactsCapacityMeasures()
+		for name, measure := range voice.CapacityMeasures() {
+			out[name] = measure
+		}
+		return out
+	})(s)
 }
 
 func mountProjectsOps(s *httptransport.Server, cfg config.Config) {
