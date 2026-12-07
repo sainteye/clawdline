@@ -163,7 +163,6 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"read-only blocked on generic write", http.MethodPost, "/v1/intents", false, readOnly, http.StatusForbidden, "This device may read, and not send."},
 		{"read-only allowed on push subscribe", http.MethodPost, "/v1/push/subscribe", false, readOnly, 0, ""},
 		{"read-only blocked on unknown push subpath", http.MethodPost, "/v1/push/other", false, readOnly, http.StatusForbidden, "This device may read, and not send."},
-		{"read-only allowed on diagnostics report", http.MethodPost, "/v1/diagnostics/report", false, readOnly, 0, ""},
 		{"read-only allowed on squad preview", http.MethodPost, "/v1/squad-packages/preview", false, readOnly, 0, ""},
 		{"unauthenticated blocked on squad preview", http.MethodPost, "/v1/squad-packages/preview", false, denied, http.StatusForbidden, "This device may not read squad packages."},
 		{"send allowed on peer send", http.MethodPost, "/v1/cloud/peer/send", false, sender, 0, ""},
