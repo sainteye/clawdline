@@ -54,9 +54,9 @@ func (s *Server) ownEvents(w http.ResponseWriter, r *http.Request) {
 	// The tick is the producer's, shared by every stream and the Cloud
 	// publisher (producer.go). What this connection does with each product is
 	// its own: it sends what differs from what it last told this client.
-	lists := s.lists()
-	subscription, ticks := lists.subscribe()
-	defer lists.unsubscribe(subscription)
+	lists := s.sessionProducts()
+	subscription, ticks := lists.Subscribe()
+	defer lists.Unsubscribe(subscription)
 	beat := time.NewTicker(heartbeat)
 	defer beat.Stop()
 
@@ -120,8 +120,8 @@ func (s *Server) ownEvents(w http.ResponseWriter, r *http.Request) {
 	// The first frame goes out at once. A client that had to wait one tick to
 	// see anything would show an empty fleet for two seconds, and an empty
 	// fleet is a statement.
-	send(lists.snapshot())
-	if list, err := lists.taskList(); err == nil {
+	send(lists.Snapshot())
+	if list, err := lists.TaskList(); err == nil {
 		sendTasks(list)
 	}
 	feed.snapshot(r.Context(), s, w, flusher)
@@ -150,10 +150,10 @@ func (s *Server) ownEvents(w http.ResponseWriter, r *http.Request) {
 		case <-ticks:
 			// The newest product, whichever tick it came from: a stream that
 			// fell behind sends the machine as it is now, once.
-			if snapshot, ok := lists.sessions.peek(); ok {
+			if snapshot, ok := lists.PeekSnapshot(); ok {
 				send(snapshot)
 			}
-			if list, ok := lists.tasks.peek(); ok {
+			if list, ok := lists.PeekTasks(); ok {
 				sendTasks(list)
 			}
 		case <-beat.C:

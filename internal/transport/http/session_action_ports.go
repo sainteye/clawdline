@@ -15,11 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/task"
-	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 // sessionVerb reads `/v1/sessions/{id}/{verb}` off the string the mux
@@ -66,218 +62,6 @@ func sessionVerbIs(r *http.Request, verb string, methods ...string) (string, boo
 	return id, ok && got == verb
 }
 
-// sessionAction routes /v1/sessions/{id}/{verb}.
-func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
-	id, verb, ok := sessionVerb(r)
-	if !ok {
-		writeNoSuchRoute(w, r)
-		return
-	}
-	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
-			"a session action is a POST; a GET would make it something a link could do by accident")
-		return
-	}
-	// Typing into a session runs code on this machine. Every paired device is
-	// issued Send; keep this gate as defense against forged or legacy verdicts.
-	if !maySend(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
-		return
-	}
-
-	requestContext := r.Context()
-	// Network requests always carry the gate. In-process callers may supply a
-	// trusted verdict directly and keep their existing application contract.
-	if accessOf(r).gate != nil && !cloud.ViaCloud(r.Context()) {
-		requestContext = app.WithOperationCheck(r.Context(), func() error {
-			a := accessOf(r)
-			if a.gate == nil || a.gate.auth == nil {
-				return app.Refusal{Code: "forbidden", Detail: "This device may read, and not send."}
-			}
-			d, ok := a.gate.auth.Holds(a.verdict.Device)
-			if !ok || !d.Caps.Has(auth.Send) {
-				return app.Refusal{Code: "forbidden", Detail: "This device may read, and not send."}
-			}
-			return nil
-		})
-	}
-	ctx, cancel := context.WithTimeout(requestContext, 15*time.Second)
-	defer cancel()
-
-	switch verb {
-	case "codegraph-guidance":
-		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.configureCodegraphGuidance(ctx, w, r, id, raw) })
-	case "native-terminal":
-		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.nativeTerminalInput(ctx, w, id, raw) })
-	case "send":
-		s.routeSessionSend(requestContext, ctx, w, r, id)
-	case "interrupt":
-		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string {
-			return "that body could not be read"
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body map[string]any
-			if len(raw) > 0 && (json.Unmarshal(raw, &body) != nil || len(body) != 0) {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "that body could not be read")
-				return
-			}
-			if _, err := s.actions().Interrupt(app.WithRemoteControlUserSubmission(ctx), id); err != nil {
-				writeActionRefusal(w, err)
-				return
-			}
-			writeJSON(w, contract.ActionResult{OK: true, ID: id, Action: "interrupted"})
-		})
-	case "key":
-		s.sessionKeyWrite(app.WithRemoteControlUserSubmission(ctx), w, r, id)
-	case "title":
-		s.sessionWrite(w, r, CapacityLimit(capacity.SessionTitleRequestBytes), func(size string, limit int64) string {
-			return fmt.Sprintf("That title request was %s bytes and the limit is %d.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body contract.SessionTitleRequest
-			if err := json.Unmarshal(raw, &body); err != nil {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "title must be a string")
-				return
-			}
-			title := normalizedSessionTitle(body.Title)
-			if !titleWithinLimit(title) {
-				writeRawRefusal(w, http.StatusBadRequest, "bad_request",
-					fmt.Sprintf("title must be at most %d characters", CapacityLimit(capacity.SessionTitleCharacters)))
-				return
-			}
-			item, err := s.actions().Find(ctx, id)
-			if err != nil {
-				writeActionRefusal(w, err)
-				return
-			}
-			title, err = s.saveSessionTitle(item, body.Title, time.Now())
-			if err != nil {
-				writeRefusal(w, http.StatusInternalServerError, "title_not_saved", "the session title could not be saved")
-				return
-			}
-			writeJSON(w, contract.SessionTitleReply{
-				OK: true, Title: title, DisplayTitle: s.sessionDisplayLabel(ctx, item),
-				LocalApplied: true, Downstream: "local_only",
-				DownstreamSynced: false,
-			})
-		})
-	case "smart-title":
-		if strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
-			writeRefusal(w, http.StatusBadRequest, "bad_request",
-				"smart naming needs an Idempotency-Key so one confirmation can spend at most one model turn")
-			return
-		}
-		s.sessionWrite(w, r, closeBodyLimit, func(size string, limit int64) string {
-			return fmt.Sprintf("That smart-title request was %s bytes and the limit is %d.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body map[string]any
-			if len(raw) > 0 && (json.Unmarshal(raw, &body) != nil || len(body) != 0) {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "smart naming takes no options")
-				return
-			}
-			s.smartSessionTitle(w, r, id, ctx)
-		})
-	case "close":
-		s.sessionWrite(w, r, closeBodyLimit, func(size string, limit int64) string {
-			return fmt.Sprintf("That was %s bytes and a close's options are at most %d.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body contract.CloseRequest
-			// An absent body is an ordinary close. Only a malformed one is a
-			// refusal, because "no options" is a legitimate thing to mean.
-			if len(raw) > 0 {
-				if err := json.Unmarshal(raw, &body); err != nil {
-					writeRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a close")
-					return
-				}
-			}
-			var pin processPin
-			if !s.closeEvidence(w, ctx, id, body.ExpectedCloseabilityVersion, body.Force, &pin) {
-				return
-			}
-			// A close walks a ladder now — the assistant's own quit word,
-			// the wait for it to leave, then the terminal — and the ordinary
-			// fifteen seconds is shorter than the ladder's own worst case, so
-			// the route would have cut it off part way through.
-			ctx, more := context.WithTimeout(requestContext, closeBudget)
-			defer more()
-			closed, err := s.closeActions(r).ClosePinned(app.WithRemoteControlUserSubmission(ctx), id, body.Force, pin.pid, pin.started)
-			if err != nil {
-				writeActionRefusal(w, err)
-				return
-			}
-			if err := s.recordRootClosure(ctx, pin.rootAssignment, closed, "close", body.Force); err != nil {
-				writeRootCloseReceiptRefusal(w)
-				return
-			}
-			writeJSON(w, contract.ActionResult{OK: true, ID: id, Action: "closed", Forced: body.Force})
-		})
-	case "archive":
-		s.sessionArchiveWrite(w, r, id)
-	default:
-		writeNoSuchRoute(w, r)
-	}
-}
-
-// closeEvidence uses the same projection shown in the Session list. A task
-// obligation alone is not the whole answer: assigned Board items, direct
-// to-dos, identity, terminal state, and the Session's own owed declaration
-// also have to be read before ending its process.
-type processPin struct {
-	pid            int
-	started        time.Time
-	rootAssignment string
-}
-
-func (s *Server) closeEvidence(w http.ResponseWriter, ctx context.Context, id, expected string, force bool, pin *processPin) bool {
-	inv := s.freshReading(ctx)
-	snapshot := s.sessionsPayloadFrom(ctx, inv)
-	for _, row := range snapshot.Sessions {
-		if row.ID != id {
-			continue
-		}
-		c := row.Closeability
-		if pin != nil && row.RootAssignment != nil {
-			pin.rootAssignment = row.RootAssignment.ID
-		}
-		processOnly := session.SourceForID(row.ID) == "ps"
-		allowed, refusal := closeEvidenceDecision(c, expected, force, processOnly)
-		switch refusal {
-		case "close_not_proven":
-			writeRefusal(w, http.StatusConflict, "close_not_proven", "The Session changed since it was shown. Read it again before closing.")
-			return false
-		case "close_blocked":
-			key := fixedRefusalKey("This Session still has unfinished work.")
-			markFixedRefusalKey(w, key)
-			markRefusalCode(w, "close_blocked")
-			markRefusalRule(w, key)
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(closeRefusalWire("close_blocked", "This Session still has unfinished work.", c.Reasons))
-			return false
-		case "closeability_unknown":
-			writeRefusal(w, http.StatusConflict, "closeability_unknown", "The Session cannot be read clearly enough to close.")
-			return false
-		case "close_inventory_unavailable":
-			writeRefusal(w, http.StatusConflict, "close_inventory_unavailable", "A fresh Session inventory did not complete. Try again after the next scan.")
-			return false
-		}
-		if allowed && processOnly && pin != nil {
-			if row.processPID <= 0 || row.processStart.IsZero() {
-				writeRefusal(w, http.StatusConflict, "close_not_proven", "The process identity could not be verified. Read it again before closing.")
-				return false
-			}
-			pin.pid, pin.started = row.processPID, row.processStart
-		}
-		return allowed
-	}
-	// Gone is the named session's own source's word: a tmux pane tmux listed
-	// completely is gone while iTerm2 is turned off, an iTerm2 session is not.
-	if proves, _ := inv.ProvesAbsence(session.SourceForID(id)); proves {
-		writeRefusal(w, http.StatusNotFound, "session_not_found", "That Session is no longer present.")
-	} else {
-		writeRefusal(w, http.StatusConflict, "close_inventory_unavailable", "A fresh Session inventory did not complete. Try again after the next scan.")
-	}
-	return false
-}
-
 func (s *Server) recordRootClosure(ctx context.Context, assignment string, closed session.Session, method string, forced bool) error {
 	s.forgetClosedBrowser(closed.ConversationID)
 	if assignment == "" || s.broker == nil {
@@ -314,84 +98,6 @@ func writeRootCloseReceiptRefusal(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusInternalServerError)
 	_ = json.NewEncoder(w).Encode(contract.Refusal{Error: "root_close_receipt_not_recorded",
 		Detail: rootCloseReceiptDetail, DetailKey: rootCloseReceiptDetailKey})
-}
-
-func closeEvidenceDecision(c contract.Closeability, expected string, force, processOnly bool) (bool, string) {
-	if processOnly && c.State == contract.CloseabilityStateUnknown && recoverableProcessOnly(c) {
-		// The process table proved the exact running assistant, but no terminal
-		// backend can read or type into it. The first close returns the reasons;
-		// only a second explicit decision pinned to this version may signal it.
-		if expected == "" || expected != c.Version {
-			return false, "close_not_proven"
-		}
-		if !force {
-			return false, "close_blocked"
-		}
-		return true, ""
-	}
-	// A person may override unreadable work records, but only for an owned
-	// terminal in a fresh inventory and the exact reading they confirmed.
-	if !processOnly && c.State == contract.CloseabilityStateUnknown && c.Source.Freshness == "current" {
-		inventoryOK := true
-		for _, reason := range c.Reasons {
-			if reason.Code == "session_inventory_stale" || reason.Code == "session_inventory_missing" {
-				inventoryOK = false
-			}
-		}
-		if inventoryOK {
-			if expected == "" || c.Version == "" || expected != c.Version {
-				return false, "close_not_proven"
-			}
-			if force {
-				return true, ""
-			}
-			return false, "close_blocked"
-		}
-	}
-	// A failed fresh scan is a retryable inability to verify, regardless of
-	// the version the last successful list advertised. Do not imply that the
-	// Session itself changed when only the inventory reader failed.
-	if c.State == contract.CloseabilityStateUnknown {
-		inventoryProblem := false
-		for _, reason := range c.Reasons {
-			if reason.Code == "session_inventory_stale" || reason.Code == "session_inventory_missing" {
-				inventoryProblem = true
-			} else if reason.Kind == "evidence" {
-				return false, "closeability_unknown"
-			}
-		}
-		if inventoryProblem {
-			return false, "close_inventory_unavailable"
-		}
-		return false, "closeability_unknown"
-	}
-	if expected != "" && c.Version != expected {
-		return false, "close_not_proven"
-	}
-	switch c.State {
-	case contract.CloseabilityStateSafe:
-		return true, ""
-	case contract.CloseabilityStateBlocked:
-		if force {
-			return true, ""
-		}
-		return false, "close_blocked"
-	default:
-		return false, "closeability_unknown"
-	}
-}
-
-func recoverableProcessOnly(c contract.Closeability) bool {
-	if c.Version == "" || c.Source.Freshness != "current" || len(c.Reasons) == 0 {
-		return false
-	}
-	for _, reason := range c.Reasons {
-		if reason.Kind != "evidence" ||
-			(reason.Code != "session_identity_unbound" && reason.Code != "terminal_unreadable") {
-			return false
-		}
-	}
-	return true
 }
 
 // closeBodyLimit is what a close's options weigh: `{"force":true}` and the
@@ -432,13 +138,13 @@ const sessionReceiptWindow = 2 * time.Hour
 // expects.
 //
 // The body is read here, once, because it is part of what the key names.
-func (s *Server) sessionWrite(w http.ResponseWriter, r *http.Request, limit int64,
-	tooLargeWords func(size string, limit int64) string, act func(http.ResponseWriter, []byte)) {
-	s.sessionWriteTimed(w, r, limit, tooLargeWords, nil, act)
+// SessionActionWrite shares the Session action's body bound and receipt policy.
+func SessionActionWrite(st *store.Store, w http.ResponseWriter, r *http.Request, limit int64, tooLargeWords func(string, int64) string, act func(http.ResponseWriter, []byte)) {
+	SessionActionWriteTimed(st, w, r, limit, tooLargeWords, nil, act)
 }
 
-func (s *Server) sessionWriteTimed(w http.ResponseWriter, r *http.Request, limit int64,
-	tooLargeWords func(size string, limit int64) string, wt *writeStageTiming, act func(http.ResponseWriter, []byte)) {
+// SessionActionWriteTimed records the time spent reading the body and checking its receipt.
+func SessionActionWriteTimed(st *store.Store, w http.ResponseWriter, r *http.Request, limit int64, tooLargeWords func(string, int64) string, wt *SessionWriteTiming, act func(http.ResponseWriter, []byte)) {
 	bodyStart := time.Now()
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if wt != nil {
@@ -458,12 +164,12 @@ func (s *Server) sessionWriteTimed(w http.ResponseWriter, r *http.Request, limit
 		return
 	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key == "" || s.store == nil {
+	if key == "" || st == nil {
 		act(w, raw)
 		return
 	}
 	k := store.ReceiptKey{Scope: scopeSessions, Actor: actorOf(r), Key: key}
-	s.receiptedForTimed(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
+	receiptedOn(st, w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
 		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled, wt,
 		func(w http.ResponseWriter) { act(w, raw) })
 }
@@ -479,27 +185,6 @@ func (s *Server) sessionWriteTimed(w http.ResponseWriter, r *http.Request, limit
 func sessionWriteFiled(status int) bool {
 	return status >= 200 && status < 300 ||
 		status == http.StatusBadGateway || status == http.StatusInternalServerError
-}
-
-// actions builds the action surface for one request.
-func (s *Server) actions() app.Actions {
-	a := app.Actions{Inventory: s.inventory, Reading: s.readings, Terminals: s.terminals, Store: s.store,
-		Processes: terminal.ProcessCloser{},
-		Owed: func(ctx context.Context) ([]task.Obligation, error) {
-			return s.owed(ctx, s.reading(ctx).Sessions)
-		}}
-	if svc := sessionService(s); svc != nil {
-		a.Restore, a.Archives = svc.Records()
-		a.Pictures = svc.ActionPictures()
-	}
-	if s.claudeRemote != nil {
-		a.RemoteControl = s.claudeRemote
-	}
-	if ag := s.antigravityService(); ag != nil {
-		a.Antigravity = ag.Bindings()
-		a.AntigravityPolicy = ag.CheckActionPolicy
-	}
-	return a
 }
 
 // closeActions is actions for a person's close: a forced one first takes the
@@ -732,8 +417,6 @@ func actionStatus(code string) int {
 	return http.StatusInternalServerError
 }
 
-var _ = task.CloseReason{}
-
 // personWrote records what a person's typed message to sent establishes: the
 // one reading that says they are there (proposals.go, board-redesign §4.3),
 // the run the session relays their words under (runs.go, U4), and — for a
@@ -750,4 +433,44 @@ func (s *Server) personWrote(ctx context.Context, r *http.Request, sent session.
 	if _, err := s.broker.KeepAfterPersonMessage(ctx, sent.ID); err != nil {
 		log.Printf("send: the pending close of %s could not be given up: %v", sent.ID, err)
 	}
+}
+
+const keyBodyLimit = 4 << 10
+const SessionKeyBodyBytes = keyBodyLimit
+const SessionCloseBodyBytes = closeBodyLimit
+
+type SessionClosePin struct {
+	PID            int
+	Started        time.Time
+	RootAssignment string
+}
+type processPin struct {
+	pid            int
+	started        time.Time
+	rootAssignment string
+}
+
+func (s *Server) closeEvidence(w http.ResponseWriter, ctx context.Context, id, expected string, force bool, pin *processPin) bool {
+	svc := sessionService(s)
+	if svc == nil {
+		writeRefusal(w, http.StatusConflict, "close_inventory_unavailable", "A fresh Session inventory did not complete. Try again after the next scan.")
+		return false
+	}
+	evidence, ok := svc.CloseEvidence(w, ctx, id, expected, force)
+	if pin != nil {
+		*pin = processPin{pid: evidence.PID, started: evidence.Started, rootAssignment: evidence.RootAssignment}
+	}
+	return ok
+}
+func SessionVerb(r *http.Request) (string, string, bool) { return sessionVerb(r) }
+func SessionCloseRefusalWire(code, detail string, reasons []contract.CloseReason) contract.CloseRefusal {
+	return closeRefusalWire(code, detail, reasons)
+}
+func WriteRootCloseReceiptRefusal(w http.ResponseWriter) { writeRootCloseReceiptRefusal(w) }
+
+func (s *Server) actions() app.Actions {
+	if svc := sessionService(s); svc != nil {
+		return svc.Actions()
+	}
+	return app.Actions{Store: s.store}
 }

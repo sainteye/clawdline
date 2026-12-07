@@ -32,8 +32,8 @@ var capacityMeasureAreas = []struct {
 	{"projectsync", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the projectsops module.
 	{"release", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ReleaseMeasures() }},
 	{"resources", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the orchestrator module.
-	{"session", (*Server).sessionCapacityMeasures},
-	{"sessions", (*Server).sessionsCapacityMeasures},
+	{"session", func(*Server) map[string]func() capacity.Reading { return nil }},   // Provided by the sessions module.
+	{"sessions", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the sessions module.
 	{"store", (*Server).storeCapacityMeasures},
 	{"toollibrary", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the configuration module.
 	{"terminal", func(*Server) map[string]func() capacity.Reading { return nil }},    // Provided by the sessions module.

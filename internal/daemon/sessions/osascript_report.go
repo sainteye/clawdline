@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -64,7 +64,7 @@ func osascriptLine(w terminal.OsascriptWindow, now time.Time, scan bool) string 
 
 // osascriptDiagnostics is /v1/diagnostics.terminals.osascript: the same
 // counts since this daemon started and since the last hourly line.
-func osascriptDiagnostics() *contract.OsascriptDiagnostics {
+func (s *sessionCore) OsascriptDiagnostics() *contract.OsascriptDiagnostics {
 	total, window := terminal.OsascriptReading()
 	return &contract.OsascriptDiagnostics{
 		ItermScan: terminal.ITermScan(),
@@ -82,4 +82,8 @@ func osascriptKinds(w terminal.OsascriptWindow) []contract.OsascriptKind {
 			TotalMs: k.Total.Milliseconds(), MaxMs: k.Max.Milliseconds()})
 	}
 	return out
+}
+
+func (s *sessionCore) ReportOsascript(ctx context.Context) {
+	runOsascriptReport(ctx, osascriptReportPeriod)
 }

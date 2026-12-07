@@ -463,7 +463,7 @@ func (s *Server) externalWorkViewerRefusal(ctx context.Context, row session.Sess
 			return "cloud_viewer_present_or_unknown"
 		}
 	}
-	for _, host := range s.inventory.Terminals {
+	for _, host := range s.TerminalHosts() {
 		if host.Name() != string(row.Backend) {
 			continue
 		}

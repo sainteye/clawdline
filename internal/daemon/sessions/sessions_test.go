@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"encoding/json"
@@ -6,10 +6,11 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestProviderCapacityBlockOverridesReceiptsWithoutInventingAMenu(t *testing.T) {
-	s := &Server{}
+	s := &sessionCore{}
 	item := session.Session{ID: "%3", Assistant: session.AssistantCodex,
 		State: session.StateIdle, Evidence: session.EvidenceScreen,
 		Activity: session.Activity{ProviderBlock: session.ProviderBlockModelCapacity}}
@@ -32,7 +33,7 @@ func TestProviderCapacityBlockOverridesReceiptsWithoutInventingAMenu(t *testing.
 }
 
 // rowJSON is a whole row as it is sent, the shadowed menu included.
-func rowJSON(t *testing.T, row sessionRowWire) map[string]any {
+func rowJSON(t *testing.T, row httptransport.SessionRowWire) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(row)
 	if err != nil {
@@ -49,7 +50,7 @@ func rowJSON(t *testing.T, row sessionRowWire) map[string]any {
 // a terminal that is not answering from a dialog nothing recognised; and a
 // menu put together from the transcript says so, without a caret.
 func TestAWaitingRowSaysWhetherItsScreenWasRead(t *testing.T) {
-	s := &Server{}
+	s := &sessionCore{}
 	item := session.Session{ID: "w0t0p0", Backend: session.BackendITerm, Assistant: session.AssistantClaude,
 		State: session.StateWaiting, Evidence: session.EvidenceRegistry, Screen: session.ScreenUnavailable}
 	row := rowJSON(t, s.sessionRow(rowInput{item: item}))

@@ -1,12 +1,12 @@
-package http
+package sessions
 
 import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-// sessionsCapacityMeasures measures every row of the register's "sessions" area
+// SessionsCapacityMeasures measures every row of the register's "sessions" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) sessionsCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) SessionsCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"sessions.rc_permission_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "oversized native tool inputs are not offered for approval"}
@@ -21,7 +21,7 @@ func (s *Server) sessionsCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read window of one record's end; no retained buffer"}
 		},
 		"sessions.launch_hold_rows": func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.launchHolds().count())}
+			return capacity.Reading{Known: true, Used: int64(s.launchHoldCount())}
 		},
 		"sessions.launch_hold_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-launch window; a write past it is refused as before"}
@@ -39,24 +39,19 @@ func (s *Server) sessionsCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read window; no retained buffer"}
 		},
 		capacity.SessionsAgentRows: func() capacity.Reading {
-			if s.agents == nil {
+			if s.runtime.Core.AgentRows == nil {
 				return capacity.Unmeasured("this server reads no provider background work")
 			}
-			return s.agents.RowsReading()
+			return s.runtime.Core.AgentRows()
 		},
 		// What the last reading of the machine spent asking when each row
 		// last moved (internal/app/activity_reads.go). An inventory with no
 		// bound of its own is a known zero, not an unmeasured row: it reads
 		// no activity times at all.
 		capacity.SessionsActivityReads: func() capacity.Reading {
-			return s.inventory.Activity.Reading()
+			return s.providers.Inventory().Activity.Reading()
 		},
-		capacity.SessionsRestoreRows: func() capacity.Reading {
-			if svc := sessionService(s); svc != nil {
-				return svc.RestoreRowsReading()
-			}
-			return capacity.Reading{Known: true, Note: "no recorder on this server; nothing is recorded"}
-		},
+		capacity.SessionsRestoreRows: s.RestoreRowsReading,
 		capacity.SessionsRestoreBoots: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "this boot and the one before it; older boots are deleted at each write"}
 		},
@@ -72,12 +67,7 @@ func (s *Server) sessionsCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SessionsRestoreGrace: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "offer window before the previous boot's last sight; no retained buffer"}
 		},
-		capacity.SessionsArchiveRows: func() capacity.Reading {
-			if svc := sessionService(s); svc != nil {
-				return svc.ArchiveRowsReading()
-			}
-			return capacity.Reading{Known: true, Note: "no archive record on this server"}
-		},
+		capacity.SessionsArchiveRows: s.ArchiveRowsReading,
 		capacity.SessionsArchiveBatch: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-request guard; no retained buffer"}
 		},

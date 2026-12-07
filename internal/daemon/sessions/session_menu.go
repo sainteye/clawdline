@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"github.com/sainteye/clawdline/internal/contract"
@@ -15,7 +15,6 @@ import (
 // was read into memory before the allowlist below ever looked at it. The
 // server sets no `ReadTimeout` either, so it was read slowly if the caller
 // liked. It needs send, which is exactly what a phone answering a menu has.
-const keyBodyLimit = 4 << 10
 
 // menuWire is contract.SessionMenu as it is sent. It exists for one key the
 // generator cannot express: `checked` is optional and `false` is a real

@@ -91,6 +91,10 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithCapacityArea("work", work.WorkCapacityMeasures),
 		httptransport.WithCapacityArea("work_gate", work.WorkGateCapacityMeasures),
 		httptransport.WithRouteModule(sess),
+		httptransport.WithSessionService(sess),
+		httptransport.WithCapacityArea("session", sess.SessionCapacityMeasures),
+		httptransport.WithCapacityArea("sessions", sess.SessionsCapacityMeasures),
+		httptransport.WithBackgroundHook(sess.ReportOsascript),
 		httptransport.WithCapacityArea("iterm", sess.ITermCapacityMeasures),
 		httptransport.WithCapacityArea("terminal", sess.TerminalCapacityMeasures),
 		httptransport.WithCloseHook(sess.Close),
@@ -182,7 +186,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	bindAntigravityRuntime(ag, srv)
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	sess.BindRuntime(httptransport.SessionRuntimeFor(srv))
-	httptransport.WithSessionService(sess)(srv)
 	bots.BindRuntime(projectassistants.Runtime{
 		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: sess.ArtifactThumbnails(),
 		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,

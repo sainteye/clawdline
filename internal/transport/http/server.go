@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
@@ -26,7 +25,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
@@ -43,7 +41,7 @@ type Server struct {
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext *serverExtensions
 
-	claudeRemote        ClaudeRemotePort
+	*SessionProviders
 	bootID              BootIDFunc
 	desktopCapabilities DesktopCapabilitiesFunc
 
@@ -56,43 +54,17 @@ type Server struct {
 	routeStatsOnce sync.Once
 	// version is this build as `clawdline version` prints it, for /v1/health
 	// (SetVersion). Empty leaves `version` out of the answer.
-	version   string
-	inventory app.Inventory
-	store     *store.Store
-
-	terminals []ports.TerminalHost
+	version string
+	store   *store.Store
 	// closes is the Sessions' own closes waiting for their turn to end
 	// (agent_close_schedule.go).
 	closes closeSchedule
-	// liveContext is each Session's window reading for its list row, renewed
-	// from a short tail at most every LiveContextRefreshSecondsLimit.
-	liveContext *liveContext
 	// agents reads provider-native background threads. Broker children are
 	// already first-class records and are joined with these in the console.
 	agents SubagentsPort
-	// lastScreen is the sessions the last list was built from, so a task list
-	// can place a task under its root without scanning the machine again.
-	lastScreen atomic.Pointer[screenReading]
-	// readings is the one producer of this machine's session reading. Every
-	// loop that used to scan for itself — the event stream, the Cloud
-	// publisher, the broker's beat — reads it instead, and each says whether
-	// it may be answered from the held reading (`reading`) or must have one
-	// taken for it (`freshReading`). See internal/app/inventory_reading.go.
-	readings *app.InventoryReading
-	// listsProducer builds the session list and the first task page once per
-	// tick for every stream, the route and the Cloud publisher (producer.go).
-	// Made on first use by lists().
-	listsOnce     sync.Once
-	listsProducer *listProducer
 	// executions remembers what observeExecutions last committed, so an
 	// unchanged scan does not open a write transaction (execution_memo.go).
 	executionState
-	// signInChecks caches proven signed-in CLI probes per binary stamp
-	// (start_auth_cache.go) so repeated Session starts skip redundant subprocesses.
-	signInChecks signInCheckCache
-	// turns keeps each working session's turn start steady across readings,
-	// so `working_since` is a change only when a new turn starts (sessions.go).
-	turns workingClock
 	// screenBus carries a moved screen's revision to every open event stream.
 	screenBus         *screenBus
 	promptSuggestions *promptSuggestions
@@ -119,30 +91,24 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	identity := transcript.NewHost()
 	processes := process.New()
 	processes.RemoteControl = identity.RemoteControlSession
-	srv := &Server{
-		store:       st,
-		cfg:         cfg,
-		terminals:   hosts,
-		liveContext: newLiveContext(),
-		inventory: app.Inventory{
-			Process:   processes,
-			Terminals: hosts,
-			Identity:  identity,
-			Screen:    terminal.NewScreens(hosts...),
-			// The list's screens are held and refreshed behind the answer; the
-			// live reader above stays what a keystroke and the broker read.
-			Held: app.NewHeldScreens(terminal.NewScreens(hosts...)),
-			// And the bound on how many of its rows one reading may ask an
-			// activity time of.
-			Activity: app.NewActivityReads(),
-		},
-	}
+	srv := &Server{store: st, cfg: cfg, SessionProviders: &SessionProviders{}}
 	srv.applyOptions(opts)
+	srv.inventory = app.Inventory{
+		Process:   processes,
+		Terminals: hosts,
+		Identity:  identity,
+		Screen:    terminal.NewScreens(hosts...),
+		// The list's screens are held and refreshed behind the answer; the
+		// live reader above stays what a keystroke and the broker read.
+		Held:     app.NewHeldScreens(terminal.NewScreens(hosts...)),
+		Activity: app.NewActivityReads(),
+		Agents:   srv.agents,
+	}
+
 	if ag := srv.antigravityService(); ag != nil {
 		ag.BindTerminals(processes, identity, hosts)
 		hosts = append(hosts, ag.Terminal())
 	}
-	srv.terminals = hosts
 	srv.inventory.Terminals = hosts
 	srv.inventory.SquadRole = srv.sessionSquadRole
 	isolated := config.Isolated()
@@ -161,9 +127,7 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	srv.planIntent = localPlanner.Draft
 	srv.nameSession = localPlanner.Name
 	srv.draftRole = localPlanner.DraftRole
-	// One producer in front of it, so three loops are one scan.
-	srv.readings = app.NewInventoryReading(func(ctx context.Context) session.Inventory { return srv.inventory.Read(ctx) }, 0)
-	srv.readings.SetRetentionAge(CapacityLimit(capacity.CacheSessionInventory))
+	srv.ConfigureInventory(srv.inventory)
 	recapPlanner := planner.New()
 	recapPlanner.Timeout = maxSessionRecapDuration
 	srv.recaps = newRecapBook(cfg.Dir, recapPlanner.Recap, func() string {
@@ -174,7 +138,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	}, srv.recordPath)
 	srv.recaps.language = srv.productLanguage
 	srv.readings.Observe(srv.recaps.Observe)
-	srv.readings.SetAnswerAge(CapacityLimit(capacity.CacheSourceAnswer))
 	inventoryBackoffMax := time.Duration(CapacityLimit(capacity.CacheSessionInventory)) * time.Second
 	inventoryBackoffFirst := min(app.ScreenBackoffFirst, inventoryBackoffMax)
 	for _, host := range srv.inventory.Terminals {
@@ -230,13 +193,7 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 // app.InventoryTTL is marked unverified while one scan serves the console,
 // Cloud publisher and broker's pass instead of three separate scans.
 func (s *Server) reading(ctx context.Context) session.Inventory {
-	if s.readings == nil {
-		return s.inventory.Read(ctx)
-	}
-	if t, ok := app.ReadingSince(ctx); ok {
-		return s.readings.Since(ctx, t)
-	}
-	return s.readings.Fast(ctx)
+	return s.SessionProviders.Reading(ctx)
 }
 
 // freshReading is a reading taken for this call.
@@ -247,10 +204,7 @@ func (s *Server) reading(ctx context.Context) session.Inventory {
 // then types into it. Neither may be answered from a snapshot that had already
 // finished before they asked (docs/design-decisions.md D05 ③).
 func (s *Server) freshReading(ctx context.Context) session.Inventory {
-	if s.readings == nil {
-		return s.inventory.Read(ctx)
-	}
-	return s.readings.Fresh(ctx)
+	return s.SessionProviders.FreshReading(ctx)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -367,9 +321,6 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	// Events past their retention: pruned now, then on the same clock.
 	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
 	go s.maintainSessionBoardActivity(ctx, tick)
-	// One daemon.log line an hour counting the osascript runs behind it, so
-	// a week with iTerm2 scanning off can be compared with one with it on.
-	go runOsascriptReport(ctx, osascriptReportPeriod)
 	if s.ext != nil {
 		for _, fn := range s.ext.backgroundHooks {
 			go fn(ctx)

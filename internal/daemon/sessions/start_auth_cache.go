@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"bytes"
@@ -12,13 +12,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
-
-// MaxSignInCheckAgeSeconds is how long a proven signed-in CLI check is reused
-// before running `claude auth status` or `codex login status` again
-// (`places.sign_in_check_age_seconds`). Signed-out and unknown results are
-// never cached so signing in lets the next start proceed immediately.
-const MaxSignInCheckAgeSeconds = 300
 
 type fileStatStamp struct {
 	exists bool
@@ -78,7 +73,7 @@ func (c *signInCheckCache) isFreshSignedIn(assistant string, stamp signInBinaryS
 	if !ok || entry.stamp != stamp {
 		return false
 	}
-	return c.clock().Sub(entry.at) < MaxSignInCheckAgeSeconds*time.Second
+	return c.clock().Sub(entry.at) < httptransport.MaxSignInCheckAgeSeconds*time.Second
 }
 
 func (c *signInCheckCache) recordSignedIn(assistant string, stamp signInBinaryStamp) {
@@ -198,7 +193,7 @@ func probeAssistantSignIn(parent context.Context, assistant, path string) (needs
 	return status.APIProvider == "firstParty", false
 }
 
-func (s *Server) assistantNeedsSignIn(parent context.Context, assistant string) bool {
+func (s *sessionCore) assistantNeedsSignIn(parent context.Context, assistant string) bool {
 	if projects.OwnedAssistant(assistant) || assistantHasDirectCredentials(assistant) {
 		return false
 	}

@@ -3,10 +3,8 @@ package http
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
@@ -32,38 +30,40 @@ type SessionShellOutputs interface {
 // SessionRuntime supplies only the capabilities shared with the core Session,
 // broker, access and project surfaces.
 type SessionRuntime struct {
-	Store             *store.Store
-	Authority         func() *auth.Authority
-	CloudTerminalLine func() CloudTerminalLine
-	ProjectDir        func(context.Context, string) (string, bool)
-	WarmShellCount    func() int
-	TerminalHosts     []ports.TerminalHost
-	PublishScreen     func(string, string)
-	NoteView          func(string, time.Time)
-	PromptSuggestion  func(session.Session, string, time.Time) *contract.PromptSuggestion
-	AdmitSession      func(http.ResponseWriter, *http.Request) bool
-	RefuseShell       func(http.ResponseWriter, *http.Request) bool
-	SessionFallback   http.HandlerFunc
-	CallbackOutput    func(http.ResponseWriter, *http.Request, string, string)
-	ShellOutputs      func() SessionShellOutputs
-	FindForRead       func(context.Context, string) (session.Session, error)
-	Focus             func(context.Context, string) (session.Session, error)
-	SubmitTyped       func(context.Context, string, string) (session.Session, error)
-	Key               func(context.Context, string, string, string) (session.Session, error)
-	Boot              BootIDFunc
-	Reading           func(context.Context) session.Inventory
-	FreshReading      func(context.Context) session.Inventory
-	RestoreChildren   func(context.Context, []session.Session) map[string]bool
-	RestoreTitle      func(context.Context, session.Session) string
-	ArchiveTitle      func(context.Context, session.Session) string
-	PlaceLabel        func(string) string
-	PlaceIcon         func(string) *contract.Icon
-	InstalledRoles    func(context.Context) func(string) bool
-	TryOpening        func(context.Context) (func(), bool)
-	PrepareStarter    func(session.Inventory) func(string) app.Starter
-	Import            func(context.Context, string, string, string) (session.Session, error)
-	CloseAndArchive   func(http.ResponseWriter, *http.Request, string, contract.ArchiveRequest) (store.ArchiveRow, bool)
-	Media             SessionMediaRuntime
+	Store                  *store.Store
+	Authority              func() *auth.Authority
+	CloudTerminalLine      func() CloudTerminalLine
+	ProjectDir             func(context.Context, string) (string, bool)
+	WarmShellCount         func() int
+	TerminalHosts          []ports.TerminalHost
+	PublishScreen          func(string, string)
+	NoteView               func(string, time.Time)
+	PromptSuggestion       func(session.Session, string, time.Time) *contract.PromptSuggestion
+	AdmitSession           func(http.ResponseWriter, *http.Request) bool
+	RefuseShell            func(http.ResponseWriter, *http.Request) bool
+	SessionFallback        http.HandlerFunc
+	HandleSessionExtension func(http.ResponseWriter, *http.Request) bool
+	Core                   SessionCoreRuntime
+	CallbackOutput         func(http.ResponseWriter, *http.Request, string, string)
+	ShellOutputs           func() SessionShellOutputs
+	FindForRead            func(context.Context, string) (session.Session, error)
+	Focus                  func(context.Context, string) (session.Session, error)
+	SubmitTyped            func(context.Context, string, string) (session.Session, error)
+	Key                    func(context.Context, string, string, string) (session.Session, error)
+	Boot                   BootIDFunc
+	Reading                func(context.Context) session.Inventory
+	FreshReading           func(context.Context) session.Inventory
+	RestoreChildren        func(context.Context, []session.Session) map[string]bool
+	RestoreTitle           func(context.Context, session.Session) string
+	ArchiveTitle           func(context.Context, session.Session) string
+	PlaceLabel             func(string) string
+	PlaceIcon              func(string) *contract.Icon
+	InstalledRoles         func(context.Context) func(string) bool
+	TryOpening             func(context.Context) (func(), bool)
+	PrepareStarter         func(session.Inventory) func(string) app.Starter
+	Import                 func(context.Context, string, string, string) (session.Session, error)
+	CloseAndArchive        func(http.ResponseWriter, *http.Request, string, contract.ArchiveRequest) (store.ArchiveRow, bool)
+	Media                  SessionMediaRuntime
 }
 
 // SessionOwnedHistory reads a native Session's messages, facts and image anchors.
@@ -107,6 +107,7 @@ type SessionMediaRuntime struct {
 // SessionService connects the module to the core Session actions, diagnostics,
 // event stream and signed Cloud terminal ingress.
 type SessionService interface {
+	SessionCore
 	Key(context.Context, http.ResponseWriter, string, []byte)
 	Archive(http.ResponseWriter, *http.Request, string, []byte)
 	Records() (*app.SessionRestore, *app.SessionArchive)
@@ -131,10 +132,17 @@ func WithSessionService(svc SessionService) Option {
 			return
 		}
 		s.ensureExt().sessions = svc
-		if restore, _ := svc.Records(); restore != nil && s.readings != nil {
-			s.readings.Observe(restore.Observe)
+		if s.SessionProviders != nil && s.SessionProviders.ReadingSource() != nil {
+			// A module bound to an already constructed transport takes over
+			// the existing inventory, including any observers already attached.
+			svc.UseProviders(s.SessionProviders)
+			if restore, _ := svc.Records(); restore != nil {
+				s.SessionProviders.ReadingSource().Observe(restore.Observe)
+			}
+			s.reloadPromptSuggestions()
+			return
 		}
-		s.reloadPromptSuggestions()
+		s.SessionProviders = svc.Providers()
 	}
 }
 
@@ -169,17 +177,18 @@ func (s *Server) snippetsReading(fullest bool) capacity.Reading {
 // SessionRuntimeFor returns the capabilities to bind after transport construction.
 func SessionRuntimeFor(s *Server) SessionRuntime {
 	rt := SessionRuntime{
-		Store:             s.store,
-		Authority:         func() *auth.Authority { return s.gate().auth },
-		CloudTerminalLine: s.cloudTerminalLine,
-		ProjectDir:        s.CloudTerminalProject,
-		WarmShellCount:    func() int { return s.warmShells().Count() },
-		TerminalHosts:     s.terminals,
-		NoteView:          s.viewWorkSession,
-		AdmitSession:      s.admitPinnedSessionRequest,
-		RefuseShell:       s.refuseOrdinaryShell,
-		SessionFallback:   s.coreSessionSubroute,
-		CallbackOutput:    s.sessionCallbackOutput,
+		Store:                  s.store,
+		Authority:              func() *auth.Authority { return s.gate().auth },
+		CloudTerminalLine:      s.cloudTerminalLine,
+		ProjectDir:             s.CloudTerminalProject,
+		WarmShellCount:         func() int { return s.warmShells().Count() },
+		TerminalHosts:          s.TerminalHosts(),
+		Core:                   sessionCoreRuntimeFor(s),
+		NoteView:               s.viewWorkSession,
+		AdmitSession:           s.admitPinnedSessionRequest,
+		RefuseShell:            s.refuseOrdinaryShell,
+		HandleSessionExtension: s.handleSessionExtension,
+		CallbackOutput:         s.sessionCallbackOutput,
 		ShellOutputs: func() SessionShellOutputs {
 			reader, _ := s.inventory.Identity.(SessionShellOutputs)
 			return reader
@@ -200,14 +209,6 @@ func SessionRuntimeFor(s *Server) SessionRuntime {
 		ArchiveTitle:    s.sessionDisplayLabel,
 		InstalledRoles:  s.installedRoles,
 		TryOpening:      tryOpening,
-		PrepareStarter: func(inv session.Inventory) func(string) app.Starter {
-			reading := s.startReadingFrom(inv)
-			return func(cwd string) app.Starter {
-				rowReading := reading
-				rowReading.live = append(append([]string(nil), reading.live...), cwd)
-				return s.starter(rowReading)
-			}
-		},
 		Import:          s.importSession,
 		CloseAndArchive: s.closeAndArchive,
 		Media:           s.sessionMediaRuntime(),
@@ -237,7 +238,7 @@ func (s *Server) sessionMediaRuntime() SessionMediaRuntime {
 			}
 			return nil
 		},
-		WireMenu: func(item session.Session) any { return wireMenu(item) },
+
 		DescribeSession: func(ctx context.Context, item session.Session, info *contract.SessionInfo) {
 			info.Rotation = s.rotationInfo(ctx, item)
 			s.fillWorkflowInfo(ctx, item, info)
@@ -261,9 +262,9 @@ func (s *Server) sessionMediaRuntime() SessionMediaRuntime {
 		Receipted:        s.receipted,
 		Audit:            s.audit,
 	}
-	if s.claudeRemote != nil {
-		rt.RemotePage = s.claudeRemote.Page
-		rt.RemoteControls, _ = s.claudeRemote.(ports.ClaudeRemoteControls)
+	if remote := s.RemoteControl(); remote != nil {
+		rt.RemotePage = remote.Page
+		rt.RemoteControls, _ = remote.(ports.ClaudeRemoteControls)
 	}
 	if s.broker != nil {
 		rt.WhoAmI = s.broker.WhoAmI
@@ -308,44 +309,13 @@ func (s *Server) CloudTerminalProject(ctx context.Context, id string) (string, b
 }
 
 func terminalDiagnostics(s *Server) *contract.TerminalDiagnostics {
-	out := &contract.TerminalDiagnostics{Osascript: osascriptDiagnostics()}
+	out := &contract.TerminalDiagnostics{}
 	if svc := sessionService(s); svc != nil {
+		out.Osascript = svc.OsascriptDiagnostics()
 		leases, streams := svc.TerminalStats()
 		out.Leases, out.Streams = int64(leases), int64(streams)
 	}
 	return out
-}
-
-func (s *Server) sessionKeyWrite(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) {
-	svc := sessionService(s)
-	if svc == nil {
-		writeNoSuchRoute(w, r)
-		return
-	}
-	s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string {
-		return "That is larger than one key. A key is \"1\"…\"9\", \"tab\", \"shift+tab\", \"submit\" or \"enter\"."
-	}, func(w http.ResponseWriter, raw []byte) {
-		svc.Key(ctx, w, id, raw)
-	})
-}
-
-func (s *Server) sessionArchiveWrite(w http.ResponseWriter, r *http.Request, id string) {
-	svc := sessionService(s)
-	if svc == nil {
-		writeNoSuchRoute(w, r)
-		return
-	}
-	// A close and a record; a retried POST must not close a second time
-	// or answer differently, so unlike a close it has to name its key.
-	if strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "an archive needs an Idempotency-Key header")
-		return
-	}
-	s.sessionWrite(w, r, closeBodyLimit, func(size string, limit int64) string {
-		return fmt.Sprintf("That was %s bytes and an archive's options are at most %d.", size, limit)
-	}, func(w http.ResponseWriter, raw []byte) {
-		svc.Archive(w, r, id, raw)
-	})
 }
 
 // recordPath is where an assistant keeps its own account of one session.
