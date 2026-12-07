@@ -1,4 +1,4 @@
-package http
+package browser
 
 import (
 	"context"
@@ -11,21 +11,15 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
-	"github.com/sainteye/clawdline/internal/config"
 )
 
 func TestBrowserSettingsAreTwoSwitchesOffByDefault(t *testing.T) {
-	f, _ := newGateFixture(t)
-	_, reader, err := f.g.auth.AddDeviceWithPermission("explicit reader", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
-	handler := f.g.wrap(http.HandlerFunc(s.browserSettingsRoute))
+	s := newTestBrowser(t)
+	f := newBrowserFixture(t, s)
 	send := func(token, method, body string) (int, map[string]any) {
 		t.Helper()
 		answer := (call{method: method, path: "/v1/browser/settings", body: body,
-			headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json", actorHeader: actorDevice}}).do(handler)
+			headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json", actorHeader: actorDevice}}).do(f.h)
 		var got map[string]any
 		_ = json.Unmarshal(answer.Body.Bytes(), &got)
 		return answer.Code, got
@@ -36,7 +30,7 @@ func TestBrowserSettingsAreTwoSwitchesOffByDefault(t *testing.T) {
 	}
 	probe, cancelProbe := context.WithCancel(t.Context())
 	cancelProbe()
-	s.browsers().Legacy().Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "fixture"})
+	s.Profiles().Legacy().Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "fixture"})
 	code, got = send(f.send, "POST", `{"browser_enabled":true}`)
 	if code != 200 || got["browser_enabled"] != true || got["browser_notify_new_site"] != false {
 		t.Fatalf("turning browser use on: %d %v", code, got)
@@ -53,32 +47,32 @@ func TestBrowserSettingsAreTwoSwitchesOffByDefault(t *testing.T) {
 			t.Fatalf("%s: %d, want 400", body, code)
 		}
 	}
-	if code, _ := send(reader, "POST", `{"browser_enabled":false}`); code != 403 {
+	if code, _ := send(f.read, "POST", `{"browser_enabled":false}`); code != 403 {
 		t.Fatalf("a device that may only read changed a switch: %d", code)
 	}
-	if code, _ := send(reader, "GET", ""); code != 200 {
+	if code, _ := send(f.read, "GET", ""); code != 200 {
 		t.Fatalf("a device that may read could not read: %d", code)
 	}
 	// An agent may not turn its own browser use on or off.
 	answer := (call{method: "POST", path: "/v1/browser/settings", body: `{"browser_enabled":false}`,
-		headers: map[string]string{"X-Clawdline-Orchestrator": f.machine, "Content-Type": "application/json"}}).do(handler)
+		headers: map[string]string{"X-Clawdline-Orchestrator": f.machine, "Content-Type": "application/json"}}).do(f.h)
 	if answer.Code != 403 || !s.browserSetting("browser_enabled") {
 		t.Fatalf("the machine token wrote the switch: %d %s", answer.Code, answer.Body)
 	}
 }
 
 func TestTheBrowserAuditFiltersBySiteAndTime(t *testing.T) {
-	f, _ := newGateFixture(t)
-	s := &Server{cfg: config.Config{}}
-	b := s.browser()
+	s := newTestBrowser(t)
+	f := newBrowserFixture(t, s)
+	b := s.Profiles().Legacy()
+	b.SetEnabled(false)
 	for _, u := range []string{"https://github.com/a", "https://example.com/b", "https://github.com/c"} {
 		_, _ = b.Do(t.Context(), "c1", "open", json.RawMessage(`{"url":"`+u+`"}`))
 	}
-	handler := f.g.wrap(http.HandlerFunc(s.browserAuditRoute))
 	read := func(query url.Values) (int, []browserbridge.AuditRow) {
 		t.Helper()
 		answer := (call{method: "GET", path: "/v1/browser/audit?" + query.Encode(),
-			headers: map[string]string{"Authorization": "Bearer " + f.read, actorHeader: actorDevice}}).do(handler)
+			headers: map[string]string{"Authorization": "Bearer " + f.read, actorHeader: actorDevice}}).do(f.h)
 		var got struct {
 			Rows []browserbridge.AuditRow `json:"rows"`
 		}
@@ -111,10 +105,10 @@ func TestTheBrowserAuditFiltersBySiteAndTime(t *testing.T) {
 }
 
 func TestBrowserStopRefusesAnUnsavedControlState(t *testing.T) {
-	f, _ := newGateFixture(t)
-	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir}}
-	if err := s.browsers().Legacy().SetMuted("c1", true); err != nil {
+	s := newTestBrowser(t)
+	dir := s.cfg.Dir
+	f := newBrowserFixture(t, s)
+	if err := s.Profiles().Legacy().SetMuted("c1", true); err != nil {
 		t.Fatal(err)
 	}
 	backup := dir + "-moved"
@@ -131,12 +125,11 @@ func TestBrowserStopRefusesAnUnsavedControlState(t *testing.T) {
 			_ = os.Rename(backup, dir)
 		}
 	}()
-	handler := f.g.wrap(http.HandlerFunc(s.browserStopRoute))
 	send := func() *httptest.ResponseRecorder {
-		return (call{method: "POST", path: "/v1/browser/stop", body: `{"stopped":true}`, headers: map[string]string{"Authorization": "Bearer " + f.send, "Content-Type": "application/json", actorHeader: actorDevice}}).do(handler)
+		return (call{method: "POST", path: "/v1/browser/stop", body: `{"stopped":true}`, headers: map[string]string{"Authorization": "Bearer " + f.send, "Content-Type": "application/json", actorHeader: actorDevice}}).do(f.h)
 	}
 	first := send()
-	if first.Code != http.StatusServiceUnavailable || codeOf(t, first) != "browser_state_write_failed" || !s.browser().Status().Stopped || !s.browser().Status().StateError {
+	if first.Code != http.StatusServiceUnavailable || codeOf(t, first) != "browser_state_write_failed" || !s.Profiles().Legacy().Status().Stopped || !s.Profiles().Legacy().Status().StateError {
 		t.Fatalf("false durable acknowledgement: %d %s", first.Code, first.Body)
 	}
 	if err := os.Remove(dir); err != nil {
@@ -147,62 +140,51 @@ func TestBrowserStopRefusesAnUnsavedControlState(t *testing.T) {
 	}
 	restored = true
 	again := send()
-	if again.Code != http.StatusOK || s.browser().Status().StateError {
+	if again.Code != http.StatusOK || s.Profiles().Legacy().Status().StateError {
 		t.Fatalf("retry: %d %s", again.Code, again.Body)
 	}
 }
 
 func TestAutomaticPolicyChangesKeepAlreadyAdmittedBrowserCommands(t *testing.T) {
-	for _, narrow := range []bool{true, false} {
-		t.Run(map[bool]string{true: "browser", false: "general"}[narrow], func(t *testing.T) {
-			f, _ := newGateFixture(t)
-			s := &Server{cfg: config.Config{Dir: t.TempDir()}}
-			route, path := s.settingsRoute, "/v1/settings"
-			if narrow {
-				route, path = s.browserSettingsRoute, "/v1/browser/settings"
-			}
-			handler := f.g.wrap(http.HandlerFunc(route))
-			headers := map[string]string{"Authorization": "Bearer " + f.send, "Content-Type": "application/json", actorHeader: actorDevice}
-			if !narrow {
-				headers = map[string]string{"Origin": "http://127.0.0.1:7757", "Cookie": "clawdline-next=" + f.local, "Content-Type": "application/json"}
-			}
-			set := func(body string) {
-				t.Helper()
-				result := (call{method: "POST", path: path, body: body, headers: headers}).do(handler)
-				if result.Code != 200 {
-					t.Fatalf("setting: %d %s", result.Code, result.Body)
-				}
-			}
-			bridge := s.browsers().Legacy()
-			canceled, cancel := context.WithCancel(t.Context())
-			cancel()
-			bridge.Poll(canceled, browserbridge.HostInfo{Version: "test"})
-			done := make(chan error, 1)
-			go func() { _, err := bridge.Do(t.Context(), "c1", "tabs", nil); done <- err }()
-			deadline := time.Now().Add(time.Second)
-			for bridge.Status().Pending == 0 && time.Now().Before(deadline) {
-				time.Sleep(time.Millisecond)
-			}
-			if bridge.Status().Pending != 1 {
-				t.Fatal("command did not queue")
-			}
-			set(`{"browser_policy":{"order":["native","isolated","user_chrome"],"automatic":{"native":true,"isolated":false,"user_chrome":false}}}`)
-			if bridge.Status().Pending != 1 {
-				t.Fatal("automatic preference withdrew an admitted operation")
-			}
-			commands := bridge.Poll(t.Context(), browserbridge.HostInfo{Mode: "isolated", Version: "test"})
-			if len(commands) != 1 {
-				t.Fatalf("lost queued operation: %+v", commands)
-			}
-			bridge.Deliver([]browserbridge.Result{{ID: commands[0].ID, OK: true, Value: json.RawMessage(`[]`)}})
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatalf("admitted operation: %v", err)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("admitted operation did not settle")
-			}
-		})
+	s := newTestBrowser(t)
+	f := newBrowserFixture(t, s)
+	path := "/v1/browser/settings"
+	headers := map[string]string{"Authorization": "Bearer " + f.send, "Content-Type": "application/json", actorHeader: actorDevice}
+	set := func(body string) {
+		t.Helper()
+		result := (call{method: "POST", path: path, body: body, headers: headers}).do(f.h)
+		if result.Code != 200 {
+			t.Fatalf("setting: %d %s", result.Code, result.Body)
+		}
+	}
+	bridge := s.Profiles().Legacy()
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	bridge.Poll(canceled, browserbridge.HostInfo{Version: "test"})
+	done := make(chan error, 1)
+	go func() { _, err := bridge.Do(t.Context(), "c1", "tabs", nil); done <- err }()
+	deadline := time.Now().Add(time.Second)
+	for bridge.Status().Pending == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if bridge.Status().Pending != 1 {
+		t.Fatal("command did not queue")
+	}
+	set(`{"browser_policy":{"order":["native","isolated","user_chrome"],"automatic":{"native":true,"isolated":false,"user_chrome":false}}}`)
+	if bridge.Status().Pending != 1 {
+		t.Fatal("automatic preference withdrew an admitted operation")
+	}
+	commands := bridge.Poll(t.Context(), browserbridge.HostInfo{Mode: "isolated", Version: "test"})
+	if len(commands) != 1 {
+		t.Fatalf("lost queued operation: %+v", commands)
+	}
+	bridge.Deliver([]browserbridge.Result{{ID: commands[0].ID, OK: true, Value: json.RawMessage(`[]`)}})
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("admitted operation: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("admitted operation did not settle")
 	}
 }

@@ -177,8 +177,12 @@ func (l stubCloudLine) Status() cloudtransport.Status {
 	return cloudtransport.Status{MachineID: l.machineID}
 }
 
-func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
-	f := newBotTargetFixture(t)
+func RunBotNewSitePushOpensItsOwnChat(t *testing.T, mount MountBrowser) {
+	f := newPAServerFixture(t, true)
+	f.mountBrowser(mount)
+	f.enable(t)
+	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
+	bot := f.get(t, f.local)
 	f.s.executionMachineID = f.key.MachineID
 	destinations := make(chan string, 1)
 	f.s.broker.Notifications = orchestrator.NotificationPortFuncs{
@@ -188,14 +192,39 @@ func TestBotNewSitePushOpensItsOwnChat(t *testing.T) {
 		},
 		OnNotifyEnabled: func() bool { return true },
 	}
-	if _, err := f.s.settingsFile().Set(map[string]any{"browser_notify_new_site": true}); err != nil {
+	if _, err := f.s.settingsFile().Set(map[string]any{"browser_notify_new_site": true,
+		"browser_policy": json.RawMessage(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)}); err != nil {
 		t.Fatal(err)
 	}
-	owner := f.owner(f.key, f.projectA, f.convA, 0)
-	f.s.announceBrowserSite(browserbridge.NewSite{Conversation: owner, Site: "synthetic.example"})
+	bridge, err := f.s.browserService().Profiles().Channel("isolated")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := browserbridge.HostInfo{Mode: "isolated", Version: "scripted"}
+	probe, cancel := context.WithCancel(t.Context())
+	cancel()
+	bridge.Poll(probe, info)
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		commands := bridge.Poll(ctx, info)
+		if len(commands) != 1 {
+			done <- fmt.Errorf("expected one browser command, got %d", len(commands))
+			return
+		}
+		done <- bridge.Deliver([]browserbridge.Result{{ID: commands[0].ID, OK: true, Tab: 9, URL: "https://synthetic.example"}})
+	}()
+	owner := projectassistanthost.BrowserOwner(pa.Fence{Key: f.key, Project: paDomainProjectScope(bot.Bot.Project), ConversationID: bot.Conversation.ID}, 0)
+	if _, err := f.s.projectAssistantBrowser().Command(ctx, owner, app.BrowserCommand{Op: "open", Args: json.RawMessage(`{"url":"https://synthetic.example"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case got := <-destinations:
-		want := adapterpush.BotDestinationURL(f.key.BotID, f.convA, f.s.executionMachine())
+		want := adapterpush.BotDestinationURL(f.key.BotID, bot.Conversation.ID, f.s.executionMachine())
 		if got != want {
 			t.Fatalf("new-site tap = %q, want %q", got, want)
 		}
@@ -275,11 +304,12 @@ func TestBotBrowserReplyEntryFacts(t *testing.T) {
 
 // Run explicitly: the normal gate does not launch a browser. The handler owns
 // an empty state directory and a temporary TCP port, with a scripted host.
-func TestBotChatBrowserPanelE2E(t *testing.T) {
+func RunBotChatBrowserPanelE2E(t *testing.T, mount MountBrowser) {
 	if os.Getenv("BOTS_BROWSER_UI_E2E") != "1" {
 		t.Skip("explicit browser acceptance")
 	}
 	f := newPAServerFixture(t, true)
+	f.mountBrowser(mount)
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
 	seedBotBrowserReply(t, f, f.key)
@@ -296,7 +326,7 @@ func TestBotChatBrowserPanelE2E(t *testing.T) {
 	if _, err := f.s.settingsFile().Set(map[string]any{"browser_policy": json.RawMessage(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)}); err != nil {
 		t.Fatal(err)
 	}
-	bridge, err := f.s.browsers().Channel("isolated")
+	bridge, err := f.s.browserService().Profiles().Channel("isolated")
 	if err != nil {
 		t.Fatal(err)
 	}

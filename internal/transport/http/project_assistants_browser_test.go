@@ -29,24 +29,34 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/config"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
+// MountBrowser lets the external tests compose the browser module without an import cycle.
+type MountBrowser func(*Server, config.Config)
+
+func (f *paServerFixture) mountBrowser(mount MountBrowser) {
+	mount(f.s, f.s.cfg)
+	f.h = f.s.Handler()
+}
+
 // A Bot is not a terminal Session. The machine-authenticated CLI route keeps
 // refusing its native conversation before any browser admission, while the
 // Host-owned path reaches the same engine under the Host-derived owner.
-func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
+func RunBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T, mount MountBrowser) {
 	const terminal = "20000000-0000-4000-8000-000000000061"
 	const botNative = "20000000-0000-4000-8000-000000000062"
 	live := session.Session{ID: "pane-root", Backend: session.BackendTmux, Assistant: session.AssistantClaude, ConversationID: terminal, State: session.StateWorking}
 	s := paneServer(t, &pane{s: live})
 	s.cfg.Dir = t.TempDir()
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{live} }
+	mount(s, s.cfg)
 	if _, err := s.settingsFile().Set(map[string]any{"browser_policy": json.RawMessage(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)}); err != nil {
 		t.Fatal(err)
 	}
-	bridge, _ := s.browsers().Channel("isolated")
+	bridge, _ := s.browserService().Profiles().Channel("isolated")
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
 	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"})
@@ -63,16 +73,19 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 				if c.Op == "open" {
 					tab = 41
 				}
-				_ = s.browsers().Deliver("isolated", []browserbridge.Result{{ID: c.ID, OK: true, Tab: tab, Value: json.RawMessage(`{"text":"scripted page"}`)}})
+				_ = s.browserService().Profiles().Deliver("isolated", []browserbridge.Result{{ID: c.ID, OK: true, Tab: tab, Value: json.RawMessage(`{"text":"scripted page"}`)}})
 			}
 		}
 	}()
 	defer func() { stop(); <-done }()
 
-	f, _ := newGateFixture(t)
-	handler := f.g.wrap(http.HandlerFunc(s.browserCommandRoute))
+	_, machine, err := s.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := s.Handler()
 	raw, _ := json.Marshal(map[string]any{"conversation": botNative, "op": "open", "args": map[string]any{"url": "http://127.0.0.1:9/page"}})
-	answer := (call{method: "POST", path: "/v1/browser/commands", body: string(raw), headers: map[string]string{"X-Clawdline-Orchestrator": f.machine, "Content-Type": "application/json"}}).do(handler)
+	answer := (call{method: "POST", path: "/v1/browser/commands", body: string(raw), headers: map[string]string{"X-Clawdline-Orchestrator": machine, "Content-Type": "application/json"}}).do(handler)
 	if answer.Code != 403 || !strings.Contains(answer.Body.String(), "session_unresolved") {
 		t.Fatalf("CLI route for a Bot conversation: %d %s", answer.Code, answer.Body)
 	}
@@ -93,7 +106,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 		t.Fatalf("tab owner = %q", bridge.OwnerOf(41))
 	}
 	// The terminal Session cannot drive the Bot's tab, nor the Bot a foreign one.
-	_, err = s.browsers().DoSession(t.Context(), terminal, "read", json.RawMessage(`{"tab":41}`), mustBrowserPolicy(t, s), "", false)
+	_, err = s.browserService().Profiles().DoSession(t.Context(), terminal, "read", json.RawMessage(`{"tab":41}`), mustBrowserPolicy(t, s), "", false)
 	if r, _ := browserbridge.IsRefusal(err); r != browserbridge.OtherSessionsTab {
 		t.Fatalf("a Session read the Bot's tab: %v", err)
 	}
@@ -117,7 +130,7 @@ func TestBotBrowserUsesTheHostPathAndTheCLIRouteStillRefusesIt(t *testing.T) {
 
 func mustBrowserPolicy(t *testing.T, s *Server) nextconfig.BrowserPolicy {
 	t.Helper()
-	p, err := s.browserPolicy()
+	p, err := s.browserService().Policy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -506,11 +519,12 @@ func readBrowserPeer(t *testing.T, path string) (lines []browserPeerLine, acpCal
 // production Profiles and Bridge, and a scripted native host's Poll/Deliver,
 // and returns through MCP content to the process, whose reply is read back
 // from SQLite. Nothing here is Chrome, a model, Claude Code or Codex.
-func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
+func RunBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T, mount MountBrowser) {
 	if runtime.GOOS == "windows" {
 		t.Skip("native supervisor unavailable")
 	}
 	f := newPAServerFixture(t, true)
+	f.mountBrowser(mount)
 	setPolicy := func(policy string) {
 		t.Helper()
 		if _, err := f.s.settingsFile().Set(map[string]any{"browser_policy": json.RawMessage(policy)}); err != nil {
@@ -518,14 +532,14 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 		}
 	}
 	setPolicy(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)
-	bridge, err := f.s.browsers().Channel("isolated")
+	bridge, err := f.s.browserService().Profiles().Channel("isolated")
 	if err != nil {
 		t.Fatal(err)
 	}
 	probe, cancel := context.WithCancel(t.Context())
 	cancel()
 	bridge.Poll(probe, browserbridge.HostInfo{Mode: "isolated", Version: "scripted"})
-	native := &scriptedNativeHost{bridge: bridge, profiles: f.s.browsers(), shot: scriptedJPEG(t)}
+	native := &scriptedNativeHost{bridge: bridge, profiles: f.s.browserService().Profiles(), shot: scriptedJPEG(t)}
 	hostCtx, stopHost := context.WithCancel(context.Background())
 	served := make(chan struct{})
 	go func() { defer close(served); native.serve(hostCtx, t) }()
@@ -706,10 +720,9 @@ func TestBotBrowserRunsEndToEndThroughACPAndOwnedMCP(t *testing.T) {
 	}
 
 	// The CLI route still refuses this Bot's conversation before admission.
-	g, _ := newGateFixture(t)
-	handler := g.g.wrap(http.HandlerFunc(f.s.browserCommandRoute))
+	handler := f.h
 	raw, _ = json.Marshal(map[string]any{"conversation": x.Conversation.ID, "op": "open", "args": map[string]any{"url": "http://127.0.0.1:9/page"}})
-	answer := (call{method: "POST", path: "/v1/browser/commands", body: string(raw), headers: map[string]string{"X-Clawdline-Orchestrator": g.machine, "Content-Type": "application/json"}}).do(handler)
+	answer := (call{method: "POST", path: "/v1/browser/commands", body: string(raw), headers: map[string]string{"X-Clawdline-Orchestrator": f.machine, "Content-Type": "application/json"}}).do(handler)
 	if answer.Code != 403 || !strings.Contains(answer.Body.String(), "session_unresolved") || len(native.seen()) != len(seen) {
 		t.Fatalf("CLI route for the Bot conversation: %d %s", answer.Code, answer.Body)
 	}

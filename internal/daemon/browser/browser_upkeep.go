@@ -1,4 +1,4 @@
-package http
+package browser
 
 import (
 	"context"
@@ -29,7 +29,7 @@ const (
 
 // StartBrowserUpkeep writes this build's extension into the stable folder and
 // then watches the test Chrome until ctx ends.
-func (s *Server) StartBrowserUpkeep(ctx context.Context) {
+func (s *Service) StartBrowserUpkeep(ctx context.Context) {
 	if s.cfg.Dir == "" {
 		return
 	}
@@ -66,12 +66,12 @@ func (s *Server) StartBrowserUpkeep(ctx context.Context) {
 // relaunchStaleTestChrome restarts Clawdline's test Chrome when it runs an
 // older extension than this build carries and nothing is using it. One
 // attempt per release: a Chrome that comes back still old is left alone.
-func (s *Server) relaunchStaleTestChrome(now time.Time) {
+func (s *Service) relaunchStaleTestChrome(now time.Time) {
 	want := browserlaunch.EmbeddedVersion()
 	if want == "" || runtime.GOOS == "windows" {
 		return
 	}
-	b, err := s.browsers().Channel(browserpolicy.Isolated)
+	b, err := s.Profiles().Channel(browserpolicy.Isolated)
 	if err != nil || b == nil {
 		return
 	}

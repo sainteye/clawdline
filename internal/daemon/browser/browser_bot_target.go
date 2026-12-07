@@ -1,4 +1,4 @@
-package http
+package browser
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // A person's browser request may name a Bot instead of a terminal Session:
@@ -38,30 +40,26 @@ func browserTargetFrom(botID, conversation string) (browserBotTarget, bool) {
 	if botID == "" {
 		return browserBotTarget{conversation: conversation}, !strings.HasPrefix(conversation, browserbridge.BotOwnerPrefix)
 	}
-	if conversation == "" || len(conversation) > 128 || !paHTTPSafeBotID(botID) {
+	if conversation == "" || len(conversation) > 128 || !pahttp.SafeBotID(botID) {
 		return browserBotTarget{}, false
 	}
 	return browserBotTarget{botID: botID, conversation: conversation}, true
 }
 
-func (s *Server) browserBotResolve(ctx context.Context, botID, conversation string, write bool) (projectassistanthost.BrowserTarget, error) {
-	if a, ok := ctx.Value(accessKey{}).(access); !ok || a.machine {
-		return projectassistanthost.BrowserTarget{}, paHTTPFailure(pa.ScopeDenied, "browser_target_person")
+func (s *Service) browserBotResolve(ctx context.Context, botID, conversation string, write bool) (projectassistanthost.BrowserTarget, error) {
+	if a := httptransport.AccessFromContext(ctx); !a.Present() || a.IsMachine() {
+		return projectassistanthost.BrowserTarget{}, pahttp.Failure(pa.ScopeDenied, "browser_target_person")
 	}
-	p := &s.projectAssistants
-	p.mu.RLock()
-	h, stopped := p.host, p.stopped
-	p.mu.RUnlock()
-	if h == nil || stopped {
-		return projectassistanthost.BrowserTarget{}, paHTTPFailure(pa.Disabled, "feature")
+	if s.botTarget == nil {
+		return projectassistanthost.BrowserTarget{}, pahttp.Failure(pa.Disabled, "feature")
 	}
-	return h.BrowserTarget(ctx, botID, conversation, write)
+	return s.botTarget(ctx, botID, conversation, write)
 }
 
 // browserPersonTarget is the engine scope of a person's tab request: the Bot's
 // own tabs with its authority checked again at admission, or every tab that
 // is not a Bot's. It returns the resolved owner for a Bot.
-func (s *Server) browserPersonTarget(ctx context.Context, t browserBotTarget, write bool) (browserbridge.PersonTarget, string, error) {
+func (s *Service) browserPersonTarget(ctx context.Context, t browserBotTarget, write bool) (browserbridge.PersonTarget, string, error) {
 	if !t.named() {
 		return browserbridge.PersonTarget{Exclude: browserbridge.BotOwnerPrefix}, "", nil
 	}
@@ -78,13 +76,13 @@ func (s *Server) browserPersonTarget(ctx context.Context, t browserBotTarget, wr
 // browserBotStill re-resolves the Bot and requires the same owner: a forget,
 // a revoked device or grant, a disabled feature or a changed conversation
 // between the first check and this one refuses.
-func (s *Server) browserBotStill(ctx context.Context, t browserBotTarget, write bool, owner string) error {
+func (s *Service) browserBotStill(ctx context.Context, t browserBotTarget, write bool, owner string) error {
 	again, err := s.browserBotResolve(ctx, t.botID, t.conversation, write)
 	if err != nil {
 		return err
 	}
 	if again.Owner != owner {
-		return paHTTPFailure(pa.StaleVersion, "browser_owner")
+		return pahttp.Failure(pa.StaleVersion, "browser_owner")
 	}
 	return nil
 }
@@ -94,7 +92,7 @@ func (s *Server) browserBotStill(ctx context.Context, t browserBotTarget, write 
 func writeBrowserTargetError(w http.ResponseWriter, err error) {
 	var typed *pa.Failure
 	if errors.As(err, &typed) {
-		paWriteHTTPFailure(w, err)
+		pahttp.WriteFailure(w, err, httptransport.MarkRefusal)
 		return
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

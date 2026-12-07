@@ -1,21 +1,21 @@
-package http
+package browser
 
 import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-// browserCapacityMeasures measures every row of the register's "browser" area.
-func (s *Server) browserCapacityMeasures() map[string]func() capacity.Reading {
+// CapacityMeasures returns the readings for the browser capacity area.
+func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		capacity.BrowserSessionChoices: func() capacity.Reading {
-			h := s.browsers()
+			h := s.Profiles()
 			if h.StateError() {
 				return capacity.Unmeasured("browser selection state is not readable")
 			}
 			return capacity.Reading{Known: true, Used: int64(h.SelectionCount())}
 		},
 		capacity.BrowserProfileStateBytes: func() capacity.Reading {
-			size, err := s.browsers().StateBytes()
+			size, err := s.Profiles().StateBytes()
 			if err != nil {
 				return capacity.Unmeasured("browser selection state size is not readable")
 			}
@@ -33,16 +33,18 @@ func (s *Server) browserCapacityMeasures() map[string]func() capacity.Reading {
 		"browser.keyboard_pending_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-viewer native input byte guard; live browser occupancy is not measured by the daemon"}
 		},
-		"browser.shot_retention_seconds": noteReading("retention window for default browser screenshots saved under browser-shots/"),
+		"browser.shot_retention_seconds": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "retention window for default browser screenshots saved under browser-shots/"}
+		},
 		capacity.BrowserPendingCommands: func() capacity.Reading {
-			pending, _, _ := s.browsers().CapacityMaxima()
+			pending, _, _ := s.Profiles().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(pending), Note: "largest per-profile queue"}
 		},
 		capacity.BrowserScopedTabs: func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.browsers().ScopedTabCount()), Note: "largest per-profile set of live and unsettled execution opens"}
+			return capacity.Reading{Known: true, Used: int64(s.Profiles().ScopedTabCount()), Note: "largest per-profile set of live and unsettled execution opens"}
 		},
 		capacity.BrowserAuditRows: func() capacity.Reading {
-			_, rows, _ := s.browsers().CapacityMaxima()
+			_, rows, _ := s.Profiles().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(rows), Note: "largest per-profile audit"}
 		},
 		capacity.BrowserAuditText: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-row cut"} },
@@ -51,7 +53,7 @@ func (s *Server) browserCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "checked in the CLI before base64 encoding"}
 		},
 		capacity.BrowserActivityRows: func() capacity.Reading {
-			_, _, rows := s.browsers().CapacityMaxima()
+			_, _, rows := s.Profiles().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(rows), Note: "largest per-profile picture history"}
 		},
 		capacity.BrowserActivityBytes:   func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-picture guard"} },

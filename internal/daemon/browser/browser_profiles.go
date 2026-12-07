@@ -1,4 +1,4 @@
-package http
+package browser
 
 import (
 	"encoding/json"
@@ -8,25 +8,26 @@ import (
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 )
 
-func (s *Server) browsers() *browserbridge.Profiles {
+// Profiles returns the lazily opened registry of browser channels.
+func (s *Service) Profiles() *browserbridge.Profiles {
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
 	return s.browsersLocked()
 }
 
-func (s *Server) browsersLocked() *browserbridge.Profiles {
+func (s *Service) browsersLocked() *browserbridge.Profiles {
 	if s.browserProfiles == nil {
-		profiles, err := browserbridge.OpenProfiles(s.cfg.Dir, s.announceBrowserSite, s.browserBridge)
+		profiles, err := browserbridge.OpenProfiles(s.cfg.Dir, s.announceBrowserSite, nil)
 		if err != nil {
 			log.Printf("browser: profile state could not be opened: %v", err)
 		}
 		s.browserProfiles = profiles
-		s.browserBridge = profiles.Legacy()
 	}
 	return s.browserProfiles
 }
 
-func (s *Server) browserPolicy() (nextconfig.BrowserPolicy, error) {
+// Policy reads the current automatic selection policy.
+func (s *Service) Policy() (nextconfig.BrowserPolicy, error) {
 	values, err := nextconfig.Open(s.cfg.Dir).Read()
 	if err != nil {
 		return nextconfig.BrowserPolicy{}, err
@@ -34,7 +35,8 @@ func (s *Server) browserPolicy() (nextconfig.BrowserPolicy, error) {
 	return values.BrowserPolicy()
 }
 
-func (s *Server) forgetClosedBrowser(conversation string) {
+// ForgetClosedSession drops the browser choice of a closed Session.
+func (s *Service) ForgetClosedSession(conversation string) {
 	if conversation == "" {
 		return
 	}
@@ -51,7 +53,7 @@ func (s *Server) forgetClosedBrowser(conversation string) {
 
 // A settings write changes automatic selection only. Existing Session choices,
 // person control and other Chrome channels are not switched or discarded.
-func (s *Server) setBrowserPolicySettings(f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
+func (s *Service) setBrowserPolicySettings(f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
 	current, err := f.Read()

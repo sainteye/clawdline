@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
+	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -27,10 +28,15 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
+	browser := browserhttp.New(cfg)
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(comp),
 		httptransport.WithComputerService(comp),
 		httptransport.WithCloseHook(comp.Close),
+		httptransport.WithRouteModule(browser),
+		httptransport.WithBrowserService(browser),
+		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
+		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -67,5 +73,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		return nil, err
 	}
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
+	browser.BindRuntime(browserhttp.Runtime{
+		Broker:    srv.BrowserBroker(),
+		BotTarget: srv.ResolveBrowserBotTarget,
+		OwnerBot:  srv.BrowserOwnerBot,
+	})
 	return srv, nil
 }

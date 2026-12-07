@@ -5,23 +5,70 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
+
+// BrowserBroker provides the Session registry and notice/receipt services.
+func (s *Server) BrowserBroker() *orchestrator.Broker { return s.broker }
+
+// ResolveBrowserBotTarget resolves a person's Bot against the active Host.
+func (s *Server) ResolveBrowserBotTarget(ctx context.Context, botID, conversation string, write bool) (projectassistanthost.BrowserTarget, error) {
+	p := &s.projectAssistants
+	p.mu.RLock()
+	h, stopped := p.host, p.stopped
+	p.mu.RUnlock()
+	if h == nil || stopped {
+		return projectassistanthost.BrowserTarget{}, paHTTPFailure(pa.Disabled, "feature")
+	}
+	return h.BrowserTarget(ctx, botID, conversation, write)
+}
+
+// BrowserOwnerBot looks up a current tab owner for new-site notices.
+func (s *Server) BrowserOwnerBot(ctx context.Context, owner string) (projectassistanthost.BrowserOwnerBot, bool, error) {
+	p := &s.projectAssistants
+	p.mu.RLock()
+	h := p.host
+	p.mu.RUnlock()
+	if h == nil {
+		return projectassistanthost.BrowserOwnerBot{}, false, nil
+	}
+	return h.BrowserOwnerBot(ctx, owner)
+}
+
+func (s *Server) setBrowserAwareSettings(f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
+	if svc := s.browserService(); svc != nil {
+		return svc.SetSettings(f, changes)
+	}
+	return f.Set(changes)
+}
+
+func (s *Server) forgetClosedBrowser(conversation string) {
+	if svc := s.browserService(); svc != nil {
+		svc.ForgetClosedSession(conversation)
+	}
+}
 
 // projectAssistantBrowser gives Host-bound Bot turns the same browser engine
 // the CLI uses, under a Host-derived owner. It adds no route: the live-Session
 // check on /v1/browser/commands is unchanged, and a model never reaches here
 // except through its current turn's owned MCP tools.
 func (s *Server) projectAssistantBrowser() *projectassistanthost.BrowserAccess {
+	svc := s.browserService()
+	if svc == nil {
+		return nil
+	}
 	return &projectassistanthost.BrowserAccess{
 		Status: func(ctx context.Context, owner string) (app.BrowserStatus, error) {
-			policy, err := s.browserPolicy()
+			policy, err := svc.Policy()
 			if err != nil {
 				return app.BrowserStatus{}, browserFailure(browserbridge.StateWriteFailed)
 			}
-			mode, status, _ := s.browsers().SelectedStatus(owner, policy)
+			mode, status, _ := svc.Profiles().SelectedStatus(owner, policy)
 			out := app.BrowserStatus{Mode: mode, Connected: status.Connected, Stopped: status.Stopped, Tabs: []app.BrowserTab{}}
 			for _, tab := range status.Tabs {
 				if tab.Conversation != owner {
@@ -39,11 +86,15 @@ func (s *Server) projectAssistantBrowser() *projectassistanthost.BrowserAccess {
 }
 
 func (s *Server) projectAssistantBrowserCommand(ctx, lifetime context.Context, owner string, command app.BrowserCommand) (app.BrowserResult, error) {
-	policy, err := s.browserPolicy()
+	svc := s.browserService()
+	if svc == nil {
+		return app.BrowserResult{}, browserFailure(browserbridge.Disabled)
+	}
+	policy, err := svc.Policy()
 	if err != nil {
 		return app.BrowserResult{}, browserFailure(browserbridge.StateWriteFailed)
 	}
-	profiles := s.browsers()
+	profiles := svc.Profiles()
 	var value json.RawMessage
 	if lifetime == nil {
 		value, err = profiles.DoOwned(ctx, owner, command.Op, command.Args, policy, command.Mode)

@@ -46,7 +46,7 @@ func parseStageMS(t *testing.T, detail, key string) int64 {
 	return v
 }
 
-func TestBrowserHostPollRouteExcludesIdleWaitAndKeepsRealWork(t *testing.T) {
+func RunBrowserHostPollRouteExcludesIdleWaitAndKeepsRealWork(t *testing.T, mount MountBrowser) {
 	rt := apiperformance.New(apiperformance.Options{Dir: t.TempDir(), Build: "test-perf"})
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -55,11 +55,17 @@ func TestBrowserHostPollRouteExcludesIdleWaitAndKeepsRealWork(t *testing.T) {
 	}()
 	s := paneServer(t, &pane{})
 	s.cfg.Dir = t.TempDir()
+	mount(s, s.cfg)
 	stats := newRouteStats(time.Now())
 	stats.performance.Store(rt)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/browser/host/poll", s.browserHostPollRoute)
+	for _, rt := range s.routeTable() {
+		if rt.Pattern == "/v1/browser/host/poll" {
+			mux.HandleFunc(rt.Pattern, rt.handle)
+			break
+		}
+	}
 	handler := stats.countRoutes(mux, mux)
 
 	// 1. Real browserHostPollRoute idle long-poll (>500ms) is hidden from

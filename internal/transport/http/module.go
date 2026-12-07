@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -76,6 +78,15 @@ type ComputerService interface {
 	Close() error
 }
 
+// BrowserService connects the browser module to Bot host actions, machine
+// settings and Session cleanup while those callers remain in the transport.
+type BrowserService interface {
+	Profiles() *browserbridge.Profiles
+	Policy() (nextconfig.BrowserPolicy, error)
+	SetSettings(*nextconfig.File, map[string]any) (nextconfig.Values, error)
+	ForgetClosedSession(string)
+}
+
 // serverExtensions holds modular route registrations and lifecycle hooks in a
 // single struct pointer so Server does not grow fields as features are wired in.
 type serverExtensions struct {
@@ -86,6 +97,7 @@ type serverExtensions struct {
 	backgroundHooks  []func(context.Context)
 	closeHooks       []func() error
 	computer         ComputerService
+	browser          BrowserService
 }
 
 func (s *Server) ensureExt() *serverExtensions {
@@ -162,6 +174,22 @@ func WithComputerService(svc ComputerService) Option {
 			s.ensureExt().computer = svc
 		}
 	}
+}
+
+// WithBrowserService attaches the extracted browser service for in-process use.
+func WithBrowserService(svc BrowserService) Option {
+	return func(s *Server) {
+		if svc != nil {
+			s.ensureExt().browser = svc
+		}
+	}
+}
+
+func (s *Server) browserService() BrowserService {
+	if s.ext == nil {
+		return nil
+	}
+	return s.ext.browser
 }
 
 // Routes returns this Server's sorted route table, including registered modules.

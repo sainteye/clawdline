@@ -3,6 +3,7 @@ package daemon
 import (
 	"sort"
 
+	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -12,6 +13,7 @@ import (
 func Routes() []httptransport.Route {
 	out := make([]httptransport.Route, 0, 128)
 	out = append(out, httptransport.Routes()...)
+	out = append(out, browserhttp.StaticRoutes()...)
 	out = append(out, computerhttp.StaticRoutes()...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Pattern != out[j].Pattern {

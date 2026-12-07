@@ -1,20 +1,27 @@
-package http
+package browser
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestBrowserReminderIsDurableIdempotentAndDoesNotEnableUse(t *testing.T) {
-	s, _, conversation := humanInterventionTestServer(t)
+	const conversation = "10000000-0000-4000-8000-000000000002"
+	s := newTestBrowser(t)
+	live := session.Session{ID: "pane-target", Backend: session.BackendTmux, Assistant: session.AssistantClaude, ConversationID: conversation, State: session.StateWorking}
+	s.BindRuntime(Runtime{Broker: browserTestBroker(t, s.cfg.Dir, live)})
+	f := newBrowserFixture(t, s)
 	path := "/v1/browser/reminder"
 	body := `{"conversation":"` + conversation + `"}`
 	send := func() *httptest.ResponseRecorder {
-		rr := httptest.NewRecorder()
-		s.browserReminderRoute(rr, personWorkV2Request(http.MethodPost, path, body, "remind-once"))
-		return rr
+		r := f.person(http.MethodPost, path, body, f.send)
+		r.Header.Set("Idempotency-Key", "remind-once")
+		return f.serve(r)
 	}
 	first := send()
 	if first.Code != http.StatusCreated {
@@ -24,15 +31,14 @@ func TestBrowserReminderIsDurableIdempotentAndDoesNotEnableUse(t *testing.T) {
 	if again.Code != first.Code || again.Body.String() != first.Body.String() {
 		t.Fatalf("replay: %d %s", again.Code, again.Body)
 	}
-	rows, _, err := s.humanInterventions().List(context.Background(), conversation)
+	rows, _, err := app.NewHumanInterventions(s.broker.Store).List(context.Background(), conversation)
 	if err != nil || len(rows) != 1 || rows[0].Kind != "browser" || rows[0].TargetSession != "pane-target" {
 		t.Fatalf("reminder: %+v %v", rows, err)
 	}
 	if s.browserSetting("browser_enabled") {
 		t.Fatal("a reminder enabled browser use")
 	}
-	denied := httptest.NewRecorder()
-	s.browserReminderRoute(denied, agentWorkV2Request(http.MethodPost, path, body, "agent-remind"))
+	denied := f.serve(f.agent(http.MethodPost, path, body))
 	if denied.Code != http.StatusForbidden {
 		t.Fatalf("agent reminder: %d %s", denied.Code, denied.Body)
 	}

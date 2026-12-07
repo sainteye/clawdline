@@ -70,8 +70,9 @@ func capacityServer(t *testing.T) *Server {
 // measurement wired. Daemon-owned usage is readable on a fresh directory;
 // native-host receipt and call-local browser occupancy stay explicitly unknown
 // until the owning surface can report them.
-func TestEveryRegisteredRowIsMeasured(t *testing.T) {
+func RunEveryRegisteredRowIsMeasured(t *testing.T, mount MountBrowser) {
 	s := capacityServer(t)
+	mount(s, s.cfg)
 	measures := s.capacityMeasures()
 	browserReadBounds := map[string]bool{
 		"console.quota_read_wait_milliseconds":        true,

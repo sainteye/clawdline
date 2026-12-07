@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/contract"
@@ -52,11 +53,21 @@ func RoutePath(r *http.Request) string { return routePath(r) }
 // RequestAccess is the exported read-only view of the gate's authentication verdict
 // attached to a request context.
 type RequestAccess struct {
-	inner access
+	inner   access
+	present bool
 }
 
 // AccessOf returns the gate authentication context attached to r.
-func AccessOf(r *http.Request) RequestAccess { return RequestAccess{inner: accessOf(r)} }
+func AccessOf(r *http.Request) RequestAccess { return AccessFromContext(r.Context()) }
+
+// AccessFromContext returns the gate verdict for an in-process request callback.
+func AccessFromContext(ctx context.Context) RequestAccess {
+	a, ok := ctx.Value(accessKey{}).(access)
+	return RequestAccess{inner: a, present: ok}
+}
+
+// Present reports whether an access verdict was attached to the request.
+func (a RequestAccess) Present() bool { return a.present }
 
 // IsMachine reports whether the request authenticated with the orchestrator token
 // on a machine-scoped route.

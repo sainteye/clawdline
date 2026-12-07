@@ -281,11 +281,16 @@ func workKey(w http.ResponseWriter, r *http.Request, principal string) (store.Re
 // answered, for the caller to send. Otherwise the request has been answered.
 // mismatch is the code a key reused for a different request is refused with.
 func (s *Server) claimOnce(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	p store.ReceiptPolicy, mismatch string) (*store.ReceiptAnswer, bool) {
+	return claimOnce(s.store, w, r, k, digest, p, mismatch)
+}
+
+func claimOnce(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	p store.ReceiptPolicy, mismatch string) (replay *store.ReceiptAnswer, proceed bool) {
 	ctx := r.Context()
 	deadline := time.Now().Add(workReceiptWait)
 	for {
-		claim, err := s.store.ClaimReceipt(ctx, k, digest, p, time.Now())
+		claim, err := st.ClaimReceipt(ctx, k, digest, p, time.Now())
 		if err != nil {
 			w.Header().Set("Retry-After", "1")
 			writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable",
@@ -312,7 +317,7 @@ func (s *Server) claimOnce(w http.ResponseWriter, r *http.Request, k store.Recei
 			writeRefusal(rec, http.StatusConflict, "request_outcome_unknown",
 				"The daemon stopped while this request was being carried out, so whether it took effect is unknown. "+
 					"It was not repeated; read what it changed before asking again under a new key.")
-			_ = s.store.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
+			_ = st.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(rec.status)
 			_, _ = w.Write(rec.body.Bytes())

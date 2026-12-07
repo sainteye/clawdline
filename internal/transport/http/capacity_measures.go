@@ -17,7 +17,7 @@ var capacityMeasureAreas = []struct {
 	{"artifacts", (*Server).artifactsCapacityMeasures},
 	{"board", (*Server).boardCapacityMeasures},
 	{"broker", (*Server).brokerCapacityMeasures},
-	{"browser", (*Server).browserCapacityMeasures},
+	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the browser module.
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
 	{"cloud", (*Server).cloudCapacityMeasures},

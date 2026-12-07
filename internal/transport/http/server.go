@@ -74,9 +74,8 @@ type Server struct {
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
 	voiceWorkState
 	codegraphMu sync.Mutex
-	browserState
 	// ext holds registered vertical feature modules and lifecycle hooks.
-	ext *serverExtensions
+	ext                 *serverExtensions
 	codegraphFactory    func(enabled func() bool) CodeGraphPort
 	codegraphPort       CodeGraphPort
 	githubMu            sync.Mutex
