@@ -5,7 +5,7 @@
 // `localStorage`, so the module imports into a bare Node process.
 import { publish } from "../bus/bus.ts"
 import { COMPOSE_APPEND, OPEN_SNIPPETS, SNIPPET_PROJECT_KNOWN } from "../bus/channels.ts"
-import { esc } from "../legacy/js/core/esc.js"
+import { escapeHTML as esc } from "../lib/format-helpers.ts"
 import { T } from "../legacy/js/core/i18n.js"
 export { failureSentence } from "../lib/failure-text.ts"
 

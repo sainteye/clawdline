@@ -1,5 +1,5 @@
 import { mountStreamingVideo } from "./video-stream-player.js";
-import { base64Bytes } from "./cloud-crypto.js";
+import { base64Bytes } from "../../../cloud/crypto.ts";
 import { normalizeDocumentLocator, isVideoPath, VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../../../pages/documents/document-links.ts";
 
 function invalid() {

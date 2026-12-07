@@ -4,7 +4,7 @@ import { TerminalChannelTransport, type TerminalCloudClient, type TerminalEnvelo
 import { CloudTerminalSession } from "./terminal-session.ts"
 import { TerminalObservation } from "./terminal-observation.ts"
 import { settled, until } from "./until.ts"
-import { bytesBase64, base64Bytes, envelopeSigningBytes, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
+import { bytesBase64, base64Bytes, envelopeSigningBytes, sealEnvelope } from "./crypto.ts"
 import type { DirectChannelLike, DirectPeerLike } from "./terminal-direct.js"
 import { DirectLink } from "./terminal-direct.ts"
 import { DirectCarrier, directCarriers, type CarrierOffer, type CarrierClient } from "./direct-carrier.ts"

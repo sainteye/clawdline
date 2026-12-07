@@ -5,9 +5,9 @@
 // open is a decrypt-apply failure. None of it depends on the relay socket having noticed.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
+import { installViewerHealthObserver } from "../cloud/viewer-health-hook.ts"
 import { StatusCloudClient } from "../cloud/status-client.ts"
-import { bytesBase64, importMasterSecret, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
+import { bytesBase64, importMasterSecret, sealEnvelope } from "../cloud/crypto.ts"
 
 const genA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 /** Lets the reader's own promise chain run: a carrier publish and its fallback are both async. */

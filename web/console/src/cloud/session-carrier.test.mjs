@@ -3,7 +3,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { StatusCloudClient } from "./status-client.ts"
-import { bytesBase64, importMasterSecret, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
+import { bytesBase64, importMasterSecret, sealEnvelope } from "./crypto.ts"
 
 const genA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 /** Lets the reader's own promise chain run: a carrier publish and its fallback are both async. */

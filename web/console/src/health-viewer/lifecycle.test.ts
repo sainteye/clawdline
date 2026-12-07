@@ -3,7 +3,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { ViewerHealthLifecycle, VIEWER_HEALTH_BUILD_FLAG } from "./lifecycle.ts"
-import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
+import { installViewerHealthObserver } from "../cloud/viewer-health-hook.ts"
 import { CloudClient } from "../cloud/cloud-runtime.ts"
 
 function fakeStart() {

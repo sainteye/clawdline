@@ -12,7 +12,7 @@ import { RelayReader, headerReadDiagnostics, statusActivity, ROW_RESTATE_MS, TRA
 import { acceptSnapshot } from "../../../core/src/fleet-accept.ts"
 import { fetchWithDeadline } from "../pages/work/fetch-deadline.ts"
 import { SESSION_LIST_READ } from "../pages/work/session-assignment.ts"
-import { SESSION_INVENTORY_ID } from "../legacy/js/net/client.js"
+import { SESSION_INVENTORY_ID } from "./client-identity.ts"
 import { StatusCloudClient } from "./status-client.ts"
 import { listRunningAgents, backgroundCounts, showsBackground } from "../session/background.ts"
 import { runCopilotTool } from "../realtime/copilot-tools.ts"

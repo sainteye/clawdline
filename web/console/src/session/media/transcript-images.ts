@@ -5,7 +5,7 @@
 // its origin is a static host, and an `<img>` does not go through `fetch` — so it hands in one
 // (`carryPictures`).
 import { T, fill } from "../../legacy/js/core/i18n.js"
-import { esc } from "../../legacy/js/core/esc.js"
+import { escapeHTML as esc } from "../../lib/format-helpers.ts"
 import { failureSentence } from "../../lib/failure-text.js"
 import { nextWord } from "../../next-strings.js"
 import { attachLightboxSteps } from "../lightbox-steps.js"

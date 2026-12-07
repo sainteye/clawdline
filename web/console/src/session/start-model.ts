@@ -18,8 +18,8 @@ import { T } from "../legacy/js/core/i18n.js"
 import { makeJSONFetch } from "@clawdline/core/refusal"
 import { resumePath, startPath } from "./place-routes.js"
 import type { Assistant, SessionRow, StartAssistant } from "@clawdline/contract"
-import { S } from "../legacy/js/core/state.js"
-import { bindFailureLine as bindFailureLineOriginal } from "../legacy/js/core/failure-text.js"
+import { S } from "../lib/console-state.js"
+import { bindFailureLine as bindFailureLineOriginal } from "../lib/failure-text.ts"
 import {
   bandSpin as bandSpinOriginal,
   drawIcon as drawIconOriginal,
@@ -28,8 +28,8 @@ import {
   setStartSpin as setStartSpinOriginal,
   spinPhase as spinPhaseOriginal,
   startSpin as startSpinOriginal,
-} from "../legacy/js/core/pixels.js"
-import { uuid as uuidOriginal } from "../legacy/js/core/util.js"
+} from "../lib/pixels.js"
+import { uuid as uuidOriginal } from "../lib/util.js"
 import {
   findSessionByConversationId,
   LOCAL_SESSION_MACHINE,

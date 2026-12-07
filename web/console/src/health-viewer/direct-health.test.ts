@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import type { DirectChannelLike, DirectPeerLike } from "../cloud/terminal-direct.js"
 import { DirectCarrier, directCarrierHealthError } from "../cloud/direct-carrier.ts"
-import { bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
-import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
+import { bytesBase64 } from "../cloud/crypto.ts"
+import { installViewerHealthObserver } from "../cloud/viewer-health-hook.ts"
 
 // The direct carrier's own connection-health records (docs/admin-connection-health-contract.md
 // §11.2): a negotiation is a carrier replacement with its own random correlation, and an open

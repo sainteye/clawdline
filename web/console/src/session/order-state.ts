@@ -8,7 +8,7 @@
 // only hands the rule the state the copied modules keep (`S`), and keeps the
 // one piece of state the order has of its own: the hold a pointer puts on it.
 import type { SessionRow, TaskRow } from "@clawdline/contract"
-import { S } from "../legacy/js/core/state.js"
+import { S } from "../lib/console-state.js"
 import { callSessionUI } from "../legacy/js/session/ui.js"
 import { taskShaping as taskShapingTS } from "./session-derive.ts"
 import { arrangeSessions, waitingKey, type OrderHold } from "./order.js"

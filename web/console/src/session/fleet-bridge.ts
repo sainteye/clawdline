@@ -23,12 +23,12 @@ import { currentCloseability, currentCloseabilityBadge, currentCloseabilityShape
    of it: they were written without types, and checking them is a port of its
    own, not something an import should start. */
 
-import { S } from "../legacy/js/core/state.js"
+import { S } from "../lib/console-state.js"
 import { T, applyStrings, words } from "../legacy/js/core/i18n.js"
 import { atMac as atMacOriginal, hasKeyboard } from "../legacy/js/core/env.js"
 import { projectLabel as projectLabelOriginal } from "../legacy/js/view/project-mark.js"
 import { copyForUserMessages } from "./user-messages-data.ts"
-import { copyCodeBlock, inlineMd, richText } from "../legacy/js/view/markdown.js"
+import { copyCodeBlock, inlineMd, richText } from "../lib/markdown.ts"
 import { boardWorkflowRecordHTML, parseBoardWorkflowRecord } from "./board-workflow.ts"
 import {
   ASSISTANT_LOGOS,
@@ -39,7 +39,7 @@ import {
   setOptimisticSpinners,
   setSpinners,
   spinPhase,
-} from "../legacy/js/core/pixels.js"
+} from "../lib/pixels.js"
 import { bindSessionUI as bindSessionUIOriginal } from "../legacy/js/session/ui.js"
 import { coordinatorForSession as coordinatorForSessionOriginal, coordinatorRowModel as coordinatorRowModelOriginal } from "../legacy/js/input/coordinator-actions.js"
 import {

@@ -17,10 +17,10 @@ import { failureSentence } from "../lib/failure-text.js"
 import { LiveDictationError, writeDictationEngine, type DictationConnection, type DictationEngine } from "../session/live-dictation.js"
 import { T, fill } from "../legacy/js/core/i18n.js"
 import { reduced } from "../legacy/js/core/env.js"
-import { drawSpinner, setVoiceSpin, spinPhase } from "../legacy/js/core/pixels.js"
+import { drawSpinner, setVoiceSpin, spinPhase } from "../lib/pixels.js"
 import { done, tap } from "../legacy/js/core/buzz.js"
 import { appendGap as appendGapOriginal, appendedText as appendedTextOriginal } from "../legacy/js/core/compose-text.js"
-import { uuid } from "../legacy/js/core/util.js"
+import { uuid } from "../lib/util.js"
 
 export const S = T as Record<string, string>
 export const fillWords = fill as (s: string, holes: Record<string, unknown>) => string

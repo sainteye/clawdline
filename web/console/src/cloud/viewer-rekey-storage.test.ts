@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { adoptMachineRekey, importMasterSecret, importSenderPublicKey, loadMachineCryptoState, storePairingCryptoKeys, storePairingBinding } from "../legacy/js/net/cloud-crypto.js"
+import { adoptMachineRekey, importMasterSecret, importSenderPublicKey, loadMachineCryptoState, storePairingCryptoKeys, storePairingBinding } from "./crypto.ts"
 import { CloudClient } from "./cloud-runtime.ts"
 import { StatusCloudClient } from "./status-client.ts"
 import {rekeyKeyID,sealRekeyAnswer} from "./rekey-crypto.ts"

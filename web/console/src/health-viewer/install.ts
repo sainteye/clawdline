@@ -8,7 +8,7 @@
 // and stopping clears what it held.
 import type { ViewerHealthOptions, ViewerHealthState, ViewerHealthStatus } from "./producer.ts"
 import { ViewerHealthProducer } from "./producer.ts"
-import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
+import { installViewerHealthObserver } from "../cloud/viewer-health-hook.ts"
 
 export interface ViewerHealthConfig extends ViewerHealthOptions {
   /** Explicitly on. Anything else is off. */

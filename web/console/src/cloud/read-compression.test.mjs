@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { gzipSync } from "node:zlib"
 import { unpackReadPayload, READ_PLAINTEXT_BYTES_LIMIT } from "./read-compression.ts"
-import { sealEnvelope, openEnvelope } from "../legacy/js/net/cloud-crypto.js"
+import { sealEnvelope, openEnvelope } from "./crypto.ts"
 
 const framed = bytes => new Uint8Array(Buffer.concat([Buffer.from([103,122,49,0]), gzipSync(bytes)]))
 test("both plain and authenticated compressed Cloud replies open to the same bytes", async () => {

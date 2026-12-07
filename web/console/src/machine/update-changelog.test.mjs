@@ -11,7 +11,7 @@ const { outputFiles } = await build({
   bundle: true, platform: "node", format: "cjs", packages: "external", write: false,
   jsx: "automatic", loader: { ".css": "empty" },
   plugins: [{ name: "isolated-release-reader", setup(builder) {
-    builder.onResolve({ filter: /^(\.\/update\.js|\.\.\/(?:legacy\/js\/)?core\/util\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
+    builder.onResolve({ filter: /^(\.\/update\.js|\.{1,2}\/(?:(?:legacy\/js\/)?core\/|lib\/)?util\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ contents: path.includes("util")
       ? "export const toast = () => {}"
       : "export const checkUpdateNow = () => { throw new Error('Unexpected check') }; export const currentUpdateRead = () => null" }))

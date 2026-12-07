@@ -75,6 +75,7 @@ export interface CloudCommandFailure extends Error {
     field?: unknown;
     retry_after?: unknown;
     retryAfter?: unknown;
+    acknowledge?: () => void;
 }
 
 export function isRetryableCode(code: unknown) { return typeof code === "string" && RETRYABLE_CODES.has(code); }

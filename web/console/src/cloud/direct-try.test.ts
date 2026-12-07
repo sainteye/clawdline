@@ -3,7 +3,7 @@ import test from "node:test"
 import type { DirectChannelLike, DirectPeerLike } from "./terminal-direct.js"
 import { DirectCarrier, samePublicIPv4 } from "./direct-carrier.ts"
 import { directHistory, failingSince, recordDirectAttempt, HISTORY_HOURS, HISTORY_MACHINES } from "./direct-history.ts"
-import { bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
+import { bytesBase64 } from "./crypto.ts"
 
 // The machine sheet's "try direct now": what each way an attempt can end is
 // called, that the person's attempt is not held back by the background retry

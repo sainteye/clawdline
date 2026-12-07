@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { base64Bytes, bytesBase64, importMasterSecret, openEnvelope, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
+import { base64Bytes, bytesBase64, importMasterSecret, openEnvelope, sealEnvelope } from "./crypto.ts"
 
 test("canonical base64 accepts attachment-sized bytes without exhausting the stack", () => {
   const bytes = Buffer.alloc(4_000_000, 173)

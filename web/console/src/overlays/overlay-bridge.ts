@@ -2,11 +2,11 @@
 // sheet and the toast need from the copied modules. Kept as its own file
 // because the overlays arrived as a separate piece of work; bridge.ts
 // re-exports all of it.
-import { S } from "../legacy/js/core/state.js"
+import { S } from "../lib/console-state.js"
 import { T } from "../legacy/js/core/i18n.js"
 import { closeabilityMoverText, currentCloseability, currentCloseabilityBadge, currentCloseabilityLines, currentCloseabilityPlainReasons } from "../session/current-closeability.js"
 export { failureSentence } from "../refusals/refusal-text.js"
-import { confirmSpin, drawSpinner, setConfirmSpin as setConfirmSpinOriginal, spinPhase } from "../legacy/js/core/pixels.js"
+import { confirmSpin, drawSpinner, setConfirmSpin as setConfirmSpinOriginal, spinPhase } from "../lib/pixels.js"
 import type { SessionRow, TaskRow } from "@clawdline/contract"
 import { findSessionById, type SessionIdentityRow } from "../session/session-identity.ts"
 import {

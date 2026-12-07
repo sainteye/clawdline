@@ -18,7 +18,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { canonicalPersonaCatalog } from "./persona-cache.ts"
 import { CloudClient } from "./cloud-runtime.ts"
-import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
+import { parseEnvelopeChannel } from "./crypto.ts"
 import { RelayReader, type CloudReadClient } from "./relay-reader.ts"
 
 const MACHINE = "mac-a"

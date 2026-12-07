@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { RELAY_BUSY_RETRIES, RELAY_BUSY_RETRY_MS, TerminalChannelTransport, freshTerminalConnection, type TerminalCloudClient, type TerminalEnvelope } from "./terminal-transport.ts"
-import { bytesBase64, base64Bytes, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
+import { bytesBase64, base64Bytes, envelopeSigningBytes } from "./crypto.ts"
 import { TerminalObservation } from "./terminal-observation.ts"
 import { until } from "./until.ts"
 import goReceipt from "./testdata/terminal-receipt-go.json" with { type: "json" }

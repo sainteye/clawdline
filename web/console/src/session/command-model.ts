@@ -10,8 +10,8 @@ import {
   drawSpinner,
   setCommandSpin as setCommandSpinOriginal,
   spinPhase,
-} from "../legacy/js/core/pixels.js"
-import { uuid } from "../legacy/js/core/util.js"
+} from "../lib/pixels.js"
+import { uuid } from "../lib/util.js"
 
 const jsonFetch = makeJSONFetch({
   words: {

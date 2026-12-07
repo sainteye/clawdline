@@ -15,9 +15,9 @@
 import type { Screen } from "@clawdline/contract"
 import { RefusalError, TransportError, isRefusal } from "@clawdline/core"
 import { client } from "../client.js"
-import { esc } from "../legacy/js/core/esc.js"
+import { escapeHTML as esc } from "../lib/format-helpers.ts"
 import { T } from "../legacy/js/core/i18n.js"
-import { uuid } from "../legacy/js/core/util.js"
+import { uuid } from "../lib/util.js"
 import { createVisibleInterval } from "../legacy/js/core/visibility.js"
 
 const e = esc as (s: unknown) => string

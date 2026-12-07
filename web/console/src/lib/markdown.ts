@@ -1,6 +1,6 @@
-import { esc } from "../legacy/js/core/esc.js"
+import { escapeHTML as esc } from "./format-helpers.ts"
 import { T } from "../legacy/js/core/i18n.js"
-import { toast } from "../legacy/js/core/util.js"
+import { toast } from "./util.js"
 
 const strings = T as Record<string, string>
 
@@ -251,7 +251,7 @@ export function inlineMd(text: string): string {
   let s = esc(text)
 
   const spans: string[] = []
-  s = s.replace(/`([^`]*)`/g, (_all, code: string) => {
+  s = s.replace(/`([^`]*)`/g, (_all: string, code: string) => {
     spans.push(code)
     return "<" + (spans.length - 1) + ">"
   })
@@ -261,7 +261,7 @@ export function inlineMd(text: string): string {
 
   s = s
     .replace(/&lt;(https?:\/\/[^\s<]+?)&gt;|\[([^\]\n]+)\]\(([^)\s]+)\)|(\bhttps?:\/\/[^\s<\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F]+)/g,
-      (all, autolink: string, label: string, href: string, bare: string) => {
+      (all: string, autolink: string, label: string, href: string, bare: string) => {
         if (autolink) {
           return safeHref(autolink)
             ? opening('<a href="' + autolink + '" target="_blank" rel="noopener noreferrer">') + autolink + "</a>"
@@ -306,8 +306,8 @@ export function inlineMd(text: string): string {
     .replace(/(^|[\s(])\*([^*\n]*[^\s*\n])\*/g, "$1<em>$2</em>")
     .replace(/(^|[\s(])_([^_\n]*[^\s_\n])_/g, "$1<em>$2</em>")
 
-  s = s.replace(/<t(\d+)>/g, (_all, n: string) => tags[Number(n)])
-  return s.replace(/<(\d+)>/g, (_all, n: string) => "<code>" + spans[Number(n)] + "</code>")
+  s = s.replace(/<t(\d+)>/g, (_all: string, n: string) => tags[Number(n)])
+  return s.replace(/<(\d+)>/g, (_all: string, n: string) => "<code>" + spans[Number(n)] + "</code>")
 }
 
 function safeHref(href: string): boolean {

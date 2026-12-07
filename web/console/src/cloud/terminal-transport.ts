@@ -2,7 +2,7 @@ import { base64Bytes, bytesBase64, envelopeSigningBytes } from "./crypto.ts"
 import type { TerminalFrame } from "@clawdline/contract"
 import type { TerminalObservation } from "./terminal-observation.js"
 import { DirectLink, browserDirectPeers, directAttemptRecorder, sealDirectOffer, type DirectPeerFactory } from "./terminal-direct.ts"
-import { viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
+import { viewerHealthBegin, viewerHealthFailed } from "./viewer-health-hook.ts"
 import { TERMINAL_DELIBERATE_CLOSE, directCarrierHealthError } from "../health-viewer/direct-words.ts"
 
 export interface TerminalEnvelope {
