@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"encoding/json"
@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Durable store states as the local route reports them.
@@ -31,7 +32,7 @@ type durableHealth struct {
 // SetConnectionHealthStore records the outcome of opening the durable
 // store: opening (nil store, nil error, before the open returns), open, or
 // failed with its typed code. It never holds a lock a reader waits on.
-func (s *Server) SetConnectionHealthStore(st *healthjournal.Store, err error, opening bool) {
+func (s *Service) SetConnectionHealthStore(st *healthjournal.Store, err error, opening bool) {
 	switch {
 	case opening:
 		s.connectionHealthStore.Store(&durableHealth{state: DurableOpening})
@@ -54,7 +55,7 @@ type durableReport struct {
 	Status *healthjournal.Status `json:"status,omitempty"`
 }
 
-func (s *Server) durableReport() durableReport {
+func (s *Service) durableReport() durableReport {
 	d := s.connectionHealthStore.Load()
 	if d == nil {
 		return durableReport{State: "not_opened"}
@@ -70,7 +71,7 @@ func (s *Server) durableReport() durableReport {
 // SetConnectionHealthUpload hands the server the health uploader's status
 // reader. It is a copy under the uploader's own short lock; an unreachable
 // Cloud never makes it wait.
-func (s *Server) SetConnectionHealthUpload(status func() healthupload.Status) {
+func (s *Service) SetConnectionHealthUpload(status func() healthupload.Status) {
 	s.connectionHealthUpload.Store(&status)
 }
 
@@ -81,7 +82,7 @@ type uploadReport struct {
 	Status *healthupload.Status `json:"status,omitempty"`
 }
 
-func (s *Server) uploadReport() uploadReport {
+func (s *Service) uploadReport() uploadReport {
 	f := s.connectionHealthUpload.Load()
 	if f == nil {
 		return uploadReport{State: "not_started"}
@@ -94,10 +95,10 @@ func (s *Server) uploadReport() uploadReport {
 // runtime. Nil is monitoring turned off: the route then answers
 // `unsupported`, never an empty healthy page. It is called once, before the
 // server starts serving or measuring.
-func (s *Server) SetConnectionHealth(rt *connectionhealth.Runtime) { s.connectionHealth = rt }
+func (s *Service) SetConnectionHealth(rt *connectionhealth.Runtime) { s.connectionHealth = rt }
 
 // ConnectionHealth is the runtime SetConnectionHealth installed, or nil.
-func (s *Server) ConnectionHealth() *connectionhealth.Runtime { return s.connectionHealth }
+func (s *Service) ConnectionHealth() *connectionhealth.Runtime { return s.connectionHealth }
 
 // connectionHealthRoute answers GET /v1/connection-health/{status,events,
 // trace,export} from the in-memory runtime (docs/admin-connection-health-
@@ -110,34 +111,34 @@ func (s *Server) ConnectionHealth() *connectionhealth.Runtime { return s.connect
 // location codes, ages and correlations are owner diagnostics (contract §8),
 // and the hosted console reaches this daemon with this machine's token in
 // process, so the local-token check alone would let it through.
-func (s *Server) connectionHealthRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) connectionHealthRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Connection health is read with GET.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Connection health is read with GET.")
 		return
 	}
 	if cloud.ViaCloud(r.Context()) {
-		writeRefusal(w, http.StatusForbidden, string(connectionhealth.CodeForbidden),
+		httptransport.WriteRefusal(w, http.StatusForbidden, string(connectionhealth.CodeForbidden),
 			"Connection health is read on this machine only, not through Cloud.")
 		return
 	}
-	if !requireLocal(w, r) {
+	if !httptransport.RequireLocal(w, r) {
 		return
 	}
 	rt := s.connectionHealth
 	if rt == nil {
-		writeRefusal(w, http.StatusNotImplemented, string(connectionhealth.CodeUnsupported),
+		httptransport.WriteRefusal(w, http.StatusNotImplemented, string(connectionhealth.CodeUnsupported),
 			"Connection health monitoring is off in this daemon.")
 		return
 	}
 	q := r.URL.Query()
-	switch strings.TrimPrefix(routePath(r), "/v1/connection-health/") {
+	switch strings.TrimPrefix(httptransport.RoutePath(r), "/v1/connection-health/") {
 	case "status":
 		st, err := rt.Status()
 		if err != nil {
 			writeConnectionHealthError(w, err)
 			return
 		}
-		writeJSON(w, struct {
+		httptransport.WriteJSON(w, struct {
 			connectionhealth.Status
 			Durable durableReport `json:"durable"`
 			Upload  uploadReport  `json:"upload"`
@@ -155,14 +156,14 @@ func (s *Server) connectionHealthRoute(w http.ResponseWriter, r *http.Request) {
 			writeConnectionHealthError(w, err)
 			return
 		}
-		writeJSON(w, page)
+		httptransport.WriteJSON(w, page)
 	case "trace":
 		tr, err := rt.Trace(q.Get("correlation"))
 		if err != nil {
 			writeConnectionHealthError(w, err)
 			return
 		}
-		writeJSON(w, tr)
+		httptransport.WriteJSON(w, tr)
 	case "export":
 		query, since, until, err := connectionHealthWindow(q)
 		if err != nil {
@@ -177,9 +178,9 @@ func (s *Server) connectionHealthRoute(w http.ResponseWriter, r *http.Request) {
 			writeConnectionHealthError(w, err)
 			return
 		}
-		writeJSON(w, ev)
+		httptransport.WriteJSON(w, ev)
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
 }
 
@@ -238,14 +239,14 @@ func writeConnectionHealthError(w http.ResponseWriter, err error) {
 	case "":
 		status, code = http.StatusInternalServerError, "internal"
 	}
-	writeRawRefusal(w, status, string(code), err.Error())
+	httptransport.WriteRawRefusal(w, status, string(code), err.Error())
 }
 
 // connectionHealthHistory pages the durable store: this boot's records and
 // every earlier boot's still retained, with its own cursor and coverage. A
 // store that is not open is unsupported with the state it is in, never an
 // empty history.
-func (s *Server) connectionHealthHistory(w http.ResponseWriter, cursor, limit string) {
+func (s *Service) connectionHealthHistory(w http.ResponseWriter, cursor, limit string) {
 	d := s.connectionHealthStore.Load()
 	if d == nil || d.store == nil {
 		state, code := "not_opened", ""
@@ -256,14 +257,14 @@ func (s *Server) connectionHealthHistory(w http.ResponseWriter, cursor, limit st
 		if code != "" {
 			detail += " (" + code + ")"
 		}
-		writeRawRefusal(w, http.StatusServiceUnavailable, string(connectionhealth.CodeUnsupported), detail+".")
+		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, string(connectionhealth.CodeUnsupported), detail+".")
 		return
 	}
 	n := 0
 	if limit != "" {
 		v, err := strconv.Atoi(limit)
 		if err != nil {
-			writeRawRefusal(w, http.StatusBadRequest, string(connectionhealth.CodeQueryBoundExceeded), "limit")
+			httptransport.WriteRawRefusal(w, http.StatusBadRequest, string(connectionhealth.CodeQueryBoundExceeded), "limit")
 			return
 		}
 		n = v
@@ -278,7 +279,7 @@ func (s *Server) connectionHealthHistory(w http.ResponseWriter, cursor, limit st
 		case "":
 			status, code = http.StatusInternalServerError, "internal"
 		}
-		writeRawRefusal(w, status, string(code), err.Error())
+		httptransport.WriteRawRefusal(w, status, string(code), err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

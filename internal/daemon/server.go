@@ -60,6 +60,8 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithRouteModule(observe),
+		httptransport.WithObservabilityService(observe),
+		httptransport.WithBackgroundHook(observe.RunUpdateCheck),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -124,8 +126,13 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		OwnerBot:  srv.BrowserOwnerBot,
 	})
 	observe.BindRuntime(observability.Runtime{
-		Performance: srv.APIPerformanceRuntime,
-		Refusals:    srv.RefusalMetricsRuntime,
+		Performance:   srv.APIPerformanceRuntime,
+		Refusals:      srv.RefusalMetricsRuntime,
+		Version:       srv.Version,
+		Reading:       srv.Reading,
+		ListedPlaces:  srv.ListedPlaces,
+		OpenRoot:      srv.OpenRootAssignment,
+		UpdateChecker: srv.UpdateCheckerFactory(),
 	})
 	return srv, nil
 }

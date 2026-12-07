@@ -227,8 +227,10 @@ func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
 		name := row
 		out[name] = func() capacity.Reading { return s.terminalCapacity(name) }
 	}
-	for name, m := range s.connectionHealthCapacityMeasures() {
-		out[name] = m
+	if obs := s.observabilityService(); obs != nil {
+		for name, m := range obs.ConnectionHealthCapacityMeasures() {
+			out[name] = m
+		}
 	}
 	for name, measure := range capacityprobe.PerformanceMeasures() {
 		if strings.HasPrefix(name, "cloud.") {

@@ -136,31 +136,15 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/auth/"}, s.authRoute, policyOpenReadOnlyWrite},
 		{Route{"*", "/v1/health"}, s.health, policyOpen},
 		{Route{"*", "/v1/diagnostics"}, s.diagnostics, policyDeviceDefault},
-		// "Send to Mac" in the console's layout-diagnostics panel: any paired
-		// device, at read level, into two fixed files (diagnostics_report.go).
-		{Route{"POST", diagnosticReportRoute}, s.diagnosticsReport, policyReadOnlyWrite},
 		{Route{"*", "/v1/capacity"}, s.capacityRoute, policyDeviceDefault},
-		// What the connection-health watchdog sees now and its journal
-		// (connection_health.go). This machine's own token, never via Cloud.
-		{Route{"*", "/v1/connection-health/"}, s.connectionHealthRoute, policyDeviceDefault},
 		// The dashboard behind the session counts: this machine's CPU and memory and
 		// each session's share (machine_usage.go). Any paired device, as /v1/capacity.
 		{Route{"*", "/v1/machine/usage"}, s.machineUsageRoute, policyDeviceDefault},
 		{Route{"*", "/v1/machine/storage/breakdown"}, s.machineStorageBreakdownRoute, policyDeviceDefault},
-		// Whether this machine trails the cloud's latest build (update.go). Any
-		// paired device, as /v1/capacity.
-		{Route{"*", "/v1/update"}, s.updateRoute, policyMachine},
-		{Route{"*", "/v1/update/fresh"}, s.updateFreshRoute, policyMachine},
 		// Whether this machine's assistants have the clawdline skill, and the
 		// press that installs it (skill_install.go). This machine's token only.
 		{Route{"*", "/v1/skill"}, s.skillRoute, policyDeviceDefault},
 		{Route{"*", "/v1/skill/install"}, s.skillInstallRoute, policyDeviceDefault},
-		// Installing a newer release on a release install (update.go). This
-		// machine's token, or a device that may send.
-		{Route{"*", "/v1/update/apply"}, s.updateApplyRoute, policyMachineOrSend},
-		// A machine running a dev build opens a Root to release that commit
-		// (update_dev_release.go). This machine's token, or a device that may send.
-		{Route{"*", "/v1/update/dev-release"}, s.updateDevReleaseRoute, policyDeviceDefault},
 		// What the line to app.clawdline.com is doing (cloud.go). This machine's
 		// own token only.
 		{Route{"*", "/v1/cloud/status"}, s.cloudStatusRoute, policyDeviceDefault},

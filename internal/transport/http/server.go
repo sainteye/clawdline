@@ -21,7 +21,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
-	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
@@ -29,7 +28,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
-	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -42,14 +40,12 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/projectsync"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
-	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
@@ -68,7 +64,7 @@ type Server struct {
 	modelCatalogService *modelcatalog.Service
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-	codegraphMu sync.Mutex
+	codegraphMu         sync.Mutex
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext                 *serverExtensions
 	codegraphFactory    func(enabled func() bool) CodeGraphPort
@@ -105,14 +101,6 @@ type Server struct {
 	cloudReload  func() error
 	cloudLoginMu sync.Mutex
 	cloudLogin   cloudLoginAttempt
-	// connectionHealth is the daemon's per-boot connection-health runtime
-	// (connection_health.go); nil when monitoring is off.
-	connectionHealth *connectionhealth.Runtime
-	// connectionHealthStore is the durable copy of its journal, once opened
-	// off the startup path (connection_health.go); nil before.
-	connectionHealthStore atomic.Pointer[durableHealth]
-	// connectionHealthUpload reads the health uploader's status, once set.
-	connectionHealthUpload atomic.Pointer[func() healthupload.Status]
 	// version is this build as `clawdline version` prints it, for /v1/health
 	// (SetVersion). Empty leaves `version` out of the answer.
 	version        string
@@ -222,22 +210,11 @@ type Server struct {
 	botShellEnv          ports.BotShellEnvironment
 	providerQuotaOnce    sync.Once
 	providerQuotaService *providerquota.Service
-	// update is the update check behind GET /v1/update (update.go), made on
-	// first use; StartScheduler starts its background refresh.
-	update               UpdateCheckerPort
-	updateCheckerFactory UpdateCheckerFactory
-	updateOnce           sync.Once
-	// releaseUpdate is set by tests or resolved via releaseUpdateOnce (update.go).
-	releaseUpdate     *updater.Daemon
-	releaseUpdateOnce retryonce.Once[*updater.Daemon]
-	// devStanding is the last answer of update_dev_standing.go, for the one
-	// pair of commits it was asked about.
-	devStanding      devStandingMemo
-	machineUsage     MachineUsagePort
-	reclaimSummaryMu sync.Mutex
-	reclaimSummaryAt time.Time
-	reclaimSummary   contract.MachineReclaimSummary
-	storageBreakdown storageBreakdownState
+	machineUsage         MachineUsagePort
+	reclaimSummaryMu     sync.Mutex
+	reclaimSummaryAt     time.Time
+	reclaimSummary       contract.MachineReclaimSummary
+	storageBreakdown     storageBreakdownState
 	// retired counts the calls the retired workflow route still gets
 	// (workflow.go), for /v1/diagnostics.
 	retired retiredWorkflow
@@ -557,9 +534,6 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	go s.maintainBotRuntimeOrphans(ctx)
 	go s.maintainSessionBoardActivity(ctx, tick)
 	go s.maintainProjectMemory(ctx)
-	// Whether this machine trails the cloud's latest build: read now and on
-	// its own clock, so GET /v1/update never waits on the network.
-	go s.runUpdateCheck(ctx)
 	// One daemon.log line an hour counting the osascript runs behind it, so
 	// a week with iTerm2 scanning off can be compared with one with it on.
 	go runOsascriptReport(ctx, osascriptReportPeriod)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -65,6 +66,25 @@ func (s *Server) ProjectPaths(limit int) []string {
 		paths = append(paths, place.Path)
 	}
 	return paths
+}
+
+// Version is this build as `clawdline version` prints it.
+func (s *Server) Version() string { return s.version }
+
+// ListedPlaces lists the Project catalog the squad picker reads.
+func (s *Server) ListedPlaces(ctx context.Context) []projects.Place { return s.squadListedPlaces(ctx) }
+
+// OpenRootAssignment opens (or replays) a Root assignment through the broker.
+func (s *Server) OpenRootAssignment(ctx context.Context, key string, req orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error) {
+	return s.broker.OpenRootAssignment(ctx, key, req)
+}
+
+// UpdateCheckerFactory is the hosted BUILD.json checker factory WithUpdateChecker supplied.
+func (s *Server) UpdateCheckerFactory() UpdateCheckerFactory {
+	if s.ext == nil {
+		return nil
+	}
+	return s.ext.updateCheckerFactory
 }
 
 // GitHubConnection returns this machine's shared GitHub authorization.

@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The refusals of POST /v1/update/dev-release.
@@ -33,50 +34,50 @@ const (
 // cut a release of exactly that commit by docs/releasing.md — leaving the
 // release environment's approval and the publish to the person. The same
 // commit pressed again answers the Root it already opened.
-func (s *Server) updateDevReleaseRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) updateDevReleaseRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "a release is asked for with POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "a release is asked for with POST")
 		return
 	}
-	if !machineAuthed(r) && !maySend(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
+	if !httptransport.MachineAuthed(r) && !httptransport.MaySend(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
 		return
 	}
 	s.updateChecker()
 	if _, probeErr := s.resolveReleaseUpdater(); probeErr != nil && !retryonce.IsPermanent(probeErr) {
-		writeRawRefusal(w, http.StatusServiceUnavailable, "update_unavailable",
+		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "update_unavailable",
 			"this daemon could not confirm its installation layout right now; try again: "+probeErr.Error())
 		return
 	}
 	st := s.updateStatus()
 	v, err := release.ParseVersion(st.Running.Version)
 	if st.InstallKind != contract.UpdateInstallKindRelease || err != nil || !v.IsDev() {
-		writeRefusal(w, http.StatusConflict, codeNotADevBuild,
+		httptransport.WriteRefusal(w, http.StatusConflict, codeNotADevBuild,
 			"this machine is not running a dev build; a dev build is installed with clawdline dev install")
 		return
 	}
 	commit := st.Running.Stamp
 	if len(commit) != 40 {
-		writeRefusal(w, http.StatusConflict, codeNotADevBuild, "the running dev build does not name its commit")
+		httptransport.WriteRefusal(w, http.StatusConflict, codeNotADevBuild, "the running dev build does not name its commit")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*updater.FetchTimeoutSecondsLimit*time.Second)
 	defer cancel()
 	dir, onMain := s.devReleaseRepository(ctx, commit)
 	if dir == "" {
-		writeRefusal(w, http.StatusConflict, codeDevProjectMissing,
+		httptransport.WriteRefusal(w, http.StatusConflict, codeDevProjectMissing,
 			"no Project on this machine holds the running commit; open the clawdline checkout as a Project first")
 		return
 	}
 	if !onMain {
-		writeRawRefusal(w, http.StatusConflict, codeDevNotOnMain,
+		httptransport.WriteRawRefusal(w, http.StatusConflict, codeDevNotOnMain,
 			fmt.Sprintf("%s is not on origin/main in %s: push and merge it first, since a release is cut from main", commit[:7], dir))
 		return
 	}
 	req := devReleaseAssignment(dir, commit, v)
-	a, _, err := s.broker.OpenRootAssignment(context.WithoutCancel(r.Context()), req.RequestID, req)
+	a, _, err := s.openRoot(context.WithoutCancel(r.Context()), req.RequestID, req)
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -87,13 +88,13 @@ func (s *Server) updateDevReleaseRoute(w http.ResponseWriter, r *http.Request) {
 
 // devReleaseRepository is the repository of a known Project that holds
 // commit, and whether the commit is on its origin/main after a fetch.
-func (s *Server) devReleaseRepository(ctx context.Context, commit string) (string, bool) {
+func (s *Service) devReleaseRepository(ctx context.Context, commit string) (string, bool) {
 	git := func(dir string, args ...string) (string, error) {
 		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...).Output()
 		return strings.TrimSpace(string(out)), err
 	}
 	seen := map[string]bool{}
-	for _, place := range s.squadListedPlaces(ctx) {
+	for _, place := range s.listedPlaces(ctx) {
 		top, err := git(place.Path, "rev-parse", "--show-toplevel")
 		if err != nil || seen[top] {
 			continue

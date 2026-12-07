@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // diagnosticReportRoute is where the console's layout-diagnostics panel sends
@@ -55,35 +56,35 @@ type diagnosticReportReceipt struct {
 // device may send it, at read level: it names no path, writes two fixed files
 // and is bounded by capacity.DiagnosticsReportBytes. Nothing is truncated to
 // fit; a larger report is refused and the last good one stays.
-func (s *Server) diagnosticsReport(w http.ResponseWriter, r *http.Request) {
+func (s *Service) diagnosticsReport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A diagnostic report is sent with POST.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A diagnostic report is sent with POST.")
 		return
 	}
-	limit := CapacityLimit(capacity.DiagnosticsReportBytes)
+	limit := httptransport.CapacityLimit(capacity.DiagnosticsReportBytes)
 	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "The report could not be read.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "The report could not be read.")
 		return
 	}
 	if int64(len(raw)) > limit {
-		writeAuthRefusal(w, http.StatusRequestEntityTooLarge, "report_too_large", "The diagnostic report is larger than this machine keeps.")
+		httptransport.WriteAuthRefusal(w, http.StatusRequestEntityTooLarge, "report_too_large", "The diagnostic report is larger than this machine keeps.")
 		return
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		writeAuthRefusal(w, http.StatusBadRequest, "empty_report", "The diagnostic report was empty.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "empty_report", "The diagnostic report was empty.")
 		return
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "report_not_json", "A diagnostic report must be a JSON object.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "report_not_json", "A diagnostic report must be a JSON object.")
 		return
 	}
 	completeness, stated := fields["completeness"]
 	if !stated || len(bytes.TrimSpace(completeness)) == 0 || string(bytes.TrimSpace(completeness)) == "null" {
 		completeness, stated = json.RawMessage(`{"stated":false}`), false
 	}
-	writer := actorOf(r)
+	writer := httptransport.ActorOf(r)
 	if writer == "" {
 		writer = "this machine"
 	}
@@ -92,16 +93,16 @@ func (s *Server) diagnosticsReport(w http.ResponseWriter, r *http.Request) {
 		Received: len(raw), Completeness: completeness, Report: raw,
 	}, "", "  ")
 	if err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "report_not_json", "A diagnostic report must be a JSON object.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "report_not_json", "A diagnostic report must be a JSON object.")
 		return
 	}
-	receipt, err := saveDiagnosticReport(filepath.Join(s.cfg.Dir, "logs", "diagnostics"), append(body, '\n'))
+	receipt, err := saveDiagnosticReport(filepath.Join(s.dir, "logs", "diagnostics"), append(body, '\n'))
 	if err != nil {
-		writeAuthRefusal(w, http.StatusInternalServerError, "report_write_failed", "The diagnostic report could not be written.")
+		httptransport.WriteAuthRefusal(w, http.StatusInternalServerError, "report_write_failed", "The diagnostic report could not be written.")
 		return
 	}
 	receipt.Limit, receipt.CompletenessStated = limit, stated
-	writeJSON(w, receipt)
+	httptransport.WriteJSON(w, receipt)
 }
 
 // saveDiagnosticReport moves the current report to previous.json and writes

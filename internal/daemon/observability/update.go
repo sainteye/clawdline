@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // AutoApplySetting is the per-machine opt-in for installing a newer stable
@@ -34,30 +35,30 @@ const updateApplyBodyLimit = 4096
 // compares commits with it, as before. It answers from the last background
 // read and never waits on the network. Like /v1/capacity it is for any
 // paired device and says nothing about where this daemon keeps its state.
-func (s *Server) updateRoute(w http.ResponseWriter, r *http.Request) {
-	s.serveUpdateRoute(w, r, canonicalPolicyPath(routePath(r)) == "/v1/update/fresh")
+func (s *Service) updateRoute(w http.ResponseWriter, r *http.Request) {
+	s.serveUpdateRoute(w, r, httptransport.CanonicalPolicyPath(httptransport.RoutePath(r)) == "/v1/update/fresh")
 }
 
-func (s *Server) updateFreshRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) updateFreshRoute(w http.ResponseWriter, r *http.Request) {
 	s.serveUpdateRoute(w, r, true)
 }
 
-func (s *Server) serveUpdateRoute(w http.ResponseWriter, r *http.Request, fresh bool) {
+func (s *Service) serveUpdateRoute(w http.ResponseWriter, r *http.Request, fresh bool) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Whether this machine is up to date is read with GET.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Whether this machine is up to date is read with GET.")
 		return
 	}
 	if fresh {
-		writeJSON(w, s.freshUpdateStatus(r.Context()))
+		httptransport.WriteJSON(w, s.freshUpdateStatus(r.Context()))
 		return
 	}
-	writeJSON(w, s.updateStatus())
+	httptransport.WriteJSON(w, s.updateStatus())
 }
 
 // A foreground return asks the source once rather than reusing a manifest
 // that may name a release withdrawn since the daemon's background check.
 // A failed fresh read cannot justify showing the previously cached release.
-func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatus {
+func (s *Service) freshUpdateStatus(request context.Context) contract.UpdateStatus {
 	s.updateChecker()
 	rel, probeErr := s.resolveReleaseUpdater()
 	if probeErr != nil && !retryonce.IsPermanent(probeErr) {
@@ -79,7 +80,7 @@ func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatu
 		}
 		return s.withDevStanding(status)
 	}
-	ctx, cancel := context.WithTimeout(request, time.Duration(CapacityLimit(capacity.UpdateFetchTimeoutSeconds))*time.Second)
+	ctx, cancel := context.WithTimeout(request, time.Duration(httptransport.CapacityLimit(capacity.UpdateFetchTimeoutSeconds))*time.Second)
 	defer cancel()
 	s.update.Refresh(ctx)
 	status := s.hostedUpdateStatus()
@@ -90,7 +91,7 @@ func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatu
 	return status
 }
 
-func (s *Server) updateStatus() contract.UpdateStatus {
+func (s *Service) updateStatus() contract.UpdateStatus {
 	s.updateChecker()
 	rel, probeErr := s.resolveReleaseUpdater()
 	if probeErr != nil && !retryonce.IsPermanent(probeErr) {
@@ -102,24 +103,24 @@ func (s *Server) updateStatus() contract.UpdateStatus {
 	return s.hostedUpdateStatus()
 }
 
-func (s *Server) updateProbeUnknownStatus(err error) contract.UpdateStatus {
+func (s *Service) updateProbeUnknownStatus(err error) contract.UpdateStatus {
 	return contract.UpdateStatus{
 		State:   contract.UpdateStateUnknown,
-		Running: contract.BuildStamp{Version: s.version},
+		Running: contract.BuildStamp{Version: s.version()},
 		Error:   err.Error(),
 	}
 }
 
-func (s *Server) hostedUpdateStatus() contract.UpdateStatus {
+func (s *Service) hostedUpdateStatus() contract.UpdateStatus {
 	st := s.update.Status()
 	st.InstallKind = s.installKind()
-	st.Running.Version = s.version
+	st.Running.Version = s.version()
 	return st
 }
 
 // installKind is what this daemon's executable is, for a daemon that is not
 // a release install.
-func (s *Server) installKind() contract.UpdateInstallKind {
+func (s *Service) installKind() contract.UpdateInstallKind {
 	exe, err := os.Executable()
 	if err != nil {
 		return contract.UpdateInstallKindNone
@@ -135,42 +136,42 @@ func (s *Server) installKind() contract.UpdateInstallKind {
 // install. The refusals answer at once with a code (409, or 400 for a body
 // that is not a request); an accepted update answers 202 with the status,
 // and the rest of it is read from GET /v1/update's `apply`.
-func (s *Server) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "an update is started with POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "an update is started with POST")
 		return
 	}
-	if !machineAuthed(r) && !maySend(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
+	if !httptransport.MachineAuthed(r) && !httptransport.MaySend(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
 		return
 	}
 	var req contract.UpdateApplyRequest
 	body, err := io.ReadAll(io.LimitReader(r.Body, updateApplyBodyLimit+1))
 	if err != nil || len(body) > updateApplyBodyLimit {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "that body is not an update request")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "that body is not an update request")
 		return
 	}
 	if len(body) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(body))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
-			writeRawRefusal(w, http.StatusBadRequest, "bad_request", "that body is not an update request: "+err.Error())
+			httptransport.WriteRawRefusal(w, http.StatusBadRequest, "bad_request", "that body is not an update request: "+err.Error())
 			return
 		}
 	}
 	if req.Force && req.Version == "" {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "force needs the version it installs")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "force needs the version it installs")
 		return
 	}
 	s.updateChecker()
 	rel, probeErr := s.resolveReleaseUpdater()
 	if probeErr != nil && !retryonce.IsPermanent(probeErr) {
-		writeRawRefusal(w, http.StatusServiceUnavailable, "update_unavailable",
+		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "update_unavailable",
 			"this daemon could not confirm its installation layout right now; try again: "+probeErr.Error())
 		return
 	}
 	if rel == nil {
-		writeRefusal(w, http.StatusConflict, updater.CodeNotAReleaseInstall,
+		httptransport.WriteRefusal(w, http.StatusConflict, updater.CodeNotAReleaseInstall,
 			"this daemon is not a release install; a source build is updated from its checkout (docs/updates.md)")
 		return
 	}
@@ -185,15 +186,15 @@ func (s *Server) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
 			if ue.Code == updater.CodeReleaseUnreachable {
 				status = http.StatusBadGateway
 			}
-			writeRawRefusal(w, status, ue.Code, ue.Detail)
+			httptransport.WriteRawRefusal(w, status, ue.Code, ue.Detail)
 		case errors.As(err, &re):
 			if re.Code == release.CodeManifestUnsigned && re.Detail == "the release has a manifest and no manifest.sig.json" {
-				writeRefusal(w, http.StatusBadGateway, re.Code, re.Detail)
+				httptransport.WriteRefusal(w, http.StatusBadGateway, re.Code, re.Detail)
 			} else {
-				writeRawRefusal(w, http.StatusBadGateway, re.Code, re.Detail)
+				httptransport.WriteRawRefusal(w, http.StatusBadGateway, re.Code, re.Detail)
 			}
 		default:
-			writeRawRefusal(w, http.StatusInternalServerError, "update_failed", err.Error())
+			httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "update_failed", err.Error())
 		}
 		return
 	}
@@ -207,7 +208,7 @@ func (s *Server) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
 // BUILD.json, and the hosted BUILD.json check otherwise. If the installation
 // probe fails transiently at startup, it retries until the mode is decided
 // rather than locking a release install into the hosted checker.
-func (s *Server) runUpdateCheck(ctx context.Context) {
+func (s *Service) runUpdateCheck(ctx context.Context) {
 	s.updateChecker()
 	for {
 		rel, err := s.resolveReleaseUpdater()
@@ -239,7 +240,7 @@ var (
 // once a non-release install is confirmed (including environments with no home
 // directory), or (nil, err) when os.Executable or updater.DefaultEnv failed
 // transiently (not latched, so later callers retry).
-func (s *Server) resolveReleaseUpdater() (*updater.Daemon, error) {
+func (s *Service) resolveReleaseUpdater() (*updater.Daemon, error) {
 	if s.releaseUpdate != nil {
 		return s.releaseUpdate, nil
 	}
@@ -248,7 +249,7 @@ func (s *Server) resolveReleaseUpdater() (*updater.Daemon, error) {
 		if err != nil {
 			return nil, err
 		}
-		env, err := updateDefaultEnv(s.cfg.Dir)
+		env, err := updateDefaultEnv(s.dir)
 		if err != nil {
 			if errors.Is(err, install.ErrNoHomeDir) {
 				return nil, nil
@@ -266,7 +267,7 @@ func (s *Server) resolveReleaseUpdater() (*updater.Daemon, error) {
 	})
 }
 
-func (s *Server) releaseUpdater() *updater.Daemon {
+func (s *Service) releaseUpdater() *updater.Daemon {
 	d, err := s.resolveReleaseUpdater()
 	if err != nil {
 		return nil
@@ -283,11 +284,11 @@ func (noopUpdateChecker) Status() contract.UpdateStatus {
 }
 
 // updateChecker ensures the fallback hosted BUILD.json checker exists.
-func (s *Server) updateChecker() UpdateCheckerPort {
+func (s *Service) updateChecker() httptransport.UpdateCheckerPort {
 	s.updateOnce.Do(func() {
 		if s.update == nil {
-			if s.updateCheckerFactory != nil {
-				s.update = s.updateCheckerFactory(WebRoot())
+			if s.runtime.UpdateChecker != nil {
+				s.update = s.runtime.UpdateChecker(httptransport.WebRoot())
 			}
 			if s.update == nil {
 				s.update = noopUpdateChecker{}
@@ -299,8 +300,8 @@ func (s *Server) updateChecker() UpdateCheckerPort {
 
 // autoApplyOn reads the per-machine setting. An unreadable settings file is
 // off: an update is never started on a guess.
-func (s *Server) autoApplyOn() bool {
-	v, err := nextconfig.Open(s.cfg.Dir).Read()
+func (s *Service) autoApplyOn() bool {
+	v, err := nextconfig.Open(s.dir).Read()
 	if err != nil {
 		return false
 	}
@@ -310,10 +311,10 @@ func (s *Server) autoApplyOn() bool {
 
 // sessionsBusy says whether an assistant session on this machine is working,
 // so auto-apply, which restarts the daemon, waits rather than guess.
-func (s *Server) sessionsBusy(ctx context.Context) bool {
+func (s *Service) sessionsBusy(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return inventoryBusy(s.reading(ctx))
+	return inventoryBusy(s.inventory(ctx))
 }
 
 // inventoryBusy is sessionsBusy's rule. A session seen working is busy

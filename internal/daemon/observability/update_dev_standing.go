@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -50,7 +50,7 @@ type devStandingMemo struct {
 
 // withDevStanding adds `dev` to a release install's status while it runs a
 // dev build and the latest release names its commit, once it is known.
-func (s *Server) withDevStanding(st contract.UpdateStatus) contract.UpdateStatus {
+func (s *Service) withDevStanding(st contract.UpdateStatus) contract.UpdateStatus {
 	v, err := release.ParseVersion(st.Running.Version)
 	if err != nil || !v.IsDev() || st.Latest.Stamp == "" || st.Running.Stamp == "" {
 		return st
@@ -76,7 +76,7 @@ func (s *Server) withDevStanding(st contract.UpdateStatus) contract.UpdateStatus
 
 // readDevStanding is one background reading, kept only if the pair it was for
 // is still the one asked about.
-func (s *Server) readDevStanding(dev, latest string) {
+func (s *Service) readDevStanding(dev, latest string) {
 	ctx, cancel := context.WithTimeout(context.Background(), updater.FetchTimeoutSecondsLimit*time.Second)
 	defer cancel()
 	answer := devStandingIn(ctx, s.placeDirectories(ctx), dev, latest)
@@ -96,9 +96,9 @@ func (s *Server) readDevStanding(dev, latest string) {
 // looked for in, leaving out personal folders and unchosen aliases. A Dropbox
 // folder listed as a Place answered no git command for twenty seconds on
 // 2026-10-15; a git process started there can make a macOS prompt name Clawdline.
-func (s *Server) placeDirectories(ctx context.Context) []string {
+func (s *Service) placeDirectories(ctx context.Context) []string {
 	var dirs []string
-	for _, place := range s.squadListedPlaces(ctx) {
+	for _, place := range s.listedPlaces(ctx) {
 		if !projects.MayInspectInBackground(place.Path) {
 			continue
 		}

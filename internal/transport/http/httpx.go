@@ -148,6 +148,12 @@ func NarrativeProvider(r *http.Request) string { return boardViewer(r).Narrative
 // ActorOf names the caller a receipt is filed under.
 func ActorOf(r *http.Request) string { return actorOf(r) }
 
+// WriteBrokerError answers a broker failure with its typed refusal.
+func WriteBrokerError(w http.ResponseWriter, err error) { writeBrokerError(w, err) }
+
+// CanonicalPolicyPath is the decoded path the route policy table matches.
+func CanonicalPolicyPath(p string) string { return canonicalPolicyPath(p) }
+
 // RequestActor returns the actor identity used for per-device receipts.
 func RequestActor(r *http.Request) string { return actorOf(r) }
 
