@@ -6,17 +6,17 @@ func storeBounds() []Entry {
 		{
 			Name: StoreAntigravityProjectConsents, Class: Evidence, Unit: Rows,
 			Limit: 1024, AtLimit: Refuse, Told: []Channel{Diagnostics, Notice, Health}, EvictedBy: Person,
-			Sources: []string{"internal/adapters/usagestore.AntigravityProjectConsentLimit"},
+			Sources: []string{"internal/adapters/usagestore.AntigravityProjectConsentLimit", "internal/adapters/store.AntigravityProjectConsentLimit"},
 		},
 		{
 			Name: StoreAntigravityConsentRootBytes, Class: Buffer, Unit: Bytes,
 			Limit: 4096, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/adapters/usagestore.AntigravityConsentRootBytesLimit"},
+			Sources: []string{"internal/adapters/usagestore.AntigravityConsentRootBytesLimit", "internal/adapters/store.AntigravityConsentRootBytesLimit"},
 		},
 		{
 			Name: StoreAntigravityConsentIdentityBytes, Class: Buffer, Unit: Bytes,
 			Limit: 128, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/adapters/usagestore.AntigravityConsentIdentityBytesLimit"},
+			Sources: []string{"internal/adapters/usagestore.AntigravityConsentIdentityBytesLimit", "internal/adapters/store.AntigravityConsentIdentityBytesLimit"},
 		},
 		{
 			// clawdline.sqlite3 with its -wal and -shm. Evidence: the broker's
@@ -51,7 +51,7 @@ func storeBounds() []Entry {
 			Limit: 5_000, AtLimit: Coalesce,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/usagestore.BotProcessPruneBatchLimit"},
+			Sources:   []string{"internal/adapters/usagestore.BotProcessPruneBatchLimit", "internal/adapters/store.BotProcessPruneBatchLimit"},
 		},
 		{
 			// Free bytes in clawdline.sqlite3 at which Open gives the space
@@ -61,7 +61,7 @@ func storeBounds() []Entry {
 			Limit: 64 << 20, AtLimit: Coalesce,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/usagestore.BotProcessVacuumFreeLimit"},
+			Sources:   []string{"internal/adapters/usagestore.BotProcessVacuumFreeLimit", "internal/adapters/store.BotProcessVacuumFreeLimit"},
 		},
 		{
 			// How long Open spends on that cleanup before the maintenance
@@ -70,7 +70,7 @@ func storeBounds() []Entry {
 			Limit: 15, AtLimit: Coalesce,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/usagestore.BotProcessOpenBudgetLimit"},
+			Sources:   []string{"internal/adapters/usagestore.BotProcessOpenBudgetLimit", "internal/adapters/store.BotProcessOpenBudgetLimit"},
 		},
 		{
 			// The store's request receipts (D03, W2): per scope, inside each
@@ -82,7 +82,7 @@ func storeBounds() []Entry {
 			Limit: 4_096, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Notice},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store/ledger.ReceiptLimit"},
+			Sources:   []string{"internal/adapters/store/ledger.ReceiptLimit", "internal/adapters/store.ReceiptLimit"},
 		},
 		{
 			// A done outbox row is let go a week after it finished, except the
