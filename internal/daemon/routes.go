@@ -6,6 +6,7 @@ import (
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -18,6 +19,7 @@ func Routes() []httptransport.Route {
 	out = append(out, httptransport.Routes()...)
 	out = append(out, browserhttp.StaticRoutes()...)
 	out = append(out, computerhttp.StaticRoutes()...)
+	out = append(out, observability.StaticRoutes()...)
 	out = append(out, scheduleshttp.StaticRoutes()...)
 	out = append(out, squadhttp.StaticRoutes()...)
 	out = append(out, voicecopilot.StaticRoutes()...)

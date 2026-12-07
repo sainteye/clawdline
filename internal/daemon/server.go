@@ -20,6 +20,7 @@ import (
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -35,6 +36,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
+	observe := observability.New(cfg.Dir)
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -54,6 +56,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithBrowserService(browser),
 		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
+		httptransport.WithRouteModule(observe),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -115,6 +118,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		Broker:    srv.BrowserBroker(),
 		BotTarget: srv.ResolveBrowserBotTarget,
 		OwnerBot:  srv.BrowserOwnerBot,
+	})
+	observe.BindRuntime(observability.Runtime{
+		Performance: srv.APIPerformanceRuntime,
+		Refusals:    srv.RefusalMetricsRuntime,
 	})
 	return srv, nil
 }
