@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	host "github.com/sainteye/clawdline/internal/adapters/store"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -322,7 +323,7 @@ func TestExistingHostStoreContinuesAcrossFeatureReinstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	if err = original.CreateScheduleFile(testContext, "original", []byte("original schedule"), now, now); err != nil {
+	if err = schedulestore.New(original.DB()).CreateScheduleFile(testContext, "original", []byte("original schedule"), now, now); err != nil {
 		original.Close()
 		t.Fatal(err)
 	}
@@ -338,7 +339,7 @@ func TestExistingHostStoreContinuesAcrossFeatureReinstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := seed(t, New(db), "retained")
-	if err = original.CreateScheduleFile(testContext, "continued", []byte("continued schedule"), now, now); err != nil {
+	if err = schedulestore.New(original.DB()).CreateScheduleFile(testContext, "continued", []byte("continued schedule"), now, now); err != nil {
 		original.Close()
 		t.Fatal(err)
 	}
@@ -350,7 +351,7 @@ func TestExistingHostStoreContinuesAcrossFeatureReinstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	schedules, err := reopened.ScheduleFiles(testContext)
+	schedules, err := schedulestore.New(reopened.DB()).ScheduleFiles(testContext)
 	if err != nil || len(schedules) != 2 {
 		t.Fatalf("original host schedule operations %+v %v", schedules, err)
 	}
