@@ -1,4 +1,3 @@
-// Promoted from web/console/src/legacy/js/net/cloud-client.js.
 import { cloudClientPart1 } from "./cloud-client-lifecycle.ts"
 import { cloudClientPart2 } from "./cloud-client-snapshots.ts"
 import { cloudClientPart3 } from "./cloud-client-requests.ts"
@@ -16,14 +15,10 @@ const subscriptionFields = ["pendingSubscriptions", "socketSubscriptions", "subs
 
 type CloudClientFields = Record<typeof keyRingFields[number] | typeof subscriptionFields[number], any>
 
-export interface CloudClient
-    extends CloudClientPart1, CloudClientPart2, CloudClientPart3, CloudClientPart4, CloudClientPart5, CloudClientFields {}
+type CloudClientParts = typeof cloudClientPart1 & typeof cloudClientPart2 & typeof cloudClientPart3
+    & typeof cloudClientPart4 & typeof cloudClientPart5
 
-type CloudClientPart1 = typeof cloudClientPart1
-type CloudClientPart2 = typeof cloudClientPart2
-type CloudClientPart3 = typeof cloudClientPart3
-type CloudClientPart4 = typeof cloudClientPart4
-type CloudClientPart5 = typeof cloudClientPart5
+export interface CloudClient extends CloudClientParts, CloudClientFields {}
 
 export class CloudClient {
     url: string
@@ -41,32 +36,27 @@ export class CloudClient {
     WebSocket: any
     handlers: any
     now: () => number
-    socket: any
-    ready: boolean = false
-    connectionAnnounced: boolean = false
+    socket: any = null
+    ready = false
+    connectionAnnounced = false
     listeners: Set<any> = new Set()
     subscriptionLimit: number
     subscriptionIdleMs: number
     subscriptionLeases: any
-    lifecycle: any
-    retired: boolean = false
-    continuityUnproven: boolean = false
-    successor: any
+    lifecycle: any = null
+    retired = false
+    continuityUnproven = false
+    successor: any = null
     successorWaiters: any[] = []
-    tokenLifetimeMs: any
-    socketOpenedAt: any
+    tokenLifetimeMs: any = null
+    socketOpenedAt: any = null
     resumedFrom: any
     sessionSnapshots: Map<any, any>
     sessionSequenceByKey: Map<any, any>
     sessionInventoryByMachine: Map<any, any>
     transcriptSnapshots: Map<any, any> = new Map()
     orchestratorSnapshots: Map<any, any> = new Map()
-    // Machines whose `orch/` envelope this client has opened. orchestratorSnapshots is not that
-    // list: a schedules or snippets read keeps its rows in the same map, before any `orch/`
-    // envelope has come, and a page that read schedules first took the entry for the snapshot
-    // and never asked for it — so it had no `app`, and a Linux machine on v1.0.9 read as
-    // "version not provided" until another machine was chosen and this one chosen again
-    // (2026-10-16).
+    // Schedule and snippet reads can populate orchestratorSnapshots before an orch/ envelope.
     orchestratorReceived: Set<any> = new Set()
     orchestratorHeld: Set<any>
     machineObservedAt: Map<any, any>
@@ -77,7 +67,7 @@ export class CloudClient {
     machineOffline!: Map<any, any>
     imageReadsInFlight!: number
     imageReadQueue: any[] = []
-    imageReadsRunning: number = 0
+    imageReadsRunning = 0
     readTimeoutMs!: number
     setTimeout!: any
     clearTimeout!: any
@@ -89,9 +79,6 @@ export class CloudClient {
     macCapabilities!: Set<any>
     machineFeatures!: Map<any, any>
     machineFeatureSequence!: Map<any, any>
-    // One machine's Session-row recovery on this client (`_askSessionSnapshot`): `pending` while
-    // its answer or rows are on the way, `failed` with a code once the bounded attempt gave up.
-    // `sessionRecoveryAsked` is the machines this client has asked: each is asked once.
     sessionRecovery: Map<any, any> = new Map()
     sessionRecoveryAsked: Set<any> = new Set()
     sessionSnapshotTimeoutMs!: number
@@ -99,42 +86,36 @@ export class CloudClient {
     sessionRowsGraceMs!: number
     sessionSnapshotSettleMs!: number
     sessionRefreshWaitMs!: number
-    // Frames this socket has received, of any kind. A renewal's successor pings the socket it is
-    // replacing and notes this count (`renewalProbe`): only a frame after it — the relay's `pong`,
-    // or anything else — proves that socket still hears, where a `ready` flag proves nothing.
-    framesHeard: number = 0
-    renewalProbe!: any
-    // What this socket itself has been sent — replayed or live — as opposed to what was carried
-    // over from the client it resumed from: Session keys (rows and tombstones) and the machines
-    // whose inventory arrived. Never inherited.
+    // A frame after renewalProbe proves a predecessor still hears the relay.
+    framesHeard = 0
+    renewalProbe: any = null
+    // Only this socket's rows and inventories prove that its recovery is complete.
     sessionKeysHeard: Set<any> = new Set()
     inventoriesHeard: Set<any> = new Set()
     sessionsAtMs!: number
     envelopeOpened!: boolean
-    // Words a machine answered `unknown_command` to, per machine. One client's memory: a renewal
-    // asks again, and so does a machine publishing a different app build, a descriptor for the
-    // first time, or a different descriptor `commands` list (the `orch/` branch of `_applySnapshot`).
+    // Learned unknown_command refusals expire on renewal or an authenticated capability change.
     machineLacks: Map<any, any> = new Map()
     viewerEvents!: any
     viewerEventDelivery!: boolean
     viewerEventTimers!: any
-    viewerEventTimer!: any
-    viewerEventsOff!: any
-    lastViewerDelivery!: any
+    viewerEventTimer: any = null
+    viewerEventsOff: any = null
+    lastViewerDelivery: any = null
     webBuild!: string
-    readyAt!: any
+    readyAt: any = null
     opensSinceReady: Map<any, any> = new Map()
     keyRing!: any
     viewerVerified!: Map<any, any>
     machineDescriptors!: Map<any, any>
     pendingBySequence: Map<any, any> = new Map()
-    lastRelayError!: any
-    closedFailure!: any
+    lastRelayError: any = null
+    closedFailure: any = null
     ackTimeoutMs!: number
     statusProbeTimeoutMs!: number
     tabID!: any
     BroadcastChannel!: any
-    tabChannel!: any
+    tabChannel: any = null
     viewerRekey!: any
     healthResume: any = null
     classicSessionMachine?: any
@@ -151,13 +132,10 @@ export class CloudClient {
         }
         this.deviceID = options.deviceID || null;
         this.account = options.account || null;
-        // Display metadata only. The route remains the opaque authenticated channel id. A full
-        // PWA process restart used to forget names until the next `orch/` envelope happened to
-        // realign, even though Session rows (and therefore opaque ids) had already arrived.
+        // Display metadata is cached independently of authenticated routing.
         this.descriptorStorage = options.descriptorStorage || null;
         this.voiceHostStorage = options.voiceHostStorage || null;
-        // Deliberately excludes the short-lived viewer token. `useClient` uses this value to
-        // distinguish credential rotation from a real relay/account/device replacement.
+        // Credential rotation preserves the viewer identity.
         this.selectionTransportIdentity = ["cloud", this.url, this.account || "",
             this.deviceID || ""].join("\u0000");
         this.keyID = options.keyID || "ms-1";
@@ -172,107 +150,59 @@ export class CloudClient {
         this.WebSocket = options.WebSocket || globalThis.WebSocket;
         this.handlers = options.handlers || null;
         this.now = typeof options.now === "function" ? options.now : Date.now;
-        this.socket = null;
         this.subscriptionLimit = options.subscriptionLimit || RELAY_SUBSCRIPTION_LIMIT;
         this.subscriptionIdleMs = options.subscriptionIdleMs || SUBSCRIPTION_IDLE_MS;
         this.subscriptionLeases = this._createSubscriptionLeases();
-        // Set by `keepConnected`: where `revalidate` goes, because the socket's lifecycle lives there.
-        // It answers whether a connection is on its way, which a retired client needs to know.
-        this.lifecycle = null;
-        // A retired client is still what the page holds until `main.js` installs its replacement, and
-        // after a hidden page's socket was retired that gap is the whole reconnect. What the page asks
-        // of it then — a notification tap opening its Session — runs on the client that resumed from
-        // it (`_viaSuccessor`) rather than failing as `cloud_reconnecting`.
-        // Set by `keepConnected` on a socket that still says `ready` after the page was frozen past
-        // the hidden grace: its replacement may not take it as a renewal (`_becameReady`).
-        this.successor = null;
-        // The relay's own `token_expires_at - connected_at`, and when this client opened the socket
-        // that number is counted from (`_tokenRemainingMs`). Durations only: no clock is compared.
-        this.tokenLifetimeMs = null;
-        this.socketOpenedAt = null;
-        // A short-lived viewer token creates a new socket and a new CloudClient. The relay then
-        // realigns one retained `s/<machine>/<session>` channel at a time, in no inventory order.
-        // Starting that reconstruction from an empty Map made the first envelope look like the
-        // whole account: if the phone was reading another session, `handlers.sessions` closed it
-        // before that session's envelope arrived. Carry only the last-known-good session rows
-        // from the same account and viewer device. Real tombstones still remove copied rows; no
-        // read waiter or inbound sequence is inherited across sockets.
+        // Compare elapsed time with the relay's token lifetime, without comparing clocks.
+        // The same account and device may carry retained rows across renewal. Waiters and replay floors stay
+        // on their socket.
         const prior = options.resumeFrom;
         const sameViewer = prior instanceof CloudClient && !!this.account && !!this.deviceID
             && prior.account === this.account && prior.deviceID === this.deviceID;
-        // Held only until this client is ready, when the prior one is handed this one (`_handOff`).
         this.resumedFrom = sameViewer ? prior : null;
-        this.sessionSnapshots = sameViewer
-            ? new Map(prior.sessionSnapshots) : new Map();
-        this.sessionSequenceByKey = sameViewer
-            ? new Map(prior.sessionSequenceByKey) : new Map();
+        this.sessionSnapshots = new Map(this.resumedFrom?.sessionSnapshots);
+        this.sessionSequenceByKey = new Map(this.resumedFrom?.sessionSequenceByKey);
         this.sessionInventoryByMachine = new Map();
-        if (sameViewer) prior.sessionInventoryByMachine.forEach(function (this: any, inventory?: any, machine?: any) {
+        if (sameViewer) prior.sessionInventoryByMachine.forEach((inventory?: any, machine?: any) => {
             this.sessionInventoryByMachine.set(machine,
                 { sequence: inventory.sequence, ids: new Set(inventory.ids) });
-        }, this);
-        // Machines whose `orch/` snapshot this page holds, whichever client of the same viewer heard
-        // it: what `sessions.snapshot` needs to know before it adds `orchestrator` (`_holdsOrchestrator`).
-        this.orchestratorHeld = new Set(sameViewer ? prior.orchestratorHeld : []);
+        });
+        this.orchestratorHeld = new Set(this.resumedFrom?.orchestratorHeld);
         if (sameViewer) this._carryOrchestrators(prior);
-        // This is evidence of the last authenticated envelope seen from a machine, not a
-        // presence lease.  Carry it across a viewer-token renewal just like the retained
-        // Session rows: it decides whether the picker may take the one-machine fast path, while
-        // an older route remains available for an explicit bounded probe.
-        this.machineObservedAt = sameViewer ? new Map(prior.machineObservedAt) : new Map();
-        // The rows a page was handed by `places()` outlive the socket that read them: the start
-        // sheet keeps its list on screen across a renewal, and a press on one of those rows used
-        // to find this Map empty and die before reaching any Mac.
-        this.placeRoutes = sameViewer ? new Map(prior.placeRoutes) : new Map();
-        // The voice host chosen on this page. It wins over `voiceHostStorage`, so a press still
-        // counts in a browser whose storage refuses to keep it.
+        // Authenticated observations can guide selection; they are not presence leases.
+        this.machineObservedAt = new Map(this.resumedFrom?.machineObservedAt);
+        // Open Project sheets can still reference routes read before token renewal.
+        this.placeRoutes = new Map(this.resumedFrom?.placeRoutes);
+        // A page's voice choice survives denied storage writes.
         this.voiceHostChoice = sameViewer && typeof prior.voiceHostChoice === "string"
             ? prior.voiceHostChoice : null;
         this._initReadState(options, prior, sameViewer, initialMachineKeyScoping);
     }
 
-    // The second half of construction: reads, recovery, keys and viewer events.
     _initReadState(options: any, prior: any, sameViewer: boolean, initialMachineKeyScoping: boolean) {
-        // Pictures already read, by machine and artifact id. An id names one set of bytes for as long
-        // as it exists (`SessionImageArtifactStore` mints a fresh UUID per import and never writes
-        // another picture under it), so a transcript drawn again draws from here. Shared, not copied,
-        // across a renewal: the same viewer's pictures do not change with its credential.
+        // Immutable image bytes and their cache are shared across the same viewer's renewal.
         this.imageCache = sameViewer && prior.imageCache && prior.imageCache.entries instanceof Map
             ? prior.imageCache : { entries: new Map(), bytes: 0 };
-        // Machines the relay just said are not connected (`machine_offline`), with a window that
-        // doubles while they stay so. Any live envelope from the machine ends it.
         this.machineOffline = cloneMachineOfflineMap(sameViewer ? prior.machineOffline : null);
         this.imageReadsInFlight = options.imageReadsInFlight || IMAGE_READS_IN_FLIGHT;
         this.readTimeoutMs = options.readTimeoutMs || READ_TIMEOUT_MS;
         this.setTimeout = options.setTimeout || globalThis.setTimeout.bind(globalThis);
         this.clearTimeout = options.clearTimeout || globalThis.clearTimeout.bind(globalThis);
-        // The failure contract (`docs/cloud-error-transparency.md` §2, §11). The trail and the
-        // Macs that have shown `cloud_status.v >= 1` belong to the viewer, so a renewal carries
-        // them like the session rows; pending sequences belong to one socket and never do.
+        // Renew the viewer's diagnostic trail, leaving pending sequences on their socket.
         this.trail = options.trail
             || (sameViewer && prior.trail instanceof CloudTrail ? prior.trail : new CloudTrail());
-        this.macCapabilities = sameViewer ? new Set(prior.macCapabilities) : new Set();
-        // What each machine said it answers beyond the words every Mac knows — `features` in its
-        // `cloud_status` and beside its Session inventory — with the sender sequence it was said
-        // at, so a replayed older envelope cannot take a word back. The viewer's, like the
-        // capabilities; the descriptor cache keeps it across a relaunch (`_machineHasFeature`).
-        this.machineFeatures = sameViewer ? new Map(prior.machineFeatures) : new Map();
-        this.machineFeatureSequence = sameViewer ? new Map(prior.machineFeatureSequence) : new Map();
+        this.macCapabilities = new Set(this.resumedFrom?.macCapabilities);
+        this.machineFeatures = new Map(this.resumedFrom?.machineFeatures);
+        this.machineFeatureSequence = new Map(this.resumedFrom?.machineFeatureSequence);
         this.sessionSnapshotTimeoutMs = options.sessionSnapshotTimeoutMs || SESSION_SNAPSHOT_TIMEOUT_MS;
         this.sessionSnapshotRetryMs = options.sessionSnapshotRetryMs || SESSION_SNAPSHOT_RETRY_MS;
         this.sessionRowsGraceMs = options.sessionRowsGraceMs || SESSION_SNAPSHOT_ROWS_GRACE_MS;
         this.sessionSnapshotSettleMs = options.sessionSnapshotSettleMs || SESSION_SNAPSHOT_SETTLE_MS;
         this.sessionRefreshWaitMs = options.sessionRefreshWaitMs || SESSION_REFRESH_WAIT_MS;
-        this.renewalProbe = null;
         this.sessionsAtMs = sameViewer && Number.isFinite(prior.sessionsAtMs) ? prior.sessionsAtMs : 0;
-        // Whether this viewer has opened any machine envelope. Until it has, a recovery state is not
-        // announced: a list handed to the page is taken as proof this browser can read (`handlers`,
-        // `main.js`'s door), and a request this page sent proves nothing of the kind.
+        // A read request alone cannot prove the viewer can open a machine's envelopes.
         this.envelopeOpened = sameViewer && prior.envelopeOpened === true;
-        // What this browser saw fail, kept until the paired Mac's receipt names it
-        // (`cloud/viewer-events.ts`). The log outlives a renewal like the trail. Delivery runs only
-        // for a log the composition root handed in, so a client a test builds never sends on its
-        // own and never adds a timer to the read timers a test counts.
+        // Only a log handed in by the composition root enables delivery timers.
         const handedLog = options.viewerEvents instanceof ViewerEventLog;
         this.viewerEvents = handedLog ? options.viewerEvents
             : sameViewer && prior.viewerEvents instanceof ViewerEventLog ? prior.viewerEvents
@@ -280,36 +210,23 @@ export class CloudClient {
         this.viewerEventDelivery = handedLog || (sameViewer && prior.viewerEventDelivery === true);
         this.viewerEventTimers = options.viewerEventTimers
             || (sameViewer && prior.viewerEventTimers)
-            || { setTimeout: function (fn?: any, ms?: any) {
-                var timer = globalThis.setTimeout(fn, ms);
+            || { setTimeout: (fn?: any, ms?: any) => {
+                const timer = globalThis.setTimeout(fn, ms);
                 // Under node a pending delivery must not hold a finished suite open.
                 if (timer && typeof timer.unref === "function") timer.unref();
                 return timer;
             }, clearTimeout: globalThis.clearTimeout.bind(globalThis) };
-        this.viewerEventTimer = null;
-        this.viewerEventsOff = null;
-        this.lastViewerDelivery = null;
         this.webBuild = typeof options.webBuild === "string" ? options.webBuild.slice(0, 64)
             : sameViewer && typeof prior.webBuild === "string" ? prior.webBuild : "";
-        // Receive-failure context. `readyAt` and the open counts belong to one socket; the sender
-        // and machine-pairing lookups and the machines seen signing an `orch/` snapshot belong to
-        // the viewer.
-        this.readyAt = null;
         this.keyRing = this._createKeyRing(options, initialMachineKeyScoping, sameViewer ? prior._keys() : null);
-        this.viewerVerified = sameViewer ? new Map(prior.viewerVerified) : new Map();
-        // What each authenticated `orch/<machine>` snapshot said the machine is — its descriptor
-        // and app build — kept apart from the snapshot, which a renewal starts empty, so the
-        // renewed client still knows a Linux executor from a Mac before any snapshot is realigned.
+        this.viewerVerified = new Map(this.resumedFrom?.viewerVerified);
         this.machineDescriptors = sameViewer
             ? new Map(prior.machineDescriptors) : this._loadMachineDescriptors();
-        this.lastRelayError = null;
-        this.closedFailure = null;
         this.ackTimeoutMs = options.ackTimeoutMs || ACK_TIMEOUT_MS;
         this.statusProbeTimeoutMs = options.statusProbeTimeoutMs || STATUS_PROBE_TIMEOUT_MS;
         this.tabID = options.tabID || TAB_ID;
         this.BroadcastChannel = options.BroadcastChannel !== undefined
             ? options.BroadcastChannel : globalThis.BroadcastChannel;
-        this.tabChannel = null;
         this.viewerRekey = options.enableViewerRekey === true && options.persistMachineRekey
             ? new ViewerRekey({ account: this.account, viewer: this.deviceID,
                 signing: this.devicePrivateKey, viewerKey: options.devicePublicKey,

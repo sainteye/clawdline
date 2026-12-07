@@ -8,7 +8,24 @@ import type { MachineSessionProjection, SessionContent, SessionDestination, Mach
   SessionProjectionSource } from "./all-machine-sessions.js"
 import { destinationAvailable, destinationKey } from "./all-machine-sessions.ts"
 import { descriptorChildCloseDeadlines, descriptorParents, record, STATUS_FRESH_MS, statusGapTarget, statusInventoryIDs, statusPassTransition, statusProjection } from "./status-projection.ts"
+import { errorCodeOf, refused, SESSION_GENERATION } from "./status-client-protocol.ts"
+import type { CloudWriteClient } from "./cloud-client-contract.ts"
 import type { CloudClientHandle } from "./copied.js"
+
+const listAssistants = new Set(["claude", "codex", "antigravity", "grok"] as const)
+const listStates = new Set(["working", "waiting", "idle", "unknown"])
+const listBackends = new Set(["tmux", "iterm", "ps", "owned", "claude_remote"] as const)
+
+function listedValue<T extends string>(value: unknown, values: ReadonlySet<T>): T | undefined {
+  return typeof value === "string" && values.has(value as T) ? value as T : undefined
+}
+
+function listDestination(machineID: string, row: Record<string, unknown> | null): SessionDestination | null {
+  const generation = row?.execution_generation
+  if (typeof row?.id !== "string" || typeof generation !== "string" || !SESSION_GENERATION.test(generation) ||
+      typeof row.title !== "string" || !row.title.trim()) return null
+  return { machineID, sessionID: row.id, executionGeneration: generation }
+}
 
 function listIcon(value: unknown): Icon | undefined {
   const icon = record(value)
@@ -42,7 +59,9 @@ function listBotDispatch(value: unknown): SessionRow["bot_dispatch"] {
   }
 }
 
-type StatusClient = CloudClientHandle & {
+type StatusClient = CloudClientHandle & Pick<CloudWriteClient,
+  "infoForGeneration" | "listPresentationsForMachine" | "refreshSessionStatus" |
+  "transcriptPageForGeneration" | "skillsForGeneration" | "imageForGeneration"> & {
   /** A recent Relay machine_offline ACK, cleared by a live machine envelope. */
   machineOffline?: ReadonlyMap<string, { until: number }>
   now?(): number
@@ -57,14 +76,8 @@ type StatusClient = CloudClientHandle & {
   readTimeoutMs?: number
   cancelStatusRecoveries?(): void
   viewerEvents?: { record?(event: string, data: Record<string, unknown>, key?: string): unknown }
-  /** The daemon must atomically compare the execution generation before reading content. */
-  infoForGeneration?(destination: SessionDestination, signal: AbortSignal): Promise<unknown>
-  listPresentationsForMachine?(machineID: string, signal: AbortSignal): Promise<unknown>
-  refreshSessionStatus?(machineID: string, sessionID: string, signal: AbortSignal): Promise<unknown>
+  // The daemon compares the execution generation before releasing content.
   transcriptForGeneration?(destination: SessionDestination, signal: AbortSignal): Promise<unknown>
-  transcriptPageForGeneration?(destination: SessionDestination, before: number, signal: AbortSignal, revision?: string): Promise<unknown>
-  skillsForGeneration?(destination: SessionDestination, signal: AbortSignal): Promise<unknown>
-  imageForGeneration?(destination: SessionDestination, id: string, signal: AbortSignal, size?: "thumb"): Promise<unknown>
 }
 
 function reportListFailure(client: StatusClient, machineID: string, reason: string,
@@ -76,11 +89,7 @@ function reportListFailure(client: StatusClient, machineID: string, reason: stri
   } catch { /* diagnostics cannot fail a Session read */ }
 }
 
-/**
- * The list is holding its previous set because the ss/ pass has a gap. Sent
- * once per machine and pass, so the machine's log can say which row the page
- * was missing and for how long, without asking the person what they saw.
- */
+// Report one content-free gap record per machine and snapshot pass.
 function reportGap(client: StatusClient, machineID: string, projection: MachineSessionProjection): void {
   if (projection.kind !== "unavailable" || projection.reason !== "event_gap") return
   try {
@@ -99,6 +108,7 @@ function channels(destination: SessionDestination): string[] {
   return ["s/" + suffix, "t/" + suffix]
 }
 
+type UnavailableContent = Extract<SessionContent, { kind: "unavailable" }>
 type Question = Extract<SessionContent, { kind: "ready" }>["question"]
 
 function transcriptPage(reply: unknown, sessionID: string, before?: number):
@@ -110,30 +120,36 @@ function transcriptPage(reply: unknown, sessionID: string, before?: number):
       (before !== undefined && Number(page.nextBefore) >= before)))) return null
   const entries = page.entries.map((entry: unknown) => record(entry))
   if (entries.some((entry) => !entry || typeof entry.role !== "string" || typeof entry.text !== "string")) return null
-  // The pinned r/ reply uses the same TranscriptEntry wire as the local reader.
-  // Keep its structured cards and Unix-second timestamps for the shared renderer.
+  // Keep structured transcript entries and their wire timestamps.
   return { entries: entries as unknown as TranscriptEntry[],
     ...(typeof page.signature === "string" ? { signature: page.signature } : {}),
     nextBefore: page.nextBefore === undefined ? undefined : Number(page.nextBefore) }
 }
 
-/**
- * Whether this machine can be read here, as three answers rather than two.
- *
- * `orch/` says whether a machine carries `machine.read_content_v1`, and the
- * answer is only usable while it is fresh. Not yet published and published-but
- * -stale are not the same thing as published-and-false: the first two mean this
- * browser does not know yet, and a reload reaches them routinely. Collapsing
- * them into one boolean made the console tell a person that the machine's
- * Clawdline was too old to read — about a current machine, with nothing for
- * them to update, and no way to tell whose version was being complained about.
- */
+// Only a fresh authenticated capability can prove a machine is too old for pinned reads.
 type PinnedReadSupport = "yes" | "no" | "unconfirmed"
 
 /** Retry a missing retained status row after a refused or timed-out recovery. */
 export const STATUS_GAP_RETRY_MS = 5_000
 /** Missing inventory markers need a bounded replay, then a slower retry than a row gap. */
 export const STATUS_MARKER_RETRY_MS = 60_000
+
+type RetainedRecovery = { promise: Promise<boolean>; retryAt: number }
+
+async function recoverRetained(
+  attempts: Map<string, RetainedRecovery>, key: string, retryMs: number,
+  now: () => number, ask: () => Promise<boolean>,
+): Promise<number> {
+  let attempt = attempts.get(key)
+  if (!attempt || attempt.retryAt <= now()) {
+    attempt = { promise: ask().catch(() => false), retryAt: Number.POSITIVE_INFINITY }
+    attempts.set(key, attempt)
+  }
+  if (await attempt.promise) {
+    if (attempts.get(key) === attempt) attempts.delete(key)
+  } else if (attempt.retryAt === Number.POSITIVE_INFINITY) attempt.retryAt = now() + retryMs
+  return attempts.get(key)?.retryAt ?? now() + retryMs
+}
 
 type DirectList = { projection: Extract<MachineSessionProjection, { kind: "ready" }>; reply: Record<string, unknown> }
 
@@ -144,52 +160,49 @@ function directList(client: StatusClient, machineID: string, reply: unknown, now
   if (!body || (body.complete !== true && body.complete !== false) || !Number.isFinite(body.at) ||
     Math.abs(nowMs - Number(body.at) * 1000) > STATUS_FRESH_MS ||
     !Array.isArray(body.sessions) || body.sessions.length > SESSION_INVENTORY_LIMIT) return null
-  const sessions = body.sessions.map((value: unknown) => record(value))
-  if (sessions.some((row: Record<string, unknown> | null) => !row || typeof row.id !== "string" || !row.id ||
-    typeof row.execution_generation !== "string" || !/^[0-9a-f]{32}$/u.test(row.execution_generation) ||
-    typeof row.title !== "string" || !row.title.trim() || !record(row.status) ||
-    !["working", "waiting", "idle", "unknown"].includes(String(record(row.status)?.state)))) return null
-  const ids = sessions.map((row: Record<string, unknown> | null) => String(row!.id))
+  const sessions: { row: Record<string, unknown>; destination: SessionDestination; status: Record<string, unknown> }[] = []
+  for (const value of body.sessions) {
+    const row = record(value)
+    const destination = listDestination(machineID, row)
+    const status = record(row?.status)
+    if (!row || !destination?.sessionID || !status || !listStates.has(String(status.state))) return null
+    sessions.push({ row, destination, status })
+  }
+  const ids = sessions.map(({ destination }) => destination.sessionID)
   if (new Set(ids).size !== ids.length) return null
   const taskParents = descriptorParents(client, machineID, ids, nowMs)
   const byConversation = new Map<string, string | null>()
-  for (const row of sessions) {
-    const conversation = record(row!.status)?.sessionId
+  for (const { destination, status } of sessions) {
+    const conversation = status.sessionId
     if (typeof conversation !== "string" || !conversation) continue
-    byConversation.set(conversation, byConversation.has(conversation) ? null : String(row!.id))
+    byConversation.set(conversation, byConversation.has(conversation) ? null : destination.sessionID)
   }
-  // The signed ss/ set can prove that an incomplete local scan nevertheless
-  // names every Session in that set. Without that proof, show only the rows
-  // the machine did name. Absence then proves nothing, including an empty list.
+  // An incomplete scan proves absence only if its IDs match the signed inventory.
   const complete = body.complete === true || !!inventoryIDs && ids.length === inventoryIDs.length &&
     ids.every((id) => inventoryIDs.includes(id))
   const snapshotGeneration = "direct:" + nowMs
-  // A machine from before the list named the Clawdfather leaves both flags
-  // out. The same execution's signed row, held from before this gap, still
-  // knows; without it the machine's Clawdfather showed its own title and icon.
+  // An older list can recover omitted coordinator flags only from the same signed execution.
   const known = new Map((held.rows ?? (held.kind === "unavailable" ? held.latest : undefined) ?? []).map((row) =>
     [row.destination.sessionID + "\u0000" + row.destination.executionGeneration, row]))
   return { reply: body, projection: { kind: "ready", complete, observedAt: nowMs,
     snapshotGeneration,
-    rows: sessions.map((row: Record<string, unknown> | null) => {
-      const status = record(row!.status)!
+    rows: sessions.map(({ row, destination, status }) => {
       const ownerConversation = record(status.epic_parent)?.owner_session_id
       const listedParent = typeof status.parent_session_id === "string" && ids.includes(status.parent_session_id) &&
-        status.parent_session_id !== row!.id ? status.parent_session_id : null
-      const parentSessionID = listedParent ?? taskParents.get(String(row!.id)) ??
+        status.parent_session_id !== destination.sessionID ? status.parent_session_id : null
+      const parentSessionID = listedParent ?? taskParents.get(destination.sessionID) ??
         (typeof ownerConversation === "string" ? byConversation.get(ownerConversation) : null)
-      const before = known.get(String(row!.id) + "\u0000" + String(row!.execution_generation))
+      const before = known.get(destination.sessionID + "\u0000" + destination.executionGeneration)
       const menu = record(status.menu)
       const options = menu?.options
       const replyProven = status.state === "waiting" && Array.isArray(options) && options.length > 0 &&
         (status.screen_reading === "read" && !menu?.source ||
           status.screen_reading === "unavailable" && menu?.source === "transcript")
-      return { destination: { machineID, sessionID: String(row!.id),
-        executionGeneration: String(row!.execution_generation) }, state: String(status.state),
-      assistant: row!.assistant === "claude" || row!.assistant === "codex" || row!.assistant === "antigravity" || row!.assistant === "grok" ? row!.assistant : before?.assistant,
-      backend: row!.backend === "tmux" || row!.backend === "iterm" || row!.backend === "ps" || row!.backend === "owned" || row!.backend === "claude_remote" ? row!.backend : before?.backend,
+      return { destination, state: String(status.state),
+      assistant: listedValue(row.assistant, listAssistants) ?? before?.assistant,
+      backend: listedValue(row.backend, listBackends) ?? before?.backend,
       executionMode: parseExecutionMode(status.execution_mode) ?? before?.executionMode,
-      parentSessionID: parentSessionID && parentSessionID !== row!.id ? parentSessionID : before?.parentSessionID,
+      parentSessionID: parentSessionID && parentSessionID !== destination.sessionID ? parentSessionID : before?.parentSessionID,
       machineScope: status.machine_scope === true || before?.machineScope === true,
       coordinatorBound: status.coordinator_bound === true || before?.coordinatorBound === true,
       needsAttention: status.work_person_needed === true ||
@@ -259,15 +272,14 @@ export function statusSource(current: () => StatusClient | null,
   clientChanged?: (listener: () => void) => () => void): SessionProjectionSource {
   let attemptedClient: StatusClient | null = null
   const gapAttempts = new Map<string, { generation: string;
-    sessions: Map<string, { promise: Promise<boolean>; retryAt: number }> }>()
-  const markerAttempts = new Map<string, { promise: Promise<boolean>; retryAt: number }>()
+    sessions: Map<string, RetainedRecovery> }>()
+  const markerAttempts = new Map<string, RetainedRecovery>()
   const opened = new Map<string, StatusClient>()
   const directLists = new Map<string, { client: StatusClient; until: number; value: DirectList | null; failures: number;
     promise?: Promise<DirectList | null> }>()
   const imageSignals = new Map<string, AbortController>()
   const visibleArtifacts = new Map<string, Set<string>>()
-  // Registered as console.closed_session_receipts. Receipts affect presentation
-  // only; signed snapshots and backend execution authority remain untouched.
+  // The console.closed_session_receipts bound applies to presentation-only fences.
   const closedReceipts = new Map<string, { destination: SessionDestination; pass?: string }>()
   const closureListeners = new Set<Parameters<SessionProjectionSource["subscribe"]>[0]>()
   const receiptLimit = 512
@@ -275,16 +287,14 @@ export function statusSource(current: () => StatusClient | null,
     const signed = statusProjection(current(), machineID)
     for (const [key, receipt] of closedReceipts) {
       if (receipt.destination.machineID !== machineID) continue
-      // A different signed pass has caught up with the close. Direct reads
-      // alone cannot clear the fence while an older ss/ replay remains cached.
+      // Only a newer signed pass can clear a receipt after the closed execution disappears.
       if (signed.kind === "ready" && signed.snapshotGeneration !== receipt.pass &&
         !signed.rows.some(row => row.destination.sessionID === receipt.destination.sessionID) &&
         !projection.rows?.some(row => destinationKey(row.destination) === key)) closedReceipts.delete(key)
     }
     if (!projection.rows) return projection
     const rows = projection.rows.filter(row => !closedReceipts.has(destinationKey(row.destination)))
-    // A signed new execution supersedes cached direct rows of the terminal
-    // just closed, even when both observations share one wall-clock second.
+    // A signed replacement supersedes a direct row for the closed execution.
     if (signed.kind === "ready") for (const { destination } of closedReceipts.values()) {
       if (destination.machineID !== machineID) continue
       const replacement = signed.rows.find(row => row.destination.sessionID === destination.sessionID &&
@@ -312,25 +322,18 @@ export function statusSource(current: () => StatusClient | null,
         : { kind: "unavailable", reason: "unknown", observedAt: expired.observedAt }
     }
     let projection = statusProjection(client, machineID)
-    // A machine the roster has stopped hearing from is stale before it is
-    // anything else. The recoveries below ask that machine to restate what it
-    // published, which a closed laptop never does, so a gap on it stayed
-    // "reading this machine again" for as long as it was off.
+    // Skip recovery for stale machines unless the caller requests a fresh read.
     const roster = await client.machines().catch(() => null)
     if (signal.aborted) return projection
     if (!fresh && roster?.machines.find((entry) => entry.id === machineID)?.freshness === "stale")
       return retainedStatus(projection, "stale")
-    // Recovery must ask the machine even when the retained set looks fresh:
-    // a push and its old status pass can agree with each other and both be old.
     const cachedDirect = directLists.get(machineID)
     if (!fresh && cachedDirect?.value && cachedDirect.client === client &&
       cachedDirect.until > (client.now?.() ?? Date.now()) &&
       cachedDirect.value.projection.observedAt > (projection.observedAt ?? 0) &&
       roster?.machines.some((machine) => machine.id === machineID && machine.freshness === "current"))
       return cachedDirect.value.projection
-    // The roster can arrive before orch/ advertises the reader. One bounded
-    // authenticated attempt is safe: an older machine refuses sessions.list,
-    // while waiting for the descriptor can hold a cold browser for a minute.
+    // Allow a bounded list probe while the capability advertisement is still unknown.
     if ((fresh || projection.kind === "unavailable" &&
       (projection.reason === "unknown" || projection.reason === "event_gap" || projection.reason === "stale")) &&
       client.listPresentationsForMachine && pinnedReadSupport(client, machineID) !== "no" && !signal.aborted) {
@@ -359,8 +362,7 @@ export function statusSource(current: () => StatusClient | null,
         void promise.then((value) => { if (directLists.get(machineID) === cached) {
           cached!.value = value
           cached!.promise = undefined
-          // The first carrier failure clears quickly, while continued silence
-          // backs off to the successful list's normal cache interval.
+          // Back off repeated missing or invalid replies.
           cached!.failures = value ? 0 : Math.min(5, cached!.failures + 1)
           if (!value) cached!.until = (client.now?.() ?? Date.now()) +
             Math.min(STATUS_MARKER_RETRY_MS, STATUS_GAP_RETRY_MS * 2 ** (cached!.failures - 1))
@@ -380,21 +382,12 @@ export function statusSource(current: () => StatusClient | null,
     if (projection.kind === "unavailable" && projection.reason === "unknown" &&
       !client.statusSnapshots?.has(JSON.stringify([machineID, SESSION_INVENTORY_ID])) &&
       client.recoverStatusMarker && !signal.aborted) {
-      const now = client.now?.() ?? Date.now()
-      let attempt = markerAttempts.get(machineID)
-      if (!attempt || attempt.retryAt <= now) {
-        attempt = { promise: client.recoverStatusMarker(machineID).catch(() => false),
-          retryAt: Number.POSITIVE_INFINITY }
-        markerAttempts.set(machineID, attempt)
-      }
-      if (await attempt.promise) markerAttempts.delete(machineID)
-      else if (attempt.retryAt === Number.POSITIVE_INFINITY)
-        attempt.retryAt = (client.now?.() ?? Date.now()) + STATUS_MARKER_RETRY_MS
+      const retryAt = await recoverRetained(markerAttempts, machineID, STATUS_MARKER_RETRY_MS,
+        () => client.now?.() ?? Date.now(), () => client.recoverStatusMarker!(machineID))
       projection = statusProjection(client, machineID)
-      if (projection.kind === "unavailable" && projection.reason === "unknown")
-        return { ...projection, retryAt: Math.min(markerAttempts.get(machineID)?.retryAt ??
-          (client.now?.() ?? Date.now()) + STATUS_MARKER_RETRY_MS,
-        directLists.get(machineID)?.until ?? Number.POSITIVE_INFINITY) }
+      if (projection.kind === "unavailable" && projection.reason === "unknown") {
+        return { ...projection, retryAt: Math.min(retryAt, directLists.get(machineID)?.until ?? Infinity) }
+      }
     }
     if (projection.kind === "unavailable" && projection.reason === "event_gap" &&
       !statusPassTransition(client, machineID) && client.recoverStatusRow) {
@@ -405,23 +398,12 @@ export function statusSource(current: () => StatusClient | null,
           attempts = { generation: missing.snapshotGeneration, sessions: new Map() }
           gapAttempts.set(machineID, attempts)
         }
-        const now = client.now?.() ?? Date.now()
-        let recovery = attempts.sessions.get(missing.sessionID)
-        if (!recovery || recovery.retryAt <= now) {
-          recovery = { promise: client.recoverStatusRow(machineID, missing.sessionID, missing.snapshotGeneration)
-            .catch(() => false), retryAt: Number.POSITIVE_INFINITY }
-          attempts.sessions.set(missing.sessionID, recovery)
-        }
-        // A marker can overtake one row while the relay restates its cache.
-        // Keep the previous list still until recovery settles, then show a
-        // genuine gap if the row remains absent. Detail reads still recheck ss/.
-        if (await recovery.promise) attempts.sessions.delete(missing.sessionID)
-        else if (recovery.retryAt === Number.POSITIVE_INFINITY)
-          recovery.retryAt = (client.now?.() ?? Date.now()) + STATUS_GAP_RETRY_MS
+        // A retained marker can arrive before its rows. Let replay settle before reporting a gap.
+        const retryAt = await recoverRetained(attempts.sessions, missing.sessionID, STATUS_GAP_RETRY_MS,
+          () => client.now?.() ?? Date.now(),
+          () => client.recoverStatusRow!(machineID, missing.sessionID, missing.snapshotGeneration))
         projection = statusProjection(client, machineID)
         if (projection.kind === "unavailable" && projection.reason === "event_gap") {
-          const retryAt = attempts.sessions.get(missing.sessionID)?.retryAt ??
-            (client.now?.() ?? Date.now()) + STATUS_GAP_RETRY_MS
           reportGap(client, machineID, projection)
           return { ...projection, retryAt }
         }
@@ -443,6 +425,33 @@ export function statusSource(current: () => StatusClient | null,
   }
   const readMachine = async (machineID: string, signal: AbortSignal, fresh = false): Promise<MachineSessionProjection> =>
     withoutClosed(machineID, await readRawMachine(machineID, signal, fresh))
+  const detailUnavailable = async (destination: SessionDestination, signal: AbortSignal): Promise<UnavailableContent | null> => {
+    const reading = await readMachine(destination.machineID, signal)
+    const reason = reading.kind === "unavailable"
+      ? detailProblem(reading.reason) : destinationAvailable(destination, reading)
+    return reason === "ready" ? null : { kind: "unavailable", reason: reason === "waiting" ? "unknown" : reason }
+  }
+  const stillOpen = (key: string, client: StatusClient, signal: AbortSignal) =>
+    !signal.aborted && opened.get(key) === client
+
+  const readHeldContent = async (
+    client: StatusClient, destination: SessionDestination, signal: AbortSignal,
+    read: () => Promise<unknown>,
+  ) => {
+    const stillReady = async () => {
+      const projection = await readMachine(destination.machineID, signal)
+      return projection.kind === "ready" && destinationAvailable(destination, projection) === "ready"
+    }
+    if (!await stillReady()) throw refused("execution_generation_changed", "Session execution changed")
+    const reply = record(await read())
+    const ready = await stillReady()
+    if (!stillOpen(destinationKey(destination), client, signal) || !ready ||
+        !supportsPinnedRead(client, destination.machineID)) {
+      throw refused("execution_generation_changed", "Session execution changed")
+    }
+    return reply
+  }
+
   return {
     childCloseDeadlines: machineID => descriptorChildCloseDeadlines(current(), machineID),
     confirmedClosed(destination) {
@@ -469,9 +478,7 @@ export function statusSource(current: () => StatusClient | null,
       try {
         const direct = before.snapshotGeneration?.startsWith("direct:") ? directLists.get(machineID) : null
         const held = direct?.client === client ? direct.value : null
-        // A direct status fallback may be reused for a minute. Reuse its list
-        // only briefly; otherwise a fresh fleet presentation would keep the
-        // old work note after the local machine list had already moved on.
+        // Reuse direct presentation data only within the shorter status retry window.
         const heldAt = Number(held?.projection.snapshotGeneration?.slice("direct:".length))
         const reply = held && held.projection.snapshotGeneration === before.snapshotGeneration &&
           Number.isFinite(heldAt) && (client.now?.() ?? Date.now()) - heldAt < STATUS_GAP_RETRY_MS
@@ -487,22 +494,20 @@ export function statusSource(current: () => StatusClient | null,
         const result: MachineListPresentation[] = []
         for (const raw of reply.sessions) {
           const session = record(raw)
-          if (!session || typeof session.id !== "string" || typeof session.execution_generation !== "string" ||
-            !/^[0-9a-f]{32}$/u.test(session.execution_generation) ||
-            typeof session.title !== "string" || !session.title.trim()) continue
-          const destination = { machineID, sessionID: session.id, executionGeneration: session.execution_generation }
+          const destination = listDestination(machineID, session)
+          if (!session || !destination) continue
           const key = destinationKey(destination)
           if (!visible.has(key) || !currentRows.has(key)) continue
           const status = record(session.status)
-          const statusState = status?.state
-          result.push({ destination, projection: currentRows.get(key), title: session.title.trim(),
+          const state = status?.state
+          result.push({ destination, projection: currentRows.get(key), title: (session.title as string).trim(),
             botDispatch: listBotDispatch(session.bot_dispatch),
             observedAt: trustworthyListTime ? listObservedAt : undefined,
-            assistant: session.assistant === "claude" || session.assistant === "codex" || session.assistant === "antigravity" || session.assistant === "grok" ? session.assistant : undefined,
+            assistant: listedValue(session.assistant, listAssistants),
             cwd: typeof session.cwd === "string" ? session.cwd : undefined,
             projectKey: typeof session.project_key === "string" ? session.project_key : undefined,
             status: status && typeof status.work_state === "string" &&
-              (statusState === "working" || statusState === "waiting" || statusState === "idle" || statusState === "unknown")
+              typeof state === "string" && listStates.has(state)
               ? status as Partial<SessionRow> : undefined,
             icon: listIcon(session.icon) })
         }
@@ -513,50 +518,32 @@ export function statusSource(current: () => StatusClient | null,
       const key = destinationKey(destination)
       const client = current()
       const controller = imageSignals.get(key)
-      if (!client || opened.get(key) !== client || !controller || controller.signal.aborted ||
+      if (!client || !controller || !stillOpen(key, client, controller.signal) ||
         !client.imageForGeneration || !visibleArtifacts.get(key)?.has(artifact.id) ||
         !supportsPinnedRead(client, destination.machineID)) {
-        throw Object.assign(new Error("Session image is unavailable"), { code: "execution_generation_changed" })
+        throw refused("execution_generation_changed", "Session image is unavailable")
       }
-      const before = await readMachine(destination.machineID, controller.signal)
-      if (before.kind !== "ready" || destinationAvailable(destination, before) !== "ready") {
-        throw Object.assign(new Error("Session execution changed"), { code: "execution_generation_changed" })
-      }
-      const reply = record(await client.imageForGeneration(destination, artifact.id, controller.signal, size === "thumb" ? "thumb" : undefined))
-      const after = await readMachine(destination.machineID, controller.signal)
-      if (controller.signal.aborted || opened.get(key) !== client || after.kind !== "ready" ||
-        destinationAvailable(destination, after) !== "ready" || !supportsPinnedRead(client, destination.machineID)) {
-        throw Object.assign(new Error("Session execution changed"), { code: "execution_generation_changed" })
-      }
+      const reply = await readHeldContent(client, destination, controller.signal, () =>
+        client.imageForGeneration!(destination, artifact.id, controller.signal, size === "thumb" ? "thumb" : undefined))
       if (!reply || reply.id !== artifact.id || (reply.media_type !== "image/png" && reply.media_type !== "image/jpeg") ||
         !Number.isSafeInteger(reply.byte_count) || Number(reply.byte_count) < 1 || typeof reply.data !== "string") {
-        throw Object.assign(new Error("Invalid image answer"), { code: "malformed_reply" })
+        throw refused("malformed_reply", "Invalid image answer")
       }
       const raw = atob(reply.data)
-      if (raw.length !== reply.byte_count) throw Object.assign(new Error("Invalid image bytes"), { code: "malformed_reply" })
-      const bytes = new Uint8Array(raw.length)
-      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+      if (raw.length !== reply.byte_count) throw refused("malformed_reply", "Invalid image bytes")
+      const bytes = Uint8Array.from(raw, (byte) => byte.charCodeAt(0))
       const url = URL.createObjectURL(new Blob([bytes], { type: reply.media_type }))
       return { url, release: () => URL.revokeObjectURL(url) }
     },
     async readSkills(destination, signal): Promise<AssistantSkill[]> {
       const client = current()
       if (!client || opened.get(destinationKey(destination)) !== client || !client.skillsForGeneration || signal.aborted ||
-        !supportsPinnedRead(client, destination.machineID)) throw Object.assign(new Error("Session skills are unavailable"), { code: "old_version" })
-      const before = await readMachine(destination.machineID, signal)
-      if (before.kind !== "ready" || destinationAvailable(destination, before) !== "ready") {
-        throw Object.assign(new Error("Session execution changed"), { code: "execution_generation_changed" })
-      }
-      const reply = record(await client.skillsForGeneration(destination, signal))
-      const after = await readMachine(destination.machineID, signal)
-      if (signal.aborted || opened.get(destinationKey(destination)) !== client || after.kind !== "ready" ||
-        destinationAvailable(destination, after) !== "ready" || !supportsPinnedRead(client, destination.machineID)) {
-        throw Object.assign(new Error("Session execution changed"), { code: "execution_generation_changed" })
-      }
+        !supportsPinnedRead(client, destination.machineID)) throw refused("old_version", "Session skills are unavailable")
+      const reply = await readHeldContent(client, destination, signal, () => client.skillsForGeneration!(destination, signal))
       if (!Array.isArray(reply?.skills) || reply.skills.some((item: unknown) => {
         const skill = record(item)
         return !skill || typeof skill.name !== "string" || typeof skill.description !== "string" || typeof skill.source !== "string"
-      })) throw Object.assign(new Error("Invalid Session skills"), { code: "malformed_reply" })
+      })) throw refused("malformed_reply", "Invalid Session skills")
       return reply.skills as AssistantSkill[]
     },
     async readQuestion(destination, signal) {
@@ -619,8 +606,7 @@ export function statusSource(current: () => StatusClient | null,
       attach()
       const unwatch = clientChanged?.(() => {
         if (!attach() || !client?.statusSnapshots) return
-        // Whatever arrived while the two clients handed over was heard by
-        // nobody here, so every machine the new client holds is read again.
+        // Recheck machines whose realignment arrived during handoff.
         const machines = new Set<string>()
         for (const key of client.statusSnapshots.keys()) {
           try {
@@ -635,14 +621,9 @@ export function statusSource(current: () => StatusClient | null,
     async readDetail(destination, signal): Promise<SessionContent> {
       const client = current()
       if (!client || client.ready === false) return { kind: "unavailable", reason: "unknown" }
-      const initialReading = await readMachine(destination.machineID, signal)
-      if (initialReading.kind === "unavailable") return { kind: "unavailable", reason: detailProblem(initialReading.reason) }
-      const initial = destinationAvailable(destination, initialReading)
-      if (initial !== "ready") return { kind: "unavailable", reason: initial === "waiting" ? "unknown" : initial }
-      // A signed but older machine can still publish ss/ and has no r/ reader.
-      // Refuse only its content, before the relay can mistake r/ for an offline
-      // machine — but refuse it as what it is, never calling an unread
-      // capability an old machine.
+      const initial = await detailUnavailable(destination, signal)
+      if (initial) return initial
+      // A fresh ss/ row alone does not authorize an r/ content read.
       const support = pinnedReadSupport(client, destination.machineID)
       if (support === "no") return { kind: "unavailable", reason: "old_version" }
       if (!client.infoForGeneration || !client.transcriptForGeneration || !client.subscribe || !client.unsubscribe ||
@@ -656,8 +637,7 @@ export function statusSource(current: () => StatusClient | null,
       let infoMs: number | null = null
       let transcriptMs: number | null = null
       let outcome = "unknown"
-      // Rich-row changes reread the already opened destination. Keep its exact
-      // subscription in place so a retained s/ replay cannot trigger a loop.
+      // Retain the exact s/ lease so cached replay cannot trigger a resubscribe loop.
       if (firstOpen) {
         client.openDetail(destination)
         client.subscribe(pinned)
@@ -672,18 +652,14 @@ export function statusSource(current: () => StatusClient | null,
         const infoReply = record(await client.infoForGeneration(destination, signal))
         infoMs = Date.now() - infoStarted
         if (!infoReply || signal.aborted) return { kind: "unavailable", reason: "unknown" }
-        const afterInfoReading = await readMachine(destination.machineID, signal)
-        if (afterInfoReading.kind === "unavailable") return { kind: "unavailable", reason: detailProblem(afterInfoReading.reason) }
-        const afterInfo = destinationAvailable(destination, afterInfoReading)
-        if (afterInfo !== "ready") return { kind: "unavailable", reason: afterInfo === "waiting" ? "unknown" : afterInfo }
+        const afterInfo = await detailUnavailable(destination, signal)
+        if (afterInfo) return afterInfo
         const transcriptStarted = Date.now()
         const reply = record(await client.transcriptForGeneration(destination, signal))
         transcriptMs = Date.now() - transcriptStarted
         if (signal.aborted) return { kind: "unavailable", reason: "unknown" }
-        const afterTranscriptReading = await readMachine(destination.machineID, signal)
-        if (afterTranscriptReading.kind === "unavailable") return { kind: "unavailable", reason: detailProblem(afterTranscriptReading.reason) }
-        const afterTranscript = destinationAvailable(destination, afterTranscriptReading)
-        if (afterTranscript !== "ready") return { kind: "unavailable", reason: afterTranscript === "waiting" ? "unknown" : afterTranscript }
+        const afterTranscript = await detailUnavailable(destination, signal)
+        if (afterTranscript) return afterTranscript
         const page = transcriptPage(reply, destination.sessionID)
         if (!page) return { kind: "unavailable", reason: "unknown" }
         visibleArtifacts.set(key, new Set(page.entries.flatMap((entry) => entry.artifacts?.map((artifact) => artifact.id) ?? [])))
@@ -696,13 +672,11 @@ export function statusSource(current: () => StatusClient | null,
           ...page,
           question: pinnedQuestion(client, destination) }
       } catch (error) {
-        outcome = typeof (error as { code?: unknown } | null)?.code === "string"
-          ? String((error as { code: string }).code) : "failed"
+        const code = (error as { code?: unknown } | null)?.code
+        outcome = typeof code === "string" ? code : "failed"
         return { kind: "unavailable", reason: contentFailure(error), code: outcome }
       } finally {
-        // One content-free timing row per opened detail distinguishes waiting
-        // for info from waiting for the transcript on a real phone. Subsequent
-        // status-driven rereads do not consume the viewer's diagnostics budget.
+        // Only the first detail read records content-free timings.
         if (firstOpen) {
           try { client.viewerEvents?.record?.("cloud.detail.first_read", {
             machine: destination.machineID, session: destination.sessionID,
@@ -716,23 +690,19 @@ export function statusSource(current: () => StatusClient | null,
       const client = current()
       if (!client || opened.get(destinationKey(destination)) !== client || signal.aborted ||
         !Number.isSafeInteger(before) || before < 1) return { kind: "unavailable", reason: "unknown" }
-      const initial = await readMachine(destination.machineID, signal)
-      if (initial.kind === "unavailable") return { kind: "unavailable", reason: detailProblem(initial.reason) }
-      const availability = destinationAvailable(destination, initial)
-      if (availability !== "ready") return { kind: "unavailable", reason: availability === "waiting" ? "unknown" : availability }
+      const availability = await detailUnavailable(destination, signal)
+      if (availability) return availability
       const support = pinnedReadSupport(client, destination.machineID)
       if (support === "no" || !client.transcriptPageForGeneration) {
         return { kind: "unavailable", reason: "old_version" }
       }
       try {
         const reply = await client.transcriptPageForGeneration(destination, before, signal, revision)
-        if (signal.aborted || opened.get(destinationKey(destination)) !== client) {
+        if (!stillOpen(destinationKey(destination), client, signal)) {
           return { kind: "unavailable", reason: "unknown" }
         }
-        const after = await readMachine(destination.machineID, signal)
-        if (after.kind === "unavailable") return { kind: "unavailable", reason: detailProblem(after.reason) }
-        const still = destinationAvailable(destination, after)
-        if (still !== "ready") return { kind: "unavailable", reason: still === "waiting" ? "unknown" : still }
+        const still = await detailUnavailable(destination, signal)
+        if (still) return still
         if (!supportsPinnedRead(client, destination.machineID)) return { kind: "unavailable", reason: "old_version" }
         const page = transcriptPage(reply, destination.sessionID, before)
         if (page) for (const entry of page.entries) for (const artifact of entry.artifacts ?? []) {
@@ -742,7 +712,7 @@ export function statusSource(current: () => StatusClient | null,
           ...(revision ? { requestedRevision: revision } : {}) } : { kind: "unavailable", reason: "unknown" }
       } catch (error) {
         return { kind: "unavailable", reason: olderFailure(error),
-          ...((error as { code?: unknown } | null)?.code === "transcript_cursor_stale" ? { code: "transcript_cursor_stale" } : {}) }
+          ...(errorCodeOf(error) === "transcript_cursor_stale" ? { code: "transcript_cursor_stale" } : {}) }
       }
     },
     closeDetail(destination) {
@@ -759,7 +729,7 @@ export function statusSource(current: () => StatusClient | null,
 }
 
 function contentFailure(error: unknown): Extract<SessionContent, { kind: "unavailable" }>["reason"] {
-  const code = (error as { code?: unknown } | null)?.code
+  const code = errorCodeOf(error)
   return code === "machine_offline" ? "offline"
     : code === "execution_generation_changed" ? "changed"
     : code === "read_transcript_required" || code === "forbidden" || code === "cloud_read_needs_send_prompt" ? "no_permission"
@@ -767,7 +737,7 @@ function contentFailure(error: unknown): Extract<SessionContent, { kind: "unavai
 }
 
 function olderFailure(error: unknown): Extract<SessionContent, { kind: "unavailable" }>["reason"] {
-  const code = (error as { code?: unknown } | null)?.code
+  const code = errorCodeOf(error)
   return code === "malformed_read" || code === "unsupported" || code === "unsupported_read"
     ? "old_version" : contentFailure(error)
 }

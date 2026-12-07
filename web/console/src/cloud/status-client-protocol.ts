@@ -2,6 +2,7 @@ import { decodedChannelSegment } from "./client-identity.ts"
 import { validateEnvelope, type CloudEnvelope } from "./crypto.ts"
 import { BOT_DIRECT_READ_WORDS } from "./project-assistants-view-policy.ts"
 
+export const SESSION_GENERATION = /^[0-9a-f]{32}$/u
 const STATUS = /^ss\/([^/]+)\/([^/]+)$/u
 
 // Total encoded envelopes held before authentication, across this viewer's machines.
@@ -150,6 +151,17 @@ export function basePinnedReadName(type: string, body?: Record<string, unknown> 
       : null
   }
   return null
+}
+
+// A machine-level list has no execution; every other pinned read needs the exact generation.
+export function pinnedGeneration(
+  type: string, session: string, value: unknown, botDirect: boolean, allowBoundList = false,
+): string | null | undefined {
+  if ((type === "sessions.list" || botDirect) && session === "__clawdline_machine__") {
+    if (value === undefined) return null
+    if (!allowBoundList) return undefined
+  }
+  return typeof value === "string" && SESSION_GENERATION.test(value) ? value : undefined
 }
 
 export function pinnedReadName(type: string, body?: Record<string, unknown> | null): string | null {
