@@ -31,7 +31,7 @@ import {
   commandDescription,
   skillQuery,
 } from "../session/skills-model.js"
-import { commandCatalog } from "../session/command-model.js"
+import { commandCatalog } from "../session/command-catalog.js"
 import { nextWord } from "../next-strings.js"
 import { pressKey } from "../press-key.js"
 import { STACKS_REFRESH_MS, readStacks, stackLinks, stackStateSaid, stackTip } from "./stacks.js"

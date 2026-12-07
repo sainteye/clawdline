@@ -12,7 +12,7 @@ const { outputFiles } = await build({ stdin: { contents: 'export {SkillStrip,Ski
   bundle: true, platform: "node", format: "cjs", packages: "external", write: false, jsx: "automatic", loader: { ".css": "empty" },
   // The legacy page, the persona registry and the daemon client start a live page when they load; markup needs none of them.
   plugins: [{ name: "page-stubs", setup(b) {
-    b.onResolve({ filter: /(legacy\/bridge|\/personas|\/client)\.js$/ }, (args) => ({ path: args.path, namespace: "stub" }))
+    b.onResolve({ filter: /(session\/fleet-bridge|\/personas|\/client)\.js$/ }, (args) => ({ path: args.path, namespace: "stub" }))
     b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ loader: "js", contents:
       "export const paintIcon = () => false; export const escapeHTML = (s) => String(s); export const strings = {};" +
       "export const personaById = () => undefined; export const personaName = () => ''; export const personaTitle = () => '';" +

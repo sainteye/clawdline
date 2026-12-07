@@ -65,7 +65,7 @@ before(async () => {
     stdin: { contents: fixture, resolveDir: directory, loader: "tsx" }, bundle: true,
     format: "iife", write: false, jsx: "automatic", loader: { ".css": "empty" },
     plugins: [{ name: "synthetic-machine", setup(b) {
-      b.onResolve({ filter: /^(\.\/update\.js|\.\.\/client\.js|\.\/restart-app\.js|\.\.\/legacy\/bridge\.js|\.\/NeedsUpdate\.js|\.\.\/pages\/settings\/api\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
+      b.onResolve({ filter: /^(\.\/update\.js|\.\.\/client\.js|\.\/restart-app\.js|\.\.\/session\/fleet-bridge\.js|\.\/NeedsUpdate\.js|\.\.\/pages\/settings\/api\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
       b.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ contents:
         path.includes("client") ? "export const followsRelay=()=>false"
         : path.includes("restart-app") ? "export const canRestartStagedApp=()=>false;export const restartStagedApp=()=>false"
