@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { cloudOnboardingMode, isNativeAppShell, isStandaloneWebApp } from "../legacy/js/net/cloud-onboarding.js"
+import { cloudOnboardingMode, isNativeAppShell, isStandaloneWebApp } from "./cloud-onboarding.ts"
 
 const iphone = (extra = {}) => ({ navigator: { platform: "iPhone", maxTouchPoints: 5 }, matchMedia: () => ({ matches: false }), ...extra })
 

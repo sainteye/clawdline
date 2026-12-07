@@ -1,5 +1,5 @@
-// The outer envelope sequence a browser device signs with (`durableSequence`, copied
-// `cloud-boot.js`), shared by every tab of that device: blocks are reserved in one IndexedDB
+// The outer envelope sequence a browser device signs with (`durableSequence`)
+// is shared by every tab of that device: blocks are reserved in one IndexedDB
 // transaction, and local storage only tells a tab that another one has moved far ahead:
 // `node --test web/console/src/cloud/viewer-sequence.test.ts`.
 //
@@ -10,7 +10,7 @@
 // ceiling the other tab had written.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { durableSequence } from "../legacy/js/net/cloud-boot.js"
+import { durableSequence } from "./cloud-boot.ts"
 
 /** One device's local storage, every tab seeing every write at once. */
 function storage() {

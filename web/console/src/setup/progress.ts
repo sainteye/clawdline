@@ -1,5 +1,5 @@
 import type { CloudStatus, CloudViewer, MachineOnly } from "../pages/settings/cloud.js"
-import { CLAWDLINE_APP_DEVICE_NAME } from "../legacy/js/net/cloud-onboarding.js"
+import { CLAWDLINE_APP_DEVICE_NAME } from "../cloud/cloud-onboarding.ts"
 
 /**
  * The things setup is finished by, in the order the wizard asks for them: the

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { runInNewContext } from "node:vm"
 import { encodeQr } from "../pages/settings/window/qr.ts"
-import { pairingFragmentFromScan } from "../legacy/js/net/cloud-onboarding.js"
+import { pairingFragmentFromScan } from "./cloud-onboarding.ts"
 import { decodePairingInvitation } from "./pairing.ts"
 
 const decoderModule = { exports: {} }

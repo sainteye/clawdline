@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { keepConnectedRecovering } from "./recovery-line.ts"
-import type { CloudConnection, CloudSession, CloudUpdate } from "./copied.js"
+import type { CloudConnection, CloudConnectionSession, CloudUpdate } from "./copied.js"
 import { PendingSends } from "../session/pending.ts"
 import { Sender } from "../session/sender.ts"
 import { outcomeOf } from "../session/outcome.ts"
@@ -14,7 +14,7 @@ function harness() {
     maximumConnectFailures?: number; initialBackoffMs?: number; maximumBackoffMs?: number };
     stopped: boolean }[] = []
   const updates: CloudUpdate[] = []
-  const connection = keepConnectedRecovering({} as CloudSession, { onState: (update) => updates.push(update) }, {
+  const connection = keepConnectedRecovering({ async connect(): Promise<never> { throw new Error("unexpected connect") } } satisfies CloudConnectionSession, { onState: (update) => updates.push(update) }, {
     connect: (_session, options) => {
       const line = { options, stopped: false }
       lines.push(line)

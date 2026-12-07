@@ -1,5 +1,5 @@
 import { T, fill } from "../legacy/js/core/i18n.js"
-import { isFailureCode, refText } from "../legacy/js/net/cloud-failure.js"
+import { isFailureCode, refText } from "../cloud/cloud-failure.ts"
 
 export interface FailureLike {
   code?: unknown
@@ -132,7 +132,7 @@ export function describeFailure(error: unknown, options?: string | FailureOption
   const known = !!sentence
   if (!sentence) sentence = opts.fallback || strings.webFailUnknown
   const ref = (err && err.ref) || null
-  const named = refText(ref as never)
+  const named = refText(ref)
   if (err && typeof err.acknowledge === "function") {
     try { err.acknowledge() } catch { /* a trail cannot stop a sentence */ }
   }

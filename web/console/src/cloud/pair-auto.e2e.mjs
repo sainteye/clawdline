@@ -22,7 +22,7 @@ import React from 'react';import {createRoot} from 'react-dom/client';
 import * as Pairing from './src/cloud/PairPanel';import {pairingOfferDigest} from './src/cloud/pair-agent';
 import {readPairProgress,writePairProgress} from './src/cloud/pair-progress';
 import {browserPendingPairings,durablePairViewer,resumePendingPairing} from './src/cloud/pair-pending';
-import {CloudViewerSession} from './src/legacy/js/net/cloud-boot';
+import {CloudViewerSession} from './src/cloud/cloud-viewer-session.ts';
 import {bootCatalog} from './src/catalog';import {loadStrings} from './src/session/fleet-bridge';
 import './src/legacy/tokens.css';import './src/legacy/base.css';import './src/legacy/shell.css';import './src/legacy/list.css';import './src/legacy/pages.css';import './src/legacy/door.css';import './src/shell.css';import './src/cloud/cloud.css';
 localStorage.setItem('ui_language',new URLSearchParams(location.search).get('lang')||'en');
@@ -42,7 +42,7 @@ window.holdLaunch=false;window.replayed='';window.statusReads=[];
 window.rememberedRequest=()=>readPairProgress(account,device)?.helper?.requestID;
 function claimFixture() {
   const session=new CloudViewerSession({
-    config:{apiOrigin:location.origin,appOrigin:location.origin,relayAddress:'wss://example.test',protocolVersion:1},
+    config:{apiOrigin:location.origin,appOrigin:location.origin,relayURL:'wss://example.test'},
     fetch:async()=>Response.json({pairing_id:'storage-test',claim_nonce:btoa(String.fromCharCode(...new Uint8Array(32))),
       expires_at:new Date(Date.now()+60000).toISOString()}),
   });

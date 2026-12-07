@@ -1,4 +1,4 @@
-import { Diagnostics } from "../legacy/js/core/layout-diagnostics.js"
+import { Diagnostics } from "../lib/layout-diagnostics.ts"
 import { listSeparator } from "../punctuation.ts"
 import * as L from "../session/fleet-bridge.js"
 import {

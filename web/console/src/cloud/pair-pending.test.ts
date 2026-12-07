@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
+import { CloudViewerSession } from "./cloud-boot.ts"
 import { durablePairViewer, resumePendingPairing, type PairingScope, type PendingPairingStore } from "./pair-pending.ts"
 import type { PendingPairing } from "./copied.js"
 
@@ -128,7 +128,7 @@ test("the browser keeps claiming the same offer after a transient gateway respon
   const current = session([opened])
   let posts = 0
   const browser = new CloudViewerSession({
-    config: { apiOrigin: "https://api.example.test", appOrigin: "https://app.example.test", relayAddress: "wss://relay.example.test", protocolVersion: 1 },
+    config: { apiOrigin: "https://api.example.test", appOrigin: "https://app.example.test", relayURL: "wss://relay.example.test" },
     async fetch(url: string, init?: RequestInit) {
       assert.equal(url, "https://api.example.test/v1/pairing/claim")
       assert.equal(init?.method, "POST")

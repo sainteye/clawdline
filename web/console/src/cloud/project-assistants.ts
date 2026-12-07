@@ -3,7 +3,7 @@ import type {DiscoveryActionBody} from "../project-assistants/discovery-model.ts
 import {discoveryClient} from "./discovery-relay.ts"
 import { BotReadObservation, type BotReadMode } from "../project-assistants/read-observation.ts"
 import { base64Bytes } from "./crypto.ts"
-import { isFailureCode, RELAY_CTL_MAX_BYTES } from "../legacy/js/net/cloud-failure.js"
+import { isFailureCode, RELAY_CTL_MAX_BYTES } from "./cloud-failure.ts"
 import type * as W from "@clawdline/contract"
 import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { ArtifactAssetRequest, ArtifactAssetResult, ArtifactViewRequest, ArtifactViewResponse, CharterRequestBody, MemoryReadDetail, OutputThumbRequest, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"

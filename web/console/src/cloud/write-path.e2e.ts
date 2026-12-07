@@ -34,7 +34,7 @@ import { PressHolds, postPress } from "../session/press-holds.ts"
 import { Sender, postCard, readTranscript } from "../session/sender.ts"
 // The copied client's own failure constructors: a machine refusal reaches the
 // writer through these and nowhere else.
-import { cloudFailure, failureFromMac } from "../legacy/js/net/cloud-failure.js"
+import { cloudFailure, failureFromMac } from "./cloud-failure.ts"
 
 // The tree whose Mac half is driven. `CLAWDLINE_WRITE_PATH_REPO` points it at
 // another checkout — which is how this file was watched to fail against the

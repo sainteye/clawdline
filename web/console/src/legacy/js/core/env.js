@@ -1,4 +1,4 @@
-import { Diagnostics } from "./layout-diagnostics.js";
+import { Diagnostics } from "../../../lib/layout-diagnostics.ts";
 
 /* ==========================================================================
    0. Where the data comes from

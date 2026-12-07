@@ -4,7 +4,7 @@ import { adoptMachineRekey, importMasterSecret, importSenderPublicKey, loadMachi
 import { CloudClient } from "./cloud-runtime.ts"
 import { StatusCloudClient } from "./status-client.ts"
 import {rekeyKeyID,sealRekeyAnswer} from "./rekey-crypto.ts"
-import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
+import { CloudViewerSession } from "./cloud-boot.ts"
 
 /** Same serialized readwrite model as viewer-sequence.test.ts, with transaction-local writes
  * and abort rollback. Only this synthetic database is touched; no browser profile is read. */

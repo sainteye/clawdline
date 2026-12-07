@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { RelayReader, type CloudIdentity, type CloudReadClient, type CloudRow } from "./relay-reader.ts"
 import { RelayWriter, writeRoute } from "./relay-writer.ts"
-import { failureFromMac } from "../legacy/js/net/cloud-failure.js"
+import { failureFromMac } from "./cloud-failure.ts"
 
 type Fixture = { version: number; generation: string; session: string }
 type Ask = { client: string; seq: number; word: string; fields: Record<string, unknown>; ms: number;

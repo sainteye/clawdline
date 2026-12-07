@@ -2,53 +2,71 @@
    keeps only layout and state-machine facts — never transcript text, titles, paths or ids — and
    persists recent stable anomalies so the next load can explain the one that just vanished. */
 
-import { refText } from "../net/cloud-failure.js";
+import { refText } from "../cloud/cloud-failure.ts";
+import type { CloudFailureLike } from "../cloud/cloud-client-contract.ts";
 
-var TRACE_LIMIT = 80;
-var INCIDENT_LIMIT = 5;
-var STORAGE_KEY = "clawdline.layout-debug.last";
-var DETAIL_KEY = "clawdline.layout-debug.detail";
-var trace = [];
-var context = null;
-var ready = false;
-var installed = false;
-var probeFrame = false;
-var probeTimer = null;
-var probeReason = "";
-var lastProbeAt = -Infinity;
-var pending = null;
-var activeAnomaly = null;
-var last = null;
-var incidents = [];
-var lastDetail = null;
-var lastDetailSignature = "";
-var debugPanel = null;
-// What the ring buffer has thrown away, and where it stopped. A trace that drops silently
-// makes "the story starts here" and "the first half of the story is gone" render identically,
-// and those are opposite readings of the same file.
-var dropped = 0;
-var droppedThrough = null;
+const TRACE_LIMIT = 80;
+const INCIDENT_LIMIT = 5;
+const STORAGE_KEY = "clawdline.layout-debug.last";
+const DETAIL_KEY = "clawdline.layout-debug.detail";
+
+type TraceEntry = { t: number; event: string; data: unknown };
+type LayoutSample = NonNullable<ReturnType<typeof stateSnapshot>>;
+type SavedIncident = { kind: string; event: unknown; sample: LayoutSample | null; trace: TraceEntry[] };
+type LayoutRect = { width: number; height: number; visibleArea: number;
+    left?: number; top?: number; right?: number; bottom?: number; position?: string; zIndex?: string; overflow?: string; background?: string;
+    display?: string; visibility?: string; opacity?: string; transform?: string; pointerEvents?: string };
+type Viewport = { left: number; top: number; width: number; height: number };
+type ReportReceipt = { path?: string; bytes?: number; previous?: string; completeness_stated?: boolean;
+    error?: { code?: string; message?: string } };
+type DiagnosticContext = {
+    elements: { app: HTMLElement } & Partial<Record<"tx" | "tx-scroll" | "detail-head" | "composer" | "conn", HTMLElement>>;
+    state: {
+        agent?: unknown; openId?: unknown; selectedId?: unknown; sessions: readonly unknown[];
+        arrived?: unknown; conn?: unknown; version?: string;
+        tx: { id?: unknown; entries?: readonly unknown[]; loading?: unknown; error?: unknown };
+    };
+    transport?: () => { trail?: unknown; diagnosticsReport?: (payload: ReturnType<typeof report>) => Promise<ReportReceipt> } | null;
+};
+
+const trace: TraceEntry[] = [];
+let context: DiagnosticContext | null = null;
+let ready = false;
+let installed = false;
+let probeFrame = false;
+let probeTimer: ReturnType<typeof setTimeout> | null = null;
+let probeReason = "";
+let lastProbeAt = -Infinity;
+let pending: { kind: string; at: number } | null = null;
+let activeAnomaly: string | null = null;
+let incidents: SavedIncident[] = [];
+let lastDetail: unknown = null;
+let lastDetailSignature = "";
+let debugPanel: { toggle: HTMLButtonElement; panel: HTMLElement; pre: HTMLPreElement } | null = null;
+let dropped = 0;
+let droppedThrough: number | null = null;
 
 function clock() {
     return typeof performance !== "undefined" && performance.now
         ? Math.round(performance.now()) : Date.now();
 }
 
-function plain(value) {
+function plain(value: unknown): unknown {
     if (value == null || typeof value === "string" || typeof value === "number" ||
         typeof value === "boolean") return value;
     if (Array.isArray(value)) return value.slice(0, 12).map(plain);
-    var out = {};
-    Object.keys(value).slice(0, 20).forEach(function (key) {
-        try { out[key] = plain(value[key]); } catch (e) { out[key] = "<unreadable>"; }
-    });
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).slice(0, 20)) {
+        try { out[key] = plain((value as Record<string, unknown>)[key]); }
+        catch { out[key] = "<unreadable>"; }
+    }
     return out;
 }
 
-function append(event, data) {
+function append(event: string, data?: unknown) {
     trace.push({ t: clock(), event: event, data: plain(data || {}) });
     if (trace.length > TRACE_LIMIT) {
-        var over = trace.length - TRACE_LIMIT;
+        let over = trace.length - TRACE_LIMIT;
         droppedThrough = trace[over - 1].t;
         dropped += over;
         trace.splice(0, over);
@@ -69,64 +87,64 @@ function completeness() {
     };
 }
 
-function rectOf(el, viewport) {
+function rectOf(el: Element | null | undefined, viewport: Viewport): LayoutRect {
     if (!el || typeof el.getBoundingClientRect !== "function") {
         return { width: 0, height: 0, visibleArea: 0 };
     }
-    var r = el.getBoundingClientRect();
-    var left = Math.max(r.left, viewport.left);
-    var top = Math.max(r.top, viewport.top);
-    var right = Math.min(r.right, viewport.left + viewport.width);
-    var bottom = Math.min(r.bottom, viewport.top + viewport.height);
-    var style = typeof getComputedStyle === "function" ? getComputedStyle(el) : {};
+    let r = el.getBoundingClientRect();
+    let left = Math.max(r.left, viewport.left);
+    let top = Math.max(r.top, viewport.top);
+    let right = Math.min(r.right, viewport.left + viewport.width);
+    let bottom = Math.min(r.bottom, viewport.top + viewport.height);
+    let style = typeof getComputedStyle === "function" ? getComputedStyle(el) : undefined;
     return {
         left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right),
         bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height),
         visibleArea: Math.max(0, Math.round(right - left)) * Math.max(0, Math.round(bottom - top)),
-        display: style.display || "", visibility: style.visibility || "",
-        opacity: style.opacity || "", transform: style.transform || "",
-        position: style.position || "", zIndex: style.zIndex || "",
-        pointerEvents: style.pointerEvents || "", overflow: style.overflow || "",
-        background: style.backgroundColor || ""
+        display: style?.display || "", visibility: style?.visibility || "",
+        opacity: style?.opacity || "", transform: style?.transform || "",
+        position: style?.position || "", zIndex: style?.zIndex || "",
+        pointerEvents: style?.pointerEvents || "", overflow: style?.overflow || "",
+        background: style?.backgroundColor || ""
     };
 }
 
-function hitStack(x, y) {
-    var nodes = document.elementsFromPoint ? document.elementsFromPoint(x, y) :
+function hitStack(x: number, y: number) {
+    let nodes = document.elementsFromPoint ? document.elementsFromPoint(x, y) :
         (document.elementFromPoint ? [document.elementFromPoint(x, y)] : []);
-    return nodes.filter(Boolean).slice(0, 6).map(function (el) {
-        var classes = typeof el.className === "string" ? el.className : "";
+    return nodes.filter((el) => el !== null).slice(0, 6).map(function (el) {
+        let classes = typeof el.className === "string" ? el.className : "";
         return { tag: el.tagName || "", id: el.id || "", className: classes.slice(0, 160) };
     });
 }
 
-function visibleCount(nodes, viewport) {
-    var count = 0;
-    Array.prototype.forEach.call(nodes, function (el) {
-        var r = el.getBoundingClientRect();
-        var style = typeof getComputedStyle === "function" ? getComputedStyle(el) : {};
-        if (style.display !== "none" && style.visibility !== "hidden" &&
+function visibleCount(nodes: NodeListOf<Element>, viewport: Viewport) {
+    let count = 0;
+    for (const el of nodes) {
+        let r = el.getBoundingClientRect();
+        let style = typeof getComputedStyle === "function" ? getComputedStyle(el) : undefined;
+        if (style?.display !== "none" && style?.visibility !== "hidden" &&
             r.right > viewport.left && r.left < viewport.left + viewport.width &&
             r.bottom > viewport.top && r.top < viewport.top + viewport.height) count++;
-    });
+    }
     return count;
 }
 
 function activeElement() {
-    var el = document.activeElement;
+    let el = document.activeElement;
     if (!el) return null;
     return {
-        tag: el.tagName || "", id: el.id || "", type: el.type || "",
-        editable: !!el.isContentEditable || el.matches("textarea:read-write, input:read-write"),
+        tag: el.tagName || "", id: el.id || "", type: "type" in el ? el.type || "" : "",
+        editable: ("isContentEditable" in el && !!el.isContentEditable) || el.matches("textarea:read-write, input:read-write"),
         inList: !!(el.closest && el.closest(".pane-list")),
         inDetail: !!(el.closest && el.closest(".pane-detail"))
     };
 }
 
-function stateSnapshot(reason) {
+function stateSnapshot(reason: string) {
     if (!context) return null;
-    var vv = window.visualViewport;
-    var viewport = {
+    let vv = window.visualViewport;
+    let viewport = {
         left: Math.round(vv ? (vv.offsetLeft || 0) : 0),
         top: Math.round(vv ? (vv.offsetTop || 0) : 0),
         width: Math.round(vv ? vv.width : window.innerWidth),
@@ -134,24 +152,24 @@ function stateSnapshot(reason) {
         scale: vv ? vv.scale : 1,
         innerWidth: window.innerWidth, innerHeight: window.innerHeight
     };
-    var els = context.elements;
-    var state = context.state;
-    var root = document.documentElement;
-    var header = document.querySelector(".top");
-    var list = document.querySelector(".pane-list");
-    var detail = document.querySelector(".pane-detail");
-    var tx = els.tx;
-    var txScroll = els["tx-scroll"];
-    var detailHead = els["detail-head"];
-    var composer = els.composer;
-    var rows = document.querySelectorAll(".pane-list .row");
-    var centerX = Math.max(0, Math.round(viewport.width / 2));
-    var centerY = Math.max(0, Math.round(viewport.height / 2));
-    var centerNode = document.elementFromPoint ? document.elementFromPoint(centerX, centerY) : null;
-    var connRect = els.conn && els.conn.getBoundingClientRect();
-    var connX = connRect ? Math.round(connRect.left + connRect.width / 2) : viewport.width - 30;
-    var connY = connRect ? Math.round(connRect.top + connRect.height / 2) : 26;
-    var rootStyle = typeof getComputedStyle === "function" ? getComputedStyle(root) : null;
+    let els = context.elements;
+    let state = context.state;
+    let root = document.documentElement;
+    let header = document.querySelector(".top");
+    let list = document.querySelector(".pane-list");
+    const detail = document.querySelector<HTMLElement>(".pane-detail");
+    let tx = els.tx;
+    let txScroll = els["tx-scroll"];
+    let detailHead = els["detail-head"];
+    let composer = els.composer;
+    let rows = document.querySelectorAll(".pane-list .row");
+    let centerX = Math.max(0, Math.round(viewport.width / 2));
+    let centerY = Math.max(0, Math.round(viewport.height / 2));
+    let centerNode = document.elementFromPoint ? document.elementFromPoint(centerX, centerY) : null;
+    let connRect = els.conn && els.conn.getBoundingClientRect();
+    let connX = connRect ? Math.round(connRect.left + connRect.width / 2) : viewport.width - 30;
+    let connY = connRect ? Math.round(connRect.top + connRect.height / 2) : 26;
+    let rootStyle = typeof getComputedStyle === "function" ? getComputedStyle(root) : null;
     return {
         format: 1,
         at: new Date().toISOString(), reason: reason,
@@ -197,61 +215,64 @@ function stateSnapshot(reason) {
 }
 
 /**
- * Where a report goes when somebody presses "Send to Mac".
+ * Where a report goes when somebody presses "Send to machine".
  *
  * The daemon's side is `diagnosticReportRoute` in
  * `internal/transport/http/diagnostics_report.go`.
  */
-export var REPORT_ROUTE = "/v1/diagnostics/report";
+export const REPORT_ROUTE = "/v1/diagnostics/report";
 
-export function layoutAnomaly(sample) {
+type AnomalySample = Pick<LayoutSample, "ready" | "phone" | "hidden"> &
+    Partial<Pick<LayoutSample, "header" | "app" | "hasOpen" | "view" | "detail" | "hit" |
+        "panel" | "transcriptScroller" | "sessions" | "rows" | "list">>;
+
+export function layoutAnomaly(sample: AnomalySample | null) {
     if (!sample || !sample.ready || !sample.phone || sample.hidden) return null;
     if (sample.header && sample.header.height >= 30 && sample.header.visibleArea > 0 &&
         sample.app && sample.app.height < 80) return "app_collapsed_below_header";
     if (sample.hasOpen && sample.view === "detail") {
-        var detail = sample.detail || {};
-        if (detail.display === "none" || detail.visibility === "hidden" || detail.opacity === "0") {
+        const detail = sample.detail;
+        if (detail?.display === "none" || detail?.visibility === "hidden" || detail?.opacity === "0") {
             return "detail_hidden";
         }
-        if (detail.height < 100) return "detail_collapsed";
-        if (!detail.visibleArea) return "detail_offscreen";
+        if (detail && detail.height < 100) return "detail_collapsed";
+        if (!detail?.visibleArea) return "detail_offscreen";
         if (sample.hit && sample.hit.centerInDetail === false) return "detail_not_hit_testable";
         if (!sample.panel) {
-            var scroller = sample.transcriptScroller || {};
-            if (scroller.display === "none" || scroller.visibility === "hidden" ||
-                scroller.opacity === "0") return "transcript_scroller_hidden";
-            if (scroller.height < 80) return "transcript_scroller_collapsed";
-            if (!scroller.visibleArea) return "transcript_scroller_offscreen";
+            const scroller = sample.transcriptScroller;
+            if (scroller?.display === "none" || scroller?.visibility === "hidden" ||
+                scroller?.opacity === "0") return "transcript_scroller_hidden";
+            if (scroller && scroller.height < 80) return "transcript_scroller_collapsed";
+            if (!scroller?.visibleArea) return "transcript_scroller_offscreen";
         }
     }
-    if (!sample.hasOpen && sample.view === "list" && sample.sessions > 0 &&
+    if (!sample.hasOpen && sample.view === "list" && (sample.sessions ?? 0) > 0 &&
         sample.rows && sample.rows.dom === 0) return "list_rows_missing";
-    var list = sample.list || {}, pane = sample.detail || {};
-    if (sample.app && sample.app.height >= 80 && !list.visibleArea && !pane.visibleArea) {
+    if (sample.app && sample.app.height >= 80 && !sample.list?.visibleArea && !sample.detail?.visibleArea) {
         return "both_panes_offscreen";
     }
     return null;
 }
 
-function readSaved() {
+function readSaved(): SavedIncident[] {
     try {
-        var value = localStorage.getItem(STORAGE_KEY);
+        let value = localStorage.getItem(STORAGE_KEY);
         if (!value) return [];
-        var parsed = JSON.parse(value);
+        let parsed = JSON.parse(value);
         return Array.isArray(parsed) ? parsed.slice(0, INCIDENT_LIMIT) : [parsed];
     } catch (e) { return []; }
 }
 
-function readLastDetail() {
+function readLastDetail(): unknown {
     try {
-        var value = localStorage.getItem(DETAIL_KEY);
+        let value = localStorage.getItem(DETAIL_KEY);
         return value ? JSON.parse(value) : null;
     } catch (e) { return null; }
 }
 
-function rememberDetail(sample) {
+function rememberDetail(sample: LayoutSample | null) {
     if (!sample || !sample.hasOpen || sample.view !== "detail") return;
-    var signature = JSON.stringify({
+    let signature = JSON.stringify({
         loading: sample.tx.loading, entries: sample.tx.entries,
         detail: sample.detail.visibleArea,
         scroller: sample.transcriptScroller.visibleArea,
@@ -266,15 +287,14 @@ function rememberDetail(sample) {
     try { localStorage.setItem(DETAIL_KEY, JSON.stringify(lastDetail)); } catch (e) { }
 }
 
-function save(kind, sample, event) {
-    last = { kind: kind, event: event || null, sample: sample, trace: trace.slice() };
-    incidents.unshift(last);
+function save(kind: string, sample: LayoutSample | null, event?: unknown) {
+    incidents.unshift({ kind, event: event || null, sample, trace: trace.slice() });
     incidents = incidents.slice(0, INCIDENT_LIMIT);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(incidents)); } catch (e) { }
     drawDebug();
 }
 
-function shortLayout(sample) {
+function shortLayout(sample: LayoutSample | null) {
     if (!sample) return {};
     return {
         reason: sample.reason, view: sample.view, open: sample.hasOpen,
@@ -293,14 +313,14 @@ function shortLayout(sample) {
     };
 }
 
-function probe(reason) {
+function probe(reason: string) {
     if (!ready || document.hidden) return;
-    var sample = stateSnapshot(reason);
+    let sample = stateSnapshot(reason);
     if (!sample) return;
     append("layout", shortLayout(sample));
     rememberDetail(sample);
-    var kind = layoutAnomaly(sample);
-    var now = clock();
+    let kind = layoutAnomaly(sample);
+    let now = clock();
     if (!kind) { pending = null; activeAnomaly = null; drawDebug(); return; }
     if (kind === activeAnomaly) return;
     if (!pending || pending.kind !== kind) {
@@ -314,18 +334,8 @@ function probe(reason) {
     }
 }
 
-/**
- * The shortest gap between two layout probes.
- *
- * A probe measures about nine elements and every list row and hit-tests the screen three times,
- * and `note` is called for every stream frame, every transcript phase and every mutation of the
- * app's attributes. It used to schedule a probe in the next frame *and* re-arm a 380 ms settle
- * probe on each of them. Now every note is covered by one probe that runs no sooner than this
- * after the last one — the first note after a quiet second is probed in the next frame, and the
- * rest of a burst by one trailing probe after it — so the state after the last change is always
- * measured, at most once a second.
- */
-export var LAYOUT_PROBE_INTERVAL_MS = 1000;
+/** Coalesce notes into one probe per interval, including a trailing probe after bursts. */
+export const LAYOUT_PROBE_INTERVAL_MS = 1000;
 
 /**
  * Whether any reader wants live probes. An incident is only ever phone-shaped — `layoutAnomaly`
@@ -350,14 +360,14 @@ function runProbe() {
     }
 }
 
-function schedule(reason) {
+function schedule(reason: string) {
     if (!ready) return;
     probeReason = reason;
     // A hidden page is not diagnosed (see `probe`); coming back is itself a note and probes then.
     if (document.hidden || !probesWanted()) return;
     // One probe is already owed, and it runs after this note: it covers it.
     if (probeFrame || probeTimer !== null) return;
-    var wait = lastProbeAt + LAYOUT_PROBE_INTERVAL_MS - clock();
+    let wait = lastProbeAt + LAYOUT_PROBE_INTERVAL_MS - clock();
     if (wait <= 0) {
         probeFrame = true;
         requestAnimationFrame(function () { probeFrame = false; runProbe(); });
@@ -366,16 +376,17 @@ function schedule(reason) {
     probeTimer = setTimeout(function () { probeTimer = null; runProbe(); }, wait);
 }
 
-function errorText(value) {
+function errorText(value: unknown) {
     if (!value) return "unknown";
     if (typeof value === "string") return value.slice(0, 1000);
-    return String(value.stack || value.message || value).slice(0, 4000);
+    const error = typeof value === "object" ? value as { stack?: unknown; message?: unknown } : null;
+    return String(error?.stack || error?.message || value).slice(0, 4000);
 }
 
-function captureError(kind, value) {
-    var event = { message: errorText(value) };
+function captureError(kind: string, value: unknown) {
+    let event = { message: errorText(value) };
     append(kind, event);
-    var sample = ready ? stateSnapshot(kind) : null;
+    let sample = ready ? stateSnapshot(kind) : null;
     save(kind, sample, event);
 }
 
@@ -391,40 +402,40 @@ function report() {
 
 function drawDebug() {
     if (!debugPanel) return;
-    var pre = debugPanel.querySelector("pre");
-    var saved = incidents[0] || null;
-    debugPanel.querySelector(".layout-debug-toggle").textContent =
+    const { toggle, pre } = debugPanel;
+    const saved = incidents[0];
+    toggle.textContent =
         "LAYOUT DEBUG" + (saved ? " · " + saved.kind : "");
     if (!pre.hidden) pre.textContent = JSON.stringify(report(), null, 2);
 }
 
-function debugUI(force, reveal) {
-    var params = new URLSearchParams(location.search);
+function debugUI(force = false, reveal = false) {
+    let params = new URLSearchParams(location.search);
     if (!force && params.get("debug") !== "layout") return;
     if (debugPanel) {
         if (reveal) {
-            var existing = debugPanel.querySelector("section");
-            var existingPre = debugPanel.querySelector("pre");
-            existing.hidden = false; existingPre.hidden = false; drawDebug();
+            debugPanel.panel.hidden = false;
+            debugPanel.pre.hidden = false;
+            drawDebug();
         }
         return;
     }
-    var box = document.createElement("aside");
+    let box = document.createElement("aside");
     box.id = "layout-debug";
     box.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:2147483647;" +
         "max-width:calc(100vw - 16px);font:11px/1.35 ui-monospace,monospace;color:#f3eee9;";
-    var toggle = document.createElement("button");
+    let toggle = document.createElement("button");
     toggle.type = "button"; toggle.className = "layout-debug-toggle";
     toggle.style.cssText = "padding:7px 9px;border:1px solid #8d695b;border-radius:7px;" +
         "background:#211b1a;color:#f2b49e;font:inherit";
-    var panel = document.createElement("section");
+    let panel = document.createElement("section");
     panel.hidden = true;
     panel.style.cssText = "margin-top:6px;width:min(720px,calc(100vw - 16px));padding:8px;" +
         "border:1px solid #5a4b46;border-radius:8px;background:rgba(14,14,17,.97)";
-    var actions = document.createElement("div");
+    let actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:6px;margin-bottom:6px";
-    function button(label, fn) {
-        var b = document.createElement("button");
+    function button(label: string, fn: () => void) {
+        let b = document.createElement("button");
         b.type = "button"; b.textContent = label;
         b.style.cssText = "padding:6px;border:1px solid #4b4b54;border-radius:6px;" +
             "background:#202027;color:#ddd;font:inherit";
@@ -434,90 +445,37 @@ function debugUI(force, reveal) {
     // holding a phone that *something* happened; what they need is the path, so they can read it
     // to whoever asked for it — and, when it failed, which refusal it was. Selectable, wrapping,
     // and never cleared by the next render.
-    var said = document.createElement("div");
+    let said = document.createElement("div");
     said.className = "layout-debug-said";
     said.hidden = true;
     said.style.cssText = "margin-bottom:6px;white-space:pre-wrap;word-break:break-all;" +
         "-webkit-user-select:text;user-select:text;color:#e8ded6";
-    function say(text) { said.hidden = false; said.textContent = text; }
-    var pre = document.createElement("pre");
+    function say(text: string) { said.hidden = false; said.textContent = text; }
+    let pre = document.createElement("pre");
     pre.hidden = false;
     pre.style.cssText = "max-height:55vh;margin:0;overflow:auto;white-space:pre-wrap;word-break:break-word";
     toggle.addEventListener("click", function () {
         panel.hidden = !panel.hidden; pre.hidden = panel.hidden; drawDebug();
     });
     button("Capture now", function () {
-        var sample = stateSnapshot("manual"); save("manual_capture", sample);
+        let sample = stateSnapshot("manual"); save("manual_capture", sample);
     });
-    var copy = button("Copy report", function () {
-        var text = JSON.stringify(report(), null, 2);
+    let copy = button("Copy report", function () {
+        let text = JSON.stringify(report(), null, 2);
         if (!navigator.clipboard || !navigator.clipboard.writeText) {
             copy.textContent = "Clipboard unavailable"; return;
         }
         navigator.clipboard.writeText(text).then(function () {
             copy.textContent = "Copied";
+        // refusal-ok: clipboard permission is decided by the browser and carries no machine refusal code.
         }, function () { copy.textContent = "Copy failed"; });
     });
-    var send = button("Send to Mac", function () {
+    const send = button("Send to machine", () => {
         send.disabled = true;
-        // **Over Cloud this is a command, not a fetch** (B8). The hosted console's own origin has
-        // no `/v1/diagnostics/report`, so the POST below reached nothing and the report never left
-        // the phone. The Cloud transport sends it as `diagnostics.report`, checks its size against
-        // the relay and the Mac first, and adds its recent-command trail; the answer is the same
-        // receipt the HTTP route gives, and a refusal is said as `layer · code · ref`.
-        var transport = context && typeof context.transport === "function" ? context.transport() : null;
-        if (transport && transport.trail && typeof transport.diagnosticsReport === "function") {
-            say("Sending to the Mac over Cloud\u2026");
-            var asked;
-            try { asked = Promise.resolve(transport.diagnosticsReport(report())); }
-            catch (e) { asked = Promise.reject(e); }
-            asked.then(function (data) {
-                if (data && data.path) {
-                    say("Written to " + data.path + "\n" + data.bytes + " bytes on disk" +
-                        (data.previous ? "\nthe press before it: " + data.previous : "") +
-                        (data.completeness_stated ? "" : "\nthis build sent no completeness block"));
-                    return;
-                }
-                say("Refused: mac \u00b7 bad_payload \u2014 the Mac answered without a path");
-            }, function (e) {
-                var named = e && e.ref ? refText(e.ref) : "";
-                say("Refused: " + ((e && e.layer) || "browser") + " \u00b7 " +
-                    ((e && e.code) || "unexpected_error") + (named ? " \u00b7 " + named : ""));
-            }).then(function () { send.disabled = false; });
-            return;
-        }
-        say("Sending to this Mac\u2026");
-        if (typeof fetch !== "function") {
-            say("This browser has no fetch, so the report cannot be sent.");
-            send.disabled = false;
-            return;
-        }
-        fetch(REPORT_ROUTE, {
-            method: "POST", credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(report())
-        }).then(function (res) {
-            return res.text().then(function (text) {
-                var data = null;
-                try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
-                if (res.ok && data && data.path) {
-                    // The path is the server's, never this file's guess at it: a page that prints
-                    // a path it composed itself is a page that can name a file nobody wrote.
-                    say("Written to " + data.path + "\n" + data.bytes + " bytes on disk" +
-                        (data.previous ? "\nthe press before it: " + data.previous : "") +
-                        (data.completeness_stated ? "" : "\nthis build sent no completeness block"));
-                    return;
-                }
-                var err = data && data.error;
-                say(err ? "Refused: " + err.code + " \u2014 " + err.message
-                        : "Refused: http_" + res.status + " \u2014 " + (text || "no answer"));
-            });
-        }).catch(function (e) {
-            say("Could not reach this Mac: " + ((e && e.message) || "no answer"));
-        }).then(function () { send.disabled = false; });
+        void sendReport(say).finally(() => { send.disabled = false; });
     });
     button("Clear saved", function () {
-        last = null; incidents = []; lastDetail = null; lastDetailSignature = "";
+        incidents = []; lastDetail = null; lastDetailSignature = "";
         try {
             localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(DETAIL_KEY);
         } catch (e) { }
@@ -526,12 +484,55 @@ function debugUI(force, reveal) {
     panel.appendChild(actions); panel.appendChild(said); panel.appendChild(pre);
     box.appendChild(toggle); box.appendChild(panel);
     document.documentElement.appendChild(box);
-    debugPanel = box;
+    debugPanel = { toggle, panel, pre };
     if (reveal) { panel.hidden = false; pre.hidden = false; }
     drawDebug();
 }
 
-function observe() {
+function receiptText(data: ReportReceipt) {
+    return "Written to " + data.path + "\n" + data.bytes + " bytes on disk" +
+        (data.previous ? "\nthe press before it: " + data.previous : "") +
+        (data.completeness_stated ? "" : "\nthis build sent no completeness block");
+}
+
+async function sendReport(say: (text: string) => void) {
+    const transport = typeof context?.transport === "function" ? context.transport() : null;
+    if (transport?.trail && typeof transport.diagnosticsReport === "function") {
+        say("Sending to the machine over Cloud…");
+        try {
+            const data = await transport.diagnosticsReport(report());
+            say(data?.path ? receiptText(data) : "Refused: mac · bad_payload — the machine answered without a path");
+        } catch (error) { // refusal-ok: the panel shows the wire refusal's layer, code, and command reference.
+            const failure = error as CloudFailureLike | null;
+            const named = refText(failure?.ref);
+            say("Refused: " + (failure?.layer || "browser") + " · " +
+                (failure?.code || "unexpected_error") + (named ? " · " + named : ""));
+        }
+        return;
+    }
+    say("Sending to this machine…");
+    if (typeof fetch !== "function") {
+        say("This browser has no fetch, so the report cannot be sent.");
+        return;
+    }
+    try {
+        const res = await fetch(REPORT_ROUTE, {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(report())
+        });
+        const text = await res.text();
+        let data: ReportReceipt | null = null;
+        try { data = text ? JSON.parse(text) : null; } catch { /* a gateway may return HTML */ }
+        if (res.ok && data?.path) { say(receiptText(data)); return; }
+        say(data?.error ? "Refused: " + data.error.code + " — " + data.error.message
+            : "Refused: http_" + res.status + " — " + (text || "no answer"));
+    } catch (error) { // refusal-ok: HTTP refusals are shown above with their codes; fetch rejections carry a browser message.
+        say("Could not reach this machine: " + ((error as Error | null)?.message || "no answer"));
+    }
+}
+
+function observe(value: DiagnosticContext) {
     ["resize", "orientationchange", "pageshow", "popstate", "hashchange"].forEach(function (name) {
         window.addEventListener(name, function () { Diagnostics.note("window." + name); });
     });
@@ -539,22 +540,22 @@ function observe() {
         document.addEventListener(name, function () { Diagnostics.note("document." + name); }, true);
     });
     document.addEventListener("click", function (event) {
-        var target = event.target;
+        const target = event.target instanceof Element ? event.target : null;
         Diagnostics.note("document.click", {
             tag: target && target.tagName, id: target && target.id,
             row: !!(target && target.closest && target.closest(".row"))
         });
     }, true);
     if (typeof ResizeObserver === "function") {
-        var ro = new ResizeObserver(function () { Diagnostics.note("resizeObserver"); });
-        [document.body, context.elements.app, document.querySelector(".pane-list"),
+        let ro = new ResizeObserver(function () { Diagnostics.note("resizeObserver"); });
+        [document.body, value.elements.app, document.querySelector(".pane-list"),
          document.querySelector(".pane-detail")].forEach(function (el) { if (el) ro.observe(el); });
     }
     if (typeof MutationObserver === "function") {
-        var mo = new MutationObserver(function (records) {
+        let mo = new MutationObserver(function (records) {
             Diagnostics.note("layoutMutation", { count: records.length });
         });
-        [document.documentElement, document.body, context.elements.app,
+        [document.documentElement, document.body, value.elements.app,
          document.querySelector(".pane-list"), document.querySelector(".pane-detail")]
             .forEach(function (el) {
                 if (el) mo.observe(el, { attributes: true,
@@ -563,36 +564,26 @@ function observe() {
     }
 }
 
-export var Diagnostics = {
-    bind: function (value) {
+export const Diagnostics = {
+    bind(value: DiagnosticContext) {
         if (installed) return;
-        installed = true; context = value; incidents = readSaved(); last = incidents[0] || null;
+        installed = true; context = value; incidents = readSaved();
         lastDetail = readLastDetail();
-        window.__clawdlineDiagnostics = Diagnostics;
         window.addEventListener("error", function (event) {
             captureError("javascript_error", event.error || event.message);
         });
         window.addEventListener("unhandledrejection", function (event) {
             captureError("unhandled_rejection", event.reason);
         });
-        observe(); debugUI();
+        observe(value); debugUI();
     },
     ready: function () { ready = true; append("boot.ready"); schedule("boot.ready"); },
-    note: function (event, data) { append(event, data); schedule(event); },
+    note(event: string, data?: unknown) { append(event, data); schedule(event); },
     completeness: completeness,
-    capture: function (reason) {
-        var sample = stateSnapshot(reason || "manual"); save("manual_capture", sample); return sample;
+    capture(reason?: string) {
+        let sample = stateSnapshot(reason || "manual"); save("manual_capture", sample); return sample;
     },
-    /**
-     * Put the panel on screen without `?debug=layout`.
-     *
-     * **The query string is not reachable from the one device this exists for.** A home-screen
-     * web app launches at the manifest's `start_url` and has no address bar, so on the phone
-     * where the notification is actually tapped there has never been a way to ask for this
-     * panel — the recorder was running and the reading was unreachable. `input/settings.js`
-     * calls this after five presses on the version line, which is the oldest idiom there is for
-     * a door that must not be found by accident and must not need a word on the screen.
-     */
+    /** Open the panel from Settings, including in stand-alone browsers with no address bar. */
     reveal: function () { debugUI(true, true); },
     report: report
 };

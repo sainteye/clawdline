@@ -1,7 +1,7 @@
 // The device-limit card, against a fake control plane:
 // `node --test web/console/src/cloud/device-limit.test.ts`.
 //
-// The session is the copied one (`cloud-boot.js`), so the requests checked
+// The test uses the real viewer session, so the requests checked
 // here are the ones the hosted console sends; only `fetch`, storage and
 // IndexedDB are fakes. The fake answers as `api/src/routes/auth.ts` does: a
 // full account refuses `POST /v1/auth/session` with `409 device_limit_reached`,
@@ -10,8 +10,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { COPIED_TIER_FALLBACK, DeviceLimitRun, RECENT_USE_MS, byIdle, knownTier, readFailure, type DeviceLimitState } from "./device-limit.ts"
-import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
-import { cloudViewerDeviceMetadata } from "../legacy/js/net/cloud-onboarding.js"
+import { CloudViewerSession } from "./cloud-boot.ts"
+import { cloudViewerDeviceMetadata } from "./cloud-onboarding.ts"
 
 const API = "https://api.example.test"
 const CONFIG = { appOrigin: "https://app.example.test", apiOrigin: API, relayURL: "wss://relay.example.test", build: "test", strings: {} }
@@ -115,7 +115,7 @@ function session(control: ReturnType<typeof plane>) {
     config: CONFIG,
     fetch: control.fetch,
     storage: memoryStorage(),
-    indexedDB: keyStore(),
+    indexedDB: keyStore() as unknown as IDBFactory,
     deviceKind: "browser",
     deviceName: "Browser",
   })
@@ -309,7 +309,7 @@ test("operations discovery requires a fresh explicit session grant and clears be
   let access: unknown = true
   let unavailable = false
   const seen: boolean[] = []
-  const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore(),
+  const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore() as unknown as IDBFactory,
     onOperationsAccess: (allowed: boolean) => seen.push(allowed),
     fetch: async () => {
       if (unavailable) throw new Error("offline")
@@ -348,7 +348,7 @@ test("session startup requires the API's named refusal before registering a devi
   for (const method of ["GET", "POST"]) {
     for (const fault of faults) {
       const asked: string[] = []
-      const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore(),
+      const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore() as unknown as IDBFactory,
         fetch: async (_url: string, init?: RequestInit) => {
           const current = init?.method ?? "GET"
           asked.push(current)
@@ -368,7 +368,7 @@ test("session startup requires the API's named refusal before registering a devi
 
 test("only no_login_ticket on a 401 session creation asks for GitHub sign-in", async () => {
   const asked: string[] = []
-  const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore(),
+  const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore() as unknown as IDBFactory,
     fetch: async (_url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET"
       asked.push(method)
@@ -381,7 +381,7 @@ test("only no_login_ticket on a 401 session creation asks for GitHub sign-in", a
 
 test("startup reads the current cookie session instead of a cached signed-out answer", async () => {
   const asked: string[] = []
-  const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore(),
+  const viewer = new CloudViewerSession({ config: CONFIG, storage: memoryStorage(), indexedDB: keyStore() as unknown as IDBFactory,
     fetch: async (_url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET"
       asked.push(method)

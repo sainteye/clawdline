@@ -1,4 +1,4 @@
-import { keepConnected, type CloudConnection, type CloudSession, type CloudUpdate } from "./copied.ts"
+import { keepConnected, type CloudConnection, type CloudConnectionSession, type CloudUpdate } from "./copied.ts"
 
 // The copied connection loop uses these same two limits. Reuse them for its
 // recovery wrapper so a parked line makes one probe, never a fresh burst.
@@ -13,9 +13,9 @@ export interface RecoveringCloudConnection extends CloudConnection {
   retry(): void
 }
 
-/** Keep the retired-page copy pinned, and own the hosted console's recovery here. */
+/** Probe a parked connection when the console is waiting for a send. */
 export function keepConnectedRecovering(
-  session: CloudSession,
+  session: CloudConnectionSession,
   options: { onState: (update: CloudUpdate) => void },
   dependencies: {
     connect?: Connect
@@ -117,10 +117,9 @@ export function keepConnectedRecovering(
         schedule(Math.max(0, MIN_ATTEMPT_SPACING_MS - (now() - lastExhaustedAt)))
         return
       }
-      // During ordinary backoff the copied loop already knows the previous
+      // During ordinary backoff the loop already knows the previous
       // attempt time. A visible wake advances it without breaking that bound.
-      const client = (session as CloudSession & { client?: { ready?: boolean;
-        lifecycle?: (reason: string) => boolean } }).client
+      const client = session.client
       if (client?.ready === false) client.lifecycle?.("visible")
     },
   }
