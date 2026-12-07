@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -214,8 +213,11 @@ func botReviewReplyMeasure() capacity.Reading {
 	return capacity.Reading{Known: true, Used: u.Largest, Counters: capacity.Counters{Refused: u.Truncated}, Note: "largest stored Bot reply since start; refused counts replies whose tail was cut and marked for the requester"}
 }
 
-func botServerProbeReadersMeasure() capacity.Reading {
-	return capacity.Reading{Known: true, Used: int64(projectassistantacp.SourceTCPReaders()), Note: "actual active source TCP observations; busy readers refuse without queuing another OS probe"}
+func (s *Server) botServerProbeReadersMeasure() capacity.Reading {
+	if s.projectAssistants.acpPort == nil {
+		return capacity.Unmeasured("Bot ACP adapter not wired")
+	}
+	return capacity.Reading{Known: true, Used: int64(s.projectAssistants.acpPort.SourceTCPReaders()), Note: "actual active source TCP observations; busy readers refuse without queuing another OS probe"}
 }
 
 func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.Reading {
@@ -232,7 +234,7 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		"bots.server_log_bytes":             serverUnobserved,
 		"bots.server_caller_receipts":       serverUnobserved,
 		"bots.server_unconfirmed_notice_ms": noteReading("time an individual server's authority can be unknown before a notice is due"),
-		"bots.server_probe_readers":         botServerProbeReadersMeasure,
+		"bots.server_probe_readers":         s.botServerProbeReadersMeasure,
 		"bots.archive_bytes": func() capacity.Reading {
 			return capacity.Unmeasured("offline CLI input is not retained or observed by the daemon")
 		},

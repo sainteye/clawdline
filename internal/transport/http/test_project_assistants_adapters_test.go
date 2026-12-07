@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/botcapabilities"
 	"github.com/sainteye/clawdline/internal/adapters/botconnectorvault"
@@ -18,6 +19,7 @@ import (
 	appnet "github.com/sainteye/clawdline/internal/app/botnetwork"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
@@ -31,6 +33,7 @@ func testProjectAssistantOptions() []Option {
 			return botloginprofiles.New(ctx, db, stateDir, account, machine, projectassistantacp.InstalledLoginNative{ShellEnv: shellEnv})
 		}),
 		WithBotNetwork(testBotNetworkAdapter{}),
+		WithBotACP(testBotACPAdapter{}),
 		WithProjectSync(testProjectSyncFactory()),
 		WithProjectLinks(newTestProjectLinksPort()),
 		WithUpdateChecker(func(webRoot string) UpdateCheckerPort { return updatecheck.New(webRoot) }),
@@ -114,4 +117,41 @@ func (testBotNetworkAdapter) NewAssistantSealedSource(account, machine string, s
 		return nil, err
 	}
 	return src, nil
+}
+
+type testBotACPAdapter struct{}
+
+func (testBotACPAdapter) SweepOrphanRuntimeDirs(stateDir string, now time.Time) BotOrphanSweepReport {
+	rep := projectassistantacp.SweepOrphanRuntimeDirs(stateDir, now)
+	return BotOrphanSweepReport{
+		Removed:        rep.Removed,
+		KeptActive:     rep.KeptActive,
+		KeptGrace:      rep.KeptGrace,
+		LegacyUnleased: rep.LegacyUnleased,
+	}
+}
+
+func (testBotACPAdapter) SourceTCPReaders() int {
+	return projectassistantacp.SourceTCPReaders()
+}
+
+func (testBotACPAdapter) SupportsInstalledAdapters() bool {
+	return projectassistantacp.SupportsInstalledAdapters()
+}
+
+func (testBotACPAdapter) FirstRunLoginStatus(ctx context.Context, shellEnv ports.BotShellEnvironment, agent pa.Agent) (string, error) {
+	native := projectassistantacp.InstalledLoginNative{ShellEnv: shellEnv}
+	return native.Status(ctx, agent, nil)
+}
+
+func (testBotACPAdapter) InstalledProviderWithProfiles(stateDir string, profiles app.LoginProfiles, shellEnv ports.BotShellEnvironment) app.Provider {
+	return projectassistantacp.InstalledProviderWithProfiles(stateDir, profiles, shellEnv)
+}
+
+func (testBotACPAdapter) LocalRules() app.RuleStore {
+	return projectassistantacp.ClaudeLocalRules{}
+}
+
+func (testBotACPAdapter) RegisterToolRefusalObserver(fn func(botID, tool, code, field string)) func() {
+	return projectassistantacp.RegisterToolRefusalObserver(fn)
 }

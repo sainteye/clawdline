@@ -19,7 +19,6 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
@@ -61,6 +60,7 @@ type projectAssistantServer struct {
 	extensionsPort       BotExtensionsPort
 	loginProfilesFactory BotLoginProfilesFactory
 	networkPort          BotNetworkPort
+	acpPort              BotACPPort
 }
 
 func projectAssistantID() string {
@@ -130,8 +130,12 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	}
 	provider := p.provider
 	if provider == nil {
+		acpPort := p.acpPort
 		provider = func() (app.Provider, error) {
-			return projectassistantacp.InstalledProviderWithProfiles(s.cfg.Dir, profiles, s.botShellEnv), nil
+			if acpPort == nil {
+				return nil, paHTTPFailure(pa.Unsupported, "provider_unwired")
+			}
+			return acpPort.InstalledProviderWithProfiles(s.cfg.Dir, profiles, s.botShellEnv), nil
 		}
 	}
 	clock := p.clock
@@ -155,6 +159,10 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	if p.provider != nil {
 		defaultLeadAgent = p.defaultLeadAgent
 	}
+	var rules app.RuleStore
+	if p.acpPort != nil {
+		rules = p.acpPort.LocalRules()
+	}
 	computerAccess := s.projectAssistantComputer()
 	h, err = projectassistanthost.New(ctx, projectassistanthost.Options{
 		Discovery:            board.NewDiscoveryService(s.store),
@@ -168,7 +176,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 		Projects: projectAssistantProjects{s}, Broker: s.broker, Clock: clock, RoutineWebhookURL: s.findBotRoutineHookPublicURL,
 		DefaultLeadAgent: defaultLeadAgent, LeadTimeZone: projectAssistantHostTimeZone(), LeadQuotaNear: s.projectAssistantLeadQuotaNear, Dream: projectAssistantDream,
 		ID: projectAssistantID, Limits: limits, Authority: s.projectAssistantAuthority,
-		Source: s.projectAssistantSource, Provider: provider, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, Rules: projectassistantacp.ClaudeLocalRules{},
+		Source: s.projectAssistantSource, Provider: provider, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, Rules: rules,
 		// The provider receives only execution-bound NativeTools from Host.
 		// Dispatch follows CodyNC: a Bot may hand isolated work on any file
 		// of its own repository Project to a Claude worker in Auto mode.

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -36,10 +35,10 @@ func (s *Server) projectAssistantFirstRun(w http.ResponseWriter, r *http.Request
 		return
 	}
 	probe := s.projectAssistants.firstRunStatus
-	if probe == nil {
-		native := projectassistantacp.InstalledLoginNative{ShellEnv: s.botShellEnv}
+	acpPort := s.projectAssistants.acpPort
+	if probe == nil && acpPort != nil {
 		probe = func(ctx context.Context, agent pa.Agent) (string, error) {
-			return native.Status(ctx, agent, nil)
+			return acpPort.FirstRunLoginStatus(ctx, s.botShellEnv, agent)
 		}
 	}
 	agents := []pa.Agent{pa.ClaudeCode, pa.Codex}
@@ -48,7 +47,7 @@ func (s *Server) projectAssistantFirstRun(w http.ResponseWriter, r *http.Request
 	for i, agent := range agents {
 		workers.Go(func() {
 			row := contract.ProjectAssistantFirstRunAgent{Agent: contract.ProjectAssistantAgent(agent)}
-			if !projectassistantacp.SupportsInstalledAdapters() && s.projectAssistants.firstRunStatus == nil {
+			if (acpPort == nil || !acpPort.SupportsInstalledAdapters()) && s.projectAssistants.firstRunStatus == nil {
 				row.State = contract.ProjectAssistantFirstRunStateUnsupported
 			} else {
 				row.State = firstRunAgentState(r.Context(), agent, probe)

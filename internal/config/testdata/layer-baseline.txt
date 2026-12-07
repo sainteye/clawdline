@@ -56,7 +56,6 @@ internal/transport/http internal/adapters/ownrecords
 internal/transport/http internal/adapters/peerstore
 internal/transport/http internal/adapters/planner
 internal/transport/http internal/adapters/process
-internal/transport/http internal/adapters/projectassistantacp
 internal/transport/http internal/adapters/projectassistanthost
 internal/transport/http internal/adapters/projectassistantstore
 internal/transport/http internal/adapters/projectfiles

@@ -46,6 +46,7 @@ func capacityServer(t *testing.T) *Server {
 		treeBytes:           testTreeBytes,
 		codegraphFactory:    testCodeGraphFactory(dir),
 		opsDocsFactory:      testOpsDocsFactory(),
+		projectAssistants:   projectAssistantServer{acpPort: testBotACPAdapter{}},
 		inventory:           app.Inventory{Identity: transcript.NewHost()},
 		screenBus:           newScreenBus(),
 		pictures:            pictures{store: artifacts.NewStore(dir), drops: artifacts.NewDrops(dir)}}
