@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -24,7 +25,7 @@ const workV2ItemColumns = `i.id, i.project_id, i.project_path, i.kind, i.title, 
   i.gate_snapshot_cycle, i.gate_snapshot_at, i.planning_gate, i.verify_gate, i.cycle_base_commit, i.version, i.created_via, i.parent_id,
   i.review_required, i.decision_id`
 
-func scanWorkV2(sc scanner) (work.ItemV2, error) {
+func scanWorkV2(sc ledger.Scanner) (work.ItemV2, error) {
 	var i work.ItemV2
 	var created, updated, gateAt int64
 	var closed sql.NullInt64
@@ -106,10 +107,10 @@ func (t *WorkV2Tx) Tasks(id string) ([]BrokerRow, error) {
 }
 
 func queryWorkV2Tasks(ctx context.Context, q querier, id string) ([]BrokerRow, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+brokerColumns+` FROM broker_tasks
+	rows, err := q.QueryContext(ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 	  WHERE json_valid(record) AND json_extract(record, '$.work_id') = ?
 	  UNION
-	  SELECT `+brokerColumns+` FROM broker_tasks
+	  SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 	  WHERE json_valid(record) AND json_extract(record, '$.also_work_ids') IS NOT NULL
 	    AND EXISTS (SELECT 1 FROM json_each(record, '$.also_work_ids') WHERE value = ?)
 	  ORDER BY created_at,id`, id, id)
@@ -119,7 +120,7 @@ func queryWorkV2Tasks(ctx context.Context, q querier, id string) ([]BrokerRow, e
 	defer rows.Close()
 	out := []BrokerRow{}
 	for rows.Next() {
-		r, err := scanBroker(rows)
+		r, err := ledger.ScanBroker(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -252,7 +253,7 @@ func (t *WorkV2Tx) putItem(prev, next work.ItemV2, kind, actor, payload string, 
 	      verify_gate=?, cycle_base_commit=?, review_required=?, version=version+1 WHERE id=? AND version=?`,
 		next.ProjectID, next.ProjectPath, next.Kind, next.Title, next.Description, next.AcceptanceCriteria,
 		next.AcceptanceVersion, next.AcceptanceDigest, next.Phase, next.Condition,
-		next.UserAction, next.DecisionID, next.DeploymentPolicy, next.OwnerSession, next.UpdatedAt.Unix(), zeroOrUnix(next.ClosedAt), next.Cycle,
+		next.UserAction, next.DecisionID, next.DeploymentPolicy, next.OwnerSession, next.UpdatedAt.Unix(), ledger.ZeroOrUnix(next.ClosedAt), next.Cycle,
 		next.GateSnapshotCycle, gateSnapshotUnix(next.GateSnapshotAt), next.PlanningGate, next.VerifyGate,
 		next.CycleBaseCommit, next.ReviewRequired, prev.ID, prev.Version)
 	if err != nil {

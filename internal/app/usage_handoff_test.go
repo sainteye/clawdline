@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -60,7 +62,7 @@ func (h *compareHarness) root(conversation string, cacheRead float64, calls int6
 	r.Measured, _ = json.Marshal(map[string]float64{"cache_read": cacheRead})
 	r.State, _ = json.Marshal(map[string]any{"calls": calls})
 	r.Path, r.ReadAt, r.OpeningRead = "/nowhere/"+conversation+".jsonl", h.now, true
-	if err := h.st.SaveUsageRow(context.Background(), r); err != nil {
+	if err := usagestore.NewUsage(h.st.DB()).SaveUsageRow(context.Background(), r); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -69,7 +71,7 @@ func (h *compareHarness) handoff(id, state string, milestone bool, carried ...st
 	h.t.Helper()
 	at := h.now.Add(-2 * 24 * time.Hour)
 	body, _ := json.Marshal(orchestrator.Handoff{ID: id, State: state, Milestone: milestone, Carried: carried})
-	if err := h.st.CreateOpened(context.Background(), store.TableHandoffs,
+	if err := proposalstore.NewHandover(h.st.DB()).CreateOpened(context.Background(), store.TableHandoffs,
 		store.Opened{ID: id, State: state, Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		h.t.Fatal(err)
 	}

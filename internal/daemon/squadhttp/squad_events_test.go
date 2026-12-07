@@ -3,15 +3,16 @@ package squadhttp
 import (
 	"context"
 	"encoding/json"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestSquadEventHTTPRequiresBoundLocalActorAndReadsCursor(t *testing.T) {
@@ -21,14 +22,14 @@ func TestSquadEventHTTPRequiresBoundLocalActorAndReadsCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	launch, err := st.PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test","skills":[{"id":"skill.a","version":"1","enabled":true}]}`))
+	launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test","skills":[{"id":"skill.a","version":"1","enabled":true}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
 		t.Fatal(err)
 	}
 	s := New(Options{Core: &Core{Store: st}})
@@ -127,21 +128,21 @@ func TestSquadEventsHTTPFiltersByConversationWithinTheBound(t *testing.T) {
 	defer st.Close()
 	capabilities := map[string]string{}
 	for _, name := range []string{"a", "b", "noise"} {
-		launch, err := st.PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test","skills":[{"id":"skill.a","version":"1","enabled":true}]}`))
+		launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test","skills":[{"id":"skill.a","version":"1","enabled":true}]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.RecordSquadTerminal(ctx, launch.ID, "terminal-"+name); err != nil {
+		if err := squadstore.NewLaunch(st.DB()).RecordSquadTerminal(ctx, launch.ID, "terminal-"+name); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.BindSquadConversation(ctx, launch.ID, "conversation-"+name); err != nil {
+		if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, launch.ID, "conversation-"+name); err != nil {
 			t.Fatal(err)
 		}
 		capabilities[name] = launch.ActorCapability
 	}
 	for i, name := range []string{"noise", "a", "noise", "b", "noise", "a"} {
 		event := store.SquadSkillEvent{SkillID: "skill.a", SkillVersion: "1", ClientEventID: "event-" + string(rune('0'+i)), Status: "read"}
-		if _, err := st.RecordSquadSkillEvent(ctx, capabilities[name], event); err != nil {
+		if _, err := squadstore.New(st.DB()).RecordSquadSkillEvent(ctx, capabilities[name], event); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -205,16 +206,16 @@ func TestSquadSessionSnapshotsAnswerSeveralRowsInOneRead(t *testing.T) {
 	}
 	defer st.Close()
 	for i, conversation := range []string{"conversation-a", "conversation-b"} {
-		launch, err := st.PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test","skills":[`+
+		launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test","skills":[`+
 			`{"id":"skill.a","version":"1","enabled":true,"name":{"en":"Review","zh-Hant":"審查"},"content":"Use this skill when reviewing."},`+
 			`{"id":"skill.off","version":"1","enabled":false}],"handbook":{"text":"`+conversation+`"}}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.RecordSquadTerminal(ctx, launch.ID, "terminal-"+string(rune('a'+i))); err != nil {
+		if err := squadstore.NewLaunch(st.DB()).RecordSquadTerminal(ctx, launch.ID, "terminal-"+string(rune('a'+i))); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.BindSquadConversation(ctx, launch.ID, conversation); err != nil {
+		if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, launch.ID, conversation); err != nil {
 			t.Fatal(err)
 		}
 	}

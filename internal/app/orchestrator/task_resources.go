@@ -32,7 +32,7 @@ func (b *Broker) EnableTaskResources() error {
 	if err != nil {
 		return err
 	}
-	b.Resources = &taskresources.Service{Store: b.Store, FS: root, Clock: b.now, Owner: b.resourceOwner, OtherUsage: b.legacyResourceUsage,
+	b.Resources = &taskresources.Service{Store: taskResourceRepository{b.Store, b.ResourceStore}, FS: root, Clock: b.now, Owner: b.resourceOwner, OtherUsage: b.legacyResourceUsage,
 		Uses: func(ctx context.Context, r taskresource.Resource) string {
 			return b.resourceUsePresence(ctx, filepath.Join(root.Path(), r.ID))
 		}, FreeSpace: func() (int64, error) {
@@ -43,6 +43,11 @@ func (b *Broker) EnableTaskResources() error {
 			return r.DiskFree, nil
 		}}
 	return nil
+}
+
+type taskResourceRepository struct {
+	*store.Store
+	ResourceRepository
 }
 
 func (b *Broker) resourceUsePresence(ctx context.Context, path string) string {
@@ -262,7 +267,7 @@ func (b *Broker) callbackResourcePresence(r Record) string {
 // Seal only from source-owned publication facts. Retries after a restart never
 // replace an existing manifest; changed output requires explicit owner review.
 func (b *Broker) sealResourcePage(ctx context.Context, after string) error {
-	rows, _, err := b.Store.TaskResourcePage(ctx, after, taskresource.PageRowsLimit, true)
+	rows, _, err := b.ResourceStore.TaskResourcePage(ctx, after, taskresource.PageRowsLimit, true)
 	if err != nil {
 		return err
 	}
@@ -302,7 +307,7 @@ func (b *Broker) prepareCallbackResources(ctx context.Context, r Record) (Record
 	if err := os.MkdirAll(filepath.Join(r.Dir, "artifacts"), 0o700); err != nil {
 		return r, err
 	}
-	rows, _, err := b.Store.TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
+	rows, _, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
 	if err != nil {
 		return r, err
 	}
@@ -436,7 +441,7 @@ func callbackResourceFailure(ctx context.Context, taskID string, err error) stri
 // Keep these facts when callback resources still depend on process-group and
 // lock evidence. Raw output alone can expire independently.
 func (b *Broker) callbackResourceMetadataNeeded(ctx context.Context, id string) bool {
-	rows, _, err := b.Store.TaskResourcesByOwnerPage(ctx, "task", id, "")
+	rows, _, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "task", id, "")
 	if err != nil || len(rows) > 0 {
 		return true
 	}
@@ -449,7 +454,7 @@ func (b *Broker) callbackResourceMetadataNeeded(ctx context.Context, id string) 
 			return true // Legacy scratch still needs the callback's lock proof.
 		}
 		if r.Callback.GoCacheID != "" {
-			cache, err := b.Store.TaskResource(ctx, r.Callback.GoCacheID)
+			cache, err := b.ResourceStore.TaskResource(ctx, r.Callback.GoCacheID)
 			return err != nil || cache.LastOutcome != "removed"
 		}
 	}
@@ -539,7 +544,7 @@ func landingSettled(r Record) bool {
 // taskPinned answers whether any registered resource of the task is pinned.
 // A page that cannot be read, or more than one page, is not a "no".
 func (b *Broker) taskPinned(ctx context.Context, id string) (pinned bool, known bool) {
-	rows, next, err := b.Store.TaskResourcesByOwnerPage(ctx, "task", id, "")
+	rows, next, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "task", id, "")
 	if err != nil || next != "" {
 		return false, false
 	}
@@ -690,7 +695,7 @@ func (b *Broker) taskOwnerGone(ctx context.Context, rd reading, r Record, checko
 // removed because its retention elapsed, and whether there is one. A read
 // that fails is "no record", never a claim that the files expired.
 func (b *Broker) ArtifactsExpired(ctx context.Context, id string) (store.Reclaim, bool) {
-	row, err := b.Store.ReclaimOf(ctx, id, ReclaimTaskArtifacts)
+	row, err := b.Handover.ReclaimOf(ctx, id, ReclaimTaskArtifacts)
 	if err != nil || row.Outcome != ReclaimRemoved || row.Reason != WhyArtifactRetention {
 		return store.Reclaim{}, false
 	}

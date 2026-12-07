@@ -82,7 +82,7 @@ func (b *Broker) waitComposerOrDialog(ctx context.Context, terminalID, assistant
 // tendRootDialogs is the beat's look at every Feature Root left at a dialog.
 // It answers how many it settled.
 func (b *Broker) tendRootDialogs(ctx context.Context, rd reading) int {
-	rows, err := b.Store.ListOpenedIn(ctx, store.TableRootAssignments, AssignmentAwaitingDialog, assignmentListLimit)
+	rows, err := b.Handover.ListOpenedIn(ctx, store.TableRootAssignments, AssignmentAwaitingDialog, assignmentListLimit)
 	if err != nil {
 		return 0
 	}

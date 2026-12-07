@@ -265,7 +265,7 @@ func TestPreparationRestartRequiresAFreshServiceProof(t *testing.T) {
 	}
 	waitPreparationIdle(t, b)
 	old := b.Resources
-	next := &Broker{Store: b.Store, AsyncResourceAdmission: true, Resources: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}}
+	next := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, AsyncResourceAdmission: true, Resources: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}}
 	var calls atomic.Int32
 	next.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		calls.Add(1)

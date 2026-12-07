@@ -270,7 +270,7 @@ func (r Record) KeepsChildRecord() bool {
 func (b *Broker) TabPolicy(ctx context.Context, r Record) TabPolicy {
 	linger := b.childLinger()
 	if b.Store != nil && r.KeepsChildRecord() {
-		if pending, err := b.Store.Lingers(ctx); err == nil {
+		if pending, err := b.Handover.Lingers(ctx); err == nil {
 			for _, row := range pending {
 				if row.Task == r.ID {
 					p := tabPolicyOf(r, row.Deadline.Sub(row.CreatedAt))
@@ -486,7 +486,7 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 	if b.lingerStarted.IsZero() {
 		b.lingerStarted = now
 	}
-	rows, err := b.Store.Lingers(ctx)
+	rows, err := b.Handover.Lingers(ctx)
 	if err != nil {
 		return 0
 	}
@@ -569,7 +569,7 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 			effects = append(effects, archive)
 		}
 		payload, _ := json.Marshal(body)
-		ids, err := b.Store.TakeLinger(ctx, l.Task, []store.Event{{Kind: kind, Subject: l.Task, Payload: payload}}, effects)
+		ids, err := b.Handover.TakeLinger(ctx, l.Task, []store.Event{{Kind: kind, Subject: l.Task, Payload: payload}}, effects)
 		if err != nil {
 			continue
 		}
@@ -610,7 +610,7 @@ func (b *Broker) KeepAfterPersonMessage(ctx context.Context, terminalID string) 
 	if b.Store == nil || terminalID == "" {
 		return 0, nil
 	}
-	rows, err := b.Store.Lingers(ctx)
+	rows, err := b.Handover.Lingers(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -621,7 +621,7 @@ func (b *Broker) KeepAfterPersonMessage(ctx context.Context, terminalID string) 
 		}
 		payload, _ := json.Marshal(map[string]any{"task": l.Task, "backend": l.Backend, "pane": l.Pane,
 			"session": l.Session, "deadline": l.Deadline.Unix(), "present": true, "why": LingerReasonPersonMessage})
-		if _, err := b.Store.TakeLinger(ctx, l.Task, []store.Event{{Kind: "task.child.linger.left", Subject: l.Task, Payload: payload}}, nil); err != nil {
+		if _, err := b.Handover.TakeLinger(ctx, l.Task, []store.Event{{Kind: "task.child.linger.left", Subject: l.Task, Payload: payload}}, nil); err != nil {
 			if errors.Is(err, store.ErrNoLinger) {
 				continue
 			}

@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
@@ -48,7 +49,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{intProvMountAntigravityFixture(s).Terminal()}})
 
 	resolved := 0
-	starter := app.Starter{Squad: s.store, SquadDir: s.cfg.Dir, ResolveSquadSnapshot: func(context.Context, string, string) (json.RawMessage, error) {
+	starter := app.Starter{Squad: squadstore.NewLaunch(s.store.DB()), SquadDir: s.cfg.Dir, ResolveSquadSnapshot: func(context.Context, string, string) (json.RawMessage, error) {
 		resolved++
 		return json.RawMessage(`{"definition_id":"clawdline.persona.backend","scope_id":"global","definition":{"version":"1","body":"Synthetic worker role"}}`), nil
 	}}

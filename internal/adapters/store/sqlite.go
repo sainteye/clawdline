@@ -12,12 +12,17 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log"
 	"path/filepath"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 type Store struct {
@@ -29,17 +34,6 @@ type Store struct {
 // DB lends the shared SQLite database to repositories that compose with Store.
 // Store owns its lifetime.
 func (s *Store) DB() *sqlitedb.DB { return s.base }
-
-// Event is one persisted fact. Events are never edited: a correction is another
-// event. They are deleted only by the retention rule (events_retention.go),
-// which keeps every row a reader still needs.
-type Event struct {
-	Seq     int64           `json:"seq"`
-	At      time.Time       `json:"at"`
-	Kind    string          `json:"kind"`
-	Subject string          `json:"subject"`
-	Payload json.RawMessage `json:"payload,omitempty"`
-}
 
 // schema is what a fresh store is made with.
 //
@@ -60,19 +54,6 @@ CREATE TABLE IF NOT EXISTS events (
   subject TEXT    NOT NULL,
   payload TEXT    NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS schedules (
-  id        TEXT    PRIMARY KEY,
-  name      TEXT    NOT NULL,
-  spec      TEXT    NOT NULL,
-  assistant TEXT    NOT NULL,
-  dir       TEXT    NOT NULL,
-  brief     TEXT    NOT NULL,
-  claims    TEXT    NOT NULL DEFAULT '[]',
-  enabled   INTEGER NOT NULL DEFAULT 1,
-  last_run   INTEGER NOT NULL DEFAULT 0,
-  last_task  TEXT    NOT NULL DEFAULT '',
-  first_seen INTEGER NOT NULL DEFAULT 0
-);
 `
 
 // migrate adds columns that CREATE TABLE IF NOT EXISTS cannot.
@@ -83,20 +64,12 @@ CREATE TABLE IF NOT EXISTS schedules (
 // wants rather than as a version number, so running it twice is a no-op and a
 // store can arrive here from any age.
 func migrate(db *sql.DB) error {
-	steps := []struct {
-		table, column, ddl string
-	}{
-		{"schedules", "first_seen", "ALTER TABLE schedules ADD COLUMN first_seen INTEGER NOT NULL DEFAULT 0"},
-		// The row's version, for the compare-and-set every rewrite of a task
-		// now is (D08, G13). A row from before it is version 0.
-		{"broker_tasks", "version", "ALTER TABLE broker_tasks ADD COLUMN version INTEGER NOT NULL DEFAULT 0"},
+	if err := schedulestore.EnsureLegacyColumns(db); err != nil {
+		return err
 	}
-	for _, step := range steps {
-		if err := sqlitedb.EnsureColumn(db, step.table, step.column, step.ddl); err != nil {
-			return err
-		}
-	}
-	return nil
+	// Existing broker rows start at version zero for compare-and-set updates.
+	return sqlitedb.EnsureColumn(db, "broker_tasks", "version",
+		"ALTER TABLE broker_tasks ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
 }
 
 func hasColumn(db *sql.DB, table, column string) (bool, error) {
@@ -107,7 +80,7 @@ func hasColumn(db *sql.DB, table, column string) (bool, error) {
 func Open(dir string) (*Store, error) {
 	images := &imageFiles{dir: ReferenceImagesDir(dir)}
 	base, err := sqlitedb.Open(dir,
-		sqlitedb.WithSchema(schema, executionSchema),
+		sqlitedb.WithSchema(schema+schedulestore.LegacySchema, sessionstore.ExecutionSchema),
 		sqlitedb.WithMigration(openStoreSchema),
 		sqlitedb.WithUpkeep(func(db *sql.DB) error {
 			return openUpkeep(db, images, filepath.Join(dir, DBFile))
@@ -132,22 +105,22 @@ func openStoreSchema(db *sql.DB) error {
 	if err := migrate(db); err != nil {
 		return err
 	}
-	if err := openSchedules(db); err != nil {
+	if err := schedulestore.EnsureSchema(db); err != nil {
 		return err
 	}
-	if err := openSessionBoards(db); err != nil {
+	if err := sessionstore.EnsureBoardSchema(db); err != nil {
 		return err
 	}
-	if err := openSnippets(db); err != nil {
+	if err := usagestore.EnsureSnippetSchema(db); err != nil {
 		return err
 	}
-	if err := openOps(db); err != nil {
+	if err := usagestore.EnsureOpsSchema(db); err != nil {
 		return err
 	}
-	if err := sqlitedb.ApplyDDL(db, toolLibrarySchema); err != nil {
+	if err := sqlitedb.ApplyDDL(db, usagestore.ToolLibrarySchema); err != nil {
 		return err
 	}
-	if err := openSquad(db); err != nil {
+	if err := squadstore.EnsureSchema(db); err != nil {
 		return err
 	}
 	if err := openW2(db); err != nil {
@@ -174,37 +147,37 @@ func openStoreSchema(db *sql.DB) error {
 	if err := openHumanInterventions(db); err != nil {
 		return err
 	}
-	if err := openHandover(db); err != nil {
+	if err := proposalstore.EnsureHandoverSchema(db, usagestore.GoCacheSchema+usagestore.TaskResourceSchema); err != nil {
 		return err
 	}
-	if err := openParticipation(db); err != nil {
+	if err := proposalstore.EnsureSchema(db); err != nil {
 		return err
 	}
-	if err := openCapacityPush(db); err != nil {
+	if err := usagestore.EnsureCapacityPushSchema(db); err != nil {
 		return err
 	}
 	if err := openLatestEvents(db); err != nil {
 		return err
 	}
-	if err := openUsage(db); err != nil {
+	if err := usagestore.EnsureSchema(db); err != nil {
 		return err
 	}
 	if err := openWorkCursors(db); err != nil {
 		return err
 	}
-	if err := openSessionRestore(db); err != nil {
+	if err := sessionstore.EnsureRestoreSchema(db); err != nil {
 		return err
 	}
-	if err := openSessionArchive(db); err != nil {
+	if err := sessionstore.EnsureSchema(db); err != nil {
 		return err
 	}
-	if err := openSquadLaunch(db); err != nil {
+	if err := squadstore.EnsureLaunchSchema(db); err != nil {
 		return err
 	}
-	if err := sqlitedb.ApplyDDL(db, antigravityIntegrationSchema); err != nil {
+	if err := sqlitedb.ApplyDDL(db, usagestore.AntigravityIntegrationSchema); err != nil {
 		return err
 	}
-	return nil
+	return sessionstore.EnsureCodegraphSchema(db)
 }
 
 // ReadConnectionsLimit is the bound registered for the query-only pool.
@@ -215,24 +188,7 @@ func (s *Store) ReadPool() sql.DBStats { return s.base.Reader().Stats() }
 
 func (s *Store) Close() error { return s.base.Close() }
 
-// Append records one thing that happened.
-//
-// It is deliberately not Commit. Commit is for a command: it carries a
-// receipt so a retry replays rather than repeats. This is for a fact that has
-// already occurred somewhere this process cannot undo — bytes typed into a
-// terminal, a session taken away — and a fact has no retry semantics. Writing
-// it through Commit would offer an idempotency this side cannot honour.
-func (s *Store) Append(ctx context.Context, e Event) error {
-	return s.base.TimedWrite(func() (int64, error) {
-		_, err := s.base.Writer().ExecContext(ctx,
-			`INSERT INTO events (at, kind, subject, payload) VALUES (?, ?, ?, ?)`,
-			time.Now().Unix(), e.Kind, e.Subject, string(e.Payload))
-		if err != nil {
-			return 0, err
-		}
-		return 1, nil
-	})
-}
+func (s *Store) Append(ctx context.Context, e Event) error { return ledger.Append(ctx, s.base, e) }
 
 // AppendWithEffects records a fact and its notification intents together.
 func (s *Store) AppendWithEffects(ctx context.Context, e Event, effects ...Effect) ([]int64, error) {
@@ -244,7 +200,7 @@ func (s *Store) AppendWithEffects(ctx context.Context, e Event, effects ...Effec
 			return 0, err
 		}
 		for _, effect := range effects {
-			id, err := s.insertEffect(ctx, tx, effect)
+			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), effect)
 			if err != nil {
 				return 0, err
 			}

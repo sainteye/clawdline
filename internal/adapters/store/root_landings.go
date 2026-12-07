@@ -10,6 +10,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 )
 
 // A root landing is the broker's record of a landing no child task carries:
@@ -117,7 +119,7 @@ func (t *WorkV2Tx) RecordRootLanding(l RootLanding) (RootLanding, error) {
 const rootLandingColumns = `id, work_id, session_id, repository, target, commit_sha, target_commit, remote,
   remote_commit, recorded_at`
 
-func scanRootLanding(sc scanner) (RootLanding, error) {
+func scanRootLanding(sc ledger.Scanner) (RootLanding, error) {
 	var l RootLanding
 	var at int64
 	if err := sc.Scan(&l.ID, &l.WorkID, &l.SessionID, &l.Repository, &l.Target, &l.Commit, &l.TargetCommit,

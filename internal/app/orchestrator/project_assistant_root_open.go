@@ -138,7 +138,7 @@ func rootBotSection(owner RootBotOwner) string {
 // RootAssignmentsForTerminals returns the latest launch recorded for each
 // requested terminal. Callers still need to match the live process.
 func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]RootAssignment, error) {
-	rows, err := b.Store.LatestRootAssignmentsForTerminals(ctx, terminals)
+	rows, err := b.Handover.LatestRootAssignmentsForTerminals(ctx, terminals)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -175,7 +175,7 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 		if err != nil {
 			return err
 		}
-		_, ids, err := b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+		_, ids, err := b.Handover.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
 			var current RootAssignment
 			if err := json.Unmarshal(o.Record, &current); err != nil {
 				return nil, nil, nil, err

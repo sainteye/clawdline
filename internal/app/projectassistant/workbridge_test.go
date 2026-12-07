@@ -15,8 +15,12 @@ import (
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -179,7 +183,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, AssistantAuthority: authority, Launcher: launcher, ScreenReadEvery: time.Millisecond,
+	broker := &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, AssistantAuthority: authority, Launcher: launcher, ScreenReadEvery: time.Millisecond,
 		Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
 			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 		}, TerminalIO: &orchestrator.TerminalPortFuncs{

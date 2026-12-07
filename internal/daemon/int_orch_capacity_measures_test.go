@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/antigravity"
 	"github.com/sainteye/clawdline/internal/daemon/observability"
@@ -340,7 +341,7 @@ func TestAntigravityConsentCapacityReading(t *testing.T) {
 		t.Fatal(r)
 	}
 	cmd := store.AntigravityConsentCommand{ProjectRoot: filepath.Join(t.TempDir(), "project"), Action: store.AntigravityConsentDisable, Actor: "person", Key: "request", OperationID: "revoke"}
-	if _, err := s.store.ApplyAntigravityProjectConsent(context.Background(), cmd); err != nil {
+	if _, err := usagestore.NewLibrary(s.store.DB()).ApplyAntigravityProjectConsent(context.Background(), cmd); err != nil {
 		t.Fatal(err)
 	}
 	if r := measure(); !r.Known || r.Used != 1 {

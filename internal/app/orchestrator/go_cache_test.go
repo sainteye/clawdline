@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -89,7 +90,7 @@ func TestEveryCompletedTaskKeepsScratchForTwentyFourHours(t *testing.T) {
 
 func oneCache(t *testing.T, b *Broker, ctx context.Context, id string) (outcome, reason string) {
 	t.Helper()
-	rows, err := b.Store.GoCachesByOwner(ctx, "task", id)
+	rows, err := usagestore.NewResource(b.Store.DB()).GoCachesByOwner(ctx, "task", id)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("Go cache registration: %d rows, %v", len(rows), err)
 	}
@@ -105,7 +106,7 @@ func TestGateGoCacheRegistrationRejectsSharedAndEscapedPaths(t *testing.T) {
 	if err := b.registerGateGoCache(ctx, r); err != nil {
 		t.Fatalf("idempotent registration: %v", err)
 	}
-	if err := b.Store.RegisterGoCache(ctx, store.GoCache{Path: cache, OwnerKind: "task",
+	if err := usagestore.NewResource(b.Store.DB()).RegisterGoCache(ctx, store.GoCache{Path: cache, OwnerKind: "task",
 		OwnerID: "b7310000-0000-4000-8000-000000000002", Purpose: "verification_gate_build_cache",
 		Rebuildable: true, CreatedAt: time.Now()}); err == nil {
 		t.Fatal("a second owner claimed the same cache path")
@@ -165,7 +166,7 @@ func TestLegacyUnregisteredGateScratchKeepsLinksForReview(t *testing.T) {
 	if got, err := os.ReadFile(keep); err != nil || string(got) != "untouched" {
 		t.Fatalf("outside symlink target changed: %q, %v", got, err)
 	}
-	if rows, err := b.Store.GoCachesByOwner(ctx, "task", r.ID); err != nil || len(rows) != 0 {
+	if rows, err := usagestore.NewResource(b.Store.DB()).GoCachesByOwner(ctx, "task", r.ID); err != nil || len(rows) != 0 {
 		t.Fatalf("legacy cache gained invented registration: %+v, %v", rows, err)
 	}
 }
@@ -266,7 +267,7 @@ func TestGateGoCacheRemovalFailureRetriesAndInterruptedIntentRecovers(t *testing
 	// work/, but before it records the final cache outcome. The next sweep
 	// reconciles that exact intent rather than losing the cleanup history.
 	b2, ctx2, r2, _ := cacheTask(t, "%child", true)
-	if err := b2.Store.MarkGoCacheCleanup(ctx2, b2.gateScratch(r2.ID).Cache, "task", r2.ID,
+	if err := usagestore.NewResource(b2.Store.DB()).MarkGoCacheCleanup(ctx2, b2.gateScratch(r2.ID).Cache, "task", r2.ID,
 		reclaimRemoving, WhyWorkScratch, time.Now()); err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -23,7 +24,7 @@ func storedRootForClose(t *testing.T, b *Broker, ctx context.Context) RootAssign
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID,
+	if err := proposalstore.NewHandover(b.Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID,
 		State: a.State, Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}

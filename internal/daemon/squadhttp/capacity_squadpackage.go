@@ -3,6 +3,7 @@ package squadhttp
 import (
 	"context"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -22,7 +23,7 @@ func (s *Service) squadPackageCapacityMeasures() map[string]func() capacity.Read
 			return capacity.Reading{Known: true, Note: "per-entry compression ratio guard"}
 		},
 		capacity.SquadPackagePreviewRows: func() capacity.Reading {
-			n, err := s.core().Store.SquadPackagePreviewUsage(context.Background())
+			n, err := squadstore.NewPackage(s.core().Store.DB()).SquadPackagePreviewUsage(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

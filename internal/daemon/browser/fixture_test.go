@@ -60,7 +60,7 @@ func browserTestBroker(t *testing.T, dir string, live ...session.Session) *orche
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &orchestrator.Broker{Store: st, Dir: dir, Live: func(context.Context) []session.Session { return live }}
+	return &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: dir, Live: func(context.Context) []session.Session { return live }}
 }
 
 func newTestBrowser(t *testing.T) *Service {

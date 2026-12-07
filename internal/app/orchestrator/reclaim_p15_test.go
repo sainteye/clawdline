@@ -126,7 +126,7 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 		{ID: idCheckedOut, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idCheckedOut}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
 	}
 
-	b := &Broker{Store: st, Git: g, Clock: func() time.Time { return now }}
+	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Git: g, Clock: func() time.Time { return now }}
 	rep := ReclaimReport{At: now}
 	b.reclaimMergedBranches(ctx, records, &rep, false)
 

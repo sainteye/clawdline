@@ -3,6 +3,8 @@ package workv2
 import (
 	"context"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -15,11 +17,11 @@ func (s *Service) BoardCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "57 local calendar days per source; older days remain missing"}
 		},
 		"usage.daily_rows": func() capacity.Reading {
-			n, err := s.runtime.Store.UsageDailyCount(context.Background())
+			n, err := usagestore.NewUsage(s.runtime.Store.DB()).UsageDailyCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
-			_, _, evicted, err := s.runtime.Store.UsageDailyCoverage(context.Background())
+			_, _, evicted, err := usagestore.NewUsage(s.runtime.Store.DB()).UsageDailyCoverage(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -69,7 +71,7 @@ func (s *Service) BoardCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: c.Pending + v2["proposals"], OldestAt: c.Oldest}
 		},
 		capacity.DecisionsOpen: func() capacity.Reading {
-			counts, err := s.runtime.Store.DecisionCounts(context.Background())
+			counts, err := proposalstore.NewProposal(s.runtime.Store.DB()).DecisionCounts(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

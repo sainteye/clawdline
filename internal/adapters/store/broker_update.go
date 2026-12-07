@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // A task rewrite as one transaction (D08, G13).
@@ -30,7 +33,7 @@ type Tx struct {
 }
 
 func (t *Tx) AppendEvent(event Event) error {
-	if err := insertEvents(t.ctx, t.tx, []Event{event}); err != nil {
+	if err := ledger.InsertEvents(t.ctx, t.tx, []Event{event}); err != nil {
 		return err
 	}
 	t.wrote++
@@ -40,7 +43,7 @@ func (t *Tx) AppendEvent(event Event) error {
 // BrokerBatchRows returns task records in one batch as seen by this transaction.
 // A settlement can decide whether its batch is complete without racing another.
 func (t *Tx) BrokerBatchRows(batchID string) ([]BrokerRow, error) {
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT `+brokerColumns+` FROM broker_tasks
+	rows, err := t.tx.QueryContext(t.ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 		WHERE json_valid(record) AND json_extract(record, '$.batch_id') = ?`, batchID)
 	if err != nil {
 		return nil, err
@@ -48,7 +51,7 @@ func (t *Tx) BrokerBatchRows(batchID string) ([]BrokerRow, error) {
 	defer rows.Close()
 	var out []BrokerRow
 	for rows.Next() {
-		row, err := scanBroker(rows)
+		row, err := ledger.ScanBroker(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -111,13 +114,13 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 	var ids []int64
 	var inner error
 	err := s.write(ctx, func(sqlTx *sql.Tx) (int64, error) {
-		row, err := scanBroker(sqlTx.QueryRowContext(ctx,
-			`SELECT `+brokerColumns+` FROM broker_tasks WHERE id = ?`, id))
+		row, err := ledger.ScanBroker(sqlTx.QueryRowContext(ctx,
+			`SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id = ?`, id))
 		if err != nil {
 			return 0, err
 		}
 		s.base.RecordRead(1, 0)
-		if row.Texts, err = s.readTexts(ctx, sqlTx, id); err != nil {
+		if row.Texts, err = usagestore.NewLibrary(s.base).ReadTexts(ctx, sqlTx, id); err != nil {
 			return 0, err
 		}
 		out = row
@@ -152,7 +155,7 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 		}
 		changed := 1 + t.wrote
 		if next.Texts != nil {
-			n, err := writeTexts(ctx, sqlTx, id, next.Texts)
+			n, err := usagestore.WriteTexts(ctx, sqlTx, id, next.Texts)
 			if err != nil {
 				return 0, err
 			}
@@ -164,11 +167,11 @@ func (s *Store) UpdateBrokerTask(ctx context.Context, id string, change func(tx 
 			}
 			changed++
 		}
-		if err := insertEvents(ctx, sqlTx, w.Events); err != nil {
+		if err := ledger.InsertEvents(ctx, sqlTx, w.Events); err != nil {
 			return 0, err
 		}
 		for _, e := range w.Effects {
-			eid, err := s.insertEffect(ctx, sqlTx, e)
+			eid, err := ledger.InsertEffect(ctx, sqlTx, s.Owner(), e)
 			if err != nil {
 				return 0, err
 			}
@@ -198,10 +201,10 @@ func (s *Store) ReadCounts() (records, texts int64) {
 // receipts — and moves the prose already inside task records out to its own
 // table.
 func openW2(db *sql.DB) error {
-	for _, ddl := range []string{textsSchema, outboxSchema, receiptsSchema} {
+	for _, ddl := range []string{usagestore.TextsSchema, outboxSchema, receiptsSchema} {
 		if _, err := db.Exec(ddl); err != nil {
 			return err
 		}
 	}
-	return migrateTexts(db)
+	return usagestore.MigrateTexts(db)
 }

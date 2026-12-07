@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/skills"
@@ -102,7 +103,7 @@ func TestOwnedContextUsesPublishedRoleSkillsAndProjectMemory(t *testing.T) {
 	defer st.Close()
 	place := projects.Place{Path: t.TempDir()}
 	resolutions := 0
-	s := Starter{Squad: st, SquadDir: t.TempDir(),
+	s := Starter{Squad: squadstore.NewLaunch(st.DB()), SquadDir: t.TempDir(),
 		ResolveSquadSnapshot: func(_ context.Context, id, path string) (json.RawMessage, error) {
 			resolutions++
 			if id != "backend" || path != place.Path {

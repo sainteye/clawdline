@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // A capacity push is an outbox row like any other, so a daemon that died
@@ -48,7 +49,7 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	defer later.Close()
 	var mu sync.Mutex
 	var tags []string
-	b := &Broker{Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		tags = append(tags, tag)
@@ -74,7 +75,7 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	if n, _ := later.EventCount(ctx, "capacity.notify.pushed"); n != 1 {
 		t.Fatalf("%d pushed events", n)
 	}
-	latest, err := later.LatestEffects(ctx, EffectCapacityPush)
+	latest, err := usagestore.NewResource(later.DB()).LatestEffects(ctx, EffectCapacityPush)
 	if err != nil || len(latest) != 2 || latest[0].Subject != "audit.security" || latest[1].Subject != "store.db" {
 		t.Fatalf("latest: %+v %v", latest, err)
 	}

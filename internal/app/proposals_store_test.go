@@ -253,10 +253,10 @@ func TestConstructorsAvoidTypedNilRepositories(t *testing.T) {
 	if ws := NewWorkSystemV2(nil); ws.Store != nil {
 		t.Fatalf("NewWorkSystemV2(nil) boxed typed-nil *store.Store: %T", ws.Store)
 	}
-	if p := NewParticipation(&WorkBoard{}); p.store() != nil {
-		t.Fatalf("NewParticipation(&WorkBoard{}) boxed typed-nil *store.Store: %T", p.store())
+	if p := NewParticipationWithRepository(&WorkBoard{}, nil); p.store() != nil {
+		t.Fatalf("NewParticipationWithRepository(&WorkBoard{}, nil) boxed typed-nil *store.Store: %T", p.store())
 	}
-	if p := NewParticipation(nil); p.store() != nil {
-		t.Fatalf("NewParticipation(nil) returned non-nil store: %T", p.store())
+	if p := NewParticipationWithRepository(nil, nil); p.store() != nil {
+		t.Fatalf("NewParticipationWithRepository(nil, nil) returned non-nil store: %T", p.store())
 	}
 }

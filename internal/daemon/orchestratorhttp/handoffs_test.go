@@ -3,16 +3,17 @@ package orchestratorhttp
 import (
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // asJSON is a value as the generic JSON a client decodes.
@@ -134,7 +135,7 @@ func TestRootAssignmentReadProjectsIndependentCleanupGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(a)
-	if err := broker.Store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID, State: a.State,
+	if err := proposalstore.NewHandover(broker.Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID, State: a.State,
 		Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}

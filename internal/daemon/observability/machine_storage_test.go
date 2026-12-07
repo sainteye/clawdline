@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
@@ -26,13 +27,13 @@ func TestMachineReclaimSummaryGroupsWithoutDisclosingPrivateRows(t *testing.T) {
 		{Task: "fictional-task-e", Subject: "worktree", Outcome: "removed", Reason: "landed"},
 	} {
 		row.LastAt = time.Unix(100, 0)
-		if _, err := st.MarkReclaim(ctx, row, nil); err != nil {
+		if _, err := proposalstore.NewHandover(st.DB()).MarkReclaim(ctx, row, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s := New("")
 	s.BindRuntime(Runtime{Store: func() *store.Store { return st }})
-	grouped, err := st.ReclaimCounts(ctx)
+	grouped, err := proposalstore.NewHandover(st.DB()).ReclaimCounts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

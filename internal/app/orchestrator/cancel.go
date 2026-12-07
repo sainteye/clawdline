@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"net/http"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
 // Cancelling a child its root dispatched by mistake: a wrong brief, a wrong
@@ -157,7 +158,7 @@ func (b *Broker) cancelCaller(ctx context.Context, r Record, c CancelCaller) (by
 	}
 	conversation, bound := strings.TrimSpace(c.SessionID), false
 	if c.Capability != "" {
-		actor, ok, err := b.Store.AuthenticateSquadActor(ctx, c.Capability)
+		actor, ok, err := b.SquadLaunches.AuthenticateSquadActor(ctx, c.Capability)
 		if err != nil {
 			return "", "", refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"The calling Session's capability could not be checked.")
@@ -193,7 +194,7 @@ func (b *Broker) cancelCaller(ctx context.Context, r Record, c CancelCaller) (by
 				"may cancel it.", map[string]any{"root_session": root})
 	}
 	if !bound {
-		_, _, hasSnapshot, err := b.Store.SquadSnapshotForConversation(ctx, root)
+		_, _, hasSnapshot, err := b.SquadLaunches.SquadSnapshotForConversation(ctx, root)
 		if err != nil {
 			return "", "", refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"Whether the root Session carries a squad capability could not be checked.")

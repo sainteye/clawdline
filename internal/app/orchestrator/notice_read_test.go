@@ -116,7 +116,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	typedFor := map[string]int{}
-	restarted := &Broker{Store: st, Tasks: taskdir.New(b.Dir), Git: b.Git, Dir: b.Dir, Live: b.Live,
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: taskdir.New(b.Dir), Git: b.Git, Dir: b.Dir, Live: b.Live,
 		Clock: func() time.Time { return now },
 		Sessions: &SessionObserverPortFuncs{
 			OnNoticeRead: func(context.Context, session.Session, string) (bool, error) {

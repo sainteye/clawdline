@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // The broker's own durable state.
@@ -67,35 +69,6 @@ CREATE TABLE IF NOT EXISTS broker_notifications (
 );
 CREATE INDEX IF NOT EXISTS broker_notifications_task ON broker_notifications(task_id, id);
 `
-
-// BrokerRow is one task as this store holds it.
-type BrokerRow struct {
-	ID         string
-	Project    string
-	Repository string
-	Assistant  string
-	State      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	SecretHash string
-	Record     json.RawMessage
-	// Version is the row's compare-and-set counter: what a writer read, and
-	// what its write must still find (D08). A new row is 0.
-	Version int64
-	// Texts is the task's long prose — its instructions, its summary — which
-	// lives in its own table (D25, D26) so that nothing on the hot path reads
-	// or decodes it. Nil on a row read without it (the beat's, the list's);
-	// on a write, each field present is stored and an empty one removed.
-	Texts map[string]string
-	// GateRespawnFamily is set only while creating a verification-gate
-	// descendant. Its separate unique ledger makes the one-descendant rule
-	// survive concurrent requests and daemon restarts.
-	GateRespawnFamily string
-}
-
-// ErrNoTask is "this store has never heard of that id". It is distinct from a
-// read failure, which proves nothing about whether the task exists.
-var ErrNoTask = errors.New("no such task")
 
 // ErrTaskExists is a create that found a row already holding that id. It says
 // nothing about whether that row is readable, and it changed nothing: a
@@ -180,7 +153,7 @@ func (s *Store) SaveBrokerTaskWithNotice(ctx context.Context, row BrokerRow, not
 		}
 		changed := int64(1)
 		if row.Texts != nil {
-			n, err := writeTexts(ctx, tx, row.ID, row.Texts)
+			n, err := usagestore.WriteTexts(ctx, tx, row.ID, row.Texts)
 			if err != nil {
 				return 0, err
 			}
@@ -192,7 +165,7 @@ func (s *Store) SaveBrokerTaskWithNotice(ctx context.Context, row BrokerRow, not
 			}
 			changed++
 		}
-		if err := insertEvents(ctx, tx, events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}
 		return changed + int64(len(events)), nil
@@ -264,17 +237,17 @@ func (s *Store) CreateBrokerTaskTx(ctx context.Context, row BrokerRow, events []
 			changed++
 		}
 		if row.Texts != nil {
-			n, err := writeTexts(ctx, tx, row.ID, row.Texts)
+			n, err := usagestore.WriteTexts(ctx, tx, row.ID, row.Texts)
 			if err != nil {
 				return 0, err
 			}
 			changed += n
 		}
-		if err := insertEvents(ctx, tx, events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}
 		for _, e := range effects {
-			id, err := s.insertEffect(ctx, tx, e)
+			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), e)
 			if err != nil {
 				return 0, err
 			}
@@ -298,57 +271,20 @@ func (s *Store) CreateBrokerTaskTx(ctx context.Context, row BrokerRow, events []
 	return ids, err
 }
 
-// insertEvents appends events inside a transaction somebody else owns.
-func insertEvents(ctx context.Context, tx *sql.Tx, events []Event) error {
-	now := time.Now().Unix()
-	for _, e := range events {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO events (at, kind, subject, payload) VALUES (?, ?, ?, ?)`,
-			now, e.Kind, e.Subject, string(e.Payload)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-const brokerColumns = `id, project, repository, assistant, state, created_at, updated_at, secret_hash, record, version`
-
 // BrokerTask reads one task, long prose and all.
 func (s *Store) BrokerTask(ctx context.Context, id string) (BrokerRow, error) {
 	if err := reading(); err != nil {
 		return BrokerRow{}, err
 	}
-	row, err := scanBroker(s.base.Reader().QueryRowContext(ctx,
-		`SELECT `+brokerColumns+` FROM broker_tasks WHERE id = ?`, id))
+	row, err := ledger.ScanBroker(s.base.Reader().QueryRowContext(ctx,
+		`SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id = ?`, id))
 	if err != nil {
 		return BrokerRow{}, err
 	}
 	s.base.RecordRead(1, 0)
-	if row.Texts, err = s.readTexts(ctx, s.base.Reader(), id); err != nil {
+	if row.Texts, err = usagestore.NewLibrary(s.base).ReadTexts(ctx, s.base.Reader(), id); err != nil {
 		return BrokerRow{}, err
 	}
-	return row, nil
-}
-
-type scanner interface {
-	Scan(dest ...any) error
-}
-
-func scanBroker(sc scanner) (BrokerRow, error) {
-	var row BrokerRow
-	var created, updated int64
-	var record string
-	err := sc.Scan(&row.ID, &row.Project, &row.Repository, &row.Assistant, &row.State,
-		&created, &updated, &row.SecretHash, &record, &row.Version)
-	if err == sql.ErrNoRows {
-		return BrokerRow{}, ErrNoTask
-	}
-	if err != nil {
-		return BrokerRow{}, err
-	}
-	row.CreatedAt = time.Unix(created, 0)
-	row.UpdatedAt = time.Unix(updated, 0)
-	row.Record = json.RawMessage(record)
 	return row, nil
 }
 
@@ -360,7 +296,7 @@ func (s *Store) BrokerTasks(ctx context.Context, repository string) ([]BrokerRow
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + brokerColumns + ` FROM broker_tasks`
+	query := `SELECT ` + ledger.BrokerColumns + ` FROM broker_tasks`
 	args := []any{}
 	if repository != "" {
 		query += ` WHERE repository = ?`
@@ -386,7 +322,7 @@ func (s *Store) BrokerTasksInState(ctx context.Context, states []string) ([]Brok
 		args[i] = v
 	}
 	return s.queryBroker(ctx,
-		`SELECT `+brokerColumns+` FROM broker_tasks WHERE state IN (`+marks+`) ORDER BY created_at ASC, id ASC`,
+		`SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE state IN (`+marks+`) ORDER BY created_at ASC, id ASC`,
 		args...)
 }
 
@@ -395,7 +331,7 @@ func (s *Store) BrokerTasksForWorker(ctx context.Context, conversation string) (
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return s.queryBroker(ctx, `SELECT `+brokerColumns+` FROM broker_tasks
+	return s.queryBroker(ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 		WHERE json_valid(record) AND json_extract(record, '$.child_conversation_id') = ?`, conversation)
 }
 
@@ -410,7 +346,7 @@ func (s *Store) BrokerTasksOwingLanding(ctx context.Context) ([]BrokerRow, error
 		return nil, err
 	}
 	return s.queryBroker(ctx,
-		`SELECT `+brokerColumns+` FROM broker_tasks
+		`SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 		 WHERE json_valid(record) AND json_extract(record, '$.landing.state') = 'pending'
 		 ORDER BY created_at ASC, id ASC`)
 }
@@ -423,7 +359,7 @@ func (s *Store) queryBroker(ctx context.Context, query string, args ...any) ([]B
 	defer rows.Close()
 	out := []BrokerRow{}
 	for rows.Next() {
-		row, err := scanBroker(rows)
+		row, err := ledger.ScanBroker(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -564,7 +500,7 @@ func (s *Store) BrokerTaskRecords(ctx context.Context, ids []string) (map[string
 		for i, v := range batch {
 			args[i] = v
 		}
-		rows, err := s.queryBroker(ctx, `SELECT `+brokerColumns+` FROM broker_tasks WHERE id IN (`+marks+`)`, args...)
+		rows, err := s.queryBroker(ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id IN (`+marks+`)`, args...)
 		if err != nil {
 			return nil, err
 		}

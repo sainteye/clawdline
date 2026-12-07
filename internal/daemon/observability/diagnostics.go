@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -108,7 +109,7 @@ func (s *capacityState) capacity() *capacityBeat {
 		if st := s.store(); st != nil {
 			b.record = st.Append
 			b.latest = func(ctx context.Context) ([]store.Effect, error) {
-				return st.LatestEffects(ctx, orchestrator.EffectCapacityPush)
+				return usagestore.NewResource(st.DB()).LatestEffects(ctx, orchestrator.EffectCapacityPush)
 			}
 			if broker := s.owner.broker(); broker != nil {
 				b.intent, b.run = st.RecordIntent, broker.RunEffects

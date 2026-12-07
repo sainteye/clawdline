@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -27,7 +28,7 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	}
 	defer st.Close()
 	dir := t.TempDir()
-	b := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	b := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
 	s := newMediaTestService(t)
 	s.runtime.Media.TaskRecord = b.Record
 	ctx := context.Background()

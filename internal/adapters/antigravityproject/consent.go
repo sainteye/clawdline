@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // Scope must be shown explicitly by the future consent UI. Catalog membership
@@ -66,7 +67,7 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 	if _, err := antigravity.ProviderStateDir(cfg.ConfigRoot); err != nil {
 		return nil, Invalid
 	}
-	return &Manager{store: cfg.Store, resolve: cfg.Resolve, helper: cfg.Helper, configRoot: cfg.ConfigRoot, image: cfg.Image, apply: antigravity.ApplyInstall}, nil
+	return &Manager{store: usagestore.NewLibrary(cfg.Store.DB()), resolve: cfg.Resolve, helper: cfg.Helper, configRoot: cfg.ConfigRoot, image: cfg.Image, apply: antigravity.ApplyInstall}, nil
 }
 
 // Plan is a private preview, not permission. HTTP must not accept caller-chosen

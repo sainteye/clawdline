@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -50,7 +51,7 @@ func botRootFor(t *testing.T, s *closeFixture, terminal, id string) orchestrator
 	record["executor"] = map[string]any{"terminal_id": terminal, "backend": string(s.row.Backend), "opened_at": start.Unix() - 5}
 	raw, _ = json.Marshal(record)
 	now := time.Now()
-	if err := s.broker.Store.CreateOpened(t.Context(), store.TableRootAssignments,
+	if err := proposalstore.NewHandover(s.broker.Store.DB()).CreateOpened(t.Context(), store.TableRootAssignments,
 		store.Opened{ID: id, State: a.State, Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func explicitCloseActor(t *testing.T, s *closeFixture, repo string, fence pa.Fen
 
 func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrator.RootAssignment) orchestrator.RootAssignment {
 	t.Helper()
-	if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 		a.ProjectDir, a.BriefedAt = repo, ownrecords.ProcessStart(s.row.PID).Unix()
 		o.Record, _ = json.Marshal(a)
 		return &o, nil, nil
@@ -105,7 +106,7 @@ func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrat
 	if err := json.Unmarshal(events[s.row.ID].Payload, &report); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 		var current orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &current); err != nil {
 			return nil, nil, err

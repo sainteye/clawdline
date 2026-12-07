@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -295,7 +296,7 @@ func (t *WorkV2Tx) CreateWorkGateRound(round contract.WorkGateRound, baseCommit 
 	return err
 }
 
-func scanWorkGateRound(sc scanner) (contract.WorkGateRound, error) {
+func scanWorkGateRound(sc ledger.Scanner) (contract.WorkGateRound, error) {
 	var out contract.WorkGateRound
 	var candidate, result string
 	var finished sql.NullInt64
@@ -324,7 +325,7 @@ func scanWorkGateRound(sc scanner) (contract.WorkGateRound, error) {
 const workGateRoundColumns = `id,item_id,cycle,criteria,criteria_version,criteria_digest,candidate,
   checker_persona,state,result,stale_reason,created_at,updated_at,finished_at`
 
-func scanWorkGateAttempt(sc scanner) (contract.WorkGateAttempt, error) {
+func scanWorkGateAttempt(sc ledger.Scanner) (contract.WorkGateAttempt, error) {
 	var out contract.WorkGateAttempt
 	var finished sql.NullInt64
 	err := sc.Scan(&out.ID, &out.RoundID, &out.Attempt, &out.State, &out.TaskID, &out.RespawnOf,
@@ -546,7 +547,7 @@ func (t *WorkV2Tx) CreateWorkGateEscalation(row WorkGateEscalationRecord) error 
 	return err
 }
 
-func scanWorkGateEscalation(sc scanner) (WorkGateEscalationRecord, error) {
+func scanWorkGateEscalation(sc ledger.Scanner) (WorkGateEscalationRecord, error) {
 	var out WorkGateEscalationRecord
 	var candidate string
 	err := sc.Scan(&out.ID, &out.ItemID, &out.RoundID, &out.Kind, &out.State, &out.Reason, &candidate,
@@ -1275,4 +1276,5 @@ func (s *Store) CompleteWorkGateCleanup(ctx context.Context, taskID string, _ ti
 // Compile-time use of decode helpers guards accidental weakening when the
 // schema changes independently of the generated contract.
 var _ = decodeCandidate
+
 var _ = decodeGateResult

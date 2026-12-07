@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
@@ -214,14 +215,14 @@ func boundCapability(t *testing.T, b *Broker, ctx context.Context, conversation,
 		t.Fatal("project scope unavailable")
 	}
 	document, _ := json.Marshal(map[string]string{"definition_id": "clawdline.persona.backend", "scope_id": scope.ID})
-	launch, err := b.Store.PrepareSquadLaunch(ctx, document)
+	launch, err := squadstore.NewLaunch(b.Store.DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.RecordSquadTerminal(ctx, launch.ID, terminal); err != nil {
+	if err := squadstore.NewLaunch(b.Store.DB()).RecordSquadTerminal(ctx, launch.ID, terminal); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.BindSquadConversation(ctx, launch.ID, conversation); err != nil {
+	if err := squadstore.NewLaunch(b.Store.DB()).BindSquadConversation(ctx, launch.ID, conversation); err != nil {
 		t.Fatal(err)
 	}
 	return launch.ActorCapability
@@ -377,7 +378,7 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 
 	// The next broker, on the same store, past the age at which an unheld
 	// effect is unattended.
-	next := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
+	next := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
 		Clock: func() time.Time { return time.Now().Add(time.Hour) }}
 	if n := next.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d effect(s), want 1", n)

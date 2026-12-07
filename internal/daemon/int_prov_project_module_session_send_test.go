@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -50,7 +51,7 @@ func TestCodegraphGuidanceHTTPOnceCommandsReplaysAndConversationChange(t *testin
 	if replay.Code != 200 || len(p.intProvDone()) != 3 || !strings.Contains(replay.Body.String(), "codegraph_suffix") {
 		t.Fatal("replay lost exact answer", replay.Body)
 	}
-	g, found, err := s.store.CodegraphGuidance(context.Background(), string(p.s.Assistant)+":"+p.s.ConversationID)
+	g, found, err := sessionstore.New(s.store.DB()).CodegraphGuidance(context.Background(), string(p.s.Assistant)+":"+p.s.ConversationID)
 	if err != nil || !found || g.State != "provided" {
 		t.Fatal(g, err)
 	}
@@ -61,7 +62,7 @@ func TestCodegraphGuidanceHTTPOnceCommandsReplaysAndConversationChange(t *testin
 	if moved.Code != 409 || len(p.intProvDone()) != 3 {
 		t.Fatal("stale target typed", moved.Code, moved.Body)
 	}
-	if _, found, _ := s.store.CodegraphGuidance(context.Background(), string(p.s.Assistant)+":"+p.s.ConversationID); found {
+	if _, found, _ := sessionstore.New(s.store.DB()).CodegraphGuidance(context.Background(), string(p.s.Assistant)+":"+p.s.ConversationID); found {
 		t.Fatal("terminal reuse inherited preference")
 	}
 }

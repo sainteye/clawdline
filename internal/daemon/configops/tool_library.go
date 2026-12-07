@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/toollibrary"
@@ -22,7 +23,7 @@ func (s *Service) toolLibraryRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && httptransport.RoutePath(r) == "/v1/tool-library" {
-		state, err := s.runtime.Store.ToolLibrary(r.Context())
+		state, err := usagestore.NewLibrary(s.runtime.Store.DB()).ToolLibrary(r.Context())
 		if err != nil {
 			httptransport.WriteRefusal(w, 503, "store_unreadable", "The saved projects could not be read.")
 			return
@@ -89,7 +90,7 @@ func (s *Service) toolLibraryRoute(w http.ResponseWriter, r *http.Request) {
 			}
 			in.Project = &normalized
 		}
-		state, err := s.runtime.Store.ChangeToolProject(ctx, in.Expected, in.Remove, in.Project, httptransport.CapacityLimit(capacity.ToolLibraryProjects))
+		state, err := usagestore.NewLibrary(s.runtime.Store.DB()).ChangeToolProject(ctx, in.Expected, in.Remove, in.Project, httptransport.CapacityLimit(capacity.ToolLibraryProjects))
 		if errors.Is(err, store.ErrToolLibraryVersion) {
 			httptransport.WriteRefusal(out, 409, "version_conflict", "The tool library changed. Read it again before saving.")
 			return
@@ -146,7 +147,7 @@ func (s *Service) toolLibraryPrepare(ctx context.Context, w http.ResponseWriter,
 		httptransport.WriteRefusal(w, 409, "stale_session", "The Session identity changed. Prepare the task again.")
 		return
 	}
-	state, err := s.runtime.Store.ToolLibrary(ctx)
+	state, err := usagestore.NewLibrary(s.runtime.Store.DB()).ToolLibrary(ctx)
 	if err != nil {
 		httptransport.WriteRefusal(w, 503, "store_unreadable", "The tool library could not be read.")
 		return

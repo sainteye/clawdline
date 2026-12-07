@@ -8,13 +8,14 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // countingStore counts the writes that reach the store.
 type countingStore struct {
-	*store.Store
+	*sessionstore.Store
 	records, touches int
 }
 
@@ -35,7 +36,7 @@ func restoreStore(t *testing.T) *countingStore {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	return &countingStore{Store: s}
+	return &countingStore{Store: sessionstore.New(s.DB())}
 }
 
 func restoreUnder(st RestoreStore, boot string, clock *time.Time) *SessionRestore {

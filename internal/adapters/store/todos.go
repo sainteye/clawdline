@@ -3,10 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
-	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -49,67 +48,14 @@ CREATE INDEX IF NOT EXISTS todos_owner ON todos(owner_session, state, created_at
 CREATE INDEX IF NOT EXISTS todos_state ON todos(state);
 `
 
-// ErrNoTodo is "no to-do has that id". It is distinct from a read that failed.
-var ErrNoTodo = errors.New("no such to-do")
-
-// TodoRow is a to-do as stored: the rules' own value, and the compare-and-set
-// counter a write must still find.
-type TodoRow struct {
-	work.Todo
-	Version int64
-}
-
 func openTodos(db *sql.DB) error {
 	_, err := db.Exec(todosSchema)
 	return err
 }
 
-const todoColumns = `id, COALESCE(work_id, ''), owner_session, owner_assistant, origin, COALESCE(task_id, ''),
-  project, title, state, reason, COALESCE(handed_to, ''), created_at, updated_at,
-  COALESCE(handed_off_at, 0), COALESCE(closed_at, 0), version`
-
-func scanTodo(sc scanner) (TodoRow, error) {
-	var r TodoRow
-	var origin, state string
-	var created, updated, handed, closed int64
-	err := sc.Scan(&r.ID, &r.WorkID, &r.Owner, &r.OwnerAssistant, &origin, &r.Task, &r.Project, &r.Title,
-		&state, &r.Reason, &r.HandedTo, &created, &updated, &handed, &closed, &r.Version)
-	if err == sql.ErrNoRows {
-		return TodoRow{}, ErrNoTodo
-	}
-	if err != nil {
-		return TodoRow{}, err
-	}
-	r.Origin, r.State = work.TodoOrigin(origin), work.TodoState(state)
-	r.CreatedAt, r.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
-	r.HandedOffAt, r.ClosedAt = unixOrZero(handed), unixOrZero(closed)
-	return r, nil
-}
-
-func unixOrZero(v int64) time.Time {
-	if v == 0 {
-		return time.Time{}
-	}
-	return time.Unix(v, 0)
-}
-
-func zeroOrUnix(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t.Unix()
-}
-
-func emptyOrNull(v string) any {
-	if v == "" {
-		return nil
-	}
-	return v
-}
-
 // Todo reads one to-do as the transaction sees it.
 func (t *Tx) Todo(id string) (TodoRow, error) {
-	return scanTodo(t.tx.QueryRowContext(t.ctx, `SELECT `+todoColumns+` FROM todos WHERE id = ?`, id))
+	return ledger.ScanTodo(t.tx.QueryRowContext(t.ctx, `SELECT `+ledger.TodoColumns+` FROM todos WHERE id = ?`, id))
 }
 
 // PutTodo writes a to-do inside the transaction, with the events that explain
@@ -127,19 +73,19 @@ func (t *Tx) PutTodo(next work.Todo, prev *TodoRow, events ...Event) error {
 			   state, reason, handed_to, created_at, updated_at, handed_off_at, closed_at, version)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			 ON CONFLICT DO NOTHING`,
-			next.ID, emptyOrNull(next.WorkID), next.Owner, next.OwnerAssistant, string(next.Origin),
-			emptyOrNull(next.Task), next.Project, next.Title, string(next.State), next.Reason,
-			emptyOrNull(next.HandedTo), next.CreatedAt.Unix(), next.UpdatedAt.Unix(),
-			zeroOrUnix(next.HandedOffAt), zeroOrUnix(next.ClosedAt))
+			next.ID, ledger.EmptyOrNull(next.WorkID), next.Owner, next.OwnerAssistant, string(next.Origin),
+			ledger.EmptyOrNull(next.Task), next.Project, next.Title, string(next.State), next.Reason,
+			ledger.EmptyOrNull(next.HandedTo), next.CreatedAt.Unix(), next.UpdatedAt.Unix(),
+			ledger.ZeroOrUnix(next.HandedOffAt), ledger.ZeroOrUnix(next.ClosedAt))
 	} else {
 		res, err = t.tx.ExecContext(t.ctx,
 			`UPDATE todos SET work_id = ?, owner_session = ?, owner_assistant = ?, project = ?, title = ?,
 			   state = ?, reason = ?, handed_to = ?, updated_at = ?, handed_off_at = ?, closed_at = ?,
 			   version = version + 1
 			 WHERE id = ? AND version = ?`,
-			emptyOrNull(next.WorkID), next.Owner, next.OwnerAssistant, next.Project, next.Title,
-			string(next.State), next.Reason, emptyOrNull(next.HandedTo), next.UpdatedAt.Unix(),
-			zeroOrUnix(next.HandedOffAt), zeroOrUnix(next.ClosedAt), next.ID, prev.Version)
+			ledger.EmptyOrNull(next.WorkID), next.Owner, next.OwnerAssistant, next.Project, next.Title,
+			string(next.State), next.Reason, ledger.EmptyOrNull(next.HandedTo), next.UpdatedAt.Unix(),
+			ledger.ZeroOrUnix(next.HandedOffAt), ledger.ZeroOrUnix(next.ClosedAt), next.ID, prev.Version)
 	}
 	if err != nil {
 		return err
@@ -149,7 +95,7 @@ func (t *Tx) PutTodo(next work.Todo, prev *TodoRow, events ...Event) error {
 	} else if n != 1 {
 		return ErrConflict
 	}
-	if err := insertEvents(t.ctx, t.tx, events); err != nil {
+	if err := ledger.InsertEvents(t.ctx, t.tx, events); err != nil {
 		return err
 	}
 	t.wrote += 1 + int64(len(events))
@@ -161,7 +107,7 @@ func (s *Store) Todo(ctx context.Context, id string) (TodoRow, error) {
 	if err := reading(); err != nil {
 		return TodoRow{}, err
 	}
-	return scanTodo(s.base.Reader().QueryRowContext(ctx, `SELECT `+todoColumns+` FROM todos WHERE id = ?`, id))
+	return ledger.ScanTodo(s.base.Reader().QueryRowContext(ctx, `SELECT `+ledger.TodoColumns+` FROM todos WHERE id = ?`, id))
 }
 
 // TodoQuery is one page of one owner's to-dos, newest first.
@@ -181,7 +127,7 @@ func (s *Store) Todos(ctx context.Context, q TodoQuery) ([]TodoRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + todoColumns + ` FROM todos WHERE owner_session = ?`
+	query := `SELECT ` + ledger.TodoColumns + ` FROM todos WHERE owner_session = ?`
 	args := []any{q.Owner}
 	if len(q.States) > 0 {
 		query += ` AND state IN (` + strings.TrimSuffix(strings.Repeat("?,", len(q.States)), ",") + `)`
@@ -231,7 +177,7 @@ func (s *Store) OutstandingTodos(ctx context.Context) ([]TodoRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return s.queryTodos(ctx, `SELECT `+todoColumns+` FROM todos WHERE state IN ('open','handed_off')
+	return s.queryTodos(ctx, `SELECT `+ledger.TodoColumns+` FROM todos WHERE state IN ('open','handed_off')
 		ORDER BY created_at ASC, id ASC`)
 }
 
@@ -278,7 +224,7 @@ func (s *Store) queryTodos(ctx context.Context, query string, args ...any) ([]To
 	defer rows.Close()
 	out := []TodoRow{}
 	for rows.Next() {
-		r, err := scanTodo(rows)
+		r, err := ledger.ScanTodo(rows)
 		if err != nil {
 			return nil, err
 		}

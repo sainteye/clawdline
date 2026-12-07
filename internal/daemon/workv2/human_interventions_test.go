@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	workwire "github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -153,7 +154,7 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 	target := session.Session{ID: "pane-target", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000002", State: session.StateWorking, Label: "Delivery"}
 	broker := &orchestrator.Broker{
-		Store: st,
+		BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st,
 		Dir:   dir,
 		Tasks: taskdir.New(dir),
 		Live:  func(context.Context) []session.Session { return []session.Session{source, target} },

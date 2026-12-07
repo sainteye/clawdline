@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -29,7 +30,7 @@ func TestRotationReminderDoesNotReopenAnExistingHandoff(t *testing.T) {
 			}
 			h := orchestrator.Handoff{ID: orchestrator.NewUUID(), State: tc.state, FromSession: item.ConversationID, FromTerm: item.ID, Milestone: true, TypeAttemptedAt: tc.attempt}
 			body, _ := json.Marshal(h)
-			if err := s.runtime.Store.CreateOpened(ctx, store.TableHandoffs, store.Opened{ID: h.ID, State: h.State, Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
+			if err := proposalstore.NewHandover(s.runtime.Store.DB()).CreateOpened(ctx, store.TableHandoffs, store.Opened{ID: h.ID, State: h.State, Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 			if got := s.RotationInfo(ctx, item) != nil; got != tc.offer {

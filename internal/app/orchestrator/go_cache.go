@@ -27,7 +27,7 @@ func (b *Broker) registerGateGoCache(ctx context.Context, r Record) error {
 	if err := validateGateGoCache(r.Dir, path); err != nil {
 		return err
 	}
-	return b.Store.RegisterGoCache(ctx, store.GoCache{
+	return b.ResourceStore.RegisterGoCache(ctx, store.GoCache{
 		Path: path, OwnerKind: "task", OwnerID: r.ID,
 		Purpose: "verification_gate_build_cache", Rebuildable: true, CreatedAt: b.now(),
 	})
@@ -59,7 +59,7 @@ func (b *Broker) recordTaskGoCacheDecision(ctx context.Context, r Record, d Recl
 	if r.Gate == nil || d.Reason == WhyLive {
 		return
 	}
-	caches, err := b.Store.GoCachesByOwner(ctx, "task", r.ID)
+	caches, err := b.ResourceStore.GoCachesByOwner(ctx, "task", r.ID)
 	if err != nil {
 		log.Printf("orchestrator: cannot read Go cache registration for %s: %v", r.ID, err)
 		return
@@ -81,7 +81,7 @@ func (b *Broker) recordTaskGoCacheDecision(ctx context.Context, r Record, d Recl
 		if c.LastOutcome == outcome && c.LastReason == reason {
 			continue
 		}
-		if err := b.Store.MarkGoCacheCleanup(ctx, c.Path, "task", r.ID, outcome, reason, at); err != nil {
+		if err := b.ResourceStore.MarkGoCacheCleanup(ctx, c.Path, "task", r.ID, outcome, reason, at); err != nil {
 			log.Printf("orchestrator: cannot record Go cache cleanup for %s: %v", r.ID, err)
 		}
 	}

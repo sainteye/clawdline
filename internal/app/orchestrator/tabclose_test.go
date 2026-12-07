@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -87,7 +88,7 @@ func idleClaude(id string) session.Session {
 
 func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (store.Linger, bool) {
 	t.Helper()
-	rows, err := b.Store.Lingers(ctx)
+	rows, err := proposalstore.NewHandover(b.Store.DB()).Lingers(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

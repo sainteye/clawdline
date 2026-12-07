@@ -27,7 +27,7 @@ func newTestBroker(t *testing.T) (*Broker, context.Context) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	b := &Broker{
-		Store:     st,
+		BrokerRepositories: testBrokerRepositories(st), Store: st,
 		Tasks:     taskdir.New(dir),
 		Git:       git.New(),
 		Dir:       dir,

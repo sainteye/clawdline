@@ -48,7 +48,7 @@ func RootHasReport(a RootAssignment, conversation string, event store.Event) boo
 // RecordRootReminder reserves every newly observed condition and its outbox
 // effect together. Repeated observations never enqueue the same condition.
 func (b *Broker) RecordRootReminder(ctx context.Context, d RootReminder) error {
-	_, _, err := b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, d.AssignmentID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+	_, _, err := b.Handover.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, d.AssignmentID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
 		var a RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, nil, err

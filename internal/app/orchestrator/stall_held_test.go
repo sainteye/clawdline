@@ -239,7 +239,7 @@ func TestABriefingHeldAcrossADaemonRestartIsPressedAfterIt(t *testing.T) {
 	x.mu.Lock()
 	x.now = x.now.Add(3 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
-	restarted := &Broker{Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(x.b.Store), Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
 		TerminalIO: &TerminalPortFuncs{OnSubmitHeld: presses.press}}
 	x.wire(restarted)
 	x.b = restarted
@@ -292,7 +292,7 @@ func TestTheHeldVerdictSaysWhatHappened(t *testing.T) {
 	x.mu.Lock()
 	x.now = x.now.Add(4 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
-	restarted := &Broker{Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(x.b.Store), Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
 		TerminalIO: &TerminalPortFuncs{OnSubmitHeld: termIO(x.b).OnSubmitHeld}}
 	x.wire(restarted)
 	x.b = restarted

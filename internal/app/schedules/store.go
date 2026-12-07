@@ -9,7 +9,6 @@ import (
 )
 
 // Store is the persistence port required by ScheduleBook and Scheduler.
-// *store.Store satisfies this interface directly.
 type Store interface {
 	ScheduleFiles(ctx context.Context) ([]schedule.FileRecord, error)
 	ScheduleFileByID(ctx context.Context, id string) (schedule.FileRecord, bool, error)
@@ -32,7 +31,6 @@ type Store interface {
 }
 
 // WebhookDeliveryStore is the persistence port required by ScheduleWebhookRuntime.
-// *store.Store satisfies this interface directly.
 type WebhookDeliveryStore interface {
 	ScheduleForWebhook(ctx context.Context, hookID string) (string, bool, error)
 	ReserveScheduleWebhookDelivery(ctx context.Context, fresh schedulewebhook.DeliveryRecord) (schedulewebhook.DeliveryRecord, bool, error)

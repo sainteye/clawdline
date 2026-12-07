@@ -3,7 +3,6 @@ package observability
 import (
 	"context"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"log"
 	"net/http"
 	"os"
@@ -11,12 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // usageLedger is this service's token ledger (docs/token-ledger.md): the
@@ -24,7 +26,7 @@ import (
 func (s *Service) usageLedger() *app.UsageLedger {
 	s.usageOnce.Do(func() {
 		home, _ := os.UserHomeDir()
-		s.usage = app.NewUsageLedger(s.store(), home)
+		s.usage = newUsageLedger(s.store(), home)
 	})
 	return s.usage
 }
@@ -251,7 +253,7 @@ func usageStoreRefusal(w http.ResponseWriter, err error) {
 // ledger has not read yet when its transcript is there, and unknown when it
 // is not: an empty total is never the answer for either.
 func (s *Service) usageSession(ctx context.Context, w http.ResponseWriter, u *app.UsageLedger, id string) {
-	rows, err := u.Store.UsageRowsForConversations(ctx, []string{id})
+	rows, err := usagestore.NewUsage(u.Store.DB()).UsageRowsForConversations(ctx, []string{id})
 	if err != nil {
 		usageStoreRefusal(w, err)
 		return
@@ -522,4 +524,8 @@ func usageComparison(c app.CompactionComparison) contract.UsageCompactionCompari
 		out.NotRecorded = append(out.NotRecorded, contract.UsageCompareMissing{Name: m.Name, Why: m.Why})
 	}
 	return out
+}
+
+func newUsageLedger(st *store.Store, home string) *app.UsageLedger {
+	return app.NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), home)
 }

@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 )
 
 func TestOverviewConservesProjectsPartsAndCompletionTaskCohorts(t *testing.T) {
@@ -33,7 +35,7 @@ func TestOverviewConservesProjectsPartsAndCompletionTaskCohorts(t *testing.T) {
 		{Assistant: "codex", Conversation: "unowned", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-18":{"input":7,"cache_write_1h":4},"2026-10-10":{"input":13}}}`)},
 		{Assistant: "codex", Conversation: "legacy", ReadAt: now, State: json.RawMessage(`{"offset":100}`)},
 	} {
-		if err := h.store.SaveUsageRow(ctx, r); err != nil {
+		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -117,7 +119,7 @@ func TestOverviewBackgroundPassReplaysLegacyAndSurvivesRestart(t *testing.T) {
 	line := fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"id":"one","usage":{"input_tokens":100,"output_tokens":10},"content":[]}}`, stamp)
 	path := h.session("daily")
 	h.write(path, line, line)
-	if err := h.store.SaveUsageRow(context.Background(), store.UsageRow{Assistant: "claude", Conversation: "daily", Path: path, ReadAt: now, State: json.RawMessage(`{"offset":9999}`)}); err != nil {
+	if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(context.Background(), store.UsageRow{Assistant: "claude", Conversation: "daily", Path: path, ReadAt: now, State: json.RawMessage(`{"offset":9999}`)}); err != nil {
 		t.Fatal(err)
 	}
 	h.pass()
@@ -243,7 +245,7 @@ func TestOverviewReturnsHistoricalWorktreeUsageToItsSourceProject(t *testing.T) 
 	} {
 		raw, _ := json.Marshal(map[string]any{"daily_version": 1, "daily_project": session.cwd,
 			"daily": map[string]any{"2026-10-19": map[string]any{"input": 10}, "2026-10-10": map[string]any{"input": 5}}})
-		if err := h.store.SaveUsageRow(ctx, store.UsageRow{Assistant: session.assistant, Conversation: session.id, TaskID: session.task, Parent: session.parent, State: raw}); err != nil {
+		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, store.UsageRow{Assistant: session.assistant, Conversation: session.id, TaskID: session.task, Parent: session.parent, State: raw}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -292,10 +294,10 @@ func TestOverviewBackfillsProjectIdentityWithoutReplayingMissingSources(t *testi
 	if err != nil || string(row.Measured) != string(old.Measured) || usageDue(f, row, true) {
 		t.Fatalf("attribution must preserve billing and settle once: %+v, %v", row, err)
 	}
-	if err := h.store.SaveUsageRow(context.Background(), row); err != nil {
+	if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(context.Background(), row); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := h.store.UsageDaily(context.Background(), "2026-10-19", "2026-10-20")
+	rows, err := usagestore.NewUsage(h.store.DB()).UsageDaily(context.Background(), "2026-10-19", "2026-10-20")
 	if err != nil || len(rows) != 1 || rows[0].Project != canonical || rows[0].Input != 23 {
 		t.Fatalf("backfilled project: %+v, %v", rows, err)
 	}
@@ -315,11 +317,11 @@ func TestOverviewAgentDistributionConservesFilteredTokens(t *testing.T) {
 		{"gemini", "alias", "source", 5}, {"grok", "future", "other", 50}, {"new-agent", "next", "other", 0},
 	} {
 		raw := json.RawMessage(fmt.Sprintf(`{"daily_version":1,"daily":{"2026-10-19":{"input":%d,"output":2,"cache_read":3,"cache_write_5m":4},"2026-10-10":{"input":999}}}`, sample.tokens))
-		if err := h.store.SaveUsageRow(ctx, store.UsageRow{Assistant: sample.assistant, Conversation: sample.conversation, TaskID: sample.task, ReadAt: now, State: raw}); err != nil {
+		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, store.UsageRow{Assistant: sample.assistant, Conversation: sample.conversation, TaskID: sample.task, ReadAt: now, State: raw}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := h.store.SaveUsageRow(ctx, store.UsageRow{Assistant: "zero-agent", Conversation: "zero", TaskID: "other", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-19":{"input":0}}}`)}); err != nil {
+	if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, store.UsageRow{Assistant: "zero-agent", Conversation: "zero", TaskID: "other", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-10-19":{"input":0}}}`)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"source", "other"} {
@@ -406,7 +408,7 @@ func TestOverviewCountsTodayAndSplitsProjectsByAgent(t *testing.T) {
 		{Assistant: "claude", Conversation: "day", TaskID: "a", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-11-10":{"input":10,"cache_read":100,"cache_write_5m":8,"output":4}}}`)},
 		{Assistant: "codex", Conversation: "other", TaskID: "b", ReadAt: now, State: json.RawMessage(`{"daily_version":1,"daily":{"2026-11-10":{"input":50}}}`)},
 	} {
-		if err := h.store.SaveUsageRow(ctx, r); err != nil {
+		if err := usagestore.NewUsage(h.store.DB()).SaveUsageRow(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}

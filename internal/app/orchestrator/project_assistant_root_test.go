@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -325,7 +326,7 @@ func TestRootAdmissionRollsBackWithoutAClaimedReceipt(t *testing.T) {
 	if err := b.acceptRootAssignment(ctx, assignment, receipt, b.now()); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("admitting without a claimed receipt: %v", err)
 	}
-	if _, err := b.Store.ReadOpened(ctx, store.TableRootAssignments, id); !errors.Is(err, store.ErrNoOpened) {
+	if _, err := proposalstore.NewHandover(b.Store.DB()).ReadOpened(ctx, store.TableRootAssignments, id); !errors.Is(err, store.ErrNoOpened) {
 		t.Fatalf("root escaped the transaction rollback: %v", err)
 	}
 	events, err := b.Store.LatestEvents(ctx, "root_assignment.accepted", []string{id})

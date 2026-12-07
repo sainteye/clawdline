@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -169,7 +170,7 @@ func (t *WorkV2Tx) QueueDiscoveryHandoff(h work.DiscoveryHandoff) (int64, error)
 	if err != nil {
 		return 0, err
 	}
-	id, err := t.s.insertEffect(t.ctx, t.tx, Effect{Kind: work.DiscoveryHandoffEffect, Subject: h.WorkID, Payload: body})
+	id, err := ledger.InsertEffect(t.ctx, t.tx, t.s.Owner(), Effect{Kind: work.DiscoveryHandoffEffect, Subject: h.WorkID, Payload: body})
 	if err == nil {
 		t.wrote++
 	}
@@ -330,6 +331,7 @@ func (s *Store) discoveryRounds(ctx context.Context, machine, bot, project, mess
 }
 
 const discoveryRank = `coalesce(json_extract(CAST(f.data AS TEXT),'$.after.comparable'),0)`
+
 const discoveryCursorRank = `coalesce(json_extract(CAST(cursor_finding.data AS TEXT),'$.after.comparable'),0)`
 
 func (s *Store) DiscoveryProposals(ctx context.Context, machine, bot, project, kind, group, after string, limit int) ([]work.DiscoveryProposal, error) {

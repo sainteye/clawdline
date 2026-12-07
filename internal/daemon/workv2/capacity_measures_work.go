@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
@@ -69,7 +70,7 @@ func (s *workCore) WorkCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-request guard; no retained buffer"}
 		},
 		capacity.WorkDigests: func() capacity.Reading {
-			n, err := s.runtime.Store.DigestCount(context.Background())
+			n, err := proposalstore.NewProposal(s.runtime.Store.DB()).DigestCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

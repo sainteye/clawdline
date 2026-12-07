@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // compareHarness is a store seeded with child tasks' broker records and their
@@ -27,7 +29,7 @@ func newCompareHarness(t *testing.T) *compareHarness {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	now := time.Unix(1_790_400_000, 0)
-	u := NewUsageLedger(st, t.TempDir())
+	u := NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), t.TempDir())
 	u.Now = func() time.Time { return now }
 	return &compareHarness{t: t, st: st, u: u, now: now}
 }
@@ -89,7 +91,7 @@ func (h *compareHarness) session(conversation, taskID string, cost, above, sub f
 		r.Measured, _ = json.Marshal(map[string]float64{"input": cost * 10})
 		r.State, _ = json.Marshal(state)
 		r.Path, r.ReadAt, r.OpeningRead = "/nowhere/"+r.Conversation+".jsonl", h.now, true
-		if err := h.st.SaveUsageRow(context.Background(), r); err != nil {
+		if err := usagestore.NewUsage(h.st.DB()).SaveUsageRow(context.Background(), r); err != nil {
 			h.t.Fatal(err)
 		}
 	}

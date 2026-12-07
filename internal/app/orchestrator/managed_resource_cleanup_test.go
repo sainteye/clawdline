@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
@@ -151,7 +152,7 @@ func TestManagedCleanupResumesAfterLastCompletedResource(t *testing.T) {
 	if next != first || !errors.Is(err, context.Canceled) {
 		t.Fatalf("want resume after %s on interruption, got %q (%v)", first, next, err)
 	}
-	row, err := b.Store.TaskResource(context.Background(), first)
+	row, err := usagestore.NewResource(b.Store.DB()).TaskResource(context.Background(), first)
 	if err != nil || row.LastOutcome != "removed" || row.LastTargets != first {
 		t.Fatalf("completed removal should have its own receipt: %+v (%v)", row, err)
 	}
@@ -161,7 +162,7 @@ func TestManagedCleanupResumesAfterLastCompletedResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertManagedCleanupBytes(t, resources, 3, time.Since(start))
-	retained, err := b.Store.TaskResource(context.Background(), first)
+	retained, err := usagestore.NewResource(b.Store.DB()).TaskResource(context.Background(), first)
 	if err != nil || retained.LastExecution != row.LastExecution {
 		t.Fatalf("original receipt should remain: %+v (%v)", retained, err)
 	}

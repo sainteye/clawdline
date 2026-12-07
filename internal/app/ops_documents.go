@@ -21,7 +21,8 @@ import (
 // Every record is filed under the canonical key, which is also the root
 // every file path is relative to.
 type OpsDocuments struct {
-	Store *store.Store
+	Store     *store.Store
+	Documents OpsDocumentRepository
 	// Home is the person's home directory, which the instruction-file
 	// inventory reads beside the Project.
 	Home string
@@ -93,7 +94,7 @@ func (o *OpsDocuments) view(ctx context.Context, e domain.Entry) contract.OpsEnt
 		}
 	}
 	if e.ResolveTodo != "" {
-		state, err := o.Store.OpsTodoState(ctx, e.ResolveTodo)
+		state, err := o.Documents.OpsTodoState(ctx, e.ResolveTodo)
 		if err != nil {
 			state = "missing"
 		}
@@ -109,7 +110,7 @@ func collectionWire(c domain.Collection) contract.OpsCollection {
 // List is every collection and entry of the Project filed under key.
 func (o *OpsDocuments) List(ctx context.Context, key string) (contract.OpsList, error) {
 	o.settle(ctx, key)
-	collections, entries, err := o.Store.OpsList(ctx, key)
+	collections, entries, err := o.Documents.OpsList(ctx, key)
 	if err != nil {
 		return contract.OpsList{}, mapOpsError(err)
 	}
@@ -128,7 +129,7 @@ func (o *OpsDocuments) Entry(ctx context.Context, key, id string) (domain.Entry,
 	if !domain.ValidEntryID(id) {
 		return domain.Entry{}, opsError(http.StatusNotFound, "ops_not_found", "No Ops document or collection has that id in this Project.")
 	}
-	e, err := o.Store.OpsEntry(ctx, id)
+	e, err := o.Documents.OpsEntry(ctx, id)
 	if err == nil && key != "" && e.ProjectKey != key {
 		err = store.ErrNoOps
 	}
@@ -274,7 +275,7 @@ func (o *OpsDocuments) CreateMarkdown(ctx context.Context, key string, n NewOpsM
 }
 
 func (o *OpsDocuments) precheck(ctx context.Context, key, collection string) error {
-	collections, entries, err := o.Store.OpsList(ctx, key)
+	collections, entries, err := o.Documents.OpsList(ctx, key)
 	if err != nil {
 		return mapOpsError(err)
 	}
@@ -476,7 +477,7 @@ func (o *OpsDocuments) rename(ctx context.Context, e domain.Entry, newName strin
 
 // SettleRenames finishes or undoes every rename the daemon stopped in.
 func (o *OpsDocuments) SettleRenames(ctx context.Context) error {
-	pending, err := o.Store.OpsPendingRenames(ctx)
+	pending, err := o.Documents.OpsPendingRenames(ctx)
 	if err != nil {
 		return err
 	}
@@ -487,7 +488,7 @@ func (o *OpsDocuments) SettleRenames(ctx context.Context) error {
 }
 
 func (o *OpsDocuments) settle(ctx context.Context, key string) {
-	pending, err := o.Store.OpsPendingRenames(ctx)
+	pending, err := o.Documents.OpsPendingRenames(ctx)
 	if err != nil {
 		return
 	}
@@ -499,7 +500,7 @@ func (o *OpsDocuments) settle(ctx context.Context, key string) {
 }
 
 func (o *OpsDocuments) settleOne(ctx context.Context, p domain.PendingRename) {
-	e, err := o.Store.OpsEntry(ctx, p.EntryID)
+	e, err := o.Documents.OpsEntry(ctx, p.EntryID)
 	if err != nil {
 		_ = o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.DeleteOpsPendingRename(p.EntryID) })
 		return

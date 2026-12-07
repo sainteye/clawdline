@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -20,7 +21,7 @@ import (
 // archiveStore is a real store that notes what the terminal had been asked
 // by the time each archive row was written.
 type archiveStore struct {
-	*store.Store
+	*sessionstore.Store
 	host         *closeHost
 	callsAtWrite []int
 }
@@ -37,7 +38,7 @@ func archiveUnder(t *testing.T, h *closeHost, clock *time.Time) (Actions, *archi
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	as := &archiveStore{Store: st, host: h}
+	as := &archiveStore{Store: sessionstore.New(st.DB()), host: h}
 	a := closeActions(h)
 	a.Archives = &SessionArchive{Store: as, Now: func() time.Time { return *clock },
 		Title: func(context.Context, session.Session) string { return "the row's label" }}
@@ -178,11 +179,11 @@ func TestRestoringArchivedRemovesOnlyTheRowsThatOpened(t *testing.T) {
 	for i, id := range []string{"opens", "gone-dir", "open-now", "refused"} {
 		row := store.ArchiveRow{ConversationID: id, Assistant: "claude", CWD: "/work/" + id, Place: "p-" + id,
 			ArchivedAt: time.Unix(int64(100+i), 0)}
-		if _, err := st.ArchiveSession(ctx, row, 10); err != nil {
+		if _, err := sessionstore.New(st.DB()).ArchiveSession(ctx, row, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
-	arch := &SessionArchive{Store: st}
+	arch := &SessionArchive{Store: sessionstore.New(st.DB())}
 	live := session.Inventory{Complete: true, Sessions: []session.Session{{ID: "%9", ConversationID: "open-now"}}}
 	var asked []string
 	results, err := arch.RestoreArchived(ctx, []string{"opens", "gone-dir", "open-now", "refused", "never", "opens"}, live,
@@ -212,7 +213,7 @@ func TestRestoringArchivedRemovesOnlyTheRowsThatOpened(t *testing.T) {
 		t.Fatalf("resumed %v", asked)
 	}
 	var left []string
-	for _, r := range archivedRows(t, st) {
+	for _, r := range archivedRows(t, arch.Store) {
 		left = append(left, r.ConversationID)
 	}
 	if strings.Join(left, ",") != "refused,open-now,gone-dir" {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/opsdocs"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -239,7 +240,7 @@ func TestARenameTheDaemonStoppedInIsSettledAtStart(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(f.root, "renamed.md")); !os.IsNotExist(err) {
 		t.Fatalf("the unrecorded new name was kept: %v", err)
 	}
-	if pending, _ := f.service.runtime.Store.OpsPendingRenames(context.Background()); len(pending) != 0 {
+	if pending, _ := usagestore.NewLibrary(f.service.runtime.Store.DB()).OpsPendingRenames(context.Background()); len(pending) != 0 {
 		t.Fatalf("pending left: %+v", pending)
 	}
 	read := decodeAs[contract.OpsRead](t, f.do(t, opsMachine, http.MethodGet, "/v1/ops/"+entry.ID, "", ""))

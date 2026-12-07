@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 )
 
 // The board's two settings — whether it is on, and which assistant may read
@@ -44,7 +46,7 @@ type BoardSettings struct {
 // not the same as a read that failed.
 var ErrNoBoardSettings = errors.New("no board settings stored")
 
-func scanBoardSettings(sc scanner) (BoardSettings, error) {
+func scanBoardSettings(sc ledger.Scanner) (BoardSettings, error) {
 	var b BoardSettings
 	var enabled int
 	var consent sql.NullString
@@ -131,7 +133,7 @@ func (s *Store) ApplyBoardSettings(ctx context.Context, k ReceiptKey,
 		} else if n != 1 {
 			return 0, ErrConflict
 		}
-		if err := s.completeReceipt(ctx, tx, k, answer(next)); err != nil {
+		if err := ledger.CompleteReceipt(ctx, tx, s.Owner(), k, answer(next)); err != nil {
 			return 0, err
 		}
 		return 2, nil

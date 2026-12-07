@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -394,7 +397,7 @@ func openWorkV2(db *sql.DB) error {
     WHERE parent_id <> ''`); err != nil {
 		return err
 	}
-	if err := migratePlaybookRuns(db); err != nil {
+	if err := usagestore.MigratePlaybookRuns(db); err != nil {
 		return err
 	}
 	if err := migrateWorkV2DocumentRoles(db); err != nil {
@@ -475,7 +478,7 @@ func (s *Store) WriteWorkV2(ctx context.Context, fn func(*WorkV2Tx) error) error
 }
 
 func (t *WorkV2Tx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {
-	if err := t.s.completeReceipt(t.ctx, t.tx, k, a); err != nil {
+	if err := ledger.CompleteReceipt(t.ctx, t.tx, t.s.Owner(), k, a); err != nil {
 		return err
 	}
 	t.wrote++
@@ -485,11 +488,11 @@ func (t *WorkV2Tx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {
 // UpdateOpened keeps a broker record change in the same transaction as a
 // Board item and its active assignment. A nil next row is an idempotent no-op.
 func (t *WorkV2Tx) UpdateOpened(table, id string, change func(Opened) (*Opened, []Event, error)) (Opened, error) {
-	name, err := openedTable(table)
+	name, err := proposalstore.OpenedTable(table)
 	if err != nil {
 		return Opened{}, err
 	}
-	cur, err := scanOpened(t.tx.QueryRowContext(t.ctx,
+	cur, err := proposalstore.ScanOpened(t.tx.QueryRowContext(t.ctx,
 		`SELECT id, state, record, created_at, updated_at FROM `+name+` WHERE id = ?`, id))
 	if err != nil {
 		return Opened{}, err
@@ -503,7 +506,7 @@ func (t *WorkV2Tx) UpdateOpened(table, id string, change func(Opened) (*Opened, 
 		next.State, string(next.Record), next.UpdatedAt.Unix(), id); err != nil {
 		return Opened{}, err
 	}
-	if err := insertEvents(t.ctx, t.tx, events); err != nil {
+	if err := ledger.InsertEvents(t.ctx, t.tx, events); err != nil {
 		return Opened{}, err
 	}
 	t.wrote += 1 + int64(len(events))
@@ -523,7 +526,7 @@ func (t *WorkV2Tx) InvalidateWorkV2VerificationAuthorization(prev, next work.Ite
 // change that owes it. The caller runs the returned id only after this write
 // commits; a daemon that stops first leaves the durable row to recovery.
 func (t *WorkV2Tx) AddEffect(e Effect) (int64, error) {
-	id, err := t.s.insertEffect(t.ctx, t.tx, e)
+	id, err := ledger.InsertEffect(t.ctx, t.tx, t.s.Owner(), e)
 	if err != nil {
 		return 0, err
 	}

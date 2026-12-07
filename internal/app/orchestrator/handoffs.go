@@ -135,7 +135,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 			Language: b.SessionLanguage(assistant), Persona: persona,
 			SquadPromptPath: prepared.files.PromptPath, Memory: memory, IntegrationInstructions: integrations})
 		if err != nil {
-			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
 			return openedSession{}, err
 		}
 	}
@@ -184,7 +184,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		release, err := b.Lanes.Acquire(ctx, "open:"+name)
 		if err != nil {
 			if prepared.launch.ID != "" {
-				_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+				_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
 			}
 			return openedSession{}, refuseWith(http.StatusTooManyRequests, "terminal_busy",
 				"This machine already has as many terminal writes in hand as it admits; nothing was opened.",
@@ -213,7 +213,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	}
 	if err != nil {
 		if prepared.launch.ID != "" {
-			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		return openedSession{}, err
 	}
@@ -405,7 +405,7 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 	}
 	// A handoff that exists is answered as it is: a resend is not a second
 	// handoff, and nothing about the sender is asked again.
-	if o, err := b.Store.ReadOpened(ctx, store.TableHandoffs, req.ID); err == nil {
+	if o, err := b.Handover.ReadOpened(ctx, store.TableHandoffs, req.ID); err == nil {
 		h, derr := decodeHandoff(o)
 		if derr != nil {
 			return Handoff{}, false, derr
@@ -547,7 +547,7 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 	}
 	if err := b.createOpened(ctx, store.TableHandoffs, h.ID, h.State, h, "handoff.opening", now); err != nil {
 		if errors.Is(err, store.ErrOpenedExists) {
-			if o, rerr := b.Store.ReadOpened(ctx, store.TableHandoffs, req.ID); rerr == nil {
+			if o, rerr := b.Handover.ReadOpened(ctx, store.TableHandoffs, req.ID); rerr == nil {
 				if replay, derr := decodeHandoff(o); derr == nil {
 					return replay, true, nil
 				}
@@ -663,7 +663,7 @@ func init() {
 
 // Handoffs is the newest handoffs first.
 func (b *Broker) Handoffs(ctx context.Context) ([]Handoff, error) {
-	rows, err := b.Store.ListOpened(ctx, store.TableHandoffs, handoffListLimit)
+	rows, err := b.Handover.ListOpened(ctx, store.TableHandoffs, handoffListLimit)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -678,7 +678,7 @@ func (b *Broker) Handoffs(ctx context.Context) ([]Handoff, error) {
 
 // HandoffByID reads one handoff.
 func (b *Broker) HandoffByID(ctx context.Context, id string) (Handoff, error) {
-	o, err := b.Store.ReadOpened(ctx, store.TableHandoffs, id)
+	o, err := b.Handover.ReadOpened(ctx, store.TableHandoffs, id)
 	if errors.Is(err, store.ErrNoOpened) {
 		return Handoff{}, refuse(http.StatusNotFound, "not_found", "No handoff named that.")
 	}
@@ -700,7 +700,7 @@ func decodeHandoff(o store.Opened) (Handoff, error) {
 
 func (b *Broker) updateHandoff(ctx context.Context, id, kind string, change func(*Handoff)) (Handoff, error) {
 	var out Handoff
-	_, err := b.Store.UpdateOpened(ctx, store.TableHandoffs, id, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	_, err := b.Handover.UpdateOpened(ctx, store.TableHandoffs, id, func(o store.Opened) (*store.Opened, []store.Event, error) {
 		h, err := decodeHandoff(o)
 		if err != nil {
 			return nil, nil, err
@@ -721,7 +721,7 @@ func (b *Broker) createOpened(ctx context.Context, table, id, state string, reco
 		return err
 	}
 	payload, _ := json.Marshal(map[string]any{"id": id, "state": state})
-	return b.Store.CreateOpened(ctx, table, store.Opened{ID: id, State: state, Record: body, CreatedAt: now, UpdatedAt: now},
+	return b.Handover.CreateOpened(ctx, table, store.Opened{ID: id, State: state, Record: body, CreatedAt: now, UpdatedAt: now},
 		[]store.Event{{Kind: kind, Subject: id, Payload: payload}})
 }
 
@@ -1099,7 +1099,7 @@ func (b *Broker) acceptRootAssignment(ctx context.Context, a RootAssignment, rec
 	}
 	answer, _ := json.Marshal(map[string]string{"id": a.ID})
 	payload, _ := json.Marshal(map[string]any{"id": a.ID, "state": a.State})
-	return b.Store.CreateOpenedWithReceipt(ctx, store.TableRootAssignments,
+	return b.Handover.CreateOpenedWithReceipt(ctx, store.TableRootAssignments,
 		store.Opened{ID: a.ID, State: a.State, Record: body, CreatedAt: now, UpdatedAt: now},
 		[]store.Event{{Kind: "root_assignment.accepted", Subject: a.ID, Payload: payload}},
 		receipt, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
@@ -1131,7 +1131,7 @@ func (b *Broker) failAssignment(ctx context.Context, id, failure string) RootAss
 	record, cancel := recordContext(ctx)
 	defer cancel()
 	var out RootAssignment
-	_, effectIDs, err := b.Store.UpdateOpenedWithEffects(record, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+	_, effectIDs, err := b.Handover.UpdateOpenedWithEffects(record, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
 		var a RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, nil, err
@@ -1156,7 +1156,7 @@ func (b *Broker) failAssignment(ctx context.Context, id, failure string) RootAss
 
 // RootAssignments is the newest first.
 func (b *Broker) RootAssignments(ctx context.Context) ([]RootAssignment, error) {
-	rows, err := b.Store.ListOpened(ctx, store.TableRootAssignments, assignmentListLimit)
+	rows, err := b.Handover.ListOpened(ctx, store.TableRootAssignments, assignmentListLimit)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -1173,7 +1173,7 @@ func (b *Broker) RootAssignments(ctx context.Context) ([]RootAssignment, error) 
 
 // RootAssignmentByID reads one.
 func (b *Broker) RootAssignmentByID(ctx context.Context, id string) (RootAssignment, error) {
-	o, err := b.Store.ReadOpened(ctx, store.TableRootAssignments, id)
+	o, err := b.Handover.ReadOpened(ctx, store.TableRootAssignments, id)
 	if errors.Is(err, store.ErrNoOpened) {
 		return RootAssignment{}, refuse(http.StatusNotFound, "not_found", "No Root Assignment named that.")
 	}
@@ -1196,7 +1196,7 @@ func (b *Broker) recordAssignmentOutcome(ctx context.Context, id, kind string, c
 
 func (b *Broker) updateAssignment(ctx context.Context, id, kind string, change func(*RootAssignment)) (RootAssignment, error) {
 	var out RootAssignment
-	_, err := b.Store.UpdateOpened(ctx, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	_, err := b.Handover.UpdateOpened(ctx, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, error) {
 		var a RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, err

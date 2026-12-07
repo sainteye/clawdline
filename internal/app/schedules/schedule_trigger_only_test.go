@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 )
 
 // C5 end to end through the book: a trigger-only schedule is made by the
@@ -99,7 +101,7 @@ func TestABoundScheduleChecksItsClockBeforeTakingLocalTime(t *testing.T) {
 			ctx := context.Background()
 			id := madeID(t, f.book.Create(ctx, triggerOnlyForm(), ScheduleAuthority{}))
 			hook := "swh_" + strings.Repeat("a", 26)
-			if err := f.st.BindScheduleWebhook(ctx, hook, id, "", f.at()); err != nil {
+			if err := schedulestore.New(f.st.DB()).BindScheduleWebhook(ctx, hook, id, "", f.at()); err != nil {
 				t.Fatal(err)
 			}
 			f.book.SetScheduleClockLookup(func(_ context.Context, received string) (bool, error) {
@@ -135,7 +137,7 @@ func TestACloudClockReservationSupersedesAnInFlightLocalSave(t *testing.T) {
 	f, _ := permissionFixture(t)
 	ctx := context.Background()
 	id := madeID(t, f.book.Create(ctx, triggerOnlyForm(), ScheduleAuthority{}))
-	if err := f.st.BindScheduleWebhook(ctx, "swh_"+strings.Repeat("a", 26), id, "", f.at()); err != nil {
+	if err := schedulestore.New(f.st.DB()).BindScheduleWebhook(ctx, "swh_"+strings.Repeat("a", 26), id, "", f.at()); err != nil {
 		t.Fatal(err)
 	}
 	f.book.SetScheduleClockLookup(func(context.Context, string) (bool, error) {

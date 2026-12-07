@@ -30,7 +30,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	}
 	defer later.Close()
 	var got WorkItemCompletedPush
-	b := &Broker{Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		got = WorkItemCompletedPush{WorkID: "item-a", Terminal: terminal, Title: title, Body: body, Tag: tag}
 		return 1, 0, nil
 	}}}

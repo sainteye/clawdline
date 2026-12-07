@@ -179,7 +179,7 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 			}
 		}
 		if len(unresolved) > 0 {
-			opened, err := u.Store.UsageRowsForRootAssignments(ctx, unresolved)
+			opened, err := u.Usage.UsageRowsForRootAssignments(ctx, unresolved)
 			if err != nil {
 				return HandoffComparison{}, err
 			}
@@ -204,7 +204,7 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 		all = append(all, s)
 	}
 	sort.Strings(all)
-	usage, err := u.Store.UsageRowsForConversations(ctx, all)
+	usage, err := u.Usage.UsageRowsForConversations(ctx, all)
 	if err != nil {
 		return HandoffComparison{}, err
 	}
@@ -260,7 +260,7 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 // item finished in the range may have been carried by an older one, and must
 // not be miscounted as plain for want of its record.
 func (u *UsageLedger) recentHandoffs(ctx context.Context) (map[string]orchestrator.Handoff, error) {
-	rows, err := u.Store.ListOpened(ctx, store.TableHandoffs, handoffItemLimit)
+	rows, err := u.Handover.ListOpened(ctx, store.TableHandoffs, handoffItemLimit)
 	if err != nil {
 		return nil, err
 	}

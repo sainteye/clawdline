@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -535,7 +536,7 @@ func TestRootSettlementToleratesDeletedMirrorOrOwner(t *testing.T) {
 			t.Fatalf("root assignment: %+v %v", a, err)
 		}
 		// Mark Root closed on broker.
-		if _, err := broker.Store.UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+		if _, err := proposalstore.NewHandover(broker.Store.DB()).UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 			var cur orchestrator.RootAssignment
 			if err := json.Unmarshal(o.Record, &cur); err != nil {
 				return nil, nil, err

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -113,7 +114,7 @@ func (s *Service) actor(r *http.Request) (squad.Actor, error) {
 	if st == nil {
 		return squad.Actor{}, squad.ErrActorUnverified
 	}
-	bound, ok, err := st.AuthenticateSquadActor(r.Context(), r.Header.Get(httptransport.SquadSessionCapabilityHeader))
+	bound, ok, err := squadstore.NewLaunch(st.DB()).AuthenticateSquadActor(r.Context(), r.Header.Get(httptransport.SquadSessionCapabilityHeader))
 	if err != nil {
 		return squad.Actor{}, err
 	}

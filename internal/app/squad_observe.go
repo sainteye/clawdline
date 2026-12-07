@@ -14,7 +14,7 @@ import (
 // carries the exact launch ID and whose terminal matches the recorded open.
 // The receipt file repairs a crash after a terminal opened but before SQLite
 // recorded its ID. Ambiguous or not-yet-named sessions stay pending.
-func ReconcileSquadLaunches(ctx context.Context, st *store.Store, stateDir string, inv session.Inventory) error {
+func ReconcileSquadLaunches(ctx context.Context, st SquadObservationRepository, stateDir string, inv session.Inventory) error {
 	observed := map[string]session.Session{}
 	for _, item := range inv.Sessions {
 		if item.SquadLaunchID != "" && item.IsAssistant() {

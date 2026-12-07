@@ -8,10 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func scanAssignmentV2(sc scanner) (work.AssignmentV2, error) {
+func scanAssignmentV2(sc ledger.Scanner) (work.AssignmentV2, error) {
 	var a work.AssignmentV2
 	var created, updated int64
 	var released sql.NullInt64
@@ -119,7 +120,7 @@ func (t *WorkV2Tx) CreateAssignment(a work.AssignmentV2) error {
 	       gate_previewed, planning_gate, verify_gate, cycle_base_commit)
 	      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.WorkID, a.Mode, a.SessionID, a.TerminalID, a.Assistant, a.Model, a.State, a.HumanActor,
-		a.RootAssignment, a.Failure, a.CreatedAt.Unix(), a.UpdatedAt.Unix(), zeroOrUnix(a.ReleasedAt),
+		a.RootAssignment, a.Failure, a.CreatedAt.Unix(), a.UpdatedAt.Unix(), ledger.ZeroOrUnix(a.ReleasedAt),
 		createdViaColumn(a.ClaimedVia), a.Persona, a.GatePreviewed, a.PlanningGate, a.VerifyGate, a.CycleBaseCommit)
 	if err == nil {
 		t.wrote++
@@ -132,7 +133,7 @@ func (t *WorkV2Tx) UpdateAssignment(a work.AssignmentV2) error {
       model=?, state=?, root_assignment_id=?, failure=?, updated_at=?, released_at=?, gate_previewed=?,
 	      planning_gate=?, verify_gate=?, cycle_base_commit=? WHERE id=?`,
 		a.SessionID, a.TerminalID, a.Assistant, a.Model, a.State, a.RootAssignment, a.Failure,
-		a.UpdatedAt.Unix(), zeroOrUnix(a.ReleasedAt), a.GatePreviewed, a.PlanningGate, a.VerifyGate,
+		a.UpdatedAt.Unix(), ledger.ZeroOrUnix(a.ReleasedAt), a.GatePreviewed, a.PlanningGate, a.VerifyGate,
 		a.CycleBaseCommit, a.ID)
 	if err != nil {
 		return err

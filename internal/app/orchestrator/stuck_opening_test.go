@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
@@ -52,7 +53,7 @@ func assignmentState(t *testing.T, b *Broker, ctx context.Context, id string) Ro
 
 func handoffState(t *testing.T, b *Broker, ctx context.Context, id string) Handoff {
 	t.Helper()
-	o, err := b.Store.ReadOpened(ctx, store.TableHandoffs, id)
+	o, err := proposalstore.NewHandover(b.Store.DB()).ReadOpened(ctx, store.TableHandoffs, id)
 	if err != nil {
 		t.Fatal(err)
 	}

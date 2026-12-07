@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -60,7 +61,7 @@ func TestDecisionPushCopyUsesProductLanguageAndKeepsAuthoredWords(t *testing.T) 
 func newParticipation(t *testing.T) (*Participation, *WorkBoard, *store.Store, *boardClock) {
 	t.Helper()
 	w, st, clock := newBoard(t)
-	p := NewParticipation(w)
+	p := NewParticipationWithRepository(w, testProposalRepository{st, proposalstore.NewProposal(st.DB())})
 	p.Proposals.Location, p.Digests.Location = time.UTC, time.UTC
 	return p, w, st, clock
 }
@@ -928,7 +929,7 @@ func TestADecisionRequiresTheOwningSessionsBoardItem(t *testing.T) {
 
 func digestBody(t *testing.T, st *store.Store, key string) DigestBody {
 	t.Helper()
-	rows, err := st.Digests(context.Background(), "", 0, 100)
+	rows, err := proposalstore.NewProposal(st.DB()).Digests(context.Background(), "", 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1168,4 +1169,9 @@ func TestARuleWithdrawsWhatItWouldNoLongerPropose(t *testing.T) {
 	if got, _ := stateOf(t, p, chosen.Proposal.ID); got != work.ProposalPending {
 		t.Fatalf("a session's own proposal was withdrawn: %s", got)
 	}
+}
+
+type testProposalRepository struct {
+	*store.Store
+	*proposalstore.ProposalStore
 }

@@ -233,7 +233,7 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &Broker{Store: st, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir,
+		return &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir,
 			Live: func(context.Context) []session.Session {
 				return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 			}}, st

@@ -35,7 +35,7 @@ func (b *Broker) captureHandoffSessionBoards(ctx context.Context, sender session
 		return nil, nil
 	}
 	from := string(sender.Assistant) + ":" + sender.ConversationID
-	boards, err := b.Store.ActiveSessionBoardIDs(ctx, source.ID, from)
+	boards, err := b.SessionBoards.ActiveSessionBoardIDs(ctx, source.ID, from)
 	if err != nil || len(boards) == 0 {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (b *Broker) isHandoffSessionBoardReceiver(h Handoff, row session.Session, r
 // handoff marker and every Board ownership change commit in one transaction;
 // a later pass can therefore retry without transferring an item twice.
 func (b *Broker) tendHandoffBoards(ctx context.Context, rd reading) int {
-	rows, err := b.Store.PendingBoardHandoffs(ctx, handoffListLimit)
+	rows, err := b.Handover.PendingBoardHandoffs(ctx, handoffListLimit)
 	if err != nil {
 		log.Printf("broker: read delivered handoffs for Board transfer: %v", err)
 		return 0

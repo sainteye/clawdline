@@ -20,6 +20,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -104,7 +105,7 @@ func (s *Service) Book() *schedules.ScheduleBook {
 	dir := s.dir
 	var scheduleStore schedules.Store
 	if rt.Store != nil {
-		scheduleStore = rt.Store
+		scheduleStore = schedulestore.New(rt.Store.DB())
 	}
 	var scheduleBroker schedules.ScheduleBroker
 	if rt.Broker != nil {
@@ -156,7 +157,7 @@ func (s *Service) Book() *schedules.ScheduleBook {
 		// Rows the interval model left behind cannot be read as schedule files.
 		// Said once, so a machine that had some learns why they are gone from
 		// the list rather than finding out on the morning one does not run.
-		if n, err := rt.Store.LegacyScheduleRows(context.Background()); err == nil && n > 0 {
+		if n, err := schedulestore.New(rt.Store.DB()).LegacyScheduleRows(context.Background()); err == nil && n > 0 {
 			log.Printf("schedules: %d row(s) in the retired interval-model table are not read; "+
 				"remake them as schedules (docs/schedules.md)", n)
 		}
@@ -258,7 +259,7 @@ func (s *Service) StartWebhooks(ctx context.Context, identity schedulewebhook.Id
 	}
 	var deliveryStore schedules.WebhookDeliveryStore
 	if st := s.rt().Store; st != nil {
-		deliveryStore = st
+		deliveryStore = schedulestore.New(st.DB())
 	}
 	runtime := &schedules.ScheduleWebhookRuntime{
 		Cloud: cloud, Identity: identity, Store: deliveryStore, Book: book, Build: build,

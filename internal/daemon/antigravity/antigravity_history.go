@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -55,7 +56,7 @@ func (s *Service) ResumeOwnedAssistant(ctx context.Context, place projects.Place
 		return contract.PlaceResumed{}, ownedAntigravityUnavailable()
 	}
 	if persona != "" {
-		original, _, found, err := s.runtime.Store.SquadSnapshotForConversation(ctx, conversation)
+		original, _, found, err := squadstore.NewLaunch(s.runtime.Store.DB()).SquadSnapshotForConversation(ctx, conversation)
 		var snapshot struct {
 			DefinitionID string `json:"definition_id"`
 		}

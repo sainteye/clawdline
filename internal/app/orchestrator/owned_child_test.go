@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -85,7 +86,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		if err != nil || r.State != StateSpawning || r.ChildConversationID != row.ConversationID || r.ChildTerminalID != terminal || r.SpawnedAt.IsZero() || r.Model != "synthetic-model" || r.ReasoningEffort != "high" {
 			t.Fatal("binding/facts not durable before send")
 		}
-		_, _, ok, err := b.Store.SquadSnapshotForConversation(ctx, row.ConversationID)
+		_, _, ok, err := squadstore.NewLaunch(b.Store.DB()).SquadSnapshotForConversation(ctx, row.ConversationID)
 		if err != nil || !ok {
 			t.Fatal("squad not bound before send")
 		}

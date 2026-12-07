@@ -3,12 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
-	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 )
 
 // The outbox: side effects recorded as intent in the transaction that owes
@@ -59,76 +58,14 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE INDEX IF NOT EXISTS outbox_open ON outbox(state, id);
 `
 
-// Effect states.
-const (
-	EffectPending = "pending"
-	EffectStarted = "started"
-	EffectDone    = "done"
-	EffectFailed  = "failed"
-	EffectUnknown = "unknown"
-)
-
-// Effect is one row of the outbox.
-type Effect struct {
-	ID         int64
-	Kind       string
-	Subject    string
-	Payload    json.RawMessage
-	State      string
-	Owner      string
-	Attempts   int
-	CreatedAt  time.Time
-	StartedAt  time.Time
-	FinishedAt time.Time
-	Outcome    string
-	// Receipt is the request receipt this effect answers, when a request is
-	// waiting on it: finishing the effect completes the receipt in the same
-	// transaction (D03).
-	Receipt *ReceiptKey
-}
-
 // Owner is this handle's name, as it is written on what it owns.
 func (s *Store) Owner() string { return s.base.Owner().String() }
 
 // AppendEffectTx shares an existing transaction on this Store's primary database.
 // The composition owner supplies that transaction; no network or nested write lock is used.
 func (s *Store) AppendEffectTx(ctx context.Context, tx *sql.Tx, effect Effect) error {
-	_, err := s.insertEffect(ctx, tx, effect)
+	_, err := ledger.InsertEffect(ctx, tx, s.Owner(), effect)
 	return err
-}
-
-func (s *Store) insertEffect(ctx context.Context, tx *sql.Tx, e Effect) (int64, error) {
-	var scope, actor, key string
-	if e.Receipt != nil {
-		scope, actor, key = e.Receipt.Scope, e.Receipt.Actor, e.Receipt.Key
-	}
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO outbox (kind, subject, payload, state, owner, created_at, receipt_scope, receipt_actor, receipt_key)
-		 VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
-		e.Kind, e.Subject, string(e.Payload), s.Owner(), time.Now().Unix(), scope, actor, key)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-const effectColumns = `id, kind, subject, payload, state, owner, attempts, created_at, started_at, finished_at,
-  outcome, receipt_scope, receipt_actor, receipt_key`
-
-func scanEffect(sc scanner) (Effect, error) {
-	var e Effect
-	var payload, scope, actor, key string
-	var created, started, finished int64
-	if err := sc.Scan(&e.ID, &e.Kind, &e.Subject, &payload, &e.State, &e.Owner, &e.Attempts,
-		&created, &started, &finished, &e.Outcome, &scope, &actor, &key); err != nil {
-		return Effect{}, err
-	}
-	e.Payload = json.RawMessage(payload)
-	e.CreatedAt, e.StartedAt, e.FinishedAt = timeOrZero(created), timeOrZero(started), timeOrZero(finished)
-	if scope != "" {
-		e.Receipt = &ReceiptKey{Scope: scope, Actor: actor, Key: key}
-	}
-	return e, nil
 }
 
 // ErrEffectTaken is an effect this handle does not own, or one that is no
@@ -142,7 +79,7 @@ var ErrEffectTaken = errors.New("that effect is not this handle's to run")
 func (s *Store) StartEffect(ctx context.Context, id int64) (Effect, error) {
 	var before Effect
 	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		e, err := scanEffect(tx.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM outbox WHERE id = ?`, id))
+		e, err := ledger.ScanEffect(tx.QueryRowContext(ctx, `SELECT `+ledger.EffectColumns+` FROM outbox WHERE id = ?`, id))
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrEffectTaken
 		}
@@ -160,9 +97,6 @@ func (s *Store) StartEffect(ctx context.Context, id int64) (Effect, error) {
 	})
 	return before, err
 }
-
-// ReceiptAnswer is the answer a request receipt is completed with.
-type ReceiptAnswer = domainreceipt.Answer
 
 // FinishEffect records how one of this handle's started effects ended, with
 // the events that say so and — when the effect answers a request — the
@@ -186,7 +120,7 @@ func (s *Store) finishEffect(ctx context.Context, tx *sql.Tx, id int64, state, o
 	default:
 		return 0, fmt.Errorf("effect cannot finish as %q", state)
 	}
-	e, err := scanEffect(tx.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM outbox WHERE id = ?`, id))
+	e, err := ledger.ScanEffect(tx.QueryRowContext(ctx, `SELECT `+ledger.EffectColumns+` FROM outbox WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrEffectTaken
 	}
@@ -203,12 +137,12 @@ func (s *Store) finishEffect(ctx context.Context, tx *sql.Tx, id int64, state, o
 	}
 	changed := int64(1)
 	if e.Receipt != nil && answer != nil {
-		if err := s.completeReceipt(ctx, tx, *e.Receipt, *answer); err != nil {
+		if err := ledger.CompleteReceipt(ctx, tx, s.Owner(), *e.Receipt, *answer); err != nil {
 			return 0, err
 		}
 		changed++
 	}
-	if err := insertEvents(ctx, tx, events); err != nil {
+	if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 		return 0, err
 	}
 	return changed + int64(len(events)), nil
@@ -222,13 +156,13 @@ func (s *Store) AdoptEffects(ctx context.Context) ([]Effect, error) {
 	var out []Effect
 	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT `+effectColumns+` FROM outbox WHERE state IN ('pending', 'started') ORDER BY id ASC`)
+			`SELECT `+ledger.EffectColumns+` FROM outbox WHERE state IN ('pending', 'started') ORDER BY id ASC`)
 		if err != nil {
 			return 0, err
 		}
 		var open []Effect
 		for rows.Next() {
-			e, err := scanEffect(rows)
+			e, err := ledger.ScanEffect(rows)
 			if err != nil {
 				rows.Close()
 				return 0, err
@@ -290,7 +224,7 @@ func (s *Store) OwnOpenEffects(ctx context.Context) ([]Effect, error) {
 		return nil, err
 	}
 	rows, err := s.base.Reader().QueryContext(ctx,
-		`SELECT `+effectColumns+` FROM outbox WHERE state IN ('pending', 'started') AND owner = ? ORDER BY id ASC`,
+		`SELECT `+ledger.EffectColumns+` FROM outbox WHERE state IN ('pending', 'started') AND owner = ? ORDER BY id ASC`,
 		s.Owner())
 	if err != nil {
 		return nil, err
@@ -298,7 +232,7 @@ func (s *Store) OwnOpenEffects(ctx context.Context) ([]Effect, error) {
 	defer rows.Close()
 	out := []Effect{}
 	for rows.Next() {
-		e, err := scanEffect(rows)
+		e, err := ledger.ScanEffect(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -350,7 +284,7 @@ func (s *Store) OutboxCounts(ctx context.Context) (OutboxCounts, error) {
 		return out, err
 	}
 	if oldest.Valid {
-		out.OldestOpen = timeOrZero(oldest.Int64)
+		out.OldestOpen = ledger.TimeOrZero(oldest.Int64)
 	}
 	return out, nil
 }
@@ -362,14 +296,14 @@ func (s *Store) Effects(ctx context.Context, kind, subject string) ([]Effect, er
 		return nil, err
 	}
 	rows, err := s.base.Reader().QueryContext(ctx,
-		`SELECT `+effectColumns+` FROM outbox WHERE kind = ? AND subject = ? ORDER BY id ASC`, kind, subject)
+		`SELECT `+ledger.EffectColumns+` FROM outbox WHERE kind = ? AND subject = ? ORDER BY id ASC`, kind, subject)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Effect{}
 	for rows.Next() {
-		e, err := scanEffect(rows)
+		e, err := ledger.ScanEffect(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -388,11 +322,11 @@ func (s *Store) OwnerGone(name string) bool { return s.base.Owner().Gone(name) }
 func (s *Store) RecordIntent(ctx context.Context, events []Event, effects []Effect) ([]int64, error) {
 	var ids []int64
 	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		if err := insertEvents(ctx, tx, events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}
 		for _, e := range effects {
-			id, err := s.insertEffect(ctx, tx, e)
+			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), e)
 			if err != nil {
 				return 0, err
 			}

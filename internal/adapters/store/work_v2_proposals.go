@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func scanProposalV2(sc scanner) (work.ProposalV2, error) {
+func scanProposalV2(sc ledger.Scanner) (work.ProposalV2, error) {
 	var p work.ProposalV2
 	var created int64
 	var resolved sql.NullInt64

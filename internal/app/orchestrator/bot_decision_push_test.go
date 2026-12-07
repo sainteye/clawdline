@@ -13,7 +13,7 @@ import (
 type sentPush struct{ bot, conversation, decision, title, body, terminal, tag string }
 
 func decisionBroker(t *testing.T, s *store.Store, dir string, sent *[]sentPush) *Broker {
-	return &Broker{Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+	return &Broker{BrokerRepositories: testBrokerRepositories(s), Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 		*sent = append(*sent, sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag})
 		return 1, 0, nil
 	}}}

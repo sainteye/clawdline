@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"log"
 	"net/http"
 	"os"
@@ -12,8 +11,8 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app/launchplan"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
@@ -72,7 +71,7 @@ type Starter struct {
 	// Squad is the durable launch snapshot store. ResolveSquadSnapshot is the
 	// effective catalog/settings resolver, injected by the HTTP composition
 	// root. Nil keeps isolated legacy tests on the old launch path.
-	Squad                *store.Store
+	Squad                StarterSquadRepository
 	SquadDir             string
 	ResolveSquadSnapshot func(context.Context, string, string) (json.RawMessage, error)
 	// Memory is the shared memory a session launched in a place is given

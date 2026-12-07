@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 )
 
 // A write that holds the one write connection — here a callback parked on a
@@ -40,7 +42,7 @@ func TestReadsDoNotQueueBehindAHeldWrite(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	if _, err := s.OpenSessionResponsibilities(ctx); err != nil {
+	if _, err := sessionstore.New(s.DB()).OpenSessionResponsibilities(ctx); err != nil {
 		t.Fatalf("Session responsibilities while a write is held: %v", err)
 	}
 	if _, err := s.OpenHumanInterventionCounts(ctx); err != nil {

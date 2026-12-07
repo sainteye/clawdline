@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
@@ -128,7 +129,7 @@ func (s *workCore) workV2SessionTodosGet(w http.ResponseWriter, r *http.Request,
 			assigned = append(assigned, itemOf(item))
 			assignedIDs[item.Item.ID] = true
 		}
-		decisions, decisionsError := readSessionTodoDecisions(r.Context(), assignedIDs, conversation, s.runtime.Store.Decisions)
+		decisions, decisionsError := readSessionTodoDecisions(r.Context(), assignedIDs, conversation, proposalstore.NewProposal(s.runtime.Store.DB()).Decisions)
 		completed := make([]workV2ItemWire, 0, len(recent))
 		for _, item := range recent {
 			completed = append(completed, itemOf(item))

@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"log"
 	"net/http"
@@ -16,12 +14,15 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The sessions a reboot took away (docs/session-restore.md): the record kept
@@ -45,8 +46,12 @@ const (
 // newSessionRestore is the recorder, with the register's limits and this
 // server's own answers to "is this a broker child" and "what is it called".
 func (s *Service) newSessionRestore() *app.SessionRestore {
+	var repo app.RestoreStore
+	if st := s.runtime.Store; st != nil {
+		repo = sessionstore.New(st.DB())
+	}
 	return &app.SessionRestore{
-		Store:      s.runtime.Store,
+		Store:      repo,
 		Boot:       s.runtime.Boot,
 		Children:   s.runtime.RestoreChildren,
 		Title:      s.runtime.RestoreTitle,

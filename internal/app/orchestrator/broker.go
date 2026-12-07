@@ -35,11 +35,7 @@ import (
 // exactly that reason.
 type Broker struct {
 	Store *store.Store
-	// OutboxStore and LedgerStore are narrow test-only storage seams allowing
-	// isolated unit tests to stub outbox or read-only ledger paths without SQLite.
-	// Production leaves both nil so every read and write shares Store.
-	OutboxStore OutboxStorePort
-	LedgerStore LedgerReadStorePort
+	BrokerRepositories
 	// Resources owns only newly allocated disposable directories. Legacy paths are never adopted.
 	Resources               *taskresources.Service
 	ResourceServiceRequired bool

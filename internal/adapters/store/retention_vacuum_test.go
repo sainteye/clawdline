@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 func TestPruneBrokerNoticesDeletesOldAcknowledgedOnly(t *testing.T) {
@@ -24,7 +26,7 @@ func TestPruneBrokerNoticesDeletesOldAcknowledgedOnly(t *testing.T) {
 		t.Helper()
 		_, err := st.base.Writer().ExecContext(ctx,
 			`INSERT INTO broker_notices(notice_id,task_id,state,attempts,created_at,acknowledged_at) VALUES(?,?,?,1,?,?)`,
-			id, taskID, state, old.Unix(), unixOrZeroTime(acked))
+			id, taskID, state, old.Unix(), ledger.UnixOrZeroTime(acked))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,16 +115,16 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 		},
 	}
 	for _, r := range rowsToSave {
-		if err := st.SaveUsageRow(ctx, r); err != nil {
+		if err := usagestore.NewUsage(st.DB()).SaveUsageRow(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	dailyBefore, err := st.UsageDaily(ctx, "2020-01-01", "2099-01-01")
+	dailyBefore, err := usagestore.NewUsage(st.DB()).UsageDaily(ctx, "2020-01-01", "2099-01-01")
 	if err != nil {
 		t.Fatal(err)
 	}
-	readBefore, totalBefore, evictedBefore, err := st.UsageDailyCoverage(ctx)
+	readBefore, totalBefore, evictedBefore, err := usagestore.NewUsage(st.DB()).UsageDailyCoverage(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,11 +173,11 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 		t.Fatalf("recent missing or active transcript state should not have been compacted")
 	}
 
-	dailyAfter, err := st.UsageDaily(ctx, "2020-01-01", "2099-01-01")
+	dailyAfter, err := usagestore.NewUsage(st.DB()).UsageDaily(ctx, "2020-01-01", "2099-01-01")
 	if err != nil {
 		t.Fatal(err)
 	}
-	readAfter, totalAfter, evictedAfter, err := st.UsageDailyCoverage(ctx)
+	readAfter, totalAfter, evictedAfter, err := usagestore.NewUsage(st.DB()).UsageDailyCoverage(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

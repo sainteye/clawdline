@@ -3,10 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
-	"github.com/sainteye/clawdline/internal/domain/work"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 func TestOlderNotesAcquireWithdrawalStateAndRetainItAcrossReopen(t *testing.T) {

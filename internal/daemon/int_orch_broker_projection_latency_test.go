@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 )
@@ -56,7 +57,7 @@ func intOrchBrokerProjectionFixture(t testing.TB, count int) (*Server, string) {
 		if err := st.SaveBrokerTask(ctx, store.BrokerRow{ID: r.ID, Project: repo, Repository: repo, Assistant: r.Assistant, State: string(r.State), CreatedAt: r.CreatedAt, Record: raw}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: orchestrator.ReclaimWorktree, Outcome: orchestrator.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(st.DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: orchestrator.ReclaimWorktree, Outcome: orchestrator.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

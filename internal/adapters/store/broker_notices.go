@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 )
 
 // The completion notice, in a ledger of its own.
@@ -76,24 +78,10 @@ type NoticeExpect struct {
 // answer from a read that failed.
 var ErrNoNotice = errors.New("no completion notice")
 
-func unixOrZeroTime(t time.Time) int64 {
-	if t.IsZero() {
-		return 0
-	}
-	return t.Unix()
-}
-
-func timeOrZero(v int64) time.Time {
-	if v == 0 {
-		return time.Time{}
-	}
-	return time.Unix(v, 0)
-}
-
 const noticeColumns = `notice_id, task_id, state, attempts, created_at, last_attempt_at, next_retry_at,
   delivered_at, observed_at, acknowledged_at, dead_letter_at, recipient, error_code, error_message, error_at`
 
-func scanNotice(sc scanner) (BrokerNotice, error) {
+func scanNotice(sc ledger.Scanner) (BrokerNotice, error) {
 	var n BrokerNotice
 	var created, last, next, delivered, observed, acked, dead, errAt int64
 	err := sc.Scan(&n.ID, &n.TaskID, &n.State, &n.Attempts, &created, &last, &next,
@@ -104,22 +92,22 @@ func scanNotice(sc scanner) (BrokerNotice, error) {
 	if err != nil {
 		return BrokerNotice{}, err
 	}
-	n.CreatedAt = timeOrZero(created)
-	n.LastAttemptAt = timeOrZero(last)
-	n.NextRetryAt = timeOrZero(next)
-	n.DeliveredAt = timeOrZero(delivered)
-	n.ObservedAt = timeOrZero(observed)
-	n.AcknowledgedAt = timeOrZero(acked)
-	n.DeadLetterAt = timeOrZero(dead)
-	n.ErrorAt = timeOrZero(errAt)
+	n.CreatedAt = ledger.TimeOrZero(created)
+	n.LastAttemptAt = ledger.TimeOrZero(last)
+	n.NextRetryAt = ledger.TimeOrZero(next)
+	n.DeliveredAt = ledger.TimeOrZero(delivered)
+	n.ObservedAt = ledger.TimeOrZero(observed)
+	n.AcknowledgedAt = ledger.TimeOrZero(acked)
+	n.DeadLetterAt = ledger.TimeOrZero(dead)
+	n.ErrorAt = ledger.TimeOrZero(errAt)
 	return n, nil
 }
 
 func noticeArgs(n BrokerNotice) []any {
-	return []any{n.State, n.Attempts, unixOrZeroTime(n.CreatedAt), unixOrZeroTime(n.LastAttemptAt),
-		unixOrZeroTime(n.NextRetryAt), unixOrZeroTime(n.DeliveredAt), unixOrZeroTime(n.ObservedAt),
-		unixOrZeroTime(n.AcknowledgedAt), unixOrZeroTime(n.DeadLetterAt), n.Recipient,
-		n.ErrorCode, n.ErrorMessage, unixOrZeroTime(n.ErrorAt)}
+	return []any{n.State, n.Attempts, ledger.UnixOrZeroTime(n.CreatedAt), ledger.UnixOrZeroTime(n.LastAttemptAt),
+		ledger.UnixOrZeroTime(n.NextRetryAt), ledger.UnixOrZeroTime(n.DeliveredAt), ledger.UnixOrZeroTime(n.ObservedAt),
+		ledger.UnixOrZeroTime(n.AcknowledgedAt), ledger.UnixOrZeroTime(n.DeadLetterAt), n.Recipient,
+		n.ErrorCode, n.ErrorMessage, ledger.UnixOrZeroTime(n.ErrorAt)}
 }
 
 func insertNotice(ctx context.Context, tx *sql.Tx, n BrokerNotice) error {
@@ -213,7 +201,7 @@ func (s *Store) UpdateBrokerNotice(ctx context.Context, expect NoticeExpect, nex
 		if n != 1 {
 			return 0, nil
 		}
-		if err := insertEvents(ctx, tx, events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}
 		applied = true
@@ -267,7 +255,7 @@ func (s *Store) BrokerNoticeCounts(ctx context.Context) (NoticeCounts, error) {
 		return out, err
 	}
 	if oldest.Valid {
-		out.OldestPending = timeOrZero(oldest.Int64)
+		out.OldestPending = ledger.TimeOrZero(oldest.Int64)
 	}
 	return out, rows.Err()
 }

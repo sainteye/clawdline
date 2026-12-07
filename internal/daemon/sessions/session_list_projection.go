@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -155,7 +156,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 	}
 	runs, runsErr := s.runtime.Store.LatestEvents(records, app.EventRunLatest, runSubjects)
 	deliveries, deliveriesErr := s.runtime.Store.LatestEvents(records, daemonports.SessionDeliveredEvent, deliverySubjects)
-	responsibilities, responsibilityErr := s.runtime.Store.OpenSessionResponsibilities(records)
+	responsibilities, responsibilityErr := sessionstore.New(s.runtime.Store.DB()).OpenSessionResponsibilities(records)
 	openBySession := make(map[string][]store.SessionResponsibility)
 	for _, item := range responsibilities {
 		openBySession[item.Session] = append(openBySession[item.Session], item)

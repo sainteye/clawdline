@@ -12,6 +12,7 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/squadpackages"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -56,8 +57,10 @@ func packageArchive(encoded string) ([]byte, error) {
 }
 
 func (s *Service) packageService() squadpackages.Service {
-	return squadpackages.Service{Catalog: store.PackageCatalog{Store: s.core().Store,
-		Limits: squadLimits(), PreviewRows: httptransport.CapacityLimit(capacity.SquadPackagePreviewRows)}}
+	catalog := squadstore.NewPackage(s.core().Store.DB())
+	catalog.Limits = squadLimits()
+	catalog.PreviewRows = httptransport.CapacityLimit(capacity.SquadPackagePreviewRows)
+	return squadpackages.Service{Catalog: catalog}
 }
 
 func (s *Service) packageScopeKnown(ctx context.Context, id string) (bool, error) {
@@ -70,7 +73,7 @@ func (s *Service) packageScopeKnown(ctx context.Context, id string) (bool, error
 			return true, nil
 		}
 	}
-	saved, err := s.core().Store.SquadScopes(ctx)
+	saved, err := squadstore.New(s.core().Store.DB()).SquadScopes(ctx)
 	if err != nil {
 		return false, err
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
@@ -268,7 +269,7 @@ func (f *handoffMessageBoardFixture) create(scope string, actor sb.Actor, name s
 
 func (f *handoffMessageBoardFixture) change(scope string, actor, target sb.Actor, cmd sb.Command, key string) string {
 	f.t.Helper()
-	out, err := f.b.Store.ChangeSessionBoard(f.ctx, scope, actor, target, cmd, key, f.now)
+	out, err := sessionstore.NewBoard(f.b.Store.DB()).ChangeSessionBoard(f.ctx, scope, actor, target, cmd, key, f.now)
 	if err != nil {
 		f.t.Fatalf("%s: %v", cmd.Action, err)
 	}
@@ -319,7 +320,7 @@ func (f *handoffMessageBoardFixture) receiveOnce() {
 
 func (f *handoffMessageBoardFixture) page(scope, actor, id string) sb.Page {
 	f.t.Helper()
-	out, err := f.b.Store.SessionBoardPage(f.ctx, scope, actor, id, 0, 0)
+	out, err := sessionstore.NewBoard(f.b.Store.DB()).SessionBoardPage(f.ctx, scope, actor, id, 0, 0)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -328,7 +329,7 @@ func (f *handoffMessageBoardFixture) page(scope, actor, id string) sb.Page {
 
 func (f *handoffMessageBoardFixture) denied(actor sb.Actor, board string) {
 	f.t.Helper()
-	if _, err := f.b.Store.SessionBoardPage(f.ctx, f.project.ID, actor.ID, board, 0, 0); !errors.Is(err, sb.ErrDenied) {
+	if _, err := sessionstore.NewBoard(f.b.Store.DB()).SessionBoardPage(f.ctx, f.project.ID, actor.ID, board, 0, 0); !errors.Is(err, sb.ErrDenied) {
 		f.t.Fatalf("actor %s still has membership on %s: %v", actor.ID, board, err)
 	}
 }

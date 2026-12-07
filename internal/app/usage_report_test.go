@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // unit is a successful, wholly read synthetic unit in one stratum.
@@ -217,7 +218,7 @@ func TestWorkSamplesReadStrataBillAndEnding(t *testing.T) {
 		r.Spent, _ = json.Marshal(map[string]map[string]float64{"impl": {"cache_read": 5000, "output": 20, "cost": 2}})
 		r.Measured, _ = json.Marshal(map[string]float64{"cache_read": 5000, "output": 20})
 		r.State, _ = json.Marshal(map[string]any{"model": model, "calls": 7, "calls_above": 1})
-		if err := h.st.SaveUsageRow(ctx, r); err != nil {
+		if err := usagestore.NewUsage(h.st.DB()).SaveUsageRow(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}

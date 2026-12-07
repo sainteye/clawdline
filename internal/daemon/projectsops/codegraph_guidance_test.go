@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -32,8 +33,8 @@ func TestCodegraphGuidanceRefusedSendRestoresOnlyProvedUnsent(t *testing.T) {
 		{"partial", app.Refusal{Code: "send_failed"}, "unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			previous, _, _ := s.runtime.Store.CodegraphGuidance(ctx, conversation)
-			_, err := s.runtime.Store.ConfigureCodegraphGuidance(ctx, conversation, previous.Revision, true, true, "1", "en", false)
+			previous, _, _ := sessionstore.New(s.runtime.Store.DB()).CodegraphGuidance(ctx, conversation)
+			_, err := sessionstore.New(s.runtime.Store.DB()).ConfigureCodegraphGuidance(ctx, conversation, previous.Revision, true, true, "1", "en", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +43,7 @@ func TestCodegraphGuidanceRefusedSendRestoresOnlyProvedUnsent(t *testing.T) {
 				t.Fatal(suffix, err)
 			}
 			finish(tc.err)
-			g, _, _ := s.runtime.Store.CodegraphGuidance(ctx, conversation)
+			g, _, _ := sessionstore.New(s.runtime.Store.DB()).CodegraphGuidance(ctx, conversation)
 			if g.State != tc.state {
 				t.Fatal(g)
 			}
@@ -75,7 +76,7 @@ func TestCodegraphGuidanceInfoUsesLaunchDefaultWithoutDuplicate(t *testing.T) {
 		t.Fatal("launch guide repeated", suffix, err)
 	}
 	finish(nil)
-	_, _ = s.runtime.Store.ConfigureCodegraphGuidance(ctx, guidanceConversation(item), 1, false, false, "1", "en", false)
+	_, _ = sessionstore.New(s.runtime.Store.DB()).ConfigureCodegraphGuidance(ctx, guidanceConversation(item), 1, false, false, "1", "en", false)
 	suffix, finish, err = s.PrepareCodegraphSend(ctx, item.ID, item.ConversationID, "hello")
 	if err != nil || !strings.Contains(suffix, "Stop using") {
 		t.Fatal(suffix, err)
@@ -112,7 +113,7 @@ func TestCodegraphGuidancePreferenceRejectsStaleMissingAndMalformedChoices(t *te
 			}
 		})
 	}
-	if _, found, _ := s.runtime.Store.CodegraphGuidance(context.Background(), guidanceConversation(item)); found {
+	if _, found, _ := sessionstore.New(s.runtime.Store.DB()).CodegraphGuidance(context.Background(), guidanceConversation(item)); found {
 		t.Fatal("invalid choice was saved")
 	}
 	w := f.request(http.MethodPost, guidancePath(item.ID), `{"conversation":"native-one","revision":0,"enabled":true,"again":false,"language":"en"}`, "read-only", f.reader)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitylaunch"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/ports"
 )
@@ -76,7 +77,7 @@ func TestAntigravityAttachesEveryOpenedTerminalAndKeepsUncertainBinding(t *testi
 							t.Fatal(err)
 						}
 						defer st.Close()
-						s.Squad = st
+						s.Squad = squadstore.NewLaunch(st.DB())
 						s.SquadDir = t.TempDir()
 						s.ResolveSquadSnapshot = syntheticAntigravityRole
 						persona = "backend"
@@ -148,7 +149,7 @@ func TestAntigravityResumeRestoresBeforePublishingAndRetainsOriginalSkillPaths(t
 	term := &antigravityLaunchTerminal{reach: projects.TmuxRunning}
 	var preparations []antigravitylaunch.Prepared
 	resolves, mutableReads := 0, 0
-	s := Starter{Squad: squadStore, SquadDir: root, Launcher: term, Terminal: func() projects.TerminalChoice { return projects.TerminalTmux },
+	s := Starter{Squad: squadstore.NewLaunch(squadStore.DB()), SquadDir: root, Launcher: term, Terminal: func() projects.TerminalChoice { return projects.TerminalTmux },
 		ResolveSquadSnapshot: func(c context.Context, role, path string) (json.RawMessage, error) {
 			resolves++
 			return syntheticAntigravityRole(c, role, path)
@@ -180,11 +181,11 @@ func TestAntigravityResumeRestoresBeforePublishingAndRetainsOriginalSkillPaths(t
 	if err = native.RecordBinding(ctx, first.Record.ID, ports.AntigravityBinding{Process: process, ConversationID: conversation, TranscriptPath: "/synthetic/native/log.jsonl", Event: "PreInvocation", Sequence: 1, Verified: true, ObservedAt: time.Date(2026, 10, 22, 10, 0, 0, 0, time.UTC)}, antigravitylaunch.KeepConversation); err != nil {
 		t.Fatal(err)
 	}
-	launches, err := squadStore.PendingSquadLaunches(ctx)
+	launches, err := squadstore.NewLaunch(squadStore.DB()).PendingSquadLaunches(ctx)
 	if err != nil || len(launches) != 1 {
 		t.Fatalf("pending: %+v %v", launches, err)
 	}
-	if err = squadStore.BindSquadConversation(ctx, launches[0].ID, conversation); err != nil {
+	if err = squadstore.NewLaunch(squadStore.DB()).BindSquadConversation(ctx, launches[0].ID, conversation); err != nil {
 		t.Fatal(err)
 	}
 	if err = native.Deactivate(ctx, first.Record.ID); err != nil {

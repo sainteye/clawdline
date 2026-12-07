@@ -14,6 +14,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -180,7 +181,7 @@ func TestIntSessBothSessionListsShowTheBotDispatcherForOpenedRoots(t *testing.T)
 			}
 			rawAssignment := fmt.Sprintf(`{"id":"e2222222-2222-4222-8222-000000000042","request_id":"req-42","assistant":"codex","project_dir":%q,"label":%q,"state":"briefed","created_at":%d,"ownership":"independent_root","executor":{"terminal_id":%q,"backend":"tmux","opened_at":%d},"briefed_at":%d,"bot_owner":{"fence":{"key":{"machine_id":%q,"bot_id":%q}},"turn_id":"turn-1","command":{"key":{"machine_id":%q,"bot_id":%q},"operation":"dispatch_work","idempotency_key":"k-1"},"request_hash":"h-1","bot_name":%q%s}}`,
 				target, title, now.Unix(), item.ID, now.Unix()-1, now.Unix()+1, key.MachineID, key.BotID, key.MachineID, key.BotID, tc.recordedName, appearanceJSON)
-			if err := s.store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+			if err := proposalstore.NewHandover(s.store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{
 				ID: "e2222222-2222-4222-8222-000000000042", State: orchestrator.AssignmentBriefed,
 				CreatedAt: now, UpdatedAt: now, Record: json.RawMessage(rawAssignment),
 			}, nil); err != nil {
@@ -282,7 +283,7 @@ func TestIntSessOwnedACPRootKeepsBotDispatcherAfterRestartOrHistoryLoad(t *testi
 			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
 			rawAssignment := fmt.Sprintf(`{"id":"e3333333-3333-4333-8333-000000000001","request_id":"req-acp","assistant":"antigravity","project_dir":%q,"label":%q,"state":"briefed","created_at":%d,"ownership":"independent_root","executor":{"terminal_id":%q,"backend":%q,"opened_at":%d},"briefed_at":%d,"bot_owner":{"fence":{"key":{"machine_id":%q,"bot_id":%q}},"turn_id":"turn-1","command":{"key":{"machine_id":%q,"bot_id":%q},"operation":"dispatch_work","idempotency_key":"k-acp"},"request_hash":"h-acp","bot_name":"Fixture Bot","bot_appearance":{"shape":"hex","color":"#d29ac4"}}}`,
 				target, title, tc.openedAt, tc.terminal, string(tc.backend), tc.openedAt, tc.briefedAt, key.MachineID, key.BotID, key.MachineID, key.BotID)
-			if err := s.store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+			if err := proposalstore.NewHandover(s.store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{
 				ID: "e3333333-3333-4333-8333-000000000001", State: orchestrator.AssignmentBriefed,
 				CreatedAt: time.Unix(tc.openedAt, 0), UpdatedAt: time.Unix(tc.briefedAt, 0),
 				Record: json.RawMessage(rawAssignment),

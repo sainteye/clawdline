@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -384,7 +385,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 					if !seeded {
 						seeded = true // admission has passed; inject before cache attachment
 						resourceID := uuid.NewString()
-						if err := b.Store.RegisterTaskResource(ctx, taskresource.Resource{
+						if err := usagestore.NewResource(b.Store.DB()).RegisterTaskResource(ctx, taskresource.Resource{
 							ID: resourceID, RelativePath: resourceID, Generation: uuid.NewString(), Owner: owner,
 							Identity: "injected-conflict", Class: taskresource.Cache, CreatedAt: time.Now().Unix(),
 						}); err != nil {
@@ -415,7 +416,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer reopened.Close()
-			restarted := &Broker{Store: reopened, Tasks: b.Tasks, Dir: b.Dir}
+			restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: b.Tasks, Dir: b.Dir}
 			got, _, err := restarted.Record(ctx, id)
 			if err != nil {
 				t.Fatal(err)

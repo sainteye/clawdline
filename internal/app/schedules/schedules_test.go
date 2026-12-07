@@ -9,6 +9,7 @@ import (
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
@@ -43,7 +44,7 @@ func storeBindable(t *testing.T, f *w4Fixture, n int, kind string, when map[stri
 	}
 	body, _ := json.Marshal(map[string]any{"clawdline_schedule": 1, "schedule_id": id, "title": "look",
 		"when": when, "enabled": enabled, "created_at": f.at().Add(-time.Hour).Unix(), "task": task})
-	if err := f.st.CreateScheduleFile(context.Background(), id, body, f.at().Add(-time.Hour), time.Time{}); err != nil {
+	if err := schedulestore.New(f.st.DB()).CreateScheduleFile(context.Background(), id, body, f.at().Add(-time.Hour), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	return id

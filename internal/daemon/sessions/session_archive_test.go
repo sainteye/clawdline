@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 )
@@ -32,7 +33,7 @@ func TestTheArchivedListIsNewestFirst(t *testing.T) {
 		at := map[string]int64{"older": 100, "newest": 300, "middle": 200}[id]
 		row := store.ArchiveRow{ConversationID: id, Assistant: "claude", CWD: "/nowhere/p" + string(rune('a'+i)),
 			Place: "place", Title: "t " + id, Persona: "wizard", ArchivedAt: time.Unix(at, 0)}
-		if _, err := s.store.ArchiveSession(ctx, row, 500); err != nil {
+		if _, err := sessionstore.New(s.store.DB()).ArchiveSession(ctx, row, 500); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -58,7 +59,7 @@ func TestRestoringArchivedAnswersEachRowThroughTheSharedPath(t *testing.T) {
 	ctx := context.Background()
 	row := store.ArchiveRow{ConversationID: "0f1e2d3c-0000-4000-8000-000000000001", Assistant: "claude",
 		CWD: "/nowhere/gone", Place: "place-gone", ArchivedAt: time.Unix(100, 0)}
-	if _, err := s.store.ArchiveSession(ctx, row, 500); err != nil {
+	if _, err := sessionstore.New(s.store.DB()).ArchiveSession(ctx, row, 500); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"conversations":["` + row.ConversationID + `","never"]}`
@@ -98,7 +99,7 @@ func TestRestoringArchivedAnswersEachRowThroughTheSharedPath(t *testing.T) {
 func TestForgetArchivedRemovesOnlyTheArchiveRow(t *testing.T) {
 	s := restoreServer(t, bootAfter)
 	row := store.ArchiveRow{ConversationID: "conv-quiet", Assistant: "claude", CWD: "/nowhere/quiet", ArchivedAt: time.Now()}
-	if _, err := s.store.ArchiveSession(context.Background(), row, 500); err != nil {
+	if _, err := sessionstore.New(s.store.DB()).ArchiveSession(context.Background(), row, 500); err != nil {
 		t.Fatal(err)
 	}
 	request := restorePost(archivedForgetPath, "forget-once", `{"conversation":"conv-quiet"}`)

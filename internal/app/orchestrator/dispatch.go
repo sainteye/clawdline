@@ -872,7 +872,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		request.SquadPromptPath = prepared.files.PromptPath
 		launch, err = projects.Admit(request)
 		if err != nil {
-			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
 			r.State = StateSpawnFailed
 			r.SpawnError = err.Error()
 			r.FinishedAt = b.now()
@@ -913,7 +913,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	)
 	if err := outside(); err != nil {
 		if prepared.launch.ID != "" {
-			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		opened()
 		r.State = StateSpawnFailed
@@ -949,7 +949,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	opened()
 	if openErr != nil {
 		if prepared.launch.ID != "" {
-			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		r.State = StateSpawnFailed
 		r.SpawnError = openErr.Error()
