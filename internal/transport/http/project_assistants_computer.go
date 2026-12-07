@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // projectAssistantComputer gives Host-bound Bot turns the same computer
@@ -24,6 +25,43 @@ func (s *Server) projectAssistantComputer() *projectassistanthost.ComputerAccess
 	return s.projectAssistantComputerWith(s.computerBotPolicy)
 }
 
+// LiveSession resolves a live Session by conversation ID for vertical feature modules.
+func (s *Server) LiveSession(ctx context.Context, conversation string) (session.Session, error) {
+	if s.broker == nil {
+		return session.Session{}, errors.New("session registry unavailable")
+	}
+	return s.broker.LiveSession(ctx, conversation)
+}
+
+// CloudAccountID returns the paired Cloud account ID for viewer grant validation.
+func (s *Server) CloudAccountID() (string, bool) {
+	i, err := s.projectAssistantIdentity()
+	if err != nil || !i.Valid() {
+		return "", false
+	}
+	return i.AccountID, true
+}
+
+// ComputerBotPolicy is the bridge's read of one Bot's grant, from the
+// running Bot Host. Without a Host no Bot is granted.
+func (s *Server) ComputerBotPolicy(actorID string) (computer.BotPolicy, bool) {
+	return s.computerBotPolicy(actorID)
+}
+
+func (s *Server) computerBridge() *computerbridge.Bridge {
+	if s.ext != nil && s.ext.computer != nil {
+		return s.ext.computer.Bridge()
+	}
+	return nil
+}
+
+func (s *Server) computerDriver() computer.Driver {
+	if s.ext != nil && s.ext.computer != nil {
+		return s.ext.computer.Driver()
+	}
+	return nil
+}
+
 // projectAssistantComputerWith reads Bot grants through policy, which must be
 // the one the bridge was built with, so status and admission agree.
 func (s *Server) projectAssistantComputerWith(policy func(string) (computer.BotPolicy, bool)) *projectassistanthost.ComputerAccess {
@@ -32,13 +70,21 @@ func (s *Server) projectAssistantComputerWith(policy func(string) (computer.BotP
 			return s.botComputerStatus(ctx, actor, policy), ctx.Err()
 		},
 		Call: func(ctx context.Context, actor computer.Actor, call app.ComputerCall) (app.ComputerResult, error) {
-			res, err := s.computer().Call(ctx, actor, call.Tool, call.Args)
+			b := s.computerBridge()
+			if b == nil {
+				return app.ComputerResult{}, botComputerFailure(computer.Refuse(computer.CodeDriverMissing, "this daemon has no computer driver"))
+			}
+			res, err := b.Call(ctx, actor, call.Tool, call.Args)
 			if err != nil {
 				return app.ComputerResult{}, botComputerFailure(err)
 			}
 			return app.ComputerResult{Result: res.Result, Image: res.Image, Width: res.Width, Height: res.Height, LockEpoch: res.LockEpoch}, nil
 		},
-		ReleaseActor: func(actor computer.Actor) { s.computer().EndTurn(actor) },
+		ReleaseActor: func(actor computer.Actor) {
+			if b := s.computerBridge(); b != nil {
+				b.EndTurn(actor)
+			}
+		},
 	}
 }
 
@@ -71,7 +117,9 @@ func (h *projectAssistantHTTP) editedBot(key pa.BotKey, edit *pa.ComputerEdit, b
 // releaseBotComputer takes the computer lock from a Bot whose grant was just
 // revoked or narrowed, whichever turn of it holds the lock.
 func (s *Server) releaseBotComputer(key pa.BotKey) {
-	s.computer().EndTurn(computer.Actor{Kind: computer.ActorBot, ID: projectassistanthost.ComputerActorPrefix + key.BotID})
+	if b := s.computerBridge(); b != nil {
+		b.EndTurn(computer.Actor{Kind: computer.ActorBot, ID: projectassistanthost.ComputerActorPrefix + key.BotID})
+	}
 }
 
 // computerBotPolicy is the bridge's read of one Bot's grant, from the
@@ -88,14 +136,16 @@ func (s *Server) computerBotPolicy(actorID string) (computer.BotPolicy, bool) {
 }
 
 func (s *Server) botComputerStatus(ctx context.Context, actor computer.Actor, read func(string) (computer.BotPolicy, bool)) app.ComputerStatus {
-	st := s.computer().Status()
+	b := s.computerBridge()
+	var st computerbridge.Status
+	if b != nil {
+		st = b.Status()
+	}
 	policy, granted := read(actor.ID)
 	out := app.ComputerStatus{Enabled: st.Settings.Enabled, BotEnabled: granted && policy.Enabled,
 		Stopped: st.Settings.Stopped || st.StateError, PersonControlling: st.Human != nil,
 		AppPolicy: string(st.Settings.AppPolicyMode), AllowedApps: []string{}}
-	s.computerCtl.mu.Lock()
-	driver := s.computerCtl.driver
-	s.computerCtl.mu.Unlock()
+	driver := s.computerDriver()
 	out.Driver = string(computer.DriverMissing)
 	if driver != nil {
 		out.Driver = string(driver.Status(ctx).State)
@@ -147,8 +197,7 @@ func botComputerFailure(err error) error {
 // computerPersonOperates reports a person who may change computer control:
 // the same judgement the /v1/computer routes make, at operate grant.
 func (s *Server) computerPersonOperates(r *http.Request) bool {
-	p, ok := s.computerPersonOf(r)
-	return ok && p.grant >= computerOperate
+	return s.ext != nil && s.ext.computer != nil && s.ext.computer.PersonOperates(r)
 }
 
 // computerSettingKeys are the Bot edit fields only a person may send.

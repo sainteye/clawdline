@@ -1,0 +1,102 @@
+package http
+
+import (
+	"net/http"
+
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/auth"
+)
+
+// WriteJSON encodes one JSON contract payload with application/json Content-Type.
+func WriteJSON(w http.ResponseWriter, v any) { writeJSON(w, v) }
+
+// WriteRefusal writes a standard refusal response eligible for catalog lookup.
+func WriteRefusal(w http.ResponseWriter, status int, code, detail string) {
+	writeRefusal(w, status, code, detail)
+}
+
+// WriteRawRefusal writes a refusal whose detail is runtime-assembled and never
+// matched against the fixed catalog.
+func WriteRawRefusal(w http.ResponseWriter, status int, code, detail string) {
+	writeRawRefusal(w, status, code, detail)
+}
+
+// WriteRefusalAbout writes a refusal carrying extra target metadata.
+func WriteRefusalAbout(w http.ResponseWriter, status int, code, detail string, about contract.Refusal) {
+	writeRefusalAbout(w, status, code, detail, about)
+}
+
+// WriteNoSuchRoute writes the standard 501 not_implemented response naming the route.
+func WriteNoSuchRoute(w http.ResponseWriter, r *http.Request) { writeNoSuchRoute(w, r) }
+
+// WriteAuthRefusal writes a refusal on an authentication/method failure path.
+func WriteAuthRefusal(w http.ResponseWriter, status int, code, detail string) {
+	writeAuthRefusal(w, status, code, detail)
+}
+
+// MarkRefusal records both refusal code and rule tag on the wrapping counting writer.
+func MarkRefusal(w http.ResponseWriter, code, rule string) { markRefusal(w, code, rule) }
+
+// MarkRefusalCode records a refusal code on the wrapping counting writer.
+func MarkRefusalCode(w http.ResponseWriter, code string) { markRefusalCode(w, code) }
+
+// MarkRefusalRule records a refusal rule tag on the wrapping counting writer.
+func MarkRefusalRule(w http.ResponseWriter, rule string) { markRefusalRule(w, rule) }
+
+// FixedRefusalKey returns the productcopy catalog key for a fixed refusal sentence.
+func FixedRefusalKey(detail string) string { return fixedRefusalKey(detail) }
+
+// RoutePath returns the cleaned, canonical request path seen by the gate and mux.
+func RoutePath(r *http.Request) string { return routePath(r) }
+
+// RequestAccess is the exported read-only view of the gate's authentication verdict
+// attached to a request context.
+type RequestAccess struct {
+	inner access
+}
+
+// AccessOf returns the gate authentication context attached to r.
+func AccessOf(r *http.Request) RequestAccess { return RequestAccess{inner: accessOf(r)} }
+
+// IsMachine reports whether the request authenticated with the orchestrator token
+// on a machine-scoped route.
+func (a RequestAccess) IsMachine() bool { return a.inner.machine }
+
+// IsLocalBearer reports whether the request used a bare Authorization: Bearer local token.
+func (a RequestAccess) IsLocalBearer() bool { return a.inner.localBearer }
+
+// HasGate reports whether the request passed through an initialized gate.
+func (a RequestAccess) HasGate() bool { return a.inner.gate != nil && a.inner.gate.auth != nil }
+
+// Verdict returns the initial auth verdict recorded by the gate.
+func (a RequestAccess) Verdict() auth.Verdict { return a.inner.verdict }
+
+// Revalidate re-checks the verdict against the live device authority (catching revocations).
+func (a RequestAccess) Revalidate() auth.Verdict {
+	if !a.HasGate() {
+		return auth.Verdict{}
+	}
+	return a.inner.gate.auth.Revalidate(a.inner.verdict)
+}
+
+// HoldsDevice reports whether the live device authority currently holds deviceID.
+func (a RequestAccess) HoldsDevice(deviceID string) (auth.Device, bool) {
+	if !a.HasGate() {
+		return auth.Device{}, false
+	}
+	return a.inner.gate.auth.Holds(deviceID)
+}
+
+// HasPassword reports whether the gate's auth authority has a password configured.
+func (a RequestAccess) HasPassword() bool {
+	return a.HasGate() && a.inner.gate.auth.HasPassword()
+}
+
+// MachineAuthed reports whether r carried the orchestrator credential on a machine-scoped route.
+func MachineAuthed(r *http.Request) bool { return machineAuthed(r) }
+
+// MaySend reports whether r's verdict holds the Send capability.
+func MaySend(r *http.Request) bool { return maySend(r) }
+
+// RequireLocal enforces that r carries this machine's own local token.
+func RequireLocal(w http.ResponseWriter, r *http.Request) bool { return requireLocal(w, r) }

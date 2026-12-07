@@ -28,6 +28,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
+	"github.com/sainteye/clawdline/internal/daemon"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -110,7 +111,7 @@ func main() {
 	}
 	// Refused in both modes: a route set that changed at the level already
 	// written is not a file to regenerate, it is a level to raise.
-	routes, err := planRoutes(prior, httptransport.Routes(), httptransport.APILevel)
+	routes, err := planRoutes(prior, daemon.Routes(), httptransport.APILevel)
 	if err != nil {
 		fatal("%v", err)
 	}

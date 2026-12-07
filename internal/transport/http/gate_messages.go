@@ -22,7 +22,12 @@ const machineScopeMessage = "This daemon's X-Clawdline-Orchestrator token was re
 	"token opens."
 
 func gateUnauthorizedMessage(p string) string {
-	if !machineScoped(p) {
+	return gateUnauthorizedMessageWith(compiledRoutePolicies(), p)
+}
+
+func gateUnauthorizedMessageWith(policies *routePolicyTable, p string) string {
+	pol, _ := policies.lookup(p)
+	if !pol.allowsMachine(p) {
 		return unauthorizedDeviceMessage
 	}
 	return unauthorizedMessage

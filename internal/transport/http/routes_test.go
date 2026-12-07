@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -90,53 +88,6 @@ func TestHealthSaysTheVersionAndTheAPILevel(t *testing.T) {
 	if health.Version != "v9.9.9-test" || health.APILevel != APILevel {
 		t.Errorf("health says version %q and api_level %d: %s", health.Version, health.APILevel, rec.Body)
 	}
-}
-
-// The route table Handler registers and api/v1/routes.json are one list. A
-// route added to the table without running contract-gen — or a routes file
-// edited by hand — fails here, and contract-gen refuses to write a changed
-// set at an unchanged level (tools/contract-gen planRoutes).
-func TestRouteTableMatchesRoutesJSON(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "api", "v1", "routes.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		APILevel int `json:"api_level"`
-		Routes   []struct {
-			Method  string `json:"method"`
-			Pattern string `json:"pattern"`
-		} `json:"routes"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
-	written := []Route{}
-	for _, r := range file.Routes {
-		written = append(written, Route{Method: r.Method, Pattern: r.Pattern})
-	}
-	if table := Routes(); !reflect.DeepEqual(table, written) {
-		inTable, inFile := routeDiff(table, written), routeDiff(written, table)
-		t.Errorf("the route table and api/v1/routes.json differ: only in the table %v, only in the file %v; "+
-			"raise APILevel if a route was added or removed, then run: go run ./tools/contract-gen", inTable, inFile)
-	}
-	if file.APILevel != APILevel {
-		t.Errorf("api/v1/routes.json is at api_level %d and APILevel is %d; run: go run ./tools/contract-gen", file.APILevel, APILevel)
-	}
-}
-
-func routeDiff(a, b []Route) []Route {
-	in := map[Route]bool{}
-	for _, r := range b {
-		in[r] = true
-	}
-	out := []Route{}
-	for _, r := range a {
-		if !in[r] {
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 func ask2(t *testing.T, h http.Handler, token, method, path string) *httptest.ResponseRecorder {

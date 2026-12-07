@@ -158,20 +158,32 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		t.Fatalf("expected machine-scoped 401 to guide toward orchestrator-token, got %s", orchNoAuthRec.Body.String())
 	}
 
-	// Verify computer control errors record their typed refusal code instead of http_403
-	compReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7727/v1/computer/commands", strings.NewReader(`{}`))
+	// Verify routes that call MarkRefusal record their typed refusal code instead of http_403
+	// (full /v1/computer/commands integration is verified in internal/daemon/routes_test.go).
+	srv.ensureExt().extraRoutes = append(srv.ensureExt().extraRoutes, route{
+		Route:  Route{Method: "*", Pattern: "/v1/test-typed-refusal"},
+		policy: policyMachine,
+		handle: func(w http.ResponseWriter, r *http.Request) {
+			MarkRefusal(w, "typed_custom_refusal", "")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"ok":false,"code":"typed_custom_refusal"}`))
+		},
+	})
+	h = srv.Handler()
+	compReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7727/v1/test-typed-refusal", strings.NewReader(`{}`))
 	compReq.Header.Set("X-Clawdline-Orchestrator", machineToken)
 	compReq.Header.Set("Content-Type", "application/json")
 	compRec := httptest.NewRecorder()
 	h.ServeHTTP(compRec, compReq)
-	if compRec.Code != http.StatusBadRequest && compRec.Code != http.StatusForbidden && compRec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("unexpected computer status %d: %s", compRec.Code, compRec.Body.String())
+	if compRec.Code != http.StatusBadRequest {
+		t.Fatalf("unexpected typed refusal status %d: %s", compRec.Code, compRec.Body.String())
 	}
 	var compBody struct {
 		Code string `json:"code"`
 	}
-	if err := json.Unmarshal(compRec.Body.Bytes(), &compBody); err != nil || compBody.Code == "" {
-		t.Fatalf("expected typed computer error code in response, got %s", compRec.Body.String())
+	if err := json.Unmarshal(compRec.Body.Bytes(), &compBody); err != nil || compBody.Code != "typed_custom_refusal" {
+		t.Fatalf("expected typed error code in response, got %s", compRec.Body.String())
 	}
 	qReq2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/refusal-stats?hours=24", nil)
 	qReq2.Header.Set("Authorization", "Bearer "+localToken)
@@ -186,15 +198,15 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	}
 	foundComp := 0
 	for _, row := range sum2.Recent {
-		if row.Target == "POST /v1/computer/commands" {
+		if row.Target == "POST /v1/test-typed-refusal" {
 			foundComp++
 			if row.Code != compBody.Code || strings.HasPrefix(row.Code, "http_") {
-				t.Fatalf("computer command error code mismatch: got %q, want %q (%+v)", row.Code, compBody.Code, row)
+				t.Fatalf("typed error code mismatch: got %q, want %q (%+v)", row.Code, compBody.Code, row)
 			}
 		}
 	}
 	if foundComp != 1 {
-		t.Fatalf("expected exactly 1 recorded POST /v1/computer/commands refusal, got %d", foundComp)
+		t.Fatalf("expected exactly 1 recorded POST /v1/test-typed-refusal refusal, got %d", foundComp)
 	}
 
 	// Verify codegraph stays named in routeKey instead of collapsing to /:id

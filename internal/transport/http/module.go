@@ -1,0 +1,270 @@
+package http
+
+import (
+	"context"
+	"net/http"
+	"sort"
+
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/computer"
+)
+
+// RoutePolicy declares a route's gate admission and write-authorization contract.
+type RoutePolicy = routePolicy
+
+// Exported gate policies for vertical feature modules registering routes on Server.
+var (
+	PolicyDeviceDefault     = policyDeviceDefault
+	PolicyOpen              = policyOpen
+	PolicyOpenReadOnlyWrite = policyOpenReadOnlyWrite
+	PolicyNoStore           = policyNoStore
+	PolicyReadOnlyWrite     = policyReadOnlyWrite
+	PolicyMachine           = policyMachine
+	PolicyMachineHandler    = policyMachineHandler
+	PolicySendPeer          = policySendPeer
+	PolicyMachineOrSend     = policyMachineOrSend
+	PolicyMachineBoard      = policyMachineBoard
+	PolicyOrchestrator      = policyOrchestrator
+	PolicySquad             = policySquad
+	PolicySquadPackages     = policySquadPackages
+	PolicyToolLibrary       = policyToolLibrary
+	PolicyPush              = policyPush
+	PolicyDispatchPolicy    = policyDispatchPolicy
+	PolicySessions          = policySessions
+	PolicyProjects          = policyProjects
+	PolicyProjectAssistants = policyProjectAssistants
+	PolicyChartersSubtree   = policyChartersSubtree
+	PolicyOrchestratorTasks = policyOrchestratorTasks
+	PolicyOrchestratorProps = policyOrchestratorProposals
+)
+
+// PolicyLocalOnly constructs a policy restricting writes to this machine's local token.
+func PolicyLocalOnly(msg string) RoutePolicy { return policyLocalOnly(msg) }
+
+// PolicyLocalOrSend constructs a policy restricting writes to local token or Send capability.
+func PolicyLocalOrSend(msg string) RoutePolicy { return policyLocalOrSend(msg) }
+
+// PolicyMachineOnly constructs a policy restricting writes to the orchestrator credential.
+func PolicyMachineOnly(msg string) RoutePolicy { return policyMachineOnly(msg) }
+
+// PolicyMachineOrSendMsg constructs a policy allowing machine or Send capability with a custom refusal message.
+func PolicyMachineOrSendMsg(msg string) RoutePolicy { return policyMachineOrSendMsg(msg) }
+
+// RouteSpec pairs one API route pattern with its handler and gate policy.
+type RouteSpec struct {
+	Route
+	Handle http.HandlerFunc
+	Policy RoutePolicy
+}
+
+// RouteModule supplies a vertical feature's HTTP routes to Server without
+// depending on *Server.
+type RouteModule interface {
+	Routes() []RouteSpec
+}
+
+// ComputerService is the narrow bridge interface between the extracted computer
+// feature module and remaining in-process callers (Bot host computer access).
+type ComputerService interface {
+	Bridge() *computerbridge.Bridge
+	Driver() computer.Driver
+	SetBotLiveness(check func(computer.Actor) bool)
+	PersonOperates(r *http.Request) bool
+	Close() error
+}
+
+// serverExtensions holds modular route registrations and lifecycle hooks in a
+// single struct pointer so Server does not grow fields as features are wired in.
+type serverExtensions struct {
+	modules          []RouteModule
+	extraRoutes      []route
+	healthHooks      []func(*contract.Health)
+	diagnosticsHooks []func(context.Context, *contract.Diagnostics)
+	backgroundHooks  []func(context.Context)
+	closeHooks       []func() error
+	computer         ComputerService
+}
+
+func (s *Server) ensureExt() *serverExtensions {
+	if s.ext == nil {
+		s.ext = &serverExtensions{}
+	}
+	return s.ext
+}
+
+// WithRouteModule mounts a vertical feature module's routes on Server.
+func WithRouteModule(m RouteModule) Option {
+	return func(s *Server) {
+		if m != nil {
+			s.ensureExt().modules = append(s.ensureExt().modules, m)
+		}
+	}
+}
+
+// WithRoutes mounts individual RouteSpecs on Server.
+func WithRoutes(specs ...RouteSpec) Option {
+	return func(s *Server) {
+		ext := s.ensureExt()
+		for _, sp := range specs {
+			ext.extraRoutes = append(ext.extraRoutes, route{
+				Route:  sp.Route,
+				handle: sp.Handle,
+				policy: sp.Policy,
+			})
+		}
+	}
+}
+
+// WithHealthHook registers a contributor to GET /v1/health.
+func WithHealthHook(fn func(*contract.Health)) Option {
+	return func(s *Server) {
+		if fn != nil {
+			s.ensureExt().healthHooks = append(s.ensureExt().healthHooks, fn)
+		}
+	}
+}
+
+// WithDiagnosticsHook registers a contributor to GET /v1/diagnostics.
+func WithDiagnosticsHook(fn func(context.Context, *contract.Diagnostics)) Option {
+	return func(s *Server) {
+		if fn != nil {
+			s.ensureExt().diagnosticsHooks = append(s.ensureExt().diagnosticsHooks, fn)
+		}
+	}
+}
+
+// WithBackgroundHook registers a background worker started by StartScheduler.
+func WithBackgroundHook(fn func(context.Context)) Option {
+	return func(s *Server) {
+		if fn != nil {
+			s.ensureExt().backgroundHooks = append(s.ensureExt().backgroundHooks, fn)
+		}
+	}
+}
+
+// WithCloseHook registers a shutdown cleanup callback invoked by Close.
+func WithCloseHook(fn func() error) Option {
+	return func(s *Server) {
+		if fn != nil {
+			s.ensureExt().closeHooks = append(s.ensureExt().closeHooks, fn)
+		}
+	}
+}
+
+// WithComputerService attaches the extracted computer control service for
+// in-process Bot host access and shutdown cleanup.
+func WithComputerService(svc ComputerService) Option {
+	return func(s *Server) {
+		if svc != nil {
+			s.ensureExt().computer = svc
+		}
+	}
+}
+
+// Routes returns this Server's sorted route table, including registered modules.
+func (s *Server) Routes() []Route {
+	table := s.routeTable()
+	out := make([]Route, 0, len(table))
+	for _, rt := range table {
+		out = append(out, rt.Route)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Pattern != out[j].Pattern {
+			return out[i].Pattern < out[j].Pattern
+		}
+		return out[i].Method < out[j].Method
+	})
+	return out
+}
+
+// Close runs all registered module shutdown hooks, returning the first error.
+func (s *Server) Close() error {
+	if s.ext == nil {
+		return nil
+	}
+	var firstErr error
+	for _, fn := range s.ext.closeHooks {
+		if err := fn(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// CloseComputer stops the computer driver if a ComputerService was wired.
+func (s *Server) CloseComputer() error {
+	if s.ext != nil && s.ext.computer != nil {
+		return s.ext.computer.Close()
+	}
+	return nil
+}
+
+// SetComputerBotLiveness registers how a Bot actor's turn is judged live.
+func (s *Server) SetComputerBotLiveness(check func(computer.Actor) bool) {
+	if s.ext != nil && s.ext.computer != nil {
+		s.ext.computer.SetBotLiveness(check)
+	}
+}
+
+// GateHandle exposes auth-authority controls for standalone feature-module HTTP
+// router tests that exercise the real gate without constructing *Server.
+type GateHandle struct {
+	gate *gate
+	dir  string
+}
+
+// Authority returns the gate's auth.Authority for provisioning test devices.
+func (g *GateHandle) Authority() *auth.Authority {
+	if g == nil || g.gate == nil {
+		return nil
+	}
+	return g.gate.auth
+}
+
+// LocalToken returns the state directory's local owner bearer token.
+func (g *GateHandle) LocalToken() (string, error) {
+	return g.gate.auth.LocalToken()
+}
+
+// MachineToken returns the state directory's orchestrator token.
+func (g *GateHandle) MachineToken() (string, error) {
+	return g.gate.files.MachineToken()
+}
+
+// Close removes the gate entry from the process gate map (for test cleanup).
+func (g *GateHandle) Close() {
+	if g != nil && g.dir != "" {
+		gates.Delete(g.dir)
+	}
+}
+
+// NewRouter builds a pure transport-only http.Handler backed by the real gate,
+// route policy table, and body-size middleware for the supplied RouteModules,
+// without opening SQLite stores, terminals, or *Server.
+func NewRouter(cfg config.Config, modules ...RouteModule) (http.Handler, *GateHandle, error) {
+	g := openGate(cfg)
+	if g.err != nil {
+		return nil, nil, g.err
+	}
+	gates.Store(cfg.Dir, g)
+	var routes []route
+	for _, m := range modules {
+		if m == nil {
+			continue
+		}
+		for _, sp := range m.Routes() {
+			routes = append(routes, route{Route: sp.Route, handle: sp.Handle, policy: sp.Policy})
+		}
+	}
+	mux := http.NewServeMux()
+	for _, rt := range routes {
+		mux.HandleFunc(rt.Pattern, rt.handle)
+	}
+	mux.HandleFunc("/", writeNoSuchRoute)
+	policies := buildRoutePolicyTable(routes)
+	h := g.wrapWithPolicies(policies, noteCaller(boundBodies(mux)))
+	return h, &GateHandle{gate: g, dir: cfg.Dir}, nil
+}

@@ -224,7 +224,14 @@ func (s *Server) routeTable() []route {
 	}
 	table = append(table, s.participationRoutes()...)
 	table = append(table, s.browserRoutes()...)
-	table = append(table, s.computerRoutes()...)
+	if s.ext != nil {
+		for _, m := range s.ext.modules {
+			for _, sp := range m.Routes() {
+				table = append(table, route{Route: sp.Route, handle: sp.Handle, policy: sp.Policy})
+			}
+		}
+		table = append(table, s.ext.extraRoutes...)
+	}
 	table = append(table, []route{
 		{Route{"*", "/v1/orchestrator/schedules"}, s.schedules, policyMachineOrSend},
 		{Route{"*", "/v1/orchestrator/schedules/"}, s.scheduleRoute, policyMachineOrSend},
