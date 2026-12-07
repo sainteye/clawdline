@@ -517,7 +517,7 @@ func TestProjectAssistantComputerEditNeedsThePerson(t *testing.T) {
 	var gotEdit *pa.ComputerEdit
 	var gotErr error
 	var gotName string
-	handler := f.s.router(routes{{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-assistants/"}, Policy: httptransport.PolicyProjectAssistants, Handle: func(w http.ResponseWriter, r *http.Request) {
+	handler := f.s.router(routes{{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-assistants/"}, Policy: httptransport.MustPolicyForRoute("/v1/project-assistants/"), Handle: func(w http.ResponseWriter, r *http.Request) {
 		request, edit, err := h.decodeEdit(w, r)
 		mu.Lock()
 		gotEdit, gotErr, gotName = edit, err, request.Settings.Name

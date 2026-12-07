@@ -318,19 +318,19 @@ func TestTheGoldenSeesAChangedDecoder(t *testing.T) {
 			if _, ok := b["brand_new_field"]; ok && len(b) == 5 {
 				trimmed := cloneBody(b)
 				delete(trimmed, "brand_new_field")
-				return catalog["archive-session"].decode(trimmed)
+				return catalog()["archive-session"].decode(trimmed)
 			}
-			return catalog["archive-session"].decode(b)
+			return catalog()["archive-session"].decode(b)
 		}},
 		// project-tree-list's project bound drops from 200 to 100.
 		"a changed limit": {word: "project-tree-list", decode: func(b body) (plan, bool) {
 			if project, ok := b["project"].(string); ok && len(project) > 100 {
 				return plan{}, false
 			}
-			return catalog["project-tree-list"].decode(b)
+			return catalog()["project-tree-list"].decode(b)
 		}},
 	} {
-		o := catalog[mutant.word]
+		o := catalog()[mutant.word]
 		o.decode = mutant.decode
 		caught := false
 		for _, c := range recorded[mutant.word] {

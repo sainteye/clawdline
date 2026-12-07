@@ -44,7 +44,7 @@ const readCompressionSuffix = ".encoding.gzip-v1"
 func negotiateReadCompression(parsed body) (body, bool) {
 	encoding, ok := parsed.str("accept_encoding")
 	word, _ := parsed.str("type")
-	operation, known := catalog[word]
+	operation, known := catalog()[word]
 	if !ok || encoding != "gzip-v1" || !known || !operation.read || !compressedReadWord(word) {
 		return parsed, false
 	}

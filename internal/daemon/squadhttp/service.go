@@ -130,18 +130,18 @@ func (s *Service) ResolveSquadLaunch(ctx context.Context, personaID, projectPath
 
 // Routes returns every squad route with its gate policy.
 func (s *Service) Routes() []httptransport.RouteSpec {
-	r := func(pattern string, h http.HandlerFunc, p httptransport.RoutePolicy) httptransport.RouteSpec {
-		return httptransport.RouteSpec{Route: httptransport.Route{Method: "*", Pattern: pattern}, Handle: h, Policy: p}
+	r := func(pattern string, h http.HandlerFunc) httptransport.RouteSpec {
+		return httptransport.RouteSpec{Route: httptransport.Route{Method: "*", Pattern: pattern}, Handle: h}
 	}
 	return []httptransport.RouteSpec{
-		r("/v1/squad/events/head", s.squadEventHead, httptransport.PolicySquad),
-		r("/v1/squad/events", s.squadEvents, httptransport.PolicySquad),
-		r("/v1/squad/session-bindings", s.squadSessionBindings, httptransport.PolicySquad),
-		r("/v1/squad/session-snapshots", s.squadRoute, httptransport.PolicySquad),
-		r("/v1/squad/session-snapshots/", s.squadRoute, httptransport.PolicySquad),
-		r("/v1/squad/session-events", s.squadSessionEvents, httptransport.PolicySquad),
-		r("/v1/squad/", s.squadRoute, httptransport.PolicySquad),
-		r("/v1/squad-packages/", s.squadPackagesRoute, httptransport.PolicySquadPackages),
+		r("/v1/squad/events/head", s.squadEventHead),
+		r("/v1/squad/events", s.squadEvents),
+		r("/v1/squad/session-bindings", s.squadSessionBindings),
+		r("/v1/squad/session-snapshots", s.squadRoute),
+		r("/v1/squad/session-snapshots/", s.squadRoute),
+		r("/v1/squad/session-events", s.squadSessionEvents),
+		r("/v1/squad/", s.squadRoute),
+		r("/v1/squad-packages/", s.squadPackagesRoute),
 	}
 }
 

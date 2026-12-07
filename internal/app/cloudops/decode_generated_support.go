@@ -16,7 +16,7 @@ import (
 // the table is read by one function here rather than by a hundred copies.
 //
 // Every word the table states the decoder of is served by its generated
-// decoder (register). `TestGeneratedDecodersKeepTheGolden` holds each one to
+// decoder (buildCatalog). `TestGeneratedDecodersKeepTheGolden` holds each one to
 // what the hand-written decoder it replaced answered.
 
 // genDecoder is one generated decoder: the plan's identity fields (where the
@@ -49,14 +49,14 @@ type genRule struct {
 
 // withGeneratedDecoder gives o the decoder the table states for its word, and
 // a route that hands on the local request that decoder built.
-func withGeneratedDecoder(o op) op {
+func withGeneratedDecoder(o op, routed bool) op {
 	decode := generatedDecoders[o.name]
 	o.decode = func(b body) (plan, bool) {
 		p, req, ok := decode(b)
 		p.local = req
 		return p, ok
 	}
-	if !generatedUnrouted[o.name] {
+	if routed {
 		o.route = routeLocal
 	}
 	return o

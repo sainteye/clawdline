@@ -34,7 +34,7 @@ func TestTheTableStatesTheBridgesWrapperRules(t *testing.T) {
 			for _, tag := range row.Special {
 				tagged = tagged || tag == w.Special
 			}
-			if _, known := catalog[row.Op]; !known || len(row.Shapes) == 0 {
+			if _, known := catalog()[row.Op]; !known || len(row.Shapes) == 0 {
 				continue
 			}
 			shape := row.Shapes[len(row.Shapes)-1]
@@ -78,7 +78,7 @@ func TestTheTableStatesTheBridgesWrapperRules(t *testing.T) {
 	// `request_id`), so the field name is tried on the generated rows.
 	checked := 0
 	for _, row := range ops {
-		o, known := catalog[row.Op]
+		o, known := catalog()[row.Op]
 		if _, generated := generatedDecoders[row.Op]; !known || !generated || o.route == nil || row.Local == nil {
 			continue
 		}

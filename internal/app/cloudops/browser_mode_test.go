@@ -16,7 +16,7 @@ func TestBrowserViewerModeAndMobileLayoutReachTheLocalRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, request, ok := served(catalog[tc.word])(b)
+		_, request, ok := served(catalog()[tc.word])(b)
 		if !ok {
 			t.Fatalf("%s refused mode/layout", tc.word)
 		}
@@ -36,12 +36,12 @@ func TestBrowserViewerModeAndMobileLayoutReachTheLocalRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, request, ok := served(catalog["chrome-tab-screenshot"])(b)
+	_, request, ok := served(catalog()["chrome-tab-screenshot"])(b)
 	if !ok || request.Query["browser_mode"] != "user_chrome" {
 		t.Fatalf("picture mode lost: %+v", request)
 	}
 	b["browser_mode"] = "other"
-	if _, _, ok := served(catalog["chrome-tab-screenshot"])(b); ok {
+	if _, _, ok := served(catalog()["chrome-tab-screenshot"])(b); ok {
 		t.Fatal("invalid profile mode admitted")
 	}
 }
@@ -51,7 +51,7 @@ func TestBrowserAddressNavigationReachesTheSamePersonRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, request, ok := served(catalog["chrome-tab-input"])(b)
+	_, request, ok := served(catalog()["chrome-tab-input"])(b)
 	if !ok {
 		t.Fatal("person address navigation was refused by the Cloud decoder")
 	}
@@ -90,7 +90,7 @@ func TestBrowserBotTargetsRideTheSameChromeWords(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, request, ok := served(catalog[tc.word])(b)
+		_, request, ok := served(catalog()[tc.word])(b)
 		if !ok {
 			t.Fatalf("%s refused a Bot target", tc.word)
 		}
@@ -107,17 +107,17 @@ func TestBrowserBotTargetsRideTheSameChromeWords(t *testing.T) {
 		}
 		partial := cloneBody(b)
 		delete(partial, "conversation")
-		if _, _, ok := served(catalog[tc.word])(partial); ok {
+		if _, _, ok := served(catalog()[tc.word])(partial); ok {
 			t.Fatalf("%s accepted a Bot without its conversation", tc.word)
 		}
 		unknown := cloneBody(b)
 		unknown["owner"] = "bot-0000"
-		if _, _, ok := served(catalog[tc.word])(unknown); ok {
+		if _, _, ok := served(catalog()[tc.word])(unknown); ok {
 			t.Fatalf("%s accepted a client-supplied owner", tc.word)
 		}
 		dot := cloneBody(b)
 		dot["bot_id"] = ".."
-		if _, _, ok := served(catalog[tc.word])(dot); ok {
+		if _, _, ok := served(catalog()[tc.word])(dot); ok {
 			t.Fatalf("%s accepted a dot-segment Bot id", tc.word)
 		}
 	}
@@ -126,14 +126,14 @@ func TestBrowserBotTargetsRideTheSameChromeWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := served(catalog["chrome-tab-control"])(b); ok {
+	if _, _, ok := served(catalog()["chrome-tab-control"])(b); ok {
 		t.Fatal("chrome-tab-control accepted a conversation without a Bot")
 	}
 	b, err = goldenBody(json.RawMessage(`{"type":"chrome-tab-control","session":"__clawdline_machine__","request":"c","tab":9,"person":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := served(catalog["chrome-tab-control"])(b); !ok {
+	if _, _, ok := served(catalog()["chrome-tab-control"])(b); !ok {
 		t.Fatal("the Session shape of chrome-tab-control is refused")
 	}
 }

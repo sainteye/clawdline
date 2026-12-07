@@ -119,7 +119,7 @@ func TestTheSlashMenuIsReadPerSession(t *testing.T) {
 	})
 	f := newServiceFixture(t, s, testRoutes{{
 		Route:  httptransport.Route{Method: "*", Pattern: "/v1/sessions/"},
-		Policy: httptransport.PolicySessions,
+		Policy: httptransport.MustPolicyForRoute("/v1/sessions/"),
 		Handle: func(w http.ResponseWriter, r *http.Request) {
 			path := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/sessions/"), "/")
 			if r.Method != http.MethodGet || len(path) != 2 || path[1] != "skills" {

@@ -28,7 +28,7 @@ func TestAgentTranscriptPathSplitsBeforeItDecodes(t *testing.T) {
 		t.Fatalf("got session=%q agent=%q ok=%v", sessionID, agentID, ok)
 	}
 	svc := New()
-	handler, gate := mountRoute(t, "/v1/sessions/", httptransport.PolicySessions, func(w http.ResponseWriter, r *http.Request) {
+	handler, gate := mountRoute(t, "/v1/sessions/", httptransport.MustPolicyForRoute("/v1/sessions/"), func(w http.ResponseWriter, r *http.Request) {
 		if !svc.HandleSessionRoute(w, r) {
 			httptransport.WriteNoSuchRoute(w, r)
 		}

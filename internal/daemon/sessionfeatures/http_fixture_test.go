@@ -92,7 +92,7 @@ func serviceForTitle(t *testing.T, item session.Session) (*Service, featureRoute
 	s.runtime.RecheckPinnedTarget = func(http.ResponseWriter, *http.Request, string) bool { return true }
 	title := httptransport.RouteSpec{
 		Route:  httptransport.Route{Method: "*", Pattern: "/v1/sessions/"},
-		Policy: httptransport.PolicySessions,
+		Policy: httptransport.MustPolicyForRoute("/v1/sessions/"),
 		Handle: func(w http.ResponseWriter, r *http.Request) {
 			for _, verb := range []string{"title", "smart-title"} {
 				if id, ok := daemonports.SessionVerbIs(r, verb, http.MethodPost); ok {
@@ -105,7 +105,7 @@ func serviceForTitle(t *testing.T, item session.Session) (*Service, featureRoute
 	}
 	machine := httptransport.RouteSpec{
 		Route:  httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/sessions/"},
-		Policy: httptransport.PolicyOrchestrator,
+		Policy: httptransport.MustPolicyForRoute("/v1/orchestrator/sessions/"),
 		Handle: func(w http.ResponseWriter, r *http.Request) {
 			id := strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/sessions/")
 			s.machineTitleRoute(w, r, httptransport.DecodeSegment(strings.TrimSuffix(id, "/smart-title")))

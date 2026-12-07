@@ -303,7 +303,7 @@ func ClassifyRead(plaintext []byte) (read, followsBot bool) {
 		return false, false
 	}
 	word, _ := parsed.str("type")
-	o, known := catalog[word]
+	o, known := catalog()[word]
 	return known && o.read, word == "project-assistants.view-follow" && known && o.read
 }
 
@@ -338,9 +338,11 @@ func Vocabulary() []string { return opNames(func(o op) bool { return true }) }
 // the hosted console learns from: it stops asking this machine for that word
 // (`machineLacks` in `net/cloud-client.js`).
 func Implemented() []string {
-	return opNames(func(o op) bool {
-		return o.route != nil || o.sessions || o.name == "session-receipt" || o.name == viewerEventsWord
-	})
+	return opNames(operationImplemented)
+}
+
+func operationImplemented(o op) bool {
+	return o.route != nil || o.sessions || o.name == "session-receipt" || o.name == viewerEventsWord
 }
 
 // Divergences names every routed word whose answer is not the one the hosted
@@ -350,7 +352,7 @@ func Implemented() []string {
 func Divergences() map[string]string { return divergences() }
 
 // Knows reports whether the word is in the vocabulary at all.
-func Knows(name string) bool { _, ok := catalog[name]; return ok }
+func Knows(name string) bool { _, ok := catalog()[name]; return ok }
 
 // Handle answers one decrypted request.
 //
@@ -386,7 +388,7 @@ func (b Bridge) Handle(ctx context.Context, cmd Command) (answer Answer) {
 		return b.refuse(cmd, parsed, word, Refusal{Status: 403, Code: "read_only_channel",
 			Message: "This Cloud channel accepts only pinned Session content reads.", fixedCopy: true})
 	}
-	o, known := catalog[word]
+	o, known := catalog()[word]
 	if !known {
 		return b.refuse(cmd, parsed, word, Refusal{Status: 400, Code: "unknown_command",
 			Message: "This machine does not know that Cloud command.", fixedCopy: true})
@@ -645,7 +647,7 @@ func (b Bridge) statedAnswer(cmd Command, p plan, stated SessionsStated) Answer 
 // whether or not it spelled its request correctly, and a body it was never
 // allowed to have acted on is not parsed for its benefit.
 func (b Bridge) serveCommand(ctx context.Context, cmd Command, parsed body, o op) Answer {
-	if !o.readLevel && !b.allowCommands() {
+	if o.writeGate && !b.allowCommands() {
 		return b.refuse(cmd, parsed, o.name, Refusal{Status: 403, Code: "cloud_commands_disabled",
 			Message: "Cloud commands are disabled on this machine.", fixedCopy: true})
 	}
@@ -685,7 +687,7 @@ func (b Bridge) serveCommand(ctx context.Context, cmd Command, parsed body, o op
 	// Admission may have waited. Re-read every revocable authority here, at
 	// the point of no return, instead of reusing what was true when this
 	// arrived.
-	if refusal, denied := b.authorize(ctx, cmd.Sender, cmd.VerifiedKey, !o.readLevel); denied {
+	if refusal, denied := b.authorize(ctx, cmd.Sender, cmd.VerifiedKey, o.writeGate); denied {
 		return b.publish(cmd, plan, refusal, nil)
 	}
 	if o.refusal != nil {
@@ -746,7 +748,7 @@ func (b Bridge) route(ctx context.Context, cmd Command, plan plan, o op) Answer 
 	// own credential, so the sender is what makes one phone's subscriptions
 	// and receipts its own rather than the whole account's.
 	req.Viewer, req.ViewerKey = cmd.Sender, cmd.VerifiedKey
-	if !o.read && !o.readLevel {
+	if o.writeGate {
 		ctx = app.WithOperationCheck(ctx, func() error {
 			if refusal, denied := b.authorize(ctx, cmd.Sender, cmd.VerifiedKey, true); denied {
 				return app.Refusal{Code: refusal.Code, Detail: refusal.Message}

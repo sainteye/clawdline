@@ -121,25 +121,24 @@ func StaticRoutes() []httptransport.Route {
 	return routes
 }
 
-// Routes registers the module's independent routes with their gate policies.
+// Routes registers the module's independent route specifications served by this module.
 func (s *Service) Routes() []httptransport.RouteSpec {
-	trackerPolicy := httptransport.PolicyLocalOrSend("This device may read, and not change the issue tracker connections.")
 	return []httptransport.RouteSpec{
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/places"}, Handle: s.placesRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/places/"}, Handle: s.placeRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-folders"}, Handle: s.projectFoldersRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/projects"}, Handle: s.projectCatalogRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/projects/"}, Handle: s.projectsRoute, Policy: httptransport.PolicyProjects},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira"}, Handle: s.jiraIntegrationRoute, Policy: trackerPolicy},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira/projects"}, Handle: s.jiraProjectsRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/codegraph/query"}, Handle: s.codegraphQueryRoute, Policy: httptransport.PolicyOrchestrator},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/github"}, Handle: s.githubIntegrationRoute, Policy: trackerPolicy},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/github/device"}, Handle: s.githubDeviceRoute, Policy: trackerPolicy},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/issue-sync/"}, Handle: s.issueSyncRoute, Policy: trackerPolicy},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/devstacks"}, Handle: s.devStacksRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops"}, Handle: s.opsAgentRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops/"}, Handle: s.opsAgentRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-sync/"}, Handle: s.projectSyncRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/places"}, Handle: s.placesRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/places/"}, Handle: s.placeRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-folders"}, Handle: s.projectFoldersRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/projects"}, Handle: s.projectCatalogRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/projects/"}, Handle: s.projectsRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira"}, Handle: s.jiraIntegrationRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira/projects"}, Handle: s.jiraProjectsRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/codegraph/query"}, Handle: s.codegraphQueryRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/github"}, Handle: s.githubIntegrationRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/github/device"}, Handle: s.githubDeviceRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/issue-sync/"}, Handle: s.issueSyncRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/devstacks"}, Handle: s.devStacksRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops"}, Handle: s.opsAgentRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops/"}, Handle: s.opsAgentRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-sync/"}, Handle: s.projectSyncRoute},
 	}
 }
 

@@ -86,9 +86,9 @@ export function guardPlan(paths, full) {
     // contract-gen also renders the capacity, route and refusal references in
     // skills/clawdline from these packages, and the Cloud decoders in
     // internal/app/cloudops and the console's carry lists from the vocabulary
-    // table; a change to one of them can leave those files stale while api/ is
-    // untouched.
-    contract: any(/^api\/v1\/|^internal\/contract\/|^web\/contract\/|^tools\/contract-gen\/|^internal\/domain\/capacity\/|^internal\/domain\/work\/|^internal\/domain\/cloudvocab\/|^internal\/app\/cloudops\/zz_|^web\/console\/src\/cloud\/carry-generated\.ts$|^internal\/app\/orchestrator\/|^internal\/transport\/http\/|^skills\/clawdline\/(capacity|routes|refusals)/),
+    // table. It also checks the manifest against the daemon's route inventory
+    // and the Cloud dispatcher's decoded requests.
+    contract: any(/^api\/v1\/|^internal\/contract\/|^web\/contract\/|^tools\/contract-gen\/|^internal\/domain\/capacity\/|^internal\/domain\/work\/|^internal\/domain\/(cloudvocab|manifest)\/|^internal\/app\/cloudops\/|^internal\/daemon\/|^web\/console\/src\/cloud\/carry-generated\.ts$|^internal\/app\/orchestrator\/|^internal\/transport\/http\/|^skills\/clawdline\/(capacity|routes|refusals)/),
     // A new register row needs a measure in the daemon; that
     // package's paired-test selection never reaches the two tests that say so
     // (2026-11-27: two rows reached main without one and only CI noticed).

@@ -182,14 +182,14 @@ func StaticRoutes() []httptransport.Route {
 	return out
 }
 
-// Routes returns the schedule route specs with their gate policies.
+// Routes returns the schedule route specifications.
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedules"}, Handle: s.schedules, Policy: httptransport.PolicyMachineOrSend},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedules/"}, Handle: s.scheduleRoute, Policy: httptransport.PolicyMachineOrSend},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedule-webhooks/bind"}, Handle: s.scheduleWebhookBindRoute, Policy: httptransport.PolicyMachineOrSend},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedule-webhooks/create"}, Handle: s.scheduleWebhookCreateRoute, Policy: httptransport.PolicyOrchestrator},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedule-exports"}, Handle: s.scheduleExportRoute, Policy: httptransport.PolicyOrchestrator},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedules"}, Handle: s.schedules},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedules/"}, Handle: s.scheduleRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedule-webhooks/bind"}, Handle: s.scheduleWebhookBindRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedule-webhooks/create"}, Handle: s.scheduleWebhookCreateRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/schedule-exports"}, Handle: s.scheduleExportRoute},
 	}
 }
 

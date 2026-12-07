@@ -68,7 +68,7 @@ func TestProjectAssistantCloudWordAdmissionMatrix(t *testing.T) {
 	}
 	for _, row := range projectAssistantRows(t) {
 		row := row
-		o := catalog[row.Op]
+		o := catalog()[row.Op]
 		t.Run(strings.TrimPrefix(row.Op, "project-assistants."), func(t *testing.T) {
 			write := !o.read && !o.readLevel
 			// E1: admitted words reach the source exactly once as the verified

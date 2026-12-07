@@ -41,10 +41,6 @@ func sessionDigest(parsed body) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func init() {
-	register(op{name: "session-receipt", read: true})
-}
-
 // sessionCommand admits the exact destination and request before the local
 // route can have an effect. A dead owner is an unknown outcome, not a retry.
 func (b Bridge) sessionCommand(ctx context.Context, cmd Command, parsed body, p plan, o op, generation string) Answer {
