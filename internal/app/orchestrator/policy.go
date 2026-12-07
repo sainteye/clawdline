@@ -114,10 +114,10 @@ func cutAtParagraph(v string, limit int) string {
 // any of its sections. ComposePolicy still measures the two together for
 // /v1/diagnostics, because the limit is about what a person has written.
 func (b *Broker) childPolicy() (local string, hasBase bool) {
-	if b.Policy == nil {
+	if !b.hasPolicy() {
 		return "", false
 	}
-	base, local := b.Policy()
+	base, local := b.policyFiles()
 	return strings.TrimSpace(local), strings.TrimSpace(base) != ""
 }
 
@@ -126,10 +126,10 @@ func (b *Broker) childPolicy() (local string, hasBase bool) {
 // warning about the next briefing, and the files may have changed since the
 // last one. False when this broker has no policy source.
 func (b *Broker) PolicyRead() (PolicyReading, bool) {
-	if b.Policy == nil {
+	if !b.hasPolicy() {
 		return PolicyReading{}, false
 	}
-	_, reading := ComposePolicy(b.Policy())
+	_, reading := ComposePolicy(b.policyFiles())
 	reading.At = b.now()
 	return reading, true
 }

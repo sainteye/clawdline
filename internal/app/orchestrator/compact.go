@@ -100,8 +100,8 @@ func (b *Broker) autoCompactFor(assistant string, requested *int64) *int64 {
 	switch {
 	case requested != nil:
 		window = *requested
-	case b.AutoCompactWindow != nil:
-		window = b.AutoCompactWindow()
+	default:
+		window = b.autoCompactWindow()
 	}
 	if !ValidAutoCompactWindow(window) {
 		// A hand-edited settings file with a value out of range is read as

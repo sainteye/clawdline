@@ -5,17 +5,18 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/whisper"
 )
 
 func TestDisplayLanguageFollowsSettingMachineThenCatalog(t *testing.T) {
-	machine := []whisper.Answer{{Tag: "zh-TW", Source: whisper.FromAppleLangs}}
+	machine := []string{"zh-TW"}
 	cases := []struct {
 		name, setting, catalog, want string
-		machine                      []whisper.Answer
+		machine                      []string
 	}{
 		{"setting", "en", "zh-Hant", "en", machine},
 		{"auto asks machine", "auto", "zh-Hant", "zh-TW", machine},
+		{"auto with space and suffix asks machine", "auto .UTF-8", "zh-Hant", "zh-TW", machine},
+		{"posix C locale falls back", "C.UTF-8", "zh-Hant", "zh-TW", machine},
 		{"missing asks machine", "", "zh-Hant", "zh-TW", machine},
 		{"catalog fallback", "auto", "zh-Hant", "zh-Hant", nil},
 		{"built-in fallback", "auto", "", "zh-Hant", nil},
@@ -51,7 +52,9 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 		t.Fatal(err)
 	}
 	sets := false
-	b := &Broker{Dir: dir, ClaudeSetsLanguage: func() bool { return sets }}
+	settings := testSettingsFromDir(dir)
+	settings.OnClaudeSetsLanguage = func() bool { return sets }
+	b := &Broker{Dir: dir, Settings: settings}
 	if got := b.SessionLanguage("claude"); got != "Traditional Chinese (繁體中文)" {
 		t.Fatalf("SessionLanguage(claude) = %q", got)
 	}
@@ -69,7 +72,7 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 
 func TestProductLanguageDoesNotChangeAgentLanguage(t *testing.T) {
 	dir := t.TempDir()
-	b := &Broker{Dir: dir}
+	b := &Broker{Dir: dir, Settings: testSettingsFromDir(dir)}
 	if got := b.ProductLanguage(); got != "en" {
 		t.Fatalf("new installation product language = %q", got)
 	}

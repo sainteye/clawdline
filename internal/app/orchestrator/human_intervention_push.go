@@ -25,13 +25,13 @@ func runHumanInterventionPush(ctx context.Context, b *Broker, e store.Effect) ef
 		p.Terminal == "" || p.Title == "" || p.Body == "" {
 		return effectResult{state: store.EffectFailed, outcome: "the effect carries no note notification"}
 	}
-	if b.NotifyEnabled != nil && !b.NotifyEnabled() {
+	if !b.notifyEnabled() {
 		return effectResult{state: store.EffectDone, outcome: "agent_notify_disabled"}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
-	sent, failed, err := b.Push(ctx, p.Title, p.Body, p.Terminal, p.Tag)
+	sent, failed, err := b.sendPush(ctx, p.Title, p.Body, p.Terminal, p.Tag, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"effect": e.ID, "terminal": p.Terminal, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "human.intervention.pushed", Subject: p.NoteID, Payload: body}}
 	switch {

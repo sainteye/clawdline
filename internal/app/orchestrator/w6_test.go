@@ -121,8 +121,8 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	b.Reading = func(context.Context) session.Inventory { return reading }
 	cwds := []string{"/"}
 	var cwdErr error
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return cwds, cwdErr }
-	b.ProcessUses = func(context.Context, string) string { return "absent" }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return cwds, cwdErr }
+	b.testProcesses().OnUses = func(context.Context, string) string { return "absent" }
 
 	landed := "c6000001-0000-4000-8000-000000000001"
 	dirty := "c6000002-0000-4000-8000-000000000002"
@@ -189,7 +189,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	oc := w6Checkout(t, b, ctx, repo, occupied, "%2a", nil)
 	openCheckout := w6Checkout(t, b, ctx, repo, open, "%2b", nil)
 	readOpen := false
-	b.ProcessUses = func(_ context.Context, path string) string {
+	b.testProcesses().OnUses = func(_ context.Context, path string) string {
 		if readOpen && path == openCheckout.Worktree.Path {
 			return "present"
 		}
@@ -349,7 +349,7 @@ func TestACheckoutWrittenDuringTheSweepIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(r.Worktree.Path, "late.txt"), []byte("written after the snapshot"), 0o644)
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 	d := b.removeCheckout(ctx, r, snap, ReclaimDecision{Task: id, Subject: ReclaimWorktree, Path: r.Worktree.Path,
 		Evidence: map[string]any{}})
 	if d.Outcome != ReclaimKept || d.Reason != WhyChanged || !dirExists(r.Worktree.Path) {
@@ -445,7 +445,7 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	now := time.Date(2026, 9, 19, 3, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	b.Launcher = &fakeLauncher{}
-	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	b.testSettings().OnChildLinger = func() time.Duration { return 3 * time.Minute }
 	id := "c6300001-0000-4000-8000-000000000001"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed, CreatedAt: now,
 		Claims: []string{}, ChildTerminalID: "%41", ChildBackend: "tmux"}
@@ -485,7 +485,7 @@ func TestALingerSurvivesARestart(t *testing.T) {
 		t.Fatalf("the linger is still owed: %+v", rows)
 	}
 	// A -1 setting owes no close at all.
-	b.ChildLinger = func() time.Duration { return -1 }
+	b.testSettings().OnChildLinger = func() time.Duration { return -1 }
 	id2 := "c6300002-0000-4000-8000-000000000002"
 	r.ID, r.State = id2, StateBriefed
 	_ = b.save(ctx, r, HashSecret("s"), "task.queued")

@@ -110,7 +110,7 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 			testBotHost(b).OnCloseBotRoot = func(context.Context, RootAssignment) error {
 				return &BotRootCloseRefusal{Code: "session_not_found"}
 			}
-			b.WithAbsentOwnedRoot = func(_ context.Context, assistant session.Assistant, terminal string, record func() error) error {
+			b.testSessions().OnWithAbsentOwnedRoot = func(_ context.Context, assistant session.Assistant, terminal string, record func() error) error {
 				if string(assistant) != a.Assistant || terminal != a.Executor.TerminalID {
 					t.Errorf("unexpected owned terminal %s for %s", terminal, assistant)
 				}
@@ -269,7 +269,8 @@ func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 		ID: owned.Executor.TerminalID, Backend: session.BackendOwned, Assistant: session.AssistantAntigravity,
 		ConversationID: "conv-acp-synthetic-1", PID: 27170, ExpectedStart: opened.Add(30 * time.Minute),
 	}
-	if !RootExecutorMatches(owned, respawned) {
+	b := &Broker{Processes: testProcessPort()}
+	if !b.RootExecutorMatches(owned, respawned) {
 		t.Fatal("restarted owned:acp: Root should match its assignment")
 	}
 	if !matchesRootDelivery(owned, respawned, opened.Add(31*time.Minute).Unix()) {
@@ -279,16 +280,16 @@ func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 		ID: owned.Executor.TerminalID, Backend: session.BackendOwned, Assistant: session.AssistantAntigravity,
 		ConversationID: "conv-acp-synthetic-1", PID: 0,
 	}
-	if !RootExecutorMatches(owned, resting) {
+	if !b.RootExecutorMatches(owned, resting) {
 		t.Fatal("resting saved owned:acp: Root (PID 0) should match its assignment")
 	}
 	tooOld := respawned
 	tooOld.ExpectedStart = opened.Add(-time.Minute)
-	if RootExecutorMatches(owned, tooOld) {
+	if b.RootExecutorMatches(owned, tooOld) {
 		t.Fatal("owned:acp: process started before launch must not match")
 	}
 	unmatched := session.Session{ID: owned.Executor.TerminalID, Backend: session.BackendOwned, State: session.StateUnknown}
-	if RootExecutorMatches(owned, unmatched) {
+	if b.RootExecutorMatches(owned, unmatched) {
 		t.Fatal("owned:acp: row without assistant/conversation must not match")
 	}
 
@@ -303,7 +304,7 @@ func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 		ID: "%42", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		ConversationID: "conv-reused", PID: 4242, ExpectedStart: opened.Add(30 * time.Minute),
 	}
-	if RootExecutorMatches(tmux, reusedPane) {
+	if b.RootExecutorMatches(tmux, reusedPane) {
 		t.Fatal("reused tmux pane started after briefing window must not match")
 	}
 }

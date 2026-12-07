@@ -259,7 +259,11 @@ func (b *Broker) runEffect(ctx context.Context, id int64) (res effectResult, err
 	defer b.release(id)
 	run, cancel := effectContext(ctx)
 	defer cancel()
-	e, err := b.Store.StartEffect(run, id)
+	outbox := b.outboxStore()
+	if outbox == nil {
+		return effectResult{err: errOutboxStoreUnavailable}, errOutboxStoreUnavailable
+	}
+	e, err := outbox.StartEffect(run, id)
 	if err != nil {
 		return effectResult{err: err}, err
 	}
@@ -302,13 +306,20 @@ func (b *Broker) finishEffect(ctx context.Context, e store.Effect, res effectRes
 	defer cancel()
 	var err error
 	var message messageEffect
+	outbox := b.outboxStore()
 	if e.Kind == EffectMessage && json.Unmarshal(e.Payload, &message) == nil && message.WorkContinuation {
 		err = b.finishAssistantContinuation(rec, e, message, res, answer)
+	} else if outbox == nil {
+		err = errOutboxStoreUnavailable
 	} else {
-		err = b.Store.FinishEffect(rec, e.ID, res.state, res.outcome, res.events, answer)
+		err = outbox.FinishEffect(rec, e.ID, res.state, res.outcome, res.events, answer)
 	}
 	if err == nil && res.release && e.Receipt != nil {
-		err = b.Store.ReleaseReceipt(rec, *e.Receipt)
+		if outbox == nil {
+			err = errOutboxStoreUnavailable
+		} else {
+			err = outbox.ReleaseReceipt(rec, *e.Receipt)
+		}
 	}
 	if err != nil {
 		log.Printf("orchestrator: effect %d (%s %s) ran and could not be recorded: %v", e.ID, e.Kind, e.Subject, err)
@@ -825,7 +836,7 @@ func heldReasonLanguage(language, code string) string {
 // runDeadLetterPush sends the one push a dead letter owes. Tapping it opens
 // the root the notice was for, when this machine is watching it.
 func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
-	if b.PushEnabled != nil && !b.PushEnabled("push_on_dead_letter") {
+	if !b.pushEnabled("push_on_dead_letter", true) {
 		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
 	}
 	var d deadLetterEffect
@@ -834,7 +845,7 @@ func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 	if err != nil {
 		return effectResult{state: store.EffectFailed, outcome: "task unreadable: " + err.Error()}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	title := r.Title
@@ -846,7 +857,7 @@ func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 		language = "zh-Hant" // Effect recorded before language was persisted.
 	}
 	pushTitle, said := deadLetterText(language, title, string(r.State), d.Attempts, d.Reason)
-	sent, failed, err := b.Push(ctx, pushTitle, said, r.RootTerminalID, "dead-letter-"+r.ID)
+	sent, failed, err := b.sendPush(ctx, pushTitle, said, r.RootTerminalID, "dead-letter-"+r.ID, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"task": r.ID, "notice": d.Notice, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: "task.completion.dead_letter.pushed", Subject: r.ID, Payload: body}}
 	switch {

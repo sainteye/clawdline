@@ -11,10 +11,12 @@ import (
 func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 	called := 0
 	b := &Broker{
-		PushEnabled: func(string) bool { return false },
-		Push: func(context.Context, string, string, string, string) (int, int, error) {
-			called++
-			return 1, 0, nil
+		Notifications: &NotificationPortFuncs{
+			OnPushEnabled: func(string) bool { return false },
+			OnPush: func(context.Context, string, string, string, string) (int, int, error) {
+				called++
+				return 1, 0, nil
+			},
 		},
 	}
 	rows := []struct {

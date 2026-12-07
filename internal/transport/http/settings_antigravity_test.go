@@ -78,7 +78,7 @@ func TestSavedProviderEffortReachesBothLaunchCompositionsWithoutRestart(t *testi
 		read func(string) string
 	}{
 		{"console", s.starter(startReading{}).DefaultReasoningEffort},
-		{"broker", newBroker(s).DefaultReasoningEffort},
+		{"broker", newBroker(s).Settings.DefaultReasoningEffort},
 	}
 	for _, update := range []struct{ body, native string }{
 		{`{"codex_default_effort":"xhigh","antigravity_default_effort":"medium"}`, "medium"},

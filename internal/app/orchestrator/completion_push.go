@@ -35,8 +35,8 @@ func (b *Broker) notificationLanguage() string {
 }
 
 func (b *Broker) botNotificationLanguage() string {
-	if b.BotReplyLanguage != nil {
-		return productcopy.Resolve(b.BotReplyLanguage())
+	if lang, ok := b.botReplyLanguageSetting(); ok {
+		return productcopy.Resolve(lang)
 	}
 	return b.notificationLanguage()
 }
@@ -84,7 +84,7 @@ func (b *Broker) settleDeliveryPush(ctx context.Context, e store.Effect, rd read
 			return 0
 		}
 		defer b.release(e.ID)
-		started, err := b.Store.StartEffect(ctx, e.ID)
+		started, err := b.outboxStore().StartEffect(ctx, e.ID)
 		if err != nil {
 			return 0
 		}
@@ -109,10 +109,10 @@ func runCompletionPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 	if e.Kind == EffectFanoutCompletedPush {
 		key = "push_on_fanout"
 	}
-	if b.PushEnabled != nil && !b.PushEnabled(key) {
+	if !b.pushEnabled(key, true) {
 		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
 	}
-	if b.Push == nil {
+	if !b.canPush() {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	values := map[string]string{"count": strconv.Itoa(p.Count), "failed": strconv.Itoa(p.Failed)}
@@ -120,14 +120,14 @@ func runCompletionPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 	if e.Kind == EffectFanoutCompletedPush {
 		title, body = productcopy.Format(p.Language, "fanout.title", nil), productcopy.Format(p.Language, "fanout.body", values)
 	}
-	if b.PushEnabled != nil && b.PushEnabled("smart_notifications") {
+	if b.pushEnabled("smart_notifications", false) {
 		if e.Kind == EffectSessionDeliveryPush && p.Summary != "" {
 			body = p.Summary
 		} else if e.Kind == EffectFanoutCompletedPush && p.Titles != "" {
 			body += " " + p.Titles
 		}
 	}
-	sent, failed, err := b.Push(ctx, title, body, p.Terminal, p.Tag)
+	sent, failed, err := b.sendPush(ctx, title, body, p.Terminal, p.Tag, PushDestination{})
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "terminal": p.Terminal, "sent": sent, "failed": failed})
 	events := []store.Event{{Kind: strings.TrimSuffix(e.Kind, ".push") + ".pushed", Subject: e.Subject, Payload: result}}
 	switch {

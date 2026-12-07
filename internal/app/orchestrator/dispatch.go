@@ -793,17 +793,17 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		r.State, r.SpawnError, r.FinishedAt = StateSpawnFailed, err.Error(), b.now()
 		return r
 	}
-	if r.Model == "" && b.DefaultModel != nil {
-		r.Model = b.DefaultModel(r.Assistant)
+	if r.Model == "" {
+		r.Model = b.defaultModel(r.Assistant)
 	}
-	if (r.Assistant == projects.AssistantCodex || r.Assistant == projects.AssistantAntigravity) && r.ReasoningEffort == "" && b.DefaultReasoningEffort != nil {
-		r.ReasoningEffort = b.DefaultReasoningEffort(r.Assistant)
+	if (r.Assistant == projects.AssistantCodex || r.Assistant == projects.AssistantAntigravity) && r.ReasoningEffort == "" {
+		r.ReasoningEffort = b.defaultReasoningEffort(r.Assistant)
 	}
 	if projects.OwnedAssistant(r.Assistant) {
 		return b.spawnOwnedChild(ctx, r, cwd, opened)
 	}
 	preflightPersona := r.Persona
-	if b.ResolveSquadSnapshot != nil && r.Persona != "" {
+	if b.Squad != nil && b.Squad.SupportsResolveSnapshot() && r.Persona != "" {
 		preflightPersona = ""
 	}
 	memory := b.memoryFor(cwd)

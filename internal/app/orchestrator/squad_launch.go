@@ -17,10 +17,10 @@ func (b *Broker) checkSquadDispatchActor(ctx context.Context, req DispatchReques
 		return nil
 	}
 	if record.Persona != "" {
-		if b.SquadAutoDispatchEnabled == nil {
+		if b.Squad == nil || !b.Squad.SupportsAutoDispatch() {
 			return refuse(http.StatusServiceUnavailable, "squad_policy_unavailable", "Machine role dispatch setting is unavailable.")
 		}
-		enabled, err := b.SquadAutoDispatchEnabled(ctx)
+		enabled, err := b.Squad.AutoDispatchEnabled(ctx)
 		if err != nil {
 			return err
 		}
@@ -48,10 +48,10 @@ func (b *Broker) checkSquadDispatchActor(ctx context.Context, req DispatchReques
 		return refuse(http.StatusForbidden, "session_actor_required", "This dispatch needs the current root Session's squad capability.")
 	}
 	if record.Persona != "" && (actor.DefinitionID == "clawdline.persona.product-manager" || actor.DefinitionID == "clawdline.persona.architect") {
-		if b.SquadAutoAssignable == nil {
+		if b.Squad == nil || !b.Squad.SupportsAutoAssignable() {
 			return refuse(http.StatusServiceUnavailable, "squad_policy_unavailable", "Role assignment settings are unavailable.")
 		}
-		allowed, err := b.SquadAutoAssignable(ctx, record.Persona, record.ProjectDir)
+		allowed, err := b.Squad.AutoAssignable(ctx, record.Persona, record.ProjectDir)
 		if err != nil {
 			return err
 		}
@@ -71,10 +71,10 @@ type brokerSquadLaunch struct {
 // task's declared writes, nil when there is no task (a handoff), and decide
 // which role skills the prompt lists (squadfiles.PublishFor).
 func (b *Broker) prepareSquadLaunch(ctx context.Context, personaID, projectPath string, claims []string) (brokerSquadLaunch, error) {
-	if personaID == "" || b.ResolveSquadSnapshot == nil || b.Store == nil {
+	if personaID == "" || b.Squad == nil || !b.Squad.SupportsResolveSnapshot() || b.Store == nil {
 		return brokerSquadLaunch{}, nil
 	}
-	document, err := b.ResolveSquadSnapshot(ctx, personaID, projectPath)
+	document, err := b.Squad.ResolveSnapshot(ctx, personaID, projectPath)
 	if err != nil {
 		return brokerSquadLaunch{}, err
 	}

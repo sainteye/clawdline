@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -25,12 +24,11 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	t.Cleanup(func() { s.Close() })
 	now := time.Now()
 	var sent []quietPush
-	b := &Broker{Store: s, Dir: dir, Clock: func() time.Time { return now }, BotPresence: &BotPresence{},
-		Push: func(ctx context.Context, title, body, terminal, tag string) (int, int, error) {
-			bot, conversation := adapterpush.BotDestinationFromContext(ctx)
-			sent = append(sent, quietPush{sentPush{bot, conversation, adapterpush.BotDecisionFromContext(ctx), title, body, terminal, tag}, adapterpush.QuietFromContext(ctx)})
+	b := &Broker{Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now }, BotPresence: &BotPresence{},
+		Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+			sent = append(sent, quietPush{sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag}, dest.Quiet})
 			return 1, 0, nil
-		}}
+		}}}
 	return b, &sent, &now
 }
 
@@ -88,10 +86,10 @@ func TestAPushedDecisionThatClosesIsReplacedQuietly(t *testing.T) {
 func TestADecisionThatWasNeverPushedIsNotRetracted(t *testing.T) {
 	b, sent, now := followupBroker(t)
 	ctx := context.Background()
-	b.PushEnabled = func(string) bool { return false }
+	b.testNotifications().OnPushEnabled = func(string) bool { return false }
 	commitDecision(t, b, decisionOffer(pa.PermissionPending))
 	beat(b, now)
-	b.PushEnabled = nil
+	b.testNotifications().OnPushEnabled = nil
 	commitDecision(t, b, decisionOffer(pa.PermissionCancelled))
 	beat(b, now)
 	if len(*sent) != 0 {
@@ -141,7 +139,7 @@ func TestAnExpiredDecisionIsNotPushed(t *testing.T) {
 	b, sent, now := followupBroker(t)
 	offer := decisionOffer(pa.PermissionPending)
 	offer.ExpiresAt = now.Add(-time.Minute)
-	b.BotPermission = func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) { return offer, nil }
+	b.testNotifications().OnBotPermission = func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error) { return offer, nil }
 	commitDecision(t, b, offer)
 	beat(b, now)
 	if len(*sent) != 0 {

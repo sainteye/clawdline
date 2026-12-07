@@ -11,13 +11,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -72,20 +70,12 @@ func newBroker(s *Server) *orchestrator.Broker {
 		// A written task row, for the Cloud publisher that carries the task
 		// list on its machine descriptor and otherwise has no way to know the
 		// list moved but to read it (cloud.go, noteTaskListChanged).
-		TaskListChanged:          s.noteTaskListChanged,
-		SquadActorRequired:       true,
-		SquadAutoDispatchEnabled: s.squadAutoDispatchEnabled,
-		ResolveSquadSnapshot:     s.resolveSquadSnapshot,
-		SquadAutoAssignable: func(ctx context.Context, personaID, projectPath string) (bool, error) {
-			snapshot, err := s.ResolveSquadLaunch(ctx, personaID, projectPath)
-			if err != nil {
-				return false, err
-			}
-			return snapshot.AutoAssignEnabled, nil
-		},
-		OwnedChildren: serverOwnedChildPort{s},
-		Tasks:         taskdir.New(s.cfg.Dir),
-		Git:           git.New(),
+		TaskListChanged:    s.noteTaskListChanged,
+		SquadActorRequired: true,
+		Squad:              serverSquadPort{s},
+		OwnedChildren:      serverOwnedChildPort{s},
+		Tasks:              taskdir.New(s.cfg.Dir),
+		Git:                git.New(),
 		AssistantQuotas: func(now time.Time) ([]orchestrator.AssistantQuotaSnapshot, error) {
 			rows := make([]orchestrator.AssistantQuotaSnapshot, 0, len(limits.Assistants))
 			for _, id := range limits.Assistants {
@@ -125,14 +115,7 @@ func newBroker(s *Server) *orchestrator.Broker {
 		Reading: func(ctx context.Context) session.Inventory {
 			return s.freshReading(ctx)
 		},
-		WorkSessionTail: s.rootReminderTail,
-		WithAbsentOwnedRoot: func(ctx context.Context, assistant session.Assistant, terminal string, record func() error) error {
-			if h := s.ownedHost(assistant); h != nil {
-				return h.WithAbsentTerminal(ctx, terminal, record)
-			}
-			return nil
-		},
-		MessageSourceLabel: s.publishedSessionLabel,
+		Sessions: serverSessionObserverPort{s},
 		// A Bot's own agent is a caller, never a terminal (bot_agent_caller.go),
 		// and a Bot closes or cancels Roots/Children through the agent close audit.
 		BotHost:           botLifecycleHost{s},
@@ -141,28 +124,7 @@ func newBroker(s *Server) *orchestrator.Broker {
 		// Every line the broker types, composer hold check, menu check, and live
 		// screen capture goes through the daemon's terminal lanes and readings.
 		TerminalIO: serverTerminalPort{s},
-		MatchRootWorkProcess: func(a orchestrator.RootAssignment, target session.Session) bool {
-			return ownOpenedIdentity(a.Executor.TerminalID, a.Assistant, a.Executor.OpenedAt, a.BriefedAt,
-				map[string]ownrecords.Live{target.ID: liveOf(target)}) != nil
-		},
-		// Whether a delivered completion notice is already in the root's
-		// conversation, read from the root's own record by the same host that
-		// names sessions. A daemon whose identity port is not that host reads
-		// no records, and its notices are resent as before.
-		NoticeRead: func(ctx context.Context, root session.Session, noticeID string) (bool, error) {
-			if root.Backend == session.BackendOwned && root.Binding == session.BindingProtocol && (root.Assistant == session.AssistantAntigravity || root.Assistant == session.AssistantGrok) {
-				if h := s.ownedHost(root.Assistant); h != nil {
-					return h.NoticeRead(ctx, root, noticeID)
-				}
-				return false, ownedAntigravityUnavailable()
-			}
-			h, ok := s.inventory.Identity.(*transcript.Host)
-			if !ok {
-				return false, transcript.ErrNoNoticeRecord
-			}
-			return h.NoticeRead(ctx, root, noticeID)
-		},
-		Launcher: newLauncher(),
+		Launcher:   newLauncher(),
 		// Project-level launch context: shared memory, workflow preparation,
 		// and Claude Code workspace trust.
 		Launch: serverLaunchPort{s},
@@ -184,59 +146,24 @@ func newBroker(s *Server) *orchestrator.Broker {
 			_, err := s.workV2().AddPlanReviewFromTask(ctx, taskID)
 			return err
 		},
-		// A Claude session this broker opens answers in Clawdline's language
-		// unless the person chose one in Claude Code (projects.ClaudeLanguage).
-		ClaudeSetsLanguage: claudeSetsLanguage,
+		// Live-read machine settings, dispatch policy, language preferences,
+		// and model/linger defaults.
+		Settings: serverSettingsPolicyPort{s},
 		// What this machine's terminals can do, asked before a dispatch is
 		// admitted (orchestrator capability.go, W7).
 		TerminalCapabilities: terminal.NewLauncher().Capabilities,
 		Lanes:                app.TerminalLanes(),
-		Terminal: func() projects.TerminalChoice {
-			values, err := nextconfig.Open(s.cfg.Dir).Read()
-			if err != nil {
-				return projects.TerminalAuto
-			}
-			choice, _ := values.String("terminal")
-			return projects.ParseTerminalChoice(choice)
-		},
-		Policy: func() (string, string) { return dispatchPolicy(s.cfg.Dir) },
-		// Both of the broker's pushes — a child's own /notify and a dead
-		// letter (D24) — go the way every push from this daemon goes: the
-		// subscription store with its register limit, the sender with its
-		// bounded retries (push.go, after C2).
-		Push: func(ctx context.Context, title, body, terminal, tag string) (int, int, error) {
-			d, err := s.PushSend(ctx, title, body, terminal, tag, "")
-			return d.Sent, d.Failed, err
-		},
-		// The person's switch for agent-authored pushes, read at every
-		// notification so turning it off needs no restart. Absent or
-		// unreadable is the setting's default, on.
-		NotifyEnabled:    s.agentNotifyEnabled,
-		PushEnabled:      s.notificationEnabled,
-		BotPresence:      &orchestrator.BotPresence{},
-		BotReplyLanguage: s.botReplyLanguage,
-		ProcessStart:     ownrecords.ProcessStart,
-		LeaseLine:        int(CapacityLimit(capacity.LeasesQueue)),
-		OpenWaits:        int(CapacityLimit(capacity.WaitsOpen)),
-		Port:             s.cfg.Port,
-		Dir:              s.cfg.Dir,
-		Language:         brokerLanguage(s),
-		MaxChildren:      brokerMaxChildren(s),
-		// W6 (handover.go): the finished child's linger, and the sweep.
-		ChildLinger: func() time.Duration { return brokerChildLinger(s) },
-		// Read at every launch, so a change restarts nothing (compact.go).
-		AutoCompactWindow: func() int64 { return brokerAutoCompactWindow(s) },
-		// The same live-read rule as terminal and compaction: the next launch
-		// sees a saved default without restarting the daemon.
-		DefaultModel:   func(assistant string) string { return brokerDefaultModel(s, assistant) },
+		// Push delivery, notification switches, and Bot reply language.
+		Notifications:  serverNotificationPort{s},
+		BotPresence:    &orchestrator.BotPresence{},
+		Processes:      serverProcessPort{},
+		LeaseLine:      int(CapacityLimit(capacity.LeasesQueue)),
+		OpenWaits:      int(CapacityLimit(capacity.WaitsOpen)),
+		Port:           s.cfg.Port,
+		Dir:            s.cfg.Dir,
+		Language:       brokerLanguage(s),
+		MaxChildren:    brokerMaxChildren(s),
 		ModelAdmission: orchestrator.ModelAdmission{ModelOffered: s.modelOffered},
-		DefaultReasoningEffort: func(assistant string) string {
-			values, err := nextconfig.Open(s.cfg.Dir).Read()
-			if err != nil {
-				return ""
-			}
-			return nextconfig.DefaultEffort(values, assistant)
-		},
 
 		ReclaimAuto:            os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
 		AsyncResourceAdmission: true,

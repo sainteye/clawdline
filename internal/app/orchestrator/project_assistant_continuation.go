@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -36,12 +35,10 @@ const (
 )
 
 func (b *Broker) assistantContinuationEnabled() bool {
-	values, err := nextconfig.Open(b.Dir).Read()
-	if err != nil {
-		return false
+	if b.Settings == nil {
+		return true
 	}
-	enabled, configured := values.Bool("bot_work_continuation")
-	return !configured || enabled
+	return b.Settings.BotWorkContinuationEnabled()
 }
 
 func (r Record) awaitingDispatcher() bool {

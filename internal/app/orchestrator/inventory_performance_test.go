@@ -123,7 +123,7 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 			r.ChildTerminalID = "%77"
 			r.ChildBackend = "tmux"
 			b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
-			b.ProcessCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
+			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 			if tc.receipt != "" {
 				if _, err := b.Store.MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
 					t.Fatal(err)
@@ -172,7 +172,7 @@ func TestInventoryReadsProcessOccupancyOncePerRequest(t *testing.T) {
 	calls := 0
 	var failure error
 	var cwds []string
-	b.ProcessCWDs = func(context.Context) ([]string, error) { calls++; return cwds, failure }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { calls++; return cwds, failure }
 	read := func(want int) {
 		t.Helper()
 		calls = 0
@@ -284,7 +284,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 		}
 		b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
 		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.08", false)}
-		b.ProcessCWDs = func(context.Context) ([]string, error) {
+		b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 			time.Sleep(80 * time.Millisecond)
 			return nil, errors.New("proc scan unavailable")
 		}
@@ -359,7 +359,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 	t.Run("archived rows without cleanup receipt do no branch or occupancy lookup", func(t *testing.T) {
 		b, ctx, repo := archivedInventory(t, 4)
 		occCalls := 0
-		b.ProcessCWDs = func(context.Context) ([]string, error) {
+		b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 			occCalls++
 			return nil, nil
 		}

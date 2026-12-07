@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -181,8 +180,8 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 	}
 
 	label := ""
-	if b.MessageSourceLabel != nil && source.ID != "" {
-		label = b.MessageSourceLabel(source)
+	if b.Sessions != nil && source.ID != "" {
+		label = b.Sessions.MessageSourceLabel(source)
 	}
 	if label == "" {
 		label = source.Label
@@ -610,7 +609,7 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 	if !close.Unstated {
 		reportID = uuid.NewString()
 	}
-	processStart := ownrecords.ProcessStart(s.PID)
+	processStart := b.processStartTime(s.PID)
 	if s.ExpectedStart.IsZero() {
 		s.ExpectedStart = processStart
 	}

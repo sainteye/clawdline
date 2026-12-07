@@ -56,7 +56,7 @@ func TestNativeNoticeHoldsBusyAndStopsAfterObservedTurn(t *testing.T) {
 	if sends != 1 {
 		t.Fatal("idle native root was not prompted once")
 	}
-	b.NoticeRead = func(_ context.Context, target session.Session, id string) (bool, error) {
+	b.testSessions().OnNoticeRead = func(_ context.Context, target session.Session, id string) (bool, error) {
 		if target.ID != row.ID || id != r.Notice.ID {
 			t.Fatal("wrong native notice binding")
 		}

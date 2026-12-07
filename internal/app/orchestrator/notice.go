@@ -703,10 +703,10 @@ const SeenInTranscript = "transcript"
 // to the notice is "could not check", and the notice is typed again exactly as
 // it was before this rung existed: a lost wakeup costs more than a repeated one.
 func (b *Broker) noticeInConversation(ctx context.Context, taskID string, seen Notice, target session.Session, at time.Time) bool {
-	if b.NoticeRead == nil || seen.State != NoticeDelivered || seen.DeliveredAt.IsZero() {
+	if b.Sessions == nil || !b.Sessions.SupportsNoticeRead() || seen.State != NoticeDelivered || seen.DeliveredAt.IsZero() {
 		return false
 	}
-	read, err := b.NoticeRead(ctx, target, seen.ID)
+	read, err := b.Sessions.NoticeRead(ctx, target, seen.ID)
 	if err != nil || !read {
 		return false
 	}

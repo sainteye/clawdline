@@ -14,10 +14,12 @@ import (
 func TestCompletionPushUsesSessionAndPreference(t *testing.T) {
 	var pushes []string
 	b := &Broker{
-		PushEnabled: func(key string) bool { return key != "smart_notifications" },
-		Push: func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
-			pushes = append(pushes, terminal+":"+body)
-			return 1, 0, nil
+		Notifications: &NotificationPortFuncs{
+			OnPushEnabled: func(key string) bool { return key != "smart_notifications" },
+			OnPush: func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
+				pushes = append(pushes, terminal+":"+body)
+				return 1, 0, nil
+			},
 		},
 	}
 	ctx := context.Background()
@@ -25,11 +27,11 @@ func TestCompletionPushUsesSessionAndPreference(t *testing.T) {
 	if got := runCompletionPush(ctx, b, e); got.state != store.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
 		t.Fatalf("generic delivery push = %+v, %v", got, pushes)
 	}
-	b.PushEnabled = func(string) bool { return true }
+	b.testNotifications().OnPushEnabled = func(string) bool { return true }
 	if got := runCompletionPush(ctx, b, e); got.state != store.EffectDone || !strings.Contains(pushes[1], "The work is ready") {
 		t.Fatalf("detailed delivery push = %+v, %v", got, pushes)
 	}
-	b.PushEnabled = func(key string) bool { return key != "push_on_delivery" }
+	b.testNotifications().OnPushEnabled = func(key string) bool { return key != "push_on_delivery" }
 	if got := runCompletionPush(ctx, b, e); got.outcome != "disabled_by_user" || len(pushes) != 2 {
 		t.Fatalf("disabled delivery = %+v, %v", got, pushes)
 	}
@@ -46,8 +48,8 @@ func TestSessionDeliveryWaitsForFreshIdleAfterReport(t *testing.T) {
 		Observation: session.Observation{ObservedAt: now, Freshness: session.FreshnessCurrent}}
 	b.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	var pushes int
-	b.PushEnabled = func(string) bool { return true }
-	b.Push = func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
+	b.testNotifications().OnPushEnabled = func(string) bool { return true }
+	b.testNotifications().OnPush = func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
 		if terminal != "%1" || body != "The release is ready." {
 			t.Fatalf("push = %q %q", terminal, body)
 		}
@@ -114,11 +116,11 @@ func TestSessionDeliveryWaitsForFreshIdleAfterReport(t *testing.T) {
 func TestBatchPushWaitsForLastChildAndSendsOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var pushes []string
-	b.Push = func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
+	b.testNotifications().OnPush = func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
 		pushes = append(pushes, terminal+":"+body)
 		return 1, 0, nil
 	}
-	b.PushEnabled = func(string) bool { return true }
+	b.testNotifications().OnPushEnabled = func(string) bool { return true }
 	for _, id := range []string{"task-one", "task-two"} {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: id,
 			State: StateBriefed, CreatedAt: time.Now(), Claims: []string{},
@@ -178,7 +180,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 				Observation: session.Observation{ObservedAt: at.Add(time.Second), Freshness: session.FreshnessCurrent}}
 			pushes := 0
 			b := &Broker{Store: later, Live: func(context.Context) []session.Session { return []session.Session{row} },
-				Push: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}
+				Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}
 			b.RecoverEffects(ctx)
 			if pushes != 0 {
 				t.Fatal("restart pushed before the final answer ended")
@@ -208,7 +210,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			at := time.Now().UTC()
 			b.Clock = func() time.Time { return at }
 			pushes := 0
-			b.Push = func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }
+			b.testNotifications().OnPush = func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }
 			if _, err := b.ReportSessionDelivery(ctx, "%1", "Finished."); err != nil {
 				t.Fatal(err)
 			}
@@ -281,7 +283,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 		t.Fatalf("outbox=%+v, %v", rows, err)
 	}
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	b.Push = func(context.Context, string, string, string, string) (int, int, error) {
+	b.testNotifications().OnPush = func(context.Context, string, string, string, string) (int, int, error) {
 		close(entered)
 		<-release
 		return 1, 0, nil

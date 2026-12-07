@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/lane"
@@ -36,6 +35,11 @@ import (
 // exactly that reason.
 type Broker struct {
 	Store *store.Store
+	// Narrow Store Ports allow isolated tests and extracted coordinators to
+	// depend on minimal storage interfaces instead of the full *store.Store.
+	// Nil falls back to Store.
+	OutboxStore OutboxStorePort
+	LedgerStore LedgerReadStorePort
 	// Resources owns only newly allocated disposable directories. Legacy paths are never adopted.
 	Resources               *taskresources.Service
 	ResourceServiceRequired bool
@@ -50,10 +54,6 @@ type Broker struct {
 	DiscoveryHandoff   func(context.Context, work.DiscoveryHandoff) (string, error)
 	assistantHostMu    sync.Mutex
 	assistantHost      atomic.Pointer[assistantHostWiring]
-	// WorkSessionTail returns a scrubbed, bounded tail of a live work Session's
-	// recent assistant output for Bot status inspection and unreported-work
-	// reminders. Nil when the host does not read transcripts.
-	WorkSessionTail func(session.Session) string
 	// BotHost provides Bot caller identity and Bot-initiated Root/Child close
 	// or cancel through the daemon's closeability audit. Nil admits no Bot
 	// caller and refuses Bot Root/Child closures (fail-closed).
@@ -67,12 +67,11 @@ type Broker struct {
 	// SquadActorRequired makes agent dispatch prove the bound launch and root
 	// conversation. Production enables it; isolated broker tests can exercise
 	// legacy protocol behavior without a squad catalog.
-	SquadActorRequired       bool
-	SquadAutoAssignable      func(context.Context, string, string) (bool, error)
-	SquadAutoDispatchEnabled func(context.Context) (bool, error)
-	ResolveSquadSnapshot     func(context.Context, string, string) (json.RawMessage, error)
-	Tasks                    taskdir.Root
-	Git                      *git.Git
+	SquadActorRequired bool
+	// Squad encapsulates squad catalog lookup and auto-dispatch policy queries.
+	Squad SquadPort
+	Tasks taskdir.Root
+	Git   *git.Git
 	// AssistantQuotas reads the account-level evidence used when this dispatch
 	// chose an assistant. The result is copied into the task record: a later
 	// reader must be able to answer what the broker knew then, rather than
@@ -85,17 +84,15 @@ type Broker struct {
 	// which terminal is this conversation, is the root still there — is about
 	// now and is wrong if it is a second old.
 	Live func(ctx context.Context) []session.Session
-	// MessageSourceLabel reuses a published Session title when one is available.
-	MessageSourceLabel func(session.Session) string
 	// Reading is the same reading with its completeness attached, for the
 	// beat: one per pass, shared by every task the pass looks at, because a
 	// verdict about a child's executor may be drawn only from a reading that
 	// says it saw everything (observe.go). Nil falls back to Live, read as
 	// complete only when it is not empty.
 	Reading func(ctx context.Context) session.Inventory
-	// WithAbsentOwnedRoot pins absence across a Root closure's ledger write
-	// when its executor belongs to a loaded ACP host.
-	WithAbsentOwnedRoot func(context.Context, session.Assistant, string, func() error) error
+	// Sessions encapsulates read-only session inspection, transcript notice
+	// checks, root launch matching, and owned-root absence pinning.
+	Sessions SessionObserverPort
 	// Fault is a failure-injection seam, called at the top of every pass with
 	// the pass's number. Nil in production; set only from
 	// CLAWDLINE_NEXT_BEAT_FAULT, so the alarms this broker raises about its own
@@ -104,13 +101,6 @@ type Broker struct {
 	// TerminalIO encapsulates all terminal typing, composer-hold, menu-checking,
 	// and live screen capture operations through the daemon's terminal lanes.
 	TerminalIO TerminalPort
-	// MatchRootWorkProcess binds a terminal-backed Root to its recorded launch.
-	MatchRootWorkProcess func(RootAssignment, session.Session) bool
-	// NoticeRead is whether a root session's own record shows a completion
-	// notice handed to its model (notice.go, noticeInConversation). An error
-	// is "could not check", and the notice is delivered again as it was
-	// before this existed. Nil on a daemon that reads no records.
-	NoticeRead func(ctx context.Context, root session.Session, noticeID string) (bool, error)
 	// Launcher opens the child's tab.
 	Launcher ports.Launcher
 	// OwnedChildren manages protocol-owned sessions and children (Antigravity, Grok).
@@ -131,11 +121,9 @@ type Broker struct {
 	// plan_review child on an item. It must be idempotent: recovery may run it
 	// again after the document was written but before the effect was settled.
 	RecordPlanReview func(ctx context.Context, taskID string) error
-	// ClaudeSetsLanguage is whether the person's own Claude Code settings
-	// already name a response language. When they do not, a Claude session this
-	// broker opens is given DisplayLanguage. Nil gives none, which only a test
-	// wants. Codex uses DisplayLanguage for its Board-item instruction instead.
-	ClaudeSetsLanguage func() bool
+	// Settings encapsulates live-read machine settings, dispatch policy,
+	// language preferences, and model/linger defaults.
+	Settings SettingsPolicyPort
 	// TerminalCapabilities is what this machine's terminals can do —
 	// read_screen and send_keys — asked before a dispatch is admitted
 	// (capability.go). Nil answers unknown, which refuses nothing.
@@ -150,13 +138,6 @@ type Broker struct {
 	// recording a task it cannot open a tab for. Nil admits everything, which
 	// only a test wants.
 	Lanes *lane.Lanes
-	// Terminal is the machine's `terminal` setting.
-	Terminal func() projects.TerminalChoice
-	// Policy is this machine's dispatch policy — the base file and the person's
-	// local one, read at every dispatch. A child briefing carries the local
-	// one whole and names where the base is (childPolicy, policy.go);
-	// ComposePolicy measures the two together for /v1/diagnostics.
-	Policy func() (base, local string)
 	// Port is this daemon's own port, for the curl recipes in a briefing.
 	Port int
 	// Dir is the daemon's state root; isolated checkouts live under it.
@@ -165,30 +146,16 @@ type Broker struct {
 	Language string
 	// MaxChildren is the per-root ceiling; the machine's is four times it.
 	MaxChildren int
-	// ProcessStart is when a process started, asked of the kernel, or zero
-	// when it could not be read. A lease names its holder's process by pid and
-	// start time, so a later process given the same pid is not taken for the
-	// one that asked (leases.go). Nil leaves the start unchecked.
-	ProcessStart func(pid int) time.Time
-	// Push sends one notification to every device that asked for them, and
-	// reports how many took it. terminal, when it names a session this
-	// machine is watching, is where tapping it lands. A daemon with no push
-	// leaves this nil, and /notify answers `not_subscribed` — the truth.
-	Push func(ctx context.Context, title, body, terminal, tag string) (sent, failed int, err error)
-	// NotifyEnabled is the person's `orchestrator_agent_notify` setting. Off,
-	// both agent notification routes answer 409 agent_notify_disabled before
-	// judging anything else. Nil is on, the setting's default.
-	NotifyEnabled func() bool
-	// BotPermission reads one Bot permission or question as it stands now, so a
-	// push owed for a question that closed meanwhile is dropped.
-	BotPermission func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)
+	// Processes encapsulates OS process start-time lookup, working directory
+	// inspection, resource usage checks, and process-group termination.
+	Processes ProcessPort
+	// Notifications encapsulates push delivery, notification preference
+	// toggles, Bot reply language, and live Bot permission inspection.
+	Notifications       NotificationPort
+	botPermissionReader atomic.Pointer[func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)]
 	// BotPresence holds a decision push while a console reports its chat on
 	// screen. Nil never holds.
-	BotPresence      *BotPresence
-	BotReplyLanguage func() string
-	// PushEnabled reads a named event preference at the moment its outbox effect runs.
-	// Nil preserves the default behavior of brokers without a settings file.
-	PushEnabled func(key string) bool
+	BotPresence *BotPresence
 	// WorkUnitEdge is told a task's admission (edge "start") and its end
 	// (edge "end", with its terminal state) after each has committed, so the
 	// token ledger can take a cursor (docs/token-ledger.md "One unit of
@@ -218,36 +185,15 @@ type Broker struct {
 	// LeaseLine and OpenWaits are the two coordination ceilings as the
 	// capacity register resolved them (`leases.queue`, `waits.open`): an
 	// override may only lower them. Zero is the registered default.
-	LeaseLine int
-	OpenWaits int
-	// ChildLinger is the `orchestrator_child_linger` setting: how long a
-	// finished child's tab stays open before this broker closes it (#26).
-	// Negative leaves it open for good — the session becomes a root of its
-	// own. Nil is the Swift app's default, three minutes (linger.go).
-	ChildLinger func() time.Duration
-	// AutoCompactWindow is the `claude_auto_compact_window` setting, read at
-	// every launch so a change restarts nothing: the window a Claude session
-	// this broker opens is started with, 0 for none (compact.go). Nil is the
-	// setting's default, none.
-	AutoCompactWindow func() int64
-	// DefaultModel is the machine model for a child, Root or handoff that named none; nil: provider default.
-	DefaultModel           func(assistant string) string
-	DefaultReasoningEffort func(assistant string) string
-	ModelAdmission         // child_admission.go
+	LeaseLine      int
+	OpenWaits      int
+	ModelAdmission // child_admission.go
 	// ReclaimAuto lets the beat start a reclamation sweep every six hours
 	// (reclaim.go); ReclaimGrace is how long after a task ends its checkout
 	// and directory are left alone — zero is the default of twenty-four
 	// hours, negative is none (for a disposable daemon's walk only).
 	ReclaimAuto  bool
 	ReclaimGrace time.Duration
-	// ProcessCWDs is every process's working directory, as the kernel
-	// answers it — the sweep's proof that nobody is working inside a
-	// checkout it is about to remove. Nil asks `lsof` (reclaim.go).
-	ProcessCWDs func(ctx context.Context) ([]string, error)
-	// ProcessUses observes open descriptors, executable mappings and working
-	// directories under one exact resource boundary. Nil uses the platform
-	// adapter; an incomplete reading must return unknown, never absent.
-	ProcessUses func(ctx context.Context, path string) string
 	// removeTaskScratch is a failure-injection seam for a recorded removal
 	// intent. Production always uses removeOwned.
 	removeTaskScratch func(root, path, name string) error
@@ -514,171 +460,16 @@ type Unreadable struct {
 // is expected (the task list, the inventory).
 const StateUnreadable State = "unreadable"
 
-// ledger reads every task this broker holds, each joined to its completion
-// envelope, and names every row it could not decode.
-//
-// It is the whole history, and it is for the readers that need it. It costs
-// what the snapshot's sync costs, plus every envelope and a Record for every
-// row; the task list's first page reads TaskWindow instead. The long prose is
-// never read here: a list shows titles, not instructions.
-func (b *Broker) ledger(ctx context.Context) ([]Record, []Unreadable, error) {
-	l := &b.snapshot
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if err := l.sync(ctx, b.Store); err != nil {
-		return nil, nil, storeError(err)
-	}
-	notices, err := b.Store.BrokerNotices(ctx)
-	if err != nil {
-		return nil, nil, storeError(err)
-	}
-	out := make([]Record, 0, len(l.order))
-	bad := []Unreadable{}
-	for _, id := range l.order {
-		d := l.rows[id]
-		if d.err != nil {
-			bad = append(bad, unreadableRow(*d.row, d.err))
-			continue
-		}
-		r := d.record
-		if n, ok := notices[r.ID]; ok {
-			r.Notice = noticeOf(n)
-		}
-		out = append(out, r)
-	}
-	return out, bad, nil
-}
-
-// TaskWindow is what the task list's page shows of the ledger: every task
-// not yet finished, every row that could not be decoded, and the newest
-// finished tasks — not the whole history.
-type TaskWindow struct {
-	// Live is every readable task whose state is not terminal, newest first.
-	Live []Record
-	// Finished is the newest finished tasks, newest first, at most as many
-	// as were asked for.
-	Finished []Record
-	// FinishedTotal is how many finished tasks the broker holds.
-	FinishedTotal int
-	Unreadable    []Unreadable
-}
-
-// TaskWindow reads the window the task list's page is cut from, with the
-// newest finished tasks up to finished of them. Every Record in it is the one
-// Records would have answered for that task, envelope included; what it does
-// not do is build one for each of the thousands of tasks that finished
-// before them, or read their envelopes.
-func (b *Broker) TaskWindow(ctx context.Context, finished int) (TaskWindow, error) {
-	l := &b.snapshot
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if err := l.sync(ctx, b.Store); err != nil {
-		return TaskWindow{}, storeError(err)
-	}
-	out := TaskWindow{Live: []Record{}, Finished: []Record{}, Unreadable: []Unreadable{}}
-	ids := []string{}
-	for _, id := range l.order {
-		d := l.rows[id]
-		switch {
-		case d.err != nil:
-			out.Unreadable = append(out.Unreadable, unreadableRow(*d.row, d.err))
-		case !d.record.State.Terminal():
-			out.Live = append(out.Live, d.record)
-			ids = append(ids, id)
-		default:
-			out.FinishedTotal++
-			if len(out.Finished) < finished {
-				out.Finished = append(out.Finished, d.record)
-				ids = append(ids, id)
-			}
-		}
-	}
-	notices, err := b.Store.BrokerNoticesFor(ctx, ids)
-	if err != nil {
-		return TaskWindow{}, storeError(err)
-	}
-	for _, rows := range [][]Record{out.Live, out.Finished} {
-		for i := range rows {
-			if n, ok := notices[rows[i].ID]; ok {
-				rows[i].Notice = noticeOf(n)
-			}
-		}
-	}
-	return out, nil
-}
-
-// SessionTasks reads what the Session list's rows can be told by, and no
-// more of the history: every task not yet finished, every task whose landing
-// is still pending, every task whose child terminal is one of terminals, and
-// every row that could not be decoded — in Records' order, each the Record
-// Records would have answered.
-//
-// A finished task reaches a row only through its child terminal: the root a
-// task names holds that Session open only while the task runs or while its
-// landing is pending (Owed), and every other fact a row shows of a finished
-// task is read through the terminal its child was in. What it does not do is
-// build a Record and read the notice of every other task that ever finished.
-func (b *Broker) SessionTasks(ctx context.Context, terminals []string) ([]Record, []Unreadable, error) {
-	onScreen := make(map[string]bool, len(terminals))
-	for _, id := range terminals {
-		onScreen[id] = true
-	}
-	l := &b.snapshot
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if err := l.sync(ctx, b.Store); err != nil {
-		return nil, nil, storeError(err)
-	}
-	out := []Record{}
-	bad := []Unreadable{}
-	ids := []string{}
-	for _, id := range l.order {
-		d := l.rows[id]
-		if d.err != nil {
-			bad = append(bad, unreadableRow(*d.row, d.err))
-			continue
-		}
-		r := d.record
-		if r.State.Terminal() && (r.Landing == nil || r.Landing.State != LandingPending) && !onScreen[r.ChildTerminalID] {
-			continue
-		}
-		out = append(out, r)
-		ids = append(ids, id)
-	}
-	notices, err := b.Store.BrokerNoticesFor(ctx, ids)
-	if err != nil {
-		return nil, nil, storeError(err)
-	}
-	for i := range out {
-		if n, ok := notices[out[i].ID]; ok {
-			out[i].Notice = noticeOf(n)
-		}
-	}
-	return out, bad, nil
-}
-
-func unreadableRow(row store.BrokerRow, err error) Unreadable {
-	return Unreadable{
-		ID: row.ID, Project: row.Project, Repository: row.Repository, Assistant: row.Assistant,
-		StoredState: row.State, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, Cause: err.Error(),
-	}
-}
-
-// records is ledger for the callers that act on a record's contents — the
-// beat, respawn, the message route — and that have nothing they could do
-// with a row whose contents are unknown. The rows it leaves out are still
-// listed, counted and refused by id elsewhere; see Unreadable.
-func (b *Broker) records(ctx context.Context) ([]Record, error) {
-	out, _, err := b.ledger(ctx)
-	return out, err
-}
-
 // Record reads one task, or says this store has never heard of it, or says
 // the row is there and cannot be read — three answers, and the third is a 409
 // rather than a 404 or a 500: the id is taken, and nothing may be done to it
 // until somebody can say what it holds.
 func (b *Broker) Record(ctx context.Context, id string) (Record, string, error) {
-	row, err := b.Store.BrokerTask(ctx, id)
+	st := b.ledgerReadStore()
+	if st == nil {
+		return Record{}, "", storeError(errLedgerStoreUnavailable)
+	}
+	row, err := st.BrokerTask(ctx, id)
 	if errors.Is(err, store.ErrNoTask) {
 		return Record{}, "", notFoundTask()
 	}
@@ -690,7 +481,7 @@ func (b *Broker) Record(ctx context.Context, id string) (Record, string, error) 
 		return Record{}, "", taskUnreadable(unreadableRow(row, err))
 	}
 	r.applyTexts(row.Texts)
-	n, err := b.Store.BrokerNotice(ctx, id)
+	n, err := st.BrokerNotice(ctx, id)
 	switch {
 	case err == nil:
 		r.Notice = noticeOf(n)

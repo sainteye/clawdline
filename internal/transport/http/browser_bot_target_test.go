@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -480,11 +481,13 @@ func TestABotsNewSiteNoticeNamesTheBotNotASession(t *testing.T) {
 	}
 	type pushed struct{ title, body, terminal string }
 	got := make(chan pushed, 8)
-	f.s.broker.Push = func(_ context.Context, title, body, terminal, _ string) (int, int, error) {
-		got <- pushed{title, body, terminal}
-		return 1, 0, nil
+	f.s.broker.Notifications = orchestrator.NotificationPortFuncs{
+		OnPush: func(_ context.Context, title, body, terminal, _ string) (int, int, error) {
+			got <- pushed{title, body, terminal}
+			return 1, 0, nil
+		},
+		OnNotifyEnabled: func() bool { return true },
 	}
-	f.s.broker.NotifyEnabled = func() bool { return true }
 	if _, err := f.s.settingsFile().Set(map[string]any{"browser_notify_new_site": true}); err != nil {
 		t.Fatal(err)
 	}

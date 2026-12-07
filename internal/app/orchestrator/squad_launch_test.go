@@ -44,12 +44,14 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := &Broker{Store: st, SquadActorRequired: true,
-		SquadAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
-		SquadAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
-			if persona != "frontend" || path != project {
-				t.Fatalf("unexpected candidate: %q %q", persona, path)
-			}
-			return false, nil
+		Squad: &SquadPortFuncs{
+			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
+			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
+				if persona != "frontend" || path != project {
+					t.Fatalf("unexpected candidate: %q %q", persona, path)
+				}
+				return false, nil
+			},
 		},
 	}
 	record := Record{Persona: "frontend", ProjectDir: project,
@@ -67,9 +69,9 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 	check(launch.ActorCapability, "terminal-b", "conversation-a", "session_actor_required")
 	check(launch.ActorCapability, "terminal-a", "conversation-b", "session_actor_required")
 	check(launch.ActorCapability, "terminal-a", "conversation-a", "persona_disabled_for_auto_assignment")
-	b.SquadAutoDispatchEnabled = func(context.Context) (bool, error) { return false, nil }
+	b.testSquad().OnAutoDispatchEnabled = func(context.Context) (bool, error) { return false, nil }
 	check(launch.ActorCapability, "terminal-a", "conversation-a", "squad_auto_dispatch_disabled")
-	b.SquadAutoDispatchEnabled = func(context.Context) (bool, error) { return true, nil }
+	b.testSquad().OnAutoDispatchEnabled = func(context.Context) (bool, error) { return true, nil }
 
 	record.Persona = ""
 	record.Root.SessionID = "conversation-a"
@@ -123,13 +125,15 @@ func TestSquadDispatchAllowsCrossProjectRoles(t *testing.T) {
 	}
 	var checkedProject string
 	b := &Broker{Store: st, SquadActorRequired: true,
-		SquadAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
-		SquadAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
-			if persona != "frontend" {
-				t.Fatalf("unexpected role: %q", persona)
-			}
-			checkedProject = path
-			return true, nil
+		Squad: &SquadPortFuncs{
+			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
+			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
+				if persona != "frontend" {
+					t.Fatalf("unexpected role: %q", persona)
+				}
+				checkedProject = path
+				return true, nil
+			},
 		},
 	}
 	for _, tc := range []struct{ name, project, nested, want string }{

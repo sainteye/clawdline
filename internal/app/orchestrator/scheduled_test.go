@@ -78,7 +78,7 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			b.Live = func(context.Context) []session.Session {
 				return []session.Session{{ID: "%63", Assistant: session.AssistantClaude}}
 			}
-			b.ClaudeSetsLanguage = func() bool { return false }
+			b.testSettings().OnClaudeSetsLanguage = func() bool { return false }
 			if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"language": "zh-TW"}); err != nil {
 				t.Fatal(err)
 			}

@@ -50,10 +50,10 @@ func (b *Broker) pinHandoffSessionBoardReceiver(transfer *handoffSessionBoards, 
 	if nativeNoticeTarget(row) {
 		return transfer.Conversation != ""
 	}
-	if b.ProcessStart == nil || row.PID <= 0 {
+	if !b.canCheckProcessStart() || row.PID <= 0 {
 		return false
 	}
-	started := b.ProcessStart(row.PID)
+	started := b.processStartTime(row.PID)
 	if started.IsZero() {
 		return false
 	}
@@ -84,10 +84,10 @@ func (b *Broker) isHandoffSessionBoardReceiver(h Handoff, row session.Session, r
 	if transfer.PID == 0 {
 		return transfer.Conversation != "" && nativeNoticeTarget(row)
 	}
-	if b.ProcessStart == nil || row.PID <= 0 || row.PID != transfer.PID || transfer.ProcessStart == 0 {
+	if !b.canCheckProcessStart() || row.PID <= 0 || row.PID != transfer.PID || transfer.ProcessStart == 0 {
 		return false
 	}
-	started := b.ProcessStart(row.PID)
+	started := b.processStartTime(row.PID)
 	return !started.IsZero() && started.UnixNano() == transfer.ProcessStart
 }
 

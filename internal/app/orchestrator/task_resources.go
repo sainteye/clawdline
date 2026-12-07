@@ -46,8 +46,8 @@ func (b *Broker) EnableTaskResources() error {
 }
 
 func (b *Broker) resourceUsePresence(ctx context.Context, path string) string {
-	if b.ProcessUses != nil {
-		return b.ProcessUses(ctx, path)
+	if b.Processes != nil && b.Processes.SupportsUses() {
+		return b.Processes.Uses(ctx, path)
 	}
 	return resourcefs.UsePresence(ctx, path)
 }
@@ -253,7 +253,7 @@ func (b *Broker) callbackResourcePresence(r Record) string {
 	// free so a reused numeric PGID cannot keep a completed callback alive.
 	if runtime.GOOS == "darwin" && presence != "absent" && r.State.Terminal() &&
 		r.Callback.PID == pgid && r.Callback.LeaderStart != 0 && sameGroup(pgid, pgid) &&
-		leaderStart(pgid) > r.Callback.LeaderStart {
+		b.leaderStart(pgid) > r.Callback.LeaderStart {
 		return "absent"
 	}
 	return presence

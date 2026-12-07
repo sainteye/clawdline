@@ -220,7 +220,7 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 	q.Claims = []string{}
 	q.Choice.Mode = pa.DispatchModeRoot
 	cur.DispatchAgents = []pa.DispatchAgentOption{{Agent: pa.Codex, Efforts: []string{"high", "xhigh"}}}
-	b.DefaultModel = func(agent string) string {
+	b.testSettings().OnDefaultModel = func(agent string) string {
 		if agent == "codex" {
 			return "gpt-5.4"
 		}

@@ -964,7 +964,7 @@ func TestNativeMessageWorkCanResolveARootMessageUnderItsOriginalKey(t *testing.T
 	var writes atomic.Int32
 	n := startNative(t, func(f *hostFixture) {
 		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-		f.o.Broker.MatchRootWorkProcess = func(orchestrator.RootAssignment, session.Session) bool { return true }
+		f.o.Broker.Sessions = orchestrator.SessionObserverPortFuncs{OnMatchRootWorkProcess: func(orchestrator.RootAssignment, session.Session) bool { return true }}
 		f.setBrokerType(func(_ context.Context, id, text string) error {
 			if strings.HasPrefix(text, "<clawdline-message>") {
 				if id != worker.ID {

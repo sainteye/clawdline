@@ -118,7 +118,7 @@ func TestSharedGoTrimUsesChildLifetimeWithoutAResult(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			enableTestResources(t, b)
-			b.ProcessCWDs = func(context.Context) ([]string, error) { return nil, nil }
+			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 			b.Reading = func(context.Context) session.Inventory {
 				rows := []session.Session{{ID: "%other", Backend: session.BackendTmux}}
 				if tc.live {
@@ -213,7 +213,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			}
 			stalled := make(chan struct{})
 			release := make(chan struct{})
-			b.ProcessCWDs = func(context.Context) ([]string, error) {
+			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 				if tc.stalled && atFinalCheck {
 					close(stalled)
 					<-release
@@ -334,7 +334,7 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	policy := taskresource.DefaultPolicy()
 	policy.CacheBytes, policy.CacheTotal = 1, 1
 	b.Resources.Policy = func() taskresource.Policy { return policy }
-	b.ProcessCWDs = func(context.Context) ([]string, error) { return nil, nil }
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 
 	r := Record{Protocol: Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
 		ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.now()}
@@ -393,11 +393,11 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	for i := range release {
 		blocked := make(chan struct{})
 		release[i] = sync.OnceFunc(func() { close(blocked) })
-		reader := &Broker{ProcessCWDs: func(context.Context) ([]string, error) {
+		reader := &Broker{Processes: &ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) {
 			started <- struct{}{}
 			<-blocked
 			return nil, nil
-		}}
+		}}}
 		go func() {
 			readCtx, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
@@ -532,7 +532,7 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 		inventoryReads++
 		return session.Inventory{Sessions: []session.Session{{ID: "%other", Backend: session.BackendTmux}}, Sources: map[string]bool{"tmux": true}}
 	}
-	b.ProcessCWDs = func(context.Context) ([]string, error) {
+	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 		processReads++
 		return cwds, nil
 	}
@@ -586,7 +586,7 @@ func TestReusedCallbackGroupDoesNotKeepACacheInUseOnDarwin(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	pid := cmd.Process.Pid
-	started := leaderStart(pid)
+	started := b.leaderStart(pid)
 	if started == 0 || callbackGroupPresence(pid) != "present" {
 		t.Fatal("fixture process group was not observable")
 	}

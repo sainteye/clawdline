@@ -81,7 +81,7 @@ func (b *Broker) observeRootWorkSession(ctx context.Context, a RootAssignment) *
 	}
 	rd := b.read(ctx)
 	s, ok := rd.session(a.Executor.TerminalID)
-	if !ok || !RootExecutorMatches(a, s) {
+	if !ok || !b.RootExecutorMatches(a, s) {
 		if !rd.sourceComplete(a.Executor.Backend) {
 			obs.State = "unknown"
 		}
@@ -105,7 +105,7 @@ func (b *Broker) RootConversationMatches(ctx context.Context, a RootAssignment, 
 		return false
 	}
 	s, ok := b.read(ctx).session(a.Executor.TerminalID)
-	return ok && RootExecutorMatches(a, s) && s.ConversationID == conversationID
+	return ok && b.RootExecutorMatches(a, s) && s.ConversationID == conversationID
 }
 
 func (b *Broker) fillWorkSessionObservation(obs *pa.WorkSessionObservation, s session.Session) {
@@ -131,7 +131,7 @@ func (b *Broker) fillWorkSessionObservation(obs *pa.WorkSessionObservation, s se
 			}
 		}
 	}
-	if b.WorkSessionTail != nil {
-		obs.LastOutput = b.WorkSessionTail(s)
+	if b.Sessions != nil {
+		obs.LastOutput = b.Sessions.WorkSessionTail(s)
 	}
 }

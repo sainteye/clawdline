@@ -60,9 +60,7 @@ func (b *Broker) planChild(ctx context.Context) childPlan {
 		p.itermOpen, p.itermErr = b.Launcher.ITermRunning(ctx)
 		p.reach = projects.TmuxReach(b.Launcher.TmuxReach(ctx))
 	}
-	if b.Terminal != nil {
-		p.choice = b.Terminal()
-	}
+	p.choice = b.terminalChoice()
 	p.kind = projects.ChoosePlan(p.choice, p.itermOpen, p.reach)
 	return p
 }

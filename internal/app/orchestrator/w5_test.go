@@ -109,7 +109,7 @@ func TestAHolderIsReplacedOnlyOnPositiveEvidence(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	started := time.Unix(1_800_000_000, 0)
 	kernel := started // what the kernel says the pid's start is
-	b.ProcessStart = func(int) time.Time { return kernel }
+	b.testProcesses().OnStart = func(int) time.Time { return kernel }
 
 	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA, PID: os.Getpid(), ProcessStart: started})
 	now = now.Add(10 * time.Minute) // no renewal at all: a clock on the work would have expired it
@@ -165,7 +165,7 @@ func TestGoneWaiterDisappearsFromLeasesAndTheNextAskRemovesIt(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	started := time.Unix(1_800_000_000, 0)
 	kernel := started
-	b.ProcessStart = func(int) time.Time { return kernel }
+	b.testProcesses().OnStart = func(int) time.Time { return kernel }
 	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askA})
 	ask(t, b, ctx, LeaseRequest{Resource: ResourceCompile, RequestID: askB,
 		PID: os.Getpid(), ProcessStart: started})
@@ -235,7 +235,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 	var mu sync.Mutex
 	done := make(chan struct{}, 4)
 	b.pushed = func() { done <- struct{}{} }
-	b.Push = func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b.testNotifications().OnPush = func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		pushes = append(pushes, push{title, body, terminal, tag})
@@ -325,7 +325,7 @@ func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 func TestAChildsNotifyPushesToItsRoot(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var terminal string
-	b.Push = func(_ context.Context, _, _, term, _ string) (int, int, error) { terminal = term; return 1, 0, nil }
+	b.testNotifications().OnPush = func(_ context.Context, _, _, term, _ string) (int, int, error) { terminal = term; return 1, 0, nil }
 	id := "a2111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, RootTerminalID: "%1",

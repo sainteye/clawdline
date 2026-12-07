@@ -201,8 +201,10 @@ func TestReclaimRootWorktreesRemovesOldCleanLandedOnly(t *testing.T) {
 		Tasks: taskdir.Root{Dir: tasksDir},
 		Git:   g,
 		Clock: func() time.Time { return now },
-		ProcessUses: func(context.Context, string) string {
-			return "absent"
+		Processes: &ProcessPortFuncs{
+			OnUses: func(context.Context, string) string {
+				return "absent"
+			},
 		},
 	}
 	rep := ReclaimReport{At: now}

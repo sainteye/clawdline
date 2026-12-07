@@ -180,7 +180,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 		t.Fatal(err)
 	}
 	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, AssistantAuthority: authority, Launcher: launcher, ScreenReadEvery: time.Millisecond,
-		Terminal: func() projects.TerminalChoice { return projects.TerminalTmux }, Live: func(context.Context) []session.Session {
+		Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
 			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 		}, TerminalIO: &orchestrator.TerminalPortFuncs{
 			OnType:   func(context.Context, string, string) error { return nil },

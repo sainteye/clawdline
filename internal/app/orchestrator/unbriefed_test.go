@@ -64,7 +64,7 @@ func TestASpawnWhoseIDTheReadingDoesNotListIsSettledAsNeverBriefed(t *testing.T)
 	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	const guid = "4F1C0000-0000-4000-8000-00000000A001"
 	b.Launcher = &itermLauncher{id: guid}
-	b.Terminal = func() projects.TerminalChoice { return projects.TerminalITerm }
+	b.testSettings().OnTerminal = func() projects.TerminalChoice { return projects.TerminalITerm }
 	keys := &typedKeys{}
 	termIO(b).OnType = keys.Type
 	b.Live = func(context.Context) []session.Session {
@@ -269,7 +269,7 @@ func TestAnUnbriefedITermChildIsClosed(t *testing.T) {
 	const guid = "4F1C0000-0000-4000-8000-00000000A009"
 	launcher := &itermLauncher{id: guid}
 	b.Launcher = launcher
-	b.Terminal = func() projects.TerminalChoice { return projects.TerminalITerm }
+	b.testSettings().OnTerminal = func() projects.TerminalChoice { return projects.TerminalITerm }
 	termIO(b).OnType = (&typedKeys{}).Type
 	out, err := dispatchOne(t, b, ctx, "c8000009-0000-4000-8000-000000000009")
 	if err != nil {

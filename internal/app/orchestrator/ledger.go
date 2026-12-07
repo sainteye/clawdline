@@ -52,7 +52,10 @@ type decodedRecord struct {
 }
 
 // sync brings the snapshot up to the table. The caller holds l.mu.
-func (l *ledgerSnapshot) sync(ctx context.Context, st *store.Store) error {
+func (l *ledgerSnapshot) sync(ctx context.Context, st LedgerReadStorePort) error {
+	if st == nil {
+		return errLedgerStoreUnavailable
+	}
 	now := time.Now()
 	tally, err := st.BrokerTaskTally(ctx)
 	if err != nil {
@@ -95,7 +98,7 @@ func (l *ledgerSnapshot) sync(ctx context.Context, st *store.Store) error {
 // merge takes heads into the snapshot, fetching and decoding only the rows
 // whose version it does not hold. With whole set, heads is every row, and
 // the snapshot becomes exactly them.
-func (l *ledgerSnapshot) merge(ctx context.Context, st *store.Store, heads []store.BrokerHead, whole bool) error {
+func (l *ledgerSnapshot) merge(ctx context.Context, st LedgerReadStorePort, heads []store.BrokerHead, whole bool) error {
 	stale := []string{}
 	for _, h := range heads {
 		if got, ok := l.rows[h.ID]; !ok || got.head.Version != h.Version {
@@ -174,4 +177,175 @@ func (l *ledgerSnapshot) tallied() store.BrokerTally {
 		}
 	}
 	return t
+}
+
+// ledger reads every task this broker holds, each joined to its completion
+// envelope, and names every row it could not decode.
+//
+// It is the whole history, and it is for the readers that need it. It costs
+// what the snapshot's sync costs, plus every envelope and a Record for every
+// row; the task list's first page reads TaskWindow instead. The long prose is
+// never read here: a list shows titles, not instructions.
+func (b *Broker) ledger(ctx context.Context) ([]Record, []Unreadable, error) {
+	st := b.ledgerReadStore()
+	if st == nil {
+		return nil, nil, storeError(errLedgerStoreUnavailable)
+	}
+	l := &b.snapshot
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.sync(ctx, st); err != nil {
+		return nil, nil, storeError(err)
+	}
+	notices, err := st.BrokerNotices(ctx)
+	if err != nil {
+		return nil, nil, storeError(err)
+	}
+	out := make([]Record, 0, len(l.order))
+	bad := []Unreadable{}
+	for _, id := range l.order {
+		d := l.rows[id]
+		if d.err != nil {
+			bad = append(bad, unreadableRow(*d.row, d.err))
+			continue
+		}
+		r := d.record
+		if n, ok := notices[r.ID]; ok {
+			r.Notice = noticeOf(n)
+		}
+		out = append(out, r)
+	}
+	return out, bad, nil
+}
+
+// TaskWindow is what the task list's page shows of the ledger: every task
+// not yet finished, every row that could not be decoded, and the newest
+// finished tasks — not the whole history.
+type TaskWindow struct {
+	// Live is every readable task whose state is not terminal, newest first.
+	Live []Record
+	// Finished is the newest finished tasks, newest first, at most as many
+	// as were asked for.
+	Finished []Record
+	// FinishedTotal is how many finished tasks the broker holds.
+	FinishedTotal int
+	Unreadable    []Unreadable
+}
+
+// TaskWindow reads the window the task list's page is cut from, with the
+// newest finished tasks up to finished of them. Every Record in it is the one
+// Records would have answered for that task, envelope included; what it does
+// not do is build one for each of the thousands of tasks that finished
+// before them, or read their envelopes.
+func (b *Broker) TaskWindow(ctx context.Context, finished int) (TaskWindow, error) {
+	st := b.ledgerReadStore()
+	if st == nil {
+		return TaskWindow{}, storeError(errLedgerStoreUnavailable)
+	}
+	l := &b.snapshot
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.sync(ctx, st); err != nil {
+		return TaskWindow{}, storeError(err)
+	}
+	out := TaskWindow{Live: []Record{}, Finished: []Record{}, Unreadable: []Unreadable{}}
+	ids := []string{}
+	for _, id := range l.order {
+		d := l.rows[id]
+		switch {
+		case d.err != nil:
+			out.Unreadable = append(out.Unreadable, unreadableRow(*d.row, d.err))
+		case !d.record.State.Terminal():
+			out.Live = append(out.Live, d.record)
+			ids = append(ids, id)
+		default:
+			out.FinishedTotal++
+			if len(out.Finished) < finished {
+				out.Finished = append(out.Finished, d.record)
+				ids = append(ids, id)
+			}
+		}
+	}
+	notices, err := st.BrokerNoticesFor(ctx, ids)
+	if err != nil {
+		return TaskWindow{}, storeError(err)
+	}
+	for _, rows := range [][]Record{out.Live, out.Finished} {
+		for i := range rows {
+			if n, ok := notices[rows[i].ID]; ok {
+				rows[i].Notice = noticeOf(n)
+			}
+		}
+	}
+	return out, nil
+}
+
+// SessionTasks reads what the Session list's rows can be told by, and no
+// more of the history: every task not yet finished, every task whose landing
+// is still pending, every task whose child terminal is one of terminals, and
+// every row that could not be decoded — in Records' order, each the Record
+// Records would have answered.
+//
+// A finished task reaches a row only through its child terminal: the root a
+// task names holds that Session open only while the task runs or while its
+// landing is pending (Owed), and every other fact a row shows of a finished
+// task is read through the terminal its child was in. What it does not do is
+// build a Record and read the notice of every other task that ever finished.
+func (b *Broker) SessionTasks(ctx context.Context, terminals []string) ([]Record, []Unreadable, error) {
+	onScreen := make(map[string]bool, len(terminals))
+	for _, id := range terminals {
+		onScreen[id] = true
+	}
+	st := b.ledgerReadStore()
+	if st == nil {
+		return nil, nil, storeError(errLedgerStoreUnavailable)
+	}
+	l := &b.snapshot
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.sync(ctx, st); err != nil {
+		return nil, nil, storeError(err)
+	}
+	out := []Record{}
+	bad := []Unreadable{}
+	ids := []string{}
+	for _, id := range l.order {
+		d := l.rows[id]
+		if d.err != nil {
+			bad = append(bad, unreadableRow(*d.row, d.err))
+			continue
+		}
+		r := d.record
+		if r.State.Terminal() && (r.Landing == nil || r.Landing.State != LandingPending) && !onScreen[r.ChildTerminalID] {
+			continue
+		}
+		out = append(out, r)
+		ids = append(ids, id)
+	}
+	notices, err := st.BrokerNoticesFor(ctx, ids)
+	if err != nil {
+		return nil, nil, storeError(err)
+	}
+	for i := range out {
+		if n, ok := notices[out[i].ID]; ok {
+			out[i].Notice = noticeOf(n)
+		}
+	}
+	return out, bad, nil
+}
+
+func unreadableRow(row store.BrokerRow, err error) Unreadable {
+	return Unreadable{
+		ID: row.ID, Project: row.Project, Repository: row.Repository, Assistant: row.Assistant,
+		StoredState: row.State, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, Cause: err.Error(),
+	}
+}
+
+// records is ledger for the callers that act on a record's contents — the
+// beat, respawn, the message route — and that have nothing they could do
+// with a row whose contents are unknown. The rows it leaves out are still
+// listed, counted and refused by id elsewhere; see Unreadable.
+func (b *Broker) records(ctx context.Context) ([]Record, error) {
+	out, _, err := b.ledger(ctx)
+	return out, err
 }

@@ -197,7 +197,7 @@ func (b *Broker) sameAssistantRootWorkSession(root RootAssignment, target sessio
 	if target.Backend == session.BackendOwned {
 		return target.Binding == session.BindingProtocol
 	}
-	return b.MatchRootWorkProcess != nil && b.MatchRootWorkProcess(root, target)
+	return b.Sessions != nil && b.Sessions.MatchRootWorkProcess(root, target)
 }
 
 func (b *Broker) checkAssistantRootWorkMessage(ctx context.Context, m messageEffect, target session.Session) *Refusal {

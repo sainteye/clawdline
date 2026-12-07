@@ -29,7 +29,7 @@ func TestCompletedCallbackScratchUsesItsOwnOwnerProof(t *testing.T) {
 		{"unknown", ReclaimKept, WhyOwnerUnknown},
 		{"absent", ReclaimRemoved, WhyWorkScratch},
 	} {
-		b.ProcessUses = func(context.Context, string) string { return tc.presence }
+		b.testProcesses().OnUses = func(context.Context, string) string { return tc.presence }
 		rep, err := b.Reclaim(ctx, false)
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +51,7 @@ func TestCompletedCallbackScratchUsesItsOwnOwnerProof(t *testing.T) {
 
 func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	b.ProcessUses = func(context.Context, string) string { return "absent" }
+	b.testProcesses().OnUses = func(context.Context, string) string { return "absent" }
 	if err := b.EnableTaskResources(); err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +131,8 @@ func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 			Sources:  sources,
 		}
 	}
-	b.ProcessCWDs = func(_ context.Context) ([]string, error) { return []string{"/"}, nil }
-	b.ProcessUses = func(_ context.Context, _ string) string { return "absent" }
+	b.testProcesses().OnCWDs = func(_ context.Context) ([]string, error) { return []string{"/"}, nil }
+	b.testProcesses().OnUses = func(_ context.Context, _ string) string { return "absent" }
 
 	var blockedFile, eligibleFile string
 	for i := range reclaimSweepLimit + 8430 {
@@ -195,14 +195,14 @@ func TestReclaimRecordsTimedOutOwnerProofAndChecksTheNextTask(t *testing.T) {
 		}
 	}
 	firstRead := true
-	b.ProcessCWDs = func(_ context.Context) ([]string, error) {
+	b.testProcesses().OnCWDs = func(_ context.Context) ([]string, error) {
 		if firstRead {
 			firstRead = false
 			return nil, fmt.Errorf("injected process-table failure: %w", context.DeadlineExceeded)
 		}
 		return []string{"/"}, nil
 	}
-	b.ProcessUses = func(_ context.Context, _ string) string { return "absent" }
+	b.testProcesses().OnUses = func(_ context.Context, _ string) string { return "absent" }
 
 	var records [2]Record
 	var paths [2]string
@@ -250,7 +250,7 @@ func TestReclaimRecordsSweepDeadlineAndDefersTheNextTask(t *testing.T) {
 	b.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sessions: []session.Session{{ID: "%live"}}, Sources: map[string]bool{"tmux": true}}
 	}
-	b.ProcessCWDs = func(ctx context.Context) ([]string, error) {
+	b.testProcesses().OnCWDs = func(ctx context.Context) ([]string, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}

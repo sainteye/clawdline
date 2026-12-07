@@ -24,7 +24,7 @@ import (
 // machine's setting.
 
 func brokerWith(linger time.Duration) *orchestrator.Broker {
-	return &orchestrator.Broker{ChildLinger: func() time.Duration { return linger }}
+	return &orchestrator.Broker{Settings: orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return linger }}}
 }
 
 func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
@@ -48,7 +48,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Changing the setting applies to other tasks, not to a close already owed.
-	s.broker.ChildLinger = func() time.Duration { return -time.Second }
+	s.broker.Settings = orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return -time.Second }}
 	readDetail := func(want int64) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -268,7 +268,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 	}
 
 	s := &Server{broker: &orchestrator.Broker{Store: st,
-		ChildLinger: func() time.Duration { return 3 * time.Minute }}}
+		Settings: orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return 3 * time.Minute }}}}
 	w := httptest.NewRecorder()
 	s.orchestratorTaskRoute(w, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/tasks/"+id, nil))
 	if w.Code != http.StatusOK {

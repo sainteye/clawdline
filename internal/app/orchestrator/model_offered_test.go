@@ -19,7 +19,7 @@ func TestADispatchWhoseModelIsNotOfferedIsRefusedBeforeAnythingOpens(t *testing.
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 	}
-	b.DefaultModel = func(string) string { return "synthetic-gone-high" }
+	b.testSettings().OnDefaultModel = func(string) string { return "synthetic-gone-high" }
 	asked := ""
 	b.ModelOffered = func(assistant, model string) (bool, []string) {
 		asked = assistant + " " + model

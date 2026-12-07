@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -454,7 +453,7 @@ func runCallbackStart(ctx context.Context, b *Broker, e store.Effect) effectResu
 				"not adopted, and nothing was started"}
 		}
 		if r.Callback.PID == 0 {
-			start := leaderStart(pid)
+			start := b.leaderStart(pid)
 			_, _ = b.mutate(ctx, r.ID, "task.callback.adopted", func(x *Record) error {
 				if x.Callback != nil && x.Callback.PID == 0 {
 					x.Callback.PID, x.Callback.PGID, x.Callback.LeaderStart = pid, pid, start
@@ -513,7 +512,7 @@ func runCallbackStart(ctx context.Context, b *Broker, e store.Effect) effectResu
 		return effectResult{state: store.EffectDone, outcome: "the command could not be started: " + err.Error()}
 	}
 	b.callbacks.put(r.ID, proc.pgid)
-	start := leaderStart(proc.pid)
+	start := b.leaderStart(proc.pid)
 	began := b.now()
 	_, _ = b.mutate(ctx, r.ID, "task.callback.started", func(x *Record) error {
 		if x.Callback != nil {
@@ -713,7 +712,7 @@ func runCallbackStop(ctx context.Context, b *Broker, e store.Effect) effectResul
 	if !ours && recorded != 0 && sameGroup(pid, pgid) {
 		// Kernel start times read again may differ by a second on Linux,
 		// where they are derived from boot time.
-		if d := leaderStart(pid) - recorded; d >= -1 && d <= 1 {
+		if d := b.leaderStart(pid) - recorded; d >= -1 && d <= 1 {
 			ours = true
 		}
 	}
@@ -721,7 +720,7 @@ func runCallbackStop(ctx context.Context, b *Broker, e store.Effect) effectResul
 		return effectResult{state: store.EffectDone, outcome: "not signalled: the command's leader is gone, " +
 			"so the processes still holding its lock cannot be proven to be its own"}
 	}
-	if err := stopGroup(pid, callbackStopGrace); err != nil {
+	if err := b.stopProcessGroup(pid, callbackStopGrace); err != nil {
 		return effectResult{state: store.EffectFailed, outcome: "could not stop the command: " + err.Error()}
 	}
 	return effectResult{state: store.EffectDone, outcome: fmt.Sprintf("stopped process group %d", pid)}
@@ -807,12 +806,22 @@ func trimCallbackLog(files callbackFiles) {
 
 // leaderStart is when pid started, in Unix seconds, or 0 when the kernel would
 // not say. Two readings of one process agree; a reused pid does not.
-func leaderStart(pid int) int64 {
-	at := ownrecords.ProcessStart(pid)
+func (b *Broker) leaderStart(pid int) int64 {
+	at := b.processStartTime(pid)
 	if at.IsZero() {
 		return 0
 	}
 	return at.Unix()
+}
+
+func (b *Broker) stopProcessGroup(pgid int, grace time.Duration) error {
+	if err := outside(); err != nil {
+		return err
+	}
+	if b.Processes != nil && b.Processes.SupportsStopGroup() {
+		return b.Processes.StopGroup(pgid, grace)
+	}
+	return stopGroup(pgid, grace)
 }
 
 func readPID(path string) (int, error) {

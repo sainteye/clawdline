@@ -241,7 +241,7 @@ func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 	bodies := []string{}
 	done := make(chan struct{}, 4)
 	b.pushed = func() { done <- struct{}{} }
-	b.Push = func(_ context.Context, _, body, _, _ string) (int, int, error) {
+	b.testNotifications().OnPush = func(_ context.Context, _, body, _, _ string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		bodies = append(bodies, body)
@@ -395,7 +395,7 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 	bodies := []string{}
 	done := make(chan struct{}, 4)
 	b.pushed = func() { done <- struct{}{} }
-	b.Push = func(_ context.Context, _, body, _, _ string) (int, int, error) {
+	b.testNotifications().OnPush = func(_ context.Context, _, body, _, _ string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		bodies = append(bodies, body)

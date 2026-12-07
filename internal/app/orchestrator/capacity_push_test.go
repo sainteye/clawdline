@@ -48,12 +48,12 @@ func TestACapacityPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	defer later.Close()
 	var mu sync.Mutex
 	var tags []string
-	b := &Broker{Store: later, Push: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		tags = append(tags, tag)
 		return 1, 0, nil
-	}}
+	}}}
 	if n := b.RecoverEffects(ctx); n != 2 {
 		t.Fatalf("recovery settled %d, want 2", n)
 	}

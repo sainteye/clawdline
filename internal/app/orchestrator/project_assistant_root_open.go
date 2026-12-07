@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -240,7 +239,7 @@ func (b *Broker) parentRootAssignment(ctx context.Context, row session.Session) 
 	}
 	var match string
 	for _, root := range roots {
-		if root.Closure == nil && root.BotOwner != nil && RootExecutorMatches(root, row) {
+		if root.Closure == nil && root.BotOwner != nil && b.RootExecutorMatches(root, row) {
 			if match != "" {
 				return ""
 			}
@@ -251,10 +250,17 @@ func (b *Broker) parentRootAssignment(ctx context.Context, row session.Session) 
 }
 
 // RootExecutorMatches restricts a terminal observation to the process that
-// could have run the briefing. A reused pane cannot inherit the assignment.
-// Owned ACP terminal IDs are never reused; after a daemon restart they may rest
-// with PID 0 or respawn with a newer process start.
-func RootExecutorMatches(a RootAssignment, row session.Session) bool {
+// could have run the briefing, using the broker's ProcessPort when
+// ExpectedStart was not already populated. A reused pane cannot inherit the
+// assignment. Owned ACP terminal IDs are never reused; after a daemon restart
+// they may rest with PID 0 or respawn with a newer process start.
+func (b *Broker) RootExecutorMatches(a RootAssignment, row session.Session) bool {
+	return RootExecutorMatchesWithProcessStart(a, row, b.processStartTime)
+}
+
+// RootExecutorMatchesWithProcessStart matches a terminal observation to a's
+// recorded executor, falling back to processStart when row.ExpectedStart is zero.
+func RootExecutorMatchesWithProcessStart(a RootAssignment, row session.Session, processStart func(int) time.Time) bool {
 	if a.Executor == nil || row.ID != a.Executor.TerminalID || row.ConversationID == "" ||
 		string(row.Assistant) != a.Assistant || string(row.Backend) != a.Executor.Backend {
 		return false
@@ -267,8 +273,8 @@ func RootExecutorMatches(a RootAssignment, row session.Session) bool {
 			return row.ExpectedStart.IsZero()
 		}
 		started := row.ExpectedStart
-		if started.IsZero() {
-			started = ownrecords.ProcessStart(row.PID)
+		if started.IsZero() && processStart != nil {
+			started = processStart(row.PID)
 		}
 		return !started.IsZero() && rootOwnedProcessMatches(a, started)
 	}
@@ -276,19 +282,19 @@ func RootExecutorMatches(a RootAssignment, row session.Session) bool {
 		return false
 	}
 	started := row.ExpectedStart
-	if started.IsZero() {
-		started = ownrecords.ProcessStart(row.PID)
+	if started.IsZero() && processStart != nil {
+		started = processStart(row.PID)
 	}
 	return !started.IsZero() && rootProcessMatches(a, started)
 }
 
 func rootProcessMatches(a RootAssignment, started time.Time) bool {
 	return a.Executor.OpenedAt > 0 && a.BriefedAt >= a.Executor.OpenedAt &&
-		!started.Before(time.Unix(a.Executor.OpenedAt, 0).Add(-ownrecords.StartTolerance)) &&
-		!started.After(time.Unix(a.BriefedAt, 0).Add(ownrecords.StartTolerance))
+		!started.Before(time.Unix(a.Executor.OpenedAt, 0).Add(-processStartTolerance)) &&
+		!started.After(time.Unix(a.BriefedAt, 0).Add(processStartTolerance))
 }
 
 func rootOwnedProcessMatches(a RootAssignment, started time.Time) bool {
 	return a.Executor.OpenedAt > 0 && a.BriefedAt >= a.Executor.OpenedAt &&
-		!started.Before(time.Unix(a.Executor.OpenedAt, 0).Add(-ownrecords.StartTolerance))
+		!started.Before(time.Unix(a.Executor.OpenedAt, 0).Add(-processStartTolerance))
 }

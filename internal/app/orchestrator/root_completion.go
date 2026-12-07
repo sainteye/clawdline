@@ -81,8 +81,8 @@ func (b *Broker) recordRootClosure(ctx context.Context, id string, closed sessio
 		return err
 	}
 	var err error
-	if method == "vanished" && session.OwningSource(closed) == "owned" && b.WithAbsentOwnedRoot != nil {
-		err = b.WithAbsentOwnedRoot(ctx, closed.Assistant, closed.ID, persist)
+	if method == "vanished" && session.OwningSource(closed) == "owned" && b.Sessions != nil && b.Sessions.SupportsAbsentOwnedRoot() {
+		err = b.Sessions.WithAbsentOwnedRoot(ctx, closed.Assistant, closed.ID, persist)
 	} else {
 		err = persist()
 	}
