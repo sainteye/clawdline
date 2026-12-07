@@ -1,8 +1,9 @@
-package http
+package sessions
 
 import (
 	"context"
 	"encoding/json"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,10 +39,10 @@ func (s *cloudTerminalGrantStub) TerminalViewerAccess(device string) error {
 func TestCloudPinAndSendPermissionNeedNoLocalGrant(t *testing.T) {
 	f := newTermFixture(t, newFakeTerms())
 	stub := &cloudTerminalGrantStub{allowed: true}
-	SetCloudLine(f.dir, stub)
-	t.Cleanup(func() { SetCloudLine(f.dir, nil) })
+	httptransport.SetCloudLine(f.dir, stub)
+	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil) })
 	p := terminals.Principal{Device: "cloud-viewer", Cloud: true}
-	svc, err := f.s.CloudTerminalService()
+	svc, err := f.s.TerminalService()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,9 +58,9 @@ func TestCloudPinAndSendPermissionNeedNoLocalGrant(t *testing.T) {
 func TestUnverifiedCloudViewerIsBusyNotForbidden(t *testing.T) {
 	f := newTermFixture(t, newFakeTerms())
 	stub := &cloudTerminalGrantStub{allowed: true, unverified: true}
-	SetCloudLine(f.dir, stub)
-	t.Cleanup(func() { SetCloudLine(f.dir, nil) })
-	svc, err := f.s.CloudTerminalService()
+	httptransport.SetCloudLine(f.dir, stub)
+	t.Cleanup(func() { httptransport.SetCloudLine(f.dir, nil) })
+	svc, err := f.s.TerminalService()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestQueuedTerminalInputRechecksSendBeforeHostEffect(t *testing.T) {
 	if _, rec := f.control(term.ID, token, "tab", "acquire"); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body)
 	}
-	svc, err := f.s.terminalService()
+	svc, err := f.s.TerminalService()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestQueuedTerminalInputRechecksSendBeforeHostEffect(t *testing.T) {
 	if svc.Lanes().Stats().Admitted < 2 {
 		t.Fatal("the second input never entered the terminal lane")
 	}
-	if err := f.s.gate().auth.Revoke(device); err != nil {
+	if err := f.gate.Authority().Revoke(device); err != nil {
 		t.Fatalf("revoke device: %v", err)
 	}
 	<-first
@@ -122,7 +123,7 @@ func TestRevocationDuringInitialCaptureNeverSendsFrame(t *testing.T) {
 	f := newTermFixture(t, host)
 	term := f.open(f.local)
 	device, _ := f.device("phone", true)
-	svc, err := f.s.terminalService()
+	svc, err := f.s.TerminalService()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestRevocationDuringInitialCaptureNeverSendsFrame(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("capture did not begin")
 	}
-	if err := f.s.gate().auth.Revoke(device); err != nil {
+	if err := f.gate.Authority().Revoke(device); err != nil {
 		t.Fatalf("revoke device: %v", err)
 	}
 	close(host.frameRelease)
@@ -283,7 +284,7 @@ func TestInputIsTypedOnceInOrderAndNeverGuessed(t *testing.T) {
 		t.Fatalf("a gap: %d %s", rec.Code, rec.Body)
 	}
 
-	svc, err := f.s.terminalService()
+	svc, err := f.s.TerminalService()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,8 +330,8 @@ func TestRevokingEndsTheStreamWithinASecond(t *testing.T) {
 			stream.until(t, 2*time.Second, "the first frame", func(e sseEvent) bool { return e.name == "frame" })
 
 			began := time.Now()
-			if rec := f.do(http.MethodPost, "/v1/auth/devices/"+id+"/revoke", f.local, ""); rec.Code != http.StatusOK {
-				t.Fatalf("revoke: %d %s", rec.Code, rec.Body)
+			if err := f.gate.Authority().Revoke(id); err != nil {
+				t.Fatal(err)
 			}
 			ended, seen := stream.ended(t, time.Second)
 			took := ended.Sub(began)
@@ -382,32 +383,6 @@ func TestCloudNeverReachesATerminal(t *testing.T) {
 	}
 }
 
-// Acceptance 8: terminals wait in lanes of their own, so a full terminal lane
-// never holds up an Agent Session.
-func TestAFullTerminalLaneLeavesAgentSessionsAlone(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	term := f.open(f.local)
-	c, _ := f.control(term.ID, f.local, "a", "acquire")
-	svc, err := f.s.terminalService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < terminals.LaneLimit; i++ {
-		release, err := svc.Lanes().Acquire(context.Background(), "filler-"+string(rune('a'+i)))
-		if err != nil {
-			t.Fatalf("filling slot %d: %v", i, err)
-		}
-		defer release()
-	}
-	if rec := f.input(term.ID, f.local, "a", c.Epoch, 1, "x"); rec.Code != http.StatusTooManyRequests || termCode(rec) != "terminal_busy" {
-		t.Fatalf("a terminal input with its lane full: %d %s", rec.Code, rec.Body)
-	}
-	rec := f.do(http.MethodPost, "/v1/sessions/%254/send", f.local, `{"text":"hello"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("an Agent Session send with the terminal lane full: %d %s", rec.Code, rec.Body)
-	}
-}
-
 // The viewer bounds: a ninth stream of one terminal is refused by name, and a
 // stream that ends gives its place back.
 func TestAFullTerminalRefusesTheNextViewer(t *testing.T) {
@@ -449,7 +424,7 @@ func TestQueuedTerminalInputRechecksDowngradeBeforeHostEffect(t *testing.T) {
 	if _, rec := f.control(term.ID, token, "tab", "acquire"); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body)
 	}
-	svc, err := f.s.terminalService()
+	svc, err := f.s.TerminalService()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +445,7 @@ func TestQueuedTerminalInputRechecksDowngradeBeforeHostEffect(t *testing.T) {
 	if svc.Lanes().Stats().Admitted < 2 {
 		t.Fatal("the second input never entered the terminal lane")
 	}
-	if err := f.s.gate().auth.SetPermission(device, true); err != nil {
+	if err := f.gate.Authority().SetPermission(device, true); err != nil {
 		t.Fatalf("downgrade device: %v", err)
 	}
 	<-first

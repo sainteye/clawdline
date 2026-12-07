@@ -35,7 +35,7 @@ func perfTinyPNGDataURL(t *testing.T) string {
 // One HTTP write to a Session must resolve its target from a single Fresh scan
 // across pin admission, the ordinary-shell gate, codegraph preflight and the
 // action itself, rather than scanning the machine 2-4 times in a row.
-func TestSessionWritesAndReadsAvoidDuplicateScans(t *testing.T) {
+func RunSessionWritesAndReadsAvoidDuplicateScans(t *testing.T, mount MountSessions) {
 	if ownrecords.ProcessStart(os.Getpid()).IsZero() {
 		t.Skip("this platform has no kernel process-start reader")
 	}
@@ -44,11 +44,12 @@ func TestSessionWritesAndReadsAvoidDuplicateScans(t *testing.T) {
 		PID: os.Getpid(), State: session.StateIdle, ConversationID: "conv-19", CWD: t.TempDir(),
 	}}
 	slow := &slowPane{pane: p, delay: 30 * time.Millisecond}
-	s, handler, local, _ := wholeServer(t, slow, p)
+	s, _, local, _ := wholeServer(t, slow, p)
 	s.readings = app.NewInventoryReading(s.inventory.Read, 0)
 	s.executionMachineID = "mac_a"
 	s.skillMenu = newTestSkillMenu()
 	s.pictures.drops = artifacts.NewDrops(t.TempDir())
+	handler := mount(t, s)
 
 	ctx := context.Background()
 	inv := s.readings.Fresh(ctx)

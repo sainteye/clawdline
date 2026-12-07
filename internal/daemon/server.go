@@ -25,6 +25,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -43,6 +44,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
 	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
+	sess := sessions.New(sessions.Options{StateDir: cfg.Dir})
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
@@ -53,6 +55,10 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	orch := orchestratorhttp.New(orchestratorhttp.Runtime{})
 	cloud := cloudhttp.New(cloudhttp.Options{StateDir: cfg.Dir})
 	base := []httptransport.Option{
+		httptransport.WithRouteModule(sess),
+		httptransport.WithCapacityArea("iterm", sess.ITermCapacityMeasures),
+		httptransport.WithCapacityArea("terminal", sess.TerminalCapacityMeasures),
+		httptransport.WithCloseHook(sess.Close),
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
 		httptransport.WithBackgroundHook(sched.RunScheduler),
@@ -115,6 +121,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	if err != nil {
 		return nil, nil, err
 	}
+	sess.BindRuntime(httptransport.SessionRuntimeFor(srv))
+	httptransport.WithSessionService(sess)(srv)
 	sched.BindRuntime(srv.ScheduleRuntime())
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
@@ -155,7 +163,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		Broker:             srv.CloudBroker(),
 		AssistantInstalled: srv.CloudAssistantInstalled,
 		Version:            srv.CloudVersion,
-		ProjectDir:         srv.CloudTerminalProject,
+		ProjectDir:         sess.ProjectDir,
 		AdmitExecution:     srv.AdmitExecutionTarget,
 		FreshReading:       srv.CloudFreshReading,
 		ObserveExecutions:  srv.CloudObserveExecutions,

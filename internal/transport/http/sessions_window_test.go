@@ -219,7 +219,7 @@ func TestTheSessionListIsTheOneTheWholeHistoryGave(t *testing.T) {
 			// The newest finished task's child, by its delivery.
 			`"taskId":"e2222222-2222-4222-8222-000000000000"`,
 			// The root's live callback, as a shell of its own.
-			`"id":"` + callbackShellPrefix + "e1111111-1111-4111-8111-000000000001",
+			`"id":"` + CallbackShellPrefix + "e1111111-1111-4111-8111-000000000001",
 			// The live child the root waits on.
 			`"code":"live_descendant_task"`,
 			// The pending landings the root owes, deep in the history.

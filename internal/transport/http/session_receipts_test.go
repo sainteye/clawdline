@@ -260,10 +260,11 @@ func TestARefusalBeforeTypingIsNotFiled(t *testing.T) {
 // A terminal that failed part-way may have taken some of the bytes. That
 // answer is filed: a retry is told what happened the first time, and is not
 // a second go at a half-typed message.
-func TestAFailureThatMayHaveTypedIsFiled(t *testing.T) {
+func RunAFailureThatMayHaveTypedIsFiled(t *testing.T, mount MountSessions) {
 	p := waitingPane("%4", prompt("rm -rf build", 1))
 	p.failKey = true
 	s := paneServer(t, p)
+	mount(t, s)
 	first := act(t, s, "key", "%4", "press-1", `{"key":"1"}`)
 	if first.Code != http.StatusBadGateway || codeOf(t, first) != "terminal_io_failed" {
 		t.Fatalf("%d %s", first.Code, first.Body)
@@ -280,7 +281,7 @@ func TestAFailureThatMayHaveTypedIsFiled(t *testing.T) {
 
 // A menu answer retried under its key is pressed once: the second press would
 // be a stray digit in whatever question came next.
-func TestAnAnswerRetriedUnderItsKeyIsPressedOnce(t *testing.T) {
+func RunAnAnswerRetriedUnderItsKeyIsPressedOnce(t *testing.T, mount MountSessions) {
 	p := waitingPane("%4", prompt("rm -rf build", 1))
 	p.onKey = func(p *pane, b []byte) {
 		if string(b) == "\r" {
@@ -288,6 +289,7 @@ func TestAnAnswerRetriedUnderItsKeyIsPressedOnce(t *testing.T) {
 		}
 	}
 	s := paneServer(t, p)
+	mount(t, s)
 	expect := fingerprintOf(t, prompt("rm -rf build", 1))
 	body := `{"key":"1","expect":"` + expect + `"}`
 	if rec := act(t, s, "key", "%4", "press-1", body); rec.Code != 200 {
@@ -304,9 +306,10 @@ func TestAnAnswerRetriedUnderItsKeyIsPressedOnce(t *testing.T) {
 
 // F1 over this route: the answer names the question it was chosen for, and a
 // screen now asking about another command gets nothing typed at it.
-func TestTheKeyRouteRefusesAnAnswerForAnotherQuestion(t *testing.T) {
+func RunTheKeyRouteRefusesAnAnswerForAnotherQuestion(t *testing.T, mount MountSessions) {
 	p := waitingPane("%4", prompt("rm -rf /", 1))
 	s := paneServer(t, p)
+	mount(t, s)
 	body := `{"key":"1","expect":"` + fingerprintOf(t, prompt("rm -rf build", 1)) + `"}`
 	rec := act(t, s, "key", "%4", "press-1", body)
 	if rec.Code != http.StatusConflict || codeOf(t, rec) != "menu_moved" {

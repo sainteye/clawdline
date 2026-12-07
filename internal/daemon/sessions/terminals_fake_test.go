@@ -1,10 +1,11 @@
-package http
+package sessions
 
 import (
 	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
@@ -213,7 +215,8 @@ var _ ports.OwnedTerminals = (*fakeTerms)(nil)
 // termFixture is a whole handler, gate included, over a terminal host.
 type termFixture struct {
 	t       *testing.T
-	s       *Server
+	s       *Service
+	gate    *httptransport.GateHandle
 	h       http.Handler
 	local   string
 	machine string
@@ -222,12 +225,27 @@ type termFixture struct {
 
 func newTermFixture(t *testing.T, host ports.OwnedTerminals) *termFixture {
 	t.Helper()
-	p := waitingPane("%4", "")
-	s, h, local, machine := wholeServer(t, touchPane{p}, touchPane{p})
-	s.term.host = host
+	cfg := config.Config{Dir: t.TempDir(), Host: "127.0.0.1", Port: 7757}
+	service := New(Options{StateDir: cfg.Dir, TerminalHost: host})
 	project := t.TempDir()
-	s.term.project = func(_ context.Context, id string) (string, bool) { return project, id == "prj_test" }
-	return &termFixture{t: t, s: s, h: h, local: local, machine: machine, dir: s.cfg.Dir}
+	runtime := Runtime{
+		ProjectDir: func(_ context.Context, id string) (string, bool) { return project, id == "prj_test" },
+		CloudTerminalLine: func() httptransport.CloudTerminalLine {
+			line, _ := httptransport.RegisteredCloudLine(cfg.Dir)
+			terminalLine, _ := line.(httptransport.CloudTerminalLine)
+			return terminalLine
+		},
+	}
+	h, gate := newSessionRouter(t, cfg, service, runtime)
+	local, err := gate.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := gate.MachineToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &termFixture{t: t, s: service, gate: gate, h: h, local: local, machine: machine, dir: cfg.Dir}
 }
 
 // device pairs a reader or a sender. Senders inherit terminal access.
@@ -237,7 +255,7 @@ func (f *termFixture) device(name string, sender bool) (id, token string) {
 	if sender {
 		caps = auth.NewCaps(auth.Read, auth.Send)
 	}
-	id, token, err := f.s.gate().auth.AddDevice(name, caps, false)
+	id, token, err := f.gate.Authority().AddDevice(name, caps, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -245,11 +263,11 @@ func (f *termFixture) device(name string, sender bool) (id, token string) {
 }
 
 func (f *termFixture) do(method, path, token, body string) *httptest.ResponseRecorder {
-	headers := map[string]string{"Content-Type": "application/json"}
-	if token != "" {
-		headers["Authorization"] = "Bearer " + token
-	}
-	return call{method: method, path: path, body: body, headers: headers}.do(f.h)
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, withBearer(req, token))
+	return rec
 }
 
 func (f *termFixture) open(token string) contract.Terminal {

@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -8,7 +8,7 @@ import (
 
 // itermCapacityMeasures measures every row of the register's "iterm" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) itermCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) ITermCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		// The iTerm2 stall watch (internal/adapters/terminal/stall.go): the
 		// failures it holds, and the diagnosis files in the logs directory.

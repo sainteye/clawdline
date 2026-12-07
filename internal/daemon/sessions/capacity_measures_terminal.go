@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -11,13 +11,13 @@ import (
 
 // terminalCapacityMeasures measures every row of the register's "terminal" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) terminalCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) TerminalCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		// The shells this daemon's own tmux server holds (limits N59).
 		capacity.TerminalCount: func() capacity.Reading {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			return owned.CountReading(ctx, s.cfg.Dir)
+			return owned.CountReading(ctx, s.dir)
 		},
 		capacity.TerminalInputBytes:   func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-call guard"} },
 		capacity.TerminalPasteBytes:   func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-call guard"} },
@@ -33,7 +33,7 @@ func (s *Server) terminalCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		capacity.TerminalViewers: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-terminal guard"} },
 		capacity.TerminalStreams: func() capacity.Reading {
-			_, streams := s.terminalStats()
+			_, streams := s.TerminalStats()
 			return capacity.Reading{Known: true, Used: int64(streams)}
 		},
 		capacity.TerminalLeaseSeconds:    func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-lease clock"} },
@@ -41,7 +41,7 @@ func (s *Server) terminalCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.TerminalLaunchLineBytes: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-launch guard"} },
 		capacity.TerminalLaunchScripts:   terminal.LaunchScriptsReading,
 		"terminal.warm_shells": func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.warmShells().Count())}
+			return capacity.Reading{Known: true, Used: int64(s.warmShellCount())}
 		},
 		"terminal.warm_shell_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-shell age; an older shell is closed and started again"}

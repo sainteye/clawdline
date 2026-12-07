@@ -1,6 +1,7 @@
-package http
+package sessions
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +12,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestShellPathSplitsBeforeItDecodes(t *testing.T) {
@@ -28,10 +31,8 @@ func TestShellPathSplitsBeforeItDecodes(t *testing.T) {
 		"/v1/sessions/root/shells/a/b",
 	} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
-		if readablePath(request.URL.EscapedPath()) {
-			if _, _, ok := shellPath(request); ok {
-				t.Fatalf("unsafe path %q was accepted", path)
-			}
+		if _, _, ok := shellPath(request); ok {
+			t.Fatalf("unsafe path %q was accepted", path)
 		}
 	}
 }
@@ -77,16 +78,26 @@ func TestTheShellRouteServesAnnouncedCommandsOnly(t *testing.T) {
 		{ID: "%71", TTY: "ttys071", Assistant: session.AssistantClaude, CWD: work, ConversationID: conv},
 		{ID: "%72", TTY: "ttys072", Assistant: session.AssistantCodex, ConversationID: conv},
 	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}, Identity: host}}
+	dir := t.TempDir()
+	h, gate := newSessionRouter(t, config.Config{Dir: dir}, New(Options{StateDir: dir}), Runtime{
+		ShellOutputs: func() httptransport.SessionShellOutputs { return host },
+		FindForRead: func(_ context.Context, id string) (session.Session, error) {
+			for _, row := range reading.Sessions {
+				if row.ID == id {
+					return row, nil
+				}
+			}
+			return session.Session{}, app.Refusal{Code: "session_not_found", Detail: "no such session"}
+		},
+	})
+	local, err := gate.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
 	get := func(target, method string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, nil)
 		rec := httptest.NewRecorder()
-		sessionID, shellID, ok := shellPath(req)
-		if !ok {
-			rec.Code = -1
-			return rec
-		}
-		s.sessionShellRoute(rec, req, sessionID, shellID)
+		h.ServeHTTP(rec, withBearer(req, local))
 		return rec
 	}
 	decode := func(rec *httptest.ResponseRecorder) contract.ShellOutputReply {
@@ -126,13 +137,15 @@ func TestTheShellRouteServesAnnouncedCommandsOnly(t *testing.T) {
 		"/v1/sessions/%2571/shells/b2unknown",        // never announced
 		"/v1/sessions/%2571/shells/big00000",         // same
 		"/v1/sessions/%2571/shells/b0aau3e6s.output", // not an id
-		"/v1/sessions/%2571/shells/..%2Foutside",     // an escape, encoded
 		"/v1/sessions/%2572/shells/b0aau3e6s",        // a Codex session keeps no such files
 	} {
 		rec := get(target, http.MethodGet)
 		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"not_found"`) {
 			t.Errorf("%s: %d %s", target, rec.Code, rec.Body)
 		}
+	}
+	if rec := get("/v1/sessions/%2571/shells/..%2Foutside", http.MethodGet); rec.Code != http.StatusBadRequest {
+		t.Errorf("an encoded separator: %d %s", rec.Code, rec.Body)
 	}
 	if rec := get("/v1/sessions/%2599/shells/b0aau3e6s", http.MethodGet); rec.Code != http.StatusNotFound {
 		t.Errorf("a session a complete reading does not hold: %d %s", rec.Code, rec.Body)

@@ -227,19 +227,6 @@ func TestATaskRowNamesItsPersona(t *testing.T) {
 	}
 }
 
-// A restored session comes back as the persona it was recorded with while
-// this build has it or, for a custom Squad role, while the machine still has
-// it installed; otherwise as nobody.
-func TestARestoredPersonaIsOneThisBuildHas(t *testing.T) {
-	installed := func(id string) bool { return id == "team.reviewer" }
-	for in, want := range map[string]string{"architect": "architect", "": "", "retired-persona": "",
-		"team.reviewer": "team.reviewer", "team.removed": "", "clawdline.architect": ""} {
-		if got := restorablePersona(in, installed); got != want {
-			t.Errorf("%q → %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestPersonaDisplayVersionMatchesEscapedUnicode(t *testing.T) {
 	catalog := contract.PersonaCatalog{Personas: []contract.Persona{{ID: "example", Name: contract.PersonaNames{En: "A<&>\u2028\u2029 \"quoted\"\n", ZhHant: "角色"}}}}
 	if got := personaDisplay(catalog, "").Version; got != "9b9953cf5eeb72ef57532b2acd4bd71d080352606c9234f9def774c48b86bf88" {

@@ -114,7 +114,7 @@ type route struct {
 // Routes is the route table without its handlers, sorted by pattern: what
 // contract-gen writes into api/v1/routes.json.
 func Routes() []Route {
-	table := (&Server{}).routeTable()
+	table := (&Server{}).coreRouteTable()
 	out := make([]Route, 0, len(table))
 	for _, rt := range table {
 		out = append(out, rt.Route)
@@ -132,6 +132,26 @@ func Routes() []Route {
 // its handler and gate policy so what a request can reach and what credentials
 // it needs are declared in one list (TestRouteTableMatchesRoutesJSON).
 func (s *Server) routeTable() []route {
+	table := s.coreRouteTable()
+	if sessionService(s) == nil {
+		table = append(table,
+			route{Route{"*", "/v1/sessions/"}, s.sessionSubroute, policySessions},
+			route{Route{"*", "/v1/terminals"}, writeNoSuchRoute, policyReadOnlyWrite},
+			route{Route{"*", "/v1/terminals/"}, writeNoSuchRoute, policyReadOnlyWrite},
+		)
+	}
+	if s.ext != nil {
+		for _, m := range s.ext.modules {
+			for _, sp := range m.Routes() {
+				table = append(table, route{Route: sp.Route, handle: sp.Handle, policy: sp.Policy})
+			}
+		}
+		table = append(table, s.ext.extraRoutes...)
+	}
+	return table
+}
+
+func (s *Server) coreRouteTable() []route {
 	table := []route{
 		{Route{"*", "/v1/auth/"}, s.authRoute, policyOpenReadOnlyWrite},
 		{Route{"*", "/v1/health"}, s.health, policyOpen},
@@ -162,10 +182,6 @@ func (s *Server) routeTable() []route {
 		// (update_dev_release.go). This machine's token, or a device that may send.
 		{Route{"*", "/v1/update/dev-release"}, s.updateDevReleaseRoute, policyDeviceDefault},
 		{Route{"*", "/v1/sessions"}, s.sessions, policyDeviceDefault},
-		{Route{"*", "/v1/sessions/"}, s.sessionSubroute, policySessions},
-		// What this feature has done to the machine, published (screen.go).
-		{Route{"*", "/v1/terminals"}, s.terminalsRoute, policyReadOnlyWrite},
-		{Route{"*", "/v1/terminals/"}, s.terminalRoute, policyReadOnlyWrite},
 		{Route{"*", "/v1/events"}, s.events, policyDeviceDefault},
 		// Two `/v1/next/` names are still the only spelling of what they serve,
 		// and the Dashboard reads both: what is owed (obligations.go, now the
@@ -185,14 +201,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/work/"}, s.workRoute, policyMachineBoard},
 	}
 	table = append(table, s.participationRoutes()...)
-	if s.ext != nil {
-		for _, m := range s.ext.modules {
-			for _, sp := range m.Routes() {
-				table = append(table, route{Route: sp.Route, handle: sp.Handle, policy: sp.Policy})
-			}
-		}
-		table = append(table, s.ext.extraRoutes...)
-	}
 	table = append(table, []route{
 		// The text somebody wrote once and presses instead of typing it again
 		// (snippets.go). This daemon's own store, never the Swift app's directory.
@@ -275,26 +283,17 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 	if !s.admitPinnedSessionRequest(w, r) {
 		return
 	}
-	// The sessions a reboot took away: three fixed paths, asked before
-	// anything reads the next segment as a session id.
-	if s.restorableRoute(w, r) {
-		return
-	}
-	// The archived Sessions: two fixed paths, asked for the same reason.
-	if s.archivedRoute(w, r) {
-		return
-	}
 	// Everything below names a session by id, and only an assistant is
 	// one (agent_session_only.go).
 	if s.refuseOrdinaryShell(w, r) {
 		return
 	}
+	s.coreSessionSubroute(w, r)
+}
+
+func (s *Server) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
 	if sessionID, agentID, ok := agentPath(r); ok {
 		s.sessionAgentRoute(w, r, sessionID, agentID)
-		return
-	}
-	if sessionID, shellID, ok := shellPath(r); ok {
-		s.sessionShellRoute(w, r, sessionID, shellID)
 		return
 	}
 	if id, file, ok := outputPath(r); ok {
@@ -309,15 +308,8 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 		s.sessionInfoRoute(w, r, id)
 		return
 	}
-	// Watching a screen is a read and brings its own route (screen.go);
-	// sessionAction below refuses anything that is not a POST, so this has
-	// to be asked before it.
 	if id, ok := sessionVerbIs(r, "native-terminal", http.MethodGet); ok {
 		s.nativeTerminalScreen(w, r, id)
-		return
-	}
-	if id, ok := screenPath(r); ok {
-		s.sessionScreenRoute(w, r, id)
 		return
 	}
 	// A file patch is the nested Git read and must be recognised before the
@@ -330,10 +322,6 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 	// asked for when its panel opens.
 	if id, ok := gitPath(r); ok {
 		s.sessionGitRoute(w, r, id)
-		return
-	}
-	if id, ok := focusPath(r); ok {
-		s.sessionFocusRoute(w, r, id)
 		return
 	}
 	// A read (todos.go): the session detail's to-do panel.

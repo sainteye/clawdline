@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -26,6 +27,7 @@ func Routes() []httptransport.Route {
 	out = append(out, observability.StaticRoutes()...)
 	out = append(out, orchestratorhttp.StaticRoutes()...)
 	out = append(out, scheduleshttp.StaticRoutes()...)
+	out = append(out, sessions.StaticRoutes()...)
 	out = append(out, squadhttp.StaticRoutes()...)
 	out = append(out, voicecopilot.StaticRoutes()...)
 	out = append(out, projectsops.StaticRoutes()...)

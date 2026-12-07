@@ -188,3 +188,11 @@ func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request,
 
 // SchedulerTick is the daemon clock's period: a minute, or CLAWDLINE_NEXT_TICK.
 func SchedulerTick() time.Duration { return schedulerTick() }
+
+// SessionVerbIs matches one method and verb without decoding a path separator.
+func SessionVerbIs(r *http.Request, verb string, methods ...string) (string, bool) {
+	return sessionVerbIs(r, verb, methods...)
+}
+
+// ScopePlaces is the shared durable receipt scope for opening conversations.
+const ScopePlaces = scopePlaces

@@ -932,7 +932,7 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 		// one of them — a session that has not written anything yet — is
 		// worth waiting out rather than acting on.
 		Identity:      contract.IdentityBinding(item.Binding),
-		Shells:        wireShells(item.Shells),
+		Shells:        WireShells(item.Shells),
 		Agents:        wireAgents(item.Agents),
 		AgentsReading: wireAgentReading(item.AgentReading),
 		// When this row last moved, from this daemon: the list's order no
@@ -943,11 +943,11 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 		Persona:      item.Persona,
 		MachineScope: projects.IsMachineWorkspace(s.cfg.Dir, item.CWD),
 	}
-	if s.screens != nil && currentExecution(item, in.inv) {
+	if screens := sessionScreens(s); screens != nil && currentExecution(item, in.inv) {
 		item.ExpectedStart = in.live.ProcessStart
 		row.PromptSuggestion = s.promptSuggestions.observe(item, "", time.Now())
-		if s.screens.PromptSupported(item) {
-			row.PromptSuggestion = wirePromptSuggestion(s.screens.Peek(item))
+		if screens.PromptSupported(item) {
+			row.PromptSuggestion = WirePromptSuggestion(screens.Peek(item))
 			if row.PromptSuggestion == nil {
 				row.PromptSuggestion = &contract.PromptSuggestion{State: "none", Source: "claude-terminal", ConversationID: item.ConversationID}
 			}
@@ -1191,9 +1191,9 @@ func wireActivity(a session.Activity) *contract.SessionActivity {
 	return out
 }
 
-// wireShells carries a session's background commands across. None is nil, so
+// WireShells carries a session's background commands across. None is nil, so
 // the key is absent as the Swift app leaves it.
-func wireShells(shells []session.Shell) []contract.SessionShell {
+func WireShells(shells []session.Shell) []contract.SessionShell {
 	if len(shells) == 0 {
 		return nil
 	}

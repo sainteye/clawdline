@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -73,9 +72,7 @@ func wholeServer(t *testing.T, host ports.TerminalHost, screen ports.ScreenHost)
 	hosts := []ports.TerminalHost{host}
 	s := &Server{cfg: config.Config{Dir: dir, Port: 7757}, store: st, icons: &icon.Registry{},
 		terminals: hosts, inventory: app.Inventory{Terminals: hosts, Screen: screen},
-		broker:  &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir},
-		screens: app.NewScreens(hosts, nil, nil)}
-	t.Cleanup(s.screens.Stop)
+		broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}}
 	handler := s.Handler()
 	local, machine, err := s.CloudCredentials()
 	if err != nil {
@@ -93,10 +90,15 @@ func wholeServer(t *testing.T, host ports.TerminalHost, screen ports.ScreenHost)
 // remembering to put it here.
 func sessionRouteShapes(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(".")
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
+	module, err := filepath.Glob("../../daemon/sessions/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, module...)
 	fset := token.NewFileSet()
 	shapes := map[string]bool{}
 	literal := func(e ast.Expr) (string, bool) {
@@ -107,8 +109,7 @@ func sessionRouteShapes(t *testing.T) []string {
 		v, err := strconv.Unquote(lit.Value)
 		return v, err == nil && v != ""
 	}
-	for _, entry := range entries {
-		name := entry.Name()
+	for _, name := range files {
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
@@ -130,7 +131,7 @@ func sessionRouteShapes(t *testing.T) []string {
 						namesSessions = true
 					}
 				case *ast.CallExpr:
-					if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "sessionVerbIs" && len(n.Args) > 1 {
+					if isSessionVerbCheck(n.Fun) && len(n.Args) > 1 {
 						if v, ok := literal(n.Args[1]); ok {
 							shapes[v] = true
 						}
@@ -189,11 +190,22 @@ func sessionRouteShapes(t *testing.T) []string {
 	return out
 }
 
+func isSessionVerbCheck(expr ast.Expr) bool {
+	switch fn := expr.(type) {
+	case *ast.Ident:
+		return fn.Name == "sessionVerbIs"
+	case *ast.SelectorExpr:
+		return fn.Sel.Name == "SessionVerbIs"
+	default:
+		return false
+	}
+}
+
 // TestEverySessionRouteRefusesAnOrdinaryShell asks every shape, one level
 // deeper as well, by every method a route here answers, through the real
 // handler and gate with this machine's own token, about a pane running bash.
 // Each answer is 409 not_an_agent_session, and nothing reaches the pane.
-func TestEverySessionRouteRefusesAnOrdinaryShell(t *testing.T) {
+func RunEverySessionRouteRefusesAnOrdinaryShell(t *testing.T, mount MountSessions) {
 	shapes := sessionRouteShapes(t)
 	// A floor, not the table: the reader above has to keep finding the
 	// routes it was written against, or it has quietly stopped reading.
@@ -209,7 +221,8 @@ func TestEverySessionRouteRefusesAnOrdinaryShell(t *testing.T) {
 	}
 	repo := t.TempDir()
 	p := shellPane(repo)
-	_, handler, local, _ := wholeServer(t, p, p)
+	s, _, local, _ := wholeServer(t, p, p)
+	handler := mount(t, s)
 	asked := 0
 	for _, shape := range shapes {
 		for _, path := range []string{shape, shape + "/x"} {

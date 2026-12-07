@@ -5,8 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -15,9 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/lane"
-	"github.com/sainteye/clawdline/internal/app/terminals"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/terminal"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -81,92 +77,6 @@ func TestCloudQueuedSendRechecksOriginalViewerAfterTheLaneWait(t *testing.T) {
 		if effect == "send:never typed" {
 			t.Fatal("downgraded send reached the host")
 		}
-	}
-}
-
-type scopeTerminalLine struct {
-	pairingOnlyLine
-	pins *adaptercloud.PinnedStore
-}
-
-func (l scopeTerminalLine) PinnedTerminalViewer(string) (string, bool) { return "synthetic", true }
-func (l scopeTerminalLine) TerminalViewerAccess(string) error          { return nil }
-func (l scopeTerminalLine) TerminalViewerOperate(device string) error {
-	scope, err := l.pins.ViewerScope(device)
-	if err != nil || scope != adaptercloud.ScopeOperate {
-		return terminal.Refuse(terminal.RefusalCode("viewer_read_only"), "This device may read, and not send.")
-	}
-	return nil
-}
-
-func TestCloudDowngradeVoidsTerminalLeaseAndPreservesReads(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	id := terminal.ID(f.open(f.local).ID)
-	pins := syntheticViewerPin(t)
-	pair := &cloudtransport.Pairing{Pinned: pins}
-	SetCloudLine(f.dir, scopeTerminalLine{pairingOnlyLine: pairingOnlyLine{pair}, pins: pins})
-	t.Cleanup(func() { SetCloudLine(f.dir, nil) })
-	svc, err := f.s.CloudTerminalService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pair.OnScopeChange = func(string) error { svc.Revalidate(); return nil }
-	p := terminals.Principal{Cloud: true, Device: "viewer"}
-	lease, err := svc.SetControl(context.Background(), p, id, "tab", terminals.Acquire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	watch, err := svc.Watch(context.Background(), p, id, "tab")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Stop()
-	if err := pair.SetViewerScope("viewer", adaptercloud.ScopeReadOnly); err != nil {
-		t.Fatal(err)
-	}
-	if svc.Control(id).Held {
-		t.Fatal("downgrade retained lease")
-	}
-	if _, err := svc.List(context.Background(), p, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Find(context.Background(), p, id); err != nil {
-		t.Fatal(err)
-	}
-	for _, effect := range []func() error{
-		func() error {
-			_, _, err := svc.Input(context.Background(), p, id, "tab", lease.Epoch, 1, []byte("forbidden"))
-			return err
-		},
-		func() error { return svc.Resize(context.Background(), p, id, "tab", lease.Epoch, 80, 24) },
-		func() error { return svc.Close(context.Background(), p, id, "tab", lease.Epoch) },
-		func() error {
-			_, err := svc.SetControl(context.Background(), p, id, "tab", terminals.Acquire)
-			return err
-		},
-	} {
-		if code, _ := terminal.CodeOf(effect()); code != "viewer_read_only" {
-			t.Fatalf("effect: %s", code)
-		}
-	}
-	// The stream's next event must remain readable after the lease notification.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	stop := errors.New("frame observed")
-	frames := 0
-	err = watch.Run(ctx, func(event terminals.Event) error {
-		if event.Kind == terminals.EventRefusal {
-			encoded, _ := json.Marshal(event)
-			t.Fatalf("downgrade closed read stream: %s", encoded)
-		}
-		if event.Kind == terminals.EventFrame {
-			frames++
-			return stop
-		}
-		return nil
-	})
-	if !errors.Is(err, stop) || frames != 1 {
-		t.Fatalf("readonly stream: frames=%d err=%v", frames, err)
 	}
 }
 

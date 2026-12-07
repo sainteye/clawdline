@@ -131,9 +131,10 @@ func (c *rcController) InterruptRemote(ctx context.Context, row session.Session,
 func (c *rcController) CloseRemote(context.Context, session.Session, func() error) error {
 	return errors.New("not requested")
 }
-func TestRemoteControlHTTPImagesAndPermissionUseDurableReceipts(t *testing.T) {
+func RunRemoteControlHTTPImagesAndPermissionUseDurableReceipts(t *testing.T, mount MountSessions) {
 	c := &rcController{menu: &session.Menu{Question: "Bash\nfixture", Revision: "fixture-native-permission", Numbered: true, Options: []session.MenuOption{{Number: 1, Label: "Allow once"}, {Number: 2, Label: "Deny"}}}}
 	s, id := rcServer(t, c)
+	mount(t, s)
 	for i := 0; i < 2; i++ {
 		w := act(t, s, "send", id, "image-once", `{"text":"fixture","images":["fixture-image"]}`)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "accepted") {

@@ -22,7 +22,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
@@ -30,7 +29,7 @@ import (
 // Opt-in local transport benchmark. The terminal host and roster are synthetic;
 // cloudops admission, the HTTP transcript route, parser and execution store are real.
 // No daemon, real terminal, Cloud service or credential is used.
-func TestServeCloudReadEfficiency(t *testing.T) {
+func RunServeCloudReadEfficiency(t *testing.T, mount MountSessions) {
 	ready := os.Getenv("CLAWDLINE_READ_BENCH_READY")
 	if ready == "" {
 		t.Skip("set CLAWDLINE_READ_BENCH_READY to a task-owned ready file")
@@ -103,22 +102,20 @@ func TestServeCloudReadEfficiency(t *testing.T) {
 			return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: true,
 				WriteGateAllows: true, ReadTranscriptAllows: !revoked}
 		}}
-	bridge.Router = cloud.Router{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := mount(t, s)
+	local, machine, err := s.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge.Router = cloud.Router{Authorize: cloud.LocalAuthorizer(local, machine), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
-		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{
-			Allowed: true, Device: "synthetic-viewer", Caps: auth.NewCaps(auth.Read, auth.Send)}}))
-		if r.URL.Path == "/v1/transcript" {
-			s.transcriptRoute(w, r)
-		} else if id, ok := focusPath(r); ok {
-			s.sessionFocusRoute(w, r, id)
-		} else {
-			s.sessionAction(w, r)
-		}
+		handler.ServeHTTP(w, r)
 		mu.Lock()
 		routes = append(routes, map[string]any{"path": r.URL.Path, "query": r.URL.RawQuery,
 			"us": time.Since(started).Microseconds()})
 		mu.Unlock()
 	})}
+
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

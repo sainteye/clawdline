@@ -67,7 +67,7 @@ type Server struct {
 	modelCatalogService *modelcatalog.Service
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-	codegraphMu sync.Mutex
+	codegraphMu         sync.Mutex
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext                 *serverExtensions
 	codegraphFactory    func(enabled func() bool) CodeGraphPort
@@ -160,24 +160,12 @@ type Server struct {
 	// lastScreen is the sessions the last list was built from, so a task list
 	// can place a task under its root without scanning the machine again.
 	lastScreen atomic.Pointer[screenReading]
-	// screens is the one owner of this daemon's `pipe-pane` state: who is
-	// watching which terminal, and the leases that decide whether a pipe stays
-	// on a pane. Nothing else may attach or detach one.
-	screens *app.Screens
 	// readings is the one producer of this machine's session reading. Every
 	// loop that used to scan for itself — the event stream, the Cloud
 	// publisher, the broker's beat — reads it instead, and each says whether
 	// it may be answered from the held reading (`reading`) or must have one
 	// taken for it (`freshReading`). See internal/app/inventory_reading.go.
 	readings *app.InventoryReading
-	// restore records which conversations this boot has open, from every
-	// scan readings takes, and offers the previous boot's back
-	// (session_restore.go, docs/session-restore.md).
-	restore *app.SessionRestore
-	// archive is the record of the Sessions a person archived: closed to give
-	// their memory back, and resumable again (session_archive.go,
-	// docs/session-archive.md).
-	archive *app.SessionArchive
 	// listsProducer builds the session list and the first task page once per
 	// tick for every stream, the route and the Cloud publisher (producer.go).
 	// Made on first use by lists().
@@ -229,8 +217,6 @@ type Server struct {
 	// (workflow.go), for /v1/diagnostics.
 	retired retiredWorkflow
 	intentState
-	// term is the terminal routes' service and its seams (terminals.go).
-	term terminalState
 }
 
 // servedBy names which implementation answered. It is how a reader tells this
@@ -348,9 +334,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		terminal.SetITermIntegration(false)
 		log.Printf("settings: could not read iTerm2 consent; integration stays off: %v", err)
 	}
-	srv.restore = srv.newSessionRestore()
-	srv.archive = srv.newSessionArchive()
-	srv.readings.Observe(srv.restore.Observe)
 	srv.readings.Observe(func(ctx context.Context, inv session.Inventory) {
 		if err := app.ReconcileWorkflowLaunches(ctx, srv.store, inv); err != nil {
 			log.Printf("workflow launch reconciliation: %v", err)
@@ -375,18 +358,11 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		h.Titles().SetLimit(CapacityLimit(capacity.CacheTranscriptTitles))
 		h.Movements().SetLimit(CapacityLimit(capacity.CacheSessionActivity))
 	}
-	// The live screens, and the FIFO directory that is their ownership record.
-	// A pane this daemon piped and did not take back is a `%N.fifo` left in
-	// there, which is why the directory is under this daemon's own state and
-	// not under a temporary one somebody else may empty.
 	srv.broker = newBroker(srv)
 	if err := srv.broker.EnableTaskResources(); err != nil {
 		log.Print("task resources: ownership root unavailable; new heavy work remains fenced")
 	}
 	srv.screenBus = newScreenBus()
-	screenDir := filepath.Join(cfg.Dir, "screens")
-	srv.screens = app.NewScreens(hosts, terminal.NewPaneSignal(screenDir, terminal.NewTmux()),
-		srv.screenBus.publish)
 	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
 	srv.reloadPromptSuggestions()
 	srv.projectSync = srv.newProjectSync(mirror)
@@ -510,7 +486,7 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 		Platform:  s.platformDiagnostics(r.Context()),
 		Proposals: s.proposalDiagnostics(r.Context()),
 		Routes:    s.routeStatsTable().reading(),
-		Terminals: s.terminalDiagnostics(),
+		Terminals: terminalDiagnostics(s),
 		ServedBy:  servedBy,
 		Port:      int64(s.cfg.Port),
 		Usage:     s.usageDiagnostics(),
@@ -605,12 +581,12 @@ func Listen(cfg config.Config) (net.Listener, error) {
 func (s *Server) Serve(ln net.Listener) error {
 	// Construction does not launch subprocesses. Serve owns and joins the
 	// bounded reclaim worker, including when the HTTP listener fails early.
-	if s.screens != nil {
+	if screens := sessionScreens(s); screens != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			if taken := s.screens.Reclaim(ctx); len(taken) > 0 {
+			if taken := screens.Reclaim(ctx); len(taken) > 0 {
 				log.Printf("live screens: took back %d pipe(s) from a previous run: %v", len(taken), taken)
 			}
 		}()

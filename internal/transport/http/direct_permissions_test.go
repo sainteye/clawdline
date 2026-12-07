@@ -9,14 +9,12 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/lane"
-	"github.com/sainteye/clawdline/internal/app/terminals"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 func TestDirectPermissionManagementAndForgedGrants(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newAuthenticatedFixture(t)
 	id, token := f.device("phone", true)
 	path := "/v1/auth/devices/" + id + "/permission"
 	for _, caller := range []string{"", token} {
@@ -52,7 +50,7 @@ func TestDirectPermissionManagementAndForgedGrants(t *testing.T) {
 }
 
 func TestDirectPendingPairingScopeCannotBeForged(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newAuthenticatedFixture(t)
 	started, err := f.s.gate().auth.BeginPairing("synthetic")
 	if err != nil {
 		t.Fatal(err)
@@ -78,47 +76,6 @@ func TestDirectPendingPairingScopeCannotBeForged(t *testing.T) {
 	}
 	if v := f.s.gate().auth.Verify(signed.Token); !v.Allowed || v.Caps.Has(auth.Send) {
 		t.Fatalf("forged scope: %+v", v)
-	}
-}
-
-func TestDirectReadOnlyTerminalReadsRemainAndEffectsStop(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	term := f.open(f.local)
-	id, token := f.device("phone", true)
-	svc, err := f.s.terminalService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := terminals.Principal{Device: id}
-	if _, err := svc.SetControl(context.Background(), p, terminal.ID(term.ID), "tab", terminals.Acquire); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.gate().auth.SetPermission(id, true); err != nil {
-		t.Fatal(err)
-	}
-	svc.Revalidate()
-	if got := f.do(http.MethodGet, "/v1/terminals", token, ""); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
-	watch, err := svc.Watch(context.Background(), p, terminal.ID(term.ID), "reader")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Stop()
-	if code, ok := terminal.CodeOf(svc.Resize(context.Background(), p, terminal.ID(term.ID), "tab", 1, 80, 24)); !ok || code != terminal.CodeForbidden {
-		t.Fatalf("reader resize must fail authorization, not only lease checks: %q", code)
-	}
-	if code, ok := terminal.CodeOf(svc.Close(context.Background(), p, terminal.ID(term.ID), "tab", 1)); !ok || code != terminal.CodeForbidden {
-		t.Fatalf("reader close must fail authorization, not only lease checks: %q", code)
-	}
-	if got := f.do(http.MethodPost, "/v1/terminals", token, `{"project_id":"prj_test","cols":80,"rows":24}`); got.Code != 403 {
-		t.Fatal(got.Code, got.Body)
-	}
-	if _, got := f.control(term.ID, token, "tab", "acquire"); got.Code != 403 {
-		t.Fatal(got.Code, got.Body)
-	}
-	if got := f.input(term.ID, token, "tab", 1, 1, "forbidden"); got.Code != 403 {
-		t.Fatal(got.Code, got.Body)
 	}
 }
 
@@ -169,7 +126,7 @@ func TestDirectQueuedSessionSendRechecksRequestGrant(t *testing.T) {
 }
 
 func TestDirectBrowserPermissionAndLegacyBody(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newAuthenticatedFixture(t)
 	for _, body := range []string{`{}`, `{"permission":"read-only"}`} {
 		got := f.do(http.MethodPost, "/v1/auth/devices/browser", f.local, body)
 		if got.Code != 200 {
@@ -190,7 +147,7 @@ func TestDirectBrowserPermissionAndLegacyBody(t *testing.T) {
 // machine-operation grant. Exercise the real router and gate; handler-only
 // push tests already cover delivery and endpoint validation.
 func TestDirectReadOnlyPushRemainsReadLevel(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newAuthenticatedFixture(t)
 	id, token := f.device("synthetic reader", true)
 	if err := f.s.gate().auth.SetPermission(id, true); err != nil {
 		t.Fatal(err)

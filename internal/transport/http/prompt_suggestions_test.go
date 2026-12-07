@@ -20,7 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
+func RunCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T, mount MountSessions) {
 	now := time.Now()
 	item := session.Session{ID: "%19", PID: os.Getpid(), ExpectedStart: ownrecords.ProcessStart(os.Getpid()),
 		Assistant: session.AssistantCodex, State: session.StateIdle, Backend: session.BackendTmux, ConversationID: "fixture"}
@@ -35,8 +35,7 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 	started := make(chan string, 1)
 	finished := make(chan string, 1)
 	answer := make(chan struct{})
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}, screens: app.NewScreens(nil, nil, nil)}
-	defer s.screens.Stop()
+	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
 	s.readings = app.NewInventoryReading(func(context.Context) session.Inventory {
 		return session.Inventory{Sessions: []session.Session{item}, Complete: true, ObservedAt: now, Sources: map[string]bool{session.OwningSource(item): true}}
 	}, 0)
@@ -64,6 +63,15 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 		_, _ = s.settingsFile().Set(map[string]any{promptSuggestionSetting: false})
 		s.reloadPromptSuggestions()
 	})
+	handler := mount(t, s)
+	local, _, err := s.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, reader, err := s.gate().auth.AddDeviceWithPermission("read-only phone", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	settings := func(method, body string) bool {
 		t.Helper()
 		r := httptest.NewRequest(method, "/v1/settings/workflow", strings.NewReader(body))
@@ -82,10 +90,15 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 		if composer {
 			r.Header.Set("X-Clawdline-Session-Composer", "1")
 		}
-		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(caps...)}}))
+		token := reader
+		if auth.NewCaps(caps...).Has(auth.Send) {
+			token = local
+		}
+		r.Host = "127.0.0.1"
+		r.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
-		s.sessionScreenRoute(w, r, item.ID)
-		var got screenAnswerWire
+		handler.ServeHTTP(w, r)
+		var got testScreenAnswer
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || got.Screen.Text != nil {
 			t.Fatalf("screen status %d: %s (%v)", w.Code, w.Body.String(), err)
 		}

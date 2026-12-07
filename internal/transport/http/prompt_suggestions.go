@@ -213,7 +213,9 @@ func (s *Server) newPromptSuggestions(p planner.Planner) *promptSuggestions {
 		},
 		changed: func(id string) {
 			s.screenBus.publish(id, "prompt-suggestion")
-			s.screens.PromptChanged()
+			if screens := sessionScreens(s); screens != nil {
+				screens.PromptChanged()
+			}
 		},
 	}
 }

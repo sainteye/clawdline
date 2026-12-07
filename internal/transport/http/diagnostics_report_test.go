@@ -13,7 +13,7 @@ import (
 // TestSendToMacWritesTheReportAReadOnlyPhoneSent: the console's "Send to Mac"
 // posts to this route, and a read-only phone is exactly who presses it.
 func TestSendToMacWritesTheReportAReadOnlyPhoneSent(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newAuthenticatedFixture(t)
 	_, token := f.device("phone", false)
 	first := f.do(http.MethodPost, diagnosticReportRoute, token, `{"completeness":{"whole":true},"current":{"page":"one"}}`)
 	if first.Code != http.StatusOK {
@@ -50,7 +50,7 @@ func TestSendToMacWritesTheReportAReadOnlyPhoneSent(t *testing.T) {
 }
 
 func TestSendToMacRefusesWhatItCannotKeepWhole(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newAuthenticatedFixture(t)
 	_, token := f.device("phone", false)
 	for _, c := range []struct{ body, code string }{
 		{"", "empty_report"},

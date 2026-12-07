@@ -511,7 +511,7 @@ func (s *Server) startPlace(w http.ResponseWriter, r *http.Request, id, assistan
 		At: time.Now().Unix()})
 	ready := s.lists().startConfirmed(made.ID)
 	if isTmux {
-		s.screens.ObserveTmuxLaunch(made.ID, session.Assistant(assistant), ready)
+		sessionScreens(s).ObserveTmuxLaunch(made.ID, session.Assistant(assistant), ready)
 	}
 }
 
@@ -594,7 +594,7 @@ func (s *Server) resumePlace(w http.ResponseWriter, r *http.Request, id, assista
 		Attach: made.Attach, At: time.Now().Unix()})
 	ready := s.lists().startConfirmed(made.ID)
 	if isTmux {
-		s.screens.ObserveTmuxLaunch(made.ID, session.Assistant(assistant), ready)
+		sessionScreens(s).ObserveTmuxLaunch(made.ID, session.Assistant(assistant), ready)
 	}
 }
 

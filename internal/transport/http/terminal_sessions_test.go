@@ -43,7 +43,7 @@ func TestTerminalSessionScreensUseTheDaemonsTerminalServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { srv.screens.Stop(); _ = srv.store.Close() })
+	t.Cleanup(func() { _ = srv.store.Close() })
 	row := session.Session{ID: "terminal:" + strings.TrimSpace(string(out)), Backend: session.BackendTmux}
 	// The production constructor must wire the same fixed server into both
 	// the live input reader and held screen reader, not just discovery.

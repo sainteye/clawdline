@@ -100,6 +100,7 @@ type serverExtensions struct {
 	computer         ComputerService
 	browser          BrowserService
 	schedules        ScheduleService
+	sessions         SessionService
 	squad            *SquadCore
 	sessionRecapMode func() string
 	startVoiceWork   func(context.Context)
