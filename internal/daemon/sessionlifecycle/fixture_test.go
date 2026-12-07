@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -116,7 +117,7 @@ type closeFixture struct {
 	store       *store.Store
 	broker      *orchestrator.Broker
 	row         session.Session
-	evidence    httptransport.SessionCloseEvidence
+	evidence    daemonports.SessionCloseEvidence
 	closed      []session.Session
 	closeMethod string
 }
@@ -128,7 +129,7 @@ func newCloseFixture(t *testing.T) *closeFixture {
 		Service: New(), store: st, broker: broker,
 		row: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 			ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle},
-		evidence: httptransport.SessionCloseEvidence{Closeability: contract.Closeability{
+		evidence: daemonports.SessionCloseEvidence{Closeability: contract.Closeability{
 			State: contract.CloseabilityStateSafe, Version: "fixture-closeability",
 		}},
 	}
@@ -137,20 +138,20 @@ func newCloseFixture(t *testing.T) *closeFixture {
 	}
 	broker.Live = func(ctx context.Context) []session.Session { return read(ctx).Sessions }
 	work := workv2.New(broker.Dir)
-	work.BindRuntime(httptransport.WorkRuntime{Store: st, Broker: broker})
-	f.BindRuntime(httptransport.SessionLifecycleRuntime{
+	work.BindRuntime(daemonports.WorkRuntime{Store: st, Broker: broker})
+	f.BindRuntime(daemonports.SessionLifecycleRuntime{
 		Store: st, Broker: broker, FreshReading: read, Reading: read,
-		CloseEvidence: func(_ context.Context, _ session.Inventory, id string) (httptransport.SessionCloseEvidence, bool) {
+		CloseEvidence: func(_ context.Context, _ session.Inventory, id string) (daemonports.SessionCloseEvidence, bool) {
 			return f.evidence, id == f.row.ID
 		},
-		Actions: func() httptransport.SessionLifecycleActions { return testActions{read: read} },
-		CloseActions: func(string) httptransport.SessionLifecycleCloseActions {
+		Actions: func() daemonports.SessionLifecycleActions { return testActions{read: read} },
+		CloseActions: func(string) daemonports.SessionLifecycleCloseActions {
 			return testCloseActions{close: func(_ context.Context, target session.Session, _ bool) (session.Session, error) {
 				f.closed = append(f.closed, target)
 				return target, nil
 			}}
 		},
-		RecordAuditedRootClosure: func(_ context.Context, _ httptransport.WorkCloseAudit, _ session.Session, method string) error {
+		RecordAuditedRootClosure: func(_ context.Context, _ daemonports.WorkCloseAudit, _ session.Session, method string) error {
 			f.closeMethod = method
 			return nil
 		},

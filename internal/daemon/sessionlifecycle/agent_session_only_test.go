@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -27,7 +28,7 @@ func TestSessionGuardRefusesShellsBeforeCallingTheAction(t *testing.T) {
 	for _, assistant := range []session.Assistant{"", session.AssistantClaude} {
 		svc := New()
 		row := session.Session{ID: "%0", Backend: session.BackendTmux, Assistant: assistant}
-		svc.BindRuntime(httptransport.SessionLifecycleRuntime{Actions: func() httptransport.SessionLifecycleActions {
+		svc.BindRuntime(daemonports.SessionLifecycleRuntime{Actions: func() daemonports.SessionLifecycleActions {
 			return testActions{read: func(context.Context) session.Inventory {
 				return session.Inventory{Complete: true, Sessions: []session.Session{row}}
 			}}
@@ -55,7 +56,7 @@ func TestSessionGuardRefusesShellsBeforeCallingTheAction(t *testing.T) {
 
 func TestACloudSendToAnOrdinaryShellIsRefused(t *testing.T) {
 	svc := New()
-	svc.BindRuntime(httptransport.SessionLifecycleRuntime{Actions: func() httptransport.SessionLifecycleActions {
+	svc.BindRuntime(daemonports.SessionLifecycleRuntime{Actions: func() daemonports.SessionLifecycleActions {
 		return testActions{read: func(context.Context) session.Inventory {
 			return session.Inventory{Complete: true, Sessions: []session.Session{{ID: "%0", Backend: session.BackendTmux}}}
 		}}
@@ -83,7 +84,7 @@ func TestACloudSendToAnOrdinaryShellIsRefused(t *testing.T) {
 
 func TestSessionGuardLeavesUnknownTerminalsToTheRoute(t *testing.T) {
 	svc := New()
-	svc.BindRuntime(httptransport.SessionLifecycleRuntime{Actions: func() httptransport.SessionLifecycleActions {
+	svc.BindRuntime(daemonports.SessionLifecycleRuntime{Actions: func() daemonports.SessionLifecycleActions {
 		return testActions{
 			read: func(context.Context) session.Inventory { return session.Inventory{} },
 			readKnown: func(context.Context, string) (session.Session, error) {

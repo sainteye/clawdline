@@ -3,12 +3,13 @@ package sessions
 import (
 	"context"
 	"encoding/json"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // sessionKey answers POST /v1/sessions/{id}/key: one key for the menu on a
@@ -37,7 +38,7 @@ func (s *Service) Key(ctx context.Context, w http.ResponseWriter, id string, raw
 			return
 		}
 		if _, err := s.runtime.SubmitTyped(ctx, id, body.Typed); err != nil {
-			httptransport.WriteActionRefusal(w, err)
+			daemonports.WriteActionRefusal(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.ActionResult{OK: true, ID: id, Action: "keyed"})
@@ -55,7 +56,7 @@ func (s *Service) Key(ctx context.Context, w http.ResponseWriter, id string, raw
 	}
 	sent, err := s.runtime.Key(ctx, id, body.Key, body.Expect)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	action := "keyed"

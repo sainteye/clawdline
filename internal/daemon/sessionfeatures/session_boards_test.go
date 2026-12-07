@@ -3,8 +3,6 @@ package sessionfeatures
 import (
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,7 +12,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
-
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 )
 
@@ -161,13 +160,13 @@ func TestSessionBoardRosterDistinguishesMembershipFromTheSessionList(t *testing.
 	}
 	change(left, sb.Command{Action: "leave", Board: board})
 
-	snapshot := httptransport.SessionFeatureList{}
-	rows := []httptransport.SessionFeatureListRow{
+	snapshot := daemonports.SessionFeatureList{}
+	rows := []daemonports.SessionFeatureListRow{
 		{Assistant: "claude", ConversationID: "present", Current: true},
 		{Assistant: "claude", ConversationID: "stale"},
 		{Assistant: "claude", ConversationID: "left", Current: true},
 	}
-	s.runtime.SessionList = func() httptransport.SessionFeatureList {
+	s.runtime.SessionList = func() daemonports.SessionFeatureList {
 		snapshot.Rows, snapshot.Count = slices.Values(rows), len(rows)
 		return snapshot
 	}
@@ -206,7 +205,7 @@ func TestSessionBoardRosterDistinguishesMembershipFromTheSessionList(t *testing.
 	check("", "")
 	snapshot.CloudComplete = true
 	check("?board="+board, "not_listed")
-	rows = append(rows, httptransport.SessionFeatureListRow{
+	rows = append(rows, daemonports.SessionFeatureListRow{
 		Assistant: "claude", Identity: contract.IdentityBindingNoRecord, Current: true,
 	})
 	check("?board="+board, "not_listed")
@@ -227,7 +226,7 @@ func TestSessionBoardArchivesOnlyAfterTwoCompleteReadingsWithoutListedMembers(t 
 		t.Fatal(err)
 	}
 	var previous map[string]sb.Board
-	check := func(wire httptransport.SessionFeatureList, wantArchived bool) {
+	check := func(wire daemonports.SessionFeatureList, wantArchived bool) {
 		t.Helper()
 		boards, err := s.runtime.Store.SessionBoards(ctx, "", "")
 		if err != nil {
@@ -242,15 +241,15 @@ func TestSessionBoardArchivesOnlyAfterTwoCompleteReadingsWithoutListedMembers(t 
 			t.Fatalf("archived_at = %d, want archived %t, error %v", page.Board.ArchivedAt, wantArchived, err)
 		}
 	}
-	empty := httptransport.SessionFeatureList{Complete: true, CloudComplete: true}
-	presentRows := []httptransport.SessionFeatureListRow{{ConversationID: "lead", Assistant: "claude", Current: true}}
-	present := httptransport.SessionFeatureList{Complete: true, CloudComplete: true, Rows: slices.Values(presentRows), Count: len(presentRows)}
+	empty := daemonports.SessionFeatureList{Complete: true, CloudComplete: true}
+	presentRows := []daemonports.SessionFeatureListRow{{ConversationID: "lead", Assistant: "claude", Current: true}}
+	present := daemonports.SessionFeatureList{Complete: true, CloudComplete: true, Rows: slices.Values(presentRows), Count: len(presentRows)}
 	check(present, false)
 	check(present, false)
 	check(empty, false)
-	check(httptransport.SessionFeatureList{}, false)
+	check(daemonports.SessionFeatureList{}, false)
 	check(empty, false)
-	check(httptransport.SessionFeatureList{CloudComplete: true}, false)
+	check(daemonports.SessionFeatureList{CloudComplete: true}, false)
 	check(empty, false)
 	unknown := present
 	presentRows[0].ConversationID = ""
@@ -263,13 +262,13 @@ func TestSessionBoardArchivesOnlyAfterTwoCompleteReadingsWithoutListedMembers(t 
 func TestSessionBoardNamesReuseThePublishedListForEveryPost(t *testing.T) {
 	s := &Service{}
 	const id = "known-conversation"
-	rows := []httptransport.SessionFeatureListRow{
+	rows := []daemonports.SessionFeatureListRow{
 		{TerminalID: "first", Assistant: "codex", ConversationID: id, Label: "Current title", Current: true},
 	}
 	publishedReads := 0
-	s.runtime.PublishedList = func() httptransport.SessionFeatureList {
+	s.runtime.PublishedList = func() daemonports.SessionFeatureList {
 		publishedReads++
-		return httptransport.SessionFeatureList{Rows: slices.Values(rows), Count: len(rows)}
+		return daemonports.SessionFeatureList{Rows: slices.Values(rows), Count: len(rows)}
 	}
 	actor := sb.Actor{ID: "codex:" + id, Label: "Saved title"}
 	boards := []sb.Board{{Members: []sb.Actor{actor}}}

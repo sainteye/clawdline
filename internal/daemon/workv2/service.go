@@ -11,13 +11,14 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Runtime supplies the daemon-owned dependencies for the work routes.
-type Runtime = httptransport.WorkRuntime
+type Runtime = daemonports.WorkRuntime
 
 // Service owns the extracted work handlers and their participation state.
 type Service struct {
@@ -75,8 +76,8 @@ func (s *Service) BindRuntime(rt Runtime) {
 
 // TransportHooks supplies the callbacks for endpoints that share a transport
 // subtree and for callers that project work state into other responses.
-func (s *Service) TransportHooks() httptransport.WorkV2Hooks {
-	return httptransport.WorkV2Hooks{
+func (s *Service) TransportHooks() daemonports.WorkV2Hooks {
+	return daemonports.WorkV2Hooks{
 		BoardTitles:      s.BoardTitles,
 		OwnBoardTitles:   s.OwnBoardTitles,
 		SessionTodos:     s.SessionTodos,
@@ -144,7 +145,7 @@ func StaticRoutes() []httptransport.Route {
 	return routes
 }
 
-func (s *workCore) settingsFile() *nextconfig.File { return httptransport.SettingsFile(s.dir) }
+func (s *workCore) settingsFile() *nextconfig.File { return daemonports.SettingsFile(s.dir) }
 
 func (s *workCore) readGateSettings(context.Context) (app.WorkV2GateSettings, error) {
 	values, err := s.settingsFile().Read()
@@ -161,7 +162,7 @@ func (s *workCore) WorkSystem() *app.WorkSystemV2 { return s.system }
 func (s *workCore) workV2() *app.WorkSystemV2 { return s.system }
 
 func (s *workCore) beginWorkV2Write(w http.ResponseWriter, r *http.Request, actor string, raw []byte) (store.ReceiptKey, bool) {
-	return httptransport.BeginWorkV2Write(s.runtime.Store, w, r, actor, raw)
+	return daemonports.BeginWorkV2Write(s.runtime.Store, w, r, actor, raw)
 }
 
 // FindTodoConversation resolves a Session's to-do owner through the read path.

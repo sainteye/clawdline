@@ -2,14 +2,15 @@ package workv2
 
 import (
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"io"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -51,7 +52,7 @@ func (s *workCore) agentNameItemSession(w http.ResponseWriter, r *http.Request, 
 	}
 	named, owner, err := s.workV2().NameOwnedSession(r.Context(), itemID, body.SessionID, title)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	var display *string

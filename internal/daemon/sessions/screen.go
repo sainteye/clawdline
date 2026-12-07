@@ -2,7 +2,6 @@ package sessions
 
 import (
 	"context"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"strings"
 	"time"
@@ -10,8 +9,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // screenPath is GET /v1/sessions/{id}/screen.
@@ -19,7 +20,7 @@ import (
 // A regular screen read renews its lease with read access. A composer read
 // naming a completed turn also checks operate access before requesting a model.
 func screenPath(r *http.Request) (string, bool) {
-	return httptransport.SessionVerbIs(r, "screen", http.MethodGet, http.MethodHead)
+	return daemonports.SessionVerbIs(r, "screen", http.MethodGet, http.MethodHead)
 }
 
 // screenWire is contract.Screen as it is sent. It exists for the three keys the
@@ -54,7 +55,7 @@ func (s *Service) sessionScreenRoute(w http.ResponseWriter, r *http.Request, id 
 	defer cancel()
 	item, err := s.runtime.FindForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if s.runtime.NoteView != nil {

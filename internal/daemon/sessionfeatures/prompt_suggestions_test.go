@@ -14,10 +14,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
@@ -58,7 +58,7 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 		},
 	}
 	t.Cleanup(func() {
-		_, _ = s.settingsFile().Set(map[string]any{httptransport.PromptSuggestionSetting: false})
+		_, _ = s.settingsFile().Set(map[string]any{daemonports.PromptSuggestionSetting: false})
 		s.ReloadPromptSuggestions()
 	})
 	terminal := sessions.New(sessions.Options{StateDir: t.TempDir()})
@@ -70,7 +70,7 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 	router := mountFeatureRouter(t, s, terminal)
 	settings := func(enabled bool) bool {
 		t.Helper()
-		if _, err := s.settingsFile().Set(map[string]any{httptransport.PromptSuggestionSetting: enabled}); err != nil {
+		if _, err := s.settingsFile().Set(map[string]any{daemonports.PromptSuggestionSetting: enabled}); err != nil {
 			t.Fatal(err)
 		}
 		s.ReloadPromptSuggestions()

@@ -14,9 +14,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // placesHome is a made-up home directory for the start places to read: a
@@ -146,7 +146,7 @@ func TestNewSessionListsProjectsByLatestSessionUse(t *testing.T) {
 		{ID: "shell", CWD: never, ExpectedStart: now},
 	}}
 	s := newTestService(t, Options{StateDir: state})
-	s.BindRuntime(httptransport.ProjectsOpsRuntime{ReadInventory: func(context.Context) session.Inventory { return current }})
+	s.BindRuntime(daemonports.ProjectsOpsRuntime{ReadInventory: func(context.Context) session.Inventory { return current }})
 	f := newRouterFixture(t, s)
 	response := f.request(http.MethodGet, "/v1/places", "", "", f.local)
 	var answer contract.StartPlaceList
@@ -205,7 +205,7 @@ func TestMachineWorkspaceIsExcludedFromRecordedAndLivePlaces(t *testing.T) {
 		recordPlace(t, home, dir)
 	}
 	s := newTestService(t, Options{StateDir: state})
-	s.BindRuntime(httptransport.ProjectsOpsRuntime{ManagedWorktreeRoot: func() string { return filepath.Join(state, "worktrees") }})
+	s.BindRuntime(daemonports.ProjectsOpsRuntime{ManagedWorktreeRoot: func() string { return filepath.Join(state, "worktrees") }})
 	for _, live := range [][]string{nil, {machine, project}} {
 		listed := s.projectReaders().places.List(live, 40)
 		if len(listed) != 1 || listed[0].Path != project {
@@ -258,7 +258,7 @@ func TestBrokerCheckoutsAreNotOfferedAsPlaces(t *testing.T) {
 	}
 
 	s := newTestService(t, Options{StateDir: state})
-	s.BindRuntime(httptransport.ProjectsOpsRuntime{ManagedWorktreeRoot: func() string { return filepath.Join(state, "worktrees") }})
+	s.BindRuntime(daemonports.ProjectsOpsRuntime{ManagedWorktreeRoot: func() string { return filepath.Join(state, "worktrees") }})
 	for _, live := range [][]string{nil, {fresh, legacy, kept, lookalike}} {
 		listed := map[string]bool{}
 		for _, p := range s.projectReaders().places.List(live, 40) {
@@ -302,7 +302,7 @@ func TestPlacesNameTheRepositoryTheyClone(t *testing.T) {
 	}
 
 	s := newTestService(t, Options{StateDir: state})
-	s.BindRuntime(httptransport.ProjectsOpsRuntime{ManagedWorktreeRoot: func() string { return filepath.Join(state, "worktrees") }})
+	s.BindRuntime(daemonports.ProjectsOpsRuntime{ManagedWorktreeRoot: func() string { return filepath.Join(state, "worktrees") }})
 	f := newRouterFixture(t, s)
 	rec := f.request(http.MethodGet, "/v1/places", "", "", f.local)
 	var answer struct {

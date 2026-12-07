@@ -3,8 +3,8 @@ package workv2
 import (
 	"context"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // WorkGateCapacityMeasures measures every row of the register's "work_gate" area
@@ -13,15 +13,15 @@ func (s *workCore) WorkGateCapacityMeasures() map[string]func() capacity.Reading
 	return map[string]func() capacity.Reading{
 		capacity.WorkGateRoundDetailsPerItem: func() capacity.Reading {
 			n, err := s.runtime.Store.WorkGateRoundDetailsPerItemCount(context.Background())
-			return httptransport.CountedCapacityReading(n, err, "fullest item in the retained gate round store")
+			return daemonports.CountedCapacityReading(n, err, "fullest item in the retained gate round store")
 		},
 		capacity.WorkGateRoundDetailsPerStore: func() capacity.Reading {
 			n, err := s.runtime.Store.WorkGateRoundDetailsPerStoreCount(context.Background())
-			return httptransport.CountedCapacityReading(n, err, "retained gate rounds")
+			return daemonports.CountedCapacityReading(n, err, "retained gate rounds")
 		},
 		capacity.WorkGateTasksPerRound: func() capacity.Reading {
 			n, err := s.runtime.Store.WorkGateTasksPerRoundCount(context.Background())
-			return httptransport.CountedCapacityReading(n, err, "fullest persisted gate task lineage")
+			return daemonports.CountedCapacityReading(n, err, "fullest persisted gate task lineage")
 		},
 		capacity.WorkGateClaimsPerRound: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-result admission guard; accepted claims persist with the round; no retained buffer exists for admission"}

@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -103,7 +104,7 @@ func (s *botHTTP) projectAssistantTargetCatalog(machine string, choices []contra
 	items := make([]contract.ProjectAssistantProjectOption, 0, len(choices))
 	for _, choice := range choices {
 		grid, _ := s.icons.Resolve(choice.Path)
-		row := contract.ProjectAssistantProjectOption{Label: choice.Label, Icon: httptransport.WireIcon(grid),
+		row := contract.ProjectAssistantProjectOption{Label: choice.Label, Icon: daemonports.WireIcon(grid),
 			Target: contract.ProjectAssistantProjectSelection{MachineID: machine, ProjectID: choice.ID}}
 		if choice.Eligibility == contract.ProjectEligibilityNotRegistered {
 			row.Eligibility, row.Path = choice.Eligibility, choice.Path

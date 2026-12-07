@@ -9,16 +9,16 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *sessionCore) Providers() *httptransport.SessionProviders { return s.providers }
+func (s *sessionCore) Providers() *daemonports.SessionProviders { return s.providers }
 
-func (s *sessionCore) UseProviders(providers *httptransport.SessionProviders) {
+func (s *sessionCore) UseProviders(providers *daemonports.SessionProviders) {
 	s.providers = providers
 }
 
@@ -69,9 +69,9 @@ func (s *sessionCore) WarmShells() *terminal.WarmShells {
 	return s.warmShells
 }
 
-func (s *sessionCore) Products() httptransport.SessionProducts {
+func (s *sessionCore) Products() daemonports.SessionProducts {
 	p := s.lists()
-	return httptransport.SessionProducts{
+	return daemonports.SessionProducts{
 		Snapshot: p.snapshot, PeekSnapshot: p.sessions.Peek, SnapshotSince: p.sessions.Since,
 		TaskList: p.taskList, PeekTasks: p.tasks.Peek, InvalidateTasks: p.tasks.Invalidate,
 		Subscribe: p.subscribe, Unsubscribe: p.unsubscribe, StartConfirmed: p.startConfirmed,
@@ -82,7 +82,7 @@ func (s *sessionCore) taskPage(ctx context.Context) (contract.TaskList, error) {
 	if page := s.runtime.Core.TaskPage; page != nil {
 		return page(ctx)
 	}
-	return contract.TaskList{}, httptransport.ErrSessionsUnavailable
+	return contract.TaskList{}, daemonports.ErrSessionsUnavailable
 }
 
 func (s *sessionCore) projectIcons() *icon.Registry {
@@ -92,11 +92,11 @@ func (s *sessionCore) projectIcons() *icon.Registry {
 	return nil
 }
 
-func (s *sessionCore) projectHeavyWork(ctx context.Context, tasks []orchestrator.Record, unreadable []orchestrator.Unreadable, err error) httptransport.SessionHeavyWork {
+func (s *sessionCore) projectHeavyWork(ctx context.Context, tasks []orchestrator.Record, unreadable []orchestrator.Unreadable, err error) daemonports.SessionHeavyWork {
 	if project := s.runtime.Core.ProjectHeavyWork; project != nil {
 		return project(ctx, tasks, unreadable, err)
 	}
-	return httptransport.SessionHeavyWork{CallbacksKnown: true}
+	return daemonports.SessionHeavyWork{CallbacksKnown: true}
 }
 
 func (s *sessionCore) promptSuggestion(item session.Session, turn string, now time.Time) *contract.PromptSuggestion {
@@ -165,7 +165,7 @@ type screenReading struct {
 }
 
 func (s *sessionCore) rememberScreen(items []session.Session) []ownrecords.OnScreen {
-	rows := httptransport.OnScreenSessions(items)
+	rows := daemonports.OnScreenSessions(items)
 	s.lastScreen.Store(&screenReading{at: time.Now(), rows: rows})
 	return rows
 }

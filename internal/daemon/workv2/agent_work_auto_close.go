@@ -13,10 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const (
@@ -136,7 +136,7 @@ func (s *automaticClose) RunWorkAutoClose(ctx context.Context, tick time.Duratio
 // Only live candidates enter the rotation. Preliminary checks do no Git I/O.
 // SweepAutoClose rechecks the next eligible completed Session.
 func (s *automaticClose) SweepAutoClose(ctx context.Context, now time.Time, fallback bool) {
-	read, cancel := context.WithTimeout(ctx, httptransport.CloseBudget)
+	read, cancel := context.WithTimeout(ctx, daemonports.CloseBudget)
 	defer cancel()
 	rows := s.ports.Reading(read).Sessions
 	if fallback {
@@ -223,7 +223,7 @@ func (s *automaticClose) workAutoCloseCandidates(ctx context.Context, live map[s
 			}
 		}
 	}
-	reports, err := s.ports.Store.LatestEvents(ctx, httptransport.EventSessionDelivered, subjects)
+	reports, err := s.ports.Store.LatestEvents(ctx, daemonports.EventSessionDelivered, subjects)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func (s *automaticClose) workAutoCloseCandidates(ctx context.Context, live map[s
 			continue
 		}
 		report := reports[row.ID]
-		var delivery httptransport.WorkRootCloseIdentity
+		var delivery daemonports.WorkRootCloseIdentity
 		if json.Unmarshal(report.Payload, &delivery) != nil || delivery.Conversation != row.ConversationID ||
 			!session.ReportCloseAllowsCheck(delivery.Close) {
 			continue
@@ -366,7 +366,7 @@ func (s *automaticClose) tryWorkAutoClose(ctx context.Context, c workAutoCloseCa
 	record("session.auto_closed", "landed_and_safe")
 }
 
-func (c workAutoCloseCandidate) refusal(audit httptransport.WorkCloseAudit) string {
+func (c workAutoCloseCandidate) refusal(audit daemonports.WorkCloseAudit) string {
 	switch {
 	case audit.Target.ConversationID != c.conversation || (c.root && audit.RootAssignment != c.id):
 		return "work_session_replaced"
@@ -377,7 +377,7 @@ func (c workAutoCloseCandidate) refusal(audit httptransport.WorkCloseAudit) stri
 			}
 		}
 		return audit.State
-	case audit.Target.State != session.StateIdle || !httptransport.ExecutionPinned(audit.Target):
+	case audit.Target.State != session.StateIdle || !daemonports.ExecutionPinned(audit.Target):
 		return "work_execution_not_idle_or_unknown"
 	default:
 		return ""
@@ -444,44 +444,44 @@ func (s *automaticClose) ChildCloseProof(ctx context.Context, r orchestrator.Rec
 }
 
 // RootCloseReport resolves the report that still belongs to a Root assignment.
-func (s *automaticClose) RootCloseReport(ctx context.Context, a orchestrator.RootAssignment, row session.Session, runSeq int64, allowLegacyIdle bool) (httptransport.WorkRootCloseReport, time.Time, string) {
-	reports, err := s.ports.Store.LatestEvents(ctx, httptransport.EventSessionDelivered, []string{row.ID})
+func (s *automaticClose) RootCloseReport(ctx context.Context, a orchestrator.RootAssignment, row session.Session, runSeq int64, allowLegacyIdle bool) (daemonports.WorkRootCloseReport, time.Time, string) {
+	reports, err := s.ports.Store.LatestEvents(ctx, daemonports.EventSessionDelivered, []string{row.ID})
 	if err != nil {
-		return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_unreadable"
+		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_unreadable"
 	}
 	report := reports[row.ID]
 	if report.Seq == 0 || runSeq > report.Seq {
-		return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
+		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
 	}
-	var delivery httptransport.WorkRootCloseReport
+	var delivery daemonports.WorkRootCloseReport
 	if json.Unmarshal(report.Payload, &delivery) != nil || delivery.Terminal != row.ID ||
 		delivery.Conversation != row.ConversationID || delivery.Assistant != string(row.Assistant) ||
 		delivery.At < max(a.BriefedAt, row.ExpectedStart.Unix()) {
-		return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
+		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
 	}
 	if delivery.WorkInputRevision != a.BotOwner.WorkInputRevision {
-		return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
+		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_missing_or_superseded"
 	}
 	if !delivery.ProcessStart.IsZero() {
 		if delivery.PID != row.PID || !delivery.ProcessStart.Equal(row.ExpectedStart) {
-			return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
+			return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
 		}
 	} else if delivery.At <= row.ExpectedStart.Unix() {
-		return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
+		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_execution_unknown"
 	}
 	legacy := allowLegacyIdle && delivery.ID == "" && delivery.Close.Unstated
 	if !legacy && (delivery.ID == "" || !session.ReportCloseAllowsCheck(delivery.Close)) {
-		return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_keep"
+		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_keep"
 	}
 	if a.BotOwner.DeliveredAt < delivery.At || a.BotOwner.DeliveryID != delivery.ID {
-		return httptransport.WorkRootCloseReport{}, time.Time{}, "work_report_dispatcher_pending"
+		return daemonports.WorkRootCloseReport{}, time.Time{}, "work_report_dispatcher_pending"
 	}
 	delivery.Seq = report.Seq
 	return delivery, report.At, ""
 }
 
 func (s *automaticClose) workAutoCloseRefused(ctx context.Context, c workAutoCloseCandidate, code string) {
-	outcome, cancel := context.WithTimeout(context.WithoutCancel(ctx), httptransport.CloseBudget)
+	outcome, cancel := context.WithTimeout(context.WithoutCancel(ctx), daemonports.CloseBudget)
 	defer cancel()
 	if c.explicit {
 		switch code {

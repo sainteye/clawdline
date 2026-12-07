@@ -15,7 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // Option configures the adapters behind the machine usage, Doctor, provider
@@ -23,12 +23,12 @@ import (
 type Option func(*Service)
 
 // WithMachineUsage attaches the CPU, memory and process tree sampler.
-func WithMachineUsage(p httptransport.MachineUsagePort) Option {
+func WithMachineUsage(p daemonports.MachineUsagePort) Option {
 	return func(s *Service) { s.machineUsage = p }
 }
 
 // WithDoctor attaches the Doctor report builder and quota recorder.
-func WithDoctor(p httptransport.DoctorPort) Option {
+func WithDoctor(p daemonports.DoctorPort) Option {
 	return func(s *Service) { s.doctor = p }
 }
 
@@ -46,8 +46,8 @@ func WithBotWorkMetrics(open func(*sql.DB) workmetrics.Reader) Option {
 // machineState is what the machine usage, usage report, Doctor and provider
 // quota routes own.
 type machineState struct {
-	machineUsage httptransport.MachineUsagePort
-	doctor       httptransport.DoctorPort
+	machineUsage daemonports.MachineUsagePort
+	doctor       daemonports.DoctorPort
 	doctorBusy   atomic.Bool
 	quotas       *limits.Reader
 

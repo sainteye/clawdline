@@ -12,6 +12,7 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -86,7 +87,7 @@ func (s *Service) cloudLoginRoute(w http.ResponseWriter, r *http.Request) {
 			Replace bool `json:"replace"`
 		}
 		if r.Body != nil {
-			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, httptransport.SettingsRequestBodyLimit))
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, daemonports.SettingsRequestBodyLimit))
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 				httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "Send {\"replace\": true} to sign this machine in again.")

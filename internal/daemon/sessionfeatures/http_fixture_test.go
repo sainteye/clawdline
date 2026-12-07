@@ -3,18 +3,19 @@ package sessionfeatures
 import (
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -94,7 +95,7 @@ func serviceForTitle(t *testing.T, item session.Session) (*Service, featureRoute
 		Policy: httptransport.PolicySessions,
 		Handle: func(w http.ResponseWriter, r *http.Request) {
 			for _, verb := range []string{"title", "smart-title"} {
-				if id, ok := httptransport.SessionVerbIs(r, verb, http.MethodPost); ok {
+				if id, ok := daemonports.SessionVerbIs(r, verb, http.MethodPost); ok {
 					s.titleRoute(r.Context(), w, r, id, verb)
 					return
 				}

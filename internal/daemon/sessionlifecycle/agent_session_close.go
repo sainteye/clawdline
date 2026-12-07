@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -24,7 +25,7 @@ import (
 //	     {"session_id": "<caller>", "expected_closeability_version": "…"}
 
 // agentCloseRequest is the body of an agent's close.
-type agentCloseAudit = httptransport.WorkCloseAudit
+type agentCloseAudit = daemonports.WorkCloseAudit
 
 type agentCloseRequest struct {
 	SessionID                   string `json:"session_id"`
@@ -63,7 +64,7 @@ func (s *Service) AgentSessions(w http.ResponseWriter, r *http.Request, parts []
 
 func (s *Service) agentCloseSession(w http.ResponseWriter, r *http.Request, terminal string) {
 	var body agentCloseRequest
-	if _, ok := httptransport.ReadWorkV2Body(w, r, &body); !ok {
+	if _, ok := daemonports.ReadWorkV2Body(w, r, &body); !ok {
 		return
 	}
 	if body.Force {
@@ -82,17 +83,17 @@ func (s *Service) agentCloseSession(w http.ResponseWriter, r *http.Request, term
 	}
 	switch {
 	case audit.State == string(contract.CloseabilityStateBlocked):
-		httptransport.WriteLifecycleCloseRefusal(w, "close_blocked", "This Session still has unfinished work.", audit.Reasons)
+		daemonports.WriteLifecycleCloseRefusal(w, "close_blocked", "This Session still has unfinished work.", audit.Reasons)
 		return
 	case audit.State != string(contract.CloseabilityStateSafe):
-		httptransport.WriteLifecycleCloseRefusal(w, "closeability_unknown", "What this Session owes could not be read clearly enough to close it.", audit.Reasons)
+		daemonports.WriteLifecycleCloseRefusal(w, "closeability_unknown", "What this Session owes could not be read clearly enough to close it.", audit.Reasons)
 		return
 	case (audit.Authority == "agent" || body.ExpectedCloseabilityVersion != "") && body.ExpectedCloseabilityVersion != audit.Version:
 		httptransport.WriteRefusal(w, http.StatusConflict, "close_not_proven",
 			"The Session changed since it was read. Read its closeability again before closing.")
 		return
 	}
-	ctx, more := context.WithTimeout(r.Context(), httptransport.CloseBudget)
+	ctx, more := context.WithTimeout(r.Context(), daemonports.CloseBudget)
 	defer more()
 	actions := s.runtime.CloseActions(httptransport.PersonPrincipal(r))
 	var closed session.Session
@@ -113,11 +114,11 @@ func (s *Service) agentCloseSession(w http.ResponseWriter, r *http.Request, term
 		closed, err = actions.Close(ctx, terminal, false)
 	}
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if err := s.runtime.RecordAuditedRootClosure(ctx, audit, closed, "close"); err != nil {
-		httptransport.WriteLifecycleRootCloseReceiptRefusal(w)
+		daemonports.WriteLifecycleRootCloseReceiptRefusal(w)
 		return
 	}
 	httptransport.WriteJSON(w, contract.ActionResult{OK: true, ID: terminal, Action: "closed"})
@@ -184,7 +185,7 @@ func (s *Service) agentAuditClose(ctx context.Context, caller, terminal string) 
 	}
 	authority := "self"
 	if target.ConversationID == "" || target.ConversationID != caller {
-		if target.ConversationID == "" || !httptransport.CurrentExecution(target, inv) {
+		if target.ConversationID == "" || !daemonports.CurrentExecution(target, inv) {
 			return agentCloseAudit{}, &agentCloseRefusal{http.StatusConflict, "closeability_unknown",
 				"What this Session owes could not be read clearly enough to close it."}
 		}
@@ -213,7 +214,7 @@ func (s *Service) unacknowledgedCloseReasons(ctx context.Context, conversation s
 			Mover: contract.CloseMover{Kind: "broker"}}}
 	}
 	out := []contract.CloseReason{}
-	list, _ := answer["unacknowledged_completions"].([]httptransport.UnacknowledgedCompletionWire)
+	list, _ := answer["unacknowledged_completions"].([]daemonports.UnacknowledgedCompletionWire)
 	for _, c := range list {
 		out = append(out, contract.CloseReason{Code: "completion_unacknowledged", Kind: "obligation",
 			SubjectKind: "task", SubjectID: c.TaskID, Mover: contract.CloseMover{Kind: "session", Self: true}})

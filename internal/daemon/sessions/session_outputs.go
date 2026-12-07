@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -55,7 +56,7 @@ func (s *Service) sessionOutputs(w http.ResponseWriter, r *http.Request, id, fil
 	defer cancel()
 	item, err := s.runtime.FindForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	key := outputKey(item)

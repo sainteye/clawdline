@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // workingClockDriftSeconds is how far one turn's start may wander between two
@@ -72,7 +72,7 @@ func (c *workingClock) since(id, line string, at time.Time) int64 {
 // keep forgets every session that is not working in this list. The map holds
 // at most one entry per row of the last list, and a session that stopped and
 // started again begins a new turn.
-func (c *workingClock) keep(rows []httptransport.SessionRowWire) {
+func (c *workingClock) keep(rows []daemonports.SessionRowWire) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	working := make(map[string]bool, len(rows))

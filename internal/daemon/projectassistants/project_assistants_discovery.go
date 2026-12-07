@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	board "github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -97,13 +98,13 @@ func writeDiscovery(w http.ResponseWriter, key pa.BotKey, data any) {
 }
 
 func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.Request, key pa.BotKey, actor string, q discoveryAction) {
-	k, ok := httptransport.WorkKey(w, r, actor)
+	k, ok := daemonports.WorkKey(w, r, actor)
 	if !ok {
 		return
 	}
 	k.Scope += ".discovery"
 	raw, _ := json.Marshal(q)
-	previous, proceed := httptransport.ClaimReceipt(s.store, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), store.ReceiptPolicy{}, "idempotency_key_reused")
+	previous, proceed := daemonports.ClaimReceipt(s.store, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), store.ReceiptPolicy{}, "idempotency_key_reused")
 	if previous != nil {
 		httptransport.WriteReceiptReplay(w, previous)
 	}

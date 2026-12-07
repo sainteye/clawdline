@@ -7,14 +7,15 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *Service) jiraStatus() httptransport.JiraStatus {
+func (s *Service) jiraStatus() daemonports.JiraStatus {
 	if s.jira == nil {
-		return httptransport.JiraStatus{State: "failed", Error: "jira_credential_unreadable"}
+		return daemonports.JiraStatus{State: "failed", Error: "jira_credential_unreadable"}
 	}
 	return s.jira.Status()
 }
@@ -89,7 +90,7 @@ func (s *Service) jiraProjectsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	site, projects, err := s.jira.Projects(r.Context())
 	if err != nil {
-		if s.jira.ClassifyError(err) == httptransport.JiraErrorNotConnected {
+		if s.jira.ClassifyError(err) == daemonports.JiraErrorNotConnected {
 			httptransport.WriteRefusal(w, http.StatusConflict, "issue_sync_authorization_required", "Connect Jira on this machine first.")
 			return
 		}
@@ -101,13 +102,13 @@ func (s *Service) jiraProjectsRoute(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) writeJiraFailure(w http.ResponseWriter, err error) {
 	switch s.jira.ClassifyError(err) {
-	case httptransport.JiraErrorUnauthorized:
+	case daemonports.JiraErrorUnauthorized:
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "jira_unauthorized", "Jira did not accept that email and API token.")
-	case httptransport.JiraErrorRateLimited:
+	case daemonports.JiraErrorRateLimited:
 		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "jira_rate_limited", "Jira asked Clawdline to wait. Try again in a minute.")
-	case httptransport.JiraErrorTargetNotFound:
+	case daemonports.JiraErrorTargetNotFound:
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "jira_site_not_found", "That Jira site did not answer as a Jira Cloud site.")
-	case httptransport.JiraErrorCredentialUnwritable:
+	case daemonports.JiraErrorCredentialUnwritable:
 		httptransport.WriteRefusal(w, http.StatusInternalServerError, "jira_credential_unwritable", "The Jira sign-in could not be saved on this machine.")
 	default:
 		httptransport.WriteRefusal(w, http.StatusBadGateway, "jira_unreachable", "Jira did not answer. Try again.")

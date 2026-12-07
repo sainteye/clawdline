@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -74,7 +75,7 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 		OpenWaits:            int(httptransport.CapacityLimit(capacity.WaitsOpen)),
 		Port:                 port,
 		Dir:                  dir,
-		Language:             httptransport.AgentLanguage(dir),
+		Language:             daemonports.AgentLanguage(dir),
 		MaxChildren:          brokerMaxChildren(dir),
 
 		ReclaimAuto:            os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
@@ -271,7 +272,7 @@ func (s *Service) assistantQuotas(now time.Time) ([]orchestrator.AssistantQuotaS
 			Windows: []orchestrator.AssistantQuotaWindow{},
 		}
 		if q.ObservedAt != nil {
-			row.AgeSeconds = httptransport.AgeSeconds(*q.ObservedAt, now)
+			row.AgeSeconds = daemonports.AgeSeconds(*q.ObservedAt, now)
 		}
 		if q.FreshFor > 0 {
 			fresh := q.FreshFor

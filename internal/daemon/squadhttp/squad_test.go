@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,9 +19,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type squadFixture struct {
@@ -527,10 +528,10 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 	if err != nil || snapshot.AutoAssignEnabled {
 		t.Fatalf("disabled snapshot = %+v, %v", snapshot, err)
 	}
-	if _, err := f.s.ResolveSquadLaunch(context.Background(), "unknown", f.paths["a"]); !errors.Is(err, httptransport.ErrSquadLaunchDefinition) {
+	if _, err := f.s.ResolveSquadLaunch(context.Background(), "unknown", f.paths["a"]); !errors.Is(err, daemonports.ErrSquadLaunchDefinition) {
 		t.Fatalf("unknown definition = %v", err)
 	}
-	if _, err := f.s.ResolveSquadLaunch(context.Background(), "backend", "relative"); !errors.Is(err, httptransport.ErrSquadLaunchProject) {
+	if _, err := f.s.ResolveSquadLaunch(context.Background(), "backend", "relative"); !errors.Is(err, daemonports.ErrSquadLaunchProject) {
 		t.Fatalf("unknown project = %v", err)
 	}
 }

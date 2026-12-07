@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -31,7 +32,7 @@ func (s *Service) sessionGitRoute(w http.ResponseWriter, r *http.Request, id str
 	defer cancel()
 	item, err := s.runtime.FindSessionForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	// No working directory is not a repository that could not be read; it is
@@ -67,7 +68,7 @@ func (s *Service) sessionGitDiffRoute(w http.ResponseWriter, r *http.Request, id
 	defer cancel()
 	item, err := s.runtime.FindSessionForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if strings.TrimSpace(item.CWD) == "" {

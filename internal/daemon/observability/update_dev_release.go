@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -77,7 +78,7 @@ func (s *Service) updateDevReleaseRoute(w http.ResponseWriter, r *http.Request) 
 	req := devReleaseAssignment(dir, commit, v)
 	a, _, err := s.openRoot(context.WithoutCancel(r.Context()), req.RequestID, req)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

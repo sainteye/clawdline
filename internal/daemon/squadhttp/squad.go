@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"net/http"
 	"strconv"
@@ -14,8 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/squad"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // /v1/squad is the private, versioned counterpart to the compatible summary
@@ -86,7 +87,7 @@ func (s *Service) squadSessionSnapshotRead(w http.ResponseWriter, r *http.Reques
 	}
 	document, id, found, err := s.core().Store.SquadSnapshotForConversation(r.Context(), conversation)
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	if !found {
@@ -136,7 +137,7 @@ func (s *Service) squadSessionSnapshotsRead(w http.ResponseWriter, r *http.Reque
 	for _, conversation := range conversations {
 		document, id, found, err := s.core().Store.SquadSnapshotForConversation(r.Context(), conversation)
 		if err != nil {
-			httptransport.WriteSquadFailure(w, err, true)
+			daemonports.WriteSquadFailure(w, err, true)
 			return
 		}
 		if !found {
@@ -179,7 +180,7 @@ func (s *Service) squadCandidateRead(w http.ResponseWriter, r *http.Request) {
 	effective, err := s.core().Effective(r.Context(),
 		projects.Scope{Kind: kind, ID: actor.ScopeID}, "")
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	candidates, err := squad.Candidates(actor, effective)
@@ -250,7 +251,7 @@ func squadBody(w http.ResponseWriter, r *http.Request, out any) bool {
 func (s *Service) squadScopesRead(w http.ResponseWriter, r *http.Request) {
 	saved, err := s.core().Store.SquadScopes(r.Context())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	out := squad.ScopeList{Scopes: []squad.ScopeInfo{}, ScopeIDs: saved}
@@ -282,7 +283,7 @@ func (s *Service) squadScopesRead(w http.ResponseWriter, r *http.Request) {
 func (s *Service) squadCatalogRead(w http.ResponseWriter, r *http.Request) {
 	c, err := s.core().Catalog(r.Context())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	httptransport.WriteJSON(w, c)
@@ -296,7 +297,7 @@ func (s *Service) squadDefinitionRead(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := s.core().Catalog(r.Context())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	resolved, _ := squad.ResolveID(id)
@@ -324,13 +325,13 @@ func (s *Service) squadDefinitionRead(w http.ResponseWriter, r *http.Request) {
 	if version != "" {
 		row, ok, err := s.core().Store.SquadEntityVersion(r.Context(), "definition", resolved, version)
 		if err != nil {
-			httptransport.WriteSquadFailure(w, err, true)
+			daemonports.WriteSquadFailure(w, err, true)
 			return
 		}
 		if ok {
 			var d squad.Definition
 			if err := json.Unmarshal(row.Payload, &d); err != nil || d.Digest != row.Digest {
-				httptransport.WriteSquadFailure(w, errors.New("invalid historical definition"), true)
+				daemonports.WriteSquadFailure(w, errors.New("invalid historical definition"), true)
 				return
 			}
 			httptransport.WriteJSON(w, d)
@@ -360,7 +361,7 @@ func (s *Service) squadSettingsRead(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.core().Effective(r.Context(), scope, placeID)
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	httptransport.WriteJSON(w, out)
@@ -386,7 +387,7 @@ func (s *Service) squadSettingsWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	catalog, err := s.core().Catalog(r.Context())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	id, _ := squad.ResolveID(req.DefinitionID)
@@ -438,7 +439,7 @@ func (s *Service) squadSettingsWrite(w http.ResponseWriter, r *http.Request) {
 			if !valid {
 				_, exists, err := s.core().Store.SquadEntityVersion(r.Context(), "skill", ref.ID, ref.Version)
 				if err != nil {
-					httptransport.WriteSquadFailure(w, err, true)
+					daemonports.WriteSquadFailure(w, err, true)
 					return
 				}
 				valid = exists
@@ -461,7 +462,7 @@ func (s *Service) squadSettingsWrite(w http.ResponseWriter, r *http.Request) {
 	version, err := s.core().Store.PatchSquadSetting(context.WithoutCancel(r.Context()), scope.ID, id,
 		req.ExpectedVersion, patch, key, squadLimits())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 		return
 	}
 	httptransport.WriteJSON(w, contract.SquadWriteReply{ScopeID: scope.ID, Version: version})
@@ -495,17 +496,17 @@ func (s *Service) squadMotionWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.core().Store.SquadSettings(r.Context(), scope.ID)
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 		return
 	}
 	row, err := squadRows(rows)
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 		return
 	}
 	override, err := squadMotionRow(row[""])
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 		return
 	}
 	if req.Motion != nil {
@@ -526,7 +527,7 @@ func (s *Service) squadMotionWrite(w http.ResponseWriter, r *http.Request) {
 	version, err := s.core().Store.SaveSquadSetting(context.WithoutCancel(r.Context()),
 		scope.ID, "", req.ExpectedVersion, payload, key, squadLimits())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 		return
 	}
 	httptransport.WriteJSON(w, contract.SquadWriteReply{ScopeID: scope.ID, Version: version})
@@ -714,7 +715,7 @@ func (s *Service) squadEntityWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	catalog, err := s.core().Catalog(r.Context())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	var row store.SquadEntityRow
@@ -735,7 +736,7 @@ func (s *Service) squadEntityWrite(w http.ResponseWriter, r *http.Request) {
 	version, err := s.core().Store.SaveSquadEntity(context.WithoutCancel(r.Context()), row,
 		req.ExpectedVersion, key, squadLimits())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 		return
 	}
 	httptransport.WriteJSON(w, contract.SquadEntityReply{

@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -39,7 +40,7 @@ func directTodoAnswer(td work.DirectTodoV2, images []work.DirectTodoImageV2) []b
 const sessionTodoConversationPrefix = "conversation:"
 
 func (s *workCore) workV2SessionTodos(w http.ResponseWriter, r *http.Request, parts []string) {
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
@@ -61,7 +62,7 @@ func (s *workCore) workV2SessionTodos(w http.ResponseWriter, r *http.Request, pa
 	} else {
 		conversation, err = s.sessionTodoConversation(r.Context(), terminalID, len(parts) == 1 && r.Method == http.MethodGet)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 	}
@@ -84,35 +85,35 @@ func (s *workCore) workV2SessionTodos(w http.ResponseWriter, r *http.Request, pa
 func (s *workCore) workV2SessionTodosGet(w http.ResponseWriter, r *http.Request, targetID, conversation string) {
 	if strings.HasPrefix(targetID, sessionTodoConversationPrefix) {
 		if err := s.bindFirstSessionTodos(r.Context(), conversation); err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 	}
 	s.ReadSessionTodos(w, r, conversation, func() {
 		rows, truncated, err := s.workV2().DirectTodos(r.Context(), conversation, true, false)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		items, itemTruncated, err := s.workV2().List(r.Context(), "", conversation, "open", "")
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		if err := s.runtime.Store.ObserveWorkGateFeedback(r.Context(), conversation, time.Now().UTC().Truncate(time.Second)); err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		recent, recentTruncated, err := s.workV2().RecentlyCompleted(r.Context(), conversation)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		todos := make([]workv2.DirectTodoWire, 0, len(rows))
 		for _, td := range rows {
 			images, imageErr := s.workV2().DirectTodoImages(r.Context(), td.ID)
 			if imageErr != nil {
-				httptransport.WriteWorkV2Error(w, imageErr)
+				daemonports.WriteWorkV2Error(w, imageErr)
 				return
 			}
 			todos = append(todos, directTodoWire(td, images))
@@ -144,7 +145,7 @@ func (s *workCore) workV2SessionTodosCreate(w http.ResponseWriter, r *http.Reque
 	var body struct {
 		Text string `json:"text"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -160,7 +161,7 @@ func (s *workCore) workV2SessionTodosCreate(w http.ResponseWriter, r *http.Reque
 		})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -179,7 +180,7 @@ func (s *workCore) workV2SessionTodoAddImage(w http.ResponseWriter, r *http.Requ
 		DataURL         string `json:"data_url"`
 		Position        int64  `json:"position"`
 	}
-	raw, ok := httptransport.ReadWorkV2BodyAtMost(w, r, &body, workV2ImageBodyLimit, "A reference-image request is at most 18 MiB.")
+	raw, ok := daemonports.ReadWorkV2BodyAtMost(w, r, &body, workV2ImageBodyLimit, "A reference-image request is at most 18 MiB.")
 	if !ok {
 		return
 	}
@@ -215,7 +216,7 @@ func (s *workCore) workV2SessionTodoAddImage(w http.ResponseWriter, r *http.Requ
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -228,7 +229,7 @@ func (s *workCore) workV2SessionTodoEdit(w http.ResponseWriter, r *http.Request,
 		Text            string `json:"text"`
 		ExpectedVersion int64  `json:"expected_version"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -244,7 +245,7 @@ func (s *workCore) workV2SessionTodoEdit(w http.ResponseWriter, r *http.Request,
 		})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -253,7 +254,7 @@ func (s *workCore) workV2SessionTodoEdit(w http.ResponseWriter, r *http.Request,
 
 func (s *workCore) workV2SessionTodoAction(w http.ResponseWriter, r *http.Request, actor, terminalID, conversation, id, action string) {
 	var empty struct{}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &empty)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &empty)
 	if !ok {
 		return
 	}
@@ -288,7 +289,7 @@ func (s *workCore) workV2SessionTodoAction(w http.ResponseWriter, r *http.Reques
 	}
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -363,9 +364,9 @@ const sessionTodoDecisionReadMillisecondsLimit = 300
 // Decision context is optional. A stalled or failed lookup must leave the
 // already projected todo list available with a typed missing-context hint.
 func readSessionTodoDecisions(ctx context.Context, assignedIDs map[string]bool, conversation string,
-	read func(context.Context, store.DecisionQuery) ([]work.Decision, error)) ([]httptransport.DecisionWire, *string) {
+	read func(context.Context, store.DecisionQuery) ([]work.Decision, error)) ([]daemonports.DecisionWire, *string) {
 	if len(assignedIDs) == 0 {
-		return []httptransport.DecisionWire{}, nil
+		return []daemonports.DecisionWire{}, nil
 	}
 	decisionContext, cancel := context.WithTimeout(ctx, time.Duration(sessionTodoDecisionReadMillisecondsLimit)*time.Millisecond)
 	defer cancel()
@@ -374,7 +375,7 @@ func readSessionTodoDecisions(ctx context.Context, assignedIDs map[string]bool, 
 	})
 	if err != nil {
 		code := "decisions_unavailable"
-		return []httptransport.DecisionWire{}, &code
+		return []daemonports.DecisionWire{}, &code
 	}
 	if len(rows) == app.WorkPageSize {
 		code := "decisions_truncated"
@@ -383,11 +384,11 @@ func readSessionTodoDecisions(ctx context.Context, assignedIDs map[string]bool, 
 	return assignedOpenDecisions(rows, assignedIDs, conversation), nil
 }
 
-func assignedOpenDecisions(rows []work.Decision, assignedIDs map[string]bool, conversation string) []httptransport.DecisionWire {
-	out := make([]httptransport.DecisionWire, 0)
+func assignedOpenDecisions(rows []work.Decision, assignedIDs map[string]bool, conversation string) []daemonports.DecisionWire {
+	out := make([]daemonports.DecisionWire, 0)
 	for _, decision := range rows {
 		if assignedIDs[decision.WorkID] && decision.Session == conversation && decision.State == work.DecisionOpen {
-			out = append(out, httptransport.DecisionOf(decision))
+			out = append(out, daemonports.DecisionOf(decision))
 		}
 	}
 	return out
@@ -416,17 +417,17 @@ func (s *workCore) ReadSessionTodos(w http.ResponseWriter, r *http.Request, conv
 func (s *workCore) workV2SessionTodosSummary(w http.ResponseWriter, r *http.Request, conversation string) {
 	todos, todoTruncated, err := s.workV2().DirectTodos(r.Context(), conversation, true, false)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	assigned, assignedTruncated, err := s.runtime.Store.WorkV2Items(r.Context(), "", conversation, "open", "", app.WorkV2PageSize)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	recent, recentTruncated, err := s.runtime.Store.CompletedWorkV2ForSession(r.Context(), conversation, app.WorkV2PageSize)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	done, active, waiting := len(recent), 0, 0

@@ -3,11 +3,11 @@ package sessionfeatures
 import (
 	"context"
 	"fmt"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 func TestAWaitTargetSaysWhatTheWorkIsNotWhatItWillSayWhenDone(t *testing.T) {
@@ -20,9 +20,9 @@ func TestAWaitTargetSaysWhatTheWorkIsNotWhatItWillSayWhenDone(t *testing.T) {
 		{ID: "unnamed", Title: "A task title", ChildSession: strp("conv-child")},
 		{ID: "unstarted", Title: "Fix the list"},
 	}
-	places := map[string]httptransport.HeavySlotPlace{
-		"heavy-running": httptransport.NewSessionLifecycleHeavyPlace("go test ./...", "running"),
-		"heavy-queued":  httptransport.NewSessionLifecycleHeavyPlace("npm run build", "queued"),
+	places := map[string]daemonports.HeavySlotPlace{
+		"heavy-running": daemonports.NewSessionLifecycleHeavyPlace("go test ./...", "running"),
+		"heavy-queued":  daemonports.NewSessionLifecycleHeavyPlace("npm run build", "queued"),
 	}
 	got, omitted := (&Service{}).WaitTargets(context.Background(), tasks, map[string]string{"%9": "The child Session"}, places)
 	want := []string{

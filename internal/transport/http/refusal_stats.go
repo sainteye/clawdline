@@ -15,7 +15,7 @@ import (
 
 // StartRefusalMetrics starts owner-local SQLite recording of permission denials
 // and error codes without blocking startup. Nothing here is uploaded to Cloud.
-func (s *Server) StartRefusalMetrics(ctx context.Context) func() {
+func (s *Server) StartRefusalMetrics(ctx context.Context, observe func(*refusalmetrics.Runtime) func()) func() {
 	rt := refusalmetrics.New(refusalmetrics.Options{
 		Dir:       s.cfg.Dir,
 		Build:     s.version,
@@ -23,23 +23,14 @@ func (s *Server) StartRefusalMetrics(ctx context.Context) func() {
 		OpenStore: s.refusalMetricsStore,
 	})
 	s.routeStatsTable().refusals.Store(rt)
-	unregisterMCP := func() {}
-	if bots := s.projectAssistantRuntime(); bots != nil {
-		unregisterMCP = bots.RegisterToolRefusalObserver(func(botID, tool, code, field string) {
-			rt.Record(refusalmetrics.Event{
-				Source:  refusalmetrics.SourceBotTool,
-				Code:    code,
-				Target:  tool,
-				Caller:  "bot",
-				Rule:    field,
-				Subject: botID,
-			})
-		})
+	unregister := func() {}
+	if observe != nil {
+		unregister = observe(rt)
 	}
 	var once sync.Once
 	stop := func() {
 		once.Do(func() {
-			unregisterMCP()
+			unregister()
 			deadline, cancel := context.WithTimeout(context.Background(), refusalmetrics.MaxQuerySeconds*time.Second)
 			defer cancel()
 			_ = rt.Close(deadline)

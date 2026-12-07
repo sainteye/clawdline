@@ -9,8 +9,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // ownedProtocolImages is a Gemini or Grok Session whose history this daemon
@@ -39,7 +39,7 @@ func (p pictures) projectOwnedPictureMarkers(rows []contract.TranscriptEntry, no
 	}
 }
 
-func (p pictures) showOwnedPictures(ctx context.Context, h httptransport.SessionOwnedHistory, item session.Session, rows []contract.TranscriptEntry, now time.Time) {
+func (p pictures) showOwnedPictures(ctx context.Context, h daemonports.SessionOwnedHistory, item session.Session, rows []contract.TranscriptEntry, now time.Time) {
 	p.projectOwnedPictureMarkers(rows, now)
 	if p.store == nil {
 		return

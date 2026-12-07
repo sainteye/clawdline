@@ -13,8 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const (
@@ -60,7 +60,7 @@ func (s *Service) ReloadPromptSuggestions() {
 	}
 	p.mu.Lock()
 	v, err := s.settingsFile().Read()
-	enabled, _ := v.Bool(httptransport.PromptSuggestionSetting)
+	enabled, _ := v.Bool(daemonports.PromptSuggestionSetting)
 	enabled = enabled && err == nil
 	changed := p.enabled != enabled
 	p.enabled = enabled
@@ -144,7 +144,7 @@ func (p *promptSuggestions) observe(item session.Session, requested string, now 
 // Keep the opening and closing context without growing the model input. Long
 // replies often state the outcome first and list open decisions at the end.
 func promptSuggestionExcerpt(text string, limit int) string {
-	text = httptransport.ScrubText(text)
+	text = daemonports.ScrubText(text)
 	if len(text) <= limit {
 		return text
 	}
@@ -154,7 +154,7 @@ func promptSuggestionExcerpt(text string, limit int) string {
 	for !utf8.RuneStart(text[tailStart]) {
 		tailStart++
 	}
-	return httptransport.CapBytes(text, headBytes) + gap + strings.TrimSpace(text[tailStart:])
+	return daemonports.CapBytes(text, headBytes) + gap + strings.TrimSpace(text[tailStart:])
 }
 
 func (p *promptSuggestions) generate(ctx context.Context, item session.Session, job *promptSuggestionJob) {

@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -51,7 +52,7 @@ func (s *Service) coordinatorRoute(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	st, err := s.coordinator(s.reading).State(ctx)
 	if err != nil {
-		httptransport.WriteCoordinatorError(w, err)
+		daemonports.WriteCoordinatorError(w, err)
 		return
 	}
 	candidates := []string{}
@@ -118,19 +119,19 @@ func (s *Service) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Re
 		s.coordinatorBearings(ctx, w)
 	case post && p == "/v1/orchestrator/coordinator/register":
 		var body contract.CoordinatorRegisterRequest
-		if !httptransport.DecodeClosed(w, r, &body, "session_id") {
+		if !daemonports.DecodeClosed(w, r, &body, "session_id") {
 			return
 		}
 		c := s.coordinator(s.freshReading)
 		st, created, err := c.Register(ctx, strings.TrimSpace(body.SessionID))
 		if err != nil {
-			httptransport.WriteCoordinatorError(w, err)
+			daemonports.WriteCoordinatorError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.CoordinatorRegisterResult{OK: true, Created: created, Coordinator: coordinatorMetadata(st)})
 	case post && p == "/v1/orchestrator/coordinator/rebind":
 		var body contract.CoordinatorRebindRequest
-		if !httptransport.DecodeClosed(w, r, &body, "expected_coordinator_id", "expected_generation", "session_id") {
+		if !daemonports.DecodeClosed(w, r, &body, "expected_coordinator_id", "expected_generation", "session_id") {
 			return
 		}
 		if body.ExpectedGeneration < 1 || body.ExpectedCoordinatorID == "" {
@@ -142,7 +143,7 @@ func (s *Service) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Re
 		st, moved, err := c.Rebind(ctx, body.ExpectedCoordinatorID, body.ExpectedGeneration,
 			strings.TrimSpace(body.SessionID))
 		if err != nil {
-			httptransport.WriteCoordinatorError(w, err)
+			daemonports.WriteCoordinatorError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.CoordinatorRebindResult{OK: true, Rebound: moved, Coordinator: coordinatorMetadata(st)})
@@ -184,7 +185,7 @@ func (s *Service) StartCoordinator(w http.ResponseWriter, r *http.Request, assis
 		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "store_unavailable", errNoBroker.Error())
 		return
 	}
-	release, ok := httptransport.AdmitOpening(w, r)
+	release, ok := daemonports.AdmitOpening(w, r)
 	if !ok {
 		return
 	}
@@ -194,7 +195,7 @@ func (s *Service) StartCoordinator(w http.ResponseWriter, r *http.Request, assis
 	c := s.coordinator(s.freshReading)
 	st, err := c.State(ctx)
 	if err != nil {
-		httptransport.WriteCoordinatorError(w, err)
+		daemonports.WriteCoordinatorError(w, err)
 		return
 	}
 	if code := machineStartBlock(st, rt.StateDir); code != "" {
@@ -210,7 +211,7 @@ func (s *Service) StartCoordinator(w http.ResponseWriter, r *http.Request, assis
 	}
 	made, err := rt.OpenMachineSession(ctx, st.Seen.Inventory, workspace, assistant)
 	if err != nil {
-		httptransport.WriteStartRefusal(w, err)
+		daemonports.WriteStartRefusal(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, map[string]any{"ok": true, "id": made.ID, "backend": made.Backend, "assistant": assistant,
@@ -342,7 +343,7 @@ func (s *Service) coordinatorInspection(ctx context.Context, w http.ResponseWrit
 	c := s.coordinator(s.reading)
 	st, err := c.State(ctx)
 	if err != nil {
-		httptransport.WriteCoordinatorError(w, err)
+		daemonports.WriteCoordinatorError(w, err)
 		return
 	}
 	registration := "available"
@@ -368,7 +369,7 @@ func (s *Service) coordinatorBearings(ctx context.Context, w http.ResponseWriter
 	c := s.coordinator(s.reading)
 	st, err := c.State(ctx)
 	if err != nil {
-		httptransport.WriteCoordinatorError(w, err)
+		daemonports.WriteCoordinatorError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, wireBearings(c.Bearings(ctx, st), st))

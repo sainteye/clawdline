@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -166,7 +167,7 @@ func (s *workCore) workV2ItemWithSessions(catalog workV2ProjectCatalog, inv sess
 	if !ok {
 		label := filepath.Base(i.ProjectPath)
 		p = workV2ProjectWire{ID: i.ProjectID, Label: label, Path: i.ProjectPath,
-			Icon: httptransport.WireIcon(icon.Generated(i.ProjectPath))}
+			Icon: daemonports.WireIcon(icon.Generated(i.ProjectPath))}
 	}
 	effectiveCond, staleDays := work.EffectiveCondition(i, ownerLivenessFor(i, inv, liveOwners, now), now)
 	var stepCounts *workV2StepCountsWire
@@ -185,7 +186,7 @@ func (s *workCore) workV2ItemWithSessions(catalog workV2ProjectCatalog, inv sess
 		ClosedAt: optionalUnix(i.ClosedAt), Cycle: i.Cycle, GateSnapshotCycle: i.GateSnapshotCycle,
 		PhaseEnteredAt:     optionalPositiveUnix(v.CardProgress.PhaseEnteredAt),
 		DeploymentEvidence: v.CardProgress.DeploymentEvidence, NoDeploymentReason: v.CardProgress.NoDeploymentReason,
-		NoLandingReason: v.CardProgress.NoLandingReason, Landings: httptransport.RecordedLandingsWire(v.Landings),
+		NoLandingReason: v.CardProgress.NoLandingReason, Landings: daemonports.RecordedLandingsWire(v.Landings),
 		GateSnapshotAt: optionalUnix(i.GateSnapshotAt), PlanningGate: i.PlanningGate, VerifyGate: i.VerifyGate,
 		Version: i.Version, ParentID: i.ParentID, Images: make([]workV2ImageWire, 0, len(v.Images)),
 		StepCounts: stepCounts, IssueSync: issueSyncWireOf(v.IssueLink)}
@@ -286,13 +287,13 @@ func (s *workCore) workV2Seen(w http.ResponseWriter, r *http.Request, id string)
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "An item is marked seen with POST.")
 		return
 	}
-	if _, ok := httptransport.RequirePersonWorkV2(w, r); !ok {
+	if _, ok := daemonports.RequirePersonWorkV2(w, r); !ok {
 		return
 	}
 	var body struct {
 		Phase string `json:"phase"`
 	}
-	if _, ok := httptransport.ReadWorkV2Body(w, r, &body); !ok {
+	if _, ok := daemonports.ReadWorkV2Body(w, r, &body); !ok {
 		return
 	}
 	// Only the phases a Session card can show as awaiting acceptance take a receipt.
@@ -302,7 +303,7 @@ func (s *workCore) workV2Seen(w http.ResponseWriter, r *http.Request, id string)
 	}
 	marked, err := s.runtime.Store.MarkWorkV2PhaseSeen(r.Context(), id, work.Phase(body.Phase), time.Now())
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, map[string]any{"ok": true, "marked": marked})
@@ -313,12 +314,12 @@ func (s *workCore) workV2GateExport(w http.ResponseWriter, r *http.Request, id s
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Verification detail is exported with GET.")
 		return
 	}
-	if _, ok := httptransport.RequirePersonWorkV2(w, r); !ok {
+	if _, ok := daemonports.RequirePersonWorkV2(w, r); !ok {
 		return
 	}
 	export, err := s.runtime.Store.ExportWorkGateDetails(r.Context(), id)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, workV2GateStoreError(err))
+		daemonports.WriteWorkV2Error(w, workV2GateStoreError(err))
 		return
 	}
 	httptransport.WriteJSON(w, map[string]any{"ok": true, "manifest": map[string]any{"item_id": export.ItemID,
@@ -331,7 +332,7 @@ func (s *workCore) workV2GatePurge(w http.ResponseWriter, r *http.Request, id st
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Exported verification detail is purged with POST.")
 		return
 	}
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
@@ -339,7 +340,7 @@ func (s *workCore) workV2GatePurge(w http.ResponseWriter, r *http.Request, id st
 		ExpectedVersion int64  `json:"expected_version"`
 		SHA256          string `json:"sha256"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -351,12 +352,12 @@ func (s *workCore) workV2GatePurge(w http.ResponseWriter, r *http.Request, id st
 		time.Now().UTC().Truncate(time.Second))
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, workV2GateStoreError(err))
+		daemonports.WriteWorkV2Error(w, workV2GateStoreError(err))
 		return
 	}
 	answer, _ := json.Marshal(map[string]any{"ok": true, "purged_rounds": purged, "sha256": body.SHA256})
 	if err := s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -383,13 +384,13 @@ func (s *workCore) workV2GateDecision(w http.ResponseWriter, r *http.Request, id
 	actor := ""
 	if person {
 		var ok bool
-		actor, ok = httptransport.RequirePersonWorkV2(w, r)
+		actor, ok = daemonports.RequirePersonWorkV2(w, r)
 		if !ok {
 			return
 		}
 	}
 	var body contract.WorkGateDecisionRequest
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -403,12 +404,12 @@ func (s *workCore) workV2GateDecision(w http.ResponseWriter, r *http.Request, id
 	view, err := s.workV2().DecideWorkGate(r.Context(), id, body, person)
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	answer := workV2Answer(s.ItemProjector(r.Context())(view))
 	if err := s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -428,7 +429,7 @@ func (s *workCore) workV2Proposals(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, truncated, err := s.workV2().Proposals(r.Context(), r.URL.Query().Get("state"))
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	out := make([]map[string]any, 0, len(rows))
@@ -443,7 +444,7 @@ func (s *workCore) workV2ResolveProposal(w http.ResponseWriter, r *http.Request,
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A proposal is resolved with POST.")
 		return
 	}
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
@@ -452,7 +453,7 @@ func (s *workCore) workV2ResolveProposal(w http.ResponseWriter, r *http.Request,
 		Description         string `json:"description"`
 		SuggestedAcceptance string `json:"suggested_acceptance"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -473,7 +474,7 @@ func (s *workCore) workV2ResolveProposal(w http.ResponseWriter, r *http.Request,
 	_ = v
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	if decision == "reject" && len(answer) == 0 {
@@ -512,7 +513,7 @@ func (s *workCore) workV2List(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := readPage(r.Context(), q["project"], status, q["q"], q["cursor"])
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	out := struct {
@@ -543,7 +544,7 @@ func (s *workCore) workV2List(w http.ResponseWriter, r *http.Request) {
 func (s *workCore) workV2ListProjection(w http.ResponseWriter, r *http.Request, q map[string]string, status string) {
 	rows, truncated, err := s.workV2().List(r.Context(), q["project"], q["owner"], status, q["q"])
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	out := struct {
@@ -567,7 +568,7 @@ func (s *workCore) workV2ListProjection(w http.ResponseWriter, r *http.Request, 
 func (s *workCore) workV2Item(w http.ResponseWriter, r *http.Request, id string) {
 	v, err := s.workV2().Item(r.Context(), id)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, map[string]any{"ok": true, "item": s.ItemProjector(r.Context())(v)})

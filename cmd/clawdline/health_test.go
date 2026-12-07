@@ -28,7 +28,6 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func healthRunAgainst(t *testing.T, handler http.HandlerFunc, args ...string) (int, string, string, *http.Request) {
@@ -162,7 +161,7 @@ func TestHealthHistoryAsksTheDurableStore(t *testing.T) {
 	}
 }
 
-func newHealthServer(t *testing.T) (string, *httptransport.Server) {
+func newHealthServer(t *testing.T) (string, *daemon.Server) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "next")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

@@ -2,11 +2,12 @@ package sessions
 
 import (
 	"context"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // focusPath is POST /v1/sessions/{id}/focus.
@@ -15,7 +16,7 @@ import (
 // somebody's machine moves their keyboard: it is not a read, and a device that
 // may only read may not do it.
 func focusPath(r *http.Request) (string, bool) {
-	return httptransport.SessionVerbIs(r, "focus", http.MethodPost)
+	return daemonports.SessionVerbIs(r, "focus", http.MethodPost)
 }
 
 // sessionFocusRoute brings one session's terminal to the front.
@@ -37,7 +38,7 @@ func (s *Service) sessionFocusRoute(w http.ResponseWriter, r *http.Request, id s
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if _, err := s.runtime.Focus(ctx, id); err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.FocusResult{OK: true, ID: id})

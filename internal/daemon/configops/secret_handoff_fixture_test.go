@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -55,7 +56,7 @@ func newHandoffFixture(t *testing.T) (*handoffFixture, string, string) {
 			Route:  httptransport.Route{Method: "*", Pattern: handoffPersonRoute},
 			Policy: httptransport.PolicyMachineOrSend,
 			Handle: func(w http.ResponseWriter, r *http.Request) {
-				actor, ok := httptransport.RequirePersonWorkV2(w, r)
+				actor, ok := daemonports.RequirePersonWorkV2(w, r)
 				if !ok {
 					return
 				}
@@ -76,7 +77,7 @@ func newHandoffFixture(t *testing.T) (*handoffFixture, string, string) {
 			Policy: httptransport.PolicyMachine,
 			Handle: func(w http.ResponseWriter, r *http.Request) {
 				var seed app.CreateHumanIntervention
-				raw, ok := httptransport.ReadWorkV2Body(w, r, &seed)
+				raw, ok := daemonports.ReadWorkV2Body(w, r, &seed)
 				if !ok {
 					return
 				}

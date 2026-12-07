@@ -16,6 +16,7 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -64,7 +65,7 @@ var pushStores retryonce.Keyed[string, *adapterpush.Store]
 
 func (s *Service) push() (*adapterpush.Store, error) {
 	return pushStores.Do(s.stateDir, func() (*adapterpush.Store, error) {
-		store, err := adapterpush.Open(s.stateDir, httptransport.ReservedStateDirs()...)
+		store, err := adapterpush.Open(s.stateDir, daemonports.ReservedStateDirs()...)
 		if err != nil {
 			log.Printf("push: the store at %s could not be opened; the next request tries again: %v", s.stateDir, err)
 			return nil, err
@@ -223,7 +224,7 @@ func (s *Service) pushTestRoute(w http.ResponseWriter, r *http.Request) {
 	// session that needs you, so it carries no project and nothing that would
 	// replace a real notification already on the phone.
 	delivery, err := sender.Send(ctx, adapterpush.Notification{
-		Title: pushTestTitle, Body: productcopy.Format(httptransport.ProductLanguage(s.stateDir), "push.test", nil), URL: url,
+		Title: pushTestTitle, Body: productcopy.Format(daemonports.ProductLanguage(s.stateDir), "push.test", nil), URL: url,
 	}, device)
 	if err != nil {
 		writePushStoreFailure(w, err)

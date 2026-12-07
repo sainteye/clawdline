@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -68,7 +69,7 @@ func (s *Service) humanInterventions() *app.HumanInterventions {
 // WritePersonSessionNote saves a note and its replayable response in one transaction.
 // The caller has already admitted the person and resolved the live Session.
 func WritePersonSessionNote(w http.ResponseWriter, r *http.Request, st *store.Store, actor string, raw []byte, note app.CreateHumanIntervention) {
-	k, ok := httptransport.BeginWorkV2Write(st, w, r, actor, raw)
+	k, ok := daemonports.BeginWorkV2Write(st, w, r, actor, raw)
 	if !ok {
 		return
 	}
@@ -78,7 +79,7 @@ func WritePersonSessionNote(w http.ResponseWriter, r *http.Request, st *store.St
 	})
 	if err != nil {
 		_ = st.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -99,7 +100,7 @@ func (s *Service) HumanInterventions(w http.ResponseWriter, r *http.Request, par
 		}
 	} else {
 		var ok bool
-		actor, ok = httptransport.RequirePersonWorkV2(w, r)
+		actor, ok = daemonports.RequirePersonWorkV2(w, r)
 		if !ok {
 			return
 		}
@@ -117,7 +118,7 @@ func (s *Service) HumanInterventions(w http.ResponseWriter, r *http.Request, par
 	if len(parts) == 1 && r.Method == http.MethodGet {
 		rows, pruned, err := s.humanInterventions().List(r.Context(), conversation)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		out := make([]humanInterventionWire, 0, len(rows))
@@ -145,11 +146,11 @@ func (s *Service) HumanInterventions(w http.ResponseWriter, r *http.Request, par
 			ExpectedVersion int64  `json:"expected_version"`
 			Resolution      string `json:"resolution"`
 		}
-		raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+		raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 		if !ok {
 			return
 		}
-		k, ok := httptransport.BeginWorkV2Write(s.runtime.Store, w, r, actor, raw)
+		k, ok := daemonports.BeginWorkV2Write(s.runtime.Store, w, r, actor, raw)
 		if !ok {
 			return
 		}
@@ -160,7 +161,7 @@ func (s *Service) HumanInterventions(w http.ResponseWriter, r *http.Request, par
 		_, response, err := s.humanInterventions().Update(r.Context(), parts[1], conversation, action, body.Resolution, body.ExpectedVersion, k, answer)
 		if err != nil {
 			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -172,11 +173,11 @@ func (s *Service) HumanInterventions(w http.ResponseWriter, r *http.Request, par
 
 func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request) {
 	var body app.CreateHumanIntervention
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
-	k, ok := httptransport.BeginWorkV2Write(s.runtime.Store, w, r, body.SourceConversation, raw)
+	k, ok := daemonports.BeginWorkV2Write(s.runtime.Store, w, r, body.SourceConversation, raw)
 	if !ok {
 		return
 	}
@@ -229,7 +230,7 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 	_, response, effectID, err := s.humanInterventions().CreateWithEffect(r.Context(), body, k, answer, effect)
 	if err != nil {
 		release()
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	if effectID != 0 {
@@ -266,7 +267,7 @@ func (s *Service) manageHumanInterventions(w http.ResponseWriter, r *http.Reques
 		body.SourceConversation = r.URL.Query().Get("source_conversation")
 	} else {
 		var ok bool
-		raw, ok = httptransport.ReadWorkV2Body(w, r, &body)
+		raw, ok = daemonports.ReadWorkV2Body(w, r, &body)
 		if !ok {
 			return
 		}
@@ -282,7 +283,7 @@ func (s *Service) manageHumanInterventions(w http.ResponseWriter, r *http.Reques
 	if r.Method == http.MethodGet {
 		rows, err := s.runtime.Store.SourceHumanInterventions(r.Context(), body.SourceConversation)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		out := []humanInterventionWire{}
@@ -292,7 +293,7 @@ func (s *Service) manageHumanInterventions(w http.ResponseWriter, r *http.Reques
 		httptransport.WriteJSON(w, map[string]any{"ok": true, "rows": out})
 		return
 	}
-	k, ok := httptransport.BeginWorkV2Write(s.runtime.Store, w, r, body.SourceConversation, raw)
+	k, ok := daemonports.BeginWorkV2Write(s.runtime.Store, w, r, body.SourceConversation, raw)
 	if !ok {
 		return
 	}
@@ -303,7 +304,7 @@ func (s *Service) manageHumanInterventions(w http.ResponseWriter, r *http.Reques
 	_, response, err := s.humanInterventions().Withdraw(r.Context(), id, body.SourceConversation, body.Reason, body.ExpectedVersion, k, answer)
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

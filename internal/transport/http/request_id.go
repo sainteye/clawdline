@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-func requestID() string {
+func RequestID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	b[6] = b[6]&0x0f | 0x40

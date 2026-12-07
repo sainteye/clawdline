@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -52,7 +52,7 @@ type restoreFixture struct {
 	sender  string
 }
 
-func newRestoreFixture(t *testing.T, dir string, st *store.Store, boot httptransport.BootIDFunc) *restoreFixture {
+func newRestoreFixture(t *testing.T, dir string, st *store.Store, boot daemonports.BootIDFunc) *restoreFixture {
 	t.Helper()
 	cfg := config.Config{Dir: dir}
 	s := New(Options{StateDir: dir})

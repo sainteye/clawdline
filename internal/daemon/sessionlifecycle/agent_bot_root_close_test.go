@@ -18,11 +18,11 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // botRootFor stores a Bot-opened Root Assignment whose executor is the
@@ -97,11 +97,11 @@ func reportBotRootReady(t *testing.T, s *closeFixture, repo string, a orchestrat
 		orchestrator.SessionDeliveryLanding{}, session.ReportClose{Decision: "ready"}); err != nil {
 		t.Fatal(err)
 	}
-	events, err := s.store.LatestEvents(t.Context(), httptransport.EventSessionDelivered, []string{s.row.ID})
+	events, err := s.store.LatestEvents(t.Context(), daemonports.EventSessionDelivered, []string{s.row.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var report httptransport.WorkRootCloseReport
+	var report daemonports.WorkRootCloseReport
 	if err := json.Unmarshal(events[s.row.ID].Payload, &report); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 	closeGit(t, f.row.CWD, "commit", "--allow-empty", "-m", "Base")
 	f.broker.Git = git.New()
 	f.broker.Processes = orchestrator.ProcessPortFuncs{OnStart: ownrecords.ProcessStart}
-	f.runtime.CloseActions = func(string) httptransport.SessionLifecycleCloseActions {
+	f.runtime.CloseActions = func(string) daemonports.SessionLifecycleCloseActions {
 		return app.Actions{
 			Reading:   app.NewInventoryReading(f.runtime.FreshReading, 0),
 			Terminals: []ports.TerminalHost{closeTerminal{fixture: f}},
@@ -159,14 +159,14 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 			return root.ID == a.ID && row.ConversationID == f.row.ConversationID && row.PID == f.row.PID
 		},
 	}
-	f.runtime.RecordAuditedRootClosure = func(ctx context.Context, audit httptransport.WorkCloseAudit, row session.Session, method string) error {
+	f.runtime.RecordAuditedRootClosure = func(ctx context.Context, audit daemonports.WorkCloseAudit, row session.Session, method string) error {
 		f.closeMethod = method
 		return f.broker.RecordRootClosure(ctx, audit.RootAssignment, row, method, false)
 	}
 	work := workv2.New(f.broker.Dir)
-	work.BindRuntime(httptransport.WorkRuntime{
+	work.BindRuntime(daemonports.WorkRuntime{
 		Store: f.store, Broker: f.broker, Reading: f.runtime.Reading,
-		Close: httptransport.WorkCloseRuntime{
+		Close: daemonports.WorkCloseRuntime{
 			AuditClose: f.AuditClose,
 			CloseAudited: func(ctx context.Context, actor string, row session.Session) (session.Session, error) {
 				return f.runtime.CloseActions(actor).CloseAudited(ctx, row)
@@ -240,7 +240,7 @@ func TestBotCloseOfCompletedRootWaitsForFinalReply(t *testing.T) {
 			base := closeGit(t, f.row.CWD, "rev-parse", "HEAD")
 			pending := closeGit(t, f.row.CWD, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "Pending")
 			rootReport := f.runtime.RootCloseReport
-			f.runtime.RootCloseReport = func(ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (httptransport.WorkRootCloseReport, time.Time, string) {
+			f.runtime.RootCloseReport = func(ctx context.Context, a orchestrator.RootAssignment, row session.Session, run int64, legacy bool) (daemonports.WorkRootCloseReport, time.Time, string) {
 				report, at, code := rootReport(ctx, a, row, run, legacy)
 				report.Commit, report.Checkout = pending, f.row.CWD
 				return report, at, code

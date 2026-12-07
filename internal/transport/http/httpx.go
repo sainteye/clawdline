@@ -15,14 +15,11 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	"github.com/sainteye/clawdline/internal/domain/icon"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // Body bounds shared by the core and extracted HTTP feature modules.
 const (
-	SendBodyLimit            = sendBodyLimit
-	SettingsRequestBodyLimit = settingsRequestBodyLimit
+	SendBodyLimit = sendBodyLimit
 )
 
 // WriteJSON encodes one JSON contract payload with application/json Content-Type.
@@ -151,12 +148,6 @@ func WriteRawAuthRefusal(w http.ResponseWriter, status int, code, detail string)
 // WriteBrokerRefusal writes a broker refusal envelope, carrying its extras.
 func WriteBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) { writeBrokerRefusal(w, ref) }
 
-// WriteBrokerError writes a broker refusal or an internal failure.
-func WriteBrokerError(w http.ResponseWriter, err error) { writeBrokerError(w, err) }
-
-// WriteActionRefusal encodes a refusal from a Session action or lookup.
-func WriteActionRefusal(w http.ResponseWriter, err error) { writeActionRefusal(w, err) }
-
 // DecodeSegment percent-decodes one route path segment.
 func DecodeSegment(segment string) string { return decodeSegment(segment) }
 
@@ -187,24 +178,13 @@ func RequestActor(r *http.Request) string { return actorOf(r) }
 // RequestDigest is the digest a receipt is filed under.
 func RequestDigest(parts ...[]byte) string { return requestDigest(parts...) }
 
-// Receipted answers one request under its receipt in st: the first time by
-// running body, every later time with what that first time answered.
-func Receipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	file func(status int) bool, body func(http.ResponseWriter)) {
-	receiptedOn(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
-}
-
-// Receipted answers one request under its durable receipt (see receipted).
-func (s *Server) Receipted(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	file func(status int) bool, body func(http.ResponseWriter)) {
-	s.receipted(w, r, k, digest, file, body)
-}
-
 // ReceiptedOver answers requests under durable receipts kept in st, for a
 // feature module served without a Server (its tests).
 func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
-	return (&Server{store: st}).receipted
+	return func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string, file func(int) bool, body func(http.ResponseWriter)) {
+		WriteReceipted(st, w, r, k, digest, file, body)
+	}
 }
 
 // SchedulerTick is the daemon clock's period: a minute, or CLAWDLINE_NEXT_TICK.
@@ -245,38 +225,11 @@ func LoopbackPeer(remote string) bool { return loopbackPeer(remote) }
 // LegacyStateDirs returns the retired app's configured locations for portable readers.
 func LegacyStateDirs() []string { return swiftDirs() }
 
-// WorkKey reads and validates a request's work receipt key.
-func WorkKey(w http.ResponseWriter, r *http.Request, principal string) (store.ReceiptKey, bool) {
-	return workKey(w, r, principal)
-}
-
-// ClaimReceipt claims a durable request, or returns its existing answer.
-func ClaimReceipt(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	p store.ReceiptPolicy, mismatch string) (*store.ReceiptAnswer, bool) {
-	return claimOnce(st, w, r, k, digest, p, mismatch)
-}
-
-// WriteReceiptReplay writes a previously filed durable answer.
-func WriteReceiptReplay(w http.ResponseWriter, a *store.ReceiptAnswer) { writeReceiptReplay(w, a) }
-
 // NoteReading returns a capacity reading for a bound with no retained occupancy.
 func NoteReading(note string) func() capacity.Reading { return noteReading(note) }
 
-// ExecutionFingerprint pins a Session to the execution observed in its row.
-func ExecutionFingerprint(item session.Session) string {
-	return executionFingerprint(item, liveOf(item))
-}
-
-// WireIcon projects a project icon into the shared HTTP contract.
-func WireIcon(grid icon.Grid) *contract.Icon { return wireIcon(grid) }
-
 // UnauthorizedMessage explains which local credentials are recognized.
 const UnauthorizedMessage = unauthorizedMessage
-
-// SessionVerbIs matches one method and verb without decoding a path separator.
-func SessionVerbIs(r *http.Request, verb string, methods ...string) (string, bool) {
-	return sessionVerbIs(r, verb, methods...)
-}
 
 // loopbackHost is a Host header naming this machine by a loopback name, with
 // any port. The Tailscale name is not one.

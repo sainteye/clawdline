@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -47,10 +48,10 @@ func (s *Service) brokerLanding(w http.ResponseWriter, r *http.Request, id strin
 		CarrierTask: str("carrier_task"),
 		Note:        str("note"),
 		Machine:     httptransport.MachineAuthed(r),
-		Secret:      httptransport.TaskSecret(r),
+		Secret:      daemonports.TaskSecret(r),
 	})
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerProgressResult{OK: true, Task: s.TaskRow(r.Context(), record)})
@@ -76,12 +77,12 @@ func (s *Service) brokerAssistants(w http.ResponseWriter, r *http.Request) {
 			ResetsAt:      q.ResetsAt,
 			Stale:         q.Stale,
 			Detail:        q.Detail,
-			Windows:       httptransport.WireWindows(q.Windows),
+			Windows:       daemonports.WireWindows(q.Windows),
 			LastKnown:     contract.AssistantAvailability(q.LastKnown),
 			UnknownReason: contract.AssistantUnknownReason(q.Reason),
 		}
 		if q.ObservedAt != nil {
-			row.AgeSeconds = httptransport.AgeSeconds(*q.ObservedAt, now)
+			row.AgeSeconds = daemonports.AgeSeconds(*q.ObservedAt, now)
 		}
 		if q.FreshFor > 0 {
 			fresh := q.FreshFor
@@ -136,7 +137,7 @@ func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.broker().PendingLandings(ctx, rd)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	now := time.Now()
@@ -158,8 +159,8 @@ func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 		var rootAssistant *string
 		var rootLabel *string
 		if rec.Root != nil {
-			rootAssistant = httptransport.OptionalString(rec.Root.Assistant)
-			rootLabel = httptransport.OptionalString(rec.Root.Label)
+			rootAssistant = daemonports.OptionalString(rec.Root.Assistant)
+			rootLabel = daemonports.OptionalString(rec.Root.Label)
 		}
 		age := int64(now.Sub(p.Since) / time.Second)
 		if age < 0 {
@@ -168,14 +169,14 @@ func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 		out.Landings = append(out.Landings, contract.BrokerPendingLanding{
 			ID:         rec.ID,
 			Title:      rec.Title,
-			RootKey:    httptransport.OptionalString(p.RootKey),
+			RootKey:    daemonports.OptionalString(p.RootKey),
 			RootLabel:  rootLabel,
 			Paths:      p.Paths,
 			Since:      p.Since.Unix(),
 			AgeSeconds: age,
-			Target:     httptransport.OptionalString(rec.Landing.Target),
+			Target:     daemonports.OptionalString(rec.Landing.Target),
 			Settlement: contract.BrokerLandingSettlement(rec.Landing.Settlement),
-			Note:       httptransport.OptionalString(rec.Landing.Note),
+			Note:       daemonports.OptionalString(rec.Landing.Note),
 			Obligation: contract.BrokerLandingObligation(p.Obligation),
 			Ownership: contract.BrokerLandingOwnership{
 				Version:           1,
@@ -184,9 +185,9 @@ func (s *Service) brokerLandings(w http.ResponseWriter, r *http.Request) {
 				Reason:            p.Ownership.Reason,
 				TaskID:            rec.ID,
 				TaskState:         contract.TaskState(rec.State),
-				RootKey:           httptransport.OptionalString(p.RootKey),
+				RootKey:           daemonports.OptionalString(p.RootKey),
 				RootAssistant:     rootAssistant,
-				ObservedWorkState: httptransport.OptionalString(p.Ownership.WorkState),
+				ObservedWorkState: daemonports.OptionalString(p.Ownership.WorkState),
 				Evidence:          sources,
 			},
 		})

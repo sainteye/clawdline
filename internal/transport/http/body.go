@@ -142,5 +142,5 @@ func writeBodyTooLarge(w http.ResponseWriter, limit int64) {
 func writeBotBodyTooLarge(w http.ResponseWriter, _ int64) {
 	w.Header().Set("Connection", "close")
 	w.Header().Set("Cache-Control", "no-store")
-	paWriteHTTPFailure(w, pahttp.Failure(pa.CapacityFull, pahttp.BodyTooLargeField))
+	pahttp.WriteFailure(w, pahttp.Failure(pa.CapacityFull, pahttp.BodyTooLargeField), MarkRefusal)
 }

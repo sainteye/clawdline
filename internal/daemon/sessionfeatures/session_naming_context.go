@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -149,13 +150,13 @@ func namingText(c namingContext) string {
 	perRequest := limit / 10
 	replyShare := limit / 8
 
-	first := httptransport.CapBytes(httptransport.ScrubText(c.First), limit/3)
-	reply := httptransport.CapBytes(httptransport.ScrubText(c.LastReply), replyShare)
+	first := daemonports.CapBytes(daemonports.ScrubText(c.First), limit/3)
+	reply := daemonports.CapBytes(daemonports.ScrubText(c.LastReply), replyShare)
 	left := limit - len(first) - len(reply)
 
 	var kept []string
 	for i := len(c.Later) - 1; i >= 0; i-- {
-		text := httptransport.CapBytes(httptransport.ScrubText(c.Later[i]), perRequest)
+		text := daemonports.CapBytes(daemonports.ScrubText(c.Later[i]), perRequest)
 		if text == "" {
 			continue
 		}

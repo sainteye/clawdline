@@ -35,11 +35,7 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 			}
 		}}
 	svc := New(Runtime{Broker: b, Store: st})
-	core, err := httptransport.New(config.Config{Dir: t.TempDir()}, httptransport.WithHealthHook(svc.PopulateHealth))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Store().Close() })
+	core := httptransport.New(config.Config{Dir: t.TempDir()}, httptransport.WithHealthHook(svc.PopulateHealth))
 	handler := core.Handler()
 	read := func() contract.Health {
 		rec := httptest.NewRecorder()

@@ -11,17 +11,17 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // sessionsPayload builds the one snapshot both the route and the event stream
 // publish. They are the same payload, so they are the same code: two builders
 // would drift, and the client would have no way to tell which one it got.
-func (s *sessionCore) sessionsPayload(ctx context.Context) httptransport.SessionsSnapshot {
+func (s *sessionCore) sessionsPayload(ctx context.Context) daemonports.SessionsSnapshot {
 	return s.SnapshotFrom(ctx, s.reading(ctx))
 }
 
@@ -29,7 +29,7 @@ func (s *sessionCore) sessionsPayload(ctx context.Context) httptransport.Session
 // took, for the broker's lists that need the reading itself beside the rows
 // (orchestrator.go): one reading, so a row and the source completeness read
 // with it are of the same moment.
-func (s *sessionCore) SnapshotFrom(ctx context.Context, inv session.Inventory) httptransport.SessionsSnapshot {
+func (s *sessionCore) SnapshotFrom(ctx context.Context, inv session.Inventory) daemonports.SessionsSnapshot {
 	return s.sessionsPayloadRead(ctx, inv, s.sessionTasks)
 }
 
@@ -53,10 +53,10 @@ func (s *sessionCore) sessionTasks(ctx context.Context, sessions []session.Sessi
 }
 
 // sessionsPayloadRead is SnapshotFrom with the tasks read by read.
-func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inventory, read sessionLedgerRead) httptransport.SessionsSnapshot {
+func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inventory, read sessionLedgerRead) daemonports.SessionsSnapshot {
 	// This daemon's own records get a clock of their own, and not what the
-	// terminal scan left of the request's (httptransport.SessionRecordsContext).
-	records, releaseRecords := httptransport.SessionRecordsContext(ctx)
+	// terminal scan left of the request's (daemonports.SessionRecordsContext).
+	records, releaseRecords := daemonports.SessionRecordsContext(ctx)
 	defer releaseRecords()
 
 	// One reading of the broker's tasks for the whole build: what is owed,
@@ -96,7 +96,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 	}
 	lives := make([]ownrecords.Live, len(items))
 	for i, item := range items {
-		lives[i] = httptransport.SessionLive(item)
+		lives[i] = daemonports.SessionLive(item)
 	}
 	// A generation belongs to a verified process, not to this list read. A
 	// failed source or database write leaves it absent rather than reusing the
@@ -154,7 +154,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 		deliverySubjects = append(deliverySubjects, item.ID)
 	}
 	runs, runsErr := s.runtime.Store.LatestEvents(records, app.EventRunLatest, runSubjects)
-	deliveries, deliveriesErr := s.runtime.Store.LatestEvents(records, httptransport.SessionDeliveredEvent, deliverySubjects)
+	deliveries, deliveriesErr := s.runtime.Store.LatestEvents(records, daemonports.SessionDeliveredEvent, deliverySubjects)
 	responsibilities, responsibilityErr := s.runtime.Store.OpenSessionResponsibilities(records)
 	openBySession := make(map[string][]store.SessionResponsibility)
 	for _, item := range responsibilities {
@@ -171,9 +171,9 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 
 	// One generation for the whole snapshot, taken before the rows are built,
 	// so every row's closeability names the same reading it arrived with.
-	gen := httptransport.NextSessionGeneration()
+	gen := daemonports.NextSessionGeneration()
 	recapsOn := s.runtime.Core.Recap != nil
-	rows := make([]httptransport.SessionRowWire, 0, len(items))
+	rows := make([]daemonports.SessionRowWire, 0, len(items))
 	for i, item := range items {
 		row := s.sessionRow(rowInput{
 			item:                item,
@@ -242,11 +242,11 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 	}
 	s.turns.keep(rows)
 
-	return httptransport.SessionsSnapshot{
+	return daemonports.SessionsSnapshot{
 		At:       now.Unix(),
 		Sessions: rows,
 		Scan: contract.Scan{
-			Epoch:      httptransport.SessionEpoch(),
+			Epoch:      daemonports.SessionEpoch(),
 			Generation: gen,
 			Complete:   inv.Complete,
 			Notes:      append([]string(nil), inv.Notes...),
@@ -288,7 +288,7 @@ func (s *sessionCore) projectSessionLabels(records context.Context, items []sess
 			project = filepath.Base(item.CWD)
 		}
 		titles := swift.TitleOf(lives[i], item.CustomTitle, lives)
-		labels[item.ID] = httptransport.SessionRowLabel(item, titles, project)
+		labels[item.ID] = daemonports.SessionRowLabel(item, titles, project)
 		if dispatch := titles.BotDispatch; dispatch != nil {
 			name := strings.TrimSpace(dispatch.Name)
 			appearance := dispatch.Appearance

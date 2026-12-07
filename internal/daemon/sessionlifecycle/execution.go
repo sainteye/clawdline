@@ -10,12 +10,13 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-type ExecutionRefusal = httptransport.ExecutionRefusal
+type ExecutionRefusal = daemonports.ExecutionRefusal
 
 // ExecutionMachine names the daemon serving execution checks.
 func (s *Service) ExecutionMachine() string {
@@ -33,8 +34,8 @@ func (s *Service) ObserveExecutions(ctx context.Context, inv session.Inventory,
 	present := make(map[string]bool, len(items))
 	for i, item := range items {
 		present[item.ID] = true
-		fp := httptransport.ExecutionFingerprintFromIdentity(item, lives[i])
-		if fp == "" || !httptransport.CurrentExecution(item, inv) {
+		fp := daemonports.ExecutionFingerprintFromIdentity(item, lives[i])
+		if fp == "" || !daemonports.CurrentExecution(item, inv) {
 			continue
 		}
 		seen = append(seen, store.ExecutionSeen{ID: item.ID, Source: session.OwningSource(item), Fingerprint: fp})
@@ -117,7 +118,7 @@ func (s *Service) admitExecution(ctx context.Context, machine, id, expected stri
 		}
 		return inv, &ExecutionRefusal{Code: "execution_source_unknown"}
 	}
-	if !httptransport.CurrentExecution(*found, inv) || httptransport.ExecutionFingerprintFromIdentity(*found, live) == "" {
+	if !daemonports.CurrentExecution(*found, inv) || daemonports.ExecutionFingerprintFromIdentity(*found, live) == "" {
 		return inv, &ExecutionRefusal{Code: "execution_source_unknown"}
 	}
 	seen := s.ObserveExecutions(readCtx, inv, items, lives)

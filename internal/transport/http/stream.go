@@ -12,7 +12,7 @@ import (
 )
 
 // streamTick is how often this daemon looks at the machine for the stream.
-func streamTick() time.Duration {
+func StreamTick() time.Duration {
 	if v := os.Getenv("CLAWDLINE_NEXT_STREAM"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d >= 250*time.Millisecond {
 			return d
@@ -54,9 +54,14 @@ func (s *Server) ownEvents(w http.ResponseWriter, r *http.Request) {
 	// The tick is the producer's, shared by every stream and the Cloud
 	// publisher (producer.go). What this connection does with each product is
 	// its own: it sends what differs from what it last told this client.
-	lists := s.sessionProducts()
-	subscription, ticks := lists.Subscribe()
-	defer lists.Unsubscribe(subscription)
+	var lists SessionEventSource
+	var ticks <-chan struct{}
+	if s.ext != nil && s.ext.events.Sessions != nil {
+		lists = s.ext.events.Sessions()
+		subscription, updates := lists.Subscribe()
+		defer lists.Unsubscribe(subscription)
+		ticks = updates
+	}
 	beat := time.NewTicker(heartbeat)
 	defer beat.Stop()
 
@@ -66,20 +71,16 @@ func (s *Server) ownEvents(w http.ResponseWriter, r *http.Request) {
 	// comparing them would make every tick look like news. So is the working
 	// line's clock (changeIdentity).
 	var last []byte
-	send := func(snapshot sessionsSnapshotWire) {
-		body, err := changeIdentity(snapshot.Sessions)
+	send := func(event SessionEvent) {
+		if event.Identity == nil || bytes.Equal(event.Identity, last) {
+			return
+		}
+		last = event.Identity
+		payload, err := json.Marshal(event.Payload)
 		if err != nil {
 			return
 		}
-		if bytes.Equal(body, last) {
-			return
-		}
-		last = body
-		payload, err := json.Marshal(snapshot)
-		if err != nil {
-			return
-		}
-		fmt.Fprintf(w, "event: sessions\nid: %d\ndata: %s\n\n", snapshot.Scan.Generation, payload)
+		fmt.Fprintf(w, "event: sessions\nid: %d\ndata: %s\n\n", event.Generation, payload)
 		flusher.Flush()
 	}
 
@@ -120,11 +121,13 @@ func (s *Server) ownEvents(w http.ResponseWriter, r *http.Request) {
 	// The first frame goes out at once. A client that had to wait one tick to
 	// see anything would show an empty fleet for two seconds, and an empty
 	// fleet is a statement.
-	send(lists.Snapshot())
-	if list, err := lists.TaskList(); err == nil {
-		sendTasks(list)
+	if lists.Snapshot != nil {
+		send(lists.Snapshot())
+		if list, err := lists.TaskList(); err == nil {
+			sendTasks(list)
+		}
 	}
-	feed.snapshot(r.Context(), s, w, flusher)
+	feed.snapshot(r.Context(), w, flusher)
 
 	for {
 		select {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -36,7 +37,7 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 	case id == "" && r.Method == http.MethodGet:
 		list, err := s.broker().Handoffs(r.Context())
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.BrokerHandoffList{Handoffs: []contract.BrokerHandoff{}, PackageRoot: s.broker().HandoffRoot(),
@@ -47,7 +48,7 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteJSON(w, out)
 	case id == "" && r.Method == http.MethodPost:
 		var body orchestrator.HandoffRequest
-		if !httptransport.DecodeClosed(w, r, &body, "handoff_id", "project_dir", "assistant", "model", "title",
+		if !daemonports.DecodeClosed(w, r, &body, "handoff_id", "project_dir", "assistant", "model", "title",
 			"from_session", "coordinator_plain_handoff", "milestone", "summary") {
 			return
 		}
@@ -57,7 +58,7 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		h, replayed, err := s.broker().OpenHandoff(ctx, body)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.BrokerHandoffResult{OK: true, Replayed: replayed, Handoff: wireHandoff(h)})
@@ -69,7 +70,7 @@ func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 	case id != "" && r.Method == http.MethodGet:
 		h, err := s.broker().HandoffByID(r.Context(), httptransport.DecodeSegment(id))
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.BrokerHandoffEnvelope{Handoff: wireHandoff(h)})
@@ -88,7 +89,7 @@ func (s *Service) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
 	case id == "" && r.Method == http.MethodGet:
 		list, err := s.broker().RootAssignments(r.Context())
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		s.broker().ProjectRootCleanup(r.Context(), list)
@@ -99,21 +100,21 @@ func (s *Service) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteJSON(w, out)
 	case id == "" && r.Method == http.MethodPost:
 		var body orchestrator.RootAssignmentRequest
-		if !httptransport.DecodeClosed(w, r, &body, "request_id", "assistant", "model", "project_dir", "label", "assignment", "persona") {
+		if !daemonports.DecodeClosed(w, r, &body, "request_id", "assistant", "model", "project_dir", "label", "assignment", "persona") {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 4*time.Minute)
 		defer cancel()
 		a, replayed, err := s.broker().OpenRootAssignment(ctx, r.Header.Get("Idempotency-Key"), body)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.BrokerRootAssignmentResult{OK: true, Replayed: replayed, RootAssignment: wireAssignment(a)})
 	case id != "" && r.Method == http.MethodGet:
 		a, err := s.broker().RootAssignmentByID(r.Context(), httptransport.DecodeSegment(id))
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		projected := []orchestrator.RootAssignment{a}
@@ -138,7 +139,7 @@ func (s *Service) graphsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	graphs, err := s.broker().Graphs(r.Context())
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	out := contract.BrokerGraphList{Graphs: []contract.BrokerGraph{}, At: time.Now().Unix()}
@@ -162,7 +163,7 @@ func (s *Service) reclaimRoute(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		rows, err := s.broker().Reclaims(r.Context())
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.BrokerReclaimState{Decisions: []contract.BrokerReclaimStanding{},
@@ -185,7 +186,7 @@ func (s *Service) reclaimRoute(w http.ResponseWriter, r *http.Request) {
 		body := struct {
 			DryRun *bool `json:"dry_run"`
 		}{}
-		if r.ContentLength != 0 && !httptransport.DecodeClosed(w, r, &body, "dry_run") {
+		if r.ContentLength != 0 && !daemonports.DecodeClosed(w, r, &body, "dry_run") {
 			return
 		}
 		dry := body.DryRun == nil || *body.DryRun
@@ -193,7 +194,7 @@ func (s *Service) reclaimRoute(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		rep, err := s.broker().Reclaim(ctx, dry)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, wireReclaim(rep))

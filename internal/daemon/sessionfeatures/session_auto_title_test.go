@@ -6,10 +6,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/daemon/antigravity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +15,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/antigravity"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -33,7 +33,7 @@ func newAutomaticTitleFixture(t *testing.T) *automaticTitleFixture {
 	s, _ := testService(t)
 	ag := antigravity.New(config.Config{Dir: s.dir}, s.settingsFile())
 	ag.BindRuntime(antigravity.Runtime{Store: s.runtime.Store, Title: s.AutomaticOwnedTitle})
-	s.runtime.OwnedHost = func(assistant session.Assistant) httptransport.SessionNamingHost {
+	s.runtime.OwnedHost = func(assistant session.Assistant) daemonports.SessionNamingHost {
 		if h := ag.OwnedHost(assistant); h != nil {
 			return h
 		}

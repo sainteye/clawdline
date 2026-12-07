@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -205,17 +206,17 @@ type proposalListWire struct {
 }
 
 type decisionOneWire struct {
-	OK       bool                       `json:"ok"`
-	Decision httptransport.DecisionWire `json:"decision"`
+	OK       bool                     `json:"ok"`
+	Decision daemonports.DecisionWire `json:"decision"`
 }
 
 type decisionListWire struct {
-	OK         bool                         `json:"ok"`
-	State      *string                      `json:"state"`
-	Counts     map[string]int64             `json:"counts"`
-	Rows       []httptransport.DecisionWire `json:"rows"`
-	NextCursor *string                      `json:"next_cursor"`
-	PageSize   int                          `json:"page_size"`
+	OK         bool                       `json:"ok"`
+	State      *string                    `json:"state"`
+	Counts     map[string]int64           `json:"counts"`
+	Rows       []daemonports.DecisionWire `json:"rows"`
+	NextCursor *string                    `json:"next_cursor"`
+	PageSize   int                        `json:"page_size"`
 	// As proposalListWire.Source: what this reading is worth.
 	Source contract.BearingsSource `json:"source"`
 }
@@ -359,7 +360,7 @@ func (s *Service) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) 
 				"A root resolving a proposal names its conversation in session_id.")
 			return
 		}
-		k, ok := httptransport.WorkKey(w, r, "machine")
+		k, ok := daemonports.WorkKey(w, r, "machine")
 		if !ok {
 			return
 		}
@@ -407,14 +408,14 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 				seenTask = req.TaskID
 			}
 		}
-	case httptransport.TaskSecret(r) != "":
+	case daemonports.TaskSecret(r) != "":
 		if s.runtime.Broker == nil || !orchestrator.IsTaskID(req.TaskID) {
 			httptransport.WriteRefusal(w, http.StatusUnauthorized, "unauthorized", "A child proposes with its task_id and its task secret.")
 			return
 		}
-		rec, _, err := s.runtime.Broker.Authenticate(r.Context(), req.TaskID, httptransport.TaskSecret(r))
+		rec, _, err := s.runtime.Broker.Authenticate(r.Context(), req.TaskID, daemonports.TaskSecret(r))
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		if rec.Root == nil || rec.Root.SessionID == "" || rec.Root.PollOnly {
@@ -434,7 +435,7 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusUnauthorized, "unauthorized", "This needs the orchestrator token.")
 		return
 	}
-	k, ok := httptransport.WorkKey(w, r, principal)
+	k, ok := daemonports.WorkKey(w, r, principal)
 	if !ok {
 		return
 	}
@@ -479,7 +480,7 @@ func (s *Service) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) 
 		if !ok {
 			return
 		}
-		k, ok := httptransport.WorkKey(w, r, "machine")
+		k, ok := daemonports.WorkKey(w, r, "machine")
 		if !ok {
 			return
 		}
@@ -490,7 +491,7 @@ func (s *Service) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) 
 			Due: time.Duration(body.DueInMinutes) * time.Minute}
 		s.participationWrite(w, r, k, raw, func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
 			_, err := s.participation.OpenDecision(r.Context(), req, func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				return file(decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
+				return file(decisionOneWire{OK: true, Decision: daemonports.DecisionOf(d)})
 			})
 			return err
 		})
@@ -513,7 +514,7 @@ func (s *Service) decisionRead(w http.ResponseWriter, r *http.Request, id string
 		writeWorkError(w, err)
 		return
 	}
-	httptransport.WriteJSON(w, decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
+	httptransport.WriteJSON(w, decisionOneWire{OK: true, Decision: daemonports.DecisionOf(d)})
 }
 
 // participationWrite runs one write under its receipt, as the board's routes
@@ -521,7 +522,7 @@ func (s *Service) decisionRead(w http.ResponseWriter, r *http.Request, id string
 // refusal gives the key back.
 func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, raw []byte,
 	run func(file func(any) (store.ReceiptKey, store.ReceiptAnswer, bool)) error) {
-	replay, proceed := httptransport.ClaimOnce(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
+	replay, proceed := daemonports.ClaimOnce(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		store.ReceiptPolicy{}, "idempotency_key_reused")
 	if replay != nil {
 		if replay.Status >= 400 {
@@ -619,7 +620,7 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		k, ok := httptransport.WorkKey(w, r, principal)
+		k, ok := daemonports.WorkKey(w, r, principal)
 		if !ok {
 			return
 		}
@@ -652,7 +653,7 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		k, ok := httptransport.WorkKey(w, r, principal)
+		k, ok := daemonports.WorkKey(w, r, principal)
 		if !ok {
 			return
 		}
@@ -697,14 +698,14 @@ func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out := decisionListWire{OK: true, State: optionalString(string(state)), Counts: map[string]int64{},
-			Rows: []httptransport.DecisionWire{}, NextCursor: optionalString(page.Next), PageSize: app.WorkPageSize,
+			Rows: []daemonports.DecisionWire{}, NextCursor: optionalString(page.Next), PageSize: app.WorkPageSize,
 			Source: s.participationSource()}
 		for _, st := range []work.DecisionState{work.DecisionOpen, work.DecisionAnswered, work.DecisionDefaulted,
 			work.DecisionWithdrawn} {
 			out.Counts[string(st)] = page.Counts[st]
 		}
 		for _, row := range page.Rows {
-			out.Rows = append(out.Rows, httptransport.DecisionOf(row))
+			out.Rows = append(out.Rows, daemonports.DecisionOf(row))
 		}
 		httptransport.WriteJSON(w, out)
 		return
@@ -731,7 +732,7 @@ func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		k, ok := httptransport.WorkKey(w, r, principal)
+		k, ok := daemonports.WorkKey(w, r, principal)
 		if !ok {
 			return
 		}
@@ -744,7 +745,7 @@ func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 			}
 			_, err = s.participation.AnswerDecision(r.Context(), id, option, actor, principal, run,
 				func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-					return file(decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
+					return file(decisionOneWire{OK: true, Decision: daemonports.DecisionOf(d)})
 				})
 			return err
 		})
@@ -762,7 +763,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 	}
 	// The Cloud bridge sends a dismissal with no body at all; it means the
 	// same as an empty object.
-	peek, err := io.ReadAll(io.LimitReader(r.Body, httptransport.WorkBodyLimit()+1))
+	peek, err := io.ReadAll(io.LimitReader(r.Body, daemonports.WorkBodyLimit()+1))
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
 		return
@@ -784,7 +785,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 	if !ok {
 		return
 	}
-	k, ok := httptransport.WorkKey(w, r, principal)
+	k, ok := daemonports.WorkKey(w, r, principal)
 	if !ok {
 		return
 	}
@@ -796,7 +797,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 		}
 		_, err = s.participation.DismissDecision(r.Context(), id, actor, principal, run,
 			func(d work.Decision) (store.ReceiptKey, store.ReceiptAnswer, bool) {
-				return file(decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
+				return file(decisionOneWire{OK: true, Decision: daemonports.DecisionOf(d)})
 			})
 		return err
 	})

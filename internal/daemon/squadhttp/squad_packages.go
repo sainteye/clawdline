@@ -8,16 +8,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/squadpackages"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/squadpack"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func packageBody(w http.ResponseWriter, r *http.Request, out any) bool {
@@ -94,7 +95,7 @@ func (s *Service) packageScopesKnown(ctx context.Context, ids []string) (bool, e
 func (s *Service) packageCheckScopes(w http.ResponseWriter, ctx context.Context, ids []string) bool {
 	known, err := s.packageScopesKnown(ctx, ids)
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return false
 	}
 	if !known {
@@ -123,9 +124,9 @@ func packageFailure(w http.ResponseWriter, err error) {
 		httptransport.WriteRefusal(w, status, refusal.Code, "The offline package could not be accepted.")
 	case errors.As(err, &conflict), errors.Is(err, store.ErrSquadReceiptConflict),
 		errors.Is(err, store.ErrSquadVersionContent), errors.Is(err, store.ErrSquadCapacityFull):
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 	default:
-		httptransport.WriteSquadFailure(w, err, false)
+		daemonports.WriteSquadFailure(w, err, false)
 	}
 }
 

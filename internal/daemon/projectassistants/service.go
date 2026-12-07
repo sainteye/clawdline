@@ -23,6 +23,7 @@ import (
 	work "github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	"github.com/sainteye/clawdline/internal/domain/icon"
@@ -39,9 +40,9 @@ type Runtime struct {
 	Thumbs          *artifacts.ThumbnailCache
 	Memory          *memory.Store
 	Quotas          *limits.Reader
-	Browser         httptransport.BrowserService
-	Computer        httptransport.ComputerService
-	TurnReports     httptransport.TurnReportPort
+	Browser         daemonports.BrowserService
+	Computer        daemonports.ComputerService
+	TurnReports     daemonports.TurnReportPort
 	FreshReading    func(context.Context) session.Inventory
 	RecentPlaces    func(context.Context) []projects.Place
 	ProjectRegistry func() *projects.PlaceRegistry
@@ -89,7 +90,7 @@ type Service struct {
 }
 
 var _ httptransport.RouteModule = (*Service)(nil)
-var _ httptransport.ProjectAssistantRuntime = (*Service)(nil)
+var _ daemonports.ProjectAssistantRuntime = (*Service)(nil)
 
 // New constructs the Bot module for the configured daemon state directory.
 func New(cfg config.Config) *Service {
@@ -141,10 +142,10 @@ func StaticRoutes() []httptransport.Route {
 // Close stops the Bot host before shared daemon resources are closed.
 func (s *Service) Close() error { return s.StopProjectAssistants(context.Background()) }
 
-func (s *runtimeState) settingsFile() *nextconfig.File               { return httptransport.SettingsFile(s.cfg.Dir) }
-func (s *runtimeState) gate() *httptransport.GateHandle              { return httptransport.GateForConfig(s.cfg) }
-func (s *runtimeState) browserService() httptransport.BrowserService { return s.Browser }
-func (s *runtimeState) memoryStore() *memory.Store                   { return s.Memory }
+func (s *runtimeState) settingsFile() *nextconfig.File             { return daemonports.SettingsFile(s.cfg.Dir) }
+func (s *runtimeState) gate() *httptransport.GateHandle            { return httptransport.GateForConfig(s.cfg) }
+func (s *runtimeState) browserService() daemonports.BrowserService { return s.Browser }
+func (s *runtimeState) memoryStore() *memory.Store                 { return s.Memory }
 func (s *runtimeState) projectRegistry() *projects.PlaceRegistry {
 	if s.ProjectRegistry != nil {
 		return s.ProjectRegistry()

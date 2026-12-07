@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The dashboard behind the session counts is a person's screen, read from a
@@ -85,8 +85,8 @@ func TestAPairedDeviceReadsTheMachinesUsage(t *testing.T) {
 
 type unsupportedMachineUsage struct{}
 
-func (unsupportedMachineUsage) Sample(context.Context, []httptransport.MachineUsageRoot) (contract.MachineUsage, error) {
-	return contract.MachineUsage{}, httptransport.ErrMachineUsageUnsupported
+func (unsupportedMachineUsage) Sample(context.Context, []daemonports.MachineUsageRoot) (contract.MachineUsage, error) {
+	return contract.MachineUsage{}, daemonports.ErrMachineUsageUnsupported
 }
 
 // The unsupported refusal wording is keyed in productcopy across all shipped

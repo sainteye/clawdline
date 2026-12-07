@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -62,12 +63,12 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Callback string `json:"callback_task_id"`
 		}
-		if !httptransport.DecodeClosed(w, r, &body, "callback_task_id") {
+		if !daemonports.DecodeClosed(w, r, &body, "callback_task_id") {
 			return
 		}
 		out, err := broker.UseCallbackGoCache(r.Context(), body.Callback)
 		if _, ok := err.(orchestrator.Refusal); ok {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		respond(out, err)
@@ -77,11 +78,11 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 			Owner string             `json:"owner_id"`
 			Class taskresource.Class `json:"class"`
 		}
-		if !httptransport.DecodeClosed(w, r, &body, "owner_kind", "owner_id", "class") {
+		if !daemonports.DecodeClosed(w, r, &body, "owner_kind", "owner_id", "class") {
 			return
 		}
 		if err := broker.AdmitHeavyResources(r.Context()); err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out, err := service.Allocate(r.Context(), scope, body.Kind, body.Owner, body.Class)
@@ -90,7 +91,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			IDs []string `json:"resources"`
 		}
-		if !httptransport.DecodeClosed(w, r, &body, "resources") {
+		if !daemonports.DecodeClosed(w, r, &body, "resources") {
 			return
 		}
 		out, err := service.Plan(r.Context(), scope, body.IDs)
@@ -100,7 +101,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 			Plan      taskresources.Plan `json:"plan"`
 			Execution string             `json:"execution"`
 		}
-		if !httptransport.DecodeClosed(w, r, &body, "plan", "execution") {
+		if !daemonports.DecodeClosed(w, r, &body, "plan", "execution") {
 			return
 		}
 		out, err := service.Apply(r.Context(), scope, body.Plan, body.Execution)
@@ -109,7 +110,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			ID string `json:"resource"`
 		}
-		if !httptransport.DecodeClosed(w, r, &body, "resource") {
+		if !daemonports.DecodeClosed(w, r, &body, "resource") {
 			return
 		}
 		out, err := service.Seal(r.Context(), scope, body.ID)
@@ -119,7 +120,7 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 			ID     string `json:"resource"`
 			Pinned *bool  `json:"pinned"`
 		}
-		if !httptransport.DecodeClosed(w, r, &body, "resource", "pinned") {
+		if !daemonports.DecodeClosed(w, r, &body, "resource", "pinned") {
 			return
 		}
 		if body.Pinned == nil {
@@ -130,19 +131,19 @@ func (s *Service) taskResourcesRoute(w http.ResponseWriter, r *http.Request) {
 		respond(out, err)
 	case "measure":
 		var body struct{}
-		if !httptransport.DecodeClosed(w, r, &body) {
+		if !daemonports.DecodeClosed(w, r, &body) {
 			return
 		}
 		out, err := service.Measure(r.Context())
 		respond(out, err)
 	case "admit":
 		var body struct{}
-		if !httptransport.DecodeClosed(w, r, &body) {
+		if !daemonports.DecodeClosed(w, r, &body) {
 			return
 		}
 		err := broker.AdmitHeavyResources(r.Context())
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.TaskResourceAdmission{Admitted: true})

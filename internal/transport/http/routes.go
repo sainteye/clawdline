@@ -133,13 +133,6 @@ func Routes() []Route {
 // it needs are declared in one list (TestRouteTableMatchesRoutesJSON).
 func (s *Server) routeTable() []route {
 	table := s.coreRouteTable()
-	if sessionService(s) == nil {
-		table = append(table,
-			route{Route{"*", "/v1/sessions/"}, s.sessionSubroute, policySessions},
-			route{Route{"*", "/v1/terminals"}, writeNoSuchRoute, policyReadOnlyWrite},
-			route{Route{"*", "/v1/terminals/"}, writeNoSuchRoute, policyReadOnlyWrite},
-		)
-	}
 	if s.ext != nil {
 		for _, m := range s.ext.modules {
 			for _, sp := range m.Routes() {
@@ -161,19 +154,4 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/strings"}, s.strings, policyOpen},
 	}...)
 	return table
-}
-
-func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
-	// A new Cloud caller may pin every per-session read and write to
-	// the exact execution it selected. The gate has authenticated it
-	// before this handler; legacy callers carry no pin.
-	if !s.admitPinnedSessionRequest(w, r) {
-		return
-	}
-	// Everything below names a session by id, and only an assistant is
-	// one (agent_session_only.go).
-	if s.refuseOrdinaryShell(w, r) {
-		return
-	}
-	s.coreSessionSubroute(w, r)
 }

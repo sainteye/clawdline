@@ -11,9 +11,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestBoardCompletionPushUsesNineProductLanguagesAndPreservesItemTitle(t *testing.T) {
@@ -70,8 +70,8 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 	}
 
 	type page struct {
-		Completions []httptransport.UnacknowledgedCompletionWire `json:"unacknowledged_completions"`
-		Unknown     bool                                         `json:"unacknowledged_completions_unknown"`
+		Completions []daemonports.UnacknowledgedCompletionWire `json:"unacknowledged_completions"`
+		Unknown     bool                                       `json:"unacknowledged_completions_unknown"`
 	}
 	read := func() page {
 		t.Helper()

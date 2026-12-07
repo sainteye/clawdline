@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/projectsync"
@@ -23,7 +24,7 @@ import (
 type Options struct {
 	StateDir    string
 	Icons       *icon.Registry
-	Jira        httptransport.JiraPort
+	Jira        daemonports.JiraPort
 	CodeGraph   func(enabled func() bool) CodeGraphPort
 	OpsDocs     func(token func(context.Context) string) OpsDocsPort
 	Links       ProjectLinksPort
@@ -33,8 +34,8 @@ type Options struct {
 // Service owns the extracted Project and operations routes.
 type Service struct {
 	stateDir string
-	runtime  httptransport.ProjectsOpsRuntime
-	jira     httptransport.JiraPort
+	runtime  daemonports.ProjectsOpsRuntime
+	jira     daemonports.JiraPort
 
 	icons       *icon.Registry
 	readersOnce sync.Once
@@ -95,7 +96,7 @@ func New(opts Options) (*Service, error) {
 }
 
 // BindRuntime supplies the shared daemon dependencies before serving.
-func (s *Service) BindRuntime(runtime httptransport.ProjectsOpsRuntime) {
+func (s *Service) BindRuntime(runtime daemonports.ProjectsOpsRuntime) {
 	s.runtime = runtime
 	s.bindProjectSync()
 }
@@ -107,7 +108,7 @@ func (s *Service) Icons() *icon.Registry { return s.icons }
 func (s *Service) ProjectMemoryStore() *memory.Store { return s.memory }
 
 var _ httptransport.RouteModule = (*Service)(nil)
-var _ httptransport.ProjectsOpsService = (*Service)(nil)
+var _ daemonports.ProjectsOpsService = (*Service)(nil)
 
 // StaticRoutes declares the module's endpoints for contract generation.
 func StaticRoutes() []httptransport.Route {

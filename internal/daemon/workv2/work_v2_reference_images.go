@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -77,7 +78,7 @@ func (s *workCore) workV2AddImage(w http.ResponseWriter, r *http.Request, id str
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A reference image is added with POST.")
 		return
 	}
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
@@ -87,7 +88,7 @@ func (s *workCore) workV2AddImage(w http.ResponseWriter, r *http.Request, id str
 		DataURL         string `json:"data_url"`
 		Position        int64  `json:"position"`
 	}
-	raw, ok := httptransport.ReadWorkV2BodyAtMost(w, r, &body, workV2ImageBodyLimit, "A reference-image request is at most 18 MiB.")
+	raw, ok := daemonports.ReadWorkV2BodyAtMost(w, r, &body, workV2ImageBodyLimit, "A reference-image request is at most 18 MiB.")
 	if !ok {
 		return
 	}
@@ -122,7 +123,7 @@ func (s *workCore) workV2AddImage(w http.ResponseWriter, r *http.Request, id str
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -135,14 +136,14 @@ func (s *workCore) workV2DeleteImage(w http.ResponseWriter, r *http.Request, id,
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A reference image is removed with DELETE.")
 		return
 	}
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
 		ExpectedVersion int64 `json:"expected_version"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -159,7 +160,7 @@ func (s *workCore) workV2DeleteImage(w http.ResponseWriter, r *http.Request, id,
 		})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

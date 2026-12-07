@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -17,7 +16,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestSessionTranscriptPeer(t *testing.T) {
@@ -83,7 +83,7 @@ func TestOwnedNativeToolDetailCrossesHTTPBoundary(t *testing.T) {
 	}
 	defer h.Shutdown()
 	s := newMediaTestService(t)
-	s.runtime.Media.OwnedHistory = func(session.Assistant) httptransport.SessionOwnedHistory { return h }
+	s.runtime.Media.OwnedHistory = func(session.Assistant) daemonports.SessionOwnedHistory { return h }
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)

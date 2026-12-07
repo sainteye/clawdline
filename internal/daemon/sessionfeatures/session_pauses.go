@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -22,7 +23,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 	if p == "/v1/orchestrator/pauses" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		rows, err := s.runtime.Store.Pauses(ctx)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out := make([]orchestrator.PauseView, 0, len(rows))
@@ -67,17 +68,17 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			Reason        string `json:"reason"`
 			WakeCondition string `json:"wake_condition"`
 		}
-		if !httptransport.DecodeClosed(w, r, &body, "request_id", "requester_session_id", "target_session_id", "reason", "wake_condition") {
+		if !daemonports.DecodeClosed(w, r, &body, "request_id", "requester_session_id", "target_session_id", "reason", "wake_condition") {
 			return
 		}
 		if _, err := s.runtime.Broker.LiveRootSession(ctx, body.Requester); err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		row, err := s.runtime.Broker.RequestPause(ctx, orchestrator.PauseRequest{ID: body.RequestID, Requester: body.Requester,
 			Target: body.Target, Reason: body.Reason, WakeCondition: body.WakeCondition})
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, orchestrator.WirePause(row))
@@ -93,7 +94,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Session string `json:"session_id"`
 	}
-	if !httptransport.DecodeClosed(w, r, &body, "session_id") {
+	if !daemonports.DecodeClosed(w, r, &body, "session_id") {
 		return
 	}
 	var err error
@@ -101,13 +102,13 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "observed", "safe", "resumed":
 		if _, err = s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		row, err = s.runtime.Broker.PauseReceipt(ctx, id, body.Session, action)
 	case "wake", "retry":
 		if _, err := s.runtime.Broker.LiveRootSession(ctx, body.Session); err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		pause, readErr := s.runtime.Store.Pause(ctx, id)
@@ -115,7 +116,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(readErr, sql.ErrNoRows) {
 				httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusNotFound, Code: "pause_not_found", Message: "No current pause has that id."})
 			} else {
-				httptransport.WriteBrokerError(w, readErr)
+				daemonports.WriteBrokerError(w, readErr)
 			}
 			return
 		}
@@ -133,7 +134,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	// The app methods return store.PauseRow; keep its wire representation in one place.

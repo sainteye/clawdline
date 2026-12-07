@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/toollibrary"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -127,7 +128,7 @@ func (s *Service) toolLibraryPrepare(ctx context.Context, w http.ResponseWriter,
 	}
 	row, err := s.runtime.FindSession(ctx, in.Session)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if in.Generation != "" {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -191,7 +192,7 @@ func readCloudSwitch(w http.ResponseWriter, r *http.Request) (bool, bool) {
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, httptransport.SettingsRequestBodyLimit))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, daemonports.SettingsRequestBodyLimit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil || body.Enabled == nil {
 		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "Send {\"enabled\": true} or {\"enabled\": false}.")

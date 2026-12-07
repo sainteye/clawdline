@@ -4,12 +4,12 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *Service) Hooks() httptransport.SessionFeaturesHooks {
-	return httptransport.SessionFeaturesHooks{
+func (s *Service) Hooks() daemonports.SessionFeaturesHooks {
+	return daemonports.SessionFeaturesHooks{
 		SessionTail: s.sessionTail, NamingAssistant: s.namingAssistantFor,
 		TitleRoute: s.titleRoute, MachineTitleRoute: s.machineTitleRoute,
 		AutomaticTitle: s.AutomaticOwnedTitle, NameHandoff: s.NameUntitledHandoff,

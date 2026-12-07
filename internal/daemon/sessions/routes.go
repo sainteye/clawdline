@@ -3,11 +3,12 @@ package sessions
 import (
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 var _ httptransport.RouteModule = (*Service)(nil)
-var _ httptransport.SessionService = (*Service)(nil)
+var _ daemonports.SessionService = (*Service)(nil)
 
 // StaticRoutes lists the module's existing patterns for the API contract.
 func StaticRoutes() []httptransport.Route {
@@ -67,7 +68,7 @@ func (s *Service) sessionRoute(w http.ResponseWriter, r *http.Request) {
 	if s.runtime.HandleSessionExtension != nil && s.runtime.HandleSessionExtension(w, r) {
 		return
 	}
-	if id, ok := httptransport.SessionVerbIs(r, "native-terminal", http.MethodGet); ok {
+	if id, ok := daemonports.SessionVerbIs(r, "native-terminal", http.MethodGet); ok {
 		s.nativeTerminalScreen(w, r, id)
 		return
 	}

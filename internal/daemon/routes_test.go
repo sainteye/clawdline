@@ -10,10 +10,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -61,6 +63,61 @@ func diffRoutes(a, b []httptransport.Route) []httptransport.Route {
 		}
 	}
 	return out
+}
+
+func TestDaemonEventStreamPublishesSessionAndTaskSnapshots(t *testing.T) {
+	srv, err := New(config.Config{Dir: t.TempDir(), Host: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Store().Close() })
+	t.Cleanup(func() { _ = srv.Close() })
+	local, _, err := srv.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+local)
+	rec := &snapshotStreamRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("event stream HTTP %d, headers %v", rec.Code, rec.Header())
+	}
+	var haveSessions, haveTasks bool
+	for frame := range strings.SplitSeq(rec.Body.String(), "\n\n") {
+		switch {
+		case strings.HasPrefix(frame, "event: sessions\nid: "):
+			var payload struct{ Scan contract.Scan }
+			_, raw, _ := strings.Cut(frame, "\ndata: ")
+			if err := json.Unmarshal([]byte(raw), &payload); err != nil || payload.Scan.Generation <= 0 {
+				t.Fatalf("Session snapshot has no generation: %q (%v)", frame, err)
+			}
+			haveSessions = true
+		case strings.HasPrefix(frame, "event: orchestrator\ndata: "):
+			var payload contract.TaskList
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(frame, "event: orchestrator\ndata: ")), &payload); err != nil {
+				t.Fatalf("Task snapshot cannot be decoded: %v", err)
+			}
+			haveTasks = true
+		}
+	}
+	if !haveSessions || !haveTasks {
+		t.Fatalf("initial stream missed a snapshot: %s", rec.Body)
+	}
+}
+
+type snapshotStreamRecorder struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+}
+
+func (r *snapshotStreamRecorder) Flush() {
+	r.ResponseRecorder.Flush()
+	if strings.Contains(r.Body.String(), "event: orchestrator\n") {
+		r.cancel()
+	}
 }
 
 func TestDaemonSecretHandoffLeavesOnlyAReceiptInTheNoteList(t *testing.T) {

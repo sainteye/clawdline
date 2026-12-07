@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -167,12 +168,12 @@ func writeWorkError(w http.ResponseWriter, err error) {
 // field this route ignored would be a decision the person believed was
 // taken (and "state": "landed" is the one D31 exists to refuse).
 func readWorkBody(w http.ResponseWriter, r *http.Request, into any) ([]byte, bool) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, httptransport.WorkBodyLimit()+1))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, daemonports.WorkBodyLimit()+1))
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
 		return nil, false
 	}
-	if int64(len(raw)) > httptransport.WorkBodyLimit() {
+	if int64(len(raw)) > daemonports.WorkBodyLimit() {
 		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "A board command is at most 16 KiB.")
 		return nil, false
 	}

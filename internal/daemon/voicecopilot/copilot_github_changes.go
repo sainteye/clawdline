@@ -8,6 +8,7 @@ import (
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -49,7 +50,7 @@ func (s *Service) copilotGitHubChangesRoute(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	item, err := s.runtime.FindSessionForRead(ctx, sessionID)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if item.ConversationID != conversation || item.DiscoveryExcluded {

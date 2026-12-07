@@ -10,31 +10,32 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/issuesync"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type fakeJira struct {
-	status      httptransport.JiraStatus
+	status      daemonports.JiraStatus
 	connectErr  error
 	connected   []string
 	disconnects int
 }
 
-func (f *fakeJira) Status() httptransport.JiraStatus { return f.status }
+func (f *fakeJira) Status() daemonports.JiraStatus { return f.status }
 func (f *fakeJira) ConnectedSite() (string, bool) {
 	return f.status.Site, f.status.State == "connected"
 }
-func (f *fakeJira) Connect(_ context.Context, site, email, _ string) (httptransport.JiraStatus, error) {
+func (f *fakeJira) Connect(_ context.Context, site, email, _ string) (daemonports.JiraStatus, error) {
 	if f.connectErr != nil {
-		return httptransport.JiraStatus{}, f.connectErr
+		return daemonports.JiraStatus{}, f.connectErr
 	}
 	f.connected = append(f.connected, site)
-	f.status = httptransport.JiraStatus{State: "connected", Site: site, Email: email}
+	f.status = daemonports.JiraStatus{State: "connected", Site: site, Email: email}
 	return f.status, nil
 }
 func (f *fakeJira) Disconnect() error {
 	f.disconnects++
-	f.status = httptransport.JiraStatus{State: "disconnected"}
+	f.status = daemonports.JiraStatus{State: "disconnected"}
 	return nil
 }
 func (f *fakeJira) Projects(context.Context) (string, any, error) {
@@ -43,18 +44,18 @@ func (f *fakeJira) Projects(context.Context) (string, any, error) {
 	}
 	return f.status.Site, []string{"AB"}, nil
 }
-func (f *fakeJira) ClassifyError(err error) httptransport.JiraErrorKind {
+func (f *fakeJira) ClassifyError(err error) daemonports.JiraErrorKind {
 	if err != nil && err.Error() == "not connected" {
-		return httptransport.JiraErrorNotConnected
+		return daemonports.JiraErrorNotConnected
 	}
 	if err != nil && err.Error() == "unauthorized" {
-		return httptransport.JiraErrorUnauthorized
+		return daemonports.JiraErrorUnauthorized
 	}
-	return httptransport.JiraErrorUnreachable
+	return daemonports.JiraErrorUnreachable
 }
 func (f *fakeJira) Tracker() issuesync.Tracker { return nil }
 
-func jiraRouter(t *testing.T, jira httptransport.JiraPort) (http.Handler, string, string) {
+func jiraRouter(t *testing.T, jira daemonports.JiraPort) (http.Handler, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, newTestService(t, Options{StateDir: dir, Jira: jira}))
@@ -85,7 +86,7 @@ func call(h http.Handler, method, path, body, token string) *httptest.ResponseRe
 }
 
 func TestJiraRoutesServeThroughTheRealGateWithoutAServer(t *testing.T) {
-	jira := &fakeJira{status: httptransport.JiraStatus{State: "disconnected"}}
+	jira := &fakeJira{status: daemonports.JiraStatus{State: "disconnected"}}
 	h, local, reader := jiraRouter(t, jira)
 
 	if rec := call(h, http.MethodGet, "/v1/integrations/jira", "", reader); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"disconnected"`) {
@@ -116,7 +117,7 @@ func TestJiraRoutesServeThroughTheRealGateWithoutAServer(t *testing.T) {
 }
 
 func TestJiraConnectionRefusesBadInputAndRejectedTokens(t *testing.T) {
-	jira := &fakeJira{status: httptransport.JiraStatus{State: "disconnected"}, connectErr: errors.New("unauthorized")}
+	jira := &fakeJira{status: daemonports.JiraStatus{State: "disconnected"}, connectErr: errors.New("unauthorized")}
 	h, local, _ := jiraRouter(t, jira)
 	if rec := call(h, http.MethodPost, "/v1/integrations/jira", `{"site":"nope","email":"","token":""}`, local); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "jira_connection_invalid") {
 		t.Fatalf("invalid: %d %s", rec.Code, rec.Body.String())

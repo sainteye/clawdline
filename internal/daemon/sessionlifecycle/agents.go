@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -51,7 +52,7 @@ func (s *Service) sessionAgentRoute(w http.ResponseWriter, r *http.Request, sess
 	defer cancel()
 	item, err := s.runtime.Actions().FindForRead(ctx, sessionID)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	path, ok := s.runtime.AgentPath(item, agentID)

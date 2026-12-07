@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/modelcatalog"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -27,8 +28,8 @@ const settingsRequestBodyLimit = capacity.DefaultModelsBodyBytes
 // Options supplies the state directory and the assistant skill adapters.
 type Options struct {
 	StateDir       string
-	SkillMenu      httptransport.SkillMenuPort
-	SkillInstaller httptransport.SkillInstallPort
+	SkillMenu      daemonports.SkillMenuPort
+	SkillInstaller daemonports.SkillInstallPort
 }
 
 // Runtime provides the shared state and live daemon operations used by these routes.
@@ -63,8 +64,8 @@ type Service struct {
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
 	secretHandoffs      *app.SecretHandoffs
-	skillMenu           httptransport.SkillMenuPort
-	skillInstaller      httptransport.SkillInstallPort
+	skillMenu           daemonports.SkillMenuPort
+	skillInstaller      daemonports.SkillInstallPort
 	skillMu             sync.Mutex
 }
 
@@ -85,8 +86,8 @@ func New(opts Options) *Service {
 func (s *Service) BindRuntime(runtime Runtime) { s.runtime = runtime }
 
 // Hooks supplies the operations used by routes and workers shared with the transport.
-func (s *Service) Hooks() httptransport.ConfigOpsHooks {
-	return httptransport.ConfigOpsHooks{
+func (s *Service) Hooks() daemonports.ConfigOpsHooks {
+	return daemonports.ConfigOpsHooks{
 		PushSend:                 s.PushSend,
 		NotificationEnabled:      s.NotificationEnabled,
 		ReadModelCatalog:         s.ReadModelCatalog,
@@ -104,5 +105,5 @@ func (s *Service) Hooks() httptransport.ConfigOpsHooks {
 }
 
 func (s *Service) settingsFile() *nextconfig.File {
-	return httptransport.SettingsFile(s.stateDir)
+	return daemonports.SettingsFile(s.stateDir)
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -105,7 +106,7 @@ func (s *Service) ServeTranscript(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	item, err := s.runtime.FindForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if s.runtime.NoteView != nil {
@@ -556,7 +557,7 @@ func (s *Service) catalogSessionModels(home string, assistant session.Assistant)
 
 // infoPath recognises GET /v1/sessions/{id}/info and returns the id, decoded.
 func infoPath(r *http.Request) (string, bool) {
-	return httptransport.SessionVerbIs(r, "info", http.MethodGet)
+	return daemonports.SessionVerbIs(r, "info", http.MethodGet)
 }
 
 // ServeSessionInfo answers the status line under an open session: which model
@@ -570,7 +571,7 @@ func (s *Service) ServeSessionInfo(w http.ResponseWriter, r *http.Request, id st
 	defer cancel()
 	item, err := s.runtime.FindForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	home, _ := os.UserHomeDir()

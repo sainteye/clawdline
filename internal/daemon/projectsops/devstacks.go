@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/devstack"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -60,7 +61,7 @@ func (s *Service) wireDevStack(st devstack.Stack) contract.DevStack {
 		Processes: make([]contract.DevProcess, 0, len(st.Processes)),
 		Commands:  make([]contract.DevStackCommand, 0, len(st.Commands)),
 	}
-	out.Icon = httptransport.WireIcon(s.icons.For(st.Root))
+	out.Icon = daemonports.WireIcon(s.icons.For(st.Root))
 	for _, p := range st.Processes {
 		out.Processes = append(out.Processes, contract.DevProcess{
 			Name:  p.Name,

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -29,7 +30,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		views, err := s.broker().Leases(ctx)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.LeaseList{Leases: make([]contract.LeaseRecord, 0, len(views)), At: time.Now().Unix()}
@@ -52,7 +53,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 	switch p {
 	case "/v1/orchestrator/leases":
 		var body contract.LeaseRequest
-		if !httptransport.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "holder", "reason", "session_id", "callback_task_id",
+		if !daemonports.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "holder", "reason", "session_id", "callback_task_id",
 			"pid", "process_start", "phase") {
 			return
 		}
@@ -67,7 +68,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		answer, err = s.broker().Acquire(ctx, req)
 	case "/v1/orchestrator/leases/renew", "/v1/orchestrator/leases/release", "/v1/orchestrator/leases/cancel":
 		var body contract.LeaseOwnerRequest
-		if !httptransport.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "phase") {
+		if !daemonports.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "phase") {
 			return
 		}
 		o := orchestrator.LeaseOwner{Resource: string(body.Resource), Checkout: body.Checkout,
@@ -85,7 +86,7 @@ func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	out := contract.LeaseReply{OK: true, State: answer.State, LeaseID: answer.LeaseID, Lease: wireLease(answer.View)}

@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/codegraph"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestCodeGraphProjectReadCrossesAuthenticationAndMachineOptIn(t *testing.T) {
@@ -37,7 +37,7 @@ func TestCodeGraphProjectReadCrossesAuthenticationAndMachineOptIn(t *testing.T) 
 	if w := read(url, local); w.Code != 403 || !strings.Contains(w.Body.String(), "codegraph_disabled") {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
 	}
-	if _, err := httptransport.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true}); err != nil {
+	if _, err := daemonports.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true}); err != nil {
 		t.Fatal(err)
 	}
 	if w := read(url, local); w.Code != 200 || !strings.Contains(w.Body.String(), `"state":"missing"`) {
@@ -72,7 +72,7 @@ func TestCodeGraphProjectReadCrossesAuthenticationAndMachineOptIn(t *testing.T) 
 	if w := read("/v1/projects/missing/codegraph", local); w.Code != 404 {
 		t.Fatalf("unknown: %d", w.Code)
 	}
-	if _, err := httptransport.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": false}); err != nil {
+	if _, err := daemonports.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": false}); err != nil {
 		t.Fatal(err)
 	}
 	if w := read(url, local); w.Code != 403 || strings.Contains(w.Body.String(), `"nodes"`) {
@@ -84,7 +84,7 @@ func TestCodeGraphSessionViewUsesOnlyTheSelectedSessionDirectory(t *testing.T) {
 	s := codeGraphFixture(t)
 	root := t.TempDir()
 	s.bindSessions(session.Session{ID: "%19", Assistant: session.AssistantCodex, CWD: root})
-	if _, err := httptransport.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true}); err != nil {
+	if _, err := daemonports.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true}); err != nil {
 		t.Fatal(err)
 	}
 	local := s.local
@@ -143,7 +143,7 @@ func TestCodeGraphBuildRequiresStrictExplicitMutationAndPublishesAsync(t *testin
 	if w := post(path, "{}", "off", token); w.Code != 403 {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
 	}
-	if _, err := httptransport.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true}); err != nil {
+	if _, err := daemonports.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true}); err != nil {
 		t.Fatal(err)
 	}
 	if w := post(path, "{}", "anonymous", ""); w.Code == 202 {
@@ -225,7 +225,7 @@ func httpCodeGraphEngine(t *testing.T) codegraph.Engine {
 
 func TestCodeGraphQueryIsLocalOnlyAndRefusesUnknownOrOversizedInput(t *testing.T) {
 	s := codeGraphFixture(t)
-	httptransport.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true})
+	daemonports.SettingsFile(s.service.stateDir).Set(map[string]any{"codegraph_enabled": true})
 	t.Cleanup(func() { _ = s.service.StopCodeGraph(context.Background()) })
 	for _, tc := range []struct {
 		token, actor, body string

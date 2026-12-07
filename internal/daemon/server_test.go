@@ -23,9 +23,9 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
@@ -92,7 +92,7 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 
 	// 2. JiraPort (must report connected from synthetic credential, never unwired failure)
 	rec = doReq(http.MethodGet, "/v1/integrations/jira")
-	var js httptransport.JiraStatus
+	var js daemonports.JiraStatus
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &js) != nil || js.State != "connected" || js.Account != "Dev User" {
 		t.Fatalf("/v1/integrations/jira: %d %s", rec.Code, rec.Body.String())
 	}
@@ -331,7 +331,7 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 	}))
 	t.Cleanup(cloudBackend.Close)
 
-	makeServer := func(t *testing.T, name string, extra ...httptransport.Option) (*httptransport.Server, string) {
+	makeServer := func(t *testing.T, name string, extra ...daemon.Option) (*daemon.Server, string) {
 		t.Helper()
 		dir := filepath.Join(home, name)
 		keys, err := cloudkeys.Open(dir)
@@ -420,7 +420,7 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 
 	// 2. Removing the update checker degrades visibly so the test catches regressions.
 	beforeHits := updateHits.Load()
-	unwiredUpdate, unwiredUpdateToken := makeServer(t, "no-update", httptransport.WithUpdateChecker(nil))
+	unwiredUpdate, unwiredUpdateToken := makeServer(t, "no-update", daemon.WithUpdateChecker(nil))
 	rec = do(unwiredUpdate.Handler(), unwiredUpdateToken, http.MethodGet, "/v1/update/fresh", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unwired /v1/update/fresh: %d %s", rec.Code, rec.Body.String())
@@ -434,7 +434,7 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 	}
 
 	// 3. The daemon exposes its native ACP probe readers in the capacity panel.
-	probeKnown := func(s *httptransport.Server, tok string) bool {
+	probeKnown := func(s *daemon.Server, tok string) bool {
 		t.Helper()
 		capCtx, cancelCap := context.WithCancel(context.Background())
 		s.StartCapacity(capCtx)

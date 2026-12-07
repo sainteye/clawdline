@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -115,7 +116,7 @@ func (s *runtimeState) BotReplyLanguage() string {
 	if err == nil && shared.ReplyLanguage != nil && slices.Contains(productcopy.Languages, *shared.ReplyLanguage) {
 		return *shared.ReplyLanguage
 	}
-	return httptransport.ProductLanguage(s.cfg.Dir)
+	return daemonports.ProductLanguage(s.cfg.Dir)
 }
 
 // newDispatchModelsOffered refuses a dispatch default or rule whose model the

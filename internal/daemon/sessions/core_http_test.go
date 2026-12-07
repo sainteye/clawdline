@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -176,7 +177,7 @@ func (*ownedStartFixture) OwnedStartRefusal(_ string, err error) app.StartRefusa
 }
 
 type historyFixture struct {
-	httptransport.SessionOwnedHistory
+	daemonports.SessionOwnedHistory
 }
 
 type sessionStartRoutes struct{ *Service }
@@ -206,12 +207,12 @@ func TestRegisteredSessionStartReplaysWithoutDiscovery(t *testing.T) {
 	owned := &ownedStartFixture{}
 	svc.BindRuntime(Runtime{
 		Store: st, FreshReading: func(context.Context) session.Inventory { scans++; return session.Inventory{} },
-		Core: httptransport.SessionCoreRuntime{SessionLaunchRuntime: httptransport.SessionLaunchRuntime{
+		Core: daemonports.SessionCoreRuntime{SessionLaunchRuntime: daemonports.SessionLaunchRuntime{
 			RegisteredPlaceForStart: func(id string) (projects.Place, bool) { return place, id == place.ID },
 			OwnedStart:              owned,
 		}},
-		Media: httptransport.SessionMediaRuntime{
-			OwnedHistory: func(session.Assistant) httptransport.SessionOwnedHistory { return historyFixture{} },
+		Media: daemonports.SessionMediaRuntime{
+			OwnedHistory: func(session.Assistant) daemonports.SessionOwnedHistory { return historyFixture{} },
 		},
 	})
 	path := "/v1/places/" + place.ID + "/start/antigravity"
@@ -236,7 +237,7 @@ func TestSessionCapacityReadsRetainedRecordContext(t *testing.T) {
 	record := filepath.Join(dir, "fixture.jsonl")
 	svc.BindRuntime(Runtime{
 		Store: sessionTestStore(t, dir),
-		Media: httptransport.SessionMediaRuntime{RecordPath: func(session.Session) string { return record }},
+		Media: daemonports.SessionMediaRuntime{RecordPath: func(session.Session) string { return record }},
 	})
 	sessionMeasures := svc.SessionCapacityMeasures()
 	sessionsMeasures := svc.SessionsCapacityMeasures()
@@ -270,7 +271,7 @@ func TestSessionCapacityReadsRetainedRecordContext(t *testing.T) {
 	if got := svc.contextPercent(item); got != nil {
 		t.Fatalf("context renewed within the interval: %v", *got)
 	}
-	now = now.Add((httptransport.LiveContextRefreshSecondsLimit + 1) * time.Second)
+	now = now.Add((daemonports.LiveContextRefreshSecondsLimit + 1) * time.Second)
 	if got := svc.contextPercent(item); got == nil || *got != 38 {
 		t.Fatalf("renewed context = %v, want 38%%", got)
 	}

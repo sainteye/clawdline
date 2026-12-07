@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
@@ -88,7 +89,7 @@ func (s *Service) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) 
 func (s *Service) brokerGateEvidence(w http.ResponseWriter, r *http.Request, id string) {
 	byteCount, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get("X-Clawdline-Byte-Count")), 10, 64)
 	if err != nil {
-		httptransport.WriteBrokerError(w, orchestrator.Refusal{Status: http.StatusUnprocessableEntity, Code: "invalid_gate_evidence_size", Message: "X-Clawdline-Byte-Count must be a non-negative integer."})
+		daemonports.WriteBrokerError(w, orchestrator.Refusal{Status: http.StatusUnprocessableEntity, Code: "invalid_gate_evidence_size", Message: "X-Clawdline-Byte-Count must be a non-negative integer."})
 		return
 	}
 	meta := contract.WorkGateEvidenceSubmission{
@@ -97,10 +98,10 @@ func (s *Service) brokerGateEvidence(w http.ResponseWriter, r *http.Request, id 
 		Sha256:     strings.TrimSpace(r.Header.Get("X-Clawdline-Content-SHA256")),
 		ByteCount:  byteCount,
 	}
-	receipt, err := s.broker().SubmitGateEvidence(r.Context(), id, httptransport.TaskSecret(r),
+	receipt, err := s.broker().SubmitGateEvidence(r.Context(), id, daemonports.TaskSecret(r),
 		strings.TrimSpace(r.Header.Get("Idempotency-Key")), meta, r.Body)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, receipt)
@@ -112,10 +113,10 @@ func (s *Service) brokerGateResult(w http.ResponseWriter, r *http.Request, id st
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_gate_result", "The gate result body could not be read.")
 		return
 	}
-	receipt, err := s.broker().SubmitGateResult(r.Context(), id, httptransport.TaskSecret(r),
+	receipt, err := s.broker().SubmitGateResult(r.Context(), id, daemonports.TaskSecret(r),
 		strings.TrimSpace(r.Header.Get("Idempotency-Key")), body)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -138,14 +139,14 @@ func (s *Service) brokerInventory(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	defer func() {
 		summary := timing.Summary()
-		httptransport.NoteSlowDetail(r, summary)
+		daemonports.NoteSlowDetail(r, summary)
 		if elapsed := time.Since(start); elapsed >= time.Duration(apiperformance.SlowThresholdMS)*time.Millisecond {
 			log.Printf("slow-stages: route=%q total_ms=%d %s", "GET /v1/orchestrator/inventory", elapsed.Milliseconds(), summary)
 		}
 	}()
 	inv, err := s.broker().ReadInventory(orchestrator.WithInventoryTiming(r.Context(), &timing), project, orchestrator.ParseClaims(q.Get("claims")))
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, orchestrator.InventoryPayload(inv))
@@ -191,21 +192,21 @@ func (s *Service) brokerDispatch(w http.ResponseWriter, r *http.Request) {
 
 	out, err := s.broker().Dispatch(ctx, req)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerDispatchResult{
 		OK:       true,
 		Task:     s.TaskRow(ctx, out.Record),
 		Replayed: out.Replayed,
-		Warnings: httptransport.BrokerWarnings(out.Warnings),
+		Warnings: daemonports.BrokerWarnings(out.Warnings),
 	})
 }
 
 func (s *Service) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id string) {
 	record, _, err := s.broker().Record(r.Context(), id)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	row := s.TaskRow(r.Context(), record)
@@ -221,7 +222,7 @@ func (s *Service) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id st
 func (s *Service) childTaskRecord(w http.ResponseWriter, r *http.Request, id string) {
 	task, _, err := s.broker().Record(r.Context(), id)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	if !task.KeepsChildRecord() {
@@ -243,9 +244,9 @@ func (s *Service) brokerProgress(w http.ResponseWriter, r *http.Request, id stri
 		Note string `json:"note"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	record, err := s.broker().Progress(r.Context(), id, httptransport.TaskSecret(r), body.Note)
+	record, err := s.broker().Progress(r.Context(), id, daemonports.TaskSecret(r), body.Note)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerProgressResult{OK: true, Task: s.TaskRow(r.Context(), record)})
@@ -255,9 +256,9 @@ func (s *Service) brokerProgress(w http.ResponseWriter, r *http.Request, id stri
 // is a new route, and the Swift app's body-secret fallback exists for routes
 // older children already call that way.
 func (s *Service) brokerAccepted(w http.ResponseWriter, r *http.Request, id string) {
-	record, err := s.broker().Accept(r.Context(), id, httptransport.TaskSecret(r))
+	record, err := s.broker().Accept(r.Context(), id, daemonports.TaskSecret(r))
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerProgressResult{OK: true, Task: s.TaskRow(r.Context(), record)})
@@ -276,12 +277,12 @@ func (s *Service) brokerComplete(w http.ResponseWriter, r *http.Request, id stri
 		}
 		return
 	}
-	secret := httptransport.CompletionTaskSecret(r)
+	secret := daemonports.CompletionTaskSecret(r)
 	var err error
 	if r.URL.Query().Has("report_round") {
 		round, parseErr := strconv.Atoi(r.URL.Query().Get("report_round"))
 		if parseErr != nil || round < 1 {
-			httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "work_report_round", "Provide a positive report round. / 請提供正整數回報輪次。", httptransport.WorkArgumentDetails("work_report_round"))
+			httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "work_report_round", "Provide a positive report round. / 請提供正整數回報輪次。", daemonports.WorkArgumentDetails("work_report_round"))
 			return
 		}
 		err = s.broker().CompleteReport(r.Context(), id, secret, round)
@@ -289,7 +290,7 @@ func (s *Service) brokerComplete(w http.ResponseWriter, r *http.Request, id stri
 		err = s.broker().Complete(r.Context(), id, secret)
 	}
 	if err != nil {
-		httptransport.WriteWorkCommunicationRefusal(w, err, "result")
+		daemonports.WriteWorkCommunicationRefusal(w, err, "result")
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerAccepted{OK: true})
@@ -315,7 +316,7 @@ func (s *Service) brokerAck(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	changed, err := s.broker().Acknowledge(r.Context(), id, noticeID)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerAckResult{
@@ -330,13 +331,13 @@ func (s *Service) brokerNotify(w http.ResponseWriter, r *http.Request, id string
 		Secret string `json:"secret"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	secret := httptransport.TaskSecret(r)
+	secret := daemonports.TaskSecret(r)
 	if secret == "" {
 		secret = body.Secret
 	}
 	out, err := s.broker().AgentNotify(r.Context(), id, secret, body.Title, body.Body)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerNotifyResult{OK: true, Sent: int64(out.Sent), Failed: int64(out.Failed)})
@@ -360,14 +361,14 @@ func (s *Service) brokerRespawn(w http.ResponseWriter, r *http.Request, id strin
 	defer cancel()
 	out, err := s.broker().Respawn(ctx, id, body.Secret)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerRespawnResult{
 		OK:           true,
 		Task:         s.TaskRow(ctx, out.Record),
 		Replayed:     out.Replayed,
-		Warnings:     httptransport.BrokerWarnings(out.Warnings),
+		Warnings:     daemonports.BrokerWarnings(out.Warnings),
 		Secret:       out.Secret,
 		RespawnOf:    out.From,
 		OriginalTask: out.Original,
@@ -380,7 +381,7 @@ func (s *Service) brokerRespawn(w http.ResponseWriter, r *http.Request, id strin
 // console — this machine's browser, or a paired device that may send.
 func (s *Service) brokerCancel(w http.ResponseWriter, r *http.Request, id string) {
 	var body contract.BrokerCancelRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, httptransport.WorkBodyLimit()))
+	dec := json.NewDecoder(io.LimitReader(r.Body, daemonports.WorkBodyLimit()))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
 		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
@@ -406,7 +407,7 @@ func (s *Service) brokerCancel(w http.ResponseWriter, r *http.Request, id string
 	}
 	out, err := s.broker().CancelTask(r.Context(), id, body.Reason, r.Header.Get("Idempotency-Key"), caller)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerCancelResult{OK: true, Task: s.TaskRow(r.Context(), out.Record),
@@ -416,9 +417,9 @@ func (s *Service) brokerCancel(w http.ResponseWriter, r *http.Request, id string
 // brokerInflightForTask is the per-task form: the repository comes from the
 // task, so a child cannot ask about one it was not sent to.
 func (s *Service) brokerInflightForTask(w http.ResponseWriter, r *http.Request, id string) {
-	repo, rows, err := s.broker().InflightFor(r.Context(), id, httptransport.TaskSecret(r))
+	repo, rows, err := s.broker().InflightFor(r.Context(), id, daemonports.TaskSecret(r))
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, s.inflightPayload(r, repo, rows))
@@ -433,7 +434,7 @@ func (s *Service) brokerInflight(w http.ResponseWriter, r *http.Request) {
 	}
 	repo, rows, err := s.broker().ReadInflight(r.Context(), project)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, s.inflightPayload(r, repo, rows))
@@ -538,7 +539,7 @@ func (s *Service) brokerMessages(w http.ResponseWriter, r *http.Request) {
 	// ever (orchestrator/effects.go).
 	sent, err := s.broker().Relay(r.Context(), orchestrator.Message{From: body.From, To: body.To, Text: body.Text}, key)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	if sent.Replayed {
@@ -570,7 +571,7 @@ func (s *Service) brokerWhoAmI(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.broker().WhoAmI(r.Context(), q.Get("conversation_id"))
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerWhoAmI{
@@ -615,7 +616,7 @@ func (s *Service) brokerMachineNotify(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	out, err := s.broker().MachineNotify(r.Context(), body.Title, body.Body, body.SessionID)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerNotifyResult{OK: true, Sent: int64(out.Sent), Failed: int64(out.Failed)})

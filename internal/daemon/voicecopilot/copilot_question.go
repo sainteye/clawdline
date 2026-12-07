@@ -18,6 +18,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -321,7 +322,7 @@ func (s *Service) copilotQuestionRoute(w http.ResponseWriter, r *http.Request, s
 	defer cancel()
 	item, err := s.runtime.FindSessionForRead(ctx, session)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if conversation == "" || item.ConversationID != conversation {

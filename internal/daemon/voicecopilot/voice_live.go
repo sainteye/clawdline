@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -53,7 +54,7 @@ func (s *Service) voiceLiveTranscriptionRoute(w http.ResponseWriter, r *http.Req
 	file := s.settingsFile()
 	values, err := file.Read()
 	if err != nil {
-		httptransport.WriteSettingsFailure(w, file, err)
+		daemonports.WriteSettingsFailure(w, file, err)
 		return
 	}
 	if voiceTranscriptionEngine(values) != voiceRealtimeEngine {

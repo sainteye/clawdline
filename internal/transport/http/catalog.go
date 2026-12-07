@@ -12,7 +12,13 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
+
+// ResolveProductLanguage selects the shipped locale for daemon-authored copy.
+func ResolveProductLanguage(tag string) string {
+	return productcopy.Resolve(tag)
+}
 
 // A catalog is accepted as a unit after validating every key it contains.
 // Secondary languages may omit newly added keys; the Console fills those
@@ -23,6 +29,7 @@ var errEnglishCatalog = errors.New("English console catalog is unavailable")
 // Match the Console validator's named interpolation syntax. Refusal copy may
 // contain literal JSON objects; their braces are not interpolation tokens.
 var catalogPlaceholder = regexp.MustCompile(`\{[A-Za-z_][A-Za-z0-9_]*\}`)
+
 var catalogMarkup = regexp.MustCompile(`<[^>]*>`)
 
 func validCatalogTag(tag string) bool {

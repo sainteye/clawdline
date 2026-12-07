@@ -16,13 +16,13 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/skillfile"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/skills"
 )
 
 func TestMachineUsageWireProjectionAndUnsupportedText(t *testing.T) {
-	if httptransport.ErrMachineUsageUnsupported.Error() != machineusage.ErrUnsupported.Error() {
-		t.Fatalf("unsupported wording drifted: %q vs %q", httptransport.ErrMachineUsageUnsupported.Error(), machineusage.ErrUnsupported.Error())
+	if daemonports.ErrMachineUsageUnsupported.Error() != machineusage.ErrUnsupported.Error() {
+		t.Fatalf("unsupported wording drifted: %q vs %q", daemonports.ErrMachineUsageUnsupported.Error(), machineusage.ErrUnsupported.Error())
 	}
 	now := time.Unix(1700000000, 0)
 	u := machineusage.Usage{
@@ -77,14 +77,14 @@ func TestJiraAdapterStatusErrorClassificationAndTracker(t *testing.T) {
 	}
 	cases := []struct {
 		err  error
-		want httptransport.JiraErrorKind
+		want daemonports.JiraErrorKind
 	}{
-		{errJiraCredentialUnwritable, httptransport.JiraErrorCredentialUnwritable},
-		{jiraissues.ErrNotConnected, httptransport.JiraErrorNotConnected},
-		{jiraissues.ErrUnauthorized, httptransport.JiraErrorUnauthorized},
-		{jiraissues.ErrRateLimited, httptransport.JiraErrorRateLimited},
-		{jiraissues.ErrTargetNotFound, httptransport.JiraErrorTargetNotFound},
-		{errors.New("boom"), httptransport.JiraErrorUnreachable},
+		{errJiraCredentialUnwritable, daemonports.JiraErrorCredentialUnwritable},
+		{jiraissues.ErrNotConnected, daemonports.JiraErrorNotConnected},
+		{jiraissues.ErrUnauthorized, daemonports.JiraErrorUnauthorized},
+		{jiraissues.ErrRateLimited, daemonports.JiraErrorRateLimited},
+		{jiraissues.ErrTargetNotFound, daemonports.JiraErrorTargetNotFound},
+		{errors.New("boom"), daemonports.JiraErrorUnreachable},
 	}
 	for _, tc := range cases {
 		if got := adapter.ClassifyError(tc.err); got != tc.want {

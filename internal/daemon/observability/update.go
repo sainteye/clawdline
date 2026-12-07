@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -286,7 +287,7 @@ func (noopUpdateChecker) Status() contract.UpdateStatus {
 }
 
 // updateChecker ensures the fallback hosted BUILD.json checker exists.
-func (s *Service) updateChecker() httptransport.UpdateCheckerPort {
+func (s *Service) updateChecker() daemonports.UpdateCheckerPort {
 	s.updateOnce.Do(func() {
 		if s.update == nil {
 			if s.runtime.UpdateChecker != nil {
