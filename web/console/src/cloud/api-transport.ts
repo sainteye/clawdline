@@ -11,6 +11,16 @@ const PINNED_MACHINE_PATHS = new Set(["/v1/health", ...PINNED_MACHINE_READS.map(
 type CloudConnection = () => CloudReadClient | null
 type RouteFilter = (route: WriteRoute) => boolean
 
+function pinConnection(connection: CloudConnection): CloudConnection {
+  const { account, deviceID } = connection() ?? {}
+  const owner = account && deviceID ? { account, deviceID } : null
+  return () => {
+    if (!owner) return null
+    const client = connection()
+    return client?.account === owner.account && client.deviceID === owner.deviceID ? client : null
+  }
+}
+
 export function relayWithWrites(machine: string, options: RelayReaderOptions, allow?: RouteFilter): RelayReader {
   const reader = new RelayReader(machine, options)
   const writer = new RelayWriter(reader.writeHost)
@@ -47,13 +57,17 @@ export class CloudRelayTransport implements ApiTransport {
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (!this.accept) return this.reader.fetch(input, init)
     if (!this.accept(input)) return Response.json({ error: "cloud_not_carried" }, { status: 501 })
+    if (!this.connectReader()) return Response.json({ error: "cloud_reconnecting" }, { status: 503 })
+    return this.reader.fetch(input, init)
+  }
+
+  private connectReader(): CloudReadClient | null {
     const client = this.connection()
-    if (!client) return Response.json({ error: "cloud_reconnecting" }, { status: 503 })
-    if (client !== this.attached) {
+    if (client && client !== this.attached) {
       this.reader.attach(client)
       this.attached = client
     }
-    return this.reader.fetch(input, init)
+    return client
   }
 
   stream(): StreamTransport | undefined {
@@ -63,7 +77,7 @@ export class CloudRelayTransport implements ApiTransport {
   capabilities(): ApiTransportCapabilities {
     return {
       mode: this.mode,
-      mayWrite: () => this.accept ? this.connection()?.allowWrites === true : this.reader.mayWrite(),
+      mayWrite: () => (!this.accept || this.connectReader()?.allowWrites === true) && this.reader.mayWrite(),
       supportsLocalScreen: () => false,
       supportsLocalStorage: () => false,
       isRemote: () => true,
@@ -75,14 +89,7 @@ export class CloudRelayTransport implements ApiTransport {
   }
 
   async forMachine(machineID: string): Promise<ApiTransport> {
-    const initial = this.connection()
-    let owner = initial?.deviceID ? initial : null
-    const connected = () => {
-      const client = this.connection()
-      if (!client?.deviceID || (owner && (owner.deviceID !== client.deviceID || owner.account !== client.account))) return null
-      owner ??= client
-      return client
-    }
+    const connected = pinConnection(this.connection)
     const reader = relayWithWrites(machineID, { carry: CARRY_TABLE }, (route) =>
       route.op === "computer-read" || route.op === "computer-write" ||
       PINNED_MACHINE_READS.some((word) => route.word === word))

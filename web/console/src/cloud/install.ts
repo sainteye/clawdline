@@ -10,8 +10,6 @@ import type { CloudReadClient, RelayReader } from "./relay-reader.js"
 let activeReader: RelayReader | null = null
 let cloudConnectionRetry: (() => void) | null = null
 
-/** Keep a remediation's settings requests on the machine that refused the send. */
-export const captureMachineFetch = captureApiTarget
 /** Record a failed card without its message, attachment, session or request identifier. */
 export async function recordSendDiagnostic(code: string): Promise<void> {
   if (!activeReader) throw new Error("Diagnostic delivery is unavailable")

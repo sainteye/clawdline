@@ -19,17 +19,21 @@ const (
 type generatedFiles struct {
 	dir     string
 	pattern string
+	legacy  string
 }
 
 func (g generatedFiles) matches(name string) bool {
+	if strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, ".test.ts") {
+		return false
+	}
 	match, _ := filepath.Match(g.pattern, name)
-	return match
+	return match || name == g.legacy
 }
 
 var generatedFileSets = []generatedFiles{
-	{contractGoDir, "zz_generated*.go"},
-	{contractTSDir, "*.ts"},
-	{cloudDecoderDir, "zz_decode*generated.go"},
+	{dir: contractGoDir, pattern: "zz_generated_*.go", legacy: "zz_generated.go"},
+	{dir: contractTSDir, pattern: "*.ts"},
+	{dir: cloudDecoderDir, pattern: "zz_decode_*_generated.go", legacy: "zz_decode_generated.go"},
 }
 
 func checkOutputSizes(root string, want map[string][]byte) error {

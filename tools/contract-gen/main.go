@@ -28,6 +28,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 	"github.com/sainteye/clawdline/internal/daemon"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
+	"github.com/sainteye/clawdline/internal/domain/manifest"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -72,6 +73,9 @@ func main() {
 		}
 	}
 
+	if err := verifyTargetOperationManifest(root); err != nil {
+		fatal("%v", err)
+	}
 	daemonRoutes := daemon.Routes()
 	if err := httptransport.VerifyOperationManifest(daemonRoutes, check); err != nil {
 		fatal("%v", err)
@@ -164,6 +168,21 @@ func main() {
 		return
 	}
 	fmt.Printf("contract: %d types -> %d files\n", len(defs), len(want))
+}
+
+func verifyTargetOperationManifest(root string) error {
+	path := filepath.Join(root, "internal", "domain", "manifest", "operations.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if _, err := manifest.Parse(raw); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if !manifest.MatchesEmbedded(raw) {
+		return fmt.Errorf("%s differs from the compiled operation manifest. Run go run ./tools/contract-gen from the target checkout", path)
+	}
+	return nil
 }
 
 func fatal(format string, a ...any) {

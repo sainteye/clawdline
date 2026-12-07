@@ -63,8 +63,13 @@ func TestGeneratedOutputCheckRejectsStaleFilesAndWriteRemovesThem(t *testing.T) 
 		filepath.Join(root, cloudDecoderDir, "zz_decode_generated.go"),
 		filepath.Join(root, cloudDecoderDir, "zz_decode_removed_generated.go"),
 	}
-	unmanaged := filepath.Join(root, cloudDecoderDir, "decode_generated_support.go")
-	for _, path := range append(stale, unmanaged) {
+	unmanaged := []string{
+		filepath.Join(root, contractGoDir, "zz_generated_common_test.go"),
+		filepath.Join(root, contractTSDir, "common.test.ts"),
+		filepath.Join(root, cloudDecoderDir, "zz_decode_index_generated_test.go"),
+		filepath.Join(root, cloudDecoderDir, "decode_generated_support.go"),
+	}
+	for _, path := range append(stale, unmanaged...) {
 		if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -79,6 +84,11 @@ func TestGeneratedOutputCheckRejectsStaleFilesAndWriteRemovesThem(t *testing.T) 
 			t.Errorf("check should leave %s on disk: %v", path, err)
 		}
 	}
+	for _, path := range unmanaged {
+		if err != nil && strings.Contains(err.Error(), "stale generated file: "+path) {
+			t.Errorf("check flagged hand-written file %s: %v", path, err)
+		}
+	}
 	if err := syncGeneratedFiles(root, want, false); err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +97,10 @@ func TestGeneratedOutputCheckRejectsStaleFilesAndWriteRemovesThem(t *testing.T) 
 			t.Errorf("write should remove stale file %s, got %v", path, err)
 		}
 	}
-	if _, err := os.Stat(unmanaged); err != nil {
-		t.Fatalf("write should leave the hand-written support file: %v", err)
+	for _, path := range unmanaged {
+		if body, err := os.ReadFile(path); err != nil || string(body) != "old\n" {
+			t.Errorf("write changed hand-written file %s: %q, %v", path, body, err)
+		}
 	}
 	if err := syncGeneratedFiles(root, want, true); err != nil {
 		t.Fatal(err)

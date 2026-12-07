@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -33,6 +36,60 @@ func VerifyOperationManifest(inventory []Route, checkCloud bool) error {
 // VerifyOperationManifest checks this server's assembled route and gate tables.
 func (s *Server) VerifyOperationManifest() error {
 	return verifyOperationManifest(s.routeTable(), true)
+}
+
+// RoutePolicySnapshot lists the policies selected by the gate for the
+// assembled route patterns and the configured namespace fallbacks.
+func (s *Server) RoutePolicySnapshot() []string {
+	routes := s.routeTable()
+	policies := buildRoutePolicyTable(routes)
+	snapshot := make([]string, 0, len(routes)+len(policies.fallbacks))
+	for _, route := range routes {
+		policy, _ := policies.lookup(route.Pattern)
+		snapshot = append(snapshot, policy.snapshotRow("route", route.Pattern, route.Method))
+	}
+	for _, fallback := range policies.fallbacks {
+		snapshot = append(snapshot, fallback.policy.snapshotRow("fallback", fallback.prefix, "*"))
+	}
+	slices.Sort(snapshot)
+	return snapshot
+}
+
+func (p routePolicy) snapshotRow(kind, pattern, method string) string {
+	return fmt.Sprintf("%s %s %s declared=%t open=%t noStore=%t machine=%t machineMatch=%s localReadOnly=%t localReadOnlyMsg=%q taskSecret=%s readOnlyWriteMatch=%s write=%s writeMsg=%q",
+		kind, pattern, method, p.declared, p.open, p.noStore, p.machine, predicateName(p.machineMatch),
+		p.localReadOnly, p.localReadOnlyMsg, predicateName(p.taskSecret), predicateName(p.readOnlyWriteMatch),
+		p.write.snapshotName(), p.writeMsg)
+}
+
+func predicateName(predicate any) string {
+	pc := reflect.ValueOf(predicate).Pointer()
+	if fn := runtime.FuncForPC(pc); fn != nil {
+		name := fn.Name()
+		return name[strings.LastIndexByte(name, '/')+1:]
+	}
+	return "-"
+}
+
+func (w writeRule) snapshotName() string {
+	names := [...]string{
+		writeDefault:       "default",
+		writeAllowReadOnly: "allowReadOnly",
+		writeSendOnly:      "sendOnly",
+		writeMachineOnly:   "machineOnly",
+		writeMachineOrSend: "machineOrSend",
+		writeLocalOnly:     "localOnly",
+		writeLocalOrSend:   "localOrSend",
+		writeSquad:         "squad",
+		writeSquadPackages: "squadPackages",
+		writeToolLibrary:   "toolLibrary",
+		writePush:          "push",
+		writeHandlerOwned:  "handlerOwned",
+	}
+	if int(w) < len(names) && names[w] != "" {
+		return names[w]
+	}
+	return fmt.Sprintf("unknown(%d)", w)
 }
 
 func verifyOperationManifest(routes []route, checkCloud bool) error {

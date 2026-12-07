@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/antigravity"
@@ -47,6 +48,9 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 
 // NewWithCloud also returns the module used by the process's Cloud ingress.
 func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Service, error) {
+	if err := cloudops.VerifyCatalog(); err != nil {
+		return nil, nil, err
+	}
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
