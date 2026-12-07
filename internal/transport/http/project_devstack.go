@@ -64,9 +64,9 @@ func (s *Server) projectDevStackRoute(w http.ResponseWriter, r *http.Request, pl
 	}
 
 	reply := ProjectDevStackReply{
-		Links:       wireLinks(reading.Links),
+		Links:       reading.Links,
 		ObservedAt:  seconds(at),
-		Repository:  contract.ProjectRepository(reading.Repo),
+		Repository:  reading.Repo,
 		DevStack:    devStackSetup,
 		ServerCount: serverCount,
 		Root:        spec.Root,

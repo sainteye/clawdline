@@ -37,6 +37,7 @@ func projectCloudStandIn(t *testing.T) *standIn {
 		t.Fatal(err)
 	}
 	server := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st, icons: icons,
+		links: testProjectLinksPort{}, projectSyncFactory: testProjectSyncFactory(),
 		broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Dir: state}}
 	server.projectReaders().places.Fixture = []string{project}
 	places := server.projectReaders().places.List(nil, 40)

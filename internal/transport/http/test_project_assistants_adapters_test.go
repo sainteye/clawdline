@@ -31,6 +31,8 @@ func testProjectAssistantOptions() []Option {
 			return botloginprofiles.New(ctx, db, stateDir, account, machine, projectassistantacp.InstalledLoginNative{ShellEnv: shellEnv})
 		}),
 		WithBotNetwork(testBotNetworkAdapter{}),
+		WithProjectSync(testProjectSyncFactory()),
+		WithProjectLinks(newTestProjectLinksPort()),
 		WithUpdateChecker(func(webRoot string) UpdateCheckerPort { return updatecheck.New(webRoot) }),
 	}
 }

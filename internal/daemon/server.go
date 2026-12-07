@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
+	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -33,6 +34,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithTreeBytes(gocache.TreeBytes),
 		httptransport.WithSubagents(subagents.New(home)),
 		httptransport.WithMachineUsage(NewMachineUsageAdapter()),
+		httptransport.WithBotWorkMetrics(workmetrics.NewReader),
 		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithJira(NewJiraAdapter(cfg.Dir)),
 		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
@@ -47,6 +49,8 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithBotExtensions(newBotExtensionsAdapter()),
 		httptransport.WithBotLoginProfiles(newBotLoginProfilesFactory()),
 		httptransport.WithBotNetwork(newBotNetworkAdapter()),
+		httptransport.WithProjectSync(newProjectSyncFactory()),
+		httptransport.WithProjectLinks(newProjectLinksAdapter()),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
 			return updatecheck.New(webRoot)
 		}),

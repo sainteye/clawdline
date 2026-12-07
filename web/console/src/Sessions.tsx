@@ -393,6 +393,8 @@ export function SessionsPage({
                   render: (board) => <Row boardLead={board?.lead} boardAvatar={board?.avatar}
                   key={L.selectionKey(r)}
                   row={r}
+                  tasks={tasks}
+                  sessions={rows}
                   depth={board?.depth ?? depths.get(r.id) ?? 0}
                   branchThrough={board?.branchThrough ?? branches.through.has(r.id)}
                   ancestorThrough={board?.ancestorThrough ?? branches.ancestorThrough.has(r.id)}

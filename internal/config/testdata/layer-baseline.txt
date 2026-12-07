@@ -60,9 +60,7 @@ internal/transport/http internal/adapters/projectassistantacp
 internal/transport/http internal/adapters/projectassistanthost
 internal/transport/http internal/adapters/projectassistantstore
 internal/transport/http internal/adapters/projectfiles
-internal/transport/http internal/adapters/projectlinks
 internal/transport/http internal/adapters/projects
-internal/transport/http internal/adapters/projectsync
 internal/transport/http internal/adapters/providerquota
 internal/transport/http internal/adapters/push
 internal/transport/http internal/adapters/release

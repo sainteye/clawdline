@@ -73,7 +73,7 @@ func (s *Server) projectReaders() *projectReaders {
 	r := &projectReaders{
 		places:   places,
 		repos:    projects.NewRepoLookup(projects.OriginRepo),
-		setups:   newSetupLookup(projectSetup),
+		setups:   newSetupLookup(s.projectSetup),
 		registry: registry,
 		busy:     make(chan struct{}, 4),
 	}

@@ -30,8 +30,6 @@ import { projectLabel as projectLabelOriginal } from "./js/view/project-mark.js"
 import { copyForUserMessages } from "./js/view/user-messages-data.js"
 import { copyCodeBlock, inlineMd, richText } from "./js/view/markdown.js"
 import { boardWorkflowRecordHTML, parseBoardWorkflowRecord } from "./js/view/board-workflow-record.js"
-import { clockOf, shortPath, tint } from "./js/core/util.js"
-import { esc } from "./js/core/esc.js"
 import {
   ASSISTANT_LOGOS,
   assistantLogo,
@@ -42,21 +40,31 @@ import {
   setSpinners,
   spinPhase,
 } from "./js/core/pixels.js"
-import { LOCAL_SESSION_MACHINE, machinePresentationForFleet, sessionSelectionKey } from "./js/session/selection.js"
 import { bindSessionUI as bindSessionUIOriginal } from "./js/session/ui.js"
+import { coordinatorForSession as coordinatorForSessionOriginal, coordinatorRowModel as coordinatorRowModelOriginal } from "./js/input/coordinator-actions.js"
 import {
-  featureRootChip as featureRootChipOriginal,
+  accentTint as accentTintTS,
+  clockOf as clockOfTS,
+  escapeHTML as escapeHTMLTS,
+  shortPath as shortPathTS,
+} from "./format-helpers.ts"
+import {
+  LOCAL_SESSION_MACHINE,
+  machinePresentationForFleet,
+  sessionSelectionKey,
+} from "./session-identity.ts"
+import {
+  featureRootChip as featureRootChipTS,
   projectSessionWorkState,
   selfReportedPeerWaitCopy,
   sessionStatusGlyphHTML,
   sessionWorkStateHTML,
-  taskLive as taskLiveOriginal,
-  taskOfChild as taskOfChildOriginal,
-  taskShaping as taskShapingOriginal,
-  taskWord as taskWordOriginal,
-  tasksOfRoot as tasksOfRootOriginal,
-} from "./js/view/derive.js"
-import { coordinatorForSession as coordinatorForSessionOriginal, coordinatorRowModel as coordinatorRowModelOriginal } from "./js/input/coordinator-actions.js"
+  taskLive as taskLiveTS,
+  taskOfChild as taskOfChildTS,
+  taskShaping as taskShapingTS,
+  taskWord as taskWordTS,
+  tasksOfRoot as tasksOfRootTS,
+} from "./session-derive.ts"
 
 /**
  * Put the current fleet where the copied modules look for it.
@@ -115,27 +123,47 @@ export function taskListKnown(): boolean { return taskListRead }
    `thawOrder` come from `order-bridge.ts`. */
 export { orderedRows, freezeOrder, thawOrder } from "./order-bridge.js"
 
-export function workState(row: SessionRow): { state: string } {
-  return projectSessionWorkState(row) as { state: string }
+export function workState(
+  row: SessionRow,
+  tasks?: readonly TaskRow[] | null,
+  sessions?: readonly SessionRow[] | null,
+): { state: string; failedClosed: boolean } {
+  return projectSessionWorkState(
+    row,
+    tasks ?? (S.tasks as unknown as readonly TaskRow[]),
+    sessions ?? (S.sessions as unknown as readonly SessionRow[]),
+  )
 }
 export function closeability(row: SessionRow): { block?: boolean } {
   return currentCloseability(row) as { block?: boolean }
 }
-export function workStateHTML(row: SessionRow): string {
-  return sessionWorkStateHTML(row) as string
+export function workStateHTML(
+  row: SessionRow,
+  tasks?: readonly TaskRow[] | null,
+  sessions?: readonly SessionRow[] | null,
+): string {
+  return sessionWorkStateHTML(
+    row,
+    tasks ?? (S.tasks as unknown as readonly TaskRow[]),
+    sessions ?? (S.sessions as unknown as readonly SessionRow[]),
+    T,
+  )
 }
 export function closeabilityHTML(row: SessionRow): string {
   return currentCloseabilityBadge(row)
 }
 export function glyphHTML(icon: string, copy: string): string {
-  return sessionStatusGlyphHTML(icon, copy) as string
+  return sessionStatusGlyphHTML(icon, copy)
 }
-export function machineFor(row: SessionRow): { label: string; id: string; kind: string } {
-  return machinePresentationForFleet(row, S.sessions, T) as { label: string; id: string; kind: string }
+export function machineFor(
+  row: SessionRow,
+  fleet?: readonly SessionRow[] | null,
+): { label: string; id: string; kind: string } {
+  return machinePresentationForFleet(row, fleet ?? S.sessions, T)
 }
 /** The row's `data-selection-key`, as `list.js` writes it: machine and session together. */
 export function selectionKey(row: SessionRow): string | undefined {
-  return (sessionSelectionKey(row) as string | null) ?? undefined
+  return sessionSelectionKey(row) ?? undefined
 }
 export function hasLogo(assistant: string | undefined): boolean {
   return !!assistant && !!(ASSISTANT_LOGOS as Record<string, unknown>)[assistant]
@@ -182,8 +210,8 @@ export function registerSpinners(canvases: HTMLCanvasElement[]): void {
 export function registerPendingSpinners(canvases: HTMLCanvasElement[]): void {
   setOptimisticSpinners(canvases)
 }
-export const path = shortPath as (cwd: string | undefined) => string
-export const accentTint = tint as (hex: string | undefined) => string
+export const path = shortPathTS
+export const accentTint = accentTintTS
 export const strings = T as Record<string, string>
 adaptLegacyCatalog(strings, "en")
 /** Interface copy as HTML: `*emphasis*` and `` `typed` `` only, escaped first. */
@@ -236,9 +264,9 @@ export const copyCode = copyCodeBlock as (text: string) => void
 export const parseWorkflowRecord = parseBoardWorkflowRecord as (text: string, role: string) => unknown
 export const workflowRecordHTML = boardWorkflowRecordHTML as (record: unknown, options?: Record<string, unknown>) => string
 
-/* Small helpers the transcript uses, from the copied modules. */
-export const escapeHTML = esc as (s: unknown) => string
-export const clock = clockOf as (unix: number) => string
+/* Small helpers the transcript uses, from the typed pure helpers module. */
+export const escapeHTML = escapeHTMLTS
+export const clock = (unix: number): string => clockOfTS(unix, T)
 export const assistantDisplayName = assistantName as (kind: string | undefined) => string
 export const assistantLogoHTML = (kind: string | undefined): string =>
   kind && (ASSISTANT_LOGOS as Record<string, unknown>)[kind] ? (assistantLogo(kind) as string) : ""
@@ -272,21 +300,48 @@ export const bindSessionUI = bindSessionUIOriginal as (ui: Record<string, () => 
 export type LegacyTask = TaskRow
 
 /** Still going: queued, spawning or briefed. */
-export const taskLive = taskLiveOriginal as (t: LegacyTask | null | undefined) => boolean
+export const taskLive = (t: LegacyTask | null | undefined): boolean => taskLiveTS(t)
 /** Whether a task still decides where its child's row sits. */
-export const taskShaping = taskShapingOriginal as (t: LegacyTask | null | undefined) => boolean
+export const taskShaping = (
+  t: LegacyTask | null | undefined,
+  sessions?: readonly SessionRow[] | null,
+): boolean =>
+  taskShapingTS(
+    t,
+    Array.isArray(sessions) ? sessions : (S.sessions as unknown as readonly SessionRow[]),
+  )
 /** The task a session is the child of, live or long over; the freshest wins. */
-export const taskOfChild = taskOfChildOriginal as (id: string) => LegacyTask | null
+export const taskOfChild = (
+  id: string,
+  tasks?: readonly LegacyTask[] | null,
+): LegacyTask | null => taskOfChildTS(id, tasks ?? (S.tasks as unknown as readonly LegacyTask[]))
 /** The tasks a session is the root of, of those still shaping the list. */
-export const tasksOfRoot = tasksOfRootOriginal as (id: string) => LegacyTask[]
+export const tasksOfRoot = (
+  id: string,
+  tasks?: readonly LegacyTask[] | null,
+  sessions?: readonly SessionRow[] | null,
+): LegacyTask[] =>
+  tasksOfRootTS(
+    id,
+    tasks ?? (S.tasks as unknown as readonly LegacyTask[]),
+    sessions ?? (S.sessions as unknown as readonly SessionRow[]),
+  )
 /** One word for where a task got to. */
-export const taskWord = taskWordOriginal as (t: LegacyTask | null | undefined) => string
+export const taskWord = (t: LegacyTask | null | undefined): string => taskWordTS(t, T)
 /** The Feature Root chip, or null. */
-export const featureRootChip = featureRootChipOriginal as (
+export const featureRootChip = (
   s: SessionRow,
-) => { text: string; title: string; live: boolean; childCount: number } | null
+  tasks?: readonly LegacyTask[] | null,
+  sessions?: readonly SessionRow[] | null,
+): { text: string; title: string; live: boolean; childCount: number } | null =>
+  featureRootChipTS(
+    s,
+    tasks ?? (S.tasks as unknown as readonly LegacyTask[]),
+    sessions ?? (S.sessions as unknown as readonly SessionRow[]),
+    T,
+  )
 /** A session's own account of the peer it waits on; "" when not complete enough to trust. */
-export const selfReportedPeerWait = selfReportedPeerWaitCopy as (s: SessionRow) => string
+export const selfReportedPeerWait = (s: SessionRow): string => selfReportedPeerWaitCopy(s, T)
 /** Everything in the closeability badge whose identity can change its words. */
 export const closeabilityShape = currentCloseabilityShape
 /** The Clawdfather record on a row, normalised, or null. */

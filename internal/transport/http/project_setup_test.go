@@ -23,7 +23,8 @@ func TestProjectSetupKeepsConfigurationSeparateFromCurrentDeployActivity(t *test
 	}
 	t.Setenv("HOME", home)
 
-	before := projectSetup(project, "github.com/team/shop", icon.SourceGenerated)
+	srv := &Server{links: newTestProjectLinksPort()}
+	before := srv.projectSetup(project, "github.com/team/shop", icon.SourceGenerated)
 	if before.Deploy != contract.ProjectDeploySetupMissing || before.DeployActivity != contract.ProjectDeployActivityUnknown {
 		t.Fatalf("before producer = %#v", before)
 	}
@@ -34,7 +35,7 @@ func TestProjectSetupKeepsConfigurationSeparateFromCurrentDeployActivity(t *test
 		t.Fatal(err)
 	}
 
-	after := projectSetup(project, "github.com/team/shop", icon.SourceOverride)
+	after := srv.projectSetup(project, "github.com/team/shop", icon.SourceOverride)
 	if after.Icon != contract.ProjectIconSetupOverride || after.Sync != contract.ProjectSyncSetupReady {
 		t.Fatalf("identity = %#v", after)
 	}
@@ -57,7 +58,7 @@ func TestProjectSetupNamesInapplicableAndBrokenEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	setup := projectSetup(project, "git.example.com/team/shop", icon.SourceRegistry)
+	setup := (&Server{links: newTestProjectLinksPort()}).projectSetup(project, "git.example.com/team/shop", icon.SourceRegistry)
 	if setup.Deploy != contract.ProjectDeploySetupNotApplicable {
 		t.Errorf("non-GitHub deploy = %q", setup.Deploy)
 	}
@@ -87,7 +88,8 @@ func TestProjectSetupCarriesTheUnifyStatusOfThePlan(t *testing.T) {
 
 	unified := filepath.Join(home, "unified")
 	write(unified, "AGENTS.md", "# Rules\n")
-	if got := projectSetup(unified, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnified || got.UnifyCount != 0 {
+	srv := &Server{links: newTestProjectLinksPort()}
+	if got := srv.projectSetup(unified, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnified || got.UnifyCount != 0 {
 		t.Errorf("AGENTS.md alone: unify %q count %d", got.Unify, got.UnifyCount)
 	}
 
@@ -97,16 +99,16 @@ func TestProjectSetupCarriesTheUnifyStatusOfThePlan(t *testing.T) {
 	write(drifting, "AGENTS.md", "# Rules\n")
 	write(drifting, "CLAUDE.md", "")
 	write(filepath.Join(drifting, ".claude", "skills", "review"), "SKILL.md", "---\nname: review\n---\n")
-	if got := projectSetup(drifting, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusDrifting || got.UnifyCount != 2 {
+	if got := srv.projectSetup(drifting, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusDrifting || got.UnifyCount != 2 {
 		t.Errorf("an import and a skill to share: unify %q count %d", got.Unify, got.UnifyCount)
 	}
 
 	tooLarge := filepath.Join(home, "too-large")
 	write(tooLarge, "AGENTS.md", strings.Repeat("x", 129<<10))
-	if got := projectSetup(tooLarge, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnknown || got.UnifyCount != 0 {
+	if got := srv.projectSetup(tooLarge, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnknown || got.UnifyCount != 0 {
 		t.Errorf("an AGENTS.md past the read limit: unify %q count %d", got.Unify, got.UnifyCount)
 	}
-	if got := projectSetup(filepath.Join(home, "gone"), "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnknown {
+	if got := srv.projectSetup(filepath.Join(home, "gone"), "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnknown {
 		t.Errorf("a place no longer on disk: unify %q", got.Unify)
 	}
 }

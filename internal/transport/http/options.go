@@ -254,6 +254,14 @@ func WithUpdateChecker(factory UpdateCheckerFactory) Option {
 	return func(s *Server) { s.updateCheckerFactory = factory }
 }
 
+func WithProjectSync(factory ProjectSyncFactory) Option {
+	return func(s *Server) { s.projectSyncFactory = factory }
+}
+
+func WithProjectLinks(p ProjectLinksPort) Option {
+	return func(s *Server) { s.links = p }
+}
+
 // WithCapacityArea registers or overrides the measurement provider for one
 // capacity register area (e.g. from internal/daemon wiring).
 func WithCapacityArea(area string, fn func() map[string]func() capacity.Reading) Option {

@@ -1,6 +1,8 @@
 package projectassistant
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -55,8 +57,8 @@ type DecisionRequest struct {
 	ExchangeID  string `json:"exchange_id,omitempty"`
 	SourceBotID string `json:"source_bot_id,omitempty"`
 	Request     string `json:"request,omitempty"`
-	// RequestTurnID is the peer-request turn that asked, in the hidden
-	// worker or the recipient; it is not a turn of the chat showing the card.
+	// RequestTurnID names the turn that asked, which can be in a hidden
+	// worker when the offer is displayed in the visible recipient chat.
 	RequestTurnID string `json:"request_turn_id,omitempty"`
 	AnswerText    string `json:"answer_text,omitempty"`
 	// Memory is the literal short fact a Bot proposed with edit_memory in a
@@ -68,6 +70,12 @@ type DecisionRequest struct {
 	// WithdrawnReason is the Bot's own short reason for withdrawing the
 	// question before the person answered it.
 	WithdrawnReason string `json:"withdrawn_reason,omitempty"`
+}
+
+// DecisionOfferID is the durable identity of one question or memory offer.
+func DecisionOfferID(turnID, question, memory string) string {
+	sum := sha256.Sum256([]byte(turnID + "\x00" + question + "\x00" + memory))
+	return "decision-" + hex.EncodeToString(sum[:12])
 }
 
 // DecisionReply marks the person's message that answered a question card, so

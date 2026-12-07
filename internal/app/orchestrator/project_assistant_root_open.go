@@ -188,6 +188,7 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 				return nil, nil, nil, err
 			}
 			report["work_input_revision"], _ = json.Marshal(a.BotOwner.WorkInputRevision)
+			report["root_assignment_id"], _ = json.Marshal(a.ID)
 			event.Payload, _ = json.Marshal(report)
 			effects := []store.Effect{push}
 			if current.BotOwner.DeliveredAt == 0 || delivery.ID != "" {
@@ -224,6 +225,28 @@ func matchesRootDelivery(a RootAssignment, row session.Session, at int64) bool {
 		return rootOwnedProcessMatches(a, row.ExpectedStart)
 	}
 	return rootProcessMatches(a, row.ExpectedStart)
+}
+
+// parentRootAssignment associates a child dispatch with the Root executor
+// already resolved for admission. Missing provenance leaves the link unknown.
+func (b *Broker) parentRootAssignment(ctx context.Context, row session.Session) string {
+	if b.Store == nil || row.ID == "" {
+		return ""
+	}
+	roots, err := b.RootAssignmentsForTerminals(ctx, []string{row.ID})
+	if err != nil {
+		return ""
+	}
+	var match string
+	for _, root := range roots {
+		if root.Closure == nil && root.BotOwner != nil && RootExecutorMatches(root, row) {
+			if match != "" {
+				return ""
+			}
+			match = root.ID
+		}
+	}
+	return match
 }
 
 // RootExecutorMatches restricts a terminal observation to the process that

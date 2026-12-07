@@ -236,7 +236,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		return Dispatched{}, err
 	}
 	rootTerminal := rootSession.ID
-	record.RootTerminalID = rootTerminal
+	record.RootTerminalID, record.ParentRootAssignmentID = rootTerminal, b.parentRootAssignment(ctx, rootSession)
 	if err := b.checkSquadDispatchActor(ctx, req, record, rootTerminal); err != nil {
 		return Dispatched{}, err
 	}
