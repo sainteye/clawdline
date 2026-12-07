@@ -51,7 +51,7 @@ func TestAgentStepCancellationHasDurableDistinctStateAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relations, err := s.store.WorkV2Relations(context.Background(), []string{v.Item.ID})
+	relations, err := s.store.Work.Assignments.WorkV2Relations(context.Background(), []string{v.Item.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

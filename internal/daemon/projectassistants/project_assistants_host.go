@@ -168,7 +168,7 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 	}
 	computerAccess := s.projectAssistantComputer()
 	h, err = projectassistanthost.New(ctx, projectassistanthost.Options{
-		Discovery:            board.NewDiscoveryService(s.store),
+		Discovery:            board.NewDiscoveryService(&s.store.Work.Items, &s.store.Work.Assignments),
 		NativeHistory:        projectassistantstore.NewNativeMaintenanceHistoryReader(s.cfg.Dir),
 		DeferBackgroundStart: true,
 		Network:              netSource.service(), NetworkAccount: s.networkHTTP().botNetworkAccount, NetworkCapabilities: s.networkHTTP().botNetworkCapabilities,

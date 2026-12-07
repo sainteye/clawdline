@@ -15,6 +15,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -92,7 +93,7 @@ func TestASyncedItemOpensItsIssueAtImplementationAndClosesItWhenDone(t *testing.
 	s.githubConn = githubissues.NewConnection(client, tokens)
 
 	ctx := t.Context()
-	system := &app.WorkSystemV2{Store: s.runtime.Store}
+	system := &app.WorkSystemV2{Store: daemonports.NewWorkV2Repository(s.runtime.Store)}
 	targetRequest := &workv2.IssueSyncRequest{Provider: "github"}
 	request := httptest.NewRequest(http.MethodPost, "/v1/work/v2/items", nil)
 	refused := httptest.NewRecorder()

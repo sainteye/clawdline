@@ -116,7 +116,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 	heavy := s.projectHeavyWork(records, tasks, unreadableTasks, tasksErr)
 	// One database read for the entire fleet. An error leaves the count
 	// unknown on every row, rather than turning it into zero.
-	attentionCounts, attentionErr := s.runtime.Store.OpenHumanInterventionCounts(records)
+	attentionCounts, attentionErr := s.runtime.Store.Work.Workflow.OpenHumanInterventionCounts(records)
 	s.rememberScreen(items)
 	epicParents := s.epicParents(records, items)
 
@@ -131,7 +131,7 @@ func (s *sessionCore) sessionsPayloadRead(ctx context.Context, inv session.Inven
 				ids = append(ids, item.ConversationID)
 			}
 		}
-		pending, pendingErr = s.runtime.Store.WorkV2PendingAcceptanceForSessions(records, ids)
+		pending, pendingErr = s.runtime.Store.Work.Items.WorkV2PendingAcceptanceForSessions(records, ids)
 	}
 
 	// This daemon's own tasks, waits, deliveries, handoffs and Feature Roots,
@@ -339,7 +339,7 @@ func (s *sessionCore) epicParents(records context.Context, items []session.Sessi
 			}
 		}
 		for assistant, ids := range byAssistant {
-			parents, err := s.runtime.Store.WorkV2EpicRootParentsForSessions(records, assistant, ids)
+			parents, err := s.runtime.Store.Work.Assignments.WorkV2EpicRootParentsForSessions(records, assistant, ids)
 			if err != nil {
 				continue
 			}

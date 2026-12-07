@@ -129,7 +129,7 @@ func newW4(t *testing.T) *w4Fixture {
 	f := &w4Fixture{dir: dir, st: st, term: &w4Terminal{},
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
 	f.b = &orchestrator.Broker{
-		BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st,
+		BrokerRepositories: orchestrator.BrokerRepositories{WorkItems: &st.Work.Items, WorkBoard: &st.Work.Board, WorkTodos: &st.Work.Workflow, WorkflowLaunches: &st.Work.Workflow, Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st,
 		Tasks:      taskdir.New(dir),
 		Git:        git.New(),
 		Dir:        dir,

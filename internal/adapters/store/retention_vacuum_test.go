@@ -193,7 +193,7 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 func TestPruneFailedWorkflowsPreservesBoundAndPending(t *testing.T) {
 	ctx := context.Background()
 	st := openEventStore(t)
-	if err := st.ensureWorkflowSchema(ctx); err != nil {
+	if _, err := st.Work.Workflow.WorkflowUsage(ctx); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -217,7 +217,7 @@ func TestPruneFailedWorkflowsPreservesBoundAndPending(t *testing.T) {
 		}
 	}
 
-	launches, snapshots, err := st.PruneFailedWorkflows(ctx, now)
+	launches, snapshots, err := st.Work.Workflow.PruneFailedWorkflows(ctx, now, WorkflowFailedRetentionSecondsLimit, RetentionPruneBatchLimit)
 	if err != nil {
 		t.Fatal(err)
 	}

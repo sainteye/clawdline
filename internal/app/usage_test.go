@@ -128,7 +128,7 @@ func (h *usageHarness) open() {
 		h.t.Fatal(err)
 	}
 	h.store = st
-	h.u = NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), h.home)
+	h.u = NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), UsageWorkRepositories{Items: &st.Work.Items, Assignments: &st.Work.Assignments, Cursors: &st.Work.Board}, h.home)
 	h.u.Log = func(format string, args ...any) { h.lines = append(h.lines, fmt.Sprintf(format, args...)) }
 }
 
@@ -562,25 +562,25 @@ func TestForItemIncludesItsOwnersAndTheTasksTheyDispatchedWhileOwningIt(t *testi
 		Kind: work.KindIssue, Title: "Fix it", Description: "Fix it", Phase: work.PhaseImplementing,
 		DeploymentPolicy: work.DeployAgentDecides, OwnerSession: "owner-2", CreatedBy: "local",
 		CreatedAt: t0, UpdatedAt: t0, Cycle: 1, Version: 1}
-	if err := h.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := h.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
 		// The first owner held it for an hour and was released.
-		if err := tx.CreateAssignment(work.AssignmentV2{ID: "as-1", WorkID: item.ID, Mode: "existing_session",
+		if err := tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "as-1", WorkID: item.ID, Mode: "existing_session",
 			SessionID: "owner-1", State: "released", HumanActor: "local", CreatedAt: t0,
 			UpdatedAt: t0.Add(time.Hour), ReleasedAt: t0.Add(time.Hour)}); err != nil {
 			return err
 		}
 		// The second was opened by a Root Assignment; the assignment never
 		// learnt its session, and its first message names the assignment.
-		if err := tx.CreateAssignment(work.AssignmentV2{ID: "as-2", WorkID: item.ID, Mode: "new_session",
+		if err := tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "as-2", WorkID: item.ID, Mode: "new_session",
 			State: "released", HumanActor: "local", RootAssignment: "ra-2", CreatedAt: t0.Add(2 * time.Hour),
 			UpdatedAt: t0.Add(3 * time.Hour), ReleasedAt: t0.Add(3 * time.Hour)}); err != nil {
 			return err
 		}
 		// The current owner, still holding it.
-		return tx.CreateAssignment(work.AssignmentV2{ID: "as-3", WorkID: item.ID, Mode: "existing_session",
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "as-3", WorkID: item.ID, Mode: "existing_session",
 			SessionID: "owner-2", State: "active", HumanActor: "local", CreatedAt: t0.Add(4 * time.Hour),
 			UpdatedAt: t0.Add(4 * time.Hour)})
 	}); err != nil {

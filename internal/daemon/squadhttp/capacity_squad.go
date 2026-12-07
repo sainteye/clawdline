@@ -19,7 +19,7 @@ func (s *Service) squadCapacityMeasures() map[string]func() capacity.Reading {
 		return squadstore.New(s.core().Store.DB()).SquadUsage(context.Background())
 	})
 	workflowUsage := sync.OnceValues(func() (store.WorkflowCounts, error) {
-		return s.core().Store.WorkflowUsage(context.Background())
+		return s.core().Store.Work.Workflow.WorkflowUsage(context.Background())
 	})
 	return map[string]func() capacity.Reading{
 		capacity.WorkflowSnapshotBytes: func() capacity.Reading {

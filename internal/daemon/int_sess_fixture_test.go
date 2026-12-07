@@ -191,7 +191,7 @@ func intSessWorkModule(s *Server, settled func(context.Context, projectassistant
 
 func intSessReviewSettled(_ context.Context, _ projectassistant.WorkLink, _ bool) bool { return true }
 
-func intSessWorkBoard(s *Server) *app.WorkBoard { return app.NewWorkBoard(s.store) }
+func intSessWorkBoard(s *Server) *app.WorkBoard { return app.NewWorkBoard(&s.store.Work.Board) }
 
 func intSessSetExecutionMachine(t *testing.T, s *Server, machine string) {
 	t.Helper()

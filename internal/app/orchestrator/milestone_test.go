@@ -137,18 +137,18 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 		Title: "Export pages", Phase: work.PhaseDeploying, Condition: work.ConditionWaitingUser, DecisionID: decision,
 		DeploymentPolicy: work.DeployRequired, OwnerSession: rootConversation, CreatedBy: "person",
 		CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-	if err := b.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	if err := b.Store.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		return tx.PutDecision(work.Decision{ID: decision, Session: rootConversation, WorkID: itemID, Project: project,
 			Question: "Deploy the export pages?", Options: []work.Option{{ID: "done", Label: "Deployed"}, {ID: "later", Label: "Later"}},
 			Default: "later", Blocking: true, State: work.DecisionOpen, Push: work.PushNone, CreatedAt: now, DueAt: now.Add(time.Hour)}, nil, 0)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "person", "{}"); err != nil {
+	if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: itemID, Mode: "existing_session",
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: itemID, Mode: "existing_session",
 			SessionID: rootConversation, TerminalID: "%1", Assistant: "claude", State: "active",
 			HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 	}); err != nil {
@@ -205,14 +205,14 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 	if n := b.tendHandoffBoards(ctx, read); n != 1 {
 		t.Fatalf("moved %d handoffs", n)
 	}
-	got, err := b.Store.WorkV2Item(ctx, itemID)
+	got, err := b.Store.Work.Items.WorkV2Item(ctx, itemID)
 	if err != nil || got.OwnerSession != to || got.DecisionID != decision || got.Phase != work.PhaseDeploying {
 		t.Fatalf("item after handoff: owner=%s decision=%s phase=%s err=%v", got.OwnerSession, got.DecisionID, got.Phase, err)
 	}
 	// The person's question goes with the work: still open, now the
 	// receiver's, so the answer reaches the Session that continues it.
 	var asked work.Decision
-	if err := b.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	if err := b.Store.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		var err error
 		asked, err = tx.Decision(decision)
 		return err

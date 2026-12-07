@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -31,13 +32,13 @@ func imageFixture(t *testing.T) (*Store, string, context.Context) {
 func addItemImage(t *testing.T, s *Store, itemID, imageID, mediaType string, data []byte) {
 	t.Helper()
 	at := time.Unix(1_790_000_000, 0)
-	err := s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
-		if _, err := tx.Item(itemID); err != nil {
-			if err := tx.CreateItem(v2Item(itemID, at), "local", `{}`); err != nil {
+	err := s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
+		if _, err := tx.Items().Item(itemID); err != nil {
+			if err := tx.Items().CreateItem(v2Item(itemID, at), "local", `{}`); err != nil {
 				return err
 			}
 		}
-		return tx.AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "ref", MediaType: mediaType,
+		return tx.Documents().AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "ref", MediaType: mediaType,
 			Width: 1, Height: 1, CreatedBy: "local", CreatedAt: at}, data)
 	})
 	if err != nil {
@@ -63,11 +64,11 @@ func TestReferenceImagesAreFilesNamedByIDAndType(t *testing.T) {
 		id, name, mediaType string
 		data                []byte
 	}{{png, png + ".png", "image/png", pngBytes}, {jpg, jpg + ".jpg", "image/jpeg", jpgBytes}} {
-		onDisk, err := os.ReadFile(filepath.Join(ReferenceImagesDir(dir), c.name))
+		onDisk, err := os.ReadFile(filepath.Join(workstore.ReferenceImagesDir(dir), c.name))
 		if err != nil || !bytes.Equal(onDisk, c.data) {
 			t.Fatalf("%s on disk: %q %v", c.name, onDisk, err)
 		}
-		got, mediaType, ok, err := s.WorkV2ImageBytes(ctx, c.id)
+		got, mediaType, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, c.id)
 		if err != nil || !ok || mediaType != c.mediaType || !bytes.Equal(got, c.data) {
 			t.Fatalf("%s read: %q %q %v %v", c.id, got, mediaType, ok, err)
 		}
@@ -88,7 +89,7 @@ func TestAMissingOrDifferentFileIsANamedRefusal(t *testing.T) {
 	item, id := "41000000-0000-4000-8000-000000000001", "41000000-0000-4000-8000-000000000002"
 	data := []byte("\x89PNG the stored picture")
 	addItemImage(t, s, item, id, "image/png", data)
-	path := filepath.Join(ReferenceImagesDir(dir), id+".png")
+	path := filepath.Join(workstore.ReferenceImagesDir(dir), id+".png")
 	for _, c := range []struct {
 		name  string
 		bytes []byte
@@ -106,16 +107,16 @@ func TestAMissingOrDifferentFileIsANamedRefusal(t *testing.T) {
 		} else if err := os.WriteFile(path, c.bytes, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		got, _, ok, err := s.WorkV2ImageBytes(ctx, id)
+		got, _, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, id)
 		if !errors.Is(err, c.want) || !ok || got != nil {
 			t.Fatalf("%s: %q ok=%v err=%v, want %v", c.name, got, ok, err, c.want)
 		}
 	}
-	if st := s.ReferenceImageFileStats(); st.Refused != 4 {
+	if st := s.Work.Media.ReferenceImageFileStats(); st.Refused != 4 {
 		t.Fatalf("refusals counted: %+v", st)
 	}
 	// An id nobody stored is still simply not there.
-	if _, _, ok, err := s.WorkV2ImageBytes(ctx, "41000000-0000-4000-8000-000000000009"); ok || err != nil {
+	if _, _, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, "41000000-0000-4000-8000-000000000009"); ok || err != nil {
 		t.Fatalf("unknown id: %v %v", ok, err)
 	}
 }
@@ -123,8 +124,8 @@ func TestAMissingOrDifferentFileIsANamedRefusal(t *testing.T) {
 func addTodoWithImages(t *testing.T, s *Store, todoID string, ids ...string) {
 	t.Helper()
 	at := time.Unix(1_790_000_000, 0)
-	err := s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
-		if err := tx.CreateDirectTodo(work.DirectTodoV2{ID: todoID, SessionID: "session-a", Text: "look",
+	err := s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
+		if err := tx.Todos().CreateDirectTodo(work.DirectTodoV2{ID: todoID, SessionID: "session-a", Text: "look",
 			CreatedBy: "local", CreatedAt: at, Version: 1}); err != nil {
 			return err
 		}
@@ -133,7 +134,7 @@ func addTodoWithImages(t *testing.T, s *Store, todoID string, ids ...string) {
 			if n%2 == 1 {
 				mediaType = "image/jpeg"
 			}
-			if err := tx.AddDirectTodoImage(work.DirectTodoImageV2{ID: id, TodoID: todoID, Title: id,
+			if err := tx.Todos().AddDirectTodoImage(work.DirectTodoImageV2{ID: id, TodoID: todoID, Title: id,
 				MediaType: mediaType, Width: 1, Height: 1, Position: int64(n), CreatedBy: "local", CreatedAt: at},
 				[]byte("picture "+id)); err != nil {
 				return err
@@ -152,15 +153,15 @@ func TestATodoIsTypedWithItsPicturesFromFiles(t *testing.T) {
 	s, dir, ctx := imageFixture(t)
 	a, b := "42000000-0000-4000-8000-000000000001", "42000000-0000-4000-8000-000000000002"
 	addTodoWithImages(t, s, "todo-files", a, b)
-	payloads, err := s.DirectTodoV2ImagePayloads(ctx, "todo-files")
+	payloads, err := s.Work.Media.DirectTodoV2ImagePayloads(ctx, "todo-files")
 	if err != nil || len(payloads) != 2 || string(payloads[0].Data) != "picture "+a ||
 		payloads[1].Image.MediaType != "image/jpeg" || string(payloads[1].Data) != "picture "+b {
 		t.Fatalf("payloads: %+v %v", payloads, err)
 	}
-	if err := os.Remove(filepath.Join(ReferenceImagesDir(dir), b+".jpg")); err != nil {
+	if err := os.Remove(filepath.Join(workstore.ReferenceImagesDir(dir), b+".jpg")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DirectTodoV2ImagePayloads(ctx, "todo-files"); !errors.Is(err, ErrReferenceImageMissing) {
+	if _, err := s.Work.Media.DirectTodoV2ImagePayloads(ctx, "todo-files"); !errors.Is(err, ErrReferenceImageMissing) {
 		t.Fatalf("a missing picture answered %v", err)
 	}
 }
@@ -169,18 +170,18 @@ func TestATodoIsTypedWithItsPicturesFromFiles(t *testing.T) {
 // once the delete commits; a delete that does not commit keeps them.
 func TestDeletesTakeTheirFilesAfterTheCommit(t *testing.T) {
 	s, dir, ctx := imageFixture(t)
-	files := ReferenceImagesDir(dir)
+	files := workstore.ReferenceImagesDir(dir)
 	item, img := "43000000-0000-4000-8000-000000000001", "43000000-0000-4000-8000-000000000002"
 	addItemImage(t, s, item, img, "image/png", []byte("item picture"))
 	a, b := "43000000-0000-4000-8000-000000000003", "43000000-0000-4000-8000-000000000004"
 	addTodoWithImages(t, s, "todo-gone", a, b)
 
 	rollback := errors.New("changed my mind")
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.DeleteImage(img); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Documents().DeleteImage(img); err != nil {
 			return err
 		}
-		if _, err := tx.DeleteDirectTodo("todo-gone", "session-a"); err != nil {
+		if _, err := tx.Todos().DeleteDirectTodo("todo-gone", "session-a"); err != nil {
 			return err
 		}
 		return rollback
@@ -193,15 +194,15 @@ func TestDeletesTakeTheirFilesAfterTheCommit(t *testing.T) {
 		}
 	}
 
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.DeleteImage(img) }); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Documents().DeleteImage(img) }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(files, img+".png")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a deleted image kept its file: %v", err)
 	}
 	// Another Session's delete of the to-do deletes nothing and keeps the files.
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		deleted, err := tx.DeleteDirectTodo("todo-gone", "session-b")
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		deleted, err := tx.Todos().DeleteDirectTodo("todo-gone", "session-b")
 		if deleted {
 			t.Fatal("another Session deleted the to-do")
 		}
@@ -209,8 +210,8 @@ func TestDeletesTakeTheirFilesAfterTheCommit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		_, err := tx.DeleteDirectTodo("todo-gone", "session-a")
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		_, err := tx.Todos().DeleteDirectTodo("todo-gone", "session-a")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -229,12 +230,12 @@ func TestAnAddThatDoesNotCommitLeavesNoFile(t *testing.T) {
 	addItemImage(t, s, item, "44000000-0000-4000-8000-000000000002", "image/png", []byte("kept"))
 	id := "44000000-0000-4000-8000-000000000003"
 	later := errors.New("the item write after it failed")
-	err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.AddImage(work.ImageV2{ID: id, WorkID: item, Title: "t", MediaType: "image/jpeg",
+	err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Documents().AddImage(work.ImageV2{ID: id, WorkID: item, Title: "t", MediaType: "image/jpeg",
 			Width: 1, Height: 1, CreatedBy: "local", CreatedAt: time.Unix(1, 0)}, []byte("\xFF\xD8\xFF")); err != nil {
 			return err
 		}
-		if _, err := os.Stat(filepath.Join(ReferenceImagesDir(dir), id+".jpg")); err != nil {
+		if _, err := os.Stat(filepath.Join(workstore.ReferenceImagesDir(dir), id+".jpg")); err != nil {
 			t.Fatalf("the file was not written before the row: %v", err)
 		}
 		return later
@@ -242,18 +243,18 @@ func TestAnAddThatDoesNotCommitLeavesNoFile(t *testing.T) {
 	if !errors.Is(err, later) {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(ReferenceImagesDir(dir), id+".jpg")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(workstore.ReferenceImagesDir(dir), id+".jpg")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a rolled-back picture left its file: %v", err)
 	}
 	// A refused row (its item is not there) leaves none either.
-	err = s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		return tx.AddImage(work.ImageV2{ID: id, WorkID: "no-such-item", Title: "t", MediaType: "image/png",
+	err = s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		return tx.Documents().AddImage(work.ImageV2{ID: id, WorkID: "no-such-item", Title: "t", MediaType: "image/png",
 			Width: 1, Height: 1, CreatedBy: "local", CreatedAt: time.Unix(1, 0)}, []byte("x"))
 	})
 	if err == nil {
 		t.Fatal("an image for no item was stored")
 	}
-	if _, err := os.Stat(filepath.Join(ReferenceImagesDir(dir), id+".png")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(workstore.ReferenceImagesDir(dir), id+".png")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a refused picture left its file: %v", err)
 	}
 }
@@ -262,7 +263,7 @@ func TestAnAddThatDoesNotCommitLeavesNoFile(t *testing.T) {
 // named file, a young orphan and every name it did not write.
 func TestTheSweepRemovesOnlyItsOwnOldUnnamedFiles(t *testing.T) {
 	s, dir, ctx := imageFixture(t)
-	files := ReferenceImagesDir(dir)
+	files := workstore.ReferenceImagesDir(dir)
 	named := "45000000-0000-4000-8000-000000000002"
 	addItemImage(t, s, "45000000-0000-4000-8000-000000000001", named, "image/png", []byte("named"))
 	old := time.Now().Add(-2 * ReferenceImageOrphanAgeLimit)
@@ -291,7 +292,7 @@ func TestTheSweepRemovesOnlyItsOwnOldUnnamedFiles(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(files, named+".png"), old, old); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := s.SweepReferenceImages(ctx, time.Now())
+	removed, err := s.Work.Media.SweepReferenceImages(ctx, time.Now())
 	if err != nil || removed != 3 {
 		t.Fatalf("removed %d, %v", removed, err)
 	}
@@ -305,10 +306,10 @@ func TestTheSweepRemovesOnlyItsOwnOldUnnamedFiles(t *testing.T) {
 			t.Fatalf("%s was removed: %v", kept, err)
 		}
 	}
-	if st := s.ReferenceImageFileStats(); st.Removed != 3 || st.LastSweep.IsZero() {
+	if st := s.Work.Media.ReferenceImageFileStats(); st.Removed != 3 || st.LastSweep.IsZero() {
 		t.Fatalf("stats: %+v", st)
 	}
-	if again, err := s.SweepReferenceImages(ctx, time.Now()); err != nil || again != 0 {
+	if again, err := s.Work.Media.SweepReferenceImages(ctx, time.Now()); err != nil || again != 0 {
 		t.Fatalf("second sweep: %d %v", again, err)
 	}
 }
@@ -325,11 +326,11 @@ func legacyImageStore(t *testing.T, n int) (string, map[string][]byte) {
 	ctx := context.Background()
 	at := time.Unix(1_790_000_000, 0)
 	item := "46000000-0000-4000-8000-000000000001"
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.CreateItem(v2Item(item, at), "local", `{}`); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Items().CreateItem(v2Item(item, at), "local", `{}`); err != nil {
 			return err
 		}
-		return tx.CreateDirectTodo(work.DirectTodoV2{ID: "todo-legacy", SessionID: "session-a", Text: "t",
+		return tx.Todos().CreateDirectTodo(work.DirectTodoV2{ID: "todo-legacy", SessionID: "session-a", Text: "t",
 			CreatedBy: "local", CreatedAt: at, Version: 1})
 	}); err != nil {
 		t.Fatal(err)
@@ -380,22 +381,25 @@ func legacyImageStore(t *testing.T, n int) (string, map[string][]byte) {
 // carries on, and an Open after that changes nothing.
 func TestTheMoveToFilesResumesAfterAFailureAndIsIdempotent(t *testing.T) {
 	dir, blobs := legacyImageStore(t, 5)
-	defer func(n int64) { imageMoveBatchBytes = n }(imageMoveBatchBytes)
-	imageMoveBatchBytes = 2500 // two pictures a step
-	crash := errors.New("injected: the machine went away")
-	defer func() { imageMoveFault = nil }()
-	imageMoveFault = func(table string, step int) error {
-		if table == "session_direct_todo_images" && step == 1 {
-			return crash
-		}
-		return nil
-	}
-	if _, err := Open(dir); !errors.Is(err, crash) {
-		t.Fatalf("the first Open answered %v", err)
-	}
+	const firstUncommitted = "48000000-0000-4000-8000-000000000002"
 	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Abort the second to-do batch once its files have been written and
+	// verified, before the underlying blobs can be cleared.
+	if _, err := db.Exec(`CREATE TRIGGER fail_image_move BEFORE UPDATE OF data ON session_direct_todo_images
+  WHEN OLD.id = '` + firstUncommitted + `'
+  BEGIN SELECT RAISE(ABORT, 'injected image move failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	files := workstore.NewMediaFiles(dir, 2500, ReferenceImageOrphanAgeLimit)
+	if _, err := openWithMedia(dir, files); err == nil || !strings.Contains(err.Error(), "injected image move failure") {
+		t.Fatalf("the first Open answered %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(workstore.ReferenceImagesDir(dir), firstUncommitted+".png"))
+	if err != nil || !bytes.Equal(data, blobs[firstUncommitted]) {
+		t.Fatalf("file before the failed batch committed: %d bytes, %v", len(data), err)
 	}
 	var moved, carrying int
 	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM work_v2_images WHERE sha256<>'' AND length(data)=0) +
@@ -403,19 +407,21 @@ func TestTheMoveToFilesResumesAfterAFailureAndIsIdempotent(t *testing.T) {
       (SELECT COUNT(*) FROM session_direct_todo_images WHERE sha256='' AND length(data)>0)`).Scan(&moved, &carrying); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`DROP TRIGGER fail_image_move`); err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 	if moved != 5+2 || carrying != 3 {
 		t.Fatalf("after the failure: %d moved, %d still in the database", moved, carrying)
 	}
 
-	imageMoveFault = nil
 	s, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
 	for id, want := range blobs {
-		got, _, ok, err := s.WorkV2ImageBytes(ctx, id)
+		got, _, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, id)
 		if err != nil || !ok || !bytes.Equal(got, want) {
 			t.Fatalf("%s after the move: %d bytes, %v %v", id, len(got), ok, err)
 		}
@@ -443,13 +449,13 @@ func TestTheMoveToFilesResumesAfterAFailureAndIsIdempotent(t *testing.T) {
 	}
 	rows.Close()
 	// The cascade still reaches the rebuilt table.
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		_, err := tx.DeleteDirectTodo("todo-legacy", "session-a")
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		_, err := tx.Todos().DeleteDirectTodo("todo-legacy", "session-a")
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if n := countFiles(t, ReferenceImagesDir(dir)); n != 5 {
+	if n := countFiles(t, workstore.ReferenceImagesDir(dir)); n != 5 {
 		t.Fatalf("after deleting the to-do, %d files", n)
 	}
 	s.Close()
@@ -459,7 +465,7 @@ func TestTheMoveToFilesResumesAfterAFailureAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer third.Close()
-	if n := countFiles(t, ReferenceImagesDir(dir)); n != 5 {
+	if n := countFiles(t, workstore.ReferenceImagesDir(dir)); n != 5 {
 		t.Fatalf("a third Open changed the files: %d", n)
 	}
 }

@@ -12,14 +12,14 @@ import (
 // deploying puts an owned item in deploying, as if it had got there.
 func (dw *decisionWait) deploying(v WorkV2View) WorkV2View {
 	dw.t.Helper()
-	if err := dw.st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(v.Item.ID)
+	if err := dw.st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		prev, err := tx.Items().Item(v.Item.ID)
 		if err != nil {
 			return err
 		}
 		next := prev
 		next.Phase = work.PhaseDeploying
-		return tx.PutItem(prev, next, "test.phase", "test", `{}`)
+		return tx.Items().PutItem(prev, next, "test.phase", "test", `{}`)
 	}); err != nil {
 		dw.t.Fatal(err)
 	}

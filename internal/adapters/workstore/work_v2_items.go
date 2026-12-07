@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -74,13 +74,13 @@ func gateSnapshotUnix(t time.Time) int64 {
 	return t.Unix()
 }
 
-func (t *WorkV2Tx) Item(id string) (work.ItemV2, error) {
+func (t *ItemTx) Item(id string) (work.ItemV2, error) {
 	return scanWorkV2(t.tx.QueryRowContext(t.ctx, `SELECT `+workV2Columns+` FROM work_v2_items WHERE id = ?`, id))
 }
 
 // AcceptanceChangedAt reads the event that established the current contract,
 // rather than the item's later phase or condition update time.
-func (t *WorkV2Tx) AcceptanceChangedAt(i work.ItemV2) (time.Time, error) {
+func (t *ItemTx) AcceptanceChangedAt(i work.ItemV2) (time.Time, error) {
 	var at int64
 	err := t.tx.QueryRowContext(t.ctx, `SELECT at FROM work_v2_events WHERE work_id=?
 	  AND kind='item.edited' AND json_valid(payload)
@@ -94,7 +94,7 @@ func (t *WorkV2Tx) AcceptanceChangedAt(i work.ItemV2) (time.Time, error) {
 	return time.Unix(at, 0), err
 }
 
-func (t *WorkV2Tx) ActiveOwnedItemCount(session string) (int64, error) {
+func (t *ItemTx) ActiveOwnedItemCount(session string) (int64, error) {
 	return t.count(`owner_session=? AND phase NOT IN ('done','cancelled')`, session)
 }
 
@@ -102,7 +102,7 @@ func (t *WorkV2Tx) ActiveOwnedItemCount(session string) (int64, error) {
 // is the item, and the ones that carry it among their also_work_ids (one
 // child doing several items). The second half reads only the rows that carry
 // any (the partial index broker_tasks_also_work), not the whole table.
-func (t *WorkV2Tx) Tasks(id string) ([]BrokerRow, error) {
+func (t *ItemTx) Tasks(id string) ([]BrokerRow, error) {
 	return queryWorkV2Tasks(t.ctx, t.tx, id)
 }
 
@@ -129,27 +129,27 @@ func queryWorkV2Tasks(ctx context.Context, q querier, id string) ([]BrokerRow, e
 	return out, rows.Err()
 }
 
-func (s *Store) WorkV2Item(ctx context.Context, id string) (work.ItemV2, error) {
+func (s *ItemStore) WorkV2Item(ctx context.Context, id string) (work.ItemV2, error) {
 	if err := reading(); err != nil {
 		return work.ItemV2{}, err
 	}
 	return scanWorkV2(s.base.Reader().QueryRowContext(ctx, `SELECT `+workV2Columns+` FROM work_v2_items WHERE id = ?`, id))
 }
 
-func (t *WorkV2Tx) count(where string, args ...any) (int64, error) {
+func (t *ItemTx) count(where string, args ...any) (int64, error) {
 	var n int64
 	err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_items WHERE `+where, args...).Scan(&n)
 	return n, err
 }
 
-func (t *WorkV2Tx) CreateItem(i work.ItemV2, actor, payload string) error {
+func (t *ItemTx) CreateItem(i work.ItemV2, actor, payload string) error {
 	if i.AcceptanceVersion == 0 || i.AcceptanceDigest == "" {
 		work.SetAcceptance(&i, i.AcceptanceCriteria)
 	}
 	where := `phase NOT IN ('done','cancelled') AND kind IN ('feature','issue','epic','refactor')`
-	limit, full := int64(WorkV2OpenLimit), ErrWorkV2Full
+	limit, full := int64(t.s.policy.OpenItems), ErrWorkV2Full
 	if i.Planning() {
-		where, limit, full = `kind = 'plan' AND phase NOT IN ('done','cancelled')`, WorkV2PlanningLimit, ErrPlanningV2Full
+		where, limit, full = `kind = 'plan' AND phase NOT IN ('done','cancelled')`, t.s.policy.PlanningItems, ErrPlanningV2Full
 	}
 	if n, err := t.count(where); err != nil {
 		return err
@@ -177,7 +177,7 @@ func (t *WorkV2Tx) CreateItem(i work.ItemV2, actor, payload string) error {
 
 // Children counts an Epic's child items: all of them, open or closed, and
 // the open ones among them.
-func (t *WorkV2Tx) Children(parentID string) (all, open int64, err error) {
+func (t *ItemTx) Children(parentID string) (all, open int64, err error) {
 	err = t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*), COALESCE(SUM(CASE WHEN phase NOT IN ('done','cancelled') THEN 1 ELSE 0 END),0)
     FROM work_v2_items WHERE parent_id = ?`, parentID).Scan(&all, &open)
 	return all, open, err
@@ -185,7 +185,7 @@ func (t *WorkV2Tx) Children(parentID string) (all, open int64, err error) {
 
 // ItemsCreatedBy counts every item, open or closed, whose creator is actor —
 // how many items one person's message has already backed.
-func (t *WorkV2Tx) ItemsCreatedBy(actor string) (int64, error) {
+func (t *ItemTx) ItemsCreatedBy(actor string) (int64, error) {
 	return t.count(`created_by = ?`, actor)
 }
 
@@ -193,7 +193,7 @@ func (t *WorkV2Tx) ItemsCreatedBy(actor string) (int64, error) {
 // A second, independently keyed press must not turn the same user decision
 // into two unassigned cards. Only an untouched item is reusable: once either
 // a person or a Session changes it, an identical create is a new decision.
-func (t *WorkV2Tx) PristineEquivalentItem(i work.ItemV2) (work.ItemV2, bool, error) {
+func (t *ItemTx) PristineEquivalentItem(i work.ItemV2) (work.ItemV2, bool, error) {
 	found, err := scanWorkV2(t.tx.QueryRowContext(t.ctx, `SELECT `+workV2Columns+` FROM work_v2_items
       WHERE project_id=? AND project_path=? AND kind=? AND title=? AND description=? AND acceptance_criteria=?
         AND deployment_policy=? AND review_required=? AND phase='created' AND owner_session='' AND closed_at IS NULL
@@ -212,7 +212,7 @@ func (t *WorkV2Tx) PristineEquivalentItem(i work.ItemV2) (work.ItemV2, bool, err
 // the item closed — withdraws that decision in the same transaction
 // (work.LeaveDecision): a Session that no longer waits must not leave the
 // person a question in "Waiting on you".
-func (t *WorkV2Tx) PutItem(prev, next work.ItemV2, kind, actor, payload string) error {
+func (t *ItemTx) PutItem(prev, next work.ItemV2, kind, actor, payload string) error {
 	return t.putItem(prev, next, kind, actor, payload, true)
 }
 
@@ -220,7 +220,7 @@ func (t *WorkV2Tx) PutItem(prev, next work.ItemV2, kind, actor, payload string) 
 // on the person (work.HandedOverWaiting), its decision goes with it: the link
 // stays, and the open decision is re-addressed to the new owner in the same
 // transaction instead of being withdrawn. Any other change is PutItem's.
-func (t *WorkV2Tx) HandOverItem(prev, next work.ItemV2, kind, actor, payload string) error {
+func (t *ItemTx) HandOverItem(prev, next work.ItemV2, kind, actor, payload string) error {
 	if !work.HandedOverWaiting(prev, next) {
 		return t.PutItem(prev, next, kind, actor, payload)
 	}
@@ -242,7 +242,7 @@ func (t *WorkV2Tx) HandOverItem(prev, next work.ItemV2, kind, actor, payload str
 		PreviousVersion: prev.Version + 1, NextVersion: prev.Version + 1, Payload: string(body), At: next.UpdatedAt})
 }
 
-func (t *WorkV2Tx) putItem(prev, next work.ItemV2, kind, actor, payload string, leave bool) error {
+func (t *ItemTx) putItem(prev, next work.ItemV2, kind, actor, payload string, leave bool) error {
 	left := ""
 	if leave {
 		left = work.LeaveDecision(prev, &next)
@@ -286,7 +286,7 @@ func (t *WorkV2Tx) putItem(prev, next work.ItemV2, kind, actor, payload string, 
 // is still open, and records that on the item. A decision already answered,
 // defaulted or withdrawn — the usual case when its own end cleared the item —
 // is left as it is.
-func (t *WorkV2Tx) withdrawDecision(id string, item work.ItemV2, actor string) error {
+func (t *ItemTx) withdrawDecision(id string, item work.ItemV2, actor string) error {
 	p := t.participation()
 	defer func() { t.wrote += p.wrote }()
 	prev, err := p.Decision(id)
@@ -311,12 +311,12 @@ func (t *WorkV2Tx) withdrawDecision(id string, item work.ItemV2, actor string) e
 // participation is the decisions register as this transaction sees it: the
 // same SQL transaction, so a decision and the item that waits on it change
 // together or not at all.
-func (t *WorkV2Tx) participation() *WorkTx {
+func (t *ItemTx) participation() *WorkTx {
 	return &WorkTx{ctx: t.ctx, tx: t.tx, s: t.s}
 }
 
 // Decision reads one decision inside this item transaction.
-func (t *WorkV2Tx) Decision(id string) (work.Decision, error) {
+func (t *ItemTx) Decision(id string) (work.Decision, error) {
 	return t.participation().Decision(id)
 }
 
@@ -326,7 +326,7 @@ func (t *WorkV2Tx) Decision(id string) (work.Decision, error) {
 // implementing and came to deploying again. An item that has not changed
 // phase since this table existed has no row, and reads as nothing to accept:
 // a store upgraded under a long Board must not raise every finished item at once.
-func (t *WorkV2Tx) enterPhase(workID string, phase work.Phase, at time.Time) error {
+func (t *ItemTx) enterPhase(workID string, phase work.Phase, at time.Time) error {
 	if _, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_phase_receipts (work_id, phase, occurrence, entered_at)
 	      VALUES (?, ?, 1, ?)
 	      ON CONFLICT(work_id) DO UPDATE SET phase=excluded.phase, occurrence=occurrence+1, entered_at=excluded.entered_at`,
@@ -343,7 +343,7 @@ func (t *WorkV2Tx) enterPhase(workID string, phase work.Phase, at time.Time) err
 // says nothing about the phase it moved to. It answers whether the receipt
 // was new; an already-seen, moved-on or never-entered occurrence is not an
 // error, because opening an item is not a request that can fail.
-func (s *Store) MarkWorkV2PhaseSeen(ctx context.Context, workID string, phase work.Phase, at time.Time) (bool, error) {
+func (s *ItemStore) MarkWorkV2PhaseSeen(ctx context.Context, workID string, phase work.Phase, at time.Time) (bool, error) {
 	marked := false
 	err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 		res, err := tx.tx.ExecContext(ctx, `UPDATE work_v2_phase_receipts SET seen_occurrence=occurrence, seen_at=?
@@ -382,7 +382,7 @@ type PendingAcceptance struct {
 // CompletedWorkV2ForSession. A conversation with nothing pending is absent
 // from the answer; an error means none of them can be told apart from it.
 // The answer is one row per conversation whatever the Board holds.
-func (s *Store) WorkV2PendingAcceptanceForSessions(ctx context.Context, sessionIDs []string) (map[string]PendingAcceptance, error) {
+func (s *ItemStore) WorkV2PendingAcceptanceForSessions(ctx context.Context, sessionIDs []string) (map[string]PendingAcceptance, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -434,7 +434,7 @@ func (s *Store) WorkV2PendingAcceptanceForSessions(ctx context.Context, sessionI
 // LatestEventOf returns the kind and actor of the newest event of one of the
 // given kinds for one item, or empty strings when there is none. seq is the
 // event ledger's insertion order.
-func (t *WorkV2Tx) LatestEventOf(workID string, kinds ...string) (kind, actor string, err error) {
+func (t *ItemTx) LatestEventOf(workID string, kinds ...string) (kind, actor string, err error) {
 	if len(kinds) == 0 {
 		return "", "", nil
 	}
@@ -450,7 +450,7 @@ func (t *WorkV2Tx) LatestEventOf(workID string, kinds ...string) (kind, actor st
 	return kind, actor, err
 }
 
-func (t *WorkV2Tx) AppendEvent(e work.EventV2) error {
+func (t *ItemTx) AppendEvent(e work.EventV2) error {
 	if strings.TrimSpace(e.Payload) == "" {
 		e.Payload = "{}"
 	}
@@ -482,7 +482,7 @@ func queryWorkV2(ctx context.Context, q interface {
 	return out, rows.Err()
 }
 
-func (s *Store) WorkV2Items(ctx context.Context, project, owner, status, search string, limit int) ([]work.ItemV2, bool, error) {
+func (s *ItemStore) WorkV2Items(ctx context.Context, project, owner, status, search string, limit int) ([]work.ItemV2, bool, error) {
 	return s.WorkV2ItemsPage(ctx, project, owner, status, search, 0, "", limit)
 }
 
@@ -490,7 +490,7 @@ func (s *Store) WorkV2Items(ctx context.Context, project, owner, status, search 
 // preceding page is named by afterUpdated and afterID; an empty id is the first
 // page. Rows that change after a page was read move to the front on the next
 // fresh read instead of making an offset skip or duplicate unrelated rows.
-func (s *Store) WorkV2ItemsPage(ctx context.Context, project, owner, status, search string,
+func (s *ItemStore) WorkV2ItemsPage(ctx context.Context, project, owner, status, search string,
 	afterUpdated int64, afterID string, limit int) ([]work.ItemV2, bool, error) {
 	if err := reading(); err != nil {
 		return nil, false, err
@@ -538,7 +538,7 @@ func (s *Store) WorkV2ItemsPage(ctx context.Context, project, owner, status, sea
 // visible after completion releases owner_session. The assignment released in
 // the same transaction as closed_at identifies the completing Session; an
 // older assignee must not be offered somebody else's completion to retract.
-func (s *Store) CompletedWorkV2ForSession(ctx context.Context, session string, limit int) ([]work.ItemV2, bool, error) {
+func (s *ItemStore) CompletedWorkV2ForSession(ctx context.Context, session string, limit int) ([]work.ItemV2, bool, error) {
 	if err := reading(); err != nil {
 		return nil, false, err
 	}
@@ -554,4 +554,13 @@ func (s *Store) CompletedWorkV2ForSession(ctx context.Context, session string, l
 		return rows[:limit], true, err
 	}
 	return rows, false, err
+}
+
+// WorkV2Tasks is WorkV2Tx.Tasks outside a write: the broker tasks bound to
+// one item, for a read.
+func (s *ItemStore) WorkV2Tasks(ctx context.Context, workID string) ([]BrokerRow, error) {
+	if err := reading(); err != nil {
+		return nil, err
+	}
+	return queryWorkV2Tasks(ctx, s.base.Reader(), workID)
 }

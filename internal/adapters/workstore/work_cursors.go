@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -49,12 +48,6 @@ func openWorkCursors(db *sql.DB) error {
 	_, err := db.Exec(workCursorSchema)
 	return err
 }
-
-// WorkCursorRowLimit is how many cursor rows the table keeps (capacity row
-// usage.work_cursor_rows). Past it the oldest rows go: they are a journal of
-// measurements, and the ledger itself still holds every session's cumulative
-// totals, so what is lost is only how an old unit's cost was split.
-const WorkCursorRowLimit = 50_000
 
 // The edges a cursor is taken at.
 const (
@@ -100,7 +93,7 @@ const workCursorColumns = `seq, unit_kind, unit_id, cycle, edge, session, at, ta
 // taken again, so a replayed start cannot give a session that joined the unit
 // later a starting reading it never had. Past WorkCursorRowLimit the oldest
 // rows go in the same transaction.
-func (s *Store) AddWorkCursors(ctx context.Context, marker *WorkCursor, rows []WorkCursor) (int64, error) {
+func (s *BoardStore) AddWorkCursors(ctx context.Context, marker *WorkCursor, rows []WorkCursor) (int64, error) {
 	all := rows
 	if marker != nil {
 		all = append([]WorkCursor{*marker}, rows...)
@@ -114,7 +107,7 @@ func (s *Store) AddWorkCursors(ctx context.Context, marker *WorkCursor, rows []W
 		}
 	}
 	var added int64
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		added = 0
 		for i, r := range all {
 			reading := string(r.Reading)
@@ -141,7 +134,7 @@ func (s *Store) AddWorkCursors(ctx context.Context, marker *WorkCursor, rows []W
 			return 0, nil
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM usage_work_cursors WHERE seq <=
-        (SELECT MAX(seq) FROM usage_work_cursors) - ?`, WorkCursorRowLimit); err != nil {
+        (SELECT MAX(seq) FROM usage_work_cursors) - ?`, s.policy.CursorRows); err != nil {
 			return 0, err
 		}
 		return added, nil
@@ -150,7 +143,7 @@ func (s *Store) AddWorkCursors(ctx context.Context, marker *WorkCursor, rows []W
 }
 
 // WorkCursorCount is how many rows the table holds.
-func (s *Store) WorkCursorCount(ctx context.Context) (int64, error) {
+func (s *BoardStore) WorkCursorCount(ctx context.Context) (int64, error) {
 	if err := reading(); err != nil {
 		return 0, err
 	}
@@ -168,7 +161,7 @@ type WorkCursorUnit struct {
 // since and, when until is not zero, at or before it: whole units, so a unit
 // that started before since and ended inside the range has its start. At most
 // limit units are read, the most recent first; more says some were left out.
-func (s *Store) WorkCursorsBetween(ctx context.Context, since, until time.Time, limit int) ([]WorkCursor, bool, error) {
+func (s *BoardStore) WorkCursorsBetween(ctx context.Context, since, until time.Time, limit int) ([]WorkCursor, bool, error) {
 	if err := reading(); err != nil {
 		return nil, false, err
 	}
@@ -213,7 +206,7 @@ func (s *Store) WorkCursorsBetween(ctx context.Context, since, until time.Time, 
 }
 
 // WorkCursorsOf is every row of one unit cycle, in the order they were added.
-func (s *Store) WorkCursorsOf(ctx context.Context, k WorkCursorUnit) ([]WorkCursor, error) {
+func (s *BoardStore) WorkCursorsOf(ctx context.Context, k WorkCursorUnit) ([]WorkCursor, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -229,7 +222,7 @@ func (s *Store) WorkCursorsOf(ctx context.Context, k WorkCursorUnit) ([]WorkCurs
 // WorkCursorsAwaitingSettlement is the end and release rows whose state says
 // the ledger was behind and that have no settled row yet, oldest first, at
 // most limit of them.
-func (s *Store) WorkCursorsAwaitingSettlement(ctx context.Context, behind string, limit int) ([]WorkCursor, error) {
+func (s *BoardStore) WorkCursorsAwaitingSettlement(ctx context.Context, behind string, limit int) ([]WorkCursor, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -249,7 +242,7 @@ func (s *Store) WorkCursorsAwaitingSettlement(ctx context.Context, behind string
 // or after since whose end counted no session and that no settling pass has
 // added one to, newest first, at most limit of them: a child that ended
 // before the ledger first read its transcript.
-func (s *Store) WorkCursorEndsWithoutSessions(ctx context.Context, kind string, since time.Time, limit int) ([]WorkCursor, error) {
+func (s *BoardStore) WorkCursorEndsWithoutSessions(ctx context.Context, kind string, since time.Time, limit int) ([]WorkCursor, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -300,24 +293,22 @@ type WorkV2Change struct {
 	PrevStep, NextStep work.StepV2
 }
 
-var workV2Observers sync.Map // *Store -> func([]WorkV2Change)
-
 // ObserveWorkV2 has fn told, after every Board write commits, which items and
 // steps it changed. fn runs on the writer's goroutine after the commit and
 // must not block or write to this store; a nil fn stops the telling.
-func (s *Store) ObserveWorkV2(fn func([]WorkV2Change)) {
+func (s *ItemStore) ObserveWorkV2(fn func([]WorkV2Change)) {
 	if fn == nil {
-		workV2Observers.Delete(s)
+		s.observer.Store(nil)
 		return
 	}
-	workV2Observers.Store(s, fn)
+	s.observer.Store(&fn)
 }
 
-func (s *Store) toldWorkV2(changes []WorkV2Change) {
+func (s *ItemStore) toldWorkV2(changes []WorkV2Change) {
 	if len(changes) == 0 {
 		return
 	}
-	if fn, ok := workV2Observers.Load(s); ok {
-		fn.(func([]WorkV2Change))(changes)
+	if fn := s.observer.Load(); fn != nil {
+		(*fn)(changes)
 	}
 }

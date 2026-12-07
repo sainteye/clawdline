@@ -42,7 +42,7 @@ func (s *workCore) workV2ReferenceImage(w http.ResponseWriter, r *http.Request, 
 		}
 		thumb = true
 	}
-	data, mediaType, ok, err := s.runtime.Store.WorkV2ImageBytes(r.Context(), id)
+	data, mediaType, ok, err := s.runtime.Store.Work.Media.WorkV2ImageBytes(r.Context(), id)
 	if refusal, named := referenceImageFileRefusal(err); named {
 		httptransport.WriteRefusal(w, refusal.Status, refusal.Code, refusal.Message)
 		return

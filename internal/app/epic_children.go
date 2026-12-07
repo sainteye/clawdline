@@ -67,7 +67,7 @@ func (w *WorkSystemV2) CreateEpicChild(ctx context.Context, n NewEpicChildV2) (W
 	actor := work.EpicOwnerActor(n.SessionID)
 	var out WorkV2View
 	err = w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		epic, err := tx.Item(n.EpicID)
+		epic, err := tx.Items().Item(n.EpicID)
 		if err != nil {
 			return err
 		}
@@ -77,7 +77,7 @@ func (w *WorkSystemV2) CreateEpicChild(ctx context.Context, n NewEpicChildV2) (W
 		if err := work.EpicChildParent(epic, n.SessionID); err != nil {
 			return err
 		}
-		if all, _, err := tx.Children(epic.ID); err != nil {
+		if all, _, err := tx.Items().Children(epic.ID); err != nil {
 			return err
 		} else if all >= work.EpicChildLimit {
 			return workV2Error(http.StatusInsufficientStorage, "epic_children_full",
@@ -94,7 +94,7 @@ func (w *WorkSystemV2) CreateEpicChild(ctx context.Context, n NewEpicChildV2) (W
 		if err := work.ValidateNewV2(i); err != nil {
 			return err
 		}
-		if err := tx.CreateItem(i, actor, payload(map[string]any{"project_id": i.ProjectID, "kind": i.Kind,
+		if err := tx.Items().CreateItem(i, actor, payload(map[string]any{"project_id": i.ProjectID, "kind": i.Kind,
 			"parent_id": epic.ID, "session_id": n.SessionID})); err != nil {
 			return err
 		}
@@ -102,14 +102,14 @@ func (w *WorkSystemV2) CreateEpicChild(ctx context.Context, n NewEpicChildV2) (W
 		for position, title := range steps {
 			step := work.StepV2{ID: newWorkID(), WorkID: i.ID, Title: title, Position: int64(position),
 				CreatedBy: n.SessionID, CreatedAt: now, Version: 1}
-			if err := tx.AddStep(step); err != nil {
+			if err := tx.Items().AddStep(step); err != nil {
 				return err
 			}
 			written = append(written, step)
 		}
 		touched := epic
 		touched.UpdatedAt = now
-		if err := tx.PutItem(epic, touched, "epic.child_created", actor, payload(map[string]any{
+		if err := tx.Items().PutItem(epic, touched, "epic.child_created", actor, payload(map[string]any{
 			"child_id": i.ID, "kind": i.Kind, "title": i.Title})); err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func epicOwnerMayAssign(tx *store.WorkV2Tx, child work.ItemV2, session string) e
 			"That item is not a child of an Epic. A Session assigns it only on the person's message sent through "+
 				"Clawdline that asks for it, naming that message's run; otherwise the person assigns it.")
 	}
-	epic, err := tx.Item(child.ParentID)
+	epic, err := tx.Items().Item(child.ParentID)
 	if err != nil {
 		return err
 	}

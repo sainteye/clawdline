@@ -15,23 +15,24 @@ import (
 // DiscoveryService owns round submissions and judgments. It uses the Board
 // transaction for the shared proposal and work-item lifecycle.
 type DiscoveryService struct {
-	store *store.Store
+	store     DiscoveryWorkRepository
+	discovery DiscoveryRepository
 }
 
-func NewDiscoveryService(s *store.Store) *DiscoveryService {
-	return &DiscoveryService{store: s}
+func NewDiscoveryService(s DiscoveryWorkRepository, discovery DiscoveryRepository) *DiscoveryService {
+	return &DiscoveryService{store: s, discovery: discovery}
 }
 
 func (d *DiscoveryService) Profile(ctx context.Context, machine, project string) (*work.DiscoveryProfile, error) {
-	return d.store.DiscoveryProfile(ctx, machine, project)
+	return d.discovery.DiscoveryProfile(ctx, machine, project)
 }
 
 func (d *DiscoveryService) RememberProfile(ctx context.Context, machine, project string, profile work.DiscoveryProfile) error {
-	return d.store.SaveDiscoveryProfile(ctx, machine, project, profile)
+	return d.discovery.SaveDiscoveryProfile(ctx, machine, project, profile)
 }
 
 func (d *DiscoveryService) Rules(ctx context.Context, machine, project string, offset, limit int) ([]work.DiscoveryRule, error) {
-	return d.store.DiscoveryRules(ctx, machine, project, offset, limit)
+	return d.discovery.DiscoveryRules(ctx, machine, project, offset, limit)
 }
 
 func (d *DiscoveryService) WorkHistory(ctx context.Context, project, query, afterID string, afterTime int64, size int) ([]work.ItemV2, bool, error) {
@@ -57,14 +58,14 @@ type DiscoverySubmission struct {
 func (d *DiscoveryService) RecordDiscovery(ctx context.Context, worker DiscoveryWorker, input DiscoverySubmission) (string, error) {
 	var result string
 	err := d.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		project, path, err := tx.DiscoveryWorker(worker.Machine, worker.Bot, worker.Round, worker.Worker)
+		project, path, err := tx.Discovery().DiscoveryWorker(worker.Machine, worker.Bot, worker.Round, worker.Worker)
 		if errors.Is(err, sql.ErrNoRows) {
 			return workV2Error(http.StatusConflict, "discovery_worker_inactive", "The discovery worker no longer owns this round.")
 		}
 		if err != nil {
 			return err
 		}
-		result, err = tx.DiscoverySubmitted(worker.Round, input.ID)
+		result, err = tx.Discovery().DiscoverySubmitted(worker.Round, input.ID)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -81,7 +82,7 @@ func (d *DiscoveryService) RecordDiscovery(ctx context.Context, worker Discovery
 			}
 		}
 		if result == "" {
-			matches, err := tx.DiscoveryRuleMatches(worker.Machine, project, f.Topic)
+			matches, err := tx.Discovery().DiscoveryRuleMatches(worker.Machine, project, f.Topic)
 			if err != nil {
 				return err
 			}
@@ -90,9 +91,9 @@ func (d *DiscoveryService) RecordDiscovery(ctx context.Context, worker Discovery
 			}
 		}
 		if result != "" {
-			return tx.DiscoveryDiscard(work.DiscoveryCandidate{ID: input.ID, RoundID: worker.Round, Title: title, Reason: result})
+			return tx.Discovery().DiscoveryDiscard(work.DiscoveryCandidate{ID: input.ID, RoundID: worker.Round, Title: title, Reason: result})
 		}
-		return tx.CreateDiscoveryProposal(work.ProposalV2{
+		return tx.Discovery().CreateDiscoveryProposal(work.ProposalV2{
 			ID: input.ID, ProjectID: project, ProjectPath: path, Kind: work.KindFeature,
 			Title: title, Description: input.Description, Reason: f.Benefit, SuggestedAcceptance: input.Acceptance,
 			SessionID: worker.Worker, State: "pending", Version: 1, CreatedAt: time.Now().UTC(),
@@ -103,10 +104,10 @@ func (d *DiscoveryService) RecordDiscovery(ctx context.Context, worker Discovery
 
 func (d *DiscoveryService) UpdateDiscoveryProgress(ctx context.Context, worker DiscoveryWorker, lookingAt string) error {
 	return d.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if _, _, err := tx.DiscoveryWorker(worker.Machine, worker.Bot, worker.Round, worker.Worker); err != nil {
+		if _, _, err := tx.Discovery().DiscoveryWorker(worker.Machine, worker.Bot, worker.Round, worker.Worker); err != nil {
 			return err
 		}
-		return tx.DiscoveryProgress(worker.Round, lookingAt)
+		return tx.Discovery().DiscoveryProgress(worker.Round, lookingAt)
 	})
 }
 
@@ -126,7 +127,7 @@ func (d *DiscoveryService) JudgeDiscovery(ctx context.Context, machine, bot, id,
 			return err
 		}
 		if c.Decision == "accept" {
-			effect, err = tx.QueueDiscoveryHandoff(work.DiscoveryHandoff{Machine: machine, Bot: bot, WorkID: view.Item.ID})
+			effect, err = tx.Discovery().QueueDiscoveryHandoff(work.DiscoveryHandoff{Machine: machine, Bot: bot, WorkID: view.Item.ID})
 			if err != nil {
 				return err
 			}
@@ -140,14 +141,14 @@ func (d *DiscoveryService) JudgeDiscovery(ctx context.Context, machine, bot, id,
 func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, actor string, c DiscoveryDecision) (WorkV2View, error) {
 	var out WorkV2View
 	err := func() error {
-		f, err := tx.DiscoveryFinding(machine, bot, id)
+		f, err := tx.Discovery().DiscoveryFinding(machine, bot, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return work.RefuseV2("proposal_not_found", "No discovery finding has that id.")
 		}
 		if err != nil {
 			return err
 		}
-		p, err := tx.Proposal(id)
+		p, err := tx.Proposals().Proposal(id)
 		if err != nil {
 			return err
 		}
@@ -159,11 +160,11 @@ func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, 
 			if p.State != "accepted" {
 				return work.RefuseV2("proposal_resolved", "Only an accepted finding can be undone.")
 			}
-			item, err := tx.Item(p.AcceptedWorkID)
+			item, err := tx.Items().Item(p.AcceptedWorkID)
 			if err != nil {
 				return err
 			}
-			started, err := tx.DiscoveryHandoffStarted(machine, bot, item.ID)
+			started, err := tx.Discovery().DiscoveryHandoffStarted(machine, bot, item.ID)
 			if err != nil {
 				return err
 			}
@@ -172,36 +173,36 @@ func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, 
 			}
 			next := item
 			next.Phase, next.ClosedAt, next.UpdatedAt = work.PhaseCancelled, now, now
-			if err := tx.PutItem(item, next, "item.cancelled", actor, payload(map[string]string{"proposal_id": p.ID})); err != nil {
+			if err := tx.Items().PutItem(item, next, "item.cancelled", actor, payload(map[string]string{"proposal_id": p.ID})); err != nil {
 				return err
 			}
-			return tx.ResolveProposal(p, "pending", "", now)
+			return tx.Proposals().ResolveProposal(p, "pending", "", now)
 		}
 		if p.State != "pending" {
 			return work.RefuseV2("proposal_resolved", "This proposal was already resolved.")
 		}
 		switch c.Decision {
 		case "accept":
-			if err := tx.SetDiscoveryJudgment(p.ID, false, ""); err != nil {
+			if err := tx.Discovery().SetDiscoveryJudgment(p.ID, false, ""); err != nil {
 				return err
 			}
 			out, err = acceptProposal(tx, p, actor, ProposalDecisionV2{}, now)
 			return err
 		case "revisit":
-			if err := tx.SetDiscoveryJudgment(p.ID, true, ""); err != nil {
+			if err := tx.Discovery().SetDiscoveryJudgment(p.ID, true, ""); err != nil {
 				return err
 			}
-			return tx.ResolveProposal(p, "pending", "", now)
+			return tx.Proposals().ResolveProposal(p, "pending", "", now)
 		case "reject":
 			if c.DontRaise {
-				if err := tx.PutDiscoveryRule(machine, p.ProjectID, work.DiscoveryRule{ID: newWorkID(), Topic: f.Topic, Reason: strings.TrimSpace(c.Reason)}); err != nil {
+				if err := tx.Discovery().PutDiscoveryRule(machine, p.ProjectID, work.DiscoveryRule{ID: newWorkID(), Topic: f.Topic, Reason: strings.TrimSpace(c.Reason)}); err != nil {
 					return err
 				}
 			}
-			if err := tx.SetDiscoveryJudgment(p.ID, false, strings.TrimSpace(c.Reason)); err != nil {
+			if err := tx.Discovery().SetDiscoveryJudgment(p.ID, false, strings.TrimSpace(c.Reason)); err != nil {
 				return err
 			}
-			return tx.ResolveProposal(p, "rejected", "", now)
+			return tx.Proposals().ResolveProposal(p, "rejected", "", now)
 		default:
 			return work.RefuseV2("invalid_decision", "Choose accept, revisit, reject, or undo.")
 		}
@@ -210,5 +211,17 @@ func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, 
 }
 
 func (d *DiscoveryService) Handoff(ctx context.Context, h work.DiscoveryHandoff) (work.ProposalV2, work.DiscoveryFinding, error) {
-	return d.store.DiscoveryHandoff(ctx, h)
+	return d.discovery.DiscoveryHandoff(ctx, h)
+}
+
+type DiscoveryRepository interface {
+	DiscoveryProfile(ctx context.Context, machine, project string) (*work.DiscoveryProfile, error)
+	SaveDiscoveryProfile(ctx context.Context, machine, project string, p work.DiscoveryProfile) error
+	DiscoveryRules(ctx context.Context, machine, project string, offset, limit int) ([]work.DiscoveryRule, error)
+	DiscoveryHandoff(ctx context.Context, h work.DiscoveryHandoff) (work.ProposalV2, work.DiscoveryFinding, error)
+}
+
+type DiscoveryWorkRepository interface {
+	WorkV2Writer
+	WorkV2ItemsPage(ctx context.Context, project, owner, status, search string, afterUpdated int64, afterID string, limit int) ([]work.ItemV2, bool, error)
 }

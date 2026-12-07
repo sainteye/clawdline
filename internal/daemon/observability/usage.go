@@ -527,5 +527,5 @@ func usageComparison(c app.CompactionComparison) contract.UsageCompactionCompari
 }
 
 func newUsageLedger(st *store.Store, home string) *app.UsageLedger {
-	return app.NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), home)
+	return app.NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), app.UsageWorkRepositories{Items: &st.Work.Items, Assignments: &st.Work.Assignments, Cursors: &st.Work.Board}, home)
 }

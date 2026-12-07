@@ -21,11 +21,11 @@ func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, 
 	var named orchestrator.RootAssignment
 	var owner string
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		item, err := tx.Item(itemID)
+		item, err := tx.Items().Item(itemID)
 		if err != nil {
 			return err
 		}
-		assignment, err := tx.ActiveAssignment(itemID)
+		assignment, err := tx.Assignments().ActiveAssignment(itemID)
 		if err != nil {
 			return err
 		}

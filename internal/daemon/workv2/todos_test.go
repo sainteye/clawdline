@@ -48,7 +48,7 @@ func TestAPersonReadsASessionsTodosFromItsRow(t *testing.T) {
 	if _, err := st.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: "briefed", CreatedAt: at, SecretHash: "h",
 		Record: []byte(`{"task_id":"` + id + `","kind":"custom","state":"briefed"}`)}, nil, nil,
-		func(tx *store.Tx) error { return tx.PutTodo(todo, nil) }); err != nil {
+		func(tx *store.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	reading := session.Inventory{Provenance: "ps", Complete: true, Sessions: []session.Session{
@@ -119,7 +119,7 @@ func TestASessionsTodosAreReadWithTheMachineToken(t *testing.T) {
 	if _, err := st.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: "briefed", CreatedAt: at, SecretHash: "h",
 		Record: []byte(`{"task_id":"` + id + `","kind":"custom","state":"briefed"}`)}, nil, nil,
-		func(tx *store.Tx) error { return tx.PutTodo(todo, nil) }); err != nil {
+		func(tx *store.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	s := New(dir)

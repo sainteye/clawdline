@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -104,12 +104,6 @@ CREATE INDEX IF NOT EXISTS broker_tasks_also_work ON broker_tasks(created_at, id
 // task ever dispatched (G33). It is partial on `json_valid` so that a row
 // nobody can decode (D05 ②) is not indexed rather than refused.
 
-// WorkOpenLimit is the most open work items — on the board and not closed,
-// or planned in the Backlog — this store keeps. It is the register's
-// `work.open` row: at it a new item is refused (ErrWorkFull), nothing is let
-// go, because every one of them is a person's plan (board-redesign §5.3).
-const WorkOpenLimit = 2_000
-
 // ErrWorkFull is a new item refused at WorkOpenLimit.
 var ErrWorkFull = errors.New("work items full")
 
@@ -189,23 +183,12 @@ func migrateClosedReasons(db *sql.DB) error {
 	return err
 }
 
-// MoveOf is the row a change writes.
-func MoveOf(id string, c work.Change, at time.Time) WorkMove {
-	evidence := c.Evidence
-	if evidence == nil {
-		evidence = map[string]any{}
-	}
-	body, _ := json.Marshal(evidence)
-	return WorkMove{WorkID: id, From: c.From, To: c.To, State: c.State, Trigger: c.Trigger, Actor: c.Actor,
-		Evidence: body, At: at}
-}
-
 // WorkTx is what a change to the board may do while it holds the write
 // right. Every method runs inside the one transaction.
 type WorkTx struct {
 	ctx   context.Context
 	tx    *sql.Tx
-	s     *Store
+	s     *repository
 	wrote int64
 }
 
@@ -225,7 +208,7 @@ func (t *WorkTx) WorkV2Item(id string) (work.ItemV2, error) {
 // WorkV2 runs fn on the current Board inside this transaction: a decision's
 // end and the item that waited on it are one write (Participation.decisionMove).
 func (t *WorkTx) WorkV2(fn func(*WorkV2Tx) error) error {
-	v := &WorkV2Tx{ctx: t.ctx, tx: t.tx, s: t.s}
+	v := &WorkV2Tx{&workV2State{ctx: t.ctx, tx: t.tx, s: t.s}}
 	err := fn(v)
 	t.wrote += v.wrote
 	return err
@@ -356,7 +339,7 @@ func (t *WorkTx) appendMove(m WorkMove) error {
 // CompleteReceipt files a command's answer in the transaction that made the
 // change it answers (D03): the change and its receipt are one fact.
 func (t *WorkTx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {
-	if err := ledger.CompleteReceipt(t.ctx, t.tx, t.s.Owner(), k, a); err != nil {
+	if err := ledger.CompleteReceipt(t.ctx, t.tx, t.s.base.Owner().String(), k, a); err != nil {
 		return err
 	}
 	t.wrote++
@@ -365,9 +348,9 @@ func (t *WorkTx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {
 
 // WriteWork runs fn as one write transaction. fn answering an error writes
 // nothing; fn that wrote nothing commits nothing.
-func (s *Store) WriteWork(ctx context.Context, fn func(*WorkTx) error) error {
-	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		t := &WorkTx{ctx: ctx, tx: tx, s: s}
+func (s *BoardStore) WriteWork(ctx context.Context, fn func(*WorkTx) error) error {
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		t := &WorkTx{ctx: ctx, tx: tx, s: s.repository}
 		if err := fn(t); err != nil {
 			return 0, err
 		}
@@ -376,7 +359,7 @@ func (s *Store) WriteWork(ctx context.Context, fn func(*WorkTx) error) error {
 }
 
 // WorkItem reads one work item.
-func (s *Store) WorkItem(ctx context.Context, id string) (work.Item, error) {
+func (s *BoardStore) WorkItem(ctx context.Context, id string) (work.Item, error) {
 	if err := reading(); err != nil {
 		return work.Item{}, err
 	}
@@ -388,7 +371,7 @@ func (s *Store) WorkItem(ctx context.Context, id string) (work.Item, error) {
 // cost is the open items — bounded by WorkOpenLimit — and the recently
 // closed, never the history. At most limit rows; the second answer says
 // there were more.
-func (s *Store) WorkBoard(ctx context.Context, project string, since time.Time, limit int) ([]work.Item, bool, error) {
+func (s *BoardStore) WorkBoard(ctx context.Context, project string, since time.Time, limit int) ([]work.Item, bool, error) {
 	if err := reading(); err != nil {
 		return nil, false, err
 	}
@@ -427,7 +410,7 @@ type BacklogQuery struct {
 const backlogOrderKey = `COALESCE(k.rank, 9223372036854775807)`
 
 // WorkBacklog reads one page of planned Backlog items.
-func (s *Store) WorkBacklog(ctx context.Context, q BacklogQuery) ([]work.Item, error) {
+func (s *BoardStore) WorkBacklog(ctx context.Context, q BacklogQuery) ([]work.Item, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -447,7 +430,7 @@ func (s *Store) WorkBacklog(ctx context.Context, q BacklogQuery) ([]work.Item, e
 }
 
 // BacklogCounts is how many Backlog items there are in each state.
-func (s *Store) BacklogCounts(ctx context.Context, project string) (map[work.ItemState]int, error) {
+func (s *BoardStore) BacklogCounts(ctx context.Context, project string) (map[work.ItemState]int, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -475,7 +458,7 @@ func (s *Store) BacklogCounts(ctx context.Context, project string) (map[work.Ite
 }
 
 // WorkMoves reads one page of an item's moves, oldest first, after seq.
-func (s *Store) WorkMoves(ctx context.Context, id string, after int64, limit int) ([]WorkMove, error) {
+func (s *BoardStore) WorkMoves(ctx context.Context, id string, after int64, limit int) ([]WorkMove, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -502,7 +485,7 @@ func (s *Store) WorkMoves(ctx context.Context, id string, after int64, limit int
 }
 
 // WorkTasks reads the broker tasks bound to each of the given work items.
-func (s *Store) WorkTasks(ctx context.Context, ids []string) (map[string][]BrokerRow, error) {
+func (s *BoardStore) WorkTasks(ctx context.Context, ids []string) (map[string][]BrokerRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -518,7 +501,7 @@ func (s *Store) WorkTasks(ctx context.Context, ids []string) (map[string][]Broke
 		for i, v := range batch {
 			args[i] = v
 		}
-		rows, err := s.queryBroker(ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
+		rows, err := ledger.QueryBroker(ctx, s.base, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 			WHERE json_valid(record) AND json_extract(record, '$.work_id') IN (`+marks+`)
 			ORDER BY created_at, id`, args...)
 		if err != nil {
@@ -540,7 +523,7 @@ func (s *Store) WorkTasks(ctx context.Context, ids []string) (map[string][]Broke
 // board items, the closed ones a task was bound to after they closed, and the
 // planned Backlog items with a start date or with a task bound after they
 // were placed there. Its cost is the open items, not the history (G33).
-func (s *Store) WorkSweepCandidates(ctx context.Context) ([]string, error) {
+func (s *BoardStore) WorkSweepCandidates(ctx context.Context) ([]string, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -571,7 +554,7 @@ func (s *Store) WorkSweepCandidates(ctx context.Context) ([]string, error) {
 }
 
 // WorkOpenCount is the register's `work.open` reading.
-func (s *Store) WorkOpenCount(ctx context.Context) (int64, error) {
+func (s *BoardStore) WorkOpenCount(ctx context.Context) (int64, error) {
 	if err := reading(); err != nil {
 		return 0, err
 	}

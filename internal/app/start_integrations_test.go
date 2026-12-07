@@ -3,13 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+	"regexp"
+	"strings"
+	"testing"
+
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/skills"
-	"regexp"
-	"strings"
-	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 )
@@ -71,11 +72,11 @@ func TestNewSessionRecordsItsWorkflowAndResumeKeepsTheOriginal(t *testing.T) {
 	if len(match) != 2 {
 		t.Fatalf("no workflow launch marker: %s", terminal.command)
 	}
-	launch, found, err := st.WorkflowLaunchByID(ctx, match[1])
+	launch, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, match[1])
 	if err != nil || !found || launch.TerminalID != result.ID || launch.Snapshot.ProfileID != "clawdline" {
 		t.Fatalf("launch not recorded after opening: %+v %v", launch, err)
 	}
-	if err := st.BindWorkflowConversation(ctx, launch.ID, result.ID, "0f1e2d3c-0000-4000-8000-000000000002"); err != nil {
+	if err := st.Work.Workflow.BindWorkflowConversation(ctx, launch.ID, result.ID, "0f1e2d3c-0000-4000-8000-000000000002"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nextconfig.Open(dir).Set(map[string]any{"workflow_profile": "poteto"}); err != nil {
@@ -92,7 +93,7 @@ func TestNewSessionRecordsItsWorkflowAndResumeKeepsTheOriginal(t *testing.T) {
 	if len(match) != 2 {
 		t.Fatal("resume missing original-snapshot launch identity")
 	}
-	resumed, found, err := st.WorkflowLaunchByID(ctx, match[1])
+	resumed, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, match[1])
 	if err != nil || !found || resumed.SnapshotID != launch.SnapshotID {
 		t.Fatalf("resume snapshot changed: %+v %v", resumed, err)
 	}

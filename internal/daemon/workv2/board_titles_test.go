@@ -41,11 +41,11 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 		Kind: work.KindFeature, Title: "Board item title", Description: "d", Phase: work.PhaseAssigned,
 		OwnerSession:     "resumed-conversation",
 		DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local", CreatedAt: at, UpdatedAt: at, Cycle: 1, Version: 1}
-	if err := st.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := st.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: "assignment-a", WorkID: item.ID, Mode: mode,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "assignment-a", WorkID: item.ID, Mode: mode,
 			SessionID: "resumed-conversation", TerminalID: "OLD-TERMINAL", Assistant: "claude", State: "active", HumanActor: "local",
 			RootAssignment: a.ID, CreatedAt: at, UpdatedAt: at})
 	}); err != nil {

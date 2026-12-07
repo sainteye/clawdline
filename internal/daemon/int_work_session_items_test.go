@@ -371,7 +371,7 @@ func TestMachineItemReceiptFailureKeepsTheCreatedItemForReplay(t *testing.T) {
 		Item intWorkItemWire `json:"item"`
 	}
 	_ = json.Unmarshal(replay.Body.Bytes(), &got)
-	items, _, err := s.store.WorkV2Items(context.Background(), "", "", "all", "", 100)
+	items, _, err := s.store.Work.Items.WorkV2Items(context.Background(), "", "", "all", "", 100)
 	if err != nil || len(items) != 1 || items[0].ID != got.Item.ID || !strings.Contains(failed.Body.String(), got.Item.ID) {
 		t.Fatalf("duplicate or lost item: %+v, %v, %s", items, err, failed.Body)
 	}
@@ -457,7 +457,7 @@ func TestCreatingAnItemDoesNotReadTerminalInventoryInsideTheStoreTransaction(t *
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	_, _, readErr := s.store.WorkV2Items(ctx, "", "", "open", "", 1)
+	_, _, readErr := s.store.Work.Items.WorkV2Items(ctx, "", "", "open", "", 1)
 	close(release)
 	<-done
 	if readErr != nil {

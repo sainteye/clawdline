@@ -206,7 +206,9 @@ func entry(t *testing.T, d contract.CapacityDiagnostics, name string) contract.C
 	return contract.CapacityEntry{}
 }
 
-func (s *testService) workV2() *core.WorkSystemV2 { return core.NewWorkSystemV2(s.store) }
+func (s *testService) workV2() *core.WorkSystemV2 {
+	return core.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(s.store))
+}
 
 func codeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()

@@ -238,7 +238,7 @@ func (s *Service) StartWorkGateCoordinator(ctx context.Context) {
 	if rt.Broker == nil {
 		return
 	}
-	coordinator := &app.WorkGateCoordinator{Store: rt.Store, Broker: rt.Broker,
+	coordinator := &app.WorkGateCoordinator{Store: daemonports.NewWorkV2Repository(rt.Store), Broker: rt.Broker,
 		SendFeedback: rt.SendGateFeedback,
 		OwnerLive:    rt.GateOwnerLive,
 		NotifyUser: func(ctx context.Context, title, body string) error {

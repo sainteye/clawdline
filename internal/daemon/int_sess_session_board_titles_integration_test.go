@@ -51,11 +51,11 @@ func intSessBoardTitleFixture(t *testing.T, mode string) (*Server, context.Conte
 		Kind: work.KindFeature, Title: "Board item title", Description: "d", Phase: work.PhaseAssigned,
 		OwnerSession:     "resumed-conversation",
 		DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local", CreatedAt: at, UpdatedAt: at, Cycle: 1, Version: 1}
-	if err := st.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := st.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: "assignment-a", WorkID: item.ID, Mode: mode,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "assignment-a", WorkID: item.ID, Mode: mode,
 			SessionID: "resumed-conversation", TerminalID: "OLD-TERMINAL", Assistant: "claude", State: "active", HumanActor: "local",
 			RootAssignment: a.ID, CreatedAt: at, UpdatedAt: at})
 	}); err != nil {
@@ -185,22 +185,22 @@ func TestIntSessRootNamingIsFirstWriteOnlyAndChecksCurrentOwnershipOnEveryReques
 	if rec := intSessNameBoardRoot(s, "A different name", "different"); rec.Code != http.StatusConflict || intSessCodeOf(t, rec) != "session_already_named" {
 		t.Fatalf("different name: %d %s", rec.Code, rec.Body)
 	}
-	if err := s.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		item, err := tx.Item("10000000-0000-4000-8000-0000000000b1")
+	if err := s.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		item, err := tx.Items().Item("10000000-0000-4000-8000-0000000000b1")
 		if err != nil {
 			return err
 		}
-		assignment, err := tx.ActiveAssignment(item.ID)
+		assignment, err := tx.Assignments().ActiveAssignment(item.ID)
 		if err != nil {
 			return err
 		}
 		assignment.State = "released"
-		if err := tx.UpdateAssignment(assignment); err != nil {
+		if err := tx.Assignments().UpdateAssignment(assignment); err != nil {
 			return err
 		}
 		next := item
 		next.OwnerSession = "another-conversation"
-		return tx.PutItem(item, next, "item.reassigned", "local", `{}`)
+		return tx.Items().PutItem(item, next, "item.reassigned", "local", `{}`)
 	}); err != nil {
 		t.Fatal(err)
 	}

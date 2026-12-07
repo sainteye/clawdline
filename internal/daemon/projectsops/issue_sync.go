@@ -80,7 +80,7 @@ func issueSyncRemoteMessage(err error) string {
 type issueSyncStore struct{ s *store.Store }
 
 func (a issueSyncStore) PendingIssueLinks(ctx context.Context, now time.Time, limit int) ([]issuesync.Due, error) {
-	rows, err := a.s.PendingIssueLinks(ctx, now, limit)
+	rows, err := a.s.Work.Gates.PendingIssueLinks(ctx, now, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -95,11 +95,11 @@ func (a issueSyncStore) PendingIssueLinks(ctx context.Context, now time.Time, li
 }
 
 func (a issueSyncStore) RecordIssueSynced(ctx context.Context, id string, r issuesync.Result, at time.Time) error {
-	return a.s.RecordIssueSynced(ctx, id, r.Observed, r.ExternalKey, r.URL, at)
+	return a.s.Work.Gates.RecordIssueSynced(ctx, id, r.Observed, r.ExternalKey, r.URL, at)
 }
 
 func (a issueSyncStore) RecordIssueFailed(ctx context.Context, id, code string, attempts int, next, at time.Time) error {
-	return a.s.RecordIssueFailed(ctx, id, code, attempts, next, at)
+	return a.s.Work.Gates.RecordIssueFailed(ctx, id, code, attempts, next, at)
 }
 
 // issueSyncInterval is how often the reconciler looks without being woken:
@@ -187,7 +187,7 @@ func (s *Service) issueSyncRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST")
 		return
 	}
-	found, err := s.runtime.Store.RetryIssueLink(r.Context(), id, time.Now())
+	found, err := s.runtime.Store.Work.Gates.RetryIssueLink(r.Context(), id, time.Now())
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The retry could not be recorded.")
 		return

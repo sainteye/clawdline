@@ -100,14 +100,14 @@ func TestALegacyLandingCopyReadsAsARootLandingAfterReopening(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := newWorkV2Test(t)
-	w.Store = st
+	w.Store = newTestWorkV2Repository(st)
 	v := mergingWorkV2Test(t, w, implementingWorkV2Test(t, w))
 	legacy := `{"from":"merging","to":"deploying","verification":"","landing":{"commit":"c0ffee","target":"main",` +
 		`"target_commit":"c0ffee","remote":"origin","remote_commit":"c0ffee"},"deployment":"","no_deployment_reason":""}`
 	if err := w.Store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
 		next := v.Item
 		next.Phase = work.PhaseDeploying
-		return tx.PutItem(v.Item, next, "item.phase_changed", "session-a", legacy)
+		return tx.Items().PutItem(v.Item, next, "item.phase_changed", "session-a", legacy)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestALegacyLandingCopyReadsAsARootLandingAfterReopening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.Store = reopened
+	w.Store = newTestWorkV2Repository(reopened)
 	t.Cleanup(func() { _ = reopened.Close() })
 	read, err := w.Item(context.Background(), v.Item.ID)
 	if err != nil {

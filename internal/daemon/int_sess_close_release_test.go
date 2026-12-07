@@ -20,17 +20,17 @@ func intSessSeedOwnedItem(t *testing.T, s *Server, id, conversation string, phas
 	item := work.ItemV2{ID: id, ProjectID: "p", ProjectPath: "/p", Kind: work.KindIssue, Title: "t " + id,
 		Description: "d", Phase: phase, DeploymentPolicy: work.DeployAgentDecides, OwnerSession: conversation,
 		CreatedBy: "local", CreatedAt: at, UpdatedAt: at, Cycle: 1, Version: 1}
-	if err := s.store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := s.store.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
 		if stepped {
-			if err := tx.AddStep(work.StepV2{ID: id + "-step", WorkID: id, Title: "one", Done: true,
+			if err := tx.Items().AddStep(work.StepV2{ID: id + "-step", WorkID: id, Title: "one", Done: true,
 				CreatedBy: "local", CreatedAt: at, CompletedAt: at, Version: 1}); err != nil {
 				return err
 			}
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: id + "-a", WorkID: id, Mode: "existing_session",
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: id + "-a", WorkID: id, Mode: "existing_session",
 			SessionID: conversation, TerminalID: "%4", State: "active", CreatedAt: at, UpdatedAt: at})
 	}); err != nil {
 		t.Fatal(err)
@@ -116,14 +116,14 @@ func TestIntSessACloseLeavesTheDeployDecisionWithThePerson(t *testing.T) {
 	if len(c.Reasons) != 1 || c.Reasons[0].SubjectID != bare || c.Reasons[0].Code != "board_item_open" {
 		t.Fatalf("reasons: %+v", c.Reasons)
 	}
-	if err := s.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(bare)
+	if err := s.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		prev, err := tx.Items().Item(bare)
 		if err != nil {
 			return err
 		}
 		next := prev
 		next.Phase = work.PhaseDone
-		return tx.PutItem(prev, next, "test.done", "test", `{}`)
+		return tx.Items().PutItem(prev, next, "test.done", "test", `{}`)
 	}); err != nil {
 		t.Fatal(err)
 	}

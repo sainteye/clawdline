@@ -441,7 +441,7 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 		if !IsTaskID(q.BoardItemID) {
 			return c, assistantFailure(pa.Invalid, "board_item_id")
 		}
-		item, err := b.Store.WorkV2Item(ctx, q.BoardItemID)
+		item, err := b.WorkItems.WorkV2Item(ctx, q.BoardItemID)
 		if err != nil || item.ProjectID != c.Project.Scope.ProjectID || item.ProjectPath != c.Project.Directory {
 			return c, assistantFailure(pa.ScopeDenied, "board_item_id")
 		}

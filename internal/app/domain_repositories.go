@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	domain "github.com/sainteye/clawdline/internal/domain/opsdocs"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 type OpsDocumentRepository interface {
@@ -48,4 +49,31 @@ type UsageRepository interface {
 	UsageRowsForTask(ctx context.Context, taskID string) ([]store.UsageRow, error)
 	UsageRowsReadSince(ctx context.Context, since time.Time) ([]store.UsageRow, error)
 	UsageRowsWithParents(ctx context.Context, parents []string) ([]store.UsageRow, error)
+}
+
+type WorkV2Writer interface {
+	WriteWorkV2(ctx context.Context, fn func(*store.WorkV2Tx) error) error
+}
+
+type UsageWorkItems interface {
+	WorkV2Item(ctx context.Context, id string) (work.ItemV2, error)
+	WorkV2Steps(ctx context.Context, workID string) ([]work.StepV2, error)
+	WorkV2DoneSince(ctx context.Context, since time.Time, limit int) ([]work.ItemV2, bool, error)
+}
+
+type UsageWorkAssignments interface {
+	WorkV2Assignments(ctx context.Context, workID string) ([]work.AssignmentV2, error)
+}
+
+type UsageWorkCursors interface {
+	AddWorkCursors(ctx context.Context, marker *store.WorkCursor, rows []store.WorkCursor) (int64, error)
+	WorkCursorsAwaitingSettlement(ctx context.Context, behind string, limit int) ([]store.WorkCursor, error)
+	WorkCursorEndsWithoutSessions(ctx context.Context, kind string, since time.Time, limit int) ([]store.WorkCursor, error)
+	WorkCursorsBetween(ctx context.Context, since, until time.Time, limit int) ([]store.WorkCursor, bool, error)
+}
+
+type UsageWorkRepositories struct {
+	Items       UsageWorkItems
+	Assignments UsageWorkAssignments
+	Cursors     UsageWorkCursors
 }

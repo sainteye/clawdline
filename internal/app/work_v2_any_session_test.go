@@ -131,7 +131,7 @@ func TestAnotherSessionEntersVerificationAsTheCandidatesMaker(t *testing.T) {
 	if err != nil || verifying.Item.Phase != work.PhaseVerifying || verifying.Item.OwnerSession != owner {
 		t.Fatalf("another Session entering verification: %+v %v", verifying.Item, err)
 	}
-	round, err := workV2Store(t, w).WorkGateRound(ctx, gateDeterministicID(created.Item.ID+":round:other"))
+	round, err := workV2Store(t, w).Work.Gates.WorkGateRound(ctx, gateDeterministicID(created.Item.ID+":round:other"))
 	if err != nil || round.Candidate.OwnerSessionID != other {
 		t.Fatalf("the round's maker: %+v %v", round.Candidate, err)
 	}

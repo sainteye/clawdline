@@ -36,7 +36,7 @@ func (s *Service) ops() *app.OpsDocuments {
 	defer s.opsMu.Unlock()
 	if s.opsDocSvc == nil {
 		home, _ := os.UserHomeDir()
-		s.opsDocSvc = &app.OpsDocuments{Store: s.runtime.Store, Documents: usagestore.NewLibrary(s.runtime.Store.DB()), Home: home}
+		s.opsDocSvc = &app.OpsDocuments{Store: &s.runtime.Store.Work.Items, Documents: usagestore.NewLibrary(s.runtime.Store.DB()), Home: home}
 	}
 	return s.opsDocSvc
 }

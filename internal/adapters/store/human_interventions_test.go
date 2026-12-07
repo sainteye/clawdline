@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -16,7 +17,7 @@ func TestOlderNotesAcquireWithdrawalStateAndRetainItAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(humanInterventionSchema); err != nil {
+	if err = workstore.EnsureInterventionSchema(db); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
@@ -28,15 +29,15 @@ func TestOlderNotesAcquireWithdrawalStateAndRetainItAcrossReopen(t *testing.T) {
 	}
 	at := time.Now().UTC().Truncate(time.Second)
 	note := work.HumanIntervention{ID: "note", SourceConversation: "source", TargetConversation: "target", CreatedAt: at, Version: 1}
-	if err = s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
-		if err := tx.AddHumanIntervention(note, at); err != nil {
+	if err = s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
+		if err := tx.Interventions().AddHumanIntervention(note, at); err != nil {
 			return err
 		}
 		next := note
 		next.ResolvedAt = &at
 		next.Withdrawn = true
 		next.Resolution = "No longer needed"
-		return tx.PutHumanIntervention(note, next)
+		return tx.Interventions().PutHumanIntervention(note, next)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,11 +49,11 @@ func TestOlderNotesAcquireWithdrawalStateAndRetainItAcrossReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	got, err := s.HumanIntervention(context.Background(), note.ID)
+	got, err := s.Work.Workflow.HumanIntervention(context.Background(), note.ID)
 	if err != nil || !got.Withdrawn || got.Resolution != "No longer needed" || got.ResolvedAt == nil || got.ReadAt != nil {
 		t.Fatalf("persisted withdrawal: %+v %v", got, err)
 	}
-	rows, err := s.SourceHumanInterventions(context.Background(), "source")
+	rows, err := s.Work.Workflow.SourceHumanInterventions(context.Background(), "source")
 	if err != nil || len(rows) != 1 || !rows[0].Withdrawn {
 		t.Fatalf("source list: %+v %v", rows, err)
 	}

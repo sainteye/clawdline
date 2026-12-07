@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -68,7 +68,7 @@ func scanBoardSettings(sc scanner) (BoardSettings, error) {
 const boardSettingsColumns = `revision, enabled, narrative_consent, presentation_epoch, updated_at`
 
 // BoardSettings reads the row.
-func (s *Store) BoardSettings(ctx context.Context) (BoardSettings, error) {
+func (s *BoardStore) BoardSettings(ctx context.Context) (BoardSettings, error) {
 	if err := reading(); err != nil {
 		return BoardSettings{}, err
 	}
@@ -78,9 +78,9 @@ func (s *Store) BoardSettings(ctx context.Context) (BoardSettings, error) {
 
 // SeedBoardSettings writes the row from an older document, only if there is
 // no row yet; true when it wrote.
-func (s *Store) SeedBoardSettings(ctx context.Context, b BoardSettings, from string) (bool, error) {
+func (s *BoardStore) SeedBoardSettings(ctx context.Context, b BoardSettings, from string) (bool, error) {
 	wrote := false
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		res, err := tx.ExecContext(ctx,
 			`INSERT OR IGNORE INTO board_settings (id, revision, enabled, narrative_consent, presentation_epoch,
 			   updated_at, imported_from) VALUES (1, ?, ?, ?, ?, ?, ?)`,
@@ -99,10 +99,10 @@ func (s *Store) SeedBoardSettings(ctx context.Context, b BoardSettings, from str
 // the transaction sees it (a fresh board when there is none), asks decide
 // for the next one, writes it, and files answer under k in the same
 // transaction. decide refusing writes nothing.
-func (s *Store) ApplyBoardSettings(ctx context.Context, k ReceiptKey,
+func (s *BoardStore) ApplyBoardSettings(ctx context.Context, k ReceiptKey,
 	decide func(cur BoardSettings) (BoardSettings, error), answer func(BoardSettings) ReceiptAnswer) (BoardSettings, error) {
 	var next BoardSettings
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		cur, err := scanBoardSettings(tx.QueryRowContext(ctx,
 			`SELECT `+boardSettingsColumns+` FROM board_settings WHERE id = 1`))
 		if errors.Is(err, ErrNoBoardSettings) {
@@ -133,7 +133,7 @@ func (s *Store) ApplyBoardSettings(ctx context.Context, k ReceiptKey,
 		} else if n != 1 {
 			return 0, ErrConflict
 		}
-		if err := ledger.CompleteReceipt(ctx, tx, s.Owner(), k, answer(next)); err != nil {
+		if err := ledger.CompleteReceipt(ctx, tx, s.base.Owner().String(), k, answer(next)); err != nil {
 			return 0, err
 		}
 		return 2, nil

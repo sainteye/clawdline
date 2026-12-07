@@ -26,7 +26,7 @@ type decisionWait struct {
 func newDecisionWait(t *testing.T) *decisionWait {
 	t.Helper()
 	p, _, st, clock := newParticipation(t)
-	v2 := NewWorkSystemV2(st)
+	v2 := NewWorkSystemV2WithRepository(newTestWorkV2Repository(st))
 	v2.Now = clock.now
 	dw := &decisionWait{t: t, p: p, v2: v2, st: st, clock: clock}
 	p.DecisionClosed = func(_ context.Context, c DecisionClosure) { dw.closed = append(dw.closed, c) }

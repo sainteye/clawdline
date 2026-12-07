@@ -56,14 +56,14 @@ func TestCodegraphGuidanceInfoUsesLaunchDefaultWithoutDuplicate(t *testing.T) {
 	s := f.service
 	ctx := context.Background()
 	snap := sealedLaunchSnapshot(t, true)
-	launch, err := s.runtime.Store.PrepareWorkflowLaunch(ctx, snap)
+	launch, err := s.runtime.Store.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.runtime.Store.RecordWorkflowTerminal(ctx, launch.ID, item.ID); err != nil {
+	if err = s.runtime.Store.Work.Workflow.RecordWorkflowTerminal(ctx, launch.ID, item.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.runtime.Store.BindWorkflowConversation(ctx, launch.ID, item.ID, item.ConversationID); err != nil {
+	if err = s.runtime.Store.Work.Workflow.BindWorkflowConversation(ctx, launch.ID, item.ID, item.ConversationID); err != nil {
 		t.Fatal(err)
 	}
 	var info contract.SessionInfo
@@ -127,14 +127,14 @@ func TestCodegraphGuidanceCanDisableLaunchContextBeforeFirstHumanSend(t *testing
 	s := f.service
 	ctx := context.Background()
 	snap := sealedLaunchSnapshot(t, true)
-	launch, err := s.runtime.Store.PrepareWorkflowLaunch(ctx, snap)
+	launch, err := s.runtime.Store.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.runtime.Store.RecordWorkflowTerminal(ctx, launch.ID, item.ID); err != nil {
+	if err = s.runtime.Store.Work.Workflow.RecordWorkflowTerminal(ctx, launch.ID, item.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.runtime.Store.BindWorkflowConversation(ctx, launch.ID, item.ID, item.ConversationID); err != nil {
+	if err = s.runtime.Store.Work.Workflow.BindWorkflowConversation(ctx, launch.ID, item.ID, item.ConversationID); err != nil {
 		t.Fatal(err)
 	}
 	rec := f.request(http.MethodPost, guidancePath(item.ID), `{"conversation":"native-one","revision":0,"enabled":false,"again":false,"language":"en"}`, "initial-off", f.local)
@@ -146,7 +146,7 @@ func TestCodegraphGuidanceCanDisableLaunchContextBeforeFirstHumanSend(t *testing
 		t.Fatalf("launch opt-out was not provided: %q (%v)", suffix, err)
 	}
 	finish(nil)
-	original, found, err := s.runtime.Store.WorkflowSnapshotForConversation(ctx, item.ConversationID)
+	original, found, err := s.runtime.Store.Work.Workflow.WorkflowSnapshotForConversation(ctx, item.ConversationID)
 	if err != nil || !found || !original.CodeGraphEnabled || original.Digest != snap.Digest {
 		t.Fatal("immutable launch receipt was rewritten", original, err)
 	}
@@ -182,7 +182,7 @@ func guidanceFixture(t *testing.T) (routerFixture, session.Session) {
 	item := session.Session{ID: "%4", Assistant: session.AssistantCodex, ConversationID: "native-one", State: session.StateIdle}
 	f.bindSessions(item)
 	f.service.runtime.FillWorkflowInfo = func(ctx context.Context, item session.Session, info *contract.SessionInfo) {
-		snapshot, found, err := f.service.runtime.Store.WorkflowSnapshotForConversation(ctx, item.ConversationID)
+		snapshot, found, err := f.service.runtime.Store.Work.Workflow.WorkflowSnapshotForConversation(ctx, item.ConversationID)
 		if err != nil {
 			info.Workflow = &contract.SessionWorkflow{State: "unavailable"}
 		} else if found {

@@ -35,13 +35,13 @@ func TestASettledSubjectLeavesTheToConfirmArea(t *testing.T) {
 	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
 	putTask(t, st, r)
 	if _, _, err := st.UpdateBrokerTask(ctx, taskID(1), func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
-		prev, err := tx.Todo(work.TodoID(work.OriginDispatch, taskID(1)))
+		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, taskID(1)))
 		if err != nil {
 			return nil, err
 		}
 		next := prev.Todo
 		next.State, next.Reason, next.UpdatedAt, next.ClosedAt = work.TodoStateDone, work.ReasonLanded, clock.at, clock.at
-		return nil, tx.PutTodo(next, &prev)
+		return nil, tx.Todos().PutTodo(next, &prev)
 	}); err != nil {
 		t.Fatal(err)
 	}

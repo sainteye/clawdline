@@ -27,7 +27,7 @@ func TestTheBoardTablesRefuseWhatTheRulesDoNotHave(t *testing.T) {
 		return MoveOf(it.ID, work.Change{From: work.PlaceNone, To: work.PlaceBacklog, State: work.ItemPlanned,
 			Trigger: trigger, Actor: "user"}, at)
 	}
-	if err := s.WriteWork(ctx, func(tx *WorkTx) error { return tx.Create(it, move("created"), 0) }); err != nil {
+	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error { return tx.Create(it, move("created"), 0) }); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(q string, args ...any) error {
@@ -66,23 +66,23 @@ func TestTheBoardTablesRefuseWhatTheRulesDoNotHave(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A stale writer.
-	held, err := s.WorkItem(ctx, it.ID)
+	held, err := s.Work.Board.WorkItem(ctx, it.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := held
 	next.Rank = 2
-	if err := s.WriteWork(ctx, func(tx *WorkTx) error { return tx.Put(held, next, move("ranked")) }); err != nil {
+	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error { return tx.Put(held, next, move("ranked")) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.WriteWork(ctx, func(tx *WorkTx) error { return tx.Put(held, next, move("ranked")) }); !errors.Is(err, ErrConflict) {
+	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error { return tx.Put(held, next, move("ranked")) }); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a stale write answered %v", err)
 	}
-	now, _ := s.WorkItem(ctx, it.ID)
+	now, _ := s.Work.Board.WorkItem(ctx, it.ID)
 	if now.Version != 1 || now.Rank != 2 {
 		t.Fatalf("after the stale write: %+v", now)
 	}
-	if m, _ := s.WorkMoves(ctx, it.ID, 0, 10); len(m) != 2 {
+	if m, _ := s.Work.Board.WorkMoves(ctx, it.ID, 0, 10); len(m) != 2 {
 		t.Fatalf("moves %d", len(m))
 	}
 }
@@ -106,7 +106,7 @@ func TestBoundTasksAreFoundByTheirWorkID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.WorkTasks(ctx, []string{w, "0b0a0000-0000-4000-8000-00000000ffff"})
+	got, err := s.Work.Board.WorkTasks(ctx, []string{w, "0b0a0000-0000-4000-8000-00000000ffff"})
 	if err != nil || len(got[w]) != 1 || got[w][0].ID != "a" || len(got) != 1 {
 		t.Fatalf("bound %v %v", got, err)
 	}
@@ -180,7 +180,7 @@ func TestAnOlderStoreLearnsTheDoneElsewhereReason(t *testing.T) {
 		t.Fatalf("reopening a store of the old shape: %v", err)
 	}
 	defer s.Close()
-	it, err := s.WorkItem(ctx, "0b0a0000-0000-4000-8000-0000000000e1")
+	it, err := s.Work.Board.WorkItem(ctx, "0b0a0000-0000-4000-8000-0000000000e1")
 	if err != nil || it.Title != "kept" || it.Place != work.PlaceBoard || it.State != work.ItemActive ||
 		!it.EvidenceAt.Equal(at) {
 		t.Fatalf("the rebuild lost the row: %+v %v", it, err)
@@ -202,7 +202,7 @@ func TestAnOlderStoreLearnsTheDoneElsewhereReason(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a second open: %v", err)
 	}
-	if it, err := s.WorkItem(ctx, "0b0a0000-0000-4000-8000-0000000000e1"); err != nil ||
+	if it, err := s.Work.Board.WorkItem(ctx, "0b0a0000-0000-4000-8000-0000000000e1"); err != nil ||
 		it.ClosedReason != work.ClosedDoneElsewhere {
 		t.Fatalf("the second open changed the row: %+v %v", it, err)
 	}

@@ -26,7 +26,7 @@ func plannedItem(t *testing.T, b *Broker, ctx context.Context, id, project strin
 		Place: work.PlaceBacklog, State: work.ItemPlanned, PlacedAt: at}
 	c := work.Change{From: work.PlaceNone, To: work.PlaceBacklog, State: work.ItemPlanned,
 		Trigger: "created", Actor: "user", Evidence: map[string]any{"op": "create"}}
-	err := b.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err := b.Store.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		return tx.Create(it, store.MoveOf(id, c, at), 0)
 	})
 	if err != nil {
@@ -75,7 +75,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	if out.Record.WorkID != item || out.Record.WorkFrom != work.WorkNamed {
 		t.Fatalf("the task's line: %s/%s", out.Record.WorkID, out.Record.WorkFrom)
 	}
-	it, err := b.Store.WorkItem(ctx, item)
+	it, err := b.Store.Work.Board.WorkItem(ctx, item)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 		it.Owner != rootConversation {
 		t.Fatalf("the item the dispatch named: %+v", it)
 	}
-	rows, err := b.Store.WorkMoves(ctx, item, 0, 10)
+	rows, err := b.Store.Work.Board.WorkMoves(ctx, item, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,13 +100,13 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	if _, err := b.Dispatch(ctx, DispatchRequest{TaskID: again, Secret: w1Secret}); err != nil {
 		t.Fatalf("a second dispatch naming the same item: %v", err)
 	}
-	if n, err := b.Store.WorkMoves(ctx, item, 0, 10); err != nil || len(n) != len(rows) {
+	if n, err := b.Store.Work.Board.WorkMoves(ctx, item, 0, 10); err != nil || len(n) != len(rows) {
 		t.Fatalf("a second dispatch wrote another move: %d then %d (%v)", len(rows), len(n), err)
 	}
 
 	// And the item that is finished refuses the next dispatch by name rather
 	// than quietly reopening: a closed item is not a line to send work to.
-	err = b.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err = b.Store.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		cur, err := tx.Item(item)
 		if err != nil {
 			return err
@@ -136,7 +136,7 @@ func TestADispatchThatNamesAWorkItemCommitsToIt(t *testing.T) {
 	if out.Record.WorkID != plain || out.Record.WorkFrom != work.WorkDispatch {
 		t.Fatalf("a dispatch naming no item is on %s/%s", out.Record.WorkID, out.Record.WorkFrom)
 	}
-	if _, err := b.Store.WorkItem(ctx, plain); err == nil {
+	if _, err := b.Store.Work.Board.WorkItem(ctx, plain); err == nil {
 		t.Fatal("a dispatch naming no item made a work item")
 	}
 }
@@ -154,7 +154,7 @@ func TestADispatchMayNameABoardItem(t *testing.T) {
 		it := work.ItemV2{ID: id, ProjectID: "p", ProjectPath: path, Kind: work.KindEpic, Title: "Epic",
 			Description: "Large.", Phase: phase, DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local",
 			CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-		if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.CreateItem(it, "local", "{}") }); err != nil {
+		if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(it, "local", "{}") }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -186,7 +186,7 @@ func TestADispatchMayNameABoardItem(t *testing.T) {
 			t.Fatalf("a Board item was treated as a missing v1 item: %v", w)
 		}
 	}
-	if _, err := b.Store.WorkItem(ctx, open); err == nil {
+	if _, err := b.Store.Work.Board.WorkItem(ctx, open); err == nil {
 		t.Fatal("the dispatch wrote a v1 item for a Board item")
 	}
 }
@@ -204,7 +204,7 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 		it := work.ItemV2{ID: id, ProjectID: "p", ProjectPath: path, Kind: work.KindIssue, Title: "Issue",
 			Description: "Small.", Phase: phase, DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local",
 			CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-		if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.CreateItem(it, "local", "{}") }); err != nil {
+		if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(it, "local", "{}") }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -254,9 +254,9 @@ func TestADispatchMayCarrySeveralBoardItems(t *testing.T) {
 	}
 	for _, item := range []string{first, second, third} {
 		var bound []store.BrokerRow
-		if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 			var err error
-			bound, err = tx.Tasks(item)
+			bound, err = tx.Items().Tasks(item)
 			return err
 		}); err != nil || len(bound) != 1 || bound[0].ID != id {
 			t.Fatalf("tasks of %s: %d rows, %v", item, len(bound), err)
@@ -285,8 +285,8 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 			State: string(StateSuccess), CreatedAt: now, SecretHash: "h", Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			if err := tx.CreateItem(it, "local", "{}"); err != nil {
+		if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+			if err := tx.Items().CreateItem(it, "local", "{}"); err != nil {
 				return err
 			}
 			for n, role := range []string{work.DocumentPlan, work.DocumentPlanReview} {
@@ -294,7 +294,7 @@ func TestADispatchOnAPlanWithABlockingReviewIsRefused(t *testing.T) {
 				if role == work.DocumentPlanReview {
 					ref = review
 				}
-				if err := tx.AddDocument(work.DocumentV2{ID: item[:len(item)-1] + string(rune('a'+n)), WorkID: item, Role: role,
+				if err := tx.Documents().AddDocument(work.DocumentV2{ID: item[:len(item)-1] + string(rune('a'+n)), WorkID: item, Role: role,
 					Title: role, Reference: ref, Position: int64(n + 1), Version: 1, CreatedAt: now, UpdatedAt: now}); err != nil {
 					return err
 				}

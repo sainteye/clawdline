@@ -102,7 +102,7 @@ func TestVoiceWorkRequiresSendAndRejectsChangedIdempotencyBodies(t *testing.T) {
 	if w := workCall(t, s, http.MethodPost, strings.Replace(body, "Inspect", "Change", 1), "same", true); w.Code != 409 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	state, err := s.runtime.Store.VoiceWork(context.Background())
+	state, err := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if err != nil || len(state.Inputs) != 1 {
 		t.Fatalf("%+v %v", state, err)
 	}
@@ -145,7 +145,7 @@ func TestVoiceWorkFailureIsIsolatedAndGETNeverRetries(t *testing.T) {
 	}
 	workCall(t, s, http.MethodPost, `{"action":"input","id":"two","text":"Also read another Session","sessions":[]}`, "second-input", true)
 	waitVoicePlanner(t, s)
-	state, _ := s.runtime.Store.VoiceWork(context.Background())
+	state, _ := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if calls != 2 || len(state.Inputs) != 2 || len(state.Pending()) != 2 || state.Inputs[0].PlanningError != "voice_work_quota" || state.Inputs[1].PlanningError != "voice_work_quota" {
 		t.Fatalf("calls %d state %+v", calls, state)
 	}
@@ -168,7 +168,7 @@ func TestVoiceWorkDisabledDuringPlanningCannotPublishAPlan(t *testing.T) {
 	_, _ = s.changeCopilot(copilot.Change{WorkEnabled: &off})
 	close(release)
 	waitVoicePlanner(t, s)
-	state, _ := s.runtime.Store.VoiceWork(context.Background())
+	state, _ := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if len(state.Tasks) != 0 || len(state.Inputs) != 1 || state.Inputs[0].Planned {
 		t.Fatal(state)
 	}
@@ -218,7 +218,7 @@ func TestVoiceWorkDiscoveryFinishesIntoASecondBoundedPlanningTurn(t *testing.T) 
 		t.Fatal(finished.Code, finished.Body.String())
 	}
 	waitVoicePlanner(t, s)
-	state, _ := s.runtime.Store.VoiceWork(context.Background())
+	state, _ := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if calls != 2 || len(state.Tasks) != 2 || state.Tasks[1].Status != "waiting_confirmation" || state.Tasks[1].Args["project_id"] != "project-exact" || len(state.Pending()) != 0 {
 		t.Fatalf("not safely continued: calls=%d state=%+v", calls, state)
 	}
@@ -244,7 +244,7 @@ func TestVoiceWorkQuestionApprovalUsesTheOriginalDirectoryQuestion(t *testing.T)
 		t.Fatal(w.Code, w.Body.String())
 	}
 	waitVoicePlanner(t, s)
-	state, _ := s.runtime.Store.VoiceWork(context.Background())
+	state, _ := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if len(state.Tasks) != 1 || state.Tasks[0].Args["expected_question"] != fingerprint || state.Tasks[0].Args["choice"] != "1" || state.Tasks[0].Status != "waiting_confirmation" {
 		t.Fatal(state)
 	}
@@ -262,7 +262,7 @@ func TestVoiceWorkContinuationStopsBeforeAFifthModelTurn(t *testing.T) {
 	s := voiceServer(t)
 	on := true
 	_, _ = s.changeCopilot(copilot.Change{WorkEnabled: &on})
-	_, _ = s.runtime.Store.UpdateVoiceWork(context.Background(), func(state *voicework.State) error {
+	_, _ = s.runtime.Store.Work.Board.UpdateVoiceWork(context.Background(), func(state *voicework.State) error {
 		_, err := state.AddInput(voicework.Input{ID: "goal", Text: "Find the project", Ready: true})
 		state.Inputs[0].PlanRounds = voicework.MaxPlanRounds
 		return err
@@ -276,7 +276,7 @@ func TestVoiceWorkContinuationStopsBeforeAFifthModelTurn(t *testing.T) {
 	t.Cleanup(func() { voiceWorkPlan = was })
 	s.beginVoiceWork([]copilotDecisionSession{})
 	waitVoicePlanner(t, s)
-	state, _ := s.runtime.Store.VoiceWork(context.Background())
+	state, _ := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if called || state.PlannerError != "voice_work_continuation_limit" || len(state.Inputs) != 1 || state.Inputs[0].Planned || state.Inputs[0].PlanningError != "voice_work_continuation_limit" {
 		t.Fatal(called, state)
 	}
@@ -339,7 +339,7 @@ func TestVoiceWorkRejectsChangedFocusBeforeCallingAProvider(t *testing.T) {
 	workCall(t, s, http.MethodPost, `{"action":"input","id":"request","text":"Read this","focus":{"id":"same-pane","conversation":"old"}}`, "save", true)
 	workCall(t, s, http.MethodPost, `{"action":"plan","input_ids":["request"],"sessions":[{"id":"same-pane","conversation":"replacement"}]}`, "plan", true)
 	waitVoicePlanner(t, s)
-	state, _ := s.runtime.Store.VoiceWork(context.Background())
+	state, _ := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if state.Inputs[0].PlanningError != "voice_work_focus_changed" {
 		t.Fatal(state)
 	}
@@ -422,7 +422,7 @@ func TestVoiceMessagePreparationAndSpokenConfirmationNeedNoPlanningProvider(t *t
 	if w := workCall(t, s, http.MethodPost, string(body), "confirm-once", true); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	state, err := s.runtime.Store.VoiceWork(context.Background())
+	state, err := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if err != nil || len(state.Tasks) != 1 || state.Tasks[0].ApprovedVersion != state.Tasks[0].Version || state.Tasks[0].ConfirmedInput != "consent" {
 		t.Fatal(err, state)
 	}
@@ -434,7 +434,7 @@ func TestVoiceWorkContinuationIsSharedVersionedAndDoesNotApproveWrites(t *testin
 	if _, err := s.changeCopilot(copilot.Change{WorkEnabled: &on}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.runtime.Store.UpdateVoiceWork(context.Background(), func(v *voicework.State) error {
+	_, err := s.runtime.Store.Work.Board.UpdateVoiceWork(context.Background(), func(v *voicework.State) error {
 		for i, id := range []string{"a", "b", "c", "d", "e"} {
 			v.Tasks = append(v.Tasks, voicework.Task{ID: id, Text: "Read " + id, Tool: "get_session_summary", Args: map[string]any{"session_id": id}, Status: "queued", Version: 1, Priority: 0, At: int64(i)})
 		}
@@ -457,7 +457,7 @@ func TestVoiceWorkContinuationIsSharedVersionedAndDoesNotApproveWrites(t *testin
 		}
 		task := body.Claimed
 		// The test completes only the local ledger, never an external read or provider turn.
-		_, err = s.runtime.Store.UpdateVoiceWork(context.Background(), func(v *voicework.State) error {
+		_, err = s.runtime.Store.Work.Board.UpdateVoiceWork(context.Background(), func(v *voicework.State) error {
 			return v.Finish(task.ID, task.Runner, task.ActionKey, "read evidence", "", false, time.Now().Unix())
 		})
 		if err != nil {
@@ -493,7 +493,7 @@ func TestVoiceWorkContinuationIsSharedVersionedAndDoesNotApproveWrites(t *testin
 	if stale.Code != 409 {
 		t.Fatal(stale.Code, stale.Body.String())
 	}
-	state, err := s.runtime.Store.VoiceWork(context.Background())
+	state, err := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if err != nil || state.AutoBatch == nil || state.AutoBatch.Epoch != 2 {
 		t.Fatal(state, err)
 	}
@@ -511,7 +511,7 @@ func TestVoiceMessagePreparationRejectsAmbiguityAndLiveMenusWithoutConsumingInpu
 		if w.Code < 400 {
 			t.Fatal(w.Code, w.Body.String())
 		}
-		state, err := s.runtime.Store.VoiceWork(context.Background())
+		state, err := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 		if err != nil || len(state.Tasks) > 0 || state.Inputs[0].Planned {
 			t.Fatal(state, err)
 		}
@@ -565,7 +565,7 @@ func TestVoiceWorkOrganizesOverflowWithoutGrantingMoreAutomaticActions(t *testin
 		}
 		time.Sleep(time.Millisecond)
 	}
-	state, err := s.runtime.Store.VoiceWork(context.Background())
+	state, err := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if err != nil || len(state.Tasks) != 5 || len(state.Inputs) != 5 {
 		t.Fatal(state, err)
 	}

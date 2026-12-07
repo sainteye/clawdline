@@ -50,11 +50,11 @@ func descriptionStepTitles(description string) []string {
 // conversion has a Plan on one side (ConvertKind, and a claim's ConvertKind in
 // Assign), so any item.converted event in the history means it was one.
 func seedDescriptionSteps(tx *store.WorkV2Tx, item work.ItemV2, session string, at time.Time) ([]work.StepV2, error) {
-	existing, err := tx.Steps(item.ID)
+	existing, err := tx.Items().Steps(item.ID)
 	if err != nil || len(existing) > 0 {
 		return nil, err
 	}
-	if converted, _, err := tx.LatestEventOf(item.ID, "item.converted"); err != nil || converted != "" {
+	if converted, _, err := tx.Items().LatestEventOf(item.ID, "item.converted"); err != nil || converted != "" {
 		return nil, err
 	}
 	titles := descriptionStepTitles(item.Description)
@@ -62,7 +62,7 @@ func seedDescriptionSteps(tx *store.WorkV2Tx, item work.ItemV2, session string, 
 	for position, title := range titles {
 		step := work.StepV2{ID: newWorkID(), WorkID: item.ID, Title: title, Position: int64(position),
 			CreatedBy: session, CreatedAt: at, Version: 1}
-		if err := tx.AddStep(step); err != nil {
+		if err := tx.Items().AddStep(step); err != nil {
 			return nil, err
 		}
 		steps = append(steps, step)
@@ -106,7 +106,7 @@ func validateAssignPreconditions(tx *store.WorkV2Tx, id string, prev work.ItemV2
 	// A new Session still standing on its first screen will be briefed as
 	// this item's owner the moment the person answers it; a second
 	// assignment meanwhile would give the item two.
-	if awaited, err := tx.AwaitedAssignment(id); err != nil {
+	if awaited, err := tx.Assignments().AwaitedAssignment(id); err != nil {
 		return err
 	} else if awaited.ID != "" {
 		return work.RefuseV2("assignment_awaiting_dialog", "A new Session opened for this item is waiting "+
@@ -191,7 +191,7 @@ func (w *WorkSystemV2) Assign(ctx context.Context, id string, c AssignWorkV2, pe
 	}
 	var out WorkV2View
 	err = w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -202,7 +202,7 @@ func (w *WorkSystemV2) Assign(ctx context.Context, id string, c AssignWorkV2, pe
 			converted := prev
 			converted.Kind = c.ConvertKind
 			converted.UpdatedAt = w.now()
-			if err := tx.PutItem(prev, converted, "item.converted", c.Actor, payload(map[string]string{
+			if err := tx.Items().PutItem(prev, converted, "item.converted", c.Actor, payload(map[string]string{
 				"from": string(prev.Kind), "to": string(converted.Kind),
 			})); err != nil {
 				return err
@@ -215,17 +215,17 @@ func (w *WorkSystemV2) Assign(ctx context.Context, id string, c AssignWorkV2, pe
 		if err != nil {
 			return err
 		}
-		old, err := tx.ActiveAssignment(id)
+		old, err := tx.Assignments().ActiveAssignment(id)
 		if err != nil {
 			return err
 		}
 		if !pending && old.ID != "" {
 			old.State, old.ReleasedAt, old.UpdatedAt = "released", now, now
-			if err := tx.UpdateAssignment(old); err != nil {
+			if err := tx.Assignments().UpdateAssignment(old); err != nil {
 				return err
 			}
 		}
-		if err := tx.CreateAssignment(a); err != nil {
+		if err := tx.Assignments().CreateAssignment(a); err != nil {
 			return err
 		}
 		seeded := []work.StepV2{}
@@ -250,7 +250,7 @@ func (w *WorkSystemV2) Assign(ctx context.Context, id string, c AssignWorkV2, pe
 				fields["assigned_by"], fields["persona"] = c.Claim.Session, c.Claim.Persona
 			}
 		}
-		if err := tx.PutItem(prev, next, "item.assigned", c.Actor, payload(fields)); err != nil {
+		if err := tx.Items().PutItem(prev, next, "item.assigned", c.Actor, payload(fields)); err != nil {
 			return err
 		}
 		next.Version++
@@ -296,11 +296,11 @@ func (w *WorkSystemV2) FinishAssignment(ctx context.Context, workID string, c Fi
 	}
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(workID)
+		prev, err := tx.Items().Item(workID)
 		if err != nil {
 			return err
 		}
-		pending, err := tx.Assignment(c.AssignmentID)
+		pending, err := tx.Assignments().Assignment(c.AssignmentID)
 		if err != nil || pending.WorkID != workID || pending.State != "assigning" {
 			return work.RefuseV2("assignment_not_pending", "No pending assignment has that id.")
 		}
@@ -320,13 +320,13 @@ func (w *WorkSystemV2) FinishAssignment(ctx context.Context, workID string, c Fi
 			if strings.TrimSpace(c.SessionID) == "" {
 				return work.RefuseV2("session_required", "A successful assignment resolved no conversation id.")
 			}
-			old, err := tx.ActiveAssignment(workID)
+			old, err := tx.Assignments().ActiveAssignment(workID)
 			if err != nil {
 				return err
 			}
 			if old.ID != "" {
 				old.State, old.ReleasedAt, old.UpdatedAt = "released", now, now
-				if err := tx.UpdateAssignment(old); err != nil {
+				if err := tx.Assignments().UpdateAssignment(old); err != nil {
 					return err
 				}
 			}
@@ -352,7 +352,7 @@ func (w *WorkSystemV2) FinishAssignment(ctx context.Context, workID string, c Fi
 				return err
 			}
 		}
-		if err := tx.UpdateAssignment(pending); err != nil {
+		if err := tx.Assignments().UpdateAssignment(pending); err != nil {
 			return err
 		}
 		next.UpdatedAt = now
@@ -360,7 +360,7 @@ func (w *WorkSystemV2) FinishAssignment(ctx context.Context, workID string, c Fi
 		if c.Failure != "" {
 			kind = "assignment.failed"
 		}
-		if err := tx.PutItem(prev, next, kind, c.Actor, payload(map[string]any{
+		if err := tx.Items().PutItem(prev, next, kind, c.Actor, payload(map[string]any{
 			"assignment_id": pending.ID, "root_assignment_id": c.RootAssignment, "failure": c.Failure,
 			"seeded_steps": len(seeded)})); err != nil {
 			return err
@@ -395,22 +395,22 @@ type AwaitDialogV2 struct {
 func (w *WorkSystemV2) AwaitAssignmentDialog(ctx context.Context, workID string, c AwaitDialogV2) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(workID)
+		prev, err := tx.Items().Item(workID)
 		if err != nil {
 			return err
 		}
-		pending, err := tx.Assignment(c.AssignmentID)
+		pending, err := tx.Assignments().Assignment(c.AssignmentID)
 		if err != nil || pending.WorkID != workID || pending.State != "assigning" {
 			return work.RefuseV2("assignment_not_pending", "No pending assignment has that id.")
 		}
 		now := w.now()
 		pending.RootAssignment, pending.TerminalID, pending.UpdatedAt = c.RootAssignment, c.TerminalID, now
-		if err := tx.UpdateAssignment(pending); err != nil {
+		if err := tx.Assignments().UpdateAssignment(pending); err != nil {
 			return err
 		}
 		next := prev
 		next.Condition, next.UserAction, next.UpdatedAt, next.DecisionID = work.ConditionWaitingUser, AssignmentDialogAction, now, ""
-		if err := tx.PutItem(prev, next, "assignment.awaiting_dialog", c.Actor, payload(map[string]any{
+		if err := tx.Items().PutItem(prev, next, "assignment.awaiting_dialog", c.Actor, payload(map[string]any{
 			"assignment_id": pending.ID, "root_assignment_id": c.RootAssignment})); err != nil {
 			return err
 		}
@@ -429,14 +429,14 @@ func (w *WorkSystemV2) AwaitedAssignments(ctx context.Context) ([]work.Assignmen
 func (w *WorkSystemV2) Unassign(ctx context.Context, id string, expected int64, actor string, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
 		if prev.Version != expected {
 			return store.ErrConflict
 		}
-		a, err := tx.ActiveAssignment(id)
+		a, err := tx.Assignments().ActiveAssignment(id)
 		if err != nil {
 			return err
 		}
@@ -445,12 +445,12 @@ func (w *WorkSystemV2) Unassign(ctx context.Context, id string, expected int64, 
 		}
 		now := w.now()
 		a.State, a.ReleasedAt, a.UpdatedAt = "released", now, now
-		if err := tx.UpdateAssignment(a); err != nil {
+		if err := tx.Assignments().UpdateAssignment(a); err != nil {
 			return err
 		}
 		next := prev
 		next.Phase, next.OwnerSession, next.Condition, next.UserAction, next.UpdatedAt, next.DecisionID = work.PhaseCreated, "", "", "", now, ""
-		if err := tx.PutItem(prev, next, "item.unassigned", actor, payload(map[string]any{"assignment_id": a.ID})); err != nil {
+		if err := tx.Items().PutItem(prev, next, "item.unassigned", actor, payload(map[string]any{"assignment_id": a.ID})); err != nil {
 			return err
 		}
 		next.Version++
@@ -474,14 +474,14 @@ func (w *WorkSystemV2) Unassign(ctx context.Context, id string, expected int64, 
 func (w *WorkSystemV2) ReleaseAtClose(ctx context.Context, id string, expected int64, actor string) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
 		if prev.Version != expected {
 			return store.ErrConflict
 		}
-		a, err := tx.ActiveAssignment(id)
+		a, err := tx.Assignments().ActiveAssignment(id)
 		if err != nil {
 			return err
 		}
@@ -491,7 +491,7 @@ func (w *WorkSystemV2) ReleaseAtClose(ctx context.Context, id string, expected i
 		if !prev.AwaitsPersonToDeploy() {
 			return work.RefuseV2("item_not_awaiting_deploy", "This item no longer waits on the person to deploy it.")
 		}
-		d, err := tx.Decision(prev.DecisionID)
+		d, err := tx.Items().Decision(prev.DecisionID)
 		if err != nil {
 			return err
 		}
@@ -500,11 +500,11 @@ func (w *WorkSystemV2) ReleaseAtClose(ctx context.Context, id string, expected i
 		}
 		now := w.now()
 		a.State, a.ReleasedAt, a.UpdatedAt = "released", now, now
-		if err := tx.UpdateAssignment(a); err != nil {
+		if err := tx.Assignments().UpdateAssignment(a); err != nil {
 			return err
 		}
 		next := work.ReleaseAtClose(prev, now)
-		if err := tx.PutItem(prev, next, "item.released_at_close", actor, payload(map[string]any{
+		if err := tx.Items().PutItem(prev, next, "item.released_at_close", actor, payload(map[string]any{
 			"assignment_id": a.ID, "session_id": prev.OwnerSession, "decision_id": prev.DecisionID,
 			"note": "The Session that built this has closed; the deploy question stays open."})); err != nil {
 			return err

@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -54,7 +54,7 @@ func openTodos(db *sql.DB) error {
 }
 
 // Todo reads one to-do as the transaction sees it.
-func (t *Tx) Todo(id string) (TodoRow, error) {
+func (t *BrokerTodoTx) Todo(id string) (TodoRow, error) {
 	return ledger.ScanTodo(t.tx.QueryRowContext(t.ctx, `SELECT `+ledger.TodoColumns+` FROM todos WHERE id = ?`, id))
 }
 
@@ -62,7 +62,7 @@ func (t *Tx) Todo(id string) (TodoRow, error) {
 // it. With prev nil it is the to-do's first write and fails if the id is
 // taken; otherwise it is a compare-and-set against prev's version. Either way
 // a writer holding a stale copy is told ErrConflict and nothing is written.
-func (t *Tx) PutTodo(next work.Todo, prev *TodoRow, events ...Event) error {
+func (t *BrokerTodoTx) PutTodo(next work.Todo, prev *TodoRow, events ...Event) error {
 	var (
 		res sql.Result
 		err error
@@ -98,12 +98,12 @@ func (t *Tx) PutTodo(next work.Todo, prev *TodoRow, events ...Event) error {
 	if err := ledger.InsertEvents(t.ctx, t.tx, events); err != nil {
 		return err
 	}
-	t.wrote += 1 + int64(len(events))
+	*t.wrote += 1 + int64(len(events))
 	return nil
 }
 
 // Todo reads one to-do.
-func (s *Store) Todo(ctx context.Context, id string) (TodoRow, error) {
+func (s *WorkflowStore) Todo(ctx context.Context, id string) (TodoRow, error) {
 	if err := reading(); err != nil {
 		return TodoRow{}, err
 	}
@@ -123,7 +123,7 @@ type TodoQuery struct {
 }
 
 // Todos reads one page of an owner's to-dos, newest first.
-func (s *Store) Todos(ctx context.Context, q TodoQuery) ([]TodoRow, error) {
+func (s *WorkflowStore) Todos(ctx context.Context, q TodoQuery) ([]TodoRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (s *Store) Todos(ctx context.Context, q TodoQuery) ([]TodoRow, error) {
 }
 
 // TodoCounts is how many to-dos an owner has in each state.
-func (s *Store) TodoCounts(ctx context.Context, owner string) (map[work.TodoState]int, error) {
+func (s *WorkflowStore) TodoCounts(ctx context.Context, owner string) (map[work.TodoState]int, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (s *Store) TodoCounts(ctx context.Context, owner string) (map[work.TodoStat
 // OutstandingTodos reads every to-do still owed, oldest first. Its cost is the
 // number still owed, never the length of the history: done and dropped rows
 // are not read.
-func (s *Store) OutstandingTodos(ctx context.Context) ([]TodoRow, error) {
+func (s *WorkflowStore) OutstandingTodos(ctx context.Context) ([]TodoRow, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -191,7 +191,7 @@ func (s *Store) OutstandingTodos(ctx context.Context) ([]TodoRow, error) {
 // test is the protocol's own spelling, `root.session_id` in task.json. A row
 // whose record is not JSON is left out too: its facts cannot be read, and
 // unknown facts move nothing.
-func (s *Store) TasksWithoutTodo(ctx context.Context, origin work.TodoOrigin) ([]string, error) {
+func (s *WorkflowStore) TasksWithoutTodo(ctx context.Context, origin work.TodoOrigin) ([]string, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ func (s *Store) TasksWithoutTodo(ctx context.Context, origin work.TodoOrigin) ([
 	return out, rows.Err()
 }
 
-func (s *Store) queryTodos(ctx context.Context, query string, args ...any) ([]TodoRow, error) {
+func (s *WorkflowStore) queryTodos(ctx context.Context, query string, args ...any) ([]TodoRow, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

@@ -63,7 +63,7 @@ func humanInterventionOf(v work.HumanIntervention) humanInterventionWire {
 }
 
 func (s *Service) humanInterventions() *app.HumanInterventions {
-	return app.NewHumanInterventions(s.runtime.Store)
+	return app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow)
 }
 
 // WritePersonSessionNote saves a note and its replayable response in one transaction.
@@ -73,7 +73,7 @@ func WritePersonSessionNote(w http.ResponseWriter, r *http.Request, st *store.St
 	if !ok {
 		return
 	}
-	_, response, err := app.NewHumanInterventions(st).Create(r.Context(), note, k, func(v work.HumanIntervention) []byte {
+	_, response, err := app.NewHumanInterventions(&st.Work.Items, &st.Work.Workflow).Create(r.Context(), note, k, func(v work.HumanIntervention) []byte {
 		b, _ := json.Marshal(map[string]any{"ok": true, "note": humanInterventionOf(v)})
 		return b
 	})
@@ -281,7 +281,7 @@ func (s *Service) manageHumanInterventions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method == http.MethodGet {
-		rows, err := s.runtime.Store.SourceHumanInterventions(r.Context(), body.SourceConversation)
+		rows, err := s.runtime.Store.Work.Workflow.SourceHumanInterventions(r.Context(), body.SourceConversation)
 		if err != nil {
 			daemonports.WriteWorkV2Error(w, err)
 			return

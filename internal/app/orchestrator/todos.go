@@ -69,7 +69,7 @@ func taskFacts(r Record) work.TaskFacts {
 func followTodo(tx *store.Tx, r Record, at time.Time, owner *work.Liveness) error {
 	f := taskFacts(r)
 	id := work.TodoID(work.OriginDispatch, r.ID)
-	prev, err := tx.Todo(id)
+	prev, err := tx.Todos().Todo(id)
 	if errors.Is(err, store.ErrNoTodo) {
 		t, owes := work.DispatchTodo(f, at)
 		if !owes {
@@ -79,7 +79,7 @@ func followTodo(tx *store.Tx, r Record, at time.Time, owner *work.Liveness) erro
 		if !t.State.Outstanding() {
 			kind = "todo." + string(t.State)
 		}
-		return tx.PutTodo(t, nil, todoEvent(kind, t, nil))
+		return tx.Todos().PutTodo(t, nil, todoEvent(kind, t, nil))
 	}
 	if err != nil {
 		return err
@@ -104,7 +104,7 @@ func followTodo(tx *store.Tx, r Record, at time.Time, owner *work.Liveness) erro
 	if len(events) == 0 {
 		return nil
 	}
-	return tx.PutTodo(next, &prev, events...)
+	return tx.Todos().PutTodo(next, &prev, events...)
 }
 
 // todoEvent is the journal line for a to-do's change. The subject is the
@@ -134,11 +134,11 @@ func (b *Broker) applyTodo(ctx context.Context, taskID string, owner *work.Liven
 			return nil, nil
 		}
 		id := work.TodoID(work.OriginDispatch, taskID)
-		before, missing := tx.Todo(id)
+		before, missing := tx.Todos().Todo(id)
 		if err := followTodo(tx, r, at, owner); err != nil {
 			return nil, err
 		}
-		after, err := tx.Todo(id)
+		after, err := tx.Todos().Todo(id)
 		moved = err == nil && (missing != nil || after.Version != before.Version)
 		return nil, nil
 	})
@@ -162,11 +162,11 @@ func (b *Broker) applyTodo(ctx context.Context, taskID string, owner *work.Liven
 // never the whole history. Each is decided from a read first and written only
 // when that read says something is due, then decided again inside the write.
 func (b *Broker) ReconcileTodos(ctx context.Context) (int, error) {
-	missing, err := b.Store.TasksWithoutTodo(ctx, work.OriginDispatch)
+	missing, err := b.WorkTodos.TasksWithoutTodo(ctx, work.OriginDispatch)
 	if err != nil {
 		return 0, storeError(err)
 	}
-	owed, err := b.Store.OutstandingTodos(ctx)
+	owed, err := b.WorkTodos.OutstandingTodos(ctx)
 	if err != nil {
 		return 0, storeError(err)
 	}
@@ -242,7 +242,7 @@ func (b *Broker) tendTodos(ctx context.Context) int {
 			moved += n
 		}
 	}
-	owed, err := b.Store.OutstandingTodos(ctx)
+	owed, err := b.WorkTodos.OutstandingTodos(ctx)
 	if err != nil {
 		return moved
 	}
@@ -332,7 +332,7 @@ func (b *Broker) SessionTodos(ctx context.Context, session string, filter TodoFi
 		}
 		q.AfterCreated, q.AfterID = at, id
 	}
-	counts, err := b.Store.TodoCounts(ctx, session)
+	counts, err := b.WorkTodos.TodoCounts(ctx, session)
 	if err != nil {
 		return TodoPage{}, storeError(err)
 	}
@@ -345,7 +345,7 @@ func (b *Broker) SessionTodos(ctx context.Context, session string, filter TodoFi
 				map[string]any{"terminal": session, "session_id": nullable(s.ConversationID)})
 		}
 	}
-	rows, err := b.Store.Todos(ctx, q)
+	rows, err := b.WorkTodos.Todos(ctx, q)
 	if err != nil {
 		return TodoPage{}, storeError(err)
 	}
@@ -387,7 +387,7 @@ func (b *Broker) SessionTodos(ctx context.Context, session string, filter TodoFi
 		if _, asked := held[t.WorkID]; !t.State.Outstanding() || t.WorkID == "" || asked {
 			continue
 		}
-		it, err := b.Store.WorkItem(ctx, t.WorkID)
+		it, err := b.WorkBoard.WorkItem(ctx, t.WorkID)
 		switch {
 		case err == nil:
 			held[t.WorkID] = it.Place == work.PlaceBoard || it.Place == work.PlaceBacklog

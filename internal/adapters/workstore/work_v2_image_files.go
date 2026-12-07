@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"bytes"
@@ -17,8 +17,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 )
 
 // Board and Session to-do reference images keep their bytes in files, and
@@ -45,7 +44,7 @@ import (
 //     removed after the commit. A crash between leaves an unnamed file.
 //   - the sweep removes files no row names, only under names this store writes
 //     (referenceImageName, or its temporary spelling), and only once older than
-//     ReferenceImageOrphanAgeLimit, so a picture another process has written
+//     the configured orphan age, so a picture another process has written
 //     and not yet committed is never taken from under it.
 
 // ReferenceImagesDir is where the files are, under the state directory.
@@ -61,20 +60,6 @@ var referenceImageName = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4
 var referenceImageTemp = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpg)` +
 	regexp.QuoteMeta(artifacts.TempSuffix) + `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-const (
-	// ReferenceImageBatchLimit is how many bytes of pictures one step of the
-	// move out of the database carries: read, written, verified and cleared
-	// in one transaction. A picture larger than it still moves, alone.
-	ReferenceImageBatchLimit = 32 << 20
-	// ReferenceImageOrphanAgeLimit is how old a file no row names has to be
-	// before the sweep removes it.
-	ReferenceImageOrphanAgeLimit = time.Hour
-	// ReferenceImageSweepIntervalLimit is how often the daemon sweeps, after
-	// the sweep every Open runs; the events prune runs on the same clock
-	// (MaintainEvery).
-	ReferenceImageSweepIntervalLimit = 6 * time.Hour
-)
-
 var (
 	// ErrReferenceImageMissing is a row whose file is not there.
 	ErrReferenceImageMissing = errors.New("reference image file is missing")
@@ -85,9 +70,11 @@ var (
 	errReferenceImageID = errors.New("reference image id cannot name a file")
 )
 
-// imageFiles is the directory, and what the sweep has removed since Open.
-type imageFiles struct {
-	dir string
+// MediaFiles owns the reference-image directory and its sweep statistics.
+type MediaFiles struct {
+	batchBytes int64
+	orphanAge  time.Duration
+	dir        string
 
 	mu        sync.Mutex
 	removed   int64
@@ -104,7 +91,7 @@ type ReferenceImageFileStats struct {
 	LastSweep time.Time
 }
 
-func (s *Store) ReferenceImageFileStats() ReferenceImageFileStats {
+func (s *MediaStore) ReferenceImageFileStats() ReferenceImageFileStats {
 	s.images.mu.Lock()
 	defer s.images.mu.Unlock()
 	return ReferenceImageFileStats{Removed: s.images.removed, Refused: s.images.refused, LastSweep: s.images.lastSweep}
@@ -113,7 +100,7 @@ func (s *Store) ReferenceImageFileStats() ReferenceImageFileStats {
 // imageRef names one picture's file.
 type imageRef struct{ id, mediaType string }
 
-func (f *imageFiles) path(r imageRef) (string, error) {
+func (f *MediaFiles) path(r imageRef) (string, error) {
 	name := r.id + artifacts.Extension(r.mediaType)
 	if !referenceImageName.MatchString(name) {
 		return "", fmt.Errorf("%w: %q", errReferenceImageID, r.id)
@@ -127,7 +114,7 @@ func digest(data []byte) string {
 }
 
 // write puts data in r's file, synced, and answers its sha256.
-func (f *imageFiles) write(r imageRef, data []byte) (string, error) {
+func (f *MediaFiles) write(r imageRef, data []byte) (string, error) {
 	path, err := f.path(r)
 	if err != nil {
 		return "", err
@@ -142,7 +129,7 @@ func (f *imageFiles) write(r imageRef, data []byte) (string, error) {
 }
 
 // read answers r's bytes when they are the byteCount bytes hashing to sum.
-func (f *imageFiles) read(r imageRef, byteCount int64, sum string) ([]byte, error) {
+func (f *MediaFiles) read(r imageRef, byteCount int64, sum string) ([]byte, error) {
 	data, err := f.readFile(r, byteCount, sum)
 	if err != nil && (errors.Is(err, ErrReferenceImageMissing) || errors.Is(err, ErrReferenceImageMismatch)) {
 		f.mu.Lock()
@@ -153,7 +140,7 @@ func (f *imageFiles) read(r imageRef, byteCount int64, sum string) ([]byte, erro
 	return data, err
 }
 
-func (f *imageFiles) readFile(r imageRef, byteCount int64, sum string) ([]byte, error) {
+func (f *MediaFiles) readFile(r imageRef, byteCount int64, sum string) ([]byte, error) {
 	path, err := f.path(r)
 	if err != nil {
 		return nil, err
@@ -189,7 +176,7 @@ func lengthWords(n int, want int64) string {
 }
 
 // remove deletes r's file; one already gone is the outcome wanted.
-func (f *imageFiles) remove(r imageRef) {
+func (f *MediaFiles) remove(r imageRef) {
 	path, err := f.path(r)
 	if err != nil {
 		return
@@ -204,7 +191,7 @@ func (f *imageFiles) remove(r imageRef) {
 // each once its row is proved absent. A file whose fate cannot be proved is
 // left to the sweep, which is the safe way round: a stray file costs bytes, a
 // removed one costs a picture.
-func (s *Store) settleImageFiles(ctx context.Context, t *WorkV2Tx, err error) {
+func (s *MediaStore) settleImageFiles(ctx context.Context, t *WorkV2Tx, err error) {
 	if t == nil {
 		return
 	}
@@ -225,7 +212,7 @@ func (s *Store) settleImageFiles(ctx context.Context, t *WorkV2Tx, err error) {
 }
 
 // referenceImageRow is the part of a row that names and proves its file.
-func (s *Store) referenceImage(ctx context.Context, id string) (imageRef, int64, string, bool, error) {
+func (s *MediaStore) referenceImage(ctx context.Context, id string) (imageRef, int64, string, bool, error) {
 	var r imageRef
 	var byteCount int64
 	var sum string
@@ -239,7 +226,7 @@ func (s *Store) referenceImage(ctx context.Context, id string) (imageRef, int64,
 }
 
 // SweepReferenceImages removes the files no row names, and the temporaries a
-// crash left, once each is older than ReferenceImageOrphanAgeLimit. Any other
+// crash left, once each is older than s.images.orphanAge. Any other
 // name in the directory is somebody else's and is left alone. It answers how
 // many it removed.
 //
@@ -247,7 +234,7 @@ func (s *Store) referenceImage(ctx context.Context, id string) (imageRef, int64,
 // this process is in a transaction on the store's one connection, so the read
 // waits for its commit and sees the row; one being added by another process is
 // younger than the age limit.
-func (s *Store) SweepReferenceImages(ctx context.Context, now time.Time) (int, error) {
+func (s *MediaStore) SweepReferenceImages(ctx context.Context, now time.Time) (int, error) {
 	if err := reading(); err != nil {
 		return 0, err
 	}
@@ -287,7 +274,7 @@ func (s *Store) SweepReferenceImages(ctx context.Context, now time.Time) (int, e
 			continue
 		}
 		info, err := e.Info()
-		if err != nil || now.Sub(info.ModTime()) < ReferenceImageOrphanAgeLimit {
+		if err != nil || now.Sub(info.ModTime()) < s.images.orphanAge {
 			continue
 		}
 		if err := os.Remove(filepath.Join(s.images.dir, name)); err == nil {
@@ -301,53 +288,11 @@ func (s *Store) SweepReferenceImages(ctx context.Context, now time.Time) (int, e
 	return removed, nil
 }
 
-func (s *Store) noteSweep(now time.Time, removed int) {
+func (s *MediaStore) noteSweep(now time.Time, removed int) {
 	s.images.mu.Lock()
 	s.images.removed += int64(removed)
 	s.images.lastSweep = now
 	s.images.mu.Unlock()
-}
-
-// MaintainEvery prunes the events table and deletes what Open's budget left of
-// finished Bot turns' process at once, then, on a clock until ctx ends, sweeps
-// reference-image files no row names and prunes events again.
-// Both are the store letting go of what nothing reads; one clock serves both.
-func (s *Store) MaintainEvery(ctx context.Context, every time.Duration) {
-	s.maintainSessionBoards(ctx, time.Now())
-	if _, err := s.PruneEvents(ctx, time.Now()); err != nil && ctx.Err() == nil {
-		log.Printf("store: the events prune failed: %v", err)
-	}
-	s.maintainHistoryRetention(ctx, time.Now())
-	usagestore.NewResource(s.base).MaintainBotProcessBacklog()
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-t.C:
-			s.maintainSessionBoards(ctx, now)
-			if _, err := s.SweepReferenceImages(ctx, now); err != nil && ctx.Err() == nil {
-				log.Printf("store: the reference-image sweep failed: %v", err)
-			}
-			if _, err := s.PruneEvents(ctx, now); err != nil && ctx.Err() == nil {
-				log.Printf("store: the events prune failed: %v", err)
-			}
-			s.maintainHistoryRetention(ctx, now)
-		}
-	}
-}
-
-func (s *Store) maintainHistoryRetention(ctx context.Context, now time.Time) {
-	if _, err := s.PruneBrokerNotices(ctx, now); err != nil && ctx.Err() == nil {
-		log.Printf("store: the broker_notices prune failed: %v", err)
-	}
-	if _, err := s.CompactMissingUsageTranscripts(ctx, now); err != nil && ctx.Err() == nil {
-		log.Printf("store: the usage_transcripts compact failed: %v", err)
-	}
-	if _, _, err := s.PruneFailedWorkflows(ctx, now); err != nil && ctx.Err() == nil {
-		log.Printf("store: the workflow prune failed: %v", err)
-	}
 }
 
 // referenceImageTables are the two tables whose pictures moved to files.
@@ -361,7 +306,7 @@ var referenceImageTables = []struct{ table, index, owner string }{
 // finds them.
 func addReferenceImageHashColumns(db *sql.DB) error {
 	for _, t := range referenceImageTables {
-		has, err := hasColumn(db, t.table, "sha256")
+		has, err := sqlitedb.HasColumn(db, t.table, "sha256")
 		if err != nil {
 			return err
 		}
@@ -375,14 +320,6 @@ func addReferenceImageHashColumns(db *sql.DB) error {
 	return nil
 }
 
-// imageMoveBatchBytes is ReferenceImageBatchLimit, which a test lowers to see
-// more than one step.
-var imageMoveBatchBytes int64 = ReferenceImageBatchLimit
-
-// imageMoveFault, when set by a test, runs after each step's files are
-// written and before that step's rows are cleared: a crash at the worst point.
-var imageMoveFault func(table string, step int) error
-
 // ReferenceImageMove is what one Open's move out of the database did.
 type ReferenceImageMove struct {
 	Moved   int
@@ -394,7 +331,7 @@ type ReferenceImageMove struct {
 }
 
 // moveReferenceImages takes every picture still in the database out to its
-// file, in steps of at most ReferenceImageBatchLimit bytes: each file is
+// file, in batches bounded by the configured byte budget: each file is
 // written, read back and hashed against the blob before the row's bytes are
 // cleared and its hash recorded, in one transaction per step. A crash anywhere
 // loses nothing — a row keeps its bytes until its file is proved — and the next
@@ -408,11 +345,11 @@ type ReferenceImageMove struct {
 // and Open has not returned, so nothing in this process is waiting on it; a CLI
 // that opens the same file meanwhile waits busy_timeout (1 s) and is told the
 // store is busy. It runs only in the Open that rebuilt the tables.
-func moveReferenceImages(db *sql.DB, files *imageFiles) (ReferenceImageMove, error) {
+func moveReferenceImages(db *sql.DB, files *MediaFiles) (ReferenceImageMove, error) {
 	var out ReferenceImageMove
 	carrying := false
 	for _, t := range referenceImageTables {
-		has, err := hasColumn(db, t.table, "data")
+		has, err := sqlitedb.HasColumn(db, t.table, "data")
 		if err != nil {
 			return out, err
 		}
@@ -420,8 +357,8 @@ func moveReferenceImages(db *sql.DB, files *imageFiles) (ReferenceImageMove, err
 			continue
 		}
 		carrying = true
-		for step := 0; ; step++ {
-			moved, n, err := moveReferenceImageStep(db, files, t.table, step)
+		for {
+			moved, n, err := moveReferenceImageStep(db, files, t.table)
 			if err != nil {
 				return out, fmt.Errorf("moving %s to files: %w", t.table, err)
 			}
@@ -452,8 +389,8 @@ func moveReferenceImages(db *sql.DB, files *imageFiles) (ReferenceImageMove, err
 }
 
 // moveReferenceImageStep moves the next rows of table still holding bytes, up
-// to ReferenceImageBatchLimit of them.
-func moveReferenceImageStep(db *sql.DB, files *imageFiles, table string, step int) (int, int64, error) {
+// to the configured byte budget.
+func moveReferenceImageStep(db *sql.DB, files *MediaFiles, table string) (int, int64, error) {
 	rows, err := db.Query(`SELECT id,media_type,length(data) FROM ` + table + `
     WHERE sha256='' ORDER BY rowid LIMIT 256`)
 	if err != nil {
@@ -472,7 +409,7 @@ func moveReferenceImageStep(db *sql.DB, files *imageFiles, table string, step in
 			rows.Close()
 			return 0, 0, err
 		}
-		if len(batch) > 0 && total+p.size > imageMoveBatchBytes {
+		if len(batch) > 0 && total+p.size > files.batchBytes {
 			break
 		}
 		batch = append(batch, p)
@@ -506,11 +443,6 @@ func moveReferenceImageStep(db *sql.DB, files *imageFiles, table string, step in
 	}
 	if len(batch) == 0 {
 		return 0, 0, nil
-	}
-	if imageMoveFault != nil {
-		if err := imageMoveFault(table, step); err != nil {
-			return 0, 0, err
-		}
 	}
 	tx, err := db.Begin()
 	if err != nil {
@@ -576,7 +508,7 @@ func rebuildReferenceImageTables(db *sql.DB) (bool, error) {
 }
 
 // openReferenceImages moves what is left in the database out, then sweeps.
-func openReferenceImages(db *sql.DB, files *imageFiles) error {
+func (files *MediaFiles) Migrate(db *sql.DB) error {
 	move, err := moveReferenceImages(db, files)
 	if err != nil {
 		return err
@@ -589,10 +521,4 @@ func openReferenceImages(db *sql.DB, files *imageFiles) error {
 		log.Printf("store: the database keeps the space the pictures took: VACUUM: %v", move.VacuumErr)
 	}
 	return nil
-}
-
-func (s *Store) maintainSessionBoards(ctx context.Context, now time.Time) {
-	if err := sessionstore.NewBoard(s.base).PruneSessionBoards(ctx, now); err != nil && ctx.Err() == nil {
-		log.Printf("store: the session board prune failed: %v", err)
-	}
 }

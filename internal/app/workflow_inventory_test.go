@@ -3,11 +3,12 @@ package app
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
+	"testing"
+
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/workflow"
-	"path/filepath"
-	"testing"
 )
 
 func TestWorkflowMarkerSurvivesTerminalAndProcessMergeInEitherOrder(t *testing.T) {
@@ -32,14 +33,14 @@ func TestWorkflowReconciliationContinuesAfterAnUnrelatedConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad, err := st.PrepareWorkflowLaunch(ctx, snap)
+	bad, err := st.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordWorkflowTerminal(ctx, bad.ID, "%wrong"); err != nil {
+	if err := st.Work.Workflow.RecordWorkflowTerminal(ctx, bad.ID, "%wrong"); err != nil {
 		t.Fatal(err)
 	}
-	good, err := st.PrepareWorkflowLaunch(ctx, snap)
+	good, err := st.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +48,10 @@ func TestWorkflowReconciliationContinuesAfterAnUnrelatedConflict(t *testing.T) {
 		{ID: "%bad", Assistant: session.AssistantCodex, ConversationID: "bad", WorkflowLaunchID: bad.ID},
 		{ID: "%good", Assistant: session.AssistantCodex, ConversationID: "good", WorkflowLaunchID: good.ID},
 	}}
-	if err := ReconcileWorkflowLaunches(ctx, st, inv); err == nil {
+	if err := ReconcileWorkflowLaunches(ctx, &st.Work.Workflow, inv); err == nil {
 		t.Fatal("conflict was hidden")
 	}
-	_, found, err := st.WorkflowSnapshotForConversation(ctx, "good")
+	_, found, err := st.Work.Workflow.WorkflowSnapshotForConversation(ctx, "good")
 	if err != nil || !found {
 		t.Fatalf("unrelated conflict blocked valid launch: %v", err)
 	}
@@ -72,11 +73,11 @@ func TestWorkflowReconciliationContinuesAfterACorruptSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad, err := st.PrepareWorkflowLaunch(ctx, badSnap)
+	bad, err := st.Work.Workflow.PrepareWorkflowLaunch(ctx, badSnap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	good, err := st.PrepareWorkflowLaunch(ctx, goodSnap)
+	good, err := st.Work.Workflow.PrepareWorkflowLaunch(ctx, goodSnap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +93,10 @@ func TestWorkflowReconciliationContinuesAfterACorruptSnapshot(t *testing.T) {
 		{ID: "%bad", Assistant: session.AssistantCodex, ConversationID: "bad", WorkflowLaunchID: bad.ID},
 		{ID: "%good", Assistant: session.AssistantCodex, ConversationID: "good", WorkflowLaunchID: good.ID},
 	}}
-	if err := ReconcileWorkflowLaunches(ctx, st, inv); err == nil {
+	if err := ReconcileWorkflowLaunches(ctx, &st.Work.Workflow, inv); err == nil {
 		t.Fatal("corruption was hidden")
 	}
-	got, found, err := st.WorkflowSnapshotForConversation(ctx, "good")
+	got, found, err := st.Work.Workflow.WorkflowSnapshotForConversation(ctx, "good")
 	if err != nil || !found || got.Digest != goodSnap.Digest {
 		t.Fatalf("corruption blocked healthy launch: %+v %v", got, err)
 	}

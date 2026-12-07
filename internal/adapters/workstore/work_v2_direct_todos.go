@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -41,7 +41,7 @@ func scanDirectTodoV2(sc scanner) (work.DirectTodoV2, error) {
 
 const directTodoV2Columns = `id,session_id,text,created_by,created_at,sent_at,read_at,completed_at,completed_by,version,taken_at`
 
-func (t *WorkV2Tx) CreateDirectTodo(td work.DirectTodoV2) error {
+func (t *TodoTx) CreateDirectTodo(td work.DirectTodoV2) error {
 	return t.CreateDirectTodos([]work.DirectTodoV2{td})
 }
 
@@ -49,7 +49,7 @@ func (t *WorkV2Tx) CreateDirectTodo(td work.DirectTodoV2) error {
 // against the whole batch before anything is written, so a batch that would
 // cross it is refused whole. Rows keep the order they are given in; rows
 // created in the same second are read back in insertion (rowid) order.
-func (t *WorkV2Tx) CreateDirectTodos(tds []work.DirectTodoV2) error {
+func (t *TodoTx) CreateDirectTodos(tds []work.DirectTodoV2) error {
 	if len(tds) == 0 {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (t *WorkV2Tx) CreateDirectTodos(tds []work.DirectTodoV2) error {
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM session_direct_todos
     WHERE session_id=? AND completed_at IS NULL`, tds[0].SessionID).Scan(&n); err != nil {
 		return err
-	} else if n+int64(len(tds)) > DirectTodoV2Limit {
+	} else if n+int64(len(tds)) > t.s.policy.DirectTodos {
 		return ErrDirectTodoFull
 	}
 	for _, td := range tds {
@@ -74,16 +74,16 @@ func (t *WorkV2Tx) CreateDirectTodos(tds []work.DirectTodoV2) error {
 	return nil
 }
 
-func (t *WorkV2Tx) AddDirectTodoImage(i work.DirectTodoImageV2, data []byte) error {
+func (t *TodoTx) AddDirectTodoImage(i work.DirectTodoImageV2, data []byte) error {
 	var count, todoBytes, totalBytes int64
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*),COALESCE(SUM(byte_count),0)
     FROM session_direct_todo_images WHERE todo_id=?`, i.TodoID).Scan(&count, &todoBytes); err != nil {
 		return err
 	}
-	if count >= WorkV2ImageLimit {
+	if count >= t.s.policy.Images {
 		return ErrDirectTodoImagesFull
 	}
-	if int64(len(data)) > WorkV2ImageItemLimit-todoBytes {
+	if int64(len(data)) > t.s.policy.ImageItemBytes-todoBytes {
 		return ErrDirectTodoImageBytesFull
 	}
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT
@@ -91,10 +91,10 @@ func (t *WorkV2Tx) AddDirectTodoImage(i work.DirectTodoImageV2, data []byte) err
     COALESCE((SELECT SUM(byte_count) FROM session_direct_todo_images),0)`).Scan(&totalBytes); err != nil {
 		return err
 	}
-	if int64(len(data)) > WorkV2ImageTotalLimit-totalBytes {
+	if int64(len(data)) > t.s.policy.ImageStoreBytes-totalBytes {
 		return ErrDirectTodoImageBytesFull
 	}
-	sum, err := t.addImageFile(imageRef{i.ID, i.MediaType}, data)
+	sum, err := (&WorkV2Tx{t.workV2State}).addImageFile(imageRef{i.ID, i.MediaType}, data)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func scanDirectTodoImageV2(sc scanner) (work.DirectTodoImageV2, error) {
 
 const directTodoImageV2Columns = `id,todo_id,title,media_type,byte_count,width,height,position,created_by,created_at`
 
-func (s *Store) DirectTodoV2Images(ctx context.Context, todoID string) ([]work.DirectTodoImageV2, error) {
+func (s *MediaStore) DirectTodoV2Images(ctx context.Context, todoID string) ([]work.DirectTodoImageV2, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+directTodoImageV2Columns+`
     FROM session_direct_todo_images WHERE todo_id=? ORDER BY position,id`, todoID)
 	if err != nil {
@@ -149,7 +149,7 @@ type DirectTodoImagePayload struct {
 // their files after the rows: one missing or mismatched file refuses the whole
 // set (ErrReferenceImageMissing, ErrReferenceImageMismatch), since a to-do
 // typed with a picture left out is not the to-do the person wrote.
-func (s *Store) DirectTodoV2ImagePayloads(ctx context.Context, todoID string) ([]DirectTodoImagePayload, error) {
+func (s *MediaStore) DirectTodoV2ImagePayloads(ctx context.Context, todoID string) ([]DirectTodoImagePayload, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (s *Store) DirectTodoV2ImagePayloads(ctx context.Context, todoID string) ([
 	return out, nil
 }
 
-func (t *WorkV2Tx) DirectTodo(id string) (work.DirectTodoV2, error) {
+func (t *TodoTx) DirectTodo(id string) (work.DirectTodoV2, error) {
 	return scanDirectTodoV2(t.tx.QueryRowContext(t.ctx, `SELECT `+directTodoV2Columns+`
     FROM session_direct_todos WHERE id=?`, id))
 }
@@ -194,7 +194,7 @@ func (t *WorkV2Tx) DirectTodo(id string) (work.DirectTodoV2, error) {
 // OpenDirectTodos is every to-do this Session has not completed, oldest
 // first, read inside the transaction that is about to take one. The Session's
 // open rows are bounded by its direct to-do capacity.
-func (t *WorkV2Tx) OpenDirectTodos(session string) ([]work.DirectTodoV2, error) {
+func (t *TodoTx) OpenDirectTodos(session string) ([]work.DirectTodoV2, error) {
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT `+directTodoV2Columns+` FROM session_direct_todos
     WHERE session_id=? AND completed_at IS NULL ORDER BY created_at,rowid`, session)
 	if err != nil {
@@ -214,7 +214,7 @@ func (t *WorkV2Tx) OpenDirectTodos(session string) ([]work.DirectTodoV2, error) 
 
 // OpenDirectTodoTexts is the text of every to-do this Session has not
 // completed, read inside the transaction that is about to add or reopen one.
-func (t *WorkV2Tx) OpenDirectTodoTexts(session string) ([]string, error) {
+func (t *TodoTx) OpenDirectTodoTexts(session string) ([]string, error) {
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT text FROM session_direct_todos
     WHERE session_id=? AND completed_at IS NULL`, session)
 	if err != nil {
@@ -232,7 +232,7 @@ func (t *WorkV2Tx) OpenDirectTodoTexts(session string) ([]string, error) {
 	return out, rows.Err()
 }
 
-func (t *WorkV2Tx) PutDirectTodo(prev, next work.DirectTodoV2) error {
+func (t *TodoTx) PutDirectTodo(prev, next work.DirectTodoV2) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE session_direct_todos SET text=?,created_by=?,sent_at=?,read_at=?,completed_at=?,
     completed_by=?,taken_at=?,version=version+1 WHERE id=? AND version=?`, next.Text, next.CreatedBy,
 		ledger.ZeroOrUnix(next.SentAt), ledger.ZeroOrUnix(next.ReadAt), ledger.ZeroOrUnix(next.CompletedAt), next.CompletedBy,
@@ -251,7 +251,7 @@ func (t *WorkV2Tx) PutDirectTodo(prev, next work.DirectTodoV2) error {
 
 // DeleteDirectTodo deletes a to-do, and its pictures' rows with it by the
 // cascade; their files go once the delete commits.
-func (t *WorkV2Tx) DeleteDirectTodo(id, session string) (bool, error) {
+func (t *TodoTx) DeleteDirectTodo(id, session string) (bool, error) {
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT i.id,i.media_type FROM session_direct_todo_images i
     JOIN session_direct_todos d ON d.id=i.todo_id WHERE d.id=? AND d.session_id=?`, id, session)
 	if err != nil {
@@ -281,7 +281,7 @@ func (t *WorkV2Tx) DeleteDirectTodo(id, session string) (bool, error) {
 	return n > 0, err
 }
 
-func (s *Store) DirectTodosV2(ctx context.Context, session string, includeCompleted bool, markRead bool, limit int) ([]work.DirectTodoV2, bool, error) {
+func (s *TodoStore) DirectTodosV2(ctx context.Context, session string, includeCompleted bool, markRead bool, limit int) ([]work.DirectTodoV2, bool, error) {
 	var out []work.DirectTodoV2
 	var truncated bool
 	stmt := `SELECT ` + directTodoV2Columns + ` FROM session_direct_todos WHERE session_id=?`
@@ -323,7 +323,7 @@ func (s *Store) DirectTodosV2(ctx context.Context, session string, includeComple
 		err := read(s.base.Reader())
 		return out, truncated, err
 	}
-	err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+	err := (&ItemStore{s.repository}).WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 		if err := read(tx.tx); err != nil {
 			return err
 		}
@@ -348,7 +348,7 @@ func (s *Store) DirectTodosV2(ctx context.Context, session string, includeComple
 	return out, truncated, err
 }
 
-func (s *Store) WorkV2Counts(ctx context.Context) (map[string]int64, error) {
+func (s *ItemStore) WorkV2Counts(ctx context.Context) (map[string]int64, error) {
 	out := map[string]int64{}
 	for name, q := range map[string]string{
 		"items": `SELECT COUNT(*) FROM work_v2_items`, "assignments": `SELECT COUNT(*) FROM work_v2_assignments`,
@@ -380,7 +380,7 @@ type WorkV2ProjectCount struct {
 // catalog's Project id use different namespaces, while both retain this path.
 // Terminal work remains in Items, while Open excludes done and cancelled
 // exactly as WorkV2Items(status="open") does.
-func (s *Store) WorkV2ProjectCounts(ctx context.Context) (map[string]WorkV2ProjectCount, error) {
+func (s *ItemStore) WorkV2ProjectCounts(ctx context.Context) (map[string]WorkV2ProjectCount, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -405,7 +405,7 @@ func (s *Store) WorkV2ProjectCounts(ctx context.Context) (map[string]WorkV2Proje
 
 // WorkV2CapacityCounts returns the bounded cardinalities used by diagnostics.
 // Per-owner bounds report the fullest owner rather than the total table.
-func (s *Store) WorkV2CapacityCounts(ctx context.Context) (map[string]int64, error) {
+func (s *ItemStore) WorkV2CapacityCounts(ctx context.Context) (map[string]int64, error) {
 	out := map[string]int64{}
 	queries := map[string]string{
 		"open":        `SELECT COUNT(*) FROM work_v2_items WHERE closed_at IS NULL`,
@@ -443,7 +443,7 @@ func (s *Store) WorkV2CapacityCounts(ctx context.Context) (map[string]int64, err
 // WorkV2ItemsAtDocumentLimit identifies the items behind a full document
 // reading. Closed items remain visible for diagnosis, but cannot exhaust the
 // capacity for an item that can still receive documents.
-func (s *Store) WorkV2ItemsAtDocumentLimit(ctx context.Context, closed bool) ([]string, error) {
+func (s *ItemStore) WorkV2ItemsAtDocumentLimit(ctx context.Context, closed bool) ([]string, error) {
 	condition := "i.closed_at IS NULL"
 	if closed {
 		condition = "i.closed_at IS NOT NULL"
@@ -451,7 +451,7 @@ func (s *Store) WorkV2ItemsAtDocumentLimit(ctx context.Context, closed bool) ([]
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT i.id FROM work_v2_items i
       JOIN work_v2_documents d ON d.work_id=i.id
       WHERE d.role<>'completion_report' AND `+condition+`
-      GROUP BY i.id HAVING COUNT(*) >= ? ORDER BY i.id LIMIT 4`, WorkV2DocumentLimit)
+      GROUP BY i.id HAVING COUNT(*) >= ? ORDER BY i.id LIMIT 4`, s.policy.Documents)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +470,7 @@ func (s *Store) WorkV2ItemsAtDocumentLimit(ctx context.Context, closed bool) ([]
 // ResetWorkV1 deletes only the daemon's v1 work-system tables. It is never
 // called by Open or migrate: the administrative HTTP/CLI boundary must first
 // show and bind a dry-run confirmation to these counts.
-func (s *Store) WorkV1Counts(ctx context.Context) (map[string]int64, error) {
+func (s *BoardStore) WorkV1Counts(ctx context.Context) (map[string]int64, error) {
 	counts := map[string]int64{}
 	for _, table := range []string{"proposals", "decisions", "digests", "todos", "moves", "board_items", "backlog", "work"} {
 		var exists int
@@ -489,9 +489,9 @@ func (s *Store) WorkV1Counts(ctx context.Context) (map[string]int64, error) {
 	return counts, nil
 }
 
-func (s *Store) ResetWorkV1(ctx context.Context) (map[string]int64, error) {
+func (s *BoardStore) ResetWorkV1(ctx context.Context) (map[string]int64, error) {
 	counts := map[string]int64{}
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		// V1 protected its move history from ordinary deletion. This explicit
 		// administrative transaction removes and restores that guard around the
 		// exact reset; no other writer can enter between BEGIN IMMEDIATE and
@@ -534,7 +534,7 @@ func (s *Store) ResetWorkV1(ctx context.Context) (map[string]int64, error) {
 // WorkV2DoneSince is every Feature, Issue and Refactor that reached done at
 // or after since, the newest first, at most limit; more says there were
 // others. Epics and Plans are left out: their work is their children's.
-func (s *Store) WorkV2DoneSince(ctx context.Context, since time.Time, limit int) ([]work.ItemV2, bool, error) {
+func (s *ItemStore) WorkV2DoneSince(ctx context.Context, since time.Time, limit int) ([]work.ItemV2, bool, error) {
 	if err := reading(); err != nil {
 		return nil, false, err
 	}
@@ -551,7 +551,7 @@ func (s *Store) WorkV2DoneSince(ctx context.Context, since time.Time, limit int)
 }
 
 // HasPendingDirectTodos avoids terminal scans on ordinary, already-bound queues.
-func (s *Store) HasPendingDirectTodos(ctx context.Context) (bool, error) {
+func (s *TodoStore) HasPendingDirectTodos(ctx context.Context) (bool, error) {
 	var found bool
 	err := s.base.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_direct_todos WHERE session_id LIKE 'pending:%')`).Scan(&found)
 	return found, err
@@ -559,7 +559,7 @@ func (s *Store) HasPendingDirectTodos(ctx context.Context) (bool, error) {
 
 // BindDirectTodos moves the existing rows, including their image references and
 // first-send reservations. A terminal identity is never a permanent Session id.
-func (t *WorkV2Tx) BindDirectTodos(from, to string) error {
+func (t *TodoTx) BindDirectTodos(from, to string) error {
 	var source, target int
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM session_direct_todos WHERE session_id=? AND completed_at IS NULL`, from).Scan(&source); err != nil {
 		return err
@@ -568,7 +568,7 @@ func (t *WorkV2Tx) BindDirectTodos(from, to string) error {
 		if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM session_direct_todos WHERE session_id=? AND completed_at IS NULL`, to).Scan(&target); err != nil {
 			return err
 		}
-		if source+target > DirectTodoV2Limit {
+		if int64(source+target) > t.s.policy.DirectTodos {
 			return ErrDirectTodoFull
 		}
 	}
@@ -583,7 +583,7 @@ func (t *WorkV2Tx) BindDirectTodos(from, to string) error {
 
 // FirstTodoSend returns whether an irreversible first-send attempt exists and
 // whether the terminal confirmed submission. A crash leaves an honest unknown.
-func (t *WorkV2Tx) FirstTodoSend(id string) (exists, submitted bool, err error) {
+func (t *TodoTx) FirstTodoSend(id string) (exists, submitted bool, err error) {
 	err = t.tx.QueryRowContext(t.ctx, `SELECT submitted FROM session_direct_todo_first_sends WHERE todo_id=?`, id).Scan(&submitted)
 	if err == sql.ErrNoRows {
 		return false, false, nil
@@ -591,7 +591,7 @@ func (t *WorkV2Tx) FirstTodoSend(id string) (exists, submitted bool, err error) 
 	return err == nil, submitted, err
 }
 
-func (t *WorkV2Tx) ReserveFirstTodoSend(id string) error {
+func (t *TodoTx) ReserveFirstTodoSend(id string) error {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO session_direct_todo_first_sends(todo_id) VALUES (?)`, id)
 	if err == nil {
 		t.wrote++
@@ -599,7 +599,7 @@ func (t *WorkV2Tx) ReserveFirstTodoSend(id string) error {
 	return err
 }
 
-func (t *WorkV2Tx) FinishFirstTodoSend(id string, unsent bool) error {
+func (t *TodoTx) FinishFirstTodoSend(id string, unsent bool) error {
 	query := `UPDATE session_direct_todo_first_sends SET submitted=1 WHERE todo_id=?`
 	if unsent {
 		query = `DELETE FROM session_direct_todo_first_sends WHERE todo_id=?`

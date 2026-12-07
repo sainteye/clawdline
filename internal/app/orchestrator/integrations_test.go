@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
-	"github.com/sainteye/clawdline/skills"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
+	"github.com/sainteye/clawdline/skills"
 )
 
 func TestBrokerUsesMachineIntegrationsForChildrenAndOpenedSessions(t *testing.T) {
@@ -46,14 +47,14 @@ func TestChildInheritsTheParentsWorkflowInsteadOfTheMachineChoice(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		parent, err := b.Store.PrepareWorkflowLaunch(ctx, snap)
+		parent, err := b.Store.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := b.Store.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
+		if err := b.Store.Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
 			t.Fatal(err)
 		}
-		if err := b.Store.BindWorkflowConversation(ctx, parent.ID, "%1", rootConversation); err != nil {
+		if err := b.Store.Work.Workflow.BindWorkflowConversation(ctx, parent.ID, "%1", rootConversation); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := nextconfig.Open(dir).Set(map[string]any{"workflow_profile": "poteto", "codegraph_enabled": true}); err != nil {
@@ -73,7 +74,7 @@ func TestChildInheritsTheParentsWorkflowInsteadOfTheMachineChoice(t *testing.T) 
 		if len(matches) != 2 {
 			t.Fatalf("no durable launch identity: %s", line)
 		}
-		launch, found, err := b.Store.WorkflowLaunchByID(ctx, matches[1])
+		launch, found, err := b.Store.Work.Workflow.WorkflowLaunchByID(ctx, matches[1])
 		if err != nil || !found || launch.SnapshotID != snap.Digest || launch.TerminalID != record.ChildTerminalID {
 			t.Fatalf("child snapshot/terminal receipt mismatch: %+v %v", launch, err)
 		}
@@ -88,11 +89,11 @@ func TestChildInheritsBeforeTheInventoryObserverBindsItsParent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		parent, err := b.Store.PrepareWorkflowLaunch(ctx, snap)
+		parent, err := b.Store.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := b.Store.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
+		if err := b.Store.Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%1"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := nextconfig.Open(dir).Set(map[string]any{"workflow_profile": "poteto", "codegraph_enabled": true}); err != nil {
@@ -112,7 +113,7 @@ func TestChildInheritsBeforeTheInventoryObserverBindsItsParent(t *testing.T) {
 		if len(matches) != 2 {
 			t.Fatalf("no durable launch identity: %s", line)
 		}
-		launch, found, err := b.Store.WorkflowLaunchByID(ctx, matches[1])
+		launch, found, err := b.Store.Work.Workflow.WorkflowLaunchByID(ctx, matches[1])
 		if err != nil || !found || launch.SnapshotID != snap.Digest || launch.TerminalID != record.ChildTerminalID {
 			t.Fatalf("child snapshot/terminal receipt mismatch: %+v %v", launch, err)
 		}

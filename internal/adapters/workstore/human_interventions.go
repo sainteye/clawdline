@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -7,13 +7,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/domain/work"
-)
-
-const (
-	HumanInterventionsOpenLimit   = 8
-	HumanInterventionsTotalLimit  = 2000
-	HumanInterventionsRecentLimit = 5
 )
 
 var (
@@ -56,7 +51,7 @@ func openHumanInterventions(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	has, err := hasColumn(db, "human_interventions", "withdrawn")
+	has, err := sqlitedb.HasColumn(db, "human_interventions", "withdrawn")
 	if err != nil {
 		return err
 	}
@@ -94,18 +89,18 @@ func scanHumanIntervention(row interface{ Scan(...any) error }) (work.HumanInter
 	return out, nil
 }
 
-func (t *WorkV2Tx) AddHumanIntervention(v work.HumanIntervention, at time.Time) error {
+func (t *InterventionTx) AddHumanIntervention(v work.HumanIntervention, at time.Time) error {
 	var open, total int
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM human_interventions WHERE target_conversation=? AND resolved_at IS NULL`, v.TargetConversation).Scan(&open); err != nil {
 		return err
 	}
-	if open >= HumanInterventionsOpenLimit {
+	if open >= t.s.policy.OpenInterventions {
 		return ErrHumanInterventionsFull
 	}
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM human_interventions`).Scan(&total); err != nil {
 		return err
 	}
-	if total >= HumanInterventionsTotalLimit {
+	if total >= t.s.policy.Interventions {
 		res, err := t.tx.ExecContext(t.ctx, `DELETE FROM human_interventions WHERE id=(SELECT id FROM human_interventions WHERE resolved_at IS NOT NULL ORDER BY resolved_at,id LIMIT 1)`)
 		if err != nil {
 			return err
@@ -134,7 +129,7 @@ func (t *WorkV2Tx) AddHumanIntervention(v work.HumanIntervention, at time.Time) 
 	return err
 }
 
-func (t *WorkV2Tx) HumanIntervention(id string) (work.HumanIntervention, error) {
+func (t *InterventionTx) HumanIntervention(id string) (work.HumanIntervention, error) {
 	v, err := scanHumanIntervention(t.tx.QueryRowContext(t.ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, ErrHumanInterventionNotFound
@@ -144,7 +139,7 @@ func (t *WorkV2Tx) HumanIntervention(id string) (work.HumanIntervention, error) 
 
 // HumanIntervention reads one Note without disclosing any handoff value: that
 // value is never in this store.
-func (s *Store) HumanIntervention(ctx context.Context, id string) (work.HumanIntervention, error) {
+func (s *WorkflowStore) HumanIntervention(ctx context.Context, id string) (work.HumanIntervention, error) {
 	v, err := scanHumanIntervention(s.base.Reader().QueryRowContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, ErrHumanInterventionNotFound
@@ -152,13 +147,13 @@ func (s *Store) HumanIntervention(ctx context.Context, id string) (work.HumanInt
 	return v, err
 }
 
-func (t *WorkV2Tx) PutHumanIntervention(prev, next work.HumanIntervention) error {
+func (t *InterventionTx) PutHumanIntervention(prev, next work.HumanIntervention) error {
 	if prev.ResolvedAt != nil && next.ResolvedAt == nil {
 		var open int
 		if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM human_interventions WHERE target_conversation=? AND resolved_at IS NULL`, prev.TargetConversation).Scan(&open); err != nil {
 			return err
 		}
-		if open >= HumanInterventionsOpenLimit {
+		if open >= t.s.policy.OpenInterventions {
 			return ErrHumanInterventionsFull
 		}
 	}
@@ -186,7 +181,7 @@ func (t *WorkV2Tx) PutHumanIntervention(prev, next work.HumanIntervention) error
 
 // MarkHumanInterventionRead records the first read without advancing the
 // version, so a read on one device never invalidates another device's copy.
-func (t *WorkV2Tx) MarkHumanInterventionRead(id string, at time.Time) error {
+func (t *InterventionTx) MarkHumanInterventionRead(id string, at time.Time) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE human_interventions SET read_at=? WHERE id=? AND read_at IS NULL`, at.Unix(), id)
 	if err != nil {
 		return err
@@ -201,8 +196,8 @@ func (t *WorkV2Tx) MarkHumanInterventionRead(id string, at time.Time) error {
 	return nil
 }
 
-func (s *Store) HumanInterventions(ctx context.Context, conversation string) ([]work.HumanIntervention, int64, error) {
-	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE target_conversation=? AND resolved_at IS NULL ORDER BY created_at DESC,id LIMIT ?`, conversation, HumanInterventionsOpenLimit)
+func (s *WorkflowStore) HumanInterventions(ctx context.Context, conversation string) ([]work.HumanIntervention, int64, error) {
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE target_conversation=? AND resolved_at IS NULL ORDER BY created_at DESC,id LIMIT ?`, conversation, s.policy.OpenInterventions)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -220,7 +215,7 @@ func (s *Store) HumanInterventions(ctx context.Context, conversation string) ([]
 		return nil, 0, err
 	}
 	rows.Close()
-	rows, err = s.base.Reader().QueryContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE target_conversation=? AND resolved_at IS NOT NULL ORDER BY resolved_at DESC,id LIMIT ?`, conversation, HumanInterventionsRecentLimit)
+	rows, err = s.base.Reader().QueryContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE target_conversation=? AND resolved_at IS NOT NULL ORDER BY resolved_at DESC,id LIMIT ?`, conversation, s.policy.RecentInterventions)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -242,7 +237,7 @@ func (s *Store) HumanInterventions(ctx context.Context, conversation string) ([]
 	return out, pruned, err
 }
 
-func (s *Store) HumanInterventionCapacityCounts(ctx context.Context) (int64, int64, error) {
+func (s *WorkflowStore) HumanInterventionCapacityCounts(ctx context.Context) (int64, int64, error) {
 	var open, total int64
 	if err := s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(n),0) FROM (SELECT COUNT(*) n FROM human_interventions WHERE resolved_at IS NULL GROUP BY target_conversation)`).Scan(&open); err != nil {
 		return 0, 0, err
@@ -256,7 +251,7 @@ func (s *Store) HumanInterventionCapacityCounts(ctx context.Context) (int64, int
 // OpenHumanInterventionCounts reads the list's attention summary in one query.
 // A missing key means zero only when this query succeeded; callers must not
 // turn a failed read into an empty map.
-func (s *Store) OpenHumanInterventionCounts(ctx context.Context) (map[string]int64, error) {
+func (s *WorkflowStore) OpenHumanInterventionCounts(ctx context.Context) (map[string]int64, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT target_conversation,COUNT(*) FROM human_interventions WHERE resolved_at IS NULL GROUP BY target_conversation`)
 	if err != nil {
 		return nil, err
@@ -278,8 +273,8 @@ func (s *Store) OpenHumanInterventionCounts(ctx context.Context) (map[string]int
 }
 
 // SourceHumanInterventions returns only notes authored by this Root, within the existing total retention bound.
-func (s *Store) SourceHumanInterventions(ctx context.Context, source string) ([]work.HumanIntervention, error) {
-	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE source_conversation=? ORDER BY created_at DESC,id LIMIT ?`, source, HumanInterventionsTotalLimit)
+func (s *WorkflowStore) SourceHumanInterventions(ctx context.Context, source string) ([]work.HumanIntervention, error) {
+	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+humanInterventionColumns+` FROM human_interventions WHERE source_conversation=? ORDER BY created_at DESC,id LIMIT ?`, source, s.policy.Interventions)
 	if err != nil {
 		return nil, err
 	}

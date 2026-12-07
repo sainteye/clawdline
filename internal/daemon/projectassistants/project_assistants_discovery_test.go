@@ -359,7 +359,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		t.Fatalf("round card did not follow the round: %+v", cards.Items)
 	}
 	if takeOver {
-		tail, err := f.s.store.DiscoveryProposals(t.Context(), f.key.MachineID, f.key.BotID, round.ProjectID, "", "pending", finding.ID, 1)
+		tail, err := f.s.store.Work.Assignments.DiscoveryProposals(t.Context(), f.key.MachineID, f.key.BotID, round.ProjectID, "", "pending", finding.ID, 1)
 		if err != nil || len(tail) != 1 || !tail[0].Finding.After.Comparable || tail[0].ID == finding.ID {
 			t.Fatalf("judging the page boundary skipped the next comparable finding: %+v %v", tail, err)
 		}
@@ -413,15 +413,15 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 			t.Fatalf("a failed dispatch replaced the live Session: %+v", got)
 		}
 		for _, phase := range []work.Phase{work.PhaseImplementing, work.PhaseDone} {
-			if err := f.s.store.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
-				item, err := tx.Item(linked.WorkID)
+			if err := f.s.store.Work.Items.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
+				item, err := tx.Items().Item(linked.WorkID)
 				if err != nil {
 					return err
 				}
 				next := item
 				next.Phase = phase
 				payload := fmt.Sprintf(`{"to":%q,"deployment":"Verified fixture deployment"}`, phase)
-				return tx.PutItem(item, next, "item.phase_changed", "fixture", payload)
+				return tx.Items().PutItem(item, next, "item.phase_changed", "fixture", payload)
 			}); err != nil {
 				t.Fatal(err)
 			}

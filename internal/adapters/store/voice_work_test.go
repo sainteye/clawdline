@@ -15,7 +15,7 @@ func TestVoiceWorkSurvivesReopenAndRefusesPartialUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	state, err := s.UpdateVoiceWork(ctx, func(v *voicework.State) error {
+	state, err := s.Work.Board.UpdateVoiceWork(ctx, func(v *voicework.State) error {
 		_, err := v.AddInput(voicework.Input{ID: "utterance", Text: "Inspect the work", At: 1})
 		return err
 	})
@@ -23,7 +23,7 @@ func TestVoiceWorkSurvivesReopenAndRefusesPartialUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := state.ID
-	_, err = s.UpdateVoiceWork(ctx, func(v *voicework.State) error { v.Inputs = nil; return errors.New("injected failure") })
+	_, err = s.Work.Board.UpdateVoiceWork(ctx, func(v *voicework.State) error { v.Inputs = nil; return errors.New("injected failure") })
 	if err == nil {
 		t.Fatal("injection succeeded")
 	}
@@ -35,7 +35,7 @@ func TestVoiceWorkSurvivesReopenAndRefusesPartialUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	state, err = s.VoiceWork(ctx)
+	state, err = s.Work.Board.VoiceWork(ctx)
 	if err != nil || state.ID != id || len(state.Inputs) != 1 || state.Inputs[0].Text != "Inspect the work" {
 		t.Fatalf("state %+v, %v", state, err)
 	}

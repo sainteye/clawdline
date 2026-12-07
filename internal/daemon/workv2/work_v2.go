@@ -301,7 +301,7 @@ func (s *workCore) workV2Seen(w http.ResponseWriter, r *http.Request, id string)
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_phase", "Only an item shown in deploying or done is marked seen.")
 		return
 	}
-	marked, err := s.runtime.Store.MarkWorkV2PhaseSeen(r.Context(), id, work.Phase(body.Phase), time.Now())
+	marked, err := s.runtime.Store.Work.Items.MarkWorkV2PhaseSeen(r.Context(), id, work.Phase(body.Phase), time.Now())
 	if err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
@@ -317,7 +317,7 @@ func (s *workCore) workV2GateExport(w http.ResponseWriter, r *http.Request, id s
 	if _, ok := daemonports.RequirePersonWorkV2(w, r); !ok {
 		return
 	}
-	export, err := s.runtime.Store.ExportWorkGateDetails(r.Context(), id)
+	export, err := s.runtime.Store.Work.Gates.ExportWorkGateDetails(r.Context(), id)
 	if err != nil {
 		daemonports.WriteWorkV2Error(w, workV2GateStoreError(err))
 		return
@@ -348,7 +348,7 @@ func (s *workCore) workV2GatePurge(w http.ResponseWriter, r *http.Request, id st
 	if !ok {
 		return
 	}
-	purged, err := s.runtime.Store.PurgeWorkGateDetails(r.Context(), id, body.ExpectedVersion, body.SHA256,
+	purged, err := s.runtime.Store.Work.Gates.PurgeWorkGateDetails(r.Context(), id, body.ExpectedVersion, body.SHA256,
 		time.Now().UTC().Truncate(time.Second))
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)

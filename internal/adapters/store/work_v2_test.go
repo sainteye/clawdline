@@ -87,7 +87,7 @@ VALUES
 		"epic-done":        {0, false, false, 0},
 	}
 	for id, want := range wants {
-		got, err := s.WorkV2Item(context.Background(), id)
+		got, err := s.Work.Items.WorkV2Item(context.Background(), id)
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
@@ -152,7 +152,7 @@ VALUES ('item-a','p','/p','issue','Existing','Existing','created','','','agent_d
 		t.Fatal(err)
 	}
 	defer s.Close()
-	got, err := s.WorkV2Item(context.Background(), "item-a")
+	got, err := s.Work.Items.WorkV2Item(context.Background(), "item-a")
 	if err != nil || got.Title != "Existing" || got.CreatedVia != nil {
 		t.Fatalf("existing item after the migration: %+v %v", got, err)
 	}
@@ -161,10 +161,10 @@ VALUES ('item-a','p','/p','issue','Existing','Existing','created','','','agent_d
 		Description: "New", Phase: work.PhaseCreated, DeploymentPolicy: work.DeployAgentDecides,
 		CreatedBy: work.ActorViaSession + via.Run, CreatedAt: time.Unix(5, 0), UpdatedAt: time.Unix(5, 0),
 		Cycle: 1, Version: 1, CreatedVia: via}
-	if err := s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error { return tx.CreateItem(item, item.CreatedBy, `{}`) }); err != nil {
+	if err := s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error { return tx.Items().CreateItem(item, item.CreatedBy, `{}`) }); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.WorkV2Item(context.Background(), "item-b")
+	got, err = s.Work.Items.WorkV2Item(context.Background(), "item-b")
 	if err != nil || got.CreatedVia == nil || *got.CreatedVia != *via {
 		t.Fatalf("provenance round trip: %+v %v", got.CreatedVia, err)
 	}
@@ -352,7 +352,7 @@ INSERT INTO session_direct_todo_images VALUES ('32000000-0000-4000-8000-00000000
 	ctx := context.Background()
 	imgA, timgA := "32000000-0000-4000-8000-00000000000a", "32000000-0000-4000-8000-00000000001a"
 	for _, id := range []string{imgA, timgA} {
-		data, mediaType, ok, err := s.WorkV2ImageBytes(ctx, id)
+		data, mediaType, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, id)
 		if err != nil || !ok || string(data) != "\x89PNG" || mediaType != "image/png" {
 			t.Fatalf("%s after the migration: %q %q %v %v", id, data, mediaType, ok, err)
 		}
@@ -364,12 +364,12 @@ INSERT INTO session_direct_todo_images VALUES ('32000000-0000-4000-8000-00000000
 	}
 	imgB, timgB := "32000000-0000-4000-8000-00000000000b", "32000000-0000-4000-8000-00000000001b"
 	at := time.Unix(2, 0)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.AddImage(work.ImageV2{ID: imgB, WorkID: "item-a", Title: "photo.jpg", MediaType: "image/jpeg",
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Documents().AddImage(work.ImageV2{ID: imgB, WorkID: "item-a", Title: "photo.jpg", MediaType: "image/jpeg",
 			Width: 2, Height: 2, Position: 1, CreatedBy: "local", CreatedAt: at}, []byte{0xFF, 0xD8, 0xFF}); err != nil {
 			return err
 		}
-		return tx.AddDirectTodoImage(work.DirectTodoImageV2{ID: timgB, TodoID: "todo-a", Title: "photo.jpg",
+		return tx.Todos().AddDirectTodoImage(work.DirectTodoImageV2{ID: timgB, TodoID: "todo-a", Title: "photo.jpg",
 			MediaType: "image/jpeg", Width: 2, Height: 2, Position: 1, CreatedBy: "local", CreatedAt: at}, []byte{0xFF, 0xD8, 0xFF})
 	}); err != nil {
 		t.Fatalf("a JPEG reference after the migration: %v", err)
@@ -378,14 +378,14 @@ INSERT INTO session_direct_todo_images VALUES ('32000000-0000-4000-8000-00000000
     VALUES ('32000000-0000-4000-8000-00000000000c','item-a','x.gif','image/gif','',1,1,1,2,'local',3)`); err == nil {
 		t.Fatal("a media type Normalize never writes was stored")
 	}
-	if data, mediaType, ok, err := s.WorkV2ImageBytes(ctx, imgB); !ok || err != nil || mediaType != "image/jpeg" || len(data) != 3 {
+	if data, mediaType, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, imgB); !ok || err != nil || mediaType != "image/jpeg" || len(data) != 3 {
 		t.Fatalf("the JPEG reference is not readable: %v %v", ok, err)
 	}
 	// The cascade still reaches the rebuilt table.
 	if _, err := s.base.Writer().Exec(`DELETE FROM session_direct_todos WHERE id='todo-a'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok, _ := s.WorkV2ImageBytes(ctx, timgA); ok {
+	if _, _, ok, _ := s.Work.Media.WorkV2ImageBytes(ctx, timgA); ok {
 		t.Fatal("deleting the to-do left its picture behind")
 	}
 }
@@ -406,28 +406,28 @@ func TestWorkV2StoresVersionedItemsAndAppendOnlyEvents(t *testing.T) {
 	ctx := context.Background()
 	at := time.Unix(1_790_000_000, 0)
 	i := v2Item("10000000-0000-4000-8000-000000000001", at)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		return tx.CreateItem(i, "local", `{"kind":"feature"}`)
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		return tx.Items().CreateItem(i, "local", `{"kind":"feature"}`)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	held, err := s.WorkV2Item(ctx, i.ID)
+	held, err := s.Work.Items.WorkV2Item(ctx, i.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := held
 	next.Title, next.UpdatedAt = "Renamed", at.Add(time.Second)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		return tx.PutItem(held, next, "item.edited", "session-a", `{}`)
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		return tx.Items().PutItem(held, next, "item.edited", "session-a", `{}`)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		return tx.PutItem(held, next, "item.edited", "session-a", `{}`)
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		return tx.Items().PutItem(held, next, "item.edited", "session-a", `{}`)
 	}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale write answered %v", err)
 	}
-	events, err := s.WorkV2Events(ctx, i.ID, 0, 10)
+	events, err := s.Work.Assignments.WorkV2Events(ctx, i.ID, 0, 10)
 	if err != nil || len(events) != 2 || events[1].PreviousVersion != 1 || events[1].NextVersion != 2 {
 		t.Fatalf("events %+v, %v", events, err)
 	}
@@ -445,29 +445,29 @@ func TestWorkV2CardProgressUsesPhaseEventInsteadOfLaterEdit(t *testing.T) {
 	ctx := context.Background()
 	at := time.Unix(1_790_000_000, 0)
 	item := v2Item("10000000-0000-4000-8000-000000000002", at)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(item, "local", `{}`) }); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().CreateItem(item, "local", `{}`) }); err != nil {
 		t.Fatal(err)
 	}
 	change := func(phase work.Phase, kind, payload string, seconds int64) {
 		t.Helper()
-		prev, err := s.WorkV2Item(ctx, item.ID)
+		prev, err := s.Work.Items.WorkV2Item(ctx, item.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		next := prev
 		next.Phase, next.UpdatedAt = phase, at.Add(time.Duration(seconds)*time.Second)
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.PutItem(prev, next, kind, "owner", payload) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().PutItem(prev, next, kind, "owner", payload) }); err != nil {
 			t.Fatal(err)
 		}
 	}
 	change(work.PhaseMerging, "item.phase_changed", `{"to":"merging"}`, 10)
 	change(work.PhaseMerging, "item.edited", `{}`, 20)
-	progress, err := s.WorkV2CardProgress(ctx, []string{item.ID})
+	progress, err := s.Work.Assignments.WorkV2CardProgress(ctx, []string{item.ID})
 	if err != nil || progress[item.ID].PhaseEnteredAt != at.Unix()+10 {
 		t.Fatalf("merge progress %+v, %v", progress, err)
 	}
 	change(work.PhaseDone, "item.phase_changed", `{"to":"done","deployment":"Cloud build 123\nmore"}`, 30)
-	progress, err = s.WorkV2CardProgress(ctx, []string{item.ID})
+	progress, err = s.Work.Assignments.WorkV2CardProgress(ctx, []string{item.ID})
 	if err != nil || progress[item.ID].DeploymentEvidence != "Cloud build 123\nmore" || progress[item.ID].PhaseEnteredAt != at.Unix()+30 {
 		t.Fatalf("done progress %+v, %v", progress, err)
 	}
@@ -490,20 +490,20 @@ func TestWorkV2ListFiltersLifecycleAndSearchesTitleOrDescription(t *testing.T) {
 	cancelled.Title, cancelled.Phase, cancelled.ClosedAt = "Abandoned needle", work.PhaseCancelled, at.Add(4*time.Second)
 	for _, item := range []work.ItemV2{open, done, cancelled} {
 		item := item
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(item, "local", `{}`) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().CreateItem(item, "local", `{}`) }); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	rows, truncated, err := s.WorkV2Items(ctx, "", "", "done", "NEEDLE", 20)
+	rows, truncated, err := s.Work.Items.WorkV2Items(ctx, "", "", "done", "NEEDLE", 20)
 	if err != nil || truncated || len(rows) != 1 || rows[0].ID != done.ID {
 		t.Fatalf("completed search: %+v truncated=%v err=%v", rows, truncated, err)
 	}
-	rows, truncated, err = s.WorkV2Items(ctx, "", "", "open", "board", 20)
+	rows, truncated, err = s.Work.Items.WorkV2Items(ctx, "", "", "open", "board", 20)
 	if err != nil || truncated || len(rows) != 1 || rows[0].ID != open.ID {
 		t.Fatalf("open search: %+v truncated=%v err=%v", rows, truncated, err)
 	}
-	rows, truncated, err = s.WorkV2Items(ctx, "", "", "all", "needle", 20)
+	rows, truncated, err = s.Work.Items.WorkV2Items(ctx, "", "", "all", "needle", 20)
 	if err != nil || truncated || len(rows) != 2 || rows[0].ID != cancelled.ID || rows[1].ID != done.ID {
 		t.Fatalf("all search: %+v truncated=%v err=%v", rows, truncated, err)
 	}
@@ -531,11 +531,11 @@ func TestWorkV2ProjectCountsMatchTheBoardsOpenFilter(t *testing.T) {
 	rows[3].Phase, rows[3].ClosedAt = work.PhaseCancelled, at.Add(5*time.Second)
 	for _, item := range rows {
 		item := item
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(item, "local", `{}`) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().CreateItem(item, "local", `{}`) }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	counts, err := s.WorkV2ProjectCounts(ctx)
+	counts, err := s.Work.Items.WorkV2ProjectCounts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,16 +557,16 @@ func TestWorkV2ListPagesByNewestUpdateWithoutRepeatingRows(t *testing.T) {
 	at := time.Unix(1_790_100_000, 0)
 	for n := 0; n < 27; n++ {
 		item := v2Item(fmt.Sprintf("12000000-0000-4000-8000-%012d", n), at.Add(time.Duration(n/3)*time.Second))
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(item, "local", `{}`) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().CreateItem(item, "local", `{}`) }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	first, more, err := s.WorkV2ItemsPage(ctx, "", "", "open", "", 0, "", 10)
+	first, more, err := s.Work.Items.WorkV2ItemsPage(ctx, "", "", "open", "", 0, "", 10)
 	if err != nil || !more || len(first) != 10 {
 		t.Fatalf("first page: rows=%d more=%v err=%v", len(first), more, err)
 	}
 	last := first[len(first)-1]
-	second, more, err := s.WorkV2ItemsPage(ctx, "", "", "open", "", last.UpdatedAt.Unix(), last.ID, 10)
+	second, more, err := s.Work.Items.WorkV2ItemsPage(ctx, "", "", "open", "", last.UpdatedAt.Unix(), last.ID, 10)
 	if err != nil || !more || len(second) != 10 {
 		t.Fatalf("second page: rows=%d more=%v err=%v", len(second), more, err)
 	}
@@ -594,28 +594,28 @@ func TestWorkV2RootAssignmentIsFoundByConversation(t *testing.T) {
 	at := time.Unix(1_790_000_000, 0)
 	item := v2Item("10000000-0000-4000-8000-000000000099", at)
 	item.Title = "Fix the Session title"
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: "assignment-a", WorkID: item.ID,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "assignment-a", WorkID: item.ID,
 			Mode: "new_session", SessionID: "session-a", Assistant: "codex", State: "active",
 			HumanActor: "local", RootAssignment: "root-a", CreatedAt: at, UpdatedAt: at})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.WorkV2RootAssignmentsForSessions(ctx, "/project-a", "codex", []string{"session-a", "session-b"})
+	got, err := s.Work.Assignments.WorkV2RootAssignmentsForSessions(ctx, "/project-a", "codex", []string{"session-a", "session-b"})
 	if err != nil || len(got) != 1 || got["session-a"] != "root-a" {
 		t.Fatalf("Root Assignment %v, %v", got, err)
 	}
-	if got, err := s.WorkV2RootAssignmentsForSessions(ctx, "/another-project", "codex", []string{"session-a"}); err != nil || len(got) != 0 {
+	if got, err := s.Work.Assignments.WorkV2RootAssignmentsForSessions(ctx, "/another-project", "codex", []string{"session-a"}); err != nil || len(got) != 0 {
 		t.Fatalf("other project Root Assignment %v, %v", got, err)
 	}
 	// No place: the live list asks by conversation alone.
-	if got, err := s.WorkV2RootAssignmentsForSessions(ctx, "", "codex", []string{"session-a"}); err != nil || got["session-a"] != "root-a" {
+	if got, err := s.Work.Assignments.WorkV2RootAssignmentsForSessions(ctx, "", "codex", []string{"session-a"}); err != nil || got["session-a"] != "root-a" {
 		t.Fatalf("placeless Root Assignment %v, %v", got, err)
 	}
-	if got, err := s.WorkV2RootAssignmentsForSessions(ctx, "", "claude", []string{"session-a"}); err != nil || len(got) != 0 {
+	if got, err := s.Work.Assignments.WorkV2RootAssignmentsForSessions(ctx, "", "claude", []string{"session-a"}); err != nil || len(got) != 0 {
 		t.Fatalf("another assistant's Root Assignment %v, %v", got, err)
 	}
 }
@@ -634,9 +634,9 @@ func TestEpicRootParentComesFromTheAssigningOwner(t *testing.T) {
 	child := v2Item("10000000-0000-4000-8000-000000000102", at)
 	child.ParentID = epic.ID
 	plain := v2Item("10000000-0000-4000-8000-000000000103", at)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 		for _, item := range []work.ItemV2{epic, child, plain} {
-			if err := tx.CreateItem(item, "local", `{}`); err != nil {
+			if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 				return err
 			}
 		}
@@ -646,7 +646,7 @@ func TestEpicRootParentComesFromTheAssigningOwner(t *testing.T) {
 			{ID: "existing-child", WorkID: child.ID, Mode: "existing_session", SessionID: "existing-session", Assistant: "codex", State: "released", HumanActor: work.EpicOwnerActor("original-owner"), CreatedAt: at, UpdatedAt: at},
 			{ID: "plain-root", WorkID: plain.ID, Mode: "new_session", SessionID: "plain-session", Assistant: "codex", State: "active", HumanActor: work.EpicOwnerActor("original-owner"), RootAssignment: "root-plain", CreatedAt: at, UpdatedAt: at},
 		} {
-			if err := tx.CreateAssignment(a); err != nil {
+			if err := tx.Assignments().CreateAssignment(a); err != nil {
 				return err
 			}
 		}
@@ -654,14 +654,14 @@ func TestEpicRootParentComesFromTheAssigningOwner(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.WorkV2EpicRootParentsForSessions(ctx, "codex", []string{"child-session", "person-session", "existing-session", "plain-session"})
+	got, err := s.Work.Assignments.WorkV2EpicRootParentsForSessions(ctx, "codex", []string{"child-session", "person-session", "existing-session", "plain-session"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got["child-session"] != (EpicRootParent{OwnerSession: "original-owner", EpicID: epic.ID}) {
 		t.Fatalf("Epic ancestry = %+v", got)
 	}
-	if other, err := s.WorkV2EpicRootParentsForSessions(ctx, "claude", []string{"child-session"}); err != nil || len(other) != 0 {
+	if other, err := s.Work.Assignments.WorkV2EpicRootParentsForSessions(ctx, "claude", []string{"child-session"}); err != nil || len(other) != 0 {
 		t.Fatalf("another assistant's ancestry = %+v, %v", other, err)
 	}
 }
@@ -679,20 +679,20 @@ func TestDirectTodoReadMarksOnlyItsSessionAndDeleteRemovesText(t *testing.T) {
 		{ID: "todo-b", SessionID: "session-b", Text: "other", CreatedBy: "local", CreatedAt: at, Version: 1},
 	}
 	for _, row := range rows {
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateDirectTodo(row) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Todos().CreateDirectTodo(row) }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, _, err := s.DirectTodosV2(ctx, "session-a", false, true, 20)
+	got, _, err := s.Work.Todos.DirectTodosV2(ctx, "session-a", false, true, 20)
 	if err != nil || len(got) != 1 || got[0].ReadAt.IsZero() {
 		t.Fatalf("read %+v, %v", got, err)
 	}
-	other, _, _ := s.DirectTodosV2(ctx, "session-b", false, false, 20)
+	other, _, _ := s.Work.Todos.DirectTodosV2(ctx, "session-b", false, false, 20)
 	if len(other) != 1 || !other[0].ReadAt.IsZero() {
 		t.Fatalf("another session was marked: %+v", other)
 	}
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		deleted, err := tx.DeleteDirectTodo("todo-a", "session-a")
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		deleted, err := tx.Todos().DeleteDirectTodo("todo-a", "session-a")
 		if !deleted && err == nil {
 			t.Fatal("todo was not deleted")
 		}
@@ -700,7 +700,7 @@ func TestDirectTodoReadMarksOnlyItsSessionAndDeleteRemovesText(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, _, _ = s.DirectTodosV2(ctx, "session-a", true, false, 20)
+	got, _, _ = s.Work.Todos.DirectTodosV2(ctx, "session-a", true, false, 20)
 	if len(got) != 0 {
 		t.Fatalf("deleted text remained: %+v", got)
 	}
@@ -718,7 +718,7 @@ func TestDirectTodoReadDoesNotQueueBehindHeldWriter(t *testing.T) {
 		{ID: "first", SessionID: "session-a", Text: "first", CreatedBy: "local", CreatedAt: created, Version: 1},
 		{ID: "second", SessionID: "session-a", Text: "second", CreatedBy: "local", CreatedAt: created.Add(time.Second), Version: 1},
 	} {
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateDirectTodo(row) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Todos().CreateDirectTodo(row) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -726,7 +726,7 @@ func TestDirectTodoReadDoesNotQueueBehindHeldWriter(t *testing.T) {
 	release := make(chan struct{})
 	wrote := make(chan error, 1)
 	go func() {
-		wrote <- s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		wrote <- s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 			close(holding)
 			<-release
 			return nil
@@ -742,13 +742,13 @@ func TestDirectTodoReadDoesNotQueueBehindHeldWriter(t *testing.T) {
 
 	readCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
-	rows, truncated, err := s.DirectTodosV2(readCtx, "session-a", false, false, 1)
+	rows, truncated, err := s.Work.Todos.DirectTodosV2(readCtx, "session-a", false, false, 1)
 	if err != nil || !truncated || len(rows) != 1 || rows[0].ID != "first" || !rows[0].ReadAt.IsZero() || rows[0].Version != 1 {
 		t.Fatalf("read behind writer: rows=%+v truncated=%v err=%v", rows, truncated, err)
 	}
 	markCtx, cancelMark := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancelMark()
-	if _, _, err := s.DirectTodosV2(markCtx, "session-a", false, true, 1); !errors.Is(err, context.DeadlineExceeded) {
+	if _, _, err := s.Work.Todos.DirectTodosV2(markCtx, "session-a", false, true, 1); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("mark-read bypassed held writer: %v", err)
 	}
 }
@@ -766,22 +766,22 @@ func TestPersonTodoReadKeepsCompletedRowsAfterOpenRows(t *testing.T) {
 	open := work.DirectTodoV2{ID: "open", SessionID: "session-a", Text: "next",
 		CreatedBy: "local", CreatedAt: at.Add(time.Minute), Version: 1}
 	for _, row := range []work.DirectTodoV2{completed, open} {
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateDirectTodo(row) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Todos().CreateDirectTodo(row) }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		prev, err := tx.DirectTodo(completed.ID)
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		prev, err := tx.Todos().DirectTodo(completed.ID)
 		if err != nil {
 			return err
 		}
 		next := prev
 		next.CompletedAt, next.CompletedBy = at.Add(2*time.Minute), "session-a"
-		return tx.PutDirectTodo(prev, next)
+		return tx.Todos().PutDirectTodo(prev, next)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rows, truncated, err := s.DirectTodosV2(ctx, "session-a", true, false, 20)
+	rows, truncated, err := s.Work.Todos.DirectTodosV2(ctx, "session-a", true, false, 20)
 	if err != nil || truncated || len(rows) != 2 || rows[0].ID != open.ID || rows[1].ID != completed.ID {
 		t.Fatalf("person read: %+v truncated=%v err=%v", rows, truncated, err)
 	}
@@ -801,28 +801,28 @@ func TestDirectTodoImagesStayWithTheTodoAndShareTheWorkImageBudget(t *testing.T)
 		Title: "failure.png", MediaType: "image/png", Width: 80, Height: 40, Position: 0,
 		CreatedBy: "local", CreatedAt: at}
 	data := []byte("normalized todo png")
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.CreateDirectTodo(todo); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Todos().CreateDirectTodo(todo); err != nil {
 			return err
 		}
-		return tx.AddDirectTodoImage(image, data)
+		return tx.Todos().AddDirectTodoImage(image, data)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	images, err := s.DirectTodoV2Images(ctx, todo.ID)
+	images, err := s.Work.Media.DirectTodoV2Images(ctx, todo.ID)
 	if err != nil || len(images) != 1 || images[0].Title != image.Title || images[0].ByteCount != int64(len(data)) {
 		t.Fatalf("metadata: %+v, %v", images, err)
 	}
-	got, mediaType, ok, err := s.WorkV2ImageBytes(ctx, image.ID)
+	got, mediaType, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, image.ID)
 	if err != nil || !ok || string(got) != string(data) || mediaType != "image/png" {
 		t.Fatalf("bytes: %q %q %v %v", got, mediaType, ok, err)
 	}
-	counts, err := s.WorkV2CapacityCounts(ctx)
+	counts, err := s.Work.Items.WorkV2CapacityCounts(ctx)
 	if err != nil || counts["images_per_item"] != 1 || counts["image_bytes_total"] != int64(len(data)) {
 		t.Fatalf("capacity: %+v, %v", counts, err)
 	}
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		deleted, err := tx.DeleteDirectTodo(todo.ID, todo.SessionID)
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		deleted, err := tx.Todos().DeleteDirectTodo(todo.ID, todo.SessionID)
 		if !deleted && err == nil {
 			t.Fatal("todo was not deleted")
 		}
@@ -830,7 +830,7 @@ func TestDirectTodoImagesStayWithTheTodoAndShareTheWorkImageBudget(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok, err := s.WorkV2ImageBytes(ctx, image.ID); err != nil || ok {
+	if _, _, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, image.ID); err != nil || ok {
 		t.Fatalf("deleted todo left image bytes: %v %v", ok, err)
 	}
 }
@@ -847,30 +847,30 @@ func TestWorkV2ReferenceImagesKeepMetadataAndBytesTogether(t *testing.T) {
 	image := work.ImageV2{ID: "30000000-0000-4000-8000-000000000002", WorkID: item.ID, Title: "checkout.png",
 		MediaType: "image/png", Width: 80, Height: 40, Position: 2, CreatedBy: "local", CreatedAt: at}
 	data := []byte("normalized png bytes")
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.AddImage(image, data)
+		return tx.Documents().AddImage(image, data)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	images, err := s.WorkV2Images(ctx, item.ID)
+	images, err := s.Work.Media.WorkV2Images(ctx, item.ID)
 	if err != nil || len(images) != 1 || images[0].Title != image.Title || images[0].ByteCount != int64(len(data)) {
 		t.Fatalf("metadata: %+v, %v", images, err)
 	}
-	got, mediaType, ok, err := s.WorkV2ImageBytes(ctx, image.ID)
+	got, mediaType, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, image.ID)
 	if err != nil || !ok || string(got) != string(data) || mediaType != "image/png" {
 		t.Fatalf("bytes: %q %q %v %v", got, mediaType, ok, err)
 	}
-	counts, err := s.WorkV2CapacityCounts(ctx)
+	counts, err := s.Work.Items.WorkV2CapacityCounts(ctx)
 	if err != nil || counts["images_per_item"] != 1 || counts["image_bytes_total"] != int64(len(data)) {
 		t.Fatalf("capacity: %+v, %v", counts, err)
 	}
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.DeleteImage(image.ID) }); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Documents().DeleteImage(image.ID) }); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok, err := s.WorkV2ImageBytes(ctx, image.ID); err != nil || ok {
+	if _, _, ok, err := s.Work.Media.WorkV2ImageBytes(ctx, image.ID); err != nil || ok {
 		t.Fatalf("deleted image still readable: %v %v", ok, err)
 	}
 }
@@ -884,27 +884,27 @@ func TestWorkV2ReferenceImageCountRefusesWithoutEvicting(t *testing.T) {
 	ctx := context.Background()
 	at := time.Unix(1_790_000_000, 0)
 	item := v2Item("31000000-0000-4000-8000-000000000001", at)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(item, "local", `{}`) }); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().CreateItem(item, "local", `{}`) }); err != nil {
 		t.Fatal(err)
 	}
 	for n := 0; n < WorkV2ImageLimit; n++ {
 		id := fmt.Sprintf("31000000-0000-4000-8000-%012d", n+2)
-		err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-			return tx.AddImage(work.ImageV2{ID: id, WorkID: item.ID, Title: id, MediaType: "image/png",
+		err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+			return tx.Documents().AddImage(work.ImageV2{ID: id, WorkID: item.ID, Title: id, MediaType: "image/png",
 				Width: 1, Height: 1, CreatedBy: "local", CreatedAt: at}, []byte{byte(n)})
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	err = s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		return tx.AddImage(work.ImageV2{ID: "31000000-0000-4000-8000-000000000099", WorkID: item.ID,
+	err = s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		return tx.Documents().AddImage(work.ImageV2{ID: "31000000-0000-4000-8000-000000000099", WorkID: item.ID,
 			Title: "too many", MediaType: "image/png", Width: 1, Height: 1, CreatedBy: "local", CreatedAt: at}, []byte{9})
 	})
 	if !errors.Is(err, ErrWorkV2ImagesFull) {
 		t.Fatalf("seventh image answered %v", err)
 	}
-	images, _ := s.WorkV2Images(ctx, item.ID)
+	images, _ := s.Work.Media.WorkV2Images(ctx, item.ID)
 	if len(images) != WorkV2ImageLimit {
 		t.Fatalf("limit evicted an existing image: %d", len(images))
 	}
@@ -920,14 +920,14 @@ func TestTheExplicitV1ResetDoesNotTouchV2OrBrokerHistory(t *testing.T) {
 	at := time.Unix(1_790_000_000, 0)
 	old := work.Item{ID: "20000000-0000-4000-8000-000000000001", Project: "/old", Title: "old",
 		CreatedAt: at, CreatedBy: "user", Place: work.PlaceBacklog, State: work.ItemPlanned, PlacedAt: at}
-	if err := s.WriteWork(ctx, func(tx *WorkTx) error {
+	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error {
 		return tx.Create(old, MoveOf(old.ID, work.Change{From: work.PlaceNone, To: work.PlaceBacklog,
 			State: work.ItemPlanned, Trigger: "created", Actor: "user"}, at), 0)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	newItem := v2Item("20000000-0000-4000-8000-000000000002", at)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(newItem, "local", `{}`) }); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().CreateItem(newItem, "local", `{}`) }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.base.Writer().Exec(`INSERT INTO broker_tasks
@@ -935,11 +935,11 @@ func TestTheExplicitV1ResetDoesNotTouchV2OrBrokerHistory(t *testing.T) {
       ('task-kept','/kept','','codex','queued',?,?,'hash','{}',0)`, at.Unix(), at.Unix()); err != nil {
 		t.Fatal(err)
 	}
-	counts, err := s.ResetWorkV1(ctx)
+	counts, err := s.Work.Board.ResetWorkV1(ctx)
 	if err != nil || counts["work"] != 1 || counts["moves"] != 1 {
 		t.Fatalf("reset %+v, %v", counts, err)
 	}
-	if _, err := s.WorkV2Item(ctx, newItem.ID); err != nil {
+	if _, err := s.Work.Items.WorkV2Item(ctx, newItem.ID); err != nil {
 		t.Fatalf("v2 item was touched: %v", err)
 	}
 	var tasks int
@@ -958,11 +958,11 @@ func TestPendingAcceptanceFollowsPhaseOccurrenceAndSeenReceipt(t *testing.T) {
 	at := time.Unix(1_790_000_000, 0)
 	item := v2Item("10000000-0000-4000-8000-0000000000a1", at)
 	item.Title, item.OwnerSession, item.Phase = "Ship the receipt", "session-a", work.PhaseImplementing
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: "assignment-a1", WorkID: item.ID,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "assignment-a1", WorkID: item.ID,
 			Mode: "existing_session", SessionID: "session-a", State: "active",
 			HumanActor: "local", CreatedAt: at, UpdatedAt: at})
 	}); err != nil {
@@ -970,32 +970,32 @@ func TestPendingAcceptanceFollowsPhaseOccurrenceAndSeenReceipt(t *testing.T) {
 	}
 	change := func(phase work.Phase, seconds int64) {
 		t.Helper()
-		prev, err := s.WorkV2Item(ctx, item.ID)
+		prev, err := s.Work.Items.WorkV2Item(ctx, item.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		next := prev
 		next.Phase, next.UpdatedAt = phase, at.Add(time.Duration(seconds)*time.Second)
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 			if phase == work.PhaseDone {
 				next.ClosedAt, next.OwnerSession = next.UpdatedAt, ""
-				a, err := tx.ActiveAssignment(item.ID)
+				a, err := tx.Assignments().ActiveAssignment(item.ID)
 				if err != nil {
 					return err
 				}
 				a.State, a.ReleasedAt, a.UpdatedAt = "released", next.UpdatedAt, next.UpdatedAt
-				if err := tx.UpdateAssignment(a); err != nil {
+				if err := tx.Assignments().UpdateAssignment(a); err != nil {
 					return err
 				}
 			}
-			return tx.PutItem(prev, next, "item.phase_changed", "session-a", `{}`)
+			return tx.Items().PutItem(prev, next, "item.phase_changed", "session-a", `{}`)
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	pending := func() map[string]PendingAcceptance {
 		t.Helper()
-		got, err := s.WorkV2PendingAcceptanceForSessions(ctx, []string{"session-a", "session-b"})
+		got, err := s.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{"session-a", "session-b"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1014,13 +1014,13 @@ func TestPendingAcceptanceFollowsPhaseOccurrenceAndSeenReceipt(t *testing.T) {
 		t.Fatalf("another Session was given the owner's item: %+v", got)
 	}
 	// A view of another phase than the item is in marks nothing.
-	if marked, err := s.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDone, at); err != nil || marked {
+	if marked, err := s.Work.Items.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDone, at); err != nil || marked {
 		t.Fatalf("stale phase marked %v, %v", marked, err)
 	}
-	if marked, err := s.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDeploying, at); err != nil || !marked {
+	if marked, err := s.Work.Items.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDeploying, at); err != nil || !marked {
 		t.Fatalf("seen deploying %v, %v", marked, err)
 	}
-	if marked, err := s.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDeploying, at); err != nil || marked {
+	if marked, err := s.Work.Items.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDeploying, at); err != nil || marked {
 		t.Fatalf("a second view is not a new receipt: %v, %v", marked, err)
 	}
 	if got := pending(); len(got) != 0 {
@@ -1037,7 +1037,7 @@ func TestPendingAcceptanceFollowsPhaseOccurrenceAndSeenReceipt(t *testing.T) {
 	if got := pending()["session-a"]; got.WorkID != item.ID || got.Phase != work.PhaseDone {
 		t.Fatalf("done item %+v", got)
 	}
-	if marked, err := s.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDone, at); err != nil || !marked {
+	if marked, err := s.Work.Items.MarkWorkV2PhaseSeen(ctx, item.ID, work.PhaseDone, at); err != nil || !marked {
 		t.Fatalf("seen done %v, %v", marked, err)
 	}
 	if got := pending(); len(got) != 0 {
@@ -1058,26 +1058,26 @@ func TestPendingAcceptanceNamesTheNewestAndCountsTheRest(t *testing.T) {
 		i.Title, i.OwnerSession, i.Phase = title, "session-a", work.PhaseMerging
 		next := i
 		next.Version, next.Phase, next.UpdatedAt = 1, work.PhaseDeploying, at.Add(time.Duration(n+1)*time.Minute)
-		if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-			if err := tx.CreateItem(i, "local", `{}`); err != nil {
+		if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+			if err := tx.Items().CreateItem(i, "local", `{}`); err != nil {
 				return err
 			}
-			return tx.PutItem(i, next, "item.phase_changed", "session-a", `{}`)
+			return tx.Items().PutItem(i, next, "item.phase_changed", "session-a", `{}`)
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.WorkV2PendingAcceptanceForSessions(ctx, []string{"session-a"})
+	got, err := s.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{"session-a"})
 	if err != nil || got["session-a"].Title != "Newer" || got["session-a"].Count != 2 {
 		t.Fatalf("pending %+v, %v", got, err)
 	}
 	// An item that has not changed phase since the receipts began is not raised.
 	legacy := v2Item("10000000-0000-4000-8000-0000000000c1", at)
 	legacy.OwnerSession, legacy.Phase = "session-c", work.PhaseDeploying
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.CreateItem(legacy, "local", `{}`) }); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error { return tx.Items().CreateItem(legacy, "local", `{}`) }); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.WorkV2PendingAcceptanceForSessions(ctx, []string{"session-c"}); err != nil || len(got) != 0 {
+	if got, err := s.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{"session-c"}); err != nil || len(got) != 0 {
 		t.Fatalf("legacy item raised %+v, %v", got, err)
 	}
 }
@@ -1091,11 +1091,11 @@ func TestFirstTodoReservationAndBindingSurviveStoreReopen(t *testing.T) {
 	}
 	const owner = "pending:codex:tmux:%4:42:1000"
 	td := work.DirectTodoV2{ID: "first-todo", SessionID: owner, Text: "First instruction", CreatedBy: "device:phone", CreatedAt: time.Now(), Version: 1}
-	err = s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.CreateDirectTodo(td); err != nil {
+	err = s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Todos().CreateDirectTodo(td); err != nil {
 			return err
 		}
-		return tx.ReserveFirstTodoSend(td.ID)
+		return tx.Todos().ReserveFirstTodoSend(td.ID)
 	})
 	if err != nil {
 		s.Close()
@@ -1107,42 +1107,42 @@ func TestFirstTodoReservationAndBindingSurviveStoreReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	pending, err := s.HasPendingDirectTodos(ctx)
+	pending, err := s.Work.Todos.HasPendingDirectTodos(ctx)
 	if err != nil || !pending {
 		t.Fatalf("pending after reopen: %v %v", pending, err)
 	}
-	err = s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		exists, submitted, err := tx.FirstTodoSend(td.ID)
+	err = s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		exists, submitted, err := tx.Todos().FirstTodoSend(td.ID)
 		if err != nil {
 			return err
 		}
 		if !exists || submitted {
 			t.Fatalf("reservation after reopen: exists=%v submitted=%v", exists, submitted)
 		}
-		return tx.BindDirectTodos(owner, "real-conversation")
+		return tx.Todos().BindDirectTodos(owner, "real-conversation")
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, _, err := s.DirectTodosV2(ctx, "real-conversation", true, false, DirectTodoV2Limit)
+	rows, _, err := s.Work.Todos.DirectTodosV2(ctx, "real-conversation", true, false, DirectTodoV2Limit)
 	if err != nil || len(rows) != 1 || rows[0].ID != td.ID || rows[0].Version != td.Version {
 		t.Fatalf("bound rows: %+v %v", rows, err)
 	}
-	if err = s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		exists, submitted, err := tx.FirstTodoSend(td.ID)
+	if err = s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		exists, submitted, err := tx.Todos().FirstTodoSend(td.ID)
 		if err != nil {
 			return err
 		}
 		if !exists || submitted {
 			t.Fatal("binding lost unresolved reservation")
 		}
-		_, err = tx.DeleteDirectTodo(td.ID, "real-conversation")
+		_, err = tx.Todos().DeleteDirectTodo(td.ID, "real-conversation")
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		exists, _, err := tx.FirstTodoSend(td.ID)
+	if err = s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		exists, _, err := tx.Todos().FirstTodoSend(td.ID)
 		if exists {
 			t.Fatal("delete retained first-send reservation")
 		}
@@ -1150,7 +1150,7 @@ func TestFirstTodoReservationAndBindingSurviveStoreReopen(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	pending, err = s.HasPendingDirectTodos(ctx)
+	pending, err = s.Work.Todos.HasPendingDirectTodos(ctx)
 	if err != nil || pending {
 		t.Fatalf("pending after bind/delete: %v %v", pending, err)
 	}
@@ -1179,18 +1179,18 @@ func TestOlderStepsGainCancellationWithoutChangingCompletionFacts(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := st.WorkV2Steps(context.Background(), "item")
+	rows, err := st.Work.Items.WorkV2Steps(context.Background(), "item")
 	if err != nil || len(rows) != 2 || !rows[0].Open() || rows[1].Status() != "done" || rows[1].CompletedAt.Unix() != 2 {
 		t.Fatalf("migration: %+v %v", rows, err)
 	}
-	err = st.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
-		prev, err := tx.Step("pending")
+	err = st.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
+		prev, err := tx.Items().Step("pending")
 		if err != nil {
 			return err
 		}
 		next := prev
 		next.CancelledAt, next.CancelledBy, next.CancelReason = time.Unix(3, 0), "agent", "已與使用者確認不再需要"
-		return tx.PutStep(prev, next)
+		return tx.Items().PutStep(prev, next)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1203,7 +1203,7 @@ func TestOlderStepsGainCancellationWithoutChangingCompletionFacts(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer st.Close()
-	rows, err = st.WorkV2Steps(context.Background(), "item")
+	rows, err = st.Work.Items.WorkV2Steps(context.Background(), "item")
 	if err != nil || rows[0].Status() != "cancelled" || rows[0].Done || rows[0].CancelReason == "" || rows[0].CancelledBy != "agent" || rows[0].CancelledAt.Unix() != 3 || rows[0].Version != 2 || rows[1].Status() != "done" {
 		t.Fatalf("reopened: %+v %v", rows, err)
 	}

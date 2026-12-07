@@ -82,7 +82,7 @@ func TestTheEpicOwnersAssignmentCarriesAPersona(t *testing.T) {
 			"assign":              assign})
 	}
 	countChildren := func() int {
-		items, _, err := s.store.WorkV2Items(context.Background(), "", "", "all", "", 100)
+		items, _, err := s.store.Work.Items.WorkV2Items(context.Background(), "", "", "all", "", 100)
 		if err != nil {
 			t.Fatal(err)
 		}

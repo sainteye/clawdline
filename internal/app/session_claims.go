@@ -62,13 +62,13 @@ func claimable(tx *store.WorkV2Tx, prev work.ItemV2, actor string) error {
 			"That item already has a Session, or one is being opened for it; nothing was claimed. "+
 				"Only the person moves an item between Sessions.")
 	}
-	if old, err := tx.ActiveAssignment(prev.ID); err != nil {
+	if old, err := tx.Assignments().ActiveAssignment(prev.ID); err != nil {
 		return err
 	} else if old.ID != "" {
 		return workV2Error(http.StatusConflict, "item_assigned",
 			"That item already has a Session; nothing was claimed. Only the person moves an item between Sessions.")
 	}
-	if claimed, err := tx.AssignmentsClaimedBy(actor); err != nil {
+	if claimed, err := tx.Assignments().AssignmentsClaimedBy(actor); err != nil {
 		return err
 	} else if claimed >= runClaimLimit {
 		return workV2Error(http.StatusTooManyRequests, "run_claims_exhausted",

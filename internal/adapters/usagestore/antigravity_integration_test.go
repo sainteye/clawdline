@@ -131,7 +131,7 @@ func TestAntigravityConsentRestartAndForeignState(t *testing.T) {
 	s, dir := consentStore(t)
 	c := consentCommand(t)
 	pending := consentApply(t, s, c, nil)
-	if _, err := s.SeedBoardSettings(context.Background(), store.BoardSettings{Revision: 17, Enabled: true}, "synthetic"); err != nil {
+	if _, err := s.Work.Board.SeedBoardSettings(context.Background(), store.BoardSettings{Revision: 17, Enabled: true}, "synthetic"); err != nil {
 		t.Fatal(err)
 	}
 	foreign := store.ReceiptKey{Scope: "foreign", Actor: "actor", Key: "key"}
@@ -160,7 +160,7 @@ func TestAntigravityConsentRestartAndForeignState(t *testing.T) {
 	active.ExpectedRevision = 1
 	active.Key = "complete"
 	consentApply(t, reopened, active, nil)
-	b, err := reopened.BoardSettings(context.Background())
+	b, err := reopened.Work.Board.BoardSettings(context.Background())
 	if err != nil || b.Revision != 17 || !b.Enabled {
 		t.Fatal(b, err)
 	}

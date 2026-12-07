@@ -528,7 +528,7 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 	if h.SessionBoards, err = b.captureHandoffSessionBoards(ctx, sender, project); err != nil {
 		return Handoff{}, false, storeError(err)
 	}
-	items, _, err := b.Store.WorkV2ItemsPage(ctx, "", from, "open", "", 0, "", store.WorkV2OpenLimit)
+	items, _, err := b.WorkItems.WorkV2ItemsPage(ctx, "", from, "open", "", 0, "", store.WorkV2OpenLimit)
 	if err != nil {
 		return Handoff{}, false, storeError(err)
 	}

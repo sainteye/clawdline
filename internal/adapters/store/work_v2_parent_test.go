@@ -46,7 +46,7 @@ VALUES ('epic-a','p','/p','epic','Existing','Existing','implementing','','','age
 		if err := s.base.Writer().QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='work_v2_items_parent'`).Scan(&index); err != nil || index != 1 {
 			t.Fatalf("open %d: parent index count %d, %v", round, index, err)
 		}
-		got, err := s.WorkV2Item(context.Background(), "epic-a")
+		got, err := s.Work.Items.WorkV2Item(context.Background(), "epic-a")
 		if err != nil || got.Title != "Existing" || got.ParentID != "" {
 			t.Fatalf("open %d: existing item: %+v %v", round, got, err)
 		}
@@ -57,22 +57,22 @@ VALUES ('epic-a','p','/p','epic','Existing','Existing','implementing','','','age
 					Title: "Child", Description: "Child", Phase: phase, DeploymentPolicy: work.DeployAgentDecides,
 					CreatedBy: work.EpicOwnerActor("conv"), CreatedAt: time.Unix(5, 0), UpdatedAt: time.Unix(5, 0),
 					Cycle: 1, Version: 1, CreatedVia: via, ParentID: "epic-a"}
-				if err := s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
-					return tx.CreateItem(child, child.CreatedBy, `{}`)
+				if err := s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
+					return tx.Items().CreateItem(child, child.CreatedBy, `{}`)
 				}); err != nil {
 					t.Fatal(err)
 				}
 			}
 		}
-		child, err := s.WorkV2Item(context.Background(), "child-a")
+		child, err := s.Work.Items.WorkV2Item(context.Background(), "child-a")
 		if err != nil || child.ParentID != "epic-a" || child.CreatedVia == nil || child.CreatedVia.Epic != "epic-a" ||
 			child.CreatedVia.Run != "" {
 			t.Fatalf("open %d: child round trip: %+v %+v %v", round, child, child.CreatedVia, err)
 		}
 		var all, open int64
-		if err := s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
+		if err := s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
 			var err error
-			all, open, err = tx.Children("epic-a")
+			all, open, err = tx.Items().Children("epic-a")
 			return err
 		}); err != nil || all != 2 || open != 1 {
 			t.Fatalf("open %d: children all=%d open=%d err=%v", round, all, open, err)

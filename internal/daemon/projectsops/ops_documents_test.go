@@ -187,7 +187,7 @@ func TestOnlyTheAskedSessionResolvesALinkAndTheAskIsQueued(t *testing.T) {
 		request.Entry.Resolve.Todo != request.Todo.ID || request.Entry.Resolve.TodoState != contract.OpsTodoStateUnsent {
 		t.Fatalf("requested: %+v", request)
 	}
-	todos, _, err := f.service.runtime.Store.DirectTodosV2(t.Context(), "10000000-0000-4000-8000-000000000004", false, false, 10)
+	todos, _, err := f.service.runtime.Store.Work.Todos.DirectTodosV2(t.Context(), "10000000-0000-4000-8000-000000000004", false, false, 10)
 	if err != nil || len(todos) != 1 || todos[0].ID != request.Todo.ID ||
 		!strings.Contains(todos[0].Text, "clawdline ops resolve "+created.ID+" --todo "+request.Todo.ID) {
 		t.Fatalf("queued Session to-do: %+v (%v)", todos, err)
@@ -226,8 +226,8 @@ func TestARenameTheDaemonStoppedInIsSettledAtStart(t *testing.T) {
 	}
 	entry := decodeAs[contract.OpsEntryAnswer](t, f.do(t, opsPerson, http.MethodPost, f.base(), `{"kind":"file","path":"notes.md"}`, "add")).Entry
 	// The daemon recorded the rename and made the second link, then stopped.
-	if err := f.service.runtime.Store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		return tx.PutOpsPendingRename(opsdocs.PendingRename{EntryID: entry.ID, ProjectKey: f.root, From: "notes.md", To: "renamed.md"})
+	if err := f.service.runtime.Store.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		return tx.Ops().PutOpsPendingRename(opsdocs.PendingRename{EntryID: entry.ID, ProjectKey: f.root, From: "notes.md", To: "renamed.md"})
 	}); err != nil {
 		t.Fatal(err)
 	}

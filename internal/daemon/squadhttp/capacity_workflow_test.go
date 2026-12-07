@@ -3,8 +3,9 @@ package squadhttp
 import (
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/workflow"
@@ -26,7 +27,7 @@ func TestWorkflowCapacityMeasuresStoredUsageAndReadFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PrepareWorkflowLaunch(context.Background(), snapshot); err != nil {
+	if _, err := st.Work.Workflow.PrepareWorkflowLaunch(context.Background(), snapshot); err != nil {
 		t.Fatal(err)
 	}
 	document, err := json.Marshal(snapshot)

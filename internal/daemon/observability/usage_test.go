@@ -116,8 +116,8 @@ func (u *usageFixture) seed() {
 		Kind: work.KindIssue, Title: "Fix it", Description: "Fix it", Phase: work.PhaseImplementing,
 		DeploymentPolicy: work.DeployAgentDecides, OwnerSession: "sess-read", CreatedBy: "local",
 		CreatedAt: u.at.Add(-time.Hour), UpdatedAt: u.at, Cycle: 1, Version: 1}
-	if err := u.st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		return tx.CreateItem(item, "local", `{}`)
+	if err := u.st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		return tx.Items().CreateItem(item, "local", `{}`)
 	}); err != nil {
 		u.t.Fatal(err)
 	}

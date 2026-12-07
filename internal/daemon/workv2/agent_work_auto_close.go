@@ -385,7 +385,7 @@ func (c workAutoCloseCandidate) refusal(audit daemonports.WorkCloseAudit) string
 }
 
 func (s *automaticClose) workAutoCloseProof(ctx context.Context, c workAutoCloseCandidate, row session.Session, now time.Time) string {
-	acceptance, err := s.ports.Store.WorkV2PendingAcceptanceForSessions(ctx, []string{c.conversation})
+	acceptance, err := s.ports.Store.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{c.conversation})
 	if _, pending := acceptance[c.conversation]; err != nil || pending {
 		return "work_acceptance_pending_or_unknown"
 	}

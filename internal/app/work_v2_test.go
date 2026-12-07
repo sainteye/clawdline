@@ -194,7 +194,7 @@ func newWorkV2Test(t *testing.T) *WorkSystemV2 {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	w := NewWorkSystemV2(st)
+	w := NewWorkSystemV2WithRepository(newTestWorkV2Repository(st))
 	w.Now = func() time.Time { return time.Date(2026, 9, 22, 12, 0, 0, 0, time.UTC) }
 	// Most pre-gate lifecycle tests isolate their own contract. Tests of the
 	// planning/snapshot matrix set GateSettings explicitly.

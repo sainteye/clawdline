@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/app/workv2"
-	"github.com/sainteye/clawdline/internal/domain/work"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/workv2"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 type AddDocumentV2 struct {
@@ -54,21 +55,21 @@ func (w *WorkSystemV2) AddDocument(ctx context.Context, id string, c AddDocument
 func (w *WorkSystemV2) addDocument(tx *store.WorkV2Tx, id string, c AddDocumentV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := func() error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
 		var existing work.DocumentV2
 		retry := false
 		if c.Role == work.DocumentPlanReview {
-			if existing, retry, err = tx.PlanReviewDocument(id, strings.TrimSpace(c.Reference)); err != nil {
+			if existing, retry, err = tx.Documents().PlanReviewDocument(id, strings.TrimSpace(c.Reference)); err != nil {
 				return err
 			}
 		}
 		var revising work.DocumentV2
 		revise := false
 		if title := strings.TrimSpace(c.Title); work.DocumentRevisable(c.Role, title) {
-			if revising, revise, err = tx.RevisableDocument(id, c.Role, title); err != nil {
+			if revising, revise, err = tx.Documents().RevisableDocument(id, c.Role, title); err != nil {
 				return err
 			}
 			if revise && revising.Title == title && revising.Body == strings.TrimSpace(c.Body) &&
@@ -130,17 +131,17 @@ func (w *WorkSystemV2) addDocument(tx *store.WorkV2Tx, id string, c AddDocumentV
 		if revise {
 			doc.ID, doc.Version, doc.CreatedAt = revising.ID, revising.Version+1, revising.CreatedAt
 			kind, event = "document.revised", map[string]any{"document_id": doc.ID, "role": doc.Role, "version": doc.Version}
-			if err := tx.ReviseDocument(doc); err != nil {
+			if err := tx.Documents().ReviseDocument(doc); err != nil {
 				return err
 			}
-		} else if err := tx.AddDocument(doc); errors.Is(err, store.ErrWorkV2DocsFull) {
+		} else if err := tx.Documents().AddDocument(doc); errors.Is(err, store.ErrWorkV2DocsFull) {
 			return documentsFull(id, c.Role)
 		} else if err != nil {
 			return err
 		}
 		next := prev
 		next.UpdatedAt = now
-		if err := tx.PutItem(prev, next, kind, c.SessionID, payload(event)); err != nil {
+		if err := tx.Items().PutItem(prev, next, kind, c.SessionID, payload(event)); err != nil {
 			return err
 		}
 		next.Version++
@@ -164,7 +165,7 @@ func (w *WorkSystemV2) addDocument(tx *store.WorkV2Tx, id string, c AddDocumentV
 func (w *WorkSystemV2) DeleteDocument(ctx context.Context, id, docID, session string, expected int64, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -174,7 +175,7 @@ func (w *WorkSystemV2) DeleteDocument(ctx context.Context, id, docID, session st
 		if err := agentItemWrite(prev, session, "delete documents of"); err != nil {
 			return err
 		}
-		doc, latestPlan, found, err := tx.ItemDocument(id, docID)
+		doc, latestPlan, found, err := tx.Documents().ItemDocument(id, docID)
 		if err != nil {
 			return err
 		}
@@ -189,12 +190,12 @@ func (w *WorkSystemV2) DeleteDocument(ctx context.Context, id, docID, session st
 		case latestPlan:
 			return work.RefuseV2("document_kept", "The latest plan is kept: the planning gate reads it. Older plans can be deleted.")
 		}
-		if err := tx.DeleteDocument(id, docID); err != nil {
+		if err := tx.Documents().DeleteDocument(id, docID); err != nil {
 			return err
 		}
 		next := prev
 		next.UpdatedAt = w.now()
-		if err := tx.PutItem(prev, next, "document.deleted", session,
+		if err := tx.Items().PutItem(prev, next, "document.deleted", session,
 			payload(map[string]any{"document_id": doc.ID, "role": doc.Role})); err != nil {
 			return err
 		}
@@ -247,7 +248,7 @@ func (w *WorkSystemV2) AddPlanReviewFromTask(ctx context.Context, taskID string)
 			return workV2ErrorRaw(http.StatusUnprocessableEntity, "plan_review_task_no_item",
 				"That review was dispatched on no item; record it with `clawdline item doc <item id> --role plan_review --title \"Plan review\" --reference "+taskID+"`.")
 		}
-		prev, err := tx.Item(r.WorkID)
+		prev, err := tx.Items().Item(r.WorkID)
 		if err != nil {
 			return err
 		}
@@ -301,7 +302,7 @@ func latestPlanReview(tx *store.WorkV2Tx, plans []work.DocumentV2) (work.PlanRev
 // than the latest plan was written. The task is read inside the same
 // transaction as the owner it is compared with.
 func checkPlanReviewTask(tx *store.WorkV2Tx, item work.ItemV2, taskID string) error {
-	plans, err := tx.PlanDocuments(item.ID)
+	plans, err := tx.Documents().PlanDocuments(item.ID)
 	if err != nil {
 		return err
 	}

@@ -101,7 +101,7 @@ func (s *workCore) workV2SessionTodosGet(w http.ResponseWriter, r *http.Request,
 			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
-		if err := s.runtime.Store.ObserveWorkGateFeedback(r.Context(), conversation, time.Now().UTC().Truncate(time.Second)); err != nil {
+		if err := s.runtime.Store.Work.Gates.ObserveWorkGateFeedback(r.Context(), conversation, time.Now().UTC().Truncate(time.Second)); err != nil {
 			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
@@ -315,7 +315,7 @@ func (s *workCore) workV2SessionTodoSend(r *http.Request, terminalID, conversati
 	if err = app.CheckDirectTodoSend(*found, conversation, time.Now()); err != nil {
 		return nil, err
 	}
-	pictures, pictureErr := s.runtime.Store.DirectTodoV2ImagePayloads(r.Context(), found.ID)
+	pictures, pictureErr := s.runtime.Store.Work.Media.DirectTodoV2ImagePayloads(r.Context(), found.ID)
 	if refusal, named := referenceImageFileRefusal(pictureErr); named {
 		return nil, refusal
 	}
@@ -421,12 +421,12 @@ func (s *workCore) workV2SessionTodosSummary(w http.ResponseWriter, r *http.Requ
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
-	assigned, assignedTruncated, err := s.runtime.Store.WorkV2Items(r.Context(), "", conversation, "open", "", app.WorkV2PageSize)
+	assigned, assignedTruncated, err := s.runtime.Store.Work.Items.WorkV2Items(r.Context(), "", conversation, "open", "", app.WorkV2PageSize)
 	if err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
-	recent, recentTruncated, err := s.runtime.Store.CompletedWorkV2ForSession(r.Context(), conversation, app.WorkV2PageSize)
+	recent, recentTruncated, err := s.runtime.Store.Work.Items.CompletedWorkV2ForSession(r.Context(), conversation, app.WorkV2PageSize)
 	if err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return
@@ -456,7 +456,7 @@ func (s *workCore) workV2SessionTodosSummary(w http.ResponseWriter, r *http.Requ
 // bindFirstSessionTodos runs only while provisional rows exist. The exact live
 // process must now name this conversation; a caller-supplied id never adopts it.
 func (s *workCore) bindFirstSessionTodos(ctx context.Context, conversation string) error {
-	pending, err := s.runtime.Store.HasPendingDirectTodos(ctx)
+	pending, err := s.runtime.Store.Work.Todos.HasPendingDirectTodos(ctx)
 	if err != nil || !pending {
 		return err
 	}

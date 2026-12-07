@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"bytes"
@@ -12,9 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/workflow"
 )
 
-// MaxWorkflowSnapshotBytes bounds one complete immutable launch snapshot.
-const MaxWorkflowSnapshotBytes = 1 << 20
-
+// s.policy.WorkflowSnapshotBytes bounds one complete immutable launch snapshot.
 var (
 	ErrWorkflowSnapshotTooLarge  = errors.New("workflow_snapshot_too_large")
 	ErrWorkflowLaunchUnknown     = errors.New("workflow_launch_unknown")
@@ -54,7 +52,7 @@ type WorkflowLaunch struct {
 
 // ensureWorkflowSchema permits older stores to adopt workflow storage without
 // an application-wide migration. Existing records are never rewritten.
-func (s *Store) ensureWorkflowSchema(ctx context.Context) error {
+func (s *WorkflowStore) ensureWorkflowSchema(ctx context.Context) error {
 	// The last-created table is the completion marker. Normal reads stay on
 	// the read pool instead of queuing schema statements behind all writes.
 	var initialized bool
@@ -70,7 +68,7 @@ func (s *Store) ensureWorkflowSchema(ctx context.Context) error {
 
 // PrepareWorkflowLaunch atomically stores an immutable snapshot and a unique
 // pending intent before a process is launched. Snapshot identity is its digest.
-func (s *Store) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Snapshot) (WorkflowLaunch, error) {
+func (s *WorkflowStore) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Snapshot) (WorkflowLaunch, error) {
 	if err := snapshot.Validate(); err != nil {
 		return WorkflowLaunch{}, err
 	}
@@ -82,7 +80,7 @@ func (s *Store) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Sna
 	if err != nil {
 		return WorkflowLaunch{}, err
 	}
-	if len(document) > MaxWorkflowSnapshotBytes {
+	if len(document) > s.policy.WorkflowSnapshotBytes {
 		return WorkflowLaunch{}, ErrWorkflowSnapshotTooLarge
 	}
 	if err := s.ensureWorkflowSchema(ctx); err != nil {
@@ -102,7 +100,7 @@ func (s *Store) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Sna
 		return WorkflowLaunch{}, classify(err)
 	}
 	var existing []byte
-	if err := tx.QueryRowContext(ctx, `SELECT substr(document,1,?) FROM workflow_snapshots WHERE id=?`, MaxWorkflowSnapshotBytes+1, snapshot.Digest).Scan(&existing); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT substr(document,1,?) FROM workflow_snapshots WHERE id=?`, s.policy.WorkflowSnapshotBytes+1, snapshot.Digest).Scan(&existing); err != nil {
 		return WorkflowLaunch{}, classify(err)
 	}
 	if !bytes.Equal(document, existing) {
@@ -123,7 +121,7 @@ func (s *Store) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Sna
 }
 
 // RecordWorkflowTerminal records the first terminal and accepts identical retries.
-func (s *Store) RecordWorkflowTerminal(ctx context.Context, launchID, terminalID string) error {
+func (s *WorkflowStore) RecordWorkflowTerminal(ctx context.Context, launchID, terminalID string) error {
 	if launchID == "" || terminalID == "" {
 		return ErrWorkflowLaunchConflict
 	}
@@ -161,7 +159,7 @@ func (s *Store) RecordWorkflowTerminal(ctx context.Context, launchID, terminalID
 // BindWorkflowConversation requires the launch's recorded terminal. A provider
 // conversation retains its original snapshot; resumes may bind a new terminal
 // only when their snapshot matches that immutable original.
-func (s *Store) BindWorkflowConversation(ctx context.Context, launchID, terminalID, conversationID string) error {
+func (s *WorkflowStore) BindWorkflowConversation(ctx context.Context, launchID, terminalID, conversationID string) error {
 	if launchID == "" || terminalID == "" || conversationID == "" {
 		return ErrWorkflowLaunchConflict
 	}
@@ -208,7 +206,7 @@ func (s *Store) BindWorkflowConversation(ctx context.Context, launchID, terminal
 
 // FailWorkflowLaunch preserves the intent for diagnosis; it cannot invalidate
 // an already-bound conversation. Repeating a failure is idempotent.
-func (s *Store) FailWorkflowLaunch(ctx context.Context, launchID string) error {
+func (s *WorkflowStore) FailWorkflowLaunch(ctx context.Context, launchID string) error {
 	if launchID == "" {
 		return ErrWorkflowLaunchUnknown
 	}
@@ -242,7 +240,7 @@ func (s *Store) FailWorkflowLaunch(ctx context.Context, launchID string) error {
 
 // WorkflowSnapshotForConversation reads the original binding, including after a
 // restart or settings edit. An older conversation has no inferred snapshot.
-func (s *Store) WorkflowSnapshotForConversation(ctx context.Context, conversationID string) (workflow.Snapshot, bool, error) {
+func (s *WorkflowStore) WorkflowSnapshotForConversation(ctx context.Context, conversationID string) (workflow.Snapshot, bool, error) {
 	if conversationID == "" {
 		return workflow.Snapshot{}, false, nil
 	}
@@ -251,19 +249,19 @@ func (s *Store) WorkflowSnapshotForConversation(ctx context.Context, conversatio
 	}
 	var document []byte
 	var snapshotID string
-	err := s.base.Reader().QueryRowContext(ctx, `SELECT s.id,substr(s.document,1,?) FROM workflow_snapshots s JOIN workflow_conversations c ON s.id=c.snapshot_id WHERE c.conversation_id=?`, MaxWorkflowSnapshotBytes+1, conversationID).Scan(&snapshotID, &document)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT s.id,substr(s.document,1,?) FROM workflow_snapshots s JOIN workflow_conversations c ON s.id=c.snapshot_id WHERE c.conversation_id=?`, s.policy.WorkflowSnapshotBytes+1, conversationID).Scan(&snapshotID, &document)
 	if errors.Is(err, sql.ErrNoRows) {
 		return workflow.Snapshot{}, false, nil
 	}
 	if err != nil {
 		return workflow.Snapshot{}, false, classify(err)
 	}
-	snapshot, err := decodeWorkflowSnapshot(document, snapshotID)
+	snapshot, err := s.decodeWorkflowSnapshot(document, snapshotID)
 	return snapshot, err == nil, err
 }
 
 // WorkflowLaunchByID returns one bounded snapshot, never a historical scan.
-func (s *Store) WorkflowLaunchByID(ctx context.Context, id string) (WorkflowLaunch, bool, error) {
+func (s *WorkflowStore) WorkflowLaunchByID(ctx context.Context, id string) (WorkflowLaunch, bool, error) {
 	if id == "" {
 		return WorkflowLaunch{}, false, nil
 	}
@@ -272,19 +270,19 @@ func (s *Store) WorkflowLaunchByID(ctx context.Context, id string) (WorkflowLaun
 	}
 	var l WorkflowLaunch
 	var document []byte
-	err := s.base.Reader().QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,l.state,l.created_at,substr(s.document,1,?) FROM workflow_launches l JOIN workflow_snapshots s ON l.snapshot_id=s.id WHERE l.id=?`, MaxWorkflowSnapshotBytes+1, id).Scan(&l.ID, &l.SnapshotID, &l.TerminalID, &l.ConversationID, &l.State, &l.CreatedAt, &document)
+	err := s.base.Reader().QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,l.state,l.created_at,substr(s.document,1,?) FROM workflow_launches l JOIN workflow_snapshots s ON l.snapshot_id=s.id WHERE l.id=?`, s.policy.WorkflowSnapshotBytes+1, id).Scan(&l.ID, &l.SnapshotID, &l.TerminalID, &l.ConversationID, &l.State, &l.CreatedAt, &document)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkflowLaunch{}, false, nil
 	}
 	if err != nil {
 		return WorkflowLaunch{}, false, classify(err)
 	}
-	l.Snapshot, err = decodeWorkflowSnapshot(document, l.SnapshotID)
+	l.Snapshot, err = s.decodeWorkflowSnapshot(document, l.SnapshotID)
 	return l, err == nil, err
 }
 
-func decodeWorkflowSnapshot(document []byte, snapshotID string) (workflow.Snapshot, error) {
-	if len(document) > MaxWorkflowSnapshotBytes {
+func (s *WorkflowStore) decodeWorkflowSnapshot(document []byte, snapshotID string) (workflow.Snapshot, error) {
+	if len(document) > s.policy.WorkflowSnapshotBytes {
 		return workflow.Snapshot{}, ErrWorkflowSnapshotTooLarge
 	}
 	if !json.Valid(document) {
@@ -312,11 +310,53 @@ type WorkflowCounts struct {
 }
 
 // WorkflowUsage reads both diagnostics from one consistent SQLite statement.
-func (s *Store) WorkflowUsage(ctx context.Context) (WorkflowCounts, error) {
+func (s *WorkflowStore) WorkflowUsage(ctx context.Context) (WorkflowCounts, error) {
 	if err := s.ensureWorkflowSchema(ctx); err != nil {
 		return WorkflowCounts{}, err
 	}
 	var counts WorkflowCounts
 	err := s.base.Reader().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM workflow_launches), (SELECT coalesce(max(length(CAST(document AS BLOB))),0) FROM workflow_snapshots)`).Scan(&counts.Launches, &counts.LargestSnapshotBytes)
 	return counts, classify(err)
+}
+
+// PruneFailedWorkflows deletes a bounded batch of failed workflow launches
+// and unreferenced snapshots older than the retention cutoff. Pending/bound launches and bound
+// workflow_conversations are never deleted.
+func (s *WorkflowStore) PruneFailedWorkflows(ctx context.Context, now time.Time, retentionSeconds, batchSize int) (int64, int64, error) {
+	var tables int
+	if err := s.base.Reader().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('workflow_launches','workflow_snapshots','workflow_conversations')`).Scan(&tables); err != nil {
+		return 0, 0, err
+	}
+	if tables != 3 {
+		return 0, 0, nil
+	}
+	cutoff := now.Add(-time.Duration(retentionSeconds) * time.Second).Unix()
+	launches, err := s.deleteWorkflowBatch(ctx, `DELETE FROM workflow_launches WHERE id IN (
+	  SELECT id FROM workflow_launches
+	  WHERE state = 'failed' AND created_at > 0 AND created_at < ?
+	  ORDER BY created_at ASC LIMIT ?)`, cutoff, batchSize)
+	if err != nil {
+		return 0, 0, err
+	}
+	snapshots, err := s.deleteWorkflowBatch(ctx, `DELETE FROM workflow_snapshots WHERE id IN (
+	  SELECT id FROM workflow_snapshots
+	  WHERE created_at > 0 AND created_at < ?
+	    AND id NOT IN (SELECT snapshot_id FROM workflow_launches)
+	    AND id NOT IN (SELECT snapshot_id FROM workflow_conversations)
+	  ORDER BY created_at ASC LIMIT ?)`, cutoff, batchSize)
+	return launches, snapshots, err
+}
+
+func (s *WorkflowStore) deleteWorkflowBatch(ctx context.Context, query string, args ...any) (int64, error) {
+	var n int64
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		res, err := tx.ExecContext(ctx, query, args...)
+		if err != nil {
+			return 0, err
+		}
+		n, err = res.RowsAffected()
+		return n, err
+	})
+	return n, err
 }

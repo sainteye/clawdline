@@ -118,7 +118,7 @@ func (s *Service) SessionCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-row record-movement threshold; no retained wait"}
 		},
 		capacity.SessionDirectTodos: func() capacity.Reading {
-			counts, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
+			counts, err := s.runtime.Store.Work.Items.WorkV2CapacityCounts(context.Background())
 			return daemonports.CountedCapacityReading(counts["direct_todos"], err, "")
 		},
 		capacity.HumanInterventionsOpen: func() capacity.Reading {

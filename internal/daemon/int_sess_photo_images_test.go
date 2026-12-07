@@ -32,14 +32,14 @@ func TestIntSessAStoredPhotographIsServedAsAJPEG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(work.ItemV2{ID: itemID, ProjectID: "p", ProjectPath: "/p", Kind: work.KindFeature,
+	if err := st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(work.ItemV2{ID: itemID, ProjectID: "p", ProjectPath: "/p", Kind: work.KindFeature,
 			Title: "Reference", Description: "See the photograph", Phase: work.PhaseCreated,
 			DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local", CreatedAt: at, UpdatedAt: at,
 			Cycle: 1, Version: 1}, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "photo.jpg", MediaType: normalized.MediaType,
+		return tx.Documents().AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "photo.jpg", MediaType: normalized.MediaType,
 			Width: normalized.Width, Height: normalized.Height, CreatedBy: "local", CreatedAt: at}, normalized.Data)
 	}); err != nil {
 		t.Fatal(err)

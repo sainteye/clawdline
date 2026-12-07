@@ -12,8 +12,6 @@ internal/adapters/projectassistanthost	Host	40	105
 internal/adapters/projectassistanthost	NativeWork	61	100
 internal/adapters/projectassistanthost	Options	44	100
 internal/adapters/projectassistantstore	Store	40	154
-internal/adapters/store	Store	40	202
-internal/adapters/store	WorkV2Tx	40	118
 internal/adapters/transcript	LedgerState	49	100
 internal/app/orchestrator	Broker	76	577
 internal/app/orchestrator	Record	71	100

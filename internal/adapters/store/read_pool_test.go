@@ -45,7 +45,7 @@ func TestReadsDoNotQueueBehindAHeldWrite(t *testing.T) {
 	if _, err := sessionstore.New(s.DB()).OpenSessionResponsibilities(ctx); err != nil {
 		t.Fatalf("Session responsibilities while a write is held: %v", err)
 	}
-	if _, err := s.OpenHumanInterventionCounts(ctx); err != nil {
+	if _, err := s.Work.Workflow.OpenHumanInterventionCounts(ctx); err != nil {
 		t.Fatalf("attention counts while a write is held: %v", err)
 	}
 	if _, err := s.EventCount(ctx, ""); err != nil {

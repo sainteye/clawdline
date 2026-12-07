@@ -191,7 +191,7 @@ func (srv *Server) configureInventory() {
 		log.Printf("settings: could not read iTerm2 consent; integration stays off: %v", err)
 	}
 	srv.ReadingSource().Observe(func(ctx context.Context, inv session.Inventory) {
-		if err := app.ReconcileWorkflowLaunches(ctx, srv.store, inv); err != nil {
+		if err := app.ReconcileWorkflowLaunches(ctx, &srv.store.Work.Workflow, inv); err != nil {
 			log.Printf("workflow launch reconciliation: %v", err)
 		}
 		if err := app.ReconcileSquadLaunches(ctx, squadstore.NewLaunch(srv.store.DB()), srv.cfg.Dir, inv); err != nil {

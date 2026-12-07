@@ -16,7 +16,7 @@ import (
 // another item, or that is no longer open. Each is its own code, so the
 // Agent can tell "ask again" from "ask about this item".
 func linkableDecision(tx *store.WorkV2Tx, item work.ItemV2, id string) error {
-	d, err := tx.Decision(id)
+	d, err := tx.Items().Decision(id)
 	if errors.Is(err, store.ErrNoDecision) {
 		return workV2Error(http.StatusNotFound, "decision_not_found",
 			"No decision has that decision_id; open one with POST /v1/orchestrator/decisions first.")
@@ -217,7 +217,7 @@ func applyWorkV2EditConditionAndWaiting(tx *store.WorkV2Tx, prev work.ItemV2, ne
 func (w *WorkSystemV2) Edit(ctx context.Context, id string, c EditWorkV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -277,7 +277,7 @@ func (w *WorkSystemV2) Edit(ctx context.Context, id string, c EditWorkV2, file W
 			actor = c.RevisionRun.Actor()
 			event["acceptance_source"] = map[string]any{"run": c.RevisionRun.Evidence(), "excerpt": c.RevisionRun.Excerpt}
 		}
-		if err := tx.PutItem(prev, next, "item.edited", actor, payload(event)); err != nil {
+		if err := tx.Items().PutItem(prev, next, "item.edited", actor, payload(event)); err != nil {
 			return err
 		}
 		next.Version++
@@ -304,7 +304,7 @@ type ConvertKindV2 struct {
 func (w *WorkSystemV2) ConvertKind(ctx context.Context, id string, c ConvertKindV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -327,13 +327,13 @@ func (w *WorkSystemV2) ConvertKind(ctx context.Context, id string, c ConvertKind
 		if prev.Phase == work.PhaseAssigned && prev.OwnerSession == "" {
 			return work.RefuseV2("item_not_convertible", "The assigned item has no current owner; refresh it before converting.")
 		}
-		if pending, err := tx.PendingAssignment(id); err != nil {
+		if pending, err := tx.Assignments().PendingAssignment(id); err != nil {
 			return err
 		} else if pending.ID != "" {
 			return work.RefuseV2("assignment_pending", "A new Session is still opening for this item; wait for that assignment to finish before converting.")
 		}
 		if prev.Kind == work.KindEpic {
-			if children, _, err := tx.Children(id); err != nil {
+			if children, _, err := tx.Items().Children(id); err != nil {
 				return err
 			} else if children != 0 {
 				return work.RefuseV2("epic_has_children", "An Epic with child items cannot become a Plan.")
@@ -341,7 +341,7 @@ func (w *WorkSystemV2) ConvertKind(ctx context.Context, id string, c ConvertKind
 		}
 		next := prev
 		if prev.OwnerSession != "" {
-			a, err := tx.ActiveAssignment(id)
+			a, err := tx.Assignments().ActiveAssignment(id)
 			if err != nil {
 				return err
 			}
@@ -349,7 +349,7 @@ func (w *WorkSystemV2) ConvertKind(ctx context.Context, id string, c ConvertKind
 				return work.RefuseV2("assignment_changed", "The current assignment changed; refresh the item before converting.")
 			}
 			a.State, a.ReleasedAt, a.UpdatedAt = "released", w.now(), w.now()
-			if err := tx.UpdateAssignment(a); err != nil {
+			if err := tx.Assignments().UpdateAssignment(a); err != nil {
 				return err
 			}
 			next.OwnerSession, next.Phase, next.Condition, next.UserAction, next.DecisionID = "", work.PhaseCreated, "", "", ""
@@ -361,7 +361,7 @@ func (w *WorkSystemV2) ConvertKind(ctx context.Context, id string, c ConvertKind
 			next.ReviewRequired = false
 		}
 		next.UpdatedAt = w.now()
-		if err := tx.PutItem(prev, next, "item.converted", c.Actor, payload(map[string]string{
+		if err := tx.Items().PutItem(prev, next, "item.converted", c.Actor, payload(map[string]string{
 			"from": string(prev.Kind), "to": string(next.Kind), "previous_session": prev.OwnerSession,
 		})); err != nil {
 			return err

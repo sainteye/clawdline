@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -44,14 +44,14 @@ const assignmentV2Columns = `id, work_id, mode, session_id, terminal_id, assista
 // AssignmentsClaimedBy counts every assignment, active or released, a Session
 // claimed on actor's word — how many items one person's message has already
 // had claimed.
-func (t *WorkV2Tx) AssignmentsClaimedBy(actor string) (int64, error) {
+func (t *AssignmentTx) AssignmentsClaimedBy(actor string) (int64, error) {
 	var n int64
 	err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_assignments
     WHERE human_actor = ? AND claimed_via <> ''`, actor).Scan(&n)
 	return n, err
 }
 
-func (t *WorkV2Tx) ActiveAssignment(workID string) (work.AssignmentV2, error) {
+func (t *AssignmentTx) ActiveAssignment(workID string) (work.AssignmentV2, error) {
 	a, err := scanAssignmentV2(t.tx.QueryRowContext(t.ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? AND state='active'`, workID))
 	if err == sql.ErrNoRows {
@@ -62,7 +62,7 @@ func (t *WorkV2Tx) ActiveAssignment(workID string) (work.AssignmentV2, error) {
 
 // PendingAssignment is any new-Session assignment still in flight, including
 // the interval before its Root Assignment has an id or opens a dialog.
-func (t *WorkV2Tx) PendingAssignment(workID string) (work.AssignmentV2, error) {
+func (t *AssignmentTx) PendingAssignment(workID string) (work.AssignmentV2, error) {
 	a, err := scanAssignmentV2(t.tx.QueryRowContext(t.ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? AND state='assigning'
     ORDER BY rowid DESC LIMIT 1`, workID))
@@ -74,7 +74,7 @@ func (t *WorkV2Tx) PendingAssignment(workID string) (work.AssignmentV2, error) {
 
 // AwaitedAssignment is the item's pending assignment whose Feature Root is
 // waiting on a dialog (WorkV2AwaitedAssignments); zero when there is none.
-func (t *WorkV2Tx) AwaitedAssignment(workID string) (work.AssignmentV2, error) {
+func (t *AssignmentTx) AwaitedAssignment(workID string) (work.AssignmentV2, error) {
 	a, err := scanAssignmentV2(t.tx.QueryRowContext(t.ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? AND state='assigning' AND root_assignment_id<>''
     ORDER BY rowid DESC LIMIT 1`, workID))
@@ -87,7 +87,7 @@ func (t *WorkV2Tx) AwaitedAssignment(workID string) (work.AssignmentV2, error) {
 // LatestAssignment returns the last assignment fact written for one item.
 // rowid is the insertion order inside this append-only ledger; timestamps have
 // one-second precision and cannot distinguish two assignments made together.
-func (t *WorkV2Tx) LatestAssignment(workID string) (work.AssignmentV2, error) {
+func (t *AssignmentTx) LatestAssignment(workID string) (work.AssignmentV2, error) {
 	a, err := scanAssignmentV2(t.tx.QueryRowContext(t.ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? ORDER BY rowid DESC LIMIT 1`, workID))
 	if err == sql.ErrNoRows {
@@ -96,7 +96,7 @@ func (t *WorkV2Tx) LatestAssignment(workID string) (work.AssignmentV2, error) {
 	return a, err
 }
 
-func (t *WorkV2Tx) Assignment(id string) (work.AssignmentV2, error) {
+func (t *AssignmentTx) Assignment(id string) (work.AssignmentV2, error) {
 	a, err := scanAssignmentV2(t.tx.QueryRowContext(t.ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE id=?`, id))
 	if err == sql.ErrNoRows {
@@ -105,12 +105,12 @@ func (t *WorkV2Tx) Assignment(id string) (work.AssignmentV2, error) {
 	return a, err
 }
 
-func (t *WorkV2Tx) CreateAssignment(a work.AssignmentV2) error {
+func (t *AssignmentTx) CreateAssignment(a work.AssignmentV2) error {
 	if a.State == "assigning" {
 		var n int64
 		if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_assignments WHERE state='assigning'`).Scan(&n); err != nil {
 			return err
-		} else if n >= WorkV2AssignmentLimit {
+		} else if n >= t.s.policy.Assignments {
 			return errors.New("work v2 assignments full")
 		}
 	}
@@ -128,7 +128,7 @@ func (t *WorkV2Tx) CreateAssignment(a work.AssignmentV2) error {
 	return err
 }
 
-func (t *WorkV2Tx) UpdateAssignment(a work.AssignmentV2) error {
+func (t *AssignmentTx) UpdateAssignment(a work.AssignmentV2) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_assignments SET session_id=?, terminal_id=?, assistant=?,
       model=?, state=?, root_assignment_id=?, failure=?, updated_at=?, released_at=?, gate_previewed=?,
 	      planning_gate=?, verify_gate=?, cycle_base_commit=? WHERE id=?`,
@@ -150,7 +150,7 @@ func (t *WorkV2Tx) UpdateAssignment(a work.AssignmentV2) error {
 // WorkV2Assignment reads one durable assignment by id. Activation uses it to
 // retain the gate preview that was shown to a Root Assignment before a dialog
 // or daemon restart.
-func (s *Store) WorkV2Assignment(ctx context.Context, id string) (work.AssignmentV2, error) {
+func (s *AssignmentStore) WorkV2Assignment(ctx context.Context, id string) (work.AssignmentV2, error) {
 	if err := reading(); err != nil {
 		return work.AssignmentV2{}, err
 	}
@@ -158,7 +158,7 @@ func (s *Store) WorkV2Assignment(ctx context.Context, id string) (work.Assignmen
     FROM work_v2_assignments WHERE id=?`, id))
 }
 
-func (s *Store) WorkV2Assignments(ctx context.Context, workID string) ([]work.AssignmentV2, error) {
+func (s *AssignmentStore) WorkV2Assignments(ctx context.Context, workID string) ([]work.AssignmentV2, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? ORDER BY created_at, id`, workID)
 	if err != nil {
@@ -178,8 +178,8 @@ func (s *Store) WorkV2Assignments(ctx context.Context, workID string) ([]work.As
 
 // WorkV2AwaitedAssignments is every new-Session assignment still pending on a
 // Feature Root that was opened and is waiting for a person to answer its first
-// screen. Pending rows are bounded by WorkV2AssignmentLimit.
-func (s *Store) WorkV2AwaitedAssignments(ctx context.Context) ([]work.AssignmentV2, error) {
+// screen. Pending rows are bounded by the registered capacity.
+func (s *AssignmentStore) WorkV2AwaitedAssignments(ctx context.Context) ([]work.AssignmentV2, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE state='assigning' AND root_assignment_id<>'' ORDER BY created_at, id`)
 	if err != nil {
@@ -199,7 +199,7 @@ func (s *Store) WorkV2AwaitedAssignments(ctx context.Context) ([]work.Assignment
 
 // WorkV2ActiveClaim is the person's message a Session claimed an item on,
 // when the item's active assignment is such a claim; nil otherwise.
-func (s *Store) WorkV2ActiveClaim(ctx context.Context, workID string) (*work.CreatedViaV2, error) {
+func (s *AssignmentStore) WorkV2ActiveClaim(ctx context.Context, workID string) (*work.CreatedViaV2, error) {
 	a, err := scanAssignmentV2(s.base.Reader().QueryRowContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id=? AND state='active' AND claimed_via <> ''`, workID))
 	if err == sql.ErrNoRows {
@@ -241,16 +241,16 @@ type WorkV2CardProgress struct {
 	NoLandingReason string
 }
 
-func (s *Store) WorkV2Relations(ctx context.Context, workIDs []string) (WorkV2Relations, error) {
+func (s *AssignmentStore) WorkV2Relations(ctx context.Context, workIDs []string) (WorkV2Relations, error) {
 	return s.workV2Relations(ctx, workIDs, true)
 }
 
 // WorkV2CardRelations withholds detail tables until a card is opened.
-func (s *Store) WorkV2CardRelations(ctx context.Context, workIDs []string) (WorkV2Relations, error) {
+func (s *AssignmentStore) WorkV2CardRelations(ctx context.Context, workIDs []string) (WorkV2Relations, error) {
 	return s.workV2Relations(ctx, workIDs, false)
 }
 
-func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details bool) (WorkV2Relations, error) {
+func (s *AssignmentStore) workV2Relations(ctx context.Context, workIDs []string, details bool) (WorkV2Relations, error) {
 	out := WorkV2Relations{
 		Documents: map[string][]work.DocumentV2{}, Images: map[string][]work.ImageV2{},
 		Steps: map[string][]work.StepV2{}, StepCounts: map[string]WorkV2StepCounts{},
@@ -342,7 +342,7 @@ func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details b
 
 	}
 
-	stepCounts, err := s.workV2StepCounts(ctx, ids)
+	stepCounts, err := (&ItemStore{s.repository}).workV2StepCounts(ctx, ids)
 	if err != nil {
 		return out, err
 	}
@@ -375,7 +375,7 @@ func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details b
 }
 
 // WorkV2CardProgress reads one latest phase event per item in a bounded page.
-func (s *Store) WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]WorkV2CardProgress, error) {
+func (s *AssignmentStore) WorkV2CardProgress(ctx context.Context, workIDs []string) (map[string]WorkV2CardProgress, error) {
 	out := map[string]WorkV2CardProgress{}
 	if err := reading(); err != nil {
 		return nil, err
@@ -430,7 +430,7 @@ func (s *Store) WorkV2CardProgress(ctx context.Context, workIDs []string) (map[s
 // openings carry no usable session id. An empty projectPath matches every
 // project: a conversation id already names one conversation, and a live row
 // has no place, only a working directory that is where the process is now.
-func (s *Store) WorkV2RootAssignmentsForSessions(ctx context.Context, projectPath, assistant string, sessionIDs []string) (map[string]string, error) {
+func (s *AssignmentStore) WorkV2RootAssignmentsForSessions(ctx context.Context, projectPath, assistant string, sessionIDs []string) (map[string]string, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -480,7 +480,7 @@ type EpicRootParent struct {
 	EpicID       string
 }
 
-func (s *Store) WorkV2EpicRootParentsForSessions(ctx context.Context, assistant string, sessionIDs []string) (map[string]EpicRootParent, error) {
+func (s *AssignmentStore) WorkV2EpicRootParentsForSessions(ctx context.Context, assistant string, sessionIDs []string) (map[string]EpicRootParent, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -519,7 +519,7 @@ func (s *Store) WorkV2EpicRootParentsForSessions(ctx context.Context, assistant 
 	return out, rows.Err()
 }
 
-func (s *Store) WorkV2Events(ctx context.Context, workID string, after int64, limit int) ([]work.EventV2, error) {
+func (s *AssignmentStore) WorkV2Events(ctx context.Context, workID string, after int64, limit int) ([]work.EventV2, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT seq, work_id, kind, actor, previous_version, next_version, payload, at
     FROM work_v2_events WHERE work_id=? AND seq>? ORDER BY seq LIMIT ?`, workID, after, limit)
 	if err != nil {

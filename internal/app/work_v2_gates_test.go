@@ -39,7 +39,7 @@ func enterVerificationForTest(t *testing.T, w *WorkSystemV2, owned WorkV2View) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	round, err := workV2Store(t, w).WorkGateRound(context.Background(), roundID)
+	round, err := workV2Store(t, w).Work.Gates.WorkGateRound(context.Background(), roundID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func passVerificationForTest(t *testing.T, w *WorkSystemV2, due store.WorkGateDu
 			Criterion: due.Round.Acceptance.Criteria, State: contract.WorkGateClaimStatePassed,
 			Evidence: []string{"focused checks passed"}, EvidenceArtifacts: []string{},
 		}}}
-	c := WorkGateCoordinator{Store: workV2Store(t, w), Now: func() time.Time { return w.now() }}
+	c := WorkGateCoordinator{Store: newTestWorkV2Repository(workV2Store(t, w)), Now: func() time.Time { return w.now() }}
 	if err := c.applyResult(context.Background(), due, result); err != nil {
 		t.Fatal(err)
 	}

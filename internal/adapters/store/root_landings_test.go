@@ -20,9 +20,9 @@ func TestRootLandingsAreOneRowEachAndBounded(t *testing.T) {
 	ctx := context.Background()
 	record := func(commit, tip string) (RootLanding, error) {
 		var out RootLanding
-		err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 			var err error
-			out, err = tx.RecordRootLanding(RootLanding{WorkID: "w1", SessionID: "s", Repository: "/r", Target: "main",
+			out, err = tx.Landings().RecordRootLanding(RootLanding{WorkID: "w1", SessionID: "s", Repository: "/r", Target: "main",
 				Commit: commit, TargetCommit: tip, Remote: "origin", RemoteCommit: tip, RecordedAt: time.Unix(100, 0)})
 			return err
 		})
@@ -56,7 +56,7 @@ func TestRootLandingsAreOneRowEachAndBounded(t *testing.T) {
 		t.Fatalf("the first landing is gone from %+v", rows)
 	}
 	// The capacity register reads the fullest item.
-	counts, err := s.WorkV2CapacityCounts(ctx)
+	counts, err := s.Work.Items.WorkV2CapacityCounts(ctx)
 	if err != nil || counts["root_landings_per_item"] != WorkV2RootLandingLimit {
 		t.Fatalf("root landings per item = %d %v", counts["root_landings_per_item"], err)
 	}
@@ -99,9 +99,9 @@ func TestLegacyLandingCopiesBecomeRootLandingsOnce(t *testing.T) {
 		{"w-b", `{"from":"merging","to":"deploying","landing":{"commit":"c6","target":"main",` +
 			`"target_commit":"t","remote":"origin","remote_commit":"t","repository":7}}`},
 	}
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 		for _, id := range []string{"w-a", "w-b"} {
-			if err := tx.CreateItem(v2Item(id, at), "local", `{}`); err != nil {
+			if err := tx.Items().CreateItem(v2Item(id, at), "local", `{}`); err != nil {
 				return err
 			}
 		}
@@ -164,12 +164,12 @@ func TestALegacyLandingCopyDoesNotOverfillAnItem(t *testing.T) {
 	}
 	ctx := context.Background()
 	at := time.Unix(1_790_000_000, 0)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		if err := tx.CreateItem(v2Item("w-full", at), "local", `{}`); err != nil {
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		if err := tx.Items().CreateItem(v2Item("w-full", at), "local", `{}`); err != nil {
 			return err
 		}
 		for n := 0; n < WorkV2RootLandingLimit; n++ {
-			if _, err := tx.RecordRootLanding(RootLanding{WorkID: "w-full", SessionID: "s", Repository: "/project-a",
+			if _, err := tx.Landings().RecordRootLanding(RootLanding{WorkID: "w-full", SessionID: "s", Repository: "/project-a",
 				Target: "main", Commit: fmt.Sprintf("c%d", n), TargetCommit: "t", Remote: "origin", RemoteCommit: "t",
 				RecordedAt: at}); err != nil {
 				return err

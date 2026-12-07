@@ -66,7 +66,7 @@ func TestOwnedGeminiFreezesCodeGraphConsentAndWorkflowReceipt(t *testing.T) {
 			if err := owned.Workflow.Bind(t.Context(), "owned:acp:fixture", "native-parent"); err != nil {
 				t.Fatal(err)
 			}
-			snapshot, found, err := st.WorkflowSnapshotForConversation(t.Context(), "native-parent")
+			snapshot, found, err := st.Work.Workflow.WorkflowSnapshotForConversation(t.Context(), "native-parent")
 			if err != nil || !found || snapshot.CodeGraphEnabled != enabled {
 				t.Fatalf("receipt=%+v found=%v err=%v", snapshot, found, err)
 			}

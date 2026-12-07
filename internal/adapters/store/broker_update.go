@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
 )
 
 // A task rewrite as one transaction (D08, G13).
@@ -30,6 +31,11 @@ type Tx struct {
 	// wrote is how many rows the methods below changed. A change that decides
 	// to leave the task row alone still commits what it wrote through here.
 	wrote int64
+}
+
+// Todos gives the broker callback its work-owned to-do operations.
+func (t *Tx) Todos() *workstore.BrokerTodoTx {
+	return workstore.NewBrokerTodoTx(t.ctx, t.tx, &t.wrote)
 }
 
 func (t *Tx) AppendEvent(event Event) error {

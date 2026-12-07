@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -189,19 +190,6 @@ CREATE TABLE IF NOT EXISTS work_v2_proposals (
 CREATE INDEX IF NOT EXISTS work_v2_proposals_state ON work_v2_proposals(state, created_at, id);
 `
 
-const (
-	WorkV2OpenLimit       = 2_000
-	WorkV2PlanningLimit   = 1_000
-	WorkV2AssignmentLimit = 4_000
-	WorkV2DocumentLimit   = 32
-	WorkV2ImageLimit      = 6
-	WorkV2ImageItemLimit  = 15 << 20
-	WorkV2ImageTotalLimit = 512 << 20
-	WorkV2StepLimit       = 128
-	DirectTodoV2Limit     = 500
-	WorkV2ProposalLimit   = 500
-)
-
 var (
 	ErrNoWorkV2                 = errors.New("no such v2 work item")
 	ErrWorkV2Full               = errors.New("v2 work items full")
@@ -227,7 +215,7 @@ func openWorkV2(db *sql.DB) error {
 		{"cancelled_by", "TEXT NOT NULL DEFAULT ''"},
 		{"cancel_reason", "TEXT NOT NULL DEFAULT ''"},
 	} {
-		has, err := hasColumn(db, "work_v2_steps", column.name)
+		has, err := sqlitedb.HasColumn(db, "work_v2_steps", column.name)
 		if err != nil {
 			return err
 		}
@@ -245,7 +233,7 @@ func openWorkV2(db *sql.DB) error {
 	}
 	// taken_at: a root Session took the person's unsent to-do at its own turn
 	// boundary (the session_todo_auto_take setting). Older rows were never taken.
-	hasTaken, err := hasColumn(db, "session_direct_todos", "taken_at")
+	hasTaken, err := sqlitedb.HasColumn(db, "session_direct_todos", "taken_at")
 	if err != nil {
 		return err
 	}
@@ -254,7 +242,7 @@ func openWorkV2(db *sql.DB) error {
 			return err
 		}
 	}
-	has, err := hasColumn(db, "work_v2_items", "user_action")
+	has, err := sqlitedb.HasColumn(db, "work_v2_items", "user_action")
 	if err != nil {
 		return err
 	}
@@ -264,6 +252,81 @@ func openWorkV2(db *sql.DB) error {
 			return err
 		}
 	}
+	if err := migrateWorkV2GateSnapshots(db); err != nil {
+		return err
+	}
+	// created_via is the person's message a Session created the item on
+	// (work-system-v2 §2, amended 2026-09-25). Items written before it have
+	// none, which reads as "created by a person or by nobody's message".
+	if has, err = sqlitedb.HasColumn(db, "work_v2_items", "created_via"); err != nil {
+		return err
+	} else if !has {
+		if _, err = db.Exec(`ALTER TABLE work_v2_items ADD COLUMN created_via TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	// claimed_via is the person's message a Session claimed the item on;
+	// assignments written before it were all made by a person.
+	if has, err = sqlitedb.HasColumn(db, "work_v2_assignments", "claimed_via"); err != nil {
+		return err
+	} else if !has {
+		if _, err = db.Exec(`ALTER TABLE work_v2_assignments ADD COLUMN claimed_via TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	// persona is the built-in persona a new Session was opened as; assignments
+	// written before it opened none. The catalog is closed in Go, not with a
+	// CHECK, so a new persona needs no table rebuild.
+	if has, err = sqlitedb.HasColumn(db, "work_v2_assignments", "persona"); err != nil {
+		return err
+	} else if !has {
+		if _, err = db.Exec(`ALTER TABLE work_v2_assignments ADD COLUMN persona TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	for _, column := range []struct{ name, ddl string }{
+		{"gate_previewed", `ALTER TABLE work_v2_assignments ADD COLUMN gate_previewed INTEGER NOT NULL DEFAULT 0 CHECK (gate_previewed IN (0,1))`},
+		{"planning_gate", `ALTER TABLE work_v2_assignments ADD COLUMN planning_gate INTEGER NOT NULL DEFAULT 0 CHECK (planning_gate IN (0,1))`},
+		{"verify_gate", `ALTER TABLE work_v2_assignments ADD COLUMN verify_gate INTEGER NOT NULL DEFAULT 0 CHECK (verify_gate IN (0,1))`},
+		{"cycle_base_commit", `ALTER TABLE work_v2_assignments ADD COLUMN cycle_base_commit TEXT NOT NULL DEFAULT ''`},
+	} {
+		if has, err = sqlitedb.HasColumn(db, "work_v2_assignments", column.name); err != nil {
+			return err
+		} else if !has {
+			if _, err = db.Exec(column.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	// parent_id is the Epic an item was broken out of by the Epic's owner
+	// Session; items written before it have none. The index is made here,
+	// after the column exists, not in the schema: on an old store the schema
+	// runs before this column is added.
+	if has, err = sqlitedb.HasColumn(db, "work_v2_items", "parent_id"); err != nil {
+		return err
+	} else if !has {
+		if _, err = db.Exec(`ALTER TABLE work_v2_items ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	if _, err = db.Exec(`CREATE INDEX IF NOT EXISTS work_v2_items_parent ON work_v2_items(parent_id, phase)
+    WHERE parent_id <> ''`); err != nil {
+		return err
+	}
+	if err := usagestore.MigratePlaybookRuns(db); err != nil {
+		return err
+	}
+	if err := migrateWorkV2DocumentRoles(db); err != nil {
+		return err
+	}
+	// A store from before the pictures moved to files still has their bytes
+	// in a `data` column; Open moves them out (openReferenceImages) and then
+	// rebuilds the tables without it, which also widens a PNG-only
+	// media-type CHECK to take a JPEG.
+	return addReferenceImageHashColumns(db)
+}
+
+func migrateWorkV2GateSnapshots(db *sql.DB) error {
 	// Acceptance and per-cycle gates were added together. Older items start at
 	// version one. An already-active Epic receives its exact person-authored
 	// description as compatibility acceptance so its formerly valid reviewed
@@ -290,7 +353,7 @@ func openWorkV2(db *sql.DB) error {
 		{"decision_id", `ALTER TABLE work_v2_items ADD COLUMN decision_id TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, column := range columns {
-		if has, err = hasColumn(db, "work_v2_items", column.name); err != nil {
+		if has, err := sqlitedb.HasColumn(db, "work_v2_items", column.name); err != nil {
 			return err
 		} else if !has {
 			if _, err = db.Exec(column.ddl); err != nil {
@@ -322,7 +385,7 @@ func openWorkV2(db *sql.DB) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if _, err = db.Exec(`UPDATE work_v2_items
+	if _, err := db.Exec(`UPDATE work_v2_items
 		SET gate_snapshot_cycle=cycle,
 		    gate_snapshot_at=COALESCE((SELECT a.created_at FROM work_v2_assignments a
 		      WHERE a.work_id=work_v2_items.id AND a.state='active' ORDER BY a.rowid DESC LIMIT 1), updated_at),
@@ -333,81 +396,13 @@ func openWorkV2(db *sql.DB) error {
 		return err
 	}
 	for _, candidate := range legacyEpicAcceptances {
-		if _, err = db.Exec(`UPDATE work_v2_items
+		if _, err := db.Exec(`UPDATE work_v2_items
 			SET acceptance_criteria=?, acceptance_version=1, acceptance_digest=?
 			WHERE id=?`, candidate.criteria, work.AcceptanceDigest(candidate.criteria), candidate.id); err != nil {
 			return err
 		}
 	}
-	// created_via is the person's message a Session created the item on
-	// (work-system-v2 §2, amended 2026-09-25). Items written before it have
-	// none, which reads as "created by a person or by nobody's message".
-	if has, err = hasColumn(db, "work_v2_items", "created_via"); err != nil {
-		return err
-	} else if !has {
-		if _, err = db.Exec(`ALTER TABLE work_v2_items ADD COLUMN created_via TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
-	}
-	// claimed_via is the person's message a Session claimed the item on;
-	// assignments written before it were all made by a person.
-	if has, err = hasColumn(db, "work_v2_assignments", "claimed_via"); err != nil {
-		return err
-	} else if !has {
-		if _, err = db.Exec(`ALTER TABLE work_v2_assignments ADD COLUMN claimed_via TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
-	}
-	// persona is the built-in persona a new Session was opened as; assignments
-	// written before it opened none. The catalog is closed in Go, not with a
-	// CHECK, so a new persona needs no table rebuild.
-	if has, err = hasColumn(db, "work_v2_assignments", "persona"); err != nil {
-		return err
-	} else if !has {
-		if _, err = db.Exec(`ALTER TABLE work_v2_assignments ADD COLUMN persona TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
-	}
-	for _, column := range []struct{ name, ddl string }{
-		{"gate_previewed", `ALTER TABLE work_v2_assignments ADD COLUMN gate_previewed INTEGER NOT NULL DEFAULT 0 CHECK (gate_previewed IN (0,1))`},
-		{"planning_gate", `ALTER TABLE work_v2_assignments ADD COLUMN planning_gate INTEGER NOT NULL DEFAULT 0 CHECK (planning_gate IN (0,1))`},
-		{"verify_gate", `ALTER TABLE work_v2_assignments ADD COLUMN verify_gate INTEGER NOT NULL DEFAULT 0 CHECK (verify_gate IN (0,1))`},
-		{"cycle_base_commit", `ALTER TABLE work_v2_assignments ADD COLUMN cycle_base_commit TEXT NOT NULL DEFAULT ''`},
-	} {
-		if has, err = hasColumn(db, "work_v2_assignments", column.name); err != nil {
-			return err
-		} else if !has {
-			if _, err = db.Exec(column.ddl); err != nil {
-				return err
-			}
-		}
-	}
-	// parent_id is the Epic an item was broken out of by the Epic's owner
-	// Session; items written before it have none. The index is made here,
-	// after the column exists, not in the schema: on an old store the schema
-	// runs before this column is added.
-	if has, err = hasColumn(db, "work_v2_items", "parent_id"); err != nil {
-		return err
-	} else if !has {
-		if _, err = db.Exec(`ALTER TABLE work_v2_items ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
-	}
-	if _, err = db.Exec(`CREATE INDEX IF NOT EXISTS work_v2_items_parent ON work_v2_items(parent_id, phase)
-    WHERE parent_id <> ''`); err != nil {
-		return err
-	}
-	if err := usagestore.MigratePlaybookRuns(db); err != nil {
-		return err
-	}
-	if err := migrateWorkV2DocumentRoles(db); err != nil {
-		return err
-	}
-	// A store from before the pictures moved to files still has their bytes
-	// in a `data` column; Open moves them out (openReferenceImages) and then
-	// rebuilds the tables without it, which also widens a PNG-only
-	// media-type CHECK to take a JPEG.
-	return addReferenceImageHashColumns(db)
+	return nil
 }
 
 // migrateWorkV2DocumentRoles widens the CHECK on an existing document table:
@@ -448,29 +443,16 @@ func migrateWorkV2DocumentRoles(db *sql.DB) error {
 	return tx.Commit()
 }
 
-type WorkV2Tx struct {
-	ctx   context.Context
-	tx    *sql.Tx
-	s     *Store
-	wrote int64
-	// added is the picture files this transaction wrote, dropped the ones
-	// whose rows it deleted (work_v2_image_files.go settles both).
-	added, dropped []imageRef
-	// changes is the items and steps this transaction changed, told to the
-	// Board's observer once it commits (work_cursors.go).
-	changes []WorkV2Change
-}
-
-func (s *Store) WriteWorkV2(ctx context.Context, fn func(*WorkV2Tx) error) error {
+func (s *ItemStore) WriteWorkV2(ctx context.Context, fn func(*WorkV2Tx) error) error {
 	var t *WorkV2Tx
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		t = &WorkV2Tx{ctx: ctx, tx: tx, s: s}
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		t = &WorkV2Tx{&workV2State{ctx: ctx, tx: tx, s: s.repository}}
 		if err := fn(t); err != nil {
 			return 0, err
 		}
 		return t.wrote, nil
 	})
-	s.settleImageFiles(ctx, t, err)
+	(&MediaStore{s.repository}).settleImageFiles(ctx, t, err)
 	if err == nil && t != nil {
 		s.toldWorkV2(t.changes)
 	}
@@ -478,7 +460,7 @@ func (s *Store) WriteWorkV2(ctx context.Context, fn func(*WorkV2Tx) error) error
 }
 
 func (t *WorkV2Tx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {
-	if err := ledger.CompleteReceipt(t.ctx, t.tx, t.s.Owner(), k, a); err != nil {
+	if err := ledger.CompleteReceipt(t.ctx, t.tx, t.s.base.Owner().String(), k, a); err != nil {
 		return err
 	}
 	t.wrote++
@@ -513,20 +495,11 @@ func (t *WorkV2Tx) UpdateOpened(table, id string, change func(Opened) (*Opened, 
 	return *next, nil
 }
 
-// InvalidateWorkV2VerificationAuthorization is the store-side seam for the
-// verification coordinator's rounds and PASS/override authorization. This
-// core owns no round table yet, so there is nothing durable to stale here;
-// the later coordinator slice implements the body without changing the app
-// transitions that already call it inside their item transaction.
-func (t *WorkV2Tx) InvalidateWorkV2VerificationAuthorization(prev, next work.ItemV2, reason string) error {
-	return t.invalidateWorkGateAuthorization(prev, next, reason)
-}
-
 // AddEffect records an external effect in the same transaction as the work
 // change that owes it. The caller runs the returned id only after this write
 // commits; a daemon that stops first leaves the durable row to recovery.
 func (t *WorkV2Tx) AddEffect(e Effect) (int64, error) {
-	id, err := ledger.InsertEffect(t.ctx, t.tx, t.s.Owner(), e)
+	id, err := ledger.InsertEffect(t.ctx, t.tx, t.s.base.Owner().String(), e)
 	if err != nil {
 		return 0, err
 	}
@@ -538,7 +511,7 @@ func (t *WorkV2Tx) AddEffect(e Effect) (int64, error) {
 // its focus (older rounds keep none and the console shortens their focus),
 // then opens the gate tables.
 func openWorkV2DiscoveryAndGates(db *sql.DB) error {
-	if has, err := hasColumn(db, "discovery_rounds", "title"); err != nil {
+	if has, err := sqlitedb.HasColumn(db, "discovery_rounds", "title"); err != nil {
 		return err
 	} else if !has {
 		if _, err := db.Exec(`ALTER TABLE discovery_rounds ADD COLUMN title TEXT NOT NULL DEFAULT ''`); err != nil {

@@ -140,11 +140,11 @@ func (f *fakeWorkV2Repository) WorkGateCompactDetails(context.Context, []work.It
 
 func workV2Store(t *testing.T, w *WorkSystemV2) *store.Store {
 	t.Helper()
-	st, ok := w.Store.(*store.Store)
+	repo, ok := w.Store.(*testWorkV2Repository)
 	if !ok {
 		t.Fatalf("expected *store.Store backing WorkSystemV2, got %T", w.Store)
 	}
-	return st
+	return repo.store
 }
 
 func TestWorkSystemV2WorksWithPureRepositoryFake(t *testing.T) {
@@ -247,4 +247,20 @@ func TestMapWorkV2ErrorPreservesPolicyErrorRawMessage(t *testing.T) {
 	if we.Status != http.StatusConflict || we.Code != "field_conflict" || !we.RawMessage || len(we.Fields) != 1 || we.Fields[0] != WorkV2FieldTitle {
 		t.Fatalf("unexpected mapped WorkError: %+v", we)
 	}
+}
+
+type testWorkV2Repository struct {
+	WorkV2Ports
+	store *store.Store
+}
+
+func newTestWorkV2Repository(st *store.Store) *testWorkV2Repository {
+	return &testWorkV2Repository{WorkV2Ports: WorkV2Ports{
+		WorkItemRepository:         &st.Work.Items,
+		WorkAssignmentRepository:   &st.Work.Assignments,
+		WorkVerificationRepository: &st.Work.Gates,
+		WorkMediaRepository:        &st.Work.Media,
+		WorkTodoRepository:         &st.Work.Todos,
+		WorkLandingReader:          st,
+	}, store: st}
 }
