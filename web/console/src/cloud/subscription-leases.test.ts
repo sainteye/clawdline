@@ -87,7 +87,7 @@ test("pre-ready subscribe caps pending set without dropping held channels, then 
   assert.equal(mgr.socketSubscriptions.size, 2)
 })
 
-test("reconcile retries dropped channels up to RESUBSCRIBE_LIMIT and ignores channels still in flight", () => {
+test("reconcile retries dropped channels twice and stops on the third drop while ignoring in-flight channels", () => {
   const { mgr, sent } = makeManager({ limit: 4 })
   mgr.subscribe([ch(1)], true)
   mgr.subscribe([ch(2)], true)
@@ -96,14 +96,28 @@ test("reconcile retries dropped channels up to RESUBSCRIBE_LIMIT and ignores cha
   assert.deepEqual(firstAgain, [])
   assert.equal(sent.length, 2)
 
-  // Second answer drops ch(2) repeatedly -> bounded retries
-  for (let i = 0; i < RESUBSCRIBE_LIMIT; i += 1) {
-    const retried = mgr.reconcile([ch(1)], true)
-    assert.deepEqual(retried, [ch(2)])
-  }
+  // Second and third answers drop ch(2) -> exactly 2 retries (not 1, not 3)
+  assert.equal(RESUBSCRIBE_LIMIT, 2)
+  assert.deepEqual(mgr.reconcile([ch(1)], true), [ch(2)])
+  assert.deepEqual(mgr.reconcile([ch(1)], true), [ch(2)])
   const finalRetry = mgr.reconcile([ch(1)], true)
-  assert.deepEqual(finalRetry, [], "stops resubscribing once per-socket retry bound is reached")
+  assert.deepEqual(finalRetry, [], "stops resubscribing after two retries per socket")
   assert.equal(mgr.socketSubscriptions.has(ch(2)), false)
+})
+
+test("send passes independent array copies to sendFrame and subscriptionFrames", () => {
+  const received: string[][] = []
+  const mgr = new SubscriptionLeaseManager({
+    limit: 4,
+    now: () => 1000,
+    sendFrame: (_type, channels) => {
+      channels.push("mutated")
+      received.push(channels)
+    },
+  })
+  mgr.send("subscribe", [ch(1)])
+  assert.deepEqual(received, [[ch(1), "mutated"]])
+  assert.deepEqual(mgr.subscriptionFrames, [{ type: "subscribe", channels: [ch(1)] }])
 })
 
 test("recordRefusal retracts only channels not carried by a later in-flight subscribe", () => {

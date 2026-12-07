@@ -9,8 +9,6 @@ import {
 } from "./client.js";
 import {
     base64Bytes,
-    importMasterSecret,
-    importSenderPublicKey,
     openEnvelope,
     parseEnvelopeChannel,
     sealEnvelope
@@ -580,21 +578,7 @@ export class CloudClient {
         // the viewer.
         this.readyAt = null;
         this.opensSinceReady = new Map();
-        this.keyRing = new MachineKeyRing({
-            keyID: () => this.keyID,
-            machineKeyScoping: initialMachineKeyScoping,
-            masterKeys: options.masterKeys || null,
-            masterKey: options.masterKey || null,
-            machinePairings: options.machinePairings || null,
-            senderKeys: options.senderKeys || null,
-            resolveMachinePairing: options.resolveMachinePairing || null,
-            resolveSenderKey: options.resolveSenderKey || null,
-            resumeFrom: sameViewer ? prior._keys() : null,
-            now: () => (this.viewerEvents ? this.viewerEvents.now() : Date.now()),
-            createError: cloudError,
-            createFailure: cloudFailure,
-            machinePairingRequiredMessage: MACHINE_PAIRING_REQUIRED_MESSAGE
-        });
+        this.keyRing = this._createKeyRing(options, initialMachineKeyScoping, sameViewer ? prior._keys() : null);
         this.viewerVerified = sameViewer ? new Map(prior.viewerVerified) : new Map();
         // What each authenticated `orch/<machine>` snapshot said the machine is — its descriptor
         // and app build — kept apart from the snapshot, which a renewal starts empty, so the
@@ -1007,17 +991,30 @@ export class CloudClient {
         });
     }
 
+    _createKeyRing(options, scoping, resumeFrom) {
+        var opts = options || {};
+        return new MachineKeyRing({
+            keyID: () => this.keyID || "ms-1",
+            machineKeyScoping: scoping,
+            resolverContext: this,
+            masterKeys: opts.masterKeys || null,
+            masterKey: opts.masterKey || null,
+            machinePairings: opts.machinePairings || null,
+            senderKeys: opts.senderKeys || null,
+            resolveMachinePairing: opts.resolveMachinePairing || null,
+            resolveSenderKey: opts.resolveSenderKey || null,
+            lookupMachinePairing: (machine) => this._machinePairing(machine),
+            lookupMasterKey: (keyID) => this._masterKey(keyID),
+            resumeFrom: resumeFrom || null,
+            now: () => (this.viewerEvents ? this.viewerEvents.now() : Date.now()),
+            createError: cloudError,
+            createFailure: cloudFailure,
+            machinePairingRequiredMessage: MACHINE_PAIRING_REQUIRED_MESSAGE
+        });
+    }
+
     _keys() {
-        if (!this.keyRing) {
-            this.keyRing = new MachineKeyRing({
-                keyID: () => this.keyID || "ms-1",
-                machineKeyScoping: false,
-                now: () => (this.viewerEvents ? this.viewerEvents.now() : Date.now()),
-                createError: cloudError,
-                createFailure: cloudFailure,
-                machinePairingRequiredMessage: MACHINE_PAIRING_REQUIRED_MESSAGE
-            });
-        }
+        if (!this.keyRing) this.keyRing = this._createKeyRing(null, false, null);
         return this.keyRing;
     }
 
@@ -3803,7 +3800,9 @@ export class CloudClient {
             resubscribeLimit: RESUBSCRIBE_LIMIT,
             now: () => (typeof this.now === "function" ? this.now() : Date.now()),
             sendFrame: (type, channels) => this._send({ type: type, channels: channels }),
-            dispatchFrame: (type, channels) => this._sendSubscriptionFrame(type, channels)
+            dispatchFrame: (type, channels) => this._sendSubscriptionFrame(type, channels),
+            onTrim: (incoming, keep) => this._trimSubscriptions(incoming, keep),
+            onResubscribe: (channels) => this.subscribe(channels)
         });
     }
 
@@ -3861,9 +3860,10 @@ export class CloudClient {
     }
 
     _subscriptionRoom(channel) {
-        if (this._leases().hasRoom(channel)) return null;
+        var leases = this._leases();
+        if (leases.hasRoom(channel)) return null;
         return cloudFailure("cloud_read_busy", "every channel this connection may hold has a read waiting on it",
-            { detail: { lane: "subscriptions", limit: this.subscriptionLimit } });
+            { detail: { lane: "subscriptions", limit: leases.limit } });
     }
 
     _trimSubscriptions(incoming, keep) {

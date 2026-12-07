@@ -21,6 +21,8 @@ export interface SubscriptionLeaseOptions {
   now: () => number
   sendFrame?: (type: SubscriptionFrameType, channels: string[]) => void
   dispatchFrame?: (type: SubscriptionFrameType, channels: string[]) => void
+  onTrim?: (incoming: number, keep: readonly string[]) => void
+  onResubscribe?: (channels: string[]) => void
 }
 
 export function validateSubscriptionChannel(channel: string): void {
@@ -46,6 +48,8 @@ export class SubscriptionLeaseManager {
   private readonly now: () => number
   private readonly sendFrame: ((type: SubscriptionFrameType, channels: string[]) => void) | null
   private readonly dispatchFrame: (type: SubscriptionFrameType, channels: string[]) => void
+  private readonly onTrim: (incoming: number, keep: readonly string[]) => void
+  private readonly onResubscribe: (channels: string[]) => void
 
   constructor(options: SubscriptionLeaseOptions) {
     const limitOption = options.limit ?? RELAY_SUBSCRIPTION_LIMIT
@@ -56,6 +60,8 @@ export class SubscriptionLeaseManager {
     this.now = options.now
     this.sendFrame = options.sendFrame ?? null
     this.dispatchFrame = options.dispatchFrame ?? ((type, channels) => this.send(type, channels))
+    this.onTrim = options.onTrim ?? ((incoming, keep) => { this.trim(incoming, keep) })
+    this.onResubscribe = options.onResubscribe ?? ((channels) => { this.subscribe(channels, true) })
   }
 
   get limit(): number {
@@ -93,7 +99,7 @@ export class SubscriptionLeaseManager {
       }
       return
     }
-    this.trim(fresh.length, channels)
+    this.onTrim(fresh.length, channels)
     const room = Math.max(0, this.limit - this.socketSubscriptions.size)
     if (fresh.length > room) {
       const dropped = fresh.splice(0, fresh.length - room)
@@ -105,9 +111,8 @@ export class SubscriptionLeaseManager {
   }
 
   send(type: SubscriptionFrameType, channels: readonly string[]): void {
-    const copy = channels.slice()
-    if (this.sendFrame) this.sendFrame(type, copy)
-    this.subscriptionFrames.push({ type, channels: copy })
+    if (this.sendFrame) this.sendFrame(type, channels.slice())
+    this.subscriptionFrames.push({ type, channels: channels.slice() })
   }
 
   replayOnReady(): string[] {
@@ -193,7 +198,7 @@ export class SubscriptionLeaseManager {
       this.resubscribes.set(channel, tries + 1)
       again.push(channel)
     }
-    if (again.length > 0 && ready) this.subscribe(again, true)
+    if (again.length > 0 && ready) this.onResubscribe(again)
     return again
   }
 

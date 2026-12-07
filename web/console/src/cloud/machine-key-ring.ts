@@ -51,12 +51,15 @@ export interface KeyDiagnosticSummary {
 export interface MachineKeyRingOptions {
   keyID: () => string
   machineKeyScoping: boolean
+  resolverContext?: unknown
   masterKeys?: Record<string, RawKeyMaterial> | null
   masterKey?: RawKeyMaterial | null
   machinePairings?: Record<string, MachinePairingRecord> | null
   senderKeys?: Record<string, RawKeyMaterial> | null
   resolveMachinePairing?: ((machine: string) => Promise<MachinePairingRecord | null | undefined>) | null
   resolveSenderKey?: ((sender: string, envelope: unknown) => Promise<RawKeyMaterial | null | undefined>) | null
+  lookupMachinePairing?: (machine: string) => Promise<MachinePairingRecord | null>
+  lookupMasterKey?: (keyID: string) => Promise<CryptoKey>
   resumeFrom?: Pick<
     MachineKeyRing,
     "senderKeyLookups" | "pairingLookups" | "unpairedMachines" | "pairingSeen"
@@ -118,6 +121,9 @@ export class MachineKeyRing {
   resolveSenderKey: ((sender: string, envelope: unknown) => Promise<RawKeyMaterial | null | undefined>) | null
 
   private readonly readKeyID: () => string
+  private readonly resolverContext: unknown
+  private readonly lookupMachinePairing: (machine: string) => Promise<MachinePairingRecord | null>
+  private readonly lookupMasterKey: (keyID: string) => Promise<CryptoKey>
   private readonly now: () => number
   private readonly createError: (code: string, message: string) => Error
   private readonly createFailure: (
@@ -129,9 +135,12 @@ export class MachineKeyRing {
 
   constructor(options: MachineKeyRingOptions) {
     this.readKeyID = options.keyID
+    this.resolverContext = options.resolverContext ?? this
     this.machineKeyScoping = options.machineKeyScoping
     this.resolveMachinePairing = options.resolveMachinePairing ?? null
     this.resolveSenderKey = options.resolveSenderKey ?? null
+    this.lookupMachinePairing = options.lookupMachinePairing ?? ((machine) => this.resolveMachinePairingRecord(machine))
+    this.lookupMasterKey = options.lookupMasterKey ?? ((keyID) => this.resolveMasterKey(keyID))
     this.now = options.now
     this.createError = options.createError
     this.createFailure = options.createFailure
@@ -175,7 +184,7 @@ export class MachineKeyRing {
       if (probe) probe.senderKeySource = source
       const asked = Date.now()
       try {
-        value = await this.resolveSenderKey(sender, envelope)
+        value = await this.resolveSenderKey.call(this.resolverContext, sender, envelope)
       } finally {
         if (probe) probe.senderKeyLookupMs = Math.max(0, Date.now() - asked)
       }
@@ -236,7 +245,32 @@ export class MachineKeyRing {
       throw Object.assign(new Error(known.message), { code: known.code })
     } else if (value === undefined && this.resolveMachinePairing) {
       source = "store"
-      value = await this.lookupPairingFromStore(machine, probe)
+      if (probe) probe.pairingSource = source
+      const asked = Date.now()
+      const generation = this.pairingGeneration
+      try {
+        value = await this.resolveMachinePairing.call(this.resolverContext, machine)
+      } catch (error) {
+        if (generation !== this.pairingGeneration) {
+          throw this.createError("cloud_reconnecting", "the machine pairing changed during lookup")
+        }
+        const typed = error as { code?: unknown; message?: unknown } | null
+        if (typed && typed.code === "machine_key_incomplete") {
+          boundedSet(
+            this.pairingIncomplete,
+            machine,
+            { code: typed.code, message: String(typed.message || typed.code) },
+            MAX_STORE_CACHE,
+          )
+        }
+        throw error
+      } finally {
+        if (probe) probe.pairingLookupMs = Math.max(0, Date.now() - asked)
+      }
+      if (generation !== this.pairingGeneration) {
+        throw this.createError("cloud_reconnecting", "the machine pairing changed during lookup")
+      }
+      this.applyResolvedPairing(machine, value)
     }
     if (probe) {
       probe.pairingSource = source
@@ -247,36 +281,7 @@ export class MachineKeyRing {
     return this.validatePairingRecord(machine, value, probe)
   }
 
-  private async lookupPairingFromStore(
-    machine: string,
-    probe?: KeyLookupProbe,
-  ): Promise<MachinePairingRecord | null | undefined> {
-    if (probe) probe.pairingSource = "store"
-    const asked = Date.now()
-    const generation = this.pairingGeneration
-    let value: MachinePairingRecord | null | undefined
-    try {
-      value = await this.resolveMachinePairing!(machine)
-    } catch (error) {
-      if (generation !== this.pairingGeneration) {
-        throw this.createError("cloud_reconnecting", "the machine pairing changed during lookup")
-      }
-      const typed = error as { code?: unknown; message?: unknown } | null
-      if (typed && typed.code === "machine_key_incomplete") {
-        boundedSet(
-          this.pairingIncomplete,
-          machine,
-          { code: typed.code, message: String(typed.message || typed.code) },
-          MAX_STORE_CACHE,
-        )
-      }
-      throw error
-    } finally {
-      if (probe) probe.pairingLookupMs = Math.max(0, Date.now() - asked)
-    }
-    if (generation !== this.pairingGeneration) {
-      throw this.createError("cloud_reconnecting", "the machine pairing changed during lookup")
-    }
+  private applyResolvedPairing(machine: string, value: MachinePairingRecord | null | undefined): void {
     if (value) {
       this.machinePairings.set(machine, value)
       this.pairingSeen.add(machine)
@@ -284,7 +289,6 @@ export class MachineKeyRing {
     } else if ((value === null || value === undefined) && !this.pairingSeen.has(machine)) {
       this.pairingAbsent.add(machine)
     }
-    return value
   }
 
   private validatePairingRecord(
@@ -322,7 +326,7 @@ export class MachineKeyRing {
   }
 
   async resolveOutboundPairing(machine: string): Promise<MachinePairingRecord> {
-    const pairing = await this.resolveMachinePairingRecord(machine)
+    const pairing = await this.lookupMachinePairing(machine)
     if (pairing) return pairing
     if (!this.machineKeyScoping) {
       const keyID = this.readKeyID()
@@ -330,7 +334,7 @@ export class MachineKeyRing {
         machineID: machine,
         senderID: "",
         keyID,
-        masterKey: await this.resolveMasterKey(keyID),
+        masterKey: await this.lookupMasterKey(keyID),
         senderKey: {} as CryptoKey,
       }
     }

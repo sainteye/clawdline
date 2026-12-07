@@ -198,3 +198,115 @@ test("storeSenderKeys negative cache clears on forgetMachinePairing and invalid 
   ring.forgetStoreSenderKeyIfMatches("s-1", key)
   assert.equal(ring.storeSenderKeys.has("s-1"), false)
 })
+
+test("pairingIncomplete cache short-circuits repeat store lookups and clears on forgetMachinePairing", async () => {
+  let calls = 0
+  let shouldFail = true
+  const ring = new MachineKeyRing({
+    keyID: () => "ms-1",
+    machineKeyScoping: true,
+    resolveMachinePairing: async (machine) => {
+      calls += 1
+      if (shouldFail) throw makeError("machine_key_incomplete", "half written")
+      return pairingFor(machine)
+    },
+    now: () => 8000,
+    createError: makeError,
+    createFailure: makeFailure,
+    machinePairingRequiredMessage: "pairing required",
+  })
+
+  await assert.rejects(() => ring.resolveMachinePairingRecord("m-half"), (err: { code?: string }) => {
+    assert.equal(err.code, "machine_key_incomplete")
+    return true
+  })
+  const probe: KeyLookupProbe = {}
+  await assert.rejects(() => ring.resolveMachinePairingRecord("m-half", probe), (err: { code?: string }) => {
+    assert.equal(err.code, "machine_key_incomplete")
+    return true
+  })
+  assert.equal(calls, 1, "second lookup served from pairingIncomplete cache")
+  assert.equal(probe.pairingSource, "memory")
+
+  shouldFail = false
+  ring.forgetMachinePairing("m-half")
+  const recovered = await ring.resolveMachinePairingRecord("m-half")
+  assert.equal(recovered?.machineID, "m-half")
+  assert.equal(calls, 2)
+})
+
+test("forgetMachinePairing during a rejected lookup or same-microtask incomplete return never repopulates unpairedMachines", async () => {
+  let rejectLookup!: (err: Error) => void
+  const ring1 = new MachineKeyRing({
+    keyID: () => "ms-1",
+    machineKeyScoping: true,
+    resolveMachinePairing: () => new Promise((_, reject) => { rejectLookup = reject }),
+    now: () => 9000,
+    createError: makeError,
+    createFailure: makeFailure,
+    machinePairingRequiredMessage: "pairing required",
+  })
+  const p1 = ring1.resolveMachinePairingRecord("m-rej")
+  ring1.forgetMachinePairing("m-rej")
+  rejectLookup(makeError("machine_key_incomplete", "stale"))
+  await assert.rejects(p1, (err: { code?: string }) => {
+    assert.equal(err.code, "cloud_reconnecting")
+    return true
+  })
+  assert.equal(ring1.pairingIncomplete.has("m-rej"), false)
+
+  // Incomplete pairing returned by resolver: generation check + validation run in one synchronous turn
+  let resolveIncomplete!: (value: MachinePairingRecord) => void
+  const ring2 = new MachineKeyRing({
+    keyID: () => "ms-1",
+    machineKeyScoping: true,
+    resolveMachinePairing: () => new Promise((resolve) => { resolveIncomplete = resolve }),
+    now: () => 9100,
+    createError: makeError,
+    createFailure: makeFailure,
+    machinePairingRequiredMessage: "pairing required",
+  })
+  const probe: KeyLookupProbe = {}
+  const p2 = ring2.resolveMachinePairingRecord("m-race", probe)
+  resolveIncomplete(pairingFor("m-race", { senderID: "" }))
+  queueMicrotask(() => ring2.forgetMachinePairing("m-race"))
+  await assert.rejects(p2)
+  await new Promise<void>((r) => queueMicrotask(() => r()))
+  assert.equal(ring2.machineAccess("m-race"), null, "stale incomplete pairing must not recreate unpaired state after forget")
+})
+
+test("diagnosticSummary merges live pairings, lookup history, and sender keys, and resolverContext binds this", async () => {
+  const host = { token: "bound-host" }
+  let seenThis: unknown = null
+  const ring = new MachineKeyRing({
+    keyID: () => "ms-1",
+    machineKeyScoping: true,
+    resolverContext: host,
+    machinePairings: { "m-a": pairingFor("m-a") },
+    senderKeys: { "s-a": fakeKey(false) },
+    resolveMachinePairing: async function (this: unknown) {
+      seenThis = this
+      return null
+    },
+    resolveSenderKey: async function (this: unknown) {
+      seenThis = this
+      return null
+    },
+    now: () => 10000,
+    createError: makeError,
+    createFailure: makeFailure,
+    machinePairingRequiredMessage: "pairing required",
+  })
+
+  await ring.resolveMachinePairingRecord("m-missing")
+  assert.equal(seenThis, host)
+  seenThis = null
+  await ring.resolveSender("s-missing", {})
+  assert.equal(seenThis, host)
+
+  const summary = ring.diagnosticSummary()
+  assert.deepEqual(summary.withPairing, ["m-a"])
+  assert.deepEqual(summary.withoutPairing, ["m-missing"])
+  assert.deepEqual(summary.senderKeysFound, ["s-a"])
+  assert.deepEqual(summary.senderKeysMissing, ["s-missing"])
+})
