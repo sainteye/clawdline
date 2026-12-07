@@ -18,12 +18,18 @@ type fixture struct {
 	*Service
 	handler                 http.Handler
 	local, readOnly, sender string
+	gate                    *httptransport.GateHandle
 }
 
 func newFixture(t *testing.T, dir string) *fixture {
 	t.Helper()
-	s := New(Options{StateDir: dir})
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, s)
+	return newServiceFixture(t, New(Options{StateDir: dir}))
+}
+
+func newServiceFixture(t *testing.T, s *Service, extra ...httptransport.RouteModule) *fixture {
+	t.Helper()
+	modules := append([]httptransport.RouteModule{s}, extra...)
+	handler, gate, err := httptransport.NewRouter(config.Config{Dir: s.stateDir, Port: 7757}, modules...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,10 +46,14 @@ func newFixture(t *testing.T, dir string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{Service: s, handler: handler, local: local, readOnly: readOnly, sender: sender}
+	return &fixture{Service: s, handler: handler, gate: gate, local: local, readOnly: readOnly, sender: sender}
 }
 
 func (f *fixture) call(method, path, body, token string) *httptest.ResponseRecorder {
+	return f.callKeyed(method, path, body, token, "")
+}
+
+func (f *fixture) callKeyed(method, path, body, token, key string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
@@ -51,10 +61,17 @@ func (f *fixture) call(method, path, body, token string) *httptest.ResponseRecor
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
+	}
 	rec := httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, req)
 	return rec
 }
+
+type testRoutes []httptransport.RouteSpec
+
+func (r testRoutes) Routes() []httptransport.RouteSpec { return r }
 
 func TestIntegrationSettingsAreIndependentMachineOptIns(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")

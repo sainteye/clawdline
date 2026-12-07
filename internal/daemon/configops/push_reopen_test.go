@@ -1,4 +1,4 @@
-package http
+package configops
 
 import (
 	"net/http"
@@ -15,21 +15,20 @@ import (
 // first error would refuse every push route until it restarted.
 func TestAFailedPushStoreOpenIsTriedAgain(t *testing.T) {
 	s := pushServer(t)
-	t.Cleanup(func() { pushStores.Delete(s.cfg.Dir) })
-	if err := os.MkdirAll(s.cfg.Dir, 0o700); err != nil {
+	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	blocker := filepath.Join(s.cfg.Dir, adapterpush.DirName)
+	blocker := filepath.Join(s.stateDir, adapterpush.DirName)
 	if err := os.WriteFile(blocker, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if rec := pushCall(t, s, http.MethodGet, "/v1/push/key", "", "phone", false); rec.Code == http.StatusOK {
+	if rec := s.pushCall(http.MethodGet, "/v1/push/key", "", "phone", false); rec.Code == http.StatusOK {
 		t.Fatalf("the injected open failure was not seen: %d %s", rec.Code, rec.Body)
 	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
 	}
-	if rec := pushCall(t, s, http.MethodGet, "/v1/push/key", "", "phone", false); rec.Code != http.StatusOK {
+	if rec := s.pushCall(http.MethodGet, "/v1/push/key", "", "phone", false); rec.Code != http.StatusOK {
 		t.Fatalf("the store was not reopened after the fault cleared: %d %s", rec.Code, rec.Body)
 	}
 }

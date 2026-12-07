@@ -36,8 +36,9 @@ func waitingStartServer(t *testing.T) (*Server, session.Session) {
 	return s, asking
 }
 
-func TestObserveWaitingPushesModelCapacityWithIndependentPreference(t *testing.T) {
+func RunObserveWaitingPushesModelCapacityWithIndependentPreference(t *testing.T, mount MountBrowser) {
 	s, row := waitingStartServer(t)
+	mount(s, s.cfg)
 	row.State = session.StateIdle
 	row.Assistant = session.AssistantCodex
 	row.Activity.ProviderBlock = session.ProviderBlockModelCapacity
@@ -85,7 +86,7 @@ func TestObserveWaitingPushesModelCapacityWithIndependentPreference(t *testing.T
 // board sweep. StartWaiting, the call serve makes, must by itself lead to one
 // recorded push for a stop that has stood long enough, however many readings
 // follow, and to none while push_on_waiting is off.
-func TestStartWaitingPushesAStandingQuestionOnce(t *testing.T) {
+func RunStartWaitingPushesAStandingQuestionOnce(t *testing.T, mount MountBrowser) {
 	saved := waitingTick
 	waitingTick = 5 * time.Millisecond
 	t.Cleanup(func() { waitingTick = saved })
@@ -102,6 +103,7 @@ func TestStartWaitingPushesAStandingQuestionOnce(t *testing.T) {
 
 	t.Run("on", func(t *testing.T) {
 		s, asking := waitingStartServer(t)
+		mount(s, s.cfg)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		s.StartWaiting(ctx)
@@ -121,6 +123,7 @@ func TestStartWaitingPushesAStandingQuestionOnce(t *testing.T) {
 
 	t.Run("off", func(t *testing.T) {
 		s, asking := waitingStartServer(t)
+		mount(s, s.cfg)
 		if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"push_on_waiting": false}); err != nil {
 			t.Fatal(err)
 		}

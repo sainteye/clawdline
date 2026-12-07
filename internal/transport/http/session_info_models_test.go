@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -51,19 +49,16 @@ func TestSessionInfoOfATerminalSessionListsTheModelCatalog(t *testing.T) {
 			p := &pane{s: session.Session{ID: "%19", Backend: session.BackendTmux,
 				Assistant: c.assistant, CWD: home, State: session.StateIdle}}
 			s := paneServer(t, p)
-			s.modelCatalogNative = func(agent string) []mc.Model {
+			WithConfigOps(ConfigOpsHooks{ReadModelCatalog: func(agent string) (mc.Catalog, error) {
+				out := mc.Catalog{Agent: agent}
 				switch agent {
 				case "claude":
-					return []mc.Model{{Value: "opus", Name: "Opus (catalog)"}, {Value: "claude-catalog-only-9", Name: "Catalog Only 9"}}
+					out.Models = []mc.Model{{Value: "opus", Name: "Opus (catalog)"}, {Value: "claude-catalog-only-9", Name: "Catalog Only 9"}}
 				case "codex":
-					return []mc.Model{{Value: "model-sol", Name: "6.2 Sol"}}
+					out.Models = []mc.Model{{Value: "model-sol", Name: "6.2 Sol"}}
 				}
-				return nil
-			}
-			s.modelCatalogProbe = func(context.Context, string) (pa.ConfigurationCatalog, error) {
-				return pa.ConfigurationCatalog{}, &pa.Failure{Code: pa.Disabled, Field: "model_catalog_bots"}
-			}
-			t.Cleanup(func() { s.modelCatalog().Wait() })
+				return out, nil
+			}})(s)
 			for _, parts := range []string{"summary", "all"} {
 				rec := httptest.NewRecorder()
 				s.sessionInfoRoute(rec, httptest.NewRequest("GET", "/v1/sessions/%2519/info?parts="+parts, nil), "%19")

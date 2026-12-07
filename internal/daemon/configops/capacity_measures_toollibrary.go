@@ -1,17 +1,17 @@
-package http
+package configops
 
 import (
 	"context"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-func (s *Server) toolLibraryCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) ToolLibraryCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		capacity.ToolLibraryProjects: func() capacity.Reading {
-			if s.store == nil {
+			if s.runtime.Store == nil {
 				return capacity.Reading{Known: true, Note: "no store attached"}
 			}
-			state, err := s.store.ToolLibrary(context.Background())
+			state, err := s.runtime.Store.ToolLibrary(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

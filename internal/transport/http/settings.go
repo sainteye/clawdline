@@ -538,7 +538,7 @@ func (s *Server) defaultModelsSnapshot(f *nextconfig.File, v nextconfig.Values) 
 	snapshot := settingsSnapshot(f, v)
 	models := map[string][]defaultModelOption{"codex": {}, "claude": {}, "antigravity": {}}
 	for _, assistant := range []string{"codex", "claude", "antigravity"} {
-		catalog, _ := s.modelCatalog().Read(assistant)
+		catalog, _ := s.readModelCatalog(assistant)
 		for _, model := range catalog.Models {
 			models[assistant] = append(models[assistant], defaultModelOption{Value: model.Value, Label: model.Name})
 		}

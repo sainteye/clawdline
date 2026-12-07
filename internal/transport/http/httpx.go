@@ -74,6 +74,9 @@ func MarkFixedRefusalKey(w http.ResponseWriter, key string) { markFixedRefusalKe
 // RoutePath returns the cleaned, canonical request path seen by the gate and mux.
 func RoutePath(r *http.Request) string { return routePath(r) }
 
+// ReadObjectBody reads the JSON object used by the legacy device endpoints.
+func ReadObjectBody(r *http.Request) map[string]any { return readBody(r) }
+
 // RequestAccess is the exported read-only view of the gate's authentication verdict
 // attached to a request context.
 type RequestAccess struct {
@@ -171,6 +174,9 @@ func ActorOf(r *http.Request) string { return actorOf(r) }
 
 // CanonicalPolicyPath is the decoded path the route policy table matches.
 func CanonicalPolicyPath(p string) string { return canonicalPolicyPath(p) }
+
+// ViewerPrincipal identifies the local or Cloud viewer that owns a receipt.
+func ViewerPrincipal(r *http.Request) string { return viewerPrincipal(r) }
 
 // RequestActor returns the actor identity used for per-device receipts.
 func RequestActor(r *http.Request) string { return actorOf(r) }

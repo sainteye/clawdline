@@ -82,9 +82,26 @@ func (s *Server) WorkRuntime() WorkRuntime {
 		},
 		WaitingWorkUnits: func() int { return s.workUnits().Waiting() },
 		CloudMachineID:   s.noteCloudMachineID,
-		SecretPending:    func(id, conversation string) bool { return s.secretHandoffs.Pending(id, conversation) },
-		SubmitSecret:     s.personSubmitSecretHandoff,
-		ClaimSecret:      s.agentClaimSecretHandoff,
+		SecretPending: func(id, conversation string) bool {
+			if pending := s.configOpsHooks().SecretPending; pending != nil {
+				return pending(id, conversation)
+			}
+			return false
+		},
+		SubmitSecret: func(w http.ResponseWriter, r *http.Request, conversation, id, actor string) {
+			if submit := s.configOpsHooks().SubmitSecretHandoff; submit != nil {
+				submit(w, r, conversation, id, actor)
+				return
+			}
+			writeNoSuchRoute(w, r)
+		},
+		ClaimSecret: func(w http.ResponseWriter, r *http.Request, conversation string) {
+			if claim := s.configOpsHooks().ClaimSecretHandoff; claim != nil {
+				claim(w, r, conversation)
+				return
+			}
+			writeNoSuchRoute(w, r)
+		},
 	}
 	if s.broker != nil {
 		rt.Broker = s.broker

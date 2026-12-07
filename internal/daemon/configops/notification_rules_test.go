@@ -1,4 +1,4 @@
-package http
+package configops
 
 import (
 	"net/http"
@@ -6,20 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/sainteye/clawdline/internal/config"
 )
 
 func TestNotificationRulesAreEditableAndNeverOverwriteAnInvalidFile(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "next")}}
+	f := newFixture(t, filepath.Join(t.TempDir(), "next"))
 	call := func(method, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "/v1/notification-rules", strings.NewReader(body))
-		if method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		rec := httptest.NewRecorder()
-		s.notificationRulesRoute(rec, req)
-		return rec
+		return f.call(method, "/v1/notification-rules", body, f.local)
 	}
 	id := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	create := `{"action":"create","rule":{"id":"` + id + `","enabled":true,"after_minutes":3,"label_contains":"urgent"}}`

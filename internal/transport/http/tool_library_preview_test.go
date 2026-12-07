@@ -16,7 +16,7 @@ import (
 
 // Opt-in manual UI fixture: never discovers providers or forwards unknown routes.
 // The only real writes go to a temporary SQLite store and a synthetic terminal.
-func TestToolLibraryBrowserFixture(t *testing.T) {
+func RunToolLibraryBrowserFixture(t *testing.T, mount MountBrowser) {
 	if os.Getenv("CLAWDLINE_TOOL_PREVIEW") != "1" {
 		t.Skip("manual browser fixture")
 	}
@@ -25,6 +25,7 @@ func TestToolLibraryBrowserFixture(t *testing.T) {
 	hosts := []ports.TerminalHost{p}
 	f.s.terminals = hosts
 	f.s.inventory = app.Inventory{Terminals: hosts, Screen: p}
+	mount(f.s, f.s.cfg)
 	h := f.s.Handler()
 	listener, err := net.Listen("tcp", "127.0.0.1:8877")
 	if err != nil {

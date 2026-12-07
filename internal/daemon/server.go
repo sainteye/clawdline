@@ -61,7 +61,9 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		return nil, nil, err
 	}
 	observe := observability.New(cfg.Dir)
-	configs := configops.New(configops.Options{StateDir: cfg.Dir})
+	configs := configops.New(configops.Options{
+		StateDir: cfg.Dir, SkillMenu: NewSkillMenuAdapter(), SkillInstaller: NewSkillInstallAdapter(cfg.Dir),
+	})
 	orch := orchestratorhttp.New(orchestratorhttp.Runtime{})
 	cloud := cloudhttp.New(cloudhttp.Options{StateDir: cfg.Dir})
 	bots := projectassistants.New(cfg)
@@ -124,9 +126,9 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures),
 		httptransport.WithBackgroundHook(projects.MaintainProjectMemory),
 		httptransport.WithRouteModule(configs),
-		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
+		httptransport.WithCapacityArea("toollibrary", configs.ToolLibraryCapacityMeasures),
+		httptransport.WithConfigOps(configs.Hooks()),
 		httptransport.WithTurnReports(reports),
-		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
 		httptransport.WithQuotaReader(quotas),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
@@ -146,6 +148,20 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: srv.SquadCatalog,
 		OwnedAgent: srv.OwnedAgent, ModelOffered: srv.ModelOffered, ReleaseStatus: srv.ReleaseStatus,
 		CountCloudHook: srv.CountCloudRoutineHook,
+	})
+	configs.BindRuntime(configops.Runtime{
+		Store:              srv.Store(),
+		FindSession:        srv.FindSession,
+		FindSessionForRead: srv.FindSessionForRead,
+		LiveRootSession:    srv.LiveRootSession,
+		AdmitPinnedTarget:  srv.AdmitPinnedTarget,
+		SessionGeneration:  srv.SessionGenerationForPush,
+		ExecutionMachine:   srv.ExecutionMachine,
+		BotPushMachine:     srv.BotPushMachine,
+		CloudPushClient:    srv.CloudPushClient,
+		Audit:              srv.Audit,
+		DiscoverModels:     srv.DiscoverModels,
+		SquadCatalog:       srv.SquadCore().Catalog,
 	})
 	sched.BindRuntime(srv.ScheduleRuntime())
 	work.BindRuntime(srv.WorkRuntime())

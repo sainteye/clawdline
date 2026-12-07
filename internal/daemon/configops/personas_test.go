@@ -1,20 +1,17 @@
-package http
+package configops
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/persona"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
@@ -54,8 +51,8 @@ func TestReplayPersonaDisplayCatalog(t *testing.T) {
 // The catalog route lists every persona in the picker's order, with its bot,
 // and never the text a session is launched with.
 func TestThePersonaCatalogIsListedWithoutItsTexts(t *testing.T) {
-	f := newSquadFixture(t)
-	status, raw := f.ask(http.MethodGet, "/v1/personas", f.reader, "", "")
+	f := newStoreFixture(t)
+	status, raw := f.ask(http.MethodGet, "/v1/personas", f.readOnly, "", "")
 	if status != http.StatusOK {
 		t.Fatalf("GET: %d %s", status, raw)
 	}
@@ -85,15 +82,15 @@ func TestThePersonaCatalogIsListedWithoutItsTexts(t *testing.T) {
 		t.Fatalf("the names are not keyed by language: %v", first["name"])
 	}
 
-	status, _ = f.ask(http.MethodPost, "/v1/personas", f.reader, "{}", "")
+	status, _ = f.ask(http.MethodPost, "/v1/personas", f.sender, "{}", "")
 	if status != http.StatusMethodNotAllowed {
 		t.Fatalf("POST: %d", status)
 	}
 }
 
 func TestPersonaDisplayRevalidatesTheWholeProjection(t *testing.T) {
-	f := newSquadFixture(t)
-	status, raw := f.ask(http.MethodGet, "/v1/personas?view=display-v1", f.reader, "", "")
+	f := newStoreFixture(t)
+	status, raw := f.ask(http.MethodGet, "/v1/personas?view=display-v1", f.readOnly, "", "")
 	if status != http.StatusOK {
 		t.Fatalf("display: %d %s", status, raw)
 	}
@@ -117,14 +114,14 @@ func TestPersonaDisplayRevalidatesTheWholeProjection(t *testing.T) {
 			t.Fatalf("lost display metadata at %d", i)
 		}
 	}
-	status, raw = f.ask(http.MethodGet, "/v1/personas?view=display-v1&version="+first.Version, f.reader, "", "")
+	status, raw = f.ask(http.MethodGet, "/v1/personas?view=display-v1&version="+first.Version, f.readOnly, "", "")
 	var receipt contract.PersonaDisplayReply
 	_ = json.Unmarshal([]byte(raw), &receipt)
 	if status != 200 || !receipt.Unchanged || receipt.Version != first.Version || receipt.Catalog != nil {
 		t.Fatalf("unchanged: %d %s", status, raw)
 	}
 	for _, path := range []string{"/v1/personas?view=unknown", "/v1/personas?version=" + first.Version, "/v1/personas?view=display-v1&version=wrong"} {
-		status, _ = f.ask(http.MethodGet, path, f.reader, "", "")
+		status, _ = f.ask(http.MethodGet, path, f.readOnly, "", "")
 		if status != http.StatusBadRequest {
 			t.Fatalf("%s: %d", path, status)
 		}
@@ -146,100 +143,6 @@ func TestPersonaDisplayRevalidatesTheWholeProjection(t *testing.T) {
 	}
 }
 
-// `…/as/<persona>` is read off a start or a resume before anything opens: a
-// name the catalog does not have is refused by code, and `as` where a model
-// goes is still only a model that does not exist.
-func TestAStartOrResumePathMayEndWithAPersona(t *testing.T) {
-	s := &Server{}
-	post := func(path string) (int, map[string]any) {
-		w := httptest.NewRecorder()
-		s.placeRoute(w, httptest.NewRequest(http.MethodPost, path, nil))
-		var body map[string]any
-		_ = json.Unmarshal(w.Body.Bytes(), &body)
-		return w.Code, body
-	}
-	code := func(body map[string]any) any {
-		if e, ok := body["error"].(map[string]any); ok {
-			return e["code"]
-		}
-		return body["code"]
-	}
-	for _, path := range []string{
-		"/v1/places/p1/start/claude/as/wizard",
-		"/v1/places/p1/start/codex/gpt-5/as/Architect",
-		"/v1/places/p1/resume/claude/0f1e2d3c-0000-4000-8000-000000000001/as/wizard",
-	} {
-		if status, body := post(path); status != http.StatusBadRequest || code(body) != "unknown_persona" {
-			t.Errorf("%s: %d %v", path, status, body)
-		}
-	}
-	for _, path := range []string{
-		"/v1/places/p1/start/claude/as",
-		// A resume names its assistant before a persona can follow it.
-		"/v1/places/p1/resume/0f1e2d3c-0000-4000-8000-000000000001/as/architect",
-		"/v1/places/p1/start/claude/opus/extra/as/architect",
-	} {
-		if status, _ := post(path); status != http.StatusNotFound && status != http.StatusNotImplemented {
-			t.Errorf("%s: %d, want 404 or 501", path, status)
-		}
-	}
-	// A known one is taken off the path and the request goes on to the
-	// writing gate, which this bare server has nobody past.
-	for _, path := range []string{
-		"/v1/places/p1/start/claude/as/architect",
-		"/v1/places/p1/start/claude/opus/as/security",
-		"/v1/places/p1/resume/codex/0f1e2d3c-0000-4000-8000-000000000001/as/backend",
-	} {
-		if status, body := post(path); status == http.StatusNotFound || code(body) == "unknown_persona" {
-			t.Errorf("%s: %d %v", path, status, body)
-		}
-	}
-}
-
-func TestASessionRowSaysWhichPersonaItWasLaunchedAs(t *testing.T) {
-	s := &Server{}
-	item := session.Session{ID: "%4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
-		Persona: "reality-checker"}
-	if got := wire(t, s.sessionRow(rowInput{item: item}).SessionRow)["persona"]; got != "reality-checker" {
-		t.Fatalf("persona = %v", got)
-	}
-	item.Persona = ""
-	if _, ok := wire(t, s.sessionRow(rowInput{item: item}).SessionRow)["persona"]; ok {
-		t.Fatal("a row launched as nobody names a persona")
-	}
-}
-
-// A dispatched task's row names the persona its brief asked for.
-func TestATaskRowNamesItsPersona(t *testing.T) {
-	st, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	s := &Server{broker: &orchestrator.Broker{Store: st}, store: st}
-	row := s.brokerTaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "codex", Persona: "security"})
-	if got := wire(t, row)["persona"]; got != "security" {
-		t.Fatalf("persona = %v", got)
-	}
-	row = s.brokerTaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "codex"})
-	if _, ok := wire(t, row)["persona"]; ok {
-		t.Fatal("a task with no persona names one")
-	}
-}
-
-// A restored session comes back as the persona it was recorded with while
-// this build has it or, for a custom Squad role, while the machine still has
-// it installed; otherwise as nobody.
-func TestARestoredPersonaIsOneThisBuildHas(t *testing.T) {
-	installed := func(id string) bool { return id == "team.reviewer" }
-	for in, want := range map[string]string{"architect": "architect", "": "", "retired-persona": "",
-		"team.reviewer": "team.reviewer", "team.removed": "", "clawdline.architect": ""} {
-		if got := restorablePersona(in, installed); got != want {
-			t.Errorf("%q → %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestPersonaDisplayVersionMatchesEscapedUnicode(t *testing.T) {
 	catalog := contract.PersonaCatalog{Personas: []contract.Persona{{ID: "example", Name: contract.PersonaNames{En: "A<&>\u2028\u2029 \"quoted\"\n", ZhHant: "角色"}}}}
 	if got := personaDisplay(catalog, "").Version; got != "9b9953cf5eeb72ef57532b2acd4bd71d080352606c9234f9def774c48b86bf88" {
@@ -247,43 +150,11 @@ func TestPersonaDisplayVersionMatchesEscapedUnicode(t *testing.T) {
 	}
 }
 
-// The Start sheet offers the same model catalog as Settings and the Board, so
-// the start route admits every name the launch policy admits, for every
-// assistant. `as` stays reserved for the persona suffix.
-func TestAStartPathAdmitsTheCatalogsModelNames(t *testing.T) {
-	s := &Server{}
-	post := func(path string) int {
-		w := httptest.NewRecorder()
-		s.placeRoute(w, httptest.NewRequest(http.MethodPost, path, nil))
-		return w.Code
-	}
-	for _, path := range []string{
-		"/v1/places/p1/start/claude/fable",
-		"/v1/places/p1/start/claude/opus",
-		"/v1/places/p1/start/codex/gpt-5.5",
-		"/v1/places/p1/start/codex/gpt-5.5-codex/as/architect",
-	} {
-		if status := post(path); status == http.StatusNotFound {
-			t.Errorf("%s: refused as an unknown model", path)
-		}
-	}
-	for _, path := range []string{
-		"/v1/places/p1/start/claude/as",
-		"/v1/places/p1/start/claude/Opus",
-		"/v1/places/p1/start/codex/-gpt",
-		"/v1/places/p1/start/codex/gpt%205",
-	} {
-		if status := post(path); status != http.StatusNotFound {
-			t.Errorf("%s: %d, want 404", path, status)
-		}
-	}
-}
-
 // The squad catalog write is served by internal/daemon/squadhttp; this
-// Server writes the definition straight to its store, as that module would.
+// fixture writes the definition straight to the shared store.
 func TestCreatedRoleAppearsInCustomPicker(t *testing.T) {
-	f := newSquadFixture(t)
-	if status, raw := f.ask(http.MethodGet, "/v1/personas", f.reader, "", ""); status != http.StatusOK || strings.Contains(raw, "personal.persona.release-editor") {
+	f := newStoreFixture(t)
+	if status, raw := f.ask(http.MethodGet, "/v1/personas", f.readOnly, "", ""); status != http.StatusOK || strings.Contains(raw, "personal.persona.release-editor") {
 		t.Fatalf("before=%d %s", status, raw)
 	}
 	icon := squad.Builtins().Definitions[0].Icon
@@ -296,15 +167,15 @@ func TestCreatedRoleAppearsInCustomPicker(t *testing.T) {
 	}
 	definition.Digest = squad.Digest(definition)
 	payload, _ := json.Marshal(definition)
-	if _, err := f.s.store.SaveSquadEntity(context.Background(), store.SquadEntityRow{
+	if _, err := f.runtime.Store.SaveSquadEntity(context.Background(), store.SquadEntityRow{
 		Kind: "definition", ID: definition.DefinitionID, Version: definition.Version,
 		Digest: definition.Digest, Payload: payload}, 0, "create-release-editor", store.DefaultSquadLimits()); err != nil {
 		t.Fatal(err)
 	}
-	if status, raw := f.ask("GET", "/v1/personas", f.reader, "", ""); status != 200 || strings.Contains(raw, "Clawdline persona") {
+	if status, raw := f.ask("GET", "/v1/personas", f.readOnly, "", ""); status != 200 || strings.Contains(raw, "Clawdline persona") {
 		t.Fatalf("summary leaked full content: %d, %s", status, raw)
 	}
-	status, raw := f.ask(http.MethodGet, "/v1/personas", f.reader, "", "")
+	status, raw := f.ask(http.MethodGet, "/v1/personas", f.readOnly, "", "")
 	var listed contract.PersonaCatalog
 	if status != http.StatusOK || json.Unmarshal([]byte(raw), &listed) != nil {
 		t.Fatalf("list=%d %s", status, raw)

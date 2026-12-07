@@ -141,10 +141,6 @@ func (s *Server) routeTable() []route {
 		// each session's share (machine_usage.go). Any paired device, as /v1/capacity.
 		{Route{"*", "/v1/machine/usage"}, s.machineUsageRoute, policyDeviceDefault},
 		{Route{"*", "/v1/machine/storage/breakdown"}, s.machineStorageBreakdownRoute, policyDeviceDefault},
-		// Whether this machine's assistants have the clawdline skill, and the
-		// press that installs it (skill_install.go). This machine's token only.
-		{Route{"*", "/v1/skill"}, s.skillRoute, policyDeviceDefault},
-		{Route{"*", "/v1/skill/install"}, s.skillInstallRoute, policyDeviceDefault},
 		{Route{"*", "/v1/sessions"}, s.sessions, policyDeviceDefault},
 		{Route{"*", "/v1/sessions/"}, s.sessionSubroute, policySessions},
 		// What this feature has done to the machine, published (screen.go).
@@ -211,18 +207,13 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/strings"}, s.strings, policyOpen},
 		{Route{"*", "/v1/settings"}, s.settingsRoute, policyLocalOnly("Only this machine's own token may change its settings.")},
 		{Route{"*", "/v1/settings/browser"}, s.settingsRoute, policyLocalOrSend("This device may read, and not change machine settings.")},
-		{Route{"*", "/v1/notification-rules"}, s.notificationRulesRoute, policyLocalOrSend("This device may read, and not change notification rules.")},
 		{Route{"*", "/v1/settings/notifications"}, s.notificationSettingsRoute, policyLocalOrSend("This device may read, and not change notification preferences.")},
 		{Route{"*", "/v1/settings/default-models"}, s.defaultModelsRoute, policyLocalOrSend("This device may read, and not change default models.")},
-		{Route{"*", "/v1/model-catalog"}, s.modelCatalogRoute, policyDeviceDefault},
 		{Route{"*", "/v1/settings/work-gates"}, s.workGateSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/settings/workflow"}, s.workflowSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/places"}, s.placesRoute, policyMachine},
 		{Route{"*", "/v1/project-folders"}, s.projectFoldersRoute, policyDeviceDefault},
 		{Route{"*", "/v1/places/"}, s.placeRoute, policyDeviceDefault},
-		{Route{"*", "/v1/personas"}, s.personasRoute, policyDeviceDefault},
-		{Route{"*", "/v1/tool-library"}, s.toolLibraryRoute, policyToolLibrary},
-		{Route{"*", "/v1/tool-library/"}, s.toolLibraryRoute, policyToolLibrary},
 		{Route{"*", "/v1/projects"}, s.projectCatalogRoute, policyDeviceDefault},
 		{Route{"*", "/v1/projects/"}, s.projectsRoute, policyProjects},
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
@@ -231,7 +222,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute, policyDeviceDefault},
 		{Route{"*", "/reports/"}, s.reportRoute, policyDeviceDefault},
 		{Route{"*", "/v1/intents"}, s.intentRoute, policyDeviceDefault},
-		{Route{"*", "/v1/push/"}, s.pushRoute, policyPush},
 	}...)
 	return table
 }
@@ -309,9 +299,11 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A read (skills.go): the slash menu, asked for when `/` opens it.
-	if id, ok := skillsPath(r); ok {
-		s.sessionSkillsRoute(w, r, id)
-		return
+	if skills := s.configOpsHooks().SessionSkills; skills != nil {
+		if id, ok := sessionVerbIs(r, "skills", http.MethodGet); ok {
+			skills(w, r, id)
+			return
+		}
 	}
 	s.sessionAction(w, r)
 }

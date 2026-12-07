@@ -28,7 +28,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
@@ -37,8 +36,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
 	"github.com/sainteye/clawdline/internal/domain/icon"
-	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
@@ -48,13 +45,6 @@ type Server struct {
 	workClose workAutoClose
 	// recaps keeps each Session's forked recap (session_recaps.go).
 	recaps *recapBook
-	// The daemon's one model catalog (model_catalog.go). The two func fields
-	// are private fixture seams; production reads the installed agents.
-	modelCatalogOnce    sync.Once
-	modelCatalogService *modelcatalog.Service
-	modelCatalogNative  func(string) []mc.Model
-	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext *serverExtensions
 
@@ -76,10 +66,9 @@ type Server struct {
 	routeStatsOnce sync.Once
 	// version is this build as `clawdline version` prints it, for /v1/health
 	// (SetVersion). Empty leaves `version` out of the answer.
-	version        string
-	inventory      app.Inventory
-	store          *store.Store
-	secretHandoffs *app.SecretHandoffs
+	version   string
+	inventory app.Inventory
+	store     *store.Store
 
 	// replaceMachineItemReceipt is a test seam for a failed post-create
 	// receipt refinement. Nil uses the durable store implementation.
@@ -105,12 +94,6 @@ type Server struct {
 	// ask for, at most the `cache.image_thumbs` row's limit of bytes. Nil
 	// caches nothing: every thumbnail is drawn when it is asked for.
 	thumbs *artifacts.ThumbnailCache
-	// skillMenu holds each session's slash-menu skills for five minutes
-	// (skills.go), at most the `cache.session_skills` row's limit of them.
-	skillMenu      SkillMenuPort
-	skillInstaller SkillInstallPort
-	// skillMu serialises installs of the clawdline skill.
-	skillMu sync.Mutex
 	// agents reads provider-native background threads. Broker children are
 	// already first-class records and are joined with these in the console.
 	agents SubagentsPort
@@ -201,15 +184,14 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	processes := process.New()
 	processes.RemoteControl = identity.RemoteControlSession
 	srv := &Server{
-		store:          st,
-		secretHandoffs: app.NewSecretHandoffs(),
-		cfg:            cfg,
-		terminals:      hosts,
-		facts:          transcript.NewRecordFacts(),
-		liveContext:    newLiveContext(),
-		icons:          icons,
-		pictures:       newPictures(cfg.Dir),
-		thumbs:         artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
+		store:       st,
+		cfg:         cfg,
+		terminals:   hosts,
+		facts:       transcript.NewRecordFacts(),
+		liveContext: newLiveContext(),
+		icons:       icons,
+		pictures:    newPictures(cfg.Dir),
+		thumbs:      artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
 		inventory: app.Inventory{
 			Process:   processes,
 			Terminals: hosts,
@@ -300,10 +282,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	srv.SquadCore()
 	srv.inventory.Held.SetLimits(CapacityLimit(capacity.ScreensCaptureSlots),
 		CapacityLimit(capacity.CacheTerminalScreens))
-	// The transcript caches and the skills cache hold their register rows' limits.
-	if srv.skillMenu != nil {
-		srv.skillMenu.SetLimit(CapacityLimit(capacity.CacheSessionSkills))
-	}
 	srv.setSubagentLimit(CapacityLimit(capacity.CacheBackgroundAgents))
 	srv.inventory.Activity.SetLimit(CapacityLimit(capacity.SessionsActivityReads))
 	if h, ok := srv.inventory.Identity.(*transcript.Host); ok {

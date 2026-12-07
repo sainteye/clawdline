@@ -1,14 +1,11 @@
-package http
+package configops
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -17,7 +14,7 @@ import (
 // catalogFixture answers the native tier from a table and the agent tier
 // with Codex's own shape from 2026-11-25: a Default entry copying the default
 // model's note, and one entry per effort.
-func catalogFixture(s *Server) {
+func catalogFixture(s *Service) {
 	s.modelCatalogNative = func(agent string) []mc.Model {
 		switch agent {
 		case "claude":
@@ -40,10 +37,9 @@ func catalogFixture(s *Server) {
 	}
 }
 
-func catalogRead(t *testing.T, s *Server, target string) (int, contract.ModelCatalogAnswer) {
+func catalogRead(t *testing.T, s *fixture, target string) (int, contract.ModelCatalogAnswer) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	s.modelCatalogRoute(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	rec := s.call(http.MethodGet, target, "", s.local)
 	var out contract.ModelCatalogAnswer
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -54,8 +50,8 @@ func catalogRead(t *testing.T, s *Server, target string) (int, contract.ModelCat
 }
 
 func TestTheModelCatalogRouteAnswersEveryAgentNativeFirstThenTheAgentsOwnList(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "next")}}
-	catalogFixture(s)
+	s := newFixture(t, t.TempDir())
+	catalogFixture(s.Service)
 	code, all := catalogRead(t, s, "/v1/model-catalog")
 	if code != 200 || len(all.Agents) != 4 {
 		t.Fatalf("HTTP %d %+v", code, all)
@@ -95,28 +91,9 @@ func TestTheModelCatalogRouteAnswersEveryAgentNativeFirstThenTheAgentsOwnList(t 
 	if code, _ := catalogRead(t, s, "/v1/model-catalog?model=x"); code != http.StatusBadRequest {
 		t.Fatalf("unknown parameter: HTTP %d", code)
 	}
-	rec := httptest.NewRecorder()
-	s.modelCatalogRoute(rec, httptest.NewRequest(http.MethodPost, "/v1/model-catalog", nil))
+	rec := s.call(http.MethodPost, "/v1/model-catalog", "", s.local)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST: HTTP %d", rec.Code)
-	}
-}
-
-func TestTheDefaultModelsPickerListsTheCatalogsModels(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "next")}}
-	catalogFixture(s)
-	s.modelCatalog().ReadAll()
-	s.modelCatalog().Wait()
-	rec := defaultModelsCall(t, s, http.MethodGet, "", "")
-	var out defaultModelsAnswer
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	if got := out.Models["codex"]; len(got) != 2 || got[0].Value != "model-sol" || got[1].Value != "model-astra" {
-		t.Fatalf("codex models: %+v", got)
-	}
-	if got := out.Models["claude"]; len(got) != 1 || got[0].Label != "Opus 5.5" {
-		t.Fatalf("claude models: %+v", got)
 	}
 }
 
@@ -125,8 +102,8 @@ func TestTheDefaultModelsPickerListsTheCatalogsModels(t *testing.T) {
 // relay word model-catalog, end to end through the bridge, the gate and the
 // route, with no Bot named.
 func TestThePhoneReadsCodexModelsThroughTheCloudWord(t *testing.T) {
-	st := cloudStandIn(t)
-	catalogFixture(st.server)
+	st := newPushStandIn(t)
+	catalogFixture(st.service)
 	ask := func(seq uint64) contract.ModelCatalogAgent {
 		answer, payload := st.ask(t, seq, map[string]any{"type": "model-catalog", "session": "__clawdline_machine__", "request": "req-catalog", "agent": "codex"})
 		if answer.Status != 200 {
@@ -146,7 +123,7 @@ func TestThePhoneReadsCodexModelsThroughTheCloudWord(t *testing.T) {
 	if first.Agent != "codex" || len(first.Models) == 0 || !first.Refreshing {
 		t.Fatalf("the first answer is immediate and says it is refreshing: %+v", first)
 	}
-	st.server.modelCatalog().Wait()
+	st.service.modelCatalog().Wait()
 	next := ask(2)
 	if next.Source != "agent" || next.Refreshing || next.DefaultName != "model-sol" || len(next.Models) != 2 {
 		t.Fatalf("the agent's own list reaches the phone: %+v", next)

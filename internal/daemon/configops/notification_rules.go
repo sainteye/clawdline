@@ -1,14 +1,16 @@
-package http
+package configops
 
 import (
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"io"
 	"mime"
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/domain/notificationrule"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type notificationRuleChange struct {
@@ -47,59 +49,59 @@ func notificationRules(v nextconfig.Values) ([]notificationrule.Rule, error) {
 	return notificationrule.Decode(v.Raw[notificationrule.FileKey])
 }
 
-func (s *Server) notificationRulesRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) notificationRulesRoute(w http.ResponseWriter, r *http.Request) {
 	f := s.settingsFile()
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		v, err := f.Read()
 		if err != nil {
-			writeSettingsFailure(w, f, err)
+			httptransport.WriteSettingsFailure(w, f, err)
 			return
 		}
 		answer, err := notificationRulesAnswer(v)
 		if err != nil {
-			writeRawRefusal(w, http.StatusConflict, "notification_rules_invalid", "The saved notification rules are invalid.")
+			httptransport.WriteRawRefusal(w, http.StatusConflict, "notification_rules_invalid", "The saved notification rules are invalid.")
 			return
 		}
-		writeJSON(w, answer)
+		httptransport.WriteJSON(w, answer)
 	case http.MethodPost:
 		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "a notification rule change is application/json")
+			httptransport.WriteRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "a notification rule change is application/json")
 			return
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, settingsRequestBodyLimit))
 		dec.DisallowUnknownFields()
 		var change notificationRuleChange
 		if err := dec.Decode(&change); err != nil {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "invalid notification rule change")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "invalid notification rule change")
 			return
 		}
 		if err := dec.Decode(new(any)); err != io.EOF {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "invalid notification rule change")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "invalid notification rule change")
 			return
 		}
 		if change.Action == "preview" {
 			if change.Rule != nil || change.ID != "" || change.Key != "" || change.Value != nil {
-				writeRefusal(w, http.StatusBadRequest, "invalid_notification_rule", "The notification situation is invalid.")
+				httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_notification_rule", "The notification situation is invalid.")
 				return
 			}
 			preview, err := notificationrule.ParseSituation(change.Text)
 			if err != nil {
-				writeRawRefusal(w, http.StatusUnprocessableEntity, "notification_situation_unsupported", "This situation cannot send a notification yet. Try: When a Session needs my answer, notify me.")
+				httptransport.WriteRawRefusal(w, http.StatusUnprocessableEntity, "notification_situation_unsupported", "This situation cannot send a notification yet. Try: When a Session needs my answer, notify me.")
 				return
 			}
-			writeJSON(w, map[string]any{"preview": preview})
+			httptransport.WriteJSON(w, map[string]any{"preview": preview})
 			return
 		}
 		if (change.Action == "create" || change.Action == "update") && (change.Rule == nil || !change.Rule.Valid() || change.ID != "" || change.Key != "" || change.Value != nil) ||
 			change.Action == "delete" && (change.ID == "" || change.Rule != nil || change.Key != "" || change.Value != nil) ||
 			change.Action == "preference" && (!notificationPreferenceKeys[change.Key] || change.Value == nil || change.Rule != nil || change.ID != "") ||
 			change.Action != "create" && change.Action != "update" && change.Action != "delete" && change.Action != "preference" {
-			writeRefusal(w, http.StatusBadRequest, "invalid_notification_rule", "The notification rule condition is invalid.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_notification_rule", "The notification rule condition is invalid.")
 			return
 		}
 		if change.Text != "" {
-			writeRefusal(w, http.StatusBadRequest, "invalid_notification_rule", "Text belongs to a preview request.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_notification_rule", "Text belongs to a preview request.")
 			return
 		}
 		var invalid = errors.New("invalid rule change")
@@ -148,19 +150,32 @@ func (s *Server) notificationRulesRoute(w http.ResponseWriter, r *http.Request) 
 		})
 		if err != nil {
 			if errors.Is(err, notificationrule.ErrInvalid) {
-				writeRawRefusal(w, http.StatusConflict, "notification_rules_invalid", "The saved notification rules are invalid.")
+				httptransport.WriteRawRefusal(w, http.StatusConflict, "notification_rules_invalid", "The saved notification rules are invalid.")
 				return
 			}
 			if errors.Is(err, invalid) {
-				writeRawRefusal(w, http.StatusConflict, "notification_rule_conflict", "The notification rule changed or the limit was reached.")
+				httptransport.WriteRawRefusal(w, http.StatusConflict, "notification_rule_conflict", "The notification rule changed or the limit was reached.")
 				return
 			}
-			writeSettingsFailure(w, f, err)
+			httptransport.WriteSettingsFailure(w, f, err)
 			return
 		}
 		answer, _ := notificationRulesAnswer(v)
-		writeJSON(w, answer)
+		httptransport.WriteJSON(w, answer)
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
 	}
+}
+
+// NotificationRulesReading supplies the live measurement in the daemon capacity report.
+func (s *Service) NotificationRulesReading() capacity.Reading {
+	v, err := s.settingsFile().Read()
+	if err != nil {
+		return capacity.Unmeasured(err.Error())
+	}
+	rules, err := notificationRules(v)
+	if err != nil {
+		return capacity.Unmeasured(err.Error())
+	}
+	return capacity.Reading{Known: true, Used: int64(len(rules))}
 }

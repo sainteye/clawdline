@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -59,6 +61,66 @@ func diffRoutes(a, b []httptransport.Route) []httptransport.Route {
 		}
 	}
 	return out
+}
+
+func TestDaemonSecretHandoffLeavesOnlyAReceiptInTheNoteList(t *testing.T) {
+	cfg := config.Config{Dir: t.TempDir(), Host: "127.0.0.1", Port: 7798}
+	srv, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Store().Close() })
+	t.Cleanup(func() { _ = srv.Close() })
+	local, machine, err := srv.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const target = "10000000-0000-4000-8000-000000000002"
+	note, _, err := app.NewHumanInterventions(srv.Store()).Create(t.Context(), app.CreateHumanIntervention{
+		SourceConversation: "10000000-0000-4000-8000-000000000001",
+		TargetConversation: target, TargetSession: "%2", Kind: "secret",
+		Title: "Synthetic credential", Summary: "A fixture needs a value.",
+		Action: "Paste the fixture value.", Reason: "The test needs it.",
+	}, store.ReceiptKey{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+	request := func(method, path, body string, asMachine bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "http://127.0.0.1:7798"+path, strings.NewReader(body))
+		if asMachine {
+			req.Header.Set("X-Clawdline-Orchestrator", machine)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+local)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "synthetic-handoff")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	const value = "synthetic-handoff-value"
+	path := "/v1/work/v2/human-interventions/conversation:" + target
+	if rec := request(http.MethodPost, path+"/"+note.ID+"/handoff", `{"value":"`+value+`"}`, true); rec.Code != http.StatusForbidden {
+		t.Fatalf("machine submission: %d %s", rec.Code, rec.Body)
+	}
+	rec := request(http.MethodPost, path+"/"+note.ID+"/handoff", `{"value":"`+value+`"}`, false)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), value) {
+		t.Fatalf("handoff receipt: %d %s", rec.Code, rec.Body)
+	}
+	rec = request(http.MethodGet, path, "", false)
+	var out struct {
+		Rows []struct {
+			ID             string `json:"id"`
+			ResolvedAt     *int64 `json:"resolved_at"`
+			SecretReceived bool   `json:"secret_received"`
+		} `json:"rows"`
+	}
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), value) ||
+		json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Rows) != 1 ||
+		out.Rows[0].ID != note.ID || out.Rows[0].ResolvedAt == nil || out.Rows[0].SecretReceived {
+		t.Fatalf("handoff note: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestDaemonVoiceRoutesShareSettingsAndRecapMode(t *testing.T) {

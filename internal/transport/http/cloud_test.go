@@ -12,10 +12,12 @@ import (
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/terminals"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
@@ -170,19 +172,90 @@ func TestCloudDowngradeVoidsTerminalLeaseAndPreservesReads(t *testing.T) {
 	}
 }
 
-func TestReadonlyCloudPushRegistrationKeepsItsReadLevelContract(t *testing.T) {
-	s := newPushStandIn(t)
-	s.bridge.Authority = func(_ context.Context, _ string, _ ed25519.PublicKey, write bool) cloudops.Authority {
-		return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: true,
-			WriteGateAllows: !write, ViewerReadOnly: write}
+// TestTwoCloudViewersDoNotShareReceipts is the receipt half of the same rule.
+// A page picks its own request ids, so two phones can name the same one; a
+// receipt is keyed by who asked as well as by the key, and two viewers asking
+// are two askers — not a replay of each other, and not a key "reused for a
+// different request".
+func TestTwoCloudViewersDoNotShareReceipts(t *testing.T) {
+	s := cloudStandIn(t)
+	s.bridge.AllowCommands = func() bool { return true }
+	s.server.intentContext = func(context.Context) ([]planner.Place, []string) { return nil, nil }
+	runs := 0
+	s.server.planIntent = func(_ context.Context, text string, _ []planner.Place, _ []string) (contract.IntentDraft, error) {
+		runs++
+		return contract.IntentDraft{Instructions: text, Kind: "session", Days: []string{}}, nil
 	}
-	a, payload := s.ask(t, 1, map[string]any{"type": "push-subscribe", "session": cloudops.MachineReplySession,
-		"request": "synthetic-readonly-push", "subscription": cloudSubscription(t, "https://fcm.googleapis.com/fcm/send/synthetic-readonly")})
-	if !a.OK() {
-		t.Fatalf("readonly subscribe: %d %s %s", a.Status, a.Code, a.Payload)
+	askAs := func(sender string, seq uint64, body map[string]any) (cloudops.Answer, map[string]any) {
+		t.Helper()
+		plaintext, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer := s.bridge.Handle(t.Context(), cloudops.Command{
+			Channel: "ctl/mac-01", Class: cloudops.ClassCtl, Sender: sender, Sequence: seq, Plaintext: plaintext,
+		})
+		var payload map[string]any
+		if len(answer.Payload) > 0 && json.Unmarshal(answer.Payload, &payload) != nil {
+			t.Fatalf("invalid payload: %s", answer.Payload)
+		}
+		return answer, payload
 	}
-	id, _ := bodyOf(t, payload)["id"].(string)
-	if id == "" {
-		t.Fatal("readonly subscription has no id")
+	for i, viewer := range []struct{ sender, text string }{
+		{"web_viewer-a", "review the login page"},
+		{"web_viewer-b", "write the release notes"},
+	} {
+		answer, payload := askAs(viewer.sender, uint64(i+1), map[string]any{"type": "intents",
+			"session": cloudops.MachineReplySession, "request": "same-request-id", "text": viewer.text})
+		if !answer.OK() {
+			t.Fatalf("%s was answered %d/%q %s", viewer.sender, answer.Status, answer.Code, answer.Payload)
+		}
+		draft, _ := bodyOf(t, payload)["draft"].(map[string]any)
+		if draft["instructions"] != viewer.text {
+			t.Fatalf("%s was answered another viewer's draft: %v", viewer.sender, draft)
+		}
+	}
+	if runs != 2 {
+		t.Fatalf("the planner ran %d times for two viewers, want 2", runs)
+	}
+	// And the same viewer asking again is still a replay.
+	answer, _ := askAs("web_viewer-a", 3, map[string]any{"type": "intents",
+		"session": cloudops.MachineReplySession, "request": "same-request-id", "text": "review the login page"})
+	if !answer.OK() || runs != 2 {
+		t.Fatalf("a retry from the same viewer was %d/%q and ran the planner %d times", answer.Status, answer.Code, runs)
+	}
+}
+
+// TestTheActorHeaderClosesTheLocalDoorToo is the same property where the gate
+// decides it, for every route that asks whether the caller is this machine
+// rather than a person. `/v1/settings` is that question in its narrowest form:
+// the hotkey is a global keyboard grab, so only this machine's own token
+// changes it.
+func TestTheActorHeaderClosesTheLocalDoorToo(t *testing.T) {
+	f, h := newGateFixture(t)
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		want    int
+	}{{
+		name: "this machine's own token changes this machine's settings",
+		headers: map[string]string{"Authorization": "Bearer " + f.local,
+			"Content-Type": "application/json"},
+		want: http.StatusOK,
+	}, {
+		name: "and changes nothing once it says it is a device",
+		headers: map[string]string{"Authorization": "Bearer " + f.local,
+			actorHeader: actorDevice, "Content-Type": "application/json"},
+		want: http.StatusForbidden,
+	}, {
+		name: "a paired device that may send was never this machine",
+		headers: map[string]string{"Authorization": "Bearer " + f.send,
+			"Content-Type": "application/json"},
+		want: http.StatusForbidden,
+	}} {
+		rec := call{path: "/v1/settings", body: `{}`, headers: tc.headers}.do(h)
+		if rec.Code != tc.want {
+			t.Errorf("%s: %d %s, want %d", tc.name, rec.Code, rec.Body, tc.want)
+		}
 	}
 }

@@ -18,7 +18,15 @@ func StaticRoutes() []httptransport.Route {
 // Routes registers configuration endpoints with their gate policies.
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/model-catalog"}, Handle: s.modelCatalogRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/notification-rules"}, Handle: s.notificationRulesRoute, Policy: httptransport.PolicyLocalOrSend("This device may read, and not change notification rules.")},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/personas"}, Handle: s.personasRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/push/"}, Handle: s.pushRoute, Policy: httptransport.PolicyPush},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/settings/dispatch-policy"}, Handle: s.dispatchPolicySettings, Policy: httptransport.PolicyDispatchPolicy},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/settings/integrations"}, Handle: s.integrationSettingsRoute, Policy: httptransport.PolicyLocalOrSend("This device may read, and not change work gates.")},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/skill"}, Handle: s.skillRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/skill/install"}, Handle: s.skillInstallRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/tool-library"}, Handle: s.toolLibraryRoute, Policy: httptransport.PolicyToolLibrary},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/tool-library/"}, Handle: s.toolLibraryRoute, Policy: httptransport.PolicyToolLibrary},
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/config"
@@ -13,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/computer"
+	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 )
 
 // RoutePolicy declares a route's gate admission and write-authorization contract.
@@ -88,6 +90,24 @@ type BrowserService interface {
 	ForgetClosedSession(string)
 }
 
+// ConfigOpsHooks connects the extracted configuration module to shared
+// Session routes, background workers and diagnostic readings.
+type ConfigOpsHooks struct {
+	PushSend                 func(context.Context, string, string, string, string, string) (adapterpush.Delivery, error)
+	NotificationEnabled      func(string) bool
+	ReadModelCatalog         func(string) (mc.Catalog, error)
+	ModelOffered             func(string, string) (bool, []string)
+	ModelCatalogUsage        func() (int, int64, int)
+	SubmitSecretHandoff      func(http.ResponseWriter, *http.Request, string, string, string)
+	ClaimSecretHandoff       func(http.ResponseWriter, *http.Request, string)
+	SecretPending            func(string, string) bool
+	SecretUsage              func() (int64, int64)
+	SessionSkills            func(http.ResponseWriter, *http.Request, string)
+	SkillsReading            func() capacity.Reading
+	PushReading              func() capacity.Reading
+	NotificationRulesReading func() capacity.Reading
+}
+
 // serverExtensions holds modular route registrations and lifecycle hooks in a
 // single struct pointer so Server does not grow fields as features are wired in.
 type serverExtensions struct {
@@ -111,6 +131,7 @@ type serverExtensions struct {
 	// observability module uses outside a release install (WithUpdateChecker).
 	updateCheckerFactory UpdateCheckerFactory
 	work                 WorkV2Hooks
+	configOps            ConfigOpsHooks
 }
 
 // WithWorkV2Hooks connects work callbacks to the transport's shared endpoints.
@@ -130,6 +151,18 @@ func (s *Server) ensureExt() *serverExtensions {
 		s.ext = &serverExtensions{}
 	}
 	return s.ext
+}
+
+// WithConfigOps attaches the configuration module's shared operations.
+func WithConfigOps(hooks ConfigOpsHooks) Option {
+	return func(s *Server) { s.ensureExt().configOps = hooks }
+}
+
+func (s *Server) configOpsHooks() *ConfigOpsHooks {
+	if s.ext == nil {
+		return &ConfigOpsHooks{}
+	}
+	return &s.ext.configOps
 }
 
 // WithRouteModule mounts a vertical feature module's routes on Server.

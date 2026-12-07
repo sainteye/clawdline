@@ -1,12 +1,12 @@
-package http
+package configops
 
 import "github.com/sainteye/clawdline/internal/adapters/nextconfig"
 
-// notificationEnabled reads the person's choice when a notification is due.
+// NotificationEnabled reads the person's choice when a notification is due.
 // Missing new keys inherit the older controls so an update does not silently
 // change the behavior of an existing installation.
-func (s *Server) notificationEnabled(key string) bool {
-	values, err := nextconfig.Open(s.cfg.Dir).Read()
+func (s *Service) NotificationEnabled(key string) bool {
+	values, err := nextconfig.Open(s.stateDir).Read()
 	if err != nil {
 		return notificationDefault(key)
 	}

@@ -110,7 +110,7 @@ type JiraPort interface {
 }
 
 // SkillInstallPort inspects and installs the bundled Clawdline assistant skill stub.
-// Callers must serialize InstallTargets (e.g. under Server.skillMu) so the adapter's
+// Callers must serialize InstallTargets (as configops does) so the adapter's
 // check-then-install re-read stays atomic across concurrent requests.
 type SkillInstallPort interface {
 	ReadTargets(stub []byte) ([]contract.SkillTarget, error)
@@ -175,16 +175,8 @@ func WithDoctor(p DoctorPort) Option {
 	return func(s *Server) { s.doctor = p }
 }
 
-func WithSkillInstaller(p SkillInstallPort) Option {
-	return func(s *Server) { s.skillInstaller = p }
-}
-
 func WithTurnReports(p TurnReportPort) Option {
 	return func(s *Server) { s.turnReports = p }
-}
-
-func WithSkillMenu(p SkillMenuPort) Option {
-	return func(s *Server) { s.skillMenu = p }
 }
 
 func WithQuotaReader(r *limits.Reader) Option {
