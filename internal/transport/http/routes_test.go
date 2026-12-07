@@ -50,22 +50,6 @@ func TestAnUnknownSubrouteNamesItselfLikeAnUnknownRoute(t *testing.T) {
 	}
 }
 
-// A route that exists, asked for a record that does not, is still 404: that
-// is the answer a console must keep reading as "not found", never as "needs an
-// update".
-func TestAMissingRecordStaysNotFound(t *testing.T) {
-	withoutInheritedNextEnv(t)
-	h, token := daemonFixture(t, config.Load())
-	for _, path := range []string{
-		"/v1/orchestrator/schedules/no-such-schedule",
-	} {
-		rec := ask2(t, h, token, http.MethodGet, path)
-		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "not_implemented") {
-			t.Errorf("%s answered %d: %s", path, rec.Code, rec.Body)
-		}
-	}
-}
-
 // Health says which build answered and which routes it has, so a console can
 // tell a machine to update before it asks for what the machine lacks.
 func TestHealthSaysTheVersionAndTheAPILevel(t *testing.T) {

@@ -2,7 +2,10 @@ package http
 
 import (
 	"net/http"
+	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
@@ -100,3 +103,34 @@ func MaySend(r *http.Request) bool { return maySend(r) }
 
 // RequireLocal enforces that r carries this machine's own local token.
 func RequireLocal(w http.ResponseWriter, r *http.Request) bool { return requireLocal(w, r) }
+
+// WriteRawAuthRefusal writes an authentication-path refusal whose detail is
+// runtime-assembled and never matched against the fixed catalog.
+func WriteRawAuthRefusal(w http.ResponseWriter, status int, code, detail string) {
+	writeRawAuthRefusal(w, status, code, detail)
+}
+
+// WriteBrokerRefusal writes a broker refusal envelope, carrying its extras.
+func WriteBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) { writeBrokerRefusal(w, ref) }
+
+// DecodeSegment percent-decodes one route path segment.
+func DecodeSegment(segment string) string { return decodeSegment(segment) }
+
+// ExtractRefusalCode returns the error code in a refusal response body.
+func ExtractRefusalCode(body []byte) string { return extractRefusalCode(body) }
+
+// ActorOf names the caller a receipt is filed under.
+func ActorOf(r *http.Request) string { return actorOf(r) }
+
+// RequestDigest is the digest a receipt is filed under.
+func RequestDigest(parts ...[]byte) string { return requestDigest(parts...) }
+
+// Receipted answers one request under its receipt in st: the first time by
+// running body, every later time with what that first time answered.
+func Receipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(status int) bool, body func(http.ResponseWriter)) {
+	receiptedOn(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
+}
+
+// SchedulerTick is the daemon clock's period: a minute, or CLAWDLINE_NEXT_TICK.
+func SchedulerTick() time.Duration { return schedulerTick() }

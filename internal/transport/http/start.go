@@ -558,7 +558,7 @@ func (s *Server) resumePlace(w http.ResponseWriter, r *http.Request, id, assista
 	made, err := starter.Resume(ctx, place, conversation, assistant, persona)
 	var refusal app.StartRefusal
 	if errors.As(err, &refusal) && refusal.Code == "not_found" &&
-		s.scheduleBook().ScheduledConversation(ctx, place.Path, assistant, conversation) {
+		s.scheduledConversation(ctx, place.Path, assistant, conversation) {
 		// Not on the project's own history, which leaves scheduled children
 		// out: a finished scheduled run's conversation, proved by its run
 		// (app/schedules/schedule_resume.go), resumes as an ordinary Session. One its
