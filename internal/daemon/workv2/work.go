@@ -17,9 +17,6 @@ import (
 // Backlog and item HTTP routes were retired; the v2 dispatcher and the
 // proposals, decisions and digests routes still use these helpers.
 
-// workBodyLimit is one command's body.
-const workBodyLimit = 16 << 10
-
 // ——— Wire ———
 
 type workTaskWire struct {
@@ -170,12 +167,12 @@ func writeWorkError(w http.ResponseWriter, err error) {
 // field this route ignored would be a decision the person believed was
 // taken (and "state": "landed" is the one D31 exists to refuse).
 func readWorkBody(w http.ResponseWriter, r *http.Request, into any) ([]byte, bool) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, workBodyLimit+1))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, httptransport.WorkBodyLimit()+1))
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
 		return nil, false
 	}
-	if len(raw) > workBodyLimit {
+	if int64(len(raw)) > httptransport.WorkBodyLimit() {
 		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "A board command is at most 16 KiB.")
 		return nil, false
 	}

@@ -252,3 +252,6 @@ type UnacknowledgedCompletionWire struct {
 	LastError   *orchestrator.NoticeError `json:"last_error,omitempty"`
 	AckPath     string                    `json:"ack_path"`
 }
+
+// WorkBodyLimit is the size bound for legacy participation commands.
+func WorkBodyLimit() int64 { return workBodyLimit }

@@ -878,12 +878,12 @@
           "symbol": "assignmentFieldLimit"
         },
         {
-          "path": "internal/transport/http/work_v2_brief.go",
+          "path": "internal/daemon/workv2/work_v2_brief.go",
           "symbol": "workV2AssignmentBriefForItem"
         },
         {
-          "path": "internal/transport/http/work_v2_person_writes.go",
-          "symbol": "Server.workV2PersonAction"
+          "path": "internal/daemon/workv2/work_v2_person_writes.go",
+          "symbol": "workCore.workV2PersonAction"
         },
         {
           "path": "internal/productcopy/board.go"
@@ -2048,8 +2048,8 @@
           "symbol": "Broker.writeHandoffPack"
         },
         {
-          "path": "internal/transport/http/work_v2_brief.go",
-          "symbol": "Server.lastAssistantMessage"
+          "path": "internal/daemon/workv2/work_v2_brief.go",
+          "symbol": "workCore.lastAssistantMessage"
         }
       ],
       "original": [

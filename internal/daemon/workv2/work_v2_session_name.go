@@ -2,6 +2,7 @@ package workv2
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"io"
 	"net/http"
 	"strings"
@@ -15,7 +16,7 @@ import (
 // Board assignment; usually that Session names itself. The naming choice comes from the Root's existing
 // reasoning turn; this route starts no model or other external call.
 func (s *workCore) agentNameItemSession(w http.ResponseWriter, r *http.Request, itemID string) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, workV2BodyLimit))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, capacity.WorkV2BodyBytes))
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "A work-system request is at most 96 KiB.")
 		return

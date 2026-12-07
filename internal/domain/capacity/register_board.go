@@ -64,7 +64,7 @@ func boardBounds() []Entry {
 			Name: RunDecisionAnswerAge, Class: Cache, Unit: Seconds,
 			Limit: 86400, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.decisionAnswerAgeLimit"},
+			Sources: []string{"internal/daemon/workv2.decisionAnswerAgeLimit"},
 		},
 		{
 			// The Board items one person's message may have a Session claim

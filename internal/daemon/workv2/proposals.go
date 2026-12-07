@@ -762,7 +762,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 	}
 	// The Cloud bridge sends a dismissal with no body at all; it means the
 	// same as an empty object.
-	peek, err := io.ReadAll(io.LimitReader(r.Body, workBodyLimit+1))
+	peek, err := io.ReadAll(io.LimitReader(r.Body, httptransport.WorkBodyLimit()+1))
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
 		return

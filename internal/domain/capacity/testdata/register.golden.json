@@ -16340,7 +16340,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.personaSuggestionContextLimit"
+      "internal/daemon/workv2.personaSuggestionContextLimit"
     ]
   },
   {
@@ -18926,7 +18926,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.decisionAnswerAgeLimit"
+      "internal/daemon/workv2.decisionAnswerAgeLimit"
     ]
   },
   {
@@ -19901,7 +19901,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.rootUnreportedStuckLimit"
+      "internal/daemon/workv2.rootUnreportedStuckLimit"
     ]
   },
   {
@@ -19920,7 +19920,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.rootUnreportedTailLimit"
+      "internal/daemon/workv2.rootUnreportedTailLimit"
     ]
   },
   {
@@ -20230,7 +20230,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workAutoCloseAttemptLimit"
+      "internal/daemon/workv2.workAutoCloseAttemptLimit"
     ]
   },
   {
@@ -20249,7 +20249,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workAutoCloseIdleLimit"
+      "internal/daemon/workv2.workAutoCloseIdleLimit"
     ]
   },
   {
@@ -20269,7 +20269,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workAutoCloseSweepLimit"
+      "internal/daemon/workv2.workAutoCloseSweepLimit"
     ]
   },
   {
@@ -20288,7 +20288,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workAutoCloseViewLeaseLimit"
+      "internal/daemon/workv2.workAutoCloseViewLeaseLimit"
     ]
   },
   {
@@ -20308,7 +20308,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workAutoCloseViewerLimit"
+      "internal/daemon/workv2.workAutoCloseViewerLimit"
     ]
   },
   {
@@ -20327,7 +20327,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workerEarlyIdleLimit"
+      "internal/daemon/workv2.workerEarlyIdleLimit"
     ]
   },
   {
@@ -23343,7 +23343,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workV2CardDescriptionRunesLimit"
+      "internal/daemon/workv2.workV2CardDescriptionRunesLimit"
     ]
   },
   {
@@ -23425,7 +23425,7 @@
     "Projects": true,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workV2ImageByteLimit"
+      "internal/daemon/workv2.workV2ImageByteLimit"
     ]
   },
   {
@@ -23487,7 +23487,7 @@
     "Projects": true,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workV2ImageBodyLimit",
+      "internal/daemon/workv2.workV2ImageBodyLimit",
       "internal/app/cloudops.workV2CloudImageBodyLimit"
     ]
   },

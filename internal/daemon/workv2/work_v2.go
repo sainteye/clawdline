@@ -574,7 +574,6 @@ func (s *workCore) workV2Item(w http.ResponseWriter, r *http.Request, id string)
 }
 
 const (
-	workV2BodyLimit      = capacity.WorkV2BodyBytes
 	workV2ImageBodyLimit = capacity.WorkV2ImageBodyBytes
 	workV2ImageByteLimit = 5 << 20
 )
