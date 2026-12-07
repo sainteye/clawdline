@@ -58,6 +58,13 @@ describe("session-identity", () => {
     assert.equal(id.key, JSON.stringify(["%1", "m1", "conv-1"]))
     assert.equal(sessionSelectionIdentity(id), id)
     assert.equal(sessionSelectionKey(id), id.key)
+    // Incomplete pseudo-minted object (missing route/conversation) must not pass through as minted.
+    const partial = { key: "fake", rowId: "%1", machine: "m1", session: "%1" }
+    const reminted = sessionSelectionIdentity(partial)
+    assert.ok(reminted)
+    assert.notEqual(reminted, partial)
+    assert.deepEqual(reminted.route, { machine: "m1", session: "%1" })
+    assert.equal(reminted.conversation, null)
     assert.equal(sessionSelectionIdentity(null), null)
     assert.equal(sessionSelectionIdentity({}), null)
   })

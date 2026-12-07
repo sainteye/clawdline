@@ -160,11 +160,11 @@ export function taskOfChild<T extends DeriveTaskLike>(
 
 /** The tasks a session is the root of, among tasks still shaping the list. */
 export function tasksOfRoot<T extends DeriveTaskLike>(
-  id: string,
+  id: string | undefined,
   tasks: readonly T[] | null | undefined,
   sessions: readonly { readonly id?: string }[] | null | undefined,
 ): T[] {
-  if (!Array.isArray(tasks)) return []
+  if (!id || !Array.isArray(tasks)) return []
   return tasks.filter((t) => taskShaping(t, sessions) && t.root?.terminalId === id)
 }
 
@@ -207,9 +207,9 @@ export function featureRootChip(
 ): FeatureRootChip | null {
   const root = rootAssignmentOf(session)
   if (!root || root.state === "failed" || root.state === "inactive") return null
-  const live = tasksOfRoot(session?.id ?? "", tasks, sessions).filter(taskLive)
+  const live = tasksOfRoot(session?.id, tasks, sessions).filter(taskLive)
   const text = (copy.webTaskRoot ?? "") + " · " + live.length
-  let title = root.label + " · " + (root.state ?? "")
+  let title = root.label + " · " + String(root.state)
   if (live.length) {
     title +=
       "\n" +
@@ -267,7 +267,7 @@ export function projectSessionWorkState(
       !!s.work_note &&
       !!s.work_moved_by &&
       s.work_person_needed === false
-    return declaredWait || tasksOfRoot(s.id ?? "", tasks, sessions).some(taskLive)
+    return declaredWait || tasksOfRoot(s.id, tasks, sessions).some(taskLive)
       ? { state: "waiting_session", failedClosed: false }
       : { state: "unknown", failedClosed: true }
   }

@@ -10,9 +10,10 @@ describe("format-helpers", () => {
     assert.equal(escapeAttr(`a&b<c>"d"'e'`), "a&amp;b&lt;c&gt;&quot;d&quot;'e'")
   })
 
-  it("fills template holes without mutating literals", () => {
+  it("fills template holes and preserves unknown placeholders like legacy fill()", () => {
     assert.equal(fillTemplate("{n}m ago", { n: 5 }), "5m ago")
-    assert.equal(fillTemplate("{a}-{missing}", { a: "ok" }), "ok-")
+    assert.equal(fillTemplate("{a}-{missing}", { a: "ok" }), "ok-{missing}")
+    assert.equal(fillTemplate("{a}-{b}", { a: "ok", b: null }), "ok-{b}")
     assert.equal(fillTemplate(undefined, { a: "ok" }), "")
   })
 

@@ -34,13 +34,13 @@ export function escapeAttr(value: unknown): string {
   })
 }
 
-/** Format a template string by replacing `{key}` placeholders. */
+/** Format a template string by replacing `{key}` placeholders, preserving unknown keys. */
 export function fillTemplate(
   template: string | undefined,
   holes: Readonly<Record<string, unknown>>,
 ): string {
-  return String(template ?? "").replace(/\{(\w+)\}/g, (_, key: string) =>
-    key in holes ? String(holes[key]) : "",
+  return String(template ?? "").replace(/\{(\w+)\}/g, (match: string, key: string) =>
+    key in holes && holes[key] != null ? String(holes[key]) : match,
   )
 }
 

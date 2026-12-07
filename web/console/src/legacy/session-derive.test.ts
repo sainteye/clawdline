@@ -197,5 +197,74 @@ describe("session-derive (explicit parameters, zero global S)", () => {
     assert.ok(html.includes("check PR · 2h"))
     assert.ok(owedBadgeHTML(null, COPY, 1_700_000_000) === "")
     assert.ok(sessionStatusGlyphHTML("📭", "ready").includes("session-status-glyph"))
+
+    // Completion HTML renders 1 check for milestone_complete and 2 checks for work_complete.
+    const milestoneHtml = sessionWorkStateHTML(
+      {
+        state: "idle",
+        work_state: "milestone_complete",
+        disposition: { scope: "session", evidence: "authenticated_session_delivery", title: "Draft ready" },
+        acceptance: { state: "none" },
+      },
+      [],
+      [],
+      COPY,
+    )
+    assert.equal((milestoneHtml.match(/session-work-check/g) ?? []).length, 1)
+    assert.ok(milestoneHtml.includes('data-work-state="milestone_complete"'))
+    assert.ok(milestoneHtml.includes('data-acceptance="none"'))
+    assert.ok(milestoneHtml.includes("turn reported · Draft ready"))
+
+    const closureHtml = sessionWorkStateHTML(
+      {
+        state: "idle",
+        work_state: "work_complete",
+        disposition: { scope: "task", taskId: "t-1", evidence: "broker_verified_target_landing", title: "Landed" },
+      },
+      [],
+      [],
+      COPY,
+    )
+    assert.equal((closureHtml.match(/session-work-check/g) ?? []).length, 2)
+    assert.ok(closureHtml.includes('data-work-state="work_complete"'))
+    assert.ok(closureHtml.includes("work complete · Landed"))
+
+    // Undefined session id must not match tasks whose root terminalId is empty string.
+    const emptyRootTask = { id: "t-empty", state: "briefed", root: { terminalId: "" } }
+    assert.deepEqual(tasksOfRoot(undefined, [emptyRootTask], []), [])
+  })
+
+  it("preserves explicit empty-array override vs null/undefined fallback and filter safety", async () => {
+    const { S } = await import("./js/core/state.js")
+    const legacyDerive = await import("./js/view/derive.js")
+    const { T } = await import("./js/core/i18n.js")
+
+    // Parity against legacy derive.js across key states.
+    const state = S as unknown as { sessions: unknown[]; tasks: unknown[] }
+    const prevSessions = state.sessions
+    const prevTasks = state.tasks
+    try {
+      const rootRow = { id: "%root", state: "idle", work_state: "waiting_session" }
+      const liveChild = { id: "t1", state: "briefed", root: { terminalId: "%root" }, child: { terminalId: "%kid" } }
+      const doneChild = { id: "t2", state: "success", finishedAt: 10, root: { terminalId: "%root" }, child: { terminalId: "%done" } }
+      state.sessions = [rootRow, { id: "%done" }]
+      state.tasks = [liveChild, doneChild]
+
+      assert.deepEqual(
+        projectSessionWorkState(rootRow, [liveChild, doneChild], [rootRow, { id: "%done" }]),
+        legacyDerive.projectSessionWorkState(rootRow),
+      )
+      assert.equal(
+        sessionWorkStateHTML(rootRow, [liveChild, doneChild], [rootRow, { id: "%done" }], T),
+        legacyDerive.sessionWorkStateHTML(rootRow),
+      )
+      // Explicit empty tasks [] overrides published S.tasks (unlike null/undefined fallback).
+      assert.deepEqual(projectSessionWorkState(rootRow, [], []), { state: "unknown", failedClosed: true })
+      assert.equal(taskShaping(doneChild, [{ id: "%done" }]), true)
+      assert.equal(taskShaping(doneChild, []), false)
+    } finally {
+      state.sessions = prevSessions
+      state.tasks = prevTasks
+    }
   })
 })

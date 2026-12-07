@@ -189,6 +189,7 @@ export function machinePresentationForFleet(
 function mintedSelectionIdentity(value: unknown): SessionSelectionIdentity | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   const candidate = value as Record<string, unknown>
+  const route = candidate.route as Record<string, unknown> | null | undefined
   if (
     typeof candidate.key === "string" &&
     candidate.key &&
@@ -197,7 +198,13 @@ function mintedSelectionIdentity(value: unknown): SessionSelectionIdentity | nul
     typeof candidate.machine === "string" &&
     candidate.machine &&
     typeof candidate.session === "string" &&
-    candidate.session
+    candidate.session &&
+    (candidate.conversation === null || typeof candidate.conversation === "string") &&
+    !!route &&
+    typeof route === "object" &&
+    !Array.isArray(route) &&
+    route.machine === candidate.machine &&
+    route.session === candidate.session
   ) {
     return candidate as unknown as SessionSelectionIdentity
   }

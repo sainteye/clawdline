@@ -50,10 +50,7 @@ import {
 } from "./format-helpers.ts"
 import {
   LOCAL_SESSION_MACHINE,
-  findSessionByConversationId,
-  findSessionById,
   machinePresentationForFleet,
-  sessionSelectionIdentity,
   sessionSelectionKey,
 } from "./session-identity.ts"
 import {
@@ -68,14 +65,6 @@ import {
   taskWord as taskWordTS,
   tasksOfRoot as tasksOfRootTS,
 } from "./session-derive.ts"
-
-export {
-  LOCAL_SESSION_MACHINE,
-  findSessionByConversationId,
-  findSessionById,
-  machinePresentationForFleet,
-  sessionSelectionIdentity,
-}
 
 /**
  * Put the current fleet where the copied modules look for it.
@@ -316,7 +305,11 @@ export const taskLive = (t: LegacyTask | null | undefined): boolean => taskLiveT
 export const taskShaping = (
   t: LegacyTask | null | undefined,
   sessions?: readonly SessionRow[] | null,
-): boolean => taskShapingTS(t, sessions ?? (S.sessions as unknown as readonly SessionRow[]))
+): boolean =>
+  taskShapingTS(
+    t,
+    Array.isArray(sessions) ? sessions : (S.sessions as unknown as readonly SessionRow[]),
+  )
 /** The task a session is the child of, live or long over; the freshest wins. */
 export const taskOfChild = (
   id: string,
