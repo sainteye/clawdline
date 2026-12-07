@@ -27,6 +27,7 @@ import (
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -79,9 +80,17 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithRouteModule(observe),
+		httptransport.WithObservabilityService(observe),
+		httptransport.WithBackgroundHook(observe.RunUpdateCheck),
 		httptransport.WithRouteModule(orch),
 		httptransport.WithRouteModule(cloud),
-		httptransport.WithCapacityArea("cloud", cloud.CapacityMeasures),
+		httptransport.WithCapacityArea("cloud", func() map[string]func() capacity.Reading {
+			out := cloud.CapacityMeasures()
+			for name, m := range observe.ConnectionHealthCapacityMeasures() {
+				out[name] = m
+			}
+			return out
+		}),
 		httptransport.WithBackgroundHook(cloud.MaintainPeerStore),
 		httptransport.WithCloseHook(cloud.Close),
 		httptransport.WithClaudeRemote(clauderemote.New()),
@@ -151,8 +160,13 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		TaskRow: srv.BrokerTaskRow,
 	})
 	observe.BindRuntime(observability.Runtime{
-		Performance: srv.APIPerformanceRuntime,
-		Refusals:    srv.RefusalMetricsRuntime,
+		Performance:   srv.APIPerformanceRuntime,
+		Refusals:      srv.RefusalMetricsRuntime,
+		Version:       srv.Version,
+		Reading:       srv.Reading,
+		ListedPlaces:  srv.ListedPlaces,
+		OpenRoot:      srv.OpenRootAssignment,
+		UpdateChecker: srv.UpdateCheckerFactory(),
 	})
 	cloud.BindRuntime(cloudhttp.Runtime{
 		Store:              srv.Store(),

@@ -33,6 +33,7 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LocalToken: %v", err)
 	}
+	_ = localToken
 	_, roToken, err := srv.gate().auth.AddDeviceWithPermission("ReadOnly Phone", true)
 	if err != nil {
 		t.Fatalf("AddDeviceWithPermission: %v", err)
@@ -86,19 +87,9 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	// 6. Cloud-layer refusal
 	srv.RecordCloudRefusal(403, "read_only_channel", "send", "mac_preflight", "")
 
-	// Query GET /v1/refusal-stats with local token
-	qReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/refusal-stats?hours=24", nil)
-	qReq.Header.Set("Authorization", "Bearer "+localToken)
-	qRec := httptest.NewRecorder()
-	h.ServeHTTP(qRec, qReq)
-	if qRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 from /v1/refusal-stats, got %d: %s", qRec.Code, qRec.Body.String())
-	}
-
-	var sum refusalmetrics.Summary
-	if err := json.Unmarshal(qRec.Body.Bytes(), &sum); err != nil {
-		t.Fatalf("decode summary: %v", err)
-	}
+	// Read what was recorded from the runtime GET /v1/refusal-stats serves
+	// (internal/daemon/observability tests the route itself).
+	sum := querySummary(t, srv)
 	if sum.Totals.Total != 6 {
 		t.Fatalf("expected 6 total recorded events, got %d (%+v)", sum.Totals.Total, sum.Totals)
 	}
@@ -127,17 +118,8 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		t.Fatalf("expected bad_request in top_errors, got %+v", sum.TopErrors)
 	}
 
-	// Verify read-only device CAN read /v1/refusal-stats (owner-local read capability)
-	roReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/refusal-stats?hours=1", nil)
-	roReq.Header.Set("Authorization", "Bearer "+roToken)
-	roRec := httptest.NewRecorder()
-	h.ServeHTTP(roRec, roReq)
-	if roRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for read-only paired device, got %d", roRec.Code)
-	}
-
 	// Verify unauthenticated request is refused
-	noAuthReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/refusal-stats", nil)
+	noAuthReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/sessions", nil)
 	noAuthRec := httptest.NewRecorder()
 	h.ServeHTTP(noAuthRec, noAuthReq)
 	if noAuthRec.Code != http.StatusUnauthorized {
@@ -185,17 +167,7 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	if err := json.Unmarshal(compRec.Body.Bytes(), &compBody); err != nil || compBody.Code != "typed_custom_refusal" {
 		t.Fatalf("expected typed error code in response, got %s", compRec.Body.String())
 	}
-	qReq2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/refusal-stats?hours=24", nil)
-	qReq2.Header.Set("Authorization", "Bearer "+localToken)
-	qRec2 := httptest.NewRecorder()
-	h.ServeHTTP(qRec2, qReq2)
-	if qRec2.Code != http.StatusOK {
-		t.Fatalf("expected 200 from /v1/refusal-stats, got %d", qRec2.Code)
-	}
-	var sum2 refusalmetrics.Summary
-	if err := json.Unmarshal(qRec2.Body.Bytes(), &sum2); err != nil {
-		t.Fatalf("decode summary2: %v", err)
-	}
+	sum2 := querySummary(t, srv)
 	foundComp := 0
 	for _, row := range sum2.Recent {
 		if row.Target == "POST /v1/test-typed-refusal" {
@@ -258,4 +230,17 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		t.Fatalf("expected 503 pa_offline for cancelled roster query, got %d: %s", cancelRec.Code, cancelRec.Body.String())
 	}
 	_ = auth.Read
+}
+
+func querySummary(t *testing.T, srv *Server) refusalmetrics.Summary {
+	t.Helper()
+	rt := srv.RefusalMetricsRuntime()
+	if rt == nil {
+		t.Fatal("refusal metrics are not running")
+	}
+	sum, err := rt.Query(context.Background(), refusalmetrics.Filter{Hours: 24, RecentLimit: 50})
+	if err != nil {
+		t.Fatalf("query refusal metrics: %v", err)
+	}
+	return sum
 }

@@ -105,6 +105,10 @@ type serverExtensions struct {
 	startVoiceWork   func(context.Context)
 	capacityMeasures func() map[string]func() capacity.Reading
 	projectsOps      ProjectsOpsService
+	observability    ObservabilityService
+	// updateCheckerFactory builds the hosted BUILD.json checker the
+	// observability module uses outside a release install (WithUpdateChecker).
+	updateCheckerFactory UpdateCheckerFactory
 }
 
 func (s *Server) ensureExt() *serverExtensions {

@@ -220,7 +220,7 @@ func WithBotACP(p BotACPPort) Option {
 }
 
 func WithUpdateChecker(factory UpdateCheckerFactory) Option {
-	return func(s *Server) { s.updateCheckerFactory = factory }
+	return func(s *Server) { s.ensureExt().updateCheckerFactory = factory }
 }
 
 func WithProjectSync(factory ProjectSyncFactory) Option {

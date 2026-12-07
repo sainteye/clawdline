@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -148,7 +148,7 @@ func standingStatus(dev, release string) contract.UpdateStatus {
 }
 
 // settledStanding reads until the background reading has answered.
-func settledStanding(t *testing.T, s *Server, st contract.UpdateStatus) contract.UpdateDevStanding {
+func settledStanding(t *testing.T, s *Service, st contract.UpdateStatus) contract.UpdateDevStanding {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -195,8 +195,8 @@ func TestDevStandingDoesNotProbePersonalProjectDirectories(t *testing.T) {
 	}
 }
 
-func serverWithPlaces(list func(context.Context) []projects.Place) *Server {
-	s := &Server{}
-	s.SquadCore().PlaceList = list
+func serverWithPlaces(list func(context.Context) []projects.Place) *Service {
+	s := New("")
+	s.BindRuntime(Runtime{ListedPlaces: list})
 	return s
 }

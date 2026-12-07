@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"time"
@@ -17,7 +17,7 @@ import (
 //
 // With monitoring off there is no runtime, so nothing is held: each row is a
 // known zero that says why, which the note keeps apart from an idle table.
-func (s *Server) connectionHealthCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) connectionHealthCapacityMeasures() map[string]func() capacity.Reading {
 	rt := s.connectionHealth
 	names := []string{
 		"cloud.health_active_slots", "cloud.health_reserved_slots",
@@ -127,7 +127,7 @@ func (s *Server) connectionHealthCapacityMeasures() map[string]func() capacity.R
 // that says which. A store that failed to open leaves what is on disk
 // unknown, so its rows are unmeasured with the failure code. Segment sizes
 // and lost ranges are live; the directory bound describes the opening scan.
-func (s *Server) connectionHealthStoreMeasures(monitoring bool) map[string]func() capacity.Reading {
+func (s *Service) connectionHealthStoreMeasures(monitoring bool) map[string]func() capacity.Reading {
 	names := []string{
 		"cloud.health_store_bytes", "cloud.health_store_seconds", "cloud.health_store_segment_bytes",
 		"cloud.health_store_segments", "cloud.health_store_queue_rows", "cloud.health_store_queue_bytes",
@@ -202,7 +202,7 @@ func storeReading(name string, st healthjournal.Status, now time.Time) capacity.
 // network. The hourly rows are this clock hour's spending; the pending batch
 // is the one body held; the receipts are what the progress file keeps. A
 // per-request bound holds nothing between requests.
-func (s *Server) connectionHealthUploadMeasures(monitoring bool) map[string]func() capacity.Reading {
+func (s *Service) connectionHealthUploadMeasures(monitoring bool) map[string]func() capacity.Reading {
 	names := []string{
 		"cloud.health_upload_batch_bytes", "cloud.health_upload_batch_events", "cloud.health_upload_hourly_bytes",
 		"cloud.health_upload_hourly_requests", "cloud.health_upload_attempts", "cloud.health_upload_retry_seconds",
@@ -280,7 +280,7 @@ func uploadReading(name string, st healthupload.Status, now time.Time) capacity.
 // hold nothing between requests. A sender that cannot seal (no recorded
 // content-key epoch, no key, a store that cannot be written) is failing
 // with its code, never an idle-looking 0.
-func (s *Server) connectionHealthSealedMeasures(monitoring bool) map[string]func() capacity.Reading {
+func (s *Service) connectionHealthSealedMeasures(monitoring bool) map[string]func() capacity.Reading {
 	names := []string{
 		"cloud.health_sealed_ciphertext_bytes", "cloud.health_sealed_request_bytes",
 		"cloud.health_sealed_life_seconds", "cloud.health_sealed_attempts",

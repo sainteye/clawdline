@@ -82,7 +82,7 @@ func (s *Server) rootReminderPass(ctx context.Context, rows []session.Session, n
 	var devCommit string
 	if err == nil && dev.IsDev() {
 		devCommit = strings.TrimPrefix(dev.Pre, release.DevPre)
-		if rel := s.releaseUpdater(); rel != nil {
+		if rel := s.ReleaseUpdater(); rel != nil {
 			if stamp := rel.Status().Running.Stamp; orchestrator.WorkReportCommit(stamp) {
 				devCommit = stamp
 			}

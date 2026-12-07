@@ -22,6 +22,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/observability"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -227,7 +228,7 @@ func printUpdate(w io.Writer, st contract.UpdateStatus) {
 		if st.AutoApply {
 			auto = cliCopy("ops", "release.auto_on", "on")
 		}
-		fmt.Fprintf(w, cliCopy("ops", "release.auto_status", "auto     %s (clawdline setting set %s on|off)\n"), auto, httptransport.AutoApplySetting)
+		fmt.Fprintf(w, cliCopy("ops", "release.auto_status", "auto     %s (clawdline setting set %s on|off)\n"), auto, observability.AutoApplySetting)
 	}
 	fmt.Fprintf(w, cliCopy("ops", "update.source", "source   %s\n"), st.SourceURL)
 }

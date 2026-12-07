@@ -20,7 +20,7 @@ var capacityMeasureAreas = []struct {
 	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the browser module.
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
-	{"cloud", (*Server).connectionHealthCapacityMeasures},
+	{"cloud", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by cloudhttp and observability modules.
 	{"computer", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the computer module.
 	{"console", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ConsoleMeasures() }},
 	{"daemon", (*Server).daemonCapacityMeasures},

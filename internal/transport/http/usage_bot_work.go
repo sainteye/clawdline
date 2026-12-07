@@ -34,7 +34,7 @@ func (s *Server) botWorkMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var update contract.UpdateStatus
-	if updater := s.releaseUpdater(); updater != nil {
+	if updater := s.ReleaseUpdater(); updater != nil {
 		update = updater.Status()
 	}
 	report, err := s.botWorkReader(r.Context(), window, now, update)

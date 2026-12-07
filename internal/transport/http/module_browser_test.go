@@ -7,6 +7,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
 	"github.com/sainteye/clawdline/internal/daemon/computer"
+	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -67,6 +68,9 @@ func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	httptransport.WithCapacityArea("squad", squads.CapacityMeasures)(s)
 	httptransport.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures)(s)
 	httptransport.WithComputerService(computer.New(computer.Options{StateDir: cfg.Dir}))(s)
+	obs := observability.New(cfg.Dir)
+	httptransport.WithRouteModule(obs)(s)
+	httptransport.WithObservabilityService(obs)(s)
 }
 
 func mountProjectsOps(s *httptransport.Server, cfg config.Config) {
