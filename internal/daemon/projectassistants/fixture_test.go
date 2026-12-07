@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +14,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	core "github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
@@ -196,34 +193,7 @@ func entry(t *testing.T, d contract.CapacityDiagnostics, name string) contract.C
 	return contract.CapacityEntry{}
 }
 
-func placesHome(t *testing.T) string {
-	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	return home
-}
-
 func (s *testService) workV2() *core.WorkSystemV2 { return core.NewWorkSystemV2(s.store) }
-
-func recordPlace(t *testing.T, home, dir string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	slug, _ := transcript.ClaudeProjectSlugs(dir)
-	folder := filepath.Join(home, ".claude", "projects", slug)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line, err := json.Marshal(map[string]string{"type": "user", "cwd": dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(folder, "c6000001-0000-4000-8000-000000000001.jsonl"), append(line, '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func codeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()

@@ -53,10 +53,7 @@ func (h *projectAssistantHTTP) rosterEvents(w http.ResponseWriter, r *http.Reque
 	}
 	defer sub.Close()
 	rc := http.NewResponseController(w)
-	deadline := func() error {
-		return rc.SetWriteDeadline(time.Now().Add(time.Duration(capacity.MaximumBotWriteMilliseconds) * time.Millisecond))
-	}
-	if err = deadline(); err != nil {
+	if err = setRosterWriteDeadline(rc); err != nil {
 		paWriteHTTPFailure(w, paHTTPFailure(pa.Unsupported, "roster_write_deadline"))
 		return
 	}
@@ -145,6 +142,10 @@ func (h *projectAssistantHTTP) rosterEvents(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+func setRosterWriteDeadline(rc *http.ResponseController) error {
+	return rc.SetWriteDeadline(time.Now().Add(time.Duration(capacity.MaximumBotWriteMilliseconds) * time.Millisecond))
+}
+
 func (h *projectAssistantHTTP) writeRosterFrame(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, check *atomic.Value,
 	frame pa.RosterFrame, fence, authority func(context.Context) error) error {
 	wire, err := h.wireRosterFrame(frame)
@@ -169,7 +170,7 @@ func (h *projectAssistantHTTP) writeRosterFrame(ctx context.Context, w http.Resp
 	}
 	check.Store(fence)
 	defer check.Store(authority)
-	if err = rc.SetWriteDeadline(time.Now().Add(time.Duration(capacity.MaximumBotWriteMilliseconds) * time.Millisecond)); err != nil {
+	if err = setRosterWriteDeadline(rc); err != nil {
 		return err
 	}
 	// SSE IDs belong only to applied data frames, never hello/control.

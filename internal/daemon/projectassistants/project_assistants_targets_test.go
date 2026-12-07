@@ -85,7 +85,7 @@ func TestNewSessionAndBotUseTheSameRegisteredProjects(t *testing.T) {
 	paTargetsRegistry(t, f, rows)
 
 	type sessionCatalog struct {
-		Places      []struct{ ID, Label, Path string }
+		Places      []struct{ ID, Label, Path, Eligibility string }
 		Unavailable bool
 	}
 	readSessions := func() sessionCatalog {
@@ -101,6 +101,9 @@ func TestNewSessionAndBotUseTheSameRegisteredProjects(t *testing.T) {
 		if answer.Catalog == nil {
 			t.Fatal("new Session has no explicit Project catalog")
 		}
+		answer.Catalog.Places = slices.DeleteFunc(answer.Catalog.Places, func(choice struct{ ID, Label, Path, Eligibility string }) bool {
+			return choice.Eligibility == "not_registered"
+		})
 		return *answer.Catalog
 	}
 	session := readSessions()
@@ -146,11 +149,25 @@ func TestNewSessionAndBotUseTheSameRegisteredProjects(t *testing.T) {
 }
 
 func TestProjectAssistantTargetsKnownProjectRegistration(t *testing.T) {
-	home := placesHome(t)
+	path := filepath.Join(t.TempDir(), "harbor-notes")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(t.TempDir(), "places.json")
+	known, err := json.Marshal([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(fixture, known, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(projects.FixtureEnv, fixture)
 	f := newPAServerFixture(t, true)
 	f.enable(t)
-	path := filepath.Join(home, "projects", "harbor-notes")
-	recordPlace(t, home, path)
 	id := projects.PlaceID(path)
 
 	session := f.request(t, "GET", "/v1/places", f.readonly, nil)
@@ -165,7 +182,7 @@ func TestProjectAssistantTargetsKnownProjectRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(start.Places, func(place struct{ ID string }) bool { return place.ID == id }) {
-		t.Fatal("fixture history directory must be visible in recent places")
+		t.Fatal("fixture directory must be visible in recent places")
 	}
 	found := false
 	for _, place := range start.Catalog.Places {
