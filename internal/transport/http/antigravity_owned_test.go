@@ -1110,7 +1110,6 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.reloadPromptSuggestions()
 	changes := s.CloudPromptChanges()
 	<-changes
 	row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})

@@ -82,6 +82,7 @@ func WithSessionService(svc SessionService) Option {
 		if restore, _ := svc.Records(); restore != nil && s.readings != nil {
 			s.readings.Observe(restore.Observe)
 		}
+		s.reloadPromptSuggestions()
 	}
 }
 

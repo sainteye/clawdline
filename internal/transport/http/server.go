@@ -364,7 +364,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	}
 	srv.screenBus = newScreenBus()
 	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
-	srv.reloadPromptSuggestions()
 	srv.projectSync = srv.newProjectSync(mirror)
 	srv.workClose.reviewSettled = srv.workReviewSettled
 	return srv, nil
