@@ -82,24 +82,7 @@ func parkedAttempt(x Export, turn pa.Turn, agent pa.Agent, profiles ...string) (
 	if !clean {
 		return binding, 0, false
 	}
-	sessionBindings := map[string]pa.Fence{}
-	for _, b := range x.Bindings {
-		if b.Agent == agent && b.LoginProfile == profile && b.NativeSessionID == binding.NativeSessionID && b.SessionSlot == "" && sameSessionOwner(b.Fence, turn.Fence) {
-			sessionBindings[b.Fence.BindingID] = b.Fence
-		}
-	}
-	seenTurns := map[string]bool{}
-	for _, t := range x.Turns {
-		if t.State == pa.TurnSucceeded && t.Failure == nil && mainChatTurn(t) && sessionBindings[t.Fence.BindingID] == t.Fence {
-			seenTurns[t.ID] = true
-		}
-	}
-	var seen int64
-	for _, m := range x.Messages {
-		if seenTurns[m.TurnID] && m.Seq > seen {
-			seen = m.Seq
-		}
-	}
+	seen := resumedSessionSeen(x, turn, binding)
 	return binding, seen, true
 }
 
