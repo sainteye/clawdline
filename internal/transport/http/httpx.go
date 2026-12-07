@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -301,4 +302,16 @@ func loopbackPeer(remote string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// decodeSegment percent-decodes one path segment, keeping the spelling as
+// written when it is not a valid encoding — the original's
+// `removingPercentEncoding ?? raw`. A segment that does not decode is then
+// refused by the segment rules like any other name, rather than answering a
+// different question.
+func decodeSegment(segment string) string {
+	if out, err := url.PathUnescape(segment); err == nil {
+		return out
+	}
+	return segment
 }

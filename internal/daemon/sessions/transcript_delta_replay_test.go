@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"bytes"
@@ -91,7 +91,7 @@ func TestReplayTranscriptUpdateTraffic(t *testing.T) {
 		}
 		pairs++
 		var whole, answer any = b, b
-		s := &Server{}
+		s := newMediaTestService(t)
 		s.transcriptDeltaAnswer(a, "", "fixed-pair", 200)
 		start := time.Now()
 		if a.Version == b.Version {

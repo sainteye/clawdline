@@ -12,6 +12,12 @@ import (
 
 type unopenedTerminalHost struct{ ports.OwnedTerminals }
 
+func init() {
+	httptransport.RegisterTestSessionModule(func(dir string) httptransport.SessionModuleFixture {
+		return sessions.New(sessions.Options{StateDir: dir, TerminalHost: unopenedTerminalHost{}})
+	})
+}
+
 func mountSessions(t *testing.T, s *httptransport.Server) http.Handler {
 	t.Helper()
 	rt := httptransport.SessionRuntimeFor(s)
@@ -69,13 +75,14 @@ func TestSessionWritesAndReadsAvoidDuplicateScans(t *testing.T) {
 	httptransport.RunSessionWritesAndReadsAvoidDuplicateScans(t, mountSessions)
 }
 
-func mountSessionCapacity(s *httptransport.Server, cfg config.Config) {
+func mountSessionCapacity(s *httptransport.Server, cfg config.Config) *sessions.Service {
 	svc := sessions.New(sessions.Options{StateDir: cfg.Dir})
 	svc.BindRuntime(httptransport.SessionRuntimeFor(s))
 	httptransport.WithSessionService(svc)(s)
 	httptransport.WithRouteModule(svc)(s)
 	httptransport.WithCapacityArea("iterm", svc.ITermCapacityMeasures)(s)
 	httptransport.WithCapacityArea("terminal", svc.TerminalCapacityMeasures)(s)
+	return svc
 }
 
 func TestServeCloudReadEfficiency(t *testing.T) {

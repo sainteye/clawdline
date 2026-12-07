@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
@@ -26,9 +25,6 @@ func (s *Server) Store() *store.Store { return s.store }
 
 // ServeSessions serves the Session list for a trusted in-process reader.
 func (s *Server) ServeSessions(w http.ResponseWriter, r *http.Request) { s.sessions(w, r) }
-
-// ServeTranscript serves transcript pages for a trusted in-process reader.
-func (s *Server) ServeTranscript(w http.ResponseWriter, r *http.Request) { s.transcriptRoute(w, r) }
 
 // FindSession resolves a live Session.
 func (s *Server) FindSession(ctx context.Context, id string) (session.Session, error) {
@@ -151,9 +147,6 @@ func ValidProjectLabel(label string) bool { return validProjectLabel(label) }
 
 // ProjectIcons returns the shared project icon registry.
 func (s *Server) ProjectIcons() *icon.Registry { return s.icons }
-
-// ArtifactThumbnails returns the shared artifact thumbnail cache.
-func (s *Server) ArtifactThumbnails() *artifacts.ThumbnailCache { return s.thumbs }
 
 // ProjectMemory returns the shared project memory store.
 func (s *Server) ProjectMemory() *memory.Store { return s.memoryStore() }

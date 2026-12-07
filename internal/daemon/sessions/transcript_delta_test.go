@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"encoding/json"
@@ -73,7 +73,7 @@ func TestTranscriptDeltaReproducesWholePagesAcrossEditsAndRepeats(t *testing.T) 
 	}
 }
 func TestTranscriptBaselinesEvictWithoutLosingFullReadFallback(t *testing.T) {
-	s := &Server{}
+	s := newMediaTestService(t)
 	base := deltaPage(strings.Repeat("a", 4000), "old")
 	s.transcriptDeltaAnswer(base, "", "one", 200)
 	next := deltaPage(strings.Repeat("a", 4000), "new")
@@ -132,12 +132,12 @@ func TestVersionedDeltaRouteMatchesARewrittenNativePage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := paneServer(t, &pane{s: item})
-	s.executionMachineID = "fixture"
+	s := newMediaTestService(t, item)
+	s.runtime.Media.ExecutionMachine = func() string { return "fixture" }
 	read := func(view string) []byte {
 		t.Helper()
 		w := httptest.NewRecorder()
-		s.transcriptRoute(w, httptest.NewRequest("GET", "/v1/transcript?session=%257&view="+view, nil))
+		s.ServeTranscript(w, httptest.NewRequest("GET", "/v1/transcript?session=%257&view="+view, nil))
 		if w.Code != 200 {
 			t.Fatalf("read: %d %s", w.Code, w.Body.String())
 		}
@@ -201,7 +201,7 @@ func TestRollingAndExpandedProviderRowsStayIncremental(t *testing.T) {
 	if got := applyTestDelta(t, base, transcriptDelta(base, expanded)); len(got.Entries) != 201 {
 		t.Fatal("expanded provider row was lost")
 	}
-	s := &Server{}
+	s := newMediaTestService(t)
 	large := deltaPage(make([]string, transcriptDeltaRowsLimit+1)...)
 	if _, ok := s.transcriptDeltaAnswer(large, "", "scope", 200).(contract.TranscriptPage); !ok || s.transcriptBaselines.reading(true).Used != 0 {
 		t.Fatal("oversized comparison was retained")

@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -12,64 +12,53 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// snippetSessions is a process table that answers one fixed reading.
-type snippetSessions struct{ inv session.Inventory }
-
-func (p snippetSessions) Scan(context.Context) (session.Inventory, error) { return p.inv, nil }
-
 type snippetHarness struct {
-	t     *testing.T
-	s     *Server
-	store *store.Store
-	keys  int
+	t       *testing.T
+	handler http.Handler
+	store   *store.Store
+	gate    *httptransport.GateHandle
+	read    string
+	send    string
+	keys    int
 }
 
-func newSnippetHarness(t *testing.T, sessions ...session.Session) *snippetHarness {
+func newSnippetHarness(t *testing.T, items ...session.Session) *snippetHarness {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	s := newMediaTestService(t, items...)
+	st, err := store.Open(s.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	reading := session.Inventory{Provenance: "test", Complete: true, Sessions: sessions}
-	return &snippetHarness{t: t, store: st, s: &Server{store: st,
-		inventory: app.Inventory{Process: snippetSessions{reading}}}}
+	s.runtime.Store = st
+	s.runtime.Media.Receipted = httptransport.ReceiptedOver(st)
+	handler, gate := newSessionRouter(t, config.Config{Dir: s.dir}, s, s.runtime)
+	_, read, err := gate.Authority().AddDeviceWithPermission("reader", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, send, err := gate.Authority().AddDeviceWithPermission("sender", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &snippetHarness{t: t, handler: handler, store: st, gate: gate, read: read, send: send}
 }
 
-// person is a paired device that may read and send, which is the console on
-// this Mac. writes says whether it may send.
 func (h *snippetHarness) do(method, target, body string, writes bool, key string) *httptest.ResponseRecorder {
 	h.t.Helper()
-	caps := auth.NewCaps(auth.Read)
+	token := h.read
 	if writes {
-		caps = auth.NewCaps(auth.Read, auth.Send)
+		token = h.send
 	}
-	var reader *strings.Reader
-	if body != "" {
-		reader = strings.NewReader(body)
-	} else {
-		reader = strings.NewReader("")
-	}
-	req := httptest.NewRequest(method, target, reader)
-	if key != "" {
-		req.Header.Set("Idempotency-Key", key)
-	}
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{},
-		access{verdict: auth.Verdict{Allowed: true, Local: true, Caps: caps}}))
-	rec := httptest.NewRecorder()
-	if strings.HasPrefix(req.URL.Path, "/v1/snippets/") {
-		h.s.snippetRoute(rec, req)
-	} else {
-		h.s.snippetsRoute(rec, req)
-	}
-	return rec
+	return mediaCall{method: method, path: target, body: body, headers: map[string]string{
+		"Authorization": "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key,
+	}}.do(h.handler)
 }
 
 // write is one write under a fresh key, as the console mints one per decision.
@@ -220,8 +209,8 @@ func TestAReadOnlyDeviceIsRefusedEveryWrite(t *testing.T) {
 			t.Errorf("%s %s answered %d: %s", c.method, c.target, rec.Code, rec.Body.String())
 			continue
 		}
-		if got := snippetRefusalOf(t, rec); got.Error != "forbidden" || got.Detail == "" {
-			t.Errorf("%s %s: %+v", c.method, c.target, got)
+		if !strings.Contains(rec.Body.String(), `"code":"forbidden"`) {
+			t.Errorf("%s %s: %s", c.method, c.target, rec.Body)
 		}
 	}
 	if rows, _ := h.store.Snippets(context.Background()); len(rows) != 3 || rows[0].ID != snippet.DefaultZeroReviewID {
@@ -450,21 +439,15 @@ func quote(s string) string {
 // access context into the snippet handler would miss a CLI rejected at entry.
 func TestPlaybookCLIUsesTheMachineCredentialThroughTheGate(t *testing.T) {
 	fixture := newSnippetHarness(t)
-	fixture.s.cfg = config.Config{Dir: t.TempDir(), Port: 7757}
-	t.Cleanup(func() { gates.Delete(fixture.s.cfg.Dir) })
-	g := fixture.s.gate()
-	machine, err := g.files.MachineToken()
+	machine, err := fixture.gate.MachineToken()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, reader, err := g.auth.AddDeviceWithPermission("reader", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := fixture.s.Handler()
+	reader := fixture.read
+	handler := fixture.handler
 	request := func(method, path, body, key string) *httptest.ResponseRecorder {
 		t.Helper()
-		return call{method: method, path: path, body: body, headers: map[string]string{
+		return mediaCall{method: method, path: path, body: body, headers: map[string]string{
 			"X-Clawdline-Orchestrator": machine, "Content-Type": "application/json", "Idempotency-Key": key,
 		}}.do(handler)
 	}
@@ -552,7 +535,7 @@ func TestPlaybookCLIUsesTheMachineCredentialThroughTheGate(t *testing.T) {
 		{"prefix boundary", http.MethodGet, "/v1/snippets-extra", "", map[string]string{"X-Clawdline-Orchestrator": machine}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := call{method: tc.method, path: tc.path, body: tc.body, headers: tc.headers}.do(handler)
+			rec := mediaCall{method: tc.method, path: tc.path, body: tc.body, headers: tc.headers}.do(handler)
 			if rec.Code != tc.want {
 				t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body)
 			}

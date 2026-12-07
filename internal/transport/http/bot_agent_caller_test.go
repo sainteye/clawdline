@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -89,7 +88,7 @@ func TestABotAgentWritesNotesAndToDosAsTheBot(t *testing.T) {
 // own chat through its running turn's send_file.
 func TestABotAgentSendsImagesIntoItsOwnChat(t *testing.T) {
 	s, outputs := botAgentServer(t)
-	s.pictures.store = artifacts.NewStore(t.TempDir())
+	s.sessionFixture()
 	gate, _ := newGateFixture(t)
 	handler := gate.g.wrap(http.HandlerFunc(s.imagesRoute))
 	post := func(conversation string) *httptest.ResponseRecorder {

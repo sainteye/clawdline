@@ -261,8 +261,8 @@ func (s *Server) StartCapacity(ctx context.Context) {
 	// reason, so the warning about a store that is filling comes before the
 	// write that makes it let the oldest go (limits N15, N16).
 	s.store.ObserveFailing(func(bool) { b.nudge() })
-	if s.pictures.store != nil && s.pictures.drops != nil {
-		s.pictures.changed(b.nudge)
+	if svc := sessionService(s); svc != nil {
+		svc.OnPicturesStored(b.nudge)
 	}
 	go func() {
 		b.pass(ctx)

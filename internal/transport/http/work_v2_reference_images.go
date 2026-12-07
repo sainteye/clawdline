@@ -55,7 +55,12 @@ func (s *Server) workV2ReferenceImage(w http.ResponseWriter, r *http.Request, id
 	if thumb {
 		// The stored image is read first either way, so a deleted image is a
 		// 404 and never a thumbnail the cache still holds.
-		t, err := s.thumbs.Get(id, data)
+		var cache *artifacts.ThumbnailCache
+		thumbnail := cache.Get
+		if svc := sessionService(s); svc != nil {
+			thumbnail = svc.ArtifactThumbnail
+		}
+		t, err := thumbnail(id, data)
 		if err != nil {
 			writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The reference image could not be drawn small.")
 			return

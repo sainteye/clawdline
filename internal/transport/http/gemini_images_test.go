@@ -54,8 +54,7 @@ func geminiImageReply(t *testing.T, s *Server, row session.Session, text string)
 }
 func TestGeminiImageMarkersUseExistingArtifactProjection(t *testing.T) {
 	s, row := automaticGeminiFixture(t)
-	s.pictures.store = artifacts.NewStore(t.TempDir())
-	stored, err := s.pictures.store.ImportPaths(context.Background(), []string{geminiImageFile(t)}, time.Now())
+	stored, err := testPictureStore(t, s).ImportPaths(context.Background(), []string{geminiImageFile(t)}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +73,7 @@ func TestGeminiImageMarkersUseExistingArtifactProjection(t *testing.T) {
 }
 func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 	s, row := automaticGeminiFixture(t)
-	s.pictures.store = artifacts.NewStore(t.TempDir())
+	s.sessionFixture()
 	body, _ := json.Marshal(map[string]any{"terminal": row.ID, "images": []map[string]string{{"path": geminiImageFile(t)}}})
 	req := httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", bytes.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
@@ -138,39 +137,4 @@ func TestGeminiImageSendBindsNextReplyWithoutAMarker(t *testing.T) {
 		t.Fatal("restart lost the image anchor", count)
 	}
 
-}
-
-func TestGeminiMarkersPreserveFencesAndExplainMissingImages(t *testing.T) {
-	s, row := automaticGeminiFixture(t)
-	s.pictures.store = artifacts.NewStore(t.TempDir())
-	stored, err := s.pictures.store.ImportPaths(t.Context(), []string{geminiImageFile(t)}, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	live := stored[0].Artifact
-	for _, tc := range []struct {
-		name, text string
-		now        time.Time
-		state      contract.ImageAbsence
-		count      int
-	}{
-		{"fenced", "```text\n" + artifacts.Marker(live.ID) + "\n```", time.Now(), "", 0},
-		{"malformed", `<clawdline-image id="../file">`, time.Now(), "", 0},
-		{"unknown", artifacts.Marker("11111111-1111-4111-8111-111111111111"), time.Now(), contract.ImageAbsenceUnknown, 1},
-		{"expired", artifacts.Marker(live.ID), time.Unix(live.ExpiresAt+1, 0), contract.ImageAbsenceExpired, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rows := []contract.TranscriptEntry{{Role: "assistant", Text: tc.text}, {Role: "user", Text: tc.text}}
-			s.showOwnedPictures(t.Context(), s.ownedHost(session.AssistantAntigravity), row, rows, tc.now)
-			if len(rows[0].Artifacts) != tc.count || len(rows[1].Artifacts) != 0 || rows[1].Text != tc.text {
-				t.Fatal("image scope changed")
-			}
-			if tc.count == 0 && rows[0].Text != tc.text {
-				t.Fatal("unrecognized marker disappeared")
-			}
-			if tc.count == 1 && rows[0].Artifacts[0].State != tc.state {
-				t.Fatal("missing image state lost")
-			}
-		})
-	}
 }

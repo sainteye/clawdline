@@ -33,6 +33,8 @@ import (
 // no body.
 
 const (
+	// sendBodyLimit leaves room for the largest supported set of pictures.
+	sendBodyLimit = 20 << 20
 	// commandBodyLimit is every owned route without a bound of its own named
 	// below. The largest body among them is a relayed message: 100,000
 	// characters, which a client escaping everything outside ASCII writes in

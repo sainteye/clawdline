@@ -81,6 +81,39 @@ type RouteModule interface {
 	Routes() []RouteSpec
 }
 
+// rawPathModule handles routes whose original path must reach the feature
+// before ServeMux cleans it. Its routes still use the normal gate policy.
+type rawPathModule interface {
+	HandleRawPath(http.ResponseWriter, *http.Request) bool
+}
+
+func withRawModulePaths(next http.Handler, modules []RouteModule) http.Handler {
+	var handlers []rawPathModule
+	for _, module := range modules {
+		if raw, ok := module.(rawPathModule); ok {
+			handlers = append(handlers, raw)
+		}
+	}
+	if len(handlers) == 0 {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, handler := range handlers {
+			if handler.HandleRawPath(w, r) {
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) routeModules() []RouteModule {
+	if s.ext != nil {
+		return s.ext.modules
+	}
+	return nil
+}
+
 // ComputerService is the narrow bridge interface between the extracted computer
 // feature module and remaining in-process callers (Bot host computer access).
 type ComputerService interface {
@@ -158,7 +191,6 @@ type serverExtensions struct {
 	squad             *SquadCore
 	sessionRecapMode  func() string
 	startVoiceWork    func(context.Context)
-	capacityMeasures  func() map[string]func() capacity.Reading
 	projectsOps       ProjectsOpsService
 	observability     ObservabilityService
 	// updateCheckerFactory builds the hosted BUILD.json checker the
@@ -287,11 +319,6 @@ func (s *Server) StartVoiceWork(ctx context.Context) {
 	}
 }
 
-// WithArtifactCapacityMeasures adds feature-owned readings to the artifacts area.
-func WithArtifactCapacityMeasures(measures func() map[string]func() capacity.Reading) Option {
-	return func(s *Server) { s.ensureExt().capacityMeasures = measures }
-}
-
 // WithAntigravityService installs the daemon's provider runtime.
 func WithAntigravityService(svc AntigravityService) Option {
 	return func(s *Server) { s.ensureExt().antigravity = svc }
@@ -413,6 +440,6 @@ func NewRouter(cfg config.Config, modules ...RouteModule) (http.Handler, *GateHa
 	}
 	mux.HandleFunc("/", writeNoSuchRoute)
 	policies := buildRoutePolicyTable(routes)
-	h := g.wrapWithPolicies(policies, noteCaller(boundBodies(mux)))
+	h := g.wrapWithPolicies(policies, noteCaller(withRawModulePaths(boundBodies(mux), modules)))
 	return h, &GateHandle{gate: g, dir: cfg.Dir}, nil
 }

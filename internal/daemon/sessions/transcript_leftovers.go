@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -21,8 +21,8 @@ import (
 // A notice is matched to its task by notice_id as well as task id, so a line
 // that merely looks like a notice cannot borrow another task's list. Anything
 // that cannot be read leaves the card as it was: the count without the list.
-func (s *Server) attachLeftovers(ctx context.Context, entries []contract.TranscriptEntry) {
-	if s.broker == nil {
+func (s *Service) attachLeftovers(ctx context.Context, entries []contract.TranscriptEntry) {
+	if s.runtime.Media.TaskRecord == nil {
 		return
 	}
 	read := map[string][]contract.TranscriptNoticeLeftover{}
@@ -41,8 +41,8 @@ func (s *Server) attachLeftovers(ctx context.Context, entries []contract.Transcr
 	}
 }
 
-func (s *Server) leftoverItems(ctx context.Context, taskID, noticeID string) []contract.TranscriptNoticeLeftover {
-	r, _, err := s.broker.Record(ctx, taskID)
+func (s *Service) leftoverItems(ctx context.Context, taskID, noticeID string) []contract.TranscriptNoticeLeftover {
+	r, _, err := s.runtime.Media.TaskRecord(ctx, taskID)
 	if err != nil || r.Notice == nil || r.Notice.ID != noticeID || r.Result == nil {
 		return nil
 	}

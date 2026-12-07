@@ -1,9 +1,8 @@
-package http
+package sessions
 
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/documents"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The documents route: a listing at `/v1/sessions/{id}/documents`, and the
@@ -38,31 +38,16 @@ import (
 // answer for it; a file in the project's own artifacts directory with such a
 // name is listed and served as the ordinary document it is here.
 
-// withDocuments puts this route in front of the mux.
-//
-// **Not a `mux.HandleFunc`, and that is the point.** `http.ServeMux` cleans a
-// path before it dispatches, so `…/documents/project/sub/../notes.md` never
-// reaches a handler at all: the mux answers a redirect to the cleaned address
-// and the browser follows it to the document. Nothing escapes that way — the
-// cleaned path can only stay inside the mount or rise above it into a route
-// that refuses — but "a path holding `..` is refused" is a rule this boundary
-// states out loud, and a rule that quietly becomes a redirect is one no test
-// can hold. In front of the mux the raw spelling arrives, and `..`, `.` and an
-// empty segment are answered by the clause that exists for them.
-//
-// The gate is still outside this: `Handler` wraps the result, so an
-// unauthenticated caller is refused here exactly as everywhere else.
-func (s *Server) withDocuments(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isDocumentsReading(r.URL.EscapedPath()) {
-			if s.refuseOrdinaryShell(w, r) {
-				return
-			}
-			s.documentsRoute(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+// HandleRawPath takes document paths before ServeMux can normalize their
+// segments. The authorization gate has already admitted the request.
+func (s *Service) HandleRawPath(w http.ResponseWriter, r *http.Request) bool {
+	if !isDocumentsReading(r.URL.EscapedPath()) {
+		return false
+	}
+	if s.runtime.RefuseShell == nil || !s.runtime.RefuseShell(w, r) {
+		s.documentsRoute(w, r)
+	}
+	return true
 }
 
 // isDocumentsReading reports whether this path is the documents route.
@@ -76,25 +61,25 @@ func isDocumentsReading(path string) bool {
 }
 
 // documentsRoute answers both halves of it.
-func (s *Server) documentsRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) documentsRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Documents are read with GET.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Documents are read with GET.")
 		return
 	}
 	// The raw path, split before anything is decoded. `EscapedPath` gives back
 	// the request's own spelling when it is a valid encoding of the decoded
 	// path, which is exactly the string the original splits.
 	parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/sessions/"), "/")
-	sessionID := decodeSegment(parts[0])
+	sessionID := httptransport.DecodeSegment(parts[0])
 	parts = parts[2:] // drop the id and "documents"
 	decoded := make([]string, len(parts))
 	for i, part := range parts {
-		decoded[i] = decodeSegment(part)
+		decoded[i] = httptransport.DecodeSegment(part)
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().FindForRead(ctx, sessionID)
+	item, err := s.runtime.FindForRead(ctx, sessionID)
 	if err != nil || item.CWD == "" {
 		// One refusal for "no such session", "no such task" and "no such file".
 		// A device that may read this session's documents learns nothing from
@@ -112,12 +97,12 @@ func (s *Server) documentsRoute(w http.ResponseWriter, r *http.Request) {
 			// both of its readers refuse a second key.
 			w.Header().Set(documents.TruncatedHeader, cut.Header())
 		}
-		writeJSON(w, contract.DocumentList{Documents: rows})
+		httptransport.WriteJSON(w, contract.DocumentList{Documents: rows})
 		return
 	}
 	switch decoded[0] {
 	case "project":
-		s.servePublishedFile(w, r, documents.ProjectRoot(cwd, s.containsProjectRoot()), "project", "", strings.Join(decoded[1:], "/"))
+		servePublishedFile(w, r, documents.ProjectRoot(cwd, s.containsProjectRoot()), "project", "", strings.Join(decoded[1:], "/"))
 	case "task":
 		if len(decoded) < 3 {
 			documentRefusal(w, documents.NotFound)
@@ -128,7 +113,7 @@ func (s *Server) documentsRoute(w http.ResponseWriter, r *http.Request) {
 			documentRefusal(w, documents.NotFound)
 			return
 		}
-		s.servePublishedFile(w, r, documents.TaskRoot(directory), "task", decoded[1], strings.Join(decoded[2:], "/"))
+		servePublishedFile(w, r, documents.TaskRoot(directory), "task", decoded[1], strings.Join(decoded[2:], "/"))
 	default:
 		documentRefusal(w, documents.NotFound)
 	}
@@ -144,8 +129,8 @@ func (s *Server) documentsRoute(w http.ResponseWriter, r *http.Request) {
 // daemon's setting and not the console's: the wire carries no such field in
 // the app being replicated, and a switch over what a paired device may read
 // should not be reachable from a paired device.
-func (s *Server) containsProjectRoot() bool {
-	v, err := nextconfig.Open(s.cfg.Dir).Read()
+func (s *Service) containsProjectRoot() bool {
+	v, err := nextconfig.Open(s.dir).Read()
 	if err != nil {
 		return false
 	}
@@ -153,20 +138,8 @@ func (s *Server) containsProjectRoot() bool {
 	return ok && on
 }
 
-// decodeSegment percent-decodes one path segment, keeping the spelling as
-// written when it is not a valid encoding — the original's
-// `removingPercentEncoding ?? raw`. A segment that does not decode is then
-// refused by the segment rules like any other name, rather than answering a
-// different question.
-func decodeSegment(segment string) string {
-	if out, err := url.PathUnescape(segment); err == nil {
-		return out
-	}
-	return segment
-}
-
 // serveDocument is one document's bytes, or its typed refusal.
-func (s *Server) serveDocument(w http.ResponseWriter, root, path string) {
+func serveDocument(w http.ResponseWriter, root, path string) {
 	_, mediaType, body, err := documents.Read(root, path)
 	if err != nil {
 		documentRefusal(w, err)
@@ -192,7 +165,7 @@ func documentRefusal(w http.ResponseWriter, err error) {
 	if !ok {
 		refusal = documents.NotFound
 	}
-	writeAuthRefusal(w, refusal.Status(), string(refusal), refusal.Message())
+	httptransport.WriteAuthRefusal(w, refusal.Status(), string(refusal), refusal.Message())
 }
 
 // documentsPayload is everything this project has written down, in the order
@@ -203,7 +176,7 @@ func documentRefusal(w http.ResponseWriter, err error) {
 // app gives: the list goes out on the event stream every time anything moves,
 // and walking two directory trees per session per beat is a filesystem walk a
 // second for a menu nobody has opened.
-func (s *Server) documentsPayload(ctx context.Context, cwd, sessionID string) ([]contract.DocumentRow, documents.Cut) {
+func (s *Service) documentsPayload(ctx context.Context, cwd, sessionID string) ([]contract.DocumentRow, documents.Cut) {
 	out := []contract.DocumentRow{}
 	var cut documents.Cut
 	rows := func(found []documents.Document, walk documents.Cut, address, source string, task *contract.DocumentTask) {
@@ -263,14 +236,14 @@ type taskRecord struct {
 // one that no registry here dispatched gets the same refusal as a caller naming
 // a file that does not exist. The registry is this daemon's own; the retired
 // Swift app's tasks are no longer read (docs/cutover.md §7).
-func (s *Server) documentTaskRecords(ctx context.Context, cwd string) []taskRecord {
+func (s *Service) documentTaskRecords(ctx context.Context, cwd string) []taskRecord {
 	records, _ := s.documentTaskRecordsCut(ctx, cwd)
 	return records
 }
 
 // documentTaskRecordsCut is documentTaskRecords and how many older tasks were
 // left off it.
-func (s *Server) documentTaskRecordsCut(ctx context.Context, cwd string) ([]taskRecord, int) {
+func (s *Service) documentTaskRecordsCut(ctx context.Context, cwd string) ([]taskRecord, int) {
 	type dated struct {
 		taskRecord
 		created int64
@@ -284,12 +257,14 @@ func (s *Server) documentTaskRecordsCut(ctx context.Context, cwd string) ([]task
 		seen[id] = true
 		found = append(found, dated{taskRecord{ID: id, Dir: dir, Title: title}, created})
 	}
-	if live, err := s.broker.LiveRecords(ctx); err == nil {
-		for _, t := range live {
-			if t.ProjectDir != cwd {
-				continue
+	if s.runtime.Media.LiveTasks != nil {
+		if live, err := s.runtime.Media.LiveTasks(ctx); err == nil {
+			for _, t := range live {
+				if t.ProjectDir != cwd {
+					continue
+				}
+				add(t.ID, s.runtime.Media.TaskPath(t.ID), t.Title, t.CreatedAt.Unix())
 			}
-			add(t.ID, s.broker.Tasks.Path(t.ID), t.Title, t.CreatedAt.Unix())
 		}
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].created > found[j].created })
@@ -333,7 +308,7 @@ func isTaskID(id string) bool {
 
 // taskDocumentDirectory is one task's directory, once a registry agrees it is
 // this project's task.
-func (s *Server) taskDocumentDirectory(ctx context.Context, id, cwd string) string {
+func (s *Service) taskDocumentDirectory(ctx context.Context, id, cwd string) string {
 	if !isTaskID(id) {
 		return ""
 	}

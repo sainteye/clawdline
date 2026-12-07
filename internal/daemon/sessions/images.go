@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -17,10 +17,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	projectassistant "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // pictures is everything this daemon keeps of pictures.
@@ -35,10 +37,10 @@ func newPictures(stateDir string) pictures {
 	// CLAWDLINE_NEXT_CAPACITY lowers them. The picture store's are the Swift
 	// app's numbers; the drop cache's byte cap is this daemon's own (N16).
 	store := artifacts.NewStore(stateDir)
-	store.Policy.MaxCount = int(CapacityLimit(capacity.ArtifactsImages))
-	store.Policy.MaxTotalBytes = int(CapacityLimit(capacity.ArtifactsImageSize))
+	store.Policy.MaxCount = int(httptransport.CapacityLimit(capacity.ArtifactsImages))
+	store.Policy.MaxTotalBytes = int(httptransport.CapacityLimit(capacity.ArtifactsImageSize))
 	drops := artifacts.NewDrops(stateDir)
-	drops.MaxBytes = CapacityLimit(capacity.ArtifactsDrops)
+	drops.MaxBytes = httptransport.CapacityLimit(capacity.ArtifactsDrops)
 	return pictures{
 		store:      store,
 		drops:      drops,
@@ -52,23 +54,44 @@ func (p pictures) changed(f func()) {
 	p.drops.OnStored(f)
 }
 
-// sendBodyLimit is the Swift server's `bodyLimit`: twenty megabytes, which the
-// page's own bounds (5 MB a picture, 15 MB together) leave room under.
-const sendBodyLimit = 20 << 20
+// ActionPictures supplies the shared drops and clipboard for Session sends.
+func (s *Service) ActionPictures() app.Pictures {
+	return app.Pictures{Drops: s.pictures.drops, Pasteboard: s.pictures.pasteboard}
+}
+
+func (s *Service) OnPicturesStored(f func()) {
+	if s.pictures.store != nil && s.pictures.drops != nil {
+		s.pictures.changed(f)
+	}
+}
+
+// ArtifactThumbnails is shared with the Bot attachment reader.
+func (s *Service) ArtifactThumbnails() *artifacts.ThumbnailCache { return s.thumbs }
+
+func (s *Service) ArtifactThumbnail(id string, data []byte) (artifacts.Thumbnail, error) {
+	return s.thumbs.Get(id, data)
+}
+
+func (s *Service) ThumbnailReading() capacity.Reading {
+	held, entries, evicted, lastAt := s.thumbs.Reading()
+	return capacity.Reading{Known: true, Used: held,
+		Counters: capacity.Counters{Evicted: evicted, LastActionAt: lastAt},
+		Note:     strconv.Itoa(entries) + " thumbnail(s) held"}
+}
 
 // imageRoute is GET /v1/artifacts/images/{id}: same-origin bytes for a
 // reference a transcript already published. The URL carries an opaque id and
 // nothing else; no path or file name crosses this route.
-func (s *Server) imageRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) imageRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "an image is read with GET")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "an image is read with GET")
 		return
 	}
 	// One segment, split off the routed string and decoded once (routePath,
 	// gate.go): an image id is a name, never a path.
-	id := decodeSegment(strings.TrimPrefix(routePath(r), "/v1/artifacts/images/"))
+	id := httptransport.DecodeSegment(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/artifacts/images/"))
 	if id == "" || strings.Contains(id, "/") {
-		writeRefusal(w, http.StatusNotFound, "artifact_not_found", "No image artifact named that.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "artifact_not_found", "No image artifact named that.")
 		return
 	}
 	// An r/ content read fixes the Session execution before bytes leave this
@@ -76,7 +99,7 @@ func (s *Server) imageRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Clawdline-Target-Machine") != "" || r.Header.Get("X-Clawdline-Execution-Generation") != "" {
 		session := r.URL.Query().Get("session")
 		if session == "" {
-			writeRefusal(w, http.StatusBadRequest, "execution_target_required", "An image read needs its Session.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "execution_target_required", "An image read needs its Session.")
 			return
 		}
 		if !s.admitPinnedTarget(w, r, session) {
@@ -85,7 +108,7 @@ func (s *Server) imageRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	if values, present := query["size"]; present && (len(values) != 1 || values[0] != "thumb") {
-		writeRefusal(w, http.StatusBadRequest, "bad_query", "An image is read whole, or with size=thumb.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_query", "An image is read whole, or with size=thumb.")
 		return
 	}
 	now := time.Now()
@@ -96,7 +119,7 @@ func (s *Server) imageRoute(w http.ResponseWriter, r *http.Request) {
 		if query.Get("size") == "thumb" {
 			thumbnail, err := s.thumbs.Get(id, data)
 			if err != nil {
-				writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The image could not be drawn small.")
+				httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The image could not be drawn small.")
 				return
 			}
 			data, mediaType = thumbnail.JPEG, "image/jpeg"
@@ -117,14 +140,14 @@ func (s *Server) imageRoute(w http.ResponseWriter, r *http.Request) {
 		if found.Evicted {
 			// Same code, so every reader that branches on it still does; the
 			// sentence says which of the two happened (limits N15).
-			writeRawRefusal(w, http.StatusGone, "artifact_expired",
+			httptransport.WriteRawRefusal(w, http.StatusGone, "artifact_expired",
 				"That image artifact was let go to make room for newer pictures: this machine keeps the newest "+
 					strconv.Itoa(s.pictures.store.Policy.MaxCount)+".")
 			return
 		}
-		writeRefusal(w, http.StatusGone, "artifact_expired", "That image artifact has expired or been pruned.")
+		httptransport.WriteRefusal(w, http.StatusGone, "artifact_expired", "That image artifact has expired or been pruned.")
 	default:
-		writeRefusal(w, http.StatusNotFound, "artifact_not_found", "No image artifact named that.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "artifact_not_found", "No image artifact named that.")
 	}
 }
 
@@ -137,33 +160,33 @@ func (s *Server) imageRoute(w http.ResponseWriter, r *http.Request) {
 // where the pictures were shown, and the transcript route shows them under
 // that Session's next reply (images_shown.go); without it, a picture appears
 // only where a reply carries its marker, which a model may summarise away.
-func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "pictures are stored with POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "pictures are stored with POST")
 		return
 	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Storing a session image needs the orchestrator token.")
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "Storing a session image needs the orchestrator token.")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
 	if err != nil || len(body) > 64<<10 {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The closed body needs only images.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The closed body needs only images.")
 		return
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(body, &fields) != nil || fields["images"] == nil || len(fields) > 2 ||
 		(len(fields) == 2 && fields["terminal"] == nil && fields["conversation"] == nil) {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The closed body takes images, and a terminal or a conversation.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The closed body takes images, and a terminal or a conversation.")
 		return
 	}
 	var session, conversation string
 	if raw := fields["terminal"]; raw != nil && (json.Unmarshal(raw, &session) != nil || session == "") {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "terminal is a Session's terminal id.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "terminal is a Session's terminal id.")
 		return
 	}
 	if raw := fields["conversation"]; raw != nil && (json.Unmarshal(raw, &conversation) != nil || conversation == "") {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "conversation is the calling conversation id.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "conversation is the calling conversation id.")
 		return
 	}
 	policy := s.pictures.store.Policy
@@ -177,21 +200,21 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	if conversation != "" {
 		// The calling conversation: a Session's terminal shows the pictures
 		// under its reply; a Bot's running agent shows them in that turn's conversation.
-		if s.broker != nil {
-			who, e := s.broker.WhoAmI(ctx, conversation)
+		if s.runtime.Media.WhoAmI != nil {
+			who, e := s.runtime.Media.WhoAmI(ctx, conversation)
 			var ref orchestrator.Refusal
 			switch {
 			case e == nil:
 				session = who.TerminalID
 			case errors.As(e, &ref) && ref.Code != "conversation_not_found" && ref.Code != orchestrator.BotTurnHasNoTerminal:
-				writeRefusal(w, ref.Status, ref.Code, ref.Message)
+				httptransport.WriteRefusal(w, ref.Status, ref.Code, ref.Message)
 				return
 			}
 		}
 		if session == "" {
-			outputs, ok := s.botImageOutputs(conversation)
+			outputs, ok := s.runtime.Media.BotImageOutputs(conversation)
 			if !ok {
-				writeRefusal(w, http.StatusNotFound, "session_not_found",
+				httptransport.WriteRefusal(w, http.StatusNotFound, "session_not_found",
 					"No Session or running Bot agent on this machine has that conversation id.")
 				return
 			}
@@ -202,9 +225,9 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	var shown artifacts.Shown
 	var outputCWD, outputConversation string
 	if session != "" {
-		item, err := s.actions().FindForRead(ctx, session)
+		item, err := s.runtime.FindForRead(ctx, session)
 		if err != nil {
-			writeRefusal(w, http.StatusNotFound, "session_not_found", "No Session on this machine has that terminal id.")
+			httptransport.WriteRefusal(w, http.StatusNotFound, "session_not_found", "No Session on this machine has that terminal id.")
 			return
 		}
 		outputCWD, outputConversation = item.CWD, outputKey(item)
@@ -219,7 +242,7 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 			offset, ok = recordEnd(record)
 		}
 		if !ok {
-			writeRefusal(w, http.StatusConflict, "session_has_no_record",
+			httptransport.WriteRefusal(w, http.StatusConflict, "session_has_no_record",
 				"That Session has no conversation record yet, so there is no reply to show the pictures under.")
 			return
 		}
@@ -246,7 +269,7 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 				ids = append(ids, st.Artifact.ID)
 			}
 			s.pictures.store.Delete(ids, now)
-			writeRefusal(w, http.StatusInternalServerError, "encoding_failed",
+			httptransport.WriteRefusal(w, http.StatusInternalServerError, "encoding_failed",
 				"The stored image reference could not be marked.")
 			return
 		}
@@ -263,7 +286,7 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 			out.OutputIndexError = "output_identity_unavailable"
 		} else {
 			for _, path := range paths {
-				if _, e := sessionfiles.New(s.cfg.Dir).Register(outputConversation, outputCWD, path, "published", "image", now.Unix(), shown.Offset); e != nil {
+				if _, e := sessionfiles.New(s.dir).Register(outputConversation, outputCWD, path, "published", "image", now.Unix(), shown.Offset); e != nil {
 					out.OutputIndexError = "output_index_unavailable"
 					break
 				}
@@ -272,22 +295,22 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.recordPictures(ctx, len(stored))
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 // sendBotImages uses the running turn's send_file to publish cards in its
 // conversation. It returns each card's output ID.
-func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, outputs projectassistant.OutputTools, paths []string) {
+func (s *Service) sendBotImages(w http.ResponseWriter, r *http.Request, outputs projectassistant.OutputTools, paths []string) {
 	out := contract.ImageStoreResult{OK: true, At: time.Now().Unix(), Artifacts: []contract.StoredImage{}}
 	for _, path := range paths {
 		key := make([]byte, 16)
 		if _, err := rand.Read(key); err != nil {
-			writeRefusal(w, http.StatusInternalServerError, "encoding_failed", "No idempotency key could be made.")
+			httptransport.WriteRefusal(w, http.StatusInternalServerError, "encoding_failed", "No idempotency key could be made.")
 			return
 		}
 		shown, err := outputs.PublishOutput(r.Context(), "image-send-"+hex.EncodeToString(key), projectassistant.OutputRequest{Path: path})
 		if err != nil {
-			writeRefusal(w, http.StatusConflict, "bot_output_refused",
+			httptransport.WriteRefusal(w, http.StatusConflict, "bot_output_refused",
 				"The Bot's chat did not take "+filepath.Base(path)+": "+err.Error())
 			return
 		}
@@ -295,7 +318,7 @@ func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, outputs p
 	}
 	out.Note = "Shown in the Bot turn's conversation."
 	s.recordPictures(r.Context(), len(out.Artifacts))
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 // unshownNote is the answer's word to a request that named no Session.
@@ -303,10 +326,10 @@ const unshownNote = "Stored, and shown nowhere yet: no terminal was named, so th
 	"carries their marker, and a model may keep that prose only as a summary without it. Run `clawdline image send <picture>` " +
 	"from the Session instead, or send `terminal` with its terminal id; they then appear under its reply with no marker."
 
-func (s *Server) recordPictures(ctx context.Context, n int) {
+func (s *Service) recordPictures(ctx context.Context, n int) {
 	raw, _ := json.Marshal(map[string]any{"images": n})
-	if s.store != nil {
-		_ = s.store.Append(ctx, store.Event{Kind: "artifact.images", Payload: raw})
+	if s.runtime.Store != nil {
+		_ = s.runtime.Store.Append(ctx, store.Event{Kind: "artifact.images", Payload: raw})
 	}
 }
 
@@ -314,10 +337,10 @@ func (s *Server) recordPictures(ctx context.Context, n int) {
 // store chose.
 func writePictureRefusal(w http.ResponseWriter, err error) {
 	if ref, ok := err.(artifacts.Refusal); ok {
-		writeRefusal(w, ref.Status, ref.Code, ref.Message)
+		httptransport.WriteRefusal(w, ref.Status, ref.Code, ref.Message)
 		return
 	}
-	writeRawRefusal(w, http.StatusInternalServerError, "artifact_storage_failed", err.Error())
+	httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "artifact_storage_failed", err.Error())
 }
 
 // wireArtifacts is what one entry's pictures are now.

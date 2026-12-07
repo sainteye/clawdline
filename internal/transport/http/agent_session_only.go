@@ -18,7 +18,7 @@ import (
 // and iTerm2 session: a device that may send could type a command into a
 // person's bash, and a read-only one could read the Git diff of the directory
 // that bash sat in. So the rule is asked where the routes are dispatched —
-// the `/v1/sessions/` handler, and withDocuments, which answers in front of
+// the `/v1/sessions/` handler and the raw document route, which answers in front of
 // the mux — rather than route by route, where the next route would be the one
 // that forgot.
 //

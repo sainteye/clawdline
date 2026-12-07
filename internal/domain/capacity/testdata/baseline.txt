@@ -311,7 +311,7 @@ internal/adapters/store.snippetWriteLimit # admission: snippet writes in snippet
 internal/adapters/store.ReferenceImageBatchLimit # page: bytes of pictures one step of the move out of SQLite reads, writes, verifies and clears; a larger picture moves alone (limits N48)
 internal/adapters/store.ReferenceImageOrphanAgeLimit # parameter: how old a reference-image file no row names must be before the sweep removes it (limits N48)
 internal/adapters/store.ReferenceImageSweepIntervalLimit # parameter: how often the daemon sweeps reference-image files no row names, after the sweep at Open (limits N48)
-internal/transport/http.snippetBodyLimit # admission: one snippet write's body, refused before it is read; the fields inside it are bounded by internal/domain/snippet
+internal/daemon/sessions.snippetBodyLimit # admission: one snippet write's body, refused before it is read; the fields inside it are bounded by internal/domain/snippet
 internal/adapters/process.headLimit # read: the first record of one Codex rollout, where the `session_id` naming the conversation it belongs to is; one line of one file per transcript a process holds open, read only while a session has no name, and a first line longer than this names nothing this could have used (the transcript read family, beside skillmenu.maxRolloutPrefix)
 internal/adapters/projectlinks.MaxLinks # page: the rows one links answer carries; past it the answer says truncated
 internal/adapters/projectlinks.maxStatusBytes # read: one status-line cache file; a larger file is not one of them and is refused rather than parsed

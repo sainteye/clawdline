@@ -28,10 +28,10 @@ func sessionBounds() []Entry {
 		{Name: "session.prompt_suggestion_text_runes", Class: Buffer, Unit: Characters, Limit: 160, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "session.prompt_suggestion_age_seconds", Class: Cache, Unit: Seconds, Limit: 300, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "session.prompt_suggestion_run_seconds", Class: Buffer, Unit: Seconds, Limit: 12, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
-		{Name: "session.transcript_delta_rows", Class: Observation, Unit: Rows, Limit: 1000, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.transcriptDeltaRowsLimit"}},
-		{Name: "session.inline_tool_bytes", Class: Observation, Unit: Bytes, Limit: 1200, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.transcriptInlineToolBytesLimit"}},
-		{Name: "session.tool_preview_runes", Class: Observation, Unit: Characters, Limit: 240, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.transcriptToolPreviewRunesLimit"}},
-		{Name: "session.patch_detail_lines", Class: Observation, Unit: Rows, Limit: 18, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.transcriptPatchDetailLinesLimit"}},
+		{Name: "session.transcript_delta_rows", Class: Observation, Unit: Rows, Limit: 1000, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/sessions.transcriptDeltaRowsLimit"}},
+		{Name: "session.inline_tool_bytes", Class: Observation, Unit: Bytes, Limit: 1200, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/daemon/sessions.transcriptInlineToolBytesLimit"}},
+		{Name: "session.tool_preview_runes", Class: Observation, Unit: Characters, Limit: 240, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/daemon/sessions.transcriptToolPreviewRunesLimit"}},
+		{Name: "session.patch_detail_lines", Class: Observation, Unit: Rows, Limit: 18, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/daemon/sessions.transcriptPatchDetailLinesLimit"}},
 		{Name: "session.tool_preview_bytes", Class: Observation, Unit: Bytes, Limit: 1024, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/adapters/transcript.ToolPreviewBytesLimit"}},
 		{
 			// The sheet reveals retained runs in batches; older rows remain available.

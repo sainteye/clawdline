@@ -7,8 +7,6 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,24 +22,6 @@ func TestAStoredPhotographIsServedAsAJPEG(t *testing.T) {
 	var photo bytes.Buffer
 	if err := jpeg.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 6, 4)), nil); err != nil {
 		t.Fatal(err)
-	}
-	src := filepath.Join(t.TempDir(), "photo.jpg")
-	if err := os.WriteFile(src, photo.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
-	stored, err := s.pictures.store.ImportPaths(context.Background(), []string{src}, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	s.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+stored[0].Artifact.ID, nil))
-	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" ||
-		!bytes.HasPrefix(rec.Body.Bytes(), []byte{0xFF, 0xD8, 0xFF}) {
-		t.Fatalf("session image: %d %v", rec.Code, rec.Header())
-	}
-	if ref := s.pictures.resolve(stored[0].Artifact.ID, time.Now()); ref.MediaType != "image/jpeg" {
-		t.Fatalf("the reference a transcript carries says %q", ref.MediaType)
 	}
 
 	st, err := store.Open(t.TempDir())
@@ -67,7 +47,7 @@ func TestAStoredPhotographIsServedAsAJPEG(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s = &Server{store: st}
+	s := &Server{store: st}
 	for _, path := range []string{"/v1/work/v2/images/" + imageID, "/v1/work/v2/images/" + imageID + "?size=thumb"} {
 		rec := httptest.NewRecorder()
 		s.workV2Route(rec, httptest.NewRequest(http.MethodGet, path, nil))

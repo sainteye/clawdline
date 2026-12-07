@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -191,7 +191,8 @@ func TestWorkV2ReferenceImageThumbnailIsSmallAndBounded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: st, thumbs: artifacts.NewThumbnailCache(1 << 20)}
+	s := &Server{store: st, cfg: config.Config{Dir: t.TempDir()}}
+	s.sessionFixture()
 	get := func(target string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		s.workV2Route(rec, httptest.NewRequest(http.MethodGet, target, nil))
@@ -211,8 +212,8 @@ func TestWorkV2ReferenceImageThumbnailIsSmallAndBounded(t *testing.T) {
 	if rec.Body.Len() > 192<<10 {
 		t.Fatalf("a thumbnail of %d bytes", rec.Body.Len())
 	}
-	if held, entries, _, _ := s.thumbs.Reading(); entries != 1 || held != int64(rec.Body.Len()) {
-		t.Fatalf("the cache holds %d bytes in %d entries", held, entries)
+	if got := s.sessionFixture().ThumbnailReading(); got.Used != int64(rec.Body.Len()) || got.Note != "1 thumbnail(s) held" {
+		t.Fatalf("thumbnail cache: %+v", got)
 	}
 
 	if full := get("/v1/work/v2/images/" + imageID); full.Code != http.StatusOK ||

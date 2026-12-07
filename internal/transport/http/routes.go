@@ -164,10 +164,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/work/"}, s.workRoute, policyMachineBoard},
 	}
 	table = append(table, []route{
-		// The text somebody wrote once and presses instead of typing it again
-		// (snippets.go). This daemon's own store, never the Swift app's directory.
-		{Route{"*", "/v1/snippets"}, s.snippetsRoute, policyMachine},
-		{Route{"*", "/v1/snippets/"}, s.snippetRoute, policyMachine},
 		{Route{"*", "/v1/orchestrator/tasks"}, s.tasksRoute, policyMachineHandler},
 		// The broker (orchestrator.go): everything under a task id, plus the five
 		// routes beside it. A child's own routes are let through the gate by
@@ -199,9 +195,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/places/"}, s.placeRoute, policyDeviceDefault},
 		{Route{"*", "/v1/projects"}, s.projectCatalogRoute, policyDeviceDefault},
 		{Route{"*", "/v1/projects/"}, s.projectsRoute, policyProjects},
-		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
-		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute, policyMachine},
-		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute, policyDeviceDefault},
 		{Route{"*", "/v1/intents"}, s.intentRoute, policyDeviceDefault},
 	}...)
 	return table
@@ -227,15 +220,7 @@ func (s *Server) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
 		s.sessionAgentRoute(w, r, sessionID, agentID)
 		return
 	}
-	if id, file, ok := outputPath(r); ok {
-		s.sessionOutputs(w, r, id, file)
-		return
-	}
 	if svc := s.projectsOps(); svc != nil && svc.HandleSessionRoute(w, r) {
-		return
-	}
-	if id, ok := infoPath(r); ok {
-		s.sessionInfoRoute(w, r, id)
 		return
 	}
 	if id, ok := sessionVerbIs(r, "native-terminal", http.MethodGet); ok {

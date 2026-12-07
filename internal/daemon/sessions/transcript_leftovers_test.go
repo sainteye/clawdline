@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -27,7 +28,8 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	defer st.Close()
 	dir := t.TempDir()
 	b := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
-	s := &Server{store: st, broker: b}
+	s := newMediaTestService(t)
+	s.runtime.Media.TaskRecord = b.Record
 	ctx := context.Background()
 
 	settle := func(id string, leftovers []work.Leftover) orchestrator.Record {
@@ -69,6 +71,7 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	}
 
 	item, path, _ := recordSession(t)
+	s.runtime.Media.RecordPath = transcript.NewHost().RecordPath
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +102,7 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	}
 
 	// A broker that cannot find the task leaves the card as it was.
-	(&Server{store: st, broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}}).attachLeftovers(ctx, nil)
+	s.attachLeftovers(ctx, nil)
 	page.Entries[0].Notice.LeftoverItems = nil
 	page.Entries[0].Notice.Task.ID = "t-missing"
 	s.attachLeftovers(ctx, page.Entries)

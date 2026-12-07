@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"encoding/base64"
@@ -8,13 +8,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/documents"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Videos share the document locator and root gate, not the inert-text reader.
 // A chunk is JSON containing base64 bytes both locally and over encrypted Cloud.
-func (s *Server) servePublishedFile(w http.ResponseWriter, r *http.Request, root, scope, task, path string) {
+func servePublishedFile(w http.ResponseWriter, r *http.Request, root, scope, task, path string) {
 	if !strings.HasSuffix(strings.ToLower(path), ".mp4") {
-		s.serveDocument(w, root, path)
+		serveDocument(w, root, path)
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -29,13 +30,13 @@ func (s *Server) servePublishedFile(w http.ResponseWriter, r *http.Request, root
 		}
 	}
 	if !valid {
-		writeAuthRefusal(w, 400, "video_range_invalid", "Read a video with an explicit chunk offset and revision.")
+		httptransport.WriteAuthRefusal(w, 400, "video_range_invalid", "Read a video with an explicit chunk offset and revision.")
 		return
 	}
 	chunk, err := documents.ReadVideo(r.Context(), root, path, offset, query.Get("revision"))
 	if err != nil {
 		status, code, message := documents.VideoRefusal(err)
-		writeAuthRefusal(w, status, code, message)
+		httptransport.WriteAuthRefusal(w, status, code, message)
 		return
 	}
 	out := contract.VideoChunk{Scope: contract.DocumentSource(scope), Path: path, MediaType: "video/mp4", TotalBytes: chunk.TotalBytes, Offset: chunk.Offset, Revision: chunk.Revision, ByteCount: int64(chunk.ByteCount), Data: ""}
@@ -44,5 +45,5 @@ func (s *Server) servePublishedFile(w http.ResponseWriter, r *http.Request, root
 	if scope == "task" {
 		out.Task = task
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }

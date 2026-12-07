@@ -1,9 +1,10 @@
-package http
+package sessions
 
 import (
 	"bytes"
 	"context"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -18,9 +19,9 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
-func picturesFixture(t *testing.T) (*Server, string) {
+func picturesFixture(t *testing.T) (*Service, string) {
 	t.Helper()
-	s := &Server{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
+	s := &Service{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 3, 2)))
 	src := filepath.Join(t.TempDir(), "a.png")
@@ -123,7 +124,7 @@ func TestTheRetiredAppsPicturesAreNotRead(t *testing.T) {
 	id := "1a000000-0000-4000-8000-000000000004"
 	_ = os.WriteFile(filepath.Join(dir, id+".json"), []byte(`{"artifact":{"byteCount":3,"height":1,"expiresAt":4102444800,"id":"`+id+`","mediaType":"image\/png","width":1},"createdAt":1}`), 0o600)
 	_ = os.WriteFile(filepath.Join(dir, id+".png"), []byte("png"), 0o600)
-	s := &Server{pictures: newPictures(t.TempDir())}
+	s := &Service{pictures: newPictures(t.TempDir())}
 	w := httptest.NewRecorder()
 	s.imageRoute(w, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+id, nil))
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "artifact_not_found") {
@@ -159,4 +160,98 @@ func TestTranscriptImageThumbnailKeepsTheOriginalAndExpiresWithIt(t *testing.T) 
 	if out := get("?size=thumb"); out.Code != http.StatusGone {
 		t.Fatalf("deleted thumbnail: %d", out.Code)
 	}
+}
+
+// A picture let go to make room answers with the same code as one whose day
+// was up, and a sentence that says which.
+func TestAnEvictedPictureSaysItWasLetGo(t *testing.T) {
+	s, own := picturesFixture(t)
+	s.pictures.store.Policy.MaxCount = 1
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	src := filepath.Join(t.TempDir(), "b.png")
+	if err := os.WriteFile(src, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A second picture into a store that keeps one: the fixture's is the oldest.
+	if _, err := s.pictures.store.ImportPaths(context.Background(), []string{src}, time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+own, nil))
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "artifact_expired") ||
+		!strings.Contains(rec.Body.String(), "let go to make room") {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestGeminiMarkersPreserveFencesAndExplainMissingImages(t *testing.T) {
+	s := newMediaTestService(t)
+	path := filepath.Join(s.dir, "fixture.png")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, image.NewRGBA(image.Rect(0, 0, 4, 3))); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.pictures.store.ImportPaths(t.Context(), []string{path}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := stored[0].Artifact
+	for _, tc := range []struct {
+		name, text string
+		now        time.Time
+		state      contract.ImageAbsence
+		count      int
+	}{
+		{"fenced", "```text\n" + artifacts.Marker(live.ID) + "\n```", time.Now(), "", 0},
+		{"malformed", `<clawdline-image id="../file">`, time.Now(), "", 0},
+		{"unknown", artifacts.Marker("11111111-1111-4111-8111-111111111111"), time.Now(), contract.ImageAbsenceUnknown, 1},
+		{"expired", artifacts.Marker(live.ID), time.Unix(live.ExpiresAt+1, 0), contract.ImageAbsenceExpired, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := []contract.TranscriptEntry{{Role: "assistant", Text: tc.text}, {Role: "user", Text: tc.text}}
+			s.pictures.projectOwnedPictureMarkers(rows, tc.now)
+			if len(rows[0].Artifacts) != tc.count || len(rows[1].Artifacts) != 0 || rows[1].Text != tc.text {
+				t.Fatal("image scope changed")
+			}
+			if tc.count == 0 && rows[0].Text != tc.text {
+				t.Fatal("unrecognized marker disappeared")
+			}
+			if tc.count == 1 && rows[0].Artifacts[0].State != tc.state {
+				t.Fatal("missing image state lost")
+			}
+		})
+	}
+}
+
+func TestAStoredPhotographIsServedAsAJPEG(t *testing.T) {
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 6, 4)), nil); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "photo.jpg")
+	if err := os.WriteFile(src, photo.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newMediaTestService(t)
+	stored, err := s.pictures.store.ImportPaths(context.Background(), []string{src}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+stored[0].Artifact.ID, nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" ||
+		!bytes.HasPrefix(rec.Body.Bytes(), []byte{0xFF, 0xD8, 0xFF}) {
+		t.Fatalf("session image: %d %v", rec.Code, rec.Header())
+	}
+	if ref := s.pictures.resolve(stored[0].Artifact.ID, time.Now()); ref.MediaType != "image/jpeg" {
+		t.Fatalf("the reference a transcript carries says %q", ref.MediaType)
+	}
+
 }

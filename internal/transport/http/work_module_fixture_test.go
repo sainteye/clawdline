@@ -11,6 +11,7 @@ var configureTestWorkModule func(*Server, string)
 var testRoutePolicies = sync.OnceValue(func() *routePolicyTable {
 	s := &Server{}
 	bindTestWorkModule(s)
+	s.sessionFixture()
 	return buildRoutePolicyTable(s.routeTable())
 })
 
