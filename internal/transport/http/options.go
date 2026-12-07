@@ -158,10 +158,6 @@ func WithDesktopCapabilities(fn DesktopCapabilitiesFunc) Option {
 	return func(s *Server) { s.desktopCapabilities = fn }
 }
 
-func WithTreeBytes(fn TreeBytesFunc) Option {
-	return func(s *Server) { s.treeBytes = fn }
-}
-
 func WithSubagents(p SubagentsPort) Option {
 	return func(s *Server) { s.agents = p }
 }

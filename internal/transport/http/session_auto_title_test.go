@@ -24,7 +24,7 @@ func automaticGeminiFixture(t *testing.T) (*Server, session.Session) {
 	t.Helper()
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	s.broker = newBroker(s)
 	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
@@ -320,7 +320,7 @@ func TestGeminiAutomaticNamingResolvesSessionModelToAntigravity(t *testing.T) {
 func TestGrokAutomaticNamingRunsAfterItsTurn(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	s.broker = newBroker(s)
 	exe, err := os.Executable()
 	if err != nil {

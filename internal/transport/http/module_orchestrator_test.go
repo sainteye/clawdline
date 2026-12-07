@@ -1,6 +1,7 @@
 package http_test
 
 import (
+	"github.com/sainteye/clawdline/internal/adapters/gocache"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -13,7 +14,7 @@ func init() {
 			StartedAt: httptransport.OrchestratorStartedAt(), Runs: s.OrchestratorRuns(),
 			TaskRow: s.BrokerTaskRow, Reading: s.Reading, FreshReading: s.OrchestratorFreshReading,
 			SessionSubroute: s.ServeOrchestratorSessionSubroute, NameHandoff: s.NameOrchestratorHandoff,
-			OpenMachineSession: s.OpenMachineSession, TreeBytes: s.OrchestratorTreeBytes(),
+			OpenMachineSession: s.OpenMachineSession, TreeBytes: gocache.TreeBytes,
 		})
 		httptransport.WithOrchestratorHooks(httptransport.OrchestratorHooks{
 			OwnCrown: orchestratorhttp.OwnCrown, StartCoordinator: orch.StartCoordinator, PrepareWorkflow: orch.PrepareWorkflowForAudience,

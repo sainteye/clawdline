@@ -66,7 +66,8 @@ func boardTitleFixture(t *testing.T, mode string) (*Server, context.Context) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{Dir: dir}
-	s := &Server{cfg: cfg, store: st, broker: &orchestrator.Broker{Store: st, Dir: dir}, icons: &icon.Registry{}}
+	s := &Server{cfg: cfg, store: st, broker: &orchestrator.Broker{Store: st, Dir: dir}}
+	bindFixtureProjects(s, &icon.Registry{})
 	bindTestWorkModule(s)
 	return s, ctx
 }

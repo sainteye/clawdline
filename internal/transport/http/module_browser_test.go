@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
+	"github.com/sainteye/clawdline/internal/domain/icon"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -52,7 +53,7 @@ func TestEveryRegisteredRowIsMeasured(t *testing.T) {
 func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	mountBrowser(s, cfg)
 	mountSessionCapacity(s, cfg)
-	projects := attachProjectsOps(s, cfg)
+	projects := attachProjectsOps(s, cfg, nil)
 	httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures)(s)
 	httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures)(s)
 	mountWorkModule(s, cfg.Dir)
@@ -81,12 +82,13 @@ func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 }
 
 func mountProjectsOps(s *httptransport.Server, cfg config.Config) {
-	attachProjectsOps(s, cfg)
+	attachProjectsOps(s, cfg, nil)
 }
 
-func attachProjectsOps(s *httptransport.Server, cfg config.Config) *projectsops.Service {
+func attachProjectsOps(s *httptransport.Server, cfg config.Config, icons *icon.Registry) *projectsops.Service {
 	module, err := projectsops.New(projectsops.Options{
 		StateDir:  cfg.Dir,
+		Icons:     icons,
 		CodeGraph: daemon.NewCodeGraphFactory(cfg.Dir),
 		OpsDocs:   daemon.NewOpsDocsFactory(),
 	})
@@ -96,6 +98,9 @@ func attachProjectsOps(s *httptransport.Server, cfg config.Config) *projectsops.
 	module.BindRuntime(s.ProjectsOpsRuntime())
 	httptransport.WithProjectsOpsService(module)(s)
 	httptransport.WithRouteModule(module)(s)
+	httptransport.WithCapacityArea("cache", module.CacheCapacityMeasures)(s)
+	httptransport.WithCapacityArea("places", module.PlacesCapacityMeasures)(s)
+	httptransport.WithCapacityArea("projectfiles", module.ProjectFilesCapacityMeasures)(s)
 	return module
 }
 
@@ -114,4 +119,10 @@ func TestRoutePolicyMatrix(t *testing.T) {
 }
 func TestBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t *testing.T) {
 	httptransport.RunBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t, mountCapacityModules)
+}
+
+func init() {
+	httptransport.SetProjectsFixtureMount(func(s *httptransport.Server, cfg config.Config, icons *icon.Registry) {
+		attachProjectsOps(s, cfg, icons)
+	})
 }

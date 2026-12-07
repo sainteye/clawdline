@@ -73,26 +73,26 @@ func placesBounds() []Entry {
 			// place list are evicted first.
 			Name: "places.setup_lookups", Class: Cache, Unit: Rows,
 			Limit: 40, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.MaxProjectSetupLookups"},
+			Sources: []string{"internal/daemon/projectsops.MaxProjectSetupLookups"},
 		},
 		{
 			Name: "places.setup_readers", Class: Buffer, Unit: Rows,
 			Limit: 4, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.MaxProjectSetupReaders", "internal/transport/http.newSetupLookup:chan(MaxProjectSetupReaders)"},
+			Sources: []string{"internal/daemon/projectsops.MaxProjectSetupReaders", "internal/daemon/projectsops.newSetupLookup:chan(MaxProjectSetupReaders)"},
 		},
 		{
 			// One request waits at most this long for new optional setup
 			// reads, then returns the available rows.
 			Name: "places.setup_wait_seconds", Class: Buffer, Unit: Seconds,
 			Limit: 1, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.MaxProjectSetupWaitSeconds"},
+			Sources: []string{"internal/daemon/projectsops.MaxProjectSetupWaitSeconds"},
 		},
 		{
 			// Completed setup rows refresh after this age, so local
 			// Project configuration changes eventually appear on the list.
 			Name: "places.setup_age_seconds", Class: Cache, Unit: Seconds,
 			Limit: 60, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.MaxProjectSetupAgeSeconds"},
+			Sources: []string{"internal/daemon/projectsops.MaxProjectSetupAgeSeconds"},
 		},
 		{
 			// Proven signed-in CLI checks (`claude auth status`, `codex login status`)

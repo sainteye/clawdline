@@ -2,8 +2,7 @@ package projectsops
 
 import "github.com/sainteye/clawdline/internal/domain/capacity"
 
-// ProjectFilesCapacityMeasures reports the live CodeGraph and Ops cache readings.
-func (s *Service) ProjectFilesCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) projectFilesLiveMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"projects.codegraph_service_roots": func() capacity.Reading {
 			cg := s.codegraphBuilds()
@@ -35,5 +34,14 @@ func (s *Service) ProjectFilesCapacityMeasures() map[string]func() capacity.Read
 			}
 			return capacity.Reading{Known: true, Used: int64(opsPort.Cached()), Note: "repository visibility answers kept for ten minutes; the oldest is forgotten first"}
 		},
+	}
+}
+
+// CacheCapacityMeasures reports Project-owned rows in the shared cache area.
+func (s *Service) CacheCapacityMeasures() map[string]func() capacity.Reading {
+	return map[string]func() capacity.Reading{
+		capacity.CacheGitNotRepo:         func() capacity.Reading { return s.gitNotRepos().AgeReading() },
+		capacity.CacheGitNotRepoRows:     func() capacity.Reading { return s.gitNotRepos().RowsReading() },
+		capacity.CacheSessionProjectKeys: s.projectKeys.Reading,
 	}
 }

@@ -119,8 +119,7 @@ func (s *Server) inputsForIntent(ctx context.Context) ([]planner.Place, []string
 	if s.intentContext != nil {
 		return s.intentContext(ctx)
 	}
-	readers := s.projectReaders()
-	rows := readers.places.List(s.liveDirectories(ctx), 40)
+	rows := s.listProjectPlaces(s.liveDirectories(ctx), 40)
 	places := make([]planner.Place, 0, len(rows))
 	for _, row := range rows {
 		places = append(places, planner.Place{ID: row.ID, Label: row.Label, Path: row.Path})

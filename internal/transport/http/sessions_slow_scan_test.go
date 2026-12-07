@@ -62,9 +62,9 @@ func TestASlowScanDoesNotCostARowItsBrokerTitle(t *testing.T) {
 	s := &Server{
 		store:     st,
 		broker:    &orchestrator.Broker{Store: st, Dir: dir},
-		icons:     &icon.Registry{},
 		inventory: app.Inventory{Process: eatsTheDeadline{reading}},
 	}
+	bindFixtureProjects(s, &icon.Registry{})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()

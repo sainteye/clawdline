@@ -46,7 +46,7 @@ func (s *Server) ScheduleRuntime() ScheduleRuntime {
 		Store:  s.store,
 		Broker: s.broker,
 		Places: func(ctx context.Context) []schedules.SchedulePlace {
-			list := s.projectReaders().places.List(s.liveDirectories(ctx), 40)
+			list := s.listProjectPlaces(s.liveDirectories(ctx), 40)
 			out := make([]schedules.SchedulePlace, 0, len(list))
 			for _, p := range list {
 				out = append(out, schedules.SchedulePlace{ID: p.ID, Label: p.Label, Path: p.Path})

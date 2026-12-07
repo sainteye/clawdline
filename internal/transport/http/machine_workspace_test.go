@@ -89,7 +89,8 @@ func TestMachineStartWithOnlyDisabledITermScan(t *testing.T) {
 
 func TestMachineSessionRowKeepsPendingRegistrationVisible(t *testing.T) {
 	state := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: state}, icons: icon.NewRegistry()}
+	s := &Server{cfg: config.Config{Dir: state}}
+	bindFixtureProjects(s, icon.NewRegistry())
 	item := session.Session{ID: "machine-terminal", CWD: projects.MachineWorkspace(state),
 		Assistant: session.AssistantCodex, Backend: session.BackendTmux}
 	row := s.sessionRow(rowInput{item: item}).SessionRow

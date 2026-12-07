@@ -441,7 +441,7 @@ func (s *Server) SquadCore() *SquadCore {
 // knownPlaces lists the Projects this machine knows, bounded by the squad
 // place lookup.
 func (s *Server) knownPlaces(ctx context.Context) []projects.Place {
-	return s.projectReaders().places.List(s.liveDirectories(ctx),
+	return s.listProjectPlaces(s.liveDirectories(ctx),
 		int(CapacityLimit(capacity.SquadPlaceLookup)))
 }
 

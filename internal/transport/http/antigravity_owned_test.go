@@ -316,7 +316,7 @@ func ownedPermissionHTTPTest(t *testing.T, mount MountSessions, assistant sessio
 }
 func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
@@ -358,7 +358,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	list := s.projectReaders().places.List(nil, 40)
+	list := s.listProjectPlaces(nil, 40)
 	if len(list) != 1 {
 		t.Fatalf("synthetic project list=%+v", list)
 	}
@@ -584,7 +584,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	s.broker = newBroker(s)
 	exe, err := os.Executable()
 	if err != nil {

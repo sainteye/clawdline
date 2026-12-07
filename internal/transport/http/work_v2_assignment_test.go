@@ -122,7 +122,7 @@ func workV2AssignmentServer(t *testing.T, state session.State) (*Server, *pane, 
 	if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": "en"}); err != nil {
 		t.Fatal(err)
 	}
-	s.icons = icon.NewRegistry()
+	bindFixtureProjects(s, icon.NewRegistry())
 	// This helper predates the planning gate and exercises assignment mechanics.
 	// Gate-specific tests opt in with a WorkSystemV2 of their own.
 	s.workV2().GateSettings = func(context.Context) (app.WorkV2GateSettings, error) {

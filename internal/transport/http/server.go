@@ -33,7 +33,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
@@ -48,7 +47,6 @@ type Server struct {
 	claudeRemote        ClaudeRemotePort
 	bootID              BootIDFunc
 	desktopCapabilities DesktopCapabilitiesFunc
-	treeBytes           TreeBytesFunc
 
 	transcriptBaselines   transcriptBaselines
 	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
@@ -75,9 +73,6 @@ type Server struct {
 	// liveContext is each Session's window reading for its list row, renewed
 	// from a short tail at most every LiveContextRefreshSecondsLimit.
 	liveContext *liveContext
-	// icons derives each project's mark by the same rules the Swift app uses,
-	// reading the same registry, so the two draw the same creature.
-	icons *icon.Registry
 	// pictures is this daemon's own picture stores, the pasteboard a send
 	// lends pictures to, and the Swift app's picture store, read-only.
 	pictures pictures
@@ -105,9 +100,6 @@ type Server struct {
 	// executions remembers what observeExecutions last committed, so an
 	// unchanged scan does not open a write transaction (execution_memo.go).
 	executionState
-	// projectKeys holds each working directory's Project key for the
-	// session list's `project_key` (project_keys.go).
-	projectKeys projectKeyCache
 	// signInChecks caches proven signed-in CLI probes per binary stamp
 	// (start_auth_cache.go) so repeated Session starts skip redundant subprocesses.
 	signInChecks signInCheckCache
@@ -137,11 +129,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not open the store at %s: %w", cfg.Dir, err)
 	}
-	icons, err := icon.NewRegistryWithOverrides(cfg.Dir)
-	if err != nil {
-		st.Close()
-		return nil, fmt.Errorf("could not open project icons: %w", err)
-	}
 	hosts := terminal.Hosts()
 	terminal.ConnectTerminalServer(hosts, cfg.Dir)
 	identity := transcript.NewHost()
@@ -153,7 +140,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		terminals:   hosts,
 		facts:       transcript.NewRecordFacts(),
 		liveContext: newLiveContext(),
-		icons:       icons,
 		pictures:    newPictures(cfg.Dir),
 		thumbs:      artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
 		inventory: app.Inventory{

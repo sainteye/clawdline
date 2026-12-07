@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // maxProjectFolderRows bounds one browser directory page. The browser can enter
@@ -48,24 +49,24 @@ type projectFolder struct {
 // projectFoldersRoute lets a paired viewer choose a directory on the selected
 // machine. It sends names only, never file contents, and skips hidden entries
 // and links. Registration still validates the chosen path independently.
-func (s *Server) projectFoldersRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) projectFoldersRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		s.projectFolderCreateRoute(w, r)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
 	for key := range r.URL.Query() {
 		if key != "path" && key != "q" {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "Only path or q is accepted.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Only path or q is accepted.")
 			return
 		}
 	}
 	if r.URL.Query().Has("q") {
 		if r.URL.Query().Has("path") {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "Send path or q, not both.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Send path or q, not both.")
 			return
 		}
 		projectFolderSearch(w, r.URL.Query().Get("q"))
@@ -76,23 +77,23 @@ func (s *Server) projectFoldersRoute(w http.ResponseWriter, r *http.Request) {
 		var err error
 		dir, err = os.UserHomeDir()
 		if err != nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "home_unavailable", "The home directory is unavailable.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "home_unavailable", "The home directory is unavailable.")
 			return
 		}
 	}
 	if !validProjectFolderPath(dir) {
-		writeRefusal(w, http.StatusBadRequest, "invalid_project_path", "Choose an absolute directory on this machine.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_project_path", "Choose an absolute directory on this machine.")
 		return
 	}
 	dir = filepath.Clean(dir)
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
-		writeRefusal(w, http.StatusNotFound, "project_folder_unavailable", "This directory is unavailable on the selected machine.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "project_folder_unavailable", "This directory is unavailable on the selected machine.")
 		return
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		writeRefusal(w, http.StatusForbidden, "project_folder_unreadable", "This directory cannot be read on the selected machine.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "project_folder_unreadable", "This directory cannot be read on the selected machine.")
 		return
 	}
 	rows := make([]projectFolder, 0)
@@ -101,7 +102,7 @@ func (s *Server) projectFoldersRoute(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(entry.Name(), ".") || !entry.IsDir() {
 			continue
 		}
-		if len(rows) == int(CapacityLimit("projects.folder_rows")) {
+		if len(rows) == int(httptransport.CapacityLimit("projects.folder_rows")) {
 			truncated = true
 			break
 		}
@@ -111,7 +112,7 @@ func (s *Server) projectFoldersRoute(w http.ResponseWriter, r *http.Request) {
 	if parent == dir {
 		parent = ""
 	}
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
 		Path      string          `json:"path"`
 		Parent    string          `json:"parent,omitempty"`
 		Folders   []projectFolder `json:"folders"`
@@ -126,22 +127,22 @@ func (s *Server) projectFoldersRoute(w http.ResponseWriter, r *http.Request) {
 func projectFolderSearch(w http.ResponseWriter, raw string) {
 	query := strings.TrimSpace(raw)
 	if query == "" || utf8.RuneCountInString(query) > maxProjectFolderQueryRunes || strings.IndexByte(query, 0) >= 0 {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "Type one to 64 characters of a folder name.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Type one to 64 characters of a folder name.")
 		return
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "home_unavailable", "The home directory is unavailable.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "home_unavailable", "The home directory is unavailable.")
 		return
 	}
 	top, err := os.ReadDir(home)
 	if err != nil {
-		writeRefusal(w, http.StatusForbidden, "project_folder_unreadable", "This directory cannot be read on the selected machine.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "project_folder_unreadable", "This directory cannot be read on the selected machine.")
 		return
 	}
 	needle := strings.ToLower(query)
-	rowLimit := int(CapacityLimit("projects.folder_search_rows"))
-	readLimit := int(CapacityLimit("projects.folder_search_reads"))
+	rowLimit := int(httptransport.CapacityLimit("projects.folder_search_rows"))
+	readLimit := int(httptransport.CapacityLimit("projects.folder_search_reads"))
 	rows := make([]projectFolder, 0)
 	truncated, skipped := false, false
 	// take records a match and answers false once the answer is full.
@@ -190,7 +191,7 @@ func projectFolderSearch(w http.ResponseWriter, raw string) {
 			}
 		}
 	}
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
 		Query            string          `json:"query"`
 		Folders          []projectFolder `json:"folders"`
 		Truncated        bool            `json:"truncated"`
@@ -204,13 +205,13 @@ func validProjectFolderPath(path string) bool {
 
 // Create exactly one child of an existing directory. A receipt preserves the
 // outcome across lost replies; an existing file, folder or link is never reused.
-func (s *Server) projectFolderCreateRoute(w http.ResponseWriter, r *http.Request) {
-	if !maySend(r) {
-		writeRefusal(w, 403, "forbidden", "This device may browse folders but cannot create one.")
+func (s *Service) projectFolderCreateRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, 403, "forbidden", "This device may browse folders but cannot create one.")
 		return
 	}
 	if r.URL.RawQuery != "" {
-		writeRefusal(w, 400, "bad_request", "Folder creation takes no query fields.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "Folder creation takes no query fields.")
 		return
 	}
 	key, ok := idempotencyKey(w, r)
@@ -218,7 +219,7 @@ func (s *Server) projectFolderCreateRoute(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if key == "" {
-		writeRefusal(w, 400, "idempotency_key_required", "Creating a folder needs an Idempotency-Key.")
+		httptransport.WriteRefusal(w, 400, "idempotency_key_required", "Creating a folder needs an Idempotency-Key.")
 		return
 	}
 	// boundBodies has already applied the registered command body limit.
@@ -230,51 +231,51 @@ func (s *Server) projectFolderCreateRoute(w http.ResponseWriter, r *http.Request
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err != nil || dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
-		writeRefusal(w, 400, "bad_request", "Supply the parent directory and one folder name.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "Supply the parent directory and one folder name.")
 		return
 	}
 	if !validProjectFolderPath(input.Parent) {
-		writeRefusal(w, 400, "invalid_project_path", "Choose an absolute directory on this machine.")
+		httptransport.WriteRefusal(w, 400, "invalid_project_path", "Choose an absolute directory on this machine.")
 		return
 	}
 	if strings.TrimSpace(input.Name) == "" || input.Name == "." || input.Name == ".." || !filepath.IsLocal(input.Name) ||
 		strings.ContainsAny(input.Name, `/\`) || strings.IndexFunc(input.Name, unicode.IsControl) >= 0 {
-		writeRefusal(w, 400, "invalid_folder_name", "Enter one folder name without path separators or control characters.")
+		httptransport.WriteRefusal(w, 400, "invalid_folder_name", "Enter one folder name without path separators or control characters.")
 		return
 	}
 	path := filepath.Join(input.Parent, input.Name)
 	if !validProjectFolderPath(path) || filepath.Dir(path) != filepath.Clean(input.Parent) {
-		writeRefusal(w, 400, "invalid_project_path", "Choose an absolute directory on this machine.")
+		httptransport.WriteRefusal(w, 400, "invalid_project_path", "Choose an absolute directory on this machine.")
 		return
 	}
-	s.receipted(w, r, store.ReceiptKey{Scope: scopePlaces, Actor: actorOf(r), Key: key},
-		requestDigest([]byte(r.Method), []byte(routePath(r)), body),
+	httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key},
+		httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
 		func(status int) bool { return status != http.StatusTooManyRequests }, func(w http.ResponseWriter) {
 			root, err := os.OpenRoot(input.Parent)
 			if err != nil {
-				writeRefusal(w, 404, "project_folder_unavailable", "This directory is unavailable on the selected machine.")
+				httptransport.WriteRefusal(w, 404, "project_folder_unavailable", "This directory is unavailable on the selected machine.")
 				return
 			}
 			defer root.Close()
 			if err := root.Mkdir(input.Name, 0o755); err != nil {
 				switch {
 				case errors.Is(err, os.ErrExist):
-					writeRefusal(w, 409, "project_folder_exists", "A file or folder with this name already exists. Choose another name.")
+					httptransport.WriteRefusal(w, 409, "project_folder_exists", "A file or folder with this name already exists. Choose another name.")
 				case errors.Is(err, os.ErrPermission):
-					writeRefusal(w, 403, "project_folder_unwritable", "This directory does not allow creating a folder with this machine's permissions.")
+					httptransport.WriteRefusal(w, 403, "project_folder_unwritable", "This directory does not allow creating a folder with this machine's permissions.")
 				default:
-					writeRefusal(w, 500, "project_folder_create_failed", "The folder could not be created. Check the name and the parent directory.")
+					httptransport.WriteRefusal(w, 500, "project_folder_create_failed", "The folder could not be created. Check the name and the parent directory.")
 				}
 				return
 			}
-			writeJSON(w, projectFolder{Name: input.Name, Path: path})
+			httptransport.WriteJSON(w, projectFolder{Name: input.Name, Path: path})
 		})
 }
 
 func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if len(key) > 200 {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "An Idempotency-Key is at most 200 characters.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "An Idempotency-Key is at most 200 characters.")
 		return "", false
 	}
 	return key, true

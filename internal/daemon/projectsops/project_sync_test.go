@@ -10,15 +10,9 @@ import (
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	domain "github.com/sainteye/clawdline/internal/domain/projectsync"
-	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
-type syncFixture struct {
-	routerFixture
-	bridge cloudops.Bridge
-}
-
-func newSyncFixture(t *testing.T, origin, skill string) syncFixture {
+func newSyncFixture(t *testing.T, origin, skill string) cloudProjectFixture {
 	t.Helper()
 	f := newProjectFixture(t, Options{ProjectSync: testProjectSyncFactory()})
 	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", origin}} {
@@ -35,25 +29,7 @@ func newSyncFixture(t *testing.T, origin, skill string) syncFixture {
 			t.Fatal(err)
 		}
 	}
-	return syncFixture{routerFixture: f, bridge: cloudops.Bridge{
-		MachineID: "mac-01",
-		Router: cloudtransport.Router{
-			Handler: f.handler, Authorize: cloudtransport.LocalAuthorizer(f.local, f.machine),
-		},
-		AllowCommands: func() bool { return true },
-	}}
-}
-
-// ask gives the Bridge the plaintext of a viewer's command.
-func (f syncFixture) ask(t *testing.T, seq uint64, body map[string]any) cloudops.Answer {
-	t.Helper()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f.bridge.Handle(t.Context(), cloudops.Command{
-		Channel: "ctl/mac-01", Class: cloudops.ClassCtl, Sender: "web_viewer-01", Sequence: seq, Plaintext: raw,
-	})
+	return newCloudProjectFixture(f)
 }
 
 func TestCloudCarriesProjectSettingsFromASourceToAMirror(t *testing.T) {

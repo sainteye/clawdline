@@ -144,11 +144,13 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
 			return desktop.New(pasteboardAvailable).Capabilities(ctx)
 		}),
-		httptransport.WithTreeBytes(gocache.TreeBytes),
 		httptransport.WithSubagents(subagents.New(home)),
 		httptransport.WithRouteModule(projects),
 		httptransport.WithProjectsOpsService(projects),
+		httptransport.WithCapacityArea("cache", projects.CacheCapacityMeasures),
 		httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures),
+		httptransport.WithCapacityArea("places", projects.PlacesCapacityMeasures),
+		httptransport.WithCapacityArea("projectfiles", projects.ProjectFilesCapacityMeasures),
 		httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures),
 		httptransport.WithBackgroundHook(projects.MaintainProjectMemory),
 		httptransport.WithRouteModule(configs),
@@ -168,7 +170,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	bindAntigravityRuntime(ag, srv)
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	bots.BindRuntime(projectassistants.Runtime{
-		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: srv.ProjectIcons(), Thumbs: srv.ArtifactThumbnails(),
+		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: srv.ArtifactThumbnails(),
 		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,
 		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: srv.SquadCatalog,
 		OwnedAgent: srv.OwnedAgent, ModelOffered: srv.ModelOffered, ReleaseStatus: srv.ReleaseStatus,
@@ -230,7 +232,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		SessionSubroute:    srv.ServeOrchestratorSessionSubroute,
 		NameHandoff:        srv.NameOrchestratorHandoff,
 		OpenMachineSession: srv.OpenMachineSession,
-		TreeBytes:          srv.OrchestratorTreeBytes(),
+		TreeBytes:          gocache.TreeBytes,
 	})
 	observe.BindRuntime(observability.Runtime{
 		Performance:   srv.APIPerformanceRuntime,

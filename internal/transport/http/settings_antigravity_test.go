@@ -72,7 +72,8 @@ func TestAntigravityDefaultsThroughAuthenticatedRoute(t *testing.T) {
 }
 
 func TestSavedProviderEffortReachesBothLaunchCompositionsWithoutRestart(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}, icons: icon.NewRegistry()}
+	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
+	bindFixtureProjects(s, icon.NewRegistry())
 	callbacks := []struct {
 		name string
 		read func(string) string

@@ -120,7 +120,7 @@ func (s *Server) resumeOwnedAssistant(w http.ResponseWriter, r *http.Request, id
 	defer release()
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	place, ok := s.projectReaders().places.RegisteredForStart(id)
+	place, ok := s.registeredPlaceForStart(id)
 	if !ok {
 		place, ok = s.starter(s.readForStart(ctx)).Place(ctx, id)
 	}

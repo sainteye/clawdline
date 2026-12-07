@@ -26,7 +26,7 @@ import (
 func TestGrokImageSendBindsNextReply(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	s.broker = newBroker(s)
 	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}

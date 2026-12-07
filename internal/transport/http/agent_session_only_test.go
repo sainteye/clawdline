@@ -70,9 +70,10 @@ func wholeServer(t *testing.T, host ports.TerminalHost, screen ports.ScreenHost)
 	}
 	t.Cleanup(func() { st.Close() })
 	hosts := []ports.TerminalHost{host}
-	s := &Server{cfg: config.Config{Dir: dir, Port: 7757}, store: st, icons: &icon.Registry{},
+	s := &Server{cfg: config.Config{Dir: dir, Port: 7757}, store: st,
 		terminals: hosts, inventory: app.Inventory{Terminals: hosts, Screen: screen},
 		broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}}
+	bindFixtureProjects(s, &icon.Registry{})
 	bindTestWorkModule(s)
 	mountOrchestratorTest(s)
 	handler := s.Handler()

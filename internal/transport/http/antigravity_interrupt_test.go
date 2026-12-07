@@ -26,7 +26,7 @@ func TestOwnedBusyCloseUsesConfirmedHTTPRouteAndKeepsHistory(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	t.Setenv("CLW_HTTP_INTERRUPT", "yes")
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "antigravity-acp"), 0700); err != nil {
 		t.Fatal(err)

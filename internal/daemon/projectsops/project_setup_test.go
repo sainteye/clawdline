@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"os"
@@ -23,7 +23,7 @@ func TestProjectSetupKeepsConfigurationSeparateFromCurrentDeployActivity(t *test
 	}
 	t.Setenv("HOME", home)
 
-	srv := &Server{ext: &serverExtensions{projectsOps: testDeploySetup{}}}
+	srv := newTestService(t, Options{StateDir: t.TempDir(), Links: testProjectLinksPort{}})
 	before := srv.projectSetup(project, "github.com/team/shop", icon.SourceGenerated)
 	if before.Deploy != contract.ProjectDeploySetupMissing || before.DeployActivity != contract.ProjectDeployActivityUnknown {
 		t.Fatalf("before producer = %#v", before)
@@ -58,7 +58,7 @@ func TestProjectSetupNamesInapplicableAndBrokenEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	setup := (&Server{ext: &serverExtensions{projectsOps: testDeploySetup{}}}).projectSetup(project, "git.example.com/team/shop", icon.SourceRegistry)
+	setup := (newTestService(t, Options{StateDir: t.TempDir(), Links: testProjectLinksPort{}})).projectSetup(project, "git.example.com/team/shop", icon.SourceRegistry)
 	if setup.Deploy != contract.ProjectDeploySetupNotApplicable {
 		t.Errorf("non-GitHub deploy = %q", setup.Deploy)
 	}
@@ -88,7 +88,7 @@ func TestProjectSetupCarriesTheUnifyStatusOfThePlan(t *testing.T) {
 
 	unified := filepath.Join(home, "unified")
 	write(unified, "AGENTS.md", "# Rules\n")
-	srv := &Server{ext: &serverExtensions{projectsOps: testDeploySetup{}}}
+	srv := newTestService(t, Options{StateDir: t.TempDir(), Links: testProjectLinksPort{}})
 	if got := srv.projectSetup(unified, "", icon.SourceGenerated); got.Unify != contract.ProjectUnifyStatusUnified || got.UnifyCount != 0 {
 		t.Errorf("AGENTS.md alone: unify %q count %d", got.Unify, got.UnifyCount)
 	}
@@ -117,6 +117,7 @@ func TestProjectSetupCarriesTheUnifyStatusOfThePlan(t *testing.T) {
 // Session's directory: a Session started in a subdirectory of a declared
 // stack is offered to start it, not to set up a second one.
 func TestSessionDevStackFollowsTheNearestFile(t *testing.T) {
+	svc := newTestService(t, Options{StateDir: t.TempDir()})
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	project := filepath.Join(home, "shop")
@@ -130,22 +131,22 @@ func TestSessionDevStackFollowsTheNearestFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := devStackSetup(nested); got != contract.ProjectServerSetupMissing {
+	if got := svc.SessionDevStackSetup(nested); got != contract.ProjectServerSetupMissing {
 		t.Fatalf("no file = %q", got)
 	}
 	write(`{"up":"make dev","processes":[{"name":"web","port":4173}]}`)
-	if got := devStackSetup(nested); got != contract.ProjectServerSetupReady {
+	if got := svc.SessionDevStackSetup(nested); got != contract.ProjectServerSetupReady {
 		t.Fatalf("declared stack from a subdirectory = %q", got)
 	}
 	write(`{"up":"make dev","processes":[]}`)
-	if got := devStackSetup(project); got != contract.ProjectServerSetupEmpty {
+	if got := svc.SessionDevStackSetup(project); got != contract.ProjectServerSetupEmpty {
 		t.Fatalf("no declared servers = %q", got)
 	}
 	write(`not json`)
-	if got := devStackSetup(project); got != contract.ProjectServerSetupAttention {
+	if got := svc.SessionDevStackSetup(project); got != contract.ProjectServerSetupAttention {
 		t.Fatalf("unreadable file = %q", got)
 	}
-	if got := devStackSetup(""); got != contract.ProjectServerSetupMissing {
+	if got := svc.SessionDevStackSetup(""); got != contract.ProjectServerSetupMissing {
 		t.Fatalf("no directory = %q", got)
 	}
 }

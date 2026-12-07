@@ -52,22 +52,22 @@ func projectFilesBounds() []Entry {
 		{
 			Name: "projects.folder_rows", Class: Buffer, Unit: Rows,
 			Limit: 128, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxProjectFolderRows"},
+			Sources: []string{"internal/daemon/projectsops.maxProjectFolderRows"},
 		},
 		{
 			Name: "projects.folder_search_rows", Class: Buffer, Unit: Rows,
 			Limit: 50, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxProjectFolderSearchRows"},
+			Sources: []string{"internal/daemon/projectsops.maxProjectFolderSearchRows"},
 		},
 		{
 			Name: "projects.folder_search_reads", Class: Buffer, Unit: Rows,
 			Limit: 200, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxProjectFolderSearchReads"},
+			Sources: []string{"internal/daemon/projectsops.maxProjectFolderSearchReads"},
 		},
 		{
 			Name: "projects.folder_query_runes", Class: Buffer, Unit: Characters,
 			Limit: 64, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxProjectFolderQueryRunes"},
+			Sources: []string{"internal/daemon/projectsops.maxProjectFolderQueryRunes"},
 		},
 		{
 			Name: "projectfiles.list", Class: Buffer, Unit: Rows,

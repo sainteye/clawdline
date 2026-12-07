@@ -1,12 +1,10 @@
-package http
+package projectsops
 
-import (
-	"github.com/sainteye/clawdline/internal/domain/capacity"
-)
+import "github.com/sainteye/clawdline/internal/domain/capacity"
 
-// placesCapacityMeasures measures every row of the register's "places" area
+// PlacesCapacityMeasures measures every row of the register's "places" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) placesCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) PlacesCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"places.antigravity_history_entries": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-history-read guard; no retained buffer"}

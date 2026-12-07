@@ -49,10 +49,11 @@ func (s *Server) artifactsDropMeasure(young bool) func() capacity.Reading {
 }
 
 func (s *Server) iconsSavedMeasure() capacity.Reading {
-	if s.icons == nil {
+	icons := s.ProjectIcons()
+	if icons == nil {
 		return capacity.Reading{Known: true, Note: "no icon registry attached"}
 	}
-	return capacity.Reading{Known: true, Used: s.icons.SavedCount()}
+	return capacity.Reading{Known: true, Used: icons.SavedCount()}
 }
 
 func (s *Server) screensCaptureSlotsMeasure() capacity.Reading {

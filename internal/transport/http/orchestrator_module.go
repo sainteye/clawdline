@@ -328,9 +328,6 @@ func (s *Server) OrchestratorFreshReading(ctx context.Context) session.Inventory
 	return s.freshReading(ctx)
 }
 
-// OrchestratorTreeBytes returns the disk measurement port for capacity notices.
-func (s *Server) OrchestratorTreeBytes() TreeBytesFunc { return s.treeBytes }
-
 // NameOrchestratorHandoff supplies smart names to untitled milestone handoffs.
 func (s *Server) NameOrchestratorHandoff(h orchestrator.Handoff) { s.nameUntitledHandoff(h) }
 

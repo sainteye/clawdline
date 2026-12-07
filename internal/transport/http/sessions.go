@@ -157,23 +157,25 @@ func (s *Server) botDispatchProject(headers map[string]*contract.SessionBotDispa
 		return header
 	}
 	header := &contract.SessionBotDispatchProject{Key: dir, Name: filepath.Base(dir)}
-	if s.icons == nil {
+	icons := s.ProjectIcons()
+	if icons == nil {
 		header.Icon = wireIcon(icon.Generated(dir))
 	} else {
-		if label := strings.TrimSpace(s.icons.Label(dir)); label != "" {
+		if label := strings.TrimSpace(icons.Label(dir)); label != "" {
 			header.Name = label
 		}
-		header.Icon = wireIcon(s.icons.For(dir))
+		header.Icon = wireIcon(icons.For(dir))
 	}
 	headers[dir] = header
 	return header
 }
 
 func (s *Server) refreshSnapshotIcons(snapshot *sessionsSnapshotWire) error {
-	if s.icons == nil {
+	icons := s.ProjectIcons()
+	if icons == nil {
 		return nil
 	}
-	if err := s.icons.Refresh(); err != nil {
+	if err := icons.Refresh(); err != nil {
 		return err
 	}
 	// A copy that stays a list when it is empty: appending nothing to a nil
@@ -183,7 +185,7 @@ func (s *Server) refreshSnapshotIcons(snapshot *sessionsSnapshotWire) error {
 	copy(rows, snapshot.Sessions)
 	projectHeaders := make(map[string]*contract.SessionBotDispatchProject)
 	for i := range rows {
-		rows[i].Icon = wireIcon(s.icons.For(rows[i].CWD))
+		rows[i].Icon = wireIcon(icons.For(rows[i].CWD))
 		if dispatch := rows[i].BotDispatch; dispatch != nil && dispatch.Project != nil {
 			next := *dispatch
 			next.Project = s.botDispatchProject(projectHeaders, dispatch.Project.Key)
@@ -415,8 +417,8 @@ func (s *Server) sessionsPayloadRead(ctx context.Context, inv session.Inventory,
 	legacyBots := make(map[pa.BotKey]pa.Bot)
 	for i, item := range items {
 		project := ""
-		if s.icons != nil {
-			project = s.icons.Label(item.CWD)
+		if icons := s.ProjectIcons(); icons != nil {
+			project = icons.Label(item.CWD)
 		}
 		if project == "" && item.CWD != "" {
 			project = filepath.Base(item.CWD)
@@ -905,8 +907,8 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 	item := in.item
 	state := string(item.State)
 	var glyph *contract.Icon
-	if s.icons != nil {
-		glyph = wireIcon(s.icons.For(item.CWD))
+	if icons := s.ProjectIcons(); icons != nil {
+		glyph = wireIcon(icons.For(item.CWD))
 	}
 	row := contract.SessionRow{
 		Icon:     glyph,
@@ -954,7 +956,7 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 	}
 	// The Project this row would be accepted into, by the claim's own rule:
 	// a subdirectory or a linked worktree of a repository is that repository.
-	if key, ok := s.projectKeys.key(item.CWD); ok {
+	if key, ok := s.cachedProjectKey(item.CWD); ok {
 		row.ProjectKey = key
 	}
 	out := sessionRowWire{Menu: wireMenu(item), ContextPercent: s.contextPercent(item), processPID: item.PID, processStart: in.live.ProcessStart}

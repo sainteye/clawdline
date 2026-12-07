@@ -38,7 +38,7 @@ func (s *Service) devStacksRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	home, _ := os.UserHomeDir()
-	found := devstack.Discover(projects.RegistryPaths(), s.runtime.LiveDirectories(ctx), home)
+	found := devstack.Discover(projects.RegistryPaths(), s.liveDirectories(ctx), home)
 	stacks := devstack.Read(ctx, found.Specs, devstack.Listening)
 	reply := contract.DevStacksReply{
 		Stacks:     make([]contract.DevStack, 0, len(stacks)),
@@ -60,9 +60,7 @@ func (s *Service) wireDevStack(st devstack.Stack) contract.DevStack {
 		Processes: make([]contract.DevProcess, 0, len(st.Processes)),
 		Commands:  make([]contract.DevStackCommand, 0, len(st.Commands)),
 	}
-	if s.runtime.ProjectIcon != nil {
-		out.Icon = s.runtime.ProjectIcon(st.Root)
-	}
+	out.Icon = httptransport.WireIcon(s.icons.For(st.Root))
 	for _, p := range st.Processes {
 		out.Processes = append(out.Processes, contract.DevProcess{
 			Name:  p.Name,

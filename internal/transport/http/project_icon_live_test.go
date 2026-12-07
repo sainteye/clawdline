@@ -30,11 +30,12 @@ func TestProjectAndSessionIconReadLiveOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}, icons: icons}
+	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}}
+	bindFixtureProjects(s, icons)
 	read := func() (string, string, int) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.placesRoute(rec, httptest.NewRequest("GET", "/v1/places", nil))
+		callProjectRoute(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
 		if rec.Code != 200 {
 			return "", "", rec.Code
 		}
@@ -155,9 +156,10 @@ func TestSVGProjectAndSessionIconWire(t *testing.T) {
 	if err := icons.Save(path, g, icons.For(path)); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}, icons: icons}
+	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}}
+	bindFixtureProjects(s, icons)
 	rec := httptest.NewRecorder()
-	s.placesRoute(rec, httptest.NewRequest("GET", "/v1/places", nil))
+	callProjectRoute(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
 	if rec.Code != 200 {
 		t.Fatalf("places: %d %s", rec.Code, rec.Body.String())
 	}
@@ -205,11 +207,12 @@ func TestProjectSetupDoesNotCompleteStoredDefaultIcons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}, icons: icons}
+	s := &Server{cfg: config.Config{Dir: state}, broker: &orchestrator.Broker{Dir: state}}
+	bindFixtureProjects(s, icons)
 	read := func(t *testing.T, want string, grid icon.Grid) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.placesRoute(rec, httptest.NewRequest("GET", "/v1/places", nil))
+		callProjectRoute(t, s, rec, httptest.NewRequest("GET", "/v1/places", nil))
 		if rec.Code != 200 {
 			t.Fatalf("places returned %d: %s", rec.Code, rec.Body.String())
 		}

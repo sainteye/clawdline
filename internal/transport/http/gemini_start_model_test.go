@@ -26,7 +26,7 @@ func TestGeminiStartAppliesOfferedModelBeforePublishing(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv(projects.FixtureEnv, fixture)
-			places := s.projectReaders().places.List(nil, 40)
+			places := s.listProjectPlaces(nil, 40)
 			if len(places) != 1 {
 				t.Fatal("isolated project missing")
 			}
