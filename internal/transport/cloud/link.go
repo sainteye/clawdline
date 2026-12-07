@@ -20,7 +20,6 @@ package cloud
 // Device authentication, revocation and local operation grants apply separately.
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -47,7 +46,6 @@ import (
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
-	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 // Status is what the status route answers: enough to tell "the switch is off"
@@ -358,41 +356,38 @@ const (
 // deadline for another check's roster read.
 var errRosterReadWait = errors.New("the device roster read did not finish within its deadline")
 
+func (l *Link) accessPolicy() accessPolicy {
+	var pinned pinnedDeviceStore
+	if l.pinned != nil {
+		pinned = l.pinned
+	}
+	var roster deviceRoster
+	if l.roster != nil {
+		roster = l.roster
+	}
+	return accessPolicy{
+		enabledOnBoot:    l.settings.Enabled,
+		readSettings:     func() (adaptercloud.Settings, error) { return adaptercloud.ReadSettings(l.file) },
+		pinned:           pinned,
+		roster:           roster,
+		authenticatedKey: l.terminals.authenticatedKey,
+		rosterFresh:      l.rosterRead,
+		logf:             l.logf,
+	}
+}
+
 // PinnedTerminalViewer names a locally pinned, unrevoked Cloud viewer for the
 // local-only grant page. An account roster row alone never creates a grantable
 // device here.
 func (l *Link) PinnedTerminalViewer(device string) (string, bool) {
-	if l.pinned == nil {
-		return "", false
-	}
-	key, ok, err := l.pinned.PublicKeyFor(device)
-	if err != nil || !ok || len(key) != ed25519.PublicKeySize {
-		return "", false
-	}
-	rows, err := l.pinned.Devices()
-	if err != nil {
-		return "", false
-	}
-	for _, row := range rows {
-		if row.DeviceID == device && row.Active() {
-			return row.Name, true
-		}
-	}
-	return "", false
+	return l.accessPolicy().pinnedTerminalViewer(device)
 }
 
 // TerminalViewerAccess is what the terminal service asks before each effect,
 // frame and beat: nil, a terminal_forbidden refusal when a fact this machine
 // holds says no, or a retryable terminal_busy refusal when it cannot tell.
 func (l *Link) TerminalViewerAccess(device string) error {
-	switch verdict, why := l.terminalAuthority(device, true); verdict {
-	case TerminalAllowed:
-		return nil
-	case TerminalDenied:
-		return terminal.Refuse(terminal.CodeForbidden, "this Cloud device may no longer use terminals: "+why)
-	default:
-		return terminal.Refuse(terminal.CodeBusy, "this machine cannot confirm this Cloud device's terminal access right now: "+why)
-	}
+	return l.accessPolicy().terminalViewerAccess(device)
 }
 
 // TerminalViewerAllowed is TerminalViewerAccess as a yes or no.
@@ -409,70 +404,7 @@ func (l *Link) TerminalViewerAllowed(device string) bool {
 // viewer without a local pin must have reached this point through an
 // authenticated, decrypted terminal envelope carrying this machine's content key.
 func (l *Link) terminalAuthority(device string, withKey bool) (TerminalVerdict, string) {
-	if !l.settings.Enabled {
-		return TerminalDenied, "Cloud is off on this machine"
-	}
-	settings, err := adaptercloud.ReadSettings(l.file)
-	if err != nil {
-		return TerminalUnverified, "this machine's Cloud settings could not be read"
-	}
-	if !settings.Enabled {
-		return TerminalDenied, "Cloud is off on this machine"
-	}
-	// A local revocation is answered before the roster is asked: an
-	// unreadable roster must not turn "this machine threw it out" into
-	// "try again".
-	var pinnedKey ed25519.PublicKey
-	var authenticatedKey ed25519.PublicKey
-	if withKey && l.pinned != nil {
-		refused, err := l.pinned.Refused(device)
-		if err != nil {
-			return TerminalUnverified, "the paired-device file could not be read"
-		}
-		if refused {
-			return TerminalDenied, "this machine revoked the device"
-		}
-		key, ok, err := l.pinned.PublicKeyFor(device)
-		if err != nil {
-			return TerminalUnverified, "the paired-device file could not be read"
-		}
-		if ok {
-			pinnedKey = key
-		}
-	}
-	if withKey && pinnedKey == nil {
-		authenticatedKey = l.terminals.authenticatedKey(device)
-		if authenticatedKey == nil {
-			return TerminalDenied, "this device has not authenticated a terminal envelope for this machine"
-		}
-	}
-	if l.roster == nil {
-		return TerminalUnverified, "this machine holds no credential to read the device roster"
-	}
-	if err := l.rosterRead(); err != nil {
-		return TerminalUnverified, "the device roster could not be read"
-	}
-	for _, row := range l.roster.Devices() {
-		if row.ID != device {
-			continue
-		}
-		if row.RevokedAt != nil && *row.RevokedAt != "" {
-			return TerminalDenied, "the account revoked the device"
-		}
-		if !withKey {
-			return TerminalAllowed, ""
-		}
-		rosterKey, err := base64.StdEncoding.DecodeString(row.PublicKey)
-		if err != nil || len(rosterKey) != ed25519.PublicKeySize {
-			return TerminalDenied, "the account's key for the device is unreadable"
-		}
-		if (pinnedKey != nil && !bytes.Equal(rosterKey, pinnedKey)) ||
-			(authenticatedKey != nil && !bytes.Equal(rosterKey, authenticatedKey)) {
-			return TerminalDenied, "the account's key for the device is not the paired one"
-		}
-		return TerminalAllowed, ""
-	}
-	return TerminalDenied, "the account has no such device"
+	return l.accessPolicy().terminalAuthority(device, withKey)
 }
 
 // rosterFresh is rosterRead as a yes or no.
@@ -1067,210 +999,30 @@ func (l *Link) refreshRoster(ctx context.Context) {
 	}
 }
 
-// CloudReadConcurrencyLimit bounds execution, independently of waiting reads.
-// A finite burst may wait without making the dispatcher or command lane wait.
-const CloudReadConcurrencyLimit = 8
-
-// CloudReadQueueLimit bounds reads waiting for those workers. Only a full
-// waiting queue is refused as cloud_ingress_busy; eight occupied workers alone
-// are ordinary load, not evidence that the next read cannot be answered.
-const CloudReadQueueLimit = 64
-
-// CloudLaneRefusalsLimit bounds pending busy replies independently of reads
-// and commands. A blocked carrier or spool must not hold their dispatcher.
-const CloudLaneRefusalsLimit = 16
+func (l *Link) newIngressScheduler() *ingressScheduler {
+	s := &ingressScheduler{
+		readLane:          &l.readLane,
+		readQueueDepth:    l.opts.ReadQueueDepth,
+		refusalQueueDepth: l.opts.RefusalQueueDepth,
+		currentService:    func() Service { return l.service },
+		health:            l.opts.Health,
+		answer:            l.answer,
+		refuseBusy:        l.refuseBusy,
+		logf:              l.logf,
+	}
+	if l.relay != nil {
+		s.queueDepth = l.relay.QueueDepth()
+		s.requests = l.relay.Requests()
+		s.ingressRefusals = l.relay.Refused()
+		s.ingressUnanswered = l.relay.Unanswered
+	}
+	return s
+}
 
 // runService answers requests, counting what it answered.
-//
-// This goroutine only sorts; it never waits on an answer. Commands go to one
-// worker (runCommands) that answers them one at a time, in the order they
-// arrived: a command types into a session, and two of them overtaking each
-// other is text arriving out of the order it was sent in. Reads are not held
-// to that order. They have no effect, and one waiting behind a command that
-// has not come back is a picker saying "loading" about a machine that could
-// answer it — the Board's Project picker and the new-session dialog both wait
-// on `places`, and both stayed there while one request upstream never
-// returned and the pushed Session list kept moving. So a read is answered
-// beside the command lane, up to CloudReadConcurrencyLimit at once, with a
-// separate bounded FIFO for bursts while those workers are occupied.
-//
-// Neither lane may make this goroutine wait, because whatever it waits on is
-// what every later request of the other kind waits behind. A read past its
-// waiting queue and a command past the lane's depth both queue a typed
-// `cloud_ingress_busy` reply. That reply has its own bounded worker: even a
-// small answer can be stuck in a carrier or spool, and that must not hold the
-// next command. A reply that cannot even be queued is counted as unanswered.
-//
-// Every answer this starts is waited for before it returns, so nothing is
-// written after the link has stopped.
+// See ingress_scheduler.go for the lane separation and backpressure rules.
 func (l *Link) runService(ctx context.Context) error {
-	var answers sync.WaitGroup
-	defer answers.Wait()
-	// The lane is as deep as the queue in front of it: the commands that
-	// could wait for the bridge before this lane existed may wait for it
-	// now, and no more.
-	depth := l.relay.QueueDepth()
-	commands := make(chan pending, depth)
-	readDepth := min(depth, CloudReadQueueLimit)
-	if l.opts.ReadQueueDepth > 0 {
-		readDepth = min(readDepth, l.opts.ReadQueueDepth)
-	}
-	reads := make(chan pending, readDepth)
-	follows := make(chan struct{}, capacity.MaximumCloudBotFollowWaiters)
-	refusalDepth := CloudLaneRefusalsLimit
-	if l.opts.RefusalQueueDepth > 0 {
-		refusalDepth = min(refusalDepth, l.opts.RefusalQueueDepth)
-	}
-	refusals := make(chan laneRefusal, refusalDepth)
-	l.readLane.configure(reads, follows, refusals)
-	answers.Add(1)
-	go func() {
-		defer answers.Done()
-		l.readLane.runRefusals(ctx, refusals, func(ctx context.Context, next laneRefusal) bool {
-			return l.refuseBusy(ctx, next.service, next.request, next.lane, next.limit)
-		}, l.unansweredBusy)
-	}()
-	defer close(refusals)
-	for i := 0; i < CloudReadConcurrencyLimit; i++ {
-		answers.Add(1)
-		go func() {
-			defer answers.Done()
-			l.runReads(ctx, reads)
-		}()
-	}
-	defer close(reads)
-	answers.Add(1)
-	go func() {
-		defer answers.Done()
-		l.runCommands(ctx, commands)
-	}()
-	defer close(commands)
-	requests := l.relay.Requests()
-	ingressRefusals := l.relay.Refused()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case request, open := <-ingressRefusals:
-			if !open {
-				ingressRefusals = nil
-				if requests == nil {
-					return nil
-				}
-				continue
-			}
-			l.queueBusy(refusals, laneRefusal{service: l.service, request: request, lane: "ingress", limit: depth, ingress: true})
-		case request, open := <-requests:
-			if !open {
-				requests = nil
-				if ingressRefusals == nil {
-					return nil
-				}
-				continue
-			}
-			// The service is taken here, on this goroutine, for every answer
-			// started off it: a rotation rewires l.service and must not race
-			// a late answer.
-			service := l.service
-			read, followsBot := cloudops.ClassifyRead(request.Plaintext)
-			switch {
-			case cloudops.AsksForSessions(request.Plaintext):
-				// It waits for the publisher's next re-statement, up to one
-				// SnapshotInterval. The publisher bounds how many may wait
-				// (SessionSnapshotWaitersLimit) and answers the rest at once.
-				h := l.lanePhase(request, connectionhealth.ClassStatus, connectionhealth.LocSessionsLane)
-				answers.Add(1)
-				go func() {
-					defer answers.Done()
-					l.answerTraced(ctx, service, request, h, connectionhealth.LocSessionsHandler)
-				}()
-			case followsBot:
-				select {
-				case follows <- struct{}{}:
-					h := l.lanePhase(request, connectionhealth.ClassRead, connectionhealth.LocReadLane)
-					answers.Go(func() {
-						defer func() { <-follows }()
-						l.answerTraced(ctx, service, request, h, connectionhealth.LocReadHandler)
-					})
-				default:
-					l.queueBusy(refusals, laneRefusal{service: service, request: request, lane: "Bot chat follow", limit: cap(follows)})
-				}
-			case read:
-				h := l.lanePhase(request, connectionhealth.ClassRead, connectionhealth.LocReadLane)
-				select {
-				case reads <- pending{service: service, request: request, health: h, queuedAt: time.Now()}:
-					l.readLane.observePressure(request, l.logf)
-				default:
-					h.End(false)
-					l.readLane.recordQueueRefused()
-					l.readLane.observePressure(request, l.logf)
-					l.queueBusy(refusals, laneRefusal{service: service, request: request, lane: "read queue", limit: readDepth})
-				}
-			default:
-				// The phase begins before the send, so a command waiting
-				// behind a stuck one shows lane_queued with its own age.
-				h := l.lanePhase(request, connectionhealth.ClassControl, connectionhealth.LocCommandLane)
-				select {
-				case commands <- pending{service: service, request: request, health: h}:
-				default:
-					h.End(false)
-					l.queueBusy(refusals, laneRefusal{service: service, request: request, lane: "command lane", limit: depth})
-				}
-			}
-		}
-	}
-}
-
-func (l *Link) queueBusy(queue chan<- laneRefusal, next laneRefusal) {
-	select {
-	case queue <- next:
-	default:
-		l.unansweredBusy(next, "the busy reply queue is full")
-	}
-}
-
-func (l *Link) unansweredBusy(next laneRefusal, why string) {
-	l.readLane.recordRefusalDropped()
-	if next.ingress {
-		l.relay.Unanswered(next.request, why)
-	} else {
-		l.logf("cloud: a full %s refused a request and its sender could not be told: %s", next.lane, why)
-	}
-}
-
-// runReads uses a fixed pool: neither a burst nor an unresponsive route can
-// grow the number of executing goroutines. Cancellation discards queued reads
-// before routing them; a normal queue close drains the reads already accepted.
-func (l *Link) runReads(ctx context.Context, reads <-chan pending) {
-	for next := range reads {
-		if ctx.Err() != nil {
-			next.health.End(false)
-			continue
-		}
-		flight := l.readLane.takeSlot(next)
-		l.readLane.observePressure(next.request, l.logf)
-		func() {
-			defer l.readLane.releaseSlot(flight, l.logf)
-			service := next.service
-			service.ReadHandled = func() {
-				l.readLane.markHandled(flight, time.Now())
-			}
-			l.answerTraced(ctx, service, next.request, next.health, connectionhealth.LocReadHandler)
-		}()
-	}
-}
-
-// runCommands answers commands one at a time until the lane is closed. A
-// command still waiting when the link stops is not started: its effect would
-// land after the line that should carry its answer has gone.
-func (l *Link) runCommands(ctx context.Context, commands <-chan pending) {
-	for next := range commands {
-		if ctx.Err() != nil {
-			next.health.End(false)
-			continue
-		}
-		l.answerTraced(ctx, next.service, next.request, next.health, connectionhealth.LocCommandHandler)
-	}
+	return l.newIngressScheduler().run(ctx)
 }
 
 // ReadLaneReadings exposes execution and waiting separately; a busy worker
@@ -1306,34 +1058,14 @@ func (l *Link) refuseBusy(ctx context.Context, service Service, request Inbound,
 }
 
 // lanePhase begins the finite phase of one request as it is put on a lane.
-// The correlation is minted here: the request's own sender, sequence and
-// channel are never used as one.
-//
-// It continues the correlation the transport's frame phase handed over on
-// the request, so one logical operation reads frame_read → lane_queued →
-// handler under one id; only a request that carries none (monitoring was
-// off when it arrived, or a caller outside the transport) gets a new one.
 func (l *Link) lanePhase(request Inbound, class connectionhealth.Class, location string) connectionhealth.Handle {
-	t := l.opts.Health
-	correlation := request.Correlation
-	if !connectionhealth.ValidID(correlation) {
-		correlation = t.NewCorrelation()
-	}
-	return t.Start(connectionhealth.DaemonSpec(connectionhealth.StageLaneQueued, class, location, correlation))
+	return l.newIngressScheduler().lanePhase(request, class, location)
 }
 
 // answerTraced is answer, moving h to the handler as it starts and ending
-// it with the answer's outcome. The answer's sealing and spooling inside
-// Service.Answer are phases of their own (Relay.PublishTracked) under the
-// same correlation, which the context hands them; the handler's phase still
-// ends only when Answer returns.
+// it with the answer's outcome.
 func (l *Link) answerTraced(ctx context.Context, service Service, request Inbound, h connectionhealth.Handle, location string) {
-	_ = h.Step(connectionhealth.StageHandlerStarted, location)
-	ctx = connectionhealth.WithCorrelation(ctx, l.opts.Health, h.Correlation())
-	ok := false
-	defer func() { h.End(ok) }()
-	ok = l.answer(ctx, service, request)
-	_ = h.Progress(connectionhealth.StageHandlerCompleted)
+	l.newIngressScheduler().answerTraced(ctx, service, request, h, location)
 }
 
 // answer handles one request, counting what it answered, and reports
@@ -1359,79 +1091,24 @@ func (l *Link) answer(ctx context.Context, service Service, request Inbound) boo
 // allowCommands rechecks the connection setting before admitting an effect.
 // A failing read or a disconnected machine denies in-flight requests.
 func (l *Link) allowCommands() bool {
-	allowed, _ := l.operationAccess()
-	return allowed
+	return l.accessPolicy().allowCommands()
 }
 
 // operationAccess retains the distinction between an explicit off and a
 // settings file that could not be checked, for the browser's status card.
 func (l *Link) operationAccess() (bool, bool) {
-	settings, err := adaptercloud.ReadSettings(l.file)
-	if err != nil {
-		return false, false
-	}
-	return settings.Enabled, true
+	return l.accessPolicy().operationAccess()
 }
 
 // publicKeyFor is who this machine will verify an envelope against.
-//
-// The order is the whole point, and it is PROTOCOL.md §3's "held locally, not
-// trusted from the cloud":
-//
-//  1. **A device this machine threw out is refused**, whatever anything else
-//     says. A local revocation that the account's roster could undo would not
-//     be a revocation.
-//  2. **A pin wins.** The key came out of a sealed offer this machine opened
-//     itself; the control plane never saw it in the clear and so cannot
-//     substitute one.
-//  3. **The roster is the fallback**, for a viewer paired before the pin file
-//     existed. It is the fourth wave's behaviour, kept rather than removed so
-//     that a browser that already works does not stop working — and it is the
-//     weaker answer, which is why the settings page marks which rows are pins.
-//
-// An unreadable pin file refuses everybody rather than falling through, for
-// the reason `pinned.go` gives: falling through is exactly the substitution
-// the pins exist against.
 func (l *Link) publicKeyFor(sender string) (ed25519.PublicKey, bool) {
-	if l.pinned != nil {
-		refused, err := l.pinned.Refused(sender)
-		if err != nil {
-			l.logf("cloud: the paired-device file cannot be read, so no sender is admitted: %v", err)
-			return nil, false
-		}
-		if refused {
-			return nil, false
-		}
-		if key, ok, err := l.pinned.PublicKeyFor(sender); err != nil {
-			l.logf("cloud: the paired-device file cannot be read, so no sender is admitted: %v", err)
-			return nil, false
-		} else if ok {
-			return key, true
-		}
-	}
-	if l.roster == nil {
-		return nil, false
-	}
-	if l.rosterInvited(sender) {
-		// An invited browser with no live pin here has expired, been revoked,
-		// or was admitted by another machine. The roster must not admit it.
-		return nil, false
-	}
-	return l.roster.PublicKeyFor(sender)
+	return l.accessPolicy().publicKeyFor(sender)
 }
 
 // rosterInvited reports whether the account roster calls sender an invited
 // browser.
 func (l *Link) rosterInvited(sender string) bool {
-	if l.roster == nil {
-		return false
-	}
-	for _, device := range l.roster.Devices() {
-		if device.ID == sender {
-			return device.Kind == adaptercloud.RosterKindInvitedBrowser
-		}
-	}
-	return false
+	return l.accessPolicy().rosterInvited(sender)
 }
 
 // Pairing is the handover this link drives, for the routes that start one.
@@ -1464,129 +1141,13 @@ func (l *Link) pairingKeys() (domaincloud.DeviceKey, domaincloud.ContentKey, err
 }
 
 // authority is cloudops' re-read at the point of no return.
-//
-// The roster is the account's, not this machine's: a device the person removed
-// in the hosted console stops being able to act here at the next refresh.
-// Every active viewer that can authenticate and decrypt this machine's
-// envelope may send while Cloud is enabled, subject to its device grant. The transport already
-// verified both before calling the bridge. A local pin, when present, still
-// overrides the roster key; a local revocation always denies the viewer.
 func (l *Link) authority(ctx context.Context, sender string, verifiedKey ed25519.PublicKey, requiresWriteGate bool) cloudops.Authority {
-	readable, _ := l.roster.Readable()
-	var pairedKey ed25519.PublicKey
-	invited := false
-	if l.pinned != nil {
-		if refused, err := l.pinned.Refused(sender); err != nil || refused {
-			// A device this machine threw out, or a pin file it cannot read.
-			// Either way the answer is no, and it is no before the roster is
-			// consulted: the roster is the thing a revocation has to beat.
-			return cloudops.Authority{ClockReady: true, RosterReadable: readable}
-		}
-		if key, ok, err := l.pinned.PublicKeyFor(sender); err == nil && ok {
-			pairedKey = key
-			invited = l.pinned.IsInvited(sender)
-		}
-	}
-	a := cloudops.Authority{
-		Invited: invited,
-		// The clock guard is not wired yet; the transport admits on the relay's
-		// own timestamp window today. Saying `true` here is reporting what is
-		// actually checked rather than claiming a check that does not run —
-		// see docs/records/cloud-wire-implementation-2026-09.md §16.4.
-		ClockReady:     true,
-		RosterReadable: readable,
-	}
-	if !readable {
-		return a
-	}
-	for _, device := range l.roster.Devices() {
-		if device.ID != sender {
-			continue
-		}
-		if device.RevokedAt != nil && *device.RevokedAt != "" {
-			return a
-		}
-		if device.Kind == adaptercloud.RosterKindInvitedBrowser {
-			a.Invited = true
-			if pairedKey == nil {
-				return a // Invitations always require a live local pin.
-			}
-		}
-		if requiresWriteGate {
-			rosterKey, err := base64.StdEncoding.DecodeString(device.PublicKey)
-			if err != nil || len(rosterKey) != ed25519.PublicKeySize ||
-				!bytes.Equal(rosterKey, verifiedKey) ||
-				(pairedKey != nil && !bytes.Equal(rosterKey, pairedKey)) {
-				return a
-			}
-		}
-		a.RosterAllowsSender = true
-		if !requiresWriteGate {
-			a.WriteGateAllows = true
-			return a
-		}
-		a.WriteGateAllows = l.allowCommands()
-		if l.pinned != nil {
-			scope, err := l.pinned.ViewerScope(sender)
-			if err != nil {
-				a.RosterAllowsSender = false
-				return a
-			}
-			a.ViewerReadOnly = scope != adaptercloud.ScopeOperate
-		}
-		return a
-	}
-	return a
+	return l.accessPolicy().authority(ctx, sender, verifiedKey, requiresWriteGate)
 }
 
 // transcriptAuthority never relies on the relay's earlier capability check.
-// A viewer can lose its key, pairing or read_transcript cap while a local
-// transcript route is running, so the bridge calls this before and after it.
-//
-// It asks rosterRead rather than refetching: a read used to carry one
-// GET /v1/devices of its own, which was the largest part of what a Session
-// read cost once the request itself took the direct carrier — 570 ms of a
-// 580 ms read, measured 2026-10-11. The person chose the terminal lane's rule
-// for reads too (2026-10-11): a roster read that succeeded within
-// CloudTerminalRosterRefreshLimit stands behind the answer, so a revocation
-// takes effect up to that long after the account records it. Longer than that
-// cannot happen here; a shorter window is what the direct carrier cannot buy
-// back.
 func (l *Link) transcriptAuthority(ctx context.Context, sender string, verifiedKey ed25519.PublicKey) cloudops.Authority {
-	a := cloudops.Authority{ClockReady: true}
-	if l.roster == nil || l.rosterRead() != nil {
-		return a // A roster this machine could not read cannot authorize old content.
-	}
-	a = l.authority(ctx, sender, verifiedKey, false)
-	if !a.RosterAllowsSender {
-		return a
-	}
-	for _, device := range l.roster.Devices() {
-		if device.ID != sender {
-			continue
-		}
-		key, err := base64.StdEncoding.DecodeString(device.PublicKey)
-		if err != nil || len(key) != ed25519.PublicKeySize || !bytes.Equal(key, verifiedKey) {
-			a.RosterAllowsSender = false
-			return a
-		}
-		if l.pinned != nil {
-			pinned, ok, err := l.pinned.PublicKeyFor(sender)
-			if err != nil || ok && !bytes.Equal(pinned, key) {
-				a.RosterAllowsSender = false
-				return a
-			}
-		}
-		for _, cap := range device.Caps {
-			if cap == "read_transcript" {
-				a.ReadTranscriptAllows = true
-				break
-			}
-		}
-		return a
-	}
-	a.RosterAllowsSender = false
-	return a
+	return l.accessPolicy().transcriptAuthority(ctx, sender, verifiedKey)
 }
 
 // RelayQueue is the request queue's reading for the capacity register. ok is
@@ -1658,50 +1219,11 @@ func (l *Link) Status() Status {
 	if l.relay != nil {
 		out.QueueRefused, out.QueueUnanswered = l.relay.Refusals()
 	}
-	// The viewer list is the two sources joined, in the order that decides
-	// admission: this machine's own pins, then the account's roster for
-	// anything it has never pinned. A row that is only in the roster is shown
-	// as such rather than silently equated with a pin.
-	seen := map[string]int{}
-	if l.pinned != nil {
-		devices, err := l.pinned.Devices()
-		out.PinnedReadable = err == nil
-		if err != nil {
-			out.PinnedError = err.Error()
-		}
-		for _, device := range devices {
-			seen[device.DeviceID] = len(out.Devices)
-			out.Devices = append(out.Devices, Viewer{
-				ID: device.DeviceID, Name: device.Name, Fingerprint: device.Fingerprint,
-				Scope: device.EffectiveScope(), Pinned: true, PairedAt: device.PairedAt,
-				Revoked: !device.Active(), RevokedAt: device.RevokedAt,
-				Invited: device.Invited, ExpiresAt: device.ExpiresAt,
-			})
-		}
-	}
-	if l.roster != nil {
-		readable, _ := l.roster.Readable()
-		out.RosterReadable = readable
-		for _, device := range l.roster.Devices() {
-			if device.RevokedAt != nil && *device.RevokedAt != "" {
-				continue
-			}
-			if at, ok := seen[device.ID]; ok {
-				// The account knows this device's kind, name and capabilities;
-				// the pin knows its key. Both belong on the one row.
-				out.Devices[at].Kind = device.Kind
-				out.Devices[at].Caps = device.Caps
-				if device.Name != "" {
-					out.Devices[at].Name = device.Name
-				}
-				continue
-			}
-			out.Devices = append(out.Devices, Viewer{
-				ID: device.ID, Kind: device.Kind, Name: device.Name,
-				Caps: device.Caps, Fingerprint: device.Fingerprint,
-			})
-		}
-	}
+	viewers := l.accessPolicy().viewerSummary()
+	out.Devices = viewers.Devices
+	out.PinnedReadable = viewers.PinnedReadable
+	out.PinnedError = viewers.PinnedError
+	out.RosterReadable = viewers.RosterReadable
 	if l.pairing != nil {
 		out.Pairing = l.pairing.State()
 	} else {
@@ -2009,18 +1531,7 @@ func (l *Link) Fingerprint() string {
 // TerminalViewerOperate is distinct from read access and is rechecked by the
 // terminal service after lane waits and immediately before each effect.
 func (l *Link) TerminalViewerOperate(device string) error {
-	// A local downgrade is definitive even when the account cannot be read.
-	// Check it before a retryable roster failure so Revalidate voids the lease.
-	if l.pinned != nil {
-		scope, err := l.pinned.ViewerScope(device)
-		if err != nil {
-			return terminal.Refuse(terminal.CodeForbidden, "the viewer grant cannot be verified")
-		}
-		if scope != adaptercloud.ScopeOperate {
-			return terminal.Refuse(terminal.CodeViewerReadOnly, "This device may read, and not send.")
-		}
-	}
-	return l.TerminalViewerAccess(device)
+	return l.accessPolicy().terminalViewerOperate(device)
 }
 
 func (l *Link) viewerScopeChanged(_ string) error {

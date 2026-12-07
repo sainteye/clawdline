@@ -232,10 +232,10 @@ func cloudBounds() []Entry {
 			Limit: 16, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/cloud.CloudLaneRefusalsLimit",
-				"internal/transport/cloud.(*Link).runService:chan(refusalDepth)"},
+				"internal/transport/cloud.(*ingressScheduler).run:chan(refusalDepth)"},
 		},
 		{Name: CloudBotFollowWaiters, Class: Buffer, Unit: Rows, Limit: MaximumCloudBotFollowWaiters, AtLimit: Refuse,
-			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.MaximumCloudBotFollowWaiters", "internal/transport/cloud.(*Link).runService:chan(capacity.MaximumCloudBotFollowWaiters)"}},
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.MaximumCloudBotFollowWaiters", "internal/transport/cloud.(*ingressScheduler).run:chan(capacity.MaximumCloudBotFollowWaiters)"}},
 		{
 			// Eight workers execute reads while a separate FIFO absorbs finite
 			// viewer bursts. A full worker pool does not refuse an ordinary read;
@@ -245,7 +245,7 @@ func cloudBounds() []Entry {
 			Limit: 64, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Log, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/cloud.CloudReadQueueLimit",
-				"internal/transport/cloud.(*Link).runService:chan(readDepth)"},
+				"internal/transport/cloud.(*ingressScheduler).run:chan(readDepth)"},
 		},
 		{
 			// Decrypted Cloud requests waiting for the bridge (limits N20).

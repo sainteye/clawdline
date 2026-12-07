@@ -28,7 +28,7 @@ internal/app/taskresources/service.go	1098
 internal/domain/session/menu.go	1044
 internal/domain/work/board.go	1017
 internal/domain/work/proposals.go	1200
-internal/transport/cloud/link.go	2037
+internal/transport/cloud/link.go	1548
 internal/transport/cloud/pairing.go	1023
 internal/transport/cloud/peer.go	1062
 internal/transport/http/orchestrator.go	1362
