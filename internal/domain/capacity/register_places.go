@@ -100,7 +100,7 @@ func placesBounds() []Entry {
 			// redundant CLI probes. Signed-out and unknown results are never cached.
 			Name: "places.sign_in_check_age_seconds", Class: Cache, Unit: Seconds,
 			Limit: 300, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.MaxSignInCheckAgeSeconds"},
+			Sources: []string{"internal/daemon/daemonports.MaxSignInCheckAgeSeconds"},
 		},
 	}
 }

@@ -152,7 +152,7 @@ func workBounds() []Entry {
 			Name: WorkRequestBodyBytes, Class: Buffer, Unit: Bytes,
 			Limit: WorkV2BodyBytes, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.workV2BodyLimit", "internal/app/cloudops.workV2CloudBodyLimit",
+			Sources: []string{"internal/daemon/daemonports.workV2BodyLimit", "internal/app/cloudops.workV2CloudBodyLimit",
 				"cmd/clawdline.todoInputLimit"},
 		},
 		{

@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -35,7 +36,7 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 			}
 		}}
 	svc := New(Runtime{Broker: b, Store: st})
-	core := httptransport.New(config.Config{Dir: t.TempDir()}, httptransport.WithHealthHook(svc.PopulateHealth))
+	core := daemonports.NewHTTPServer(config.Config{Dir: t.TempDir()}, httptransport.WithHealthHook(svc.PopulateHealth))
 	handler := core.Handler()
 	read := func() contract.Health {
 		rec := httptest.NewRecorder()

@@ -106,7 +106,7 @@ func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	raw, _ := json.Marshal(body)
-	httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "task-close-amendment", Actor: id, Key: key}, httptransport.RequestDigest(raw),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "task-close-amendment", Actor: id, Key: key}, httptransport.RequestDigest(raw),
 		func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
 			if err := s.runtime.Broker.AmendWorkerClose(r.Context(), id, secret, close, *body.InputRevision); err != nil {
 				daemonports.WriteWorkCommunicationRefusal(w, err, "close")
@@ -159,7 +159,7 @@ func (s *Service) SessionDelivery(w http.ResponseWriter, r *http.Request, id str
 	}
 	if key := r.Header.Get("Idempotency-Key"); key != "" {
 		payload, _ := json.Marshal(body)
-		httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "session-delivery", Actor: id, Key: key}, httptransport.RequestDigest(payload),
+		daemonports.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "session-delivery", Actor: id, Key: key}, httptransport.RequestDigest(payload),
 			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
 				s.RecordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
 			})

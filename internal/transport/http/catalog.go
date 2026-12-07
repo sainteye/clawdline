@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
@@ -263,7 +262,7 @@ func (s *Server) strings(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, http.StatusBadRequest, "bad_request", "that is not a language tag")
 		return
 	}
-	catalog, err := loadCatalog(WebRoot(), nextconfig.ResolveProductLanguage(lang))
+	catalog, err := loadCatalog(WebRoot(), productcopy.ResolveLanguage(lang))
 	if err != nil {
 		writeRefusal(w, http.StatusServiceUnavailable, "catalog_unreadable", "English console catalog is unavailable")
 		return

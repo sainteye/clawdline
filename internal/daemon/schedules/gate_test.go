@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // gateFixture is the schedule routes behind the real gate, with every kind of
@@ -21,7 +21,7 @@ type gateFixture struct {
 func newGateFixture(t *testing.T) *gateFixture {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "next")
-	h, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, New(Options{StateDir: dir}))
+	h, gate, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, New(Options{StateDir: dir}))
 	if err != nil {
 		t.Fatal(err)
 	}

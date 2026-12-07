@@ -77,7 +77,7 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 
 func (s *testService) router(modules ...httptransport.RouteModule) http.Handler {
 	s.t.Helper()
-	h, gate, err := httptransport.NewRouter(s.cfg, modules...)
+	h, gate, err := daemonports.NewRouter(s.cfg, modules...)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func (s *testService) coreHandler() http.Handler {
 		coordination := orchestratorhttp.New(orchestratorhttp.Runtime{})
 		observe := observability.New(s.cfg.Dir)
 		observe.WithCapacityArea("projectassistant", s.CapacityMeasures)
-		core := httptransport.New(s.cfg,
+		core := daemonports.NewHTTPServer(s.cfg,
 			httptransport.WithRouteModule(projects),
 			httptransport.WithRouteModule(settings),
 			httptransport.WithRouteModule(coordination),

@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -70,7 +71,7 @@ func (s *Service) projectUnifyRoute(w http.ResponseWriter, r *http.Request, plac
 	// The receipt makes a retried key answer what the first request did,
 	// stopped or applied, instead of running the actions a second time.
 	receipt := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
-	httptransport.WriteReceipted(s.runtime.Store, w, r, receipt, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, receipt, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
 		func(status int) bool { return status != http.StatusTooManyRequests },
 		func(w http.ResponseWriter) {
 			out, err := projectfiles.Apply(project.Path, input.Version)

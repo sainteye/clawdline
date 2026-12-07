@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -152,7 +151,7 @@ func projectAssistantRouteShape(method, path string) string {
 	}
 	if !group {
 		var err error
-		route, err = pahttp.ParseBotRoute(r, transcript.ValidShellID)
+		route, err = pahttp.ParseBotRoute(r, shellIDPattern.MatchString)
 		if err != nil {
 			return prefix + "(unmatched)"
 		}

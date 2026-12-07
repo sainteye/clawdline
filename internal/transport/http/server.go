@@ -26,6 +26,7 @@ import (
 type Server struct {
 	ext                 *serverExtensions
 	cfg                 config.Config
+	gateOptions         GateOptions
 	routeStats          *routeStats
 	routeStatsOnce      sync.Once
 	version             string

@@ -17,12 +17,12 @@ import (
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const (
@@ -112,7 +112,7 @@ func newFixture(t *testing.T) *fixture {
 		Permission:   func(context.Context, string) error { return nil },
 		SkipApproval: true,
 	})
-	h, gateHandle, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, f.svc)
+	h, gateHandle, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, f.svc)
 	if err != nil {
 		t.Fatal(err)
 	}

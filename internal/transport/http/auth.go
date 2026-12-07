@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/devices"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
@@ -419,7 +418,7 @@ func writeDeviceChange(w http.ResponseWriter, err error) {
 }
 
 func writeStoreFailure(w http.ResponseWriter, err error) {
-	if errors.Is(err, devices.ErrDeviceListFull) || errors.Is(err, devices.ErrDeviceListTooLarge) {
+	if errors.Is(err, ErrDeviceListFull) || errors.Is(err, ErrDeviceListTooLarge) {
 		// Full, not broken: the register's `devices.list` row, which only a
 		// person makes room in, by revoking a device.
 		log.Printf("auth: a device was not added: %v", err)

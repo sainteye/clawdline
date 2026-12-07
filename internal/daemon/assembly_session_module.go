@@ -16,7 +16,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func (s *Server) sessionService() daemonports.SessionService {
@@ -53,7 +52,7 @@ func (part *sessionAssembly) snippetsReading(fullest bool) capacity.Reading {
 func SessionRuntimeFor(s *Server) daemonports.SessionRuntime {
 	rt := daemonports.SessionRuntime{
 		Store:                  s.store,
-		Authority:              func() *auth.Authority { return httptransport.GateForConfig(s.cfg).Authority() },
+		Authority:              func() *auth.Authority { return daemonports.GateForConfig(s.cfg).Authority() },
 		CloudTerminalLine:      s.cloudTerminalLine,
 		ProjectDir:             s.CloudTerminalProject,
 		WarmShellCount:         func() int { return s.warmShells().Count() },
@@ -138,7 +137,7 @@ func (part *sessionAssembly) sessionMediaRuntime() daemonports.SessionMediaRunti
 		},
 		ReadModelCatalog: s.readModelCatalog,
 		BotImageOutputs:  s.botImageOutputs,
-		Receipted:        httptransport.ReceiptedOver(s.store),
+		Receipted:        daemonports.ReceiptedOver(s.store),
 		Audit:            s.audit,
 	}
 	if remote := s.RemoteControl(); remote != nil {

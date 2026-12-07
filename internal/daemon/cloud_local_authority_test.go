@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
@@ -73,7 +74,7 @@ func TestEveryLocalWordThatNeedsThisMachineSaysSo(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = srv.Store().Close() })
 	t.Cleanup(func() { _ = srv.Close() })
-	_, gate, err := httptransport.NewRouter(cfg)
+	_, gate, err := daemonports.NewRouter(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

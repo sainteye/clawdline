@@ -176,7 +176,7 @@ func (s *Service) opsWrite(w http.ResponseWriter, r *http.Request, do func(http.
 		return
 	}
 	receipt := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
-	httptransport.WriteReceipted(s.runtime.Store, w, r, receipt, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, receipt, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
 		func(status int) bool { return status != http.StatusTooManyRequests && status < 500 },
 		func(w http.ResponseWriter) { do(w, body) })
 }

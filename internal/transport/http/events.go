@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -18,7 +17,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) { s.ownEvents(w,
 // progressFeed is one connection's view of the broker's notes.
 type progressFeed struct {
 	source ProgressSource
-	notes  <-chan store.BrokerNote
+	notes  <-chan contract.BrokerProgressEvent
 	cancel func()
 	// sent is the identities already written, bounded: notes are published
 	// after their commit, so two notes can arrive out of order, and a
@@ -33,16 +32,13 @@ const progressIdentitiesKept = 1024
 // the snapshot is being built is either in the snapshot or on the channel —
 // possibly both, which the identity check absorbs — and never in neither.
 func (s *Server) openProgress() *progressFeed {
-	f := &progressFeed{sent: map[int64]bool{}}
+	f := &progressFeed{sent: map[int64]bool{}, cancel: func() {}}
 	if s.ext != nil && s.ext.events.Progress != nil {
 		f.source = s.ext.events.Progress()
 	}
-	if f.source == nil {
-		ch := make(chan store.BrokerNote)
-		f.notes, f.cancel = ch, func() {}
-		return f
+	if f.source != nil {
+		f.notes, f.cancel = f.source.SubscribeProgress()
 	}
-	f.notes, f.cancel = f.source.SubscribeProgress()
 	return f
 }
 
@@ -64,20 +60,18 @@ func (f *progressFeed) snapshot(ctx context.Context, w http.ResponseWriter, flus
 }
 
 // write sends one note, unless this connection has already been sent it.
-func (f *progressFeed) write(w http.ResponseWriter, flusher http.Flusher, n store.BrokerNote) {
-	f.emit(w, flusher, []store.BrokerNote{n})
+func (f *progressFeed) write(w http.ResponseWriter, flusher http.Flusher, note contract.BrokerProgressEvent) {
+	f.emit(w, flusher, []contract.BrokerProgressEvent{note})
 }
 
-func (f *progressFeed) emit(w http.ResponseWriter, flusher http.Flusher, notes []store.BrokerNote) {
+func (f *progressFeed) emit(w http.ResponseWriter, flusher http.Flusher, notes []contract.BrokerProgressEvent) {
 	frame := contract.BrokerProgressFrame{Notes: []contract.BrokerProgressEvent{}}
 	for _, n := range notes {
 		if f.sent[n.Seq] {
 			continue
 		}
 		f.remember(n.Seq)
-		frame.Notes = append(frame.Notes, contract.BrokerProgressEvent{
-			Seq: n.Seq, TaskID: n.TaskID, Note: n.Note, At: n.At.Unix(),
-		})
+		frame.Notes = append(frame.Notes, n)
 	}
 	if len(frame.Notes) == 0 {
 		return
@@ -127,8 +121,8 @@ type SessionEventSource struct {
 
 // ProgressSource reads historical and live progress after subscription.
 type ProgressSource interface {
-	SubscribeProgress() (<-chan store.BrokerNote, func())
-	RecentProgress(context.Context) ([]store.BrokerNote, error)
+	SubscribeProgress() (<-chan contract.BrokerProgressEvent, func())
+	RecentProgress(context.Context) ([]contract.BrokerProgressEvent, error)
 }
 
 func WithEventSources(sources EventSources) Option {

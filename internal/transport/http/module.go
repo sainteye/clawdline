@@ -241,8 +241,8 @@ func (g *GateHandle) Close() {
 // NewRouter builds a pure transport-only http.Handler backed by the real gate,
 // route policy table, and body-size middleware for the supplied RouteModules,
 // without opening SQLite stores, terminals, or *Server.
-func NewRouter(cfg config.Config, modules ...RouteModule) (http.Handler, *GateHandle, error) {
-	g := gateForConfig(cfg)
+func NewRouter(cfg config.Config, opts GateOptions, modules ...RouteModule) (http.Handler, *GateHandle, error) {
+	g := gateForConfig(cfg, opts)
 	if g.err != nil {
 		return nil, nil, g.err
 	}

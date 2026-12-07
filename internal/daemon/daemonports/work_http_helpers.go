@@ -84,10 +84,10 @@ func beginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, a
 	if !ok {
 		return store.ReceiptKey{}, false
 	}
-	replay, proceed := httptransport.ClaimReceipt(st, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
+	replay, proceed := ClaimReceipt(st, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		store.ReceiptPolicy{}, "idempotency_key_reused")
 	if replay != nil {
-		httptransport.WriteReceiptReplay(w, replay)
+		WriteReceiptReplay(w, replay)
 		return store.ReceiptKey{}, false
 	}
 	return k, proceed

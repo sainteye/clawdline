@@ -231,17 +231,19 @@ internal/transport/cloud.NewFake:chan(depth) # lane: the test fake's request que
 internal/transport/cloud.(*Relay).start:chan(refusalLane) # lane: requests the full queue turned away, waiting for their cloud_ingress_busy answer; past it the sender is not told and cloud.relay_queue counts it dropped (limits N20, C3)
 internal/transport/cloud.CloudReadConcurrencyLimit # lane: eight Cloud read workers beside the ordered command lane; excess reads wait in the registered cloud.read_queue FIFO, whose overflow is answered 429 cloud_ingress_busy without blocking command dispatch (limits N20)
 internal/transport/cloud.(*ingressScheduler).run:chan(depth) # lane: Cloud commands waiting for the one worker that answers them in arrival order, as deep as cloud.relay_queue; past it the command is answered 429 cloud_ingress_busy at once, so the loop sorting requests never waits and nothing fills (limits N20)
-internal/transport/http.(*Server).pastRoute.limit # page: past conversations in one answer
+internal/daemon/sessions.(*sessionCore).pastRoute.limit # page: past conversations in one answer
 internal/daemon/projectsops.(*Service).newProjectReaders:chan(4) # lane: Project worktree lifecycle requests
 internal/transport/http.VoiceBodyLimit # admission: one voice body
-internal/transport/http.keyBodyLimit # admission: one keys request body
-internal/transport/http.package:chan(4) # lane: terminal openings waiting (start.go)
+internal/daemon/daemonports.keyBodyLimit # admission: one keys request body
+internal/daemon/daemonports.package:chan(4) # lane: terminal openings waiting (start.go)
 internal/transport/http.sendBodyLimit # admission: one send body
+internal/transport/http.SendBodyLimit # admission: the same send bound exposed to daemon route modules
 internal/adapters/push.endpointLimit # admission: one push endpoint, refused past 2 KiB; it is what keeps push.subscriptions' limit at its longest under half its read bound
 internal/adapters/taskdir.resultLimit # read: one result.json or result.json.tmp, refused whole past it (limits N9); the child's /complete answers result_unreadable
 internal/adapters/taskdir.noteLimit # read: one progress.json, accepted.json or result.json.ready, refused whole past it (limits N9)
 internal/adapters/taskdir.VerificationScopeLimit # admission: one result.json's verification.scope, in UTF-16 units, refused by the child's own validator (taskdir.ValidateResult), which names the length it read (limits N9)
 internal/transport/http.commandBodyLimit # admission: every owned route's body without a bound of its own, 413 body_too_large past it before the route runs (limits N27)
+internal/transport/http.CommandBodyLimit # admission: the same command bound exposed to daemon route modules (limits N27)
 internal/transport/http.authBodyLimit # admission: an auth or push body, 413 past it rather than cut and read as {} (limits N27)
 internal/app.workAcceptLimit # admission: a work item's acceptance text
 internal/app.workActorLimit # admission: who a board command says it was
@@ -249,7 +251,7 @@ internal/app.workOwnerLimit # admission: a board item's owner
 internal/app.workProjectLimit # admission: a work item's project
 internal/app.workScanLimit # read: board rows one read derives; past it the answer says truncated
 internal/app.workTitleLimit # admission: a work item's title
-internal/transport/http.workBodyLimit # admission: one board command body
+internal/daemon/daemonports.workBodyLimit # admission: one board command body
 internal/app.decisionPushHourLimit # parameter: blocking decisions pushed per hour, the agent notifications' 30 counted apart (board-redesign §4.3); over it a decision is recorded over_budget and waits on the board
 internal/app.maxUnseenWait # parameter: how long a session stands on a question to the person before the machine pushes it, once per stop (docs/push.md, measured: 11 of 45 questions in seven days went past it)
 internal/app.waitingPushHourLimit # parameter: stopped sessions pushed per hour, counted apart from the agents' 30 and the decisions' 30; over it a stop is recorded over_budget and never pushed later
@@ -302,7 +304,7 @@ internal/adapters/devstack.maxNameRunes # page: a stack's or a process's name as
 internal/adapters/devstack.maxSpecBytes # read: one .devstack.json; a larger file is not a spec and the walk goes on past it
 internal/adapters/devstack.maxProbeLanes # lane: the declared ports asked at once, each for ProbeTimeout
 internal/adapters/devstack.Read:chan(maxProbeLanes) # lane: the same slots, as the channel that holds them
-internal/transport/http.closeBodyLimit # admission: one close command's options, `{"force":true}` and its kin; a body past it is refused before it is read
+internal/daemon/daemonports.closeBodyLimit # admission: one close command's options, `{"force":true}` and its kin; a body past it is refused before it is read
 internal/domain/snippet.MaxTitleBytes # admission: one snippet's title, measured on the value as it arrived; how many snippets there are is snippets.total
 internal/domain/snippet.MaxBodyBytes # admission: one snippet's text, the same
 internal/domain/snippet.MaxProjectBytes # admission: the project path a project-scoped snippet names, this platform's PATH_MAX, so it cannot refuse a path that could exist

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -178,15 +177,6 @@ func RequestActor(r *http.Request) string { return actorOf(r) }
 // RequestDigest is the digest a receipt is filed under.
 func RequestDigest(parts ...[]byte) string { return requestDigest(parts...) }
 
-// ReceiptedOver answers requests under durable receipts kept in st, for a
-// feature module served without a Server (its tests).
-func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	file func(status int) bool, body func(http.ResponseWriter)) {
-	return func(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string, file func(int) bool, body func(http.ResponseWriter)) {
-		WriteReceipted(st, w, r, k, digest, file, body)
-	}
-}
-
 // SchedulerTick is the daemon clock's period: a minute, or CLAWDLINE_NEXT_TICK.
 func SchedulerTick() time.Duration { return schedulerTick() }
 
@@ -201,7 +191,9 @@ func (a RequestAccess) FromGate(g *GateHandle) bool {
 }
 
 // GateForConfig returns the shared gate used by the core and standalone routers.
-func GateForConfig(cfg config.Config) *GateHandle { return &GateHandle{gate: gateForConfig(cfg)} }
+func GateForConfig(cfg config.Config, opts GateOptions) *GateHandle {
+	return &GateHandle{gate: gateForConfig(cfg, opts)}
+}
 
 // ReadLocalToken reads an existing token without provisioning one.
 func (g *GateHandle) ReadLocalToken() (string, error) {

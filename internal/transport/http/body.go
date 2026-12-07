@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
+
+// The shell ID syntax used by the transcript parser, with the same 64-byte limit.
+var shellIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
 
 // Every request body this daemon reads itself has a size it is refused past
 // (docs/limits.md N27). Before, the broker's routes, the coordinator, a
@@ -87,7 +90,7 @@ func bodyLimitFor(pattern string, r *http.Request) (int64, bool) {
 // by the same parse the Bot handler dispatches by. Every other Bot route keeps
 // commandBodyLimit.
 func botPictureRoute(r *http.Request) bool {
-	route, err := pahttp.ParseBotRoute(r, transcript.ValidShellID)
+	route, err := pahttp.ParseBotRoute(r, shellIDPattern.MatchString)
 	return err == nil && r.Method == http.MethodPost && (route.Action == "send" || route.Action == "queue-edit")
 }
 

@@ -442,7 +442,7 @@ func (s *Service) scheduleWriting(w http.ResponseWriter, r *http.Request, needKe
 		who = "orchestrator"
 	}
 	k := store.ReceiptKey{Scope: scopeSchedules, Actor: who, Key: key}
-	httptransport.Receipted(s.rt().Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
+	daemonports.WriteReceipted(s.rt().Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		scheduleWriteFiled, run)
 }
 

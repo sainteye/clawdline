@@ -148,8 +148,12 @@ func (s *Server) ownEvents(w http.ResponseWriter, r *http.Request) {
 			// not reading. Ending the response is how the page learns it; its
 			// EventSource reconnects and everything is read afresh (N19).
 			return
-		case note := <-feed.notes:
-			feed.write(w, flusher, note)
+		case note, ok := <-feed.notes:
+			if ok {
+				feed.write(w, flusher, note)
+			} else {
+				feed.notes = nil
+			}
 		case <-ticks:
 			// The newest product, whichever tick it came from: a stream that
 			// fell behind sends the machine as it is now, once.

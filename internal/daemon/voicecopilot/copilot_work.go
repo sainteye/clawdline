@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/voicework"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -234,7 +235,7 @@ func (s *Service) copilotWorkRoute(w http.ResponseWriter, r *http.Request) {
 	if in.Runner != "" {
 		in.Runner = httptransport.RequestActor(r) + ":" + in.Runner
 	}
-	httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "voice-assistant-work", Actor: httptransport.RequestActor(r), Key: requestKey}, httptransport.RequestDigest(raw), func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
+	daemonports.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "voice-assistant-work", Actor: httptransport.RequestActor(r), Key: requestKey}, httptransport.RequestDigest(raw), func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
 		now := time.Now().Unix()
 		var claimed, prepared *voicework.Task
 		state, err := s.runtime.Store.UpdateVoiceWork(r.Context(), func(state *voicework.State) error {

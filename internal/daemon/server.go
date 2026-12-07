@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/clauderemote"
 	"github.com/sainteye/clawdline/internal/adapters/desktop"
 	"github.com/sainteye/clawdline/internal/adapters/gocache"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
@@ -101,7 +102,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		return desktop.New(pasteboardAvailable).Capabilities(ctx)
 	}
 	srv.SessionProviders.SetRemoteControl(clauderemote.New())
-	srv.Server = httptransport.New(cfg,
+	srv.Server = daemonports.NewHTTPServer(cfg,
 		httptransport.WithRouteModule(bots),
 		httptransport.WithBackgroundHook(bots.MaintainRuntime),
 		httptransport.WithCloseHook(bots.Close),
@@ -141,7 +142,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 				if srv.broker == nil {
 					return nil
 				}
-				return srv.broker
+				return brokerProgress{broker: srv.broker}
 			},
 		}),
 	)
@@ -193,7 +194,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		CheckPlatformSettings:   srv.CheckPlatformSettings,
 		SetMachineSettings:      srv.SetMachineSettings,
 		ReloadPromptSuggestions: srv.ReloadPromptSuggestions,
-		UpdateTailscale:         srv.UpdateTailscale,
+		UpdateTailscale:         func(values nextconfig.Values) { daemonports.UpdateTailscale(srv.Server, values) },
 		ClearWarmShells:         srv.ClearWarmShells,
 	})
 	sched.BindRuntime(srv.ScheduleRuntime())
@@ -205,7 +206,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 	squads.BindRuntime(squadhttp.Options{
 		Core:      squadCore,
 		Reading:   srv.Reading,
-		Receipted: httptransport.ReceiptedOver(srv.Store()),
+		Receipted: daemonports.ReceiptedOver(srv.Store()),
 		RunIntent: sessFeat.RunIntent,
 		DraftRole: sessFeat.RoleDrafter(),
 	})

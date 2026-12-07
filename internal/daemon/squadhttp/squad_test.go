@@ -66,7 +66,7 @@ func newSquadFixture(t *testing.T) *squadFixture {
 			{ID: "b", Path: paths["b"], Label: "Project B"},
 		}
 	}
-	s := New(Options{Core: core, Receipted: httptransport.ReceiptedOver(st)})
+	s := New(Options{Core: core, Receipted: daemonports.ReceiptedOver(st)})
 	h, g := newRouter(t, dir, s)
 	local, err := g.LocalToken()
 	if err != nil {
@@ -87,7 +87,7 @@ func newSquadFixture(t *testing.T) *squadFixture {
 // newRouter serves s through the real gate and route policies, without a Server.
 func newRouter(t *testing.T, dir string, s *Service) (http.Handler, *httptransport.GateHandle) {
 	t.Helper()
-	h, g, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, s)
+	h, g, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, s)
 	if err != nil {
 		t.Fatal(err)
 	}

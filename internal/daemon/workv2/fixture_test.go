@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -41,7 +42,7 @@ type workFixture struct {
 
 func newWorkFixture(t *testing.T, dir string, service *Service, extra ...httptransport.RouteSpec) workFixture {
 	t.Helper()
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, service, testRoutes(extra))
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, service, testRoutes(extra))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func newRouteFixture(t *testing.T, state session.State) (*routeFixture, *workPan
 		Live: func(ctx context.Context) []session.Session { return reading(ctx).Sessions }}
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: b, Reading: reading, FreshReading: reading, LiveProjectSessions: reading,
-		Receipted: httptransport.ReceiptedOver(st), RunIntent: func(run func()) bool { run(); return true },
+		Receipted: daemonports.ReceiptedOver(st), RunIntent: func(run func()) bool { run(); return true },
 		ProjectCatalog: func(session.Inventory) map[string]workwire.ProjectWire {
 			return map[string]workwire.ProjectWire{project: {ID: project, Label: filepath.Base(projectDir), Path: projectDir, Available: true}}
 		},

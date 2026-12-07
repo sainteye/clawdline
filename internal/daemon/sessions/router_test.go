@@ -9,13 +9,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func newSessionRouter(t *testing.T, cfg config.Config, svc *Service, runtime Runtime) (http.Handler, *httptransport.GateHandle) {
 	t.Helper()
-	h, gate, err := httptransport.NewRouter(cfg, svc)
+	h, gate, err := daemonports.NewRouter(cfg, svc)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -143,7 +143,7 @@ func SessionActionWriteTimed(st *store.Store, w http.ResponseWriter, r *http.Req
 		return
 	}
 	k := store.ReceiptKey{Scope: scopeSessions, Actor: httptransport.ActorOf(r), Key: key}
-	httptransport.WriteReceiptWithPolicy(st, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
+	WriteReceiptWithPolicy(st, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled, wt,
 		func(w http.ResponseWriter) { act(w, raw) })
 }

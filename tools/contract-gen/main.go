@@ -27,8 +27,8 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
-	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/daemon"
+	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 

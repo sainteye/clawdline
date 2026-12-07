@@ -9,7 +9,7 @@ import (
 
 func TestRefusalReferenceReadsCodesAndNotMessages(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"internal/transport/http", "internal/domain/work", "internal/app/orchestrator"} {
+	for _, dir := range []string{"internal/transport/http", "internal/daemon/cloudhttp", "internal/domain/work", "internal/app/orchestrator"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -34,12 +34,22 @@ func (h *Handler) f(w any) {
 	if err := os.WriteFile(filepath.Join(subDir, "router.go"), []byte(subSource), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	cloudSource := `package cloudhttp
+func f(w any) {
+ httptransport.WriteRawAuthRefusal(w, 403, "pairing_denied", "assembled detail")
+}`
+	if err := os.WriteFile(filepath.Join(root, "internal/daemon/cloudhttp/pair.go"), []byte(cloudSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	codes, err := refusalReference(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(codes) != 3 || len(codes["stale_version"]) != 1 || len(codes["lane_full"]) != 1 || len(codes["method_not_allowed"]) != 1 {
+	if len(codes) != 4 || len(codes["stale_version"]) != 1 || len(codes["lane_full"]) != 1 || len(codes["method_not_allowed"]) != 1 {
 		t.Fatalf("codes = %v", codes)
+	}
+	if sources := codes["pairing_denied"]; len(sources) != 1 || sources[0] != "internal/daemon/cloudhttp/pair.go" {
+		t.Fatalf("pairing_denied sources = %v", sources)
 	}
 	body := string(renderRefusalReference(codes, false))
 	for _, want := range []string{"stale_version", "lane_full", "method_not_allowed", "internal/transport/http/workv2/router.go", "guide refused <code>"} {

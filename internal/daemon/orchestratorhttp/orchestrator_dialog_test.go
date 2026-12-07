@@ -12,8 +12,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T) {
@@ -49,7 +49,7 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 	}
 	// Use real loopback HTTP and the production lifecycle handlers. The task
 	// secret is checked by acceptance; no native provider or model is started.
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir}, s)
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: dir}, s)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -42,7 +42,7 @@ type featureRouter struct {
 
 func mountFeatureRouter(t *testing.T, svc *Service, modules ...httptransport.RouteModule) featureRouter {
 	t.Helper()
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: svc.dir}, append([]httptransport.RouteModule{svc}, modules...)...)
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: svc.dir}, append([]httptransport.RouteModule{svc}, modules...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

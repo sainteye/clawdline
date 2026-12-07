@@ -8,8 +8,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type fixture struct {
@@ -23,7 +23,7 @@ func newFixture(t *testing.T, runtime Runtime) *fixture {
 	dir := t.TempDir()
 	s := New(Options{StateDir: dir})
 	s.BindRuntime(runtime)
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, s)
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, s)
 	if err != nil {
 		t.Fatal(err)
 	}

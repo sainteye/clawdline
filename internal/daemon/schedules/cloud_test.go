@@ -23,7 +23,6 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The schedule routes end to end and in one process, with no *Server: the
@@ -78,7 +77,7 @@ func cloudStandIn(t *testing.T) *standIn {
 			return []appschedules.SchedulePlace{{ID: place, Label: "clawdline-go", Path: project}}
 		},
 	})
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: state, Port: 7757}, svc)
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: state, Port: 7757}, svc)
 	if err != nil {
 		t.Fatal(err)
 	}

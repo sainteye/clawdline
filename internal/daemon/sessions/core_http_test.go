@@ -192,7 +192,7 @@ func TestRegisteredSessionStartReplaysWithoutDiscovery(t *testing.T) {
 	dir := t.TempDir()
 	st := sessionTestStore(t, dir)
 	svc := New(Options{StateDir: dir})
-	h, gate, err := httptransport.NewRouter(config.Config{Dir: dir}, sessionStartRoutes{svc})
+	h, gate, err := daemonports.NewRouter(config.Config{Dir: dir}, sessionStartRoutes{svc})
 	if err != nil {
 		t.Fatal(err)
 	}
