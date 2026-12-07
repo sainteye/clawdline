@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"bytes"
@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"log"
 	"net/http"
@@ -40,26 +41,21 @@ import (
 //     still paired and may send. The orchestrator token cannot use terminals.
 //     Typing still requires the control lease.
 
-// terminalState is what the terminal routes keep on the Server.
+// terminalState holds the lazily opened terminal service.
 type terminalState struct {
 	once sync.Once
 	mu   sync.Mutex
 	svc  *terminals.Service
 	err  error
-	// host replaces the daemon's own terminal server, for tests.
-	host ports.OwnedTerminals
-	// project resolves a project id to its directory; nil is the work
-	// page's project catalog.
-	project func(ctx context.Context, id string) (string, bool)
 }
 
 // terminalService is the service, made the first time a terminal route is
 // asked, or the refusal that says why this machine has none.
-func (s *Server) terminalService() (*terminals.Service, error) {
+func (s *Service) TerminalService() (*terminals.Service, error) {
 	s.term.once.Do(func() {
-		host := s.term.host
+		host := s.host
 		if host == nil {
-			h, err := owned.New(s.cfg.Dir)
+			h, err := owned.New(s.dir)
 			if err != nil {
 				s.term.mu.Lock()
 				s.term.err = err
@@ -69,15 +65,9 @@ func (s *Server) terminalService() (*terminals.Service, error) {
 			host = h
 		}
 		svc := terminals.NewWithOperation(host, s.terminalAccess, s.terminalOperate)
-		if g := s.gate(); g.auth != nil {
-			// Swept on every change to the devices or the grants. The
-			// subscription lives as long as the daemon does.
-			changes, _ := g.auth.Changes()
-			go func() {
-				for range changes {
-					svc.Revalidate()
-				}
-			}()
+		if authority := s.authority(); authority != nil {
+			changes, stop := authority.Changes()
+			go s.revalidateTerminals(svc, changes, stop)
 		}
 		s.term.mu.Lock()
 		s.term.svc = svc
@@ -88,32 +78,36 @@ func (s *Server) terminalService() (*terminals.Service, error) {
 	return s.term.svc, s.term.err
 }
 
+func (s *Service) revalidateTerminals(svc *terminals.Service, changes <-chan struct{}, stop func()) {
+	defer stop()
+	for {
+		select {
+		case <-s.done.Done():
+			return
+		case <-changes:
+			svc.Revalidate()
+		}
+	}
+}
+
 // terminalServiceIfOpen is the service when a route has already made it.
-func (s *Server) terminalServiceIfOpen() *terminals.Service {
+func (s *Service) terminalServiceIfOpen() *terminals.Service {
 	s.term.mu.Lock()
 	defer s.term.mu.Unlock()
 	return s.term.svc
 }
 
-func (s *Server) terminalStats() (leases, streams int) {
+func (s *Service) TerminalStats() (leases, streams int) {
 	if svc := s.terminalServiceIfOpen(); svc != nil {
 		return svc.Stats()
 	}
 	return 0, 0
 }
 
-// terminalDiagnostics is what /v1/diagnostics says about terminals.
-func (s *Server) terminalDiagnostics() *contract.TerminalDiagnostics {
-	leases, streams := s.terminalStats()
-	return &contract.TerminalDiagnostics{Leases: int64(leases), Streams: int64(streams),
-		Osascript: osascriptDiagnostics()}
-}
-
 // terminalAccess is whether p may still read terminals. It is asked
 // when a lease or a stream begins, before every frame and beat, and whenever
 // the paired devices or Cloud roster change.
-func (s *Server) terminalAccess(p terminals.Principal) error {
-	g := s.gate()
+func (s *Service) terminalAccess(p terminals.Principal) error {
 	if p.Cloud {
 		line := s.cloudTerminalLine()
 		if line == nil {
@@ -123,10 +117,11 @@ func (s *Server) terminalAccess(p terminals.Principal) error {
 		// terminals.Unverified.
 		return line.TerminalViewerAccess(p.Device)
 	}
-	if g.auth == nil {
+	authority := s.authority()
+	if authority == nil {
 		return terminal.Refuse(terminal.CodeForbidden, "the device store could not be read")
 	}
-	d, ok := g.auth.Holds(p.Device)
+	d, ok := authority.Holds(p.Device)
 	if !ok {
 		return terminal.Refuse(terminal.CodeForbidden, "this device is no longer paired")
 	}
@@ -141,7 +136,7 @@ func (s *Server) terminalAccess(p terminals.Principal) error {
 }
 
 // terminalOperate rechecks the current grant immediately before terminal effects.
-func (s *Server) terminalOperate(p terminals.Principal) error {
+func (s *Service) terminalOperate(p terminals.Principal) error {
 	if p.Cloud {
 		if line, ok := s.cloudTerminalLine().(interface{ TerminalViewerOperate(string) error }); ok {
 			return line.TerminalViewerOperate(p.Device)
@@ -153,54 +148,40 @@ func (s *Server) terminalOperate(p terminals.Principal) error {
 		return err
 	}
 
-	d, ok := s.gate().auth.Holds(p.Device)
+	d, ok := s.authority().Holds(p.Device)
 	if !ok || !d.Caps.Has(auth.Send) {
 		return terminal.Refuse(terminal.CodeForbidden, "This device may read, and not send.")
 	}
 	return nil
 }
 
-// CloudTerminalService is the dedicated Cloud ingress' access to the same
-// terminal service and leases used by local viewers. It does not expose an
-// HTTP route or mint a local bearer for a Cloud request.
-func (s *Server) CloudTerminalService() (*terminals.Service, error) {
-	return s.terminalService()
-}
-
-// CloudTerminalProject resolves an open request only after the signed Cloud
-// ingress has authorized the viewer. It uses the local project catalog.
-func (s *Server) CloudTerminalProject(ctx context.Context, id string) (string, bool) {
-	return s.terminalProjectDir(ctx, id)
-}
-
 // terminalPrincipal is who is asking, or the refusal already written.
-func (s *Server) terminalPrincipal(w http.ResponseWriter, r *http.Request) (terminals.Principal, bool) {
+func (s *Service) terminalPrincipal(w http.ResponseWriter, r *http.Request) (terminals.Principal, bool) {
 	if cloud.ViaCloud(r.Context()) {
 		writeTerminalRefusal(w, terminal.Refuse(terminal.CodeCloudNotSupported,
 			"terminals are used on this machine's own console or a device paired with it, never through Clawdline Cloud"), nil)
 		return terminals.Principal{}, false
 	}
-	v := accessOf(r).verdict
+	access := httptransport.AccessOf(r)
+	v := access.Verdict()
 	if !v.Allowed {
-		writeAuthRefusal(w, http.StatusUnauthorized, "unauthorized", "This needs a paired device.")
+		httptransport.WriteAuthRefusal(w, http.StatusUnauthorized, "unauthorized", "This needs a paired device.")
 		return terminals.Principal{}, false
 	}
 	p := terminals.Principal{Device: v.Device, Local: v.Local}
-	if g := s.gate(); g.auth != nil {
-		if d, ok := g.auth.Holds(v.Device); ok {
-			p.Name = d.Name
-		}
+	if d, ok := access.HoldsDevice(v.Device); ok {
+		p.Name = d.Name
 	}
 	return p, true
 }
 
 // terminalsRoute is the list and the open.
-func (s *Server) terminalsRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) terminalsRoute(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.terminalPrincipal(w, r)
 	if !ok {
 		return
 	}
-	svc, err := s.terminalService()
+	svc, err := s.TerminalService()
 	if err != nil {
 		writeTerminalRefusal(w, err, nil)
 		return
@@ -218,7 +199,7 @@ func (s *Server) terminalsRoute(w http.ResponseWriter, r *http.Request) {
 		for _, row := range rows {
 			out.Terminals = append(out.Terminals, wireTerminal(row, p, client))
 		}
-		writeJSON(w, out)
+		httptransport.WriteJSON(w, out)
 	case http.MethodPost:
 		var req contract.TerminalOpenRequest
 		if !readTerminalBody(w, r, &req) {
@@ -228,7 +209,7 @@ func (s *Server) terminalsRoute(w http.ResponseWriter, r *http.Request) {
 			writeTerminalRefusal(w, terminal.Refuse(terminal.CodeInvalid, "that needs project_id, cols and rows"), nil)
 			return
 		}
-		dir, ok := s.terminalProjectDir(r.Context(), req.ProjectID)
+		dir, ok := s.ProjectDir(r.Context(), req.ProjectID)
 		if !ok {
 			writeTerminalRefusal(w, terminal.Refuse(terminal.CodeInvalid, "this machine has no project with that id"), nil)
 			return
@@ -239,32 +220,32 @@ func (s *Server) terminalsRoute(w http.ResponseWriter, r *http.Request) {
 			writeTerminalRefusal(w, err, nil)
 			return
 		}
-		writeJSON(w, wireTerminal(terminals.Listed{Terminal: t, Control: svc.Control(t.ID)}, p, ""))
+		httptransport.WriteJSON(w, wireTerminal(terminals.Listed{Terminal: t, Control: svc.Control(t.ID)}, p, ""))
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
 	}
 }
 
-func (s *Server) terminalProjectDir(ctx context.Context, id string) (string, bool) {
-	if s.term.project != nil {
-		return s.term.project(ctx, id)
+// ProjectDir resolves the Project selected by an authorized terminal viewer.
+func (s *Service) ProjectDir(ctx context.Context, id string) (string, bool) {
+	if s.runtime.ProjectDir == nil {
+		return "", false
 	}
-	p, ok := s.workV2Project(ctx, id)
-	return p.Path, ok
+	return s.runtime.ProjectDir(ctx, id)
 }
 
 // terminalRoute is everything under one terminal's id.
-func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) terminalRoute(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.terminalPrincipal(w, r)
 	if !ok {
 		return
 	}
-	parts := strings.Split(strings.TrimPrefix(routePath(r), "/v1/terminals/"), "/")
+	parts := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/terminals/"), "/")
 	for i, part := range parts {
-		parts[i] = decodeSegment(part)
+		parts[i] = httptransport.DecodeSegment(part)
 	}
 	if len(parts) > 2 || parts[0] == "" {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	id := terminal.ID(parts[0])
@@ -276,7 +257,7 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 2 {
 		verb = parts[1]
 	}
-	svc, err := s.terminalService()
+	svc, err := s.TerminalService()
 	if err != nil {
 		writeTerminalRefusal(w, err, nil)
 		return
@@ -288,7 +269,7 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 			writeTerminalRefusal(w, err, nil)
 			return
 		}
-		writeJSON(w, wireTerminal(row, p, r.URL.Query().Get("client")))
+		httptransport.WriteJSON(w, wireTerminal(row, p, r.URL.Query().Get("client")))
 	case verb == "" && r.Method == http.MethodDelete:
 		var req contract.TerminalCloseRequest
 		if !readTerminalBody(w, r, &req) || !validClient(w, req.Client) || !validNumber(w, req.Epoch) {
@@ -298,28 +279,11 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 			writeTerminalRefusal(w, err, nil)
 			return
 		}
-		writeJSON(w, contract.TerminalClosed{OK: true})
+		httptransport.WriteJSON(w, contract.TerminalClosed{OK: true})
 	case verb == "stream" && r.Method == http.MethodGet:
 		s.terminalStream(w, r, svc, p, id)
 	case verb == "history" && r.Method == http.MethodGet:
-		lines := terminal.MaxHistoryLines
-		if raw := r.URL.Query().Get("lines"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil || n <= 0 {
-				writeTerminalRefusal(w, terminal.Refuse(terminal.CodeInvalid, "lines is a positive number"), nil)
-				return
-			}
-			lines = min(n, terminal.MaxHistoryLines)
-		}
-		out, err := svc.History(r.Context(), p, id, lines)
-		if err != nil {
-			writeTerminalRefusal(w, err, nil)
-			return
-		}
-		if out == nil {
-			out = []string{}
-		}
-		writeJSON(w, contract.TerminalHistory{Lines: out})
+		terminalHistory(w, r, svc, p, id)
 	case verb == "control" && r.Method == http.MethodPost:
 		var req contract.TerminalControlRequest
 		if !readTerminalBody(w, r, &req) || !validClient(w, req.Client) {
@@ -330,7 +294,7 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 			writeTerminalRefusal(w, err, &terminalViewer{p: p, client: req.Client})
 			return
 		}
-		writeJSON(w, wireControl(c, p, req.Client))
+		httptransport.WriteJSON(w, wireControl(c, p, req.Client))
 	case verb == "input" && r.Method == http.MethodPost:
 		var req contract.TerminalInputRequest
 		if !readTerminalBody(w, r, &req) || !validClient(w, req.Client) ||
@@ -374,13 +338,34 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 			writeTerminalRefusal(w, err, nil)
 			return
 		}
-		writeJSON(w, contract.TerminalClosed{OK: true})
+		httptransport.WriteJSON(w, contract.TerminalClosed{OK: true})
 	case verb == "" || verb == "stream" || verb == "history" || verb == "control" || verb == "input" ||
 		verb == "paste" || verb == "resize":
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "That method is not answered here.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "That method is not answered here.")
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
+}
+
+func terminalHistory(w http.ResponseWriter, r *http.Request, svc *terminals.Service, p terminals.Principal, id terminal.ID) {
+	lines := terminal.MaxHistoryLines
+	if raw := r.URL.Query().Get("lines"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			writeTerminalRefusal(w, terminal.Refuse(terminal.CodeInvalid, "lines is a positive number"), nil)
+			return
+		}
+		lines = min(n, terminal.MaxHistoryLines)
+	}
+	out, err := svc.History(r.Context(), p, id, lines)
+	if err != nil {
+		writeTerminalRefusal(w, err, nil)
+		return
+	}
+	if out == nil {
+		out = []string{}
+	}
+	httptransport.WriteJSON(w, contract.TerminalHistory{Lines: out})
 }
 
 func writeTyped(w http.ResponseWriter, applied uint64, dup bool, err error) {
@@ -388,16 +373,16 @@ func writeTyped(w http.ResponseWriter, applied uint64, dup bool, err error) {
 		writeTerminalRefusal(w, err, nil)
 		return
 	}
-	writeJSON(w, contract.TerminalInputResult{AppliedThrough: int64(applied), Duplicate: dup})
+	httptransport.WriteJSON(w, contract.TerminalInputResult{AppliedThrough: int64(applied), Duplicate: dup})
 }
 
 // terminalStream is the SSE stream (plan v3 D2): control, state and frame
 // events as they happen, and a beat every five seconds.
-func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request, svc *terminals.Service,
+func (s *Service) terminalStream(w http.ResponseWriter, r *http.Request, svc *terminals.Service,
 	p terminals.Principal, id terminal.ID) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeRefusal(w, http.StatusInternalServerError, "internal", "This connection cannot stream.")
+		httptransport.WriteRefusal(w, http.StatusInternalServerError, "internal", "This connection cannot stream.")
 		return
 	}
 	client := r.URL.Query().Get("client")
@@ -609,7 +594,7 @@ func writeTerminalRefusal(w http.ResponseWriter, err error, viewer *terminalView
 	if !ok {
 		status = http.StatusInternalServerError
 	}
-	markRefusalCode(w, string(out.Error))
+	httptransport.MarkRefusalCode(w, string(out.Error))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(out)

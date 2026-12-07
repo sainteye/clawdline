@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
@@ -181,46 +180,5 @@ func TestSecurityBoundaryRouterDeniesContentAndSessionSideEffects(t *testing.T) 
 	}
 	if !s.gate().auth.Verify(local).Allowed {
 		t.Fatal("revoking a browser removed the local credential")
-	}
-}
-
-// The production router and terminal service supplement the gate spy above:
-// revoke-all must close an already admitted stream and release its lease,
-// without letting the old token's next input reach the terminal host.
-func TestSecurityBoundaryRevokeAllEndsStreamAndReleasesLease(t *testing.T) {
-	host := newFakeTerms()
-	f := newTermFixture(t, host)
-	term := f.open(f.local)
-	_, token := f.device("synthetic browser", true)
-	control, rec := f.control(term.ID, token, "old-client", "takeover")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("takeover: %d", rec.Code)
-	}
-	stream, status := f.stream(f.server(), term.ID, token, "old-client")
-	if status != http.StatusOK {
-		t.Fatalf("stream: %d", status)
-	}
-	stream.until(t, 2*time.Second, "initial frame", func(e sseEvent) bool { return e.name == "frame" })
-	if rec := f.input(term.ID, token, "old-client", control.Epoch, 1, "synthetic-before"); rec.Code != http.StatusOK {
-		t.Fatalf("admitted input: %d", rec.Code)
-	}
-	if len(host.typedNow()) != 1 {
-		t.Fatal("admitted control did not reach terminal host")
-	}
-	if rec := f.do(http.MethodPost, "/v1/auth/devices/revoke-all", f.local, ""); rec.Code != http.StatusOK {
-		t.Fatalf("revoke-all: %d", rec.Code)
-	}
-	_, events := stream.ended(t, time.Second)
-	if len(events) == 0 || !strings.Contains(events[len(events)-1].data, "terminal_access_revoked") {
-		t.Fatal("stream ended without the revocation refusal")
-	}
-	if rec := f.input(term.ID, token, "old-client", control.Epoch, 2, "synthetic-after"); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("revoked input: %d", rec.Code)
-	}
-	if got := host.typedNow(); len(got) != 1 || got[0] != "synthetic-before" {
-		t.Fatal("revoked input reached terminal host")
-	}
-	if next, rec := f.control(term.ID, f.local, "new-client", "acquire"); rec.Code != http.StatusOK || !next.Held {
-		t.Fatal("revoke-all did not release the terminal lease")
 	}
 }

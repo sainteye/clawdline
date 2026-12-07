@@ -167,6 +167,7 @@ type serverExtensions struct {
 	work                 WorkV2Hooks
 	configOps            ConfigOpsHooks
 	orchestrator         OrchestratorHooks
+	sessions             SessionService
 }
 
 // WithWorkV2Hooks connects work callbacks to the transport's shared endpoints.

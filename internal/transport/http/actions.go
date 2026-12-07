@@ -127,11 +127,7 @@ func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, contract.ActionResult{OK: true, ID: id, Action: "interrupted"})
 		})
 	case "key":
-		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string {
-			return "That is larger than one key. A key is \"1\"…\"9\", \"tab\", \"shift+tab\", \"submit\" or \"enter\"."
-		}, func(w http.ResponseWriter, raw []byte) {
-			s.sessionKey(app.WithRemoteControlUserSubmission(ctx), w, id, raw)
-		})
+		s.sessionKeyWrite(app.WithRemoteControlUserSubmission(ctx), w, r, id)
 	case "title":
 		s.sessionWrite(w, r, CapacityLimit(capacity.SessionTitleRequestBytes), func(size string, limit int64) string {
 			return fmt.Sprintf("That title request was %s bytes and the limit is %d.", size, limit)
@@ -214,17 +210,7 @@ func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, contract.ActionResult{OK: true, ID: id, Action: "closed", Forced: body.Force})
 		})
 	case "archive":
-		// A close and a record; a retried POST must not close a second time
-		// or answer differently, so unlike a close it has to name its key.
-		if strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "an archive needs an Idempotency-Key header")
-			return
-		}
-		s.sessionWrite(w, r, closeBodyLimit, func(size string, limit int64) string {
-			return fmt.Sprintf("That was %s bytes and an archive's options are at most %d.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			s.archiveSession(w, r, id, raw)
-		})
+		s.sessionArchiveWrite(w, r, id)
 	default:
 		writeNoSuchRoute(w, r)
 	}
@@ -498,13 +484,14 @@ func sessionWriteFiled(status int) bool {
 // actions builds the action surface for one request.
 func (s *Server) actions() app.Actions {
 	a := app.Actions{Inventory: s.inventory, Reading: s.readings, Terminals: s.terminals, Store: s.store,
-		Restore:   s.restore,
-		Archives:  s.archive,
 		Processes: terminal.ProcessCloser{},
 		Pictures:  app.Pictures{Drops: s.pictures.drops, Pasteboard: s.pictures.pasteboard},
 		Owed: func(ctx context.Context) ([]task.Obligation, error) {
 			return s.owed(ctx, s.reading(ctx).Sessions)
 		}}
+	if svc := sessionService(s); svc != nil {
+		a.Restore, a.Archives = svc.Records()
+	}
 	if s.claudeRemote != nil {
 		a.RemoteControl = s.claudeRemote
 	}

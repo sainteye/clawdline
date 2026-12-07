@@ -27,6 +27,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
+	"github.com/sainteye/clawdline/internal/daemon/sessions"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
@@ -47,6 +48,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
 	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
+	sess := sessions.New(sessions.Options{StateDir: cfg.Dir})
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
@@ -86,6 +88,10 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithRouteModule(work),
 		httptransport.WithWorkV2Hooks(work.TransportHooks()),
 		httptransport.WithCapacityArea("board", work.BoardCapacityMeasures),
+		httptransport.WithRouteModule(sess),
+		httptransport.WithCapacityArea("iterm", sess.ITermCapacityMeasures),
+		httptransport.WithCapacityArea("terminal", sess.TerminalCapacityMeasures),
+		httptransport.WithCloseHook(sess.Close),
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
 		httptransport.WithBackgroundHook(sched.RunScheduler),
@@ -181,6 +187,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		DiscoverModels:     srv.DiscoverModels,
 		SquadCatalog:       srv.SquadCore().Catalog,
 	})
+	sess.BindRuntime(httptransport.SessionRuntimeFor(srv))
+	httptransport.WithSessionService(sess)(srv)
 	sched.BindRuntime(srv.ScheduleRuntime())
 	work.BindRuntime(srv.WorkRuntime())
 	comp.BindRuntime(srv.LiveSession, bots.CloudAccountID, bots.ComputerBotPolicy)
@@ -242,7 +250,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		Broker:             srv.CloudBroker(),
 		AssistantInstalled: srv.CloudAssistantInstalled,
 		Version:            srv.CloudVersion,
-		ProjectDir:         srv.CloudTerminalProject,
+		ProjectDir:         sess.ProjectDir,
 		AdmitExecution:     srv.AdmitExecutionTarget,
 		FreshReading:       srv.CloudFreshReading,
 		ObserveExecutions:  srv.CloudObserveExecutions,

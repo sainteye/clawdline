@@ -9,7 +9,8 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
-const callbackShellPrefix = "callback-"
+// CallbackShellPrefix identifies a broker callback in the Session shell list.
+const CallbackShellPrefix = "callback-"
 
 func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace) contract.SessionShell {
 	cb := record.Callback
@@ -23,7 +24,7 @@ func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace)
 	if record.State.Terminal() {
 		phase = string(record.State)
 	}
-	row := contract.SessionShell{ID: callbackShellPrefix + record.ID, Kind: "callback", What: record.Title, Command: orchestrator.CallbackCommand(record), Directory: cb.Dir, At: record.CreatedAt.Unix(), State: phase}
+	row := contract.SessionShell{ID: CallbackShellPrefix + record.ID, Kind: "callback", What: record.Title, Command: orchestrator.CallbackCommand(record), Directory: cb.Dir, At: record.CreatedAt.Unix(), State: phase}
 	if !cb.StartedAt.IsZero() {
 		row.StartedAt = cb.StartedAt.Unix()
 	}
@@ -61,7 +62,7 @@ func (s *Server) sessionCallbackOutput(w http.ResponseWriter, r *http.Request, s
 		writeActionRefusal(w, err)
 		return
 	}
-	record, out, err := s.broker.ReadCallbackOutput(r.Context(), strings.TrimPrefix(shellID, callbackShellPrefix), item.ConversationID)
+	record, out, err := s.broker.ReadCallbackOutput(r.Context(), strings.TrimPrefix(shellID, CallbackShellPrefix), item.ConversationID)
 	if err != nil {
 		writeBrokerError(w, err)
 		return

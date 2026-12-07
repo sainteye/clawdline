@@ -269,3 +269,8 @@ func WireIcon(grid icon.Grid) *contract.Icon { return wireIcon(grid) }
 
 // UnauthorizedMessage explains which local credentials are recognized.
 const UnauthorizedMessage = unauthorizedMessage
+
+// SessionVerbIs matches one method and verb without decoding a path separator.
+func SessionVerbIs(r *http.Request, verb string, methods ...string) (string, bool) {
+	return sessionVerbIs(r, verb, methods...)
+}

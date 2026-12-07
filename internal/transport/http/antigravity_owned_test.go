@@ -200,13 +200,13 @@ func TestOwnedHTTPPeer(t *testing.T) {
 	os.Exit(0)
 }
 
-func TestOwnedPermissionUsesExistingHTTPKeyAuthorizationAndMenuWire(t *testing.T) {
-	ownedPermissionHTTPTest(t, session.AssistantAntigravity)
+func RunOwnedPermissionUsesExistingHTTPKeyAuthorizationAndMenuWire(t *testing.T, mount MountSessions) {
+	ownedPermissionHTTPTest(t, mount, session.AssistantAntigravity)
 }
-func TestGrokPermissionUsesExistingAuthorizationAndNativeOffers(t *testing.T) {
-	ownedPermissionHTTPTest(t, session.AssistantGrok)
+func RunGrokPermissionUsesExistingAuthorizationAndNativeOffers(t *testing.T, mount MountSessions) {
+	ownedPermissionHTTPTest(t, mount, session.AssistantGrok)
 }
-func ownedPermissionHTTPTest(t *testing.T, assistant session.Assistant) {
+func ownedPermissionHTTPTest(t *testing.T, mount MountSessions, assistant session.Assistant) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	t.Setenv("CLW_HTTP_PERMISSION", "yes")
 	s := capacityServer(t)
@@ -237,6 +237,7 @@ func ownedPermissionHTTPTest(t *testing.T, assistant session.Assistant) {
 	}
 	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
 	s.inventory = app.Inventory{Terminals: s.terminals}
+	mount(t, s)
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -842,13 +843,13 @@ func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
 	}
 }
 
-func TestOwnedPromptSuggestionsUseCompletedTurnsAndHideCodexQuota(t *testing.T) {
+func RunOwnedPromptSuggestionsUseCompletedTurnsAndHideCodexQuota(t *testing.T, mount MountSessions) {
 	for _, assistant := range []session.Assistant{session.AssistantAntigravity, session.AssistantGrok} {
-		t.Run(string(assistant), func(t *testing.T) { testOwnedPromptSuggestions(t, assistant) })
+		t.Run(string(assistant), func(t *testing.T) { testOwnedPromptSuggestions(t, mount, assistant) })
 	}
 }
 
-func testOwnedPromptSuggestions(t *testing.T, assistant session.Assistant) {
+func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant session.Assistant) {
 	t.Helper()
 	dir := t.TempDir()
 	gate := filepath.Join(dir, "turn-ready")
@@ -874,8 +875,7 @@ func testOwnedPromptSuggestions(t *testing.T, assistant session.Assistant) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Shutdown() })
-	s := &Server{cfg: config.Config{Dir: filepath.Join(dir, "machine")}, screenBus: newScreenBus(), screens: app.NewScreens(nil, nil, nil)}
-	t.Cleanup(s.screens.Stop)
+	s := &Server{cfg: config.Config{Dir: filepath.Join(dir, "machine")}, screenBus: newScreenBus()}
 	if assistant == session.AssistantAntigravity {
 		s.setOwnedFixtureHost(session.AssistantAntigravity, h)
 	} else {
@@ -895,7 +895,11 @@ func testOwnedPromptSuggestions(t *testing.T, assistant session.Assistant) {
 	if _, err := s.settingsFile().Set(map[string]any{promptSuggestionSetting: true}); err != nil {
 		t.Fatal(err)
 	}
-	s.reloadPromptSuggestions()
+	handler := mount(t, s)
+	local, _, err := s.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
 	changes := s.CloudPromptChanges()
 	<-changes
 	row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
@@ -906,10 +910,11 @@ func testOwnedPromptSuggestions(t *testing.T, assistant session.Assistant) {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+url.PathEscape(row.ID)+"/screen?suggestion="+requested, nil)
 		r.Header.Set("X-Clawdline-Session-Composer", "1")
-		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}}))
+		r.Host = "127.0.0.1"
+		r.Header.Set("Authorization", "Bearer "+local)
 		w := httptest.NewRecorder()
-		s.sessionScreenRoute(w, r, row.ID)
-		var body screenAnswerWire
+		handler.ServeHTTP(w, r)
+		var body testScreenAnswer
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK || bytes.Contains(w.Body.Bytes(), []byte("quota")) {
 			t.Fatalf("suggestion read returned an error: %d %s (%v)", w.Code, w.Body.String(), err)
 		}

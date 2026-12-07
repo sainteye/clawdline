@@ -51,6 +51,7 @@ func TestEveryRegisteredRowIsMeasured(t *testing.T) {
 
 func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	mountBrowser(s, cfg)
+	mountSessionCapacity(s, cfg)
 	projects := attachProjectsOps(s, cfg)
 	httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures)(s)
 	httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures)(s)

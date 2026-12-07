@@ -44,7 +44,7 @@ func TestTheCallbackShellRouteKeepsOwnershipAndCompletionReceipts(t *testing.T) 
 	read := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/root/shells/callback-"+id, nil)
 		out := httptest.NewRecorder()
-		s.sessionShellRoute(out, req, p.s.ID, callbackShellPrefix+id)
+		s.sessionCallbackOutput(out, req, p.s.ID, CallbackShellPrefix+id)
 		return out
 	}
 	out := read()

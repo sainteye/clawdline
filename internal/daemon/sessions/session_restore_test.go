@@ -1,9 +1,10 @@
-package http
+package sessions
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,16 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // restoreServer is a Server over its own store, whose previous boot had two
 // conversations open, and which is now in boot "boot-after".
-func restoreServer(t *testing.T, boot func(context.Context) (string, error)) *Server {
+func restoreServer(t *testing.T, boot func(context.Context) (string, error)) *restoreFixture {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "clawdline-next")
 	st, err := store.Open(dir)
@@ -37,25 +40,47 @@ func restoreServer(t *testing.T, boot func(context.Context) (string, error)) *Se
 		KeepBoots: 2, KeepRows: 200}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.Config{Dir: dir}, store: st}
-	s.restore = &app.SessionRestore{Store: st, Boot: boot}
-	return s
+	return newRestoreFixture(t, dir, st, boot)
 }
 
 func bootAfter(context.Context) (string, error) { return "boot-after", nil }
 
-func asSender(r *http.Request, device string) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), accessKey{}, access{
-		verdict: auth.Verdict{Allowed: true, Device: device, Caps: auth.NewCaps(auth.Read, auth.Send)},
-	}))
+type restoreFixture struct {
+	store   *store.Store
+	handler http.Handler
+	reader  string
+	sender  string
 }
 
-func restoreCall(t *testing.T, s *Server, req *http.Request) *httptest.ResponseRecorder {
+func newRestoreFixture(t *testing.T, dir string, st *store.Store, boot httptransport.BootIDFunc) *restoreFixture {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	if !s.restorableRoute(rec, req) {
-		t.Fatalf("%s %s was not one of the restore routes", req.Method, req.URL.Path)
+	cfg := config.Config{Dir: dir}
+	s := New(Options{StateDir: dir})
+	h, gate := newSessionRouter(t, cfg, s, Runtime{
+		Store:        st,
+		Boot:         boot,
+		FreshReading: func(context.Context) session.Inventory { return session.Inventory{Complete: true} },
+		TryOpening:   func(context.Context) (func(), bool) { return func() {}, true },
+		PrepareStarter: func(session.Inventory) func(string) app.Starter {
+			return func(string) app.Starter {
+				return app.Starter{Places: func(context.Context) []projects.Place { return nil }}
+			}
+		},
+	})
+	_, reader, err := gate.Authority().AddDeviceWithPermission("viewer", true)
+	if err != nil {
+		t.Fatal(err)
 	}
+	_, sender, err := gate.Authority().AddDevice("phone", auth.NewCaps(auth.Read, auth.Send), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &restoreFixture{store: st, handler: h, reader: reader, sender: sender}
+}
+
+func (s *restoreFixture) call(req *http.Request, token string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	s.handler.ServeHTTP(rec, withBearer(req, token))
 	return rec
 }
 
@@ -70,7 +95,7 @@ func restorePost(path, key, body string) *http.Request {
 
 func TestRestorableIsReadByAnyPairedDevice(t *testing.T) {
 	s := restoreServer(t, bootAfter)
-	rec := restoreCall(t, s, asDevice(httptest.NewRequest(http.MethodGet, restorablePath, nil), "phone", false))
+	rec := s.call(httptest.NewRequest(http.MethodGet, restorablePath, nil), s.reader)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -92,7 +117,7 @@ func TestRestorableIsReadByAnyPairedDevice(t *testing.T) {
 
 func TestRestorableWithoutABootIdSaysSoAndOffersNothing(t *testing.T) {
 	s := restoreServer(t, func(context.Context) (string, error) { return "", errors.New("unsupported") })
-	rec := restoreCall(t, s, asDevice(httptest.NewRequest(http.MethodGet, restorablePath, nil), "phone", false))
+	rec := s.call(httptest.NewRequest(http.MethodGet, restorablePath, nil), s.reader)
 	var got contract.RestorableSessions
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
 		t.Fatalf("%d %v %s", rec.Code, err, rec.Body)
@@ -105,18 +130,18 @@ func TestRestorableWithoutABootIdSaysSoAndOffersNothing(t *testing.T) {
 func TestRestoreAndDismissNeedASenderAndAKey(t *testing.T) {
 	s := restoreServer(t, bootAfter)
 	for _, path := range []string{restorePath, dismissPath} {
-		if rec := restoreCall(t, s, asDevice(restorePost(path, "k", `{"conversations":[]}`), "viewer", false)); rec.Code != http.StatusForbidden {
+		if rec := s.call(restorePost(path, "k", `{"conversations":[]}`), s.reader); rec.Code != http.StatusForbidden {
 			t.Errorf("%s by a caller with read capability: %d %s", path, rec.Code, rec.Body)
 		}
-		if rec := restoreCall(t, s, asSender(restorePost(path, "", `{"conversations":[]}`), "phone")); rec.Code != http.StatusBadRequest ||
+		if rec := s.call(restorePost(path, "", `{"conversations":[]}`), s.sender); rec.Code != http.StatusBadRequest ||
 			!strings.Contains(rec.Body.String(), "Idempotency-Key") {
 			t.Errorf("%s with no key: %d %s", path, rec.Code, rec.Body)
 		}
-		if rec := restoreCall(t, s, asSender(httptest.NewRequest(http.MethodGet, path, nil), "phone")); rec.Code != http.StatusMethodNotAllowed {
+		if rec := s.call(httptest.NewRequest(http.MethodGet, path, nil), s.sender); rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("GET %s: %d", path, rec.Code)
 		}
 	}
-	if rec := restoreCall(t, s, asSender(restorePost(restorePath, "k-bad", `{"conversation":["x"]}`), "phone")); rec.Code != http.StatusBadRequest {
+	if rec := s.call(restorePost(restorePath, "k-bad", `{"conversation":["x"]}`), s.sender); rec.Code != http.StatusBadRequest {
 		t.Errorf("an unknown field: %d %s", rec.Code, rec.Body)
 	} else {
 		var refusal map[string]any
@@ -132,7 +157,7 @@ func TestRestoreAndDismissNeedASenderAndAKey(t *testing.T) {
 
 func TestRestoreAnswersEachRowAndARetryIsTheFirstAnswer(t *testing.T) {
 	s := restoreServer(t, bootAfter)
-	rec := restoreCall(t, s, asSender(restorePost(restorePath, "k1", `{"conversations":["never-open"]}`), "phone"))
+	rec := s.call(restorePost(restorePath, "k1", `{"conversations":["never-open"]}`), s.sender)
 	var got contract.RestoreSessionsAnswer
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
 		t.Fatalf("%d %v %s", rec.Code, err, rec.Body)
@@ -141,7 +166,7 @@ func TestRestoreAnswersEachRowAndARetryIsTheFirstAnswer(t *testing.T) {
 		t.Fatalf("results = %+v", got.Results)
 	}
 	// The same key for a different list is a different request.
-	if rec := restoreCall(t, s, asSender(restorePost(restorePath, "k1", `{"conversations":["conv-a"]}`), "phone")); rec.Code != http.StatusConflict {
+	if rec := s.call(restorePost(restorePath, "k1", `{"conversations":["conv-a"]}`), s.sender); rec.Code != http.StatusConflict {
 		t.Fatalf("a reused key for another body: %d %s", rec.Code, rec.Body)
 	}
 	names := make([]string, 21)
@@ -149,7 +174,7 @@ func TestRestoreAnswersEachRowAndARetryIsTheFirstAnswer(t *testing.T) {
 		names[i] = `"c` + string(rune('a'+i)) + `"`
 	}
 	many := `{"conversations":[` + strings.Join(names, ",") + `]}`
-	if rec := restoreCall(t, s, asSender(restorePost(restorePath, "k-many", many), "phone")); rec.Code != http.StatusBadRequest ||
+	if rec := s.call(restorePost(restorePath, "k-many", many), s.sender); rec.Code != http.StatusBadRequest ||
 		!strings.Contains(rec.Body.String(), "restore_batch_too_large") {
 		t.Fatalf("21 conversations: %d %s", rec.Code, rec.Body)
 	}
@@ -159,7 +184,7 @@ func TestDismissAllIsReplayedUnderItsKey(t *testing.T) {
 	s := restoreServer(t, bootAfter)
 	dismiss := func(key, body string) contract.DismissRestorableAnswer {
 		t.Helper()
-		rec := restoreCall(t, s, asSender(restorePost(dismissPath, key, body), "phone"))
+		rec := s.call(restorePost(dismissPath, key, body), s.sender)
 		var got contract.DismissRestorableAnswer
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("%d %v %s", rec.Code, err, rec.Body)
@@ -175,8 +200,21 @@ func TestDismissAllIsReplayedUnderItsKey(t *testing.T) {
 	if got := dismiss("d2", `{"conversations":["conv-a"]}`); got.Dismissed != 0 {
 		t.Fatalf("a dismissed row was dismissed again: %+v", got)
 	}
-	rec := restoreCall(t, s, asDevice(httptest.NewRequest(http.MethodGet, restorablePath, nil), "phone", false))
+	rec := s.call(httptest.NewRequest(http.MethodGet, restorablePath, nil), s.reader)
 	if !strings.Contains(rec.Body.String(), `"sessions":[]`) {
 		t.Fatalf("dismissed rows are still offered: %s", rec.Body)
+	}
+}
+
+// A restored session comes back as the persona it was recorded with while
+// this build has it or, for a custom Squad role, while the machine still has
+// it installed; otherwise as nobody.
+func TestARestoredPersonaIsOneThisBuildHas(t *testing.T) {
+	installed := func(id string) bool { return id == "team.reviewer" }
+	for in, want := range map[string]string{"architect": "architect", "": "", "retired-persona": "",
+		"team.reviewer": "team.reviewer", "team.removed": "", "clawdline.architect": ""} {
+		if got := restorablePersona(in, installed); got != want {
+			t.Errorf("%q → %q, want %q", in, got, want)
+		}
 	}
 }
