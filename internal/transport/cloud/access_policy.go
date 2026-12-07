@@ -1,0 +1,380 @@
+package cloud
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+
+	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/domain/terminal"
+)
+
+type pinnedDeviceStore interface {
+	Refused(sender string) (bool, error)
+	PublicKeyFor(sender string) (ed25519.PublicKey, bool, error)
+	Devices() ([]adaptercloud.PinnedDevice, error)
+	IsInvited(sender string) bool
+	ViewerScope(sender string) (string, error)
+}
+
+type deviceRoster interface {
+	Readable() (bool, error)
+	Devices() []adaptercloud.RosterDevice
+	PublicKeyFor(sender string) (ed25519.PublicKey, bool)
+}
+
+// accessPolicy evaluates local Cloud viewer authorization independently of the
+// live WebSocket lifecycle, combining local pins, local revocations, settings
+// gates, and account roster freshness.
+type accessPolicy struct {
+	enabledOnBoot    bool
+	readSettings     func() (adaptercloud.Settings, error)
+	pinned           pinnedDeviceStore
+	roster           deviceRoster
+	authenticatedKey func(device string) ed25519.PublicKey
+	rosterFresh      func() error
+	logf             func(format string, args ...any)
+}
+
+func (p accessPolicy) log(format string, args ...any) {
+	if p.logf != nil {
+		p.logf(format, args...)
+	}
+}
+
+func (p accessPolicy) operationAccess() (bool, bool) {
+	if p.readSettings == nil {
+		return false, false
+	}
+	settings, err := p.readSettings()
+	if err != nil {
+		return false, false
+	}
+	return settings.Enabled, true
+}
+
+func (p accessPolicy) allowCommands() bool {
+	allowed, _ := p.operationAccess()
+	return allowed
+}
+
+func (p accessPolicy) pinnedTerminalViewer(device string) (string, bool) {
+	if p.pinned == nil {
+		return "", false
+	}
+	key, ok, err := p.pinned.PublicKeyFor(device)
+	if err != nil || !ok || len(key) != ed25519.PublicKeySize {
+		return "", false
+	}
+	rows, err := p.pinned.Devices()
+	if err != nil {
+		return "", false
+	}
+	for _, row := range rows {
+		if row.DeviceID == device && row.Active() {
+			return row.Name, true
+		}
+	}
+	return "", false
+}
+
+func (p accessPolicy) terminalViewerAccess(device string) error {
+	switch verdict, why := p.terminalAuthority(device, true); verdict {
+	case TerminalAllowed:
+		return nil
+	case TerminalDenied:
+		return terminal.Refuse(terminal.CodeForbidden, "this Cloud device may no longer use terminals: "+why)
+	default:
+		return terminal.Refuse(terminal.CodeBusy, "this machine cannot confirm this Cloud device's terminal access right now: "+why)
+	}
+}
+
+func (p accessPolicy) terminalViewerOperate(device string) error {
+	// A local downgrade is definitive even when the account cannot be read.
+	// Check it before a retryable roster failure so Revalidate voids the lease.
+	if p.pinned != nil {
+		scope, err := p.pinned.ViewerScope(device)
+		if err != nil {
+			return terminal.Refuse(terminal.CodeForbidden, "the viewer grant cannot be verified")
+		}
+		if scope != adaptercloud.ScopeOperate {
+			return terminal.Refuse(terminal.CodeViewerReadOnly, "This device may read, and not send.")
+		}
+	}
+	return p.terminalViewerAccess(device)
+}
+
+func (p accessPolicy) terminalAuthority(device string, withKey bool) (TerminalVerdict, string) {
+	if !p.enabledOnBoot {
+		return TerminalDenied, "Cloud is off on this machine"
+	}
+	if p.readSettings == nil {
+		return TerminalUnverified, "this machine's Cloud settings could not be read"
+	}
+	settings, err := p.readSettings()
+	if err != nil {
+		return TerminalUnverified, "this machine's Cloud settings could not be read"
+	}
+	if !settings.Enabled {
+		return TerminalDenied, "Cloud is off on this machine"
+	}
+	// A local revocation is answered before the roster is asked: an
+	// unreadable roster must not turn "this machine threw it out" into
+	// "try again".
+	var pinnedKey ed25519.PublicKey
+	var authenticatedKey ed25519.PublicKey
+	if withKey && p.pinned != nil {
+		refused, err := p.pinned.Refused(device)
+		if err != nil {
+			return TerminalUnverified, "the paired-device file could not be read"
+		}
+		if refused {
+			return TerminalDenied, "this machine revoked the device"
+		}
+		key, ok, err := p.pinned.PublicKeyFor(device)
+		if err != nil {
+			return TerminalUnverified, "the paired-device file could not be read"
+		}
+		if ok {
+			pinnedKey = key
+		}
+	}
+	if withKey && pinnedKey == nil {
+		if p.authenticatedKey != nil {
+			authenticatedKey = p.authenticatedKey(device)
+		}
+		if authenticatedKey == nil {
+			return TerminalDenied, "this device has not authenticated a terminal envelope for this machine"
+		}
+	}
+	if p.roster == nil {
+		return TerminalUnverified, "this machine holds no credential to read the device roster"
+	}
+	if p.rosterFresh == nil || p.rosterFresh() != nil {
+		return TerminalUnverified, "the device roster could not be read"
+	}
+	for _, row := range p.roster.Devices() {
+		if row.ID != device {
+			continue
+		}
+		if row.RevokedAt != nil && *row.RevokedAt != "" {
+			return TerminalDenied, "the account revoked the device"
+		}
+		if !withKey {
+			return TerminalAllowed, ""
+		}
+		rosterKey, err := base64.StdEncoding.DecodeString(row.PublicKey)
+		if err != nil || len(rosterKey) != ed25519.PublicKeySize {
+			return TerminalDenied, "the account's key for the device is unreadable"
+		}
+		if (pinnedKey != nil && !bytes.Equal(rosterKey, pinnedKey)) ||
+			(authenticatedKey != nil && !bytes.Equal(rosterKey, authenticatedKey)) {
+			return TerminalDenied, "the account's key for the device is not the paired one"
+		}
+		return TerminalAllowed, ""
+	}
+	return TerminalDenied, "the account has no such device"
+}
+
+func (p accessPolicy) publicKeyFor(sender string) (ed25519.PublicKey, bool) {
+	if p.pinned != nil {
+		refused, err := p.pinned.Refused(sender)
+		if err != nil {
+			p.log("cloud: the paired-device file cannot be read, so no sender is admitted: %v", err)
+			return nil, false
+		}
+		if refused {
+			return nil, false
+		}
+		if key, ok, err := p.pinned.PublicKeyFor(sender); err != nil {
+			p.log("cloud: the paired-device file cannot be read, so no sender is admitted: %v", err)
+			return nil, false
+		} else if ok {
+			return key, true
+		}
+	}
+	if p.roster == nil {
+		return nil, false
+	}
+	if p.rosterInvited(sender) {
+		// An invited browser with no live pin here has expired, been revoked,
+		// or was admitted by another machine. The roster must not admit it.
+		return nil, false
+	}
+	return p.roster.PublicKeyFor(sender)
+}
+
+func (p accessPolicy) rosterInvited(sender string) bool {
+	if p.roster == nil {
+		return false
+	}
+	for _, device := range p.roster.Devices() {
+		if device.ID == sender {
+			return device.Kind == adaptercloud.RosterKindInvitedBrowser
+		}
+	}
+	return false
+}
+
+func (p accessPolicy) authority(_ context.Context, sender string, verifiedKey ed25519.PublicKey, requiresWriteGate bool) cloudops.Authority {
+	readable := false
+	if p.roster != nil {
+		readable, _ = p.roster.Readable()
+	}
+	var pairedKey ed25519.PublicKey
+	invited := false
+	if p.pinned != nil {
+		if refused, err := p.pinned.Refused(sender); err != nil || refused {
+			// A device this machine threw out, or a pin file it cannot read.
+			// Either way the answer is no, and it is no before the roster is
+			// consulted: the roster is the thing a revocation has to beat.
+			return cloudops.Authority{ClockReady: true, RosterReadable: readable}
+		}
+		if key, ok, err := p.pinned.PublicKeyFor(sender); err == nil && ok {
+			pairedKey = key
+			invited = p.pinned.IsInvited(sender)
+		}
+	}
+	a := cloudops.Authority{
+		Invited: invited,
+		// The clock guard is not wired yet; the transport admits on the relay's
+		// own timestamp window today. Saying `true` here is reporting what is
+		// actually checked rather than claiming a check that does not run —
+		// see docs/records/cloud-wire-implementation-2026-09.md §16.4.
+		ClockReady:     true,
+		RosterReadable: readable,
+	}
+	if !readable || p.roster == nil {
+		return a
+	}
+	for _, device := range p.roster.Devices() {
+		if device.ID != sender {
+			continue
+		}
+		if device.RevokedAt != nil && *device.RevokedAt != "" {
+			return a
+		}
+		if device.Kind == adaptercloud.RosterKindInvitedBrowser {
+			a.Invited = true
+			if pairedKey == nil {
+				return a // Invitations always require a live local pin.
+			}
+		}
+		if requiresWriteGate {
+			rosterKey, err := base64.StdEncoding.DecodeString(device.PublicKey)
+			if err != nil || len(rosterKey) != ed25519.PublicKeySize ||
+				!bytes.Equal(rosterKey, verifiedKey) ||
+				(pairedKey != nil && !bytes.Equal(rosterKey, pairedKey)) {
+				return a
+			}
+		}
+		a.RosterAllowsSender = true
+		if !requiresWriteGate {
+			a.WriteGateAllows = true
+			return a
+		}
+		a.WriteGateAllows = p.allowCommands()
+		if p.pinned != nil {
+			scope, err := p.pinned.ViewerScope(sender)
+			if err != nil {
+				a.RosterAllowsSender = false
+				return a
+			}
+			a.ViewerReadOnly = scope != adaptercloud.ScopeOperate
+		}
+		return a
+	}
+	return a
+}
+
+func (p accessPolicy) transcriptAuthority(ctx context.Context, sender string, verifiedKey ed25519.PublicKey) cloudops.Authority {
+	a := cloudops.Authority{ClockReady: true}
+	if p.roster == nil || p.rosterFresh == nil || p.rosterFresh() != nil {
+		return a // A roster this machine could not read cannot authorize old content.
+	}
+	a = p.authority(ctx, sender, verifiedKey, false)
+	if !a.RosterAllowsSender {
+		return a
+	}
+	for _, device := range p.roster.Devices() {
+		if device.ID != sender {
+			continue
+		}
+		key, err := base64.StdEncoding.DecodeString(device.PublicKey)
+		if err != nil || len(key) != ed25519.PublicKeySize || !bytes.Equal(key, verifiedKey) {
+			a.RosterAllowsSender = false
+			return a
+		}
+		if p.pinned != nil {
+			pinned, ok, err := p.pinned.PublicKeyFor(sender)
+			if err != nil || ok && !bytes.Equal(pinned, key) {
+				a.RosterAllowsSender = false
+				return a
+			}
+		}
+		for _, cap := range device.Caps {
+			if cap == "read_transcript" {
+				a.ReadTranscriptAllows = true
+				break
+			}
+		}
+		return a
+	}
+	a.RosterAllowsSender = false
+	return a
+}
+
+type viewerStatusSummary struct {
+	Devices        []Viewer
+	PinnedReadable bool
+	PinnedError    string
+	RosterReadable bool
+}
+
+// viewerSummary joins locally pinned devices with the account's roster in
+// admission order: local pins first, then roster rows that have never been
+// locally pinned.
+func (p accessPolicy) viewerSummary() viewerStatusSummary {
+	var out viewerStatusSummary
+	seen := map[string]int{}
+	if p.pinned != nil {
+		devices, err := p.pinned.Devices()
+		out.PinnedReadable = err == nil
+		if err != nil {
+			out.PinnedError = err.Error()
+		}
+		for _, device := range devices {
+			seen[device.DeviceID] = len(out.Devices)
+			out.Devices = append(out.Devices, Viewer{
+				ID: device.DeviceID, Name: device.Name, Fingerprint: device.Fingerprint,
+				Scope: device.EffectiveScope(), Pinned: true, PairedAt: device.PairedAt,
+				Revoked: !device.Active(), RevokedAt: device.RevokedAt,
+				Invited: device.Invited, ExpiresAt: device.ExpiresAt,
+			})
+		}
+	}
+	if p.roster != nil {
+		readable, _ := p.roster.Readable()
+		out.RosterReadable = readable
+		for _, device := range p.roster.Devices() {
+			if device.RevokedAt != nil && *device.RevokedAt != "" {
+				continue
+			}
+			if at, ok := seen[device.ID]; ok {
+				out.Devices[at].Kind = device.Kind
+				out.Devices[at].Caps = device.Caps
+				if device.Name != "" {
+					out.Devices[at].Name = device.Name
+				}
+				continue
+			}
+			out.Devices = append(out.Devices, Viewer{
+				ID: device.ID, Kind: device.Kind, Name: device.Name,
+				Caps: device.Caps, Fingerprint: device.Fingerprint,
+			})
+		}
+	}
+	return out
+}

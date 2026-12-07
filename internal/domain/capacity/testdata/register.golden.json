@@ -7230,7 +7230,7 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/capacity.MaximumCloudBotFollowWaiters",
-      "internal/transport/cloud.(*Link).runService:chan(capacity.MaximumCloudBotFollowWaiters)"
+      "internal/transport/cloud.(*ingressScheduler).run:chan(capacity.MaximumCloudBotFollowWaiters)"
     ]
   },
   {
@@ -8512,7 +8512,7 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/transport/cloud.CloudLaneRefusalsLimit",
-      "internal/transport/cloud.(*Link).runService:chan(refusalDepth)"
+      "internal/transport/cloud.(*ingressScheduler).run:chan(refusalDepth)"
     ]
   },
   {
@@ -8842,7 +8842,7 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/transport/cloud.CloudReadQueueLimit",
-      "internal/transport/cloud.(*Link).runService:chan(readDepth)"
+      "internal/transport/cloud.(*ingressScheduler).run:chan(readDepth)"
     ]
   },
   {
