@@ -28,10 +28,10 @@ func TestTheVocabularyTableIsTheBridgesCatalog(t *testing.T) {
 	for _, row := range ops {
 		rows[row.Op] = row
 	}
-	for _, word := range missing(catalog, rows) {
+	for _, word := range missing(catalog(), rows) {
 		t.Errorf("this machine registers %q and the vocabulary table has no row for it", word)
 	}
-	for _, word := range missing(rows, catalog) {
+	for _, word := range missing(rows, catalog()) {
 		t.Errorf("the vocabulary table has a row for %q and this machine registers no such word", word)
 	}
 	// A body one field larger is tried with every field any word carries, so
@@ -52,7 +52,7 @@ func TestTheVocabularyTableIsTheBridgesCatalog(t *testing.T) {
 	}
 	implemented := set(Implemented())
 	for _, row := range ops {
-		o, ok := catalog[row.Op]
+		o, ok := catalog()[row.Op]
 		if !ok {
 			continue
 		}

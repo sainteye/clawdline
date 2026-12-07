@@ -14,17 +14,29 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func init() {
-	register(op{name: "project-assistants.attachment", read: true, shape: projectAssistantAttachmentReply, partial: projectAssistantFailure})
+func projectAssistantHooks() map[string]opHooks {
+	hooks := map[string]opHooks{
+		"project-assistants.attachment": {shape: projectAssistantAttachmentReply, partial: projectAssistantFailure},
+	}
 	for _, word := range []string{"status", "projects", "list", "get", "history", "events", "export", "send-receipt", "discovery", "view", "view-follow", "rules", "output", "output-thumb", "artifact-view", "artifact-asset", "input", "library-usage", "memory-view", "configuration", "configuration-profile", "login-profiles", "extensions", "network-settings", "handoff-card", "dev-servers", "dev-server-logs", "commands", "command-output", "tower-floors", "message-search", "shared-settings", "charters", "charter", "charter-readers", "charter-proposals", "charter-conflicts"} {
-		register(op{name: "project-assistants." + word, read: true,
-			shape: projectAssistantReply, partial: projectAssistantFailure})
+		hooks["project-assistants."+word] = opHooks{shape: projectAssistantReply, partial: projectAssistantFailure}
 	}
 	for _, word := range []string{"create", "edit", "send", "stop", "answer", "read", "observed", "forget", "dream-undo", "memory", "visibility", "delete", "send-now", "queue-edit", "rule-remove", "send-pictures", "send-files", "upload", "rename-artifact", "library-prune", "discovery-action", "login-profile", "login-secret", "connector-credential", "connector-secret", "network-settings-save", "react", "handoff-card-write", "dev-server-start", "dev-server-restart", "dev-server-stop", "dev-server-remove", "tower-floor-save", "shared-settings-save", "charter-save", "charter-restore", "charter-remove", "charter-proposal-apply", "charter-proposal-dismiss", "charter-change-request", "charter-conflict-resolve", "charter-playbook-save", "charter-playbook-remove", "charter-workflow-save"} {
-		register(op{name: "project-assistants." + word,
-			readLevel: word == "read" || word == "observed",
-			guard:     projectAssistantGuard, shape: projectAssistantReply, partial: projectAssistantFailure})
+		hooks["project-assistants."+word] = opHooks{guard: projectAssistantGuard, shape: projectAssistantReply, partial: projectAssistantFailure}
 	}
+	for _, word := range []string{"groups", "group-history", "team-plans"} {
+		hooks["project-assistants."+word] = opHooks{shape: projectAssistantReply, partial: projectAssistantFailure}
+	}
+	for _, word := range []string{"group-create", "group-edit", "group-delete", "group-stop", "group-send", "group-react", "team-settings", "team-answer"} {
+		hooks["project-assistants."+word] = opHooks{guard: projectAssistantGroupGuard, shape: projectAssistantReply, partial: projectAssistantFailure}
+	}
+	for _, word := range []string{"routines", "routine-runs", "routine-preview"} {
+		hooks["project-assistants."+word] = opHooks{shape: projectAssistantReply, partial: projectAssistantFailure}
+	}
+	for _, word := range []string{"routine-save", "routine-enabled", "routine-delete", "routine-test", "routine-hook"} {
+		hooks["project-assistants."+word] = opHooks{guard: projectAssistantGuard, shape: projectAssistantReply, partial: projectAssistantFailure}
+	}
+	return hooks
 }
 
 func projectAssistantBotID(id string) bool {

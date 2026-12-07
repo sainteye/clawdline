@@ -21,7 +21,7 @@ func TestAChildsCompletionRequestLendsTheBotHostNoPerson(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.enable(t)
 	var inRequest, delivered error
-	h := f.s.router(routes{{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/tasks/"}, Policy: httptransport.PolicyOrchestratorTasks, Handle: func(w http.ResponseWriter, r *http.Request) {
+	h := f.s.router(routes{{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/tasks/"}, Policy: httptransport.MustPolicyForRoute("/v1/orchestrator/tasks/"), Handle: func(w http.ResponseWriter, r *http.Request) {
 		_, inRequest = f.s.projectAssistantSource(r.Context(), f.key, true)
 		_, delivered = f.s.projectAssistantSource(orchestrator.HostContext(r.Context()), f.key, true)
 	}}})

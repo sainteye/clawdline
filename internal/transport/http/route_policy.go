@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/manifest"
 )
 
 type writeRule uint8
@@ -45,10 +46,9 @@ const (
 	writeHandlerOwned
 )
 
-// routePolicy declares the gate's admission and write-authorization contract
-// beside the route that registers the handler. Keeping the route pattern and
-// its policy on the same row prevents the gate and mux from drifting apart.
+// routePolicy is the gate's executable admission and write policy.
 type routePolicy struct {
+	id                 manifest.PolicyID
 	declared           bool
 	open               bool
 	noStore            bool
@@ -63,74 +63,96 @@ type routePolicy struct {
 }
 
 var (
-	policyDeviceDefault     = routePolicy{declared: true}
-	policyOpen              = routePolicy{declared: true, open: true}
-	policyOpenReadOnlyWrite = routePolicy{declared: true, open: true, write: writeAllowReadOnly}
-	policyNoStore           = routePolicy{declared: true, noStore: true}
-	policyReadOnlyWrite     = routePolicy{declared: true, write: writeAllowReadOnly}
-	policyMachine           = routePolicy{declared: true, machine: true}
-	policyMachineHandler    = routePolicy{declared: true, machine: true, write: writeHandlerOwned}
-	policySendPeer          = routePolicy{declared: true, write: writeSendOnly, writeMsg: "This device may read, and not send peer work."}
-	policyMachineOrSend     = routePolicy{declared: true, machine: true, write: writeMachineOrSend, writeMsg: "This device may read, and not send."}
-	policyMachineBoard      = routePolicy{declared: true, machine: true, write: writeMachineOrSend, writeMsg: "This device may only read the board."}
-	policyOrchestrator      = routePolicy{declared: true, machine: true, write: writeMachineOnly, writeMsg: "That needs the orchestrator token."}
-	policySquad             = routePolicy{declared: true, machineMatch: squadAgentPath, write: writeSquad, writeMsg: "This device may read the squad, and not change it."}
-	policySquadPackages     = routePolicy{declared: true, machineMatch: squadAgentPath, write: writeSquadPackages, writeMsg: "This device may read the squad, and not change it."}
-	policyToolLibrary       = routePolicy{declared: true, machineMatch: toolLibraryMachinePath, write: writeToolLibrary, writeMsg: "Saving or preparing a tool needs send permission."}
-	policyPush              = routePolicy{declared: true, write: writePush}
-	policyDispatchPolicy    = routePolicy{
-		declared:         true,
+	policyDeviceDefault = routePolicy{declared: true}
+	policyMachine       = routePolicy{declared: true, machine: true}
+)
+
+var manifestPolicies = map[manifest.PolicyID]routePolicy{
+	manifest.DeviceDefault:     policyDeviceDefault,
+	manifest.Open:              {open: true},
+	manifest.OpenReadOnlyWrite: {open: true, write: writeAllowReadOnly},
+	manifest.NoStore:           {noStore: true},
+	manifest.ReadOnlyWrite:     {write: writeAllowReadOnly},
+	manifest.Machine:           policyMachine,
+	manifest.MachineHandler:    {machine: true, write: writeHandlerOwned},
+	manifest.SendPeer:          {write: writeSendOnly},
+	manifest.MachineOrSend:     {machine: true, write: writeMachineOrSend},
+	manifest.MachineBoard:      {machine: true, write: writeMachineOrSend},
+	manifest.Orchestrator:      {machine: true, write: writeMachineOnly},
+	manifest.Squad:             {machineMatch: squadAgentPath, write: writeSquad},
+	manifest.SquadPackages:     {machineMatch: squadAgentPath, write: writeSquadPackages},
+	manifest.ToolLibrary:       {machineMatch: toolLibraryMachinePath, write: writeToolLibrary},
+	manifest.Push:              {write: writePush},
+	manifest.DispatchPolicy: {
 		localReadOnly:    true,
 		localReadOnlyMsg: "Only this machine may read its dispatch policy.",
 		write:            writeLocalOnly,
-		writeMsg:         "Only this machine may read or change its dispatch policy.",
-	}
-	policySessions = routePolicy{
-		declared:     true,
-		machineMatch: sessionOutputsPath,
-	}
-	policyProjects = routePolicy{
-		declared:     true,
-		machineMatch: projectMachineSubpath,
-	}
-	policyProjectAssistants = routePolicy{
-		declared:           true,
-		readOnlyWriteMatch: projectAssistantMetadataWrite,
-	}
-	policyChartersSubtree = routePolicy{
-		declared: true,
-		machineMatch: func(p string) bool {
-			return p == "/v1/project-assistant-charters/workflow"
-		},
-	}
-	policyOrchestratorTasks = routePolicy{
-		declared:   true,
-		machine:    true,
-		taskSecret: taskSecretTaskPath,
-		write:      writeHandlerOwned,
-	}
-	policyOrchestratorProposals = routePolicy{
-		declared:   true,
-		machine:    true,
-		taskSecret: taskSecretProposalPath,
-		write:      writeHandlerOwned,
-	}
-)
+	},
+	manifest.Sessions:              {machineMatch: sessionOutputsPath},
+	manifest.Projects:              {machineMatch: projectMachineSubpath},
+	manifest.ProjectAssistants:     {readOnlyWriteMatch: projectAssistantMetadataWrite},
+	manifest.ChartersSubtree:       {machineMatch: charterWorkflowPath},
+	manifest.OrchestratorTasks:     {machine: true, taskSecret: taskSecretTaskPath, write: writeHandlerOwned},
+	manifest.OrchestratorProposals: {machine: true, taskSecret: taskSecretProposalPath, write: writeHandlerOwned},
+	manifest.LocalOnly:             {write: writeLocalOnly},
+	manifest.LocalOrSend:           {write: writeLocalOrSend},
+	manifest.MachineOnly:           {machine: true, write: writeMachineOnly},
+	manifest.MachineOrSendMsg:      {machine: true, write: writeMachineOrSend},
+}
 
-func policyLocalOnly(msg string) routePolicy {
-	return routePolicy{declared: true, write: writeLocalOnly, writeMsg: msg}
+func charterWorkflowPath(p string) bool {
+	return p == "/v1/project-assistant-charters/workflow"
 }
 
 func policyLocalOrSend(msg string) routePolicy {
 	return routePolicy{declared: true, write: writeLocalOrSend, writeMsg: msg}
 }
 
-func policyMachineOnly(msg string) routePolicy {
-	return routePolicy{declared: true, machine: true, write: writeMachineOnly, writeMsg: msg}
+func policyFromDeclaration(r manifest.HTTPRoute) RoutePolicy {
+	policy, ok := manifestPolicies[r.Policy]
+	if !ok {
+		panic(fmt.Sprintf("HTTP route %s has no implementation for policy %q", r.Pattern, r.Policy))
+	}
+	policy.declared = true
+	policy.id = r.Policy
+	policy.writeMsg = r.WriteMsg
+	return policy
 }
 
-func policyMachineOrSendMsg(msg string) routePolicy {
-	return routePolicy{declared: true, machine: true, write: writeMachineOrSend, writeMsg: msg}
+// PolicyFromManifest resolves an exact registered pattern. A missing pattern
+// yields an undeclared policy, allowing the caller to report inventory drift.
+func PolicyFromManifest(pattern string) RoutePolicy {
+	r, ok := manifest.HTTPRouteForPattern(pattern)
+	if !ok {
+		return RoutePolicy{}
+	}
+	return policyFromDeclaration(r)
+}
+
+// MustPolicyForRoute requires a registered pattern with an executable policy.
+func MustPolicyForRoute(pattern string) RoutePolicy {
+	policy := PolicyFromManifest(pattern)
+	if !policy.declared {
+		panic("HTTP route is missing from the operation manifest: " + pattern)
+	}
+	return policy
+}
+
+func (p routePolicy) scope() manifest.Scope {
+	switch {
+	case p.open:
+		return manifest.ScopeOpen
+	case p.taskSecret != nil:
+		return manifest.ScopeTaskSecret
+	case p.localReadOnly || p.write == writeLocalOnly:
+		return manifest.ScopeLocal
+	case p.machineMatch != nil || p.write == writeMachineOrSend:
+		return manifest.ScopeMixed
+	case p.machine:
+		return manifest.ScopeMachine
+	default:
+		return manifest.ScopeDevice
+	}
 }
 
 func toolLibraryMachinePath(p string) bool {
@@ -204,38 +226,18 @@ type routePolicyTable struct {
 	fallbacks []prefixPolicy
 }
 
-// VerifyDeclaredPolicies checks the complete mux table, including modules.
-func VerifyDeclaredPolicies(s *Server) error {
-	routes := s.routeTable()
-	seen := make(map[string]string, len(routes))
-	for _, rt := range routes {
-		if !rt.policy.declared {
-			return fmt.Errorf("route %s %s has no declared policy", rt.Method, rt.Pattern)
-		}
-		if previous, exists := seen[rt.Pattern]; exists {
-			return fmt.Errorf("duplicate mux pattern %s (%s and %s)", rt.Pattern, previous, rt.Method)
-		}
-		seen[rt.Pattern] = rt.Method
-	}
-	return nil
-}
-
 func buildRoutePolicyTable(routes []route) *routePolicyTable {
-	t := &routePolicyTable{
-		exact: make(map[string]routePolicy, len(routes)),
-		// Namespace fallbacks keep unregistered subpaths under these prefixes
-		// aligned with their registered siblings (fail-closed, preserving
-		// machine-scoped 501 responses for unknown sub-routes).
-		fallbacks: []prefixPolicy{
-			{prefix: "/v1/orchestrator/", policy: policyOrchestrator},
-			{prefix: "/v1/cloud/peer/", policy: policySendPeer},
-			{prefix: "/v1/browser/", policy: policyMachine},
-			{prefix: "/v1/computer/", policy: policyMachine},
-		},
+	t := &routePolicyTable{exact: make(map[string]routePolicy, len(routes))}
+	// These fallbacks cover unregistered subpaths, including the 501 response.
+	for _, entry := range manifest.Fallbacks() {
+		t.fallbacks = append(t.fallbacks, prefixPolicy{prefix: entry.Pattern, policy: policyFromDeclaration(entry)})
 	}
 	seenPrefix := make(map[string]bool)
 	for _, rt := range routes {
 		pat := rt.Pattern
+		if !rt.policy.declared {
+			panic(fmt.Sprintf("HTTP route %s %s has no declared policy", rt.Method, pat))
+		}
 		if strings.HasSuffix(pat, "/") {
 			if !seenPrefix[pat] {
 				seenPrefix[pat] = true
@@ -272,22 +274,22 @@ func canonicalPolicyPath(p string) string {
 	return strings.Join(parts, "/")
 }
 
-func (t *routePolicyTable) lookup(p string) (routePolicy, bool) {
+func (t *routePolicyTable) lookup(p string) (routePolicy, string) {
 	cp := canonicalPolicyPath(p)
 	if pol, ok := t.exact[cp]; ok {
-		return pol, true
+		return pol, cp
 	}
 	for _, entry := range t.prefixes {
 		if strings.HasPrefix(cp, entry.prefix) {
-			return entry.policy, true
+			return entry.policy, entry.prefix
 		}
 	}
 	for _, entry := range t.fallbacks {
 		if strings.HasPrefix(cp, entry.prefix) {
-			return entry.policy, true
+			return entry.policy, entry.prefix
 		}
 	}
-	return policyDeviceDefault, false
+	return policyDeviceDefault, ""
 }
 
 func (p routePolicy) allowsMachine(path string) bool {

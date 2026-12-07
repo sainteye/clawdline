@@ -104,25 +104,25 @@ func (s *Service) TransportHooks() daemonports.WorkV2Hooks {
 	}
 }
 
-// Routes returns the directly mounted work routes and their gate policies.
+// Routes returns the directly mounted work routes.
 func (s *Service) Routes() []httptransport.RouteSpec {
-	pair := func(pattern string, handler http.HandlerFunc, policy httptransport.RoutePolicy) httptransport.RouteSpec {
-		return httptransport.RouteSpec{Route: httptransport.Route{Method: "*", Pattern: pattern}, Handle: handler, Policy: policy}
+	pair := func(pattern string, handler http.HandlerFunc) httptransport.RouteSpec {
+		return httptransport.RouteSpec{Route: httptransport.Route{Method: "*", Pattern: pattern}, Handle: handler}
 	}
 	return []httptransport.RouteSpec{
-		pair("/v1/work/", s.workRoute, httptransport.PolicyMachineBoard),
-		pair("/v1/settings/work-gates", s.workGateSettingsRoute, httptransport.PolicyLocalOrSend("This device may read, and not change work gates.")),
-		pair("/v1/settings/workflow", s.workflowSettingsRoute, httptransport.PolicyLocalOrSend("This device may read, and not change work gates.")),
-		pair("/v1/board", s.boardRoute, httptransport.PolicyMachineBoard),
-		pair("/v1/orchestrator/proposals", s.sessionProposalsRoute, httptransport.PolicyOrchestratorProps),
-		pair("/v1/orchestrator/proposals/", s.sessionProposalsRoute, httptransport.PolicyOrchestrator),
-		pair("/v1/orchestrator/decisions", s.sessionDecisionsRoute, httptransport.PolicyOrchestrator),
-		pair("/v1/orchestrator/decisions/", s.sessionDecisionsRoute, httptransport.PolicyOrchestrator),
-		pair("/v1/work/proposals", s.workProposalsRoute, httptransport.PolicyMachineBoard),
-		pair("/v1/work/proposals/", s.workProposalsRoute, httptransport.PolicyMachineBoard),
-		pair("/v1/work/decisions", s.workDecisionsRoute, httptransport.PolicyMachineBoard),
-		pair("/v1/work/decisions/", s.workDecisionsRoute, httptransport.PolicyMachineBoard),
-		pair("/v1/work/digests", s.workDigestsRoute, httptransport.PolicyMachineBoard),
+		pair("/v1/work/", s.workRoute),
+		pair("/v1/settings/work-gates", s.workGateSettingsRoute),
+		pair("/v1/settings/workflow", s.workflowSettingsRoute),
+		pair("/v1/board", s.boardRoute),
+		pair("/v1/orchestrator/proposals", s.sessionProposalsRoute),
+		pair("/v1/orchestrator/proposals/", s.sessionProposalsRoute),
+		pair("/v1/orchestrator/decisions", s.sessionDecisionsRoute),
+		pair("/v1/orchestrator/decisions/", s.sessionDecisionsRoute),
+		pair("/v1/work/proposals", s.workProposalsRoute),
+		pair("/v1/work/proposals/", s.workProposalsRoute),
+		pair("/v1/work/decisions", s.workDecisionsRoute),
+		pair("/v1/work/decisions/", s.workDecisionsRoute),
+		pair("/v1/work/digests", s.workDigestsRoute),
 	}
 }
 

@@ -72,6 +72,11 @@ func main() {
 		}
 	}
 
+	daemonRoutes := daemon.Routes()
+	if err := httptransport.VerifyOperationManifest(daemonRoutes, check); err != nil {
+		fatal("%v", err)
+	}
+
 	paths, err := filepath.Glob(filepath.Join(root, "api", "v1", "*.schema.json"))
 	if err != nil || len(paths) == 0 {
 		// A zero-file run is a failure, not a pass. A generator that silently
@@ -104,7 +109,7 @@ func main() {
 	}
 	// Refused in both modes: a route set that changed at the level already
 	// written is not a file to regenerate, it is a level to raise.
-	routes, err := planRoutes(prior, daemon.Routes(), httptransport.APILevel)
+	routes, err := planRoutes(prior, daemonRoutes, httptransport.APILevel)
 	if err != nil {
 		fatal("%v", err)
 	}

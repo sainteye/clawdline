@@ -54,15 +54,12 @@ func (s *Server) Handler() http.Handler {
 	// Every route is behind the gate, with no exception for loopback: see gate.go.
 	// Outside it, every call is counted by route and caller (route_stats.go).
 	gate := s.gate()
-	mux := http.NewServeMux()
 	stats := s.routeStatsTable()
 	table := s.routeTable()
 	policies := buildRoutePolicyTable(table)
+	mux := newRouteMux(table)
 	wrap := func() http.Handler {
 		return stats.countRoutes(mux, gate.wrapWithPolicies(policies, noteCaller(withRawModulePaths(boundBodies(mux), s.routeModules()))))
-	}
-	for _, rt := range table {
-		mux.HandleFunc(rt.Pattern, rt.handle)
 	}
 	// A route this daemon does not own answers by name (notImplemented).
 	if root := WebRoot(); root != "" {

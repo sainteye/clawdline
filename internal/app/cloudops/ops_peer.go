@@ -10,8 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 )
 
-func init() {
-	register(op{name: "peer-send", decode: func(b body) (plan, bool) {
+var peerHooks = map[string]opHooks{
+	"peer-send": {decode: func(b body) (plan, bool) {
 		if !b.has("type", "session", "request", "header", "body") {
 			return plan{}, false
 		}
@@ -36,9 +36,8 @@ func init() {
 		return p, true
 	}, route: func(p plan) LocalRequest {
 		return LocalRequest{Method: "POST", Path: "/v1/cloud/peer/send", Body: p.document}
-	}})
-	register(op{name: "peer-control"})
-	register(op{name: "peer-inbox", read: true, decode: func(b body) (plan, bool) {
+	}},
+	"peer-inbox": {decode: func(b body) (plan, bool) {
 		if !b.has("type", "session", "request", "expected_generation") &&
 			!b.has("type", "session", "request", "expected_generation", "before") {
 			return plan{}, false
@@ -66,6 +65,5 @@ func init() {
 			query["before"] = p.key
 		}
 		return LocalRequest{Method: "GET", Path: "/v1/cloud/peer/inbox", Query: query}
-	}})
-	register(op{name: "peer-outbox", read: true})
+	}},
 }

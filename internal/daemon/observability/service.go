@@ -97,22 +97,22 @@ func (s *Service) BindRuntime(runtime Runtime) { s.runtime = runtime }
 // Routes returns the observability routes and their gate policies.
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
-		{Route: httptransport.Route{Method: "*", Pattern: diagnosticsPath}, Handle: s.capacity.diagnosticsRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: capacityPath}, Handle: s.capacity.capacityRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/api-performance"}, Handle: s.apiPerformanceRoute, Policy: httptransport.PolicyNoStore},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/refusal-stats"}, Handle: s.refusalStatsRoute, Policy: httptransport.PolicyNoStore},
-		{Route: httptransport.Route{Method: "POST", Pattern: diagnosticReportRoute}, Handle: s.diagnosticsReport, Policy: httptransport.PolicyReadOnlyWrite},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/connection-health/"}, Handle: s.connectionHealthRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update"}, Handle: s.updateRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/fresh"}, Handle: s.updateFreshRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/apply"}, Handle: s.updateApplyRoute, Policy: httptransport.PolicyMachineOrSend},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/dev-release"}, Handle: s.updateDevReleaseRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/machine/usage"}, Handle: s.machineUsageRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/machine/storage/breakdown"}, Handle: s.machineStorageBreakdownRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/provider-quotas"}, Handle: s.providerQuotas, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/provider-quotas/refresh"}, Handle: s.providerQuotasRefresh, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/doctor"}, Handle: s.doctorReport, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/usage/"}, Handle: s.usageRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: diagnosticsPath}, Handle: s.capacity.diagnosticsRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: capacityPath}, Handle: s.capacity.capacityRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/api-performance"}, Handle: s.apiPerformanceRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/refusal-stats"}, Handle: s.refusalStatsRoute},
+		{Route: httptransport.Route{Method: "POST", Pattern: diagnosticReportRoute}, Handle: s.diagnosticsReport},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/connection-health/"}, Handle: s.connectionHealthRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update"}, Handle: s.updateRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/fresh"}, Handle: s.updateFreshRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/apply"}, Handle: s.updateApplyRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/dev-release"}, Handle: s.updateDevReleaseRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/machine/usage"}, Handle: s.machineUsageRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/machine/storage/breakdown"}, Handle: s.machineStorageBreakdownRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/provider-quotas"}, Handle: s.providerQuotas},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/provider-quotas/refresh"}, Handle: s.providerQuotasRefresh},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/doctor"}, Handle: s.doctorReport},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/usage/"}, Handle: s.usageRoute},
 	}
 }
 

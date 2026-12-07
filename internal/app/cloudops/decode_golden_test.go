@@ -149,7 +149,7 @@ func TestGeneratedDecodersKeepTheGolden(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.Op, err)
 		}
-		got, err := goldenAnswer(catalog[c.Op], served(catalog[c.Op]), c.Op, b)
+		got, err := goldenAnswer(catalog()[c.Op], served(catalog()[c.Op]), c.Op, b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +245,7 @@ func recordDecoderGolden(t *testing.T, recorded []goldenCase) []goldenCase {
 		if _, ok := generatedDecoders[row.Op]; !ok {
 			continue
 		}
-		o := catalog[row.Op]
+		o := catalog()[row.Op]
 		for _, b := range bodies[row.Op] {
 			c, err := goldenAnswer(o, served(o), row.Op, b)
 			if err != nil {

@@ -17,10 +17,10 @@ func StaticRoutes() []httptransport.Route {
 
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/intents"}, Handle: s.intentRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: sessionBoardRoute}, Handle: s.sessionBoardsRoute, Policy: httptransport.PolicyMachineOrSendMsg("This device may read, and not change Session message boards.")},
-		{Route: httptransport.Route{Method: "*", Pattern: sessionBoardInboxRoute}, Handle: s.sessionBoardInbox, Policy: httptransport.PolicyOrchestrator},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/pauses"}, Handle: s.sessionPausesRoute, Policy: httptransport.PolicyOrchestrator},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/pauses/"}, Handle: s.sessionPausesRoute, Policy: httptransport.PolicyOrchestrator},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/intents"}, Handle: s.intentRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: sessionBoardRoute}, Handle: s.sessionBoardsRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: sessionBoardInboxRoute}, Handle: s.sessionBoardInbox},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/pauses"}, Handle: s.sessionPausesRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/pauses/"}, Handle: s.sessionPausesRoute},
 	}
 }

@@ -80,6 +80,9 @@ test('paired Go tests retain whole-package fallback and guards follow their own 
     const front=guardPlan(['web/console/src/overlays/info.ts'],false);
     for(const key of ['format','capacity','measures','contract','legacy','borders','shell','tooling']) assert.equal(front[key],false,key);
     assert.equal(guardPlan(['api/v1/routes.json'],false).contract,true);
+    for (const path of ['internal/domain/manifest/operations.json', 'internal/app/cloudops/ops_peer.go', 'internal/daemon/sessions/routes.go']) {
+      assert.equal(guardPlan([path], false).contract, true, path);
+    }
     assert.equal(guardPlan(['internal/http/voice.go'],false).capacity,true);
     assert.equal(guardPlan(['web/console/src/page.css'],false).borders,true);
     assert.equal(Object.values(guardPlan([],true)).every(Boolean),true);
@@ -110,14 +113,13 @@ test('runtime scope excludes type-only imports and generated validation inventor
 test('a capacity, refusal-source or reference change selects contract-gen', () => {
   for (const path of ['internal/domain/capacity/capacity.go', 'internal/domain/work/v2.go',
     'internal/app/orchestrator/dispatch.go', 'internal/transport/http/server.go', 'skills/clawdline/capacity.md',
-    'internal/domain/cloudvocab/vocabulary.json', 'internal/app/cloudops/zz_decode_index_generated.go',
+    'internal/domain/cloudvocab/vocabulary.json', 'internal/app/cloudops/ops.go', 'internal/app/cloudops/zz_decode_index_generated.go',
     'internal/app/cloudops/zz_decode_project_assistants_core_generated.go',
     'internal/contract/zz_generated_sessions.go', 'web/contract/src/generated/sessions.ts',
     'web/console/src/cloud/carry-generated.ts']) {
     assert.equal(guardPlan([path], false).contract, true, path)
   }
   assert.equal(guardPlan(['internal/adapters/store/sqlite.go'], false).contract, false)
-  assert.equal(guardPlan(['internal/app/cloudops/ops.go'], false).contract, false)
   assert.equal(guardPlan(['web/console/src/cloud/carry.ts'], false).contract, false)
 })
 

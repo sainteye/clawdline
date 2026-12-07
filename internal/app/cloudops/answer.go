@@ -600,7 +600,7 @@ func (b Bridge) undeliverable(cmd Command, refusal Refusal) (answer Answer) {
 	if b.contentReadChannel(cmd) {
 		return b.refuseContentRead(cmd, parsed, word, refusal)
 	}
-	o, known := catalog[word]
+	o, known := catalog()[word]
 	if known && !o.read {
 		// The effect happened. This is a lost receipt, not a refusal, and it
 		// carries no detail because the reader would drop it anyway.
@@ -641,13 +641,13 @@ func (b Bridge) Busy(cmd Command, limit int) (answer Answer) {
 	if b.contentReadChannel(cmd) {
 		return b.refuseContentRead(cmd, parsed, word, busy)
 	}
-	o, known := catalog[word]
+	o, known := catalog()[word]
 	if known && o.read && cmd.Class == ClassCtl {
 		if p, ok := o.decode(parsed); ok {
 			return b.publish(cmd, p, busy, nil)
 		}
 	}
-	if known && !o.read && !o.readLevel && !b.allowCommands() {
+	if known && o.writeGate && !b.allowCommands() {
 		return b.refuse(cmd, parsed, word, Refusal{Status: 403, Code: "cloud_commands_disabled",
 			Message: "Cloud commands are disabled on this machine.", fixedCopy: true})
 	}
@@ -658,7 +658,7 @@ func (b Bridge) Busy(cmd Command, limit int) (answer Answer) {
 // The read lane can refuse a picture before serveContentRead decodes it, and a bare refusal has
 // no safe waiter name for an image. Without this proof, the browser waits for its timeout.
 func (b Bridge) refuseContentRead(cmd Command, parsed body, word string, refusal Refusal) Answer {
-	o, known := catalog[word]
+	o, known := catalog()[word]
 	if cmd.Class != ClassCtl || !known || !o.read || !contentReadWord(word) {
 		return b.refuse(cmd, parsed, word, Refusal{Status: 403, Code: "read_only_channel",
 			Message: "This Cloud channel accepts only pinned Session content reads.", fixedCopy: true})

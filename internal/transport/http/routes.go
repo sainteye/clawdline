@@ -114,7 +114,7 @@ type route struct {
 // Routes is the route table without its handlers, sorted by pattern: what
 // contract-gen writes into api/v1/routes.json.
 func Routes() []Route {
-	table := (&Server{}).coreRouteTable()
+	table := (&Server{}).coreRouteSpecs()
 	out := make([]Route, 0, len(table))
 	for _, rt := range table {
 		out = append(out, rt.Route)
@@ -132,11 +132,15 @@ func Routes() []Route {
 // its handler and gate policy so what a request can reach and what credentials
 // it needs are declared in one list (TestRouteTableMatchesRoutesJSON).
 func (s *Server) routeTable() []route {
-	table := s.coreRouteTable()
+	core := s.coreRouteSpecs()
+	table := make([]route, 0, len(core))
+	for _, sp := range core {
+		table = append(table, routeFromSpec(sp))
+	}
 	if s.ext != nil {
 		for _, m := range s.ext.modules {
 			for _, sp := range m.Routes() {
-				table = append(table, route{Route: sp.Route, handle: sp.Handle, policy: sp.Policy})
+				table = append(table, routeFromSpec(sp))
 			}
 		}
 		table = append(table, s.ext.extraRoutes...)
@@ -144,14 +148,27 @@ func (s *Server) routeTable() []route {
 	return table
 }
 
-func (s *Server) coreRouteTable() []route {
-	table := []route{
-		{Route{"*", "/v1/auth/"}, s.authRoute, policyOpenReadOnlyWrite},
-		{Route{"*", "/v1/health"}, s.health, policyOpen},
-		{Route{"*", "/v1/events"}, s.events, policyDeviceDefault},
+func (s *Server) coreRouteSpecs() []RouteSpec {
+	return []RouteSpec{
+		{Route: Route{"*", "/v1/auth/"}, Handle: s.authRoute},
+		{Route: Route{"*", "/v1/health"}, Handle: s.health},
+		{Route: Route{"*", "/v1/events"}, Handle: s.events},
+		{Route: Route{"*", "/v1/strings"}, Handle: s.strings},
 	}
-	table = append(table, []route{
-		{Route{"*", "/v1/strings"}, s.strings, policyOpen},
-	}...)
-	return table
+}
+
+func routeFromSpec(sp RouteSpec) route {
+	policy := PolicyFromManifest(sp.Pattern)
+	if !policy.declared {
+		policy = sp.Policy
+	}
+	return route{Route: sp.Route, handle: sp.Handle, policy: policy}
+}
+
+func newRouteMux(routes []route) *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, rt := range routes {
+		mux.HandleFunc(rt.Pattern, rt.handle)
+	}
+	return mux
 }

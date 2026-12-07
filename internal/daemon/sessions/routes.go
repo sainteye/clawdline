@@ -22,16 +22,16 @@ func StaticRoutes() []httptransport.Route {
 
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions"}, Handle: s.ServeSessions, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions/"}, Handle: s.sessionRoute, Policy: httptransport.PolicySessions},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/transcript"}, Handle: s.ServeTranscript, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/artifacts/images"}, Handle: s.artifactRoutes.imagesRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/artifacts/images/"}, Handle: s.artifactRoutes.imageRoute, Policy: httptransport.PolicyDeviceDefault},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/snippets"}, Handle: s.snippetRoutes.snippetsRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/snippets/"}, Handle: s.snippetRoutes.snippetRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals"}, Handle: s.terminalsRoute, Policy: httptransport.PolicyReadOnlyWrite},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals/"}, Handle: s.terminalRoute, Policy: httptransport.PolicyReadOnlyWrite},
-		{Route: httptransport.Route{Method: "*", Pattern: "/reports/"}, Handle: s.reportRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions"}, Handle: s.ServeSessions},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions/"}, Handle: s.sessionRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/transcript"}, Handle: s.ServeTranscript},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/artifacts/images"}, Handle: s.artifactRoutes.imagesRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/artifacts/images/"}, Handle: s.artifactRoutes.imageRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/snippets"}, Handle: s.snippetRoutes.snippetsRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/snippets/"}, Handle: s.snippetRoutes.snippetRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals"}, Handle: s.terminalsRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/terminals/"}, Handle: s.terminalRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/reports/"}, Handle: s.reportRoute},
 	}
 }
 

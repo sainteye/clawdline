@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/devices"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/manifest"
 )
 
 type gateFixture struct {
@@ -137,38 +138,14 @@ type testRouteModule []RouteSpec
 
 func (m testRouteModule) Routes() []RouteSpec { return m }
 
-// These stand-in routes let the gate test each policy without running the feature handlers.
+// Use the declared policies without invoking the feature handlers.
 func testRoutePolicies() *routePolicyTable {
-	module := testRouteModule{}
-	for pattern, policy := range map[string]RoutePolicy{
-		"/v1/diagnostics":                 PolicyDeviceDefault,
-		"/v1/api-performance":             PolicyNoStore,
-		"/v1/board":                       PolicyMachineBoard,
-		"/v1/work/v2/":                    PolicyMachineBoard,
-		"/v1/orchestrator/inventory":      PolicyOrchestrator,
-		"/v1/orchestrator/proposals":      PolicyOrchestratorProps,
-		"/v1/orchestrator/tasks":          PolicyOrchestratorTasks,
-		"/v1/orchestrator/tasks/":         PolicyOrchestratorTasks,
-		"/v1/next/coordinator":            PolicyMachineOnly("Moving the machine coordinator needs the orchestrator token."),
-		"/v1/sessions/":                   PolicySessions,
-		"/v1/places":                      PolicyMachine,
-		"/v1/projects/":                   PolicyProjects,
-		"/v1/project-assistants/":         PolicyProjectAssistants,
-		"/v1/project-assistant-charters/": PolicyChartersSubtree,
-		"/v1/squad/":                      PolicySquad,
-		"/v1/squad-packages/":             PolicySquadPackages,
-		"/v1/tool-library":                PolicyToolLibrary,
-		"/v1/tool-library/":               PolicyToolLibrary,
-		"/v1/push/":                       PolicyPush,
-		"/v1/settings":                    PolicyLocalOnly("Only this machine's own token may change its settings."),
-		"/v1/settings/project-assistants": PolicyLocalOnly("Only this machine's own token may change its settings."),
-		"/v1/settings/browser":            PolicyLocalOrSend("This device may read, and not change machine settings."),
-		"/v1/settings/default-models":     PolicyLocalOrSend("This device may read, and not change default models."),
-		"/v1/settings/work-gates":         PolicyLocalOrSend("This device may read, and not change work gates."),
-	} {
-		module = append(module, RouteSpec{Route: Route{Method: "*", Pattern: pattern}, Policy: policy})
+	entries := manifest.HTTPRoutes()
+	routes := make([]route, 0, len(entries))
+	for _, entry := range entries {
+		routes = append(routes, route{Route: Route{Method: entry.Method, Pattern: entry.Pattern}, policy: MustPolicyForRoute(entry.Pattern)})
 	}
-	return buildRoutePolicyTable(New(config.Config{}, WithRouteModule(module)).routeTable())
+	return buildRoutePolicyTable(routes)
 }
 
 func testWritePolicy(method, path string, machine bool, verdict auth.Verdict) (int, string, string) {

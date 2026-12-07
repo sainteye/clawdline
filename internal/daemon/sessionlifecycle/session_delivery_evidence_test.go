@@ -39,7 +39,7 @@ func newDeliveryFixture(t *testing.T) (*deliveryFixture, session.Session) {
 		Store: st, Broker: broker, WorkViewerChanged: func() {},
 		OpenDeliveredTodos: app.NewWorkSystemV2(st).OpenDeliveredTodos,
 	})
-	handler, gate := mountRoute(t, "/v1/orchestrator/sessions/", httptransport.PolicyOrchestrator,
+	handler, gate := mountRoute(t, "/v1/orchestrator/sessions/", httptransport.MustPolicyForRoute("/v1/orchestrator/sessions/"),
 		func(w http.ResponseWriter, r *http.Request) {
 			path := strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/sessions/")
 			id, action, ok := strings.Cut(path, "/")

@@ -30,7 +30,7 @@ func (m sessionSubroutes) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
 		{
 			Route:  httptransport.Route{Method: "*", Pattern: "/v1/sessions/"},
-			Policy: httptransport.PolicySessions,
+			Policy: httptransport.MustPolicyForRoute("/v1/sessions/"),
 			Handle: func(w http.ResponseWriter, r *http.Request) {
 				if !m.service.HandleSessionRoute(w, r) {
 					httptransport.WriteNoSuchRoute(w, r)

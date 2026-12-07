@@ -140,22 +140,22 @@ func (s *Service) sessionRoute(w http.ResponseWriter, r *http.Request) {
 
 // Routes returns every moved coordination route with its gate policy.
 func (s *Service) Routes() []httptransport.RouteSpec {
-	route := func(pattern string, h http.HandlerFunc, policy httptransport.RoutePolicy) httptransport.RouteSpec {
+	route := func(pattern string, h http.HandlerFunc) httptransport.RouteSpec {
 		return httptransport.RouteSpec{Route: httptransport.Route{Method: "*", Pattern: pattern},
-			Handle: h, Policy: policy}
+			Handle: h}
 	}
 	broker := func(pattern string, h http.HandlerFunc) httptransport.RouteSpec {
-		return route(pattern, s.attached(h), httptransport.PolicyOrchestrator)
+		return route(pattern, s.attached(h))
 	}
 	return []httptransport.RouteSpec{
-		route("/v1/orchestrator/tasks", s.attached(s.tasksRoute), httptransport.PolicyMachineHandler),
-		route("/v1/orchestrator/tasks/", s.attached(s.orchestratorTaskRoute), httptransport.PolicyOrchestratorTasks),
+		route("/v1/orchestrator/tasks", s.attached(s.tasksRoute)),
+		route("/v1/orchestrator/tasks/", s.attached(s.orchestratorTaskRoute)),
 		broker("/v1/orchestrator/inventory", s.brokerInventory),
 		broker("/v1/orchestrator/inflight", s.brokerInflight),
 		broker("/v1/orchestrator/messages", s.brokerMessages),
 		broker("/v1/orchestrator/whoami", s.brokerWhoAmI),
 		broker("/v1/orchestrator/sessions", s.brokerAddressBook),
-		route("/v1/orchestrator/assistants", s.brokerAssistants, httptransport.PolicyOrchestrator),
+		route("/v1/orchestrator/assistants", s.brokerAssistants),
 		broker("/v1/orchestrator/landings", s.brokerLandings),
 		broker("/v1/orchestrator/notify", s.brokerMachineNotify),
 		broker("/v1/orchestrator/leases", s.leasesRoute),
@@ -174,13 +174,12 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 		broker("/v1/orchestrator/reclaim", s.reclaimRoute),
 		broker("/v1/orchestrator/resources", s.taskResourcesRoute),
 		broker("/v1/orchestrator/resources/", s.taskResourcesRoute),
-		route("/v1/orchestrator/coordinator", s.coordinatorAttached(s.orchestratorCoordinatorRoute), httptransport.PolicyOrchestrator),
-		route("/v1/orchestrator/coordinator/", s.coordinatorAttached(s.orchestratorCoordinatorRoute), httptransport.PolicyOrchestrator),
-		route("/v1/orchestrator/sessions/", s.sessionRoute, httptransport.PolicyOrchestrator),
-		route("/v1/next/obligations", s.attached(s.obligations), httptransport.PolicyDeviceDefault),
-		route("/v1/next/coordinator", s.coordinatorAttached(s.coordinatorRoute),
-			httptransport.PolicyMachineOnly("Moving the machine coordinator needs the orchestrator token.")),
-		route("/v1/board/tracks", s.boardTracks, httptransport.PolicyDeviceDefault),
+		route("/v1/orchestrator/coordinator", s.coordinatorAttached(s.orchestratorCoordinatorRoute)),
+		route("/v1/orchestrator/coordinator/", s.coordinatorAttached(s.orchestratorCoordinatorRoute)),
+		route("/v1/orchestrator/sessions/", s.sessionRoute),
+		route("/v1/next/obligations", s.attached(s.obligations)),
+		route("/v1/next/coordinator", s.coordinatorAttached(s.coordinatorRoute)),
+		route("/v1/board/tracks", s.boardTracks),
 	}
 }
 

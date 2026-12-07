@@ -61,7 +61,7 @@ func TestACloudSendToAnOrdinaryShellIsRefused(t *testing.T) {
 			return session.Inventory{Complete: true, Sessions: []session.Session{{ID: "%0", Backend: session.BackendTmux}}}
 		}}
 	}})
-	handler, gate := mountRoute(t, "/v1/sessions/", httptransport.PolicySessions,
+	handler, gate := mountRoute(t, "/v1/sessions/", httptransport.MustPolicyForRoute("/v1/sessions/"),
 		guardedSessionRoute(svc, func(http.ResponseWriter, *http.Request) { t.Fatal("a shell reached the write") }))
 	local, err := gate.LocalToken()
 	if err != nil {

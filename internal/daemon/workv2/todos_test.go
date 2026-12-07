@@ -58,7 +58,7 @@ func TestAPersonReadsASessionsTodosFromItsRow(t *testing.T) {
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir},
 		FindSessionForRead: actions.FindForRead})
-	fixture := newWorkFixture(t, dir, s, testRoute("/v1/sessions/{id}/todos", httptransport.PolicySessions,
+	fixture := newWorkFixture(t, dir, s, testRoute("/v1/sessions/{id}/todos", httptransport.MustPolicyForRoute("/v1/sessions/"),
 		func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet {
 				s.SessionTodosRead(w, r, r.PathValue("id"))
@@ -123,7 +123,7 @@ func TestASessionsTodosAreReadWithTheMachineToken(t *testing.T) {
 	}
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}})
-	fixture := newWorkFixture(t, dir, s, testRoute("/v1/orchestrator/sessions/{id}/todos", httptransport.PolicyOrchestrator,
+	fixture := newWorkFixture(t, dir, s, testRoute("/v1/orchestrator/sessions/{id}/todos", httptransport.MustPolicyForRoute("/v1/orchestrator/sessions/"),
 		func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet {
 				s.SessionTodos(w, r, r.PathValue("id"))

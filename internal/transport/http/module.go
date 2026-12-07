@@ -16,45 +16,17 @@ import (
 // RoutePolicy declares a route's gate admission and write-authorization contract.
 type RoutePolicy = routePolicy
 
-// Exported gate policies for vertical feature modules registering routes on Server.
+// Explicit policies are available for standalone routes outside the manifest.
 var (
-	PolicyDeviceDefault     = policyDeviceDefault
-	PolicyOpen              = policyOpen
-	PolicyOpenReadOnlyWrite = policyOpenReadOnlyWrite
-	PolicyNoStore           = policyNoStore
-	PolicyReadOnlyWrite     = policyReadOnlyWrite
-	PolicyMachine           = policyMachine
-	PolicyMachineHandler    = policyMachineHandler
-	PolicySendPeer          = policySendPeer
-	PolicyMachineOrSend     = policyMachineOrSend
-	PolicyMachineBoard      = policyMachineBoard
-	PolicyOrchestrator      = policyOrchestrator
-	PolicySquad             = policySquad
-	PolicySquadPackages     = policySquadPackages
-	PolicyToolLibrary       = policyToolLibrary
-	PolicyPush              = policyPush
-	PolicyDispatchPolicy    = policyDispatchPolicy
-	PolicySessions          = policySessions
-	PolicyProjects          = policyProjects
-	PolicyProjectAssistants = policyProjectAssistants
-	PolicyChartersSubtree   = policyChartersSubtree
-	PolicyOrchestratorTasks = policyOrchestratorTasks
-	PolicyOrchestratorProps = policyOrchestratorProposals
+	PolicyDeviceDefault = policyDeviceDefault
+	PolicyMachine       = policyMachine
 )
 
-// PolicyLocalOnly constructs a policy restricting writes to this machine's local token.
-func PolicyLocalOnly(msg string) RoutePolicy { return policyLocalOnly(msg) }
-
-// PolicyLocalOrSend constructs a policy restricting writes to local token or Send capability.
+// PolicyLocalOrSend constructs a policy restricting writes to a local token or Send capability.
 func PolicyLocalOrSend(msg string) RoutePolicy { return policyLocalOrSend(msg) }
 
-// PolicyMachineOnly constructs a policy restricting writes to the orchestrator credential.
-func PolicyMachineOnly(msg string) RoutePolicy { return policyMachineOnly(msg) }
-
-// PolicyMachineOrSendMsg constructs a policy allowing machine or Send capability with a custom refusal message.
-func PolicyMachineOrSendMsg(msg string) RoutePolicy { return policyMachineOrSendMsg(msg) }
-
-// RouteSpec pairs one API route pattern with its handler and gate policy.
+// RouteSpec pairs an API pattern with its handler. Policy is used by
+// standalone routes that have no manifest entry.
 type RouteSpec struct {
 	Route
 	Handle http.HandlerFunc
@@ -133,11 +105,7 @@ func WithRoutes(specs ...RouteSpec) Option {
 	return func(s *Server) {
 		ext := s.ensureExt()
 		for _, sp := range specs {
-			ext.extraRoutes = append(ext.extraRoutes, route{
-				Route:  sp.Route,
-				handle: sp.Handle,
-				policy: sp.Policy,
-			})
+			ext.extraRoutes = append(ext.extraRoutes, routeFromSpec(sp))
 		}
 	}
 }
@@ -250,23 +218,25 @@ func (g *GateHandle) Close() {
 // route policy table, and body-size middleware for the supplied RouteModules,
 // without opening SQLite stores, terminals, or *Server.
 func NewRouter(cfg config.Config, opts GateOptions, modules ...RouteModule) (http.Handler, *GateHandle, error) {
-	g := gateForConfig(cfg, opts)
-	if g.err != nil {
-		return nil, nil, g.err
-	}
 	var routes []route
 	for _, m := range modules {
 		if m == nil {
 			continue
 		}
 		for _, sp := range m.Routes() {
-			routes = append(routes, route{Route: sp.Route, handle: sp.Handle, policy: sp.Policy})
+			routes = append(routes, routeFromSpec(sp))
 		}
 	}
-	mux := http.NewServeMux()
 	for _, rt := range routes {
-		mux.HandleFunc(rt.Pattern, rt.handle)
+		if !rt.policy.declared {
+			return nil, nil, fmt.Errorf("HTTP route %s %s has no declared policy", rt.Method, rt.Pattern)
+		}
 	}
+	g := gateForConfig(cfg, opts)
+	if g.err != nil {
+		return nil, nil, g.err
+	}
+	mux := newRouteMux(routes)
 	mux.HandleFunc("/", writeNoSuchRoute)
 	policies := buildRoutePolicyTable(routes)
 	h := g.wrapWithPolicies(policies, noteCaller(withRawModulePaths(boundBodies(mux), modules)))

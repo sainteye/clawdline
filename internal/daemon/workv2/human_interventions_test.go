@@ -170,7 +170,7 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 		HumanInterventions: service.HumanInterventions,
 		Agent:              service.AgentHumanInterventions,
 	})
-	router := newWorkFixture(t, dir, service, testRoute("/v1/work/v2/", httptransport.PolicyMachineBoard, handler.ServeHTTP))
+	router := newWorkFixture(t, dir, service, testRoute("/v1/work/v2/", httptransport.MustPolicyForRoute("/v1/work/"), handler.ServeHTTP))
 	return &noteFixture{router, st, broker}, source.ConversationID, target.ConversationID
 }
 

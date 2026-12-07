@@ -234,24 +234,24 @@ func StaticRoutes() []httptransport.Route {
 	return out
 }
 
-// Routes returns all /v1/computer/* route specs with their gate policies.
+// Routes returns all /v1/computer/* route specifications.
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/status"}, Handle: s.statusRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/commands"}, Handle: s.commandRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/preflight-secret"}, Handle: s.preflightRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/release"}, Handle: s.releaseRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/stop"}, Handle: s.stopRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/approval"}, Handle: s.approvalRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/preview"}, Handle: s.previewRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/resume"}, Handle: s.resumeRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/control"}, Handle: s.controlRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/settings"}, Handle: s.settingsRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/audit"}, Handle: s.auditRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/person/snapshot"}, Handle: s.personSnapshotRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/person/input"}, Handle: s.personInputRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/setup/request-permission"}, Handle: s.permissionRoute, Policy: httptransport.PolicyMachine},
-		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/setup/install-driver"}, Handle: s.installRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/status"}, Handle: s.statusRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/commands"}, Handle: s.commandRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/preflight-secret"}, Handle: s.preflightRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/release"}, Handle: s.releaseRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/stop"}, Handle: s.stopRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/approval"}, Handle: s.approvalRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/preview"}, Handle: s.previewRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/resume"}, Handle: s.resumeRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/control"}, Handle: s.controlRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/settings"}, Handle: s.settingsRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/audit"}, Handle: s.auditRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/person/snapshot"}, Handle: s.personSnapshotRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/person/input"}, Handle: s.personInputRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/setup/request-permission"}, Handle: s.permissionRoute},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/computer/setup/install-driver"}, Handle: s.installRoute},
 	}
 }
 

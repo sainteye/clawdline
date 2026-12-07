@@ -246,6 +246,12 @@ type op struct {
 	// report. Neither may inherit the separate switch for typing into a
 	// session.
 	readLevel bool
+	writeGate bool
+	opHooks
+}
+
+// opHooks contains operation-specific behavior layered on the manifest catalog.
+type opHooks struct {
 	// decode turns a well-formed body into a plan, or refuses it.
 	decode func(b body) (plan, bool)
 	// route names this daemon's own route. Nil is the honest answer for a word
@@ -280,25 +286,6 @@ type op struct {
 	divergence string
 }
 
-var catalog = map[string]op{}
-
-// register adds words to the catalog. A word the vocabulary table states the
-// decoder of is given that generated decoder and its route here, and must
-// not bring its own: one word, one decoder.
-func register(ops ...op) {
-	for _, o := range ops {
-		if _, generated := generatedDecoders[o.name]; generated {
-			if o.decode != nil || o.route != nil {
-				panic("cloudops: " + o.name + " has a generated decoder and registers its own")
-			}
-			o = withGeneratedDecoder(o)
-		} else if o.decode == nil {
-			panic("cloudops: " + o.name + " has no decoder")
-		}
-		catalog[o.name] = o
-	}
-}
-
 // divergences is every routed word whose answer is not what the hosted
 // console expects, and how. Read it before advertising a word: a machine that
 // lists a word it answers differently is worse for the person than one that
@@ -306,7 +293,7 @@ func register(ops ...op) {
 // something wrong.
 func divergences() map[string]string {
 	out := map[string]string{}
-	for name, o := range catalog {
+	for name, o := range catalog() {
 		if o.route != nil && o.divergence != "" {
 			out[name] = o.divergence
 		}
@@ -316,7 +303,7 @@ func divergences() map[string]string {
 
 func opNames(keep func(op) bool) []string {
 	out := []string{}
-	for name, o := range catalog {
+	for name, o := range catalog() {
 		if keep(o) {
 			out = append(out, name)
 		}
@@ -468,7 +455,7 @@ func refusalReply(b body, word string, class Class) (string, string, bool) {
 	if !hasSession {
 		return "", "", false
 	}
-	o, known := catalog[word]
+	o, known := catalog()[word]
 	// A read without a request — a transcript, an agent, a picture — is
 	// announced as a notice rather than published: a malformed body cannot be
 	// trusted to name the waiter it would settle. A read that names one is
