@@ -29,7 +29,7 @@ if (action === 'summarize') {
  requireHash(identity.source);
  if (!manifest || Object.keys(manifest).length === 0) throw new Error('Missing source manifest');
  for (const [path, expected] of Object.entries(manifest)) if (hash(measuredFile(path)) !== requireHash(expected)) throw new Error(`Source manifest differs: ${path}`);
- if (sourceDigest(measuredFile) !== identity.source) throw new Error('Source aggregate differs');
+ if (sourceDigest(measuredFile, manifest) !== identity.source) throw new Error('Source aggregate differs');
  const nonnegative = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
  const integer = value => nonnegative(value) && Number.isSafeInteger(value);
  const counterKeys = new Set(['accepted_commands','acks','admission_refused','connections','direct_frames_delivered','direct_native_requests','direct_peer_drops','http_requests','injected_duplicates','logical_reads','machine_publications','native_direct_offers','relay_delivered','subscribe','terminal_frame_observed','terminal_relay_frames_delivered','terminal_requests','unsubscribe','viewer_publish_frames','ws_in_frames','ws_in_json_bytes','ws_out_frames','ws_out_json_bytes']);
@@ -100,7 +100,7 @@ if (action === 'summarize') {
  const require = createRequire(resolve(root, 'web/console/package.json')); const { build } = require('esbuild');
  const built = await build({ absWorkingDir: root, entryPoints: [resolve(root, 'web/console/tools/cloud-browser-baseline-entry.mjs')], bundle: true, format: 'esm', platform: 'browser', outfile: bundle, metafile: true, define: { 'import.meta.env.DEV': 'false' } });
  writeFileSync(resolve(output, 'bundle-inputs.json'), JSON.stringify(built.metafile.inputs, null, 2));
- const sourceManifest = {}; for (const path of [...Object.keys(built.metafile.inputs), 'internal/domain/persona/catalog/performance.md', 'internal/transport/cloud/browser_efficiency_fixture_test.go', 'web/console/tools/cloud-browser-baseline.mjs', 'internal/transport/cloud/direct.go', 'internal/transport/cloud/terminal.go', 'internal/transport/cloud/link.go', 'internal/adapters/cloud/transport.go', 'internal/domain/cloud/envelope.go', 'internal/domain/cloud/keys.go']) sourceManifest[path] = createHash('sha256').update(readFileSync(resolve(root, path))).digest('hex');
+ const sourceManifest = {}; for (const path of [...Object.keys(built.metafile.inputs), 'internal/domain/persona/catalog/performance.md', 'internal/transport/cloud/browser_efficiency_fixture_test.go', 'web/console/tools/cloud-browser-baseline.mjs', 'web/console/tools/cloud-browser-baseline-sources.json', 'internal/transport/cloud/direct.go', 'internal/transport/cloud/terminal.go', 'internal/transport/cloud/link.go', 'internal/adapters/cloud/transport.go', 'internal/domain/cloud/envelope.go', 'internal/domain/cloud/keys.go']) sourceManifest[path] = createHash('sha256').update(readFileSync(resolve(root, path))).digest('hex');
  writeFileSync(resolve(output, 'source-manifest.json'), JSON.stringify(sourceManifest, null, 2));
  const work = resolve(output, '../work'); mkdirSync(work, { recursive: true }); const cache = mkdtempSync(resolve(work, 'browser-fixture-cache-'));
  let exitCode = 0;
@@ -147,8 +147,12 @@ async function startupSmoke() {
  } finally { clearTimeout(timer); if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); await exited; writeFileSync(resolve(output, 'startup-smoke.log'), log + stderr); }
 }
 
-function sourceDigest(read = path => readFileSync(resolve(root,path))) {
+const LEGACY_SOURCE_FILES = ['internal/domain/persona/catalog/performance.md', 'internal/transport/cloud/browser_efficiency_fixture_test.go', 'web/console/tools/cloud-browser-baseline-entry.mjs', 'web/console/tools/cloud-browser-baseline.mjs', 'web/console/src/legacy/js/net/cloud-client.js', 'web/console/src/legacy/js/net/cloud-crypto.js'];
+const CURRENT_SOURCE_FILES = JSON.parse(readFileSync(resolve(root, 'web/console/tools/cloud-browser-baseline-sources.json'), 'utf8'));
+
+function sourceDigest(read = path => readFileSync(resolve(root,path)), manifest = null) {
+ const files = manifest && Object.hasOwn(manifest, 'web/console/src/legacy/js/net/cloud-client.js') ? LEGACY_SOURCE_FILES : CURRENT_SOURCE_FILES;
  const h = createHash('sha256');
- for (const path of ['internal/domain/persona/catalog/performance.md','internal/transport/cloud/browser_efficiency_fixture_test.go','web/console/tools/cloud-browser-baseline-entry.mjs','web/console/tools/cloud-browser-baseline.mjs','web/console/src/cloud/cloud-runtime.ts','web/console/src/cloud/cloud-client-shared.ts','web/console/src/cloud/cloud-client-lifecycle.ts','web/console/src/cloud/cloud-client-snapshots.ts','web/console/src/cloud/cloud-client-requests.ts','web/console/src/cloud/cloud-client-reads.ts','web/console/src/cloud/cloud-client-commands.ts','web/console/src/legacy/js/net/cloud-crypto.js']) { h.update(path); h.update(read(path)); }
+ for (const path of files) { h.update(path); h.update(read(path)); }
  return h.digest('hex');
 }

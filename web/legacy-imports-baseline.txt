@@ -15,7 +15,6 @@ web/console/src/lib/pixels.js	web/console/src/legacy/js/core/assistant-logos.js
 web/console/src/lib/pixels.js	web/console/src/legacy/js/core/env.js
 web/console/src/lib/pixels.js	web/console/src/legacy/js/core/visibility.js
 web/console/src/lib/util.js	web/console/src/legacy/js/core/dom.js
-web/console/src/lib/util.js	web/console/src/legacy/js/core/i18n.js
 web/console/src/overlays/overlay-bridge.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/pages/plan/offers.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/project-assistants/AgentMark.tsx	web/console/src/legacy/js/core/assistant-logos.js

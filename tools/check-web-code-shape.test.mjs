@@ -86,17 +86,12 @@ test("a listed file may shrink but not grow; a new long file and a stale line fa
 })
 
 test("modern console files cannot add new direct code imports into legacy/ (including bridges), while legacy/ internals and CSS are exempt", () => {
-  const realWeb = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
   assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/js/view/markdown.js"), "web/console/src/legacy/js/view/markdown.js")
   assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
   assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "/src/pages/../legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
   assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
   assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
   assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.ts"), "web/console/src/legacy/documents-bridge.ts")
-  // TS-ESM `.js` and extensionless specifiers targeting `.ts` bridges normalize to the real `.ts` file on disk.
-  assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/bridge.js", realWeb), "web/console/src/legacy/bridge.ts")
-  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge", realWeb), "web/console/src/legacy/documents-bridge.ts")
-  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.js", realWeb), "web/console/src/legacy/documents-bridge.ts")
   // Legacy internals and static CSS stylesheets remain exempt from code-coupling edges.
   assert.equal(legacyImportTarget("console/src/legacy/documents-bridge.ts", "./js/core/state.js"), "")
   assert.equal(legacyImportTarget("console/src/legacy/js/view/a.js", "../core/esc.js"), "")
@@ -141,6 +136,8 @@ test("legacy import guard matches Vite resolution order, root/directory imports,
     mkdirSync(join(legacyDir, "named.json"), { recursive: true })
     mkdirSync(join(legacyDir, "dual"), { recursive: true })
     writeFileSync(join(legacyDir, "index.ts"), "export const root = 1\n")
+    writeFileSync(join(legacyDir, "bridge.ts"), "export const bridge = 1\n")
+    writeFileSync(join(legacyDir, "documents-bridge.ts"), "export const docs = 1\n")
     writeFileSync(join(legacyDir, "named.json", "index.ts"), "export const tricked = 1\n")
     writeFileSync(join(legacyDir, "dual", "index.mjs"), "export const m = 1\n")
     writeFileSync(join(legacyDir, "dual", "index.ts"), "export const t = 1\n")
@@ -148,6 +145,10 @@ test("legacy import guard matches Vite resolution order, root/directory imports,
     writeFileSync(join(legacyDir, "data.json"), "{\"a\":1}\n")
     writeFileSync(join(legacyDir, "theme.css"), "body{}\n")
 
+    // TS-ESM `.js` and extensionless specifiers targeting `.ts` bridges normalize to the real `.ts` file on disk.
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/bridge.js", tmp), "web/console/src/legacy/bridge.ts")
+    assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge", tmp), "web/console/src/legacy/documents-bridge.ts")
+    assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.js", tmp), "web/console/src/legacy/documents-bridge.ts")
     assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy", tmp), "web/console/src/legacy/index.ts")
     assert.equal(legacyImportTarget("console/src/pages/x.tsx", "/src/legacy", tmp), "web/console/src/legacy/index.ts")
     assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/named.json", tmp), "web/console/src/legacy/named.json/index.ts")

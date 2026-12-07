@@ -95,7 +95,7 @@ JSON, always, with the page's own document untouched inside an envelope:
 }
 ```
 
-`report` is exactly what `window.__clawdlineDiagnostics.report()` returns. Nothing in the route
+`report` is exactly what `Diagnostics.report()` (`web/console/src/lib/layout-diagnostics.ts`) returns. Nothing in the route
 reads it, validates it, or knows what any of the event names mean — a body that is not a JSON
 object is refused and everything else is stored as sent. That is what makes the mechanism outlive
 the defect it was built during: today's events are page, route and layout facts; next month's will be

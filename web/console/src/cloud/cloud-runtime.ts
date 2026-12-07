@@ -7,9 +7,110 @@ import { cloudClientPart5 } from "./cloud-client-commands.ts"
 import { ViewerRekey, cloneMachineOfflineMap, RELAY_SUBSCRIPTION_LIMIT, SUBSCRIPTION_IDLE_MS, CloudTrail, ViewerEventLog, READ_TIMEOUT_MS, SESSION_SNAPSHOT_SETTLE_MS, SESSION_SNAPSHOT_TIMEOUT_MS, SESSION_SNAPSHOT_RETRY_MS, SESSION_SNAPSHOT_ROWS_GRACE_MS, SESSION_REFRESH_WAIT_MS, IMAGE_READS_IN_FLIGHT, ACK_TIMEOUT_MS, STATUS_PROBE_TIMEOUT_MS, TAB_ID, cloudError, socketURL } from "./cloud-client-shared.ts"
 export { MACHINE_REPLY_SESSION, imageAnswerBytes, readKey } from "./cloud-client-shared.ts"
 
+export interface CloudClient
+    extends CloudClientPart1, CloudClientPart2, CloudClientPart3, CloudClientPart4, CloudClientPart5 {}
+
+type CloudClientPart1 = typeof cloudClientPart1
+type CloudClientPart2 = typeof cloudClientPart2
+type CloudClientPart3 = typeof cloudClientPart3
+type CloudClientPart4 = typeof cloudClientPart4
+type CloudClientPart5 = typeof cloudClientPart5
+
 export class CloudClient {
-    // Methods are installed from the cloud-client-part modules below.
-    [key: string]: any
+    url: string
+    deviceToken: any
+    devicePrivateKey: any
+    deviceID: any
+    account: any
+    descriptorStorage: any
+    voiceHostStorage: any
+    selectionTransportIdentity: string
+    keyID: any
+    bindLegacyMachine: any
+    allowWrites: boolean
+    nextSequence: any
+    WebSocket: any
+    handlers: any
+    now: () => number
+    socket: any
+    ready: boolean
+    connectionAnnounced: boolean
+    listeners: Set<any>
+    subscriptionLimit: number
+    subscriptionIdleMs: number
+    subscriptionLeases: any
+    lifecycle: any
+    retired: boolean
+    continuityUnproven: boolean
+    successor: any
+    successorWaiters: any[]
+    tokenLifetimeMs: any
+    socketOpenedAt: any
+    resumedFrom: any
+    sessionSnapshots: Map<any, any>
+    sessionSequenceByKey: Map<any, any>
+    sessionInventoryByMachine: Map<any, any>
+    transcriptSnapshots: Map<any, any>
+    orchestratorSnapshots: Map<any, any>
+    orchestratorReceived: Set<any>
+    orchestratorHeld: Set<any>
+    machineObservedAt: Map<any, any>
+    placeRoutes: Map<any, any>
+    voiceHostChoice: string | null
+    readWaiters!: Map<any, any>
+    imageCache!: any
+    machineOffline!: Map<any, any>
+    imageReadsInFlight!: number
+    imageReadQueue!: any[]
+    imageReadsRunning!: number
+    readTimeoutMs!: number
+    setTimeout!: any
+    clearTimeout!: any
+    readyWaiters!: any[]
+    sequenceBySender!: Map<any, any>
+    realignSequenceByChannel!: Map<any, any>
+    messageChain!: Promise<any>
+    trail!: any
+    macCapabilities!: Set<any>
+    machineFeatures!: Map<any, any>
+    machineFeatureSequence!: Map<any, any>
+    sessionRecovery!: Map<any, any>
+    sessionRecoveryAsked!: Set<any>
+    sessionSnapshotTimeoutMs!: number
+    sessionSnapshotRetryMs!: number
+    sessionRowsGraceMs!: number
+    sessionSnapshotSettleMs!: number
+    sessionRefreshWaitMs!: number
+    framesHeard!: number
+    renewalProbe!: any
+    sessionKeysHeard!: Set<any>
+    inventoriesHeard!: Set<any>
+    sessionsAtMs!: number
+    envelopeOpened!: boolean
+    machineLacks!: Map<any, any>
+    viewerEvents!: any
+    viewerEventDelivery!: boolean
+    viewerEventTimers!: any
+    viewerEventTimer!: any
+    viewerEventsOff!: any
+    lastViewerDelivery!: any
+    webBuild!: string
+    readyAt!: any
+    opensSinceReady!: Map<any, any>
+    keyRing!: any
+    viewerVerified!: Map<any, any>
+    machineDescriptors!: Map<any, any>
+    pendingBySequence!: Map<any, any>
+    lastRelayError!: any
+    closedFailure!: any
+    ackTimeoutMs!: number
+    statusProbeTimeoutMs!: number
+    tabID!: any
+    BroadcastChannel!: any
+    tabChannel!: any
+    viewerRekey!: any
+    healthResume: any = null
+    classicSessionMachine?: any
 
     constructor(options?: any) {
         options = options || {};

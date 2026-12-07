@@ -423,7 +423,7 @@ export class DocumentsPage {
     if (!this.locator || !shareOrigin || !this.shareURL || this.viewing !== "ready") return
     const mine = this.ticket
     try {
-      const result = await shareDocument(this.locator, this.locator.path, shareOrigin, this.doc.defaultView?.navigator ?? navigator)
+      const result = await shareDocument(this.locator, this.displayTitle || this.locator.path, shareOrigin, this.doc.defaultView?.navigator ?? navigator)
       if (mine !== this.ticket) return
       this.say(result)
       this.noticeTimer = setTimeout(() => this.say(), 4000)

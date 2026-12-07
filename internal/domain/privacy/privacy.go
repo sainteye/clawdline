@@ -116,8 +116,6 @@ var Allowed = []Allowance{
 		Why: "the browser's IndexedDB database name, not the repository; renaming it would lose every key a browser already stored"},
 	{Path: "README.md", Rule: "private-repo", Text: "clawdline-" + "cloud-optional",
 		Why: "the anchor GitHub generates for the heading \"Turn on Clawdline Cloud (optional)\" — the product's name in a link, not the repository"},
-	{Path: "web/console/src/legacy/js/net/cloud-failure.js", Rule: "private-repo", Text: "clawdline-" + "cloud",
-		Why: "a word kept from the original's own file when it was copied; the file is owned code now and no longer pinned"},
 }
 
 // Scanner holds the person's own words; the rest of the rules are fixed.

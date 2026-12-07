@@ -80,8 +80,16 @@ func newBrowserFixture(t *testing.T, output, bundle string) *browserFixture {
 	if root == "" {
 		root = filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../../.."))
 	}
+	sourcesRaw, e := os.ReadFile(filepath.Join(root, "web/console/tools/cloud-browser-baseline-sources.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var sourcePaths []string
+	if e := json.Unmarshal(sourcesRaw, &sourcePaths); e != nil {
+		t.Fatal(e)
+	}
 	h := sha256.New()
-	for _, p := range []string{"internal/domain/persona/catalog/performance.md", "internal/transport/cloud/browser_efficiency_fixture_test.go", "web/console/tools/cloud-browser-baseline-entry.mjs", "web/console/tools/cloud-browser-baseline.mjs", "web/console/src/legacy/js/net/cloud-client.js", "web/console/src/legacy/js/net/cloud-crypto.js"} {
+	for _, p := range sourcePaths {
 		b, e := os.ReadFile(filepath.Join(root, p))
 		if e != nil {
 			t.Fatal(e)

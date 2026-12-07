@@ -16,7 +16,7 @@
 import type { Icon, SessionRow, TaskRow } from "@clawdline/contract"
 import { retrying } from "../strings-retry.js"
 import { adaptLegacyCatalog } from "../lib/machine-copy.js"
-import { currentCloseability, currentCloseabilityBadge, currentCloseabilityShape } from "./current-closeability.js"
+import { currentCloseability, currentCloseabilityShape } from "./current-closeability.js"
 
 /* The imports below are the copied modules. They are plain JavaScript with no
    types, read with allowJs so the compiler infers what it can and checks none
@@ -154,9 +154,6 @@ export function workStateHTML(
     T,
   )
 }
-export function closeabilityHTML(row: SessionRow): string {
-  return currentCloseabilityBadge(row)
-}
 export function glyphHTML(icon: string, copy: string): string {
   return sessionStatusGlyphHTML(icon, copy)
 }
@@ -275,8 +272,6 @@ export const clock = (unix: number): string => clockOfTS(unix, T)
 export const assistantDisplayName = assistantName as (kind: string | undefined) => string
 export const assistantLogoHTML = (kind: string | undefined): string =>
   kind && (ASSISTANT_LOGOS as Record<string, unknown>)[kind] ? (assistantLogo(kind) as string) : ""
-/** The reader's own preference for drawing assistant marks, as the original stores it. */
-export const assistantIconsOn = (): boolean => !!(S as Record<string, unknown>).assistantIcons
 
 /* The detail head's helpers, from the copied modules. */
 /** Whether this page is being read on the Mac that serves it. */

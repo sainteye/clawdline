@@ -331,10 +331,11 @@ export function shouldObserveScheduleWebhook(context: { open: boolean; visibilit
     && Number.isInteger(context.renderedVersion) && context.renderedVersion > 0);
 }
 
-export function scheduleWebhookCanGenerate(hook: ScheduleWebhookHook | null, context: ManagementContext = {}) {
-  return (context.bindingAvailability === "unbound"
-      || context.bindingAvailability === "active")
-    && context.effectiveTier !== null && context.effectiveTier !== "free"
+export function scheduleWebhookCanGenerate(hook: ScheduleWebhookHook | null, context: ManagementContext | null = {}) {
+  const ctx = context ?? {};
+  return (ctx.bindingAvailability === "unbound"
+      || ctx.bindingAvailability === "active")
+    && ctx.effectiveTier !== null && ctx.effectiveTier !== "free"
     && (!hook || hook.state === "disabled");
 }
 

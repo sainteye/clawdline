@@ -4,7 +4,7 @@
 // re-exports all of it.
 import { S } from "../lib/console-state.js"
 import { T } from "../legacy/js/core/i18n.js"
-import { closeabilityMoverText, currentCloseability, currentCloseabilityBadge, currentCloseabilityLines, currentCloseabilityPlainReasons } from "../session/current-closeability.js"
+import { currentCloseability, currentCloseabilityBadge, currentCloseabilityLines, currentCloseabilityPlainReasons } from "../session/current-closeability.js"
 export { failureSentence } from "../refusals/refusal-text.js"
 import { confirmSpin, drawSpinner, setConfirmSpin as setConfirmSpinOriginal, spinPhase } from "../lib/pixels.js"
 import type { SessionRow, TaskRow } from "@clawdline/contract"
@@ -41,12 +41,6 @@ export const workStateOf = (s: unknown): { state: string } =>
     (S as unknown as { sessions?: readonly SessionRow[] }).sessions,
   )
 export const closeabilityLines = currentCloseabilityLines
-/** Who clears what is standing in the way, in the reader's language, or "". */
-export function closeabilityMover(s: unknown): string {
-  const projected = currentCloseability(s) as Closeable & { block: { mover?: unknown } | null }
-  if (projected.state === "safe") return ""
-  return closeabilityMoverText(projected.block && projected.block.mover)
-}
 export const closeabilityPlainReasons = currentCloseabilityPlainReasons
 export const closeabilityBadgeHTML = currentCloseabilityBadge
 export const lostIfClosed = (id: string): string[] =>
