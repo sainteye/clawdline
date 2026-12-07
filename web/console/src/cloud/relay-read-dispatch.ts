@@ -8,6 +8,8 @@ import { readPersonaDisplay } from "./persona-cache.ts"
 import { readSquadSessionSnapshots } from "./squad-session-snapshots.ts"
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
 import {
+  AbandonedRead,
+  abandonable,
   CLOUD_AGENT_LIMIT,
   CLOUD_SHELL_BYTES,
   CLOUD_TRANSCRIPT_LIMIT,
@@ -117,6 +119,14 @@ function prefixRead(prefix: string, answer: (req: ReadRequest, rest: string) => 
   return (req) => req.path.startsWith(prefix) ? answer(req, req.path.slice(prefix.length)) : null
 }
 
+function capturedMachineRead(match: (path: string) => string, word: CarriedWord, field: string,
+  selectMachine = false): PatternRead {
+  return patternRead(match, (req, id) => {
+    const { machine } = selectMachine ? req.only("machine") : req.only()
+    return req.read(word, { [field]: id }, machine || undefined)
+  })
+}
+
 const PATTERN_READS: readonly PatternRead[] = [
   projectRead("devstack", "project-devstack"),
   projectRead("codegraph", "project-codegraph"),
@@ -148,13 +158,10 @@ const PATTERN_READS: readonly PatternRead[] = [
     return req.session(decodeURIComponent(rawID), "session-codegraph", {},
       (client, identity) => client._read?.(identity, "session-codegraph", {}, "session-codegraph"))
   }),
-  patternRead(worktreeLifecycleProject, (req, project) => {
-    req.only()
-    return req.read("project-worktree-lifecycle", { project })
-  }),
+  capturedMachineRead(worktreeLifecycleProject, "project-worktree-lifecycle", "project"),
   patternRead((path) => /^\/v1\/orchestrator\/tasks\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/record$/u.exec(path),
     (req, [, id]) => req.read("child-task-record", { id }, req.only("machine").machine || undefined)),
-  patternRead(scheduleDetailID, (req, id) => req.read("schedule", { id }, req.only("machine").machine || undefined)),
+  capturedMachineRead(scheduleDetailID, "schedule", "id", true),
   patternRead(sessionAgent, readAgent),
   patternRead(sessionShell, (req, { session, shell }) => {
     req.ctx.window(req.path, "bytes", req.only("bytes").bytes, CLOUD_SHELL_BYTES)
@@ -165,10 +172,7 @@ const PATTERN_READS: readonly PatternRead[] = [
     if (summary && summary !== "1") return req.refuse(400, "invalid_summary", "Summary must be 1.")
     return req.read("work.v2.session-todos", { terminal, ...(summary ? { summary: true } : {}) })
   }),
-  patternRead(workV2HumanInterventionConversation, (req, terminal) => {
-    req.only()
-    return req.read("work.v2.human-interventions", { terminal })
-  }),
+  capturedMachineRead(workV2HumanInterventionConversation, "work.v2.human-interventions", "terminal"),
   prefixRead("/v1/work/decisions/", (req, id) => {
     const { machine } = req.only("machine")
     return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
@@ -187,11 +191,8 @@ const PATTERN_READS: readonly PatternRead[] = [
     if (!conversation || conversation.includes("/")) return req.refuse(404, "snapshot_not_found", "No role snapshot belongs to that conversation.")
     return req.read("squad-session-snapshot", { conversation }, machine)
   }),
-  patternRead((path) => workV2ItemActionID(path, "gate-export"), (req, id) => {
-    req.only()
-    return req.read("work.v2.gate-export", { id })
-  }),
-  patternRead(workV2ItemID, (req, id) => req.read("work.v2.item", { id }, req.only("machine").machine || undefined)),
+  capturedMachineRead((path) => workV2ItemActionID(path, "gate-export"), "work.v2.gate-export", "id"),
+  capturedMachineRead(workV2ItemID, "work.v2.item", "id", true),
 ]
 
 function handleWorkV2Items(req: ReadRequest): ReadResponse {
@@ -231,6 +232,28 @@ async function handleSquadEventsRead(req: ReadRequest): Promise<Response> {
     return json(200, page && typeof page === "object" ? { ...page, unfiltered: true } : page)
   }
   return req.read("squad-events", { after: Number(after), limit: Number(limit) }, machine)
+}
+
+async function handleScheduleRead(req: ReadRequest): Promise<Response> {
+  const { machine } = req.only("machine")
+  const { ctx, signal } = req
+  const client = await ctx.connectedFor(signal)
+  if (signal?.aborted) throw new AbandonedRead("schedules")
+  if (!client) return ctx.reconnecting(req.method, req.path)
+  if (typeof client.schedules !== "function")
+    return req.refuse(501, "cloud_not_carried", "This console cannot read this machine's schedules.")
+
+  const options = { fresh: true, ...(machine ? { machine } : {}), ...(signal ? { signal } : {}) }
+  const answer = await abandonable(client.schedules(options), signal, "schedules")
+  // A partial fan-out preserves the owning machine and its refusal code.
+  const unanswered = [
+    ...(answer.unanswered ?? []).flatMap((row) => typeof row?.machine === "string" && row.machine
+      ? [{ machine: row.machine, label: row.label ?? row.machine, code: failureCode(row.error) }] : []),
+    ...(answer.unconfirmed ?? []).map((id) => ({ machine: id, label: id, code: "cloud_read_unavailable" })),
+  ]
+  const schedules = (answer.schedules ?? []).filter((row) => typeof row?.machine === "string" && row.machine &&
+    (!machine || row.machine === machine))
+  return req.answer({ schedules, at: answer.at || Math.floor(ctx.now() / 1000), unanswered }, "relay", "schedules")
 }
 
 async function handleSnippetsRead(req: ReadRequest): Promise<Response> {
@@ -440,7 +463,7 @@ const EXACT_READ_HANDLERS: Readonly<Record<string, ExactReadHandler>> = {
   "/v1/orchestrator/leases": machineRead("coordination.leases"),
   "/v1/orchestrator/waits": machineRead("coordination.waits"),
   "/v1/orchestrator/pauses": machineRead("coordination.pauses"),
-  "/v1/orchestrator/schedules": (req) => req.ctx.scheduleList(req.method, req.path, req.url, req.signal ?? undefined),
+  "/v1/orchestrator/schedules": handleScheduleRead,
   "/v1/playbook-project": (req) => {
     const { url } = req
     const selectedSession = url.searchParams.get("session")

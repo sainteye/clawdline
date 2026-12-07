@@ -17,9 +17,8 @@ export interface MediaTransportContext {
   transportFailure: (code: "pa_offline" | "pa_unsupported", cause: unknown) => Error
 }
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes)
-  const digest = await crypto.subtle.digest("SHA-256", copy)
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes)
   return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("")
 }
 
@@ -50,6 +49,41 @@ async function throwBinaryFailure(ctx: MediaTransportContext, response: Response
 
 function responseContentType(response: Response): string {
   return (response.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase()
+}
+
+function cloudBinaryBytes(data: string, count: number, field: string): Uint8Array<ArrayBuffer> {
+  if (!Number.isSafeInteger(count) || count <= 0) throw failure("pa_invalid")
+  let bytes: Uint8Array
+  try { bytes = base64Bytes(data, field) } catch { throw failure("pa_invalid") }
+  if (bytes.length !== count) throw failure("pa_invalid")
+  return new Uint8Array(bytes)
+}
+
+export async function fetchAttachment(
+  ctx: MediaTransportContext, path: string, id: string, signal: AbortSignal,
+): Promise<Blob> {
+  let type: string
+  let bytes: Uint8Array<ArrayBuffer>
+  if (ctx.accountKey === "local") {
+    const response = await localBinaryResponse(ctx, path, signal)
+    type = responseContentType(response)
+    if (!response.ok || !type.startsWith("image/")) await throwBinaryFailure(ctx, response)
+    if (!ALLOWED_IMAGE_TYPES.has(type)) throw failure("pa_invalid")
+    bytes = new Uint8Array(await response.arrayBuffer())
+    if (!bytes.length) throw failure("pa_invalid")
+  } else {
+    const answer = await ctx.requestGet<{
+      contract_version: string; id: string; media_type: string; byte_count: number; data: string
+    }>(path, signal, ctx.minLevel)
+    type = answer.media_type
+    if (answer.contract_version !== "project-assistants.v1" || answer.id !== id || !ALLOWED_IMAGE_TYPES.has(type))
+      throw failure("pa_invalid")
+    bytes = cloudBinaryBytes(answer.data, answer.byte_count, "attachment")
+  }
+  const digest = await sha256Hex(bytes)
+  ctx.check(signal, false, false, ctx.minLevel)
+  if (digest !== id) throw failure("pa_invalid")
+  return new Blob([bytes], { type })
 }
 
 export async function fetchOutputRaw(
@@ -98,13 +132,8 @@ export async function fetchOutputThumb(
   const answer = await ctx.requestGet<{ contract_version: string; media_type: string; bytes: number; data: string }>(
     path, signal, ctx.minLevel,
   )
-  if (answer.contract_version !== "project-assistants.v1" || answer.media_type !== "image/jpeg" || !Number.isSafeInteger(answer.bytes) || answer.bytes <= 0) {
-    throw failure("pa_invalid")
-  }
-  let bytes: Uint8Array
-  try { bytes = base64Bytes(answer.data, "output_thumb") } catch { throw failure("pa_invalid") }
-  if (bytes.length !== answer.bytes) throw failure("pa_invalid")
-  return new Blob([new Uint8Array(bytes)], { type: "image/jpeg" })
+  if (answer.contract_version !== "project-assistants.v1" || answer.media_type !== "image/jpeg") throw failure("pa_invalid")
+  return new Blob([cloudBinaryBytes(answer.data, answer.bytes, "output_thumb")], { type: "image/jpeg" })
 }
 
 export async function fetchArtifactAsset(
@@ -138,16 +167,12 @@ export async function fetchArtifactAsset(
     || answer.asset_sha256 !== r.asset_sha256
     || !ALLOWED_IMAGE_TYPES.has(answer.media_type)
     || (answer.variant !== "preview" && answer.variant !== "full")
-    || !Number.isSafeInteger(answer.bytes)
-    || answer.bytes <= 0
   if (invalid) throw failure("pa_invalid")
-  let bytes: Uint8Array
-  try { bytes = base64Bytes(answer.data, "artifact_asset") } catch { throw failure("pa_invalid") }
-  if (bytes.length !== answer.bytes) throw failure("pa_invalid")
+  const bytes = cloudBinaryBytes(answer.data, answer.bytes, "artifact_asset")
   if (answer.variant === "full") {
     const digest = await sha256Hex(bytes)
     ctx.check(signal, false, false, ctx.minLevel)
     if (digest !== r.asset_sha256) throw failure("pa_invalid")
   }
-  return { blob: new Blob([new Uint8Array(bytes)], { type: answer.media_type }), mediaType: answer.media_type, variant: answer.variant }
+  return { blob: new Blob([bytes], { type: answer.media_type }), mediaType: answer.media_type, variant: answer.variant }
 }

@@ -1,6 +1,6 @@
 import {
-  assistantRelayRequest, browserRelayRequest, charterRelayRequest, chartersPath, knownProjectsAPILevel,
-  libraryRelayRequest, modelCatalogRelayRequest, projectCatalogPath, registeredProjectID,
+  assistantRelayRequest, browserRelayRequest, capturedAssistantRequest, charterRelayRequest, chartersPath, knownProjectsAPILevel,
+  modelCatalogRelayRequest, projectCatalogPath, registeredProjectID,
   PROJECT_ASSISTANTS_COMMANDS_API_LEVEL, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL,
   PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL, type RegisterBotProject,
 } from "./project-assistants-relay.ts"
@@ -8,14 +8,13 @@ import type {WorkDestination} from "../project-assistants/work-destination"
 import type {DiscoveryActionBody} from "../project-assistants/discovery-model.ts"
 import {discoveryClient} from "./discovery-relay.ts"
 import { BotReadObservation, type BotReadMode } from "../project-assistants/read-observation.ts"
-import { base64Bytes } from "./crypto.ts"
 import { isFailureCode, RELAY_CTL_MAX_BYTES } from "./cloud-failure.ts"
 import type * as W from "@clawdline/contract"
 import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { ArtifactAssetRequest, ArtifactAssetResult, ArtifactViewRequest, ArtifactViewResponse, CharterRequestBody, MemoryReadDetail, OutputThumbRequest, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
 export { modelCatalogRelayRequest }
-import { fetchArtifactAsset, fetchOutputRaw, fetchOutputThumb, type MediaTransportContext } from "./project-assistants-media.ts"
+import { fetchArtifactAsset, fetchAttachment, fetchOutputRaw, fetchOutputThumb, type MediaTransportContext } from "./project-assistants-media.ts"
 export { assistantRelayRequest, charterRelayRequest }
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"
 import { RosterSSEDecoder, validateRosterRequest, RosterStreamFailure } from "../project-assistants/roster-stream.ts"
@@ -598,11 +597,11 @@ export class ProjectAssistantSourceClient implements SourceClient {
     const {key,...fields}=r
     return this.request<W.ProjectAssistantOutputResponse>(endpoint(key,"/output")+query({machine_id:key.machine_id,...fields}),s,undefined,"GET",true,PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL)
   }
-  private mediaContext(): MediaTransportContext {
+  private mediaContext(minLevel = PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL): MediaTransportContext {
     return {
       accountKey: this.grant.accountKey,
       apiLevel: this.grant.apiLevel,
-      minLevel: PROJECT_ASSISTANTS_OUTPUT_FAST_API_LEVEL,
+      minLevel,
       check: (s, write, fresh, min) => this.check(s, write, fresh, min),
       recheck: (s, write, fresh, min, res) => this.recheck(s, write, fresh, min, res),
       transport: (input, init) => this.transport(input, init),
@@ -631,44 +630,12 @@ export class ProjectAssistantSourceClient implements SourceClient {
   }
   pictures() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel ?? 0) >= (this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL) }
   attachmentURL(key: W.ProjectAssistantBotKey, id: string) { return this.grant.accountKey==="local" && this.pictures() && key.machine_id === this.machineID ? endpoint(key,`/attachments/${encodeURIComponent(id)}`)+query({machine_id:this.machineID}) : null }
-  private async localAttachment(path:string,id:string,s:AbortSignal,minimum:number):Promise<Blob> {
-    try { this.check(s,false,true,minimum) } catch (error) { throw notSent(error) }
-    let response:Response
-    try { response=await this.transport(path,{method:"GET",signal:s,cache:"no-store"}) }
-    catch (error) { if (sourceFailure(error)) throw error; throw new AssistantTransportFailure("pa_offline",error) }
-    this.recheck(s,false,true,minimum,response)
-    const type=(response.headers.get("Content-Type")??"").split(";")[0].trim().toLowerCase()
-    if(!response.ok||!type.startsWith("image/")){
-      let answer:unknown
-      try{answer=await response.json()}catch{answer=undefined}
-      if(sourceFailure(answer))throw answer
-      throw new AssistantTransportFailure(response.status===501?"pa_unsupported":"pa_offline",answer)
-    }
-    if(!["image/png","image/jpeg","image/gif","image/webp"].includes(type))throw failure("pa_invalid")
-    const bytes=new Uint8Array(await response.arrayBuffer())
-    if(bytes.length<=0)throw failure("pa_invalid")
-    const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).map(b=>b.toString(16).padStart(2,"0")).join("")
-    this.check(s,false,false,minimum)
-    if(digest!==id)throw failure("pa_invalid")
-    return new Blob([bytes],{type})
-  }
-  async attachment(key: W.ProjectAssistantBotKey,id:string,s:AbortSignal):Promise<Blob> {
+  async attachment(key: W.ProjectAssistantBotKey, id: string, signal: AbortSignal): Promise<Blob> {
     this.key(key)
-    if(!/^[0-9a-f]{64}$/.test(id))throw failure("pa_invalid")
-    const minimum=this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL
-    const path=endpoint(key,`/attachments/${id}`)+query({machine_id:this.machineID})
-    // The local daemon answers with the picture's bytes; Cloud wraps them in a
-    // JSON envelope. Both pass the same type, size and digest checks.
-    if(this.grant.accountKey==="local")return this.localAttachment(path,id,s,minimum)
-    const answer=await this.request<{contract_version:string;id:string;media_type:string;byte_count:number;data:string}>(path,s,undefined,"GET",true,minimum)
-    if(answer.contract_version!=="project-assistants.v1"||answer.id!==id||!["image/png","image/jpeg","image/gif","image/webp"].includes(answer.media_type)||!Number.isSafeInteger(answer.byte_count)||answer.byte_count<=0)throw failure("pa_invalid")
-    let bytes:Uint8Array
-    try{bytes=base64Bytes(answer.data,"attachment")}catch{throw failure("pa_invalid")}
-    if(bytes.length!==answer.byte_count)throw failure("pa_invalid")
-    const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new Uint8Array(bytes)))).map(b=>b.toString(16).padStart(2,"0")).join("")
-    this.check(s,false,false,minimum)
-    if(digest!==id)throw failure("pa_invalid")
-    return new Blob([new Uint8Array(bytes)],{type:answer.media_type})
+    if (!/^[0-9a-f]{64}$/.test(id)) throw failure("pa_invalid")
+    const minimum = this.grant.accountKey === "local" ? PROJECT_ASSISTANTS_PICTURES_API_LEVEL : PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL
+    const path = endpoint(key, `/attachments/${id}`) + query({ machine_id: this.machineID })
+    return fetchAttachment(this.mediaContext(minimum), path, id, signal)
   }
   private baseWriteMode(): AssistantRequestMode { return this.grant.accountKey === "local" ? "standard" : "cloud-base-write" }
   stop(r: W.ProjectAssistantStopRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/stop"),s,r,"POST",true,PROJECT_ASSISTANTS_API_LEVEL,this.baseWriteMode()) }
@@ -802,7 +769,8 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
     let request: ReturnType<typeof assistantRelayRequest>, client: AssistantRelayConnection | null
     // Everything before the encrypted request is a refusal that sent nothing.
     try {
-      request = modelCatalogRelayRequest(input,init) ?? libraryRelayRequest(input,init) ?? assistantRelayRequest(input,init); client = current()
+      request = capturedAssistantRequest(input, init)
+      client = current()
       if (!carried.includes(request.word)) return Response.json({error:{code:"cloud_not_carried"}},{status:501})
       if (!client) throw failure("pa_offline")
       if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")
@@ -827,11 +795,14 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
     const traced = request.word === "project-assistants.view" && connection._machineRequestAs ? observation : undefined
     if (!(read ? traced || connection._machineRequest : connection._machineRequestAs)) throw notSent(failure("pa_unsupported"))
     observation?.mark("admitted")
-    const boundedView=request.word==="project-assistants.view"||request.word==="project-assistants.view-follow"
-    const viewTimeout=boundedView?LOCAL_BOT_READ_TIMEOUT_MS:undefined
-    const answer = traced ? await connection._machineRequestAs!(traced.id,machineID,request.word,request.fields,"read",viewTimeout,{signal:init?.signal ?? undefined, observeBotRead:traced.mark, probe:false}) :
-      read ? await connection._machineRequest?.(machineID,request.word,request.fields,"read",viewTimeout,{signal:init?.signal ?? undefined,...(boundedView?{probe:false}:{})}) :
-      await connection._machineRequestAs?.(request.id,machineID,request.word,request.fields,"action")
+    const boundedView = request.word === "project-assistants.view" || request.word === "project-assistants.view-follow"
+    const timeout = boundedView ? LOCAL_BOT_READ_TIMEOUT_MS : undefined
+    const options = { signal: init?.signal ?? undefined, ...(boundedView ? { probe: false } : {}) }
+    const { word, fields, id } = request
+    const answer = !read ? await connection._machineRequestAs?.(id, machineID, word, fields, "action")
+      : traced ? await connection._machineRequestAs!(traced.id, machineID, word, fields, "read", timeout,
+        { ...options, observeBotRead: traced.mark })
+      : await connection._machineRequest?.(machineID, word, fields, "read", timeout, options)
     if (answer === undefined) throw failure("pa_unsupported")
     if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")
     if (isCloudViewSuccess(request.word, answer)) viewProven = true

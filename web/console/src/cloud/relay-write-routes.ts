@@ -35,7 +35,6 @@ type ExtendedRoute =
   | { op: "past"; word: "past-sessions"; place: string; assistant: string }
   | VideoRoute
   | { op: "document"; word: "document"; session: string; scope: "project" | "task"; task: string; path: string }
-  | { op: "uncarried"; word: string; session?: string }
 
 export type WriteRoute = ExtendedRoute | TableRoute
 
@@ -163,34 +162,51 @@ const voiceWorkQuery = (ctx: WriteContext) => { rejectVoiceWorkQuery(ctx); retur
 const chromeSettingsQuery = ({ url }: WriteContext) => { rejectAnyQuery(url); return {} }
 const updateQuery = (ctx: WriteContext) => rejectAnyQuery(ctx.url, ": update on the machine")
 
+// Exact routes with the same HTTP spelling as the machine contract need only a policy.
+type ExactVerb = "GET" | "POST" | "PUT" | "DELETE"
+type ExactWord<Method extends ExactVerb> = {
+  [Word in CarriedWord]: typeof CARRIED[Word] extends `${Method} /v1/${infer Path}`
+    ? Path extends `${string}{${string}` ? never : Word : never
+}[CarriedWord]
+
+function manifestRoutes<const Method extends ExactVerb, const Word extends ExactWord<Method>,
+  const Options extends RouteOptions<string>>(method: Method, words: readonly Word[], options: Options) {
+  return words.map(word => route(method, CARRIED[word].slice(method.length + " /v1/".length), word, options))
+}
+
 const ROUTES = [
+  ...manifestRoutes("GET", [
+    "doctor", "provider-quotas", "provider-quotas-refresh", "capacity",
+    "update", "update-fresh",
+  ], { policy: machineReadPolicy }),
+  ...manifestRoutes("GET", [
+    "default-models", "voice-settings", "notification-rules", "work-gate-settings",
+    "workflow-settings", "integration-settings", "notification-settings",
+  ], { flat: true, policy: machineReadPolicy }),
+  ...manifestRoutes("POST", [
+    "default-models-update", "voice-settings-update", "work-gate-settings-update", "workflow-settings-update",
+    "integration-settings-update", "chrome-settings-update", "notification-settings-update",
+  ], { flat: true, policy: machineChanges }),
+  ...manifestRoutes("POST", [
+    "chrome-tab-input", "chrome-tab-control", "chrome-tab-mute", "chrome-tab-open",
+    "chrome-stop", "chrome-remind",
+  ], { flat: true, policy: machineBodyAction }),
   route("GET", "voice/source", "voice", { op: "voice-source" }),
   route("GET", "usage/overview", "usage.overview", { op: "usage-overview", flat: true, policy: { kind: "read", signal: true, queryFields: usageOverview } }),
   route("GET", "usage/compare-compaction", "usage.compare-compaction", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
   route("GET", "usage/compare-handoff", "usage.compare-handoff", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
   route("GET", "usage/work-units", "usage.work-units", { op: "usage-compare", flat: true, policy: { kind: "read", body: usageWindow() } }),
   route("GET", "usage/work-samples", "usage.work-samples", { op: "usage-work-samples", flat: true, policy: { kind: "read", body: usageWindow(true) } }),
-  route("GET", "doctor", "doctor", { policy: machineReadPolicy }),
-  route("GET", "provider-quotas", "provider-quotas", { policy: machineReadPolicy }),
-  route("GET", "provider-quotas/refresh", "provider-quotas-refresh", { policy: machineReadPolicy }),
   route("GET", "browser/status", "chrome-tab-status", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeSelector("conversation") } }),
   route("GET", "browser/screenshot", "chrome-tab-screenshot", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeScreenshot } }),
   route("GET", "browser/activity", "chrome-tab-activity", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeActivity } }),
   route("GET", "browser/settings", "chrome-settings", { flat: true, policy: { kind: "read", queryFields: chromeSettingsQuery, signal: true } }),
   route("GET", "browser/audit", "chrome-audit", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeAudit } }),
   route("GET", "browser/setup", "chrome-setup", { flat: true, policy: { kind: "read", signal: true, queryFields: chromeSelector("browser_mode") } }),
-  route("GET", "capacity", "capacity", { policy: machineReadPolicy }),
-  route("GET", "settings/default-models", "default-models", { flat: true, policy: machineReadPolicy }),
-  route("GET", "settings/voice", "voice-settings", { flat: true, policy: machineReadPolicy }),
   route("GET", "settings/copilot", "copilot-settings", { flat: true, policy: { ...machineReadPolicy, scope: "voice-call" } }),
-  route("GET", "notification-rules", "notification-rules", { flat: true, policy: machineReadPolicy }),
-  route("GET", "settings/work-gates", "work-gate-settings", { flat: true, policy: machineReadPolicy }),
-  route("GET", "settings/workflow", "workflow-settings", { flat: true, policy: machineReadPolicy }),
-  route("GET", "settings/integrations", "integration-settings", { flat: true, policy: machineReadPolicy }),
   route("GET", "integrations/github", "github-connection", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
   route("GET", "integrations/jira", "jira-connection", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
   route("GET", "integrations/jira/projects", "jira-projects", { op: "issue-tracker-read", flat: true, policy: machineReadPolicy }),
-  route("GET", "settings/notifications", "notification-settings", { flat: true, policy: machineReadPolicy }),
   route("GET", "sessions/restorable", "restorable-sessions", { op: "restorable", flat: true, policy: machineReadPolicy }),
   route("GET", "sessions/archived", "archived-sessions", { op: "archived", flat: true, policy: machineReadPolicy }),
   route("GET", "voice/copilot-work", "copilot-work", { flat: true, policy: { kind: "read", signal: true, scope: "call", queryFields: voiceWorkQuery } }),
@@ -198,8 +214,6 @@ const ROUTES = [
   route("GET", "refusal-stats", "refusal-stats", { policy: { kind: "read", signal: true, queryFields: historyStats("refusal-stats") } }),
   route("GET", "machine/usage", "machine-usage", { op: "machine-read", policy: machineReadPolicy }),
   route("GET", "model-catalog", "model-catalog", { op: "machine-read", policy: machineReadPolicy }),
-  route("GET", "update", "update", { policy: machineReadPolicy }),
-  route("GET", "update/fresh", "update-fresh", { policy: machineReadPolicy }),
   route("GET", "places", "places"),
   route("POST", "project-folders", "project-folder-create", { flat: true }),
   route("POST", "places", "project-add", { flat: true }),
@@ -212,8 +226,6 @@ const ROUTES = [
   route("POST", "squad-packages/preview", "squad.packages.preview", { op: "squad-package", flat: true }),
   route("POST", "squad-packages/adopt", "squad.packages.adopt", { op: "squad-package", flat: true }),
   route("POST", "squad-packages/export", "squad.packages.export", { op: "squad-package", flat: true }),
-  route("POST", "settings/default-models", "default-models-update", { flat: true, policy: machineChanges }),
-  route("POST", "settings/voice", "voice-settings-update", { flat: true, policy: machineChanges }),
   route("POST", "settings/copilot", "copilot-settings-update", { flat: true, policy: { ...machineChanges, scope: "voice-call" } }),
   route("POST", "voice/copilot-session", "copilot-session", { flat: true }),
   route("POST", "voice/preview", "voice-preview", { flat: true }),
@@ -227,19 +239,8 @@ const ROUTES = [
   route("POST", "voice/copilot-journal", "copilot-journal", { flat: true, policy: { ...machineActionPolicy, scope: "unopened-call", body: copilotJournal } }),
   route("POST", "notification-rules", "notification-rules-update", { flat: true, policy: { ...machineActionPolicy, body: "changes" } }),
   route("POST", "update/apply", "update-apply", { flat: true, policy: { kind: "action", query: updateQuery, body: emptyBody("Choosing a release is not carried over Clawdline Cloud: run clawdline update on the machine.") } }),
-  route("POST", "settings/work-gates", "work-gate-settings-update", { flat: true, policy: machineChanges }),
-  route("POST", "settings/workflow", "workflow-settings-update", { flat: true, policy: machineChanges }),
-  route("POST", "settings/integrations", "integration-settings-update", { flat: true, policy: machineChanges }),
-  route("POST", "browser/person", "chrome-tab-input", { flat: true, policy: machineBodyAction }),
-  route("POST", "browser/control", "chrome-tab-control", { flat: true, policy: machineBodyAction }),
-  route("POST", "browser/mute", "chrome-tab-mute", { flat: true, policy: machineBodyAction }),
-  route("POST", "browser/open", "chrome-tab-open", { flat: true, policy: machineBodyAction }),
-  route("POST", "browser/settings", "chrome-settings-update", { flat: true, policy: machineChanges }),
-  route("POST", "browser/stop", "chrome-stop", { flat: true, policy: machineBodyAction }),
-  route("POST", "browser/reminder", "chrome-remind", { flat: true, policy: machineBodyAction }),
   route("POST", "browser/prepare", "chrome-prepare", { flat: true, policy: { ...machineActionPolicy, body: emptyBody("Extension preparation does not accept a folder or other options over Clawdline Cloud.") } }),
   route("POST", "browser/launch", "chrome-launch", { flat: true, policy: machineActionPolicy }),
-  route("POST", "settings/notifications", "notification-settings-update", { flat: true, policy: machineChanges }),
   route("POST", "board", "board-command", { flat: true }),
   route("POST", "project-sync/mirror", "project-mirror-apply", { flat: true, policy: { kind: "action", body: "item" } }),
   route("POST", "snippets", "snippet-create", { flat: true }),
@@ -309,6 +310,7 @@ const ROUTES = [
   route("POST", "sessions/:session/archive", "archive-session", { op: "archive", flat: true, checks: { session: activeSession } }),
   route("POST", "sessions/:session/focus", "focus", { flat: true, checks: { session: activeSession } }),
   route("POST", "sessions/:session/smart-title", "smart-title", { flat: true, checks: { session: activeSession } }),
+  route("POST", "sessions/:session/rename", "title", { op: "uncarried", flat: true, checks: { session: activeSession } }),
   route("POST", "sessions/:session/title", "title", { flat: true, checks: { session: activeSession } }),
   route("POST", "sessions/:session/codegraph-guidance", "codegraph-guidance", { flat: true, checks: { session: activeSession } }),
   route("POST", "sessions/:session/interrupt", "interrupt", { flat: true, checks: { session: activeSession } }),
@@ -325,7 +327,7 @@ export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set([
 
 const flatRoutes: ReadonlySet<WriteRoute["op"]> = new Set([
   ...ROUTES.flatMap(({ head, options }) => ("flat" in options ? [head.op] : [])),
-  "video", "document", "uncarried", "usage", "work-v2-item-action",
+  "video", "document", "usage", "work-v2-item-action",
 ])
 
 type RouteEntry = {
@@ -431,9 +433,6 @@ export function writeRoute(method: string, path: string): WriteRoute | null {
   if (head === "sessions") {
     if (!id) return null
     if (method === "GET" && sub === "documents") return matchDocument(id, segments.slice(3))
-    if (method === "POST" && activeSession(id) && sub === "rename" && segments.length === 3) {
-      return { op: "uncarried", word: "title", session: id }
-    }
     return null
   }
   if (head === "places") {

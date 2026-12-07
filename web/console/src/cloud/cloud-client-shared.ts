@@ -58,7 +58,6 @@ export const TRANSCRIPT_LIMIT = 200;
 export const SESSION_SNAPSHOT_COMMAND = "sessions.snapshot";
 /** A first recovery may bypass one restatement window, only on a machine that advertises it. */
 export const SESSION_SNAPSHOT_INITIAL_COMMAND = "sessions.snapshot.initial";
-export const BOARD_ITEMS_READ = "board.items";
 // Give retained rows time to realign before asking for a machine's inventory.
 export const SESSION_SNAPSHOT_SETTLE_MS = 750;
 export const SESSION_SNAPSHOT_TIMEOUT_MS = 20000;

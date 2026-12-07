@@ -4,6 +4,10 @@ import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 // The console suite discovers tests under src, including the shared client's contract cases.
 import "../../../core/src/api-client.test.ts"
+import { ApiClient, LocalHttpTransport } from "../../../core/src/api-client.ts"
+import { RefusalError } from "../../../core/src/refusal.ts"
+import { SESSION_INVENTORY_ID } from "./client-identity.ts"
+import { statusProjection } from "./status-projection.ts"
 import { CloudRelayTransport, relayWithWrites } from "./api-transport.ts"
 import { CARRY_TABLE } from "./carry.ts"
 import type { CloudWriteClient } from "./relay-writer.ts"
@@ -101,3 +105,133 @@ function transportFixture(served_by: string) {
   const fetch = async () => Response.json({ served_by })
   return { mode: "cloud" as const, fetch, captureTarget: () => ({ fetch, current: () => true, mode: "cloud" }) }
 }
+
+test("one API client preserves Local and Cloud reads, keyed writes and typed refusals", async () => {
+  const machine = "selected"
+  const generation = "a".repeat(32)
+  const session = { id: "fixture", machine, session: "fixture", execution_generation: generation, state: "idle" }
+  const board = { board: { items: [], schemaVersion: 1 } }
+  const schedules = { at: 2, schedules: [], unanswered: [] }
+  const sent = { ok: true, id: session.id, action: "sent" }
+  const writes: unknown[][] = []
+  const effectiveWrites = new Set<string>()
+  let localCalls = 0
+  let remoteAttempts = 0
+  let offline = false
+  const local = new LocalHttpTransport(() => async (input, init) => {
+    localCalls++
+    if (input === "/v1/board") return Response.json(board)
+    if (input === "/v1/orchestrator/schedules") return Response.json(schedules)
+    if (input === "/v1/sessions") return Response.json({ sessions: [session], scan: { complete: true } })
+    assert.equal(input, "/v1/sessions/fixture/send")
+    assert.equal(init?.method, "POST")
+    const key = new Headers(init?.headers).get("Idempotency-Key")
+    const body = JSON.parse(String(init?.body))
+    writes.push(["local", key, body.text])
+    if (!body.text) return Response.json({ error: "bad_request" }, { status: 400 })
+    return Response.json(sent)
+  })
+  const client = {
+    ready: true, allowWrites: true,
+    events: () => () => {},
+    transcript: async () => assert.fail("unexpected legacy transcript read"),
+    sessions: async () => ({ sessions: [session], at: 2, scan: {} }),
+    schedules: async () => schedules,
+    sessionInventoryByMachine: new Map([[machine, { ids: [machine + "\u0000" + session.id] }]]),
+    orchestratorSnapshots: new Map([[machine, { machine: { commands: ["send", "session-receipt"] } }]]),
+    _machineRequest: async (selected: string, word: string, fields: unknown) => {
+      assert.deepEqual([selected, word, fields], [machine, "board", { project: "", item: "" }])
+      return board
+    },
+    _read: async (identity: unknown, word: string, fields: Record<string, unknown>, reply: string) => {
+      remoteAttempts++
+      assert.deepEqual(identity, { machine, session: session.id })
+      assert.equal(word, "send")
+      assert.equal(reply, "action:" + fields.request)
+      assert.equal(fields.execution_generation, generation)
+      if (offline) throw Object.assign(new Error("Machine is offline"), { code: "machine_offline", layer: "relay", status: 503 })
+      if (!fields.text) throw Object.assign(new Error("Text is required"), { code: "bad_request", layer: "mac_route", status: 400 })
+      writes.push(["cloud", fields.request, fields.text])
+      effectiveWrites.add(String(fields.request))
+      return sent
+    },
+  }
+  const reader = relayWithWrites(machine, { carry: CARRY_TABLE, now: () => 2000 })
+  const cloud = new CloudRelayTransport(reader, () => client, undefined, () => true)
+  const api = new ApiClient({ transport: local })
+  const refusal = (code: string, status: number) =>
+    (error: unknown) => error instanceof RefusalError && error.code === code && error.status === status
+
+  for (const transport of [local, cloud]) {
+    api.useTransport(transport)
+    assert.deepEqual(await api.board(), board)
+    assert.deepEqual(await api.schedules(), schedules)
+    const list = await api.sessions()
+    assert.equal(list.scan.complete, true)
+    assert.deepEqual(list.sessions, [session])
+    assert.deepEqual(await api.send(session.id, "Fixture text", "receipt"), sent)
+    await assert.rejects(api.send(session.id, "", "invalid"), refusal("bad_request", 400))
+  }
+  assert.deepEqual(await api.send(session.id, "Fixture text", "receipt"), sent)
+  assert.deepEqual(writes, [
+    ["local", "receipt", "Fixture text"], ["local", "invalid", ""],
+    ["cloud", "receipt", "Fixture text"], ["cloud", "receipt", "Fixture text"],
+  ])
+  assert.deepEqual([...effectiveWrites], ["receipt"])
+
+  const lastLocalCall = localCalls
+  offline = true
+  await assert.rejects(api.send(session.id, "Offline text", "offline"), refusal("machine_offline", 503))
+  assert.equal(remoteAttempts, 4, "the offline refusal is observed exactly once")
+
+  const reconnecting = new CloudRelayTransport(reader, () => null, undefined, () => true)
+  api.useTransport(reconnecting)
+  await assert.rejects(api.send(session.id, "Offline text", "reconnecting"), refusal("cloud_reconnecting", 503))
+  offline = false
+  api.useTransport(cloud)
+  await assert.rejects(api.coordinator(), refusal("cloud_not_carried", 501))
+  assert.deepEqual(await api.board(), board)
+  assert.equal(remoteAttempts, 4, "connection recovery cannot send a refused write")
+  assert.equal(localCalls, lastLocalCall, "Cloud does not fall back to local HTTP")
+})
+
+test("Cloud API session status cannot supply transcript or display content", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const machine = "selected", session = "fixture", generation = "a".repeat(32)
+  const now = 2000
+  const content = "must stay behind the content grant"
+  const statusSnapshots = new Map<string, unknown>()
+  const hold = (id: string, payload: unknown) => statusSnapshots.set(JSON.stringify([machine, id]), {
+    identity: { machine, session: id }, observedAt: now, sequence: statusSnapshots.size + 1, payload,
+  })
+  const source = { freshness: "current", observed_at: 2 }
+  hold(SESSION_INVENTORY_ID, { at: 2, complete: true, inventory: { version: 1, sessions: [session] },
+    snapshot_generation: generation })
+  hold(session, {
+    machine_id: machine, session_id: session, state: "waiting", inventory_complete: true,
+    snapshot_generation: generation, execution_generation: generation, projected_at: 2, source,
+    title: content, cwd: content, transcript: content, menu: { options: [content] },
+  })
+  let contentReads = 0
+  const client = {
+    events: () => () => {},
+    transcript: async () => assert.fail("unexpected legacy transcript read"),
+    sessions: async () => ({ sessions: [], at: 2, scan: {} }),
+    statusSnapshots, ready: true,
+    transcriptForGeneration: async (destination: unknown) => {
+      contentReads++
+      assert.deepEqual(destination, { machineID: machine, sessionID: session, executionGeneration: generation })
+      throw Object.assign(new Error("Content grant required"), { code: "read_transcript_required", status: 403 })
+    },
+  }
+  const reader = relayWithWrites(machine, { carry: CARRY_TABLE, now: () => now, classicStatus: true,
+    machineProjection: async () => statusProjection(client, machine, now) })
+  const api = new ApiClient({ transport: new CloudRelayTransport(reader, () => client, undefined, () => true) })
+  const list = await api.sessions()
+  assert.deepEqual(list.sessions.map((row) => [row.id, row.state]), [[session, "waiting"]])
+  assert.equal(JSON.stringify(list).includes(content), false)
+  assert.equal(contentReads, 0)
+  await assert.rejects(api.transcript(session), (error) =>
+    error instanceof RefusalError && error.code === "read_transcript_required" && error.status === 403)
+  assert.equal(contentReads, 1)
+})

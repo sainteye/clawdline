@@ -26,6 +26,7 @@ import {
 } from "./relay-write-routes.ts"
 import { authenticatedRefusalKey } from "./refusal-client.js"
 import { machineCommands } from "./machine-commands.ts"
+import { SESSION_GENERATION } from "./status-client-protocol.ts"
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
 import {
   COPILOT_PASSES_ON,
@@ -138,9 +139,10 @@ export class RelayWriter {
     }
     try {
       const body = await (computer ? this.carryComputer(client, route, url, init) : this.carry(client, route, url, init))
+      const { op, word } = route
       const ms = this.now() - started
-      if (route.op === "document" || route.op === "image" || route.op === "work-v2-image") {
-        this.host.note({ method, path, answer: "relay", word: route.word, ms })
+      if (op === "document" || op === "image" || op === "work-v2-image") {
+        this.host.note({ method, path, answer: "relay", word, ms })
         const { bytes, media_type } = body as { media_type: string; bytes: Uint8Array }
         return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": media_type } })
       }
@@ -152,8 +154,7 @@ export class RelayWriter {
       // A stopped unify apply carries its partial result with the original 500 status.
       if (route.op === "project-unify-apply" && isStoppedUnify(body)) return json(500, cleanAnswer(body))
       const response = json(200, cleanAnswer(body))
-      if (computer || route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
-      return response
+      return protectWriteReply(response, route)
     } catch (error) {
       return this.refuse(route, method, path, started, spelling, error as CloudFailureLike)
     }
@@ -361,7 +362,7 @@ export class RelayWriter {
         identity = row.identity && typeof row.identity.machine === "string" && typeof row.identity.session === "string"
           ? row.identity : { machine: this.host.machine, session: typeof row.session === "string" ? row.session : session }
       }
-      if (identity.machine !== this.host.machine || identity.session !== session || !/^[0-9a-f]{32}$/.test(generation)) {
+      if (identity.machine !== this.host.machine || identity.session !== session || !SESSION_GENERATION.test(generation)) {
         throw failure("execution_generation_required", "This session's current execution generation is unavailable.", 409)
       }
     }
@@ -408,7 +409,7 @@ export class RelayWriter {
       (item as { id?: unknown }).id === session)
     if (matches.length !== 1) return null
     const generation = (matches[0] as { execution_generation?: unknown }).execution_generation
-    if (typeof generation !== "string" || !/^[0-9a-f]{32}$/.test(generation)) {
+    if (typeof generation !== "string" || !SESSION_GENERATION.test(generation)) {
       throw failure("execution_generation_required", "The current Session execution generation is unavailable.", 409)
     }
     return generation
@@ -423,7 +424,7 @@ export class RelayWriter {
     // `machine` is the Session's own on a page showing every machine (`UNOPENED_MACHINE_HEADER`).
     const target = await this.host.resolveSession?.(machine, session)
     if (!target || target.machineID !== machine || target.sessionID !== session ||
-      !/^[0-9a-f]{32}$/.test(target.executionGeneration)) {
+      !SESSION_GENERATION.test(target.executionGeneration)) {
       throw failure("execution_target_required", "This Session's current execution cannot be verified.", 409)
     }
     return target
@@ -433,7 +434,7 @@ export class RelayWriter {
     const target = this.host.exactTarget?.() ?? null
     if (!target) return null
     if (target.machineID !== this.host.machine || target.sessionID !== session ||
-      !/^[0-9a-f]{32}$/.test(target.executionGeneration)) {
+      !SESSION_GENERATION.test(target.executionGeneration)) {
       throw failure("execution_generation_changed", "The opened Session destination has changed.", 409)
     }
     return target
@@ -453,7 +454,7 @@ export class RelayWriter {
       const target = opened?.machineID === machine && opened.sessionID === session
         ? opened : await this.host.resolveSession?.(machine, session)
       if (!target || target.machineID !== machine || target.sessionID !== session ||
-        !/^[0-9a-f]{32}$/.test(target.executionGeneration)) {
+        !SESSION_GENERATION.test(target.executionGeneration)) {
         throw failure("execution_generation_changed", "The linked Session execution cannot be verified.", 409)
       }
       return { ...target }
@@ -517,19 +518,17 @@ export class RelayWriter {
     return client.screen(await this.identity(client, session))
   }
 
-  private contentRead(client: CloudWriteClient, target: SessionContentTarget, word: string,
-    fields: Record<string, unknown>, signal?: AbortSignal | null): Promise<unknown> {
-    if (!client.readForGeneration) throw failure("cloud_not_carried", "Pinned Session content reading is unavailable.", 501)
+  private contentRead(client: CloudWriteClient, target: SessionContentTarget | null, word: string,
+    fields: Record<string, unknown>, signal?: AbortSignal | null,
+    unavailable = "Pinned Session content reading is unavailable."): Promise<unknown> {
+    if (!target || !client.readForGeneration) throw failure("cloud_not_carried", unavailable, 501)
     return client.readForGeneration(target, word, fields, signal ?? undefined)
   }
 
   private pinnedRead(client: CloudWriteClient, session: string, word: string,
     fields: Record<string, unknown>, signal?: AbortSignal | null): Promise<unknown> {
     const target = this.fleetTarget(session)
-    if (!target || !client.readForGeneration) {
-      throw failure("cloud_not_carried", "This machine cannot read the selected Session content.", 501)
-    }
-    return client.readForGeneration(target, word, fields, signal ?? undefined)
+    return this.contentRead(client, target, word, fields, signal, "This machine cannot read the selected Session content.")
   }
 
   private requireFleetRow(row: CloudRow, session: string): void {
@@ -612,9 +611,14 @@ export class RelayWriter {
         ? { error: code, detail: message, route: path, ...fields }
         : spelling === "computer" ? { ok: false, code, error: message, ...fields } : { error: { code, message, ...fields } }
     const response = json(status, body)
-    if (spelling === "computer" || route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
-    return response
+    return protectWriteReply(response, route)
   }
+}
+
+function protectWriteReply(response: Response, { op }: WriteRoute): Response {
+  if (op === "computer-read" || op === "computer-write" || op === "api-performance" || op === "refusal-stats")
+    response.headers.set("Cache-Control", "no-store")
+  return response
 }
 
 /** Prefer capable, current macOS machines and retain the reading machine as a candidate. */

@@ -3,7 +3,6 @@
 # A shrink does not fail. Remove a line when its file is gone or fits;
 # --tighten lowers every ceiling to the current length.
 web/console/src/cloud/admin/health/words.ts	2529
-web/console/src/cloud/relay-reader.ts	2012
 web/console/src/next-strings.ts	6716
 web/console/src/overlays/info.ts	1243
 web/console/src/pages/schedules.tsx	3033

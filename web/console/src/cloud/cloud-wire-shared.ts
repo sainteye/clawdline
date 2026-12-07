@@ -250,3 +250,24 @@ export async function sealRenamedCommand(
   ))
   return envelope
 }
+
+
+export function wireRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+export function wireText(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined
+}
+
+export function wireCount(value: unknown, maximum = Infinity): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum ? value : undefined
+}
+
+export function wireTimeSeconds(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value * 1000 : undefined
+}
+
+export function wireEnum<T extends string>(value: unknown, values: ReadonlySet<T>): T | undefined {
+  return typeof value === "string" && values.has(value as T) ? value as T : undefined
+}
