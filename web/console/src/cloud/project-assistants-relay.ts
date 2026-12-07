@@ -2,6 +2,7 @@ import type * as W from "@clawdline/contract"
 import type { CarriedWord } from "./carry.ts"
 import { failure } from "../project-assistants/client.ts"
 import { readViewRequest } from "../project-assistants/read-views.ts"
+import { discoveryQueryFields, discoveryRoute } from "./discovery-relay.ts"
 const base = "/v1/project-assistants"
 export const chartersPath = "/v1/project-assistant-charters"
 
@@ -12,72 +13,114 @@ export interface AssistantRelayDescriptor {
   id: string
 }
 
-/** A Bot's background commands and their output, read-only, from this API level. */
-export const PROJECT_ASSISTANTS_COMMANDS_API_LEVEL = 136
+type Fields = Record<string, unknown>
+type FieldCheck = (value: unknown) => boolean
+type Query = Record<string, string>
+type QuerySchema = {
+  keys: readonly string[]
+  optional?: readonly string[]
+  present?: readonly string[]
+  bodyAllowed?: boolean
+  repeatsAllowed?: boolean
+}
 
-/** The Bot command routes, `GET …/{bot}/commands` and `…/commands/{id}`. */
-export const commandRoute = /^\/v1\/project-assistants\/([^/]+)\/commands(?:\/([^/]+))?$/
+const nonempty = (value: unknown): value is string => typeof value === "string" && !!value
+const object = (value: unknown): value is Fields => value !== null && typeof value === "object" && !Array.isArray(value)
+const whole = (value: unknown, min = 0): boolean => typeof value === "number" && Number.isSafeInteger(value) && value >= min
+const pick = (fields: Query, keys: readonly string[]) => Object.fromEntries(keys.map((key) => [key, fields[key] ?? ""]))
+const read = (word: CarriedWord, fields: Fields = {}): AssistantRelayDescriptor => ({ word, kind: "read", fields, id: "" })
+const actionDescriptor = (word: CarriedWord, fields: Fields, id: string): AssistantRelayDescriptor => ({ word, kind: "action", fields, id })
 
-/** The two read words a Bot's commands cross Cloud as; nothing else is carried. */
-export function commandRelayRequest(url: URL, method: string, init?: RequestInit) {
-  const route = commandRoute.exec(url.pathname)
+function queryFields(url: URL, init: RequestInit | undefined, schema: QuerySchema): Query {
   const q = Object.fromEntries(url.searchParams)
-  const bot = route ? decodeURIComponent(route[1]) : "", id = route?.[2] ? decodeURIComponent(route[2]) : ""
-  const names = id ? ["machine_id","bytes"] : ["machine_id"]
-  if (!bot || method !== "GET" || init?.body != null || url.searchParams.size !== names.length || names.some(n=>!url.searchParams.has(n)) || !q.machine_id ||
-    (id && (!/^[1-9][0-9]*$/.test(q.bytes) || !Number.isSafeInteger(Number(q.bytes))))) throw failure("pa_invalid")
-  const key = {machine_id:q.machine_id,bot_id:bot}
-  return id ? {word:"project-assistants.command-output",kind:"read" as const,fields:{key,id,bytes:Number(q.bytes)},id:""} :
-    {word:"project-assistants.commands",kind:"read" as const,fields:{key},id:""}
+  const keys = Object.keys(q)
+  if ((!schema.bodyAllowed && init?.body != null) || (!schema.repeatsAllowed && url.searchParams.size !== keys.length) ||
+    schema.keys.some((key) => !Object.hasOwn(q, key)) ||
+    keys.some((key) => !schema.keys.includes(key) && !schema.optional?.includes(key)) ||
+    schema.present?.some((key) => !q[key])) throw failure("pa_invalid")
+  return q
 }
 
-/** A Bot's Library space and deleting its files older than N days (API 135). */
+function unsigned(raw: string, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  if (!(min === 0 ? /^(0|[1-9][0-9]*)$/ : /^[1-9][0-9]*$/).test(raw)) throw failure("pa_invalid")
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value > max) throw failure("pa_invalid")
+  return value
+}
+
+function exactFields(fields: unknown, required: readonly string[], optional: readonly string[] = []): fields is Fields {
+  return object(fields) && required.every((key) => Object.hasOwn(fields, key)) &&
+    Object.keys(fields).every((key) => required.includes(key) || optional.includes(key))
+}
+
+function commandBody(url: URL, init?: RequestInit, allowQuery = false): Fields {
+  if ((!allowQuery && url.search) || typeof init?.body !== "string") throw failure("pa_invalid")
+  return JSON.parse(init.body)
+}
+
+function checkedBody(url: URL, init?: RequestInit): Fields {
+  try { return commandBody(url, init) } catch { throw failure("pa_invalid") }
+}
+
+function idempotency(value: unknown, init: RequestInit | undefined, allowEmpty = false): string {
+  if (typeof value !== "string" || (!allowEmpty && !value) ||
+    new Headers(init?.headers).get("Idempotency-Key") !== value) throw failure("pa_invalid")
+  return value
+}
+
+const botKey = (machine_id: string, bot_id: string): W.ProjectAssistantBotKey => ({ machine_id, bot_id })
+const machineQuery = { keys: ["machine_id"], present: ["machine_id"] } as const
+
+export const PROJECT_ASSISTANTS_COMMANDS_API_LEVEL = 136
 export const PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL = 135
-
-/** The Cloud word for a Bot Library route, or null for any other route.
- * GET …/library/usage reads only machine_id; POST …/library/prune carries
- * its command, whose idempotency key names the request. */
-export function libraryRelayRequest(input: string, init?: RequestInit) {
-  const url = new URL(input,"http://source.invalid"), method = init?.method ?? "GET"
-  const match = /^\/v1\/project-assistants\/([^/]+)\/library\/(usage|prune)$/.exec(url.pathname)
-  if (!match) return null
-  const bot = decodeURIComponent(match[1]), q = Object.fromEntries(url.searchParams)
-  if (match[2] === "usage") {
-    if (method !== "GET" || init?.body != null || url.searchParams.size !== 1 || !q.machine_id) throw failure("pa_invalid")
-    return {word:"project-assistants.library-usage",kind:"read" as const,fields:{machine_id:q.machine_id,bot_id:bot},id:""}
-  }
-  if (method !== "POST" || url.search || typeof init?.body !== "string") throw failure("pa_invalid")
-  const fields: Record<string,unknown> = JSON.parse(init.body)
-  const command = fields.command as {key?:{bot_id?:unknown};idempotency_key?:unknown}|undefined
-  if (!command || typeof command !== "object" || typeof command.idempotency_key !== "string" || !command.idempotency_key || command.key?.bot_id !== bot ||
-    new Headers(init.headers).get("Idempotency-Key") !== command.idempotency_key) throw failure("pa_invalid")
-  return {word:"project-assistants.library-prune",kind:"action" as const,fields,id:command.idempotency_key}
-}
-
-// Searching the person's and Bots' messages, GET /v1/project-assistant-message-search, arrives at 143.
 export const PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL = 143
 
-/** GET /v1/model-catalog[?agent=] is the Cloud word model-catalog; any other path is null. */
-export function modelCatalogRelayRequest(input: string, init?: RequestInit) {
-  const url = new URL(input,"http://source.invalid"), method = init?.method ?? "GET"
-  if (url.pathname !== "/v1/model-catalog") return null
-  const agent=url.searchParams.get("agent")
-  if (method !== "GET" || init?.body != null || [...url.searchParams.keys()].some(key=>key!=="agent") || url.searchParams.getAll("agent").length>1 || agent==="") throw failure("pa_invalid")
-  return {word:"model-catalog",kind:"read" as const,fields:agent?{agent}:{},id:""}
+export const commandRoute = /^\/v1\/project-assistants\/([^/]+)\/commands(?:\/([^/]+))?$/
+
+export function commandRelayRequest(url: URL, method: string, init?: RequestInit) {
+  const route = commandRoute.exec(url.pathname)
+  const bot = route ? decodeURIComponent(route[1]) : "", id = route?.[2] ? decodeURIComponent(route[2]) : ""
+  if (!bot || method !== "GET") throw failure("pa_invalid")
+  const q = queryFields(url, init, id ? { ...machineQuery, keys: ["machine_id", "bytes"] } : machineQuery)
+  const key = botKey(q.machine_id, bot)
+  return id ? read("project-assistants.command-output", { key, id, bytes: unsigned(q.bytes, 1) })
+    : read("project-assistants.commands", { key })
 }
 
-/** GET /v1/project-assistant-message-search is the Cloud word project-assistants.message-search; any other path is null. */
+export function libraryRelayRequest(input: string, init?: RequestInit) {
+  const url = new URL(input, "http://source.invalid"), method = init?.method ?? "GET"
+  const match = /^\/v1\/project-assistants\/([^/]+)\/library\/(usage|prune)$/.exec(url.pathname)
+  if (!match) return null
+  const bot_id = decodeURIComponent(match[1])
+  if (match[2] === "usage" && method === "GET") {
+    return read("project-assistants.library-usage", { ...queryFields(url, init, machineQuery), bot_id })
+  }
+  if (match[2] !== "prune" || method !== "POST") throw failure("pa_invalid")
+  const fields = commandBody(url, init)
+  const command = fields.command as Fields | undefined
+  if (!command || typeof command !== "object" || !commandMatchesBot(command, bot_id)) throw failure("pa_invalid")
+  return actionDescriptor("project-assistants.library-prune", fields, idempotency(command.idempotency_key, init))
+}
+
+export function modelCatalogRelayRequest(input: string, init?: RequestInit) {
+  const url = new URL(input, "http://source.invalid")
+  if (url.pathname !== "/v1/model-catalog") return null
+  if ((init?.method ?? "GET") !== "GET") throw failure("pa_invalid")
+  const fields = queryFields(url, init, { keys: [], optional: ["agent"] })
+  if (fields.agent === "") throw failure("pa_invalid")
+  return read("model-catalog", fields)
+}
+
 export function messageSearchRelayRequest(input: string, init?: RequestInit) {
   return messageSearchRead(new URL(input, "http://source.invalid"), init?.method ?? "GET", init)
 }
 
 function messageSearchRead(url: URL, method: string, init?: RequestInit) {
-  const q = url.searchParams
   if (url.pathname !== "/v1/project-assistant-message-search") return null
-  const names=[...q.keys()]
-  if (method !== "GET" || init?.body != null || !q.get("machine_id") || !q.get("query") ||
-    names.some(name=>!["machine_id","query","bot_id"].includes(name)) || new Set(names).size !== names.length || q.has("bot_id") && !q.get("bot_id")) throw failure("pa_invalid")
-  return {word:"project-assistants.message-search",kind:"read" as const,fields:{machine_id:q.get("machine_id")!,query:q.get("query")!,bot_id:q.get("bot_id")??""},id:""}
+  if (method !== "GET") throw failure("pa_invalid")
+  const q = queryFields(url, init, { keys: ["machine_id", "query"], optional: ["bot_id"], present: ["machine_id", "query"] })
+  if (q.bot_id === "") throw failure("pa_invalid")
+  return read("project-assistants.message-search", { machine_id: q.machine_id, query: q.query, bot_id: q.bot_id ?? "" })
 }
 
 export const knownProjectsAPILevel = 137
@@ -99,48 +142,43 @@ export function registeredProjectID(answer: W.PlaceRegistryAnswer) {
 
 export function catalogRelayRequest(url: URL, method: string, init?: RequestInit) {
   if (url.pathname === "/v1/places" && method === "POST") {
-    const id = new Headers(init?.headers).get("Idempotency-Key")
     let body: RegisterBotProject
     try { body = JSON.parse(String(init?.body)) } catch { throw failure("pa_invalid") }
-    if (url.search || !id || body?.idempotency_key !== id || !Array.isArray(body.paths) ||
-      body.paths.length !== 1 || typeof body.paths[0] !== "string" || !body.paths[0]) throw failure("pa_invalid")
-    return {word:"project-add",kind:"action" as const,fields:{path:body.paths[0]},id}
+    const id = idempotency(body?.idempotency_key, init)
+    if (url.search || !Array.isArray(body.paths) || body.paths.length !== 1 || !nonempty(body.paths[0])) throw failure("pa_invalid")
+    return actionDescriptor("project-add", { path: body.paths[0] }, id)
   }
-  if (url.pathname === "/v1/project-assistant-targets" && method === "GET") {
-    const q=Object.fromEntries(url.searchParams), flags=["include_gemini","include_known"]
-    const enabled=flags.filter(flag=>q[flag]==="true")
-    if (url.searchParams.size !== 3+enabled.length || Object.keys(q).some(key=>!["machine_id","cursor","page_size",...enabled].includes(key)) ||
-      !q.machine_id || typeof q.cursor !== "string" || !/^[1-9][0-9]*$/.test(q.page_size) || Number(q.page_size)>100) throw failure("pa_invalid")
-    return {word:"project-assistants.projects",kind:"read" as const,fields:{machine_id:q.machine_id,cursor:q.cursor,page_size:Number(q.page_size),...Object.fromEntries(enabled.map(flag=>[flag,true]))},id:""}
-  }
-  return null
+  if (url.pathname !== "/v1/project-assistant-targets" || method !== "GET") return null
+  const flags = ["include_gemini", "include_known"]
+  const q = queryFields(url, init, { keys: ["machine_id", "cursor", "page_size"], present: ["machine_id"], optional: flags, bodyAllowed: true })
+  return read("project-assistants.projects", { ...pick(q, ["machine_id", "cursor"]), page_size: unsigned(q.page_size, 1, 100), ...queryFlags(q, flags) })
 }
 
-export function discoveryRelayRequest(url:URL,method:string,init?:RequestInit) {
-  const match=/^\/v1\/project-assistants\/([^/]+)\/discovery$/.exec(url.pathname)
-  if(!match)return
-  const bot_id=decodeURIComponent(match[1])
-  if(method==="GET"){
-    const keys=["machine_id","collection","project_id","round_id","group","type","offset"]
-    const q=Object.fromEntries(url.searchParams)
-    const offset=Number(q.offset)
-    if(init?.body!=null||url.searchParams.size!==keys.length||keys.some(k=>url.searchParams.getAll(k).length!==1)||
-      !q.machine_id||!q.collection||!/^(0|[1-9][0-9]*)$/.test(q.offset)||!Number.isSafeInteger(offset))throw failure("pa_invalid")
-    return {word:"project-assistants.discovery",kind:"read" as const,id:"",
-      fields:{bot_id,machine_id:q.machine_id,collection:q.collection,project_id:q.project_id,round_id:q.round_id,
-        group:q.group,type_filter:q.type,offset}}
+function queryFlags(q: Query, flags: readonly string[]): Record<string, true> {
+  return Object.fromEntries(flags.flatMap((flag) => {
+    if (!Object.hasOwn(q, flag)) return []
+    if (q[flag] !== "true") throw failure("pa_invalid")
+    return [[flag, true]]
+  }))
+}
+
+export function discoveryRelayRequest(url: URL, method: string, init?: RequestInit) {
+  const match = discoveryRoute.exec(url.pathname)
+  if (!match) return
+  const bot_id = decodeURIComponent(match[1])
+  if (method === "GET") {
+    const { type, offset, ...fields } = queryFields(url, init, { keys: discoveryQueryFields, present: ["machine_id", "collection"] })
+    return read("project-assistants.discovery", { bot_id, ...fields, type_filter: type, offset: unsigned(offset) })
   }
-  if(method!=="POST"||url.search||typeof init?.body!=="string")throw failure("pa_invalid")
-  const fields=JSON.parse(init.body)
-  const id=fields?.idempotency_key
-  if(typeof id!=="string"||!id||new Headers(init.headers).get("Idempotency-Key")!==id)throw failure("pa_invalid")
-  return {word:"project-assistants.discovery-action",kind:"action" as const,id,fields:{...fields,bot_id}}
+  if (method !== "POST") throw failure("pa_invalid")
+  const fields = commandBody(url, init)
+  return actionDescriptor("project-assistants.discovery-action", { ...fields, bot_id }, idempotency(fields?.idempotency_key, init))
 }
 
 // The team charter's fifteen Cloud words (docs/project-assistants-cloud-wire.md), each
 // with its exact local query or body. Over Cloud a save always names its reason;
 // optional body fields ride a second shape of the same word.
-const charterRoutes: Record<string, { method: string; word: string; query?: string[]; body?: string[]; optional?: string[] }> = {
+const charterRoutes: Record<string, { method: string; word: CarriedWord; query?: string[]; body?: string[]; optional?: string[] }> = {
   "": { method: "GET", word: "project-assistants.charters", query: ["machine_id"] },
   "/charter GET": { method: "GET", word: "project-assistants.charter", query: ["machine_id", "project_id", "version"] },
   "/charter PUT": { method: "PUT", word: "project-assistants.charter-save", body: ["expected_version", "idempotency_key", "machine_id", "project_id", "reason", "text"] },
@@ -158,68 +196,59 @@ const charterRoutes: Record<string, { method: string; word: string; query?: stri
   "/workflow": { method: "PUT", word: "project-assistants.charter-workflow-save", body: ["expected_version", "idempotency_key", "machine_id", "project_id", "reason", "workflow"] },
 }
 
+// Fields without an entry here retain the wire vocabulary's own validation.
+const CHARTER_CHECKS: Readonly<Record<string, FieldCheck>> = {
+  machine_id: nonempty, project_id: nonempty, playbook_id: nonempty, proposal_id: nonempty, id: nonempty,
+  text: (value) => typeof value === "string",
+  reason: (value) => typeof value === "string",
+  target: (value) => value === "text" || value === "workflow",
+  expected_version: (value) => whole(value),
+  version: (value) => whole(value, 1),
+  playbook: object,
+  workflow: (value) => object(value) && Array.isArray(value.states) && Array.isArray(value.transitions),
+}
+
 export function charterRelayRequest(url: URL, method: string, init?: RequestInit): AssistantRelayDescriptor {
   const rest = url.pathname.slice(chartersPath.length)
   const route = charterRoutes[rest === "/charter" ? `${rest} ${method}` : rest]
   if (!route || route.method !== method) throw failure("pa_invalid")
-  const whole = (value: unknown, min: number) => Number.isSafeInteger(value) && (value as number) >= min
   if (route.query) {
-    const q = Object.fromEntries(url.searchParams)
-    if (init?.body != null || url.searchParams.size !== route.query.length || route.query.some((name) => !q[name])) throw failure("pa_invalid")
-    const fields: Record<string, unknown> = { ...q }
-    if ("version" in fields) {
-      if (!/^(0|[1-9][0-9]*)$/.test(q.version)) throw failure("pa_invalid")
-      fields.version = Number(q.version)
-      if (!whole(fields.version, 0)) throw failure("pa_invalid")
-    }
-    return { word: route.word, kind: "read", fields, id: "" }
+    const q = queryFields(url, init, { keys: route.query, present: route.query })
+    return read(route.word, "version" in q ? { ...q, version: unsigned(q.version) } : q)
   }
-  if (url.search || typeof init?.body !== "string") throw failure("pa_invalid")
-  let fields
-  try { fields = JSON.parse(init.body) } catch { throw failure("pa_invalid") }
-  const names = route.body!, optional = (route.optional ?? []).filter((name) => fields && typeof fields === "object" && Object.hasOwn(fields, name))
-  if (!fields || typeof fields !== "object" || Array.isArray(fields) || Object.keys(fields).length !== names.length + optional.length || names.some((name) => !Object.hasOwn(fields, name)) ||
-    "playbook_id" in fields && (typeof fields.playbook_id !== "string" || !fields.playbook_id) ||
-    "target" in fields && fields.target !== "text" && fields.target !== "workflow" ||
-    "workflow" in fields && (!fields.workflow || typeof fields.workflow !== "object" || Array.isArray(fields.workflow) || !Array.isArray(fields.workflow.states) || !Array.isArray(fields.workflow.transitions)) ||
-    typeof fields.machine_id !== "string" || !fields.machine_id || typeof fields.project_id !== "string" || !fields.project_id ||
-    typeof fields.idempotency_key !== "string" || !fields.idempotency_key || new Headers(init.headers).get("Idempotency-Key") !== fields.idempotency_key ||
-    "expected_version" in fields && !whole(fields.expected_version, 0) || "version" in fields && !whole(fields.version, 1) ||
-    "proposal_id" in fields && (typeof fields.proposal_id !== "string" || !fields.proposal_id) ||
-    "text" in fields && typeof fields.text !== "string" || "reason" in fields && typeof fields.reason !== "string" ||
-    "id" in fields && (typeof fields.id !== "string" || !fields.id) || "playbook" in fields && (!fields.playbook || typeof fields.playbook !== "object" || Array.isArray(fields.playbook))) {
-    throw failure("pa_invalid")
-  }
-  return { word: route.word, kind: "action", fields: fields as Record<string, unknown>, id: fields.idempotency_key as string }
+  const fields = checkedBody(url, init)
+  if (!exactFields(fields, route.body!, route.optional) ||
+    Object.entries(CHARTER_CHECKS).some(([key, check]) => key in fields && !check(fields[key]))) throw failure("pa_invalid")
+  return actionDescriptor(route.word, fields, idempotency(fields.idempotency_key, init))
 }
 
+const BROWSER_ROUTES: Record<string, { method: string; word: CarriedWord; fields: string[]; required: string[] }> = {
+  status: { method: "GET", word: "chrome-tab-status", fields: [], required: [] },
+  activity: { method: "GET", word: "chrome-tab-activity", fields: [], required: [] },
+  audit: { method: "GET", word: "chrome-audit", fields: ["limit", "site", "since"], required: ["limit"] },
+  screenshot: { method: "GET", word: "chrome-tab-screenshot", fields: ["tab", "browser_mode", "quality"], required: ["tab"] },
+  control: { method: "POST", word: "chrome-tab-control", fields: ["tab", "browser_mode", "person"], required: ["tab", "person"] },
+  person: { method: "POST", word: "chrome-tab-input", fields: ["op", "tab", "browser_mode", "args"], required: ["op", "tab", "args"] },
+  open: { method: "POST", word: "chrome-tab-open", fields: ["url", "layout"], required: ["url"] },
+  mute: { method: "POST", word: "chrome-tab-mute", fields: ["muted"], required: ["muted"] },
+}
 /** Exact browser vocabulary; neither client authority nor an owner crosses this boundary. */
 export function browserRelayRequest(url: URL, method: string, body?: Record<string, unknown>, id = ""): AssistantRelayDescriptor {
-  const routes: Record<string, { method: string; word: string; fields: string[]; required: string[] }> = {
-    status: { method: "GET", word: "chrome-tab-status", fields: [], required: [] },
-    activity: { method: "GET", word: "chrome-tab-activity", fields: [], required: [] },
-    audit: { method: "GET", word: "chrome-audit", fields: ["limit", "site", "since"], required: ["limit"] },
-    screenshot: { method: "GET", word: "chrome-tab-screenshot", fields: ["tab", "browser_mode", "quality"], required: ["tab"] },
-    control: { method: "POST", word: "chrome-tab-control", fields: ["tab", "browser_mode", "person"], required: ["tab", "person"] },
-    person: { method: "POST", word: "chrome-tab-input", fields: ["op", "tab", "browser_mode", "args"], required: ["op", "tab", "args"] },
-    open: { method: "POST", word: "chrome-tab-open", fields: ["url", "layout"], required: ["url"] },
-    mute: { method: "POST", word: "chrome-tab-mute", fields: ["muted"], required: ["muted"] },
-  }
-  const route = routes[url.pathname.replace(/^\/v1\/browser\//, "")]
+  const route = BROWSER_ROUTES[url.pathname.replace(/^\/v1\/browser\//, "")]
   const fields: Record<string, unknown> = body ? { ...body } : Object.fromEntries(url.searchParams)
   if (!route || route.method !== method || !fields.bot_id || typeof fields.bot_id !== "string" || !fields.conversation || typeof fields.conversation !== "string" ||
-    route.required.some((k) => !(k in fields)) || Object.keys(fields).some((k) => !["bot_id", "conversation", ...route.fields].includes(k)) || (!body && url.searchParams.size !== Object.keys(fields).length) ||
+    !exactFields(fields, ["bot_id", "conversation", ...route.required], route.fields) || (!body && url.searchParams.size !== Object.keys(fields).length) ||
     (method === "POST" && (!body || !id || url.search)) || (method === "GET" && body)) {
     throw failure("pa_invalid")
   }
   for (const key of (route.word === "chrome-tab-screenshot" ? [] : ["tab", "limit", "since"])) {
     if (key in fields) {
       const value = Number(fields[key])
-      if (!Number.isSafeInteger(value) || value < 0) throw failure("pa_invalid")
+      if (!whole(value)) throw failure("pa_invalid")
       fields[key] = value
     }
   }
-  return { word: route.word, kind: method === "GET" ? "read" : "action", fields, id: method === "GET" ? "" : id }
+  return method === "GET" ? read(route.word, fields) : actionDescriptor(route.word, fields, id)
 }
 
 function prefixedRelayRequest(url: URL, method: string, init?: RequestInit): AssistantRelayDescriptor {
@@ -229,49 +258,25 @@ function prefixedRelayRequest(url: URL, method: string, init?: RequestInit): Ass
 }
 
 // A picture-only room line has a text-less shape; the relay cannot carry an empty text.
-function groupRelayFields(action: string, fields: Record<string, unknown>): Record<string, unknown> {
-  if (action === "send" && fields.text === "" && Array.isArray(fields.images) && fields.images.length) delete fields.text
-  return fields
+function removeEmptyPictureText(fields: Fields): void {
+  if (fields.text === "" && Array.isArray(fields.images) && fields.images.length) delete fields.text
 }
 
-function assistantViewRelayRequest(
-  key: W.ProjectAssistantBotKey,
-  url: URL,
-  q: Record<string, string>,
-  init: RequestInit | undefined,
-  tail: string,
-): AssistantRelayDescriptor {
-  const fields = ["machine_id", "conversation_id", "mode", "source_epoch", "cursor", "after_seq", "page_size"]
-  for (const flag of ["team_cards", "defer_trace_count", "exchange_excerpts"]) {
-    if (!url.searchParams.has(flag)) continue
-    if (q[flag] !== "true") throw failure("pa_invalid")
-    fields.push(flag)
-  }
-  if (init?.body != null || url.searchParams.size !== fields.length || fields.some((field) => !url.searchParams.has(field)) ||
-    Object.keys(q).some((field) => !fields.includes(field)) || !/^(0|[1-9][0-9]*)$/.test(q.after_seq) || !/^[1-9][0-9]*$/.test(q.page_size)) {
-    throw failure("pa_invalid")
-  }
+const VIEW_KEYS = ["machine_id", "conversation_id", "mode", "source_epoch", "cursor", "after_seq", "page_size"] as const
+const VIEW_FLAGS = ["team_cards", "defer_trace_count", "exchange_excerpts"] as const
+
+function assistantViewRelayRequest(key: W.ProjectAssistantBotKey, url: URL, init: RequestInit | undefined, tail: string): AssistantRelayDescriptor {
+  const q = queryFields(url, init, { keys: VIEW_KEYS, optional: VIEW_FLAGS })
   const request: W.ProjectAssistantReadViewRequest = {
-    key,
-    conversation_id: q.conversation_id,
-    mode: q.mode as W.ProjectAssistantReadViewMode,
-    source_epoch: q.source_epoch,
-    cursor: q.cursor,
-    after_seq: Number(q.after_seq),
-    page_size: Number(q.page_size),
-    ...Object.fromEntries(fields.slice(7).map((flag) => [flag, true])),
+    key, conversation_id: q.conversation_id, mode: q.mode as W.ProjectAssistantReadViewMode,
+    source_epoch: q.source_epoch, cursor: q.cursor, after_seq: unsigned(q.after_seq),
+    page_size: unsigned(q.page_size, 1), ...queryFlags(q, VIEW_FLAGS),
   }
   readViewRequest(request)
-  if (tail === "/view-follow") {
-    if (request.mode !== "events" || !request.team_cards || !request.defer_trace_count) throw failure("pa_invalid")
-    return {
-      word: "project-assistants.view-follow",
-      kind: "read",
-      fields: { key, conversation_id: request.conversation_id, source_epoch: request.source_epoch, after_seq: request.after_seq, page_size: request.page_size },
-      id: "",
-    }
-  }
-  return { word: "project-assistants.view", kind: "read", fields: { ...request }, id: "" }
+  if (tail === "/view") return read("project-assistants.view", { ...request })
+  if (request.mode !== "events" || !request.team_cards || !request.defer_trace_count) throw failure("pa_invalid")
+  const { conversation_id, source_epoch, after_seq, page_size } = request
+  return read("project-assistants.view-follow", { key, conversation_id, source_epoch, after_seq, page_size })
 }
 
 const MACHINE_SETTINGS_ROUTES = {
@@ -291,234 +296,155 @@ const MACHINE_SETTINGS_ROUTES = {
 function machineSettingsRelayRequest(
   route: typeof MACHINE_SETTINGS_ROUTES[keyof typeof MACHINE_SETTINGS_ROUTES], url: URL, method: string, init?: RequestInit,
 ): AssistantRelayDescriptor {
-  if (method === "GET") {
-    const machine_id = url.searchParams.get("machine_id")
-    if (init?.body != null || url.searchParams.size !== 1 || !machine_id) throw failure("pa_invalid")
-    return { word: route.read, kind: "read", fields: { machine_id }, id: "" }
-  }
-  if (method !== route.method || url.search || typeof init?.body !== "string") throw failure("pa_invalid")
-  let fields
-  try { fields = JSON.parse(init.body) } catch { throw failure("pa_invalid") }
-  const names = ["machine_id", "idempotency_key", "expected_version", ...route.fields]
-  if (!fields || typeof fields !== "object" || Array.isArray(fields) ||
-    Object.keys(fields).length !== names.length || names.some((name) => !Object.hasOwn(fields, name)) ||
-    typeof fields.machine_id !== "string" || !fields.machine_id ||
-    !Number.isSafeInteger(fields.expected_version) || fields.expected_version < 0 ||
-    typeof fields.idempotency_key !== "string" || !fields.idempotency_key ||
-    new Headers(init.headers).get("Idempotency-Key") !== fields.idempotency_key || !route.accepts(fields)) throw failure("pa_invalid")
-  return { word: route.write, kind: "action", fields, id: fields.idempotency_key }
+  if (method === "GET") return read(route.read, queryFields(url, init, machineQuery))
+  if (method !== route.method) throw failure("pa_invalid")
+  const fields = checkedBody(url, init)
+  if (!exactFields(fields, ["machine_id", "idempotency_key", "expected_version", ...route.fields]) ||
+    !nonempty(fields.machine_id) || !whole(fields.expected_version) || !route.accepts(fields)) throw failure("pa_invalid")
+  return actionDescriptor(route.write, fields, idempotency(fields.idempotency_key, init))
 }
+
+const GROUP_WRITES = {
+  "POST /": "create", "PATCH /:group": "edit", "DELETE /:group": "delete",
+  "POST /:group/messages": "send", "POST /:group/stop": "stop", "POST /:group/reactions": "react",
+} as const
 
 function groupRoomRelayRequest(group: RegExpExecArray, url: URL, method: string, init?: RequestInit): AssistantRelayDescriptor {
-  const id = group[1] ? decodeURIComponent(group[1]) : "", q = Object.fromEntries(url.searchParams)
+  const id = group[1] ? decodeURIComponent(group[1]) : ""
   if (method === "GET") {
-    const names = id ? ["machine_id", "before_seq", "page_size"] : ["machine_id"]
-    if (init?.body != null || group[2] || url.searchParams.size !== names.length || names.some((n) => !url.searchParams.has(n)) || !q.machine_id) throw failure("pa_invalid")
-    if (!id) return { word: "project-assistants.groups", kind: "read", fields: { machine_id: q.machine_id }, id: "" }
-    if (!/^(0|[1-9][0-9]*)$/.test(q.before_seq) || !/^[1-9][0-9]*$/.test(q.page_size) || !Number.isSafeInteger(Number(q.before_seq)) || Number(q.page_size) > 100) {
-      throw failure("pa_invalid")
-    }
-    return { word: "project-assistants.group-history", kind: "read", fields: { key: { machine_id: q.machine_id, bot_id: id }, before_seq: Number(q.before_seq), page_size: Number(q.page_size) }, id: "" }
+    if (group[2]) throw failure("pa_invalid")
+    if (!id) return read("project-assistants.groups", queryFields(url, init, machineQuery))
+    const q = queryFields(url, init, { ...machineQuery, keys: ["machine_id", "before_seq", "page_size"] })
+    return read("project-assistants.group-history", {
+      key: botKey(q.machine_id, id), before_seq: unsigned(q.before_seq), page_size: unsigned(q.page_size, 1, 100),
+    })
   }
-  if (url.search || typeof init?.body !== "string") throw failure("pa_invalid")
-  const fields = JSON.parse(init.body), cmd = fields.command
-  const action = !id && method === "POST" ? "create"
-    : id && !group[2] && method === "PATCH" ? "edit"
-    : id && !group[2] && method === "DELETE" ? "delete"
-    : id && method === "POST" && group[2] === "messages" ? "send"
-    : id && method === "POST" && group[2] === "stop" ? "stop"
-    : id && method === "POST" && group[2] === "reactions" ? "react" : ""
-  if (!action || !cmd?.key?.machine_id || !cmd.key.bot_id || id && cmd.key.bot_id !== id || cmd.operation !== action ||
-    !cmd.idempotency_key || new Headers(init.headers).get("Idempotency-Key") !== cmd.idempotency_key) {
-    throw failure("pa_invalid")
-  }
-  return { word: "project-assistants.group-" + action, kind: "action", fields: groupRelayFields(action, fields), id: cmd.idempotency_key as string }
+  const fields = commandBody(url, init)
+  const cmd = fields.command as { key?: W.ProjectAssistantBotKey; operation?: string; idempotency_key?: unknown } | undefined
+  const path = id ? "/:group" + (group[2] ? "/" + group[2] : "") : "/"
+  const operation = GROUP_WRITES[`${method} ${path}` as keyof typeof GROUP_WRITES]
+  if (!operation || !cmd?.key?.machine_id || !cmd.key.bot_id || id && cmd.key.bot_id !== id || cmd.operation !== operation) throw failure("pa_invalid")
+  const requestID = idempotency(cmd.idempotency_key, init)
+  if (operation === "send") removeEmptyPictureText(fields)
+  return actionDescriptor(`project-assistants.group-${operation}`, fields, requestID)
 }
 
-function devServerRelayRequest(
-  bot: string,
-  server: RegExpExecArray,
-  url: URL,
-  q: Record<string, string>,
-  method: string,
-  init?: RequestInit,
-): AssistantRelayDescriptor {
-  const id = server[1] ? decodeURIComponent(server[1]) : "", action = server[2]
+function devServerRelayRequest(bot: string, server: RegExpExecArray, url: URL, method: string, init?: RequestInit): AssistantRelayDescriptor {
+  const id = server[1] ? decodeURIComponent(server[1]) : "", operation = server[2] as "logs" | "start" | "restart" | "stop" | "remove"
   if (!bot) throw failure("pa_invalid")
   if (method === "GET") {
-    if (init?.body != null || url.searchParams.size !== 1 || !q.machine_id || (id && action !== "logs")) throw failure("pa_invalid")
-    const key = { machine_id: q.machine_id, bot_id: bot }
-    return id
-      ? { word: "project-assistants.dev-server-logs", kind: "read", fields: { key, id }, id: "" }
-      : { word: "project-assistants.dev-servers", kind: "read", fields: { key }, id: "" }
+    if (id && operation !== "logs") throw failure("pa_invalid")
+    const key = botKey(queryFields(url, init, machineQuery).machine_id, bot)
+    return id ? read("project-assistants.dev-server-logs", { key, id }) : read("project-assistants.dev-servers", { key })
   }
-  if (method !== "POST" || !id || action === "logs" || url.search || typeof init?.body !== "string") throw failure("pa_invalid")
-  let fields
-  try { fields = JSON.parse(init.body) } catch { throw failure("pa_invalid") }
-  const names = ["key", "id", "fingerprint", "attempt", "revision", "idempotency_key"]
-  if (!fields || typeof fields !== "object" || Array.isArray(fields) || Object.keys(fields).length !== names.length ||
-    names.some((name) => !Object.hasOwn(fields, name)) || !fields.key || typeof fields.key !== "object" || Array.isArray(fields.key) ||
-    Object.keys(fields.key).length !== 2 || typeof fields.key.machine_id !== "string" || !fields.key.machine_id || fields.key.bot_id !== bot || fields.id !== id ||
-    typeof fields.fingerprint !== "string" || !/^[0-9a-fA-F]{64}$/.test(fields.fingerprint) || typeof fields.attempt !== "string" ||
-    !Number.isSafeInteger(fields.revision) || fields.revision < 0 || typeof fields.idempotency_key !== "string" || !fields.idempotency_key ||
-    new Headers(init.headers).get("Idempotency-Key") !== fields.idempotency_key) {
-    throw failure("pa_invalid")
-  }
-  return { word: "project-assistants.dev-server-" + action, kind: "action", fields: fields as Record<string, unknown>, id: fields.idempotency_key as string }
+  if (method !== "POST" || !id || operation === "logs") throw failure("pa_invalid")
+  const fields = checkedBody(url, init)
+  if (!exactFields(fields, ["key", "id", "fingerprint", "attempt", "revision", "idempotency_key"]) ||
+    !exactFields(fields.key, ["machine_id", "bot_id"]) || !nonempty(fields.key.machine_id) || fields.key.bot_id !== bot ||
+    fields.id !== id || typeof fields.fingerprint !== "string" || !/^[0-9a-fA-F]{64}$/.test(fields.fingerprint) ||
+    typeof fields.attempt !== "string" || !whole(fields.revision)) throw failure("pa_invalid")
+  return actionDescriptor(`project-assistants.dev-server-${operation}`, fields, idempotency(fields.idempotency_key, init))
 }
 
-function botSettingsReadRelayRequest(
-  key: W.ProjectAssistantBotKey,
-  url: URL,
-  q: Record<string, string>,
-  init: RequestInit | undefined,
-  tail: "/memory-view" | "/configuration" | "/login-profiles" | "/extensions" | "/network-settings",
-): AssistantRelayDescriptor {
-  const fields = tail === "/memory-view"
-    ? ["machine_id", "conversation_id", "source_epoch", "layer", "entry_id", "revision"]
-    : tail === "/extensions" || tail === "/network-settings"
-      ? ["machine_id", "conversation_id"]
-      : tail === "/login-profiles"
-        ? ["machine_id", "conversation_id", "agent"]
-        : ["machine_id", "conversation_id", "agent", "model", ...(url.searchParams.has("login_profile") ? ["login_profile"] : [])]
-  if (init?.body != null || [...url.searchParams.keys()].some((f) => !fields.includes(f) && !(tail === "/memory-view" && (f === "page" || f === "page_size"))) || !q.conversation_id || !q.machine_id) {
-    throw failure("pa_invalid")
-  }
-  if (tail === "/memory-view" && (url.searchParams.has("page") || url.searchParams.has("page_size"))) {
-    const page = Number(q.page), page_size = Number(q.page_size)
-    if (!/^(0|[1-9][0-9]*)$/.test(q.page) || !/^[1-9][0-9]*$/.test(q.page_size) || !Number.isSafeInteger(page) || !Number.isSafeInteger(page_size) ||
-      url.searchParams.size !== fields.length + 2 || [...fields, "page", "page_size"].some((name) => url.searchParams.getAll(name).length !== 1)) {
-      throw failure("pa_invalid")
-    }
-    return { word: "project-assistants.memory-view", kind: "read", fields: { ...key, ...q, page, page_size }, id: "" }
-  }
-  if (tail === "/network-settings" && (url.searchParams.size !== fields.length || fields.some((field) => url.searchParams.getAll(field).length !== 1))) {
-    throw failure("pa_invalid")
-  }
-  return {
-    word: "project-assistants." + (tail === "/configuration" && url.searchParams.has("login_profile") ? "configuration-profile" : tail.slice(1)),
-    kind: "read",
-    fields: { ...key, ...Object.fromEntries(fields.filter((f) => f !== "machine_id").map((f) => [f, q[f] ?? ""])) },
-    id: "",
-  }
+const BOT_SETTINGS = {
+  "/memory-view": ["source_epoch", "layer", "entry_id", "revision"],
+  "/configuration": ["agent", "model"],
+  "/login-profiles": ["agent"],
+  "/extensions": [],
+  "/network-settings": [],
+} as const
+
+function botSettingsReadRelayRequest(key: W.ProjectAssistantBotKey, url: URL, init: RequestInit | undefined, tail: keyof typeof BOT_SETTINGS) {
+  const fields = ["conversation_id", ...BOT_SETTINGS[tail]]
+  const paged = tail === "/memory-view" && (url.searchParams.has("page") || url.searchParams.has("page_size"))
+  if (tail === "/configuration" && url.searchParams.has("login_profile")) fields.push("login_profile")
+  if (paged) fields.push("page", "page_size")
+  const exact = paged || tail === "/network-settings"
+  const q = queryFields(url, init, {
+    keys: ["machine_id", ...(exact ? fields : ["conversation_id"])],
+    optional: exact ? [] : fields, present: ["machine_id", "conversation_id"], repeatsAllowed: !exact,
+  })
+  const value = { ...key, ...pick(q, fields) }
+  if (paged) return read("project-assistants.memory-view", { ...value, page: unsigned(q.page), page_size: unsigned(q.page_size, 1) })
+  const operation = fields.includes("login_profile") ? "configuration-profile" : tail.slice(1)
+  return read(`project-assistants.${operation}` as CarriedWord, value)
 }
 
+type AssistantWord = Extract<CarriedWord, `project-assistants.${string}`>
 interface BotQueryRead {
-  word: CarriedWord
+  word: AssistantWord
   fields: readonly string[]
   require?: readonly string[]
-  validate?: (q: Record<string, string>) => boolean
+  validate?: (q: Query) => boolean
   nestedKey?: boolean
 }
 
+const ARTIFACT_FIELDS = ["conversation_id", "message_id", "artifact_id"] as const
+const ARTIFACT_REQUIRED = ["conversation_id", "artifact_id"] as const
+const SHA256 = /^[0-9a-f]{64}$/
 const BOT_QUERY_READS: Readonly<Record<string, BotQueryRead>> = {
   "/handoff-card": { word: "project-assistants.handoff-card", fields: ["conversation_id"], require: ["machine_id", "conversation_id"] },
   "/team-plans": { word: "project-assistants.team-plans", fields: [], require: ["machine_id"], nestedKey: true },
-  "/output-thumb": {
-    word: "project-assistants.output-thumb", fields: ["conversation_id", "message_id", "id", "kind"],
-    validate: (q) => q.kind === "output" || q.kind === "input",
-  },
-  "/artifact-view": {
-    word: "project-assistants.artifact-view", fields: ["conversation_id", "message_id", "artifact_id"],
-    require: ["conversation_id", "artifact_id"],
-  },
-  "/artifact-asset": {
-    word: "project-assistants.artifact-asset",
-    fields: ["conversation_id", "message_id", "artifact_id", "output_sha256", "asset_sha256", "variant"],
-    require: ["conversation_id", "artifact_id"],
-    validate: (q) => /^[0-9a-f]{64}$/.test(q.output_sha256) && /^[0-9a-f]{64}$/.test(q.asset_sha256)
-      && (q.variant === "preview" || q.variant === "full"),
-  },
-  "/send-receipt": {
-    word: "project-assistants.send-receipt", fields: ["conversation_id", "idempotency_key"],
-    require: ["machine_id", "conversation_id", "idempotency_key"],
-  },
+  "/output-thumb": { word: "project-assistants.output-thumb", fields: ["conversation_id", "message_id", "id", "kind"],
+    validate: ({ kind }) => kind === "output" || kind === "input" },
+  "/artifact-view": { word: "project-assistants.artifact-view", fields: ARTIFACT_FIELDS, require: ARTIFACT_REQUIRED },
+  "/artifact-asset": { word: "project-assistants.artifact-asset", fields: [...ARTIFACT_FIELDS, "output_sha256", "asset_sha256", "variant"],
+    require: ARTIFACT_REQUIRED, validate: (q) => SHA256.test(q.output_sha256) && SHA256.test(q.asset_sha256) &&
+      (q.variant === "preview" || q.variant === "full") },
+  "/send-receipt": { word: "project-assistants.send-receipt", fields: ["conversation_id", "idempotency_key"],
+    require: ["machine_id", "conversation_id", "idempotency_key"] },
 }
 
-function exactBotQuery(
-  spec: BotQueryRead, key: W.ProjectAssistantBotKey, url: URL, q: Record<string, string>, init?: RequestInit,
-): AssistantRelayDescriptor {
-  if (init?.body != null || url.searchParams.size !== spec.fields.length + 1 || !url.searchParams.has("machine_id") ||
-    spec.fields.some((field) => !url.searchParams.has(field)) || spec.require?.some((field) => !q[field]) ||
-    (spec.validate && !spec.validate(q))) throw failure("pa_invalid")
-  const fields = Object.fromEntries(spec.fields.map((field) => [field, q[field]]))
-  return { word: spec.word, kind: "read", fields: { ...(spec.nestedKey ? { key } : key), ...fields }, id: "" }
+function exactBotQuery(spec: BotQueryRead, key: W.ProjectAssistantBotKey, url: URL, init?: RequestInit): AssistantRelayDescriptor {
+  const q = queryFields(url, init, { keys: ["machine_id", ...spec.fields], present: spec.require })
+  if (spec.validate && !spec.validate(q)) throw failure("pa_invalid")
+  return read(spec.word, { ...(spec.nestedKey ? { key } : key), ...pick(q, spec.fields) })
 }
 
-function botReadRelayRequest(bot: string, tail: string, url: URL, q: Record<string, string>, init?: RequestInit): AssistantRelayDescriptor {
-  if (bot === "status" && !tail) return { word: "project-assistants.status", kind: "read", fields: {}, id: "" }
-  if (!bot) return { word: "project-assistants.list", kind: "read", fields: { ...q, page_size: Number(q.page_size) }, id: "" }
-  const key: W.ProjectAssistantBotKey = { machine_id: q.machine_id, bot_id: bot }
-  if (Object.hasOwn(BOT_QUERY_READS, tail)) return exactBotQuery(BOT_QUERY_READS[tail], key, url, q, init)
-  if (tail === "/view" || tail === "/view-follow") return assistantViewRelayRequest(key, url, q, init, tail)
-  if (tail === "/routines/preview") {
-    const fields = ["machine_id", "project_id", "canonical_id", "kind", "conversation_id", "expression", "time_zone"]
-    if (init?.body != null || url.searchParams.size !== fields.length || fields.some((field) => url.searchParams.getAll(field).length !== 1)) throw failure("pa_invalid")
-    return {
-      word: "project-assistants.routine-preview",
-      kind: "read",
-      fields: {
-        key,
-        project: { machine_id: q.machine_id, project_id: q.project_id, canonical_id: q.canonical_id, kind: q.kind },
-        conversation_id: q.conversation_id,
-        expression: q.expression,
-        time_zone: q.time_zone,
-      },
-      id: "",
-    }
-  }
-  const routines = /^\/routines(?:\/([^/]+)\/runs)?$/.exec(tail)
-  if (routines) {
-    const fields = ["machine_id", "project_id", "canonical_id", "kind", "conversation_id", "cursor", "page_size"]
-    if (init?.body != null || url.searchParams.size !== fields.length || fields.some((f) => !url.searchParams.has(f)) || !/^[1-9][0-9]*$/.test(q.page_size)) throw failure("pa_invalid")
-    const page_size = Number(q.page_size)
-    if (!Number.isSafeInteger(page_size) || page_size > 100) throw failure("pa_invalid")
-    return {
-      word: "project-assistants." + (routines[1] ? "routine-runs" : "routines"),
-      kind: "read",
-      fields: {
-        key,
-        project: { machine_id: q.machine_id, project_id: q.project_id, canonical_id: q.canonical_id, kind: q.kind },
-        conversation_id: q.conversation_id,
-        cursor: q.cursor,
-        page_size,
-        ...(routines[1] ? { routine_id: decodeURIComponent(routines[1]) } : {}),
-      },
-      id: "",
-    }
-  }
+function routineRead(key: W.ProjectAssistantBotKey, url: URL, init: RequestInit | undefined, match: RegExpExecArray | null) {
+  const scope = ["machine_id", "project_id", "canonical_id", "kind"]
+  const fields = match ? ["cursor", "page_size"] : ["expression", "time_zone"]
+  const q = queryFields(url, init, { keys: [...scope, "conversation_id", ...fields] })
+  const identity = { key, project: pick(q, scope), conversation_id: q.conversation_id }
+  if (!match) return read("project-assistants.routine-preview", { ...identity, ...pick(q, fields) })
+  return read(match[1] ? "project-assistants.routine-runs" : "project-assistants.routines", {
+    ...identity, cursor: q.cursor, page_size: unsigned(q.page_size, 1, 100),
+    ...(match[1] ? { routine_id: decodeURIComponent(match[1]) } : {}),
+  })
+}
+
+const SIMPLE_BOT_READS = new Map<string, AssistantWord>([
+  ["", "project-assistants.get"], ["/export", "project-assistants.export"], ["/rules", "project-assistants.rules"],
+])
+
+function botReadRelayRequest(bot: string, tail: string, url: URL, q: Query, init?: RequestInit): AssistantRelayDescriptor {
+  if (bot === "status" && !tail) return read("project-assistants.status")
+  if (!bot) return read("project-assistants.list", { ...q, page_size: Number(q.page_size) })
+  const key = botKey(q.machine_id, bot)
+  if (Object.hasOwn(BOT_QUERY_READS, tail)) return exactBotQuery(BOT_QUERY_READS[tail], key, url, init)
+  if (tail === "/view" || tail === "/view-follow") return assistantViewRelayRequest(key, url, init, tail)
+  const routine = /^\/routines(?:\/([^/]+)\/runs)?$/.exec(tail)
+  if (routine || tail === "/routines/preview") return routineRead(key, url, init, routine)
   if (tail === "/input" || tail === "/output") {
-    const fields = tail === "/input"
-      ? ["machine_id", "conversation_id", "message_id", "id", "offset"]
-      : ["machine_id", "conversation_id", "message_id", "id", "artifact_id", "offset"]
-    if (init?.body != null || url.searchParams.size !== fields.length || fields.some((f) => !url.searchParams.has(f)) || !/^(0|[1-9][0-9]*)$/.test(q.offset)) throw failure("pa_invalid")
-    const offset = Number(q.offset)
-    if (!Number.isSafeInteger(offset) || offset > 100 * 1024 * 1024) throw failure("pa_invalid")
-    return {
-      word: tail === "/input" ? "project-assistants.input" : "project-assistants.output",
-      kind: "read",
-      fields: { ...key, conversation_id: q.conversation_id, message_id: q.message_id, id: q.id, ...(tail === "/output" ? { artifact_id: q.artifact_id } : {}), offset },
-      id: "",
-    }
+    const fields = ["conversation_id", "message_id", "id", ...(tail === "/output" ? ["artifact_id"] : [])]
+    const parts = queryFields(url, init, { keys: ["machine_id", ...fields, "offset"] })
+    return read(tail === "/input" ? "project-assistants.input" : "project-assistants.output",
+      { ...key, ...pick(parts, fields), offset: unsigned(parts.offset, 0, 100 * 1024 * 1024) })
   }
-  if (tail === "/memory-view" || tail === "/configuration" || tail === "/login-profiles" || tail === "/extensions" || tail === "/network-settings") {
-    return botSettingsReadRelayRequest(key, url, q, init, tail)
-  }
+  if (Object.hasOwn(BOT_SETTINGS, tail)) return botSettingsReadRelayRequest(key, url, init, tail as keyof typeof BOT_SETTINGS)
   const picture = /^\/attachments\/([0-9a-f]{64})$/.exec(tail)
   if (picture) {
-    if (url.searchParams.size !== 1 || !q.machine_id) throw failure("pa_invalid")
-    return { word: "project-assistants.attachment", kind: "read", fields: { ...key, id: picture[1] }, id: "" }
+    queryFields(url, init, { ...machineQuery, bodyAllowed: true })
+    return read("project-assistants.attachment", { ...key, id: picture[1] })
   }
-  const action = tail === "/messages" ? "history" : tail === "/events" ? "events" : tail === "/export" ? "export" : tail === "/rules" ? "rules" : tail === "" ? "get" : null
-  if (!action) throw failure("pa_invalid")
-  const fields: Record<string, unknown> = action === "history"
-    ? { key, conversation_id: q.conversation_id, before_seq: Number(q.before_seq), page_size: Number(q.page_size) }
-    : action === "events" ? { key, after_seq: Number(q.after_seq), page_size: Number(q.page_size) } : { ...key }
-  return { word: `project-assistants.${action}`, kind: "read", fields, id: "" }
+  if (tail === "/messages") return read("project-assistants.history", {
+    key, conversation_id: q.conversation_id, before_seq: Number(q.before_seq), page_size: Number(q.page_size),
+  })
+  if (tail === "/events") return read("project-assistants.events", { key, after_seq: Number(q.after_seq), page_size: Number(q.page_size) })
+  const word = SIMPLE_BOT_READS.get(tail)
+  if (!word) throw failure("pa_invalid")
+  return read(word, { ...key })
 }
-
-// Memory writes a Bot source carries, by the path after the Bot.
-const memoryActions: Record<string, string> = { "/memory/forget": "forget", "/memory/dream-undo": "dream-undo", "/memory": "memory" }
 
 const POST_BOT_ACTIONS: Readonly<Record<string, string>> = {
   "/messages": "send",
@@ -537,6 +463,7 @@ const POST_BOT_ACTIONS: Readonly<Record<string, string>> = {
   "/login-profile": "login-profile",
   "/send-now": "send-now",
   "/rules/remove": "rule-remove",
+  "/memory/forget": "forget", "/memory/dream-undo": "dream-undo", "/memory": "memory",
 }
 
 function commandMatchesBot(command: Record<string, unknown>, bot: string): boolean {
@@ -544,24 +471,26 @@ function commandMatchesBot(command: Record<string, unknown>, bot: string): boole
   return !!key && typeof key === "object" && "bot_id" in key && (key as { bot_id?: unknown }).bot_id === bot
 }
 
+const SCOPED_BOT_WRITES = new Map<string, CarriedWord>([
+  ["/handoff-card", "project-assistants.handoff-card-write"],
+  ["/team-answer", "project-assistants.team-answer"],
+  ["/team-settings", "project-assistants.team-settings"],
+])
+
 function botWriteRelayRequest(bot: string, tail: string, url: URL, method: string, init?: RequestInit): AssistantRelayDescriptor {
-  if (typeof init?.body !== "string") throw failure("pa_invalid")
-  const fields: Record<string, unknown> = JSON.parse(init.body)
-  const command = fields.command as Record<string, unknown> | undefined
-  if (!command || typeof command !== "object" || typeof command.idempotency_key !== "string") throw failure("pa_invalid")
-  if (new Headers(init.headers).get("Idempotency-Key") !== command.idempotency_key) throw failure("pa_invalid")
-  if (tail === "/handoff-card") {
+  const fields = commandBody(url, init, true)
+  const command = fields.command as Fields | undefined
+  if (!command || typeof command !== "object") throw failure("pa_invalid")
+  const id = idempotency(command.idempotency_key, init, true)
+  const scoped = SCOPED_BOT_WRITES.get(tail)
+  if (scoped) {
     if (method !== "POST" || url.search || !commandMatchesBot(command, bot)) throw failure("pa_invalid")
-    return { word: "project-assistants.handoff-card-write", kind: "action", fields, id: command.idempotency_key }
-  }
-  if (tail === "/team-answer" || tail === "/team-settings") {
-    if (method !== "POST" || url.search || !commandMatchesBot(command, bot)) throw failure("pa_invalid")
-    return { word: "project-assistants." + (tail === "/team-answer" ? "team-answer" : "team-settings"), kind: "action", fields, id: command.idempotency_key }
+    return actionDescriptor(scoped, fields, id)
   }
   const rename = /^\/artifacts\/([^/]+)\/rename$/.exec(tail)
   if (rename) {
     if (method !== "POST" || url.search || decodeURIComponent(rename[1]) !== fields.artifact_id || !commandMatchesBot(command, bot)) throw failure("pa_invalid")
-    return { word: "project-assistants.rename-artifact", kind: "action", fields, id: command.idempotency_key }
+    return actionDescriptor("project-assistants.rename-artifact", fields, id)
   }
   const routine = /^\/routines(?:\/([^/]+)(?:\/(enabled|runs|hook))?)?$/.exec(tail)
   if (routine) {
@@ -571,29 +500,26 @@ function botWriteRelayRequest(bot: string, tail: string, url: URL, method: strin
       : method === "POST" && routine[2] === "runs" ? "routine-test"
       : method === "POST" && routine[2] === "hook" ? "routine-hook" : null
     if (!action || (routine[1] && decodeURIComponent(routine[1]) !== fields.id)) throw failure("pa_invalid")
-    return { word: "project-assistants." + action, kind: "action", fields, id: command.idempotency_key }
+    return { word: "project-assistants." + action, kind: "action", fields, id }
   }
   const action = !bot && method === "POST" ? "create"
     : bot && !tail && method === "PATCH" ? "edit"
     : method !== "POST" ? null
     : Object.hasOwn(POST_BOT_ACTIONS, tail) ? POST_BOT_ACTIONS[tail]
-    : /^\/permissions\/[^/]+\/answer$/.test(tail) ? "answer"
-    : Object.hasOwn(memoryActions, tail) ? memoryActions[tail] : null
+    : /^\/permissions\/[^/]+\/answer$/.test(tail) ? "answer" : null
   if (!action) throw failure("pa_invalid")
-  if (action === "send" && fields.compact === true) {
-    if (fields.text !== "" || fields.quote_message_id !== "" || fields.images || fields.upload_ids || fields.handoff || fields.call_started) throw failure("pa_invalid")
-    delete fields.text // Compact now has a host prompt and no user text.
-  }
-  if (action === "send" && fields.call_started === true) {
-    if (fields.text !== "" || fields.quote_message_id !== "" || fields.images || fields.upload_ids || fields.handoff) throw failure("pa_invalid")
-    delete fields.text // This existing carry word has a host greeting shape without user text.
+  if (action === "send" && (fields.compact === true || fields.call_started === true)) {
+    if (fields.text !== "" || fields.quote_message_id !== "" || fields.images || fields.upload_ids || fields.handoff ||
+      (fields.compact === true && fields.call_started)) throw failure("pa_invalid")
+    // Host-generated compact and call-start prompts carry no user text.
+    delete fields.text
   }
   const attempt = action === "send" && "client_attempt_id" in command ? command.client_attempt_id : undefined
   if (attempt !== undefined && (typeof attempt !== "string" || !attempt)) throw failure("pa_invalid")
   const wordSuffix = action === "send" && Array.isArray(fields.upload_ids) && fields.upload_ids.length
     ? "send-files"
     : action === "send" && Array.isArray(fields.images) && fields.images.length ? "send-pictures" : action
-  return { word: `project-assistants.${wordSuffix}`, kind: "action", fields, id: attempt ?? command.idempotency_key }
+  return { word: `project-assistants.${wordSuffix}`, kind: "action", fields, id: attempt ?? id }
 }
 
 export function assistantRelayRequest(input: string, init?: RequestInit): AssistantRelayDescriptor {
@@ -617,7 +543,7 @@ export function assistantRelayRequest(input: string, init?: RequestInit): Assist
   if (!match) throw failure("pa_invalid")
   const bot = match[1] ? decodeURIComponent(match[1]) : "", tail = match[2], q = Object.fromEntries(url.searchParams)
   const server = /^\/dev-servers(?:\/([^/]+)\/(logs|start|restart|stop|remove))?$/.exec(tail)
-  if (server) return devServerRelayRequest(bot, server, url, q, method, init)
+  if (server) return devServerRelayRequest(bot, server, url, method, init)
   if (method === "GET") return botReadRelayRequest(bot, tail, url, q, init)
   return botWriteRelayRequest(bot, tail, url, method, init)
 }

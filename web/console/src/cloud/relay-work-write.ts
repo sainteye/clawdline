@@ -1,21 +1,6 @@
 import type { CarriedWord } from "./carry.js"
 
-export type WorkV2ItemActionWord =
-  | "work.v2.gate-decision"
-  | "work.v2.gate-purge"
-  | "work.v2.assign"
-  | "work.v2.convert"
-  | "work.v2.persona-suggestion"
-  | "work.v2.remind"
-  | "work.v2.cancel"
-  | "work.v2.complete"
-  | "work.v2.unassign"
-  | "work.v2.seen"
-  | "work.v2.image-create"
-
-export type WorkV2ItemActionRoute = { op: "work-v2-item-action"; word: WorkV2ItemActionWord; id: string }
-
-const ACTION_WORDS: Record<string, WorkV2ItemActionWord> = {
+const ACTION_WORDS = {
   "gate-decision": "work.v2.gate-decision",
   "gate-purge": "work.v2.gate-purge",
   assign: "work.v2.assign",
@@ -27,11 +12,14 @@ const ACTION_WORDS: Record<string, WorkV2ItemActionWord> = {
   unassign: "work.v2.unassign",
   seen: "work.v2.seen",
   images: "work.v2.image-create",
-}
+} as const satisfies Record<string, CarriedWord>
+
+export type WorkV2ItemActionWord = typeof ACTION_WORDS[keyof typeof ACTION_WORDS]
+export type WorkV2ItemActionRoute = { op: "work-v2-item-action"; word: WorkV2ItemActionWord; id: string }
 
 /** Match POST `/v1/work/v2/items/{id}/{action}` to its Cloud word. */
 export function matchWorkV2ItemAction(id: string, action: string): WorkV2ItemActionRoute | null {
-  const word = ACTION_WORDS[action]
+  const word = ACTION_WORDS[action as keyof typeof ACTION_WORDS]
   return word ? { op: "work-v2-item-action", word, id } : null
 }
 
