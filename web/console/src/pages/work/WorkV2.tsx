@@ -18,7 +18,7 @@ import { RefusalError, asMachineNeedsUpdate, type MachineNeedsUpdate } from "@cl
 import { NeedsUpdate, useMachineVersion } from "../../machine/NeedsUpdate.js"
 import { recordSessionListFailure } from "../../cloud/install.js"
 import * as L from "../../legacy/bridge.js"
-import { prepareReferencePicture } from "../../legacy/shots-bridge.js"
+import { prepareReferencePicture } from "../../session/media/shots.js"
 import { sessionFragment } from "../../session/address.js"
 import { Mark } from "../../session/List.js"
 import { PersonaBot, PersonaTag, usePersonas } from "../../session/PersonaBot.js"

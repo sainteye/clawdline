@@ -1,5 +1,5 @@
 // The composer's pictures in real browser engines:
-// `PLAYWRIGHT_MODULE=<playwright entry> node --experimental-strip-types --test web/console/src/legacy/shots-bridge.test.ts`.
+// `PLAYWRIGHT_MODULE=<playwright entry> node --experimental-strip-types --test web/console/src/session/media/shots.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
@@ -62,7 +62,7 @@ const cases: Record<string, [string, string, string]> = {
 
 async function inEachEngine(run: (engine: string, outcomes: Record<string, Outcome>) => void): Promise<void> {
   const { build } = await import("esbuild")
-  const bridge = fileURLToPath(new URL("./shots-bridge.ts", import.meta.url))
+  const bridge = fileURLToPath(new URL("./shots.ts", import.meta.url))
   const bundle = await build({
     stdin: { contents: `import { createShots, isPicture } from ${JSON.stringify(bridge)}\nwindow.lab = { createShots, isPicture }`, resolveDir: fileURLToPath(new URL(".", import.meta.url)), loader: "js" },
     bundle: true, write: false, format: "iife", platform: "browser", logLevel: "error",

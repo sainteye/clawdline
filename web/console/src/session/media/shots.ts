@@ -18,14 +18,11 @@
 // - The send is `net/live.js`'s `send` with pictures, spelled against this
 //   daemon; a send with no pictures still goes through the shared client.
 import { RefusalError, TransportError } from "@clawdline/core"
-import { T, fill } from "./js/core/i18n.js"
-import { esc } from "./js/core/esc.js"
-import { controlIconHTML } from "../ui/control-icon.js"
-import { failureSentence as failureSentenceOriginal } from "./js/core/failure-text.js"
+import { T, fill } from "../../legacy/js/core/i18n.js"
+import { esc } from "../../legacy/js/core/esc.js"
+import { controlIconHTML } from "../../ui/control-icon.js"
+import { failureSentence } from "../../lib/failure-text.js"
 import { isSVG, rasterizeSVG } from "./shots-svg.js"
-
-/** `core/failure-text.js`'s `failureSentence`, typed for this module's callers. */
-const failureSentence = failureSentenceOriginal as (error: unknown, fallback: string) => string
 
 const LONG_EDGE = 1600
 const QUALITY = 0.82

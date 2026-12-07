@@ -75,7 +75,7 @@ export const KEPT_LET_GO = 64
  * megabytes for the whole origin — shared with the bar's history and the
  * list's clock — and WebKit counts it in UTF-16 units, so this is about a
  * megabyte of it. A picture is a `data:` URL of up to five megabytes on its
- * own (`legacy/shots-bridge.ts` `MAX_EACH`), so pictures are what goes first.
+ * own (`session/media/shots.ts` `MAX_EACH`), so pictures are what goes first.
  */
 export const KEPT_CHARS = 512 * 1024
 

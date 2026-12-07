@@ -10,7 +10,7 @@
 
 /** A vector picture has no pixels of its own, so a small one is drawn large enough to read. */
 export const SVG_MIN_EDGE = 1024
-/** The composer's long edge for every picture (`LONG_EDGE` in shots-bridge.ts). */
+/** The composer's long edge for every picture (`LONG_EDGE` in shots.ts). */
 export const SVG_MAX_EDGE = 1600
 const MAX_LENGTH = 5 << 20
 const JPEG_QUALITY = 0.82
