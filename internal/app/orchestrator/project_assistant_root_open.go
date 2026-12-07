@@ -239,7 +239,7 @@ func (b *Broker) parentRootAssignment(ctx context.Context, row session.Session) 
 	}
 	var match string
 	for _, root := range roots {
-		if root.Closure == nil && root.BotOwner != nil && RootExecutorMatches(root, row) {
+		if root.Closure == nil && root.BotOwner != nil && b.RootExecutorMatches(root, row) {
 			if match != "" {
 				return ""
 			}

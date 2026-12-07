@@ -20,7 +20,6 @@ internal/adapters/transcript/ledger.go	1431
 internal/adapters/transcript/turns.go	2730
 internal/app/actions.go	1072
 internal/app/browserbridge/bridge.go	1304
-internal/app/orchestrator/broker.go	1058
 internal/app/orchestrator/dispatch.go	1820
 internal/app/orchestrator/handoffs.go	1452
 internal/app/orchestrator/notice.go	1104
