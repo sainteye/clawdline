@@ -1,19 +1,12 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
+import { TerminalRefusalCodeValues } from "../../../../contract/src/generated.ts"
 import { TERMINAL_REFUSAL_WORDS } from "./refusal-table.ts"
 import { nextWord } from "../../next-strings.ts"
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")
-
-/** The contract's own list, read from the generated file (it cannot be imported under `node --test`). */
-function contractCodes(): string[] {
-  const generated = readFileSync(new URL("../../../../contract/src/generated.ts", import.meta.url), "utf8")
-  const line = generated.match(/export const TerminalRefusalCodeValues[^=]*=\s*\[([^\]]*)\]/)
-  assert.ok(line, "TerminalRefusalCodeValues is in the generated contract")
-  return [...line[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
-}
 
 function inLanguage<T>(lang: string, fn: () => T): T {
   const had = Object.getOwnPropertyDescriptor(globalThis, "document")
@@ -27,7 +20,7 @@ function inLanguage<T>(lang: string, fn: () => T): T {
 }
 
 test("every terminal refusal code the contract lists has its own sentence in both languages", () => {
-  const codes = contractCodes()
+  const codes = TerminalRefusalCodeValues
   assert.ok(codes.length >= 18, "the contract lists the terminal refusals")
   assert.deepEqual(Object.keys(TERMINAL_REFUSAL_WORDS).sort(), [...codes].sort())
   for (const lang of ["en", "zh-Hant"]) {
@@ -47,7 +40,7 @@ test("every terminal refusal code the contract lists has its own sentence in bot
 })
 
 test("a readonly viewer's terminal refusal says it may watch and not type, in both languages", () => {
-  assert.ok(contractCodes().includes("viewer_read_only"), "the contract closes over the readonly refusal")
+  assert.ok(TerminalRefusalCodeValues.includes("viewer_read_only"), "the contract closes over the readonly refusal")
   // This file loads the zh-Hant catalog; the English words are the shipped catalog's own.
   const english = JSON.parse(readFileSync(new URL("../../../public/catalogs/en.json", import.meta.url), "utf8"))
   const en: string = english["next." + TERMINAL_REFUSAL_WORDS.viewer_read_only]

@@ -25,10 +25,13 @@ export function selectGo(paths, packages, root) {
   const byName = new Map(packages.map(p => [p.ImportPath, p]));
   const changed = new Set(), production = new Set();
   const inputs = [...paths];
-  if (paths.some(p => p.startsWith('api/v1/'))) inputs.push('internal/contract/zz_generated.go');
+  if (paths.some(p => p.startsWith('api/v1/'))) inputs.push('internal/contract');
   for (const path of inputs.filter(p => /^(internal|cmd|skills)\//.test(p))) {
     const absolute = resolve(root, path);
-    const owners = packages.filter(p => absolute.startsWith(resolve(p.Dir) + '/')).sort((a,b) => b.Dir.length-a.Dir.length);
+    const owners = packages.filter(p => {
+      const dir = resolve(p.Dir);
+      return absolute === dir || absolute.startsWith(dir + '/');
+    }).sort((a,b) => b.Dir.length-a.Dir.length);
     if (!owners.length) throw new Error(`no package owns ${path}`);
     changed.add(owners[0].ImportPath);
     if (!/_test\.go$/.test(path) && !path.includes('/testdata/')) production.add(owners[0].ImportPath);
