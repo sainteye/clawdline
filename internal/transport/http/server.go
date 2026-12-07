@@ -38,7 +38,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -76,7 +75,7 @@ type Server struct {
 	codegraphMu sync.Mutex
 	browserState
 	// ext holds registered vertical feature modules and lifecycle hooks.
-	ext *serverExtensions
+	ext                 *serverExtensions
 	codegraphFactory    func(enabled func() bool) CodeGraphPort
 	codegraphPort       CodeGraphPort
 	githubMu            sync.Mutex
@@ -245,10 +244,6 @@ type Server struct {
 	reclaimSummaryAt time.Time
 	reclaimSummary   contract.MachineReclaimSummary
 	storageBreakdown storageBreakdownState
-	// pulse is the scheduler's own account of its last pass, read by
-	// /v1/diagnostics.
-	pulse atomic.Pointer[schedules.Pulse]
-	tick  time.Duration
 	// retired counts the calls the retired workflow route still gets
 	// (workflow.go), for /v1/diagnostics.
 	retired retiredWorkflow
@@ -557,7 +552,6 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 		Platform:  s.platformDiagnostics(r.Context()),
 		Proposals: s.proposalDiagnostics(r.Context()),
 		Routes:    s.routeStatsTable().reading(),
-		Scheduler: s.schedulerPulse(),
 		Terminals: s.terminalDiagnostics(),
 		ServedBy:  servedBy,
 		Port:      int64(s.cfg.Port),
@@ -573,18 +567,12 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// StartScheduler runs the clock that fires stored templates. It is started by
-// the daemon rather than by the first request, because a schedule nobody
-// happens to visit is still due.
+// StartScheduler starts the daemon's background maintenance loops and every
+// registered background hook (the schedule clock is one, in
+// internal/daemon/schedules). It is started by the daemon rather than by the
+// first request, because a schedule nobody happens to visit is still due.
 func (s *Server) StartScheduler(ctx context.Context) {
 	tick := schedulerTick()
-	s.tick = tick
-	go schedules.Scheduler{
-		Book:   s.scheduleBook(),
-		Tick:   tick,
-		Report: func(p schedules.Pulse) { s.pulse.Store(&p) },
-	}.Run(ctx)
-	log.Printf("scheduler ticking every %s", tick)
 	// Reference-image files no row names: swept at Open, then on this clock.
 	// Events past their retention: pruned now, then on the same clock.
 	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
@@ -613,25 +601,6 @@ func schedulerTick() time.Duration {
 		}
 	}
 	return time.Minute
-}
-
-// schedulerPulse is what /v1/diagnostics says about the clock.
-//
-// Before the first pass there is no `at`, and that absence is the honest
-// answer: a daemon thirty seconds old has not had a pass yet, and reporting a
-// zero timestamp would read as a pass in 1970.
-func (s *Server) schedulerPulse() contract.SchedulerPulse {
-	out := contract.SchedulerPulse{TickSeconds: int64(s.tick / time.Second)}
-	p := s.pulse.Load()
-	if p == nil {
-		return out
-	}
-	out.At = p.At.Unix()
-	out.Considered = int64(p.Considered)
-	out.Due = int64(p.Due)
-	out.Fired = int64(p.Fired)
-	out.Note = p.Note
-	return out
 }
 
 func newID() string {

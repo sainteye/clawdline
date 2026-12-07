@@ -1,4 +1,4 @@
-package http
+package schedules
 
 import (
 	"context"
@@ -92,7 +92,7 @@ func (c *hookCloud) activate(w http.ResponseWriter, r *http.Request) {
 func TestAMovedWebhookActivatesAtTheRevisionItIsAt(t *testing.T) {
 	s := cloudStandIn(t)
 	hooks, client := newHookCloud(t)
-	s.server.scheduleBook().Activate = client.Activate
+	s.svc.Book().Activate = client.Activate
 	seq := uint64(0)
 	schedule := func(title string) string {
 		seq++
@@ -176,8 +176,8 @@ func TestStartingScheduleWebhooksWiresTheInvestigationActivation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	identity := schedulewebhook.Identity{AccountID: "acct_test", MachineID: "mac_test"}
-	<-s.server.StartScheduleWebhooks(ctx, identity, client, "test")
-	book := s.server.scheduleBook()
+	<-s.svc.StartWebhooks(ctx, identity, client, "test")
+	book := s.svc.Book()
 	if book.Activate == nil || book.ActivateInvestigation == nil {
 		t.Fatalf("the book was not wired: activate %v, investigation %v", book.Activate != nil, book.ActivateInvestigation != nil)
 	}
@@ -191,7 +191,7 @@ func TestStartingScheduleWebhooksWiresTheInvestigationActivation(t *testing.T) {
 	}
 
 	// A Cloud without the method leaves no stale activation behind.
-	<-s.server.StartScheduleWebhooks(ctx, identity, struct{ schedulewebhook.Cloud }{client}, "test")
+	<-s.svc.StartWebhooks(ctx, identity, struct{ schedulewebhook.Cloud }{client}, "test")
 	if book.ActivateInvestigation != nil {
 		t.Fatal("a client without the investigation activation kept the previous one")
 	}

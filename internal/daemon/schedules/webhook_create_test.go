@@ -1,4 +1,4 @@
-package http
+package schedules
 
 import (
 	"context"
@@ -14,12 +14,12 @@ import (
 func TestAnAgentCreatesAWebhookOnlyOnThePersonsRun(t *testing.T) {
 	s := cloudStandIn(t)
 	const conversation = "c6000003-0000-4000-8000-000000000003"
-	run, err := s.server.runs().Issue(context.Background(), session.Session{ID: "terminal-3", ConversationID: conversation}, "local", "")
+	run, err := s.runs.Issue(context.Background(), session.Session{ID: "terminal-3", ConversationID: conversation}, "local", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls := 0
-	s.server.scheduleBook().CreateWebhook = func(ctx context.Context, key string) (schedulewebhook.Created, error) {
+	s.svc.Book().CreateWebhook = func(ctx context.Context, key string) (schedulewebhook.Created, error) {
 		calls++
 		if key != "create-one" {
 			t.Fatalf("key = %q", key)

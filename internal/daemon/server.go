@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
+	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -27,7 +28,12 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
+	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
 	base := []httptransport.Option{
+		httptransport.WithRouteModule(sched),
+		httptransport.WithScheduleService(sched),
+		httptransport.WithBackgroundHook(sched.RunScheduler),
+		httptransport.WithDiagnosticsHook(sched.PopulateDiagnostics),
 		httptransport.WithRouteModule(comp),
 		httptransport.WithComputerService(comp),
 		httptransport.WithCloseHook(comp.Close),
@@ -66,6 +72,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	if err != nil {
 		return nil, err
 	}
+	sched.BindRuntime(srv.ScheduleRuntime())
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
 	return srv, nil
 }
