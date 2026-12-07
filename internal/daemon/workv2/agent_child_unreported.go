@@ -64,7 +64,7 @@ func (s *automaticClose) SweepChildReminders(ctx context.Context, rows []session
 		hasProgress := false
 		if round == 1 && already&(orchestrator.WorkerUnreportedEarlyIdle|orchestrator.WorkerUnreportedStuck) == 0 &&
 			childEarlyIdleWindowElapsed(row, roundStart, now) && s.ports.Store != nil {
-			if notes, noteErr := s.ports.Store.BrokerNotes(ctx, r.ID, 1); noteErr != nil || len(notes) > 0 {
+			if notes, noteErr := s.ports.Store.Tasks.Broker.BrokerNotes(ctx, r.ID, 1); noteErr != nil || len(notes) > 0 {
 				// Fail closed on store errors: never treat an unreadable note ledger as no progress.
 				hasProgress = true
 			}

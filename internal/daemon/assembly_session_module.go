@@ -137,7 +137,7 @@ func (part *sessionAssembly) sessionMediaRuntime() daemonports.SessionMediaRunti
 		},
 		ReadModelCatalog: s.readModelCatalog,
 		BotImageOutputs:  s.botImageOutputs,
-		Receipted:        daemonports.ReceiptedOver(s.store),
+		Receipted:        daemonports.ReceiptedOver(s.store.Tasks.Receipts),
 		Audit:            s.audit,
 	}
 	if remote := s.RemoteControl(); remote != nil {

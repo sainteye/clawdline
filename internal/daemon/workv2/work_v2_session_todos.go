@@ -161,7 +161,7 @@ func (s *workCore) workV2SessionTodosCreate(w http.ResponseWriter, r *http.Reque
 			return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
 		})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -216,7 +216,7 @@ func (s *workCore) workV2SessionTodoAddImage(w http.ResponseWriter, r *http.Requ
 		return k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}, true
 	})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -245,7 +245,7 @@ func (s *workCore) workV2SessionTodoEdit(w http.ResponseWriter, r *http.Request,
 			return k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}, true
 		})
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -289,7 +289,7 @@ func (s *workCore) workV2SessionTodoAction(w http.ResponseWriter, r *http.Reques
 		err = &app.WorkError{Status: http.StatusNotFound, Code: "action_not_found", Message: "No such to-do action."}
 	}
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -355,7 +355,7 @@ func (s *workCore) workV2SessionTodoSend(r *http.Request, terminalID, conversati
 		return nil, err
 	}
 	answer := directTodoAnswer(td, nil)
-	_ = s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+	_ = s.runtime.Store.Tasks.Receipts.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
 	return answer, nil
 }
 

@@ -126,7 +126,7 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 
 	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "machine", Key: key}
 	sum := sha256.Sum256([]byte(m.From + "\x00" + m.To + "\x00" + m.Text))
-	claim, err := b.Store.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, b.now())
+	claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, b.now())
 	if err != nil {
 		return Relayed{}, storeError(err)
 	}
@@ -139,7 +139,7 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 	recorded := false
 	defer func() {
 		if !recorded {
-			_ = b.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 
@@ -234,7 +234,7 @@ func (b *Broker) typeMessage(ctx context.Context, receipt store.ReceiptKey, sour
 		ids, err = b.admitAssistantWorkMessage(ctx, *review, message, event, receipt)
 	} else {
 		payload, _ := json.Marshal(message)
-		ids, err = b.Store.RecordIntent(ctx, []store.Event{event},
+		ids, err = b.Store.Tasks.Outbox.RecordIntent(ctx, []store.Event{event},
 			[]store.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}})
 		if err != nil {
 			err = storeError(err)
@@ -307,7 +307,7 @@ func (b *Broker) claimed(ctx context.Context, receipt store.ReceiptKey, claim st
 		unknown := refusalAnswer(refuse(http.StatusConflict, "request_outcome_unknown",
 			"The daemon stopped while this request was being carried out, so whether it took effect is "+
 				"unknown. It was not repeated; look before asking again under a new key."))
-		if err := b.Store.CompleteReceipt(ctx, receipt, *unknown); err != nil {
+		if err := b.Store.Tasks.Receipts.CompleteReceipt(ctx, receipt, *unknown); err != nil {
 			return Relayed{}, storeError(err), true
 		}
 		r, err := relayedOf(*unknown, false)

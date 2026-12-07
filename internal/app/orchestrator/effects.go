@@ -374,7 +374,7 @@ func (b *Broker) recoverEffects(ctx context.Context, rd *reading) int {
 
 func (b *Broker) collectRecoverableEffects(ctx context.Context) (adopted, unattended []store.Effect) {
 	var err error
-	adopted, err = b.Store.AdoptEffects(ctx)
+	adopted, err = b.Store.Tasks.Outbox.AdoptEffects(ctx)
 	if err != nil {
 		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
 	}
@@ -423,7 +423,7 @@ func isWorkResultEffect(kind string) bool {
 // unattended is this handle's own open effects that nothing in this process is
 // holding and that are past the age at which "unheld" stops being a race.
 func (b *Broker) unattended(ctx context.Context) []store.Effect {
-	own, err := b.Store.OwnOpenEffects(ctx)
+	own, err := b.Store.Tasks.Outbox.OwnOpenEffects(ctx)
 	if err != nil {
 		log.Printf("orchestrator: this broker's own unfinished effects could not be read: %v", err)
 		return nil

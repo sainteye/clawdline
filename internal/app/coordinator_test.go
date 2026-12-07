@@ -86,7 +86,7 @@ func TestTheRoleIsRegisteredOnceAndNeverTakenOver(t *testing.T) {
 		t.Fatalf("a second session registering: %v", err)
 	}
 	// The record is in the broker's store, and only one row of it.
-	rec, status, err := c.Store.Coordinator(ctx)
+	rec, status, err := c.Store.Tasks.Coord.Coordinator(ctx)
 	if err != nil || status != store.CoordinatorReady || rec.ID != st.Record.ID {
 		t.Fatalf("stored: %v %v %+v", err, status, rec)
 	}
@@ -133,7 +133,7 @@ func TestFirstBindingRequiresTheMachineWorkspace(t *testing.T) {
 	if _, _, err := c.Register(context.Background(), convA); code(err) != "coordinator_workspace_required" {
 		t.Fatalf("a Project Session registered as Clawdfather: %v", err)
 	}
-	rec, status, err := c.Store.Coordinator(context.Background())
+	rec, status, err := c.Store.Tasks.Coord.Coordinator(context.Background())
 	if err != nil || status != store.CoordinatorAbsent || rec != nil {
 		t.Fatalf("rejected binding changed storage: status=%v record=%+v err=%v", status, rec, err)
 	}
@@ -188,7 +188,7 @@ func TestTheRoleMovesOnlyWhenTheBoundSessionIsProvablyGone(t *testing.T) {
 	// against the generation that has passed is refused by the file.
 	stale := *next.Record
 	stale.Generation = 3
-	if err := c.Store.CommitCoordinator(ctx, &store.CoordinatorExpect{ID: id, Generation: 1}, stale, nil); !errors.Is(err, store.ErrConflict) {
+	if err := c.Store.Tasks.Coord.CommitCoordinator(ctx, &store.CoordinatorExpect{ID: id, Generation: 1}, stale, nil); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("a stale write reached the row: %v", err)
 	}
 }
@@ -255,7 +255,7 @@ func TestAnOldRowIsNeitherReadAsARoleNorOverwritten(t *testing.T) {
 	// names and no process start.
 	legacy := coordinator.Record{ID: "%1:" + convA, Identity: coordinator.Identity{ConversationID: convA,
 		TerminalID: "%1", Assistant: "codex", PID: 101}, RegisteredAt: time.Now(), Generation: 1}
-	if err := c.Store.CommitCoordinator(ctx, nil, legacy, nil); err != nil {
+	if err := c.Store.Tasks.Coord.CommitCoordinator(ctx, nil, legacy, nil); err != nil {
 		t.Fatal(err)
 	}
 	st, err := c.State(ctx)

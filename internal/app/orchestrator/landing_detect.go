@@ -91,7 +91,7 @@ func (b *Broker) detectLandingsDue(ctx context.Context, number int64) int {
 func (b *Broker) detectLandings(ctx context.Context) int {
 	// Only the rows that owe a landing: the beat's cost stays what is still
 	// open, never the length of the history (G33).
-	rows, err := b.Store.BrokerTasksOwingLanding(ctx)
+	rows, err := b.Store.Tasks.Broker.BrokerTasksOwingLanding(ctx)
 	if err != nil {
 		return 0
 	}

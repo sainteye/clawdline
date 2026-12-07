@@ -95,7 +95,7 @@ func TestIntSessBothSessionListsShowTheBotDispatcher(t *testing.T) {
 				Title: title, Assistant: "codex", State: orchestrator.StateBriefed, ProjectDir: target,
 				CreatedAt: now, ChildTerminalID: item.ID, ChildConversationID: child, ChildBackend: "tmux",
 				AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: key}, BotName: tc.recordedName, BotAppearance: tc.recordedLook}}
-			if err := s.store.SaveBrokerTaskWithNotice(ctx, store.BrokerRow{ID: task.ID, Project: task.ProjectDir,
+			if err := s.store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, store.BrokerRow{ID: task.ID, Project: task.ProjectDir,
 				Assistant: task.Assistant, State: string(task.State), CreatedAt: now, UpdatedAt: now, Record: task.Encode()}, nil, nil); err != nil {
 				t.Fatal(err)
 			}

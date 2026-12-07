@@ -101,7 +101,7 @@ func TestBoundTasksAreFoundByTheirWorkID(t *testing.T) {
 	w := "0b0a0000-0000-4000-8000-000000000002"
 	for i, rec := range []string{`{"task_id":"a","work_id":"` + w + `"}`, `{"task_id":"b"}`, `not json`} {
 		id := string(rune('a' + i))
-		if _, err := s.CreateBrokerTask(ctx, BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "briefed",
+		if _, err := s.Tasks.Broker.CreateBrokerTask(ctx, BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "briefed",
 			CreatedAt: at, SecretHash: "h", Record: []byte(rec)}, nil); err != nil {
 			t.Fatal(err)
 		}

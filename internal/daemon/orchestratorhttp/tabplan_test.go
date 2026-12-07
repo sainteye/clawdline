@@ -175,7 +175,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 	}
 	row := store.BrokerRow{ID: id, Assistant: "claude", State: string(rec.State),
 		CreatedAt: rec.CreatedAt, Record: raw}
-	if err := st.SaveBrokerTask(ctx, row, nil); err != nil {
+	if err := st.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 		t.Fatal(err)
 	}
 

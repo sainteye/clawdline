@@ -173,7 +173,7 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 	}
 	now := b.now()
 	var out WaitOutcome
-	ids, err := b.Store.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
+	ids, err := b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
 		var change store.WaitChange
 		var found *store.WaitRow
 		for i := range open {
@@ -248,7 +248,7 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 }
 
 func (b *Broker) reloadWait(ctx context.Context, w store.WaitRow) store.WaitRow {
-	open, err := b.Store.OpenWaits(ctx)
+	open, err := b.Store.Tasks.Coord.OpenWaits(ctx)
 	if err != nil {
 		return w
 	}
@@ -271,7 +271,7 @@ func (b *Broker) ReleaseWait(ctx context.Context, id, owner, commit, note string
 		return 0, badWait("commit is at most 200 bytes and note at most 1000.")
 	}
 	total := 0
-	ids, err := b.Store.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
+	ids, err := b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
 		var change store.WaitChange
 		for _, w := range open {
 			if w.ID != id {
@@ -333,7 +333,7 @@ func (b *Broker) CancelWait(ctx context.Context, id, waiter string) error {
 	if !isLowercaseUUID(waiter) {
 		return sessionIsTerminal(waiter)
 	}
-	_, err := b.Store.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
+	_, err := b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
 		var change store.WaitChange
 		for _, w := range open {
 			if w.ID != id {
@@ -376,7 +376,7 @@ func (b *Broker) CancelWait(ctx context.Context, id, waiter string) error {
 
 // Waits is every open wait.
 func (b *Broker) Waits(ctx context.Context) ([]store.WaitRow, error) {
-	out, err := b.Store.OpenWaits(ctx)
+	out, err := b.Store.Tasks.Coord.OpenWaits(ctx)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -458,7 +458,7 @@ func runWaitDelivery(ctx context.Context, b *Broker, e store.Effect) effectResul
 		return effectResult{state: store.EffectFailed, outcome: err.Error()}
 	}
 	at := b.now()
-	_, err = b.Store.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
+	_, err = b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
 		var change store.WaitChange
 		for _, w := range open {
 			if w.ID != d.Wait {

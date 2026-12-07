@@ -94,7 +94,7 @@ func TestCompletingAnAssignedItemRecordsAndSendsItsNotification(t *testing.T) {
 		pushed.Body != "Queued assignment is complete." || pushed.Tag != "work-item-"+v.Item.ID {
 		t.Fatalf("answer/push: %+v %+v", answer.Item, pushed)
 	}
-	effects, err := s.store.Effects(context.Background(), orchestrator.EffectWorkItemCompletedPush, v.Item.ID)
+	effects, err := s.store.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWorkItemCompletedPush, v.Item.ID)
 	if err != nil || len(effects) != 1 || effects[0].State != "done" || effects[0].Outcome != "pushed" {
 		t.Fatalf("effect: %+v %v", effects, err)
 	}

@@ -128,7 +128,7 @@ func todoEvent(kind string, t work.Todo, tr *work.Transition) store.Event {
 func (b *Broker) applyTodo(ctx context.Context, taskID string, owner *work.Liveness) bool {
 	at := b.now()
 	moved := false
-	_, _, err := b.Store.UpdateBrokerTask(ctx, taskID, func(tx *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
+	_, _, err := b.Store.Tasks.Broker.UpdateBrokerTask(ctx, taskID, func(tx *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
 		r, err := Decode(row.Record)
 		if err != nil {
 			return nil, nil
@@ -176,7 +176,7 @@ func (b *Broker) ReconcileTodos(ctx context.Context) (int, error) {
 		held[t.Task] = t
 		ids = append(ids, t.Task)
 	}
-	rows, err := b.Store.BrokerTaskRecords(ctx, ids)
+	rows, err := b.Store.Tasks.Broker.BrokerTaskRecords(ctx, ids)
 	if err != nil {
 		return 0, storeError(err)
 	}
@@ -366,7 +366,7 @@ func (b *Broker) SessionTodos(ctx context.Context, session string, filter TodoFi
 		}
 	}
 	if len(ids) > 0 {
-		records, err := b.Store.BrokerTaskRecords(ctx, ids)
+		records, err := b.Store.Tasks.Broker.BrokerTaskRecords(ctx, ids)
 		if err != nil {
 			return TodoPage{}, storeError(err)
 		}

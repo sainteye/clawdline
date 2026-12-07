@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 	"time"
 )
@@ -31,15 +30,10 @@ func TestAReadNoticeIsNotDueAndAnUnreadOneStillIsAfterAReopen(t *testing.T) {
 		{ID: "n-dead-missing", TaskID: "t-dead-missing", State: "dead_letter", CreatedAt: at,
 			DeadLetterAt: at.Add(time.Minute)},
 	}
-	if err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		for _, n := range rows {
-			if err := insertNotice(ctx, tx, n); err != nil {
-				return 0, err
-			}
+	for _, n := range rows {
+		if err := s.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, BrokerRow{ID: n.TaskID}, &n, nil); err != nil {
+			t.Fatal(err)
 		}
-		return int64(len(rows)), nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -50,24 +44,24 @@ func TestAReadNoticeIsNotDueAndAnUnreadOneStillIsAfterAReopen(t *testing.T) {
 	}
 	defer s.Close()
 
-	due, err := s.DueBrokerNotices(ctx, at.Add(time.Hour), 32)
+	due, err := s.Tasks.Notices.DueBrokerNotices(ctx, at.Add(time.Hour), 32)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(due) != 1 || due[0].ID != "n-unread" {
 		t.Fatalf("due after the reopen: %+v", due)
 	}
-	if early, _ := s.DueBrokerNotices(ctx, at.Add(time.Minute), 32); len(early) != 0 {
+	if early, _ := s.Tasks.Notices.DueBrokerNotices(ctx, at.Add(time.Minute), 32); len(early) != 0 {
 		t.Fatalf("due before its deadline: %+v", early)
 	}
-	counts, err := s.BrokerNoticeCounts(ctx)
+	counts, err := s.Tasks.Notices.BrokerNoticeCounts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if counts.Delivered != 2 || counts.DeadLetter != 2 || counts.DeadLetterDelivered != 1 || !counts.OldestPending.Equal(at) {
 		t.Fatalf("counts: %+v", counts)
 	}
-	read, err := s.BrokerNotice(ctx, "t-read")
+	read, err := s.Tasks.Notices.BrokerNotice(ctx, "t-read")
 	if err != nil || !read.ObservedAt.Equal(at.Add(time.Minute)) || !read.AcknowledgedAt.IsZero() {
 		t.Fatalf("the read row as stored: %+v %v", read, err)
 	}

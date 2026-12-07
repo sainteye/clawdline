@@ -403,7 +403,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	record.CreatedAt = b.now()
 	record.Dir = b.Tasks.Path(record.ID)
 	record.State = StateQueued
-	record.Dispatcher = b.Store.Owner()
+	record.Dispatcher = b.Store.Tasks.Outbox.Owner()
 
 	// Written before anything is opened or made. From here on the task exists
 	// whatever happens to this process. A create, not a save: see create.

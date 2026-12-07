@@ -78,7 +78,7 @@ func WritePersonSessionNote(w http.ResponseWriter, r *http.Request, st *store.St
 		return b
 	})
 	if err != nil {
-		_ = st.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = st.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
@@ -160,7 +160,7 @@ func (s *Service) HumanInterventions(w http.ResponseWriter, r *http.Request, par
 		}
 		_, response, err := s.humanInterventions().Update(r.Context(), parts[1], conversation, action, body.Resolution, body.ExpectedVersion, k, answer)
 		if err != nil {
-			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+			_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
@@ -181,7 +181,7 @@ func (s *Service) createHumanIntervention(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	release := func() { _ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k) }
+	release := func() { _ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k) }
 	if s.runtime.Broker == nil {
 		release()
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
@@ -303,7 +303,7 @@ func (s *Service) manageHumanInterventions(w http.ResponseWriter, r *http.Reques
 	}
 	_, response, err := s.humanInterventions().Withdraw(r.Context(), id, body.SourceConversation, body.Reason, body.ExpectedVersion, k, answer)
 	if err != nil {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 		return
 	}

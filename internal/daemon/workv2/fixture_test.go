@@ -149,7 +149,7 @@ func newRouteFixture(t *testing.T, state session.State) (*routeFixture, *workPan
 		Live: func(ctx context.Context) []session.Session { return reading(ctx).Sessions }}
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: b, Reading: reading, FreshReading: reading, LiveProjectSessions: reading,
-		Receipted: daemonports.ReceiptedOver(st), RunIntent: func(run func()) bool { run(); return true },
+		Receipted: daemonports.ReceiptedOver(st.Tasks.Receipts), RunIntent: func(run func()) bool { run(); return true },
 		ProjectCatalog: func(session.Inventory) map[string]workwire.ProjectWire {
 			return map[string]workwire.ProjectWire{project: {ID: project, Label: filepath.Base(projectDir), Path: projectDir, Available: true}}
 		},

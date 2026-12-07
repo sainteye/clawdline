@@ -97,7 +97,7 @@ func TestBotPushKeepsTheAgentSwitchAndLedger(t *testing.T) {
 	if err := send(); err != nil {
 		t.Fatal(err)
 	}
-	_, hour, err := s.Store().NotificationCounts(t.Context(), "")
+	_, hour, err := s.Store().Tasks.Broker.NotificationCounts(t.Context(), "")
 	if err != nil || hour != 1 {
 		t.Fatalf("notification ledger = %d (%v)", hour, err)
 	}

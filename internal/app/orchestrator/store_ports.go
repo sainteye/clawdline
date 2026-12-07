@@ -19,10 +19,22 @@ var (
 // OutboxStorePort is the narrow storage boundary needed by outbox effect
 // execution, settlement, receipt release, dead-letter reporting, and push deduplication.
 type OutboxStorePort interface {
+	outboxEffects
+	receiptReleaser
+	taskNotifications
+}
+
+type outboxEffects interface {
 	Effects(ctx context.Context, kind, subject string) ([]store.Effect, error)
 	StartEffect(ctx context.Context, id int64) (store.Effect, error)
 	FinishEffect(ctx context.Context, id int64, state, outcome string, events []store.Event, receipt *store.ReceiptAnswer) error
+}
+
+type receiptReleaser interface {
 	ReleaseReceipt(ctx context.Context, key store.ReceiptKey) error
+}
+
+type taskNotifications interface {
 	NotificationCounts(ctx context.Context, taskID string) (perTask, perHour int, err error)
 	RecordNotification(ctx context.Context, taskID, title, body string) (perTask, perHour int, err error)
 }
@@ -31,28 +43,41 @@ type OutboxStorePort interface {
 // Broker.Record, Broker.ledger, Broker.TaskWindow, Broker.SessionTasks, and
 // ledgerSnapshot incremental sync.
 type LedgerReadStorePort interface {
+	taskLedgerReader
+	noticeLedgerReader
+}
+
+type taskLedgerReader interface {
 	BrokerTask(ctx context.Context, id string) (store.BrokerRow, error)
 	BrokerTaskTally(ctx context.Context) (store.BrokerTally, error)
 	BrokerTaskHeads(ctx context.Context) ([]store.BrokerHead, error)
 	BrokerTaskHeadsSince(ctx context.Context, since time.Time) ([]store.BrokerHead, error)
 	BrokerTaskRecords(ctx context.Context, ids []string) (map[string]store.BrokerRow, error)
-	BrokerNotice(ctx context.Context, taskID string) (store.BrokerNotice, error)
-	BrokerNotices(ctx context.Context) (map[string]store.BrokerNotice, error)
 	BrokerNoticesFor(ctx context.Context, ids []string) (map[string]store.BrokerNotice, error)
 }
 
-// Compile-time checks that *store.Store satisfies every narrow Store Port.
-var (
-	_ OutboxStorePort     = (*store.Store)(nil)
-	_ LedgerReadStorePort = (*store.Store)(nil)
-)
+type noticeLedgerReader interface {
+	BrokerNotice(ctx context.Context, taskID string) (store.BrokerNotice, error)
+	BrokerNotices(ctx context.Context) (map[string]store.BrokerNotice, error)
+}
+
+type outboxRepositories struct {
+	outboxEffects
+	receiptReleaser
+	taskNotifications
+}
+
+type ledgerReadRepositories struct {
+	taskLedgerReader
+	noticeLedgerReader
+}
 
 func (b *Broker) outboxStore() OutboxStorePort {
 	if b.OutboxStore != nil {
 		return b.OutboxStore
 	}
 	if b.Store != nil {
-		return b.Store
+		return outboxRepositories{b.Store.Tasks.Outbox, b.Store.Tasks.Receipts, b.Store.Tasks.Broker}
 	}
 	return nil
 }
@@ -62,7 +87,7 @@ func (b *Broker) ledgerReadStore() LedgerReadStorePort {
 		return b.LedgerStore
 	}
 	if b.Store != nil {
-		return b.Store
+		return ledgerReadRepositories{b.Store.Tasks.Broker, b.Store.Tasks.Notices}
 	}
 	return nil
 }

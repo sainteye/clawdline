@@ -54,7 +54,7 @@ func (b *Broker) BotPersonMessageIntent(ctx context.Context, tx *sql.Tx, bot pa.
 	if err != nil {
 		return err
 	}
-	return b.Store.AppendEffectTx(ctx, tx, store.Effect{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload})
+	return b.Store.Tasks.Outbox.AppendEffectTx(ctx, tx, store.Effect{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload})
 }
 
 var botReplyListMarker = regexp.MustCompile(`^(?:[-+*•]|[0-9]+[.)])[ 	]+`)

@@ -204,7 +204,7 @@ func TestWorkSamplesReadStrataBillAndEnding(t *testing.T) {
 		body, _ := json.Marshal(rec)
 		row := store.BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: state, CreatedAt: at, UpdatedAt: at,
 			SecretHash: "h", Record: body}
-		if err := h.st.SaveBrokerTask(ctx, row, nil); err != nil {
+		if err := h.st.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

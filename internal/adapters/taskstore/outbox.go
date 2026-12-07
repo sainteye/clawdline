@@ -1,4 +1,4 @@
-package store
+package taskstore
 
 import (
 	"context"
@@ -59,11 +59,11 @@ CREATE INDEX IF NOT EXISTS outbox_open ON outbox(state, id);
 `
 
 // Owner is this handle's name, as it is written on what it owns.
-func (s *Store) Owner() string { return s.base.Owner().String() }
+func (s *OutboxStore) Owner() string { return s.base.Owner().String() }
 
 // AppendEffectTx shares an existing transaction on this Store's primary database.
 // The composition owner supplies that transaction; no network or nested write lock is used.
-func (s *Store) AppendEffectTx(ctx context.Context, tx *sql.Tx, effect Effect) error {
+func (s *OutboxStore) AppendEffectTx(ctx context.Context, tx *sql.Tx, effect Effect) error {
 	_, err := ledger.InsertEffect(ctx, tx, s.Owner(), effect)
 	return err
 }
@@ -76,9 +76,9 @@ var ErrEffectTaken = errors.New("that effect is not this handle's to run")
 // the caller attempts it. It answers the effect as it was just before —
 // Attempts tells a caller that took the row over whether an earlier owner had
 // already begun it.
-func (s *Store) StartEffect(ctx context.Context, id int64) (Effect, error) {
+func (s *OutboxStore) StartEffect(ctx context.Context, id int64) (Effect, error) {
 	var before Effect
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		e, err := ledger.ScanEffect(tx.QueryRowContext(ctx, `SELECT `+ledger.EffectColumns+` FROM outbox WHERE id = ?`, id))
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrEffectTaken
@@ -101,15 +101,15 @@ func (s *Store) StartEffect(ctx context.Context, id int64) (Effect, error) {
 // FinishEffect records how one of this handle's started effects ended, with
 // the events that say so and — when the effect answers a request — the
 // request's receipt, all in one transaction.
-func (s *Store) FinishEffect(ctx context.Context, id int64, state, outcome string, events []Event, answer *ReceiptAnswer) error {
-	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
+func (s *OutboxStore) FinishEffect(ctx context.Context, id int64, state, outcome string, events []Event, answer *ReceiptAnswer) error {
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		return finishEffect(ctx, tx, s.Owner(), id, state, outcome, events, answer)
 	})
 }
 
 // FinishEffect records an effect alongside the broker row it changed.
 func (t *Tx) FinishEffect(id int64, state, outcome string, events []Event, answer *ReceiptAnswer) error {
-	n, err := finishEffect(t.ctx, t.tx, t.s.Owner(), id, state, outcome, events, answer)
+	n, err := finishEffect(t.ctx, t.tx, t.owner, id, state, outcome, events, answer)
 	t.wrote += n
 	return err
 }
@@ -152,9 +152,9 @@ func finishEffect(ctx context.Context, tx *sql.Tx, owner string, id int64, state
 // gone, and answers them — this handle's now — oldest first. Its own
 // unfinished effects are not included: they belong to a caller in this
 // process that is running them.
-func (s *Store) AdoptEffects(ctx context.Context) ([]Effect, error) {
+func (s *OutboxStore) AdoptEffects(ctx context.Context) ([]Effect, error) {
 	var out []Effect
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		rows, err := tx.QueryContext(ctx,
 			`SELECT `+ledger.EffectColumns+` FROM outbox WHERE state IN ('pending', 'started') ORDER BY id ASC`)
 		if err != nil {
@@ -219,7 +219,7 @@ func (s *Store) AdoptEffects(ctx context.Context) ([]Effect, error) {
 // So the caller reads its own open rows too, and settles the ones nothing in
 // this process is holding. Which rows those are is a question only the process
 // can answer, so it answers it (orchestrator/effects.go): this is the read.
-func (s *Store) OwnOpenEffects(ctx context.Context) ([]Effect, error) {
+func (s *OutboxStore) OwnOpenEffects(ctx context.Context) ([]Effect, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -248,7 +248,7 @@ type OutboxCounts struct {
 }
 
 // OutboxCounts reads the outbox's totals.
-func (s *Store) OutboxCounts(ctx context.Context) (OutboxCounts, error) {
+func (s *OutboxStore) OutboxCounts(ctx context.Context) (OutboxCounts, error) {
 	var out OutboxCounts
 	if err := reading(); err != nil {
 		return out, err
@@ -291,7 +291,7 @@ func (s *Store) OutboxCounts(ctx context.Context) (OutboxCounts, error) {
 
 // Effects reads every effect of one kind about one subject, oldest first —
 // for the tests and the diagnostics that ask what became of one intent.
-func (s *Store) Effects(ctx context.Context, kind, subject string) ([]Effect, error) {
+func (s *OutboxStore) Effects(ctx context.Context, kind, subject string) ([]Effect, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -314,14 +314,14 @@ func (s *Store) Effects(ctx context.Context, kind, subject string) ([]Effect, er
 
 // OwnerGone reports whether the store handle named — a task's dispatcher, an
 // effect's owner — is provably not running any more.
-func (s *Store) OwnerGone(name string) bool { return s.base.Owner().Gone(name) }
+func (s *OutboxStore) OwnerGone(name string) bool { return s.base.Owner().Gone(name) }
 
 // RecordIntent records events and the effects they owe, in one transaction,
 // for an intent that belongs to no task row — a message one session sends
 // another. The effects come back with their ids, this handle's to run.
-func (s *Store) RecordIntent(ctx context.Context, events []Event, effects []Effect) ([]int64, error) {
+func (s *OutboxStore) RecordIntent(ctx context.Context, events []Event, effects []Effect) ([]int64, error) {
 	var ids []int64
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}

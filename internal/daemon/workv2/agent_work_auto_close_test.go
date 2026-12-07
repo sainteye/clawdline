@@ -105,7 +105,7 @@ func seedSweepTask(t *testing.T, f *routeFixture, p *closeSweepTerminal, repo, w
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.CreateBrokerTask(t.Context(), store.BrokerRow{ID: r.ID, Project: repo, Repository: repo,
+	if _, err := f.store.Tasks.Broker.CreateBrokerTask(t.Context(), store.BrokerRow{ID: r.ID, Project: repo, Repository: repo,
 		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now,
 		SecretHash: orchestrator.HashSecret("fixture")}, nil); err != nil {
 		t.Fatal(err)

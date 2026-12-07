@@ -121,7 +121,7 @@ func TestSessionDeliveryStoresAllEvidenceAndReplaysOnce(t *testing.T) {
 	if mismatch.Code != 409 || !strings.Contains(mismatch.Body.String(), "idempotency_key_reused") {
 		t.Fatalf("%d %s", mismatch.Code, mismatch.Body)
 	}
-	effects, err := s.store.Effects(context.Background(), "session.delivery.push", sess.ID)
+	effects, err := s.store.Tasks.Outbox.Effects(context.Background(), "session.delivery.push", sess.ID)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("pushes %d %v", len(effects), err)
 	}
@@ -178,7 +178,7 @@ func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T)
 		Summary  string  `json:"summary"`
 		Evidence *string `json:"delivery_evidence,omitempty"`
 	}{"Verified.", &raw})
-	if _, err := s.store.ClaimReceipt(context.Background(), key, httptransport.RequestDigest(body), store.ReceiptPolicy{}, time.Now()); err != nil {
+	if _, err := s.store.Tasks.Receipts.ClaimReceipt(context.Background(), key, httptransport.RequestDigest(body), store.ReceiptPolicy{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.broker.ReportSessionDeliveryWithEvidence(context.Background(), sess.ID, "Verified.", raw); err != nil {

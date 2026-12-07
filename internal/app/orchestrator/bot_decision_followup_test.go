@@ -95,7 +95,7 @@ func TestADecisionThatWasNeverPushedIsNotRetracted(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Fatalf("a never-shown notification was replaced: %+v", *sent)
 	}
-	effects, _ := b.Store.Effects(ctx, EffectBotDecisionRetract, BotDecisionTag("m", "xavia", "decision-1"))
+	effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectBotDecisionRetract, BotDecisionTag("m", "xavia", "decision-1"))
 	if len(effects) != 1 || effects[0].Outcome != "never_pushed" {
 		t.Fatalf("retraction effect %+v", effects)
 	}

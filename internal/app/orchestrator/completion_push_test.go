@@ -107,7 +107,7 @@ func TestSessionDeliveryWaitsForFreshIdleAfterReport(t *testing.T) {
 	if pushes != 1 {
 		t.Fatalf("finished answer pushed %d times, want once", pushes)
 	}
-	effects, err := b.Store.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 	if err != nil || len(effects) != 1 || effects[0].Attempts != 1 || effects[0].State != store.EffectDone {
 		t.Fatalf("outbox = %+v, %v", effects, err)
 	}
@@ -158,12 +158,12 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 			}
 			at := time.Now().UTC()
 			payload, _ := json.Marshal(completionPush{Terminal: "%1", Conversation: rootConversation, After: at, Tag: "delivery"})
-			ids, err := earlier.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: payload}})
+			ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: payload}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if started {
-				if _, err := earlier.StartEffect(ctx, ids[0]); err != nil {
+				if _, err := earlier.Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -195,7 +195,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 			if pushes != want {
 				t.Fatalf("pushes=%d, want %d", pushes, want)
 			}
-			effects, err := later.Effects(ctx, EffectSessionDeliveryPush, "%1")
+			effects, err := later.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 			if err != nil || len(effects) != 1 || effects[0].State != state {
 				t.Fatalf("outbox=%+v, %v", effects, err)
 			}
@@ -233,7 +233,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			case "legacy":
 				inv.Sessions[0].ConversationID = ""
 				payload := []byte(`{"terminal":"%1","tag":"legacy"}`)
-				if _, err := b.Store.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
+				if _, err := b.Store.Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -241,7 +241,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			if scenario == "missing" {
 				// Incomplete absence held it. A complete reading of the owning source
 				// proves it is gone, even if another source is unavailable.
-				effects, _ := b.Store.Effects(ctx, EffectSessionDeliveryPush, "%1")
+				effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 				if len(effects) != 1 || effects[0].State != store.EffectPending {
 					t.Fatalf("incomplete absence = %+v", effects)
 				}
@@ -252,12 +252,12 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			if pushes != 0 {
 				t.Fatal("pushed to a replacement, absent or unbound Session")
 			}
-			effects, _ := b.Store.Effects(ctx, EffectSessionDeliveryPush, "%1")
+			effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 			if outcome != "" && (len(effects) != 1 || effects[0].Outcome != outcome) {
 				t.Fatalf("outbox=%+v, want %s", effects, outcome)
 			}
 			if scenario == "legacy" {
-				effects, _ := b.Store.Effects(ctx, EffectSessionDeliveryPush, "legacy")
+				effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "legacy")
 				if len(effects) != 1 || effects[0].Outcome != "session_binding_missing" {
 					t.Fatalf("legacy=%+v", effects)
 				}
@@ -278,7 +278,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation,
 			State: session.StateIdle, Evidence: session.EvidenceRegistry, Observation: session.Observation{ObservedAt: at, Freshness: session.FreshnessCurrent}}}
 	}
-	rows, err := b.Store.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	rows, err := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("outbox=%+v, %v", rows, err)
 	}
@@ -294,7 +294,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 	// first claimed it. It must neither resend nor clear the first hold.
 	b.settleDeliveryPush(ctx, rows[0], b.read(ctx))
 	b.RecoverEffects(ctx)
-	effects, _ := b.Store.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 	close(release)
 	<-done
 	if len(effects) != 1 || effects[0].Attempts != 1 {

@@ -1,4 +1,4 @@
-package store
+package taskstore
 
 import (
 	"context"
@@ -55,14 +55,14 @@ func receiptWindow(p ReceiptPolicy) time.Duration {
 	if p.Window > 0 {
 		return p.Window
 	}
-	return ReceiptWindow
+	return ledger.ReceiptWindow
 }
 
 func receiptLimit(p ReceiptPolicy) int {
-	if p.Limit > 0 && p.Limit < ReceiptLimit {
+	if p.Limit > 0 && p.Limit < ledger.ReceiptLimit {
 		return p.Limit
 	}
-	return ReceiptLimit
+	return ledger.ReceiptLimit
 }
 
 // ReceiptOutcome is what a claim found.
@@ -95,12 +95,12 @@ const (
 // ReceiptClaim is the answer to ClaimReceipt.
 type ReceiptClaim = domainreceipt.Claim
 
-var _ domainreceipt.Store = (*Store)(nil)
+var _ domainreceipt.Store = (*ReceiptStore)(nil)
 
 // LookupReceipt reads an existing receipt without admitting a missing request.
 // A pending owner that is gone has an unknown effect; it is never reported as
 // missing, even when the process died before it could write an answer.
-func (s *Store) LookupReceipt(ctx context.Context, k ReceiptKey) (ReceiptClaim, error) {
+func (s *ReceiptStore) LookupReceipt(ctx context.Context, k ReceiptKey) (ReceiptClaim, error) {
 	if err := reading(); err != nil {
 		return ReceiptClaim{}, err
 	}
@@ -122,7 +122,7 @@ func (s *Store) LookupReceipt(ctx context.Context, k ReceiptKey) (ReceiptClaim, 
 	case "expired":
 		return ReceiptClaim{Outcome: ReceiptExpired}, nil
 	case "pending":
-		if s.OwnerGone(holder) {
+		if s.base.Owner().Gone(holder) {
 			return ReceiptClaim{Outcome: ReceiptOrphaned}, nil
 		}
 		return ReceiptClaim{Outcome: ReceiptPending}, nil
@@ -134,9 +134,9 @@ func (s *Store) LookupReceipt(ctx context.Context, k ReceiptKey) (ReceiptClaim, 
 // ClaimReceipt asks whether a request has been seen, and reserves it for this
 // handle when it has not — in one transaction, so two copies of one request
 // arriving together cannot both be told "new".
-func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p ReceiptPolicy, now time.Time) (ReceiptClaim, error) {
+func (s *ReceiptStore) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p ReceiptPolicy, now time.Time) (ReceiptClaim, error) {
 	var claim ReceiptClaim
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		var stored, state, holder string
 		var status int
 		var body []byte
@@ -169,7 +169,7 @@ func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO request_receipts (scope, actor, key, digest, state, owner, created_at)
 				 VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
-				k.Scope, k.Actor, k.Key, digest, s.Owner(), now.Unix()); err != nil {
+				k.Scope, k.Actor, k.Key, digest, s.base.Owner().String(), now.Unix()); err != nil {
 				return 0, err
 			}
 			claim.Outcome = ReceiptNew
@@ -205,14 +205,14 @@ func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p
 			   AND state IN ('pending', 'started')`, k.Scope, k.Actor, k.Key).Scan(&open); err != nil {
 			return 0, err
 		}
-		if open > 0 || !s.OwnerGone(holder) {
+		if open > 0 || !s.base.Owner().Gone(holder) {
 			claim.Outcome = ReceiptPending
 			claim.RetryAfter = time.Second
 			return 0, nil
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE request_receipts SET owner = ? WHERE scope = ? AND actor = ? AND key = ? AND owner = ?`,
-			s.Owner(), k.Scope, k.Actor, k.Key, holder); err != nil {
+			s.base.Owner().String(), k.Scope, k.Actor, k.Key, holder); err != nil {
 			return 0, err
 		}
 		claim.Outcome = ReceiptOrphaned
@@ -233,21 +233,21 @@ func tombstone(ctx context.Context, tx *sql.Tx, k ReceiptKey) (int64, error) {
 
 // CompleteReceipt files the answer to a request this handle holds, on its
 // own, for a request whose effect had no other state to change with it.
-func (s *Store) CompleteReceipt(ctx context.Context, k ReceiptKey, a ReceiptAnswer) error {
-	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		return 1, ledger.CompleteReceipt(ctx, tx, s.Owner(), k, a)
+func (s *ReceiptStore) CompleteReceipt(ctx context.Context, k ReceiptKey, a ReceiptAnswer) error {
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		return 1, ledger.CompleteReceipt(ctx, tx, s.base.Owner().String(), k, a)
 	})
 }
 
 // ReplaceReceipt refines a completed answer after a later external effect.
 // The first answer is filed with the local effect in its transaction, so a
 // failed refinement still replays the original item instead of creating one.
-func (s *Store) ReplaceReceipt(ctx context.Context, k ReceiptKey, a ReceiptAnswer) error {
-	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
+func (s *ReceiptStore) ReplaceReceipt(ctx context.Context, k ReceiptKey, a ReceiptAnswer) error {
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE request_receipts SET status = ?, body = ?, completed_at = ?
 			 WHERE scope = ? AND actor = ? AND key = ? AND state = 'complete' AND owner = ?`,
-			a.Status, a.Body, time.Now().Unix(), k.Scope, k.Actor, k.Key, s.Owner())
+			a.Status, a.Body, time.Now().Unix(), k.Scope, k.Actor, k.Key, s.base.Owner().String())
 		if err != nil {
 			return 0, err
 		}
@@ -265,11 +265,11 @@ func (s *Store) ReplaceReceipt(ctx context.Context, k ReceiptKey, a ReceiptAnswe
 // ReleaseReceipt gives up a reservation this handle holds without filing an
 // answer: the request did nothing — it was refused for a reason about this
 // moment, or its caller left before it began — and a resend should be run.
-func (s *Store) ReleaseReceipt(ctx context.Context, k ReceiptKey) error {
-	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
+func (s *ReceiptStore) ReleaseReceipt(ctx context.Context, k ReceiptKey) error {
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		res, err := tx.ExecContext(ctx,
 			`DELETE FROM request_receipts WHERE scope = ? AND actor = ? AND key = ? AND state = 'pending' AND owner = ?`,
-			k.Scope, k.Actor, k.Key, s.Owner())
+			k.Scope, k.Actor, k.Key, s.base.Owner().String())
 		if err != nil {
 			return 0, err
 		}
@@ -280,9 +280,9 @@ func (s *Store) ReleaseReceipt(ctx context.Context, k ReceiptKey) error {
 // ExpireReceipts turns every answered receipt older than the window into a
 // tombstone — in one scope, or in every scope when scope is empty — and
 // answers how many it turned.
-func (s *Store) ExpireReceipts(ctx context.Context, scope string, p ReceiptPolicy, now time.Time) (int64, error) {
+func (s *ReceiptStore) ExpireReceipts(ctx context.Context, scope string, p ReceiptPolicy, now time.Time) (int64, error) {
 	var n int64
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE request_receipts SET state = 'expired', status = 0, body = NULL
 			 WHERE (? = '' OR scope = ?) AND state = 'complete' AND created_at < ?`,
@@ -304,7 +304,7 @@ type ReceiptUse struct {
 }
 
 // ReceiptUses reads every scope's use, for the capacity row.
-func (s *Store) ReceiptUses(ctx context.Context, window time.Duration, now time.Time) ([]ReceiptUse, error) {
+func (s *ReceiptStore) ReceiptUses(ctx context.Context, window time.Duration, now time.Time) ([]ReceiptUse, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}

@@ -30,7 +30,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 		out := make([]orchestrator.PauseView, 0, len(rows))
 		for _, row := range rows {
 			view := orchestrator.WirePause(row)
-			if effects, err := s.runtime.Store.Effects(ctx, orchestrator.EffectPauseDelivery, row.ID); err == nil {
+			if effects, err := s.runtime.Store.Tasks.Outbox.Effects(ctx, orchestrator.EffectPauseDelivery, row.ID); err == nil {
 				for i := len(effects) - 1; i >= 0; i-- {
 					effect := effects[i]
 					if effect.State == store.EffectUnknown {

@@ -68,7 +68,7 @@ func TestARootCancelsAChildItDispatchedByMistake(t *testing.T) {
 	}
 
 	// The tab: one close effect, recorded with the settlement and run.
-	effects, err := b.Store.Effects(ctx, EffectCloseChild, id)
+	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, id)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone {
 		t.Fatalf("close effects %+v, %v; want one, done", effects, err)
 	}
@@ -246,7 +246,7 @@ func TestACancelSentTwiceIsOneAndAnEndedTaskIsAConflict(t *testing.T) {
 		!again.Record.FinishedAt.Equal(first.Record.FinishedAt) {
 		t.Fatalf("the resend: %+v, %v", again, err)
 	}
-	if effects, _ := b.Store.Effects(ctx, EffectCloseChild, id); len(effects) != 1 {
+	if effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, id); len(effects) != 1 {
 		t.Fatalf("%d close effects after a resend, want 1", len(effects))
 	}
 

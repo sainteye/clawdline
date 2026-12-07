@@ -65,7 +65,12 @@ func (s *Service) peerLine() CloudPeerLine {
 
 // PeerReceipts gives the machine peer receiver this daemon's existing durable
 // idempotency table. The Cloud link never receives a viewer credential here.
-func (s *Service) PeerReceipts() peerapp.Receipts { return s.runtime.Store }
+func (s *Service) PeerReceipts() peerapp.Receipts {
+	if s.runtime.Store == nil {
+		return nil
+	}
+	return s.runtime.Store.Tasks.Receipts
+}
 
 // PeerExecute is called only after authenticated envelope opening, two fresh
 // authority reads and a receipt claim. A message or handoff lands in a
@@ -184,7 +189,7 @@ func (s *Service) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 	filtered := make([]inboxDelivery, 0, len(items))
 	for _, item := range items {
 		actor, key, _ := peercontract.ReceiptIdentity(item.Request)
-		claim, err := s.runtime.Store.LookupReceipt(r.Context(), store.ReceiptKey{
+		claim, err := s.runtime.Store.Tasks.Receipts.LookupReceipt(r.Context(), store.ReceiptKey{
 			Scope: peercontract.ReceiptScope, Actor: actor, Key: key,
 		})
 		if err != nil {

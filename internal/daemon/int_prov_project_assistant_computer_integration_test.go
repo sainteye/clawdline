@@ -62,7 +62,7 @@ func TestComputerNotePersistsForALiveSession(t *testing.T) {
 	// the effect asynchronously. Wait for its terminal state before closing SQLite.
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		effects, err := s.store.Effects(t.Context(), orchestrator.EffectHumanInterventionPush, answer.Note.ID)
+		effects, err := s.store.Tasks.Outbox.Effects(t.Context(), orchestrator.EffectHumanInterventionPush, answer.Note.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

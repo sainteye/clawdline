@@ -84,7 +84,7 @@ func (w *WorkSystemV2) readItemLandings(ctx context.Context, item work.ItemV2) (
 	if err != nil {
 		return nil, err
 	}
-	roots, err := w.Store.RootLandings(ctx, item.ID)
+	roots, err := w.Store.RootLandings(ctx, item.ID, store.WorkV2RootLandingLimit)
 	if err != nil {
 		return nil, err
 	}

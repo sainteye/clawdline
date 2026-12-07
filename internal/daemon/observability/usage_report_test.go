@@ -21,7 +21,7 @@ func TestUsageWorkSamplesAnswersRawSamples(t *testing.T) {
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"task_id":"task-1","kind":"feature","assistant":"claude",` +
 			`"state":"success","claims":["web/console/src/a.ts","internal/app/a.go"],"created_at":"2026-09-21T00:00:00Z",` +
 			`"finished_at":"2026-09-21T00:10:00Z"}`)}
-	if err := u.st.SaveBrokerTask(context.Background(), task, nil); err != nil {
+	if err := u.st.Tasks.Broker.SaveBrokerTask(context.Background(), task, nil); err != nil {
 		t.Fatal(err)
 	}
 	code, body := u.get("/v1/usage/work-samples?since=1789000000", nil)

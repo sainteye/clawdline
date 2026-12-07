@@ -315,7 +315,7 @@ func (s *Service) usageTask(ctx context.Context, w http.ResponseWriter, u *app.U
 		return
 	}
 	if len(got.Sessions) == 0 {
-		_, err := u.Store.BrokerTask(ctx, id)
+		_, err := u.Store.Tasks.Broker.BrokerTask(ctx, id)
 		if errors.Is(err, store.ErrNoTask) {
 			httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_task",
 				"No child task has this id and no session's first message names it.")

@@ -45,7 +45,7 @@ func TestAPersonReadsASessionsTodosFromItsRow(t *testing.T) {
 	todo := work.Todo{ID: work.TodoID(work.OriginDispatch, id), Origin: work.OriginDispatch, Task: id,
 		Title: "t", Owner: conv, OwnerAssistant: "claude", State: work.TodoStateOpen,
 		Reason: work.ReasonDispatched, CreatedAt: at, UpdatedAt: at}
-	if _, err := st.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
+	if _, err := st.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: "briefed", CreatedAt: at, SecretHash: "h",
 		Record: []byte(`{"task_id":"` + id + `","kind":"custom","state":"briefed"}`)}, nil, nil,
 		func(tx *store.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
@@ -116,7 +116,7 @@ func TestASessionsTodosAreReadWithTheMachineToken(t *testing.T) {
 	todo := work.Todo{ID: work.TodoID(work.OriginDispatch, id), Origin: work.OriginDispatch, Task: id,
 		Title: "t", Owner: conv, OwnerAssistant: "claude", State: work.TodoStateOpen,
 		Reason: work.ReasonDispatched, CreatedAt: at, UpdatedAt: at}
-	if _, err := st.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
+	if _, err := st.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, Project: "/p", Assistant: "claude",
 		State: "briefed", CreatedAt: at, SecretHash: "h",
 		Record: []byte(`{"task_id":"` + id + `","kind":"custom","state":"briefed"}`)}, nil, nil,
 		func(tx *store.Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {

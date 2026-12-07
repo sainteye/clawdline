@@ -345,11 +345,11 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				t.Fatal(err)
 			}
 			if phase == "recovered refusal" {
-				if _, err := b.Store.StartEffect(ctx, ids[0]); err != nil {
+				if _, err := b.Store.Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
 					t.Fatal(err)
 				}
 			}
-			e, err := b.Store.StartEffect(ctx, ids[0])
+			e, err := b.Store.Tasks.Outbox.StartEffect(ctx, ids[0])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -427,7 +427,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if got.Callback.NotStarted != (phase != "recovered refusal") || got.Callback.PID != 0 || !got.Callback.StartedAt.IsZero() {
 				t.Fatalf("incorrect launch evidence: %+v", got.Callback)
 			}
-			effects, err := reopened.Effects(ctx, EffectCallbackStart, id)
+			effects, err := reopened.Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
 			if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone || !strings.Contains(effects[0].Outcome, wantCause) {
 				t.Fatalf("durable effect lost source cause: %+v, %v", effects, err)
 			}
@@ -443,7 +443,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if err != nil || again.State != got.State || again.Verdict != got.Verdict || !again.FinishedAt.Equal(got.FinishedAt) || again.Notice.ID != got.Notice.ID {
 				t.Fatalf("terminal receipt changed: %+v, %v", again, err)
 			}
-			afterEffects, err := reopened.Effects(ctx, EffectCallbackStart, id)
+			afterEffects, err := reopened.Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
 			if err != nil || len(afterEffects) != 1 || afterEffects[0].Attempts != effects[0].Attempts || afterEffects[0].Outcome != effects[0].Outcome {
 				t.Fatalf("start effect was repeated or replaced: %+v, %v", afterEffects, err)
 			}
@@ -474,7 +474,7 @@ func TestCallbackResourceRefusalPreservesConcurrentCancellation(t *testing.T) {
 	if out.Record.State != StateCancelled || out.Record.Verdict != "cancelled during resource preparation" || out.Record.Callback.NotStarted {
 		t.Fatalf("cancellation was replaced by resource failure: %+v", out.Record)
 	}
-	effects, err := b.Store.Effects(ctx, EffectCallbackStart, id)
+	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone {
 		t.Fatalf("settled cancellation left a failed start effect: %+v, %v", effects, err)
 	}

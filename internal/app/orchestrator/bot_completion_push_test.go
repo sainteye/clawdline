@@ -23,7 +23,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	}
 	p := botCompletedPush{Bot: "bot", Conversation: "chat", Turn: "turn", Message: "reply-turn", Seq: 2, Name: "Synthetic Bot", Preview: "The report is ready", Tag: "bot-message-machine-bot-reply-turn"}
 	payload, _ := json.Marshal(p)
-	_, err = earlier.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload}})
+	_, err = earlier.Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	if n := b.RecoverEffects(ctx); n != 0 || pushes != 1 {
 		t.Fatalf("replayed %d / %d", n, pushes)
 	}
-	effects, _ := later.Effects(ctx, EffectBotCompletedPush, p.Tag)
+	effects, _ := later.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, p.Tag)
 	if len(effects) != 1 || effects[0].Outcome != "pushed" {
 		t.Fatalf("effects %+v", effects)
 	}
@@ -111,12 +111,12 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		effects, err := s.Effects(ctx, EffectBotCompletedPush, BotMessageTag("machine", "bot", c.msg.ID))
+		effects, err := s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, BotMessageTag("machine", "bot", c.msg.ID))
 		if err != nil || (len(effects) == 1) != c.push || len(effects) > 1 {
 			t.Fatalf("%s: %d effects (want push=%v) %v", c.msg.ID, len(effects), c.push, err)
 		}
 	}
-	effects, _ := s.Effects(ctx, EffectBotCompletedPush, BotMessageTag("machine", "bot", "notice"))
+	effects, _ := s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, BotMessageTag("machine", "bot", "notice"))
 	var p botCompletedPush
 	if json.Unmarshal(effects[0].Payload, &p) != nil || p.Preview != "Deployment failed; needs you:" || p.Message != "notice" {
 		t.Fatalf("payload %+v", p)
@@ -145,7 +145,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	subject := BotMessageTag("machine", "bot", "reply-turn")
-	effects, err := s.Effects(ctx, EffectBotCompletedPush, subject)
+	effects, err := s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, subject)
 	if err != nil || len(effects) != 0 {
 		t.Fatalf("rollback %+v %v", effects, err)
 	}
@@ -159,7 +159,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	effects, err = s.Effects(ctx, EffectBotCompletedPush, subject)
+	effects, err = s.Tasks.Outbox.Effects(ctx, EffectBotCompletedPush, subject)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("commit %+v %v", effects, err)
 	}

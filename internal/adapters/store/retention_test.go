@@ -85,7 +85,7 @@ func TestPruneDoneEffectsKeepsWhatIsStillRead(t *testing.T) {
 	if err != nil || len(latest) != 2 {
 		t.Fatalf("latest capacity pushes after a prune: %v %v", latest, err)
 	}
-	history, err := s.Effects(ctx, pause, "p1")
+	history, err := s.Tasks.Outbox.Effects(ctx, pause, "p1")
 	if err != nil || len(history) != 2 || history[1].State != EffectDone {
 		t.Fatalf("pause history after a prune: %+v %v", history, err)
 	}
@@ -161,7 +161,7 @@ func TestPruneReceiptTombstonesNeverTouchesContentDerivedKeys(t *testing.T) {
 	if got := fmt.Sprint(keys); got != "[complete-old gate-evidence-0123 gate-result-4567 random-recent task-cancel-89ab]" {
 		t.Fatalf("receipts left: %s", got)
 	}
-	c, err := s.ClaimReceipt(ctx, ReceiptKey{Scope: "t", Actor: "a", Key: "gate-result-4567"}, "d", ReceiptPolicy{}, now)
+	c, err := s.Tasks.Receipts.ClaimReceipt(ctx, ReceiptKey{Scope: "t", Actor: "a", Key: "gate-result-4567"}, "d", ReceiptPolicy{}, now)
 	if err != nil || c.Outcome != ReceiptExpired {
 		t.Fatalf("a kept content-derived tombstone answered %+v %v", c, err)
 	}

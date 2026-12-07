@@ -29,4 +29,3 @@ internal/transport/cloud internal/adapters/cloud
 internal/transport/cloud internal/adapters/cloudkeys
 internal/transport/cloud internal/adapters/nextconfig
 internal/transport/cloud internal/adapters/peerstore
-internal/transport/cloud internal/adapters/store

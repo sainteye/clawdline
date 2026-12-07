@@ -296,7 +296,7 @@ func (u *UsageLedger) carriedUnsettled(ctx context.Context, handoffs map[string]
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	records, err := u.Store.BrokerTaskRecords(ctx, ids)
+	records, err := u.Store.Tasks.Broker.BrokerTaskRecords(ctx, ids)
 	if err != nil {
 		return 0, err
 	}

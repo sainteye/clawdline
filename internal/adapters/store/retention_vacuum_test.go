@@ -44,11 +44,11 @@ func TestPruneBrokerNoticesDeletesOldAcknowledgedOnly(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("expected 1 pruned broker notice, got %d", n)
 	}
-	if _, err := st.BrokerNotice(ctx, "t-1"); err != ErrNoNotice {
+	if _, err := st.Tasks.Notices.BrokerNotice(ctx, "t-1"); err != ErrNoNotice {
 		t.Fatalf("old acknowledged notice should be gone: %v", err)
 	}
 	for _, keep := range []string{"t-2", "t-3", "t-4", "t-5"} {
-		if _, err := st.BrokerNotice(ctx, keep); err != nil {
+		if _, err := st.Tasks.Notices.BrokerNotice(ctx, keep); err != nil {
 			t.Fatalf("expected notice for %s to remain: %v", keep, err)
 		}
 	}

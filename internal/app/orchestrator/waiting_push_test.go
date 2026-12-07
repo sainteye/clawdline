@@ -45,7 +45,7 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 		key := terminal + "|conv"
 		payload, _ := json.Marshal(WaitingPush{Key: key, Terminal: terminal, Title: "等你回答：" + terminal,
 			Body: "停在一個問題上 10 分鐘了。", Tag: "waiting-" + terminal})
-		ids, err := earlier.RecordIntent(ctx, []store.Event{{Kind: "session.waiting", Subject: key}},
+		ids, err := earlier.Tasks.Outbox.RecordIntent(ctx, []store.Event{{Kind: "session.waiting", Subject: key}},
 			[]store.Effect{{Kind: EffectWaitingPush, Subject: key, Payload: payload}})
 		if err != nil || len(ids) != 1 {
 			t.Fatalf("record %s: %v %v", terminal, ids, err)
@@ -54,7 +54,7 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	}
 	owe("never-begun")
 	begun := owe("begun")
-	if _, err := earlier.StartEffect(ctx, begun); err != nil {
+	if _, err := earlier.Tasks.Outbox.StartEffect(ctx, begun); err != nil {
 		t.Fatal(err)
 	}
 	_ = earlier.Close()
@@ -79,8 +79,8 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	if len(pushes) != 1 || pushes[0] != (sent{"never-begun", "waiting-never-begun"}) {
 		t.Fatalf("pushed %v; want the never-begun one, once, opening its terminal", pushes)
 	}
-	done, _ := later.Effects(ctx, EffectWaitingPush, "never-begun|conv")
-	unknown, _ := later.Effects(ctx, EffectWaitingPush, "begun|conv")
+	done, _ := later.Tasks.Outbox.Effects(ctx, EffectWaitingPush, "never-begun|conv")
+	unknown, _ := later.Tasks.Outbox.Effects(ctx, EffectWaitingPush, "begun|conv")
 	if len(done) != 1 || done[0].State != store.EffectDone || done[0].Outcome != "pushed" {
 		t.Fatalf("the never-begun push: %+v", done)
 	}

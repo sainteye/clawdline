@@ -187,7 +187,7 @@ func (s *workCore) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	release := func() { _ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k) }
+	release := func() { _ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k) }
 	if s.runtime.Broker == nil {
 		release()
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved",
@@ -243,7 +243,7 @@ func (s *workCore) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	release := func() { _ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k) }
+	release := func() { _ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k) }
 	if s.runtime.Broker == nil {
 		release()
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved",
@@ -454,7 +454,7 @@ func (s *workCore) agentCreateItem(w http.ResponseWriter, r *http.Request) {
 		answer, _ = json.Marshal(result)
 		replace := s.runtime.ReplaceMachineItemReceipt
 		if replace == nil {
-			replace = s.runtime.Store.ReplaceReceipt
+			replace = s.runtime.Store.Tasks.Receipts.ReplaceReceipt
 		}
 		if err := replace(context.WithoutCancel(r.Context()), k,
 			store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}); err != nil {
@@ -477,7 +477,7 @@ func machineMayCreateItem(st app.State, sess session.Session) bool {
 // so the same key may be tried again once the cause is gone.
 func (s *workCore) relayRefuser(w http.ResponseWriter, r *http.Request, k store.ReceiptKey) func(error) {
 	return func(err error) {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		if ref, typed := err.(orchestrator.Refusal); typed {
 			if ref.RawMessage {
 				httptransport.WriteRawRefusal(w, ref.Status, ref.Code, ref.Message)
@@ -689,7 +689,7 @@ func (s *workCore) agentCreateEpicChild(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	refuse := func(err error) {
-		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		_ = s.runtime.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
 		daemonports.WriteWorkV2Error(w, err)
 	}
 	if body.Assign != nil {
@@ -722,7 +722,7 @@ func (s *workCore) agentCreateEpicChild(w http.ResponseWriter, r *http.Request, 
 	}
 	answer["item"] = s.ItemProjector(r.Context())(view)
 	b, _ := json.Marshal(answer)
-	if err := s.runtime.Store.CompleteReceipt(context.WithoutCancel(r.Context()), k,
+	if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(context.WithoutCancel(r.Context()), k,
 		store.ReceiptAnswer{Status: http.StatusCreated, Body: b}); err != nil {
 		daemonports.WriteWorkV2Error(w, err)
 		return

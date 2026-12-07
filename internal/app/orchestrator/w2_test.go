@@ -251,9 +251,9 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	records, texts := b.Store.ReadCounts()
+	records, texts := b.Store.Tasks.Broker.ReadCounts()
 	b.Pass(ctx)
-	r2, t2 := b.Store.ReadCounts()
+	r2, t2 := b.Store.Tasks.Broker.ReadCounts()
 	if got := r2 - records; got > 3 {
 		t.Errorf("one beat read %d task records for 1 live task among 201", got)
 	}
@@ -264,11 +264,11 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 	if _, _, err := b.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r3, t3 := b.Store.ReadCounts()
+	r3, t3 := b.Store.Tasks.Broker.ReadCounts()
 	if _, _, err := b.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r4, t4 := b.Store.ReadCounts()
+	r4, t4 := b.Store.Tasks.Broker.ReadCounts()
 	if r4 != r3 || t4 != t3 || t3 != t2 {
 		t.Errorf("a second list of an unchanged table read %d records and %d bodies", r4-r3, t4-t2)
 	}
@@ -376,7 +376,7 @@ func TestAQueuedTaskWhoseDispatcherDiedIsSettled(t *testing.T) {
 	}
 	mine := "f3333333-3333-4333-8333-333333333333"
 	r2 := r
-	r2.ID, r2.Dispatcher = mine, b.Store.Owner()
+	r2.ID, r2.Dispatcher = mine, b.Store.Tasks.Outbox.Owner()
 	if err := b.save(ctx, r2, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}

@@ -131,7 +131,7 @@ func (s *Service) Diagnostics(ctx context.Context) *contract.BrokerDiagnostics {
 	if !health.Ready {
 		out.Store.Status = contract.BrokerStoreStatusUnavailable
 	}
-	if counts, err := s.snapshot().Store.BrokerNoticeCounts(ctx); err == nil {
+	if counts, err := s.snapshot().Store.Tasks.Notices.BrokerNoticeCounts(ctx); err == nil {
 		out.Notices = daemonports.BrokerNoticeCountsWire(counts, now)
 	}
 

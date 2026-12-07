@@ -123,14 +123,14 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 	if len(pushed) != 1 || pushed[0] != "Clawdline: landed|%4|agent-root" {
 		t.Fatalf("pushed %v", pushed)
 	}
-	perTask, perHour, err := b.Store.NotificationCounts(ctx, machineNotifyTask)
+	perTask, perHour, err := b.Store.Tasks.Broker.NotificationCounts(ctx, machineNotifyTask)
 	if err != nil || perTask != 1 || perHour != 1 {
 		t.Fatalf("recorded under no task: %d, this hour %d, %v", perTask, perHour, err)
 	}
 
 	// Twenty-nine more from children fill the hour; the root's next is refused.
 	for i := 0; i < notifyHourLimit-1; i++ {
-		if _, _, err := b.Store.RecordNotification(ctx, "e8000009-0000-4000-8000-000000000009", "t", "b"); err != nil {
+		if _, _, err := b.Store.Tasks.Broker.RecordNotification(ctx, "e8000009-0000-4000-8000-000000000009", "t", "b"); err != nil {
 			t.Fatal(err)
 		}
 	}

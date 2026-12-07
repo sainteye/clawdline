@@ -246,7 +246,7 @@ func TestAClawdlineChildCannotWriteSessionTodos(t *testing.T) {
 		Assistant: "claude", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		ChildTerminalID: p.s.ID, ChildBackend: "tmux", SpawnedAt: time.Now()}
 	body, _ := json.Marshal(r)
-	if _, err := s.store.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
 		Assistant: "claude", State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -24,18 +24,18 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 		t.Helper()
 		row := store.BrokerRow{ID: id, Project: "/repo", Repository: "/repo", Assistant: "claude",
 			State: string(StateBriefed), CreatedAt: at, UpdatedAt: at, Record: json.RawMessage(`{}`)}
-		if _, err := st.CreateBrokerTask(ctx, row, nil); err != nil {
+		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	create("skewed", time.Now().Add(time.Hour))
 	l := &ledgerSnapshot{}
-	if err := l.sync(ctx, st); err != nil {
+	if err := l.sync(ctx, st.Tasks.Broker); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"honest-1", "honest-2", "honest-3"} {
 		create(id, time.Now())
-		if err := l.sync(ctx, st); err != nil {
+		if err := l.sync(ctx, st.Tasks.Broker); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := l.rows[id]; !ok {

@@ -54,7 +54,7 @@ func (s *Service) intentRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	k := store.ReceiptKey{Scope: "intent", Actor: httptransport.ActorOf(r), Key: key}
-	daemonports.WriteReceipted(s.runtime.Store, w, r, k, httptransport.RequestDigest(raw), func(status int) bool {
+	daemonports.WriteReceipted(s.runtime.Store.Tasks.Receipts, w, r, k, httptransport.RequestDigest(raw), func(status int) bool {
 		return status < 500 && status != http.StatusTooManyRequests
 	}, func(w http.ResponseWriter) { s.planSentence(w, r) })
 }

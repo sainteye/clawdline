@@ -141,7 +141,7 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 	// are let go in bounded batches (store/retention.go); the two kinds read
 	// by subject keep their newest row.
 	if number%60 == 1 {
-		_, _ = b.Store.ExpireReceipts(ctx, "", store.ReceiptPolicy{}, b.now())
+		_, _ = b.Store.Tasks.Receipts.ExpireReceipts(ctx, "", store.ReceiptPolicy{}, b.now())
 		_, _ = b.Store.PruneDoneEffects(ctx, b.now(), []string{EffectCapacityPush, EffectPauseDelivery})
 		_, _ = b.Store.PruneReceiptTombstones(ctx, b.now())
 	}
@@ -312,7 +312,7 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 		b.observed.settleProgress(r.ID, key)
 		return noteRefused
 	}
-	had, err := b.Store.HasBrokerNote(ctx, r.ID, trimmed)
+	had, err := b.Store.Tasks.Broker.HasBrokerNote(ctx, r.ID, trimmed)
 	if err != nil {
 		return noteNone
 	}
@@ -320,7 +320,7 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 		b.observed.settleProgress(r.ID, key)
 		return noteNone
 	}
-	stored, added, err := b.Store.AppendBrokerNote(ctx, r.ID, trimmed)
+	stored, added, err := b.Store.Tasks.Broker.AppendBrokerNote(ctx, r.ID, trimmed)
 	if err != nil {
 		return noteNone
 	}
@@ -629,7 +629,7 @@ type itermCloser interface {
 // the process is not running — an owner this Mac cannot account for is left
 // alone (DG-7).
 func (b *Broker) settleOrphan(ctx context.Context, r Record) bool {
-	if r.State != StateQueued || r.Dispatcher == "" || !b.Store.OwnerGone(r.Dispatcher) {
+	if r.State != StateQueued || r.Dispatcher == "" || !b.Store.Tasks.Outbox.OwnerGone(r.Dispatcher) {
 		return false
 	}
 	_, err := b.Settle(ctx, r.ID, StateSpawnFailed,

@@ -274,7 +274,7 @@ func intWorkRegisteredMachineItemServer(t *testing.T) (*intWorkFixture, *intWork
 		ConversationID: machine.s.ConversationID, TerminalID: machine.s.ID,
 		Assistant: string(machine.s.Assistant), PID: machine.s.PID, ProcessStart: started,
 	}, CWD: machine.s.CWD, Generation: 1, RegisteredAt: time.Now()}
-	if err := s.store.CommitCoordinator(context.Background(), nil, role, nil); err != nil {
+	if err := s.store.Tasks.Coord.CommitCoordinator(context.Background(), nil, role, nil); err != nil {
 		t.Fatal(err)
 	}
 	return s, machine, projectPane, project
@@ -579,7 +579,7 @@ func TestAnExpiredRunOrAChildCreatesNoItem(t *testing.T) {
 		Assistant: "claude", State: orchestrator.StateBriefed, CreatedAt: time.Now(),
 		ChildTerminalID: p.s.ID, ChildBackend: "tmux", SpawnedAt: time.Now()}
 	body, _ := json.Marshal(r)
-	if _, err := s.store.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: r.ID, Project: "/p",
 		Assistant: "claude", State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {
 		t.Fatal(err)
 	}

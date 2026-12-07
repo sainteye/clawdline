@@ -22,6 +22,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
 )
@@ -29,6 +30,7 @@ import (
 type Store struct {
 	base   *sqlitedb.DB
 	Work   workstore.Repositories
+	Tasks  *taskstore.Repositories
 	prunes eventPruneState
 }
 
@@ -68,9 +70,7 @@ func migrate(db *sql.DB) error {
 	if err := schedulestore.EnsureLegacyColumns(db); err != nil {
 		return err
 	}
-	// Existing broker rows start at version zero for compare-and-set updates.
-	return sqlitedb.EnsureColumn(db, "broker_tasks", "version",
-		"ALTER TABLE broker_tasks ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
+	return taskstore.EnsureBrokerVersion(db)
 }
 
 func hasColumn(db *sql.DB, table, column string) (bool, error) {
@@ -93,7 +93,13 @@ func openWithMedia(dir string, images *workstore.MediaFiles) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{base: base, Work: workstore.New(base, images, workPolicy(), newLandingTx)}
+	s := &Store{
+		base: base,
+		Work: workstore.New(base, images, workPolicy(), func(ctx context.Context, tx *sql.Tx, wrote *int64) workstore.LandingTx {
+			return taskstore.NewLandingTx(ctx, tx, wrote, WorkV2RootLandingLimit)
+		}),
+		Tasks: taskstore.New(base),
+	}
 	if _, err := s.Work.Media.SweepReferenceImages(context.Background(), time.Now()); err != nil {
 		log.Printf("store: the reference-image sweep at open failed: %v", err)
 	}
@@ -103,7 +109,13 @@ func openWithMedia(dir string, images *workstore.MediaFiles) (*Store, error) {
 // openStoreSchema keeps the order in which the store's tables and migrations
 // were introduced, including the interleaved DDL for older databases.
 func openStoreSchema(db *sql.DB) error {
-	if err := openBroker(db); err != nil {
+	if err := taskstore.EnsureSchema(db); err != nil {
+		return err
+	}
+	if err := migrate(db); err != nil {
+		return err
+	}
+	if err := taskstore.MigrateBrokerNotices(db); err != nil {
 		return err
 	}
 	if err := migrate(db); err != nil {
@@ -127,19 +139,19 @@ func openStoreSchema(db *sql.DB) error {
 	if err := squadstore.EnsureSchema(db); err != nil {
 		return err
 	}
-	if err := openW2(db); err != nil {
+	if err := taskstore.EnsureIntentSchema(db); err != nil {
 		return err
 	}
 	if err := workstore.EnsureTodoSchema(db); err != nil {
 		return err
 	}
-	if err := openCoordination(db); err != nil {
+	if err := taskstore.EnsureCoordinationSchema(db); err != nil {
 		return err
 	}
 	if err := workstore.EnsureSchema(db); err != nil {
 		return err
 	}
-	if err := migrateLegacyLandings(db); err != nil {
+	if err := taskstore.MigrateLegacyLandings(db, WorkV2RootLandingLimit); err != nil {
 		return err
 	}
 	if err := workstore.EnsureInterventionSchema(db); err != nil {
@@ -198,7 +210,7 @@ func (s *Store) AppendWithEffects(ctx context.Context, e Event, effects ...Effec
 			return 0, err
 		}
 		for _, effect := range effects {
-			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), effect)
+			id, err := ledger.InsertEffect(ctx, tx, s.base.Owner().String(), effect)
 			if err != nil {
 				return 0, err
 			}

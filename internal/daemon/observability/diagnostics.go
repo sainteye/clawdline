@@ -112,7 +112,7 @@ func (s *capacityState) capacity() *capacityBeat {
 				return usagestore.NewResource(st.DB()).LatestEffects(ctx, orchestrator.EffectCapacityPush)
 			}
 			if broker := s.owner.broker(); broker != nil {
-				b.intent, b.run = st.RecordIntent, broker.RunEffects
+				b.intent, b.run = st.Tasks.Outbox.RecordIntent, broker.RunEffects
 			}
 		}
 		s.capacityBeat = b
@@ -488,7 +488,7 @@ func (s *capacityState) capacityRoute(w http.ResponseWriter, r *http.Request) {
 	panel, _ := s.CapacityDiagnostics()
 	out := contract.CapacityPanel{At: time.Now().Unix(), Capacity: panel}
 	if st := s.store(); st != nil {
-		if counts, err := st.BrokerNoticeCounts(r.Context()); err != nil {
+		if counts, err := st.Tasks.Notices.BrokerNoticeCounts(r.Context()); err != nil {
 			out.CompletionsError = err.Error()
 		} else {
 			wire := daemonports.BrokerNoticeCountsWire(counts, time.Unix(out.At, 0))

@@ -39,10 +39,10 @@ func putTask(t *testing.T, st *store.Store, r orchestrator.Record) {
 	t.Helper()
 	ctx := context.Background()
 	body, _ := json.Marshal(r)
-	row, err := st.BrokerTask(ctx, r.ID)
+	row, err := st.Tasks.Broker.BrokerTask(ctx, r.ID)
 	switch {
 	case errors.Is(err, store.ErrNoTask):
-		if _, err := st.CreateBrokerTask(ctx, store.BrokerRow{ID: r.ID, Project: "/p", Assistant: "claude",
+		if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: r.ID, Project: "/p", Assistant: "claude",
 			State: string(r.State), CreatedAt: r.CreatedAt, SecretHash: "h", Record: body}, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func putTask(t *testing.T, st *store.Store, r orchestrator.Record) {
 		t.Fatal(err)
 	default:
 		row.Record, row.State, row.Texts = body, string(r.State), nil
-		if err := st.SaveBrokerTask(ctx, row, nil); err != nil {
+		if err := st.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -147,7 +147,7 @@ func TestATaskNobodyCanReadMovesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := `{"task_id":"7a5c0000-0000-4000-8000-000000000009","work_id":"` + v.Item.ID + `","created_at":"not a time"}`
-	if _, err := st.CreateBrokerTask(ctx, store.BrokerRow{ID: "7a5c0000-0000-4000-8000-000000000009", Project: "/p",
+	if _, err := st.Tasks.Broker.CreateBrokerTask(ctx, store.BrokerRow{ID: "7a5c0000-0000-4000-8000-000000000009", Project: "/p",
 		Assistant: "claude", State: "briefed", CreatedAt: clock.at, SecretHash: "h", Record: []byte(bad)}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestACommandIsFiledWithTheChangeItMade(t *testing.T) {
 	}
 	id := v.Item.ID
 	k := store.ReceiptKey{Scope: "work", Actor: "local", Key: "k1"}
-	if c, err := st.ClaimReceipt(ctx, k, "digest", store.ReceiptPolicy{}, clock.at); err != nil || c.Outcome != store.ReceiptNew {
+	if c, err := st.Tasks.Receipts.ClaimReceipt(ctx, k, "digest", store.ReceiptPolicy{}, clock.at); err != nil || c.Outcome != store.ReceiptNew {
 		t.Fatalf("claim %+v %v", c, err)
 	}
 	file := func(v WorkView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
@@ -196,7 +196,7 @@ func TestACommandIsFiledWithTheChangeItMade(t *testing.T) {
 	if err != nil || got.Item.Place != work.PlaceBoard || got.Item.Version != 1 {
 		t.Fatalf("start %+v %v", got.Item, err)
 	}
-	again, err := st.ClaimReceipt(ctx, k, "digest", store.ReceiptPolicy{}, clock.at)
+	again, err := st.Tasks.Receipts.ClaimReceipt(ctx, k, "digest", store.ReceiptPolicy{}, clock.at)
 	if err != nil || again.Outcome != store.ReceiptReplay || string(again.Answer.Body) != `{"place":"board","version":1}` {
 		t.Fatalf("replay %+v %v", again, err)
 	}
@@ -208,7 +208,7 @@ func TestACommandIsFiledWithTheChangeItMade(t *testing.T) {
 	}
 	// A refusal writes nothing: no move, no version, no receipt.
 	k2 := store.ReceiptKey{Scope: "work", Actor: "local", Key: "k2"}
-	_, _ = st.ClaimReceipt(ctx, k2, "d2", store.ReceiptPolicy{}, clock.at)
+	_, _ = st.Tasks.Receipts.ClaimReceipt(ctx, k2, "d2", store.ReceiptPolicy{}, clock.at)
 	_, err = w.Command(ctx, id, WorkCommand{Command: work.Command{Op: work.OpAccept, Actor: "user"}},
 		func(WorkView) (store.ReceiptKey, store.ReceiptAnswer, bool) {
 			return k2, store.ReceiptAnswer{Status: 200, Body: []byte(`{}`)}, true

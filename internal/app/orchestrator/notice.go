@@ -467,7 +467,7 @@ func (b *Broker) moveNoticeWith(ctx context.Context, taskID string, seen Notice,
 		})
 		effects = append(effects, store.Effect{Kind: EffectDeadLetterPush, Subject: taskID, Payload: body})
 	}
-	applied, ids, err := b.Store.UpdateBrokerNoticeWith(ctx,
+	applied, ids, err := b.Store.Tasks.Coord.UpdateBrokerNoticeWith(ctx,
 		store.NoticeExpect{State: string(seen.State), Attempts: seen.Attempts},
 		noticeRow(taskID, next),
 		[]store.Event{{Kind: kind, Subject: taskID, Payload: payload}}, effects)
@@ -511,7 +511,7 @@ func errorCode(e *NoticeError) string {
 // for an hour does not type sixty lines into one composer the moment it wakes.
 func (b *Broker) PumpNotices(ctx context.Context) int {
 	now := b.now()
-	due, err := b.Store.DueBrokerNotices(ctx, now, 32)
+	due, err := b.Store.Tasks.Notices.DueBrokerNotices(ctx, now, 32)
 	if err != nil {
 		return 0
 	}
@@ -850,7 +850,7 @@ const maxRetypeAge = 24 * time.Hour
 // short of idle — not live, working, a menu, a draft, a lane somebody else
 // holds — waits for a later look without spending it.
 func (b *Broker) retypeDeadLetters(ctx context.Context, now time.Time) {
-	rows, err := b.Store.CompletionNotices(ctx, zeroTime, false, completionsPage)
+	rows, err := b.Store.Tasks.Coord.CompletionNotices(ctx, zeroTime, false, completionsPage)
 	if err != nil {
 		return
 	}

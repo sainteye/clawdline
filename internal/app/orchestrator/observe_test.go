@@ -444,7 +444,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		},
 	}
 	raw, _ := json.Marshal(legacy)
-	if err := st.SaveBrokerTask(context.Background(), store.BrokerRow{
+	if err := st.Tasks.Broker.SaveBrokerTask(context.Background(), store.BrokerRow{
 		ID: id, Project: "/p", Assistant: "claude", State: "success", CreatedAt: time.Now(),
 		SecretHash: HashSecret("s"), Record: raw,
 	}, nil); err != nil {
@@ -466,7 +466,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		r.Notice.State != NoticeDelivered || r.Notice.Attempts != 2 || r.Notice.Recipient != "%3" {
 		t.Fatalf("migrated notice = %+v", r.Notice)
 	}
-	row, _ := st.BrokerTask(ctx, id)
+	row, _ := st.Tasks.Broker.BrokerTask(ctx, id)
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(row.Record, &fields)
 	if _, still := fields["notice"]; still {

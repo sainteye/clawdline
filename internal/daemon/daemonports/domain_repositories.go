@@ -55,6 +55,6 @@ func NewWorkV2Repository(st *store.Store) app.WorkV2Ports {
 		WorkVerificationRepository: &st.Work.Gates,
 		WorkMediaRepository:        &st.Work.Media,
 		WorkTodoRepository:         &st.Work.Todos,
-		WorkLandingReader:          st,
+		WorkLandingReader:          st.Tasks.Broker,
 	}
 }

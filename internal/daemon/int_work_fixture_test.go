@@ -111,7 +111,7 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 		Server: srv, intWorkService: work, intWorkSessions: sess, intWorkProjects: prj,
 		intWorkLocalToken: local, intWorkMachineToken: machine,
 		intWorkPersonID: personID, intWorkPersonToken: personToken,
-		intWorkReplaceMachineItemReceipt: srv.Store().ReplaceReceipt,
+		intWorkReplaceMachineItemReceipt: srv.Store().Tasks.Receipts.ReplaceReceipt,
 	}
 	rt := srv.WorkRuntime()
 	rt.Thumbnails = sess.ArtifactThumbnails()

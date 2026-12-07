@@ -165,7 +165,7 @@ func (b *Broker) wakeReady(ctx context.Context, p store.PauseRow) error {
 		if !isLowercaseUUID(id) {
 			return refuse(http.StatusBadRequest, "bad_wake_condition", "A wait condition is wait:<wait id>.")
 		}
-		w, err := b.Store.WaitByID(ctx, id)
+		w, err := b.Store.Tasks.Coord.WaitByID(ctx, id)
 		if err != nil {
 			return refuse(http.StatusConflict, "wait_unconfirmed", "The named wait cannot be confirmed released.")
 		}

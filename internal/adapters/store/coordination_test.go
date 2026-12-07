@@ -44,7 +44,7 @@ func TestAnOlderCoordinatorTableIsRenamedNotCopied(t *testing.T) {
 	if err := st.base.Writer().QueryRow(`SELECT terminal_id FROM coordinator`).Scan(&terminal); err != nil || terminal != "%3" {
 		t.Fatalf("the old value moved to %q: %v", terminal, err)
 	}
-	rec, status, err := st.Coordinator(context.Background())
+	rec, status, err := st.Tasks.Coord.Coordinator(context.Background())
 	if err != nil || rec != nil || status != CoordinatorUnsupported {
 		t.Fatalf("the old row reads as %v %+v %v", status, rec, err)
 	}

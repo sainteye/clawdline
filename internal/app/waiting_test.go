@@ -61,7 +61,7 @@ func (r *waitingRig) at(d time.Duration, rows ...session.Session) int {
 // pushes is every push recorded for a session, from the store.
 func (r *waitingRig) pushes(s session.Session) []store.Effect {
 	r.t.Helper()
-	got, err := r.st.Effects(context.Background(), orchestrator.EffectWaitingPush, WaitingKey(s))
+	got, err := r.st.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWaitingPush, WaitingKey(s))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestModelCapacityPushIsImmediateDurableAndSeparateFromQuestions(t *testing.
 	if n := r.at(0, s); n != 1 {
 		t.Fatalf("first capacity reading pushed %d, want 1 even with question pushes off", n)
 	}
-	effects, err := r.st.Effects(context.Background(), orchestrator.EffectWaitingPush, key)
+	effects, err := r.st.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWaitingPush, key)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("capacity effects: %v, %v", effects, err)
 	}
@@ -482,11 +482,11 @@ type faultyWaitingStore struct {
 
 var errInjected = errors.New("injected store failure")
 
-func (f *faultyWaitingStore) RecordIntent(ctx context.Context, ev []store.Event, ef []store.Effect) ([]int64, error) {
+func (f *faultyWaitingStore) AppendWithEffects(ctx context.Context, ev store.Event, ef ...store.Effect) ([]int64, error) {
 	if f.failIntent {
 		return nil, errInjected
 	}
-	return f.Store.RecordIntent(ctx, ev, ef)
+	return f.Store.AppendWithEffects(ctx, ev, ef...)
 }
 
 func (f *faultyWaitingStore) Append(ctx context.Context, e store.Event) error {

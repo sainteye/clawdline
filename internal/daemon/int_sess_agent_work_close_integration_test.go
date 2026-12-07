@@ -133,7 +133,7 @@ func intSessAutoCloseInsertTask(t *testing.T, s *Server, p *intSessPane, repo, w
 		edit(&r)
 	}
 	raw, _ := json.Marshal(r)
-	if _, err := s.store.CreateBrokerTask(t.Context(), store.BrokerRow{ID: id, Project: repo, Repository: repo,
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(t.Context(), store.BrokerRow{ID: id, Project: repo, Repository: repo,
 		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now,
 		SecretHash: orchestrator.HashSecret(intSessAutoCloseTaskSecret)}, nil); err != nil {
 		t.Fatal(err)

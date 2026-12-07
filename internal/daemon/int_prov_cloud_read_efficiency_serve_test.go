@@ -91,7 +91,7 @@ func TestServeCloudReadEfficiency(t *testing.T) {
 	var routes []map[string]any
 	revoked := false
 	bridge := cloudops.Bridge{MachineID: "mac_a", AdmitExecution: s.AdmitExecutionTarget,
-		Receipts: s.store, EnforceSessionReceipts: true,
+		Receipts: s.store.Tasks.Receipts, EnforceSessionReceipts: true,
 		AllowCommands: func() bool { return true },
 		TranscriptAuthority: func(context.Context, string, ed25519.PublicKey) cloudops.Authority {
 			mu.Lock()

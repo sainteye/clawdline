@@ -36,7 +36,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		}
 		row := store.BrokerRow{ID: r.ID, Project: r.ProjectDir, Assistant: r.Assistant, State: string(r.State),
 			CreatedAt: r.CreatedAt, UpdatedAt: r.CreatedAt, SecretHash: "h", Record: raw}
-		if err := st.SaveBrokerTaskWithNotice(ctx, row, notice, nil); err != nil {
+		if err := st.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, notice, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,7 +116,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		CreatedAt: live.CreatedAt, UpdatedAt: time.Now(), SecretHash: "h", Version: 0}
 	live.State, live.FinishedAt = orchestrator.StateSuccess, time.Now()
 	row.Record = live.Encode()
-	if err := st.SaveBrokerTask(ctx, row, nil); err != nil {
+	if err := st.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 		t.Fatal(err)
 	}
 	put(orchestrator.Record{Protocol: orchestrator.Protocol, ID: "d0000000-0000-4000-8000-000000000000",
@@ -135,7 +135,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Title = "rewritten"
-	if err := st.SaveBrokerTask(ctx, store.BrokerRow{ID: old.ID, Project: "/repo", Assistant: "claude",
+	if err := st.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: old.ID, Project: "/repo", Assistant: "claude",
 		State: string(old.State), CreatedAt: old.CreatedAt, UpdatedAt: base, SecretHash: "h",
 		Record: old.Encode()}, nil); err != nil {
 		t.Fatal(err)

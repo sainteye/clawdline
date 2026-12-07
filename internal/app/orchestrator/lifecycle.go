@@ -75,7 +75,7 @@ func (b *Broker) Progress(ctx context.Context, id, secret, note string) (Record,
 
 // Notes reads what a task has said.
 func (b *Broker) Notes(ctx context.Context, id string) ([]store.BrokerNote, error) {
-	return b.Store.BrokerNotes(ctx, id, progressKept)
+	return b.Store.Tasks.Broker.BrokerNotes(ctx, id, progressKept)
 }
 
 // Accept is the child signing for its briefing (docs/design-decisions.md D10).

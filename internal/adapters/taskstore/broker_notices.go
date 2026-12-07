@@ -1,4 +1,4 @@
-package store
+package taskstore
 
 import (
 	"context"
@@ -119,7 +119,7 @@ func insertNotice(ctx context.Context, tx *sql.Tx, n BrokerNotice) error {
 }
 
 // BrokerNotice reads one task's completion envelope.
-func (s *Store) BrokerNotice(ctx context.Context, taskID string) (BrokerNotice, error) {
+func (s *NoticeStore) BrokerNotice(ctx context.Context, taskID string) (BrokerNotice, error) {
 	if err := reading(); err != nil {
 		return BrokerNotice{}, err
 	}
@@ -129,7 +129,7 @@ func (s *Store) BrokerNotice(ctx context.Context, taskID string) (BrokerNotice, 
 
 // BrokerNotices reads every envelope, keyed by task, for a list that joins
 // them onto the task rows without asking once per row.
-func (s *Store) BrokerNotices(ctx context.Context) (map[string]BrokerNotice, error) {
+func (s *NoticeStore) BrokerNotices(ctx context.Context) (map[string]BrokerNotice, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+noticeColumns+` FROM broker_notices`)
 	if err != nil {
 		return nil, err
@@ -155,7 +155,7 @@ func (s *Store) BrokerNotices(ctx context.Context) (map[string]BrokerNotice, err
 // without this clause would read as due on every pass. A row written before
 // that existed has observed_at 0 unless it was acknowledged, so it reads as
 // it always did.
-func (s *Store) DueBrokerNotices(ctx context.Context, now time.Time, limit int) ([]BrokerNotice, error) {
+func (s *NoticeStore) DueBrokerNotices(ctx context.Context, now time.Time, limit int) ([]BrokerNotice, error) {
 	rows, err := s.base.Reader().QueryContext(ctx,
 		`SELECT `+noticeColumns+` FROM broker_notices
 		 WHERE state IN ('pending', 'delivered') AND observed_at = 0 AND next_retry_at <= ?
@@ -182,8 +182,8 @@ func (s *Store) DueBrokerNotices(ctx context.Context, now time.Time, limit int) 
 // `applied` false is not an error. It is the answer "somebody else moved it
 // first", and the caller's decision — made about a notice that no longer
 // exists in that form — is discarded rather than written over theirs.
-func (s *Store) UpdateBrokerNotice(ctx context.Context, expect NoticeExpect, next BrokerNotice, events []Event) (applied bool, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) (int64, error) {
+func (s *NoticeStore) UpdateBrokerNotice(ctx context.Context, expect NoticeExpect, next BrokerNotice, events []Event) (applied bool, err error) {
+	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		args := append(noticeArgs(next), next.ID, next.TaskID, expect.State, expect.Attempts)
 		res, err := tx.ExecContext(ctx,
 			`UPDATE broker_notices SET
@@ -221,7 +221,7 @@ type NoticeCounts struct {
 }
 
 // BrokerNoticeCounts reads the ledger's totals.
-func (s *Store) BrokerNoticeCounts(ctx context.Context) (NoticeCounts, error) {
+func (s *NoticeStore) BrokerNoticeCounts(ctx context.Context) (NoticeCounts, error) {
 	var out NoticeCounts
 	rows, err := s.base.Reader().QueryContext(ctx, `
 		SELECT state, COUNT(*), SUM(CASE WHEN state = 'dead_letter' AND delivered_at > 0 THEN 1 ELSE 0 END)

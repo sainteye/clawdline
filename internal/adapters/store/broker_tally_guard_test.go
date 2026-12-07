@@ -289,7 +289,7 @@ func TestNoWriteBreaksTheBrokerTally(t *testing.T) {
 					continue
 				}
 				rel, _ := filepath.Rel(root, path)
-				t.Errorf("%s:%d (%s) %s, which breaks BrokerTally's invariant (store/broker.go): "+
+				t.Errorf("%s:%d (%s) %s, which breaks BrokerTally's invariant (taskstore/broker.go): "+
 					"the ledger snapshot would keep a row the table no longer holds.\n\t%s",
 					rel, s.line, s.fn, why, s.text)
 			}

@@ -478,7 +478,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	admit(t, b, ctx, behind)
 	settled := behind
 	settled.State, settled.Landing = StateFailure, &Landing{State: LandingAbandoned}
-	if _, _, err := b.Store.UpdateBrokerTask(ctx, behind.ID, func(_ *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
+	if _, _, err := b.Store.Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
 		return &store.BrokerWrite{Row: b.storedRow(settled)}, nil
 	}); err != nil {
 		t.Fatal(err)
@@ -538,14 +538,14 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 		t.Fatalf("the second pass moved %d", p.Todos)
 	}
 	// The control: what an ordinary pass reads — the live tasks, twice.
-	ordinary, _ := st.ReadCounts()
+	ordinary, _ := st.Tasks.Broker.ReadCounts()
 	b2.Pass(ctx)
-	after, _ := st.ReadCounts()
+	after, _ := st.Tasks.Broker.ReadCounts()
 	b3 := start()
 	if p := b3.Pass(ctx); p.Todos != 0 {
 		t.Fatalf("a second start moved %d", p.Todos)
 	}
-	read, _ := st.ReadCounts()
+	read, _ := st.Tasks.Broker.ReadCounts()
 	if extra := (read - after) - (after - ordinary); extra != 2 {
 		t.Fatalf("a start read %d task records beyond an ordinary pass, with 2 still owed among %d",
 			extra, history+4)

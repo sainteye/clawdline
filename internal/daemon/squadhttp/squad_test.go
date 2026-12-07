@@ -67,7 +67,7 @@ func newSquadFixture(t *testing.T) *squadFixture {
 			{ID: "b", Path: paths["b"], Label: "Project B"},
 		}
 	}
-	s := New(Options{Core: core, Receipted: daemonports.ReceiptedOver(st)})
+	s := New(Options{Core: core, Receipted: daemonports.ReceiptedOver(st.Tasks.Receipts)})
 	h, g := newRouter(t, dir, s)
 	local, err := g.LocalToken()
 	if err != nil {

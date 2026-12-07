@@ -34,7 +34,7 @@ func TestTheFinishRouteClosesALandedItemWithOnlyTheNotes(t *testing.T) {
 		Title: "the child", WorkID: v.Item.ID, WorkFrom: work.WorkNamed, State: orchestrator.StateSuccess,
 		CreatedAt: at, FinishedAt: at, Root: &orchestrator.RootRef{SessionID: p.s.ConversationID, Assistant: "codex"},
 		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: strings.Repeat("d", 40), At: at}})
-	if _, err := s.store.CreateBrokerTask(context.Background(), store.BrokerRow{ID: "7a5c0000-0000-4000-8000-0000000000e1",
+	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), store.BrokerRow{ID: "7a5c0000-0000-4000-8000-0000000000e1",
 		Project: v.Item.ProjectPath, Assistant: "codex", State: "success", CreatedAt: at, SecretHash: "h", Record: record}, nil); err != nil {
 		t.Fatal(err)
 	}

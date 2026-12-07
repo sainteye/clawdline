@@ -717,7 +717,7 @@ func (b *Broker) RecentProgress(ctx context.Context) ([]store.BrokerNote, error)
 	}
 	out := []store.BrokerNote{}
 	for _, r := range live {
-		notes, err := b.Store.BrokerNotes(ctx, r.ID, progressKept)
+		notes, err := b.Store.Tasks.Broker.BrokerNotes(ctx, r.ID, progressKept)
 		if err != nil {
 			return nil, err
 		}

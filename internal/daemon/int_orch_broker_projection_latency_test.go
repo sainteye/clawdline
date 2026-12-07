@@ -54,7 +54,7 @@ func intOrchBrokerProjectionFixture(t testing.TB, count int) (*Server, string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SaveBrokerTask(ctx, store.BrokerRow{ID: r.ID, Project: repo, Repository: repo, Assistant: r.Assistant, State: string(r.State), CreatedAt: r.CreatedAt, Record: raw}, nil); err != nil {
+		if err := st.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: r.ID, Project: repo, Repository: repo, Assistant: r.Assistant, State: string(r.State), CreatedAt: r.CreatedAt, Record: raw}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := proposalstore.NewHandover(st.DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: orchestrator.ReclaimWorktree, Outcome: orchestrator.ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
@@ -63,7 +63,7 @@ func intOrchBrokerProjectionFixture(t testing.TB, count int) (*Server, string) {
 	}
 	live := orchestrator.Record{Protocol: orchestrator.Protocol, ID: "b9100000-0000-4000-8000-000000000001", Title: "Outstanding fixture", Assistant: "claude", State: orchestrator.StateBriefed, ProjectDir: repo, Repository: repo, CreatedAt: time.Unix(1700000001, 0)}
 	raw, _ := json.Marshal(live)
-	if err := st.SaveBrokerTask(ctx, store.BrokerRow{ID: live.ID, Project: repo, Repository: repo, Assistant: live.Assistant, State: string(live.State), CreatedAt: live.CreatedAt, Record: raw}, nil); err != nil {
+	if err := st.Tasks.Broker.SaveBrokerTask(ctx, store.BrokerRow{ID: live.ID, Project: repo, Repository: repo, Assistant: live.Assistant, State: string(live.State), CreatedAt: live.CreatedAt, Record: raw}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if records, bad, err := broker.Records(ctx); err != nil || len(records) != count+1 || len(bad) != 0 {

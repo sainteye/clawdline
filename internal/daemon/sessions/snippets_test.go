@@ -39,7 +39,7 @@ func newSnippetHarness(t *testing.T, items ...session.Session) *snippetHarness {
 	}
 	t.Cleanup(func() { st.Close() })
 	s.runtime.Store = st
-	s.runtime.Media.Receipted = daemonports.ReceiptedOver(st)
+	s.runtime.Media.Receipted = daemonports.ReceiptedOver(st.Tasks.Receipts)
 	handler, gate := newSessionRouter(t, config.Config{Dir: s.dir}, s, s.runtime)
 	_, read, err := gate.Authority().AddDeviceWithPermission("reader", true)
 	if err != nil {

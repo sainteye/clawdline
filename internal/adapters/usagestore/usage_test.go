@@ -81,7 +81,7 @@ func TestBrokerTasksDispatchedByAnswersTheRootsTasksInTheWindow(t *testing.T) {
 		row := store.BrokerRow{ID: task.id, Project: "/p", Assistant: "claude", State: "running",
 			CreatedAt: time.Unix(task.at, 0), UpdatedAt: time.Unix(task.at, 0), SecretHash: "h",
 			Record: json.RawMessage(`{"id":"` + task.id + `","root":{"session_id":"` + task.root + `"}}`)}
-		if err := s.SaveBrokerTask(ctx, row, nil); err != nil {
+		if err := s.Tasks.Broker.SaveBrokerTask(ctx, row, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

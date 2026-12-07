@@ -23,7 +23,7 @@ func TestASettledSubjectLeavesTheToConfirmArea(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.at = clock.at.Add(time.Hour)
-	row, err := st.BrokerTask(ctx, taskID(1))
+	row, err := st.Tasks.Broker.BrokerTask(ctx, taskID(1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestASettledSubjectLeavesTheToConfirmArea(t *testing.T) {
 	r.State, r.FinishedAt = orchestrator.StateSuccess, clock.at
 	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: clock.at, Commit: "abc"}
 	putTask(t, st, r)
-	if _, _, err := st.UpdateBrokerTask(ctx, taskID(1), func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
+	if _, _, err := st.Tasks.Broker.UpdateBrokerTask(ctx, taskID(1), func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
 		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, taskID(1)))
 		if err != nil {
 			return nil, err

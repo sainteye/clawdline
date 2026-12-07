@@ -56,7 +56,7 @@ func TestSecretHandoffReceiptCannotVerifyASecretGuess(t *testing.T) {
 		t.Fatalf("submit: %d %s", submitted.Code, submitted.Body)
 	}
 	k := store.ReceiptKey{Scope: "work", Actor: s.actor, Key: key}
-	if claim, err := s.runtime.Store.LookupReceipt(t.Context(), k); err != nil || claim.Outcome != store.ReceiptReplay {
+	if claim, err := s.runtime.Store.Tasks.Receipts.LookupReceipt(t.Context(), k); err != nil || claim.Outcome != store.ReceiptReplay {
 		t.Fatalf("submission receipt missing: %s %v", claim.Outcome, err)
 	}
 	for name, digest := range map[string]string{
@@ -67,7 +67,7 @@ func TestSecretHandoffReceiptCannotVerifyASecretGuess(t *testing.T) {
 		"value hash":                     fmt.Sprintf("%x", sha256.Sum256([]byte(value))),
 	} {
 		t.Run(name, func(t *testing.T) {
-			claim, err := s.runtime.Store.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, time.Now())
+			claim, err := s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, time.Now())
 			if err != nil || claim.Outcome != store.ReceiptMismatch {
 				t.Fatalf("durable receipt verifies a secret guess: outcome=%s error=%v", claim.Outcome, err)
 			}
@@ -136,7 +136,7 @@ func TestSecretHandoffLegacyReceiptFailsClosedWithoutRewritingIt(t *testing.T) {
 			k := store.ReceiptKey{Scope: "work", Actor: s.actor, Key: "legacy"}
 			digest := httptransport.RequestDigest([]byte(http.MethodPost), []byte(path), []byte(body))
 			now := time.Now()
-			claim, err := s.runtime.Store.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now)
+			claim, err := s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now)
 			if err != nil || claim.Outcome != store.ReceiptNew {
 				t.Fatalf("seed legacy receipt: %s %v", claim.Outcome, err)
 			}
@@ -154,7 +154,7 @@ func TestSecretHandoffLegacyReceiptFailsClosedWithoutRewritingIt(t *testing.T) {
 				wantOutcome = store.ReceiptReplay
 				if state == "expired" {
 					wantOutcome = store.ReceiptExpired
-					claim, err = s.runtime.Store.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now.Add(25*time.Hour))
+					claim, err = s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now.Add(25*time.Hour))
 					if err != nil || claim.Outcome != wantOutcome {
 						t.Fatalf("expire fixture: %s %v", claim.Outcome, err)
 					}
@@ -165,7 +165,7 @@ func TestSecretHandoffLegacyReceiptFailsClosedWithoutRewritingIt(t *testing.T) {
 				t.Fatalf("legacy retry was not refused: %d %s", retry.Code, retry.Body)
 			}
 			// Compatibility is fail-closed, not an automatic data migration.
-			claim, err = s.runtime.Store.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now)
+			claim, err = s.runtime.Store.Tasks.Receipts.ClaimReceipt(t.Context(), k, digest, store.ReceiptPolicy{}, now)
 			if err != nil || claim.Outcome != wantOutcome {
 				t.Fatalf("legacy receipt was rewritten: %s %v", claim.Outcome, err)
 			}

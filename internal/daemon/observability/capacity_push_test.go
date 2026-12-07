@@ -67,7 +67,7 @@ func pushBeat(t *testing.T, s *capacityState, readings map[string]capacity.Readi
 	b := &capacityBeat{resolved: resolved, tracker: capacity.NewTracker(),
 		measure: func() map[string]func() capacity.Reading { return measures },
 		record:  s.store().Append, since: time.Now(), started: time.Now(), tick: time.Minute,
-		intent: s.store().RecordIntent, run: broker.RunEffects, loc: time.UTC}
+		intent: s.store().Tasks.Outbox.RecordIntent, run: broker.RunEffects, loc: time.UTC}
 	if seed {
 		b.latest = func(ctx context.Context) ([]store.Effect, error) {
 			return usagestore.NewResource(s.store().DB()).LatestEffects(ctx, orchestrator.EffectCapacityPush)
@@ -110,7 +110,7 @@ func TestANoticeOwesOnePushSentAfterItsCommit(t *testing.T) {
 	if eventCount(t, s, capacity.EventNotify) != 1 || eventCount(t, s, "capacity.notify.pushed") != 1 {
 		t.Fatalf("notify %d, pushed %d", eventCount(t, s, capacity.EventNotify), eventCount(t, s, "capacity.notify.pushed"))
 	}
-	effects, err := s.store().Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
+	effects, err := s.store().Tasks.Outbox.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone || effects[0].Outcome != "pushed" {
 		t.Fatalf("the outbox: %+v %v", effects, err)
 	}
@@ -165,7 +165,7 @@ func TestCapacityPushKeepsLanguageChosenAtIntent(t *testing.T) {
 	language := "ja"
 	b.language = func() string { return language }
 	passAndSend(b)
-	effects, err := s.store().Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
+	effects, err := s.store().Tasks.Outbox.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.StoreDB)
 	if err != nil || len(effects) != 1 {
 		t.Fatalf("effects: %+v %v", effects, err)
 	}
@@ -198,7 +198,7 @@ func TestOnlyARowThatTellsAPersonPushes(t *testing.T) {
 	if eventCount(t, s, capacity.EventNotify) != 1 {
 		t.Fatal("the notice was not written down")
 	}
-	if effects, _ := s.store().Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.LeasesQueue); len(effects) != 0 {
+	if effects, _ := s.store().Tasks.Outbox.Effects(context.Background(), orchestrator.EffectCapacityPush, capacity.LeasesQueue); len(effects) != 0 {
 		t.Fatalf("a push was owed: %+v", effects)
 	}
 	d, _ := s.CapacityDiagnostics()
@@ -290,7 +290,7 @@ func TestTheAgentsSpentHourDoesNotSilenceCapacity(t *testing.T) {
 	s := capacityServer(t)
 	ctx := context.Background()
 	for i := 0; i < 30; i++ {
-		if _, _, err := s.store().RecordNotification(ctx, "some-task", "t", "b"); err != nil {
+		if _, _, err := s.store().Tasks.Broker.RecordNotification(ctx, "some-task", "t", "b"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -300,7 +300,7 @@ func TestTheAgentsSpentHourDoesNotSilenceCapacity(t *testing.T) {
 	if len(p.sent()) != 1 {
 		t.Fatalf("pushed %q with the agents' hour spent", p.sent())
 	}
-	if _, perHour, _ := s.store().NotificationCounts(ctx, "some-task"); perHour != 30 {
+	if _, perHour, _ := s.store().Tasks.Broker.NotificationCounts(ctx, "some-task"); perHour != 30 {
 		t.Fatalf("the agents' hour counts %d; a capacity push was charged to it", perHour)
 	}
 }

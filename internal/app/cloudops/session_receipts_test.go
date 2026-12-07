@@ -86,7 +86,7 @@ func (r *receiptRouter) Do(_ context.Context, _ LocalRequest) (LocalResponse, er
 
 func receiptBridge(st *store.Store, router LocalRouter) Bridge {
 	b := open(router)
-	b.Receipts, b.EnforceSessionReceipts = st, true
+	b.Receipts, b.EnforceSessionReceipts = st.Tasks.Receipts, true
 	b.AdmitExecution = func(_ context.Context, _, _, generation string) error {
 		if generation != testExecution {
 			return errors.New("execution_generation_changed")
@@ -213,7 +213,7 @@ func TestOrphanedReceiptIsUnknownAndNeverReplayedAsANewEffect(t *testing.T) {
 	}
 	k := sessionReceiptKey("viewer-device-01", "mac-01", pane, testExecution, "send", "press-1")
 	parsed, _ := decodeBody(receiptCommand(t, "first").Plaintext)
-	claim, err := st.ClaimReceipt(context.Background(), k, sessionDigest(parsed), store.ReceiptPolicy{}, time.Now())
+	claim, err := st.Tasks.Receipts.ClaimReceipt(context.Background(), k, sessionDigest(parsed), store.ReceiptPolicy{}, time.Now())
 	if err != nil || claim.Outcome != store.ReceiptNew {
 		t.Fatalf("claim: %+v %v", claim, err)
 	}

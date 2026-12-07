@@ -148,7 +148,7 @@ func (s *workCore) assignWorkV2ExistingSession(ctx context.Context, id, actor, e
 	}
 	if file != nil {
 		if k, a, ok := file(assigned); ok {
-			if err := s.runtime.Store.CompleteReceipt(ctx, k, a); err != nil {
+			if err := s.runtime.Store.Tasks.Receipts.CompleteReceipt(ctx, k, a); err != nil {
 				return assigned, err
 			}
 		}
@@ -275,7 +275,7 @@ func (s *workCore) fileWorkV2Answer(ctx context.Context, view app.WorkV2View, fi
 	if len(a.Body) == 0 {
 		a = store.ReceiptAnswer{Status: http.StatusOK, Body: workV2Answer(s.ItemProjector(ctx)(view))}
 	}
-	return s.runtime.Store.CompleteReceipt(ctx, k, a)
+	return s.runtime.Store.Tasks.Receipts.CompleteReceipt(ctx, k, a)
 }
 
 // finishRootAssignment settles a pending new-Session assignment from the

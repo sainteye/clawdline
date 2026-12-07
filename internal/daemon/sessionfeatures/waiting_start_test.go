@@ -83,7 +83,7 @@ func TestStartWaitingPushesAStandingQuestionOnce(t *testing.T) {
 
 	pushes := func(s *Service, asking session.Session) int {
 		t.Helper()
-		got, err := s.runtime.Store.Effects(context.Background(), orchestrator.EffectWaitingPush, app.WaitingKey(asking))
+		got, err := s.runtime.Store.Tasks.Outbox.Effects(context.Background(), orchestrator.EffectWaitingPush, app.WaitingKey(asking))
 		if err != nil {
 			t.Fatal(err)
 		}
