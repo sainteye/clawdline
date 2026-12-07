@@ -1,4 +1,4 @@
-import { MACHINE_REPLY_SESSION, readKey } from "../legacy/js/net/cloud-client.js"
+import { MACHINE_REPLY_SESSION, readKey } from "./cloud-runtime.ts"
 
 export async function refreshSessionStatus(client, machineID, sessionID, signal, timeoutMs) {
   if (!machineID || !sessionID || signal?.aborted) {

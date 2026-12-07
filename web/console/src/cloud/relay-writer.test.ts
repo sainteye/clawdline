@@ -16,7 +16,7 @@ import { runCopilotTool, toolTrace } from "../realtime/copilot-tools.ts"
 // The copied client's own failure constructor: what the machine's refusal really becomes.
 import { failureFromMac } from "../legacy/js/net/cloud-failure.js"
 import { CatalogCloudClient } from "./refusal-client.js"
-import { CloudClient } from "../legacy/js/net/cloud-client.js"
+import { CloudClient } from "./cloud-runtime.ts"
 import japanese from "../../public/catalogs/ja.json" with { type: "json" }
 import { activateCatalog, catalogRefusalDetail, resetCatalogForTest } from "../catalog.ts"
 
@@ -867,7 +867,7 @@ test("Cloud routes a registered Project absent from the recent list to the machi
   const client = new CloudClient({ relayURL: "wss://relay.example.test/v1/connect", deviceToken: "fixture" })
   const asked: unknown[][] = []
   client._knownMachines = () => ["first", "second"]
-  client._machineRequest = async (machine, word, body, kind) => {
+  client._machineRequest = async (machine: string, word: string, body: unknown, kind: unknown) => {
     asked.push([machine, word, body, kind])
     if (word === "start") return { id: "started" }
     return {

@@ -15,7 +15,7 @@ import { FakeCloud, parseViewerBody, refused } from "./fake-cloud.ts"
 import { VIEWER_ERRORS, VIEWER_STAGES } from "./record.ts"
 import { installViewerHealthObserver, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
 import { keepConnected } from "../legacy/js/net/cloud-boot.js"
-import { CloudClient } from "../legacy/js/net/cloud-client.js"
+import { CloudClient } from "../cloud/cloud-runtime.ts"
 import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
 
 /** One clock for the wall, the page's uptime and every timer. */

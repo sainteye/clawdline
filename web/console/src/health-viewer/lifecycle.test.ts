@@ -4,7 +4,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { ViewerHealthLifecycle, VIEWER_HEALTH_BUILD_FLAG } from "./lifecycle.ts"
 import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
-import { CloudClient } from "../legacy/js/net/cloud-client.js"
+import { CloudClient } from "../cloud/cloud-runtime.ts"
 
 function fakeStart() {
   const calls: string[] = []
