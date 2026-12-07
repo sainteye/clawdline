@@ -43,7 +43,7 @@ func renderMeasures(t *testing.T, mount MountBrowser, preserved []measureShape) 
 	t.Helper()
 	s := capacityServer(t)
 	mount(s, s.cfg)
-	measures := s.capacityMeasures()
+	measures := s.capacityFixture().Measures()
 	shapes := preserved
 	for name, m := range measures {
 		if capacity.AreaOf(name) == "cloud" {

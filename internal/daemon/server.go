@@ -83,34 +83,19 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	bots := projectassistants.New(cfg)
 	work := workv2.New(cfg.Dir)
 	lifecycle := sessionlifecycle.New()
+	wireCapacityAreas(observe, bots, work, sess, sessFeat, voice, ag, comp, squads, browser, orch, cloud, projects, configs)
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(bots),
 		httptransport.WithProjectAssistantRuntime(bots),
-		httptransport.WithCapacityArea("projectassistant", bots.CapacityMeasures),
 		httptransport.WithBackgroundHook(bots.MaintainRuntime),
 		httptransport.WithCloseHook(bots.Close),
 		httptransport.WithRouteModule(work),
 		httptransport.WithWorkV2Hooks(work.TransportHooks()),
-		httptransport.WithCapacityArea("board", work.BoardCapacityMeasures),
-		httptransport.WithCapacityArea("work", work.WorkCapacityMeasures),
-		httptransport.WithCapacityArea("work_gate", work.WorkGateCapacityMeasures),
 		httptransport.WithRouteModule(sess),
 		httptransport.WithRouteModule(lifecycle),
 		httptransport.WithSessionLifecycleService(lifecycle),
 		httptransport.WithSessionService(sess),
-		httptransport.WithCapacityArea("session", func() map[string]func() capacity.Reading {
-			out := sess.SessionCapacityMeasures()
-			if read := sessFeat.Hooks().CapacityMeasures; read != nil {
-				for name, m := range read() {
-					out[name] = m
-				}
-			}
-			return out
-		}),
-		httptransport.WithCapacityArea("sessions", sess.SessionsCapacityMeasures),
 		httptransport.WithBackgroundHook(sess.ReportOsascript),
-		httptransport.WithCapacityArea("iterm", sess.ITermCapacityMeasures),
-		httptransport.WithCapacityArea("terminal", sess.TerminalCapacityMeasures),
 		httptransport.WithCloseHook(sess.Close),
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -118,30 +103,17 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithDiagnosticsHook(sched.PopulateDiagnostics),
 		httptransport.WithRouteModule(comp),
 		httptransport.WithComputerService(comp),
-		httptransport.WithCapacityArea("computer", comp.CapacityMeasures),
 		httptransport.WithCloseHook(comp.Close),
 		httptransport.WithRouteModule(squads),
-		httptransport.WithCapacityArea("squad", squads.CapacityMeasures),
-		httptransport.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures),
 		httptransport.WithRouteModule(voice),
 		httptransport.WithRouteModule(sessFeat),
 		httptransport.WithSessionFeaturesHooks(sessFeat.Hooks()),
-		httptransport.WithCapacityArea("intent", sessFeat.IntentCapacityMeasures),
 		httptransport.WithBackgroundHook(sessFeat.MaintainSessionBoardActivity),
 		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
-		httptransport.WithCapacityArea("artifacts", func() map[string]func() capacity.Reading {
-			out := sess.ArtifactsCapacityMeasures()
-			for name, measure := range voice.CapacityMeasures() {
-				out[name] = measure
-			}
-			return out
-		}),
 		httptransport.WithAntigravityService(ag),
-		httptransport.WithCapacityArea("antigravity", ag.CapacityMeasures),
 		httptransport.WithCloseHook(ag.Close),
 		httptransport.WithRouteModule(browser),
 		httptransport.WithBrowserService(browser),
-		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithRouteModule(observe),
 		httptransport.WithObservabilityService(observe),
@@ -149,16 +121,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithRouteModule(orch),
 		httptransport.WithOrchestratorHooks(orch.TransportHooks()),
 		httptransport.WithHealthHook(orch.PopulateHealth),
-		httptransport.WithCapacityArea("broker", orch.BrokerCapacityMeasures),
-		httptransport.WithCapacityArea("resources", orch.ResourcesCapacityMeasures),
 		httptransport.WithRouteModule(cloud),
-		httptransport.WithCapacityArea("cloud", func() map[string]func() capacity.Reading {
-			out := cloud.CapacityMeasures()
-			for name, m := range observe.ConnectionHealthCapacityMeasures() {
-				out[name] = m
-			}
-			return out
-		}),
 		httptransport.WithBackgroundHook(cloud.MaintainPeerStore),
 		httptransport.WithCloseHook(cloud.Close),
 		httptransport.WithClaudeRemote(clauderemote.New()),
@@ -169,14 +132,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithSubagents(subagents.New(home)),
 		httptransport.WithRouteModule(projects),
 		httptransport.WithProjectsOpsService(projects),
-		httptransport.WithCapacityArea("cache", projects.CacheCapacityMeasures),
-		httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures),
-		httptransport.WithCapacityArea("places", projects.PlacesCapacityMeasures),
-		httptransport.WithCapacityArea("projectfiles", projects.ProjectFilesCapacityMeasures),
-		httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures),
 		httptransport.WithBackgroundHook(projects.MaintainProjectMemory),
 		httptransport.WithRouteModule(configs),
-		httptransport.WithCapacityArea("toollibrary", configs.ToolLibraryCapacityMeasures),
 		httptransport.WithConfigOps(configs.Hooks()),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
@@ -272,7 +229,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		UpdateChecker: srv.UpdateCheckerFactory(),
 		Store:         srv.Store,
 		Broker:        srv.OrchestratorBroker,
-		DiskSummary:   srv.MachineDiskSummary,
 		BotShell:      srv.BotShellState,
 		GeminiQuota:   srv.AntigravityAccountQuota,
 	})
@@ -288,6 +244,59 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		Inventory:          srv.CloudInventory,
 	})
 	return srv, cloud, nil
+}
+
+func wireCapacityAreas(
+	observe *observability.Service, bots *projectassistants.Service, work *workv2.Service,
+	sess *sessions.Service, sessFeat *sessionfeatures.Service, voice *voicecopilot.Service,
+	ag *antigravity.Service, comp *computerhttp.Service, squads *squadhttp.Service,
+	browser *browserhttp.Service, orch *orchestratorhttp.Service, cloud *cloudhttp.Service,
+	projects *projectsops.Service, configs *configops.Service,
+) {
+	observe.WithCapacityArea("projectassistant", bots.CapacityMeasures)
+	observe.WithCapacityArea("board", work.BoardCapacityMeasures)
+	observe.WithCapacityArea("work", work.WorkCapacityMeasures)
+	observe.WithCapacityArea("work_gate", work.WorkGateCapacityMeasures)
+	observe.WithCapacityArea("session", func() map[string]func() capacity.Reading {
+		out := sess.SessionCapacityMeasures()
+		if read := sessFeat.Hooks().CapacityMeasures; read != nil {
+			for name, m := range read() {
+				out[name] = m
+			}
+		}
+		return out
+	})
+	observe.WithCapacityArea("sessions", sess.SessionsCapacityMeasures)
+	observe.WithCapacityArea("iterm", sess.ITermCapacityMeasures)
+	observe.WithCapacityArea("terminal", sess.TerminalCapacityMeasures)
+	observe.WithCapacityArea("computer", comp.CapacityMeasures)
+	observe.WithCapacityArea("squad", squads.CapacityMeasures)
+	observe.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures)
+	observe.WithCapacityArea("intent", sessFeat.IntentCapacityMeasures)
+	observe.WithCapacityArea("artifacts", func() map[string]func() capacity.Reading {
+		out := sess.ArtifactsCapacityMeasures()
+		for name, measure := range voice.CapacityMeasures() {
+			out[name] = measure
+		}
+		return out
+	})
+	observe.WithCapacityArea("antigravity", ag.CapacityMeasures)
+	observe.WithCapacityArea("browser", browser.CapacityMeasures)
+	observe.WithCapacityArea("broker", orch.BrokerCapacityMeasures)
+	observe.WithCapacityArea("resources", orch.ResourcesCapacityMeasures)
+	observe.WithCapacityArea("cloud", func() map[string]func() capacity.Reading {
+		out := cloud.CapacityMeasures()
+		for name, m := range observe.ConnectionHealthCapacityMeasures() {
+			out[name] = m
+		}
+		return out
+	})
+	observe.WithCapacityArea("cache", projects.CacheCapacityMeasures)
+	observe.WithCapacityArea("memory", projects.MemoryCapacityMeasures)
+	observe.WithCapacityArea("places", projects.PlacesCapacityMeasures)
+	observe.WithCapacityArea("projectfiles", projects.ProjectFilesCapacityMeasures)
+	observe.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures)
+	observe.WithCapacityArea("toollibrary", configs.ToolLibraryCapacityMeasures)
 }
 
 func bindAntigravityRuntime(ag *antigravity.Service, srv *httptransport.Server) {

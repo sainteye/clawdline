@@ -180,17 +180,13 @@ func WithProjectsOpsService(svc ProjectsOpsService) Option {
 	return func(s *Server) { s.ensureExt().projectsOps = svc }
 }
 
-// WithCapacityArea registers or overrides the measurement provider for one
-// capacity register area (e.g. from internal/daemon wiring).
+// WithCapacityArea configures an area on the attached observability runtime,
+// when it is attached to the server.
 func WithCapacityArea(area string, fn func() map[string]func() capacity.Reading) Option {
 	return func(s *Server) {
-		if area == "" || fn == nil {
-			return
+		if obs := s.observabilityService(); obs != nil {
+			obs.WithCapacityArea(area, fn)
 		}
-		if s.capacityAreaOverrides == nil {
-			s.capacityAreaOverrides = make(map[string]func() map[string]func() capacity.Reading)
-		}
-		s.capacityAreaOverrides[area] = fn
 	}
 }
 

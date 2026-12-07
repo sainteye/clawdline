@@ -3,6 +3,8 @@ package http_test
 import (
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
+
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
@@ -69,9 +71,6 @@ func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	httptransport.WithCapacityArea("squadpackage", squad.PackageCapacityMeasures)(s)
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	mountArtifactCapacity(s, sess, voice)
-	obs := observability.New(cfg.Dir)
-	httptransport.WithRouteModule(obs)(s)
-	httptransport.WithObservabilityService(obs)(s)
 	settings := configops.New(configops.Options{StateDir: cfg.Dir})
 	settings.BindRuntime(configops.Runtime{Store: s.Store()})
 	httptransport.WithConfigOps(httptransport.ConfigOpsHooks{
@@ -134,6 +133,16 @@ func TestBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t *testing.T) {
 }
 
 func init() {
+	httptransport.RegisterTestObservability(func(s *httptransport.Server, cfg config.Config) {
+		obs := observability.New(cfg.Dir)
+		obs.BindRuntime(observability.Runtime{
+			Store:  func() *store.Store { return s.Store() },
+			Broker: s.OrchestratorBroker, Performance: s.APIPerformanceRuntime, Refusals: s.RefusalMetricsRuntime,
+		})
+		httptransport.WithObservabilityService(obs)(s)
+		httptransport.WithRouteModule(obs)(s)
+	}, observability.SetDaemonLog)
+
 	httptransport.SetProjectsFixtureMount(func(s *httptransport.Server, cfg config.Config, icons *icon.Registry) {
 		attachProjectsOps(s, cfg, icons)
 	})

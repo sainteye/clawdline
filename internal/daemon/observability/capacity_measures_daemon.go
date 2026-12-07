@@ -1,8 +1,7 @@
-package http
+package observability
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,29 +12,30 @@ import (
 
 // daemonCapacityMeasures measures every row of the register's "daemon" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
+func (s *capacityState) daemonCapacityMeasures() map[string]func() capacity.Reading {
+	rt := s.capacityRuntime
 	out := map[string]func() capacity.Reading{
 		capacity.BotShellCacheRows: func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: s.botShellObservation().Samples, Note: "latest account shell observation"}
+			return capacity.Reading{Known: true, Used: readValue(rt.BotShell).Samples, Note: "latest account shell observation"}
 		},
 		capacity.BotShellCacheSeconds: func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.botShellObservation().Age.Seconds()), Note: "age of the latest observation, checked on the next Bot launch"}
+			return capacity.Reading{Known: true, Used: int64(readValue(rt.BotShell).Age.Seconds()), Note: "age of the latest observation, checked on the next Bot launch"}
 		},
 		capacity.BotShellFishConfigEntries: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-directory fingerprint scan ceiling; no listing is retained"}
 		},
 		capacity.BotShellProbeBytes: func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: s.botShellObservation().Bytes, Note: "captured byte count of the latest shell probe"}
+			return capacity.Reading{Known: true, Used: readValue(rt.BotShell).Bytes, Note: "captured byte count of the latest shell probe"}
 		},
 		capacity.BotShellProbeMilliseconds: func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: s.botShellObservation().Milliseconds, Note: "duration of the latest shell probe"}
+			return capacity.Reading{Known: true, Used: readValue(rt.BotShell).Milliseconds, Note: "duration of the latest shell probe"}
 		},
-		"diagnostics.doctor_checks": s.doctorChecksReading,
+		"diagnostics.doctor_checks": s.owner.DoctorChecksReading,
 		"diagnostics.doctor_history_rows": func() capacity.Reading {
-			return s.doctorReading(false)
+			return s.owner.DoctorReading(false)
 		},
 		"diagnostics.doctor_history_bytes": func() capacity.Reading {
-			return s.doctorReading(true)
+			return s.owner.DoctorReading(true)
 		},
 		"diagnostics.doctor_history_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, WindowSeconds: 259200, Note: "expired transitions are pruned on the next quota observation or report"}
@@ -60,7 +60,7 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-deploy health guard; no retained wait"}
 		},
 		capacity.LogDaemon: func() capacity.Reading {
-			w, ok := daemonLogs.Load(s.cfg.Dir)
+			w, ok := daemonLogs.Load(s.owner.dir)
 			if !ok {
 				return capacity.Unmeasured("this process writes its log to stderr, not to a file")
 			}
@@ -68,49 +68,32 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		"log.service_bytes":               noteReading("startup rotation threshold for Unix service.log to service.previous.log"),
 		"diagnostics.reports_total_bytes": noteReading("combined byte budget for stored HTML reports under reports/; oldest removed first"),
-		capacity.DevicesList: func() capacity.Reading {
-			g := s.gate()
-			if g.files == nil {
-				return capacity.Unmeasured(fmt.Sprint(g.err))
-			}
-			return g.files.DevicesReading()
-		},
-		capacity.PushSubscriptions:        configOpsReading(s.configOpsHooks().PushReading),
-		capacity.DiagnosticsRouteStatKeys: func() capacity.Reading { return s.routeStatsTable().keys() },
+		capacity.DevicesList:              readOrUnavailable(rt.Devices, "the device store is not configured"),
+		capacity.PushSubscriptions:        readOrUnavailable(rt.PushSubscriptions, "configuration service unavailable"),
+		capacity.DiagnosticsRouteStatKeys: readOrUnavailable(rt.RouteKeys, "route statistics are not configured"),
 		capacity.DiagnosticsRouteLatencySamples: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-route ring"}
 		},
 		capacity.SettingsRequestBodyBytes: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-request guard; no retained buffer"}
 		},
-		capacity.NotificationRulesRows: configOpsReading(s.configOpsHooks().NotificationRulesReading),
+		capacity.NotificationRulesRows: readOrUnavailable(rt.NotificationRules, "configuration service unavailable"),
 		capacity.NotificationRuleLabel: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-rule admission guard; no retained buffer"}
 		},
 		capacity.NotificationRuleWait: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-rule delay guard; no retained buffer"}
 		},
-		capacity.AuditSecurity: func() capacity.Reading {
-			g := s.gate()
-			if g.files == nil {
-				return capacity.Unmeasured(fmt.Sprint(g.err))
-			}
-			return g.files.AuditReading()
-		},
-		capacity.SSEScreenPending: func() capacity.Reading {
-			if s.screenBus == nil {
-				return capacity.Unmeasured("this server publishes no event stream")
-			}
-			return s.screenBus.reading()
-		},
+		capacity.AuditSecurity:    readOrUnavailable(rt.SecurityAudit, "the device store is not configured"),
+		capacity.SSEScreenPending: readOrUnavailable(rt.ScreenStreams, "this server publishes no event stream"),
 	}
 	for _, e := range capacity.Register() {
 		if strings.HasPrefix(e.Name, "diagnostics.api_") {
 			name := strings.TrimPrefix(e.Name, "diagnostics.api_")
 			out[e.Name] = func() capacity.Reading {
-				rt := s.routeStatsTable().performance.Load()
+				rt := s.owner.performance()
 				if rt == nil {
-					_, err := os.Stat(filepath.Join(s.cfg.Dir, "api-performance", "history.sqlite"))
+					_, err := os.Stat(filepath.Join(s.owner.dir, "api-performance", "history.sqlite"))
 					if errors.Is(err, os.ErrNotExist) {
 						return capacity.Reading{Known: true, Note: "monitoring has not started; no local history exists"}
 					}
@@ -127,9 +110,9 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 		if strings.HasPrefix(e.Name, "diagnostics.refusal_") {
 			name := strings.TrimPrefix(e.Name, "diagnostics.refusal_")
 			out[e.Name] = func() capacity.Reading {
-				rt := s.routeStatsTable().refusals.Load()
+				rt := s.owner.refusals()
 				if rt == nil {
-					_, err := os.Stat(filepath.Join(s.cfg.Dir, "refusal-metrics", "history.sqlite"))
+					_, err := os.Stat(filepath.Join(s.owner.dir, "refusal-metrics", "history.sqlite"))
 					if errors.Is(err, os.ErrNotExist) {
 						return capacity.Reading{Known: true, Note: "refusal tracking has not started; no local history exists"}
 					}

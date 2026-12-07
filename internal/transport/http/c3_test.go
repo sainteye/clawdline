@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -70,26 +71,13 @@ func TestAPictureStoredIsMeasuredAtOnce(t *testing.T) {
 	t.Setenv("CLAWDLINE_NEXT_TICK", "1h")
 	s := capacityServer(t)
 	svc := s.sessionFixture()
-	// The low-disk notice can scan unrelated caches and the shared temporary
-	// directory before the first pass publishes its rows. This fixture owns
-	// only the picture store.
-	s.capacity().diskSources = nil
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.StartCapacity(ctx)
+	startCapacityFixture(t, s)
 	waitFor := func(want int64) {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
-			d, _ := s.capacityDiagnostics()
-			for _, e := range d.Entries {
-				if e.Name == capacity.ArtifactsDrops && e.Used != nil && *e.Used == want {
-					return
-				}
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("artifacts.drops never read %d", want)
+		waitForCapacity(t, s, func(d contract.CapacityDiagnostics) bool {
+			e := entry(t, d, capacity.ArtifactsDrops)
+			return e.Used != nil && *e.Used == want
+		})
 	}
 	waitFor(0)
 	// artifacts.drops reads bytes: the three this picture holds.

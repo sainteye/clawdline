@@ -9,7 +9,7 @@ import (
 func RunFreshContinuationCapacityHasRequestOwnedReadings(t *testing.T, mount MountBrowser) {
 	s := capacityServer(t)
 	mount(s, s.cfg)
-	measures := s.capacityMeasures()
+	measures := s.capacityFixture().Measures()
 	for _, name := range []string{capacity.BotsContinuationMessages, capacity.BotsContinuationQuoteBytes} {
 		measure, ok := measures[name]
 		if !ok {

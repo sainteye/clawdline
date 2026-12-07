@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/productcopy"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The capacity register on this daemon (docs/limits.md §4, design-decisions
@@ -44,31 +44,6 @@ import (
 // capacityPushDeadline bounds one pass's pushes, retries and all, like the
 // dead letter's.
 const capacityPushDeadline = 2 * time.Minute
-
-// capacityOverrides is the register resolved against CLAWDLINE_NEXT_CAPACITY,
-// once per process: every adapter that enforces a row's limit and the beat
-// that measures it read the same numbers.
-var capacityOverrides = sync.OnceValues(func() ([]capacity.Resolved, []string) {
-	resolved, problems := capacity.Resolve(capacity.Register(), os.Getenv(capacity.OverrideEnv))
-	for _, p := range problems {
-		log.Printf("capacity: %s refused: %s", capacity.OverrideEnv, p)
-	}
-	for _, r := range resolved {
-		if r.Overridden {
-			// Said once, where a person reading why something filled early
-			// will look: this limit is lower than the one the register ships.
-			log.Printf("capacity: %s is overridden to %d %s (default %d)", r.Entry.Name, r.Limit, r.Entry.Unit, r.Entry.Limit)
-		}
-	}
-	return resolved, problems
-})
-
-// CapacityLimit is the limit this process runs a registered row at: the
-// register's default, or lower when CLAWDLINE_NEXT_CAPACITY says so.
-func CapacityLimit(name string) int64 {
-	resolved, _ := capacityOverrides()
-	return capacity.Limit(resolved, name)
-}
 
 // capacityBeat is the loop that measures the register, and what its last pass
 // saw.
@@ -120,35 +95,27 @@ type capacityBeat struct {
 	pushes map[string]*contract.CapacityLastPush
 }
 
-var capacityByServer sync.Map // *Server -> *capacityBeat
-
-// capacity is this server's beat, built on first use. Building it measures
-// nothing.
-func (s *Server) capacity() *capacityBeat {
-	if b, ok := capacityByServer.Load(s); ok {
-		return b.(*capacityBeat)
-	}
-	resolved, problems := capacityOverrides()
-	beat := &capacityBeat{
-		resolved:    resolved,
-		problems:    problems,
-		tracker:     capacity.NewTracker(),
-		measure:     s.capacityMeasures,
-		record:      s.store.Append,
-		since:       time.Now(),
-		poke:        make(chan struct{}, 1),
-		loc:         time.Local,
-		language:    s.productLanguage,
-		diskSources: s.orchestratorHooks().LowDiskSources,
-		latest: func(ctx context.Context) ([]store.Effect, error) {
-			return s.store.LatestEffects(ctx, orchestrator.EffectCapacityPush)
-		},
-	}
-	if s.broker != nil {
-		beat.intent, beat.run = s.store.RecordIntent, s.broker.RunEffects
-	}
-	b, _ := capacityByServer.LoadOrStore(s, beat)
-	return b.(*capacityBeat)
+// capacity returns the service's beat without measuring any rows.
+func (s *capacityState) capacity() *capacityBeat {
+	s.capacityBeatOnce.Do(func() {
+		resolved, problems := httptransport.ResolvedCapacity()
+		b := &capacityBeat{
+			resolved: resolved, problems: problems, tracker: capacity.NewTracker(),
+			measure: s.Measures, since: time.Now(), poke: make(chan struct{}, 1),
+			loc: time.Local, language: func() string { return httptransport.ProductLanguage(s.owner.dir) },
+		}
+		if st := s.store(); st != nil {
+			b.record = st.Append
+			b.latest = func(ctx context.Context) ([]store.Effect, error) {
+				return st.LatestEffects(ctx, orchestrator.EffectCapacityPush)
+			}
+			if broker := s.owner.broker(); broker != nil {
+				b.intent, b.run = st.RecordIntent, broker.RunEffects
+			}
+		}
+		s.capacityBeat = b
+	})
+	return s.capacityBeat
 }
 
 // nudge asks the beat to measure now. It never blocks: a pass already asked
@@ -168,24 +135,22 @@ var daemonLogs sync.Map // dir -> *logs.Writer
 
 // SetDaemonLog records the log file this process writes for dir, so the
 // register can measure it.
-func SetDaemonLog(dir string, w *logs.Writer) { daemonLogs.Store(dir, w) }
-
-// capacityMeasures is one measurement per registered row, each the adapter's
-// own and each cheap: a stat, a length, a count kept in memory. A pass builds
-// them anew, so a reading shared by several rows is taken once per pass.
-func (s *Server) capacityMeasures() map[string]func() capacity.Reading {
-	return s.capacityRegistry().Collect()
-}
-
-func countedCapacityReading(n int64, err error, note string) capacity.Reading {
-	if err != nil {
-		return capacity.Unmeasured(err.Error())
+func SetDaemonLog(dir string, w *logs.Writer) {
+	if w == nil {
+		daemonLogs.Delete(dir)
+		return
 	}
-	return capacity.Reading{Known: true, Used: n, Note: note}
+	daemonLogs.Store(dir, w)
 }
 
-func (s *Server) humanInterventionCapacityReading(open bool) capacity.Reading {
-	maxOpen, total, err := s.store.HumanInterventionCapacityCounts(context.Background())
+// HumanInterventionCapacityReading measures either the largest open queue
+// or the total number of retained human intervention records.
+func (s *capacityState) HumanInterventionCapacityReading(open bool) capacity.Reading {
+	st := s.store()
+	if st == nil {
+		return capacity.Unmeasured("the store is not configured")
+	}
+	maxOpen, total, err := st.HumanInterventionCapacityCounts(context.Background())
 	if err != nil {
 		return capacity.Unmeasured(err.Error())
 	}
@@ -197,24 +162,26 @@ func (s *Server) humanInterventionCapacityReading(open bool) capacity.Reading {
 
 // StartCapacity runs the register's beat on the scheduler's tick, the first
 // pass at once.
-func (s *Server) StartCapacity(ctx context.Context) {
+func (s *capacityState) StartCapacity(ctx context.Context) {
 	b := s.capacity()
-	tick := schedulerTick()
+	tick := httptransport.SchedulerTick()
 	b.mu.Lock()
 	if !b.started.IsZero() {
 		b.mu.Unlock()
 		return
 	}
-	b.started, b.tick = time.Now(), tick
+	b.started, b.tick, b.diskSources = time.Now(), tick, s.capacityRuntime.LowDiskSources
 	b.mu.Unlock()
 	// A write the store refused is measured at once, not a tick later: the
 	// store.db row turns failing, and /v1/health says so, on the pass this
 	// starts (limits N2). A picture stored is measured at once for the same
 	// reason, so the warning about a store that is filling comes before the
 	// write that makes it let the oldest go (limits N15, N16).
-	s.store.ObserveFailing(func(bool) { b.nudge() })
-	if svc := sessionService(s); svc != nil {
-		svc.OnPicturesStored(b.nudge)
+	if st := s.store(); st != nil {
+		st.ObserveFailing(func(bool) { b.nudge() })
+	}
+	if s.capacityRuntime.OnPicturesStored != nil {
+		s.capacityRuntime.OnPicturesStored(b.nudge)
 	}
 	go func() {
 		b.pass(ctx)
@@ -271,7 +238,7 @@ func (b *capacityBeat) pass(ctx context.Context) {
 	var lastErr string
 	for _, e := range events {
 		payload, err := json.Marshal(e.Payload)
-		if err == nil {
+		if err == nil && b.record != nil {
 			err = b.record(ctx, store.Event{Kind: e.Kind, Subject: e.Subject, Payload: payload})
 		}
 		if err != nil {
@@ -446,9 +413,9 @@ func (b *capacityBeat) verdict(now time.Time) (exhausted, stalled bool) {
 	return exhausted, capacity.BeatStalled(b.started, b.at, b.tick, now)
 }
 
-// capacityHealth adds capacity to an answer that is still ok. The broker's
+// CapacityHealth adds capacity to an answer that is still ok. The broker's
 // reason, when there is one, is given first.
-func (s *Server) capacityHealth(h *contract.Health) {
+func (s *capacityState) CapacityHealth(h *contract.Health) {
 	if !h.OK {
 		return
 	}
@@ -461,9 +428,9 @@ func (s *Server) capacityHealth(h *contract.Health) {
 	}
 }
 
-// capacityDiagnostics is /v1/diagnostics.capacity, and whether it lets the
+// CapacityDiagnostics returns /v1/diagnostics.capacity, and whether it lets the
 // daemon call itself ok.
-func (s *Server) capacityDiagnostics() (contract.CapacityDiagnostics, bool) {
+func (s *capacityState) CapacityDiagnostics() (contract.CapacityDiagnostics, bool) {
 	b := s.capacity()
 	now := time.Now()
 	exhausted, stalled := b.verdict(now)
@@ -505,46 +472,45 @@ func (s *Server) capacityDiagnostics() (contract.CapacityDiagnostics, bool) {
 	return out, !exhausted && !stalled
 }
 
-// capacityRoute is GET /v1/capacity: the Settings page's capacity block (C4,
-// web/console/src/pages/settings/CapacityBlock.tsx), which every capacity push
-// names. Clawdline Cloud carries it as the `capacity` word, so the phone that
-// got the push can open it.
-//
-// /v1/diagnostics is this machine's own token's, because it carries where this
-// daemon keeps its state and which ports it holds. The panel is a person's
-// screen, and a person reads it from a browser that is a paired device — so
-// the register's rows are here for any paired device, with the completion
-// notices that went unanswered, and nothing about this disk's layout. Like
-// /v1/diagnostics it reads what the last pass saw and writes nothing.
-func (s *Server) capacityRoute(w http.ResponseWriter, r *http.Request) {
+const (
+	diagnosticsPath = "/v1/diagnostics"
+	capacityPath    = "/v1/capacity"
+)
+
+// capacityRoute serves the last measured rows and completion counts to paired devices.
+func (s *capacityState) capacityRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The capacity panel is read with GET.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The capacity panel is read with GET.")
 		return
 	}
-	panel, _ := s.capacityDiagnostics()
+	panel, _ := s.CapacityDiagnostics()
 	out := contract.CapacityPanel{At: time.Now().Unix(), Capacity: panel}
-	if counts, err := s.store.BrokerNoticeCounts(r.Context()); err != nil {
-		out.CompletionsError = err.Error()
-	} else {
-		wire := brokerNoticeCountsWire(counts, time.Unix(out.At, 0))
-		out.Completions = &wire
+	if st := s.store(); st != nil {
+		if counts, err := st.BrokerNoticeCounts(r.Context()); err != nil {
+			out.CompletionsError = err.Error()
+		} else {
+			wire := httptransport.BrokerNoticeCountsWire(counts, time.Unix(out.At, 0))
+			out.Completions = &wire
+		}
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
-func brokerNoticeCountsWire(counts store.NoticeCounts, now time.Time) contract.BrokerNoticeCounts {
-	wire := contract.BrokerNoticeCounts{
-		Pending: int64(counts.Pending), Delivered: int64(counts.Delivered),
-		DeadLetter: int64(counts.DeadLetter), Acknowledged: int64(counts.Acknowledged),
-		DeadLetterDelivery: &contract.BrokerDeadLetterDelivery{
-			Delivered:  int64(counts.DeadLetterDelivered),
-			Unrecorded: int64(counts.DeadLetter - counts.DeadLetterDelivered),
-		},
+// diagnosticsRoute serves the machine-relative report to the local owner.
+func (s *capacityState) diagnosticsRoute(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Diagnostics are read with GET.")
+		return
 	}
-	if !counts.OldestPending.IsZero() {
-		wire.OldestOpenSeconds = int64(now.Sub(counts.OldestPending) / time.Second)
+	if !httptransport.RequireLocal(w, r) {
+		return
 	}
-	return wire
+	panel, ok := s.CapacityDiagnostics()
+	out := contract.Diagnostics{OK: ok, Capacity: panel, Dir: s.owner.dir, Usage: s.owner.UsageDiagnostics(), At: time.Now().Unix()}
+	if populate := s.capacityRuntime.Diagnostics; populate != nil {
+		populate(r.Context(), &out)
+	}
+	httptransport.WriteJSON(w, out)
 }
 
 // CapacityEntry is one row on the wire, as /v1/diagnostics.capacity and
@@ -593,4 +559,30 @@ func unix(t time.Time) int64 {
 		return 0
 	}
 	return t.Unix()
+}
+
+// MachineDiskSummary uses the capacity beat's existing statfs reading. An
+// absent or stalled reading is unknown; zero free bytes is a known result.
+func (s *capacityState) MachineDiskSummary() contract.MachineDiskSummary {
+	b := s.capacity()
+	_, stalled := b.verdict(time.Now())
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return machineDiskFromCapacity(b.rows, b.at, stalled)
+}
+
+func machineDiskFromCapacity(rows []capacity.Status, at time.Time, stalled bool) contract.MachineDiskSummary {
+	out := contract.MachineDiskSummary{}
+	if stalled || at.IsZero() {
+		return out
+	}
+	out.At = at.Unix()
+	for _, row := range rows {
+		if row.Entry.Name == capacity.StoreDB && row.Reading.Known && row.Reading.HasDiskFree {
+			out.Known = true
+			out.FreeBytes = row.Reading.DiskFree
+			break
+		}
+	}
+	return out
 }

@@ -13,8 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/devices"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // capacityCommand is `clawdline doctor capacity --drill <row>`: fill one row
@@ -133,7 +133,7 @@ func capacityCommand(args []string) {
 		fmt.Printf(cliCopy("ops", "capacity.more_notices", " (%s; %d more held back by the one-a-day rule)"), strings.Join(notices, ", "), last.Suppressed)
 	}
 	fmt.Println()
-	body, _ := json.MarshalIndent(httptransport.CapacityEntry(last), "          ", "  ")
+	body, _ := json.MarshalIndent(observability.CapacityEntry(last), "          ", "  ")
 	fmt.Printf(cliCopy("ops", "capacity.row_now", "row now   %s\n"), body)
 
 	want := []string{"ok", "warn", "critical", "full"}

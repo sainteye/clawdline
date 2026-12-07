@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"fmt"
@@ -7,18 +7,33 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // cacheCapacityMeasures measures every row of the register's "cache" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
+func (s *capacityState) cacheCapacityMeasures() map[string]func() capacity.Reading {
+	rt := s.capacityRuntime
+	inventory := readValue(rt.Inventory)
+	readings := readValue(rt.InventoryReading)
+	var host *transcript.Host
+	if inventory != nil {
+		host, _ = inventory.Identity.(*transcript.Host)
+	}
 	return map[string]func() capacity.Reading{
 		"cache.model_catalog_models": func() capacity.Reading {
-			entries, _, _ := s.modelCatalogUsage()
+			entries := 0
+			if rt.ModelCatalog != nil {
+				entries, _, _ = rt.ModelCatalog()
+			}
 			return capacity.Reading{Known: true, Note: fmt.Sprintf("per-agent ceiling on catalog models; %d agents read so far, the rest of a longer answer is dropped", entries)}
 		},
 		"cache.model_catalog_refresh_seconds": func() capacity.Reading {
-			_, oldest, refreshing := s.modelCatalogUsage()
+			var oldest int64
+			var refreshing int
+			if rt.ModelCatalog != nil {
+				_, oldest, refreshing = rt.ModelCatalog()
+			}
 			return capacity.Reading{Known: true, Used: oldest, Note: fmt.Sprintf("age of the oldest agent answer served; %d discoveries queued or running", refreshing)}
 		},
 		"cache.model_catalog_retry_seconds": func() capacity.Reading {
@@ -30,9 +45,9 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 		"cache.model_name_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "longest launchable model name; a longer name is refused, never offered"}
 		},
-		"cache.transcript_delta_pages": func() capacity.Reading { return s.transcriptBaselinesReading(true) },
-		"cache.transcript_delta_bytes": func() capacity.Reading { return s.transcriptBaselinesReading(false) },
-		"cache.provider_quota":         s.providerQuotaReading,
+		"cache.transcript_delta_pages": func() capacity.Reading { return s.transcriptPages(true) },
+		"cache.transcript_delta_bytes": func() capacity.Reading { return s.transcriptPages(false) },
+		"cache.provider_quota":         s.owner.ProviderQuotas().Reading,
 		"cache.provider_quota_response_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read ceiling on credential and provider response bytes; oversized data is refused"}
 		},
@@ -55,71 +70,70 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-ask ceiling on Claude Code output read; larger output is refused"}
 		},
 		capacity.CacheTranscriptTitles: func() capacity.Reading {
-			h, ok := s.inventory.Identity.(*transcript.Host)
-			if !ok {
+			if host == nil {
 				return capacity.Unmeasured("this inventory does not keep conversation titles")
 			}
-			return h.Titles().Reading()
+			return host.Titles().Reading()
 		},
 		capacity.CacheSessionActivity: func() capacity.Reading {
-			h, ok := s.inventory.Identity.(*transcript.Host)
-			if !ok {
+			if host == nil {
 				return capacity.Unmeasured("this inventory reads no session records")
 			}
-			return h.Movements().Reading()
+			return host.Movements().Reading()
 		},
-		capacity.CacheBackgroundAgents: func() capacity.Reading {
-			if s.agents == nil {
-				return capacity.Unmeasured("this server keeps no background-work cache")
-			}
-			return s.agents.Reading()
-		},
-		capacity.CacheSessionSkills: configOpsReading(s.configOpsHooks().SkillsReading),
-		capacity.CacheSessionLinks:  func() capacity.Reading { return s.linksReading() },
+		capacity.CacheBackgroundAgents: readOrUnavailable(rt.BackgroundAgents, "this server keeps no background-work cache"),
+		capacity.CacheSessionSkills:    readOrUnavailable(rt.SessionSkills, "configuration service unavailable"),
+		capacity.CacheSessionLinks:     readOrUnavailable(rt.SessionLinks, "project links unavailable"),
 		// The screens the session list holds, and the captures it has in
 		// flight (internal/app/screen_held.go).
 		// An inventory with no held screens is a known zero, not an
 		// unmeasured row: it reads its terminals live, so it holds none and
 		// has none in flight.
 		capacity.CacheTerminalScreens: func() capacity.Reading {
-			if s.inventory.Held == nil {
+			if inventory == nil || inventory.Held == nil {
 				return capacity.Reading{Known: true, Note: "this inventory holds no screens"}
 			}
-			held, _ := s.inventory.Held.Reading()
+			held, _ := inventory.Held.Reading()
 			return held
 		},
 		capacity.CacheSessionInventory: func() capacity.Reading {
-			if s.readings == nil {
+			if readings == nil {
 				return capacity.Reading{Known: true, Note: "this server retains no inventory readings"}
 			}
-			return s.readings.RetentionReading()
+			return readings.RetentionReading()
 		},
 		capacity.CacheSourceAnswer: func() capacity.Reading {
-			if s.readings == nil {
+			if readings == nil {
 				return capacity.Reading{Known: true, Note: "this server keeps no source answers"}
 			}
-			return s.readings.AnswerReading()
+			return readings.AnswerReading()
 		},
 		capacity.CachePinnedRead: func() capacity.Reading {
-			if s.readings == nil {
+			if readings == nil {
 				return capacity.Reading{Known: true, Note: "this server checks every pinned read against a scan of its own"}
 			}
-			return s.readings.PinnedReading(time.Duration(CapacityLimit(capacity.CachePinnedRead)) * time.Second)
+			return readings.PinnedReading(time.Duration(httptransport.CapacityLimit(capacity.CachePinnedRead)) * time.Second)
 		},
-		capacity.CacheReclaimSummary: s.reclaimSummaryReading,
+		capacity.CacheReclaimSummary: s.owner.ReclaimSummaryReading,
 		// The plan-window readings held. Measuring counts the map; it takes no
 		// reading, which would be this row measuring itself into existence.
-		capacity.CacheAssistantQuota: func() capacity.Reading { return s.quotaReader().Reading() },
+		capacity.CacheAssistantQuota: s.owner.QuotaReader().Reading,
 		capacity.CacheSessionExecutionMemo: func() capacity.Reading {
-			held, skipped := s.executionMemoReading()
+			var held int
+			var skipped int64
+			if rt.ExecutionMemo != nil {
+				held, skipped = rt.ExecutionMemo()
+			}
 			return capacity.Reading{Known: true, Used: int64(held),
 				Note: strconv.FormatInt(skipped, 10) + " unchanged scan(s) answered without a write"}
 		},
-		capacity.CacheImageThumbs: func() capacity.Reading {
-			if svc := sessionService(s); svc != nil {
-				return svc.ThumbnailReading()
-			}
-			return capacity.Unmeasured("no Session media service is attached")
-		},
+		capacity.CacheImageThumbs: readOrUnavailable(rt.Thumbnails, "no Session media service is attached"),
 	}
+}
+
+func (s *capacityState) transcriptPages(rows bool) capacity.Reading {
+	if read := s.capacityRuntime.TranscriptPages; read != nil {
+		return read(rows)
+	}
+	return capacity.Unmeasured("no transcript baseline cache is attached")
 }

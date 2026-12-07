@@ -518,7 +518,15 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 			readings[name] = measure()
 		}
 	}
-	fakeBeat(t, s, readings, nil)
+	WithCapacityArea("antigravity", func() map[string]func() capacity.Reading {
+		measures := mountAntigravityFixture(s).CapacityMeasures()
+		for name, reading := range readings {
+			measures[name] = func() capacity.Reading { return reading }
+		}
+		return measures
+	})(s)
+	startCapacityFixture(t, s)
+	waitForCapacity(t, s, func(contract.CapacityDiagnostics) bool { return true })
 	capacityResponse := httptest.NewRecorder()
 	s.capacityRoute(capacityResponse, httptest.NewRequest(http.MethodGet, "/v1/capacity", nil))
 	var panel contract.CapacityPanel

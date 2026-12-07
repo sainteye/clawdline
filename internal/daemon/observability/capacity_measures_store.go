@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -13,15 +13,16 @@ import (
 
 // storeCapacityMeasures measures every row of the register's "store" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) storeCapacityMeasures() map[string]func() capacity.Reading {
+func (s *capacityState) storeCapacityMeasures() map[string]func() capacity.Reading {
+	st := s.store()
 	return map[string]func() capacity.Reading{
 		capacity.StoreAntigravityProjectConsents: func() capacity.Reading {
-			if s.store == nil {
+			if st == nil {
 				return capacity.Unmeasured("antigravity_consent_unreadable")
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			n, err := s.store.AntigravityProjectConsentCount(ctx)
+			n, err := st.AntigravityProjectConsentCount(ctx)
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -36,23 +37,31 @@ func (s *Server) storeCapacityMeasures() map[string]func() capacity.Reading {
 		// The store's read-only pool: connections in use now, and how often a
 		// reader has waited for one since the daemon opened it.
 		capacity.StoreReadConnections: func() capacity.Reading {
-			if s.store == nil {
+			if st == nil {
 				return capacity.Reading{Known: true, Note: "this server has no store"}
 			}
-			pool := s.store.ReadPool()
+			pool := st.ReadPool()
 			return capacity.Reading{Known: true, Used: int64(pool.InUse),
 				Note: fmt.Sprintf("%d open; %d waits totalling %s", pool.OpenConnections,
 					pool.WaitCount, pool.WaitDuration.Round(time.Millisecond))}
 		},
 		// The file's size and the disk's room, and this handle's own account
 		// of the writes the database refused (limits N2).
-		capacity.StoreDB: func() capacity.Reading { return s.store.Reading(s.cfg.Dir) },
+		capacity.StoreDB: func() capacity.Reading {
+			if st == nil {
+				return capacity.Unmeasured("the store is not configured")
+			}
+			return st.Reading(s.owner.dir)
+		},
 		capacity.StoreEvents: func() capacity.Reading {
-			n, err := s.store.EventCount(context.Background(), "")
+			if st == nil {
+				return capacity.Unmeasured("the store is not configured")
+			}
+			n, err := st.EventCount(context.Background(), "")
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
-			removed, _ := s.store.EventPruneStats()
+			removed, _ := st.EventPruneStats()
 			return capacity.Reading{Known: true, Used: int64(n), Counters: capacity.Counters{Evicted: removed}}
 		},
 		capacity.StoreBotProcessPruneBatch: func() capacity.Reading {
@@ -65,7 +74,10 @@ func (s *Server) storeCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "threshold read once at Open; the file size is store.db"}
 		},
 		capacity.StoreReceipts: func() capacity.Reading {
-			uses, err := s.store.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
+			if st == nil {
+				return capacity.Unmeasured("the store is not configured")
+			}
+			uses, err := st.ReceiptUses(context.Background(), store.ReceiptWindow, time.Now())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
