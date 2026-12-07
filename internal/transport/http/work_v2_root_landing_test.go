@@ -190,7 +190,7 @@ func (b *landingBoard) routeLandings(t *testing.T, id string) (int, contract.Ite
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/v1/orchestrator/landings?work_id="+id, nil)
 	rec := httptest.NewRecorder()
-	b.s.brokerLandings(rec, req)
+	orchestratorTestHandler(t, b.s, "/v1/orchestrator/landings")(rec, req)
 	var out contract.ItemLandingList
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {

@@ -119,7 +119,7 @@ func (s *Server) rootReminderPass(ctx context.Context, rows []session.Session, n
 			continue
 		}
 		d := orchestrator.RootReminder{AssignmentID: c.assignment.ID, Conversation: c.row.ConversationID, State: c.row.State,
-			Conditions: c.conditions, At: now, Language: brokerLanguage(s), Tail: s.rootReminderTail(c.row)}
+			Conditions: c.conditions, At: now, Language: AgentLanguage(s.cfg.Dir), Tail: s.rootReminderTail(c.row)}
 		if i == evidence.index {
 			d.Commit = commit
 			if commit != "" {

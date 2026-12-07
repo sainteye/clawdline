@@ -83,9 +83,9 @@ func BenchmarkBrokerHistoryHTTP(b *testing.B) {
 			s, repo := brokerProjectionFixture(b, 128)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if route == "inflight" {
-					s.brokerInflight(w, r)
+					orchestratorTestHandler(b, s, "/v1/orchestrator/inflight")(w, r)
 				} else {
-					s.brokerInventory(w, r)
+					orchestratorTestHandler(b, s, "/v1/orchestrator/inventory")(w, r)
 				}
 			}))
 			defer server.Close()
@@ -125,7 +125,7 @@ func TestInflightProjectResolutionAndAliases(t *testing.T) {
 	s, repo := brokerProjectionFixture(t, 2)
 	for _, query := range []string{"project=" + url.QueryEscape(repo), "project_dir=" + url.QueryEscape(repo)} {
 		rec := httptest.NewRecorder()
-		s.brokerInflight(rec, httptest.NewRequest("GET", "/?"+query, nil))
+		orchestratorTestHandler(t, s, "/v1/orchestrator/inflight")(rec, httptest.NewRequest("GET", "/?"+query, nil))
 		var body struct {
 			Repository string `json:"repository"`
 			Inflight   []any  `json:"inflight"`
@@ -136,7 +136,7 @@ func TestInflightProjectResolutionAndAliases(t *testing.T) {
 	}
 	for _, project := range []string{"", "relative", t.TempDir()} {
 		rec := httptest.NewRecorder()
-		s.brokerInflight(rec, httptest.NewRequest("GET", "/?project="+url.QueryEscape(project), nil))
+		orchestratorTestHandler(t, s, "/v1/orchestrator/inflight")(rec, httptest.NewRequest("GET", "/?project="+url.QueryEscape(project), nil))
 		if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"bad_request"`) {
 			t.Fatalf("invalid project response=%d %s", rec.Code, rec.Body.String())
 		}
@@ -150,7 +150,7 @@ func TestInflightHTTPReadsOnlyOutstandingWork(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "trace.jsonl")
 	t.Setenv("GIT_TRACE2_EVENT", trace)
 	rec := httptest.NewRecorder()
-	s.brokerInflight(rec, httptest.NewRequest("GET", "/?project="+url.QueryEscape(repo), nil))
+	orchestratorTestHandler(t, s, "/v1/orchestrator/inflight")(rec, httptest.NewRequest("GET", "/?project="+url.QueryEscape(repo), nil))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}

@@ -21,7 +21,7 @@ func TestTheTaskRowSummarizesTheBriefing(t *testing.T) {
 	s := &Server{broker: &orchestrator.Broker{Store: st}, store: st}
 	entered := time.Unix(1000, 0)
 	last := time.Unix(1300, 0)
-	row := s.brokerTaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "claude", State: orchestrator.StateSpawnFailed,
+	row := OrchestratorTestTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "claude", State: orchestrator.StateSpawnFailed,
 		SpawnError: "terminal: held after enter",
 		Briefing:   &orchestrator.Briefing{ShownAt: entered, EnteredAt: entered, HeldSince: entered, Enters: 2, LastEnterAt: last, CoveredAt: last, ResumedAt: last}})
 	body, _ := json.Marshal(row)
@@ -45,7 +45,7 @@ func TestTheTaskRowSummarizesTheBriefing(t *testing.T) {
 		t.Fatalf("spawn_failure_reason = %q", got.SpawnFailureReason)
 	}
 
-	row = s.brokerTaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "claude", State: orchestrator.StateBriefed})
+	row = OrchestratorTestTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "claude", State: orchestrator.StateBriefed})
 	body, _ = json.Marshal(row)
 	var plain map[string]json.RawMessage
 	_ = json.Unmarshal(body, &plain)

@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // What the broker says about itself, on the two routes that describe this
@@ -32,19 +33,19 @@ const reasonBeatStalled = "broker_beat_stalled"
 // status stays 200: the answer is the JSON, and a reader that treats a 503 as
 // "the daemon is gone" would restart a process whose HTTP side is fine — the
 // one self-repair this broker is designed not to do.
-func (s *Server) brokerHealth(h *contract.Health) {
-	if s.broker == nil {
+func (s *Service) PopulateHealth(h *contract.Health) {
+	if s.broker() == nil {
 		return
 	}
-	if stalled, _ := s.broker.Stalled(); stalled {
+	if stalled, _ := s.broker().Stalled(); stalled {
 		h.OK = false
 		h.Reason = reasonBeatStalled
 	}
 }
 
 // brokerDiagnostics is the broker block of /v1/diagnostics.
-func (s *Server) brokerDiagnostics(ctx context.Context) *contract.BrokerDiagnostics {
-	if s.broker == nil {
+func (s *Service) Diagnostics(ctx context.Context) *contract.BrokerDiagnostics {
+	if s.broker() == nil {
 		return nil
 	}
 	stamp := func(t time.Time) int64 {
@@ -54,7 +55,7 @@ func (s *Server) brokerDiagnostics(ctx context.Context) *contract.BrokerDiagnost
 		return t.Unix()
 	}
 	now := time.Now()
-	beat := s.broker.Beat()
+	beat := s.broker().Beat()
 	out := &contract.BrokerDiagnostics{
 		Beat: contract.BrokerBeat{
 			Running:        beat.Running,
@@ -86,14 +87,14 @@ func (s *Server) brokerDiagnostics(ctx context.Context) *contract.BrokerDiagnost
 			Closed:       int64(beat.Pulse.Closed),
 		},
 	}
-	out.WorkflowRetired = s.workflowRetired()
-	if s.broker.Lanes != nil {
-		st := s.broker.Lanes.Stats()
+	out.WorkflowRetired = s.WorkflowRetired()
+	if s.broker().Lanes != nil {
+		st := s.broker().Lanes.Stats()
 		out.Lanes = &contract.BrokerLanes{
 			Admitted: int64(st.Admitted), Limit: int64(st.Limit), Terminals: int64(st.Keys), Refused: st.Refused,
 		}
 	}
-	if p, ok := s.broker.PolicyRead(); ok {
+	if p, ok := s.broker().PolicyRead(); ok {
 		out.Policy = &contract.BrokerPolicy{
 			Chars: int64(p.Chars), Limit: int64(p.Limit), BaseChars: int64(p.BaseChars),
 			LocalChars: int64(p.LocalChars), Cut: p.Cut, NearLimit: p.NearLimit, At: stamp(p.At),
@@ -111,8 +112,8 @@ func (s *Server) brokerDiagnostics(ctx context.Context) *contract.BrokerDiagnost
 		})
 	}
 
-	health := s.store.Health(ctx)
-	stats := s.store.Stats()
+	health := s.snapshot().Store.Health(ctx)
+	stats := s.snapshot().Store.Stats()
 	out.Store = contract.BrokerStoreHealth{
 		Status:      contract.BrokerStoreStatusReady,
 		Error:       health.Err,
@@ -130,11 +131,11 @@ func (s *Server) brokerDiagnostics(ctx context.Context) *contract.BrokerDiagnost
 	if !health.Ready {
 		out.Store.Status = contract.BrokerStoreStatusUnavailable
 	}
-	if counts, err := s.store.BrokerNoticeCounts(ctx); err == nil {
-		out.Notices = brokerNoticeCountsWire(counts, now)
+	if counts, err := s.snapshot().Store.BrokerNoticeCounts(ctx); err == nil {
+		out.Notices = httptransport.BrokerNoticeCountsWire(counts, now)
 	}
 
-	seen := s.broker.Observed()
+	seen := s.broker().Observed()
 	out.Observations = contract.BrokerObservations{
 		Generation:      seen.Generation,
 		At:              stamp(seen.At),

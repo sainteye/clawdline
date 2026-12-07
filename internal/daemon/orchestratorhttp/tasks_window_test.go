@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // The list's page is cut from a window of the ledger, not from the whole
@@ -20,11 +19,14 @@ import (
 // same order, the same counts and the same next cursor, on a store of many
 // finished tasks with live ones and unreadable ones among them.
 func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
-	p := &pane{s: session.Session{ID: "pane-1", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
-		State: session.StateIdle}}
-	s := paneServer(t, p)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	broker := &orchestrator.Broker{Store: st}
+	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
-	st := s.broker.Store
 	base := time.Now().Add(-90 * 24 * time.Hour).Truncate(time.Second)
 	put := func(r orchestrator.Record, notice *store.BrokerNotice, raw json.RawMessage) {
 		t.Helper()
@@ -73,18 +75,18 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Helper()
 		// A broker of its own, so nothing this one holds stands in for
 		// reading the table.
-		fresh := &orchestrator.Broker{Store: st, Tasks: s.broker.Tasks, Dir: s.broker.Dir}
+		fresh := &orchestrator.Broker{Store: st, Tasks: broker.Tasks, Dir: broker.Dir}
 		records, unreadable, err := fresh.Records(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, page := ownrecords.TaskPage(s.ownTaskRows(unreadable, records, s.screen(ctx)), cursor, limit)
+		rows, page := ownrecords.TaskPage(s.ownTaskRows(unreadable, records, nil), cursor, limit)
 		return contract.TaskList{Tasks: rows, Page: page}
 	}
 	check := func(what string) {
 		t.Helper()
 		for _, c := range [][2]int{{0, 50}, {0, 0}, {0, 600}, {50, 50}, {380, 50}, {-3, 50}, {9999, 50}} {
-			got, err := s.tasksPayload(ctx, c[0], c[1])
+			got, err := s.TaskPage(ctx, c[0], c[1])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +98,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		}
 	}
 	check("cold")
-	first, _ := s.tasksPayload(ctx, 0, 50)
+	first, _ := s.TaskPage(ctx, 0, 50)
 	if first.Page.Unfinished != 5 || first.Page.Finished != 400 || len(first.Tasks) != 55 {
 		t.Fatalf("the first page has %d rows, page %+v; want 3 live, 2 unreadable and 50 of 400 finished",
 			len(first.Tasks), first.Page)
@@ -105,7 +107,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	// Writes after the first read: a live task finishes, a new one starts,
 	// and an old one is rewritten by a writer whose clock is behind — which
 	// the heads written since the last read cannot show, and the tally does.
-	live, _, err := s.broker.Record(ctx, "b0000000-0000-4000-8000-000000000002")
+	live, _, err := broker.Record(ctx, "b0000000-0000-4000-8000-000000000002")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,11 +125,11 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 	// the last read show them and the tally agrees: this settles on the
 	// incremental path alone, before the clock-behind rewrite forces a scan.
 	check("after incremental writes")
-	if mid, _ := s.tasksPayload(ctx, 0, 50); mid.Page.Finished != 401 || mid.Page.Unfinished != 5 {
+	if mid, _ := s.TaskPage(ctx, 0, 50); mid.Page.Finished != 401 || mid.Page.Unfinished != 5 {
 		t.Errorf("after incremental writes the page is %+v, want 401 finished and 5 unfinished", mid.Page)
 	}
 
-	old, _, err := s.broker.Record(ctx, "a0000000-0000-4000-8000-000000000399")
+	old, _, err := broker.Record(ctx, "a0000000-0000-4000-8000-000000000399")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +140,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("after writes")
-	after, _ := s.tasksPayload(ctx, 0, 50)
+	after, _ := s.TaskPage(ctx, 0, 50)
 	if after.Page.Finished != 401 || after.Page.Unfinished != 5 {
 		t.Errorf("after writes the page is %+v, want 401 finished and 5 unfinished", after.Page)
 	}

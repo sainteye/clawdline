@@ -168,23 +168,8 @@ func (s *Server) coreRouteTable() []route {
 		// (snippets.go). This daemon's own store, never the Swift app's directory.
 		{Route{"*", "/v1/snippets"}, s.snippetsRoute, policyMachine},
 		{Route{"*", "/v1/snippets/"}, s.snippetRoute, policyMachine},
-		{Route{"*", "/v1/orchestrator/tasks"}, s.tasksRoute, policyMachineHandler},
-		// The broker (orchestrator.go): everything under a task id, plus the five
-		// routes beside it. A child's own routes are let through the gate by
-		// `taskSecretRoute` and are authenticated by these handlers.
-		{Route{"*", "/v1/orchestrator/tasks/"}, s.orchestratorTaskRoute, policyOrchestratorTasks},
-		{Route{"*", "/v1/orchestrator/inventory"}, s.brokerInventory, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/inflight"}, s.brokerInflight, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/messages"}, s.brokerMessages, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/session-boards"}, s.sessionBoardsRoute, policyMachineOrSendMsg("This device may read, and not change Session message boards.")},
 		{Route{"*", "/v1/orchestrator/session-boards/inbox"}, s.sessionBoardInbox, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/whoami"}, s.brokerWhoAmI, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/sessions"}, s.brokerAddressBook, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/assistants"}, s.brokerAssistants, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/landings"}, s.brokerLandings, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/notify"}, s.brokerMachineNotify, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/leases"}, s.leasesRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/leases/"}, s.leasesRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/pauses"}, s.sessionPausesRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/pauses/"}, s.sessionPausesRoute, policyOrchestrator},
 		{Route{"*", "/v1/strings"}, s.strings, policyOpen},

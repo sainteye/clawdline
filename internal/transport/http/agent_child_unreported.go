@@ -80,7 +80,7 @@ func (s *Server) childReminderPass(ctx context.Context, rows []session.Session, 
 			State:           row.State,
 			DeliveryUnknown: deliveryUnknown,
 			Tail:            s.rootReminderTail(row),
-			Language:        brokerLanguage(s),
+			Language:        AgentLanguage(s.cfg.Dir),
 			At:              now,
 		}
 		if err := s.broker.RecordWorkerReminder(ctx, d); err != nil {

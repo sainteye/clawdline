@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -8,13 +8,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
-
-// The waits, completions and detached-task routes moved to
-// internal/daemon/orchestratorhttp; the leases stay here with the task
-// resource routes they are tested beside until those move too.
-
-// --- leases -------------------------------------------------------------------
 
 // leasesRoute is the compile slot and the landing leases (D06 ②, D20).
 //
@@ -23,33 +18,33 @@ import (
 //	POST /v1/orchestrator/leases/renew      the holder proving it is alive
 //	POST /v1/orchestrator/leases/release    the holder giving it back
 //	POST /v1/orchestrator/leases/cancel     a waiter leaving the line
-func (s *Server) leasesRoute(w http.ResponseWriter, r *http.Request) {
-	p := strings.TrimSuffix(routePath(r), "/")
+func (s *Service) leasesRoute(w http.ResponseWriter, r *http.Request) {
+	p := strings.TrimSuffix(httptransport.RoutePath(r), "/")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		if p != "/v1/orchestrator/leases" {
-			writeNoSuchRoute(w, r)
+			httptransport.WriteNoSuchRoute(w, r)
 			return
 		}
-		views, err := s.broker.Leases(ctx)
+		views, err := s.broker().Leases(ctx)
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.LeaseList{Leases: make([]contract.LeaseRecord, 0, len(views)), At: time.Now().Unix()}
 		for _, v := range views {
 			out.Leases = append(out.Leases, wireLease(v))
 		}
-		writeJSON(w, out)
+		httptransport.WriteJSON(w, out)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Leases are asked for with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Leases are asked for with POST.")
 		return
 	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "A lease needs the orchestrator token.")
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "A lease needs the orchestrator token.")
 		return
 	}
 	var answer orchestrator.LeaseAnswer
@@ -57,7 +52,7 @@ func (s *Server) leasesRoute(w http.ResponseWriter, r *http.Request) {
 	switch p {
 	case "/v1/orchestrator/leases":
 		var body contract.LeaseRequest
-		if !decodeClosed(w, r, &body, "request_id", "resource", "checkout", "holder", "reason", "session_id", "callback_task_id",
+		if !httptransport.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "holder", "reason", "session_id", "callback_task_id",
 			"pid", "process_start", "phase") {
 			return
 		}
@@ -69,28 +64,28 @@ func (s *Server) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		if body.ProcessStart > 0 {
 			req.ProcessStart = time.Unix(body.ProcessStart, 0)
 		}
-		answer, err = s.broker.Acquire(ctx, req)
+		answer, err = s.broker().Acquire(ctx, req)
 	case "/v1/orchestrator/leases/renew", "/v1/orchestrator/leases/release", "/v1/orchestrator/leases/cancel":
 		var body contract.LeaseOwnerRequest
-		if !decodeClosed(w, r, &body, "request_id", "resource", "checkout", "phase") {
+		if !httptransport.DecodeClosed(w, r, &body, "request_id", "resource", "checkout", "phase") {
 			return
 		}
 		o := orchestrator.LeaseOwner{Resource: string(body.Resource), Checkout: body.Checkout,
 			RequestID: strings.TrimSpace(body.RequestID), Phase: body.Phase}
 		switch p {
 		case "/v1/orchestrator/leases/renew":
-			answer, err = s.broker.Renew(ctx, o)
+			answer, err = s.broker().Renew(ctx, o)
 		case "/v1/orchestrator/leases/release":
-			answer, err = s.broker.Release(ctx, o)
+			answer, err = s.broker().Release(ctx, o)
 		default:
-			answer, err = s.broker.Cancel(ctx, o)
+			answer, err = s.broker().Cancel(ctx, o)
 		}
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	out := contract.LeaseReply{OK: true, State: answer.State, LeaseID: answer.LeaseID, Lease: wireLease(answer.View)}
@@ -99,7 +94,7 @@ func (s *Server) leasesRoute(w http.ResponseWriter, r *http.Request) {
 		out.HoldReason = answer.HoldReason
 		out.RetryAfterSeconds = int64(answer.RetryAfter)
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 func wireLease(v orchestrator.LeaseView) contract.LeaseRecord {

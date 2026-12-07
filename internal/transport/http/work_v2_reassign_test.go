@@ -39,7 +39,7 @@ func reassignServer(t *testing.T) (*Server, *twoPanes, app.WorkV2View) {
 	dir := s.broker.Dir
 	s.terminals, s.inventory = hosts, app.Inventory{Terminals: hosts, Screen: two}
 	s.broker = &orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
-		Settings: serverSettingsPolicyPort{s}, Processes: serverProcessPort{}}
+		Settings: OrchestratorTestSettings(s.cfg.Dir), Processes: OrchestratorTestProcesses}
 	return s, two, v
 }
 

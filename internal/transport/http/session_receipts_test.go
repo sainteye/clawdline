@@ -152,7 +152,8 @@ func paneServer(t *testing.T, p *pane) *Server {
 	s := &Server{cfg: config.Config{Dir: dir}, store: st, terminals: hosts,
 		inventory: app.Inventory{Terminals: hosts, Screen: p}}
 	s.broker = &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir,
-		Settings: serverSettingsPolicyPort{s}, Processes: serverProcessPort{}}
+		Settings: OrchestratorTestSettings(s.cfg.Dir), Processes: OrchestratorTestProcesses}
+	mountOrchestratorTest(s)
 	return s
 }
 

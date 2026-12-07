@@ -67,6 +67,7 @@ func storedMilestoneHandoff(t *testing.T, s *Server, id, title string) orchestra
 func TestAnUntitledMilestoneHandoffIsNamedFromItsGoal(t *testing.T) {
 	s := capacityServer(t)
 	s.broker = newBroker(s)
+	mountOrchestratorTest(s)
 	if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"codex_auto_name": true, "auto_name_assistant": "session"}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +114,7 @@ func TestAnUntitledMilestoneHandoffIsNamedFromItsGoal(t *testing.T) {
 func TestAHandoffTitleIsNeverReplacedAndNamingIsOptIn(t *testing.T) {
 	s := capacityServer(t)
 	s.broker = newBroker(s)
+	mountOrchestratorTest(s)
 	var calls atomic.Int32
 	s.nameSession = func(context.Context, string, string) (string, error) {
 		calls.Add(1)

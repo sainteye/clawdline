@@ -20,7 +20,7 @@ import (
 // whatever those files say today.
 func TestEveryAssistantRowIsUsable(t *testing.T) {
 	rec := httptest.NewRecorder()
-	(&Server{}).brokerAssistants(rec, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/assistants", nil))
+	orchestratorTestHandler(t, (&Server{}), "/v1/orchestrator/assistants")(rec, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/assistants", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}

@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 )
 
 // A catalog is accepted as a unit after validating every key it contains.
@@ -222,4 +225,41 @@ func loadCatalog(root, requested string) (map[string]string, error) {
 	out["lang"] = actual
 	out["dir"] = "ltr"
 	return out, nil
+}
+
+// strings answers with the localisation catalog, from the console bundle.
+//
+// The catalog ships beside the console rather than inside this binary because
+// it belongs to the screen. Local and hosted consoles use the same catalogs
+// under web/console/public/catalogs, including the metadata and partial
+// secondary-language policy.
+//
+// An unavailable English catalog answers a typed 503. Invalid selected
+// catalogs answer with the complete English catalog and its actual language.
+//
+// This is the one route with no generated type, because its keys are the
+// catalog's own and a schema listing them would be the catalog.
+func (s *Server) strings(w http.ResponseWriter, r *http.Request) {
+	values, present := r.URL.Query()["lang"]
+	lang := ""
+	if present {
+		if len(values) != 1 {
+			writeRefusal(w, http.StatusBadRequest, "bad_request", "that is not a language tag")
+			return
+		}
+		lang = values[0]
+	}
+	if !present {
+		lang = defaultCatalog
+	}
+	if !validCatalogTag(lang) {
+		writeRefusal(w, http.StatusBadRequest, "bad_request", "that is not a language tag")
+		return
+	}
+	catalog, err := loadCatalog(WebRoot(), nextconfig.ResolveProductLanguage(lang))
+	if err != nil {
+		writeRefusal(w, http.StatusServiceUnavailable, "catalog_unreadable", "English console catalog is unavailable")
+		return
+	}
+	writeJSON(w, catalog)
 }

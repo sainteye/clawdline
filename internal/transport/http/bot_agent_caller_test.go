@@ -122,7 +122,7 @@ func TestABotAgentSendsImagesIntoItsOwnChat(t *testing.T) {
 func TestWhoAmIDistinguishesLiveBotTerminalAndUnknownThroughTheGate(t *testing.T) {
 	s, _ := botAgentServer(t)
 	gate, _ := newGateFixture(t)
-	handler := gate.g.wrap(http.HandlerFunc(s.brokerWhoAmI))
+	handler := gate.g.wrap(http.HandlerFunc(orchestratorTestHandler(t, s, "/v1/orchestrator/whoami")))
 	for _, tc := range []struct {
 		label, conversation, expected string
 		status                        int

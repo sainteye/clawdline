@@ -31,7 +31,7 @@ func TestTaskDetailSaysExpiredArtifactsAndKeepsTheSummary(t *testing.T) {
 		Record: r.Encode()}, nil); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(s.orchestratorTaskRoute))
+	server := httptest.NewServer(http.HandlerFunc(orchestratorTestHandler(t, s, "/v1/orchestrator/tasks/")))
 	defer server.Close()
 	read := func() (task struct {
 		Summary          string          `json:"summary"`

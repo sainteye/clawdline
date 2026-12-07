@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -22,6 +25,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	"github.com/sainteye/clawdline/internal/productcopy"
 	"github.com/sainteye/clawdline/skills"
 )
 
@@ -133,11 +137,6 @@ func BrokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning { return
 
 // OrchestratorBroker is the broker the coordination route modules bind to.
 func (s *Server) OrchestratorBroker() *orchestrator.Broker { return s.broker }
-
-// BrokerTaskRow projects a broker record to the task row the API returns.
-func (s *Server) BrokerTaskRow(ctx context.Context, r orchestrator.Record) contract.BrokerTask {
-	return s.brokerTaskRow(ctx, r)
-}
 
 var runsByServer sync.Map // *Server -> *app.Runs
 
@@ -261,6 +260,17 @@ func (s *Server) CloseTaskResources() error {
 
 // OrchestratorHooks lets core Session and diagnostics paths call the coordination module.
 type OrchestratorHooks struct {
+	MatchRootWorkProcess     func(orchestrator.RootAssignment, ownrecords.Live) bool
+	OwnChild                 func(orchestrator.Record, ownrecords.Live) bool
+	OwnOverlay               func(context.Context, []ownrecords.Live) (ownrecords.Own, error)
+	OwnOverlayOf             func(context.Context, []ownrecords.Live, []orchestrator.Record, []orchestrator.Unreadable, error) (ownrecords.Own, error)
+	LifecycleEvidence        func() projects.TaskEvidence
+	TaskProjectDirs          func() []string
+	TaskPage                 func(context.Context, int, int) (contract.TaskList, error)
+	BrokerDiagnostics        func(context.Context) *contract.BrokerDiagnostics
+	StartBroker              func(context.Context)
+	StartWorkGateCoordinator func(context.Context)
+
 	OwnCrown         func(*coordinator.Record, ownrecords.Live) *contract.SessionCoordinator
 	StartCoordinator func(http.ResponseWriter, *http.Request, string)
 	PrepareWorkflow  func(context.Context, string, string, string, projects.LaunchAudience) (workflowlaunch.Prepared, error)
@@ -363,4 +373,197 @@ func WriteCoordinatorError(w http.ResponseWriter, err error) { writeCoordinatorE
 // WriteWorkCommunicationRefusal contextualizes refusals from work communication routes.
 func WriteWorkCommunicationRefusal(w http.ResponseWriter, err error, operation string) {
 	writeWorkCommunicationRefusal(w, err, operation)
+}
+
+// taskSecret is the credential a child presents. Header only on the two routes
+// where the Swift app accepts nothing else; the body is read by the caller for
+// the two where it does.
+func taskSecret(r *http.Request) string {
+	return strings.TrimSpace(r.Header.Get("X-Clawdline-Task-Secret"))
+}
+
+func brokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]contract.BrokerWarning, 0, len(in))
+	for _, w := range in {
+		out = append(out, contract.BrokerWarning{
+			Code: w.Code, Message: w.Message, Task: w.Task,
+			Paths: w.Paths, AgeSeconds: int64(w.Age), RootKey: w.RootKey,
+		})
+	}
+	return out
+}
+
+// ServeOrchestratorSessionSubroute handles core Session actions on the orchestrator prefix.
+func (s *Server) ServeOrchestratorSessionSubroute(w http.ResponseWriter, r *http.Request, id, action string) {
+	// The to-do list is named by conversation id, not by terminal (todos.go).
+	if action == "todos" && r.Method == http.MethodGet {
+		s.sessionTodos(w, r, id)
+		return
+	}
+	// Smart naming for the Session that asks (`clawdline session smart-title`):
+	// the same turn as Session info's button, which a paired device reaches
+	// through /v1/sessions/<id>/smart-title. An agent's token cannot use that
+	// route, so a Session told to "use smart naming" had no way to.
+	if action == "smart-title" && r.Method == http.MethodPost {
+		if !machineAuthed(r) {
+			writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Smart naming a Session needs the orchestrator token.")
+			return
+		}
+		if strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
+			writeRefusal(w, http.StatusBadRequest, "bad_request",
+				"smart naming needs an Idempotency-Key so one confirmation can spend at most one model turn")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		s.smartSessionTitle(w, r, id, ctx)
+		return
+	}
+	if action != "complete" || r.Method != http.MethodPost {
+		writeNoSuchRoute(w, r)
+		return
+	}
+	if !machineAuthed(r) {
+		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
+			"Reporting root delivery needs the orchestrator token.")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, sessionDeliveryRequestBodyBytesLimit)
+	var body struct {
+		Summary     string                               `json:"summary"`
+		Evidence    json.RawMessage                      `json:"delivery_evidence,omitempty"`
+		Landing     *orchestrator.SessionDeliveryLanding `json:"landing,omitempty"`
+		Close       json.RawMessage                      `json:"close,omitempty"`
+		ReportFiles []session.ReportFile                 `json:"report_files,omitempty"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeAuthRefusal(w, http.StatusRequestEntityTooLarge, "request_too_large", "The delivery report body exceeds the maximum allowed size.")
+			return
+		}
+		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "The body must contain string summary and optional string delivery_evidence.")
+		return
+	}
+	evidence := ""
+	if body.Evidence != nil {
+		if json.Unmarshal(body.Evidence, &evidence) != nil || string(body.Evidence) == "null" {
+			writeAuthRefusal(w, http.StatusBadRequest, "delivery_evidence_invalid", "delivery_evidence_invalid")
+			return
+		}
+		if evidence == "" {
+			writeAuthRefusal(w, http.StatusBadRequest, "delivery_evidence_invalid", "delivery_evidence_invalid")
+			return
+		}
+		if r.Header.Get("Idempotency-Key") == "" {
+			writeAuthRefusal(w, http.StatusBadRequest, "idempotency_key_required", "idempotency_key_required")
+			return
+		}
+	}
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		payload, _ := json.Marshal(body)
+		s.receipted(w, r, store.ReceiptKey{Scope: "session-delivery", Actor: id, Key: key}, requestDigest(payload),
+			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
+				s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
+			})
+		return
+	}
+	s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
+}
+
+// itemLandings is GET /v1/orchestrator/landings?work_id=<item>: every landing
+// recorded for one Board item, read by the same code and projected by the
+// same function as the item's own `landings`.
+func (s *Server) itemLandings(w http.ResponseWriter, r *http.Request, id string) {
+	if !workID(id) {
+		writeRefusal(w, http.StatusBadRequest, "invalid_work_id", "work_id names no Board item id.")
+		return
+	}
+	rows, err := s.workV2().ItemLandings(r.Context(), id)
+	if err != nil {
+		s.writeWorkV2Error(w, err)
+		return
+	}
+	out := contract.ItemLandingList{WorkID: id, Landings: recordedLandingsWire(rows), At: time.Now().Unix()}
+	if out.Landings == nil {
+		out.Landings = []contract.RecordedLanding{}
+	}
+	writeJSON(w, out)
+}
+
+// writeBrokerError sends a typed refusal in the Swift app's envelope, with the
+// extras merged inside `error` where the Swift app puts them.
+func writeBrokerError(w http.ResponseWriter, err error) {
+	if ref, ok := err.(orchestrator.Refusal); ok {
+		writeBrokerRefusal(w, ref)
+		return
+	}
+	writeRawAuthRefusal(w, http.StatusInternalServerError, "internal", err.Error())
+}
+
+func writeBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) {
+	body := map[string]any{
+		"code":       ref.Code,
+		"message":    ref.Message,
+		"request_id": requestID(),
+	}
+	if !ref.RawMessage {
+		if key := productcopy.HTTPRefusalKey(ref.Message); key != "" {
+			body["detail_key"] = key
+			markFixedRefusalKey(w, key)
+			markRefusalRule(w, key)
+		}
+	}
+	markRefusalCode(w, ref.Code)
+	for k, v := range ref.Extra {
+		// The envelope's own three keys are never overwritten by an extra: a
+		// refusal that could rename its own code is a refusal a caller cannot
+		// branch on.
+		if k == "code" || k == "message" || k == "request_id" || k == "detail_key" {
+			continue
+		}
+		body[k] = v
+	}
+	if ref.RetryAfterSeconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(ref.RetryAfterSeconds))
+		body["retry_after"] = ref.RetryAfterSeconds
+	}
+	status := ref.Status
+	if status == 0 {
+		status = http.StatusInternalServerError
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]any{"error": body})
+}
+
+func sortedStrings(in []string) []string {
+	out := append([]string{}, in...)
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j] < out[j-1]; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+// StartBroker starts the coordination beat bound by the daemon.
+func (s *Server) StartBroker(ctx context.Context) {
+	if start := s.orchestratorHooks().StartBroker; start != nil {
+		start(ctx)
+	}
+}
+
+// StartWorkGateCoordinator starts the coordinator bound by the daemon.
+func (s *Server) StartWorkGateCoordinator(ctx context.Context) {
+	if start := s.orchestratorHooks().StartWorkGateCoordinator; start != nil {
+		start(ctx)
+	}
 }

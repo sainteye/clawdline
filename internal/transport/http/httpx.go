@@ -52,8 +52,8 @@ func WriteRefusalAbout(w http.ResponseWriter, status int, code, detail string, a
 func WriteNoSuchRoute(w http.ResponseWriter, r *http.Request) { writeNoSuchRoute(w, r) }
 
 // WriteAuthRefusal writes a refusal on an authentication/method failure path.
-func WriteAuthRefusal(w http.ResponseWriter, status int, code, detail string) {
-	writeAuthRefusal(w, status, code, detail)
+func WriteAuthRefusal(w http.ResponseWriter, status int, code, detail string, extra ...map[string]any) {
+	writeAuthRefusal(w, status, code, detail, extra...)
 }
 
 // MarkRefusal records both refusal code and rule tag on the wrapping counting writer.

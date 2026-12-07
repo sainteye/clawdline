@@ -66,7 +66,7 @@ type botCoreFixture struct {
 
 func newBotCoreFixture(t *testing.T) *botCoreFixture {
 	t.Helper()
-	s, err := New(config.Config{Dir: t.TempDir(), Port: 7757})
+	s, err := newOrchestratorTestServer(config.Config{Dir: t.TempDir(), Port: 7757})
 	if err != nil {
 		t.Fatal(err)
 	}

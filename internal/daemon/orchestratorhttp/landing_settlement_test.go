@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"encoding/json"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/contract"
 )
 
 // What the delivery branch held when the task ended reaches the wire, under
@@ -53,6 +54,49 @@ func TestAnIncorporatedLandingNamesItsCarrierOnTheWire(t *testing.T) {
 		`"commit":"carrier-commit"`, `"delivery_head":"original-delivery"`} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("wire %s does not contain %s", body, want)
+		}
+	}
+}
+
+// The landing ledger answers for itself, and no longer borrows the task
+// records' word.
+//
+// This is §1.3's correction made into code. The coordinator was accused of
+// ignoring a `stale` that was sitting in front of it; what it was actually
+// doing was reporting, honestly, a state it had no word for — `Sources.Landings`
+// was literally `src(b.TasksFresh, …)`, the task reading's word under the
+// landing ledger's name. The records were readable, so it said `current`, and
+// nineteen rows nobody could check were drawn as nineteen rows that had not
+// landed yet.
+func TestTheLandingLedgerAnswersForItself(t *testing.T) {
+	pending := func(target string, settlement orchestrator.LandingSettlement) orchestrator.PendingLanding {
+		return orchestrator.PendingLanding{Record: orchestrator.Record{
+			Landing: &orchestrator.Landing{State: orchestrator.LandingPending, Target: target, Settlement: settlement},
+		}}
+	}
+	checkable := pending("master", orchestrator.SettlementCarried)
+	nameless := pending("", orchestrator.SettlementCarried)
+	unreadable := pending("master", orchestrator.SettlementUnreadable)
+
+	cases := []struct {
+		name string
+		rows []orchestrator.PendingLanding
+		want contract.SourceFreshness
+	}{
+		// The control, and the reason this is not simply "always unverified":
+		// a ledger whose every row names a target is a ledger that can be
+		// checked, and saying otherwise would make the word mean nothing.
+		{"nothing owed", nil, contract.SourceFreshnessCurrent},
+		{"every row names a target", []orchestrator.PendingLanding{checkable, checkable},
+			contract.SourceFreshnessCurrent},
+		{"one row names none", []orchestrator.PendingLanding{checkable, nameless},
+			contract.SourceFreshnessUnverified},
+		{"one row's branch could not be read", []orchestrator.PendingLanding{checkable, unreadable},
+			contract.SourceFreshnessUnverified},
+	}
+	for _, c := range cases {
+		if got := landingsFreshness(c.rows); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

@@ -364,7 +364,7 @@ func TestTheFirstTaskPageIsTheSharedProduct(t *testing.T) {
 	s, _ := streamServer(t, p)
 	read := func(query string) int {
 		rec := httptest.NewRecorder()
-		s.tasksList(rec, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/tasks"+query, nil))
+		orchestratorTestHandler(t, s, "/v1/orchestrator/tasks")(rec, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/tasks"+query, nil))
 		return rec.Code
 	}
 	before := s.lists().tasks.builds.Load()

@@ -449,8 +449,8 @@ func TestWorkAutoCloseKeepsReportedReasonAcrossRestart(t *testing.T) {
 				t.Fatalf("Bot report = %q", line)
 			}
 			if !tc.didClose {
-				own := ownTasks([]orchestrator.Record{record}, map[string]ownrecords.Live{p.s.ID: liveOf(p.s)})
-				if len(own) != 1 || own[0].ReportClose == nil || *own[0].ReportClose != want {
+				own, _ := s.ownOverlayOf(t.Context(), []ownrecords.Live{liveOf(p.s)}, []orchestrator.Record{record}, nil, nil)
+				if len(own.Tasks) != 1 || own.Tasks[0].ReportClose == nil || *own.Tasks[0].ReportClose != want {
 					t.Fatalf("Session list decision = %+v", own)
 				}
 			}
@@ -1034,7 +1034,7 @@ func TestAmendedLandedChildCanCloseAfterItsReply(t *testing.T) {
 		req.Header.Set(orchestrator.HeaderTaskSecret, autoCloseTaskSecret)
 		req.Header.Set("Idempotency-Key", "fixture-close")
 		resp := httptest.NewRecorder()
-		s.brokerComplete(resp, req, c.id)
+		orchestratorTestHandler(t, s, "/v1/orchestrator/tasks/")(resp, req)
 		if resp.Code != http.StatusOK {
 			t.Fatalf("amendment returned %d %s", resp.Code, resp.Body.String())
 		}

@@ -83,11 +83,11 @@ func TestATaskRowNamesItsPersona(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	s := &Server{broker: &orchestrator.Broker{Store: st}, store: st}
-	row := s.brokerTaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "codex", Persona: "security"})
+	row := OrchestratorTestTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "codex", Persona: "security"})
 	if got := wire(t, row)["persona"]; got != "security" {
 		t.Fatalf("persona = %v", got)
 	}
-	row = s.brokerTaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "codex"})
+	row = OrchestratorTestTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "codex"})
 	if _, ok := wire(t, row)["persona"]; ok {
 		t.Fatal("a task with no persona names one")
 	}

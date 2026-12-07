@@ -75,7 +75,7 @@ func TestEveryRemedyNamesARouteThisDaemonServes(t *testing.T) {
 // so a new way out cannot be added without something that serves it.
 func remedyHandlers(t *testing.T, s *Server) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"/v1/orchestrator/inventory": s.brokerInventory,
+		"/v1/orchestrator/inventory": orchestratorTestHandler(t, s, "/v1/orchestrator/inventory"),
 		"/v1/orchestrator/handoffs":  orchestratorTestHandler(t, s, "/v1/orchestrator/handoffs"),
 		"/v1/orchestrator/reclaim":   orchestratorTestHandler(t, s, "/v1/orchestrator/reclaim"),
 	}

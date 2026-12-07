@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -52,18 +52,19 @@ func stringPtr(v string) *string {
 	return &v
 }
 
-// ownOverlay reads the records and converts them against the sessions on
+// OwnOverlay reads the records and converts them against the sessions on
 // screen. err is set when any source failed; what the others said is still
 // returned, so the caller can list it under "unknown" (DG-7).
-func (s *Server) ownOverlay(ctx context.Context, lives []ownrecords.Live) (ownrecords.Own, error) {
-	records, unreadable, err := s.broker.Records(ctx)
-	return s.ownOverlayOf(ctx, lives, records, unreadable, err)
+func (s *Service) OwnOverlay(ctx context.Context, lives []ownrecords.Live) (ownrecords.Own, error) {
+	records, unreadable, err := s.broker().Records(ctx)
+	return s.OwnOverlayOf(ctx, lives, records, unreadable, err)
 }
 
-// ownOverlayOf is ownOverlay over tasks already read: the whole ledger, or
+// OwnOverlayOf is OwnOverlay over tasks already read: the whole ledger, or
 // the part of it the sessions in lives can be told by (Broker.SessionTasks).
-func (s *Server) ownOverlayOf(ctx context.Context, lives []ownrecords.Live, records []orchestrator.Record,
+func (s *Service) OwnOverlayOf(ctx context.Context, lives []ownrecords.Live, records []orchestrator.Record,
 	unreadable []orchestrator.Unreadable, readErr error) (ownrecords.Own, error) {
+	broker := s.broker()
 	var own ownrecords.Own
 	var failed bool
 	byTerminal := make(map[string]ownrecords.Live, len(lives))
@@ -80,8 +81,8 @@ func (s *Server) ownOverlayOf(ctx context.Context, lives []ownrecords.Live, reco
 	} else {
 		own.Tasks = ownTasks(records, byTerminal)
 	}
-	if s.broker != nil {
-		if waits, err := s.broker.Waits(ctx); err != nil {
+	if broker != nil {
+		if waits, err := broker.Waits(ctx); err != nil {
 			failed = true
 		} else {
 			own.Waits = ownWaits(waits, terminalOf)
@@ -92,18 +93,20 @@ func (s *Server) ownOverlayOf(ctx context.Context, lives []ownrecords.Live, reco
 	} else {
 		own.Deliveries = deliveries
 	}
-	if handoffs, err := s.broker.Handoffs(ctx); err != nil {
+	if handoffs, err := broker.Handoffs(ctx); err != nil {
 		failed = true
 	} else {
 		own.Handoffs, own.HandoffLabels = ownHandoffs(handoffs, byTerminal)
 	}
-	assignments, err := s.broker.RootAssignments(ctx)
+	assignments, err := broker.RootAssignments(ctx)
 	if err != nil {
 		failed = true
 	} else {
 		own.RootAssignments = ownAssignments(assignments, byTerminal)
 	}
-	own.BoardTitles = s.ownBoardTitles(ctx, lives, assignments)
+	if boardTitles := s.snapshot().BoardTitles; boardTitles != nil {
+		own.BoardTitles = boardTitles(ctx, lives, assignments)
+	}
 	if failed {
 		return own, errOwnRecords
 	}
@@ -223,7 +226,7 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 		}
 		if live, ok := byTerminal[r.ChildTerminalID]; ok && r.ChildTerminalID != "" &&
 			(r.ChildConversationID == live.ConversationID || (r.ChildConversationID == "" && !r.State.Terminal())) &&
-			ownChild(r, live) {
+			OwnChild(r, live) {
 			tty, pid, conv := live.TTY, live.PID, live.ConversationID
 			t.ChildTTY, t.ChildPID, t.ChildSession = &tty, &pid, &conv
 			if !live.ProcessStart.IsZero() {
@@ -247,7 +250,7 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 // 2026-10-07, so every child process looked older than its own tab and every
 // finished child read as "status unknown". A process from before the task
 // existed is still somebody else's.
-func ownChild(r orchestrator.Record, l ownrecords.Live) bool {
+func OwnChild(r orchestrator.Record, l ownrecords.Live) bool {
 	if l.Assistant == "" || l.Assistant != r.Assistant || l.ConversationID == "" {
 		return false
 	}
@@ -317,18 +320,28 @@ func ownWaits(waits []store.WaitRow, terminalOf map[string]string) []ownrecords.
 	return out
 }
 
+// deliveryIdentity is the part of the session.delivered event used for matching its receipt.
+type deliveryIdentity struct {
+	Close        session.ReportClose `json:"close"`
+	Conversation string              `json:"conversation"`
+	Assistant    string              `json:"assistant"`
+	At           int64               `json:"at"`
+	PID          int                 `json:"pid"`
+	ProcessStart time.Time           `json:"process_start"`
+}
+
 // ownDeliveries reads each on-screen terminal's newest `session.delivered`.
 //
 // The broker recorded it only for a session it could bind — a live assistant
 // with a conversation — and wrote down which. So a receipt speaks for the
 // session now in that terminal when it is the same conversation of the same
 // assistant: the evidence the broker itself required when it accepted it.
-func (s *Server) ownDeliveries(ctx context.Context, lives []ownrecords.Live) ([]ownrecords.SessionDelivery, error) {
+func (s *Service) ownDeliveries(ctx context.Context, lives []ownrecords.Live) ([]ownrecords.SessionDelivery, error) {
 	terminals := make([]string, 0, len(lives))
 	for _, l := range lives {
 		terminals = append(terminals, l.TerminalID)
 	}
-	events, err := s.store.LatestEvents(ctx, eventSessionDelivered, terminals)
+	events, err := s.snapshot().Store.LatestEvents(ctx, eventSessionDelivered, terminals)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +352,7 @@ func (s *Server) ownDeliveries(ctx context.Context, lives []ownrecords.Live) ([]
 			continue
 		}
 		var p struct {
-			workRootCloseIdentity
+			deliveryIdentity
 			Summary string `json:"summary"`
 		}
 		if json.Unmarshal(e.Payload, &p) != nil || p.Conversation == "" ||
@@ -481,7 +494,7 @@ func ownTaskLinks(row *contract.TaskRow, t orchestrator.Record, screen []ownreco
 	}
 }
 
-// lifecycleEvidence is the task records the Projects page's worktree
+// LifecycleEvidence is the task records the Projects page's worktree
 // lifecycle reads: this daemon's own. It is authoritative only when they were
 // read whole — no stored task undecodable — because a worktree whose owner
 // could be in the part not read must not be offered for removal (DG-7).
@@ -491,9 +504,9 @@ func ownTaskLinks(row *contract.TaskRow, t orchestrator.Record, screen []ownreco
 // managed root has no record here, so the lifecycle names its owner unknown
 // (`managed_path_without_task_record`). Unknown never authorises an automatic
 // removal; a person's explicit Delete still removes the checkout.
-func (s *Server) lifecycleEvidence() projects.TaskEvidence {
+func (s *Service) LifecycleEvidence() projects.TaskEvidence {
 	out := projects.TaskEvidence{Authoritative: true}
-	records, unreadable, err := s.broker.Records(context.Background())
+	records, unreadable, err := s.broker().Records(context.Background())
 	if err != nil || len(unreadable) > 0 {
 		out.Authoritative = false
 	}
@@ -521,12 +534,12 @@ func (s *Server) lifecycleEvidence() projects.TaskEvidence {
 	return out
 }
 
-// taskProjectDirs is every directory this daemon dispatched a task for: the
+// TaskProjectDirs is every directory this daemon dispatched a task for: the
 // places the lifecycle looks for worktrees.
-func (s *Server) taskProjectDirs() []string {
+func (s *Service) TaskProjectDirs() []string {
 	dirs := []string{}
-	if s.broker != nil {
-		if records, _, err := s.broker.Records(context.Background()); err == nil {
+	if s.broker() != nil {
+		if records, _, err := s.broker().Records(context.Background()); err == nil {
 			for _, r := range records {
 				dirs = append(dirs, r.ProjectDir)
 			}

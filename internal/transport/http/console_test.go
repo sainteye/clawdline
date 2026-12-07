@@ -105,7 +105,7 @@ func TestTheConsoleLineIsTheLineAfterListening(t *testing.T) {
 	cfg := config.Load()
 	cfg.Dir = filepath.Join(t.TempDir(), "next")
 	cfg.Port = 0
-	s, err := New(cfg)
+	s, err := newOrchestratorTestServer(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

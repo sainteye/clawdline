@@ -19,7 +19,7 @@ import (
 
 func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	dir := t.TempDir()
-	srv, err := New(config.Config{Dir: dir, Port: 7727}, WithRefusalMetricsStore(refusalmetricsstore.Open))
+	srv, err := newOrchestratorTestServer(config.Config{Dir: dir, Port: 7727}, WithRefusalMetricsStore(refusalmetricsstore.Open))
 	if err != nil {
 		t.Fatalf("New server failed: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAWDLINE_NEXT_WEB", webDir)
-	srvIcon, err := New(config.Config{Dir: t.TempDir(), Port: 7727})
+	srvIcon, err := newOrchestratorTestServer(config.Config{Dir: t.TempDir(), Port: 7727})
 	if err != nil {
 		t.Fatalf("New icon server: %v", err)
 	}

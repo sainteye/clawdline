@@ -54,7 +54,7 @@ func TestLandingSessionsAreCurrentWhileITermIsOff(t *testing.T) {
 	s, _ := ownTodoServer(t)
 	withITermOff(s)
 	rec := httptest.NewRecorder()
-	s.brokerLandings(rec, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/landings", nil))
+	orchestratorTestHandler(t, s, "/v1/orchestrator/landings")(rec, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/landings", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("landings: %d %s", rec.Code, rec.Body)
 	}
