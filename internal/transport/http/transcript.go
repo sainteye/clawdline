@@ -721,12 +721,12 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 	// chip under the conversation rather than only inside an opened card.
 	if cwd := strings.TrimSpace(item.CWD); cwd != "" {
 		reading, at := s.projectLinks(ctx, cwd)
-		info.Links = wireLinks(reading.Links)
+		info.Links = reading.Links
 		info.Deploy = deployRows(info.Links)
 		info.LinksObservedAt = seconds(at)
-		info.Repository = contract.ProjectRepository(reading.Repo)
-		info.RepositoryUnreadable = contract.ProjectGitFailure(reading.Unreadable)
-		info.DeployQuiet = wireDeployQuiet(reading.DeployQuiet)
+		info.Repository = reading.Repo
+		info.RepositoryUnreadable = reading.Unreadable
+		info.DeployQuiet = reading.DeployQuiet
 		info.DevStack = devStackSetup(cwd)
 	}
 	if !s.admitPinnedTarget(w, r, id) {

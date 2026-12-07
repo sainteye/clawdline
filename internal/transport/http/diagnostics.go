@@ -209,23 +209,7 @@ func SetDaemonLog(dir string, w *logs.Writer) { daemonLogs.Store(dir, w) }
 // own and each cheap: a stat, a length, a count kept in memory. A pass builds
 // them anew, so a reading shared by several rows is taken once per pass.
 func (s *Server) capacityMeasures() map[string]func() capacity.Reading {
-	measures := map[string]func() capacity.Reading{}
-	seenAreas := make(map[string]bool, len(capacityMeasureAreas))
-	for _, a := range capacityMeasureAreas {
-		seenAreas[a.area] = true
-		for name, m := range s.measuresForArea(a.area, a.measures) {
-			measures[name] = m
-		}
-	}
-	for area, fn := range s.capacityAreaOverrides {
-		if seenAreas[area] || fn == nil {
-			continue
-		}
-		for name, m := range fn() {
-			measures[name] = m
-		}
-	}
-	return measures
+	return s.capacityRegistry().Collect()
 }
 
 func countedCapacityReading(n int64, err error, note string) capacity.Reading {

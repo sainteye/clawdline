@@ -9,16 +9,20 @@ import (
 func (s *Server) projectSyncCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"projectsync.mirrored": func() capacity.Reading {
-			if s.projectSync == nil || s.projectSync.Mirror == nil {
+			if s.projectSync == nil {
 				return capacity.Reading{Known: true, Note: "no project mirror attached"}
 			}
-			return capacity.Reading{Known: true, Used: s.projectSync.Mirror.Count()}
+			count, ok := s.projectSync.MirrorCount()
+			if !ok {
+				return capacity.Reading{Known: true, Note: "no project mirror attached"}
+			}
+			return capacity.Reading{Known: true, Used: count}
 		},
 		"projectsync.clones": func() capacity.Reading {
 			if s.projectSync == nil {
 				return capacity.Reading{Known: true, Note: "no project mirror attached"}
 			}
-			return capacity.Reading{Known: true, Used: int64(len(s.projectSync.State().Clones))}
+			return capacity.Reading{Known: true, Used: s.projectSync.CloneCount()}
 		},
 		"projectsync.manifest_projects": func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-manifest guard"} },
 		"projectsync.project_files":     func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-project guard"} },

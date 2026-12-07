@@ -49,6 +49,8 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithBotExtensions(newBotExtensionsAdapter()),
 		httptransport.WithBotLoginProfiles(newBotLoginProfilesFactory()),
 		httptransport.WithBotNetwork(newBotNetworkAdapter()),
+		httptransport.WithProjectSync(newProjectSyncFactory()),
+		httptransport.WithProjectLinks(newProjectLinksAdapter()),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
 			return updatecheck.New(webRoot)
 		}),
