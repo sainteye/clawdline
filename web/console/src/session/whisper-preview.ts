@@ -1,4 +1,4 @@
-import type { VoiceDiagnostic } from "../legacy/voice-events.js"
+import type { VoiceDiagnostic } from "../realtime/voice-events.js"
 import type { DictationConnection } from "./live-dictation.js"
 
 const RATE = 16000

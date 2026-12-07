@@ -33,7 +33,6 @@ web/console/src/cloud/direct-carrier.ts	web/console/src/legacy/js/net/viewer-hea
 web/console/src/cloud/document-target.ts	web/console/src/legacy/js/net/document-links.js
 web/console/src/cloud/health-owner/identity-pair.ts	web/console/src/legacy/js/net/cloud-pairing.js
 web/console/src/cloud/install.ts	web/console/src/legacy/images-bridge.ts
-web/console/src/cloud/install.ts	web/console/src/legacy/voice-events.ts
 web/console/src/cloud/pair-pending.ts	web/console/src/legacy/js/net/cloud-pairing.js
 web/console/src/cloud/project-assistants.ts	web/console/src/legacy/js/net/cloud-failure.js
 web/console/src/cloud/read-efficiency.bench.ts	web/console/src/legacy/js/net/cloud-failure.js
@@ -104,15 +103,12 @@ web/console/src/pages/settings/ShellBlocks.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/settings/WorkflowSettingsBlock.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/settings/window/failure.ts	web/console/src/legacy/bridge.ts
 web/console/src/pages/terminal/TerminalView.tsx	web/console/src/legacy/devices-bridge.ts
-web/console/src/pages/work/BoardAttentionActions.tsx	web/console/src/legacy/shots-bridge.ts
-web/console/src/pages/work/ReferencePictures.tsx	web/console/src/legacy/shots-bridge.ts
 web/console/src/pages/work/VoiceTextarea.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/VoiceTextarea.tsx	web/console/src/legacy/voice-bridge.ts
 web/console/src/pages/work/WorkCompletionReport.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/WorkGate.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/WorkModelChoice.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/WorkV2.tsx	web/console/src/legacy/bridge.ts
-web/console/src/pages/work/WorkV2.tsx	web/console/src/legacy/shots-bridge.ts
 web/console/src/pages/work/shared.ts	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/useReferenceImage.ts	web/console/src/legacy/images-bridge.ts
 web/console/src/playbook-source.ts	web/console/src/legacy/snippets-bridge.ts
@@ -123,10 +119,8 @@ web/console/src/project-assistants/BotCommands.tsx	web/console/src/legacy/bridge
 web/console/src/project-assistants/BotMessageMarkdown.tsx	web/console/src/legacy/js/net/cloud-onboarding.js
 web/console/src/project-assistants/BotRoster.tsx	web/console/src/legacy/bridge.ts
 web/console/src/project-assistants/Composer.tsx	web/console/src/legacy/bridge.ts
-web/console/src/project-assistants/Composer.tsx	web/console/src/legacy/shots-bridge.ts
 web/console/src/project-assistants/Composer.tsx	web/console/src/legacy/voice-bridge.ts
 web/console/src/project-assistants/OutputViewer.tsx	web/console/src/legacy/js/net/document-links.js
-web/console/src/project-assistants/chat-attachments.ts	web/console/src/legacy/shots-svg.ts
 web/console/src/project-assistants/room-pictures.ts	web/console/src/legacy/bridge.ts
 web/console/src/project-assistants/roster-recovery.fixture.tsx	web/console/src/legacy/js/net/cloud-viewer-events.js
 web/console/src/provider-quota/QuotaBar.tsx	web/console/src/legacy/bridge.ts
@@ -152,7 +146,6 @@ web/console/src/session/Command.tsx	web/console/src/legacy/voice-bridge.ts
 web/console/src/session/Composer.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/Composer.tsx	web/console/src/legacy/command-catalog.ts
 web/console/src/session/Composer.tsx	web/console/src/legacy/devices-bridge.ts
-web/console/src/session/Composer.tsx	web/console/src/legacy/shots-bridge.ts
 web/console/src/session/Composer.tsx	web/console/src/legacy/skills-bridge.ts
 web/console/src/session/Composer.tsx	web/console/src/legacy/voice-bridge.ts
 web/console/src/session/Detail.tsx	web/console/src/legacy/bridge.ts
@@ -190,7 +183,6 @@ web/console/src/session/StatusLine.tsx	web/console/src/legacy/git-bridge.ts
 web/console/src/session/TerminalGlyph.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/TerminalList.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/Todos.tsx	web/console/src/legacy/bridge.ts
-web/console/src/session/Todos.tsx	web/console/src/legacy/shots-bridge.ts
 web/console/src/session/Transcript.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/Transcript.tsx	web/console/src/legacy/images-bridge.ts
 web/console/src/session/UserMessages.tsx	web/console/src/legacy/bridge.ts
@@ -204,6 +196,8 @@ web/console/src/session/board-avatars.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/browser-call.ts	web/console/src/legacy/bridge.ts
 web/console/src/session/composer-drafts.ts	web/console/src/legacy/js/session/selection.js
 web/console/src/session/intervention-composer.ts	web/console/src/legacy/start-bridge.ts
+web/console/src/session/media/shots.ts	web/console/src/legacy/js/core/esc.js
+web/console/src/session/media/shots.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/session/output-files-api.ts	web/console/src/legacy/js/net/document-links.js
 web/console/src/session/pending-copy.ts	web/console/src/legacy/bridge.ts
 web/console/src/session/prompt-suggestions.ts	web/console/src/legacy/screen-bridge.ts
@@ -221,7 +215,6 @@ web/console/src/session/video-preview-links.ts	web/console/src/legacy/documents-
 web/console/src/session/video-preview-links.ts	web/console/src/legacy/js/net/document-links.js
 web/console/src/session/video-preview.ts	web/console/src/legacy/documents-bridge.ts
 web/console/src/session/video-preview.ts	web/console/src/legacy/js/net/video.js
-web/console/src/session/whisper-preview.ts	web/console/src/legacy/voice-events.ts
 web/console/src/session/workflow-profile.ts	web/console/src/legacy/bridge.ts
 web/console/src/setup/SetupGuide.tsx	web/console/src/legacy/devices-bridge.ts
 web/console/src/setup/progress.ts	web/console/src/legacy/js/net/cloud-onboarding.js

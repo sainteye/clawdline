@@ -13,7 +13,7 @@ import { RefusalError, asMachineNeedsUpdate, type MachineNeedsUpdate } from "@cl
 import { NeedsUpdate } from "../machine/NeedsUpdate.js"
 import type { SessionRow } from "@clawdline/contract"
 import * as L from "../legacy/bridge.js"
-import { prepareReferencePicture } from "../legacy/shots-bridge.js"
+import { prepareReferencePicture } from "./media/shots.js"
 import { addDirectTodoV2Image, answerDecision, completeWorkV2, dismissDecision, createDirectTodoV2, directTodoActionV2, editDirectTodoV2, readDecision, readSessionWorkV2, readSessionWorkSummaryV2, type Decision, type DirectTodoV2, type SessionWorkSummaryV2, type SessionWorkV2, type WorkV2Image, type WorkV2Item } from "../pages/work/api.js"
 import { failureWords, when } from "../pages/work/shared.js"
 import { WorkMilestones } from "../pages/work/WorkMilestones.js"

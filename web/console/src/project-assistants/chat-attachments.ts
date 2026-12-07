@@ -12,7 +12,7 @@ import { loadSendAttachments, type SendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import type { Words } from "./words"
 import type { Dispatch, RefObject, SetStateAction } from "react"
-import { isSVG, rasterizeSVG } from "../legacy/shots-svg.js"
+import { isSVG, rasterizeSVG } from "../session/media/shots-svg.js"
 import type { ChatSendStore, ChatSessionStore } from "./chat-session-store"
 
 /** An SVG is drawn to a PNG here: the source stores raster pictures only. */

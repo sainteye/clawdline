@@ -1,4 +1,4 @@
-// How large an attached SVG is drawn: `node --test web/console/src/legacy/shots-svg.test.ts`.
+// How large an attached SVG is drawn: `node --test web/console/src/session/media/shots-svg.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isSVG, svgRasterSize } from "./shots-svg.ts"

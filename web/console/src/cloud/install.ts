@@ -1,4 +1,4 @@
-import { attachVoiceDiagnostics } from "../legacy/voice-events.js"
+import { attachVoiceDiagnostics } from "../realtime/voice-events.js"
 import { followFleetFrom, followFleetWriteAccess } from "../client.js"
 import { readingThrough } from "./machine-switch.js"
 import { carryPictures } from "../legacy/images-bridge.js"

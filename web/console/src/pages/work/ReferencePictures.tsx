@@ -2,7 +2,7 @@ import { catalogFormat } from "../../catalog.js"
 import { catalogWord } from "../../catalog.js"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { isPicture } from "../../legacy/shots-bridge.js"
+import { isPicture } from "../../session/media/shots.js"
 import { ImageMarkup, type MarkupPicture } from "../../session/ImageMarkup.js"
 import { WorkIcon } from "./WorkIcon.js"
 

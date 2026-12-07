@@ -15,7 +15,7 @@ import { captureMachineFetch } from "../cloud/install.js"
 import { primeChime } from "../realtime/chime.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import * as L from "../legacy/bridge.js"
-import { createShots, carriesFiles, carriesPicture } from "../legacy/shots-bridge.js"
+import { createShots, carriesFiles, carriesPicture } from "./media/shots.js"
 import { composerDraftKey, composerDrafts } from "./composer-drafts.js"
 import * as V from "../legacy/voice-bridge.js"
 import { dictatedFrom, dictationPictures, polishWord, swapDictation, type Dictated } from "./voice-polish.js"
@@ -77,7 +77,7 @@ import { ControlIcon } from "../ui/ControlIcon.js"
  * - `.waiting` is its own component (`Waiting.tsx`), filled from the row's
  *   parsed `menu` and answered through `POST /key`, as the original's is.
  * - `.shots`, `input#pick` and `button.attach` are `input/shots.js`
- *   (`legacy/shots-bridge.ts`): a picture is picked, pasted or dropped on the
+ *   (`session/media/shots.ts`): a picture is picked, pasted or dropped on the
  *   detail pane, shrunk here, drawn as a thumbnail and sent beside the words
  *   as a `data:` URL. The listeners that file binds at its foot are bound
  *   below, on the same elements.
