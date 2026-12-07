@@ -46,4 +46,3 @@ export function setCommandSpinner(canvas: HTMLCanvasElement | null): void {
   setCommandSpinOriginal(canvas)
   if (canvas) drawSpinner(commandSpin, spinPhase)
 }
-

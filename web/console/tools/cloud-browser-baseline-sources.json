@@ -1,0 +1,15 @@
+[
+  "internal/domain/persona/catalog/performance.md",
+  "internal/transport/cloud/browser_efficiency_fixture_test.go",
+  "web/console/tools/cloud-browser-baseline-entry.mjs",
+  "web/console/tools/cloud-browser-baseline.mjs",
+  "web/console/tools/cloud-browser-baseline-sources.json",
+  "web/console/src/cloud/cloud-runtime.ts",
+  "web/console/src/cloud/cloud-client-shared.ts",
+  "web/console/src/cloud/cloud-client-lifecycle.ts",
+  "web/console/src/cloud/cloud-client-snapshots.ts",
+  "web/console/src/cloud/cloud-client-requests.ts",
+  "web/console/src/cloud/cloud-client-reads.ts",
+  "web/console/src/cloud/cloud-client-commands.ts",
+  "web/console/src/cloud/crypto.ts"
+]
