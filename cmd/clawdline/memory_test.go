@@ -16,7 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 )
 
 // fakeMemoryDaemon answers the place list and the memory routes from a real
@@ -96,7 +96,7 @@ func (f *fakeMemoryDaemon) request(method, path string, _ url.Values, body any, 
 		if err != nil {
 			return storeRefusal(err)
 		}
-		return reply(200, httptransport.MemoryListAnswer(key, l))
+		return reply(200, projectsops.MemoryListAnswer(key, l))
 	case name == "" && method == http.MethodPost:
 		outcome, err := f.store.Add(key, entryOf())
 		if err != nil {

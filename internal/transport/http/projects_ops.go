@@ -2,12 +2,16 @@ package http
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/limits"
+	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -31,6 +35,7 @@ type ProjectsOpsService interface {
 	ReadDeploySetup(string, string, string, float64) (contract.ProjectDeploySetup, contract.ProjectDeployActivity)
 	LinksReading() capacity.Reading
 	ProjectFilesCapacityMeasures() map[string]func() capacity.Reading
+	ProjectMemoryStore() *memory.Store
 }
 
 // ProjectsOpsRuntime supplies shared identity, catalog, and persistence operations.
@@ -45,6 +50,12 @@ type ProjectsOpsRuntime struct {
 	Projects                func(context.Context) map[string]workv2.ProjectWire
 	LiveDirectories         func(context.Context) []string
 	ProjectIcon             func(string) *contract.Icon
+	ProjectPlacePaths       func(context.Context, int) []string
+	ProjectIconGrid         func(string) icon.Grid
+	ProjectLabel            func(string) string
+	SetProjectMirror        func(func(string) (icon.Grid, string, bool))
+	RegisterProject         func(string) error
+	ObserveQuota            func(string, time.Time) limits.Quota
 }
 
 // ProjectsOpsRuntime binds the shared dependencies after the Server is constructed.
@@ -64,7 +75,48 @@ func (s *Server) ProjectsOpsRuntime() ProjectsOpsRuntime {
 		Projects:                func(ctx context.Context) map[string]workv2.ProjectWire { return s.workV2Projects(ctx) },
 		LiveDirectories:         s.liveDirectories,
 		ProjectIcon:             projectIcon,
+		ProjectPlacePaths:       s.projectPlacePaths,
+		ProjectIconGrid:         s.icons.For,
+		ProjectLabel:            s.icons.Label,
+		SetProjectMirror:        s.icons.SetMirror,
+		RegisterProject: func(path string) error {
+			_, err := s.projectReaders().registry.Add([]string{path}, time.Now())
+			return err
+		},
+		ObserveQuota: func(assistant string, now time.Time) limits.Quota {
+			return s.quotaReader().Observe(assistant, now)
+		},
 	}
+}
+
+func (s *Server) projectPlacePaths(ctx context.Context, limit int) []string {
+	list := s.projectReaders().places.List(s.liveDirectories(ctx), limit)
+	paths := make([]string, 0, len(list))
+	for _, place := range list {
+		paths = append(paths, place.Path)
+	}
+	return paths
+}
+
+// WriteProjectFileRefusal answers a file error shared by the files and unify routes.
+func WriteProjectFileRefusal(w http.ResponseWriter, err error) {
+	writeProjectFileRefusal(w, err)
+}
+
+func (s *Server) memoryStore() *memory.Store {
+	if svc := s.projectsOps(); svc != nil {
+		return svc.ProjectMemoryStore()
+	}
+	return memory.SharedStore(s.cfg.Dir)
+}
+
+func (s *Server) memoryLaunchText(dir string) string {
+	text, err := s.memoryStore().LaunchText(dir)
+	if err != nil {
+		log.Printf("memory: the shared memory of %s could not be read; the session starts without it: %v", dir, err)
+		return ""
+	}
+	return text
 }
 
 func (s *Server) projectsOps() ProjectsOpsService {

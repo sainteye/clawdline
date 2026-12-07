@@ -57,7 +57,7 @@ func (f *fakeJira) Tracker() issuesync.Tracker { return nil }
 func jiraRouter(t *testing.T, jira httptransport.JiraPort) (http.Handler, string, string) {
 	t.Helper()
 	dir := t.TempDir()
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, New(Options{Jira: jira}))
+	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, newTestService(t, Options{StateDir: dir, Jira: jira}))
 	if err != nil {
 		t.Fatal(err)
 	}

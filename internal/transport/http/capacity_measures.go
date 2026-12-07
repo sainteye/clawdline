@@ -26,11 +26,11 @@ var capacityMeasureAreas = []struct {
 	{"daemon", (*Server).daemonCapacityMeasures},
 	{"intent", (*Server).intentCapacityMeasures},
 	{"iterm", (*Server).itermCapacityMeasures},
-	{"memory", (*Server).memoryCapacityMeasures},
+	{"memory", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the projectsops module.
 	{"places", (*Server).placesCapacityMeasures},
 	{"projectassistant", (*Server).projectAssistantCapacityMeasures},
 	{"projectfiles", (*Server).projectFilesCapacityMeasures},
-	{"projectsync", (*Server).projectSyncCapacityMeasures},
+	{"projectsync", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the projectsops module.
 	{"release", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ReleaseMeasures() }},
 	{"resources", (*Server).resourcesCapacityMeasures},
 	{"session", (*Server).sessionCapacityMeasures},

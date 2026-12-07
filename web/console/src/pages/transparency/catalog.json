@@ -171,7 +171,7 @@
           "symbol": "RenderIndex"
         },
         {
-          "path": "internal/transport/http/project_memory.go",
+          "path": "internal/transport/http/projects_ops.go",
           "symbol": "Server.memoryLaunchText"
         }
       ],
@@ -3969,7 +3969,7 @@
           "symbol": "MindPrompt"
         },
         {
-          "path": "internal/transport/http/project_memory_mind.go"
+          "path": "internal/daemon/projectsops/project_memory_mind.go"
         },
         {
           "path": "internal/adapters/planner/dream.go"

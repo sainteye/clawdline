@@ -500,36 +500,8 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 		s.projectTreeRoute(w, r, parts[0], len(parts) == 3)
 		return
 	}
-	if len(parts) == 2 && parts[0] != "" && (parts[1] == "memory-dream" || parts[1] == "memory-search") {
-		s.projectMemoryDreamRoute(w, r, parts[0], "", parts[1])
-		return
-	}
-	if len(parts) == 4 && parts[0] != "" && parts[1] == "memory" && parts[2] != "" && (parts[3] == "restore" || parts[3] == "review") {
-		s.projectMemoryDreamRoute(w, r, parts[0], parts[2], parts[3])
-		return
-	}
-	if len(parts) >= 2 && parts[0] != "" && parts[1] == "memory" && len(parts) <= 3 {
-		name := ""
-		if len(parts) == 3 {
-			if parts[2] == "" {
-				writeNoSuchRoute(w, r)
-				return
-			}
-			name = parts[2]
-		}
-		s.projectMemoryRoute(w, r, parts[0], name)
-		return
-	}
-	if len(parts) == 3 && parts[0] != "" && parts[1] == "memory-groups" && parts[2] != "" {
-		s.projectMemoryGroupRoute(w, r, parts[0], parts[2])
-		return
-	}
 	if len(parts) == 2 && parts[0] != "" && parts[1] == "antigravity-consent" {
 		s.antigravityProjectConsentRoute(w, r, parts[0])
-		return
-	}
-	if len(parts) == 2 && parts[0] != "" && parts[1] == "unify" {
-		s.projectUnifyRoute(w, r, parts[0])
 		return
 	}
 	if len(parts) == 3 && parts[0] != "" && parts[1] == "worktrees" && strings.HasPrefix(parts[2], "wt-") {

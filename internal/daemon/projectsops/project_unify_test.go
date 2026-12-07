@@ -1,8 +1,7 @@
-package http
+package projectsops
 
 import (
 	"encoding/json"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,14 +11,10 @@ import (
 )
 
 func TestProjectUnifyRoutePlansAndAppliesOnce(t *testing.T) {
-	s := projectCloudStandIn(t)
-	project, ok := s.server.workV2Project(t.Context(), s.place)
-	if !ok {
-		t.Fatal("fixture place")
-	}
+	s := newProjectFixture(t, Options{})
 	write := func(rel, text string) {
 		t.Helper()
-		path := filepath.Join(project.Path, filepath.FromSlash(rel))
+		path := filepath.Join(s.root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -30,26 +25,7 @@ func TestProjectUnifyRoutePlansAndAppliesOnce(t *testing.T) {
 	write("AGENTS.md", "shared\n")
 	write("CLAUDE.md", "claude\n")
 	write(".agents/skills/s/SKILL.md", "skill")
-	local, _, err := s.server.CloudCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := func(method, url, body, key, token string) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+url, strings.NewReader(body))
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		if key != "" {
-			req.Header.Set("Idempotency-Key", key)
-		}
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		out := httptest.NewRecorder()
-		s.handler.ServeHTTP(out, req)
-		return out
-	}
+	local, request := s.local, s.request
 	base := "/v1/projects/" + s.place + "/unify"
 	if out := request("GET", base, "", "", ""); out.Code == 200 {
 		t.Fatal("unauthorized plan read accepted")
@@ -62,7 +38,7 @@ func TestProjectUnifyRoutePlansAndAppliesOnce(t *testing.T) {
 	if len(plan.Rules.Now.Antigravity) != 1 || plan.Rules.Now.Antigravity[0] != "AGENTS.md" || plan.NativeOnly == nil || len(plan.Skills) != 1 || plan.Skills[0].Now.Antigravity == nil || !*plan.Skills[0].Now.Antigravity {
 		t.Fatalf("Antigravity wire applicability: %s", read.Body.String())
 	}
-	if got, _ := os.ReadFile(filepath.Join(project.Path, "CLAUDE.md")); string(got) != "claude\n" {
+	if got, _ := os.ReadFile(filepath.Join(s.root, "CLAUDE.md")); string(got) != "claude\n" {
 		t.Fatalf("reading the plan wrote CLAUDE.md: %q", got)
 	}
 	body := `{"version":"` + plan.Version + `"}`
@@ -85,7 +61,7 @@ func TestProjectUnifyRoutePlansAndAppliesOnce(t *testing.T) {
 		len(out.Ran) != 2 || out.Plan.Status != "unified" {
 		t.Fatalf("apply: %d %s", applied.Code, applied.Body.String())
 	}
-	if target, err := os.Readlink(filepath.Join(project.Path, ".claude/skills/s")); err != nil || target != filepath.FromSlash("../../.agents/skills/s") {
+	if target, err := os.Readlink(filepath.Join(s.root, ".claude/skills/s")); err != nil || target != filepath.FromSlash("../../.agents/skills/s") {
 		t.Fatalf("link %q %v", target, err)
 	}
 	replay := request("POST", base, body, "k1", local)

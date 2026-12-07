@@ -8,19 +8,22 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
+	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/projectsync"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Options supplies the module's machine-scoped dependencies.
 type Options struct {
-	StateDir  string
-	Jira      httptransport.JiraPort
-	CodeGraph func(enabled func() bool) CodeGraphPort
-	OpsDocs   func(token func(context.Context) string) OpsDocsPort
-	Links     ProjectLinksPort
+	StateDir    string
+	Jira        httptransport.JiraPort
+	CodeGraph   func(enabled func() bool) CodeGraphPort
+	OpsDocs     func(token func(context.Context) string) OpsDocsPort
+	Links       ProjectLinksPort
+	ProjectSync ProjectSyncFactory
 }
 
 // Service owns the extracted Project and operations routes.
@@ -43,27 +46,43 @@ type Service struct {
 	opsDocsPort    OpsDocsPort
 
 	links ProjectLinksPort
+
+	memory             *memory.Store
+	projectSync        ProjectSyncPort
+	projectSyncFactory ProjectSyncFactory
+	projectMirror      *projectsync.Mirror
 }
 
 // New constructs a standalone module.
-func New(opts Options) *Service {
+func New(opts Options) (*Service, error) {
+	mirror, err := openProjectMirror(opts)
+	if err != nil {
+		return nil, err
+	}
 	s := &Service{
-		stateDir:         opts.StateDir,
-		jira:             opts.Jira,
-		codegraphFactory: opts.CodeGraph,
-		opsDocsFactory:   opts.OpsDocs,
-		links:            opts.Links,
+		stateDir:           opts.StateDir,
+		jira:               opts.Jira,
+		codegraphFactory:   opts.CodeGraph,
+		opsDocsFactory:     opts.OpsDocs,
+		links:              opts.Links,
+		memory:             memory.SharedStore(opts.StateDir),
+		projectSyncFactory: opts.ProjectSync,
+		projectMirror:      mirror,
 	}
 	if s.links != nil {
 		s.links.SetLimit(httptransport.CapacityLimit(capacity.CacheSessionLinks))
 	}
-	return s
+	return s, nil
 }
 
 // BindRuntime supplies the shared daemon dependencies before serving.
 func (s *Service) BindRuntime(runtime httptransport.ProjectsOpsRuntime) {
 	s.runtime = runtime
+	s.bindProjectSync()
 }
+
+// ProjectMemoryStore returns the store shared by HTTP routes and Session launches.
+func (s *Service) ProjectMemoryStore() *memory.Store { return s.memory }
 
 var _ httptransport.RouteModule = (*Service)(nil)
 var _ httptransport.ProjectsOpsService = (*Service)(nil)
@@ -92,6 +111,7 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/devstacks"}, Handle: s.devStacksRoute, Policy: httptransport.PolicyMachine},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops"}, Handle: s.opsAgentRoute, Policy: httptransport.PolicyMachine},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/ops/"}, Handle: s.opsAgentRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-sync/"}, Handle: s.projectSyncRoute, Policy: httptransport.PolicyDeviceDefault},
 	}
 }
 
@@ -107,6 +127,18 @@ func (s *Service) HandleProjectRoute(w http.ResponseWriter, r *http.Request, par
 		s.projectCodeGraphRoute(w, r, parts[0])
 	case parts[1] == "devstack" && len(parts) == 2:
 		s.projectDevStackRoute(w, r, parts[0])
+	case parts[1] == "unify" && len(parts) == 2:
+		s.projectUnifyRoute(w, r, parts[0])
+	case parts[1] == "memory" && len(parts) == 2:
+		s.projectMemoryRoute(w, r, parts[0], "")
+	case parts[1] == "memory" && len(parts) == 3 && parts[2] != "":
+		s.projectMemoryRoute(w, r, parts[0], parts[2])
+	case parts[1] == "memory-groups" && len(parts) == 3 && parts[2] != "":
+		s.projectMemoryGroupRoute(w, r, parts[0], parts[2])
+	case (parts[1] == "memory-dream" || parts[1] == "memory-search") && len(parts) == 2:
+		s.projectMemoryDreamRoute(w, r, parts[0], "", parts[1])
+	case parts[1] == "memory" && len(parts) == 4 && parts[2] != "" && (parts[3] == "restore" || parts[3] == "review"):
+		s.projectMemoryDreamRoute(w, r, parts[0], parts[2], parts[3])
 	default:
 		return false
 	}

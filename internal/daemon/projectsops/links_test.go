@@ -37,7 +37,7 @@ func TestTheLinksSheetIsReadPerSession(t *testing.T) {
 	}
 
 	t.Setenv("USERPROFILE", home)
-	svc := New(Options{StateDir: t.TempDir(), Links: newTestProjectLinksPort()})
+	svc := newTestService(t, Options{StateDir: t.TempDir(), Links: newTestProjectLinksPort()})
 	f := newRouterFixture(t, svc, subroutes{svc})
 	f.bindSessions(
 		session.Session{ID: "%81", Assistant: session.AssistantClaude, CWD: work},
@@ -79,7 +79,7 @@ func TestTheLinksSheetIsReadPerSession(t *testing.T) {
 	}
 
 	// A server with no projection still answers, and its row is a known zero.
-	bare := New(Options{})
+	bare := newTestService(t, Options{})
 	if r := bare.LinksReading(); !r.Known || r.Used != 0 {
 		t.Errorf("no projection: %+v", r)
 	}

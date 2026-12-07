@@ -15965,7 +15965,7 @@
       "internal/adapters/memory.EntryBodyLimit",
       "internal/adapters/memory.entryFileReadLimit",
       "internal/adapters/memory.RequestBodyLimit",
-      "internal/transport/http.memoryRequestBodyLimit"
+      "internal/daemon/projectsops.memoryRequestBodyLimit"
     ]
   },
   {
@@ -15987,7 +15987,7 @@
     "Sources": [
       "internal/adapters/memory.GroupDescriptionByteLimit",
       "internal/adapters/memory.groupsFileReadLimit",
-      "internal/transport/http.memoryGroupRequestBodyLimit"
+      "internal/daemon/projectsops.memoryGroupRequestBodyLimit"
     ]
   },
   {

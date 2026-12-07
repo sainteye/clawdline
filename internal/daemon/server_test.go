@@ -128,7 +128,7 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 		}
 	}
 
-	// 7. Capacity pass verifies SubagentsPort & DoctorPort & CodeGraphPort & OpsDocsPort measures are known
+	// 7. Capacity pass verifies that the composed modules supply readings.
 	capCtx, cancelCap := context.WithCancel(context.Background())
 	srv.StartCapacity(capCtx)
 	deadline := time.Now().Add(5 * time.Second)
@@ -154,7 +154,10 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 	for _, e := range panel.Capacity.Entries {
 		entries[e.Name] = e
 	}
-	for _, name := range []string{"diagnostics.doctor_history_rows", "cache.background_agents", "projects.codegraph_service_roots", "projects.ops_github_cache", "bots.server_probe_readers"} {
+	for _, name := range []string{
+		"diagnostics.doctor_history_rows", "cache.background_agents", "projects.codegraph_service_roots",
+		"projects.ops_github_cache", "bots.server_probe_readers", "memory.entries", "projectsync.mirrored",
+	} {
 		e, ok := entries[name]
 		if !ok || e.Used == nil {
 			t.Fatalf("expected known capacity reading for %s, got %+v", name, e)

@@ -47,13 +47,17 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
 	jira := NewJiraAdapter(cfg.Dir)
-	projects := projectsops.New(projectsops.Options{
-		StateDir:  cfg.Dir,
-		Jira:      jira,
-		CodeGraph: NewCodeGraphFactory(cfg.Dir),
-		OpsDocs:   NewOpsDocsFactory(),
-		Links:     newProjectLinksAdapter(),
+	projects, err := projectsops.New(projectsops.Options{
+		StateDir:    cfg.Dir,
+		Jira:        jira,
+		CodeGraph:   NewCodeGraphFactory(cfg.Dir),
+		OpsDocs:     NewOpsDocsFactory(),
+		Links:       newProjectLinksAdapter(),
+		ProjectSync: newProjectSyncFactory(),
 	})
+	if err != nil {
+		return nil, nil, err
+	}
 	observe := observability.New(cfg.Dir)
 	configs := configops.New(configops.Options{StateDir: cfg.Dir})
 	orch := orchestratorhttp.New(orchestratorhttp.Runtime{})
@@ -96,6 +100,9 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithRouteModule(projects),
 		httptransport.WithProjectsOpsService(projects),
+		httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures),
+		httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures),
+		httptransport.WithBackgroundHook(projects.MaintainProjectMemory),
 		httptransport.WithRouteModule(configs),
 		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
 		httptransport.WithTurnReports(NewTurnReportAdapter()),
@@ -108,7 +115,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithBotLoginProfiles(newBotLoginProfilesFactory()),
 		httptransport.WithBotNetwork(newBotNetworkAdapter()),
 		httptransport.WithBotACP(newBotACPAdapter()),
-		httptransport.WithProjectSync(newProjectSyncFactory()),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
 			return updatecheck.New(webRoot)
 		}),

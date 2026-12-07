@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"encoding/json"
@@ -12,34 +12,25 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
 // A session's orchestrator credential adds, lists, shows, updates and
 // forgets; each refusal has its own code; a retry of the same add is
 // `unchanged`; nothing reaches the store without a credential.
 func TestProjectMemoryRoutesKeepOneStorePerProject(t *testing.T) {
-	s := projectCloudStandIn(t)
-	request := func(method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
-		for k, v := range headers {
-			req.Header.Set(k, v)
-		}
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		out := httptest.NewRecorder()
-		s.handler.ServeHTTP(out, req)
-		return out
+	s := newProjectFixture(t, Options{})
+	request := func(method, path, body, token string) *httptest.ResponseRecorder {
+		return s.request(method, path, body, "", token)
 	}
-	session := map[string]string{"X-Clawdline-Orchestrator": s.machine}
+	session := s.machine
 	base := "/v1/projects/" + s.place + "/memory"
 	entry := `{"name":"build-through-heavy","description":"compiles go through tools/heavy.sh","type":"feedback","body":"Invented body.\n"}`
 
-	if out := request("GET", base, "", nil); out.Code == 200 {
+	if out := request("GET", base, "", ""); out.Code == 200 {
 		t.Fatal("a read without a credential was answered")
 	}
-	if out := request("POST", base, entry, nil); out.Code < 400 {
+	if out := request("POST", base, entry, ""); out.Code < 400 {
 		t.Fatalf("a write without a credential was answered %d", out.Code)
 	}
 	empty := request("GET", base, "", session)
@@ -52,6 +43,9 @@ func TestProjectMemoryRoutesKeepOneStorePerProject(t *testing.T) {
 	}
 	if out := request("POST", base, entry, session); out.Code != 200 || !strings.Contains(out.Body.String(), `"unchanged"`) {
 		t.Fatalf("the same add again: %d %s", out.Code, out.Body.String())
+	}
+	if reading := s.service.MemoryCapacityMeasures()[capacity.MemoryEntries](); !reading.Known || reading.Used != 1 {
+		t.Fatalf("memory capacity after add and retry: %+v", reading)
 	}
 	changed := strings.Replace(entry, "Invented body.", "Another body.", 1)
 	if out := request("POST", base, changed, session); out.Code != 409 || !strings.Contains(out.Body.String(), "memory_entry_exists") {
@@ -72,8 +66,7 @@ func TestProjectMemoryRoutesKeepOneStorePerProject(t *testing.T) {
 		!strings.Contains(list.Index, "- build-through-heavy — compiles go through tools/heavy.sh") || list.IndexCut {
 		t.Fatalf("list: %s", listed.Body.String())
 	}
-	project, _ := s.server.workV2Project(t.Context(), s.place)
-	if key, _ := memory.KeyFor(project.Path); list.ProjectKey != key {
+	if key, _ := memory.KeyFor(s.root); list.ProjectKey != key {
 		t.Fatalf("project key %q, want %q", list.ProjectKey, key)
 	}
 	one := base + "/build-through-heavy"
@@ -107,10 +100,9 @@ func TestProjectMemoryRoutesKeepOneStorePerProject(t *testing.T) {
 // A store that cannot be read is 500 memory_unreadable, never an empty list:
 // unknown is not zero.
 func TestProjectMemoryThatCannotBeReadIsNotAnEmptyList(t *testing.T) {
-	s := projectCloudStandIn(t)
-	project, _ := s.server.workV2Project(t.Context(), s.place)
-	key, _ := memory.KeyFor(project.Path)
-	dir := filepath.Join(s.server.cfg.Dir, "memory", key)
+	s := newProjectFixture(t, Options{})
+	key, _ := memory.KeyFor(s.root)
+	dir := filepath.Join(s.service.stateDir, "memory", key)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -119,15 +111,12 @@ func TestProjectMemoryThatCannotBeReadIsNotAnEmptyList(t *testing.T) {
 	if err := os.WriteFile(dir, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("GET", "http://127.0.0.1:7757/v1/projects/"+s.place+"/memory", nil)
-	req.Header.Set("X-Clawdline-Orchestrator", s.machine)
-	out := httptest.NewRecorder()
-	s.handler.ServeHTTP(out, req)
+	out := s.request("GET", "/v1/projects/"+s.place+"/memory", "", "", s.machine)
 	if out.Code != 500 || !strings.Contains(out.Body.String(), "memory_unreadable") {
 		t.Fatalf("unreadable store: %d %s", out.Code, out.Body.String())
 	}
-	if got := s.server.memoryLaunchText(project.Path); got != "" {
-		t.Fatalf("a launch was handed %q from a store that could not be read", got)
+	if text, err := s.service.ProjectMemoryStore().LaunchText(s.root); text != "" || err == nil {
+		t.Fatalf("launch reading for an unreadable store: %q, %v", text, err)
 	}
 }
 
@@ -135,26 +124,16 @@ func TestProjectMemoryThatCannotBeReadIsNotAnEmptyList(t *testing.T) {
 // nobody set is refused with its own code; the list carries every group with
 // its count and an index line for it.
 func TestProjectMemoryGroupsAreSetThenNamedByEntries(t *testing.T) {
-	s := projectCloudStandIn(t)
-	request := func(method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
-		for k, v := range headers {
-			req.Header.Set(k, v)
-		}
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		out := httptest.NewRecorder()
-		s.handler.ServeHTTP(out, req)
-		return out
+	s := newProjectFixture(t, Options{})
+	request := func(method, path, body, token string) *httptest.ResponseRecorder {
+		return s.request(method, path, body, "", token)
 	}
-	session := map[string]string{"X-Clawdline-Orchestrator": s.machine}
+	session := s.machine
 	base := "/v1/projects/" + s.place + "/memory"
 	group := "/v1/projects/" + s.place + "/memory-groups/release-steps"
 	entry := `{"name":"tag-first","description":"invented","type":"project","group":"release-steps","body":"Invented.\n"}`
 
-	if out := request("PUT", group, `{"description":"before cutting a release"}`, nil); out.Code < 400 {
+	if out := request("PUT", group, `{"description":"before cutting a release"}`, ""); out.Code < 400 {
 		t.Fatalf("a group set without a credential was answered %d", out.Code)
 	}
 	if out := request("POST", base, entry, session); out.Code != 400 || !strings.Contains(out.Body.String(), "memory_group_not_found") {
@@ -189,16 +168,12 @@ func TestProjectMemoryGroupsAreSetThenNamedByEntries(t *testing.T) {
 }
 
 func TestProjectMemoryDreamThroughDaemonRoutes(t *testing.T) {
-	f := projectCloudStandIn(t)
-	project, ok := f.server.workV2Project(t.Context(), f.place)
-	if !ok {
-		t.Fatal("fixture Project is missing")
-	}
-	key, ok := memory.KeyFor(project.Path)
+	f := newProjectFixture(t, Options{})
+	key, ok := memory.KeyFor(f.root)
 	if !ok {
 		t.Fatal("fixture Project key is missing")
 	}
-	store := f.server.memoryStore()
+	store := f.service.ProjectMemoryStore()
 	dir, err := store.Dir(key)
 	if err != nil {
 		t.Fatal(err)
@@ -220,15 +195,7 @@ func TestProjectMemoryDreamThroughDaemonRoutes(t *testing.T) {
 	base := "/v1/projects/" + f.place + "/memory"
 	request := func(method, path, body string, authenticated bool, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
-		if authenticated {
-			r.Header.Set("X-Clawdline-Orchestrator", f.machine)
-		}
-		if body != "" {
-			r.Header.Set("Content-Type", "application/json")
-		}
-		out := httptest.NewRecorder()
-		f.handler.ServeHTTP(out, r)
+		out := f.request(method, path, body, "", machineCredential(f, authenticated))
 		if status == 0 && out.Code < 400 || status != 0 && out.Code != status {
 			t.Fatalf("%s %s: got %d, expected %d: %s", method, path, out.Code, status, out.Body.String())
 		}
@@ -270,19 +237,10 @@ func TestProjectMemoryDreamThroughDaemonRoutes(t *testing.T) {
 }
 
 func TestProjectMemoryManagementSearchesAndReviewsTheSelectedProject(t *testing.T) {
-	f := projectCloudStandIn(t)
+	f := newProjectFixture(t, Options{})
 	base := "/v1/projects/" + f.place + "/memory"
 	request := func(method, path, body string, token bool) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
-		if token {
-			req.Header.Set("X-Clawdline-Orchestrator", f.machine)
-		}
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		out := httptest.NewRecorder()
-		f.handler.ServeHTTP(out, req)
-		return out
+		return f.request(method, path, body, "", machineCredential(f, token))
 	}
 	for name, body := range map[string]string{"release-local": "Original validation evidence", "release-shipped": "Published result"} {
 		payload, _ := json.Marshal(contract.ProjectMemoryEntry{Name: name, Description: name, Type: "project", Body: body})
@@ -325,17 +283,9 @@ func TestProjectMemoryManagementSearchesAndReviewsTheSelectedProject(t *testing.
 // The optional classification travels over the wire both ways, PUT replaces
 // it, and the two forms together are refused with memory_entry_invalid.
 func TestProjectMemoryEntryCarriesTheCheckThatEnforcesIt(t *testing.T) {
-	s := projectCloudStandIn(t)
+	s := newProjectFixture(t, Options{})
 	request := func(method, path, body string) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
-		req.Header.Set("X-Clawdline-Orchestrator", s.machine)
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		out := httptest.NewRecorder()
-		s.handler.ServeHTTP(out, req)
-		return out
+		return s.request(method, path, body, "", s.machine)
 	}
 	base := "/v1/projects/" + s.place + "/memory"
 	both := `{"name":"both-forms","description":"invented","type":"feedback","body":"Invented.\n","enforced_by":"TestX","needs_judgment":"why"}`
@@ -373,19 +323,10 @@ func TestProjectMemoryEntryCarriesTheCheckThatEnforcesIt(t *testing.T) {
 	}
 }
 func TestProjectMemoryArchivesAnOriginalAloneAndRestoresIt(t *testing.T) {
-	f := projectCloudStandIn(t)
+	f := newProjectFixture(t, Options{})
 	base := "/v1/projects/" + f.place + "/memory"
 	request := func(method, path, body string, token bool) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
-		if token {
-			req.Header.Set("X-Clawdline-Orchestrator", f.machine)
-		}
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		out := httptest.NewRecorder()
-		f.handler.ServeHTTP(out, req)
-		return out
+		return f.request(method, path, body, "", machineCredential(f, token))
 	}
 	payload, _ := json.Marshal(contract.ProjectMemoryEntry{Name: "lone-original", Description: "an invented lesson", Type: "project", Body: "Invented evidence"})
 	if got := request("POST", base, string(payload), true); got.Code != 201 {
@@ -439,4 +380,11 @@ func TestProjectMemoryArchivesAnOriginalAloneAndRestoresIt(t *testing.T) {
 	if got.Code != 200 || !strings.Contains(got.Body.String(), "lone-original") {
 		t.Fatalf("restored original is not listed: %d %s", got.Code, got.Body.String())
 	}
+}
+
+func machineCredential(f routerFixture, authenticated bool) string {
+	if authenticated {
+		return f.machine
+	}
+	return ""
 }

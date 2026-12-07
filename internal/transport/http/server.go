@@ -45,7 +45,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"github.com/sainteye/clawdline/internal/domain/projectsync"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -121,9 +120,6 @@ type Server struct {
 	// icons derives each project's mark by the same rules the Swift app uses,
 	// reading the same registry, so the two draw the same creature.
 	icons *icon.Registry
-	// projectSync offers this machine's project settings and mirrors another's.
-	projectSync        ProjectSyncPort
-	projectSyncFactory ProjectSyncFactory
 	// pictures is this daemon's own picture stores, the pasteboard a send
 	// lends pictures to, and the Swift app's picture store, read-only.
 	pictures pictures
@@ -236,12 +232,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		st.Close()
 		return nil, fmt.Errorf("could not open project icons: %w", err)
 	}
-	mirror, err := projectsync.OpenMirror(cfg.Dir)
-	if err != nil {
-		st.Close()
-		return nil, fmt.Errorf("could not open the project mirror: %w", err)
-	}
-	icons.SetMirror(mirrorLookup(mirror))
 	hosts := terminal.Hosts()
 	terminal.ConnectTerminalServer(hosts, cfg.Dir)
 	identity := transcript.NewHost()
@@ -372,7 +362,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		srv.screenBus.publish)
 	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
 	srv.reloadPromptSuggestions()
-	srv.projectSync = srv.newProjectSync(mirror)
 	srv.workClose.reviewSettled = srv.workReviewSettled
 	return srv, nil
 }
@@ -519,7 +508,6 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
 	go s.maintainBotRuntimeOrphans(ctx)
 	go s.maintainSessionBoardActivity(ctx, tick)
-	go s.maintainProjectMemory(ctx)
 	// Whether this machine trails the cloud's latest build: read now and on
 	// its own clock, so GET /v1/update never waits on the network.
 	go s.runUpdateCheck(ctx)

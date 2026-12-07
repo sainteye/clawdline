@@ -62,7 +62,9 @@ func TestEveryRegisteredRowIsMeasured(t *testing.T) {
 
 func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	mountBrowser(s, cfg)
-	mountProjectsOps(s, cfg)
+	projects := attachProjectsOps(s, cfg)
+	httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures)(s)
+	httptransport.WithCapacityArea("projectsync", projects.ProjectSyncCapacityMeasures)(s)
 	squads := squadhttp.New(squadhttp.Options{Core: s.SquadCore()})
 	httptransport.WithCapacityArea("squad", squads.CapacityMeasures)(s)
 	httptransport.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures)(s)
@@ -70,14 +72,22 @@ func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 }
 
 func mountProjectsOps(s *httptransport.Server, cfg config.Config) {
-	module := projectsops.New(projectsops.Options{
+	attachProjectsOps(s, cfg)
+}
+
+func attachProjectsOps(s *httptransport.Server, cfg config.Config) *projectsops.Service {
+	module, err := projectsops.New(projectsops.Options{
 		StateDir:  cfg.Dir,
 		CodeGraph: daemon.NewCodeGraphFactory(cfg.Dir),
 		OpsDocs:   daemon.NewOpsDocsFactory(),
 	})
+	if err != nil {
+		panic(err)
+	}
 	module.BindRuntime(s.ProjectsOpsRuntime())
 	httptransport.WithProjectsOpsService(module)(s)
 	httptransport.WithRouteModule(module)(s)
+	return module
 }
 
 func TestCodegraphGuidanceHTTPOnceCommandsReplaysAndConversationChange(t *testing.T) {

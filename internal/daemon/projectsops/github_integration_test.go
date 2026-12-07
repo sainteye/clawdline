@@ -12,7 +12,7 @@ import (
 )
 
 func TestTheGitHubConnectionIsChangedOnlyByThePerson(t *testing.T) {
-	f := newRouterFixture(t, New(Options{StateDir: t.TempDir()}))
+	f := newRouterFixture(t, newTestService(t, Options{StateDir: t.TempDir()}))
 	for _, path := range []string{"/v1/integrations/github", "/v1/integrations/github/device"} {
 		for _, method := range []string{http.MethodPost, http.MethodDelete} {
 			if rec := f.request(method, path, "", "", f.reader); rec.Code != http.StatusForbidden {
@@ -43,7 +43,7 @@ func TestTheGitHubRoutesNeverAnswerASecret(t *testing.T) {
 	defer github.Close()
 	client := githubissues.NewClient()
 	client.HTTP, client.OAuthURL, client.APIURL = github.Client(), github.URL, github.URL
-	s := New(Options{StateDir: t.TempDir()})
+	s := newTestService(t, Options{StateDir: t.TempDir()})
 	s.githubConn = githubissues.NewConnection(client, filepath.Join(s.stateDir, "github"))
 	f := newRouterFixture(t, s)
 	defer s.StopGitHub()

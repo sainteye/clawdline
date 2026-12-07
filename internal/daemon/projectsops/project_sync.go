@@ -1,20 +1,21 @@
-package http
+package projectsops
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	domain "github.com/sainteye/clawdline/internal/domain/projectsync"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // CloneRootEnv overrides where a mirror clones a repository it does not have.
@@ -57,8 +58,7 @@ type ProjectSyncDeps struct {
 	Register  func(path string) error
 }
 
-// ProjectSyncPort abstracts project settings synchronization so transport/http
-// does not import internal/adapters/projectsync.
+// ProjectSyncPort supplies project settings, mirror actions, and capacity readings.
 type ProjectSyncPort interface {
 	Manifest(ctx context.Context) domain.Manifest
 	Entry(ctx context.Context, repo string) (domain.Entry, error)
@@ -69,36 +69,42 @@ type ProjectSyncPort interface {
 	CloneCount() int64
 }
 
-// ProjectSyncFactory constructs a ProjectSyncPort bound to a Server's deps.
+// ProjectSyncFactory constructs a ProjectSyncPort bound to shared project data.
 type ProjectSyncFactory func(ProjectSyncDeps) ProjectSyncPort
 
-// newProjectSync joins the mirror to this daemon's places and icons via the
-// injected factory. Returns nil when no factory was wired.
-func (s *Server) newProjectSync(mirror *domain.Mirror) ProjectSyncPort {
-	if s.projectSyncFactory == nil {
-		return nil
+func openProjectMirror(opts Options) (*domain.Mirror, error) {
+	if opts.ProjectSync == nil {
+		return nil, nil
 	}
-	return s.projectSyncFactory(ProjectSyncDeps{
-		Mirror:    mirror,
+	mirror, err := domain.OpenMirror(opts.StateDir)
+	if err != nil {
+		return nil, fmt.Errorf("could not open the project mirror: %w", err)
+	}
+	return mirror, nil
+}
+
+func (s *Service) bindProjectSync() {
+	if s.projectSyncFactory == nil {
+		return
+	}
+	s.runtime.SetProjectMirror(mirrorLookup(s.projectMirror))
+	s.projectSync = s.projectSyncFactory(ProjectSyncDeps{
+		Mirror:    s.projectMirror,
 		Checkouts: s.syncCheckouts,
-		Icon:      s.icons.For,
+		Icon:      s.runtime.ProjectIconGrid,
 		CloneRoot: s.cloneRoot,
-		Register: func(path string) error {
-			_, err := s.projectReaders().registry.Add([]string{path}, time.Now())
-			return err
-		},
+		Register:  s.runtime.RegisterProject,
 	})
 }
 
 // syncCheckouts are this machine's project roots: every place, folded onto
 // the repository it belongs to, so a worktree is not a second project.
-func (s *Server) syncCheckouts(ctx context.Context) []ProjectSyncCheckout {
-	readers := s.projectReaders()
-	list := readers.places.List(s.liveDirectories(ctx), syncPlaces)
+func (s *Service) syncCheckouts(ctx context.Context) []ProjectSyncCheckout {
+	paths := s.runtime.ProjectPlacePaths(ctx, syncPlaces)
 	seen := map[string]bool{}
 	var out []ProjectSyncCheckout
-	for _, p := range list {
-		root, ok := projects.CanonicalProjectKey(p.Path)
+	for _, path := range paths {
+		root, ok := projects.CanonicalProjectKey(path)
 		if !ok || seen[root] {
 			continue
 		}
@@ -106,7 +112,7 @@ func (s *Server) syncCheckouts(ctx context.Context) []ProjectSyncCheckout {
 			continue
 		}
 		seen[root] = true
-		label := s.icons.Label(root)
+		label := s.runtime.ProjectLabel(root)
 		if label == "" {
 			label = filepath.Base(root)
 		}
@@ -118,7 +124,7 @@ func (s *Server) syncCheckouts(ctx context.Context) []ProjectSyncCheckout {
 // cloneRoot is where a repository this machine lacks is cloned: the
 // environment's choice, else the directory most of this machine's projects
 // already sit in, else ~/projects.
-func (s *Server) cloneRoot() string {
+func (s *Service) cloneRoot() string {
 	if dir := os.Getenv(CloneRootEnv); dir != "" && filepath.IsAbs(dir) {
 		return filepath.Clean(dir)
 	}
@@ -154,25 +160,25 @@ func (s *Server) cloneRoot() string {
 //	GET    /v1/project-sync/mirror              what this machine mirrors
 //	POST   /v1/project-sync/mirror              apply one project from a source
 //	DELETE /v1/project-sync/mirror?repo=…       make a mirrored project local again
-func (s *Server) projectSyncRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) projectSyncRoute(w http.ResponseWriter, r *http.Request) {
 	if s.projectSync == nil {
-		writeRefusal(w, 503, "project_sync_unavailable", "Project settings sync is not available on this machine.")
+		httptransport.WriteRefusal(w, 503, "project_sync_unavailable", "Project settings sync is not available on this machine.")
 		return
 	}
-	switch strings.TrimPrefix(routePath(r), "/v1/project-sync/") {
+	switch strings.TrimPrefix(httptransport.RoutePath(r), "/v1/project-sync/") {
 	case "manifest":
 		if r.Method != http.MethodGet {
-			writeRefusal(w, 405, "method_not_allowed", "GET only")
+			httptransport.WriteRefusal(w, 405, "method_not_allowed", "GET only")
 			return
 		}
 		if r.URL.RawQuery != "" {
-			writeRefusal(w, 400, "bad_request", "The manifest takes no query fields.")
+			httptransport.WriteRefusal(w, 400, "bad_request", "The manifest takes no query fields.")
 			return
 		}
-		writeJSON(w, s.projectSync.Manifest(r.Context()))
+		httptransport.WriteJSON(w, s.projectSync.Manifest(r.Context()))
 	case "entry":
 		if r.Method != http.MethodGet {
-			writeRefusal(w, 405, "method_not_allowed", "GET only")
+			httptransport.WriteRefusal(w, 405, "method_not_allowed", "GET only")
 			return
 		}
 		repo, ok := onlyRepo(w, r)
@@ -181,27 +187,27 @@ func (s *Server) projectSyncRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		entry, err := s.projectSync.Entry(r.Context(), repo)
 		if errors.Is(err, ErrProjectSyncNotOffered) {
-			writeRawRefusal(w, 404, "project_not_offered", "This machine does not offer "+repo+".")
+			httptransport.WriteRawRefusal(w, 404, "project_not_offered", "This machine does not offer "+repo+".")
 			return
 		}
 		if err != nil {
-			writeRawRefusal(w, 503, "project_unreadable", err.Error())
+			httptransport.WriteRawRefusal(w, 503, "project_unreadable", err.Error())
 			return
 		}
-		writeJSON(w, map[string]any{"project": entry})
+		httptransport.WriteJSON(w, map[string]any{"project": entry})
 	case "mirror":
 		switch r.Method {
 		case http.MethodGet:
 			if r.URL.RawQuery != "" {
-				writeRefusal(w, 400, "bad_request", "The mirror takes no query fields.")
+				httptransport.WriteRefusal(w, 400, "bad_request", "The mirror takes no query fields.")
 				return
 			}
-			writeJSON(w, s.projectSync.State())
+			httptransport.WriteJSON(w, s.projectSync.State())
 		case http.MethodPost:
 			s.projectMirrorApply(w, r)
 		case http.MethodDelete:
-			if !maySend(r) {
-				writeRefusal(w, 403, "forbidden", "This device may read, and not send.")
+			if !httptransport.MaySend(r) {
+				httptransport.WriteRefusal(w, 403, "forbidden", "This device may read, and not send.")
 				return
 			}
 			repo, ok := onlyRepo(w, r)
@@ -210,15 +216,15 @@ func (s *Server) projectSyncRoute(w http.ResponseWriter, r *http.Request) {
 			}
 			removed, err := s.projectSync.Detach(repo)
 			if err != nil {
-				writeRefusal(w, 503, "mirror_store_unavailable", "The mirror could not be saved. Try again.")
+				httptransport.WriteRefusal(w, 503, "mirror_store_unavailable", "The mirror could not be saved. Try again.")
 				return
 			}
-			writeJSON(w, map[string]any{"ok": true, "repo": repo, "removed": removed})
+			httptransport.WriteJSON(w, map[string]any{"ok": true, "repo": repo, "removed": removed})
 		default:
-			writeRefusal(w, 405, "method_not_allowed", "GET, POST or DELETE")
+			httptransport.WriteRefusal(w, 405, "method_not_allowed", "GET, POST or DELETE")
 		}
 	default:
-		writeRefusal(w, 404, "not_found", "No such project sync route.")
+		httptransport.WriteRefusal(w, 404, "not_found", "No such project sync route.")
 	}
 }
 
@@ -226,19 +232,19 @@ func onlyRepo(w http.ResponseWriter, r *http.Request) (string, bool) {
 	q := r.URL.Query()
 	repo := q.Get("repo")
 	if len(q) != 1 || len(q["repo"]) != 1 || !domain.ValidRepo(repo) {
-		writeRefusal(w, 400, "bad_request", "Name one repository as ?repo=host/owner/name.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "Name one repository as ?repo=host/owner/name.")
 		return "", false
 	}
 	return repo, true
 }
 
-func (s *Server) projectMirrorApply(w http.ResponseWriter, r *http.Request) {
-	if !maySend(r) {
-		writeRefusal(w, 403, "forbidden", "This device may read, and not send.")
+func (s *Service) projectMirrorApply(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, 403, "forbidden", "This device may read, and not send.")
 		return
 	}
 	if r.URL.RawQuery != "" {
-		writeRefusal(w, 400, "bad_request", "An apply takes no query fields.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "An apply takes no query fields.")
 		return
 	}
 	var req ProjectSyncApplyRequest
@@ -248,38 +254,38 @@ func (s *Server) projectMirrorApply(w http.ResponseWriter, r *http.Request) {
 	if err := dec.Decode(&req); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeRefusal(w, 413, "body_too_large", "One project's settings exceed 4 MiB.")
+			httptransport.WriteRefusal(w, 413, "body_too_large", "One project's settings exceed 4 MiB.")
 		} else {
-			writeRefusal(w, 400, "invalid_project", "Supply a source, a project and whether to clone it.")
+			httptransport.WriteRefusal(w, 400, "invalid_project", "Supply a source, a project and whether to clone it.")
 		}
 		return
 	}
 	if dec.Decode(new(any)) != io.EOF {
-		writeRefusal(w, 400, "invalid_project", "Supply one JSON object.")
+		httptransport.WriteRefusal(w, 400, "invalid_project", "Supply one JSON object.")
 		return
 	}
 	if len(req.Source.Machine) > 256 || len(req.Source.Name) > 200 {
-		writeRefusal(w, 422, "invalid_project", "The source is named in at most 200 bytes.")
+		httptransport.WriteRefusal(w, 422, "invalid_project", "The source is named in at most 200 bytes.")
 		return
 	}
 	result, err := s.projectSync.Apply(r.Context(), req)
 	switch {
 	case errors.Is(err, ErrProjectSyncSourceMismatch):
-		writeRawRefusal(w, 409, "mirror_source_mismatch", err.Error())
+		httptransport.WriteRawRefusal(w, 409, "mirror_source_mismatch", err.Error())
 	case errors.Is(err, ErrProjectSyncCloneTarget):
-		writeRawRefusal(w, 409, "clone_target_exists", err.Error())
+		httptransport.WriteRawRefusal(w, 409, "clone_target_exists", err.Error())
 	case errors.Is(err, ErrProjectSyncCloneBusy):
-		writeRefusal(w, 429, "clone_busy", err.Error())
+		httptransport.WriteRefusal(w, 429, "clone_busy", err.Error())
 	case errors.Is(err, domain.ErrMirrorCapacity):
-		writeRefusal(w, 409, "mirror_capacity", err.Error())
+		httptransport.WriteRefusal(w, 409, "mirror_capacity", err.Error())
 	case errors.Is(err, ErrProjectSyncInvalid):
-		writeRawRefusal(w, 422, "invalid_project", err.Error())
+		httptransport.WriteRawRefusal(w, 422, "invalid_project", err.Error())
 	case errors.Is(err, ErrProjectSyncNoCloneRoot):
-		writeRefusal(w, 409, "clone_root_unavailable", err.Error())
+		httptransport.WriteRefusal(w, 409, "clone_root_unavailable", err.Error())
 	case err != nil:
-		writeRawRefusal(w, 503, "mirror_store_unavailable", err.Error())
+		httptransport.WriteRawRefusal(w, 503, "mirror_store_unavailable", err.Error())
 	default:
-		writeJSON(w, map[string]any{"ok": true, "result": result})
+		httptransport.WriteJSON(w, map[string]any{"ok": true, "result": result})
 	}
 }
 

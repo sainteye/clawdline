@@ -5,11 +5,11 @@ import (
 	"errors"
 
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	domain "github.com/sainteye/clawdline/internal/domain/projectsync"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// mappedProjectSyncError tags an adapter error with its transport sentinel
+// mappedProjectSyncError tags an adapter error with its projectsops sentinel
 // without rewriting or duplicating the underlying error text (which HTTP
 // refusal bodies and translation-key lookups rely on verbatim).
 type mappedProjectSyncError struct {
@@ -29,8 +29,8 @@ type projectSyncAdapter struct {
 	svc *psync.Service
 }
 
-func newProjectSyncFactory() httptransport.ProjectSyncFactory {
-	return func(deps httptransport.ProjectSyncDeps) httptransport.ProjectSyncPort {
+func newProjectSyncFactory() projectsops.ProjectSyncFactory {
+	return func(deps projectsops.ProjectSyncDeps) projectsops.ProjectSyncPort {
 		svc := &psync.Service{
 			Mirror:    deps.Mirror,
 			Icon:      deps.Icon,
@@ -66,7 +66,7 @@ func (a projectSyncAdapter) Detach(repo string) (bool, error) {
 	return a.svc.Detach(repo)
 }
 
-func (a projectSyncAdapter) Apply(ctx context.Context, req httptransport.ProjectSyncApplyRequest) (any, error) {
+func (a projectSyncAdapter) Apply(ctx context.Context, req projectsops.ProjectSyncApplyRequest) (any, error) {
 	result, err := a.svc.Apply(ctx, psync.ApplyRequest{
 		Source:        req.Source,
 		Project:       req.Project,
@@ -95,17 +95,17 @@ func mapProjectSyncError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, psync.ErrNotOffered):
-		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncNotOffered, err: err}
+		return mappedProjectSyncError{sentinel: projectsops.ErrProjectSyncNotOffered, err: err}
 	case errors.Is(err, psync.ErrSourceMismatch):
-		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncSourceMismatch, err: err}
+		return mappedProjectSyncError{sentinel: projectsops.ErrProjectSyncSourceMismatch, err: err}
 	case errors.Is(err, psync.ErrCloneTarget):
-		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncCloneTarget, err: err}
+		return mappedProjectSyncError{sentinel: projectsops.ErrProjectSyncCloneTarget, err: err}
 	case errors.Is(err, psync.ErrCloneBusy):
-		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncCloneBusy, err: err}
+		return mappedProjectSyncError{sentinel: projectsops.ErrProjectSyncCloneBusy, err: err}
 	case errors.Is(err, psync.ErrInvalid):
-		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncInvalid, err: err}
+		return mappedProjectSyncError{sentinel: projectsops.ErrProjectSyncInvalid, err: err}
 	case errors.Is(err, psync.ErrNoCloneRoot):
-		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncNoCloneRoot, err: err}
+		return mappedProjectSyncError{sentinel: projectsops.ErrProjectSyncNoCloneRoot, err: err}
 	default:
 		return err
 	}
