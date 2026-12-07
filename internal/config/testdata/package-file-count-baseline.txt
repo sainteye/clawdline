@@ -1,0 +1,9 @@
+# Production Go packages exceeding 80 non-test, non-generated Go files on
+# 2026-12-07.
+# Format: pkg<TAB>files
+# A listed package may not grow past its count; a new package may not pass 80.
+# Lower or remove entries with CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 go test ./internal/config
+cmd/clawdline	107
+internal/app/orchestrator	115
+internal/app/projectassistant	83
+internal/transport/http	312

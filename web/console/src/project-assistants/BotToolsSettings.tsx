@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react"
+import {useState} from "react"
 import type * as W from "@clawdline/contract"
 import type {Words} from "./words"
 import {botToolIDs,botToolSelection,botToolsSupported,botToolWords} from "./bot-tools"
@@ -6,12 +6,18 @@ import {botToolIDs,botToolSelection,botToolsSupported,botToolWords} from "./bot-
 /** The Tools draft of one Bot's settings. A newer saved selection replaces the
  *  draft, as when the latest settings are loaded after a conflict. */
 export function useBotToolsDraft(original:W.ProjectAssistantBot) {
-  const saved=JSON.stringify(botToolSelection(original))
-  const [tools,setTools]=useState(()=>botToolSelection(original))
-  useEffect(()=>setTools(JSON.parse(saved) as string[]),[saved])
-  const changed=botToolsSupported(original)&&JSON.stringify(tools)!==saved
-  return {supported:botToolsSupported(original),tools,changed,patch:changed?{tools}:{},
-    set:(id:string,on:boolean)=>setTools(botToolIDs.filter(tool=>tool===id?on:tools.includes(tool)))}
+  const savedList=botToolSelection(original),saved=JSON.stringify(savedList)
+  const [prevSaved,setPrevSaved]=useState(saved)
+  const [tools,setTools]=useState(savedList)
+  let currentTools=tools
+  if(prevSaved!==saved) {
+    setPrevSaved(saved)
+    setTools(savedList)
+    currentTools=savedList
+  }
+  const changed=botToolsSupported(original)&&JSON.stringify(currentTools)!==saved
+  return {supported:botToolsSupported(original),tools:currentTools,changed,patch:changed?{tools:currentTools}:{},
+    set:(id:string,on:boolean)=>setTools(botToolIDs.filter(tool=>tool===id?on:currentTools.includes(tool)))}
 }
 
 /** One switch per Bot tool, in the same rows as the other Bot settings. */

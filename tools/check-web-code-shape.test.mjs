@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import {
-  MAX_BRANCHES, MAX_FILE_LINES, MAX_STATEMENTS, fileProblems, functionProblems, importProblem, isGenerated, legacyImportProblems, legacyJsImportTarget, loadTypeScript, pageCatalogProblems, scanSource,
+  MAX_BRANCHES, MAX_FILE_LINES, MAX_STATEMENTS, fileProblems, functionProblems, importProblem, isGenerated, legacyImportProblems, legacyImportTarget, loadTypeScript, pageCatalogProblems, scanSource,
 } from "./check-web-code-shape.mjs"
 
 const ts = loadTypeScript(join(dirname(fileURLToPath(import.meta.url)), "..", "web"))
@@ -85,24 +85,34 @@ test("a listed file may shrink but not grow; a new long file and a stale line fa
   assert.deepEqual(tightened, ["a.ts\t1400", "b.ts\t1200"])
 })
 
-test("modern console files cannot add new direct imports into legacy/js/, while legacy/ internals are exempt", () => {
-  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../legacy/js/view/markdown.js"), "web/console/src/legacy/js/view/markdown.js")
-  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
-  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "/src/pages/../legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
-  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
-  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
-  assert.equal(legacyJsImportTarget("console/src/legacy/documents-bridge.ts", "./js/core/state.js"), "")
-  assert.equal(legacyJsImportTarget("console/src/legacy/js/view/a.js", "../core/esc.js"), "")
-  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../lib/markdown.ts"), "")
-  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.ts"), "")
+test("modern console files cannot add new direct code imports into legacy/ (including bridges), while legacy/ internals and CSS are exempt", () => {
+  const realWeb = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/js/view/markdown.js"), "web/console/src/legacy/js/view/markdown.js")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "/src/pages/../legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.ts"), "web/console/src/legacy/documents-bridge.ts")
+  // TS-ESM `.js` and extensionless specifiers targeting `.ts` bridges normalize to the real `.ts` file on disk.
+  assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/bridge.js", realWeb), "web/console/src/legacy/bridge.ts")
+  assert.equal(legacyImportTarget("console/src/project-assistants/BotCall.tsx", "../legacy/voice-bridge", realWeb), "web/console/src/legacy/voice-bridge.ts")
+  assert.equal(legacyImportTarget("console/src/project-assistants/Composer.tsx", "../legacy/voice-bridge.js", realWeb), "web/console/src/legacy/voice-bridge.ts")
+  // Legacy internals and static CSS stylesheets remain exempt from code-coupling edges.
+  assert.equal(legacyImportTarget("console/src/legacy/documents-bridge.ts", "./js/core/state.js"), "")
+  assert.equal(legacyImportTarget("console/src/legacy/js/view/a.js", "../core/esc.js"), "")
+  assert.equal(legacyImportTarget("console/src/main.tsx", "./legacy/tokens.css"), "")
+  assert.equal(legacyImportTarget("console/src/pages/ops.tsx", "../lib/markdown.ts"), "")
 
   const { legacyImports } = scan("console/src/pages/ops.tsx", [
     `import { richText } from "../lib/markdown.ts"`,
+    `import "../legacy/tokens.css"`,
     `import { S } from "../legacy/js/core/state.js"`,
     `import { esc } from "/src/legacy/js/core/esc"`,
+    `import { readPublishedDocument } from "../legacy/documents-bridge.ts"`,
     `const lazy = () => import("../legacy/js/net/cloud-crypto.js?raw")`,
   ].join("\n"))
   assert.deepEqual([...legacyImports].sort(), [
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/documents-bridge.ts",
     "web/console/src/pages/ops.tsx\tweb/console/src/legacy/js/core/esc.js",
     "web/console/src/pages/ops.tsx\tweb/console/src/legacy/js/core/state.js",
     "web/console/src/pages/ops.tsx\tweb/console/src/legacy/js/net/cloud-crypto.js",
@@ -110,7 +120,7 @@ test("modern console files cannot add new direct imports into legacy/js/, while 
 
   const found = new Set([
     "web/console/src/a.ts\tweb/console/src/legacy/js/core/state.js",
-    "web/console/src/b.ts\tweb/console/src/legacy/js/core/util.js",
+    "web/console/src/b.ts\tweb/console/src/legacy/documents-bridge.ts",
   ])
   const { problems, unfixed, tightened } = legacyImportProblems(found, [
     "web/console/src/a.ts\tweb/console/src/legacy/js/core/state.js",
@@ -118,10 +128,49 @@ test("modern console files cannot add new direct imports into legacy/js/, while 
   ])
   assert.equal(problems.length, 2, problems.join("\n"))
   assert.match(problems.join("\n"), /gone\.ts -> web\/console\/src\/legacy\/js\/view\/markdown\.js/)
-  assert.match(problems.join("\n"), /b\.ts adds a new direct import of web\/console\/src\/legacy\/js\/core\/util\.js/)
+  assert.match(problems.join("\n"), /b\.ts adds a new direct import of web\/console\/src\/legacy\/documents-bridge\.ts/)
   assert.equal(unfixed.length, 1, "tightening removes gone edges but must keep new imports as unfixed failures")
   assert.match(unfixed[0], /b\.ts adds a new direct import/)
   assert.deepEqual(tightened, ["web/console/src/a.ts\tweb/console/src/legacy/js/core/state.js"])
+})
+
+test("legacy import guard matches Vite resolution order, root/directory imports, JSON modules, and dynamic glob/template patterns", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "clawdline-legacy-res-"))
+  try {
+    const legacyDir = join(tmp, "console", "src", "legacy")
+    mkdirSync(join(legacyDir, "named.json"), { recursive: true })
+    mkdirSync(join(legacyDir, "dual"), { recursive: true })
+    writeFileSync(join(legacyDir, "index.ts"), "export const root = 1\n")
+    writeFileSync(join(legacyDir, "named.json", "index.ts"), "export const tricked = 1\n")
+    writeFileSync(join(legacyDir, "dual", "index.mjs"), "export const m = 1\n")
+    writeFileSync(join(legacyDir, "dual", "index.ts"), "export const t = 1\n")
+    writeFileSync(join(legacyDir, "widget.jsx"), "export const W = () => null\n")
+    writeFileSync(join(legacyDir, "data.json"), "{\"a\":1}\n")
+    writeFileSync(join(legacyDir, "theme.css"), "body{}\n")
+
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy", tmp), "web/console/src/legacy/index.ts")
+    assert.equal(legacyImportTarget("console/src/pages/x.tsx", "/src/legacy", tmp), "web/console/src/legacy/index.ts")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/named.json", tmp), "web/console/src/legacy/named.json/index.ts")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/dual", tmp), "web/console/src/legacy/dual/index.mjs")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/widget", tmp), "web/console/src/legacy/widget.jsx")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/data", tmp), "web/console/src/legacy/data.json")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/data.json", tmp), "web/console/src/legacy/data.json")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/theme.css", tmp), "")
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+
+  const { legacyImports } = scan("console/src/pages/ops.tsx", [
+    `const a = import.meta.glob("../legacy/*.ts")`,
+    `const b = import.meta.glob(["/src/legacy/**/*.js", "!../legacy/ignored.ts", "../legacy/*.css"])`,
+    `const c = (name: string) => import(\`../legacy/\${name}.js\`)`,
+    `const ok = import.meta.glob("../docs/*.md")`,
+  ].join("\n"))
+  assert.deepEqual([...legacyImports].sort(), [
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/**/*.js",
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/*.js",
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/*.ts",
+  ])
 })
 
 test("pageCatalogProblems passes on the real tree and catches missing or drifted page metadata", () => {

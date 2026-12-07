@@ -1,13 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type { PageModule } from "./types.js"
 
 const RefusalStatsView = lazy(() => import("./refusal-stats/RefusalStatsView.js"))
 
 function RefusalStatsPage({ shown }: { shown: boolean }) {
-  const [opened, setOpened] = useState(false)
-  useEffect(() => {
-    if (shown) setOpened(true)
-  }, [shown])
+  const [opened, setOpened] = useState(shown)
+  if (shown && !opened) setOpened(true)
   if (!shown && !opened) return null
   return (
     <Suspense fallback={null}>
