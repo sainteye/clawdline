@@ -1,15 +1,20 @@
-package http
+package browser
 
 import (
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
 func TestBrowserCloseReceiptUsageIsUnknownUntilMeasured(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
-	measures := s.browserCapacityMeasures()
+	s := newTestBrowser(t)
+	measures := s.CapacityMeasures()
+	for name := range measures {
+		if area := capacity.AreaOf(name); area != "browser" {
+			t.Errorf("%s belongs to %q, want browser", name, area)
+		}
+	}
 	for _, name := range []string{capacity.BrowserCloseReceipts, capacity.BrowserCloseReceiptBytes} {
 		reading := measures[name]()
 		var entry capacity.Entry

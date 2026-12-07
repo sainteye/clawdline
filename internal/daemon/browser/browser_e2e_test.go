@@ -1,4 +1,4 @@
-package http
+package browser
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"image/jpeg"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +21,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -53,8 +51,6 @@ func testBrowserBridgeEndToEnd(t *testing.T, mode string) {
 	conversation := "20000000-0000-4000-8000-000000000001"
 	live := session.Session{ID: "pane-browser", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: conversation, State: session.StateWorking, Label: "Browser test"}
-	s := paneServer(t, &pane{s: live})
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{live} }
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -63,11 +59,9 @@ func testBrowserBridgeEndToEnd(t *testing.T, mode string) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	// Real paths: macOS's TMPDIR is under the /var symlink.
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	s.cfg = config.Config{Dir: dir, Port: port}
-	t.Cleanup(func() { gates.Delete(dir) })
-	if _, err := s.gate().files.MachineToken(); err != nil {
-		t.Fatal(err)
-	}
+	s := New(config.Config{Dir: dir, Port: port})
+	s.BindRuntime(Runtime{Broker: browserTestBroker(t, dir, live)})
+	f := newBrowserFixture(t, s)
 	initialMode := mode
 	if mode == "isolated" {
 		initialMode = "native"
@@ -75,11 +69,11 @@ func testBrowserBridgeEndToEnd(t *testing.T, mode string) {
 	if _, err := nextconfig.Open(dir).Set(map[string]any{"browser_mode": initialMode}); err != nil {
 		t.Fatal(err)
 	}
-	selectedBridge, err := s.browsers().Channel(mode)
+	selectedBridge, err := s.Profiles().Channel(mode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: s.Handler()}
+	srv := &http.Server{Handler: f.h}
 	go srv.Serve(listener)
 	t.Cleanup(func() { srv.Close() })
 
@@ -213,18 +207,14 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 	}
 
 	if mode == "isolated" {
-		policy, err := s.browserPolicy()
+		policy, err := s.Policy()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.browsers().DoSession(t.Context(), conversation, "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "", false); err != browserbridge.NativeTools {
+		if _, err := s.Profiles().DoSession(t.Context(), conversation, "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "", false); err != browserbridge.NativeTools {
 			t.Fatalf("setup readiness granted Agent access: %v", err)
 		}
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/v1/browser/settings", strings.NewReader(`{"browser_enabled":true,"browser_notify_new_site":true}`))
-		req.Header.Set("Content-Type", "application/json")
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}}))
-		s.browserSettingsRoute(rec, req)
+		rec := f.serve(f.person(http.MethodPost, "/v1/browser/settings", `{"browser_enabled":true,"browser_notify_new_site":true}`, f.send))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("Finish settings: %d %s", rec.Code, rec.Body)
 		}
@@ -396,7 +386,7 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 	if _, errOut, code := run("browser", "read"); code == 0 || !strings.Contains(errOut, "browser_stopped") {
 		t.Fatalf("after stop: %d %s", code, errOut)
 	}
-	s.browsers().SetStopped(false)
+	s.Profiles().SetStopped(false)
 
 	var audit struct {
 		Rows []struct {
@@ -432,7 +422,7 @@ attachment.onchange=async()=>{ const file=attachment.files[0]; document.getEleme
 		t.Fatalf("audit is missing a row (name %v, password %v, continue %v): %s", typedName, typedPassword, clickedContinue, out)
 	}
 	journalDir := dir
-	if mode != s.browsers().Legacy().Mode() {
+	if mode != s.Profiles().Legacy().Mode() {
 		journalDir = filepath.Join(dir, "browser-profiles", mode)
 	}
 	disk, err := os.ReadFile(filepath.Join(journalDir, browserbridge.JournalFile))
@@ -573,7 +563,7 @@ func testBrowserEditing(t *testing.T, bridge *browserbridge.Bridge, mode, url, j
 
 // Keep the first real host running while a second temporary profile connects.
 // Explicit CLI selection must not change the machine's automatic preference.
-func testConcurrentNativeProfiles(t *testing.T, s *Server, bin, chromium, extension, id, page string, run func(...string) (string, string, int)) {
+func testConcurrentNativeProfiles(t *testing.T, s *Service, bin, chromium, extension, id, page string, run func(...string) (string, string, int)) {
 	t.Helper()
 	profile, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -588,7 +578,7 @@ func testConcurrentNativeProfiles(t *testing.T, s *Server, bin, chromium, extens
 	}
 	t.Cleanup(func() { _ = chrome.Process.Kill(); _ = chrome.Wait() })
 	deadline := time.Now().Add(20 * time.Second)
-	for !s.browsers().Ready("user_chrome") {
+	for !s.Profiles().Ready("user_chrome") {
 		if time.Now().After(deadline) {
 			t.Fatal("second native profile never connected")
 		}
@@ -604,8 +594,8 @@ func testConcurrentNativeProfiles(t *testing.T, s *Server, bin, chromium, extens
 			t.Fatalf("explicit %s open: %d %s %s", mode, code, out, errs)
 		}
 	}
-	isolated, _ := s.browsers().Channel("isolated")
-	usual, _ := s.browsers().Channel("user_chrome")
+	isolated, _ := s.Profiles().Channel("isolated")
+	usual, _ := s.Profiles().Channel("user_chrome")
 	if len(isolated.Status().Tabs) != 1 || len(usual.Status().Tabs) != 1 {
 		t.Fatal("switching lost a profile's owned tab")
 	}

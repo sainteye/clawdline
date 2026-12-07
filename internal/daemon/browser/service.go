@@ -1,0 +1,61 @@
+// Package browser serves the daemon's browser control routes.
+package browser
+
+import (
+	"context"
+	"sync"
+
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
+	"github.com/sainteye/clawdline/internal/app/browserbridge"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/config"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+)
+
+// Runtime supplies the Session and Bot authorities used by browser requests.
+type Runtime struct {
+	Broker    *orchestrator.Broker
+	BotTarget func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
+	OwnerBot  func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
+}
+
+// Service owns the browser profiles and their HTTP handlers.
+type Service struct {
+	cfg       config.Config
+	settings  *nextconfig.File
+	broker    *orchestrator.Broker
+	botTarget func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
+	ownerBot  func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
+
+	browserMu       sync.Mutex
+	browserProfiles *browserbridge.Profiles
+	// The extension version for which test Chrome was last relaunched.
+	browserRelaunched string
+}
+
+var _ httptransport.RouteModule = (*Service)(nil)
+var _ httptransport.BrowserService = (*Service)(nil)
+
+// New constructs a browser service for the daemon state directory.
+func New(cfg config.Config) *Service {
+	return &Service{cfg: cfg, settings: httptransport.SettingsFile(cfg.Dir)}
+}
+
+// BindRuntime attaches live authorities before the daemon serves requests.
+func (s *Service) BindRuntime(runtime Runtime) {
+	s.broker = runtime.Broker
+	s.botTarget = runtime.BotTarget
+	s.ownerBot = runtime.OwnerBot
+}
+
+// StaticRoutes supplies the browser route inventory for contract generation.
+func StaticRoutes() []httptransport.Route {
+	var s *Service
+	specs := s.Routes()
+	routes := make([]httptransport.Route, 0, len(specs))
+	for _, spec := range specs {
+		routes = append(routes, spec.Route)
+	}
+	return routes
+}

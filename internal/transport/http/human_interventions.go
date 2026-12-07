@@ -61,6 +61,27 @@ func (s *Server) humanInterventions() *app.HumanInterventions {
 	return app.NewHumanInterventions(s.store)
 }
 
+// WritePersonSessionNote saves a note and its replayable response in one transaction.
+// The caller has already admitted the person and resolved the live Session.
+func WritePersonSessionNote(w http.ResponseWriter, r *http.Request, st *store.Store, actor string, raw []byte, note app.CreateHumanIntervention) {
+	k, ok := beginWorkV2Write(st, w, r, actor, raw)
+	if !ok {
+		return
+	}
+	_, response, err := app.NewHumanInterventions(st).Create(r.Context(), note, k, func(v work.HumanIntervention) []byte {
+		b, _ := json.Marshal(map[string]any{"ok": true, "note": humanInterventionOf(v)})
+		return b
+	})
+	if err != nil {
+		_ = st.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
+		writeWorkV2Error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write(response)
+}
+
 // workV2HumanInterventions reads a target conversation and records only a
 // person's explicit read or resolution. A draft sent to a composer is not an
 // acknowledgement or authorization.
@@ -160,7 +181,7 @@ func (s *Server) agentCreateHumanIntervention(w http.ResponseWriter, r *http.Req
 	source, err := s.broker.LiveCaller(r.Context(), body.SourceConversation)
 	if err != nil {
 		release()
-		s.writeHumanInterventionIdentityError(w, err)
+		WriteHumanInterventionIdentityError(w, err)
 		return
 	}
 	target, err := s.actions().Find(r.Context(), body.TargetSession)
@@ -216,7 +237,8 @@ func (s *Server) agentCreateHumanIntervention(w http.ResponseWriter, r *http.Req
 	_, _ = w.Write(response)
 }
 
-func (s *Server) writeHumanInterventionIdentityError(w http.ResponseWriter, err error) {
+// WriteHumanInterventionIdentityError reports a Session identity refusal.
+func WriteHumanInterventionIdentityError(w http.ResponseWriter, err error) {
 	var refusal orchestrator.Refusal
 	if errors.As(err, &refusal) {
 		if refusal.RawMessage {
@@ -251,7 +273,7 @@ func (s *Server) agentManageHumanInterventions(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if _, err := s.broker.LiveCaller(r.Context(), body.SourceConversation); err != nil {
-		s.writeHumanInterventionIdentityError(w, err)
+		WriteHumanInterventionIdentityError(w, err)
 		return
 	}
 	if r.Method == http.MethodGet {

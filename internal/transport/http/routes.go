@@ -223,7 +223,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/work/"}, s.workRoute, policyMachineBoard},
 	}
 	table = append(table, s.participationRoutes()...)
-	table = append(table, s.browserRoutes()...)
 	if s.ext != nil {
 		for _, m := range s.ext.modules {
 			for _, sp := range m.Routes() {

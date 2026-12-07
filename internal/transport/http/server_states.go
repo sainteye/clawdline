@@ -6,22 +6,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
-
-// browserState encapsulates the Clawdline browser bridge, profile registry, and
-// test-Chrome extension relaunch tracking.
-// Lock boundary: all fields are guarded by browserMu.
-type browserState struct {
-	browserMu       sync.Mutex
-	browserBridge   *browserbridge.Bridge
-	browserProfiles *browserbridge.Profiles
-	// browserRelaunched is the extension version the test Chrome was last
-	// relaunched for (browser_upkeep.go); guarded by browserMu.
-	browserRelaunched string
-}
 
 // intentState encapsulates planner/smart-title/persona-suggestion seams and
 // intent admission serialization.

@@ -39,9 +39,11 @@ var hostDependentMeasures = map[string]bool{
 	"resources.disk_reserve_bytes": true,
 }
 
-func renderMeasures(t *testing.T) []byte {
+func renderMeasures(t *testing.T, mount MountBrowser) []byte {
 	t.Helper()
-	measures := capacityServer(t).capacityMeasures()
+	s := capacityServer(t)
+	mount(s, s.cfg)
+	measures := s.capacityMeasures()
 	var shapes []measureShape
 	for name, m := range measures {
 		if hostDependentMeasures[name] {
@@ -72,8 +74,8 @@ func renderMeasures(t *testing.T) []byte {
 // owns it is proved to drop or reshape none. Regenerate with
 // `go test ./internal/transport/http -run TestCapacityMeasuresMatchTheirSnapshot -update`
 // only when a measure is meant to change.
-func TestCapacityMeasuresMatchTheirSnapshot(t *testing.T) {
-	got := renderMeasures(t)
+func RunCapacityMeasuresMatchTheirSnapshot(t *testing.T, mount MountBrowser) {
+	got := renderMeasures(t, mount)
 	path := filepath.Join("testdata", "capacity_measures.golden.json")
 	if *update {
 		if err := os.MkdirAll("testdata", 0o755); err != nil {

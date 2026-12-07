@@ -3,6 +3,7 @@ package daemon
 import (
 	"sort"
 
+	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
@@ -15,6 +16,7 @@ import (
 func Routes() []httptransport.Route {
 	out := make([]httptransport.Route, 0, 128)
 	out = append(out, httptransport.Routes()...)
+	out = append(out, browserhttp.StaticRoutes()...)
 	out = append(out, computerhttp.StaticRoutes()...)
 	out = append(out, scheduleshttp.StaticRoutes()...)
 	out = append(out, squadhttp.StaticRoutes()...)

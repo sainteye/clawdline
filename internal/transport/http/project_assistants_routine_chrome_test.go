@@ -10,12 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/browserlaunch"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -76,13 +74,14 @@ func (s *routineChromeSession) Wait(ctx context.Context) (app.PromptResult, erro
 
 // TestRoutineAgainstIsolatedChrome uses the production HTTP Server, Host,
 // Bridge, native messaging host and worker, with a scripted provider.
-func TestRoutineAgainstIsolatedChrome(t *testing.T) {
+func RunRoutineAgainstIsolatedChrome(t *testing.T, mount MountBrowser) {
 	bin, chromium := os.Getenv("CLAWDLINE_BROWSER_E2E_BIN"), os.Getenv("CLAWDLINE_BROWSER_E2E_CHROMIUM")
 	if bin == "" || chromium == "" {
 		t.Skip("set CLAWDLINE_BROWSER_E2E_BIN and CLAWDLINE_BROWSER_E2E_CHROMIUM")
 	}
 	t.Setenv("CLAWDLINE_ISOLATED", "1")
 	f := newPAServerFixture(t, true)
+	f.mountBrowser(mount)
 	t.Setenv("CLAWDLINE_NEXT_DIR", f.s.cfg.Dir)
 	if _, err := f.s.settingsFile().Set(map[string]any{"browser_policy": json.RawMessage(`{"order":["isolated","native","user_chrome"],"automatic":{"native":false,"isolated":true,"user_chrome":false}}`)}); err != nil {
 		t.Fatal(err)
@@ -104,15 +103,24 @@ func TestRoutineAgainstIsolatedChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ext := browserlaunch.ExtensionDir(profile)
-	if err := browserlaunch.WriteExtension(ext); err != nil {
+	prepared, err := exec.Command(bin, "browser", "prepare", "--mode", "user_chrome").Output()
+	if err != nil {
 		t.Fatal(err)
+	}
+	var extension struct {
+		Directory string `json:"directory"`
+		ID        string `json:"extension_id"`
+	}
+	if err := json.Unmarshal(prepared, &extension); err != nil || extension.Directory == "" || extension.ID == "" {
+		t.Fatalf("prepare extension: %s (%v)", prepared, err)
 	}
 	listen, _ := url.Parse(server.URL)
-	port, _ := strconv.Atoi(listen.Port())
-	if _, err := browserlaunch.InstallHost(f.s.cfg.Dir, port, bin, browserlaunch.UnpackedExtensionID(ext), profile); err != nil {
-		t.Fatal(err)
+	install := exec.Command(bin, "browser", "install-host", "--mode", "isolated", "--extension-id", extension.ID, "--chrome-dir", profile)
+	install.Env = append(os.Environ(), "CLAWDLINE_NEXT_PORT="+listen.Port())
+	if out, err := install.CombinedOutput(); err != nil {
+		t.Fatalf("install test host: %v (%s)", err, out)
 	}
+	ext := extension.Directory
 	logPath := filepath.Join(t.TempDir(), "chrome.log")
 	log, err := os.Create(logPath)
 	if err != nil {
@@ -127,7 +135,7 @@ func TestRoutineAgainstIsolatedChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = chrome.Process.Kill(); _ = chrome.Wait() }()
-	bridge, err := f.s.browsers().Channel("isolated")
+	bridge, err := f.s.browserService().Profiles().Channel("isolated")
 	if err != nil {
 		t.Fatal(err)
 	}

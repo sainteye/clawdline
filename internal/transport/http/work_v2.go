@@ -300,7 +300,11 @@ func (s *Server) workV2Handler() *workv2.Handler {
 }
 
 func (s *Server) writeWorkV2Error(w http.ResponseWriter, err error) {
-	s.workV2Handler().WriteError(w, err)
+	writeWorkV2Error(w, err)
+}
+
+func writeWorkV2Error(w http.ResponseWriter, err error) {
+	workV2BodyCodec.WriteError(w, err)
 }
 
 func assignmentErrorWire(err error) map[string]string {
@@ -308,6 +312,11 @@ func assignmentErrorWire(err error) map[string]string {
 }
 
 func requirePersonWorkV2(w http.ResponseWriter, r *http.Request) (string, bool) {
+	return RequirePersonWorkV2(w, r)
+}
+
+// RequirePersonWorkV2 admits a person with Send and returns their receipt principal.
+func RequirePersonWorkV2(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if machineAuthed(r) {
 		writeRefusal(w, http.StatusForbidden, "session_cannot_create_item", "A Session cannot perform a person's work-system action.")
 		return "", false
@@ -631,9 +640,15 @@ const (
 var workV2BodyCodec = workv2.New(workv2.Routes{
 	WriteRefusal:    writeRefusal,
 	WriteRawRefusal: writeRawRefusal,
+	MarkRefusalCode: markRefusalCode,
 })
 
 func readWorkV2Body(w http.ResponseWriter, r *http.Request, into any) ([]byte, bool) {
+	return ReadWorkV2Body(w, r, into)
+}
+
+// ReadWorkV2Body decodes a bounded work-system request.
+func ReadWorkV2Body(w http.ResponseWriter, r *http.Request, into any) ([]byte, bool) {
 	return workV2BodyCodec.ReadBodyAtMost(w, r, into, workV2BodyLimit, "A work-system request is at most 96 KiB.")
 }
 
@@ -649,11 +664,15 @@ func writeReceiptReplay(w http.ResponseWriter, a *store.ReceiptAnswer) {
 }
 
 func (s *Server) beginWorkV2Write(w http.ResponseWriter, r *http.Request, actor string, raw []byte) (store.ReceiptKey, bool) {
+	return beginWorkV2Write(s.store, w, r, actor, raw)
+}
+
+func beginWorkV2Write(st *store.Store, w http.ResponseWriter, r *http.Request, actor string, raw []byte) (store.ReceiptKey, bool) {
 	k, ok := workKey(w, r, actor)
 	if !ok {
 		return store.ReceiptKey{}, false
 	}
-	replay, proceed := s.claimOnce(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
+	replay, proceed := claimOnce(st, w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
 		store.ReceiptPolicy{}, "idempotency_key_reused")
 	if replay != nil {
 		writeReceiptReplay(w, replay)

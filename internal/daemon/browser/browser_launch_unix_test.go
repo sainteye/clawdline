@@ -1,9 +1,8 @@
 //go:build darwin || linux
 
-package http
+package browser
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,18 +13,14 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 )
-
-func browserDevice(r *http.Request, caps ...auth.Capability) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(caps...)}}))
-}
 
 // The setup guide's two routes, with a shell script standing in for Chromium
 // so no browser starts.
 func TestTheSetupGuideFindsAndStartsClawdlinesChromium(t *testing.T) {
 	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir, Port: 7792}}
+	s := New(config.Config{Dir: dir, Port: 7792})
+	f := newBrowserFixture(t, s)
 	ran := filepath.Join(t.TempDir(), "ran")
 	fake := filepath.Join(t.TempDir(), "chromium")
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755); err != nil {
@@ -38,7 +33,7 @@ func TestTheSetupGuideFindsAndStartsClawdlinesChromium(t *testing.T) {
 
 	setup := func() map[string]any {
 		rec := httptest.NewRecorder()
-		s.browserSetupRoute(rec, browserDevice(httptest.NewRequest(http.MethodGet, "/v1/browser/setup", nil), auth.Read))
+		f.h.ServeHTTP(rec, f.person(http.MethodGet, "/v1/browser/setup", "", f.read))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("setup: %d %s", rec.Code, rec.Body)
 		}
@@ -46,17 +41,12 @@ func TestTheSetupGuideFindsAndStartsClawdlinesChromium(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		return out
 	}
-	launch := func(r *http.Request) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		s.browserLaunchRoute(rec, r)
-		return rec
-	}
 
 	got := setup()
 	if got["chromium_found"] != false || got["connected"] != false || got["install_command"] != "npx playwright install chromium" || got["profile"] != filepath.Join(dir, "chrome-profile") {
 		t.Fatalf("no Chromium: %v", got)
 	}
-	rec := launch(browserDevice(httptest.NewRequest(http.MethodPost, "/v1/browser/launch", strings.NewReader("{}")), auth.Read, auth.Send))
+	rec := f.serve(f.person(http.MethodPost, "/v1/browser/launch", "{}", f.send))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"browser_chromium_missing"`) || !strings.Contains(rec.Body.String(), "npx playwright install chromium") {
 		t.Fatalf("missing Chromium: %d %s", rec.Code, rec.Body)
 	}
@@ -66,20 +56,20 @@ func TestTheSetupGuideFindsAndStartsClawdlinesChromium(t *testing.T) {
 		t.Fatalf("found: %v", got)
 	}
 	for _, refused := range []*http.Request{
-		browserDevice(httptest.NewRequest(http.MethodPost, "/v1/browser/launch", nil), auth.Read),
-		httptest.NewRequest(http.MethodPost, "/v1/browser/launch", nil).WithContext(context.WithValue(context.Background(), accessKey{}, access{machine: true})),
+		f.person(http.MethodPost, "/v1/browser/launch", "", f.read),
+		f.agent(http.MethodPost, "/v1/browser/launch", ""),
 	} {
-		if rec := launch(refused); rec.Code != http.StatusForbidden {
+		if rec := f.serve(refused); rec.Code != http.StatusForbidden {
 			t.Fatalf("a reader or the machine started Chromium: %d %s", rec.Code, rec.Body)
 		}
 	}
-	if rec := launch(browserDevice(httptest.NewRequest(http.MethodPost, "/v1/browser/launch", strings.NewReader(`{"browser":"/bin/sh"}`)), auth.Send)); rec.Code != http.StatusBadRequest {
+	if rec := f.serve(f.person(http.MethodPost, "/v1/browser/launch", `{"browser":"/bin/sh"}`, f.send)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("a body naming a binary was accepted: %d %s", rec.Code, rec.Body)
 	}
 	if _, err := os.Stat(ran); err == nil {
 		t.Fatal("a refused launch ran Chromium")
 	}
-	rec = launch(browserDevice(httptest.NewRequest(http.MethodPost, "/v1/browser/launch", nil), auth.Send))
+	rec = f.serve(f.person(http.MethodPost, "/v1/browser/launch", "", f.send))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"pid"`) {
 		t.Fatalf("launch: %d %s", rec.Code, rec.Body)
 	}
@@ -95,10 +85,7 @@ func TestTheSetupGuideFindsAndStartsClawdlinesChromium(t *testing.T) {
 	if !strings.Contains(string(launcher), "CLAWDLINE_NEXT_PORT=7792") {
 		t.Fatalf("launcher %q", launcher)
 	}
-	if rec := httptest.NewRecorder(); true {
-		s.browserSetupRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/browser/setup", nil))
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("an unauthenticated read: %d", rec.Code)
-		}
+	if rec := f.serve(f.person(http.MethodGet, "/v1/browser/setup", "", "")); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("an unauthenticated read: %d %s", rec.Code, rec.Body)
 	}
 }

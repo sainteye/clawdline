@@ -69,9 +69,7 @@ const settingsRequestBodyLimit = capacity.DefaultModelsBodyBytes
 
 // settingsFile is this daemon's own config.json. The retired Swift app's
 // directory is refused, spelled as the fixed path that app always used.
-func (s *Server) settingsFile() *nextconfig.File {
-	return SettingsFile(s.cfg.Dir)
-}
+func (s *Server) settingsFile() *nextconfig.File { return SettingsFile(s.cfg.Dir) }
 
 // SettingsFile returns the shared settings reader and writer for a state directory.
 func SettingsFile(dir string) *nextconfig.File {
@@ -95,11 +93,6 @@ func ValidateSettingsChanges(w http.ResponseWriter, body map[string]json.RawMess
 // SettingsSnapshot reads the generated settings values for a feature's narrow reply.
 func SettingsSnapshot(f *nextconfig.File, v nextconfig.Values) contract.SettingsSnapshot {
 	return settingsSnapshot(f, v).SettingsSnapshot
-}
-
-// WriteSettingsFailure encodes a shared settings file error.
-func WriteSettingsFailure(w http.ResponseWriter, f *nextconfig.File, err error) {
-	writeSettingsFailure(w, f, err)
 }
 
 // settingsRoute reads or changes this app's settings file.
@@ -791,8 +784,18 @@ func decodeSettingsObject(w http.ResponseWriter, r *http.Request) (map[string]js
 // broke by hand is theirs to fix and says where it is; the rest are this
 // daemon's.
 func writeSettingsFailure(w http.ResponseWriter, f *nextconfig.File, err error) {
-	if _, ok := browserbridge.IsRefusal(err); ok {
-		writeBrowserError(w, err)
+	WriteSettingsFailure(w, f, err)
+}
+
+// WriteBrowserSetupRequired reports a browser that must complete its connection setup.
+func WriteBrowserSetupRequired(w http.ResponseWriter) {
+	writeRefusal(w, http.StatusConflict, string(browserbridge.SetupRequired), "This browser's extension setup is not confirmed. Set it up from Settings, Chrome.")
+}
+
+// WriteSettingsFailure reports a settings validation or persistence failure.
+func WriteSettingsFailure(w http.ResponseWriter, f *nextconfig.File, err error) {
+	if errors.Is(err, browserbridge.SetupRequired) {
+		WriteBrowserSetupRequired(w)
 		return
 	}
 	if errors.Is(err, nextconfig.ErrBrowserMode) || errors.Is(err, nextconfig.ErrBrowserPolicy) {

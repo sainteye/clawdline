@@ -1,4 +1,4 @@
-package http
+package browser
 
 import (
 	"context"
@@ -10,15 +10,14 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 )
 
 func TestBrowserStatusAdvertisesNavigationWithoutGrantingBrowserUse(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
-	req := httptest.NewRequest(http.MethodGet, "/v1/browser/status", nil).WithContext(context.WithValue(context.Background(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}}))
+	s := newTestBrowser(t)
+	f := newBrowserFixture(t, s)
+	req := f.person(http.MethodGet, "/v1/browser/status", "", f.read)
 	response := httptest.NewRecorder()
-	s.browserStatusRoute(response, req)
+	f.h.ServeHTTP(response, req)
 	var status struct {
 		Navigate bool `json:"person_navigate"`
 		Enabled  bool `json:"enabled"`
@@ -32,18 +31,19 @@ func TestBrowserStatusAdvertisesNavigationWithoutGrantingBrowserUse(t *testing.T
 }
 
 func TestBrowserSetupSeesAnIsolatedHostBeforePermissionIsGranted(t *testing.T) {
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
+	s := newTestBrowser(t)
+	f := newBrowserFixture(t, s)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	poll := httptest.NewRequest(http.MethodPost, "/v1/browser/host/poll", strings.NewReader(`{"mode":"isolated","version":"setup-test"}`)).WithContext(context.WithValue(ctx, accessKey{}, access{machine: true}))
+	poll := f.agent(http.MethodPost, "/v1/browser/host/poll", `{"mode":"isolated","version":"setup-test"}`).WithContext(ctx)
 	response := httptest.NewRecorder()
 	done := make(chan struct{})
-	go func() { s.browserHostPollRoute(response, poll); close(done) }()
+	go func() { f.h.ServeHTTP(response, poll); close(done) }()
 	deadline := time.Now().Add(time.Second)
 	for {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/v1/browser/setup", nil).WithContext(context.WithValue(context.Background(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}}))
-		s.browserSetupRoute(rec, req)
+		req := f.person(http.MethodGet, "/v1/browser/setup", "", f.read)
+		f.h.ServeHTTP(rec, req)
 		var setup struct {
 			Connected, Enabled bool
 			Mode               string
@@ -67,11 +67,11 @@ func TestBrowserSetupSeesAnIsolatedHostBeforePermissionIsGranted(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	policy, err := s.browserPolicy()
+	policy, err := s.Policy()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.browsers().DoSession(context.Background(), "c1", "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "", false); err != browserbridge.NativeTools {
+	if _, err := s.Profiles().DoSession(context.Background(), "c1", "open", json.RawMessage(`{"url":"https://example.com"}`), policy, "", false); err != browserbridge.NativeTools {
 		t.Fatalf("readiness changed automatic permission: %v", err)
 	}
 	cancel()
@@ -82,8 +82,8 @@ func TestBrowserSetupSeesAnIsolatedHostBeforePermissionIsGranted(t *testing.T) {
 	wrong := httptest.NewRecorder()
 	probe, cancelProbe := context.WithCancel(context.Background())
 	cancelProbe()
-	req := httptest.NewRequest(http.MethodPost, "/v1/browser/host/poll", strings.NewReader(`{"mode":"user_chrome"}`)).WithContext(context.WithValue(probe, accessKey{}, access{machine: true}))
-	s.browserHostPollRoute(wrong, req)
+	req := f.agent(http.MethodPost, "/v1/browser/host/poll", `{"mode":"user_chrome"}`).WithContext(probe)
+	f.h.ServeHTTP(wrong, req)
 	if wrong.Code != http.StatusOK {
 		t.Fatalf("a connected usual-Chrome host cannot report readiness independently: %d", wrong.Code)
 	}
@@ -100,16 +100,17 @@ func TestBrowserExtensionUpdateIsReadableWithoutControl(t *testing.T) {
 		{"unknown", "unknown", "stable", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Server{cfg: config.Config{Dir: t.TempDir()}}
+			s := newTestBrowser(t)
+			f := newBrowserFixture(t, s)
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			info, err := json.Marshal(browserbridge.HostInfo{Mode: "user_chrome", Version: tc.version, Folder: tc.folder})
 			if err != nil {
 				t.Fatal(err)
 			}
-			pollReq := httptest.NewRequest(http.MethodPost, "/v1/browser/host/poll", strings.NewReader(string(info))).WithContext(context.WithValue(ctx, accessKey{}, access{machine: true}))
+			pollReq := f.agent(http.MethodPost, "/v1/browser/host/poll", string(info)).WithContext(ctx)
 			poll := httptest.NewRecorder()
-			s.browserHostPollRoute(poll, pollReq)
+			f.h.ServeHTTP(poll, pollReq)
 			var hostReply struct {
 				ExtensionOutdated bool `json:"extension_outdated"`
 			}
@@ -118,8 +119,8 @@ func TestBrowserExtensionUpdateIsReadableWithoutControl(t *testing.T) {
 			}
 
 			view := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/v1/browser/status", nil).WithContext(context.WithValue(context.Background(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}}))
-			s.browserStatusRoute(view, req)
+			req := f.person(http.MethodGet, "/v1/browser/status", "", f.read)
+			f.h.ServeHTTP(view, req)
 			var status struct {
 				Profiles map[string]struct {
 					Connected         bool `json:"connected"`

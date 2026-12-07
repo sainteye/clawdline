@@ -38,9 +38,7 @@ func (s *Server) waiting() *app.Waiting {
 
 // productLanguage is independent of the agent and voice language settings.
 // An absent or unreadable setting uses the English source catalog.
-func (s *Server) productLanguage() string {
-	return ProductLanguage(s.cfg.Dir)
-}
+func (s *Server) productLanguage() string { return ProductLanguage(s.cfg.Dir) }
 
 // ProductLanguage returns the language for daemon-authored copy.
 func ProductLanguage(dir string) string {

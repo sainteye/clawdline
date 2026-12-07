@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -323,14 +324,73 @@ func TestSettingsRouteCarriesWorkGateDefaultsAndUpdates(t *testing.T) {
 	}
 }
 
+func RunGeneralBrowserSettingsUseTheLiveProfile(t *testing.T, mount MountBrowser) {
+	f := newPAServerFixture(t, true)
+	f.mountBrowser(mount)
+	const native = `{"browser_policy":{"order":["native","isolated","user_chrome"],"automatic":{"native":true,"isolated":false,"user_chrome":false}}}`
+	const isolated = `{"browser_policy":{"order":["isolated","native","user_chrome"],"automatic":{"native":true,"isolated":true,"user_chrome":false}}}`
+	set := func(path, token, body string) *httptest.ResponseRecorder {
+		return f.request(t, http.MethodPost, path, token, body)
+	}
+	if w := set("/v1/settings/browser", f.lan, isolated); w.Code != http.StatusConflict || codeOf(t, w) != "browser_setup_required" {
+		t.Fatalf("general settings enabled an unconfigured profile: %d %s", w.Code, w.Body)
+	}
+	paServerOK(t, set("/v1/settings/browser", f.lan, native))
+	bridge, err := f.s.browserService().Profiles().Channel("isolated")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := browserbridge.HostInfo{Mode: "isolated", Version: "fixture"}
+	probe, cancel := context.WithCancel(t.Context())
+	cancel()
+	bridge.Poll(probe, info)
+	paServerOK(t, set("/v1/settings/browser", f.lan, isolated))
+	got := f.request(t, http.MethodGet, "/v1/settings/browser", f.lan, nil)
+	if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"order":["isolated","native","user_chrome"]`) {
+		t.Fatalf("general settings did not round-trip the policy: %d %s", got.Code, got.Body)
+	}
+	machine := call{method: http.MethodPost, path: "/v1/settings/browser", body: native, headers: map[string]string{
+		"X-Clawdline-Orchestrator": f.machine, "Content-Type": "application/json",
+	}}.do(f.h)
+	if machine.Code != http.StatusForbidden {
+		t.Fatalf("machine settings write: %d %s", machine.Code, machine.Body)
+	}
+
+	ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, err := bridge.Do(ctx, "c1", "tabs", nil)
+		done <- err
+	}()
+	for bridge.Status().Pending == 0 && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	if bridge.Status().Pending != 1 {
+		t.Fatal("command did not queue")
+	}
+	paServerOK(t, set("/v1/settings", f.local, native))
+	commands := bridge.Poll(ctx, info)
+	if len(commands) != 1 {
+		t.Fatalf("settings change withdrew the queued command: %+v", commands)
+	}
+	if err := bridge.Deliver([]browserbridge.Result{{ID: commands[0].ID, OK: true, Value: json.RawMessage(`[]`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Every row of the native settings window, through the one route it writes.
 //
 // The window is a web page and its rows are data (web/console/src/pages/settings/window);
 // what makes a row real is that this route takes the value and hands it back. A
 // key that reaches the file but comes back missing is a control that silently
 // does nothing, which is the failure this walks the whole table to rule out.
-func TestSettingsEveryWindowRow(t *testing.T) {
+func RunSettingsEveryWindowRow(t *testing.T, mount MountBrowser) {
 	fixture := newPAServerFixture(t, true)
+	fixture.mountBrowser(mount)
 	s, dir := fixture.s, fixture.s.cfg.Dir
 
 	// Enabling a Chrome row also requires its transport to be ready. This
@@ -338,7 +398,7 @@ func TestSettingsEveryWindowRow(t *testing.T) {
 	// exercised by the separate real-profile integration test.
 	probe, cancelProbe := context.WithCancel(t.Context())
 	cancelProbe()
-	bridge, err := s.browsers().Channel("isolated")
+	bridge, err := s.browserService().Profiles().Channel("isolated")
 	if err != nil {
 		t.Fatal(err)
 	}

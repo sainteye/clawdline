@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
+	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
@@ -33,6 +34,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
+	browser := browserhttp.New(cfg)
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -48,6 +50,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithSessionRecapMode(voice.SessionRecapMode),
 		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
 		httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures),
+		httptransport.WithRouteModule(browser),
+		httptransport.WithBrowserService(browser),
+		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
+		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -104,6 +110,11 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		Recaps:             srv.SessionRecaps(),
 		ProjectPaths:       srv.ProjectPaths,
 		GitHubConnection:   srv.GitHubConnection,
+	})
+	browser.BindRuntime(browserhttp.Runtime{
+		Broker:    srv.BrowserBroker(),
+		BotTarget: srv.ResolveBrowserBotTarget,
+		OwnerBot:  srv.BrowserOwnerBot,
 	})
 	return srv, nil
 }

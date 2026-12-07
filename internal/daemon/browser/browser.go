@@ -1,4 +1,4 @@
-package http
+package browser
 
 import (
 	"bytes"
@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"strconv"
@@ -16,8 +15,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The browser bridge (internal/app/browserbridge, docs/browser.md).
@@ -42,55 +43,34 @@ import (
 //   - GET  /v1/browser/setup          the setup guide's read (browser_launch.go)
 //   - POST /v1/browser/launch         start Clawdline's own Chromium; a person who may send
 //   - POST /v1/browser/connect        register the usual Chrome's native host for the stable folder; a person who may send
-func (s *Server) browserRoutes() []route {
-	return []route{
-		{Route{"*", "/v1/browser/reminder"}, s.browserReminderRoute, policyMachine},
-		{Route{"*", "/v1/browser/commands"}, s.browserCommandRoute, policyMachine},
-		{Route{"*", "/v1/browser/host/poll"}, s.browserHostPollRoute, policyMachine},
-		{Route{"*", "/v1/browser/host/results"}, s.browserHostResultsRoute, policyMachine},
-		{Route{"*", "/v1/browser/status"}, s.browserStatusRoute, policyMachine},
-		{Route{"*", "/v1/browser/audit"}, s.browserAuditRoute, policyMachine},
-		{Route{"*", "/v1/browser/stop"}, s.browserStopRoute, policyMachine},
-		{Route{"*", "/v1/browser/control"}, s.browserControlRoute, policyMachine},
-		{Route{"*", "/v1/browser/person"}, s.browserPersonRoute, policyMachine},
-		{Route{"*", "/v1/browser/open"}, s.browserPersonOpenRoute, policyMachine},
-		{Route{"*", "/v1/browser/screenshot"}, s.browserScreenshotRoute, policyMachine},
-		{Route{"*", "/v1/browser/mute"}, s.browserMuteRoute, policyMachine},
-		{Route{"*", "/v1/browser/activity"}, s.browserActivityRoute, policyMachine},
-		{Route{"*", "/v1/browser/settings"}, s.browserSettingsRoute, policyMachine},
-		{Route{"*", "/v1/browser/setup"}, s.browserSetupRoute, policyMachine},
-		{Route{"*", "/v1/browser/prepare"}, s.browserPrepareRoute, policyMachine},
-		{Route{"*", "/v1/browser/connect"}, s.browserConnectRoute, policyMachine},
-		{Route{"*", "/v1/browser/launch"}, s.browserLaunchRoute, policyMachine},
+//
+// Routes supplies the gated browser endpoints.
+func (s *Service) Routes() []httptransport.RouteSpec {
+	return []httptransport.RouteSpec{
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/reminder"}, Handle: s.browserReminderRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/commands"}, Handle: s.browserCommandRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/host/poll"}, Handle: s.browserHostPollRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/host/results"}, Handle: s.browserHostResultsRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/status"}, Handle: s.browserStatusRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/audit"}, Handle: s.browserAuditRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/stop"}, Handle: s.browserStopRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/control"}, Handle: s.browserControlRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/person"}, Handle: s.browserPersonRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/open"}, Handle: s.browserPersonOpenRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/screenshot"}, Handle: s.browserScreenshotRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/mute"}, Handle: s.browserMuteRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/activity"}, Handle: s.browserActivityRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/settings"}, Handle: s.browserSettingsRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/setup"}, Handle: s.browserSetupRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/prepare"}, Handle: s.browserPrepareRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/connect"}, Handle: s.browserConnectRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/browser/launch"}, Handle: s.browserLaunchRoute, Policy: httptransport.PolicyMachine},
 	}
 }
 
-func (s *Server) browser() *browserbridge.Bridge {
-	s.browserMu.Lock()
-	defer s.browserMu.Unlock()
-	if s.browserProfiles != nil {
-		return s.browserProfiles.Legacy()
-	}
-	if s.browserBridge == nil {
-		if s.cfg.Dir == "" {
-			s.browserBridge = browserbridge.New(s.announceBrowserSite)
-		} else {
-			b, err := browserbridge.Open(s.cfg.Dir, s.announceBrowserSite)
-			if err != nil {
-				log.Printf("browser: the audit journal could not be read: %v", err)
-			}
-			s.browserBridge = b
-		}
-	}
-	if err := s.browserBridge.SetMode(s.browserMode()); err != nil {
-		s.browserBridge.SetEnabled(false)
-	}
-	return s.browserBridge
-}
-
-// setBrowserAwareSettings serializes permission changes with bridge refreshes.
+// SetSettings serializes permission changes with bridge refreshes.
 // The config remains the only persisted source of the enabled setting.
-func (s *Server) setBrowserAwareSettings(f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
+func (s *Service) SetSettings(f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
 	if _, ok := changes["browser_policy"]; ok {
 		return s.setBrowserPolicySettings(f, changes)
 	}
@@ -103,7 +83,7 @@ func (s *Server) setBrowserAwareSettings(f *nextconfig.File, changes map[string]
 	return f.Set(changes)
 }
 
-func (s *Server) browserMode() string {
+func (s *Service) browserMode() string {
 	values, err := nextconfig.Open(s.cfg.Dir).Read()
 	if err != nil {
 		return nextconfig.BrowserModeNative
@@ -111,7 +91,7 @@ func (s *Server) browserMode() string {
 	return values.BrowserMode()
 }
 
-func (s *Server) browserSetting(key string) bool {
+func (s *Service) browserSetting(key string) bool {
 	values, err := nextconfig.Open(s.cfg.Dir).Read()
 	if err != nil {
 		return false
@@ -123,7 +103,7 @@ func (s *Server) browserSetting(key string) bool {
 // announceBrowserSite sends the person's chosen notification: once for each
 // site a Session or a Bot conversation starts operating. It never blocks the
 // command that caused it.
-func (s *Server) announceBrowserSite(n browserbridge.NewSite) {
+func (s *Service) announceBrowserSite(n browserbridge.NewSite) {
 	if s.broker == nil || !s.browserSetting("browser_notify_new_site") {
 		return
 	}
@@ -160,17 +140,13 @@ type browserSiteNotice struct {
 // Bot owner names that Bot from its current stored row; when no current Bot
 // derives the owner any longer (deleted, forgotten, another conversation),
 // nothing is sent rather than naming the wrong Bot or a Session.
-func (s *Server) browserSiteNotice(ctx context.Context, n browserbridge.NewSite) (browserSiteNotice, bool) {
-	language := s.productLanguage()
+func (s *Service) browserSiteNotice(ctx context.Context, n browserbridge.NewSite) (browserSiteNotice, bool) {
+	language := httptransport.ProductLanguage(s.cfg.Dir)
 	if strings.HasPrefix(n.Conversation, browserbridge.BotOwnerPrefix) {
-		p := &s.projectAssistants
-		p.mu.RLock()
-		h := p.host
-		p.mu.RUnlock()
-		if h == nil {
+		if s.ownerBot == nil {
 			return browserSiteNotice{}, false
 		}
-		bot, found, err := h.BrowserOwnerBot(ctx, n.Conversation)
+		bot, found, err := s.ownerBot(ctx, n.Conversation)
 		if err != nil || !found {
 			return browserSiteNotice{}, false
 		}
@@ -208,26 +184,26 @@ func (s *Server) browserSiteNotice(ctx context.Context, n browserbridge.NewSite)
 
 func readBrowserBody(w http.ResponseWriter, r *http.Request, limit int64, into any) bool {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST only")
 		return false
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil || int64(len(raw)) > limit {
-		writeRefusal(w, http.StatusRequestEntityTooLarge, "browser_bad_request", "The browser request is too large or unreadable.")
+		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "browser_bad_request", "The browser request is too large or unreadable.")
 		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if dec.Decode(into) != nil {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "The browser request is not valid JSON for this route.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "The browser request is not valid JSON for this route.")
 		return false
 	}
 	return true
 }
 
-func (s *Server) browserCommandRoute(w http.ResponseWriter, r *http.Request) {
-	if !machineAuthed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Only an agent on this machine may send browser commands.")
+func (s *Service) browserCommandRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Only an agent on this machine may send browser commands.")
 		return
 	}
 	var in struct {
@@ -241,25 +217,25 @@ func (s *Server) browserCommandRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.broker == nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
 		return
 	}
 	if _, err := s.broker.LiveSession(r.Context(), in.Conversation); err != nil {
-		writeRefusal(w, http.StatusForbidden, "session_unresolved", "Browser commands must come from a live Session on this machine.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "session_unresolved", "Browser commands must come from a live Session on this machine.")
 		return
 	}
-	policy, err := s.browserPolicy()
+	policy, err := s.Policy()
 	if err != nil {
 		writeBrowserError(w, browserbridge.StateWriteFailed)
 		return
 	}
-	value, err := s.browsers().DoSession(r.Context(), in.Conversation, in.Op, in.Args, policy, in.Mode, in.Explicit)
+	value, err := s.Profiles().DoSession(r.Context(), in.Conversation, in.Op, in.Args, policy, in.Mode, in.Explicit)
 	if err != nil {
 		writeBrowserError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"ok": true, "value": value})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "value": value})
 }
 
 func writeBrowserError(w http.ResponseWriter, err error) {
@@ -270,84 +246,84 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 		if arg.Code == browserbridge.NotFound {
 			status = http.StatusUnprocessableEntity
 		}
-		writeRawRefusal(w, status, string(arg.Code), arg.Field+": "+arg.Message)
+		httptransport.WriteRawRefusal(w, status, string(arg.Code), arg.Field+": "+arg.Message)
 		return
 	}
 	if refusal, ok := browserbridge.IsRefusal(err); ok {
 		switch refusal {
 		case browserbridge.SetupRequired:
-			writeRefusal(w, http.StatusConflict, string(refusal), "This browser's extension setup is not confirmed. Set it up from Settings, Chrome.")
+			httptransport.WriteBrowserSetupRequired(w)
 		case browserbridge.ExtensionReloadRequired:
-			writeRefusal(w, http.StatusConflict, string(refusal), "Chrome is connected and needs a newer Clawdline extension. Follow the extension update steps in Settings, Chrome.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Chrome is connected and needs a newer Clawdline extension. Follow the extension update steps in Settings, Chrome.")
 		case browserbridge.NativeTools:
-			writeRefusal(w, http.StatusConflict, string(refusal), "Use this agent's native browser tools. If they are unavailable, consult the browser priority and automatic-selection switches before choosing another browser.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Use this agent's native browser tools. If they are unavailable, consult the browser priority and automatic-selection switches before choosing another browser.")
 		case browserbridge.SessionChoicesFull:
-			writeRefusal(w, http.StatusTooManyRequests, string(refusal), "The saved Session browser-choice limit has been reached. Existing Sessions and tabs are retained; no new choice was saved.")
+			httptransport.WriteRefusal(w, http.StatusTooManyRequests, string(refusal), "The saved Session browser-choice limit has been reached. Existing Sessions and tabs are retained; no new choice was saved.")
 		case browserbridge.SessionBusy:
-			writeRefusal(w, http.StatusConflict, string(refusal), "This Session still has a browser operation in progress. Wait for its result before choosing another browser.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "This Session still has a browser operation in progress. Wait for its result before choosing another browser.")
 		case browserbridge.WrongMode:
-			writeRefusal(w, http.StatusConflict, string(refusal), "This Chrome profile is not the selected browser mode.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "This Chrome profile is not the selected browser mode.")
 		case browserbridge.Closing:
-			writeRefusal(w, http.StatusConflict, string(refusal), "This tab is closing. Wait for its result before taking over or sending another command.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "This tab is closing. Wait for its result before taking over or sending another command.")
 		case browserbridge.Disabled:
-			writeRefusal(w, http.StatusForbidden, string(refusal), "Automatic selection is off for this browser. Use Settings, Chrome, or honor the person's explicit request for this Session after setup is complete.")
+			httptransport.WriteRefusal(w, http.StatusForbidden, string(refusal), "Automatic selection is off for this browser. Use Settings, Chrome, or honor the person's explicit request for this Session after setup is complete.")
 		case browserbridge.StateWriteFailed:
-			writeRefusal(w, http.StatusServiceUnavailable, string(refusal), "The browser control state could not be saved. Keep Clawdline running and retry before restarting. Browser use remains paused.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, string(refusal), "The browser control state could not be saved. Keep Clawdline running and retry before restarting. Browser use remains paused.")
 		case browserbridge.SecretInputFailed:
-			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Secret input could not be confirmed. Check the field before trying again.")
+			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Secret input could not be confirmed. Check the field before trying again.")
 		case browserbridge.HostMissing:
-			writeRefusal(w, http.StatusServiceUnavailable, string(refusal), "The Clawdline Chrome extension is not connected. Ask the person to install it or open Chrome; continue another way meanwhile.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, string(refusal), "The Clawdline Chrome extension is not connected. Ask the person to install it or open Chrome; continue another way meanwhile.")
 		case browserbridge.Stopped:
-			writeRefusal(w, http.StatusConflict, string(refusal), "The person stopped the Clawdline browser channel. Do not retry until they resume it.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "The person stopped the Clawdline browser channel. Do not retry until they resume it.")
 		case browserbridge.PersonControlling:
-			writeRefusal(w, http.StatusConflict, string(refusal), "The person has taken over this tab. Wait until they hand it back.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "The person has taken over this tab. Wait until they hand it back.")
 		case browserbridge.OtherSessionsTab:
-			writeRefusal(w, http.StatusConflict, string(refusal), "That tab belongs to another Session. Open your own tab.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "That tab belongs to another Session. Open your own tab.")
 		case browserbridge.QueueFull:
-			writeRefusal(w, http.StatusTooManyRequests, string(refusal), "Too many browser commands are waiting. Try again shortly.")
+			httptransport.WriteRefusal(w, http.StatusTooManyRequests, string(refusal), "Too many browser commands are waiting. Try again shortly.")
 		case browserbridge.TimedOut:
-			writeRefusal(w, http.StatusGatewayTimeout, string(refusal), "The extension did not answer in time. The command may or may not have run; read the page before repeating it.")
+			httptransport.WriteRefusal(w, http.StatusGatewayTimeout, string(refusal), "The extension did not answer in time. The command may or may not have run; read the page before repeating it.")
 		case browserbridge.NotTakenOver:
-			writeRefusal(w, http.StatusConflict, string(refusal), "Take over the tab before typing or clicking in it.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Take over the tab before typing or clicking in it.")
 		case browserbridge.OtherDebugger:
-			writeRefusal(w, http.StatusConflict, string(refusal), "Another program is already controlling this tab, so Clawdline cannot show or operate it. Close the other tool's control of the tab, or open a new tab.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Another program is already controlling this tab, so Clawdline cannot show or operate it. Close the other tool's control of the tab, or open a new tab.")
 		case browserbridge.NotFound:
-			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The page does not show a matching field or option.")
+			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The page does not show a matching field or option.")
 		case browserbridge.ElementAmbiguous:
-			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "More than one element matches. Give the name of the enclosing section.")
+			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "More than one element matches. Give the name of the enclosing section.")
 		case browserbridge.FieldUnavailable:
-			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Choose an available field for this operation.")
+			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Choose an available field for this operation.")
 		case browserbridge.NoSelection:
-			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Select visible text in the page before copying or cutting it.")
+			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Select visible text in the page before copying or cutting it.")
 		case browserbridge.SelectionTooBig:
-			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The selected text is too large. Select a smaller portion.")
+			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The selected text is too large. Select a smaller portion.")
 		case browserbridge.EditRejected:
-			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The page did not apply the edit. Check the field before trying again.")
+			httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The page did not apply the edit. Check the field before trying again.")
 		case browserbridge.NoTab:
-			writeRefusal(w, http.StatusConflict, string(refusal), "This Session has no tab yet. Open one first.")
+			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "This Session has no tab yet. Open one first.")
 		default:
-			writeRefusal(w, http.StatusBadRequest, string(refusal), "The browser command or its arguments are not valid.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, string(refusal), "The browser command or its arguments are not valid.")
 		}
 		return
 	}
 	var ext *browserbridge.ExtensionError
 	if errors.As(err, &ext) {
-		writeRawRefusal(w, http.StatusUnprocessableEntity, "browser_page_error", ext.Message)
+		httptransport.WriteRawRefusal(w, http.StatusUnprocessableEntity, "browser_page_error", ext.Message)
 		return
 	}
-	writeRawRefusal(w, http.StatusInternalServerError, "internal", err.Error())
+	httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "internal", err.Error())
 }
 
-func (s *Server) browserHostPollRoute(w http.ResponseWriter, r *http.Request) {
-	if !machineAuthed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Only the browser host on this machine may poll.")
+func (s *Service) browserHostPollRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Only the browser host on this machine may poll.")
 		return
 	}
 	var info browserbridge.HostInfo
 	if !readBrowserBody(w, r, 4096, &info) {
 		return
 	}
-	profiles := s.browsers()
+	profiles := s.Profiles()
 	if profiles.StateError() {
 		writeBrowserError(w, browserbridge.StateWriteFailed)
 		return
@@ -359,7 +335,7 @@ func (s *Server) browserHostPollRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	commands := bridge.Poll(r.Context(), info)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
 		Commands          []browserbridge.Command `json:"commands"`
 		ExtensionOutdated bool                    `json:"extension_outdated,omitempty"`
 	}{
@@ -368,17 +344,9 @@ func (s *Server) browserHostPollRoute(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func refuseAll(commands []browserbridge.Command) []browserbridge.Result {
-	out := make([]browserbridge.Result, 0, len(commands))
-	for _, c := range commands {
-		out = append(out, browserbridge.Result{ID: c.ID, Error: string(browserbridge.Disabled)})
-	}
-	return out
-}
-
-func (s *Server) browserHostResultsRoute(w http.ResponseWriter, r *http.Request) {
-	if !machineAuthed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Only the browser host on this machine may answer.")
+func (s *Service) browserHostResultsRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Only the browser host on this machine may answer.")
 		return
 	}
 	var in struct {
@@ -388,28 +356,28 @@ func (s *Server) browserHostResultsRoute(w http.ResponseWriter, r *http.Request)
 	if !readBrowserBody(w, r, browserbridge.MaxResultBytes, &in) {
 		return
 	}
-	if err := s.browsers().Deliver(in.Mode, in.Results); err != nil {
+	if err := s.Profiles().Deliver(in.Mode, in.Results); err != nil {
 		writeBrowserError(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true})
+	httptransport.WriteJSON(w, map[string]any{"ok": true})
 }
 
 func mayReadBrowser(r *http.Request) bool {
-	if machineAuthed(r) {
+	if httptransport.MachineAuthed(r) {
 		return true
 	}
-	v := accessOf(r).verdict
+	v := httptransport.AccessOf(r).Verdict()
 	return v.Allowed && v.Caps.Has(auth.Read)
 }
 
-func (s *Server) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
 	if !mayReadBrowser(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
 		return
 	}
 	for key, values := range r.URL.Query() {
@@ -438,12 +406,12 @@ func (s *Server) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 		owner = resolved.Owner
 		conversation = owner
 	}
-	policy, err := s.browserPolicy()
+	policy, err := s.Policy()
 	if err != nil {
 		writeBrowserError(w, browserbridge.StateWriteFailed)
 		return
 	}
-	mode, st, profiles := s.browsers().SelectedStatus(conversation, policy)
+	mode, st, profiles := s.Profiles().SelectedStatus(conversation, policy)
 	st = browserStatusView(st, owner)
 	bundled := browserlaunch.EmbeddedVersion()
 	type profileStatus struct {
@@ -459,7 +427,7 @@ func (s *Server) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 	// the agent's automatic selection, which may be native tools.
 	personOpen := ""
 	if conversation != "" {
-		personOpen = s.browsers().PersonOpenMode(conversation, policy)
+		personOpen = s.Profiles().PersonOpenMode(conversation, policy)
 	}
 	reply := map[string]any{"ok": true, "mode": mode, "enabled": mode != "native" && profiles[mode].Ready, "person_open": personOpen, "extension_version": bundled, "person_navigate": true, "browser_policy": policy, "profiles": statusProfiles, "notify_new_site": s.browserSetting("browser_notify_new_site"), "status": st}
 	if target.named() {
@@ -472,7 +440,7 @@ func (s *Server) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 		reply["owner"], reply["bot_id"], reply["conversation"] = owner, target.botID, target.conversation
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, reply)
+	httptransport.WriteJSON(w, reply)
 }
 
 // browserStatusView keeps a Bot's view to its own tabs and notification, and
@@ -502,13 +470,13 @@ func browserStatusView(st browserbridge.Status, owner string) browserbridge.Stat
 	return st
 }
 
-func (s *Server) browserAuditRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserAuditRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
 	if !mayReadBrowser(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
 		return
 	}
 	limit := 200
@@ -518,12 +486,12 @@ func (s *Server) browserAuditRoute(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	filter := browserbridge.AuditFilter{Conversation: q.Get("conversation"), Site: q.Get("site")}
 	if len(filter.Conversation) > 128 || len(filter.Site) > 253 {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "The Session or site to filter by is too long.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "The Session or site to filter by is too long.")
 		return
 	}
 	target, ok := browserTargetFrom(q.Get("bot_id"), filter.Conversation)
 	if !ok || (q.Has("bot_id") && !target.named()) {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "A Bot is named with its bot_id and current conversation together.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "A Bot is named with its bot_id and current conversation together.")
 		return
 	}
 	owner := ""
@@ -541,12 +509,12 @@ func (s *Server) browserAuditRoute(w http.ResponseWriter, r *http.Request) {
 	if raw := q.Get("since"); raw != "" {
 		since, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || since < 0 {
-			writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "since is a Unix time in seconds.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "since is a Unix time in seconds.")
 			return
 		}
 		filter.Since = since
 	}
-	rows, pruned := s.browsers().Find(filter, limit)
+	rows, pruned := s.Profiles().Find(filter, limit)
 	if target.named() {
 		if err := s.browserBotStill(r.Context(), target, false, owner); err != nil {
 			writeBrowserTargetError(w, err)
@@ -555,36 +523,36 @@ func (s *Server) browserAuditRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	saved := ""
-	if err := s.browsers().JournalErr(); err != nil {
+	if err := s.Profiles().JournalErr(); err != nil {
 		saved = "The audit could not be written to disk; recent rows are kept only until the daemon restarts."
 	}
-	writeJSON(w, map[string]any{"ok": true, "rows": rows, "pruned": pruned, "journal_error": saved})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "rows": rows, "pruned": pruned, "journal_error": saved})
 }
 
-func (s *Server) browserStopRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserStopRoute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Stopped bool `json:"stopped"`
 	}
 	if !readBrowserBody(w, r, 256, &in) {
 		return
 	}
-	if machineAuthed(r) {
+	if httptransport.MachineAuthed(r) {
 		if !in.Stopped {
-			writeRefusal(w, http.StatusForbidden, "browser_resume_person_only", "Only the person may resume browser use.")
+			httptransport.WriteRefusal(w, http.StatusForbidden, "browser_resume_person_only", "Only the person may resume browser use.")
 			return
 		}
-	} else if !maySend(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may send.")
+	} else if !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may send.")
 		return
 	}
-	if err := s.browsers().SetStopped(in.Stopped); err != nil {
+	if err := s.Profiles().SetStopped(in.Stopped); err != nil {
 		writeBrowserError(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "stopped": in.Stopped})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "stopped": in.Stopped})
 }
 
-func (s *Server) browserControlRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserControlRoute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Mode         string `json:"browser_mode"`
 		Tab          int    `json:"tab"`
@@ -595,13 +563,13 @@ func (s *Server) browserControlRoute(w http.ResponseWriter, r *http.Request) {
 	if !readBrowserBody(w, r, 1024, &in) {
 		return
 	}
-	if machineAuthed(r) || !maySend(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Only a person's device that may send can take over a tab.")
+	if httptransport.MachineAuthed(r) || !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Only a person's device that may send can take over a tab.")
 		return
 	}
 	target, ok := browserTargetFrom(in.BotID, in.Conversation)
 	if in.Tab <= 0 || !ok || (!target.named() && in.Conversation != "") {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the tab to take over or hand back.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the tab to take over or hand back.")
 		return
 	}
 	scope, _, err := s.browserPersonTarget(r.Context(), target, true)
@@ -609,17 +577,17 @@ func (s *Server) browserControlRoute(w http.ResponseWriter, r *http.Request) {
 		writeBrowserTargetError(w, err)
 		return
 	}
-	if err := s.browsers().SetPersonControlFor(scope, in.Mode, in.Tab, in.Person); err != nil {
+	if err := s.Profiles().SetPersonControlFor(scope, in.Mode, in.Tab, in.Person); err != nil {
 		writeBrowserTargetError(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "tab": in.Tab, "person": in.Person})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "tab": in.Tab, "person": in.Person})
 }
 
 // browserPersonRoute is the live panel's: a screenshot needs a device that may
 // read; a click, typing, a key or a scroll needs one that may send, and a tab
 // the person has taken over.
-func (s *Server) browserPersonRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserPersonRoute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Mode         string          `json:"browser_mode"`
 		Op           string          `json:"op"`
@@ -631,17 +599,17 @@ func (s *Server) browserPersonRoute(w http.ResponseWriter, r *http.Request) {
 	if !readBrowserBody(w, r, browserbridge.MaxArgBytes+4096, &in) {
 		return
 	}
-	if machineAuthed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This is the person's own view of a tab; agents use clawdline browser.")
+	if httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This is the person's own view of a tab; agents use clawdline browser.")
 		return
 	}
 	if in.Op == "screenshot" {
 		if !mayReadBrowser(r) {
-			writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
+			httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
 			return
 		}
-	} else if !maySend(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may send.")
+	} else if !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may send.")
 		return
 	}
 	target, ok := browserTargetFrom(in.BotID, in.Conversation)
@@ -655,7 +623,7 @@ func (s *Server) browserPersonRoute(w http.ResponseWriter, r *http.Request) {
 		writeBrowserTargetError(w, err)
 		return
 	}
-	value, err := s.browsers().PersonDoFor(r.Context(), scope, in.Mode, in.Op, in.Tab, in.Args)
+	value, err := s.Profiles().PersonDoFor(r.Context(), scope, in.Mode, in.Op, in.Tab, in.Args)
 	if err == nil && target.named() {
 		err = s.browserBotStill(r.Context(), target, write, owner)
 	}
@@ -664,7 +632,7 @@ func (s *Server) browserPersonRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"ok": true, "value": value})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "value": value})
 }
 
 // browserPersonOpenRoute opens a tab for a live Session at the person's own
@@ -672,7 +640,7 @@ func (s *Server) browserPersonRoute(w http.ResponseWriter, r *http.Request) {
 // (chrome-tab-open). The tab starts taken over by the person; the agent
 // continues only after they hand it back. Agents open tabs with
 // clawdline browser open instead.
-func (s *Server) browserPersonOpenRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserPersonOpenRoute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Conversation string `json:"conversation"`
 		URL          string `json:"url"`
@@ -682,12 +650,12 @@ func (s *Server) browserPersonOpenRoute(w http.ResponseWriter, r *http.Request) 
 	if !readBrowserBody(w, r, browserbridge.MaxArgBytes+4096, &in) {
 		return
 	}
-	if machineAuthed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This is the person's own route; agents use clawdline browser open.")
+	if httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This is the person's own route; agents use clawdline browser open.")
 		return
 	}
-	if !maySend(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may send.")
+	if !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may send.")
 		return
 	}
 	target, ok := browserTargetFrom(in.BotID, in.Conversation)
@@ -706,47 +674,47 @@ func (s *Server) browserPersonOpenRoute(w http.ResponseWriter, r *http.Request) 
 		}
 	} else {
 		if s.broker == nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
 			return
 		}
 		if _, err := s.broker.LiveSession(r.Context(), in.Conversation); err != nil {
-			writeRefusal(w, http.StatusConflict, "session_unresolved", "A tab can be opened only for a live Session.")
+			httptransport.WriteRefusal(w, http.StatusConflict, "session_unresolved", "A tab can be opened only for a live Session.")
 			return
 		}
 	}
-	policy, err := s.browserPolicy()
+	policy, err := s.Policy()
 	if err != nil {
 		writeBrowserError(w, browserbridge.StateWriteFailed)
 		return
 	}
-	value, err := s.browsers().PersonOpenFor(r.Context(), scope, conversation, in.URL, in.Layout, policy)
+	value, err := s.Profiles().PersonOpenFor(r.Context(), scope, conversation, in.URL, in.Layout, policy)
 	if err != nil {
 		writeBrowserTargetError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"ok": true, "value": value})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "value": value})
 }
 
 // browserScreenshotRoute is the person's view as a GET, so Clawdline Cloud can
 // carry it as a read word (chrome-tab-screenshot) for a device that may read.
-func (s *Server) browserScreenshotRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserScreenshotRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
-	if machineAuthed(r) || !mayReadBrowser(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a person's device that may read.")
+	if httptransport.MachineAuthed(r) || !mayReadBrowser(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a person's device that may read.")
 		return
 	}
 	target, ok := browserTargetFrom(r.URL.Query().Get("bot_id"), r.URL.Query().Get("conversation"))
 	if !ok || (!target.named() && r.URL.Query().Has("conversation")) {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "A Bot is named with its bot_id and current conversation together.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "A Bot is named with its bot_id and current conversation together.")
 		return
 	}
 	tab, err := strconv.Atoi(r.URL.Query().Get("tab"))
 	if err != nil || tab <= 0 {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the tab to look at.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the tab to look at.")
 		return
 	}
 	args := json.RawMessage(`{}`)
@@ -758,7 +726,7 @@ func (s *Server) browserScreenshotRoute(w http.ResponseWriter, r *http.Request) 
 		writeBrowserTargetError(w, err)
 		return
 	}
-	value, err := s.browsers().PersonDoFor(r.Context(), scope, r.URL.Query().Get("browser_mode"), "screenshot", tab, args)
+	value, err := s.Profiles().PersonDoFor(r.Context(), scope, r.URL.Query().Get("browser_mode"), "screenshot", tab, args)
 	if err == nil && target.named() {
 		err = s.browserBotStill(r.Context(), target, false, owner)
 	}
@@ -767,10 +735,10 @@ func (s *Server) browserScreenshotRoute(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"ok": true, "value": value})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "value": value})
 }
 
-func (s *Server) browserMuteRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserMuteRoute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Conversation string `json:"conversation"`
 		Muted        bool   `json:"muted"`
@@ -779,13 +747,13 @@ func (s *Server) browserMuteRoute(w http.ResponseWriter, r *http.Request) {
 	if !readBrowserBody(w, r, 1024, &in) {
 		return
 	}
-	if machineAuthed(r) || !maySend(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Only a person's device that may send can change a Session's notifications.")
+	if httptransport.MachineAuthed(r) || !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Only a person's device that may send can change a Session's notifications.")
 		return
 	}
 	target, ok := browserTargetFrom(in.BotID, in.Conversation)
 	if in.Conversation == "" || len(in.Conversation) > 128 || !ok {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the Session's conversation.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the Session's conversation.")
 		return
 	}
 	scope, owner, err := s.browserPersonTarget(r.Context(), target, true)
@@ -797,29 +765,29 @@ func (s *Server) browserMuteRoute(w http.ResponseWriter, r *http.Request) {
 	if target.named() {
 		key = owner
 	}
-	if err := s.browsers().SetMutedFor(scope, key, in.Muted); err != nil {
+	if err := s.Profiles().SetMutedFor(scope, key, in.Muted); err != nil {
 		writeBrowserTargetError(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "conversation": in.Conversation, "muted": in.Muted})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "conversation": in.Conversation, "muted": in.Muted})
 }
 
 // browserActivityRoute is the panel's list of what the Session did, with the
 // small picture of the page after each action. The pictures are kept in
 // memory only (browserbridge.MaxActivityThumbs).
-func (s *Server) browserActivityRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) browserActivityRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
-	if machineAuthed(r) || !mayReadBrowser(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a person's device that may read.")
+	if httptransport.MachineAuthed(r) || !mayReadBrowser(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a person's device that may read.")
 		return
 	}
 	conversation := r.URL.Query().Get("conversation")
 	target, ok := browserTargetFrom(r.URL.Query().Get("bot_id"), conversation)
 	if conversation == "" || len(conversation) > 128 || !ok || (r.URL.Query().Has("bot_id") && !target.named()) {
-		writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the Session's conversation.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "Name the Session's conversation.")
 		return
 	}
 	owner := ""
@@ -832,7 +800,7 @@ func (s *Server) browserActivityRoute(w http.ResponseWriter, r *http.Request) {
 		owner = resolved.Owner
 		conversation = owner
 	}
-	rows := s.browsers().RecentActivity(conversation, browserbridge.MaxActivityThumbs)
+	rows := s.Profiles().RecentActivity(conversation, browserbridge.MaxActivityThumbs)
 	if target.named() {
 		if err := s.browserBotStill(r.Context(), target, false, owner); err != nil {
 			writeBrowserTargetError(w, err)
@@ -840,49 +808,49 @@ func (s *Server) browserActivityRoute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"ok": true, "rows": rows})
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "rows": rows})
 }
 
 // browserSettingsRoute carries only browser priority, automatic switches and
 // notification preference to a sending person device, including through Cloud.
 // Agent commands use the separate Session choice route and cannot write policy.
-func (s *Server) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
-	if machineAuthed(r) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "Only the person may read or change the browser settings.")
+func (s *Service) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
+	if httptransport.MachineAuthed(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "Only the person may read or change the browser settings.")
 		return
 	}
-	f := s.settingsFile()
+	f := s.settings
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		if !mayReadBrowser(r) {
-			writeRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
+			httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This needs a device that may read.")
 			return
 		}
 	case http.MethodPost:
-		if !maySend(r) {
-			writeRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not change the browser settings.")
+		if !httptransport.MaySend(r) {
+			httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not change the browser settings.")
 			return
 		}
 		if contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || contentType != "application/json" {
-			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "A browser settings write is application/json.")
+			httptransport.WriteRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "A browser settings write is application/json.")
 			return
 		}
 		var body map[string]json.RawMessage
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, settingsRequestBodyLimit))
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, capacity.DefaultModelsBodyBytes))
 		if decoder.Decode(&body) != nil || body == nil || decoder.Decode(new(any)) != io.EOF {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "That body is not a browser settings change.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "That body is not a browser settings change.")
 			return
 		}
 		changes := make(map[string]any, len(body))
 		for name, raw := range body {
 			if name != "browser_policy" && name != "browser_mode" && name != "browser_enabled" && name != "browser_notify_new_site" {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "Not a browser setting key: "+name)
+				httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Not a browser setting key: "+name)
 				return
 			}
 			if name == "browser_policy" {
 				policy, err := nextconfig.DecodeBrowserPolicy(raw)
 				if err != nil {
-					writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "Choose each browser once in priority order with an automatic selection switch.")
+					httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "Choose each browser once in priority order with an automatic selection switch.")
 					return
 				}
 				changes[name] = policy
@@ -891,7 +859,7 @@ func (s *Server) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 			if name == "browser_mode" {
 				var mode string
 				if json.Unmarshal(raw, &mode) != nil || (mode != nextconfig.BrowserModeNative && mode != nextconfig.BrowserModeUserChrome && mode != nextconfig.BrowserModeIsolated) {
-					writeRefusal(w, http.StatusBadRequest, "browser_bad_request", "Choose native, user_chrome or isolated browser mode.")
+					httptransport.WriteRefusal(w, http.StatusBadRequest, "browser_bad_request", "Choose native, user_chrome or isolated browser mode.")
 					return
 				}
 				changes[name] = mode
@@ -899,28 +867,24 @@ func (s *Server) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 			}
 			var on bool
 			if string(raw) != "true" && string(raw) != "false" || json.Unmarshal(raw, &on) != nil {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "A browser setting must be a boolean.")
+				httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A browser setting must be a boolean.")
 				return
 			}
 			changes[name] = on
 		}
 		if len(changes) != 0 {
-			if _, err := s.setBrowserAwareSettings(f, changes); err != nil {
-				if _, ok := browserbridge.IsRefusal(err); ok {
-					writeBrowserError(w, err)
-				} else {
-					writeSettingsFailure(w, f, err)
-				}
+			if _, err := s.SetSettings(f, changes); err != nil {
+				httptransport.WriteSettingsFailure(w, f, err)
 				return
 			}
 		}
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
 		return
 	}
 	values, err := f.Read()
 	if err != nil {
-		writeSettingsFailure(w, f, err)
+		httptransport.WriteSettingsFailure(w, f, err)
 		return
 	}
 	enabled, _ := values.Bool("browser_enabled")
@@ -928,8 +892,8 @@ func (s *Server) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	policy, err := values.BrowserPolicy()
 	if err != nil {
-		writeSettingsFailure(w, f, err)
+		httptransport.WriteSettingsFailure(w, f, err)
 		return
 	}
-	writeJSON(w, map[string]any{"browser_policy": policy, "browser_mode": values.BrowserMode(), "browser_enabled": enabled, "browser_notify_new_site": notify})
+	httptransport.WriteJSON(w, map[string]any{"browser_policy": policy, "browser_mode": values.BrowserMode(), "browser_enabled": enabled, "browser_notify_new_site": notify})
 }
