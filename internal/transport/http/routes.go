@@ -225,7 +225,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/tool-library/"}, s.toolLibraryRoute, policyToolLibrary},
 		{Route{"*", "/v1/projects"}, s.projectCatalogRoute, policyDeviceDefault},
 		{Route{"*", "/v1/projects/"}, s.projectsRoute, policyProjects},
-		{Route{"*", "/v1/project-sync/"}, s.projectSyncRoute, policyDeviceDefault},
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
 		{Route{"*", "/v1/usage/"}, s.usageRoute, policyMachine},
 		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute, policyMachine},

@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"context"
@@ -19,15 +19,11 @@ var projectMemoryDream = func(ctx context.Context, assistant, system, material, 
 	return planner.New().ProjectDream(ctx, assistant, system, material, schema)
 }
 
-// projectMemoryQuotaNear is an optional test override for checking whether an
-// assistant's plan usage is past 75%; nil reads this Server's own quotaReader.
-var projectMemoryQuotaNear func(assistant string, now time.Time) bool
-
-func (s *Server) isProjectMemoryQuotaNear(assistant string, now time.Time) bool {
-	if projectMemoryQuotaNear != nil {
-		return projectMemoryQuotaNear(assistant, now)
+func (s *Service) isProjectMemoryQuotaNear(assistant string, now time.Time) bool {
+	if s.runtime.ObserveQuota == nil {
+		return false
 	}
-	quota := s.quotaReader().Observe(assistant, now)
+	quota := s.runtime.ObserveQuota(assistant, now)
 	if quota.Stale {
 		return false
 	}
@@ -51,7 +47,7 @@ var (
 
 // dreamProjectMemory starts one background pass over the Projects whose
 // model dream is due, unless one is already running (docs/project-memory.md).
-func (s *Server) dreamProjectMemory(ctx context.Context, now time.Time, busy func(string) bool) {
+func (s *Service) dreamProjectMemory(ctx context.Context, now time.Time, busy func(string) bool) {
 	mindMu.Lock()
 	if mindRunning {
 		mindMu.Unlock()
@@ -65,7 +61,7 @@ func (s *Server) dreamProjectMemory(ctx context.Context, now time.Time, busy fun
 			mindRunning = false
 			mindMu.Unlock()
 		}()
-		store := s.memoryStore()
+		store := s.memory
 		keys, err := store.MindKeys()
 		if err != nil {
 			return
@@ -105,11 +101,7 @@ func mindFailure(err error) string {
 	return "model or store"
 }
 
-func dreamOneProject(ctx context.Context, store *memory.Store, key string, now time.Time) error {
-	return (*Server)(nil).dreamOneProject(ctx, store, key, now)
-}
-
-func (s *Server) dreamOneProject(ctx context.Context, store *memory.Store, key string, now time.Time) error {
+func (s *Service) dreamOneProject(ctx context.Context, store *memory.Store, key string, now time.Time) error {
 	in, due, err := store.MindDue(key, now)
 	if err != nil || !due {
 		return err

@@ -39,7 +39,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"github.com/sainteye/clawdline/internal/domain/projectsync"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
@@ -99,9 +98,6 @@ type Server struct {
 	// icons derives each project's mark by the same rules the Swift app uses,
 	// reading the same registry, so the two draw the same creature.
 	icons *icon.Registry
-	// projectSync offers this machine's project settings and mirrors another's.
-	projectSync        ProjectSyncPort
-	projectSyncFactory ProjectSyncFactory
 	// pictures is this daemon's own picture stores, the pasteboard a send
 	// lends pictures to, and the Swift app's picture store, read-only.
 	pictures pictures
@@ -199,12 +195,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		st.Close()
 		return nil, fmt.Errorf("could not open project icons: %w", err)
 	}
-	mirror, err := projectsync.OpenMirror(cfg.Dir)
-	if err != nil {
-		st.Close()
-		return nil, fmt.Errorf("could not open the project mirror: %w", err)
-	}
-	icons.SetMirror(mirrorLookup(mirror))
 	hosts := terminal.Hosts()
 	terminal.ConnectTerminalServer(hosts, cfg.Dir)
 	identity := transcript.NewHost()
@@ -334,7 +324,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		srv.screenBus.publish)
 	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
 	srv.reloadPromptSuggestions()
-	srv.projectSync = srv.newProjectSync(mirror)
 	srv.workClose.reviewSettled = srv.workReviewSettled
 	return srv, nil
 }
@@ -480,7 +469,6 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	// Events past their retention: pruned now, then on the same clock.
 	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
 	go s.maintainSessionBoardActivity(ctx, tick)
-	go s.maintainProjectMemory(ctx)
 	// One daemon.log line an hour counting the osascript runs behind it, so
 	// a week with iTerm2 scanning off can be compared with one with it on.
 	go runOsascriptReport(ctx, osascriptReportPeriod)

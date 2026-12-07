@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -52,8 +53,18 @@ func (m subroutes) Routes() []httptransport.RouteSpec {
 type routerFixture struct {
 	service                        *Service
 	handler                        http.Handler
+	icons                          *icon.Registry
 	local, machine, reader, sender string
 	place, root                    string
+}
+
+func newTestService(t *testing.T, opts Options) *Service {
+	t.Helper()
+	service, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service
 }
 
 func newRouterFixture(t *testing.T, svc *Service, modules ...httptransport.RouteModule) routerFixture {
@@ -100,6 +111,10 @@ func newProjectFixture(t *testing.T, opts Options) routerFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	icons, err := icon.NewRegistryWithOverrides(opts.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const place = "project-fixture"
 	project := workv2.ProjectWire{ID: place, Path: root}
 	runtime := httptransport.ProjectsOpsRuntime{
@@ -110,11 +125,16 @@ func newProjectFixture(t *testing.T, opts Options) routerFixture {
 		},
 		AdmitPinnedTarget: func(http.ResponseWriter, *http.Request, string) bool { return true },
 		LiveDirectories:   func(context.Context) []string { return nil },
+		ProjectPlacePaths: func(context.Context, int) []string { return []string{root} },
+		ProjectIconGrid:   icons.For,
+		ProjectLabel:      icons.Label,
+		SetProjectMirror:  icons.SetMirror,
 	}
-	svc := New(opts)
+	svc := newTestService(t, opts)
 	svc.BindRuntime(runtime)
 	f := newRouterFixture(t, svc, subroutes{svc})
 	f.place, f.root = place, root
+	f.icons = icons
 	return f
 }
 

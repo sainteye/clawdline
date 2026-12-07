@@ -39,7 +39,7 @@ func memoryBounds() []Entry {
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
 			Sources: []string{"internal/adapters/memory.EntryBodyLimit", "internal/adapters/memory.entryFileReadLimit", "internal/adapters/memory.RequestBodyLimit",
-				"internal/transport/http.memoryRequestBodyLimit"},
+				"internal/daemon/projectsops.memoryRequestBodyLimit"},
 		},
 		{
 			// One entry's one-line description: what the index a launched
@@ -87,7 +87,7 @@ func memoryBounds() []Entry {
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
 			Sources: []string{"internal/adapters/memory.GroupDescriptionByteLimit", "internal/adapters/memory.groupsFileReadLimit",
-				"internal/transport/http.memoryGroupRequestBodyLimit"},
+				"internal/daemon/projectsops.memoryGroupRequestBodyLimit"},
 		},
 	}
 }

@@ -1,12 +1,10 @@
-package http
+package projectsops
 
-import (
-	"github.com/sainteye/clawdline/internal/domain/capacity"
-)
+import "github.com/sainteye/clawdline/internal/domain/capacity"
 
-// projectSyncCapacityMeasures measures every row of the register's "projectsync" area
+// ProjectSyncCapacityMeasures measures every row of the register's "projectsync" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) projectSyncCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) ProjectSyncCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"projectsync.mirrored": func() capacity.Reading {
 			if s.projectSync == nil {

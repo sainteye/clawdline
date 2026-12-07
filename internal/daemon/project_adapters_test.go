@@ -10,7 +10,7 @@ import (
 
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 )
 
 func TestProjectLinksAdapterReadsAndTracksCapacity(t *testing.T) {
@@ -110,12 +110,12 @@ func TestProjectSyncErrorMappingPreservesVerbatimMessage(t *testing.T) {
 		source error
 		target error
 	}{
-		{"not offered", psync.ErrNotOffered, httptransport.ErrProjectSyncNotOffered},
-		{"source mismatch", psync.ErrSourceMismatch, httptransport.ErrProjectSyncSourceMismatch},
-		{"clone target", psync.ErrCloneTarget, httptransport.ErrProjectSyncCloneTarget},
-		{"clone busy", psync.ErrCloneBusy, httptransport.ErrProjectSyncCloneBusy},
-		{"invalid", psync.ErrInvalid, httptransport.ErrProjectSyncInvalid},
-		{"no clone root", psync.ErrNoCloneRoot, httptransport.ErrProjectSyncNoCloneRoot},
+		{"not offered", psync.ErrNotOffered, projectsops.ErrProjectSyncNotOffered},
+		{"source mismatch", psync.ErrSourceMismatch, projectsops.ErrProjectSyncSourceMismatch},
+		{"clone target", psync.ErrCloneTarget, projectsops.ErrProjectSyncCloneTarget},
+		{"clone busy", psync.ErrCloneBusy, projectsops.ErrProjectSyncCloneBusy},
+		{"invalid", psync.ErrInvalid, projectsops.ErrProjectSyncInvalid},
+		{"no clone root", psync.ErrNoCloneRoot, projectsops.ErrProjectSyncNoCloneRoot},
 	}
 
 	for _, tc := range cases {
@@ -152,15 +152,15 @@ func TestProjectSyncErrorMappingPreservesVerbatimMessage(t *testing.T) {
 
 func TestProjectSyncFactoryTranslatesNotOffered(t *testing.T) {
 	factory := newProjectSyncFactory()
-	port := factory(httptransport.ProjectSyncDeps{
-		Checkouts: func(context.Context) []httptransport.ProjectSyncCheckout { return nil },
+	port := factory(projectsops.ProjectSyncDeps{
+		Checkouts: func(context.Context) []projectsops.ProjectSyncCheckout { return nil },
 	})
 	manifest := port.Manifest(context.Background())
 	if len(manifest.Projects) != 0 {
 		t.Fatalf("expected empty manifest, got %d projects", len(manifest.Projects))
 	}
 	_, err := port.Entry(context.Background(), "github.com/example/missing")
-	if !errors.Is(err, httptransport.ErrProjectSyncNotOffered) {
+	if !errors.Is(err, projectsops.ErrProjectSyncNotOffered) {
 		t.Fatalf("expected ErrProjectSyncNotOffered, got %v", err)
 	}
 	if err.Error() != psync.ErrNotOffered.Error() {

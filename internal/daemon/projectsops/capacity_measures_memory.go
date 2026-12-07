@@ -1,17 +1,15 @@
-package http
+package projectsops
 
-import (
-	"github.com/sainteye/clawdline/internal/domain/capacity"
-)
+import "github.com/sainteye/clawdline/internal/domain/capacity"
 
-// memoryCapacityMeasures measures every row of the register's "memory" area
+// MemoryCapacityMeasures measures every row of the register's "memory" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) memoryCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) MemoryCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		// A Project's shared memory (docs/project-memory.md): the fullest
 		// Project's entries and groups, and five per-write guards.
 		capacity.MemoryEntries: func() capacity.Reading {
-			n, suggestions, err := s.memoryStore().FullestProject()
+			n, suggestions, err := s.memory.FullestProject()
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -22,7 +20,7 @@ func (s *Server) memoryCapacityMeasures() map[string]func() capacity.Reading {
 			return r
 		},
 		capacity.MemoryArchiveEntries: func() capacity.Reading {
-			n, err := s.memoryStore().MostEntries(true)
+			n, err := s.memory.MostEntries(true)
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -35,7 +33,7 @@ func (s *Server) memoryCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-write guard"}
 		},
 		capacity.MemoryGroups: func() capacity.Reading {
-			n, err := s.memoryStore().MostGroups()
+			n, err := s.memory.MostGroups()
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -52,9 +50,9 @@ func (s *Server) memoryCapacityMeasures() map[string]func() capacity.Reading {
 	}
 }
 
-func (s *Server) mindReading(pick func(runs, suggestions, bytes int) (int, string)) func() capacity.Reading {
+func (s *Service) mindReading(pick func(runs, suggestions, bytes int) (int, string)) func() capacity.Reading {
 	return func() capacity.Reading {
-		runs, suggestions, bytes, err := s.memoryStore().MindMost()
+		runs, suggestions, bytes, err := s.memory.MindMost()
 		if err != nil {
 			return capacity.Unmeasured(err.Error())
 		}

@@ -203,10 +203,6 @@ func WithUpdateChecker(factory UpdateCheckerFactory) Option {
 	return func(s *Server) { s.ensureExt().updateCheckerFactory = factory }
 }
 
-func WithProjectSync(factory ProjectSyncFactory) Option {
-	return func(s *Server) { s.projectSyncFactory = factory }
-}
-
 // WithProjectsOpsService supplies the module for shared route dispatch, work
 // actions, diagnostics, and the existing daemon startup and shutdown sequence.
 func WithProjectsOpsService(svc ProjectsOpsService) Option {
