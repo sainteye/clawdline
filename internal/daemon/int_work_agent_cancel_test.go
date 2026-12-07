@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -13,21 +13,21 @@ import (
 )
 
 func TestAgentCancellationRelaysThePersonsRunAndKeepsTheAudit(t *testing.T) {
-	s, p, project := sessionItemServer(t)
-	created := personItem(t, s, project, "feature", "cancel-created")
-	assigned, err := s.assignWorkV2(context.Background(), created.ID, "local", created.Version,
+	s, p, project := intWorkSessionItemServer(t)
+	created := intWorkPersonItem(t, s, project, "feature", "cancel-created")
+	assigned, err := s.intWorkAssign(context.Background(), created.ID, "local", created.Version,
 		"existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := issueTestRun(t, s, p, "Please remove the Queued assignment Board item")
+	run := intWorkIssueTestRun(t, s, p, "Please remove the Queued assignment Board item")
 	path := "/v1/work/v2/agent/items/" + created.ID + "/cancel"
 	body := `{"session_id":"` + p.s.ConversationID + `","via":{"run":"` + run +
 		`"},"expected_version":` + strconv.FormatInt(assigned.Item.Version, 10) + `,"reason":"The person withdrew it."}`
 	call := func(key, requestBody string) *httptest.ResponseRecorder {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, agentWorkV2Request(http.MethodPost, path, requestBody, key))
+		s.intWorkServe(rec, s.intWorkAgentRequest(http.MethodPost, path, requestBody, key))
 		return rec
 	}
 	first := call("cancel-person-run", body)
@@ -62,9 +62,9 @@ func TestAgentCancellationRelaysThePersonsRunAndKeepsTheAudit(t *testing.T) {
 }
 
 func TestAgentCancellationRequiresARunVersionAndReason(t *testing.T) {
-	s, p, project := sessionItemServer(t)
-	created := personItem(t, s, project, "feature", "cancel-refusals")
-	run := issueTestRun(t, s, p, "Please remove the Queued assignment Board item")
+	s, p, project := intWorkSessionItemServer(t)
+	created := intWorkPersonItem(t, s, project, "feature", "cancel-refusals")
+	run := intWorkIssueTestRun(t, s, p, "Please remove the Queued assignment Board item")
 	path := "/v1/work/v2/agent/items/" + created.ID + "/cancel"
 	for _, tc := range []struct {
 		name, body, code string
@@ -75,7 +75,7 @@ func TestAgentCancellationRequiresARunVersionAndReason(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			s.workV2Route(rec, agentWorkV2Request(http.MethodPost, path, tc.body, "cancel-"+tc.name))
+			s.intWorkServe(rec, s.intWorkAgentRequest(http.MethodPost, path, tc.body, "cancel-"+tc.name))
 			var answer struct {
 				Error string `json:"error"`
 			}

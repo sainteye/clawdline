@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 )
 
 func TestAgentStepCancellationHasDurableDistinctStateAndReplay(t *testing.T) {
-	s, p, v := workV2AssignmentServer(t, session.StateWorking)
-	_, err := s.assignWorkV2(context.Background(), v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	s, p, v := intWorkAssignmentServer(t, session.StateWorking)
+	_, err := s.intWorkAssign(context.Background(), v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestAgentStepCancellationHasDurableDistinctStateAndReplay(t *testing.T) {
 	post := func(path, body, key string) *httptest.ResponseRecorder {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, agentWorkV2Request(http.MethodPost, base+path, body, key))
+		s.intWorkServe(rec, s.intWorkAgentRequest(http.MethodPost, base+path, body, key))
 		return rec
 	}
 	body := `{"session_id":"` + p.s.ConversationID + `"}`
@@ -58,13 +58,13 @@ func TestAgentStepCancellationHasDurableDistinctStateAndReplay(t *testing.T) {
 	if rows := relations.Steps[v.Item.ID]; len(rows) != 1 || rows[0].Status() != "cancelled" || rows[0].Done {
 		t.Fatalf("batch projection: %+v", rows)
 	}
-	wire := s.workV2ItemProjector(context.Background())(full)
+	wire := s.intWorkService.ItemProjector(context.Background())(full)
 	data, err := json.Marshal(wire)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var projected struct {
-		Steps []workV2StepWire `json:"steps"`
+		Steps []intWorkStepWire `json:"steps"`
 	}
 	if err := json.Unmarshal(data, &projected); err != nil {
 		t.Fatal(err)

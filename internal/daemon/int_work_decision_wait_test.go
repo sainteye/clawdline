@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -18,19 +17,18 @@ import (
 // existing decision route ends the wait — the item's event records the answer
 // and the owning Session is told which option was chosen.
 func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
-	s, p, v := workV2AssignmentServer(t, session.StateIdle)
-	bindTestWorkModule(s)
+	s, p, v := intWorkAssignmentServer(t, session.StateIdle)
 	ctx := context.Background()
-	assigned, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	assigned, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.mu.Lock()
 	p.acts = nil
 	p.mu.Unlock()
-	machine := access{machine: true, verdict: auth.Verdict{Allowed: true}}
-	person := access{verdict: auth.Verdict{Allowed: true, Local: true}}
-	do := func(a access, route http.HandlerFunc, method, target, key string, body any) *httptest.ResponseRecorder {
+	machine := true
+	person := false
+	do := func(asMachine bool, method, target, key string, body any) *httptest.ResponseRecorder {
 		t.Helper()
 		raw, err := json.Marshal(body)
 		if err != nil {
@@ -41,24 +39,28 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 		if key != "" {
 			req.Header.Set("Idempotency-Key", key)
 		}
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, a))
+		if asMachine {
+			s.intWorkAuthorizeMachine(req)
+		} else {
+			s.intWorkAuthorizeLocal(req)
+		}
 		rec := httptest.NewRecorder()
-		route(rec, req)
+		s.intWorkServe(rec, req)
 		return rec
 	}
 	edit := func(key string, body map[string]any) *httptest.ResponseRecorder {
 		body["session_id"] = p.s.ConversationID
-		return do(machine, s.workV2Route, http.MethodPatch, "/v1/work/v2/agent/items/"+v.Item.ID+"/edit", key, body)
+		return do(machine, http.MethodPatch, "/v1/work/v2/agent/items/"+v.Item.ID+"/edit", key, body)
 	}
 
 	refused := edit("free-text", map[string]any{"expected_version": assigned.Item.Version,
 		"condition": "waiting_user", "user_action": "Confirm the release window."})
-	if refused.Code != http.StatusUnprocessableEntity || codeOf(t, refused) != "waiting_user_requires_decision" ||
+	if refused.Code != http.StatusUnprocessableEntity || intWorkCodeOf(t, refused) != "waiting_user_requires_decision" ||
 		!strings.Contains(refused.Body.String(), "POST /v1/orchestrator/decisions") {
 		t.Fatalf("free-text wait: %d %s", refused.Code, refused.Body)
 	}
 
-	opened := do(machine, s.testWorkRoute, http.MethodPost, "/v1/orchestrator/decisions", "ask", map[string]any{
+	opened := do(machine, http.MethodPost, "/v1/orchestrator/decisions", "ask", map[string]any{
 		"session_id": p.s.ConversationID, "work_id": v.Item.ID, "question": "Is the release window confirmed?",
 		"options": []map[string]string{{"id": "done", "label": "I've done it"}, {"id": "cannot", "label": "I can't"}},
 		"default": "cannot", "due_in_minutes": 60})
@@ -81,7 +83,7 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 		t.Fatalf("link decision: %d %s", linked.Code, linked.Body)
 	}
 	var waiting struct {
-		Item workV2ItemWire `json:"item"`
+		Item intWorkItemWire `json:"item"`
 	}
 	if err := json.Unmarshal(linked.Body.Bytes(), &waiting); err != nil {
 		t.Fatal(err)
@@ -97,7 +99,7 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 		t.Fatalf("replayed edit: %d %s", replay.Code, replay.Body)
 	}
 
-	answered := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+decision.Decision.ID, "answer",
+	answered := do(person, http.MethodPost, "/v1/work/decisions/"+decision.Decision.ID, "answer",
 		map[string]any{"answer": "done"})
 	if answered.Code != http.StatusOK {
 		t.Fatalf("answer: %d %s", answered.Code, answered.Body)
@@ -119,7 +121,7 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 	if !recorded {
 		t.Fatalf("no decision.closed event with the answer: %+v", after.Events)
 	}
-	sent := strings.Join(p.done(), "\n")
+	sent := strings.Join(p.intWorkDone(), "\n")
 	if !strings.Contains(sent, "answered decision "+decision.Decision.ID) || !strings.Contains(sent, `"I've done it"`) ||
 		!strings.Contains(sent, "option done") {
 		t.Fatalf("owner notice = %q", sent)
@@ -131,31 +133,34 @@ func TestAnAgentWaitsOnTheDecisionThePersonAnswers(t *testing.T) {
 // object; the item stops waiting and the owning Session is told it was
 // dismissed, not answered.
 func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
-	s, p, v := workV2AssignmentServer(t, session.StateIdle)
-	bindTestWorkModule(s)
+	s, p, v := intWorkAssignmentServer(t, session.StateIdle)
 	ctx := context.Background()
-	assigned, err := s.assignWorkV2(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
+	assigned, err := s.intWorkAssign(ctx, v.Item.ID, "local", v.Item.Version, "existing_session", p.s.ID, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.mu.Lock()
 	p.acts = nil
 	p.mu.Unlock()
-	machine := access{machine: true, verdict: auth.Verdict{Allowed: true}}
-	person := access{verdict: auth.Verdict{Allowed: true, Local: true}}
-	do := func(a access, route http.HandlerFunc, method, target, key, body string) *httptest.ResponseRecorder {
+	machine := true
+	person := false
+	do := func(asMachine bool, method, target, key, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if key != "" {
 			req.Header.Set("Idempotency-Key", key)
 		}
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, a))
+		if asMachine {
+			s.intWorkAuthorizeMachine(req)
+		} else {
+			s.intWorkAuthorizeLocal(req)
+		}
 		rec := httptest.NewRecorder()
-		route(rec, req)
+		s.intWorkServe(rec, req)
 		return rec
 	}
-	opened := do(machine, s.testWorkRoute, http.MethodPost, "/v1/orchestrator/decisions", "ask",
+	opened := do(machine, http.MethodPost, "/v1/orchestrator/decisions", "ask",
 		`{"session_id":"`+p.s.ConversationID+`","work_id":"`+v.Item.ID+`","question":"Run the paid test?",`+
 			`"options":[{"id":"yes","label":"Approve"},{"id":"no","label":"No paid calls"}],"default":"no","due_in_minutes":60}`)
 	if opened.Code != http.StatusCreated {
@@ -170,22 +175,22 @@ func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := decision.Decision.ID
-	linked := do(machine, s.workV2Route, http.MethodPatch, "/v1/work/v2/agent/items/"+v.Item.ID+"/edit", "wait",
-		`{"session_id":"`+p.s.ConversationID+`","expected_version":`+jsonNumber(assigned.Item.Version)+
+	linked := do(machine, http.MethodPatch, "/v1/work/v2/agent/items/"+v.Item.ID+"/edit", "wait",
+		`{"session_id":"`+p.s.ConversationID+`","expected_version":`+intWorkJsonNumber(assigned.Item.Version)+
 			`,"condition":"waiting_user","decision_id":"`+id+`"}`)
 	if linked.Code != http.StatusOK {
 		t.Fatalf("link decision: %d %s", linked.Code, linked.Body)
 	}
 
-	withAnswer := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d0", `{"answer":"yes"}`)
+	withAnswer := do(person, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d0", `{"answer":"yes"}`)
 	if withAnswer.Code != http.StatusBadRequest {
 		t.Fatalf("dismissal carrying an answer: %d %s", withAnswer.Code, withAnswer.Body)
 	}
-	wrongMethod := do(person, s.testWorkRoute, http.MethodGet, "/v1/work/decisions/"+id+"/dismiss", "", "")
+	wrongMethod := do(person, http.MethodGet, "/v1/work/decisions/"+id+"/dismiss", "", "")
 	if wrongMethod.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET dismiss: %d %s", wrongMethod.Code, wrongMethod.Body)
 	}
-	dismissed := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d1", "")
+	dismissed := do(person, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d1", "")
 	if dismissed.Code != http.StatusOK || !strings.Contains(dismissed.Body.String(), `"state":"withdrawn"`) {
 		t.Fatalf("dismiss: %d %s", dismissed.Code, dismissed.Body)
 	}
@@ -196,17 +201,17 @@ func TestThePersonDismissesADecisionWithoutAnswering(t *testing.T) {
 	if after.Item.Condition != "" || after.Item.DecisionID != "" {
 		t.Fatalf("dismissed item still waits: %+v", after.Item)
 	}
-	sent := strings.Join(p.done(), "\n")
+	sent := strings.Join(p.intWorkDone(), "\n")
 	if !strings.Contains(sent, "dismissed decision "+id) || strings.Contains(sent, "Answer:") {
 		t.Fatalf("owner notice = %q", sent)
 	}
-	again := do(person, s.testWorkRoute, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d2", "{}")
-	if again.Code != http.StatusConflict || codeOf(t, again) != "decision_withdrawn" {
+	again := do(person, http.MethodPost, "/v1/work/decisions/"+id+"/dismiss", "d2", "{}")
+	if again.Code != http.StatusConflict || intWorkCodeOf(t, again) != "decision_withdrawn" {
 		t.Fatalf("second dismissal: %d %s", again.Code, again.Body)
 	}
 }
 
-func jsonNumber(n int64) string {
+func intWorkJsonNumber(n int64) string {
 	raw, _ := json.Marshal(n)
 	return string(raw)
 }

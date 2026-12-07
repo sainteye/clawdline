@@ -1,7 +1,6 @@
-package http
+package daemon
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -25,14 +23,12 @@ func TestBoardEditConflictBrowser(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	s, _, v := workV2AssignmentServer(t, session.StateWorking)
+	s, _, v := intWorkAssignmentServer(t, session.StateWorking)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.workV2Route(w, r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{
-			Allowed: true, Device: "phone", Caps: auth.NewCaps(auth.Read, auth.Send),
-		}})))
+		s.intWorkServe(w, r)
 	}))
 	defer server.Close()
-	cmd := exec.Command("node", "../../../web/console/tools/board-edit-conflict.e2e.mjs")
+	cmd := exec.Command("node", "../../web/console/tools/board-edit-conflict.e2e.mjs")
 	cmd.Env = append(os.Environ(), "BOARD_ORIGIN="+server.URL, "BOARD_ITEM="+v.Item.ID, "BOARD_ARTIFACTS="+dir)
 	log, err := cmd.CombinedOutput()
 	_ = os.WriteFile(filepath.Join(dir, "board-edit-conflict.log"), log, 0600)

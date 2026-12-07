@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -9,16 +9,16 @@ import (
 )
 
 func TestTheOwningSessionDeletesAnOlderPlanOverTheAgentRoute(t *testing.T) {
-	s, p, project := sessionItemServer(t)
-	created := personItem(t, s, project, "feature", "doc-delete-created")
-	if _, err := s.assignWorkV2(context.Background(), created.ID, "local", created.Version,
+	s, p, project := intWorkSessionItemServer(t)
+	created := intWorkPersonItem(t, s, project, "feature", "doc-delete-created")
+	if _, err := s.intWorkAssign(context.Background(), created.ID, "local", created.Version,
 		"existing_session", p.s.ID, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	call := func(path, body, key string) *httptest.ResponseRecorder {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, agentWorkV2Request(http.MethodPost, path, body, key))
+		s.intWorkServe(rec, s.intWorkAgentRequest(http.MethodPost, path, body, key))
 		return rec
 	}
 	base := "/v1/work/v2/agent/items/" + created.ID + "/documents"

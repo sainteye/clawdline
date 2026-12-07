@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"crypto/sha256"
@@ -10,10 +10,10 @@ import (
 )
 
 func TestWorkGateExportCarriesTheExactManifestBytes(t *testing.T) {
-	s, _, project := sessionItemServer(t)
-	item := personItem(t, s, project, "feature", "gate-export-item")
+	s, _, project := intWorkSessionItemServer(t)
+	item := intWorkPersonItem(t, s, project, "feature", "gate-export-item")
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, personWorkV2Request(http.MethodGet,
+	s.intWorkServe(rec, intWorkPersonRequest(http.MethodGet,
 		"/v1/work/v2/items/"+item.ID+"/gate-export", "", ""))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("export: %d %s", rec.Code, rec.Body)

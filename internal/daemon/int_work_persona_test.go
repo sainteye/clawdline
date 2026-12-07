@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -17,30 +17,30 @@ import (
 // that opens the Session names it. A persona with an existing Session, and a
 // name the catalog lacks, are refused by name before anything is written.
 func TestThePersonsNewSessionAssignmentCarriesAPersona(t *testing.T) {
-	s, p, project := sessionItemServer(t)
-	assign := func(item workV2ItemWire, key, body string) *httptest.ResponseRecorder {
+	s, p, project := intWorkSessionItemServer(t)
+	assign := func(item intWorkItemWire, key, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, personWorkV2Request(http.MethodPost, "/v1/work/v2/items/"+item.ID+"/assign",
+		s.intWorkServe(rec, intWorkPersonRequest(http.MethodPost, "/v1/work/v2/items/"+item.ID+"/assign",
 			fmt.Sprintf(`{"expected_version":%d,%s}`, item.Version, body), key))
 		return rec
 	}
 
-	existing := personItem(t, s, project, "feature", "persona-existing")
+	existing := intWorkPersonItem(t, s, project, "feature", "persona-existing")
 	rec := assign(existing, "persona-existing-assign",
 		fmt.Sprintf(`"mode":"existing_session","terminal_id":"%s","persona":"architect"`, p.s.ID))
-	if rec.Code != http.StatusUnprocessableEntity || codeOf(t, rec) != "persona_not_applicable" {
+	if rec.Code != http.StatusUnprocessableEntity || intWorkCodeOf(t, rec) != "persona_not_applicable" {
 		t.Fatalf("persona on an existing Session: %d %s", rec.Code, rec.Body)
 	}
-	if got := readItem(t, s, existing.ID); got.OwnerSession != nil || len(got.Assignments) != 0 || len(p.done()) != 0 {
+	if got := intWorkReadItem(t, s, existing.ID); got.OwnerSession != nil || len(got.Assignments) != 0 || len(p.intWorkDone()) != 0 {
 		t.Fatalf("the refusal assigned: %+v", got)
 	}
 
 	rec = assign(existing, "persona-unknown-assign", `"mode":"new_session","assistant":"claude","persona":"wizard"`)
-	if rec.Code != http.StatusBadRequest || codeOf(t, rec) != "unknown_persona" ||
+	if rec.Code != http.StatusBadRequest || intWorkCodeOf(t, rec) != "unknown_persona" ||
 		!strings.Contains(rec.Body.String(), "architect") {
 		t.Fatalf("unknown persona: %d %s", rec.Code, rec.Body)
 	}
-	if got := readItem(t, s, existing.ID); len(got.Assignments) != 0 || got.Version != existing.Version {
+	if got := intWorkReadItem(t, s, existing.ID); len(got.Assignments) != 0 || got.Version != existing.Version {
 		t.Fatalf("the refusal wrote: %+v", got)
 	}
 
@@ -51,7 +51,7 @@ func TestThePersonsNewSessionAssignmentCarriesAPersona(t *testing.T) {
 	if err != nil || len(after.Assignments) != 1 || after.Assignments[0].Persona != "architect" {
 		t.Fatalf("recorded assignment: %+v %v", after.Assignments, err)
 	}
-	wire := readItem(t, s, existing.ID)
+	wire := intWorkReadItem(t, s, existing.ID)
 	if len(wire.Assignments) != 1 || wire.Assignments[0].Persona != "architect" {
 		t.Fatalf("assignment wire: %+v", wire.Assignments)
 	}
@@ -62,7 +62,7 @@ func TestThePersonsNewSessionAssignmentCarriesAPersona(t *testing.T) {
 
 	// None is none: an existing Session with an empty persona is assigned,
 	// and the wire leaves the field out.
-	plain := personItem(t, s, project, "issue", "persona-plain")
+	plain := intWorkPersonItem(t, s, project, "issue", "persona-plain")
 	rec = assign(plain, "persona-plain-assign",
 		fmt.Sprintf(`"mode":"existing_session","terminal_id":"%s","persona":""`, p.s.ID))
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"persona"`) {
@@ -73,11 +73,11 @@ func TestThePersonsNewSessionAssignmentCarriesAPersona(t *testing.T) {
 // The Epic owner's two routes take the same field with the same refusals;
 // on the children route a refused persona creates no child.
 func TestTheEpicOwnersAssignmentCarriesAPersona(t *testing.T) {
-	s, p, epic := epicChildrenServer(t, work.PhaseImplementing)
+	s, p, epic := intWorkEpicChildrenServer(t, work.PhaseImplementing)
 	children := "/v1/work/v2/agent/items/" + epic.Item.ID + "/children"
 	child := func(key string, version int64, assign map[string]any) *httptest.ResponseRecorder {
-		return agentPost(t, s, children, key, map[string]any{"expected_version": version,
-			"session_id": epicOwnerConversation, "kind": "feature", "title": "Part " + key, "description": "Build it.",
+		return intWorkAgentPost(t, s, children, key, map[string]any{"expected_version": version,
+			"session_id": intWorkEpicOwnerConversation, "kind": "feature", "title": "Part " + key, "description": "Build it.",
 			"acceptance_criteria": "The part is complete.",
 			"assign":              assign})
 	}
@@ -97,15 +97,15 @@ func TestTheEpicOwnersAssignmentCarriesAPersona(t *testing.T) {
 
 	rec := child("c-existing", epic.Item.Version,
 		map[string]any{"mode": "existing_session", "terminal_id": p.s.ID, "persona": "backend"})
-	if rec.Code != http.StatusUnprocessableEntity || codeOf(t, rec) != "persona_not_applicable" || countChildren() != 0 {
+	if rec.Code != http.StatusUnprocessableEntity || intWorkCodeOf(t, rec) != "persona_not_applicable" || countChildren() != 0 {
 		t.Fatalf("children, existing Session: %d %s", rec.Code, rec.Body)
 	}
 	rec = child("c-unknown", epic.Item.Version, map[string]any{"mode": "new_session", "persona": "wizard"})
-	if rec.Code != http.StatusBadRequest || codeOf(t, rec) != "unknown_persona" || countChildren() != 0 {
+	if rec.Code != http.StatusBadRequest || intWorkCodeOf(t, rec) != "unknown_persona" || countChildren() != 0 {
 		t.Fatalf("children, unknown persona: %d %s", rec.Code, rec.Body)
 	}
 	rec = child("c-new", epic.Item.Version, map[string]any{"mode": "new_session", "assistant": "claude", "persona": "backend"})
-	var got epicChildAnswer
+	var got intWorkEpicChildAnswer
 	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
 		t.Fatalf("children, new Session: %d %s", rec.Code, rec.Body)
 	}
@@ -117,15 +117,15 @@ func TestTheEpicOwnersAssignmentCarriesAPersona(t *testing.T) {
 
 	fresh, _ := s.workV2().Item(context.Background(), got.Item.ID)
 	assign := func(key string, body map[string]any) *httptest.ResponseRecorder {
-		body["expected_version"], body["session_id"] = fresh.Item.Version, epicOwnerConversation
-		return agentPost(t, s, "/v1/work/v2/agent/items/"+got.Item.ID+"/assign", key, body)
+		body["expected_version"], body["session_id"] = fresh.Item.Version, intWorkEpicOwnerConversation
+		return intWorkAgentPost(t, s, "/v1/work/v2/agent/items/"+got.Item.ID+"/assign", key, body)
 	}
 	rec = assign("a-existing", map[string]any{"mode": "existing_session", "terminal_id": p.s.ID, "persona": "security"})
-	if rec.Code != http.StatusUnprocessableEntity || codeOf(t, rec) != "persona_not_applicable" {
+	if rec.Code != http.StatusUnprocessableEntity || intWorkCodeOf(t, rec) != "persona_not_applicable" {
 		t.Fatalf("assign, existing Session: %d %s", rec.Code, rec.Body)
 	}
 	rec = assign("a-unknown", map[string]any{"mode": "new_session", "persona": "Architect"})
-	if rec.Code != http.StatusBadRequest || codeOf(t, rec) != "unknown_persona" {
+	if rec.Code != http.StatusBadRequest || intWorkCodeOf(t, rec) != "unknown_persona" {
 		t.Fatalf("assign, unknown persona: %d %s", rec.Code, rec.Body)
 	}
 	if again, _ := s.workV2().Item(context.Background(), got.Item.ID); len(again.Assignments) != 1 ||

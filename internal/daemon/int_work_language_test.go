@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -13,17 +13,17 @@ import (
 func TestBoardDeliveryUsesAgentLanguageForExistingSessions(t *testing.T) {
 	for _, tag := range []string{"en", "zh-Hant", "ja"} {
 		t.Run(tag, func(t *testing.T) {
-			s, p, item := workV2AssignmentServer(t, session.StateIdle)
+			s, p, item := intWorkAssignmentServer(t, session.StateIdle)
 			// Product and browser copy must not choose this task's language.
 			if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": tag, "product_language": "de"}); err != nil {
 				t.Fatal(err)
 			}
 			ctx := context.Background()
-			assigned, err := s.assignWorkV2(ctx, item.Item.ID, "local", item.Item.Version, "existing_session", p.s.ID, "", "", nil)
+			assigned, err := s.intWorkAssign(ctx, item.Item.ID, "local", item.Item.Version, "existing_session", p.s.ID, "", "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			deliveries := p.done()
+			deliveries := p.intWorkDone()
 			if len(deliveries) != 1 {
 				t.Fatalf("assignment deliveries: %v", deliveries)
 			}
@@ -42,19 +42,19 @@ func TestBoardDeliveryUsesAgentLanguageForExistingSessions(t *testing.T) {
 			if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.remindWorkV2(ctx, item.Item.ID, assigned.Item.Version); err != nil {
+			if _, err := s.intWorkService.Remind(ctx, item.Item.ID, assigned.Item.Version); err != nil {
 				t.Fatal(err)
 			}
-			deliveries = p.done()
+			deliveries = p.intWorkDone()
 			if len(deliveries) != 2 || !strings.Contains(deliveries[1], "看板項目提醒") || !strings.Contains(deliveries[1], "zh-Hant") {
 				t.Fatalf("reminder did not read the new language: %v", deliveries)
 			}
 			// Reassign to a different conversation in the same fake terminal.
 			p.s.ConversationID = "10000000-0000-4000-8000-000000000099"
-			if _, err := s.assignWorkV2(ctx, item.Item.ID, "local", assigned.Item.Version, "existing_session", p.s.ID, "", "", nil); err != nil {
+			if _, err := s.intWorkAssign(ctx, item.Item.ID, "local", assigned.Item.Version, "existing_session", p.s.ID, "", "", nil); err != nil {
 				t.Fatal(err)
 			}
-			deliveries = p.done()
+			deliveries = p.intWorkDone()
 			if len(deliveries) != 3 || !strings.Contains(deliveries[2], "轉派給你") || !strings.Contains(deliveries[2], "停止處接續") {
 				t.Fatalf("reassignment language: %v", deliveries)
 			}
@@ -63,12 +63,12 @@ func TestBoardDeliveryUsesAgentLanguageForExistingSessions(t *testing.T) {
 }
 
 func TestBoardNewSessionKeepsLanguageAcrossStartupDialog(t *testing.T) {
-	s, p, item, mu, shown := dialogServer(t)
+	s, p, item, mu, shown := intWorkDialogServer(t)
 	if _, err := nextconfig.Open(s.broker.Dir).Set(map[string]any{"language": "zh-Hant"}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	assigned, err := s.assignWorkV2(ctx, item.Item.ID, "local", item.Item.Version, "new_session", "", "codex", "", nil)
+	assigned, err := s.intWorkAssign(ctx, item.Item.ID, "local", item.Item.Version, "new_session", "", "codex", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,10 +89,10 @@ func TestBoardNewSessionKeepsLanguageAcrossStartupDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	mu.Lock()
-	*shown = orchestratorScreen(t, "codex-composer")
+	*shown = intWorkOrchestratorScreen(t, "codex-composer")
 	mu.Unlock()
 	s.broker.Pass(ctx)
-	deliveries := p.done()
+	deliveries := p.intWorkDone()
 	if len(deliveries) != 1 || !strings.Contains(deliveries[0], "請先讀取") || !strings.Contains(deliveries[0], root.BriefPath) {
 		t.Fatalf("Root startup message changed language: %v", deliveries)
 	}

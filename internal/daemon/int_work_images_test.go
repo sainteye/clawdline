@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"bytes"
@@ -15,17 +15,13 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 func TestWorkV2ReferenceImageRouteReadsOnlyDurableBoardBytes(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	s := intWorkNewFixture(t, dir, nil)
+	st := s.store
 	at := time.Unix(1_790_000_000, 0)
 	itemID := "32000000-0000-4000-8000-000000000001"
 	imageID := "32000000-0000-4000-8000-000000000002"
@@ -43,10 +39,9 @@ func TestWorkV2ReferenceImageRouteReadsOnlyDurableBoardBytes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: st}
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, httptest.NewRequest(method, "/v1/work/v2/images/"+imageID, nil))
+		s.intWorkServe(rec, httptest.NewRequest(method, "/v1/work/v2/images/"+imageID, nil))
 		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" ||
 			rec.Header().Get("Cache-Control") != "private, no-store" {
 			t.Fatalf("%s: %d %v", method, rec.Code, rec.Header())
@@ -59,7 +54,7 @@ func TestWorkV2ReferenceImageRouteReadsOnlyDurableBoardBytes(t *testing.T) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, httptest.NewRequest(http.MethodGet,
+	s.intWorkServe(rec, httptest.NewRequest(http.MethodGet,
 		"/v1/work/v2/images/32000000-0000-4000-8000-000000000099", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing image: %d %s", rec.Code, rec.Body.String())
@@ -77,7 +72,7 @@ func TestWorkV2ReferenceImageRouteReadsOnlyDurableBoardBytes(t *testing.T) {
 		}
 		for _, query := range []string{"", "?size=thumb"} {
 			rec := httptest.NewRecorder()
-			s.workV2Route(rec, httptest.NewRequest(http.MethodGet, "/v1/work/v2/images/"+imageID+query, nil))
+			s.intWorkServe(rec, httptest.NewRequest(http.MethodGet, "/v1/work/v2/images/"+imageID+query, nil))
 			if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), `"`+c.code+`"`) {
 				t.Fatalf("%s%s: %d %s", c.code, query, rec.Code, rec.Body.String())
 			}
@@ -86,14 +81,13 @@ func TestWorkV2ReferenceImageRouteReadsOnlyDurableBoardBytes(t *testing.T) {
 }
 
 func TestWorkV2ReferenceImageWritesStayPersonOnlyAndDecodeRasterData(t *testing.T) {
-	s := &Server{}
+	s := intWorkPaneServer(t, nil)
 	machine := httptest.NewRequest(http.MethodPost,
 		"/v1/work/v2/items/32000000-0000-4000-8000-000000000001/images",
 		strings.NewReader(`{"expected_version":1,"title":"x","data_url":"data:image/png;base64,cG5n"}`))
-	machine = machine.WithContext(context.WithValue(machine.Context(), accessKey{}, access{machine: true,
-		verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Send)}}))
+	s.intWorkAuthorizeMachine(machine)
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, machine)
+	s.intWorkServe(rec, machine)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "session_cannot_create_item") {
 		t.Fatalf("machine upload: %d %s", rec.Code, rec.Body.String())
 	}
@@ -101,21 +95,17 @@ func TestWorkV2ReferenceImageWritesStayPersonOnlyAndDecodeRasterData(t *testing.
 	person := httptest.NewRequest(http.MethodPost,
 		"/v1/work/v2/items/32000000-0000-4000-8000-000000000001/images",
 		strings.NewReader(`{"expected_version":1,"title":"x","data_url":"https://example.invalid/x.png"}`))
-	person = person.WithContext(context.WithValue(person.Context(), accessKey{}, access{verdict: auth.Verdict{
-		Allowed: true, Local: true, Caps: auth.NewCaps(auth.Send)}}))
+	s.intWorkAuthorizeLocal(person)
 	rec = httptest.NewRecorder()
-	s.workV2Route(rec, person)
+	s.intWorkServe(rec, person)
 	if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "unsupported_image") {
 		t.Fatalf("remote URL: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestWorkV2ImageRouteAlsoReadsDirectTodoReferences(t *testing.T) {
-	st, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	s := intWorkPaneServer(t, nil)
+	st := s.store
 	at := time.Unix(1_790_000_000, 0)
 	todo := work.DirectTodoV2{ID: "todo-with-image", SessionID: "session-a", Text: "inspect",
 		CreatedBy: "local", CreatedAt: at, Version: 1}
@@ -130,9 +120,8 @@ func TestWorkV2ImageRouteAlsoReadsDirectTodoReferences(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: st}
 	rec := httptest.NewRecorder()
-	s.workV2Route(rec, httptest.NewRequest(http.MethodGet, "/v1/work/v2/images/"+imageID, nil))
+	s.intWorkServe(rec, httptest.NewRequest(http.MethodGet, "/v1/work/v2/images/"+imageID, nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != string(data) {
 		t.Fatalf("todo image: %d %q", rec.Code, rec.Body.String())
 	}
@@ -144,11 +133,8 @@ func TestWorkV2ImageRouteAlsoReadsDirectTodoReferences(t *testing.T) {
 // 400 rather than a quiet full-size answer; and a deleted image is a 404 even
 // when its thumbnail is still held.
 func TestWorkV2ReferenceImageThumbnailIsSmallAndBounded(t *testing.T) {
-	st, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	s := intWorkPaneServer(t, nil)
+	st := s.store
 	at := time.Unix(1_790_000_000, 0)
 	itemID := "32000000-0000-4000-8000-000000000021"
 	item := work.ItemV2{ID: itemID, ProjectID: "p", ProjectPath: "/p", Kind: work.KindFeature,
@@ -175,11 +161,9 @@ func TestWorkV2ReferenceImageThumbnailIsSmallAndBounded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: st, cfg: config.Config{Dir: t.TempDir()}}
-	s.sessionFixture()
 	get := func(target string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		s.workV2Route(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		s.intWorkServe(rec, httptest.NewRequest(http.MethodGet, target, nil))
 		return rec
 	}
 
@@ -196,7 +180,7 @@ func TestWorkV2ReferenceImageThumbnailIsSmallAndBounded(t *testing.T) {
 	if rec.Body.Len() > 192<<10 {
 		t.Fatalf("a thumbnail of %d bytes", rec.Body.Len())
 	}
-	if got := s.sessionFixture().ThumbnailReading(); got.Used != int64(rec.Body.Len()) || got.Note != "1 thumbnail(s) held" {
+	if got := s.intWorkSessions.ThumbnailReading(); got.Used != int64(rec.Body.Len()) || got.Note != "1 thumbnail(s) held" {
 		t.Fatalf("thumbnail cache: %+v", got)
 	}
 
