@@ -59,21 +59,6 @@ func (s *Server) workV2Agent(w http.ResponseWriter, r *http.Request, parts []str
 	writeNoSuchRoute(w, r)
 }
 
-func (s *Server) workV2AgentHumanInterventions(w http.ResponseWriter, r *http.Request, parts []string) {
-	switch {
-	case len(parts) == 1 && r.Method == http.MethodGet:
-		s.agentManageHumanInterventions(w, r, "")
-	case len(parts) == 1 && r.Method == http.MethodPost:
-		s.agentCreateHumanIntervention(w, r)
-	case len(parts) == 3 && workID(parts[1]) && parts[2] == "withdraw" && r.Method == http.MethodPost:
-		s.agentManageHumanInterventions(w, r, parts[1])
-	case len(parts) == 3 && workID(parts[1]) && parts[2] == "claim" && r.Method == http.MethodPost:
-		s.agentClaimSecretHandoff(w, r, parts[1])
-	default:
-		writeNoSuchRoute(w, r)
-	}
-}
-
 func (s *Server) workV2AgentItemRoute(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	if len(parts) == 1 && r.Method == http.MethodPost {
 		s.agentCreateItem(w, r)

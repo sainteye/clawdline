@@ -244,6 +244,7 @@ func (g *gate) viaTailscale(r *http.Request) bool {
 
 // access is what the gate learned about a request, for the handlers behind it.
 type access struct {
+	taskSecretAllowed    bool
 	machine, localBearer bool // localBearer: this machine's own token as a bare header bearer (a script, the CLI)
 	verdict              auth.Verdict
 	// gate is the gate that judged the request, so a handler that answers a
@@ -315,8 +316,9 @@ func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) h
 		if device {
 			verdict = notThisMachine(verdict)
 		}
-		setGateCaller(r, gateAuditCaller(r, machine, machineTokenOK, verdict, p))
-		if !(pol.open || openStaticAssetPath(p)) && !machine && !pol.allowsTaskSecret(r.Method, p) && !verdict.Allowed {
+		taskSecretAllowed := pol.allowsTaskSecret(r.Method, p)
+		setGateCaller(r, gateAuditCaller(r, machine, machineTokenOK, verdict, taskSecretAllowed))
+		if !(pol.open || openStaticAssetPath(p)) && !machine && !taskSecretAllowed && !verdict.Allowed {
 			if g.err != nil {
 				refuseGate(w, r, "gate.store_unavailable", http.StatusServiceUnavailable, "store_unavailable", "The device store could not be read, so nothing behind the gate is answered.")
 				return
@@ -365,7 +367,7 @@ func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) h
 		// proxy behind it would otherwise hand this daemon's token to the Swift
 		// app.
 		stripCredentials(r)
-		ctx := context.WithValue(r.Context(), accessKey{}, access{machine: machine, verdict: verdict, gate: g, localBearer: localBearer})
+		ctx := context.WithValue(r.Context(), accessKey{}, access{machine: machine, verdict: verdict, gate: g, localBearer: localBearer, taskSecretAllowed: taskSecretAllowed})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

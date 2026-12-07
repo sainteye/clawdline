@@ -34,7 +34,7 @@ func TestEveryPairedDeviceCanSend(t *testing.T) {
 	}
 	// Behind the gate, a route that answers the way every session action
 	// decides (actions.go): whether this request may send.
-	h := g.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := g.wrapWithPolicies(testRoutePolicies(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := accessOf(r)
 		switch {
 		case a.verdict.Caps.Has(auth.Admin) && !a.verdict.Local:

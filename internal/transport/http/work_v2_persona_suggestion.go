@@ -37,7 +37,7 @@ func (s *Server) workV2PersonaSuggestion(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	provider := boardViewer(r).NarrativeProvider
+	provider := NarrativeProvider(r)
 	view, err := s.workV2().Item(r.Context(), id)
 	if err != nil {
 		s.writeWorkV2Error(w, err)

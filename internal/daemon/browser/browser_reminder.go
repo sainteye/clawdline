@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -32,11 +33,11 @@ func (s *Service) browserReminderRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	live, err := s.broker.LiveSession(r.Context(), body.Conversation)
 	if err != nil {
-		httptransport.WriteHumanInterventionIdentityError(w, err)
+		workv2.WriteHumanInterventionIdentityError(w, err)
 		return
 	}
 	lang := httptransport.ProductLanguage(s.cfg.Dir)
 	note := app.CreateHumanIntervention{SourceConversation: body.Conversation, SourceLabel: "Clawdline", TargetConversation: body.Conversation, TargetSession: live.ID,
 		Kind: "browser", Title: productcopy.Format(lang, "browser.reminder.title", nil), Summary: productcopy.Format(lang, "browser.reminder.summary", nil), Action: productcopy.Format(lang, "browser.reminder.action", nil), Reason: productcopy.Format(lang, "browser.reminder.reason", nil), RequestedByPerson: true}
-	httptransport.WritePersonSessionNote(w, r, s.broker.Store, actor, raw, note)
+	workv2.WritePersonSessionNote(w, r, s.broker.Store, actor, raw, note)
 }

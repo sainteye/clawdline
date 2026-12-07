@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 )
 
-// boardTitles answers, for one assistant's conversations, the label of the
+// BoardTitles answers, for one assistant's conversations, the label of the
 // Root Assignment a Board item opened each of them with. Only a `new_session`
 // assignment names a conversation; one given to a session that already had
 // its own identity does not (store.WorkV2RootAssignmentsForSessions).
@@ -21,13 +21,13 @@ import (
 // Assignments already read; any other is read by id. A conversation whose
 // assignment could not be read is left out and the first error is returned
 // beside what the others said.
-func (s *Server) boardTitles(ctx context.Context, projectPath, assistant string, conversations []string,
+func (s *Service) BoardTitles(ctx context.Context, projectPath, assistant string, conversations []string,
 	known []orchestrator.RootAssignment) (map[string]ownrecords.BoardTitle, error) {
 	out := map[string]ownrecords.BoardTitle{}
-	if s.store == nil || s.broker == nil || len(conversations) == 0 {
+	if s.runtime.Store == nil || s.runtime.Broker == nil || len(conversations) == 0 {
 		return out, nil
 	}
-	ids, err := s.store.WorkV2RootAssignmentsForSessions(ctx, projectPath, assistant, conversations)
+	ids, err := s.runtime.Store.WorkV2RootAssignmentsForSessions(ctx, projectPath, assistant, conversations)
 	if err != nil {
 		return out, err
 	}
@@ -39,7 +39,7 @@ func (s *Server) boardTitles(ctx context.Context, projectPath, assistant string,
 	for conversation, id := range ids {
 		root, ok := labels[id]
 		if !ok {
-			a, err := s.broker.RootAssignmentByID(ctx, id)
+			a, err := s.runtime.Broker.RootAssignmentByID(ctx, id)
 			if err != nil {
 				if first == nil {
 					first = err
@@ -61,12 +61,12 @@ func (s *Server) boardTitles(ctx context.Context, projectPath, assistant string,
 // poll of the session list.
 var boardTitleErrorLogged atomic.Bool
 
-// ownBoardTitles is boardTitles for every conversation on screen: one read
+// OwnBoardTitles is BoardTitles for every conversation on screen: one read
 // per assistant, whatever the number of rows. A row with no conversation id
 // asks nothing. A Board that cannot be read costs the rows this rung only —
 // they keep the names they had before it existed — so it is not counted as
 // this daemon's records missing, which would hold every row's closing.
-func (s *Server) ownBoardTitles(ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
+func (s *Service) OwnBoardTitles(ctx context.Context, lives []ownrecords.Live, known []orchestrator.RootAssignment) []ownrecords.BoardTitle {
 	byAssistant := map[string][]string{}
 	seen := map[string]bool{}
 	for _, l := range lives {
@@ -79,7 +79,7 @@ func (s *Server) ownBoardTitles(ctx context.Context, lives []ownrecords.Live, kn
 	}
 	out := []ownrecords.BoardTitle{}
 	for assistant, conversations := range byAssistant {
-		titles, err := s.boardTitles(ctx, "", assistant, conversations, known)
+		titles, err := s.BoardTitles(ctx, "", assistant, conversations, known)
 		if err != nil && boardTitleErrorLogged.CompareAndSwap(false, true) {
 			log.Printf("sessions: Board titles for %s: %v", assistant, err)
 		}

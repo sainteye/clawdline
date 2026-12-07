@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // `GET /v1/orchestrator/sessions/{session_id}/todos?state=&cursor=`: what one
@@ -51,21 +52,15 @@ type todosWire struct {
 	PageSize   int            `json:"page_size"`
 }
 
-func (s *Server) sessionTodos(w http.ResponseWriter, r *http.Request, session string) {
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "A session's to-do list needs the orchestrator token.")
+func (s *Service) SessionTodos(w http.ResponseWriter, r *http.Request, session string) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "A session's to-do list needs the orchestrator token.")
 		return
 	}
 	s.writeTodos(w, r, session)
 }
 
-// todosPath recognises GET /v1/sessions/{id}/todos and returns the id, decoded,
-// as gitPath does.
-func todosPath(r *http.Request) (string, bool) {
-	return sessionVerbIs(r, "todos", http.MethodGet)
-}
-
-// sessionTodosRead is the same list for a person: the session detail's to-do
+// SessionTodosRead is the same list for a person: the session detail's to-do
 // panel (T6, board-redesign §3.3 — "they are in a panel of the session's details"). It is a
 // read at the list's own level, never a write: nobody edits a to-do (§3.4), and
 // it is the session's page, not the board's, so nothing on a person's board
@@ -76,16 +71,16 @@ func todosPath(r *http.Request) (string, bool) {
 // reading of the machine. A session whose conversation is not known yet has
 // to-dos nobody can name, and that is said rather than answered with an empty
 // list (DG-7).
-func (s *Server) sessionTodosRead(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Service) SessionTodosRead(w http.ResponseWriter, r *http.Request, id string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().FindForRead(ctx, id)
+	item, err := s.runtime.FindSessionForRead(ctx, id)
 	if err != nil {
-		writeActionRefusal(w, err)
+		httptransport.WriteActionRefusal(w, err)
 		return
 	}
 	if item.ConversationID == "" {
-		writeRefusal(w, http.StatusConflict, "conversation_unknown",
+		httptransport.WriteRefusal(w, http.StatusConflict, "conversation_unknown",
 			"This session's conversation is not known yet, so the to-dos that belong to it cannot be named.")
 		return
 	}
@@ -93,17 +88,17 @@ func (s *Server) sessionTodosRead(w http.ResponseWriter, r *http.Request, id str
 }
 
 // writeTodos answers one conversation's to-do list, whoever asked for it.
-func (s *Server) writeTodos(w http.ResponseWriter, r *http.Request, session string) {
+func (s *Service) writeTodos(w http.ResponseWriter, r *http.Request, session string) {
 	q := r.URL.Query()
 	for key := range q {
 		if !todosQueryKeys[key] {
-			writeRawRefusal(w, http.StatusBadRequest, "bad_request", "unknown query parameter "+key)
+			httptransport.WriteRawRefusal(w, http.StatusBadRequest, "bad_request", "unknown query parameter "+key)
 			return
 		}
 	}
-	page, err := s.broker.SessionTodos(r.Context(), session, orchestrator.TodoFilter(q.Get("state")), q.Get("cursor"))
+	page, err := s.runtime.Broker.SessionTodos(r.Context(), session, orchestrator.TodoFilter(q.Get("state")), q.Get("cursor"))
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	out := todosWire{OK: true, SessionID: page.Session, State: string(page.Filter), Counts: map[string]int{},
@@ -113,32 +108,17 @@ func (s *Server) writeTodos(w http.ResponseWriter, r *http.Request, session stri
 	}
 	for _, t := range page.Todos {
 		out.Todos = append(out.Todos, todoWire{
-			ID: t.ID, Origin: string(t.Origin), TaskID: t.Task, WorkID: optionalString(t.WorkID),
+			ID: t.ID, Origin: string(t.Origin), TaskID: t.Task, WorkID: httptransport.OptionalString(t.WorkID),
 			Title: t.Title, Project: t.Project, OwnerSession: t.Owner, OwnerAssistant: t.OwnerAssistant,
-			State: string(t.State), Reason: t.Reason, LandingState: optionalString(string(t.Landing)),
-			HandedTo:  optionalString(t.HandedTo),
+			State: string(t.State), Reason: t.Reason, LandingState: httptransport.OptionalString(string(t.Landing)),
+			HandedTo:  httptransport.OptionalString(t.HandedTo),
 			CreatedAt: t.CreatedAt.Unix(), UpdatedAt: t.UpdatedAt.Unix(),
-			HandedOffAt: optionalUnix(t.HandedOffAt), ClosedAt: optionalUnix(t.ClosedAt),
+			HandedOffAt: httptransport.OptionalUnix(t.HandedOffAt), ClosedAt: httptransport.OptionalUnix(t.ClosedAt),
 			Escalation: t.Escalation,
 		})
 	}
 	if page.Next != "" {
 		out.NextCursor = &page.Next
 	}
-	writeJSON(w, out)
-}
-
-func optionalString(v string) *string {
-	if v == "" {
-		return nil
-	}
-	return &v
-}
-
-func optionalUnix(t time.Time) *int64 {
-	if t.IsZero() {
-		return nil
-	}
-	v := t.Unix()
-	return &v
+	httptransport.WriteJSON(w, out)
 }

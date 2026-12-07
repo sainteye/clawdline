@@ -18,9 +18,11 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-type fixedInventory struct{ inv session.Inventory }
+type todoProcesses struct{ inv session.Inventory }
 
-func (p fixedInventory) Scan(context.Context) (session.Inventory, error) { return p.inv, nil }
+func (p todoProcesses) Scan(context.Context) (session.Inventory, error) { return p.inv, nil }
+
+type fixedInventory = todoProcesses
 
 // boardTitleFixture stores one Board item whose Root Assignment opened a
 // conversation with mode `mode`, and a live row holding that conversation (or
@@ -64,7 +66,9 @@ func boardTitleFixture(t *testing.T, mode string) (*Server, context.Context) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{Dir: dir}
-	return &Server{cfg: cfg, store: st, broker: &orchestrator.Broker{Store: st, Dir: dir}, icons: &icon.Registry{}}, ctx
+	s := &Server{cfg: cfg, store: st, broker: &orchestrator.Broker{Store: st, Dir: dir}, icons: &icon.Registry{}}
+	bindTestWorkModule(s)
+	return s, ctx
 }
 
 // liveRowLabels builds the session list over these rows, all on screen at

@@ -27,6 +27,7 @@ import (
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
+	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -61,12 +62,16 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	cloud := cloudhttp.New(cloudhttp.Options{StateDir: cfg.Dir})
 	bots := projectassistants.New(cfg)
 	reports := NewTurnReportAdapter()
+	work := workv2.New(cfg.Dir)
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(bots),
 		httptransport.WithProjectAssistantRuntime(bots),
 		httptransport.WithCapacityArea("projectassistant", bots.CapacityMeasures),
 		httptransport.WithBackgroundHook(bots.MaintainRuntime),
 		httptransport.WithCloseHook(bots.Close),
+		httptransport.WithRouteModule(work),
+		httptransport.WithWorkV2Hooks(work.TransportHooks()),
+		httptransport.WithCapacityArea("board", work.BoardCapacityMeasures),
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
 		httptransport.WithBackgroundHook(sched.RunScheduler),
@@ -137,6 +142,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		CountCloudHook: srv.CountCloudRoutineHook,
 	})
 	sched.BindRuntime(srv.ScheduleRuntime())
+	work.BindRuntime(srv.WorkRuntime())
 	comp.BindRuntime(srv.LiveSession, bots.CloudAccountID, bots.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
 		Core:      srv.SquadCore(),

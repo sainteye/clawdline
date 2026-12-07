@@ -14,6 +14,7 @@ import (
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
+	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -33,6 +34,7 @@ func Routes() []httptransport.Route {
 	out = append(out, projectsops.StaticRoutes()...)
 	out = append(out, configops.StaticRoutes()...)
 	out = append(out, cloudhttp.StaticRoutes()...)
+	out = append(out, workv2.StaticRoutes()...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Pattern != out[j].Pattern {
 			return out[i].Pattern < out[j].Pattern

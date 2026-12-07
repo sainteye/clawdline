@@ -83,10 +83,11 @@ func TestTheWaitingRoutesCarryTheirFreshness(t *testing.T) {
 	}
 	defer st.Close()
 	s := &Server{store: st}
+	bindTestWorkModule(s)
 	person := access{verdict: auth.Verdict{Allowed: true, Local: true}}
 	routes := map[string]http.HandlerFunc{
-		"/v1/work/proposals": s.workProposalsRoute,
-		"/v1/work/decisions": s.workDecisionsRoute,
+		"/v1/work/proposals": s.testWorkRoute,
+		"/v1/work/decisions": s.testWorkRoute,
 	}
 	for path, handler := range routes {
 		req := httptest.NewRequest(http.MethodGet, path, nil)

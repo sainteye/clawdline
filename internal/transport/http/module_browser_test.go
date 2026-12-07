@@ -51,6 +51,7 @@ func TestEveryRegisteredRowIsMeasured(t *testing.T) {
 func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	mountBrowser(s, cfg)
 	mountProjectsOps(s, cfg)
+	mountWorkModule(s, cfg.Dir)
 	comp := computer.New(computer.Options{StateDir: cfg.Dir})
 	httptransport.WithComputerService(comp)(s)
 	httptransport.WithCapacityArea("computer", comp.CapacityMeasures)(s)

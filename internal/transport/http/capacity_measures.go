@@ -15,7 +15,7 @@ var capacityMeasureAreas = []struct {
 }{
 	{"antigravity", (*Server).antigravityCapacityMeasures},
 	{"artifacts", (*Server).artifactsCapacityMeasures},
-	{"board", (*Server).boardCapacityMeasures},
+	{"board", func(*Server) map[string]func() capacity.Reading { return nil }},
 	{"broker", (*Server).brokerCapacityMeasures},
 	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the browser module.
 	{"cache", (*Server).cacheCapacityMeasures},

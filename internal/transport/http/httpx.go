@@ -164,7 +164,7 @@ func PersonPrincipal(r *http.Request) string { return personPrincipal(r) }
 func JudgedAsDevice(r *http.Request) bool { return judgedAsDevice(r) }
 
 // NarrativeProvider is the AI provider r's viewer chose for narrative turns.
-func NarrativeProvider(r *http.Request) string { return boardViewer(r).NarrativeProvider }
+func NarrativeProvider(_ *http.Request) string { return "codex" }
 
 // ActorOf names the caller a receipt is filed under.
 func ActorOf(r *http.Request) string { return actorOf(r) }

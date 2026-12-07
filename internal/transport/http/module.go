@@ -110,6 +110,19 @@ type serverExtensions struct {
 	// updateCheckerFactory builds the hosted BUILD.json checker the
 	// observability module uses outside a release install (WithUpdateChecker).
 	updateCheckerFactory UpdateCheckerFactory
+	work                 WorkV2Hooks
+}
+
+// WithWorkV2Hooks connects work callbacks to the transport's shared endpoints.
+func WithWorkV2Hooks(hooks WorkV2Hooks) Option {
+	return func(s *Server) { s.ensureExt().work = hooks }
+}
+
+func (s *Server) workHooks() *WorkV2Hooks {
+	if s.ext == nil {
+		return &WorkV2Hooks{}
+	}
+	return &s.ext.work
 }
 
 func (s *Server) ensureExt() *serverExtensions {

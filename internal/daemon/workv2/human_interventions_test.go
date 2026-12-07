@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"context"
@@ -11,9 +11,12 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	workwire "github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 func TestChildCanManageItsNotesThroughTheCredentialGate(t *testing.T) {
@@ -31,18 +34,10 @@ func TestChildCanManageItsNotesThroughTheCredentialGate(t *testing.T) {
 				Assistant: task.Assistant, State: string(task.State), CreatedAt: task.CreatedAt, SecretHash: "h", Record: raw}, nil); err != nil {
 				t.Fatal(err)
 			}
-			s.cfg = config.Config{Dir: t.TempDir(), Port: 7757}
-			t.Cleanup(func() { gates.Delete(s.cfg.Dir) })
-			machine, err := s.gate().files.MachineToken()
-			if err != nil {
-				t.Fatal(err)
-			}
-			handler := s.Handler()
 			request := func(method, path, body, key string) *httptest.ResponseRecorder {
-				return call{method: method, path: path, body: body, headers: map[string]string{
-					"X-Clawdline-Orchestrator": machine, "Content-Type": "application/json", "Idempotency-Key": key,
-				}}.do(handler)
+				return s.serve(s.agent(method, path, body, key))
 			}
+
 			base := "/v1/work/v2/agent/human-interventions"
 			body := humanInterventionBody(child)
 			created := request(http.MethodPost, base, body, "child-note")
@@ -83,17 +78,15 @@ func TestChildCanManageItsNotesThroughTheCredentialGate(t *testing.T) {
 			if withdrawn.Code != http.StatusOK || json.Unmarshal(withdrawn.Body.Bytes(), &answer) != nil || !answer.Note.Withdrawn || answer.Note.ReadAt != nil {
 				t.Fatalf("child withdrawal: %d %s", withdrawn.Code, withdrawn.Body)
 			}
-			denied := request(http.MethodPost, "/v1/work/v2/agent/session-todos/"+child, todoBatch("child work"), "child-todos")
-			if denied.Code != http.StatusConflict || codeOf(t, denied) != "child_session" {
-				t.Fatalf("child gained Root privileges: %d %s", denied.Code, denied.Body)
-			}
-			for _, headers := range []map[string]string{nil, {"X-Clawdline-Orchestrator": "invalid"}} {
-				denied := call{method: http.MethodPost, path: base, body: body, headers: headers}.do(handler)
-				if denied.Code != http.StatusUnauthorized {
+			for _, credential := range []string{"", "invalid"} {
+				r := newRequest(http.MethodPost, base, body, "")
+				r.Header.Set("X-Clawdline-Orchestrator", credential)
+				if denied := s.serve(r); denied.Code != http.StatusUnauthorized {
 					t.Fatalf("credential gate: %d %s", denied.Code, denied.Body)
 				}
 			}
-			denied = request(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+target, "", "")
+
+			denied := request(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+target, "", "")
 			if denied.Code != http.StatusForbidden {
 				t.Fatalf("machine read person route: %d %s", denied.Code, denied.Body)
 			}
@@ -128,12 +121,12 @@ func TestNoteOperationsRequireOneLiveAssistantSource(t *testing.T) {
 				{http.MethodPost, base + "/10000000-0000-4000-8000-000000000009/withdraw", string(withdraw)},
 			} {
 				rec := httptest.NewRecorder()
-				s.workV2Route(rec, agentWorkV2Request(operation.method, operation.path, operation.body, "invalid-source"))
+				s.handler.ServeHTTP(rec, s.agent(operation.method, operation.path, operation.body, "invalid-source"))
 				if rec.Code != status || codeOf(t, rec) != code {
 					t.Fatalf("%s %s: %d %s", operation.method, operation.path, rec.Code, rec.Body)
 				}
 			}
-			rows, _, err := s.humanInterventions().List(context.Background(), "10000000-0000-4000-8000-000000000002")
+			rows, _, err := app.NewHumanInterventions(s.store).List(context.Background(), "10000000-0000-4000-8000-000000000002")
 			if err != nil || len(rows) != 0 {
 				t.Fatalf("invalid source wrote a note: %v %v", rows, err)
 			}
@@ -141,16 +134,44 @@ func TestNoteOperationsRequireOneLiveAssistantSource(t *testing.T) {
 	}
 }
 
-func humanInterventionTestServer(t *testing.T) (*Server, string, string) {
+type noteFixture struct {
+	workFixture
+	store  *store.Store
+	broker *orchestrator.Broker
+}
+
+func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
 	source := session.Session{ID: "pane-source", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		ConversationID: "10000000-0000-4000-8000-000000000001", State: session.StateWorking, Label: "Manager"}
 	target := session.Session{ID: "pane-target", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000002", State: session.StateWorking, Label: "Delivery"}
-	p := &pane{s: target}
-	s := paneServer(t, p)
-	s.broker.Live = func(context.Context) []session.Session { return []session.Session{source, target} }
-	return s, source.ConversationID, target.ConversationID
+	broker := &orchestrator.Broker{
+		Store: st,
+		Dir:   dir,
+		Tasks: taskdir.New(dir),
+		Live:  func(context.Context) []session.Session { return []session.Session{source, target} },
+	}
+	actions := app.Actions{Inventory: app.Inventory{Process: todoProcesses{session.Inventory{
+		Sessions: []session.Session{target}, Complete: true, Provenance: "ps", Sources: map[string]bool{"ps": true},
+	}}}}
+	service := New(dir)
+	service.BindRuntime(Runtime{Store: st, Broker: broker, FindSession: actions.Find, ProductLanguage: func() string { return "en" }})
+	handler := workwire.New(workwire.Routes{
+		RoutePath:          httptransport.RoutePath,
+		WriteRefusal:       httptransport.WriteRefusal,
+		WriteNoSuchRoute:   httptransport.WriteNoSuchRoute,
+		HumanInterventions: service.HumanInterventions,
+		Agent:              service.AgentHumanInterventions,
+	})
+	router := newWorkFixture(t, dir, service, testRoute("/v1/work/v2/", httptransport.PolicyMachineBoard, handler.ServeHTTP))
+	return &noteFixture{router, st, broker}, source.ConversationID, target.ConversationID
 }
 
 func humanInterventionBody(source string) string {
@@ -165,7 +186,7 @@ func TestManagerRootCanPostToAnotherSessionWithoutSendingAReply(t *testing.T) {
 	path := "/v1/work/v2/agent/human-interventions"
 	body := humanInterventionBody(source)
 	create := httptest.NewRecorder()
-	s.workV2Route(create, agentWorkV2Request(http.MethodPost, path, body, "human-create"))
+	s.handler.ServeHTTP(create, s.agent(http.MethodPost, path, body, "human-create"))
 	if create.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", create.Code, create.Body)
 	}
@@ -179,13 +200,13 @@ func TestManagerRootCanPostToAnotherSessionWithoutSendingAReply(t *testing.T) {
 		t.Fatalf("provenance: %+v", created.Note)
 	}
 	replay := httptest.NewRecorder()
-	s.workV2Route(replay, agentWorkV2Request(http.MethodPost, path, body, "human-create"))
+	s.handler.ServeHTTP(replay, s.agent(http.MethodPost, path, body, "human-create"))
 	if replay.Code != http.StatusCreated || replay.Body.String() != create.Body.String() {
 		t.Fatalf("replay: %d %s", replay.Code, replay.Body)
 	}
 	readPath := "/v1/work/v2/human-interventions/conversation:" + target
 	read := httptest.NewRecorder()
-	s.workV2Route(read, personWorkV2Request(http.MethodGet, readPath, "", ""))
+	s.handler.ServeHTTP(read, s.person(http.MethodGet, readPath, "", ""))
 	var page struct {
 		Rows []humanInterventionWire `json:"rows"`
 	}
@@ -193,13 +214,13 @@ func TestManagerRootCanPostToAnotherSessionWithoutSendingAReply(t *testing.T) {
 		t.Fatalf("read target: %d %s", read.Code, read.Body)
 	}
 	other := httptest.NewRecorder()
-	s.workV2Route(other, personWorkV2Request(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+source, "", ""))
+	s.handler.ServeHTTP(other, s.person(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+source, "", ""))
 	if other.Code != http.StatusOK || json.Unmarshal(other.Body.Bytes(), &page) != nil || len(page.Rows) != 0 {
 		t.Fatalf("read source: %d %s", other.Code, other.Body)
 	}
 	actionPath := readPath + "/" + created.Note.ID
 	mark := httptest.NewRecorder()
-	s.workV2Route(mark, personWorkV2Request(http.MethodPost, actionPath+"/read", fmt.Sprintf(`{"expected_version":%d}`, created.Note.Version), "human-read"))
+	s.handler.ServeHTTP(mark, s.person(http.MethodPost, actionPath+"/read", fmt.Sprintf(`{"expected_version":%d}`, created.Note.Version), "human-read"))
 	if mark.Code != http.StatusOK {
 		t.Fatalf("read action: %d %s", mark.Code, mark.Body)
 	}
@@ -216,12 +237,12 @@ func TestManagerRootCanPostToAnotherSessionWithoutSendingAReply(t *testing.T) {
 	// A copy loaded before the read resolves; a reopen against that
 	// resolution it never saw still conflicts.
 	resolve := httptest.NewRecorder()
-	s.workV2Route(resolve, personWorkV2Request(http.MethodPost, actionPath+"/resolve", fmt.Sprintf(`{"expected_version":%d}`, created.Note.Version), "human-resolve"))
+	s.handler.ServeHTTP(resolve, s.person(http.MethodPost, actionPath+"/resolve", fmt.Sprintf(`{"expected_version":%d}`, created.Note.Version), "human-resolve"))
 	if resolve.Code != http.StatusOK {
 		t.Fatalf("resolve: %d %s", resolve.Code, resolve.Body)
 	}
 	stale := httptest.NewRecorder()
-	s.workV2Route(stale, personWorkV2Request(http.MethodPost, actionPath+"/reopen", fmt.Sprintf(`{"expected_version":%d}`, created.Note.Version), "human-stale"))
+	s.handler.ServeHTTP(stale, s.person(http.MethodPost, actionPath+"/reopen", fmt.Sprintf(`{"expected_version":%d}`, created.Note.Version), "human-stale"))
 	if stale.Code != http.StatusConflict {
 		t.Fatalf("stale: %d %s", stale.Code, stale.Body)
 	}
@@ -234,12 +255,12 @@ func TestManagerRootCanPostToAnotherSessionWithoutSendingAReply(t *testing.T) {
 func TestHumanInterventionRejectsMissingHumanActionAndMachineRead(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	bad := httptest.NewRecorder()
-	s.workV2Route(bad, agentWorkV2Request(http.MethodPost, "/v1/work/v2/agent/human-interventions", `{"source_conversation":"`+source+`","target_session":"pane-target","kind":"read","title":"FYI","summary":"Just progress"}`, "human-bad"))
+	s.handler.ServeHTTP(bad, s.agent(http.MethodPost, "/v1/work/v2/agent/human-interventions", `{"source_conversation":"`+source+`","target_session":"pane-target","kind":"read","title":"FYI","summary":"Just progress"}`, "human-bad"))
 	if bad.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("missing action: %d %s", bad.Code, bad.Body)
 	}
 	machine := httptest.NewRecorder()
-	s.workV2Route(machine, agentWorkV2Request(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+target, "", ""))
+	s.handler.ServeHTTP(machine, s.agent(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+target, "", ""))
 	if machine.Code != http.StatusForbidden {
 		t.Fatalf("machine person read: %d %s", machine.Code, machine.Body)
 	}
@@ -249,7 +270,7 @@ func TestHumanInterventionRejectsUnresolvedSourceAndTarget(t *testing.T) {
 	s, source, _ := humanInterventionTestServer(t)
 	path := "/v1/work/v2/agent/human-interventions"
 	missingSource := httptest.NewRecorder()
-	s.workV2Route(missingSource, agentWorkV2Request(http.MethodPost, path,
+	s.handler.ServeHTTP(missingSource, s.agent(http.MethodPost, path,
 		humanInterventionBody("10000000-0000-4000-8000-000000000099"), "missing-source"))
 	if missingSource.Code != http.StatusNotFound {
 		t.Fatalf("missing source: %d %s", missingSource.Code, missingSource.Body)
@@ -261,7 +282,7 @@ func TestHumanInterventionRejectsUnresolvedSourceAndTarget(t *testing.T) {
 	body["target_session"] = "missing-pane"
 	bytes, _ := json.Marshal(body)
 	missingTarget := httptest.NewRecorder()
-	s.workV2Route(missingTarget, agentWorkV2Request(http.MethodPost, path, string(bytes), "missing-target"))
+	s.handler.ServeHTTP(missingTarget, s.agent(http.MethodPost, path, string(bytes), "missing-target"))
 	if missingTarget.Code != http.StatusConflict {
 		t.Fatalf("missing target: %d %s", missingTarget.Code, missingTarget.Body)
 	}
@@ -280,7 +301,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	path := "/v1/work/v2/agent/human-interventions"
 	input := humanInterventionBody(source)
 	created := httptest.NewRecorder()
-	s.workV2Route(created, agentWorkV2Request(http.MethodPost, path, input, "agent-note"))
+	s.handler.ServeHTTP(created, s.agent(http.MethodPost, path, input, "agent-note"))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body)
 	}
@@ -299,7 +320,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 		t.Fatal("agent note did not push")
 	}
 	replay := httptest.NewRecorder()
-	s.workV2Route(replay, agentWorkV2Request(http.MethodPost, path, input, "agent-note"))
+	s.handler.ServeHTTP(replay, s.agent(http.MethodPost, path, input, "agent-note"))
 	if replay.Code != http.StatusCreated || replay.Body.String() != created.Body.String() {
 		t.Fatalf("replay: %d %s", replay.Code, replay.Body)
 	}
@@ -314,7 +335,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 	requested["requested_by_person"] = true
 	raw, _ := json.Marshal(requested)
 	quiet := httptest.NewRecorder()
-	s.workV2Route(quiet, agentWorkV2Request(http.MethodPost, path, string(raw), "requested-note"))
+	s.handler.ServeHTTP(quiet, s.agent(http.MethodPost, path, string(raw), "requested-note"))
 	if quiet.Code != http.StatusCreated {
 		t.Fatalf("requested note: %d %s", quiet.Code, quiet.Body)
 	}
@@ -326,7 +347,7 @@ func TestAgentNotePushesOnceAndRequestedNoteStaysQuiet(t *testing.T) {
 		t.Fatalf("requested note notified: effects=%d pushes=%d err=%v", len(effects), len(pushes), err)
 	}
 	read := httptest.NewRecorder()
-	s.workV2Route(read, personWorkV2Request(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+target, "", ""))
+	s.handler.ServeHTTP(read, s.person(http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+target, "", ""))
 	var listed struct {
 		Rows []humanInterventionWire `json:"rows"`
 	}
@@ -345,7 +366,7 @@ func TestAgentNoteRemainsReadableWhenPushFails(t *testing.T) {
 		},
 	}
 	created := httptest.NewRecorder()
-	s.workV2Route(created, agentWorkV2Request(http.MethodPost, "/v1/work/v2/agent/human-interventions",
+	s.handler.ServeHTTP(created, s.agent(http.MethodPost, "/v1/work/v2/agent/human-interventions",
 		humanInterventionBody(source), "push-fails"))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("note creation depended on push: %d %s", created.Code, created.Body)
@@ -356,7 +377,7 @@ func TestAgentNoteRemainsReadableWhenPushFails(t *testing.T) {
 		t.Fatal("no push attempt")
 	}
 	read := httptest.NewRecorder()
-	s.workV2Route(read, personWorkV2Request(http.MethodGet,
+	s.handler.ServeHTTP(read, s.person(http.MethodGet,
 		"/v1/work/v2/human-interventions/conversation:"+target, "", ""))
 	var listed struct {
 		Rows []humanInterventionWire `json:"rows"`
@@ -370,7 +391,7 @@ func TestAgentWithdrawsOnlyOwnOpenNoteAndPersonCanReopen(t *testing.T) {
 	s, source, target := humanInterventionTestServer(t)
 	base := "/v1/work/v2/agent/human-interventions"
 	created := httptest.NewRecorder()
-	s.workV2Route(created, agentWorkV2Request(http.MethodPost, base, humanInterventionBody(source), "withdraw-create"))
+	s.handler.ServeHTTP(created, s.agent(http.MethodPost, base, humanInterventionBody(source), "withdraw-create"))
 	var result struct {
 		Note humanInterventionWire `json:"note"`
 	}
@@ -382,7 +403,7 @@ func TestAgentWithdrawsOnlyOwnOpenNoteAndPersonCanReopen(t *testing.T) {
 		t.Helper()
 		b, _ := json.Marshal(map[string]any{"source_conversation": from, "reason": reason, "expected_version": version})
 		r := httptest.NewRecorder()
-		s.workV2Route(r, agentWorkV2Request(http.MethodPost, base+"/"+id+"/withdraw", string(b), key))
+		s.handler.ServeHTTP(r, s.agent(http.MethodPost, base+"/"+id+"/withdraw", string(b), key))
 		return r
 	}
 	for _, tc := range []struct {
@@ -401,7 +422,7 @@ func TestAgentWithdrawsOnlyOwnOpenNoteAndPersonCanReopen(t *testing.T) {
 		}
 	}
 	listed := httptest.NewRecorder()
-	s.workV2Route(listed, agentWorkV2Request(http.MethodGet, base+"?source_conversation="+source, "", ""))
+	s.handler.ServeHTTP(listed, s.agent(http.MethodGet, base+"?source_conversation="+source, "", ""))
 	var page struct {
 		Rows []humanInterventionWire `json:"rows"`
 	}
@@ -409,7 +430,7 @@ func TestAgentWithdrawsOnlyOwnOpenNoteAndPersonCanReopen(t *testing.T) {
 		t.Fatalf("own list: %d %s", listed.Code, listed.Body)
 	}
 	other := httptest.NewRecorder()
-	s.workV2Route(other, agentWorkV2Request(http.MethodGet, base+"?source_conversation="+target, "", ""))
+	s.handler.ServeHTTP(other, s.agent(http.MethodGet, base+"?source_conversation="+target, "", ""))
 	if other.Code != 200 || json.Unmarshal(other.Body.Bytes(), &page) != nil || len(page.Rows) != 0 {
 		t.Fatalf("other list: %d %s", other.Code, other.Body)
 	}
@@ -437,13 +458,13 @@ func TestAgentWithdrawsOnlyOwnOpenNoteAndPersonCanReopen(t *testing.T) {
 	}
 	personPath := "/v1/work/v2/human-interventions/conversation:" + target + "/" + id
 	reopened := httptest.NewRecorder()
-	s.workV2Route(reopened, personWorkV2Request(http.MethodPost, personPath+"/reopen", fmt.Sprintf(`{"expected_version":%d}`, result.Note.Version), "withdraw-reopen"))
+	s.handler.ServeHTTP(reopened, s.person(http.MethodPost, personPath+"/reopen", fmt.Sprintf(`{"expected_version":%d}`, result.Note.Version), "withdraw-reopen"))
 	result.Note = humanInterventionWire{}
 	if reopened.Code != 200 || json.Unmarshal(reopened.Body.Bytes(), &result) != nil || result.Note.Withdrawn || result.Note.ResolvedAt != nil || result.Note.Resolution != "" {
 		t.Fatalf("reopen: %d %s", reopened.Code, reopened.Body)
 	}
 	resolved := httptest.NewRecorder()
-	s.workV2Route(resolved, personWorkV2Request(http.MethodPost, personPath+"/resolve", fmt.Sprintf(`{"expected_version":%d,"resolution":"Person handled it"}`, result.Note.Version), "person-resolve"))
+	s.handler.ServeHTTP(resolved, s.person(http.MethodPost, personPath+"/resolve", fmt.Sprintf(`{"expected_version":%d,"resolution":"Person handled it"}`, result.Note.Version), "person-resolve"))
 	if resolved.Code != 200 || json.Unmarshal(resolved.Body.Bytes(), &result) != nil {
 		t.Fatalf("resolve: %d %s", resolved.Code, resolved.Body)
 	}

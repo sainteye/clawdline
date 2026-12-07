@@ -117,7 +117,7 @@ func extractRefusalCode(body []byte) string {
 	return ""
 }
 
-func gateAuditCaller(r *http.Request, machine, machineTokenOK bool, verdict auth.Verdict, p string) string {
+func gateAuditCaller(r *http.Request, machine, machineTokenOK bool, verdict auth.Verdict, taskSecretAllowed bool) string {
 	if cloud.ViaCloud(r.Context()) {
 		return callerCloud
 	}
@@ -133,7 +133,7 @@ func gateAuditCaller(r *http.Request, machine, machineTokenOK bool, verdict auth
 		}
 		return callerDevice
 	}
-	if taskSecretRoute(r.Method, p) {
+	if taskSecretAllowed {
 		return callerTask
 	}
 	return callerAnonymous

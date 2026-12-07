@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"context"
@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	boardstore "github.com/sainteye/clawdline/internal/adapters/board"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The retired board's compatibility resource: `GET /v1/board` in the Swift
@@ -27,25 +27,6 @@ import (
 // leaves open. The cards were the retired Swift app's, and its board is no
 // longer read (docs/cutover.md §7): every catalog this route answers is empty.
 
-// boardDeps is per server, and lives here rather than on the Server struct so
-// that the board's wiring is one file.
-type boardDeps struct {
-	settings *boardstore.Settings
-}
-
-var boardByServer sync.Map // *Server -> *boardDeps
-
-func (s *Server) board() *boardDeps {
-	if d, ok := boardByServer.Load(s); ok {
-		return d.(*boardDeps)
-	}
-	// settings is the old document, read once to carry it over (D37).
-	d, _ := boardByServer.LoadOrStore(s, &boardDeps{
-		settings: boardstore.OpenSettings(s.cfg.Dir),
-	})
-	return d.(*boardDeps)
-}
-
 // boardViewer is `ProjectBoardHTTP.viewer`: the machine may do everything; a
 // device may write when it may send, and manage when it may also administer.
 //
@@ -57,15 +38,15 @@ func (s *Server) board() *boardDeps {
 // holds read and send and never Admin, so it may not. The person chose this on
 // 2026-10-19; TestACloudViewerManagesTheBoardOnPurpose holds it.
 func boardViewer(r *http.Request) boardstore.Viewer {
-	a := accessOf(r)
-	v := boardstore.Viewer{ID: "machine", CanWrite: a.machine, CanManage: a.machine,
-		NarrativeProvider: "codex"}
-	if a.verdict.Allowed {
-		if !a.machine {
-			v.ID = a.verdict.Device
+	a := httptransport.AccessOf(r)
+	verdict := a.Verdict()
+	v := boardstore.Viewer{ID: "machine", CanWrite: a.IsMachine(), CanManage: a.IsMachine()}
+	if verdict.Allowed {
+		if !a.IsMachine() {
+			v.ID = verdict.Device
 		}
-		v.CanWrite = v.CanWrite || a.verdict.Caps.Has(auth.Send)
-		v.CanManage = (v.CanManage || a.verdict.Caps.Has(auth.Admin)) && v.CanWrite
+		v.CanWrite = v.CanWrite || verdict.Caps.Has(auth.Send)
+		v.CanManage = (v.CanManage || verdict.Caps.Has(auth.Admin)) && v.CanWrite
 	}
 	return v
 }
@@ -75,11 +56,11 @@ var boardQueryKeys = map[string]bool{"project": true, "item": true, "report": tr
 
 // boardRead answers the single route. The selector grammar is the Swift app's,
 // including its refusals, because the console sends exactly that grammar.
-func (s *Server) boardRead(w http.ResponseWriter, r *http.Request) {
+func (s *Service) boardRead(w http.ResponseWriter, r *http.Request) {
 	values := r.URL.Query()
 	for key, v := range values {
 		if !boardQueryKeys[key] || len(v) != 1 || v[0] == "" || len(v[0]) > 200 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "Unknown board query field.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Unknown board query field.")
 			return
 		}
 	}
@@ -89,7 +70,7 @@ func (s *Server) boardRead(w http.ResponseWriter, r *http.Request) {
 		strings.HasPrefix(q.Item, "report:") {
 		// The continuation selectors read an item's detail collections, which
 		// this daemon does not project yet. Refused by name, not answered empty.
-		writeRefusal(w, http.StatusNotImplemented, "board_selector_not_implemented",
+		httptransport.WriteRefusal(w, http.StatusNotImplemented, "board_selector_not_implemented",
 			"This daemon answers the catalog, a project and an item; report, collection, catalog-search and session selectors are not implemented yet.")
 		return
 	}
@@ -97,12 +78,12 @@ func (s *Server) boardRead(w http.ResponseWriter, r *http.Request) {
 		switch audience {
 		case "human", "agent", "archive", "all":
 		default:
-			writeRefusal(w, http.StatusBadRequest, "invalid_audience_selector",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_audience_selector",
 				"An audience selection needs one Project, a known audience, and no item or report.")
 			return
 		}
 		if q.Project == "" || q.Item != "" {
-			writeRefusal(w, http.StatusBadRequest, "invalid_audience_selector",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_audience_selector",
 				"An audience selection needs one Project, a known audience, and no item or report.")
 			return
 		}
@@ -128,31 +109,31 @@ func (s *Server) boardRead(w http.ResponseWriter, r *http.Request) {
 
 // boardPresence is the live inventory the envelope's responsibilitySource
 // describes.
-func (s *Server) boardPresence(ctx context.Context) boardstore.Presence {
-	inv := s.reading(ctx)
+func (s *Service) boardPresence(ctx context.Context) boardstore.Presence {
+	inv := s.runtime.Reading(ctx)
 	return boardstore.Presence{Complete: inv.Complete, Fresh: true, ObservedAt: inv.ObservedAt}
 }
 
 // boardWrite applies one command.
-func (s *Server) boardWrite(w http.ResponseWriter, r *http.Request) {
+func (s *Service) boardWrite(w http.ResponseWriter, r *http.Request) {
 	viewer := boardViewer(r)
 	raw, err := io.ReadAll(io.LimitReader(r.Body, boardstore.MaximumCommandBytes+1))
 	if err != nil || len(raw) > boardstore.MaximumCommandBytes {
-		writeRefusal(w, http.StatusRequestEntityTooLarge, "board_command_too_large",
+		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "board_command_too_large",
 			"A board command is at most 64 KiB.")
 		return
 	}
 	var c boardstore.Command
 	if err := json.Unmarshal(raw, &c); err != nil {
-		writeRefusal(w, http.StatusBadRequest, "invalid_command", "That body is not a board command.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_command", "That body is not a board command.")
 		return
 	}
 	if !viewer.CanWrite {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This device may only read the board.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may only read the board.")
 		return
 	}
 	if boardstore.ManageOperations[c.Operation] && !viewer.CanManage {
-		writeRefusal(w, http.StatusForbidden, "forbidden",
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden",
 			"Changing board mode requires an administrative device.")
 		return
 	}
@@ -176,13 +157,13 @@ func (s *Server) boardWrite(w http.ResponseWriter, r *http.Request) {
 		"result": map[string]any{"operation": c.Operation, "requestId": c.RequestID,
 			"itemId": nil, "revision": outcome.Revision, "replayed": outcome.Replayed},
 	}
-	writeJSON(w, body)
+	httptransport.WriteJSON(w, body)
 }
 
 func writeBoardEnvelope(w http.ResponseWriter, env boardstore.Envelope, status int, applied bool) {
 	body, err := json.Marshal(map[string]any{"board": env})
 	if err != nil {
-		writeRawRefusal(w, http.StatusInternalServerError, "internal", err.Error())
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
 	if len(body) > boardstore.MaximumResponseBytes {
@@ -190,7 +171,7 @@ func writeBoardEnvelope(w http.ResponseWriter, env boardstore.Envelope, status i
 		if applied {
 			message = "The command was saved. " + message
 		}
-		writeRefusal(w, http.StatusServiceUnavailable, "board_response_too_large", message)
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "board_response_too_large", message)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -209,10 +190,10 @@ func writeBoardRefusal(w http.ResponseWriter, err error, applied bool) {
 		if applied {
 			message = "The command was saved, but its view is unavailable: " + message
 		}
-		writeRawRefusal(w, refusal.Status, refusal.Code, message)
+		httptransport.WriteRawRefusal(w, refusal.Status, refusal.Code, message)
 		return
 	}
-	writeRawRefusal(w, http.StatusServiceUnavailable, "board_unavailable", err.Error())
+	httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "board_unavailable", err.Error())
 }
 
 func clampInt(raw string, fallback, low, high int) int {

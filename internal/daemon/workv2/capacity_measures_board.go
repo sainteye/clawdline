@@ -1,4 +1,4 @@
-package http
+package workv2
 
 import (
 	"context"
@@ -7,19 +7,19 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// boardCapacityMeasures measures every row of the register's "board" area
+// BoardCapacityMeasures measures every row of the register's "board" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) boardCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) BoardCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"usage.daily_days": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "57 local calendar days per source; older days remain missing"}
 		},
 		"usage.daily_rows": func() capacity.Reading {
-			n, err := s.store.UsageDailyCount(context.Background())
+			n, err := s.runtime.Store.UsageDailyCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
-			_, _, evicted, err := s.store.UsageDailyCoverage(context.Background())
+			_, _, evicted, err := s.runtime.Store.UsageDailyCoverage(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -29,14 +29,14 @@ func (s *Server) boardCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read bound; overview coverage says truncated"}
 		},
 		capacity.UsageWorkCursorRows: func() capacity.Reading {
-			n, err := s.store.WorkCursorCount(context.Background())
+			n, err := s.runtime.Store.WorkCursorCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
 			return capacity.Reading{Known: true, Used: n}
 		},
 		capacity.UsageWorkCursorQueue: func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.workUnits().Waiting())}
+			return capacity.Reading{Known: true, Used: int64(s.runtime.WaitingWorkUnits())}
 		},
 		capacity.UsageWorkUnitsInAnswer: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read bound; the answer says truncated"}
@@ -58,18 +58,18 @@ func (s *Server) boardCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		// T4's three rows (proposals.go).
 		capacity.ProposalsOpen: func() capacity.Reading {
-			c, err := s.participation().Counts(context.Background())
+			c, err := s.participation.Counts(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
-			v2, err := s.store.WorkV2CapacityCounts(context.Background())
+			v2, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
 			return capacity.Reading{Known: true, Used: c.Pending + v2["proposals"], OldestAt: c.Oldest}
 		},
 		capacity.DecisionsOpen: func() capacity.Reading {
-			counts, err := s.store.DecisionCounts(context.Background())
+			counts, err := s.runtime.Store.DecisionCounts(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
