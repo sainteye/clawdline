@@ -5,6 +5,8 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -28,48 +30,86 @@ type Options struct {
 }
 
 type Service struct {
-	dir     string
-	host    ports.OwnedTerminals
-	reports httptransport.TurnReportPort
-	runtime Runtime
-	term    terminalState
-	done    context.Context
-	stop    context.CancelFunc
-	screens *app.Screens
-	restore *app.SessionRestore
-	archive *app.SessionArchive
-
+	sessionCore
+	host                ports.OwnedTerminals
+	reports             httptransport.TurnReportPort
+	term                terminalState
 	transcriptBaselines transcriptBaselines
 	facts               *transcript.RecordFacts
 	pictures            pictures
 	thumbs              *artifacts.ThumbnailCache
 }
 
+// sessionCore owns the shared live inventory, list products and launch state.
+type sessionCore struct {
+	dir     string
+	runtime Runtime
+	done    context.Context
+	stop    context.CancelFunc
+	screens *app.Screens
+	restore *app.SessionRestore
+	archive *app.SessionArchive
+
+	providers     *httptransport.SessionProviders
+	liveContext   *liveContext
+	lastScreen    atomic.Pointer[screenReading]
+	listsOnce     sync.Once
+	listsProducer *listProducer
+	signInChecks  signInCheckCache
+	turns         workingClock
+	warmShells    *terminal.WarmShells
+}
+
 func New(opts Options) *Service {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Service{
-		dir: opts.StateDir, host: opts.TerminalHost, reports: opts.TurnReports, done: ctx, stop: stop,
+	svc := &Service{
+		sessionCore: sessionCore{dir: opts.StateDir, done: ctx, stop: stop, liveContext: newLiveContext(), providers: &httptransport.SessionProviders{}},
+		host:        opts.TerminalHost, reports: opts.TurnReports,
 		facts: transcript.NewRecordFacts(), pictures: newPictures(opts.StateDir),
 		thumbs: artifacts.NewThumbnailCache(int(httptransport.CapacityLimit(capacity.CacheImageThumbs))),
 	}
+	svc.warmShells = svc.newWarmShells()
+	return svc
 }
 
 // BindRuntime supplies the daemon's shared dependencies before serving requests.
 func (s *Service) BindRuntime(runtime Runtime) {
+	if runtime.Key == nil {
+		runtime.Key = func(ctx context.Context, id, key, expect string) (session.Session, error) {
+			return s.Actions().Key(ctx, id, key, expect)
+		}
+	}
+	if runtime.SubmitTyped == nil {
+		runtime.SubmitTyped = func(ctx context.Context, id, text string) (session.Session, error) {
+			return s.Actions().SubmitTyped(ctx, id, text)
+		}
+	}
+	if runtime.PrepareStarter == nil {
+		runtime.PrepareStarter = s.PrepareStarter
+	}
+	if runtime.Media.WireMenu == nil {
+		runtime.Media.WireMenu = func(item session.Session) any { return wireMenu(item) }
+	}
 	s.runtime = runtime
 	// The retained FIFOs identify panes whose pipes belong to this daemon.
 	screenDir := filepath.Join(s.dir, "screens")
 	s.screens = app.NewScreens(runtime.TerminalHosts, terminal.NewPaneSignal(screenDir, terminal.NewTmux()), runtime.PublishScreen)
 	s.restore = s.newSessionRestore()
 	s.archive = s.newSessionArchive()
+	if source := s.providers.ReadingSource(); source != nil && s.restore != nil {
+		source.Observe(s.restore.Observe)
+	}
 }
 
-func (s *Service) Screens() *app.Screens { return s.screens }
+func (s *sessionCore) Screens() *app.Screens { return s.screens }
 
-func (s *Service) Records() (*app.SessionRestore, *app.SessionArchive) { return s.restore, s.archive }
+func (s *sessionCore) Records() (*app.SessionRestore, *app.SessionArchive) {
+	return s.restore, s.archive
+}
 
 func (s *Service) Close() error {
 	s.stop()
+	s.lists().stop()
 	if s.screens != nil {
 		s.screens.Stop()
 	}
@@ -92,7 +132,7 @@ func (s *Service) cloudTerminalLine() httptransport.CloudTerminalLine {
 
 func (s *Service) warmShellCount() int {
 	if s.runtime.WarmShellCount == nil {
-		return 0
+		return s.WarmShells().Count()
 	}
 	return s.runtime.WarmShellCount()
 }
@@ -104,14 +144,14 @@ func (s *Service) installedRoles(ctx context.Context) func(string) bool {
 	return s.runtime.InstalledRoles(ctx)
 }
 
-func (s *Service) reading(ctx context.Context) session.Inventory {
-	if s.runtime.Reading == nil {
-		return session.Inventory{}
+func (s *sessionCore) reading(ctx context.Context) session.Inventory {
+	if s.runtime.Reading != nil {
+		return s.runtime.Reading(ctx)
 	}
-	return s.runtime.Reading(ctx)
+	return s.providers.Reading(ctx)
 }
 
-func (s *Service) recordPath(item session.Session) string {
+func (s *sessionCore) recordPath(item session.Session) string {
 	if s.runtime.Media.RecordPath != nil {
 		return s.runtime.Media.RecordPath(item)
 	}
@@ -125,14 +165,14 @@ func (s *Service) executionMachine() string {
 	return ""
 }
 
-func (s *Service) ownedHost(assistant session.Assistant) httptransport.SessionOwnedHistory {
+func (s *sessionCore) ownedHost(assistant session.Assistant) httptransport.SessionOwnedHistory {
 	if s.runtime.Media.OwnedHistory != nil {
 		return s.runtime.Media.OwnedHistory(assistant)
 	}
 	return nil
 }
 
-func (s *Service) admitPinnedTarget(w http.ResponseWriter, r *http.Request, id string) bool {
+func (s *sessionCore) admitPinnedTarget(w http.ResponseWriter, r *http.Request, id string) bool {
 	if s.runtime.Media.AdmitPinnedTarget != nil {
 		return s.runtime.Media.AdmitPinnedTarget(w, r, id)
 	}

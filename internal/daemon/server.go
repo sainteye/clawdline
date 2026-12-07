@@ -97,6 +97,18 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithRouteModule(sess),
 		httptransport.WithRouteModule(lifecycle),
 		httptransport.WithSessionLifecycleService(lifecycle),
+		httptransport.WithSessionService(sess),
+		httptransport.WithCapacityArea("session", func() map[string]func() capacity.Reading {
+			out := sess.SessionCapacityMeasures()
+			if read := sessFeat.Hooks().CapacityMeasures; read != nil {
+				for name, m := range read() {
+					out[name] = m
+				}
+			}
+			return out
+		}),
+		httptransport.WithCapacityArea("sessions", sess.SessionsCapacityMeasures),
+		httptransport.WithBackgroundHook(sess.ReportOsascript),
 		httptransport.WithCapacityArea("iterm", sess.ITermCapacityMeasures),
 		httptransport.WithCapacityArea("terminal", sess.TerminalCapacityMeasures),
 		httptransport.WithCloseHook(sess.Close),
@@ -193,7 +205,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	bindAntigravityRuntime(ag, srv)
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	sess.BindRuntime(httptransport.SessionRuntimeFor(srv))
-	httptransport.WithSessionService(sess)(srv)
 	bots.BindRuntime(projectassistants.Runtime{
 		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: sess.ArtifactThumbnails(),
 		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,

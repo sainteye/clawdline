@@ -1,4 +1,4 @@
-package http
+package sessions
 
 import (
 	"math"
@@ -8,20 +8,11 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// LiveContextRefreshSecondsLimit is how often one Session's window reading is
-// renewed for the list. The window fills over minutes, and a working record
-// changes every second, so without it each list pass would reread every
-// working conversation's tail.
-const LiveContextRefreshSecondsLimit = 15
-
-// MaxLiveContextRows is how many Sessions' readings are kept. A Session that
-// leaves the list is forgotten at the next renewal past the bound.
-const MaxLiveContextRows = 256
-
 // liveContext answers how full each Session's context window is, for the list
-// row, from a short tail of its record at most every LiveContextRefreshSecondsLimit.
+// row, from a short tail of its record at most every httptransport.LiveContextRefreshSecondsLimit.
 type liveContext struct {
 	mu   sync.Mutex
 	rows map[string]liveContextRow
@@ -42,7 +33,7 @@ func newLiveContext() *liveContext {
 
 // percent is the used share of the window, 0…100, or false when it cannot be
 // stated: no record, an assistant whose record names no usage, or no window.
-func (l *liveContext) percent(s *Server, item session.Session) (int64, bool) {
+func (l *liveContext) percent(s *sessionCore, item session.Session) (int64, bool) {
 	if l == nil || (item.Assistant != session.AssistantClaude && item.Assistant != session.AssistantCodex) {
 		return 0, false
 	}
@@ -59,7 +50,7 @@ func (l *liveContext) percent(s *Server, item session.Session) (int64, bool) {
 	l.mu.Lock()
 	held, ok := l.rows[item.ID]
 	l.mu.Unlock()
-	if ok && (held.size == size && held.mod == mod || now.Sub(held.at) < LiveContextRefreshSecondsLimit*time.Second) {
+	if ok && (held.size == size && held.mod == mod || now.Sub(held.at) < httptransport.LiveContextRefreshSecondsLimit*time.Second) {
 		return held.percent, held.known
 	}
 	var status transcript.ClaudeStatusLine
@@ -73,7 +64,7 @@ func (l *liveContext) percent(s *Server, item session.Session) (int64, bool) {
 		row.percent, row.known = int64(math.Ceil(min(100, max(0, at.UsedPercent)))), true
 	}
 	l.mu.Lock()
-	if _, present := l.rows[item.ID]; !present && len(l.rows) >= MaxLiveContextRows {
+	if _, present := l.rows[item.ID]; !present && len(l.rows) >= httptransport.MaxLiveContextRows {
 		oldest, first := "", time.Time{}
 		for id, r := range l.rows {
 			if oldest == "" || r.at.Before(first) {
@@ -99,18 +90,17 @@ func (l *liveContext) count() int {
 
 // contextPercent combines the native in-memory sample and the terminal-record
 // reader. A known empty window is a reading, so only unknown is omitted.
-func (s *Server) contextPercent(item session.Session) *int64 {
+func (s *sessionCore) contextPercent(item session.Session) *int64 {
 	if item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol {
-		host := s.ownedHost(item.Assistant)
-		if host == nil {
+		if s.runtime.Core.OwnedContextUsage == nil {
 			return nil
 		}
-		usage, ok := host.ContextUsage(item)
+		used, size, ok := s.runtime.Core.OwnedContextUsage(item)
 		if !ok {
 			return nil
 		}
-		used := int64(math.Ceil(100 * float64(min(usage.Used, usage.Size)) / float64(usage.Size)))
-		return &used
+		percent := int64(math.Ceil(100 * float64(min(used, size)) / float64(size)))
+		return &percent
 	}
 	used, known := s.liveContext.percent(s, item)
 	if !known {

@@ -15,24 +15,11 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-// screen is the sessions on screen, for resolving which tab a task's root is
-// in. The session list keeps the last one it built; a task list asked for when
-// nobody has read the sessions lately reads the machine itself.
 func (s *Server) screen(ctx context.Context) []ownrecords.OnScreen {
-	if held := s.lastScreen.Load(); held != nil && time.Since(held.at) < screenMaxAge {
-		return held.rows
+	if svc := sessionService(s); svc != nil {
+		return svc.ScreenSessions(ctx)
 	}
-	inv := s.reading(ctx)
-	rows := onScreen(inv.Sessions)
-	s.lastScreen.Store(&screenReading{at: time.Now(), rows: rows})
-	return rows
-}
-
-const screenMaxAge = 10 * time.Second
-
-type screenReading struct {
-	at   time.Time
-	rows []ownrecords.OnScreen
+	return onScreen(s.reading(ctx).Sessions)
 }
 
 func onScreen(items []session.Session) []ownrecords.OnScreen {
@@ -88,7 +75,7 @@ type OrchestratorHostPorts struct {
 // OrchestratorHostPorts returns callbacks shared with the remaining core handlers.
 func (s *Server) OrchestratorHostPorts() OrchestratorHostPorts {
 	return OrchestratorHostPorts{
-		Screen: s.screen, FirstTaskPage: func() (contract.TaskList, error) { return s.lists().taskList() },
+		Screen: s.screen, FirstTaskPage: func() (contract.TaskList, error) { return s.sessionProducts().TaskList() },
 		PublishedSessions: s.orchestratorPublishedSessions, BoardTitles: s.ownBoardTitles,
 		ItemLandings: s.itemLandings, WorkCloseAmendment: s.brokerWorkCloseAmendment,
 		Quota: func(assistant string, at time.Time) limits.Quota { return s.quotaReader().Quota(assistant, at) },

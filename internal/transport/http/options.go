@@ -147,7 +147,7 @@ type SkillMenuPort interface {
 }
 
 func WithClaudeRemote(p ClaudeRemotePort) Option {
-	return func(s *Server) { s.claudeRemote = p }
+	return func(s *Server) { s.remoteControl = p }
 }
 
 func WithBootID(fn BootIDFunc) Option {

@@ -16,7 +16,7 @@ import (
 func (s *Service) titleRoute(ctx context.Context, w http.ResponseWriter, r *http.Request, id, verb string) {
 	switch verb {
 	case "title":
-		httptransport.WriteSessionAction(s.runtime.Store, w, r, httptransport.CapacityLimit(capacity.SessionTitleRequestBytes), func(size string, limit int64) string {
+		httptransport.SessionActionWrite(s.runtime.Store, w, r, httptransport.CapacityLimit(capacity.SessionTitleRequestBytes), func(size string, limit int64) string {
 			return fmt.Sprintf("That title request was %s bytes and the limit is %d.", size, limit)
 		}, func(w http.ResponseWriter, raw []byte) {
 			var body contract.SessionTitleRequest
@@ -52,7 +52,7 @@ func (s *Service) titleRoute(ctx context.Context, w http.ResponseWriter, r *http
 				"smart naming needs an Idempotency-Key so one confirmation can spend at most one model turn")
 			return
 		}
-		httptransport.WriteSessionAction(s.runtime.Store, w, r, httptransport.SessionCloseBodyBytes(), func(size string, limit int64) string {
+		httptransport.SessionActionWrite(s.runtime.Store, w, r, httptransport.SessionCloseBodyBytes, func(size string, limit int64) string {
 			return fmt.Sprintf("That smart-title request was %s bytes and the limit is %d.", size, limit)
 		}, func(w http.ResponseWriter, raw []byte) {
 			var body map[string]any

@@ -11,8 +11,7 @@ var _ httptransport.SessionService = (*Service)(nil)
 
 // StaticRoutes lists the module's existing patterns for the API contract.
 func StaticRoutes() []httptransport.Route {
-	var service *Service
-	specs := service.Routes()
+	specs := (&Service{}).Routes()
 	routes := make([]httptransport.Route, 0, len(specs))
 	for _, spec := range specs {
 		routes = append(routes, spec.Route)
@@ -22,6 +21,7 @@ func StaticRoutes() []httptransport.Route {
 
 func (s *Service) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions"}, Handle: s.ServeSessions, Policy: httptransport.PolicyDeviceDefault},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/sessions/"}, Handle: s.sessionRoute, Policy: httptransport.PolicySessions},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/transcript"}, Handle: s.ServeTranscript, Policy: httptransport.PolicyDeviceDefault},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/artifacts/images"}, Handle: s.imagesRoute, Policy: httptransport.PolicyMachine},
@@ -64,9 +64,16 @@ func (s *Service) sessionRoute(w http.ResponseWriter, r *http.Request) {
 		s.ServeSessionInfo(w, r, id)
 		return
 	}
+	if s.runtime.HandleSessionExtension != nil && s.runtime.HandleSessionExtension(w, r) {
+		return
+	}
+	if id, ok := httptransport.SessionVerbIs(r, "native-terminal", http.MethodGet); ok {
+		s.nativeTerminalScreen(w, r, id)
+		return
+	}
 	if s.runtime.SessionFallback != nil {
 		s.runtime.SessionFallback(w, r)
 		return
 	}
-	httptransport.WriteNoSuchRoute(w, r)
+	s.sessionAction(w, r)
 }

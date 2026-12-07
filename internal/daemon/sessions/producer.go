@@ -1,14 +1,13 @@
-package http
+package sessions
 
 import (
 	"context"
 	"encoding/json"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The session list and the task list are built once per tick, by one producer,
@@ -27,139 +26,11 @@ import (
 // product against what it last told its own client, exactly as before, so the
 // frames a client sees are the frames it saw. Only the builds are shared.
 
-// productBuildSeconds bounds one shared build. It is the longer of the two
-// deadlines the readers it replaces had: the route's eight seconds (the
-// stream's was five).
-const productBuildSeconds = 8
-
-// latest is one value built on demand and shared while it is fresh.
-//
-// A reader that finds no value younger than the age it can accept joins the
-// build in flight, or starts one; it never starts a second. A failed build is
-// not remembered, so the next reader tries again.
-type latest[T any] struct {
-	build func(context.Context) (T, error)
-
-	mu     sync.Mutex
-	at     time.Time
-	value  T
-	ok     bool
-	flight chan struct{}
-	err    error
-	// flightStarted is when the build in flight began, and valueStarted when
-	// the build behind value did: what `since` compares a moment against.
-	flightStarted time.Time
-	valueStarted  time.Time
-	invalidatedAt time.Time
-	// builds counts the builds that ran, for the tests that prove sharing.
-	builds atomic.Int64
-}
-
-// get answers a value no older than maxAge, building one when there is none.
-func (l *latest[T]) get(maxAge time.Duration) (T, error) {
-	l.mu.Lock()
-	if l.ok && time.Since(l.at) < maxAge && !l.valueStarted.Before(l.invalidatedAt) {
-		value := l.value
-		l.mu.Unlock()
-		return value, nil
-	}
-	waitForOldBuild := l.flight != nil && l.flightStarted.Before(l.invalidatedAt)
-	l.mu.Unlock()
-	return l.refreshFrom(context.Background(), waitForOldBuild)
-}
-
-func (l *latest[T]) invalidate() {
-	l.mu.Lock()
-	l.invalidatedAt = time.Now()
-	l.mu.Unlock()
-}
-
-// peek is the newest value there is, however old, without building.
-func (l *latest[T]) peek() (T, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.value, l.ok
-}
-
-// refresh builds now, or waits for the build that is already running.
-func (l *latest[T]) refresh() (T, error) {
-	return l.refreshFrom(context.Background(), false)
-}
-
-// refreshFrom is refresh with base's values, never its cancellation, on the
-// build's context: how `since` tells the build which scan it may read. `own`
-// waits out a build in flight and then builds, instead of taking its answer.
-func (l *latest[T]) refreshFrom(base context.Context, own bool) (T, error) {
-	l.mu.Lock()
-	for own && l.flight != nil {
-		flight := l.flight
-		l.mu.Unlock()
-		<-flight
-		l.mu.Lock()
-	}
-	if flight := l.flight; flight != nil {
-		l.mu.Unlock()
-		<-flight
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		return l.value, l.err
-	}
-	flight := make(chan struct{})
-	l.flight = flight
-	started := time.Now()
-	l.flightStarted = started
-	l.mu.Unlock()
-
-	// The build has a clock of its own and not a reader's: a tab that closes
-	// while the build runs must not cancel it for every other reader waiting
-	// on it.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(base), productBuildSeconds*time.Second)
-	value, err := l.build(ctx)
-	cancel()
-	l.builds.Add(1)
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.err = err
-	if err == nil {
-		l.value, l.at, l.ok, l.valueStarted = value, time.Now(), true, started
-	} else if l.ok {
-		// A failed build leaves the last good value where peek finds it, and
-		// get will try again rather than serve it as fresh.
-		l.at = time.Time{}
-	}
-	l.flight = nil
-	close(flight)
-	if err != nil {
-		var zero T
-		return zero, err
-	}
-	return value, nil
-}
-
-// since answers a value from a build of its own, begun at or after `t`, whose
-// readings come from scans begun at or after `t` too (app.WithReadingSince). A
-// build in flight is waited out, never joined: it was not asked for `t`, and
-// its readings may be the held scan from before it.
-//
-// Measured on 2026-10-12: the Cloud publisher's looks 246 ms and 1242 ms after a
-// press both asked for a build now, both joined a build that had begun before
-// the press, and the pressed Session's row went out six seconds later on the
-// next ordinary pass. With the build taken fresh the looks still sent another
-// Session's row: the build read the inventory's held scan, which was older.
-func (l *latest[T]) since(t time.Time) (T, error) {
-	return l.refreshFrom(app.WithReadingSince(context.Background(), t), true)
-}
-
-// listProducer is the one clock behind every session-list and task-list reader.
-//
-// It runs only while somebody subscribes: with no stream open and no Cloud
-// line, a `GET /v1/sessions` builds on demand and the machine is not scanned
-// for nobody.
 type listProducer struct {
+	done     context.Context
 	every    time.Duration
-	sessions latest[sessionsSnapshotWire]
-	tasks    latest[contract.TaskList]
+	sessions httptransport.LatestSessionProduct[httptransport.SessionsSnapshot]
+	tasks    httptransport.LatestSessionProduct[contract.TaskList]
 
 	mu          sync.Mutex
 	subs        map[int]chan struct{}
@@ -176,17 +47,16 @@ type launchInventoryCheck struct {
 	fallbackDue bool
 }
 
-// lists is this server's producer, made on first use so that a Server built
-// as a literal in a test has one too.
-func (s *Server) lists() *listProducer {
+// lists initializes the shared Session and task products on first use.
+func (s *sessionCore) lists() *listProducer {
 	s.listsOnce.Do(func() {
-		p := &listProducer{every: streamTick(), subs: map[int]chan struct{}{}}
-		p.sessions.build = func(ctx context.Context) (sessionsSnapshotWire, error) {
+		p := &listProducer{done: s.done, every: httptransport.SessionStreamTick(), subs: map[int]chan struct{}{}}
+		p.sessions.SetBuilder(func(ctx context.Context) (httptransport.SessionsSnapshot, error) {
 			return s.sessionsPayload(ctx), nil
-		}
-		p.tasks.build = func(ctx context.Context) (contract.TaskList, error) {
-			return s.tasksPayload(ctx, 0, 50)
-		}
+		})
+		p.tasks.SetBuilder(func(ctx context.Context) (contract.TaskList, error) {
+			return s.taskPage(ctx)
+		})
 		s.listsProducer = p
 	})
 	return s.listsProducer
@@ -203,7 +73,7 @@ func (p *listProducer) subscribe() (int, <-chan struct{}) {
 	wake := make(chan struct{}, 1)
 	p.subs[id] = wake
 	if p.cancel == nil {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(p.done)
 		p.cancel = cancel
 		go p.run(ctx)
 	}
@@ -221,6 +91,19 @@ func (p *listProducer) unsubscribe(id int) {
 			p.launchCheck.timer.Stop()
 			p.launchCheck = nil
 		}
+	}
+}
+
+func (p *listProducer) stop() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	if p.launchCheck != nil {
+		p.launchCheck.timer.Stop()
+		p.launchCheck = nil
 	}
 }
 
@@ -260,7 +143,7 @@ func (p *listProducer) checkLaunches(check *launchInventoryCheck, readyID string
 	p.mu.Unlock()
 	// The last shared snapshot may have read the machine before the
 	// launch. Reuse the single build lane with a fresh inventory fence.
-	snapshot, err := p.sessions.since(time.Now())
+	snapshot, err := p.sessions.Since(time.Now())
 	ready := false
 	for _, row := range snapshot.Sessions {
 		if row.ID == readyID && (row.State == contract.SessionStateIdle || row.Menu != nil) {
@@ -304,8 +187,8 @@ func (p *listProducer) run(ctx context.Context) {
 		case <-ticker.C:
 			// A failed task build is the stream's to skip, as it always was;
 			// it does not hold back the session list.
-			_, _ = p.sessions.refresh()
-			_, _ = p.tasks.refresh()
+			_, _ = p.sessions.Refresh()
+			_, _ = p.tasks.Refresh()
 			p.mu.Lock()
 			p.wakeSubscribersLocked()
 			p.mu.Unlock()
@@ -314,21 +197,21 @@ func (p *listProducer) run(ctx context.Context) {
 }
 
 // snapshot is the session list no older than one tick.
-func (p *listProducer) snapshot() sessionsSnapshotWire {
-	value, _ := p.sessions.get(p.every)
+func (p *listProducer) snapshot() httptransport.SessionsSnapshot {
+	value, _ := p.sessions.Get(p.every)
 	return value
 }
 
 // taskList is the first task page no older than one tick.
 func (p *listProducer) taskList() (contract.TaskList, error) {
-	return p.tasks.get(p.every)
+	return p.tasks.Get(p.every)
 }
 
 // CloudSessionsFresh is CloudSessions built now: the publisher's look right
 // after a press from a page (cloud.Publisher.Fresh), when the shared product
 // may still be the screen from before the press.
-func (s *Server) CloudSessionsFresh(context.Context) ([]byte, bool) {
-	value, err := s.lists().sessions.since(time.Now())
+func (s *sessionCore) CloudSessionsFresh(context.Context) ([]byte, bool) {
+	value, err := s.lists().sessions.Since(time.Now())
 	if err != nil {
 		return nil, false
 	}
@@ -342,14 +225,14 @@ func (s *Server) CloudSessionsFresh(context.Context) ([]byte, bool) {
 // CloudSessionLook is the publisher's way to make one Session's next screen
 // reading a capture (cloud.Publisher.Look): the same window a press opens
 // (app.HeldScreens.Pressed), opened by a page asking for that row again.
-func (s *Server) CloudSessionLook(id string) {
-	s.inventory.Held.Pressed(id)
+func (s *sessionCore) CloudSessionLook(id string) {
+	s.providers.Inventory().Held.Pressed(id)
 }
 
 // CloudSessions is the session list as the Cloud publisher reads it: the
 // product every stream reads, encoded as `GET /v1/sessions` answers it, so the
 // publisher no longer builds one of its own through the route.
-func (s *Server) CloudSessions(context.Context) ([]byte, bool) {
+func (s *sessionCore) CloudSessions(context.Context) ([]byte, bool) {
 	body, err := json.Marshal(s.lists().snapshot())
 	if err != nil {
 		return nil, false

@@ -157,7 +157,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/health"}, s.health, policyOpen},
 		{Route{"*", "/v1/diagnostics"}, s.diagnostics, policyDeviceDefault},
 		{Route{"*", "/v1/capacity"}, s.capacityRoute, policyDeviceDefault},
-		{Route{"*", "/v1/sessions"}, s.sessions, policyDeviceDefault},
 		{Route{"*", "/v1/events"}, s.events, policyDeviceDefault},
 	}
 	table = append(table, []route{
@@ -179,30 +178,4 @@ func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.coreSessionSubroute(w, r)
-}
-
-func (s *Server) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
-	if s.lifecycle != nil && s.lifecycle.HandleSessionRoute(w, r) {
-		return
-	}
-	if svc := s.projectsOps(); svc != nil && svc.HandleSessionRoute(w, r) {
-		return
-	}
-	if id, ok := sessionVerbIs(r, "native-terminal", http.MethodGet); ok {
-		s.nativeTerminalScreen(w, r, id)
-		return
-	}
-	// A read: the session detail's to-do panel.
-	if id, ok := sessionVerbIs(r, "todos", http.MethodGet); ok {
-		s.sessionTodosRead(w, r, id)
-		return
-	}
-	// A read (skills.go): the slash menu, asked for when `/` opens it.
-	if skills := s.configOpsHooks().SessionSkills; skills != nil {
-		if id, ok := sessionVerbIs(r, "skills", http.MethodGet); ok {
-			skills(w, r, id)
-			return
-		}
-	}
-	s.sessionAction(w, r)
 }

@@ -1,16 +1,17 @@
-package http
+package sessions
 
 import (
 	"context"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// sessionCapacityMeasures measures every row of the register's "session" area
+// SessionCapacityMeasures measures every row of the register's "session" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
-	measures := map[string]func() capacity.Reading{
+func (s *Service) SessionCapacityMeasures() map[string]func() capacity.Reading {
+	return map[string]func() capacity.Reading{
 		"session.message_board_boards":          func() capacity.Reading { return s.sessionBoardOccupancy("boards") },
 		"session.message_board_members":         func() capacity.Reading { return s.sessionBoardOccupancy("members") },
 		"session.message_board_posts":           func() capacity.Reading { return s.sessionBoardOccupancy("posts") },
@@ -42,17 +43,17 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-provider-page guard; no retained buffer"}
 		},
 		capacity.SecretHandoffBytes: func() capacity.Reading {
-			if s.configOpsHooks().SecretUsage == nil {
+			if s.runtime.Core.SecretUsage == nil {
 				return capacity.Reading{Known: true, Note: "no handoff service attached"}
 			}
-			_, largest := s.configOpsHooks().SecretUsage()
+			_, largest := s.runtime.Core.SecretUsage()
 			return capacity.Reading{Known: true, Used: largest, Note: "largest pending value; content and identifiers omitted"}
 		},
 		capacity.SecretHandoffPending: func() capacity.Reading {
-			if s.configOpsHooks().SecretUsage == nil {
+			if s.runtime.Core.SecretUsage == nil {
 				return capacity.Reading{Known: true, Note: "no handoff service attached"}
 			}
-			pending, _ := s.configOpsHooks().SecretUsage()
+			pending, _ := s.runtime.Core.SecretUsage()
 			return capacity.Reading{Known: true, Used: pending}
 		},
 		capacity.SecretHandoffSeconds: func() capacity.Reading {
@@ -67,7 +68,7 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.ScheduleRunTranscriptHead: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-file read guard; no retained buffer"}
 		},
-		capacity.SessionCloseScheduled: s.scheduledClosesReading,
+		capacity.SessionCloseScheduled: s.runtime.Core.ScheduledClosesReading,
 		capacity.SessionRootReminderStuckSeconds: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "known inactivity while a Bot Root is working"}
 		},
@@ -95,7 +96,7 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SessionWorkAutoCloseIdleSeconds:      func() capacity.Reading { return capacity.Reading{Known: true, Note: "fallback idle interval"} },
 		capacity.SessionWorkAutoCloseSweepSeconds:     func() capacity.Reading { return capacity.Reading{Known: true, Note: "fixed fallback cadence"} },
 		capacity.SessionWorkAutoCloseAttempts:         func() capacity.Reading { return capacity.Reading{Known: true, Note: "sequential attempts per pass"} },
-		capacity.SessionWorkAutoCloseViewers:          s.workViewerReading,
+		capacity.SessionWorkAutoCloseViewers:          s.runtime.Core.WorkViewerReading,
 		capacity.SessionWorkAutoCloseViewLeaseSeconds: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-terminal console view clock"} },
 		capacity.SessionCloseScheduledPerTerminal: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-terminal guard: a repeat is the same request"}
@@ -103,10 +104,10 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SessionCloseScheduledSeconds: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-request clock"} },
 		// The two snippet rows (snippets.go): one COUNT each, over at most a
 		// hundred rows.
-		capacity.SnippetsTotal: func() capacity.Reading { return s.snippetsReading(false) },
-		capacity.SnippetsScope: func() capacity.Reading { return s.snippetsReading(true) },
+		capacity.SnippetsTotal: func() capacity.Reading { return s.SnippetsReading(false) },
+		capacity.SnippetsScope: func() capacity.Reading { return s.SnippetsReading(true) },
 		capacity.SessionExecutions: func() capacity.Reading {
-			used, err := s.store.ExecutionCount(context.Background(), s.executionMachine())
+			used, err := s.runtime.Store.ExecutionCount(context.Background(), s.runtime.Core.ExecutionMachine())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -116,14 +117,14 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-row record-movement threshold; no retained wait"}
 		},
 		capacity.SessionDirectTodos: func() capacity.Reading {
-			counts, err := s.store.WorkV2CapacityCounts(context.Background())
-			return countedCapacityReading(counts["direct_todos"], err, "")
+			counts, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
+			return httptransport.CountedCapacityReading(counts["direct_todos"], err, "")
 		},
 		capacity.HumanInterventionsOpen: func() capacity.Reading {
-			return s.humanInterventionCapacityReading(true)
+			return s.runtime.Core.HumanInterventionCapacityReading(true)
 		},
 		capacity.HumanInterventionsTotal: func() capacity.Reading {
-			return s.humanInterventionCapacityReading(false)
+			return s.runtime.Core.HumanInterventionCapacityReading(false)
 		},
 		capacity.HumanInterventionsRecent: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read recent-history window"}
@@ -156,24 +157,18 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-row preview in one answer; no retained buffer"}
 		},
 	}
-	if read := s.sessionFeaturesHooks().CapacityMeasures; read != nil {
-		for name, measure := range read() {
-			measures[name] = measure
-		}
-	}
-	return measures
 }
 
 func sessionBoardPolicy() capacity.Reading {
 	return capacity.Reading{Known: true, Note: "Session message board request and retention policy"}
 }
 
-func (s *Server) sessionBoardOccupancy(kind string) capacity.Reading {
-	if s.store == nil {
+func (s *Service) sessionBoardOccupancy(kind string) capacity.Reading {
+	if s.runtime.Store == nil {
 		return capacity.Reading{Note: "Session message board store unavailable"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	n, err := s.store.SessionBoardOccupancy(ctx, kind)
-	return countedCapacityReading(n, err, "machine total for boards, highest occupancy of one board for members and posts")
+	n, err := s.runtime.Store.SessionBoardOccupancy(ctx, kind)
+	return httptransport.CountedCapacityReading(n, err, "machine total for boards, highest occupancy of one board for members and posts")
 }
