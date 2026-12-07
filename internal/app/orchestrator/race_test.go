@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -27,7 +29,7 @@ func newTestBroker(t *testing.T) (*Broker, context.Context) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	b := &Broker{
-		BrokerRepositories: testBrokerRepositories(st), Store: st,
+		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
 		Tasks:     taskdir.New(dir),
 		Git:       git.New(),
 		Dir:       dir,

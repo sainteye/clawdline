@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
 )
 
@@ -65,7 +67,7 @@ func TestGateAdmissionPinsTheCandidateAndReadOnlyLaunch(t *testing.T) {
 	r.Repository = w.Repository
 	r.Worktree = w
 	launch, _ := projects.Admit(projects.LaunchRequest{ProjectRoot: w.Path, Assistant: "codex"})
-	line := shellCommandWithExecutable(launch, r, b.Tasks.Dir, w.Path, b.taskExecutable())
+	line := shellCommandWithExecutable(project.Launch(launch), r, taskRoot(b.Tasks), w.Path, b.taskExecutable())
 	wantFilesystem := `permissions.clawdline-gate.filesystem={` + strings.Join([]string{
 		strconv.Quote(":minimal") + `="read"`,
 		strconv.Quote(w.Path) + `="read"`,
@@ -233,7 +235,7 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	if before.State != StateBriefed {
 		t.Fatalf("settled despite injected boundary: %s", before.State)
 	}
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live}
+	restarted := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live}
 	receipt, err := restarted.SubmitGateResult(ctx, id, w1Secret, "result-key", body)
 	if err != nil || !receipt.Replayed {
 		t.Fatalf("replay after response loss: %+v, %v", receipt, err)

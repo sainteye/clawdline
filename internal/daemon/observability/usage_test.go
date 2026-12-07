@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -410,7 +411,7 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 	u := newUsageFixture(t)
 	u.seed()
 	st := u.st
-	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: u.s.dir}
+	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: u.s.dir}
 	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
 	ctx := context.Background()
 	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})

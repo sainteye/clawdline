@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // ledgerSnapshot is every task head this broker has read, each with the
@@ -27,7 +27,7 @@ import (
 type ledgerSnapshot struct {
 	mu     sync.Mutex
 	synced bool
-	tally  store.BrokerTally
+	tally  ledger.BrokerTally
 	rows   map[string]decodedRecord
 	// order is every id in rows, as BrokerTaskHeads orders them: newest
 	// created first, then descending id.
@@ -43,12 +43,12 @@ type ledgerSnapshot struct {
 }
 
 type decodedRecord struct {
-	head   store.BrokerHead
+	head   ledger.BrokerHead
 	record Record
 	err    error
 	// row is the stored row an unreadable record came from, kept for its
 	// lifted columns. Nil for a record that decoded.
-	row *store.BrokerRow
+	row *ledger.BrokerRow
 }
 
 // sync brings the snapshot up to the table. The caller holds l.mu.
@@ -98,14 +98,14 @@ func (l *ledgerSnapshot) sync(ctx context.Context, st taskLedgerReader) error {
 // merge takes heads into the snapshot, fetching and decoding only the rows
 // whose version it does not hold. With whole set, heads is every row, and
 // the snapshot becomes exactly them.
-func (l *ledgerSnapshot) merge(ctx context.Context, st taskLedgerReader, heads []store.BrokerHead, whole bool) error {
+func (l *ledgerSnapshot) merge(ctx context.Context, st taskLedgerReader, heads []ledger.BrokerHead, whole bool) error {
 	stale := []string{}
 	for _, h := range heads {
 		if got, ok := l.rows[h.ID]; !ok || got.head.Version != h.Version {
 			stale = append(stale, h.ID)
 		}
 	}
-	fetched := map[string]store.BrokerRow{}
+	fetched := map[string]ledger.BrokerRow{}
 	if len(stale) > 0 {
 		var err error
 		if fetched, err = st.BrokerTaskRecords(ctx, stale); err != nil {
@@ -122,7 +122,7 @@ func (l *ledgerSnapshot) merge(ctx context.Context, st taskLedgerReader, heads [
 			r, err := Decode(row.Record)
 			// The row's own columns, which are newer than the head's if a
 			// write landed between the two reads.
-			d := decodedRecord{record: r, err: err, head: store.BrokerHead{
+			d := decodedRecord{record: r, err: err, head: ledger.BrokerHead{
 				ID: row.ID, Project: row.Project, Repository: row.Repository, Assistant: row.Assistant,
 				State: row.State, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, Version: row.Version}}
 			if err != nil {
@@ -168,8 +168,8 @@ func (l *ledgerSnapshot) merge(ctx context.Context, st taskLedgerReader, heads [
 }
 
 // tallied is the tally of the rows the snapshot holds.
-func (l *ledgerSnapshot) tallied() store.BrokerTally {
-	t := store.BrokerTally{Rows: int64(len(l.rows))}
+func (l *ledgerSnapshot) tallied() ledger.BrokerTally {
+	t := ledger.BrokerTally{Rows: int64(len(l.rows))}
 	for _, d := range l.rows {
 		t.Versions += d.head.Version
 		if u := d.head.UpdatedAt.Unix(); u > t.Through {
@@ -187,7 +187,7 @@ func (l *ledgerSnapshot) tallied() store.BrokerTally {
 // row; the task list's first page reads TaskWindow instead. The long prose is
 // never read here: a list shows titles, not instructions.
 func (b *Broker) ledger(ctx context.Context) ([]Record, []Unreadable, error) {
-	st := b.ledgerReadStore()
+	st := b.Store
 	if st == nil {
 		return nil, nil, storeError(errLedgerStoreUnavailable)
 	}
@@ -238,7 +238,7 @@ type TaskWindow struct {
 // not do is build one for each of the thousands of tasks that finished
 // before them, or read their envelopes.
 func (b *Broker) TaskWindow(ctx context.Context, finished int) (TaskWindow, error) {
-	st := b.ledgerReadStore()
+	st := b.Store
 	if st == nil {
 		return TaskWindow{}, storeError(errLedgerStoreUnavailable)
 	}
@@ -296,7 +296,7 @@ func (b *Broker) SessionTasks(ctx context.Context, terminals []string) ([]Record
 	for _, id := range terminals {
 		onScreen[id] = true
 	}
-	st := b.ledgerReadStore()
+	st := b.Store
 	if st == nil {
 		return nil, nil, storeError(errLedgerStoreUnavailable)
 	}
@@ -334,7 +334,7 @@ func (b *Broker) SessionTasks(ctx context.Context, terminals []string) ([]Record
 	return out, bad, nil
 }
 
-func unreadableRow(row store.BrokerRow, err error) Unreadable {
+func unreadableRow(row ledger.BrokerRow, err error) Unreadable {
 	return Unreadable{
 		ID: row.ID, Project: row.Project, Repository: row.Repository, Assistant: row.Assistant,
 		StoredState: row.State, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, Cause: err.Error(),

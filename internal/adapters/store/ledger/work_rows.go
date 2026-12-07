@@ -3,28 +3,15 @@ package ledger
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"time"
 
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// WorkMove is one row of `moves`.
-type WorkMove struct {
-	Seq      int64
-	WorkID   string
-	From     work.Place
-	To       work.Place
-	State    work.ItemState
-	Trigger  string
-	Actor    string
-	Evidence json.RawMessage
-	At       time.Time
-}
+type WorkMove = domainledger.WorkMove
 
-// ErrNoWork is "no work item has that id", distinct from a read that failed.
-var ErrNoWork = errors.New("no such work item")
+var ErrNoWork = domainledger.ErrNoWork
 
 const WorkColumns = `w.id, w.project_id, w.title, COALESCE(w.acceptance, ''), w.created_at, w.created_by,
   w.placed_at, w.version,

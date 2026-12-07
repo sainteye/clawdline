@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -243,7 +243,7 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a RootAssignment, r
 		return b.proveCleanTargetCheckout(ctx, repo, receipt.Root, target, "", receipt.Head)
 	}
 	if a.BotOwner.BoardItemID != "" {
-		landings, err := b.Store.Tasks.Broker.RootLandings(ctx, a.BotOwner.BoardItemID, store.WorkV2RootLandingLimit)
+		landings, err := b.Store.RootLandings(ctx, a.BotOwner.BoardItemID, ledger.WorkV2RootLandingLimit)
 		if err != nil {
 			return "work_landing_unreadable"
 		}

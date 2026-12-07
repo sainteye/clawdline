@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -374,7 +374,7 @@ func leftoversOf(r Record) []work.Leftover {
 }
 
 // noticeOf is a ledger row as the broker reads it.
-func noticeOf(n store.BrokerNotice) *Notice {
+func noticeOf(n ledger.BrokerNotice) *Notice {
 	out := &Notice{
 		ID:             n.ID,
 		State:          NoticeState(n.State),
@@ -395,8 +395,8 @@ func noticeOf(n store.BrokerNotice) *Notice {
 }
 
 // noticeRow is a notice as the ledger stores it.
-func noticeRow(taskID string, n Notice) store.BrokerNotice {
-	row := store.BrokerNotice{
+func noticeRow(taskID string, n Notice) ledger.BrokerNotice {
+	row := ledger.BrokerNotice{
 		ID: n.ID, TaskID: taskID, State: string(n.State), Attempts: n.Attempts,
 		CreatedAt: n.CreatedAt, LastAttemptAt: n.LastAttemptAt, NextRetryAt: n.NextRetryAt,
 		DeliveredAt: n.DeliveredAt, ObservedAt: n.ObservedAt, AcknowledgedAt: n.AcknowledgedAt,
@@ -415,7 +415,7 @@ func sameNotice(a, b Notice) bool {
 	return sameStored(noticeRow("", a), noticeRow("", b))
 }
 
-func sameStored(a, b store.BrokerNotice) bool {
+func sameStored(a, b ledger.BrokerNotice) bool {
 	sec := func(t time.Time) int64 {
 		if t.IsZero() {
 			return 0
@@ -459,18 +459,18 @@ func (b *Broker) moveNoticeWith(ctx context.Context, taskID string, seen Notice,
 	// line of this machine that nobody acknowledged is exactly what a person
 	// must hear about, and the root it was for has not. It is recorded as
 	// intent in the move's own transaction and sent after it commits.
-	var effects []store.Effect
+	var effects []ledger.Effect
 	if next.State == NoticeDeadLetter && seen.State != NoticeDeadLetter {
 		body, _ := json.Marshal(deadLetterEffect{
 			Notice: seen.ID, Attempts: next.Attempts, Reason: errorCode(next.LastError),
 			Language: b.ProductLanguage(),
 		})
-		effects = append(effects, store.Effect{Kind: EffectDeadLetterPush, Subject: taskID, Payload: body})
+		effects = append(effects, ledger.Effect{Kind: EffectDeadLetterPush, Subject: taskID, Payload: body})
 	}
-	applied, ids, err := b.Store.Tasks.Coord.UpdateBrokerNoticeWith(ctx,
-		store.NoticeExpect{State: string(seen.State), Attempts: seen.Attempts},
+	applied, ids, err := b.Store.UpdateBrokerNoticeWith(ctx,
+		ledger.NoticeExpect{State: string(seen.State), Attempts: seen.Attempts},
 		noticeRow(taskID, next),
-		[]store.Event{{Kind: kind, Subject: taskID, Payload: payload}}, effects)
+		[]ledger.Event{{Kind: kind, Subject: taskID, Payload: payload}}, effects)
 	if err != nil {
 		log.Printf("orchestrator: notice %s for task %s could not be recorded: %v", seen.ID, taskID, err)
 		return false
@@ -511,7 +511,7 @@ func errorCode(e *NoticeError) string {
 // for an hour does not type sixty lines into one composer the moment it wakes.
 func (b *Broker) PumpNotices(ctx context.Context) int {
 	now := b.now()
-	due, err := b.Store.Tasks.Notices.DueBrokerNotices(ctx, now, 32)
+	due, err := b.Store.DueBrokerNotices(ctx, now, 32)
 	if err != nil {
 		return 0
 	}
@@ -850,7 +850,7 @@ const maxRetypeAge = 24 * time.Hour
 // short of idle — not live, working, a menu, a draft, a lane somebody else
 // holds — waits for a later look without spending it.
 func (b *Broker) retypeDeadLetters(ctx context.Context, now time.Time) {
-	rows, err := b.Store.Tasks.Coord.CompletionNotices(ctx, zeroTime, false, completionsPage)
+	rows, err := b.Store.CompletionNotices(ctx, zeroTime, false, completionsPage)
 	if err != nil {
 		return
 	}

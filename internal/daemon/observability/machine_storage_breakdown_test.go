@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -211,7 +212,7 @@ func TestMachineStorageBreakdownCountsDatabaseSidecarsAndMarksCanceledLowerBound
 		t.Fatal(err)
 	}
 
-	buckets, total, lower := orchestrator.ScanStorageBreakdown(context.Background(), dir)
+	buckets, total, lower := orchestrator.ScanStorageBreakdown(context.Background(), dir, resourcefs.DevStorageSize)
 	if lower {
 		t.Fatalf("healthy scan unexpectedly reported lower=true")
 	}
@@ -230,7 +231,7 @@ func TestMachineStorageBreakdownCountsDatabaseSidecarsAndMarksCanceledLowerBound
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, _, canceledLower := orchestrator.ScanStorageBreakdown(canceled, dir)
+	_, _, canceledLower := orchestrator.ScanStorageBreakdown(canceled, dir, resourcefs.DevStorageSize)
 	if !canceledLower {
 		t.Fatalf("canceled scan must mark isLowerBound=true")
 	}

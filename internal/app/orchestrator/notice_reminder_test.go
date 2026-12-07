@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -233,7 +235,7 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir,
+		return &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir,
 			Live: func(context.Context) []session.Session {
 				return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 			}}, st

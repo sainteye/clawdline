@@ -13,15 +13,16 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+
+	"github.com/google/uuid"
 )
 
 const rootMarker = "clawdline-task-resources-v1\n"
 
 var ErrUnsafe = errors.New("resource_path_unverified")
 var ErrChanged = errors.New("resource_identity_changed")
-var ErrInventoryIncomplete = errors.New("resource_inventory_limit")
+var ErrInventoryIncomplete = taskresource.ErrInventoryIncomplete
 
 type Root struct {
 	path string
@@ -174,25 +175,7 @@ func (r *Root) verified(resource taskresource.Resource) (*os.Root, error) {
 	return child, nil
 }
 
-type Snapshot struct {
-	Measured        bool   `json:"measured"`
-	Logical         int64  `json:"logical_bytes"`
-	Allocated       int64  `json:"allocated_bytes"`
-	AllocationKnown bool   `json:"allocation_known"`
-	Files           int    `json:"files"`
-	Digest          string `json:"digest"`
-}
-
-// Snapshot is bounded and does not follow links. Nested repositories, protected
-// output boundaries and unsupported file types are kept for owner review.
-func (r *Root) Snapshot(ctx context.Context, resource taskresource.Resource) (Snapshot, error) {
-	dir, err := r.verified(resource)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	defer dir.Close()
-	return snapshot(ctx, dir, false, true)
-}
+type Snapshot = taskresource.Snapshot
 
 // Manifest hashes retained outputs in the exact root verified by the service.
 func Manifest(ctx context.Context, path string) (Snapshot, error) {
@@ -409,4 +392,15 @@ func (r manifestReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return r.source.Read(p)
+}
+
+// Snapshot is bounded and does not follow links. Nested repositories, protected
+// output boundaries and unsupported file types are kept for owner review.
+func (r *Root) Snapshot(ctx context.Context, resource taskresource.Resource) (Snapshot, error) {
+	dir, err := r.verified(resource)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer dir.Close()
+	return snapshot(ctx, dir, false, true)
 }

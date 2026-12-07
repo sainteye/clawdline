@@ -114,13 +114,13 @@ func TestAnEffectItsRequestAbandonedIsSettledByTheBeat(t *testing.T) {
 
 	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "machine", Key: "stuck"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
-	claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, now)
+	claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, now)
 	if err != nil || claim.Outcome != store.ReceiptNew {
 		t.Fatalf("claiming the receipt: %v %v", claim.Outcome, err)
 	}
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>abandoned</clawdline-message>"})
-	if _, err := b.Store.Tasks.Outbox.RecordIntent(ctx, nil,
+	if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
 		[]store.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,19 +169,19 @@ func TestAnAbandonedAttemptIsCalledUnknownAndNotRepeated(t *testing.T) {
 
 	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "machine", Key: "half"}
 	sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.To + "\x00" + msg.Text))
-	if claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, now); err != nil ||
+	if claim, err := testSQLite(b.Store).Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, now); err != nil ||
 		claim.Outcome != store.ReceiptNew {
 		t.Fatalf("claiming the receipt: %v %v", claim.Outcome, err)
 	}
 	payload, _ := json.Marshal(messageEffect{Target: w2Target, Source: w2Source, Accepted: now.Unix(),
 		Wire: "<clawdline-message>half typed</clawdline-message>"})
-	ids, err := b.Store.Tasks.Outbox.RecordIntent(ctx, nil,
+	ids, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil,
 		[]store.Effect{{Kind: EffectMessage, Subject: w2Target, Payload: payload, Receipt: &receipt}})
 	if err != nil || len(ids) != 1 {
 		t.Fatal(err)
 	}
 	// The attempt began and its outcome was never written.
-	if _, err := b.Store.Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
+	if _, err := testSQLite(b.Store).Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(unattendedStarted + time.Second)

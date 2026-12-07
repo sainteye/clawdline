@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -110,17 +111,7 @@ func (s *WorkflowStore) Todo(ctx context.Context, id string) (TodoRow, error) {
 	return ledger.ScanTodo(s.base.Reader().QueryRowContext(ctx, `SELECT `+ledger.TodoColumns+` FROM todos WHERE id = ?`, id))
 }
 
-// TodoQuery is one page of one owner's to-dos, newest first.
-type TodoQuery struct {
-	Owner string
-	// States narrows the page; empty is every state.
-	States []work.TodoState
-	// AfterCreated and AfterID are the last row of the page before (a
-	// position, not an offset): rows strictly after it in the order.
-	AfterCreated int64
-	AfterID      string
-	Limit        int
-}
+type TodoQuery = domainledger.TodoQuery
 
 // Todos reads one page of an owner's to-dos, newest first.
 func (s *WorkflowStore) Todos(ctx context.Context, q TodoQuery) ([]TodoRow, error) {

@@ -197,7 +197,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				if err != nil || stored.Closure != nil || deliveries != 0 || closures != 0 {
 					t.Fatalf("pending report prematurely settled: closure=%+v, deliveries=%d, closes=%d, err=%v", stored.Closure, deliveries, closures, err)
 				}
-				effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectAssistantRootDelivered, a.ID)
+				effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectAssistantRootDelivered, a.ID)
 				if err != nil || len(effects) != 1 || (effects[0].State != store.EffectPending && effects[0].State != store.EffectStarted) {
 					t.Fatalf("report effects = %+v, %v", effects, err)
 				}
@@ -216,7 +216,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 			if err := report(); !errors.As(err, &refusal) || refusal.Code != "session_not_found" {
 				t.Fatalf("late report = %v, want session_not_found", err)
 			}
-			if count, err := b.Store.EventCount(ctx, "session.delivered"); err != nil || count != 0 {
+			if count, err := testSQLite(b.Store).EventCount(ctx, "session.delivered"); err != nil || count != 0 {
 				t.Fatalf("late report recorded %d delivery events, %v", count, err)
 			}
 			if err := b.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
@@ -229,7 +229,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 			if err := report(); !errors.As(err, &refusal) || refusal.Code != "session_not_found" {
 				t.Fatalf("late report after the audited close = %v, want session_not_found", err)
 			}
-			if count, err := b.Store.EventCount(ctx, "root_assignment.closed"); err != nil || count != 1 || closures != 1 {
+			if count, err := testSQLite(b.Store).EventCount(ctx, "root_assignment.closed"); err != nil || count != 1 || closures != 1 {
 				t.Fatalf("close replay wrote %d closure events and %d Bot effects, %v", count, closures, err)
 			}
 		})

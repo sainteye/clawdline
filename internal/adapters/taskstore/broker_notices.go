@@ -4,10 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // The completion notice, in a ledger of its own.
@@ -48,35 +48,11 @@ CREATE TABLE IF NOT EXISTS broker_notices (
 CREATE INDEX IF NOT EXISTS broker_notices_due ON broker_notices(state, next_retry_at);
 `
 
-// BrokerNotice is one completion envelope as this store holds it.
-type BrokerNotice struct {
-	ID             string
-	TaskID         string
-	State          string
-	Attempts       int
-	CreatedAt      time.Time
-	LastAttemptAt  time.Time
-	NextRetryAt    time.Time
-	DeliveredAt    time.Time
-	ObservedAt     time.Time
-	AcknowledgedAt time.Time
-	DeadLetterAt   time.Time
-	Recipient      string
-	ErrorCode      string
-	ErrorMessage   string
-	ErrorAt        time.Time
-}
+type BrokerNotice = domainledger.BrokerNotice
 
-// NoticeExpect is what a writer read before it decided: the one transition it
-// is allowed to move the notice out of.
-type NoticeExpect struct {
-	State    string
-	Attempts int
-}
+type NoticeExpect = domainledger.NoticeExpect
 
-// ErrNoNotice is "this task has no completion envelope", which is a different
-// answer from a read that failed.
-var ErrNoNotice = errors.New("no completion notice")
+var ErrNoNotice = domainledger.ErrNoNotice
 
 const noticeColumns = `notice_id, task_id, state, attempts, created_at, last_attempt_at, next_retry_at,
   delivered_at, observed_at, acknowledged_at, dead_letter_at, recipient, error_code, error_message, error_at`
@@ -116,15 +92,6 @@ func insertNotice(ctx context.Context, tx *sql.Tx, n BrokerNotice) error {
 		`INSERT INTO broker_notices (`+noticeColumns+`)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...)
 	return err
-}
-
-// BrokerNotice reads one task's completion envelope.
-func (s *NoticeStore) BrokerNotice(ctx context.Context, taskID string) (BrokerNotice, error) {
-	if err := reading(); err != nil {
-		return BrokerNotice{}, err
-	}
-	return scanNotice(s.base.Reader().QueryRowContext(ctx,
-		`SELECT `+noticeColumns+` FROM broker_notices WHERE task_id = ?`, taskID))
 }
 
 // BrokerNotices reads every envelope, keyed by task, for a list that joins
@@ -359,4 +326,13 @@ func migrateBrokerNotices(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// BrokerNotice reads one task's completion envelope.
+func (s *NoticeStore) BrokerNotice(ctx context.Context, taskID string) (BrokerNotice, error) {
+	if err := reading(); err != nil {
+		return BrokerNotice{}, err
+	}
+	return scanNotice(s.base.Reader().QueryRowContext(ctx,
+		`SELECT `+noticeColumns+` FROM broker_notices WHERE task_id = ?`, taskID))
 }

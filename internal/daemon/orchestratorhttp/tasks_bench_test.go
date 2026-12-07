@@ -8,7 +8,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // BenchmarkTaskListWithHistory is the list producer's two-second build — the
@@ -21,7 +20,7 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 		bm.Fatal(err)
 	}
 	bm.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st}
+	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st)}
 	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
 	start := time.Now().Add(-30 * 24 * time.Hour)
@@ -41,7 +40,7 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 		}
 		row := store.BrokerRow{ID: r.ID, Project: r.ProjectDir, Repository: r.Repository, Assistant: r.Assistant,
 			State: string(r.State), CreatedAt: at, UpdatedAt: at, SecretHash: "h", Record: r.Encode()}
-		if err := broker.Store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, n, nil); err != nil {
+		if err := broker.Store.(*store.BrokerStore).Store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, row, n, nil); err != nil {
 			bm.Fatal(err)
 		}
 	}

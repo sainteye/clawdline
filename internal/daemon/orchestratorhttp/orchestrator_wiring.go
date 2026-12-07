@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
@@ -47,8 +48,9 @@ func outboxFault() func(point string, e store.Effect) {
 func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*orchestrator.Broker)) *orchestrator.Broker {
 	b := &orchestrator.Broker{
 		EffectFault:        outboxFault(),
-		Store:              st,
-		BrokerRepositories: daemonports.NewBrokerRepositories(st),
+		Store:              store.NewBrokerStore(st),
+		Projects:           projects.BrokerProjects{},
+		ResourceFS:         brokerfs.Resources{},
 		SquadActorRequired: true,
 		Tasks:              taskdir.New(dir),
 		Git:                git.New(),
@@ -79,9 +81,9 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 		Language:             daemonports.AgentLanguage(dir),
 		MaxChildren:          brokerMaxChildren(dir),
 
-		ReclaimAuto:            os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
-		AsyncResourceAdmission: true,
-		ReclaimGrace:           reclaimGrace(),
+		ReclaimAuto:       os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
+		ResourceAdmission: orchestrator.ResourceAdmission{AsyncResourceAdmission: true},
+		ReclaimGrace:      reclaimGrace(),
 	}
 	if bind != nil {
 		bind(b)

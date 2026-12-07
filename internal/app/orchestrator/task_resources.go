@@ -15,12 +15,10 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/receipt"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -29,33 +27,30 @@ import (
 func (b *Broker) EnableTaskResources() error {
 	b.ResourceServiceRequired = true
 	b.managedCleanup.pending = true
-	root, err := resourcefs.Open(filepath.Join(b.Dir, "task-resources-v1"))
+	service, err := b.ResourceFS.OpenManaged(filepath.Join(b.Dir, "task-resources-v1"))
 	if err != nil {
 		return err
 	}
-	b.Resources = &taskresources.Service{Store: taskResourceRepository{b.Store.Tasks.Receipts, b.ResourceStore}, FS: root, Clock: b.now, Owner: b.resourceOwner, OtherUsage: b.legacyResourceUsage,
-		Uses: func(ctx context.Context, r taskresource.Resource) string {
-			return b.resourceUsePresence(ctx, filepath.Join(root.Path(), r.ID))
-		}, FreeSpace: func() (int64, error) {
-			r := b.Store.Reading(b.Dir)
-			if !r.HasDiskFree {
-				return 0, errors.New("resource_disk_space_unknown")
-			}
-			return r.DiskFree, nil
-		}}
+	service.Store, service.Clock, service.Owner, service.OtherUsage = b.Store, b.now, b.resourceOwner, b.legacyResourceUsage
+	service.Uses = func(ctx context.Context, r taskresource.Resource) string {
+		return b.resourceUsePresence(ctx, filepath.Join(service.FS.Path(), r.ID))
+	}
+	service.FreeSpace = func() (int64, error) {
+		r := b.Store.Reading(b.Dir)
+		if !r.HasDiskFree {
+			return 0, errors.New("resource_disk_space_unknown")
+		}
+		return r.DiskFree, nil
+	}
+	b.Resources = service
 	return nil
-}
-
-type taskResourceRepository struct {
-	receipt.Store
-	ResourceRepository
 }
 
 func (b *Broker) resourceUsePresence(ctx context.Context, path string) string {
 	if b.Processes != nil && b.Processes.SupportsUses() {
 		return b.Processes.Uses(ctx, path)
 	}
-	return resourcefs.UsePresence(ctx, path)
+	return b.ResourceFS.UsePresence(ctx, path)
 }
 
 func ResourceOwnerScope() taskresources.Scope {
@@ -86,7 +81,7 @@ func (b *Broker) resourceOwner(ctx context.Context, kind, id string) (taskresour
 		out.OutputRoot = filepath.Join(b.Tasks.Path(id), "artifacts")
 		// Store results survive scratch and raw-log expiry. On-disk child results
 		// must still agree with the result accepted by the broker.
-		if out.Complete && ownedPath(b.Tasks.Dir, r.Dir, id) {
+		if out.Complete && ownedPath(taskRoot(b.Tasks), r.Dir, id) {
 			if r.Callback != nil {
 				out.OutputsSaved = r.Callback.Exit != nil || r.Callback.Signal != "" || r.Verdict != ""
 				out.EvidenceDigest = evidenceDigest(struct {
@@ -100,7 +95,7 @@ func (b *Broker) resourceOwner(ctx context.Context, kind, id string) (taskresour
 			} else if r.Result != nil {
 				stored := *r.Result
 				var (
-					disk taskdir.Result
+					disk task.Result
 					raw  []byte
 					e    error
 				)
@@ -268,7 +263,7 @@ func (b *Broker) callbackResourcePresence(r Record) string {
 // Seal only from source-owned publication facts. Retries after a restart never
 // replace an existing manifest; changed output requires explicit owner review.
 func (b *Broker) sealResourcePage(ctx context.Context, after string) error {
-	rows, _, err := b.ResourceStore.TaskResourcePage(ctx, after, taskresource.PageRowsLimit, true)
+	rows, _, err := b.Store.TaskResourcePage(ctx, after, taskresource.PageRowsLimit, true)
 	if err != nil {
 		return err
 	}
@@ -308,7 +303,7 @@ func (b *Broker) prepareCallbackResources(ctx context.Context, r Record) (Record
 	if err := os.MkdirAll(filepath.Join(r.Dir, "artifacts"), 0o700); err != nil {
 		return r, err
 	}
-	rows, _, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
+	rows, _, err := b.Store.TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
 	if err != nil {
 		return r, err
 	}
@@ -399,7 +394,7 @@ func (b *Broker) AdmitHeavyResources(ctx context.Context) error {
 	if subject == "" {
 		subject = diagnostic.Caller
 	}
-	recordErr := b.Store.Append(rec, store.Event{Kind: "resource.admission_refused", Subject: subject, Payload: raw})
+	recordErr := b.Store.Append(rec, ledger.Event{Kind: "resource.admission_refused", Subject: subject, Payload: raw})
 	extra["resource_diagnostic_recorded"] = recordErr == nil
 	if recordErr != nil {
 		log.Printf("resource.admission_refused diagnostic not recorded: code=%s phase=%s", diagnostic.Code, diagnostic.Phase)
@@ -442,7 +437,7 @@ func callbackResourceFailure(ctx context.Context, taskID string, err error) stri
 // Keep these facts when callback resources still depend on process-group and
 // lock evidence. Raw output alone can expire independently.
 func (b *Broker) callbackResourceMetadataNeeded(ctx context.Context, id string) bool {
-	rows, _, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "task", id, "")
+	rows, _, err := b.Store.TaskResourcesByOwnerPage(ctx, "task", id, "")
 	if err != nil || len(rows) > 0 {
 		return true
 	}
@@ -455,7 +450,7 @@ func (b *Broker) callbackResourceMetadataNeeded(ctx context.Context, id string) 
 			return true // Legacy scratch still needs the callback's lock proof.
 		}
 		if r.Callback.GoCacheID != "" {
-			cache, err := b.ResourceStore.TaskResource(ctx, r.Callback.GoCacheID)
+			cache, err := b.Store.TaskResource(ctx, r.Callback.GoCacheID)
 			return err != nil || cache.LastOutcome != "removed"
 		}
 	}
@@ -465,7 +460,7 @@ func (b *Broker) callbackResourceMetadataNeeded(ctx context.Context, id string) 
 // Use the gate collector's actual durable protocol. A malformed ordinary
 // result.json has no gate authority and must not strand all completed caches.
 func (b *Broker) savedGateOutput(r Record) (string, string, bool) {
-	root := filepath.Join(filepath.Dir(b.Tasks.Dir), "gate-submissions", r.ID)
+	root := filepath.Join(filepath.Dir(taskRoot(b.Tasks)), "gate-submissions", r.ID)
 	receipt, body, err := b.Tasks.ReadGateResult(r.ID)
 	if err != nil {
 		return root, "", false
@@ -486,7 +481,7 @@ func (b *Broker) savedGateOutput(r Record) (string, string, bool) {
 // sameSavedResult compares a result as the store would encode it. A child's
 // `"symbols": []` decodes as an empty slice while the stored copy, written
 // with omitempty, decodes as nil; both are the same accepted result.
-func sameSavedResult(disk, stored taskdir.Result) bool {
+func sameSavedResult(disk, stored task.Result) bool {
 	a, ea := json.Marshal(disk)
 	b, eb := json.Marshal(stored)
 	return ea == nil && eb == nil && bytes.Equal(a, b)
@@ -545,7 +540,7 @@ func landingSettled(r Record) bool {
 // taskPinned answers whether any registered resource of the task is pinned.
 // A page that cannot be read, or more than one page, is not a "no".
 func (b *Broker) taskPinned(ctx context.Context, id string) (pinned bool, known bool) {
-	rows, next, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "task", id, "")
+	rows, next, err := b.Store.TaskResourcesByOwnerPage(ctx, "task", id, "")
 	if err != nil || next != "" {
 		return false, false
 	}
@@ -586,8 +581,8 @@ func (b *Broker) reclaimTaskArtifacts(ctx context.Context, rd reading, r Record,
 		}
 		return kept(r, ReclaimTaskArtifacts, dir, WhyLandingUnsettled, evidence)
 	}
-	if !ownedPath(b.Tasks.Dir, r.Dir, r.ID) || !ownedPath(r.Dir, dir, "artifacts") {
-		evidence["root"] = b.Tasks.Dir
+	if !ownedPath(taskRoot(b.Tasks), r.Dir, r.ID) || !ownedPath(r.Dir, dir, "artifacts") {
+		evidence["root"] = taskRoot(b.Tasks)
 		return kept(r, ReclaimTaskArtifacts, dir, WhyPathNotOwned, evidence)
 	}
 	if pinned, known := b.taskPinned(ctx, r.ID); !known {
@@ -605,7 +600,7 @@ func (b *Broker) reclaimTaskArtifacts(ctx context.Context, rd reading, r Record,
 		return kept(r, ReclaimTaskArtifacts, dir, why, evidence)
 	}
 	evidence["owner"] = owner
-	snapshot, err := resourcefs.InspectLegacyScratch(ctx, dir)
+	snapshot, err := b.ResourceFS.InspectLegacyScratch(ctx, dir)
 	if err != nil {
 		evidence["tree"] = "unverified"
 		return kept(r, ReclaimTaskArtifacts, dir, WhyUnreadable, evidence)
@@ -646,7 +641,7 @@ func (b *Broker) reclaimTaskArtifacts(ctx context.Context, rd reading, r Record,
 	if gone, why, _ := b.taskOwnerGone(ctx, b.read(ctx), current, checkout); !gone {
 		return kept(r, ReclaimTaskArtifacts, dir, why, evidence)
 	}
-	tree, err := resourcefs.InspectLegacyScratch(ctx, dir)
+	tree, err := b.ResourceFS.InspectLegacyScratch(ctx, dir)
 	if err != nil || tree.Digest != snapshot.Digest {
 		return kept(r, ReclaimTaskArtifacts, dir, WhyChanged, evidence)
 	}
@@ -655,7 +650,7 @@ func (b *Broker) reclaimTaskArtifacts(ctx context.Context, rd reading, r Record,
 	}
 	remove := b.removeTaskScratch
 	if remove == nil {
-		remove = removeOwned
+		remove = func(root, path, name string) error { return removeOwned(b.ResourceFS, root, path, name) }
 	}
 	if err := remove(r.Dir, dir, "artifacts"); err != nil {
 		evidence["remove"] = err.Error()
@@ -695,10 +690,10 @@ func (b *Broker) taskOwnerGone(ctx context.Context, rd reading, r Record, checko
 // ArtifactsExpired is the standing record that a task's artifacts/ was
 // removed because its retention elapsed, and whether there is one. A read
 // that fails is "no record", never a claim that the files expired.
-func (b *Broker) ArtifactsExpired(ctx context.Context, id string) (store.Reclaim, bool) {
-	row, err := b.Handover.ReclaimOf(ctx, id, ReclaimTaskArtifacts)
+func (b *Broker) ArtifactsExpired(ctx context.Context, id string) (ledger.Reclaim, bool) {
+	row, err := b.Store.ReclaimOf(ctx, id, ReclaimTaskArtifacts)
 	if err != nil || row.Outcome != ReclaimRemoved || row.Reason != WhyArtifactRetention {
-		return store.Reclaim{}, false
+		return ledger.Reclaim{}, false
 	}
 	return row, true
 }

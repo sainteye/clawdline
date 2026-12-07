@@ -37,19 +37,19 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent, err := b.Store.Work.Workflow.PrepareWorkflowLaunch(ctx, snapshot)
+	parent, err := testSQLite(b.Store).Work.Workflow.PrepareWorkflowLaunch(ctx, snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%parent"); err != nil {
+	if err := testSQLite(b.Store).Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%parent"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.Work.Workflow.BindWorkflowConversation(ctx, parent.ID, "%parent", rootConversation); err != nil {
+	if err := testSQLite(b.Store).Work.Workflow.BindWorkflowConversation(ctx, parent.ID, "%parent", rootConversation); err != nil {
 		t.Fatal(err)
 	}
 	configDir := t.TempDir()
 	nextconfig.Open(configDir).Set(map[string]any{"codegraph_enabled": false, "workflow_profile": "off"})
-	launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: b.Store, Dir: configDir, Resolve: skills.ResolveWorkflow}).Prepare
+	launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: testSQLite(b.Store), Dir: configDir, Resolve: skills.ResolveWorkflow}).Prepare
 	ownedIO(b).OnAvailable = func(context.Context) bool { return true }
 	b.TerminalCapabilities = fakeTerminals(lacks(ports.CapReadScreen, "no terminal"), lacks(ports.CapSendKeys, "no terminal"))
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { t.Fatal("owned screen read"); return "", false }
@@ -86,11 +86,11 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		if err != nil || r.State != StateSpawning || r.ChildConversationID != row.ConversationID || r.ChildTerminalID != terminal || r.SpawnedAt.IsZero() || r.Model != "synthetic-model" || r.ReasoningEffort != "high" {
 			t.Fatal("binding/facts not durable before send")
 		}
-		_, _, ok, err := squadstore.NewLaunch(b.Store.DB()).SquadSnapshotForConversation(ctx, row.ConversationID)
+		_, _, ok, err := squadstore.NewLaunch(testSQLite(b.Store).DB()).SquadSnapshotForConversation(ctx, row.ConversationID)
 		if err != nil || !ok {
 			t.Fatal("squad not bound before send")
 		}
-		workflow, found, err := b.Store.Work.Workflow.WorkflowSnapshotForConversation(ctx, row.ConversationID)
+		workflow, found, err := testSQLite(b.Store).Work.Workflow.WorkflowSnapshotForConversation(ctx, row.ConversationID)
 		if err != nil || !found || !workflow.CodeGraphEnabled {
 			t.Fatal("workflow not bound before first Gemini input", err)
 		}

@@ -365,7 +365,7 @@ func TestASuccessfulPlanReviewOnAnItemRecordsADocumentEffect(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var handed []string
 	b.RecordPlanReview = func(ctx context.Context, taskID string) error {
-		row, err := b.Store.Tasks.Broker.BrokerTask(ctx, taskID)
+		row, err := testSQLite(b.Store).Tasks.Broker.BrokerTask(ctx, taskID)
 		if err != nil || row.State != string(StateSuccess) {
 			t.Errorf("handed on before the settlement committed: %+v %v", row.State, err)
 		}
@@ -423,7 +423,7 @@ func TestAReviewDocumentEffectSurvivesTheGapAfterSettlement(t *testing.T) {
 	if err != nil || len(ids) != 1 || called != 0 {
 		t.Fatalf("settlement must durably owe one effect before executing it: ids=%v called=%d err=%v", ids, called, err)
 	}
-	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectPlanReviewDocument, id)
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectPlanReviewDocument, id)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectPending {
 		t.Fatalf("effect was not persisted with settlement: %+v %v", effects, err)
 	}

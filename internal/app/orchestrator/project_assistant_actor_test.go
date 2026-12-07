@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/lane"
@@ -104,7 +106,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 	foreign := item
 	foreign.ID = NewUUID()
 	foreign.ProjectID = "another-project"
-	if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
@@ -125,7 +127,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 	if link.BoardItemID != item.ID || link.Title != dispatched.Record.Title {
 		t.Fatalf("missing Board link: %+v", link)
 	}
-	got, err := b.Store.Work.Items.WorkV2Item(ctx, item.ID)
+	got, err := testSQLite(b.Store).Work.Items.WorkV2Item(ctx, item.ID)
 	if err != nil || got.OwnerSession != item.OwnerSession || got.Phase != item.Phase || got.Version != item.Version {
 		t.Fatalf("dispatch changed the Board item: %+v %v", got, err)
 	}
@@ -340,7 +342,7 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 	if err != nil || held.State != StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, AssistantBridge: b.AssistantBridge}
+	restarted := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, AssistantBridge: b.AssistantBridge}
 	restarted.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)

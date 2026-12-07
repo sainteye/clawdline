@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -34,7 +36,7 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	}
 	defer later.Close()
 	pushes := 0
-	b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 		pushes++
 		if dest.Bot != p.Bot || dest.Conversation != p.Conversation || dest.Message != p.Message || terminal != "" || tag != p.Tag {
 			t.Fatalf("wrong destination %q %q %q %q", dest.Bot, dest.Conversation, terminal, tag)
@@ -86,7 +88,7 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	b := &Broker{BrokerRepositories: testBrokerRepositories(s), Store: s, Dir: dir}
+	b := &Broker{Store: store.NewBrokerStore(s), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Name: "Synthetic Bot"}
 	f := pa.Fence{Key: bot.Key, ConversationID: "chat"}
 	cases := []struct {
@@ -131,7 +133,7 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	b := &Broker{BrokerRepositories: testBrokerRepositories(s), Store: s, Dir: dir}
+	b := &Broker{Store: store.NewBrokerStore(s), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir}
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Name: "Synthetic Bot"}
 	reply := pa.Message{ID: "reply-turn", TurnID: "turn", Seq: 2, Kind: pa.AssistantMessage, Text: "已開始驗證。接下來：\n- 重跑檢查\n- 回報結果\n\n這段是聊天室詳情。", Fence: pa.Fence{ConversationID: "chat"}, ForPerson: pa.ForPersonFlag(true)}
 	tx, err := s.ProjectAssistantDatabase().BeginTx(ctx, nil)

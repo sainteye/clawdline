@@ -9,7 +9,7 @@
 // Two rules shape everything below, and both are the Swift app's own hard-won
 // ones:
 //
-//   - **A task this daemon dispatches exists entirely in this daemon's store.**
+//   - **A task this daemon dispatches exists entirely in this daemon's ledger.**
 //     The read-only window onto `~/.config/clawdline` (plan.md §4) is for
 //     drawing the Swift app's tasks, never for writing one of ours. Two brokers
 //     over one record is the failure that window exists to avoid.
@@ -24,10 +24,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
+	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
 // Protocol is the version written into every task.json and read back out of
@@ -482,9 +482,9 @@ type Record struct {
 	// AcceptedAt is when the child signed for its briefing (D10): the first
 	// rung of the receipt chain, and the only thing that proves the briefing
 	// was read rather than typed.
-	AcceptedAt time.Time       `json:"accepted_at,omitempty"`
-	FinishedAt time.Time       `json:"finished_at,omitempty"`
-	Result     *taskdir.Result `json:"result,omitempty"`
+	AcceptedAt time.Time    `json:"accepted_at,omitempty"`
+	FinishedAt time.Time    `json:"finished_at,omitempty"`
+	Result     *task.Result `json:"result,omitempty"`
 	// Verdict is the broker's own sentence when it ended a task the child did
 	// not — a timeout, a tab that never opened. It is never dressed up as a
 	// Result: a result is what the child wrote, and one this broker wrote in
@@ -561,7 +561,7 @@ type Record struct {
 	// it was, and on every run that did not ask for one.
 	ChildConversationArchivedAt time.Time `json:"child_conversation_archived_at,omitempty"`
 	// Dispatcher is the store handle that admitted this task — its process
-	// and a nonce (store.Owner). Only that process ever holds the plaintext
+	// and a nonce (ledger.Owner). Only that process ever holds the plaintext
 	// secret, so a task still `queued` after it has provably gone can never be
 	// briefed, and is settled rather than left to its timeout.
 	Dispatcher string `json:"dispatcher,omitempty"`
@@ -608,11 +608,11 @@ type AssistantQuotaWindow struct {
 // prose, and the prose apart (D25). The record half is what every beat and
 // every list decodes, so it carries a title and never an essay.
 func (r Record) stored() (json.RawMessage, map[string]string) {
-	texts := map[string]string{store.TextInstructions: r.Instructions, store.TextSummary: ""}
+	texts := map[string]string{ledger.TextInstructions: r.Instructions, ledger.TextSummary: ""}
 	r.Instructions = ""
 	if r.Result != nil {
 		result := *r.Result
-		texts[store.TextSummary] = result.Summary
+		texts[ledger.TextSummary] = result.Summary
 		result.Summary = ""
 		r.Result = &result
 	}
@@ -623,21 +623,21 @@ func (r Record) stored() (json.RawMessage, map[string]string) {
 // A record from before the prose had its own table still carries it inline,
 // and a body that is not in the table leaves that inline copy alone.
 func (r *Record) applyTexts(texts map[string]string) {
-	if v, ok := texts[store.TextInstructions]; ok {
+	if v, ok := texts[ledger.TextInstructions]; ok {
 		r.Instructions = v
 	}
-	if v, ok := texts[store.TextSummary]; ok && r.Result != nil {
+	if v, ok := texts[ledger.TextSummary]; ok && r.Result != nil {
 		r.Result.Summary = v
 	}
 }
 
 // Brief is the task.json this record would write.
-func (r Record) Brief() taskdir.Brief {
+func (r Record) Brief() task.Brief {
 	claims := r.Claims
 	if claims == nil {
 		claims = []string{}
 	}
-	b := taskdir.Brief{
+	b := task.Brief{
 		Protocol:       Protocol,
 		Investigation:  r.Investigation,
 		TaskID:         r.ID,
@@ -671,7 +671,7 @@ func (r Record) Brief() taskdir.Brief {
 		b.Graph, _ = json.Marshal(r.Graph)
 	}
 	if r.Root != nil {
-		b.Root = &taskdir.RootRef{
+		b.Root = &task.RootRef{
 			SessionID:  r.Root.SessionID,
 			Assistant:  r.Root.Assistant,
 			ProjectDir: r.Root.ProjectDir,

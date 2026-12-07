@@ -12,8 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/domain/persona"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -134,17 +134,17 @@ func admitReasoningEffort(raw json.RawMessage, assistant string) (string, error)
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", nil
 	}
-	if assistant != projects.AssistantCodex && assistant != projects.AssistantAntigravity {
+	if assistant != project.AssistantCodex && assistant != project.AssistantAntigravity {
 		return "", refuse(http.StatusUnprocessableEntity, "bad_task",
 			"reasoning_effort is only valid when assistant is codex")
 	}
 	var name string
-	if json.Unmarshal(raw, &name) != nil || !(assistant == projects.AssistantCodex && projects.KnownReasoningEffort(name) || assistant == projects.AssistantAntigravity && projects.KnownAntigravityEffort(name)) {
-		if assistant == projects.AssistantAntigravity {
+	if json.Unmarshal(raw, &name) != nil || !(assistant == project.AssistantCodex && project.KnownReasoningEffort(name) || assistant == project.AssistantAntigravity && project.KnownAntigravityEffort(name)) {
+		if assistant == project.AssistantAntigravity {
 			return "", refuse(http.StatusUnprocessableEntity, "bad_task", "reasoning_effort must be one of: low, medium, high, xhigh, max")
 		}
 		return "", refuse(http.StatusUnprocessableEntity, "bad_task",
-			"reasoning_effort must be one of: "+strings.Join(projects.ReasoningEfforts, ", "))
+			"reasoning_effort must be one of: "+strings.Join(project.ReasoningEfforts, ", "))
 	}
 	return name, nil
 }
@@ -263,7 +263,7 @@ func (b *Broker) admitOwned(id string, d draft, scheduled, detached, assistant b
 	if d.TaskID != id {
 		return bad("task_id must be a lowercase UUID and match the dispatch")
 	}
-	if !projects.KnownAssistant(d.Assistant) {
+	if !project.KnownAssistant(d.Assistant) {
 		return bad("assistant must be claude, codex, antigravity or grok")
 	}
 	if !usableDir(d.ProjectDir) {
@@ -294,7 +294,7 @@ func (b *Broker) admitOwned(id string, d draft, scheduled, detached, assistant b
 	permission := d.PermissionMode
 	// Broker dispatches use Grok's always-approve mode. A Bot's dispatch takes
 	// the same path as a Session's child, so it resolves the same way.
-	if d.Assistant == projects.AssistantGrok {
+	if d.Assistant == project.AssistantGrok {
 		switch permission {
 		case "", "ask", "edits":
 			permission = "full"
@@ -312,10 +312,10 @@ func (b *Broker) admitOwned(id string, d draft, scheduled, detached, assistant b
 	default:
 		return bad("permission_mode must be one of: ask, edits, full")
 	}
-	if d.Assistant == projects.AssistantGrok && permission == "edits" {
+	if d.Assistant == project.AssistantGrok && permission == "edits" {
 		return Record{}, refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported", "This provider has no verified edits-only permission mode.")
 	}
-	if projects.OwnedAssistant(d.Assistant) && !b.ownedChildAvailableFor(context.Background(), d.Assistant) {
+	if project.OwnedAssistant(d.Assistant) && !b.ownedChildAvailableFor(context.Background(), d.Assistant) {
 		return Record{}, refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported",
 			"This coding provider is unavailable or has no verified session-local mapping for this dispatch permission ceiling.")
 	}
@@ -582,7 +582,7 @@ func admitRoot(raw *json.RawMessage) (*RootRef, error) {
 	if sessionID == "" {
 		return nil, refuse(http.StatusUnprocessableEntity, "root_session_required", rootRequiredMessage)
 	}
-	if d.Assistant == nil || !projects.KnownAssistant(*d.Assistant) {
+	if d.Assistant == nil || !project.KnownAssistant(*d.Assistant) {
 		return nil, refuse(http.StatusUnprocessableEntity, "root_assistant_required", rootAssistantMessage)
 	}
 	return &RootRef{

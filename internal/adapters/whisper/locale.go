@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/sainteye/clawdline/internal/domain/locale"
 )
 
 // What `auto` means, and who it asks.
@@ -109,14 +111,7 @@ func Decide(language string, follow []Answer) Plan {
 	return plan
 }
 
-// ScriptOf is "Hant" or "Hans" for a Chinese tag. A bare `zh` is Simplified,
-// which is what CLDR's likely subtags make of it and what whisper does anyway.
-func ScriptOf(tag string) string {
-	if WantsTraditional(tag) {
-		return "Hant"
-	}
-	return "Hans"
-}
+func ScriptOf(tag string) string { return locale.ScriptOf(tag) }
 
 // Usable is whether a tag says anything. `C` and `POSIX` are the absence of a
 // locale rather than one, and `auto` is a question, not an answer.

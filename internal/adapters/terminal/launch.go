@@ -13,17 +13,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	domainterminal "github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
-// Failure is TerminalFailure: an opening that did not happen, with the
-// terminal's own words. Attention is iTerm2 refusing because something on its
-// screen — a modal, a permission prompt — wants a person first.
-type Failure struct {
-	Attention bool
-	Message   string
-}
-
-func (f Failure) Error() string { return f.Message }
+type Failure = domainterminal.Failure
 
 // openConfirm is how long openPane waits for a new pane's shell to show the
 // line typed into it. Longer than a send's: a login shell may still be reading

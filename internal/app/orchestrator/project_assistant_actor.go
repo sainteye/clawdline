@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -441,7 +441,7 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 		if !IsTaskID(q.BoardItemID) {
 			return c, assistantFailure(pa.Invalid, "board_item_id")
 		}
-		item, err := b.WorkItems.WorkV2Item(ctx, q.BoardItemID)
+		item, err := b.Store.WorkV2Item(ctx, q.BoardItemID)
 		if err != nil || item.ProjectID != c.Project.Scope.ProjectID || item.ProjectPath != c.Project.Directory {
 			return c, assistantFailure(pa.ScopeDenied, "board_item_id")
 		}
@@ -627,14 +627,14 @@ func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.Assistan
 }
 
 func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantExecutionActor, id string) (RootAssignment, error) {
-	claim, err := b.Store.Tasks.Receipts.LookupReceipt(ctx, store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: id})
+	claim, err := b.Store.LookupReceipt(ctx, receipt.Key{Scope: ScopeRootAssignments, Actor: "machine", Key: id})
 	if err != nil {
 		return RootAssignment{}, storeError(err)
 	}
-	if claim.Outcome == store.ReceiptMissing {
+	if claim.Outcome == receipt.Missing {
 		return RootAssignment{}, refuse(http.StatusNotFound, "not_found", "No Root Assignment receipt named that.")
 	}
-	if claim.Outcome != store.ReceiptReplay || claim.Answer.Status != http.StatusOK {
+	if claim.Outcome != receipt.Replay || claim.Answer.Status != http.StatusOK {
 		return RootAssignment{}, assistantFailure(pa.OutcomeUnknown, "root_receipt")
 	}
 	var answer struct {

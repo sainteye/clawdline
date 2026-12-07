@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 func TestAntigravityImmutableContextAndNativeResponse(t *testing.T) {
@@ -66,7 +68,7 @@ func TestAntigravityImmutableContextAndNativeResponse(t *testing.T) {
 func TestAntigravityContextRejectsUnsafeOrUnmatchedSources(t *testing.T) {
 	for _, args := range [][4]string{
 		{"relative", "role", "", ""}, {"/private/p", "", "", ""}, {"", "", "", "bad tag"},
-		{"", "", strings.Repeat("m", MemoryLaunchLimit+1), ""},
+		{"", "", strings.Repeat("m", project.MemoryLaunchLimit+1), ""},
 	} {
 		if _, err := PrepareAntigravityContext(args[0], args[1], args[2], args[3]); !errors.Is(err, ErrSquadContextUnavailable) {
 			t.Fatalf("%v", err)

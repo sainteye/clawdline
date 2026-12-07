@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -70,7 +72,7 @@ func admit(t *testing.T, b *Broker, ctx context.Context, r Record) {
 
 func todoOf(t *testing.T, b *Broker, ctx context.Context, taskID string) store.TodoRow {
 	t.Helper()
-	row, err := b.Store.Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, taskID))
+	row, err := testSQLite(b.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, taskID))
 	if err != nil {
 		t.Fatalf("to-do of %s: %v", taskID[:8], err)
 	}
@@ -147,7 +149,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 	detached := t2Task("70d00002-0000-4000-8000-000000000002", nil, clock.now())
 	detached.Root = nil
 	admit(t, b, ctx, detached)
-	if _, err := b.Store.Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, detached.ID)); !errors.Is(err, store.ErrNoTodo) {
+	if _, err := testSQLite(b.Store).Work.Workflow.Todo(ctx, work.TodoID(work.OriginDispatch, detached.ID)); !errors.Is(err, store.ErrNoTodo) {
 		t.Fatalf("a detached task has a to-do: %v", err)
 	}
 
@@ -478,7 +480,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	admit(t, b, ctx, behind)
 	settled := behind
 	settled.State, settled.Landing = StateFailure, &Landing{State: LandingAbandoned}
-	if _, _, err := b.Store.Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
+	if _, _, err := testSQLite(b.Store).Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
 		return &store.BrokerWrite{Row: b.storedRow(settled)}, nil
 	}); err != nil {
 		t.Fatal(err)
@@ -490,7 +492,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	if p := b.Pass(ctx); p.Todos != 0 {
 		t.Fatalf("an ordinary pass reconciled %d to-dos", p.Todos)
 	}
-	if err := b.Store.Close(); err != nil {
+	if err := testSQLite(b.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -502,7 +504,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	start := func() *Broker {
-		nb := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir, Clock: clock.now}
+		nb := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir, Clock: clock.now}
 		seen(nb, true, rootConversation)
 		stopped, cancel := context.WithCancel(ctx)
 		cancel()
@@ -754,7 +756,7 @@ func TestAStartBindsATaskToTheLineAProposalNamed(t *testing.T) {
 	legacy := t2Task("70d000c0-0000-4000-8000-0000000000c0", []string{"a.go"}, clock.now())
 	admit(t, b, ctx, legacy)
 	named := "0f0f0f0f-0000-4000-8000-0000000000c1"
-	if err := b.Store.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
+	if err := testSQLite(b.Store).Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		return tx.PutProposal(work.Proposal{ID: "0f0f0f0f-0000-4000-8000-0000000000c2", WorkID: named, TaskID: legacy.ID,
 			Session: rootConversation, Source: work.SourceSession, Project: "/tmp", Title: "t", Signals: []work.Signal{},
 			Effects: []work.Effect{}, AskReason: work.AskHumanAbsent, Channel: work.ChannelToConfirm,

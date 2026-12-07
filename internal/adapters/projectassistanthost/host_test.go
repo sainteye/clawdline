@@ -13,15 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	hoststore "github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
@@ -298,7 +296,7 @@ func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 	if e != nil {
 		t.Fatal(e)
 	}
-	broker := &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{WorkItems: &f.st.Work.Items, WorkBoard: &f.st.Work.Board, WorkTodos: &f.st.Work.Workflow, WorkflowLaunches: &f.st.Work.Workflow, Handover: proposalstore.NewHandover(f.st.DB()), ResourceStore: usagestore.NewResource(f.st.DB()), SquadLaunches: squadstore.NewLaunch(f.st.DB()), SessionBoards: sessionstore.NewBoard(f.st.DB()), SessionPauses: sessionstore.New(f.st.DB())}, Store: f.st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, Launcher: f.launcher, ScreenReadEvery: time.Millisecond, Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
+	broker := &orchestrator.Broker{Store: hoststore.NewBrokerStore(f.st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, Launcher: f.launcher, ScreenReadEvery: time.Millisecond, Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 	}, TerminalIO: &orchestrator.TerminalPortFuncs{
 		OnType:   func(context.Context, string, string) error { return nil },
@@ -868,7 +866,7 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	}
 	oldBroker := f.o.Broker
 	f.o.Database = f.st.ProjectAssistantDatabase()
-	f.o.Broker = &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{WorkItems: &f.st.Work.Items, WorkBoard: &f.st.Work.Board, WorkTodos: &f.st.Work.Workflow, WorkflowLaunches: &f.st.Work.Workflow, Handover: proposalstore.NewHandover(f.st.DB()), ResourceStore: usagestore.NewResource(f.st.DB()), SquadLaunches: squadstore.NewLaunch(f.st.DB()), SessionBoards: sessionstore.NewBoard(f.st.DB()), SessionPauses: sessionstore.New(f.st.DB())}, Store: f.st, Tasks: oldBroker.Tasks, Git: oldBroker.Git, Dir: oldBroker.Dir, Launcher: oldBroker.Launcher, ScreenReadEvery: oldBroker.ScreenReadEvery, Settings: oldBroker.Settings, Live: oldBroker.Live, TerminalIO: oldBroker.TerminalIO}
+	f.o.Broker = &orchestrator.Broker{Store: hoststore.NewBrokerStore(f.st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: oldBroker.Tasks, Git: oldBroker.Git, Dir: oldBroker.Dir, Launcher: oldBroker.Launcher, ScreenReadEvery: oldBroker.ScreenReadEvery, Settings: oldBroker.Settings, Live: oldBroker.Live, TerminalIO: oldBroker.TerminalIO}
 	f.start(t)
 	f.enable(t)
 	s, err = f.h.Service()

@@ -17,11 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/repository"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -216,8 +215,8 @@ func (b *Broker) LastReclaim() *ReclaimReport {
 }
 
 // Reclaims is every standing decision, the longest-standing first.
-func (b *Broker) Reclaims(ctx context.Context) ([]store.Reclaim, error) {
-	rows, err := b.Handover.Reclaims(ctx)
+func (b *Broker) Reclaims(ctx context.Context) ([]ledger.Reclaim, error) {
+	rows, err := b.Store.Reclaims(ctx)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -472,10 +471,10 @@ func (b *Broker) decide(ctx context.Context, rep *ReclaimReport, d ReclaimDecisi
 func (b *Broker) markReclaim(ctx context.Context, d ReclaimDecision, at time.Time) error {
 	detail, _ := json.Marshal(d.Evidence)
 	payload, _ := json.Marshal(d)
-	_, err := b.Handover.MarkReclaim(ctx, store.Reclaim{
+	_, err := b.Store.MarkReclaim(ctx, ledger.Reclaim{
 		Task: d.Task, Subject: d.Subject, Outcome: d.Outcome, Reason: d.Reason, Bytes: d.Bytes,
 		Detail: detail, LastAt: at,
-	}, &store.Event{Kind: "reclaim." + d.Subject + "." + d.Outcome, Subject: d.Task, Payload: payload})
+	}, &ledger.Event{Kind: "reclaim." + d.Subject + "." + d.Outcome, Subject: d.Task, Payload: payload})
 	return err
 }
 
@@ -785,7 +784,7 @@ func ownedPath(root, path, taskID string) bool {
 
 // listedCheckout is the repository's own entry for a checkout, found by the
 // path as recorded or as resolved. Absent is an answer; an error is not.
-func (b *Broker) listedCheckout(ctx context.Context, repo, path string) (*git.WorktreeEntry, error) {
+func (b *Broker) listedCheckout(ctx context.Context, repo, path string) (*repository.WorktreeEntry, error) {
 	list, err := b.Git.Worktrees(ctx, repo)
 	if err != nil {
 		return nil, err
@@ -845,7 +844,7 @@ func (b *Broker) reclaimCheckout(ctx context.Context, rd reading, r Record, now 
 	// A repository inside the checkout holds work its snapshot cannot see,
 	// and a filter decides what "unchanged" means by running a program the
 	// repository chose: either way the checkout's contents are not known.
-	if nested, err := git.NestedRepository(path); err != nil || nested != "" {
+	if nested, err := b.Git.NestedRepository(path); err != nil || nested != "" {
 		ev := map[string]any{"nested": nested}
 		if err != nil {
 			return kept(r, ReclaimWorktree, path, WhyUnreadable, map[string]any{"walk": err.Error()})
@@ -961,7 +960,7 @@ func (b *Broker) reclaimCheckout(ctx context.Context, rd reading, r Record, now 
 func (b *Broker) keepRef(ctx context.Context, r Record, commit, tree string) error {
 	ref := "refs/heads/" + PreservationBranch(r.ID)
 	err := b.Git.CreateRef(ctx, r.Worktree.Repository, ref, commit)
-	if !errors.Is(err, git.ErrRefExists) {
+	if !errors.Is(err, repository.ErrRefExists) {
 		return err
 	}
 	// A sweep that died after the ref and before the removal left it. It may
@@ -993,7 +992,7 @@ func (b *Broker) ReclaimedDir() string { return filepath.Join(b.Dir, "reclaimed"
 // repository's refs, and gone if somebody deletes the directory). The patch is
 // proved before either is trusted: applied to the commit it was taken from, it
 // must give exactly the snapshot's tree.
-func (b *Broker) preserve(ctx context.Context, r Record, snap git.Snapshot, evidence map[string]any) error {
+func (b *Broker) preserve(ctx context.Context, r Record, snap repository.Snapshot, evidence map[string]any) error {
 	repo := r.Worktree.Repository
 	commit, err := b.Git.CommitTree(ctx, repo, snap.Tree, snap.Head,
 		"Clawdline: what task "+r.ID+"'s checkout held when it was reclaimed\n\n"+
@@ -1067,7 +1066,7 @@ func (b *Broker) preserve(ctx context.Context, r Record, snap git.Snapshot, evid
 // the kernel still names nobody inside it, and the intent to remove it is
 // recorded first. A child or a person writing into it, or standing in it,
 // between the two readings keeps it.
-func (b *Broker) removeCheckout(ctx context.Context, r Record, snap git.Snapshot, d ReclaimDecision) ReclaimDecision {
+func (b *Broker) removeCheckout(ctx context.Context, r Record, snap repository.Snapshot, d ReclaimDecision) ReclaimDecision {
 	again, err := b.Git.SnapshotCheckout(ctx, d.Path)
 	if err != nil || again.Head != snap.Head || again.Tree != snap.Tree {
 		ev := d.Evidence
@@ -1141,11 +1140,11 @@ func (b *Broker) worktreeUse(ctx context.Context, path string) (presence, reason
 // removeOwned removes path only after proving, again and as spelled, that it
 // is `root/<name>`, delegating to root-confined bottom-up removal inside os.Root
 // that never follows symlinks or chmods symlink targets.
-func removeOwned(root, path, name string) error {
+func removeOwned(p ResourceFSPort, root, path, name string) error {
 	if !ownedPath(root, path, name) {
 		return errors.New("refusing to remove a path this broker cannot prove it owns: " + path)
 	}
-	return resourcefs.RemoveLegacyScratchRooted(root, name)
+	return p.RemoveLegacyScratchRooted(root, name)
 }
 
 // foreign counts what is under the checkout and task roots that no record
@@ -1190,9 +1189,9 @@ func (b *Broker) foreign(records []Record, bad []Unreadable, rep *ReclaimReport)
 			}
 		}
 	}
-	if entries, err := os.ReadDir(b.Tasks.Dir); err == nil {
+	if entries, err := os.ReadDir(taskRoot(b.Tasks)); err == nil {
 		for _, e := range entries {
-			note(filepath.Join(b.Tasks.Dir, e.Name()))
+			note(filepath.Join(taskRoot(b.Tasks), e.Name()))
 		}
 	}
 }
@@ -1244,7 +1243,7 @@ func shortRandom() string {
 // second answer is false when the sweep has no record of taking it — a
 // checkout gone some other way is unknown, as it always was.
 func (b *Broker) reclaimedDirty(ctx context.Context, taskID string) (dirty bool, kept string, known bool) {
-	row, err := b.Handover.ReclaimOf(ctx, taskID, ReclaimWorktree)
+	row, err := b.Store.ReclaimOf(ctx, taskID, ReclaimWorktree)
 	if err != nil {
 		return false, "", false
 	}

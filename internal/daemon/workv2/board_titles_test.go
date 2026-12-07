@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -52,7 +53,7 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 		t.Fatal(err)
 	}
 	svc := New(dir)
-	svc.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: dir}})
+	svc.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir}})
 	return svc, ctx
 }
 

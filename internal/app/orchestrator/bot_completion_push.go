@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -54,7 +54,7 @@ func (b *Broker) BotPersonMessageIntent(ctx context.Context, tx *sql.Tx, bot pa.
 	if err != nil {
 		return err
 	}
-	return b.Store.Tasks.Outbox.AppendEffectTx(ctx, tx, store.Effect{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload})
+	return b.Store.AppendEffectTx(ctx, tx, ledger.Effect{Kind: EffectBotCompletedPush, Subject: p.Tag, Payload: payload})
 }
 
 var botReplyListMarker = regexp.MustCompile(`^(?:[-+*•]|[0-9]+[.)])[ 	]+`)
@@ -123,21 +123,21 @@ func plainMarkdownLine(line string) string {
 	return strings.Join(strings.Fields(line), " ")
 }
 
-func runBotCompletedPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runBotCompletedPush(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var p botCompletedPush
 	if json.Unmarshal(e.Payload, &p) != nil || p.Bot == "" || p.Conversation == "" || p.Tag == "" || p.Name == "" {
-		return effectResult{state: store.EffectFailed, outcome: "the effect carries no Bot message"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the effect carries no Bot message"}
 	}
 	if p.Message == "" {
 		// Queued by an earlier build for a completion that named no message:
 		// the person may find nothing new where it leads.
-		return effectResult{state: store.EffectDone, outcome: "superseded_no_message"}
+		return effectResult{state: ledger.EffectDone, outcome: "superseded_no_message"}
 	}
 	if !b.pushEnabled("push_on_bot_done", true) {
-		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
+		return effectResult{state: ledger.EffectDone, outcome: "disabled_by_user"}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	language := b.botNotificationLanguage()
 	title := productcopy.Format(language, "bot.message.title", map[string]string{"name": p.Name})
@@ -148,15 +148,15 @@ func runBotCompletedPush(ctx context.Context, b *Broker, e store.Effect) effectR
 	dest := PushDestination{Bot: p.Bot, Conversation: p.Conversation, Message: p.Message}
 	sent, failed, err := b.sendPush(ctx, title, body, "", p.Tag, dest)
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "bot": p.Bot, "turn": p.Turn, "message": p.Message, "sent": sent, "failed": failed})
-	events := []store.Event{{Kind: "bot.completed.pushed", Subject: e.Subject, Payload: result}}
+	events := []ledger.Event{{Kind: "bot.completed.pushed", Subject: e.Subject, Payload: result}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	default:
-		return effectResult{state: store.EffectDone, outcome: "pushed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "pushed", events: events}
 	}
 }

@@ -12,7 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
@@ -59,7 +61,7 @@ func cloudStandIn(t *testing.T) *standIn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(state), Git: git.New(), Dir: state,
+	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(state), Git: git.New(), Dir: state,
 		Launcher: oneTmuxPane{pane: "%99"},
 		Live: func(context.Context) []session.Session {
 			return []session.Session{{ID: "%99", Assistant: session.AssistantClaude}}

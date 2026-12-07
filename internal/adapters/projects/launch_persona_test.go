@@ -3,6 +3,8 @@ package projects
 import (
 	"errors"
 	"fmt"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,7 +20,7 @@ import (
 func shellWords(t *testing.T, line string) []string {
 	t.Helper()
 	line = strings.ReplaceAll(line, ClawdlinePathEnv(), "PATH=/stable/bin")
-	line = strings.ReplaceAll(line, assistantPathEnv(AssistantCodex), "PATH=/stable/bin")
+	line = strings.ReplaceAll(line, project.AssistantPathEnv(AssistantCodex, filepath.Join(config.Dir(), "bin")), "PATH=/stable/bin")
 	var words []string
 	var cur strings.Builder
 	inWord := false

@@ -1,17 +1,16 @@
 package sqlitedb
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"runtime"
-	"strconv"
 	"strings"
-	"sync"
 
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
+
 	"modernc.org/sqlite"
 )
 
@@ -41,10 +40,7 @@ import (
 // broken: nothing was written, and the same request can be tried again.
 var ErrBusy = domainreceipt.ErrBusy
 
-// ErrConflict is a compare-and-set that found the row no longer at the
-// version its writer read. Nothing was written; the writer's decision was
-// about a row that has since changed.
-var ErrConflict = errors.New("store conflict: the row changed since it was read")
+var ErrConflict = ledger.ErrConflict
 
 // ErrNestedWrite is a store call made from inside a write transaction's own
 // callback. It would deadlock on the one connection; it is refused instead.
@@ -70,39 +66,7 @@ func Classify(err error) error {
 	return err
 }
 
-// writers is every goroutine currently inside a write callback, across every
-// handle in this process.
-var writers sync.Map // goroutine id → struct{}
-
-// goroutineID is the running goroutine's number, read from its own stack
-// header ("goroutine 123 [running]:"). It is the only identity a callback
-// cannot shed by capturing a different context, which is why the guard uses
-// it and not a context value.
-func goroutineID() int64 {
-	var buf [64]byte
-	n := runtime.Stack(buf[:], false)
-	field := bytes.TrimPrefix(buf[:n], []byte("goroutine "))
-	if i := bytes.IndexByte(field, ' '); i > 0 {
-		field = field[:i]
-	}
-	id, _ := strconv.ParseInt(string(field), 10, 64)
-	return id
-}
-
-// InsideWrite reports whether the calling goroutine is inside a write
-// transaction's callback.
-func InsideWrite() bool {
-	_, ok := writers.Load(goroutineID())
-	return ok
-}
-
-// enterWrite marks the calling goroutine as holding the write right until the
-// returned function runs.
-func enterWrite() func() {
-	id := goroutineID()
-	writers.Store(id, struct{}{})
-	return func() { writers.Delete(id) }
-}
+func InsideWrite() bool { return ports.InsideWrite() }
 
 // Write runs fn as one write transaction and records what it cost. fn answers
 // how many rows it changed; zero means it wrote nothing, and a transaction
@@ -118,7 +82,7 @@ func (d *DB) Write(ctx context.Context, fn func(tx *sql.Tx) (int64, error)) erro
 		}
 		defer tx.Rollback()
 		n, err := func() (int64, error) {
-			leave := enterWrite()
+			leave := ports.EnterWrite()
 			defer leave()
 			return fn(tx)
 		}()

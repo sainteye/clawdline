@@ -1,6 +1,8 @@
 package projects
 
 import (
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -309,7 +311,7 @@ func TestWeakTitleStepsAsideOnlyForAFallback(t *testing.T) {
 func TestLaunchCarriesTheCodexReasoningEffort(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("CLAWDLINE_NEXT_DIR", state)
-	pathEnv := assistantPathEnv(AssistantCodex)
+	pathEnv := project.AssistantPathEnv(AssistantCodex, filepath.Join(config.Dir(), "bin"))
 	l, err := Admit(LaunchRequest{ProjectRoot: "/p", Assistant: AssistantCodex,
 		Model: "gpt-5.6-sol", ReasoningEffort: "xhigh"})
 	if err != nil {

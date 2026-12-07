@@ -23838,7 +23838,7 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/adapters/store.WorkOpenLimit",
-      "internal/adapters/store.WorkV2OpenLimit"
+      "internal/domain/ledger.WorkV2OpenLimit"
     ]
   },
   {
@@ -23902,6 +23902,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
+      "internal/domain/ledger.WorkV2RootLandingLimit",
       "internal/adapters/store.WorkV2RootLandingLimit"
     ]
   },

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -136,7 +138,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: x.b.Tasks, Dir: x.b.Dir, Git: x.b.Git}
+	restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: x.b.Tasks, Dir: x.b.Dir, Git: x.b.Git}
 	x.wire(restarted)
 	x.b = restarted
 	x.show(stalledScreen)

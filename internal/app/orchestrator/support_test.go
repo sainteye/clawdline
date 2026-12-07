@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -111,7 +112,7 @@ func TestSupportAnswerLaunchIgnoresTheGeneralPermissionCeiling(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		line := shellCommandWithExecutable(launch, r, filepath.Join(root, "tasks"), cwd, executable)
+		line := shellCommandWithExecutable(project.Launch(launch), r, filepath.Join(root, "tasks"), cwd, executable)
 		for _, expected := range []string{
 			"CODEX_HOME=", ".codex-runtime", "--strict-config --no-daemon", `forced_login_method="chatgpt"`,
 			`default_permissions="clawdline-support"`, `features.network_proxy=true`,

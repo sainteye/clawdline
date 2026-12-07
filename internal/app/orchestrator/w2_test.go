@@ -11,9 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -36,7 +39,7 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 		t.Fatal(err)
 	}
 	b := &Broker{
-		BrokerRepositories: testBrokerRepositories(st), Store: st,
+		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
 		Tasks: taskdir.New(dir),
 		Git:   git.New(),
 		Dir:   dir,
@@ -46,7 +49,8 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 				{ID: w2Target, Assistant: session.AssistantClaude, ConversationID: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"},
 			}
 		},
-		TerminalIO: &TerminalPortFuncs{
+		Processes: &ProcessPortFuncs{OnGone: store.ProcessGone},
+		TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped,
 			OnType: func(_ context.Context, terminal, text string) error {
 				f, err := os.OpenFile(filepath.Join(dir, "typed.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 				if err != nil {
@@ -251,9 +255,9 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	records, texts := b.Store.Tasks.Broker.ReadCounts()
+	records, texts := testSQLite(b.Store).Tasks.Broker.ReadCounts()
 	b.Pass(ctx)
-	r2, t2 := b.Store.Tasks.Broker.ReadCounts()
+	r2, t2 := testSQLite(b.Store).Tasks.Broker.ReadCounts()
 	if got := r2 - records; got > 3 {
 		t.Errorf("one beat read %d task records for 1 live task among 201", got)
 	}
@@ -264,11 +268,11 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 	if _, _, err := b.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r3, t3 := b.Store.Tasks.Broker.ReadCounts()
+	r3, t3 := testSQLite(b.Store).Tasks.Broker.ReadCounts()
 	if _, _, err := b.Records(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r4, t4 := b.Store.Tasks.Broker.ReadCounts()
+	r4, t4 := testSQLite(b.Store).Tasks.Broker.ReadCounts()
 	if r4 != r3 || t4 != t3 || t3 != t2 {
 		t.Errorf("a second list of an unchanged table read %d records and %d bodies", r4-r3, t4-t2)
 	}
@@ -376,7 +380,7 @@ func TestAQueuedTaskWhoseDispatcherDiedIsSettled(t *testing.T) {
 	}
 	mine := "f3333333-3333-4333-8333-333333333333"
 	r2 := r
-	r2.ID, r2.Dispatcher = mine, b.Store.Tasks.Outbox.Owner()
+	r2.ID, r2.Dispatcher = mine, testSQLite(b.Store).Tasks.Outbox.Owner()
 	if err := b.save(ctx, r2, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}

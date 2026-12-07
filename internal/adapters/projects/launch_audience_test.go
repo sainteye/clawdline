@@ -108,8 +108,8 @@ func TestLaunchAudienceOmitsInteractiveRulesForAutomatedWorkers(t *testing.T) {
 		}
 
 		// Legacy persisted JSON without an audience field restores cleanly as AudienceRoot.
-		legacy := []byte(`{"memory":"Synthetic memory","memory_hash":"` + contextHash("Synthetic memory") + `","language":"zh-Hant-TW"}`)
-		legacyRestored, err := RestoreAntigravityContext(legacy, contextHash(string(legacy)))
+		legacy := []byte(`{"memory":"Synthetic memory","memory_hash":"` + sha("Synthetic memory") + `","language":"zh-Hant-TW"}`)
+		legacyRestored, err := RestoreAntigravityContext(legacy, sha(string(legacy)))
 		if err != nil || legacyRestored.Audience != AudienceRoot || !legacyRestored.ShouldExplainSteps() {
 			t.Fatalf("legacy restore failed: %+v err=%v", legacyRestored, err)
 		}

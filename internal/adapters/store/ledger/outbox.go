@@ -5,34 +5,19 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
-// Effect is one row of the outbox.
-type Effect struct {
-	ID         int64
-	Kind       string
-	Subject    string
-	Payload    json.RawMessage
-	State      string
-	Owner      string
-	Attempts   int
-	CreatedAt  time.Time
-	StartedAt  time.Time
-	FinishedAt time.Time
-	Outcome    string
-	// Receipt is the request receipt this effect answers, when a request is
-	// waiting on it: finishing the effect completes the receipt in the same
-	// transaction (D03).
-	Receipt *ReceiptKey
-}
+type Effect = domainledger.Effect
 
 // Effect states.
 const (
-	EffectPending = "pending"
-	EffectStarted = "started"
-	EffectDone    = "done"
-	EffectFailed  = "failed"
-	EffectUnknown = "unknown"
+	EffectPending = domainledger.EffectPending
+	EffectStarted = domainledger.EffectStarted
+	EffectDone    = domainledger.EffectDone
+	EffectFailed  = domainledger.EffectFailed
+	EffectUnknown = domainledger.EffectUnknown
 )
 
 const EffectColumns = `id, kind, subject, payload, state, owner, attempts, created_at, started_at, finished_at,

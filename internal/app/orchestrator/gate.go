@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
 var gateHexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -226,7 +226,7 @@ func (b *Broker) validateGateArtifacts(taskID string, result contract.WorkGateRe
 			}
 			seen[artifactID] = true
 			if _, _, err := b.Tasks.ReadGateEvidence(taskID, artifactID); err != nil {
-				var storage *taskdir.GateStorageError
+				var storage *task.GateStorageError
 				if errors.As(err, &storage) && storage.Code == "gate_evidence_not_found" {
 					return refuseRaw(http.StatusUnprocessableEntity, "gate_evidence_not_found", "The result names evidence that was not durably uploaded: "+artifactID+".")
 				}
@@ -269,7 +269,7 @@ func (b *Broker) collectGate(ctx context.Context, r Record) (bool, error) {
 			"The checker checkout no longer has the frozen candidate commit and clean tree; the durable verdict cannot settle.",
 			map[string]any{"candidate_commit": r.Gate.Candidate.Commit, "candidate_tree": r.Gate.Candidate.Tree})
 	}
-	ordinary := taskdir.Result{
+	ordinary := task.Result{
 		Protocol: Protocol, TaskID: r.ID, Status: "success", Summary: result.Summary,
 		GateVerdict: &result, FinishedAt: b.now().UTC().Format(time.RFC3339),
 	}
@@ -289,7 +289,7 @@ func gateContractFailure(err error) error {
 }
 
 func gateStoreFailure(err error) error {
-	var storage *taskdir.GateStorageError
+	var storage *task.GateStorageError
 	if errors.As(err, &storage) {
 		status := http.StatusConflict
 		if strings.HasPrefix(storage.Code, "invalid_") || strings.Contains(storage.Code, "mismatch") || strings.HasSuffix(storage.Code, "too_large") {

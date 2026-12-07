@@ -18,14 +18,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	requestreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
+	"github.com/sainteye/clawdline/internal/domain/terminal"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
@@ -70,7 +71,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	if model == "" {
 		model = b.defaultModel(assistant)
 	}
-	if assistant == projects.AssistantGrok {
+	if assistant == project.AssistantGrok {
 		if !b.canOpenOwnedSessionFor() {
 			return openedSession{}, errors.New("grok session host unavailable")
 		}
@@ -80,7 +81,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		}
 		return openedSession{TerminalID: row.ID, Backend: string(row.Backend), OpenedAt: b.now().Unix()}, nil
 	}
-	if assistant == projects.AssistantAntigravity {
+	if assistant == project.AssistantAntigravity {
 		if !b.canOpenOwnedSession() {
 			return openedSession{}, errors.New("antigravity session host unavailable")
 		}
@@ -94,7 +95,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		return openedSession{}, errors.New("this daemon cannot open a terminal")
 	}
 	effort := rootLaunchEffort(ctx)
-	if effort == "" && (assistant == projects.AssistantCodex || assistant == projects.AssistantAntigravity) {
+	if effort == "" && (assistant == project.AssistantCodex || assistant == project.AssistantAntigravity) {
 		effort = b.defaultReasoningEffort(assistant)
 	}
 	preflightPersona := persona
@@ -121,7 +122,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	if err != nil {
 		return openedSession{}, err
 	}
-	launch, err := projects.Admit(projects.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
+	launch, err := b.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
 		Language: b.SessionLanguage(assistant), Persona: preflightPersona, PersonaDir: b.PersonaDir(), Memory: memory, IntegrationInstructions: integrations})
 	if err != nil {
 		return openedSession{}, err
@@ -131,29 +132,29 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		return openedSession{}, err
 	}
 	if prepared.files.PromptPath != "" {
-		launch, err = projects.Admit(projects.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
+		launch, err = b.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
 			Language: b.SessionLanguage(assistant), Persona: persona,
 			SquadPromptPath: prepared.files.PromptPath, Memory: memory, IntegrationInstructions: integrations})
 		if err != nil {
-			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 			return openedSession{}, err
 		}
 	}
 	args := append([]string{}, launch.Arguments...)
 	for _, dir := range addDirs {
-		args = append(args, "--add-dir", projects.ShellQuoted(dir))
+		args = append(args, "--add-dir", project.ShellQuoted(dir))
 	}
 	// The same answer a child's launch carries: Codex asks whether to trust
 	// the directory before it draws anything, and a session nobody can type
 	// into is a hand-over nobody receives (trustArgs).
 	args = append(args, trustArgs(launch.Assistant, cwd)...)
-	args = append(args, projects.UpdateCheckArgs(launch.Assistant)...)
+	args = append(args, project.UpdateCheckArgs(launch.Assistant)...)
 	// Claude Code has no such flag, so the answer is recorded where Claude
 	// Code keeps it — for the project folder a session was asked for, never a
-	// child's disposable checkout (projects.TrustClaudeProject). A folder that
+	// child's disposable checkout (project.TrustClaudeProject). A folder that
 	// could not be recorded still opens: its dialog is then what the briefing
 	// reports, as it was before.
-	if launch.Assistant == projects.AssistantClaude && b.Launch != nil {
+	if launch.Assistant == project.AssistantClaude && b.Launch != nil {
 		if err := b.trustClaudeProject(cwd); err != nil {
 			log.Printf("broker: %s was not recorded as a folder Claude Code trusts: %v", cwd, err)
 		}
@@ -184,7 +185,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		release, err := b.Lanes.Acquire(ctx, "open:"+name)
 		if err != nil {
 			if prepared.launch.ID != "" {
-				_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
+				_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 			}
 			return openedSession{}, refuseWith(http.StatusTooManyRequests, "terminal_busy",
 				"This machine already has as many terminal writes in hand as it admits; nothing was opened.",
@@ -193,18 +194,18 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		defer release()
 	}
 	itermOpen, _ := b.Launcher.ITermRunning(ctx)
-	reach := projects.TmuxReach(b.Launcher.TmuxReach(ctx))
+	reach := project.TmuxReach(b.Launcher.TmuxReach(ctx))
 	choice := b.terminalChoice()
-	plan := projects.ChoosePlan(choice, itermOpen, reach)
+	plan := project.ChoosePlan(choice, itermOpen, reach)
 	out := openedSession{AutoCompactWindow: window}
 	switch plan {
-	case projects.PlanITerm:
-		out.TerminalID, err = b.Launcher.NewITermTab(ctx, "cd "+projects.ShellQuoted(cwd)+" && "+command)
+	case project.PlanITerm:
+		out.TerminalID, err = b.Launcher.NewITermTab(ctx, "cd "+project.ShellQuoted(cwd)+" && "+command)
 		out.Backend = "iterm"
-	case projects.PlanTmux, projects.PlanTmuxDetached:
+	case project.PlanTmux, project.PlanTmuxDetached:
 		out.TerminalID, err = b.Launcher.NewTmuxSession(ctx, cwd, name, command)
 		out.Backend = "tmux"
-	case projects.PlanITermTmux:
+	case project.PlanITermTmux:
 		var viewed tmuxview.Opened
 		viewed, err = tmuxview.Open(ctx, b.Launcher, cwd, name, command)
 		out.TerminalID, out.Backend = viewed.PaneID, tmuxview.Backend
@@ -213,7 +214,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	}
 	if err != nil {
 		if prepared.launch.ID != "" {
-			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		return openedSession{}, err
 	}
@@ -273,7 +274,6 @@ func sessionName(kind, id string) string {
 var uuidShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // --- handoffs -----------------------------------------------------------------
-
 // Handoff states, the Swift app's (Orchestrator.swift:1127-1131).
 const (
 	HandoffOpening     = "opening"
@@ -405,13 +405,13 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 	}
 	// A handoff that exists is answered as it is: a resend is not a second
 	// handoff, and nothing about the sender is asked again.
-	if o, err := b.Handover.ReadOpened(ctx, store.TableHandoffs, req.ID); err == nil {
+	if o, err := b.Store.ReadOpened(ctx, ledger.TableHandoffs, req.ID); err == nil {
 		h, derr := decodeHandoff(o)
 		if derr != nil {
 			return Handoff{}, false, derr
 		}
 		return h, true, nil
-	} else if !errors.Is(err, store.ErrNoOpened) {
+	} else if !errors.Is(err, ledger.ErrNoOpened) {
 		return Handoff{}, false, storeError(err)
 	}
 
@@ -432,13 +432,13 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 	// with nobody under it. Succession — moving the crown with the work — is
 	// what would answer that, and this daemon does not have it: the refusal
 	// says so plainly rather than naming a route that answers 501 (remedy.go).
-	rec, status, err := b.Store.Tasks.Coord.Coordinator(ctx)
+	rec, status, err := b.Store.Coordinator(ctx)
 	switch {
 	case err != nil:
 		return Handoff{}, false, refuseWith(http.StatusConflict, "coordinator_store_unreadable",
 			"Whether the sender holds the machine role could not be read; nothing was opened.",
 			map[string]any{"cause": err.Error()})
-	case status == store.CoordinatorCorrupt || status == store.CoordinatorUnsupported:
+	case status == ledger.CoordinatorCorrupt || status == ledger.CoordinatorUnsupported:
 		return Handoff{}, false, refuse(http.StatusConflict, "coordinator_store_unreadable",
 			"The machine role is stored in a form this daemon cannot read; nothing was opened.")
 	case rec != nil && rec.ConversationID == from:
@@ -528,7 +528,7 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 	if h.SessionBoards, err = b.captureHandoffSessionBoards(ctx, sender, project); err != nil {
 		return Handoff{}, false, storeError(err)
 	}
-	items, _, err := b.WorkItems.WorkV2ItemsPage(ctx, "", from, "open", "", 0, "", store.WorkV2OpenLimit)
+	items, _, err := b.Store.WorkV2ItemsPage(ctx, "", from, "open", "", 0, "", ledger.WorkV2OpenLimit)
 	if err != nil {
 		return Handoff{}, false, storeError(err)
 	}
@@ -545,9 +545,9 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 		}
 		h.Carried = obligations.Carried()
 	}
-	if err := b.createOpened(ctx, store.TableHandoffs, h.ID, h.State, h, "handoff.opening", now); err != nil {
-		if errors.Is(err, store.ErrOpenedExists) {
-			if o, rerr := b.Handover.ReadOpened(ctx, store.TableHandoffs, req.ID); rerr == nil {
+	if err := b.createOpened(ctx, ledger.TableHandoffs, h.ID, h.State, h, "handoff.opening", now); err != nil {
+		if errors.Is(err, ledger.ErrOpenedExists) {
+			if o, rerr := b.Store.ReadOpened(ctx, ledger.TableHandoffs, req.ID); rerr == nil {
 				if replay, derr := decodeHandoff(o); derr == nil {
 					return replay, true, nil
 				}
@@ -639,9 +639,9 @@ func (b *Broker) handoffReceipt(ctx context.Context, h Handoff) {
 	payload, _ := json.Marshal(messageEffect{Target: h.FromTerm, Source: "clawdline", Accepted: b.now().Unix(),
 		Wire: "<clawdline-notice>" + string(encoded) + "</clawdline-notice>"})
 	accepted, _ := json.Marshal(map[string]any{"handoff": h.ID, "state": state})
-	ids, err := b.Store.Tasks.Outbox.RecordIntent(ctx,
-		[]store.Event{{Kind: "handoff.receipt", Subject: h.ID, Payload: accepted}},
-		[]store.Effect{{Kind: EffectHandoffReceipt, Subject: h.FromTerm, Payload: payload}})
+	ids, err := b.Store.RecordIntent(ctx,
+		[]ledger.Event{{Kind: "handoff.receipt", Subject: h.ID, Payload: accepted}},
+		[]ledger.Effect{{Kind: EffectHandoffReceipt, Subject: h.FromTerm, Payload: payload}})
 	if err != nil {
 		return
 	}
@@ -663,7 +663,7 @@ func init() {
 
 // Handoffs is the newest handoffs first.
 func (b *Broker) Handoffs(ctx context.Context) ([]Handoff, error) {
-	rows, err := b.Handover.ListOpened(ctx, store.TableHandoffs, handoffListLimit)
+	rows, err := b.Store.ListOpened(ctx, ledger.TableHandoffs, handoffListLimit)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -678,8 +678,8 @@ func (b *Broker) Handoffs(ctx context.Context) ([]Handoff, error) {
 
 // HandoffByID reads one handoff.
 func (b *Broker) HandoffByID(ctx context.Context, id string) (Handoff, error) {
-	o, err := b.Handover.ReadOpened(ctx, store.TableHandoffs, id)
-	if errors.Is(err, store.ErrNoOpened) {
+	o, err := b.Store.ReadOpened(ctx, ledger.TableHandoffs, id)
+	if errors.Is(err, ledger.ErrNoOpened) {
 		return Handoff{}, refuse(http.StatusNotFound, "not_found", "No handoff named that.")
 	}
 	if err != nil {
@@ -688,7 +688,7 @@ func (b *Broker) HandoffByID(ctx context.Context, id string) (Handoff, error) {
 	return decodeHandoff(o)
 }
 
-func decodeHandoff(o store.Opened) (Handoff, error) {
+func decodeHandoff(o ledger.Opened) (Handoff, error) {
 	var h Handoff
 	if err := json.Unmarshal(o.Record, &h); err != nil {
 		return Handoff{}, refuseWith(http.StatusConflict, "handoff_unreadable",
@@ -700,7 +700,7 @@ func decodeHandoff(o store.Opened) (Handoff, error) {
 
 func (b *Broker) updateHandoff(ctx context.Context, id, kind string, change func(*Handoff)) (Handoff, error) {
 	var out Handoff
-	_, err := b.Handover.UpdateOpened(ctx, store.TableHandoffs, id, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	_, err := b.Store.UpdateOpened(ctx, ledger.TableHandoffs, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		h, err := decodeHandoff(o)
 		if err != nil {
 			return nil, nil, err
@@ -709,8 +709,8 @@ func (b *Broker) updateHandoff(ctx context.Context, id, kind string, change func
 		out = h
 		body, _ := json.Marshal(h)
 		payload, _ := json.Marshal(map[string]any{"handoff": id, "state": h.State})
-		return &store.Opened{ID: id, State: h.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
-			[]store.Event{{Kind: kind, Subject: id, Payload: payload}}, nil
+		return &ledger.Opened{ID: id, State: h.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
+			[]ledger.Event{{Kind: kind, Subject: id, Payload: payload}}, nil
 	})
 	return out, err
 }
@@ -721,8 +721,8 @@ func (b *Broker) createOpened(ctx context.Context, table, id, state string, reco
 		return err
 	}
 	payload, _ := json.Marshal(map[string]any{"id": id, "state": state})
-	return b.Handover.CreateOpened(ctx, table, store.Opened{ID: id, State: state, Record: body, CreatedAt: now, UpdatedAt: now},
-		[]store.Event{{Kind: kind, Subject: id, Payload: payload}})
+	return b.Store.CreateOpened(ctx, table, ledger.Opened{ID: id, State: state, Record: body, CreatedAt: now, UpdatedAt: now},
+		[]ledger.Event{{Kind: kind, Subject: id, Payload: payload}})
 }
 
 // --- Root Assignments -----------------------------------------------------------
@@ -993,13 +993,13 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 		return RootAssignment{}, false, refuse(http.StatusUnprocessableEntity, "idempotency_mismatch",
 			"The Idempotency-Key header must equal request_id.")
 	}
-	receipt := store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: req.RequestID}
-	claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, assignmentDigest(req), store.ReceiptPolicy{}, b.now())
+	receipt := requestreceipt.Key{Scope: ScopeRootAssignments, Actor: "machine", Key: req.RequestID}
+	claim, err := b.Store.ClaimReceipt(ctx, receipt, assignmentDigest(req), requestreceipt.Policy{}, b.now())
 	if err != nil {
 		return RootAssignment{}, false, storeError(err)
 	}
 	switch claim.Outcome {
-	case store.ReceiptReplay:
+	case requestreceipt.Replay:
 		var answer struct {
 			ID string `json:"id"`
 		}
@@ -1010,10 +1010,10 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 		}
 		a, err := b.RootAssignmentByID(ctx, answer.ID)
 		return a, true, err
-	case store.ReceiptMismatch:
+	case requestreceipt.Mismatch:
 		return RootAssignment{}, false, refuse(http.StatusConflict, "request_conflict",
 			"This request_id was already used for a different assignment; nothing was opened.")
-	case store.ReceiptNew:
+	case requestreceipt.New:
 	default:
 		_, err, _ := b.claimed(ctx, receipt, claim)
 		return RootAssignment{}, false, err
@@ -1021,7 +1021,7 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 	answered := false
 	defer func() {
 		if !answered {
-			_ = b.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 	if err := b.admitDispatch(); err != nil {
@@ -1037,7 +1037,7 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 		}
 	}
 	resolvedEffort := req.ReasoningEffort
-	if resolvedEffort == "" && (req.Assistant == projects.AssistantCodex || req.Assistant == projects.AssistantAntigravity) {
+	if resolvedEffort == "" && (req.Assistant == project.AssistantCodex || req.Assistant == project.AssistantAntigravity) {
 		resolvedEffort = b.defaultReasoningEffort(req.Assistant)
 	}
 	a := RootAssignment{
@@ -1084,7 +1084,7 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 		return RootAssignment{}, false, storeError(err)
 	}
 	answered = true
-	b.fault("root_assignment.accepted", store.Effect{Subject: id})
+	b.fault("root_assignment.accepted", ledger.Effect{Subject: id})
 	if req.returnOnAcceptance {
 		b.launchAcceptedRoot(ctx, a, req, dir)
 		return a, false, nil
@@ -1092,17 +1092,17 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 	return b.finishRootAssignment(ctx, a, req, dir), false, nil
 }
 
-func (b *Broker) acceptRootAssignment(ctx context.Context, a RootAssignment, receipt store.ReceiptKey, now time.Time) error {
+func (b *Broker) acceptRootAssignment(ctx context.Context, a RootAssignment, receipt requestreceipt.Key, now time.Time) error {
 	body, err := json.Marshal(a)
 	if err != nil {
 		return err
 	}
 	answer, _ := json.Marshal(map[string]string{"id": a.ID})
 	payload, _ := json.Marshal(map[string]any{"id": a.ID, "state": a.State})
-	return b.Handover.CreateOpenedWithReceipt(ctx, store.TableRootAssignments,
-		store.Opened{ID: a.ID, State: a.State, Record: body, CreatedAt: now, UpdatedAt: now},
-		[]store.Event{{Kind: "root_assignment.accepted", Subject: a.ID, Payload: payload}},
-		receipt, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+	return b.Store.CreateOpenedWithReceipt(ctx, ledger.TableRootAssignments,
+		ledger.Opened{ID: a.ID, State: a.State, Record: body, CreatedAt: now, UpdatedAt: now},
+		[]ledger.Event{{Kind: "root_assignment.accepted", Subject: a.ID, Payload: payload}},
+		receipt, requestreceipt.Answer{Status: http.StatusOK, Body: answer})
 }
 
 // briefAssignment records the attempt, then types the line — the attempt is
@@ -1131,7 +1131,7 @@ func (b *Broker) failAssignment(ctx context.Context, id, failure string) RootAss
 	record, cancel := recordContext(ctx)
 	defer cancel()
 	var out RootAssignment
-	_, effectIDs, err := b.Handover.UpdateOpenedWithEffects(record, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+	_, effectIDs, err := b.Store.UpdateOpenedWithEffects(record, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
 		var a RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, nil, err
@@ -1141,12 +1141,12 @@ func (b *Broker) failAssignment(ctx context.Context, id, failure string) RootAss
 		out = a
 		body, _ := json.Marshal(a)
 		payload, _ := json.Marshal(map[string]any{"root_assignment": id, "state": a.State})
-		var effects []store.Effect
+		var effects []ledger.Effect
 		if !wasFailed && a.BotOwner != nil && a.BotOwner.DeliveredAt == 0 && b.rootClosedSink() != nil {
-			effects = append(effects, store.Effect{Kind: EffectAssistantRootClosed, Subject: id, Payload: payload})
+			effects = append(effects, ledger.Effect{Kind: EffectAssistantRootClosed, Subject: id, Payload: payload})
 		}
-		return &store.Opened{ID: id, State: a.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
-			[]store.Event{{Kind: "root_assignment.failed", Subject: id, Payload: payload}}, effects, nil
+		return &ledger.Opened{ID: id, State: a.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
+			[]ledger.Event{{Kind: "root_assignment.failed", Subject: id, Payload: payload}}, effects, nil
 	})
 	if err == nil && len(effectIDs) > 0 {
 		b.runRecorded(ctx, effectIDs)
@@ -1156,7 +1156,7 @@ func (b *Broker) failAssignment(ctx context.Context, id, failure string) RootAss
 
 // RootAssignments is the newest first.
 func (b *Broker) RootAssignments(ctx context.Context) ([]RootAssignment, error) {
-	rows, err := b.Handover.ListOpened(ctx, store.TableRootAssignments, assignmentListLimit)
+	rows, err := b.Store.ListOpened(ctx, ledger.TableRootAssignments, assignmentListLimit)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -1173,8 +1173,8 @@ func (b *Broker) RootAssignments(ctx context.Context) ([]RootAssignment, error) 
 
 // RootAssignmentByID reads one.
 func (b *Broker) RootAssignmentByID(ctx context.Context, id string) (RootAssignment, error) {
-	o, err := b.Handover.ReadOpened(ctx, store.TableRootAssignments, id)
-	if errors.Is(err, store.ErrNoOpened) {
+	o, err := b.Store.ReadOpened(ctx, ledger.TableRootAssignments, id)
+	if errors.Is(err, ledger.ErrNoOpened) {
 		return RootAssignment{}, refuse(http.StatusNotFound, "not_found", "No Root Assignment named that.")
 	}
 	if err != nil {
@@ -1196,7 +1196,7 @@ func (b *Broker) recordAssignmentOutcome(ctx context.Context, id, kind string, c
 
 func (b *Broker) updateAssignment(ctx context.Context, id, kind string, change func(*RootAssignment)) (RootAssignment, error) {
 	var out RootAssignment
-	_, err := b.Handover.UpdateOpened(ctx, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	_, err := b.Store.UpdateOpened(ctx, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 		var a RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, err
@@ -1205,8 +1205,8 @@ func (b *Broker) updateAssignment(ctx context.Context, id, kind string, change f
 		out = a
 		body, _ := json.Marshal(a)
 		payload, _ := json.Marshal(map[string]any{"root_assignment": id, "state": a.State})
-		return &store.Opened{ID: id, State: a.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
-			[]store.Event{{Kind: kind, Subject: id, Payload: payload}}, nil
+		return &ledger.Opened{ID: id, State: a.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
+			[]ledger.Event{{Kind: kind, Subject: id, Payload: payload}}, nil
 	})
 	return out, err
 }
@@ -1280,23 +1280,23 @@ type rootDeliveryPayload struct {
 	ReportFiles  []session.ReportFile `json:"report_files,omitempty"`
 }
 
-func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runAssistantRootDelivered(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	a, err := b.RootAssignmentByID(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: store.EffectFailed, outcome: "root_missing"}
+			return effectResult{state: ledger.EffectFailed, outcome: "root_missing"}
 		}
 		return effectResult{deferErr: err}
 	}
 	if a.BotOwner == nil {
-		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
+		return effectResult{state: ledger.EffectFailed, outcome: "root_not_bot_owned"}
 	}
 	var p rootDeliveryPayload
 	if json.Unmarshal(e.Payload, &p) != nil {
-		return effectResult{state: store.EffectFailed, outcome: "work_report_unreadable"}
+		return effectResult{state: ledger.EffectFailed, outcome: "work_report_unreadable"}
 	}
 	if a.BotOwner.DeliveredAt != 0 && (p.ID == "" || a.BotOwner.DeliveryID == p.ID) {
-		return effectResult{state: store.EffectDone, outcome: "bot_already_told"}
+		return effectResult{state: ledger.EffectDone, outcome: "bot_already_told"}
 	}
 	a, err = b.ResolveRootOpener(ctx, a)
 	if err != nil {
@@ -1309,14 +1309,14 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 		}
 		var latest rootDeliveryPayload
 		if json.Unmarshal(events[p.Terminal].Payload, &latest) != nil || latest.ID != p.ID || latest.Conversation != p.Conversation {
-			return effectResult{state: store.EffectDone, outcome: "work_report_superseded"}
+			return effectResult{state: ledger.EffectDone, outcome: "work_report_superseded"}
 		}
 	}
 	since := time.Unix(p.At, 0)
 	sink := b.rootDeliveredSink()
 	if sink == nil {
 		if b.now().Sub(since) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
 		}
 		return effectResult{deferErr: errors.New("Bot Root delivery host is unavailable")}
 	}
@@ -1324,7 +1324,7 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 		LastAttempt: b.now().Sub(since) >= pa.CompletionWakeRetryWindow}
 	if err := sink(HostContext(ctx), notice); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || notice.LastAttempt {
-			return effectResult{state: store.EffectFailed, outcome: string(pa.Code(err))}
+			return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
 		}
 		return effectResult{deferErr: err}
 	}
@@ -1339,7 +1339,7 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 	}); err != nil {
 		return effectResult{deferErr: err}
 	}
-	return effectResult{state: store.EffectDone, outcome: "bot_root_delivery_told"}
+	return effectResult{state: ledger.EffectDone, outcome: "bot_root_delivery_told"}
 }
 
 // AssistantRootClosure is what the Bot host receives when a Bot-opened Root
@@ -1354,30 +1354,30 @@ type AssistantRootClosure struct {
 	LastAttempt  bool
 }
 
-func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runAssistantRootClosed(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	a, err := b.RootAssignmentByID(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: store.EffectFailed, outcome: "root_missing"}
+			return effectResult{state: ledger.EffectFailed, outcome: "root_missing"}
 		}
 		return effectResult{deferErr: err}
 	}
 	if a.BotOwner == nil {
-		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
+		return effectResult{state: ledger.EffectFailed, outcome: "root_not_bot_owned"}
 	}
 	if a.BotOwner.DeliveredAt != 0 {
 		if rootChanged := b.rootChangedSink(); rootChanged != nil {
 			if err := rootChanged(HostContext(ctx), a.ID); err != nil {
 				if AssistantWorkRefused(pa.Code(err)) || b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
-					return effectResult{state: store.EffectFailed, outcome: string(pa.Code(err))}
+					return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
 				}
 				return effectResult{deferErr: err}
 			}
 		}
-		return effectResult{state: store.EffectDone, outcome: "bot_already_delivered"}
+		return effectResult{state: ledger.EffectDone, outcome: "bot_already_delivered"}
 	}
 	if a.Closure == nil && a.State != AssignmentFailed {
-		return effectResult{state: store.EffectFailed, outcome: "root_not_closed"}
+		return effectResult{state: ledger.EffectFailed, outcome: "root_not_closed"}
 	}
 	closedAt := e.CreatedAt.UTC()
 	if closedAt.IsZero() {
@@ -1402,7 +1402,7 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effe
 	sink := b.rootClosedSink()
 	if sink == nil {
 		if b.now().Sub(closedAt) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
 		}
 		return effectResult{deferErr: errors.New("Bot Root closure host is unavailable")}
 	}
@@ -1417,36 +1417,36 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effe
 	}
 	if err := sink(HostContext(ctx), notice); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || notice.LastAttempt {
-			return effectResult{state: store.EffectFailed, outcome: string(pa.Code(err))}
+			return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
 		}
 		return effectResult{deferErr: err}
 	}
-	return effectResult{state: store.EffectDone, outcome: "bot_root_closure_synced"}
+	return effectResult{state: ledger.EffectDone, outcome: "bot_root_closure_synced"}
 }
 
-func runAssistantRootReconciled(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runAssistantRootReconciled(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	a, err := b.RootAssignmentByID(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: store.EffectFailed, outcome: "root_missing"}
+			return effectResult{state: ledger.EffectFailed, outcome: "root_missing"}
 		}
 		return effectResult{deferErr: err}
 	}
 	if a.BotOwner == nil {
-		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
+		return effectResult{state: ledger.EffectFailed, outcome: "root_not_bot_owned"}
 	}
 	sink := b.rootChangedSink()
 	if sink == nil {
 		if b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
 		}
 		return effectResult{deferErr: errors.New("Bot Root reconcile host is unavailable")}
 	}
 	if err := sink(HostContext(ctx), a.ID); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: store.EffectFailed, outcome: string(pa.Code(err))}
+			return effectResult{state: ledger.EffectFailed, outcome: string(pa.Code(err))}
 		}
 		return effectResult{deferErr: err}
 	}
-	return effectResult{state: store.EffectDone, outcome: "bot_root_reconciled"}
+	return effectResult{state: ledger.EffectDone, outcome: "bot_root_reconciled"}
 }

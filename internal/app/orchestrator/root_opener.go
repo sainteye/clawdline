@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -38,7 +38,7 @@ func (b *Broker) ResolveRootOpener(ctx context.Context, a RootAssignment) (RootA
 
 func rootOpenerEffectError(err error, age time.Duration) effectResult {
 	if age >= pa.CompletionWakeRetryWindow {
-		return effectResult{state: store.EffectFailed, outcome: "bot_root_opener_unavailable"}
+		return effectResult{state: ledger.EffectFailed, outcome: "bot_root_opener_unavailable"}
 	}
 	return effectResult{deferErr: err}
 }

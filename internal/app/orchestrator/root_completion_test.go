@@ -24,7 +24,7 @@ func storedRootForClose(t *testing.T, b *Broker, ctx context.Context) RootAssign
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := proposalstore.NewHandover(b.Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID,
+	if err := proposalstore.NewHandover(testSQLite(b.Store).DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID,
 		State: a.State, Record: body, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRootClosureIsSeparateDurableAndIdempotent(t *testing.T) {
 		got.Closure.TerminalID != closed.ID || got.Closure.ConversationID != closed.ConversationID {
 		t.Fatalf("wrong durable close: %+v", got)
 	}
-	if n, err := b.Store.EventCount(ctx, "root_assignment.closed"); err != nil || n != 1 {
+	if n, err := testSQLite(b.Store).EventCount(ctx, "root_assignment.closed"); err != nil || n != 1 {
 		t.Fatalf("close events: %d, %v", n, err)
 	}
 	// A different Session reusing the pane cannot replace the first receipt.

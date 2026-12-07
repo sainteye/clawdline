@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // When the Claude sessions this broker opens compact their context.
@@ -81,7 +83,7 @@ func admitAutoCompact(raw json.RawMessage, assistant string) (*int64, error) {
 	if err := json.Unmarshal(raw, &n); err != nil || !ValidAutoCompactWindow(n) {
 		return nil, refuse(http.StatusUnprocessableEntity, "bad_task", autoCompactRefusal("auto_compact_window"))
 	}
-	if assistant != projects.AssistantClaude {
+	if assistant != project.AssistantClaude {
 		return nil, refuse(http.StatusUnprocessableEntity, "bad_task",
 			"auto_compact_window is only valid when assistant is claude")
 	}
@@ -93,7 +95,7 @@ func admitAutoCompact(raw json.RawMessage, assistant string) (*int64, error) {
 // otherwise. Nil for anything that is not Claude — the question does not
 // apply, which is different from "none was applied".
 func (b *Broker) autoCompactFor(assistant string, requested *int64) *int64 {
-	if assistant != projects.AssistantClaude {
+	if assistant != project.AssistantClaude {
 		return nil
 	}
 	window := int64(0)
@@ -125,11 +127,11 @@ func autoCompactEnv(window *int64) []string {
 // there is neither.
 func envPrefix(assistant string, set []string) string {
 	parts := []string{}
-	for _, k := range projects.InheritedIdentityKeys(assistant) {
+	for _, k := range project.InheritedIdentityKeys(assistant) {
 		parts = append(parts, "-u "+k)
 	}
 	parts = append(parts, set...)
-	parts = append(parts, projects.ClawdlinePathEnv())
+	parts = append(parts, project.PathEnv(filepath.Join(config.Dir(), "bin")))
 	if len(parts) == 0 {
 		return ""
 	}

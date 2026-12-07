@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A task rewrite as one transaction (D08, G13).
@@ -93,18 +94,7 @@ func (t *Tx) AppendNote(taskID, note string, at time.Time) (BrokerNote, bool, er
 	return BrokerNote{Seq: seq, TaskID: taskID, At: time.Unix(at.Unix(), 0), Note: note}, true, nil
 }
 
-// BrokerWrite is what a change decided: the row to store, and what goes with
-// it in the same transaction.
-type BrokerWrite struct {
-	Row BrokerRow
-	// Notice is a completion envelope to open, or nil.
-	Notice *BrokerNotice
-	Events []Event
-	// Effects are the side effects this change owes the world — a tab to
-	// close, a message to type. They are recorded here, as intent, and run
-	// after the commit (outbox.go).
-	Effects []Effect
-}
+type BrokerWrite = domainledger.BrokerWrite
 
 // UpdateBrokerTask reads one task inside a write transaction, hands it to
 // change, and stores what change answers — in that transaction, only if the

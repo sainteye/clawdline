@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // The outbox: side effects recorded as intent in the transaction that owes
@@ -68,9 +69,7 @@ func (s *OutboxStore) AppendEffectTx(ctx context.Context, tx *sql.Tx, effect Eff
 	return err
 }
 
-// ErrEffectTaken is an effect this handle does not own, or one that is no
-// longer in the state its caller read — somebody else has it, or it is over.
-var ErrEffectTaken = errors.New("that effect is not this handle's to run")
+var ErrEffectTaken = domainledger.ErrEffectTaken
 
 // StartEffect marks one of this handle's effects `started`, committed, before
 // the caller attempts it. It answers the effect as it was just before —

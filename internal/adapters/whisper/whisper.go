@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/sainteye/clawdline/internal/domain/locale"
 )
 
 // The refusals this package has, as values a caller branches on. The sentences
@@ -354,21 +356,7 @@ func Language(tag string) (code, seed string) {
 	return lower, Seeds[lower]
 }
 
-// WantsTraditional is whether this language tag asks for Traditional
-// characters. A script subtag is the answer when the tag has one — `zh-Hans-HK`
-// is Simplified written in Hong Kong — and the region is the answer when not.
-func WantsTraditional(tag string) bool {
-	lower := strings.ToLower(tag)
-	if !strings.HasPrefix(lower, "zh") || strings.Contains(lower, "hans") {
-		return false
-	}
-	for _, mark := range []string{"tw", "hk", "hant", "mo"} {
-		if strings.Contains(lower, mark) {
-			return true
-		}
-	}
-	return false
-}
+func WantsTraditional(tag string) bool { return locale.WantsTraditional(tag) }
 
 // Plan is what this transcriber will give whisper, and who decided it.
 func (t Transcriber) Plan() Plan { return Decide(t.Language, t.Follow) }

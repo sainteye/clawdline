@@ -9,13 +9,11 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
-// ChildFirstLinePrefix is how the first message a broker types into a child
-// begins, followed by the task id (orchestrator.FirstLine says it with this
-// constant). A conversation whose first message from the person's side is
-// that line is the child of that task: nothing else on the machine types it.
-const ChildFirstLinePrefix = "You are a Clawdline CHILD agent for task "
+const ChildFirstLinePrefix = project.ChildFirstLinePrefix
 
 // MaxChildTranscriptsProbed is how many of a project's Claude transcripts one
 // lookup opens, newest first. A scheduled run's transcript is written while

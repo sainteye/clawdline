@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 )
 
 // W8: the routes a machine needs before the Swift app can be stopped — the
@@ -61,7 +64,7 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 	// shorter list. Read by a broker that has not decoded it before — a
 	// restarted daemon — because this one keeps the rows it has decoded.
 	corrupt(t, b.Dir, newer)
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Dir: b.Dir}
+	restarted := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Dir: b.Dir}
 	if _, err := restarted.PendingLandings(ctx, rd); refusalCode(err) != "landings_incomplete" {
 		t.Fatalf("an unreadable record: %v, want landings_incomplete", err)
 	}
@@ -123,14 +126,14 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 	if len(pushed) != 1 || pushed[0] != "Clawdline: landed|%4|agent-root" {
 		t.Fatalf("pushed %v", pushed)
 	}
-	perTask, perHour, err := b.Store.Tasks.Broker.NotificationCounts(ctx, machineNotifyTask)
+	perTask, perHour, err := testSQLite(b.Store).Tasks.Broker.NotificationCounts(ctx, machineNotifyTask)
 	if err != nil || perTask != 1 || perHour != 1 {
 		t.Fatalf("recorded under no task: %d, this hour %d, %v", perTask, perHour, err)
 	}
 
 	// Twenty-nine more from children fill the hour; the root's next is refused.
 	for i := 0; i < notifyHourLimit-1; i++ {
-		if _, _, err := b.Store.Tasks.Broker.RecordNotification(ctx, "e8000009-0000-4000-8000-000000000009", "t", "b"); err != nil {
+		if _, _, err := testSQLite(b.Store).Tasks.Broker.RecordNotification(ctx, "e8000009-0000-4000-8000-000000000009", "t", "b"); err != nil {
 			t.Fatal(err)
 		}
 	}

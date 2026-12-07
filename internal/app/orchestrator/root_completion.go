@@ -7,14 +7,14 @@ import (
 	"log"
 	"path/filepath"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 var errRootDeliveryPending = errors.New("Root delivery is pending")
 
 func rootDeliveryPending(state string) bool {
-	return state == store.EffectPending || state == store.EffectStarted
+	return state == ledger.EffectPending || state == ledger.EffectStarted
 }
 
 // RecordRootClosure links an actual Session close to the assignment whose
@@ -33,7 +33,7 @@ func (b *Broker) recordRootClosure(ctx context.Context, id string, closed sessio
 	}
 	var effectIDs []int64
 	persist := func() error {
-		_, ids, err := b.Handover.UpdateRootWithEffectState(ctx, id, EffectAssistantRootDelivered, func(o store.Opened, deliveryState string) (*store.Opened, []store.Event, []store.Effect, error) {
+		_, ids, err := b.Store.UpdateRootWithEffectState(ctx, id, EffectAssistantRootDelivered, func(o ledger.Opened, deliveryState string) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
 			var a RootAssignment
 			if err := json.Unmarshal(o.Record, &a); err != nil {
 				return nil, nil, nil, err
@@ -65,17 +65,17 @@ func (b *Broker) recordRootClosure(ctx context.Context, id string, closed sessio
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			var effects []store.Effect
+			var effects []ledger.Effect
 			if kind == "root_assignment.closed" && a.BotOwner != nil {
 				reported := a.BotOwner.DeliveredAt != 0 || method == "vanished" && deliveryState != ""
 				if reported && b.rootChangedSink() != nil {
-					effects = append(effects, store.Effect{Kind: EffectAssistantRootReconciled, Subject: a.ID, Payload: payload})
+					effects = append(effects, ledger.Effect{Kind: EffectAssistantRootReconciled, Subject: a.ID, Payload: payload})
 				} else if !reported && b.rootClosedSink() != nil {
-					effects = append(effects, store.Effect{Kind: EffectAssistantRootClosed, Subject: a.ID, Payload: payload})
+					effects = append(effects, ledger.Effect{Kind: EffectAssistantRootClosed, Subject: a.ID, Payload: payload})
 				}
 			}
-			return &store.Opened{ID: o.ID, State: o.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
-				[]store.Event{{Kind: kind, Subject: id, Payload: payload}}, effects, nil
+			return &ledger.Opened{ID: o.ID, State: o.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
+				[]ledger.Event{{Kind: kind, Subject: id, Payload: payload}}, effects, nil
 		})
 		effectIDs = ids
 		return err
@@ -103,7 +103,7 @@ func (b *Broker) reconcileVanishedBotRoots(ctx context.Context, rd reading) {
 	}
 	after := ""
 	for {
-		records, next, err := b.Handover.PendingBotRootClosures(ctx, after, assignmentListLimit)
+		records, next, err := b.Store.PendingBotRootClosures(ctx, after, assignmentListLimit)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("orchestrator: cannot read Bot Roots for absence reconciliation: %v", err)
@@ -224,7 +224,7 @@ func (b *Broker) projectRegisteredRootResources(ctx context.Context, id string, 
 	if b.Resources == nil {
 		return
 	}
-	rows, _, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "root", id, "")
+	rows, _, err := b.Store.TaskResourcesByOwnerPage(ctx, "root", id, "")
 	if err != nil {
 		p.Scratch = "unknown"
 		p.Reason = "resource_register_unknown"

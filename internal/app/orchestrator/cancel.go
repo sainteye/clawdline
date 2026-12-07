@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // Cancelling a child its root dispatched by mistake: a wrong brief, a wrong
@@ -113,7 +113,7 @@ func (b *Broker) CancelTask(ctx context.Context, id, reason, key string, c Cance
 	verdict := "Cancelled by " + who + ": " + reason
 	stop := b.closeChild(r, r.ChildTerminalID != "")
 	if r.Callback != nil {
-		stop = []store.Effect{callbackStopEffect(r)}
+		stop = []ledger.Effect{callbackStopEffect(r)}
 	}
 	settled, ids, err := b.settleWith(ctx, id, StateCancelled, verdict, nil, func(rec *Record) {
 		rec.Cancellation = &Cancellation{By: by, Key: key}
@@ -158,7 +158,7 @@ func (b *Broker) cancelCaller(ctx context.Context, r Record, c CancelCaller) (by
 	}
 	conversation, bound := strings.TrimSpace(c.SessionID), false
 	if c.Capability != "" {
-		actor, ok, err := b.SquadLaunches.AuthenticateSquadActor(ctx, c.Capability)
+		actor, ok, err := b.Store.AuthenticateSquadActor(ctx, c.Capability)
 		if err != nil {
 			return "", "", refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"The calling Session's capability could not be checked.")
@@ -194,7 +194,7 @@ func (b *Broker) cancelCaller(ctx context.Context, r Record, c CancelCaller) (by
 				"may cancel it.", map[string]any{"root_session": root})
 	}
 	if !bound {
-		_, _, hasSnapshot, err := b.SquadLaunches.SquadSnapshotForConversation(ctx, root)
+		_, _, hasSnapshot, err := b.Store.SquadSnapshotForConversation(ctx, root)
 		if err != nil {
 			return "", "", refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"Whether the root Session carries a squad capability could not be checked.")

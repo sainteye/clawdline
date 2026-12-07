@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A task's long prose, in a table of its own (D25, D26).
@@ -21,8 +22,8 @@ import (
 
 // The two bodies this table holds for a task.
 const (
-	TextInstructions = "instructions"
-	TextSummary      = "summary"
+	TextInstructions = ledger.TextInstructions
+	TextSummary      = ledger.TextSummary
 )
 
 const TextsSchema = `

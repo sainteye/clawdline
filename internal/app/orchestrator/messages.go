@@ -12,11 +12,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	requestreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
+
+	"github.com/google/uuid"
 )
 
 // One session speaking to another, and a session asking who it is.
@@ -124,9 +126,9 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 		return Relayed{}, refuse(http.StatusBadRequest, "bad_request", "That needs an Idempotency-Key header.")
 	}
 
-	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "machine", Key: key}
+	receipt := requestreceipt.Key{Scope: ScopeMessages, Actor: "machine", Key: key}
 	sum := sha256.Sum256([]byte(m.From + "\x00" + m.To + "\x00" + m.Text))
-	claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, b.now())
+	claim, err := b.Store.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), requestreceipt.Policy{}, b.now())
 	if err != nil {
 		return Relayed{}, storeError(err)
 	}
@@ -139,7 +141,7 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 	recorded := false
 	defer func() {
 		if !recorded {
-			_ = b.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 
@@ -208,7 +210,7 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 // typeMessage records one envelope's intent under its receipt and runs the
 // typing effect. recorded reports whether the intent became durable: before
 // that, the caller still holds the reservation and gives it back.
-func (b *Broker) typeMessage(ctx context.Context, receipt store.ReceiptKey, source messageSource, message messageEffect, body string, review *Record) (Relayed, bool, error) {
+func (b *Broker) typeMessage(ctx context.Context, receipt requestreceipt.Key, source messageSource, message messageEffect, body string, review *Record) (Relayed, bool, error) {
 	encoded, err := json.Marshal(sessionMessage{
 		Protocol: "clawdline.message",
 		Version:  1,
@@ -228,14 +230,14 @@ func (b *Broker) typeMessage(ctx context.Context, receipt store.ReceiptKey, sour
 	message.Accepted = acceptedAt.Unix()
 	message.Wire = "<clawdline-message>" + string(encoded) + "</clawdline-message>"
 	accepted, _ := json.Marshal(map[string]any{"from": message.Source, "key": receipt.Key, "stage": string(StageAccepted)})
-	event := store.Event{Kind: "session.message.accepted", Subject: message.Target, Payload: accepted}
+	event := ledger.Event{Kind: "session.message.accepted", Subject: message.Target, Payload: accepted}
 	var ids []int64
 	if review != nil {
 		ids, err = b.admitAssistantWorkMessage(ctx, *review, message, event, receipt)
 	} else {
 		payload, _ := json.Marshal(message)
-		ids, err = b.Store.Tasks.Outbox.RecordIntent(ctx, []store.Event{event},
-			[]store.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}})
+		ids, err = b.Store.RecordIntent(ctx, []ledger.Event{event},
+			[]ledger.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}})
 		if err != nil {
 			err = storeError(err)
 		}
@@ -271,7 +273,7 @@ func unsettled(acceptedAt time.Time, results []effectResult) error {
 				"it was refused. The message is still owed and will be typed by the next pass.")
 	}
 	extra := map[string]any{"retry_after": 1, "stage": string(StageAccepted), "accepted_at": acceptedAt.Unix()}
-	if cause != nil && !errors.Is(cause, store.ErrEffectTaken) {
+	if cause != nil && !errors.Is(cause, ledger.ErrEffectTaken) {
 		extra["cause"] = cause.Error()
 	}
 	return refuseWith(http.StatusConflict, "request_in_progress",
@@ -281,33 +283,33 @@ func unsettled(acceptedAt time.Time, results []effectResult) error {
 
 // claimed answers a request whose receipt says it is not new, and done is
 // false only for a new one.
-func (b *Broker) claimed(ctx context.Context, receipt store.ReceiptKey, claim store.ReceiptClaim) (Relayed, error, bool) {
+func (b *Broker) claimed(ctx context.Context, receipt requestreceipt.Key, claim requestreceipt.Claim) (Relayed, error, bool) {
 	switch claim.Outcome {
-	case store.ReceiptNew:
+	case requestreceipt.New:
 		return Relayed{}, nil, false
-	case store.ReceiptReplay:
+	case requestreceipt.Replay:
 		r, err := relayedOf(claim.Answer, true)
 		return r, err, true
-	case store.ReceiptMismatch:
+	case requestreceipt.Mismatch:
 		return Relayed{}, refuse(http.StatusConflict, "idempotency_key_reused",
 			"This Idempotency-Key was already used for a different request; nothing was done. Use a new key."), true
-	case store.ReceiptPending:
+	case requestreceipt.Pending:
 		return Relayed{}, refuseWith(http.StatusConflict, "request_in_progress",
 			"The same request is being carried out now; ask again for its answer.",
 			map[string]any{"retry_after": retrySeconds(claim.RetryAfter)}), true
-	case store.ReceiptExpired:
+	case requestreceipt.Expired:
 		return Relayed{}, refuse(http.StatusConflict, "receipt_expired",
 			"This Idempotency-Key's window has passed. The request was answered once and is not carried out "+
 				"again; send it under a new key if it is still wanted."), true
-	case store.ReceiptFull:
+	case requestreceipt.Full:
 		return Relayed{}, refuseWith(http.StatusTooManyRequests, "receipts_full",
 			"This route holds as many answered requests as it keeps inside their window; nothing was done.",
 			map[string]any{"retry_after": retrySeconds(claim.RetryAfter)}), true
-	case store.ReceiptOrphaned:
+	case requestreceipt.Orphaned:
 		unknown := refusalAnswer(refuse(http.StatusConflict, "request_outcome_unknown",
 			"The daemon stopped while this request was being carried out, so whether it took effect is "+
 				"unknown. It was not repeated; look before asking again under a new key."))
-		if err := b.Store.Tasks.Receipts.CompleteReceipt(ctx, receipt, *unknown); err != nil {
+		if err := b.Store.CompleteReceipt(ctx, receipt, *unknown); err != nil {
 			return Relayed{}, storeError(err), true
 		}
 		r, err := relayedOf(*unknown, false)
@@ -317,7 +319,7 @@ func (b *Broker) claimed(ctx context.Context, receipt store.ReceiptKey, claim st
 }
 
 // relayedOf is a receipt's answer said again.
-func relayedOf(a store.ReceiptAnswer, replayed bool) (Relayed, error) {
+func relayedOf(a requestreceipt.Answer, replayed bool) (Relayed, error) {
 	if a.Status == http.StatusOK {
 		var m messageAnswer
 		if err := json.Unmarshal(a.Body, &m); err != nil {
@@ -632,8 +634,8 @@ func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID
 	err = b.recordSessionDelivery(ctx, s, rootDeliveryPayload{
 		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close, ReportFiles: reportMeta},
 		checkedReports,
-		store.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
-		store.Effect{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push})
+		ledger.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
+		ledger.Effect{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push})
 	if err != nil {
 		return SessionDelivery{}, err
 	}

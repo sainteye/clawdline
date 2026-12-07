@@ -4,22 +4,13 @@ package ledger
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
-// Event is one persisted fact. Events are never edited: a correction is another
-// event. They are deleted only by the retention rule (events_retention.go),
-// which keeps every row a reader still needs.
-type Event struct {
-	Seq     int64           `json:"seq"`
-	At      time.Time       `json:"at"`
-	Kind    string          `json:"kind"`
-	Subject string          `json:"subject"`
-	Payload json.RawMessage `json:"payload,omitempty"`
-}
+type Event = domainledger.Event
 
 // Append records one thing that happened.
 //

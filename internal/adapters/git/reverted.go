@@ -9,23 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/domain/repository"
 )
 
-// Presence is, for every path a delivery base..head changed, where a tree
-// stands on that path: Kept still holds the delivery's change, Reverted holds
-// the path as it was before the delivery, and Unknown is neither — the lines
-// have moved on, or a generated file was regenerated from other sources.
-type Presence struct {
-	Kept     int
-	Reverted int
-	Unknown  int
-}
-
-// Gone reports whether a tree shows the delivery backed out: at least one of
-// its paths is back where it started and none still carries its change. A
-// tree in which any part of the delivery is still recognisable is not gone,
-// so a partial revert reads as present.
-func (p Presence) Gone() bool { return p.Kept == 0 && p.Reverted > 0 }
+type Presence = repository.Presence
 
 // DeliveryPresence asks, path by path, whether the changes base..head makes
 // are still in the tree of commit at. Ancestry cannot answer this — every

@@ -15,14 +15,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -34,15 +34,12 @@ import (
 // concern is reachable from. The Swift app's Orchestrator is 10,745 lines for
 // exactly that reason.
 type Broker struct {
-	Store *store.Store
-	BrokerRepositories
+	Store BrokerStorePort
 	// Resources owns only newly allocated disposable directories. Legacy paths are never adopted.
-	Resources               *taskresources.Service
-	ResourceServiceRequired bool
-	// AsyncResourceAdmission keeps disk preparation outside short lease requests.
-	AsyncResourceAdmission bool
-	resourcePreparation    resourcePreparationState
-	managedCleanup         managedResourceCleanup
+	Resources *taskresources.Service
+	ResourceAdmission
+	resourcePreparation resourcePreparationState
+	managedCleanup      managedResourceCleanup
 	// AssistantAuthority and AssistantBridge are opt-in; production attaches
 	// them with DiscoveryHandoff atomically via AttachAssistantHost.
 	AssistantAuthority *AssistantAuthority
@@ -65,9 +62,11 @@ type Broker struct {
 	// legacy protocol behavior without a squad catalog.
 	SquadActorRequired bool
 	// Squad encapsulates squad catalog lookup and auto-dispatch policy queries.
-	Squad SquadPort
-	Tasks taskdir.Root
-	Git   *git.Git
+	Squad      SquadPort
+	Tasks      TaskDirPort
+	Git        GitPort
+	Projects   ProjectsPort
+	ResourceFS ResourceFSPort
 	// AssistantQuotas reads the account-level evidence used when this dispatch
 	// chose an assistant. The result is copied into the task record: a later
 	// reader must be able to answer what the broker knew then, rather than
@@ -226,7 +225,7 @@ type Broker struct {
 	// before the effect is attempted. Nil in production; set only from
 	// CLAWDLINE_NEXT_OUTBOX_FAULT, so "the process died after the commit and
 	// before the effect" can be made to happen on the real daemon.
-	EffectFault func(point string, e store.Effect)
+	EffectFault func(point string, e ledger.Effect)
 	// GateFault is the failure-injection seam between durable checker bytes
 	// and their response/settlement. Production leaves it nil.
 	GateFault func(point string) error
@@ -400,14 +399,14 @@ func (b *Broker) checkLocalCredential(id, hash string) error {
 	if !local {
 		return nil
 	}
-	_, err := taskdir.ReadCredential(b.Tasks.Path(id), id, digest)
+	_, err := b.Tasks.ReadCredential(id, digest)
 	return err
 }
 
 // credentialRefusal answers a credential check: gone or substituted is
 // final, a read that failed is asked again.
 func credentialRefusal(err error) Refusal {
-	if errors.Is(err, taskdir.ErrCredentialUnreadable) {
+	if errors.Is(err, task.ErrCredentialUnreadable) {
 		return credentialUnreadable()
 	}
 	return credentialUnavailable()
@@ -465,12 +464,12 @@ const StateUnreadable State = "unreadable"
 // rather than a 404 or a 500: the id is taken, and nothing may be done to it
 // until somebody can say what it holds.
 func (b *Broker) Record(ctx context.Context, id string) (Record, string, error) {
-	st := b.ledgerReadStore()
+	st := b.Store
 	if st == nil {
 		return Record{}, "", storeError(errLedgerStoreUnavailable)
 	}
 	row, err := st.BrokerTask(ctx, id)
-	if errors.Is(err, store.ErrNoTask) {
+	if errors.Is(err, ledger.ErrNoTask) {
 		return Record{}, "", notFoundTask()
 	}
 	if err != nil {
@@ -485,7 +484,7 @@ func (b *Broker) Record(ctx context.Context, id string) (Record, string, error) 
 	switch {
 	case err == nil:
 		r.Notice = noticeOf(n)
-	case !errors.Is(err, store.ErrNoNotice):
+	case !errors.Is(err, ledger.ErrNoNotice):
 		return Record{}, "", storeError(err)
 	}
 	return r, row.SecretHash, nil
@@ -526,13 +525,13 @@ func storeError(err error) error {
 	switch {
 	case errors.As(err, &ref):
 		return ref
-	case errors.Is(err, store.ErrNoTask):
+	case errors.Is(err, ledger.ErrNoTask):
 		return notFoundTask()
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		return refuseWith(http.StatusServiceUnavailable, "orchestrator_store_busy",
 			"Another writer held the broker's store longer than this one waits; nothing was changed. Retry.",
 			map[string]any{"retry_after": 1, "cause": err.Error()})
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, ledger.ErrConflict):
 		return refuseWith(http.StatusConflict, "stale_write",
 			"The task changed while this write was being decided; nothing was written. Read it again and retry.",
 			map[string]any{"cause": err.Error()})
@@ -552,7 +551,7 @@ func (b *Broker) save(ctx context.Context, r Record, secretHash string, kind str
 // The effects are what the task's creation owes the world — its checkout —
 // recorded as intent in the same transaction and run after it (outbox.go in
 // the store, effects.go here). Their ids come back, owned by this broker.
-func (b *Broker) create(ctx context.Context, r Record, secretHash string, effects ...store.Effect) ([]int64, error) {
+func (b *Broker) create(ctx context.Context, r Record, secretHash string, effects ...ledger.Effect) ([]int64, error) {
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
 	at := b.now()
@@ -560,7 +559,7 @@ func (b *Broker) create(ctx context.Context, r Record, secretHash string, effect
 	if r.Gate != nil && r.RespawnOf != "" {
 		gateFamily = r.Gate.FamilyID
 	}
-	ids, err := b.Store.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{
+	ids, err := b.Store.CreateBrokerTaskTx(ctx, ledger.BrokerRow{
 		ID:                r.ID,
 		Project:           r.ProjectDir,
 		Repository:        r.Repository,
@@ -572,16 +571,16 @@ func (b *Broker) create(ctx context.Context, r Record, secretHash string, effect
 		Record:            record,
 		Texts:             texts,
 		GateRespawnFamily: gateFamily,
-	}, []store.Event{{Kind: "task.queued", Subject: r.ID, Payload: payload}}, effects,
+	}, []ledger.Event{{Kind: "task.queued", Subject: r.ID, Payload: payload}}, effects,
 		// Its root's to-do is made with it: a task nobody is reminded of is
 		// the one that finishes into silence (todos.go).
-		func(tx *store.Tx) error { return followTodo(tx, r, at, nil) })
-	if errors.Is(err, store.ErrTaskExists) {
+		func(tx ports.BrokerTaskTx) error { return followTodo(tx, r, at, nil) })
+	if errors.Is(err, ledger.ErrTaskExists) {
 		return nil, refuseWith(http.StatusConflict, "task_exists",
 			"A task with this id was stored while this dispatch was being admitted; nothing was written over it.",
 			map[string]any{"task": r.ID})
 	}
-	if errors.Is(err, store.ErrGateRespawnExists) {
+	if errors.Is(err, ledger.ErrGateRespawnExists) {
 		return nil, refuse(http.StatusConflict, "gate_respawn_exhausted",
 			"This verification gate family already has its one allowed respawn descendant.")
 	}
@@ -600,14 +599,14 @@ func (b *Broker) create(ctx context.Context, r Record, secretHash string, effect
 //
 // It is a compare-and-set against version: a row that has moved since the
 // caller read it is ErrConflict, and nothing is written.
-func (b *Broker) saveWith(ctx context.Context, r Record, secretHash string, kind string, notice *store.BrokerNotice) error {
+func (b *Broker) saveWith(ctx context.Context, r Record, secretHash string, kind string, notice *ledger.BrokerNotice) error {
 	return b.saveAt(ctx, r, secretHash, kind, notice, 0)
 }
 
-func (b *Broker) saveAt(ctx context.Context, r Record, secretHash string, kind string, notice *store.BrokerNotice, version int64) error {
+func (b *Broker) saveAt(ctx context.Context, r Record, secretHash string, kind string, notice *ledger.BrokerNotice, version int64) error {
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
-	err := b.Store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, store.BrokerRow{
+	err := b.Store.SaveBrokerTaskWithNotice(ctx, ledger.BrokerRow{
 		ID:         r.ID,
 		Project:    r.ProjectDir,
 		Repository: r.Repository,
@@ -619,7 +618,7 @@ func (b *Broker) saveAt(ctx context.Context, r Record, secretHash string, kind s
 		Record:     record,
 		Texts:      texts,
 		Version:    version,
-	}, notice, []store.Event{{Kind: kind, Subject: r.ID, Payload: payload}})
+	}, notice, []ledger.Event{{Kind: kind, Subject: r.ID, Payload: payload}})
 	if err == nil {
 		b.taskListChanged()
 	}
@@ -627,9 +626,9 @@ func (b *Broker) saveAt(ctx context.Context, r Record, secretHash string, kind s
 }
 
 // row is a record as the store holds it, for a write.
-func (b *Broker) storedRow(r Record) store.BrokerRow {
+func (b *Broker) storedRow(r Record) ledger.BrokerRow {
 	record, texts := r.stored()
-	return store.BrokerRow{
+	return ledger.BrokerRow{
 		ID:         r.ID,
 		Project:    r.ProjectDir,
 		Repository: r.Repository,
@@ -678,7 +677,7 @@ var errUnchanged = errors.New("unchanged")
 // write right, and the effect guard (effects.go) refuses a terminal, a push or
 // a checkout asked for from inside it.
 func (b *Broker) mutate(ctx context.Context, id, kind string, change func(r *Record) error) (Record, error) {
-	r, ids, err := b.mutateTx(ctx, id, kind, func(_ *store.Tx, r *Record) ([]store.Effect, error) {
+	r, ids, err := b.mutateTx(ctx, id, kind, func(_ ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
 		return nil, change(r)
 	})
 	// The only effects a plain mutation carries are the Bot work deliveries
@@ -693,7 +692,7 @@ func (b *Broker) mutate(ctx context.Context, id, kind string, change func(r *Rec
 // a note that proves a briefing — or owes the world an effect, recorded here
 // as intent and run after the commit. The effect ids come back, this
 // broker's to run.
-func (b *Broker) mutateTx(ctx context.Context, id, kind string, change func(tx *store.Tx, r *Record) ([]store.Effect, error)) (Record, []int64, error) {
+func (b *Broker) mutateTx(ctx context.Context, id, kind string, change func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error)) (Record, []int64, error) {
 	return b.mutateEvent(ctx, id, kind, nil, change)
 }
 
@@ -701,7 +700,7 @@ func (b *Broker) mutateTx(ctx context.Context, id, kind string, change func(tx *
 // task in: extra is merged into the event's payload, for a change whose
 // meaning is in the values it replaced — a landing corrected from one commit
 // to another is that pair, and the pair is what the event keeps (D18).
-func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[string]any, change func(tx *store.Tx, r *Record) ([]store.Effect, error)) (Record, []int64, error) {
+func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[string]any, change func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error)) (Record, []int64, error) {
 	var out Record
 	// decided is the error this broker's own code answered from inside the
 	// transaction — a refusal, errAlreadyTerminal — which is returned as it
@@ -712,7 +711,7 @@ func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[str
 	// on every pass, so telling a watcher about it would put the five-second
 	// poll back under another name.
 	wrote := false
-	_, ids, err := b.Store.Tasks.Broker.UpdateBrokerTask(ctx, id, func(tx *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
+	_, ids, err := b.Store.UpdateBrokerTask(ctx, id, func(tx ports.BrokerTaskTx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		r, err := Decode(row.Record)
 		if err != nil {
 			decided = taskUnreadable(unreadableRow(row, err))
@@ -723,7 +722,7 @@ func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[str
 		switch {
 		case err == nil:
 			r.Notice = noticeOf(n)
-		case !errors.Is(err, store.ErrNoNotice):
+		case !errors.Is(err, ledger.ErrNoNotice):
 			return nil, err
 		}
 		var before *Notice
@@ -749,7 +748,7 @@ func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[str
 		// The one notice a record rewrite may carry is a new one: the envelope a
 		// settlement opens, stored in the same transaction as the state it
 		// announces. Anything else about a notice is the ledger's to change.
-		var opened *store.BrokerNotice
+		var opened *ledger.BrokerNotice
 		switch {
 		case before == nil && r.Notice != nil:
 			nr := noticeRow(r.ID, *r.Notice)
@@ -759,9 +758,9 @@ func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[str
 			return nil, decided
 		}
 		if !wasTerminal && r.State.Terminal() && r.AssistantOwner != nil {
-			effects = append(effects, store.Effect{Kind: EffectAssistantWorkCompleted, Subject: r.ID})
+			effects = append(effects, ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r.ID})
 		} else if !wasTerminal && !wasWaiting && !r.State.Terminal() && !r.AwaitingDialogSince.IsZero() && r.AssistantOwner != nil {
-			effects = append(effects, store.Effect{Kind: EffectAssistantWorkWaiting, Subject: r.ID})
+			effects = append(effects, ledger.Effect{Kind: EffectAssistantWorkWaiting, Subject: r.ID})
 		}
 		body := map[string]any{"state": r.State, "task": r.ID}
 		for k, v := range extra {
@@ -770,10 +769,10 @@ func (b *Broker) mutateEvent(ctx context.Context, id, kind string, extra map[str
 		payload, _ := json.Marshal(body)
 		out = r
 		wrote = true
-		return &store.BrokerWrite{
+		return &ledger.BrokerWrite{
 			Row:     b.storedRow(r),
 			Notice:  opened,
-			Events:  []store.Event{{Kind: kind, Subject: r.ID, Payload: payload}},
+			Events:  []ledger.Event{{Kind: kind, Subject: r.ID, Payload: payload}},
 			Effects: effects,
 		}, nil
 	})
@@ -821,7 +820,7 @@ var liveStates = []string{string(StateQueued), string(StateSpawning), string(Sta
 
 // liveLedger is liveTasks with the live rows it could not decode.
 func (b *Broker) liveLedger(ctx context.Context) ([]Record, []Unreadable, error) {
-	rows, err := b.Store.Tasks.Broker.BrokerTasksInState(ctx, liveStates)
+	rows, err := b.Store.BrokerTasksInState(ctx, liveStates)
 	if err != nil {
 		return nil, nil, storeError(err)
 	}
@@ -899,4 +898,10 @@ func sortedUnique(in []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// ResourceAdmission controls preparation before a heavy task can start.
+type ResourceAdmission struct {
+	ResourceServiceRequired bool
+	AsyncResourceAdmission  bool
 }

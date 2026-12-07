@@ -16,14 +16,6 @@ internal/app/cloudops internal/adapters/projectfiles
 internal/app/issuesync internal/adapters/githubissues
 internal/app/issuesync internal/adapters/jiraissues
 internal/app/launchplan internal/adapters/projects
-internal/app/orchestrator internal/adapters/git
-internal/app/orchestrator internal/adapters/projects
-internal/app/orchestrator internal/adapters/resourcefs
-internal/app/orchestrator internal/adapters/squadfiles
-internal/app/orchestrator internal/adapters/store
-internal/app/orchestrator internal/adapters/taskdir
-internal/app/orchestrator internal/adapters/terminal
-internal/app/orchestrator internal/adapters/workflowlaunch
 internal/app/taskresources internal/adapters/resourcefs
 internal/transport/cloud internal/adapters/cloud
 internal/transport/cloud internal/adapters/cloudkeys

@@ -241,7 +241,7 @@ internal/transport/http.SendBodyLimit # admission: the same send bound exposed t
 internal/adapters/push.endpointLimit # admission: one push endpoint, refused past 2 KiB; it is what keeps push.subscriptions' limit at its longest under half its read bound
 internal/adapters/taskdir.resultLimit # read: one result.json or result.json.tmp, refused whole past it (limits N9); the child's /complete answers result_unreadable
 internal/adapters/taskdir.noteLimit # read: one progress.json, accepted.json or result.json.ready, refused whole past it (limits N9)
-internal/adapters/taskdir.VerificationScopeLimit # admission: one result.json's verification.scope, in UTF-16 units, refused by the child's own validator (taskdir.ValidateResult), which names the length it read (limits N9)
+internal/domain/task.VerificationScopeLimit # admission: one result.json's verification.scope, in UTF-16 units, refused by the child's own validator (taskdir.ValidateResult), which names the length it read (limits N9)
 internal/transport/http.commandBodyLimit # admission: every owned route's body without a bound of its own, 413 body_too_large past it before the route runs (limits N27)
 internal/transport/http.CommandBodyLimit # admission: the same command bound exposed to daemon route modules (limits N27)
 internal/transport/http.authBodyLimit # admission: an auth or push body, 413 past it rather than cut and read as {} (limits N27)
@@ -351,4 +351,4 @@ internal/adapters/turnreport.servedLimit # read: the largest kept report page th
 internal/adapters/memory.IndexByteLimit # page: the generated index a launch carries, cut at a line and saying so
 internal/adapters/memory.LaunchTextLimit # page: that index with the sentence before it
 internal/adapters/memory.claudeImportFileLimit # read: files one import lists in Claude Code's memory directory; past it nothing is imported
-internal/adapters/projects.MemoryLaunchLimit # admission: the memory one launch carries; a launch with more is refused
+internal/domain/project.MemoryLaunchLimit # admission: the memory one launch carries; a launch with more is refused

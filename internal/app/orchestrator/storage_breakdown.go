@@ -10,8 +10,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
 // StorageBreakdownCategorySecondsLimit is the per-category scan timeout so one
@@ -93,14 +93,14 @@ func StorageBreakdownCategoryCount() int {
 // sub-deadline so one slow directory cannot starve the remaining categories.
 // Whenever any bucket is incomplete or unreadable, isLowerBound is set to true
 // so callers never present a partial sum as an exact total.
-func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.MachineStorageBucket, int64, bool) {
-	return ScanStorageBreakdownWithCategoryTimeout(ctx, stateDir, time.Duration(StorageBreakdownCategorySecondsLimit)*time.Second)
+func ScanStorageBreakdown(ctx context.Context, stateDir string, measure func(context.Context, string) (int64, error)) ([]contract.MachineStorageBucket, int64, bool) {
+	return ScanStorageBreakdownWithCategoryTimeout(ctx, stateDir, time.Duration(StorageBreakdownCategorySecondsLimit)*time.Second, measure)
 }
 
 // ScanStorageBreakdownWithCategoryTimeout runs ScanStorageBreakdown with an
 // explicit per-category timeout budget (used by tests to verify isolation).
-func ScanStorageBreakdownWithCategoryTimeout(ctx context.Context, stateDir string, perCategory time.Duration) ([]contract.MachineStorageBucket, int64, bool) {
-	return scanStorageBreakdownWithMeasure(ctx, stateDir, perCategory, resourcefs.DevStorageSize)
+func ScanStorageBreakdownWithCategoryTimeout(ctx context.Context, stateDir string, perCategory time.Duration, measure func(context.Context, string) (int64, error)) ([]contract.MachineStorageBucket, int64, bool) {
+	return scanStorageBreakdownWithMeasure(ctx, stateDir, perCategory, measure)
 }
 
 func scanStorageBreakdownWithMeasure(
@@ -180,7 +180,7 @@ func scanOneStorageCategory(
 		}
 		if err != nil {
 			lower = true
-			if !errors.Is(err, resourcefs.ErrInventoryIncomplete) {
+			if !errors.Is(err, taskresource.ErrInventoryIncomplete) {
 				known = false
 			}
 		}

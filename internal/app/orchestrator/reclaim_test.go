@@ -229,7 +229,7 @@ func TestReclaimRecordsTimedOutOwnerProofAndChecksTheNextTask(t *testing.T) {
 	if d := w6Decision(rep, records[0].ID, ReclaimTaskArtifacts); d.Reason != taskresource.ProcessTableTimeout {
 		t.Fatalf("missing deadline in sweep report: %+v", d)
 	}
-	row, err := proposalstore.NewHandover(b.Store.DB()).ReclaimOf(ctx, records[0].ID, ReclaimTaskArtifacts)
+	row, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReclaimOf(ctx, records[0].ID, ReclaimTaskArtifacts)
 	if err != nil || row.Outcome != ReclaimKept || row.Reason != taskresource.ProcessTableTimeout {
 		t.Fatalf("missing standing deadline decision: %+v, %v", row, err)
 	}
@@ -271,7 +271,7 @@ func TestReclaimRecordsSweepDeadlineAndDefersTheNextTask(t *testing.T) {
 		len(rep.Decisions) != 1 || rep.Decisions[0].Reason != WhyReclaimDeadline {
 		t.Fatalf("expected one sweep deadline and one deferred task: %+v, %v", rep, err)
 	}
-	row, err := proposalstore.NewHandover(b.Store.DB()).ReclaimOf(ctx, rep.Decisions[0].Task, ReclaimTaskArtifacts)
+	row, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReclaimOf(ctx, rep.Decisions[0].Task, ReclaimTaskArtifacts)
 	if err != nil || row.Outcome != ReclaimKept || row.Reason != WhyReclaimDeadline {
 		t.Fatalf("missing standing sweep deadline: %+v, %v", row, err)
 	}

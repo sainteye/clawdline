@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // The capacity register's pushes (design-decisions C4, docs/limits.md §4.5).
@@ -41,33 +41,33 @@ type CapacityPush struct {
 //
 // Sent is what the push services accepted. Whether a phone showed it is
 // nothing a push service answers, so it is not recorded as delivered.
-func runCapacityPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runCapacityPush(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var p CapacityPush
 	if err := json.Unmarshal(e.Payload, &p); err != nil || p.Name == "" || p.Title == "" {
-		return effectResult{state: store.EffectFailed, outcome: "the effect carries no notice"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the effect carries no notice"}
 	}
 	if !b.pushEnabled("push_on_capacity", true) {
-		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
+		return effectResult{state: ledger.EffectDone, outcome: "disabled_by_user"}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	sent, failed, err := b.sendPush(ctx, p.Title, p.Body, "", p.Tag, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"name": p.Name, "state": p.State, "effect": e.ID,
 		"sent": sent, "failed": failed})
-	events := []store.Event{{Kind: "capacity.notify.pushed", Subject: p.Name, Payload: body}}
+	events := []ledger.Event{{Kind: "capacity.notify.pushed", Subject: p.Name, Payload: body}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
 		// Nobody asked to be notified: the notice is still in the store, in
 		// /v1/diagnostics and in the Settings page's capacity block, and there
 		// is nothing to retry.
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	}
-	return effectResult{state: store.EffectDone, outcome: "pushed", events: events}
+	return effectResult{state: ledger.EffectDone, outcome: "pushed", events: events}
 }
 
 // RunEffects runs, in order and after the commit that recorded them, effects

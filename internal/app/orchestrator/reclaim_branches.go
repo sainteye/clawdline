@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/domain/repository"
 )
 
 // MergedBranchRetentionSecondsLimit is how long a landed clawdline/task/<uuid>
@@ -121,7 +121,7 @@ func qualifyBranchRef(target string) string {
 	return "refs/heads/" + target
 }
 
-func branchCheckedOut(wts []git.WorktreeEntry, ref string) bool {
+func branchCheckedOut(wts []repository.WorktreeEntry, ref string) bool {
 	for _, wt := range wts {
 		if wt.Branch == ref {
 			return true

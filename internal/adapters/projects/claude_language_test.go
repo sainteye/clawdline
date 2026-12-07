@@ -10,12 +10,12 @@ import (
 
 func TestClaudeLanguageNamesOnlyWhatItKnows(t *testing.T) {
 	cases := map[string]string{
-		"zh-Hant":     claudeTraditionalChinese,
-		"zh-TW":       claudeTraditionalChinese,
-		"zh_HK.UTF-8": claudeTraditionalChinese,
-		"zh-Hans":     claudeSimplifiedChinese,
-		"zh-CN":       claudeSimplifiedChinese,
-		"zh":          claudeSimplifiedChinese,
+		"zh-Hant":     "Traditional Chinese (繁體中文)",
+		"zh-TW":       "Traditional Chinese (繁體中文)",
+		"zh_HK.UTF-8": "Traditional Chinese (繁體中文)",
+		"zh-Hans":     "Simplified Chinese (简体中文)",
+		"zh-CN":       "Simplified Chinese (简体中文)",
+		"zh":          "Simplified Chinese (简体中文)",
 		"ja-JP":       "Japanese (日本語)",
 		"ko":          "Korean (한국어)",
 		"en-US":       "",
@@ -78,7 +78,7 @@ func TestClaudeSetsLanguageReadsOnlyTheKey(t *testing.T) {
 // is pinned, and anything outside the closed list never reaches the line.
 func TestLaunchCarriesTheResponseLanguage(t *testing.T) {
 	l, err := Admit(LaunchRequest{ProjectRoot: "/p", Assistant: AssistantClaude, Model: "opus",
-		Resume: "1a000000-0000-4000-8000-000000000001", Language: claudeTraditionalChinese})
+		Resume: "1a000000-0000-4000-8000-000000000001", Language: "Traditional Chinese (繁體中文)"})
 	if err != nil {
 		t.Fatal(err)
 	}

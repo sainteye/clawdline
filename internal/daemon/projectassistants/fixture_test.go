@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	projectadapter "github.com/sainteye/clawdline/internal/adapters/projects"
@@ -65,7 +66,7 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 	}
 	s := New(cfg)
 	broker := &orchestrator.Broker{
-		BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(cfg.Dir), Git: git.New(),
+		Store: store.NewBrokerStore(st), Projects: projectadapter.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New(),
 	}
 	s.BindRuntime(Runtime{
 		Store: st, Broker: broker, Icons: icons, Memory: memory.New(cfg.Dir),
@@ -146,7 +147,7 @@ func (s *testService) CloudCredentials() (local, machine string, err error) {
 
 func (s *testService) mountBrowser() {
 	b := browser.New(s.cfg)
-	b.BindRuntime(browser.Runtime{Broker: s.broker, BotTarget: s.ResolveBrowserBotTarget, OwnerBot: s.BrowserOwnerBot})
+	b.BindRuntime(browser.Runtime{Broker: s.broker, Store: s.store, BotTarget: s.ResolveBrowserBotTarget, OwnerBot: s.BrowserOwnerBot})
 	s.Browser = b
 	s.modules = append(s.modules, b)
 }

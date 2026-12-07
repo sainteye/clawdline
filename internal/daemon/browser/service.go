@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
@@ -16,6 +17,7 @@ import (
 
 // Runtime supplies the Session and Bot authorities used by browser requests.
 type Runtime struct {
+	Store     *store.Store
 	Broker    *orchestrator.Broker
 	BotTarget func(context.Context, string, string, bool) (projectassistanthost.BrowserTarget, error)
 	OwnerBot  func(context.Context, string) (projectassistanthost.BrowserOwnerBot, bool, error)
@@ -23,6 +25,7 @@ type Runtime struct {
 
 // Service owns the browser profiles and their HTTP handlers.
 type Service struct {
+	store     *store.Store
 	cfg       config.Config
 	settings  *nextconfig.File
 	broker    *orchestrator.Broker
@@ -46,6 +49,7 @@ func New(cfg config.Config) *Service {
 // BindRuntime attaches live authorities before the daemon serves requests.
 func (s *Service) BindRuntime(runtime Runtime) {
 	s.broker = runtime.Broker
+	s.store = runtime.Store
 	s.botTarget = runtime.BotTarget
 	s.ownerBot = runtime.OwnerBot
 }

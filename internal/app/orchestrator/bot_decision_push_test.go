@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -13,7 +15,11 @@ import (
 type sentPush struct{ bot, conversation, decision, title, body, terminal, tag string }
 
 func decisionBroker(t *testing.T, s *store.Store, dir string, sent *[]sentPush) *Broker {
-	return &Broker{BrokerRepositories: testBrokerRepositories(s), Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+	var port BrokerStorePort
+	if s != nil {
+		port = store.NewBrokerStore(s)
+	}
+	return &Broker{Store: port, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Settings: testSettingsFromDir(dir), Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 		*sent = append(*sent, sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag})
 		return 1, 0, nil
 	}}}

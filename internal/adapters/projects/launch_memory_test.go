@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 const inventedMemory = "This Project's shared memory index is below.\n\n# Project memory index\n\n## feedback\n\n- it's-invented — a lesson nobody learned\n"
@@ -87,9 +89,9 @@ func TestCodexIsGivenMemoryInItsDeveloperInstructions(t *testing.T) {
 
 func TestALaunchRefusesMemoryPastWhatItCarries(t *testing.T) {
 	for _, assistant := range []string{AssistantClaude, AssistantCodex} {
-		_, err := Admit(LaunchRequest{ProjectRoot: "/p", Assistant: assistant, Memory: strings.Repeat("m", MemoryLaunchLimit+1)})
+		_, err := Admit(LaunchRequest{ProjectRoot: "/p", Assistant: assistant, Memory: strings.Repeat("m", project.MemoryLaunchLimit+1)})
 		if err == nil {
-			t.Fatalf("%s admitted %d bytes of memory", assistant, MemoryLaunchLimit+1)
+			t.Fatalf("%s admitted %d bytes of memory", assistant, project.MemoryLaunchLimit+1)
 		}
 	}
 	if args := MemoryArgs(AssistantCodex, inventedMemory); args != nil {

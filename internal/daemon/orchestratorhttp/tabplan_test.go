@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // What a task's end does to its child's tab used to be readable only in the
@@ -179,7 +180,7 @@ func TestTheTaskAnswerCarriesItsTabPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := New(Runtime{Broker: &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st,
+	s := New(Runtime{Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
 		Settings: orchestrator.SettingsPolicyPortFuncs{OnChildLinger: func() time.Duration { return 3 * time.Minute }}}})
 	w := httptest.NewRecorder()
 	s.orchestratorTaskRoute(w, httptest.NewRequest(http.MethodGet, "/v1/orchestrator/tasks/"+id, nil))

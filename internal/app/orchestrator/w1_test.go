@@ -162,7 +162,7 @@ func TestACreateNeverReplacesAStoredTask(t *testing.T) {
 	if got, _, _ := b.Record(ctx, id); got.Title != "first" {
 		t.Fatalf("the stored task became %q", got.Title)
 	}
-	if b.Store.Stats().Failures != 0 {
+	if testSQLite(b.Store).Stats().Failures != 0 {
 		t.Error("a refused create was counted as a store failure")
 	}
 }
@@ -274,7 +274,7 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 	if len(launcher.closed) != 0 {
 		t.Fatalf("closed %v while its pane was waiting for a person", launcher.closed)
 	}
-	if n, _ := b.Store.EventCount(ctx, "task.child.closed"); n != 0 {
+	if n, _ := testSQLite(b.Store).EventCount(ctx, "task.child.closed"); n != 0 {
 		t.Errorf("task.child.closed events = %d, want 0", n)
 	}
 }
@@ -594,7 +594,7 @@ func TestARefusedProgressFileIsSaidOnce(t *testing.T) {
 			t.Fatalf("the same body was refused again on pass %d", i+2)
 		}
 	}
-	if n, _ := b.Store.EventCount(ctx, "task.progress.refused"); n != 1 {
+	if n, _ := testSQLite(b.Store).EventCount(ctx, "task.progress.refused"); n != 1 {
 		t.Fatalf("task.progress.refused events = %d, want 1", n)
 	}
 }

@@ -6,9 +6,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+
+	"github.com/google/uuid"
 )
 
 const effectWorkCloseBlocked = "bot.work.auto_close_blocked"
@@ -44,18 +45,18 @@ func (b *Broker) RecordWorkCloseBlocked(ctx context.Context, terminal, conversat
 	if err != nil {
 		return err
 	}
-	var effects []store.Effect
+	var effects []ledger.Effect
 	if link.Fence.Key.BotID != "" && link.CloseBlocker != code {
-		effects = append(effects, store.Effect{Kind: effectWorkCloseBlocked, Subject: link.ID, Payload: raw})
+		effects = append(effects, ledger.Effect{Kind: effectWorkCloseBlocked, Subject: link.ID, Payload: raw})
 	}
-	_, err = b.Store.AppendWithEffects(ctx, store.Event{Kind: eventWorkCloseRefused, Subject: terminal, Payload: raw}, effects...)
+	_, err = b.Store.AppendWithEffects(ctx, ledger.Event{Kind: eventWorkCloseRefused, Subject: terminal, Payload: raw}, effects...)
 	return err
 }
 
-func runWorkCloseBlocked(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runWorkCloseBlocked(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var d WorkCloseBlocked
 	if json.Unmarshal(e.Payload, &d) != nil || d.ID == "" || d.Link.ID != e.Subject {
-		return effectResult{state: store.EffectFailed, outcome: "work_close_blocker_unreadable"}
+		return effectResult{state: ledger.EffectFailed, outcome: "work_close_blocker_unreadable"}
 	}
 	var err error
 	if workCloseBlocked := b.workCloseBlockedSink(); workCloseBlocked == nil {
@@ -65,9 +66,9 @@ func runWorkCloseBlocked(ctx context.Context, b *Broker, e store.Effect) effectR
 	}
 	switch {
 	case err == nil:
-		return effectResult{state: store.EffectDone, outcome: "bot_work_close_blocker_told"}
+		return effectResult{state: ledger.EffectDone, outcome: "bot_work_close_blocker_told"}
 	case AssistantWorkRefused(pa.Code(err)) || b.now().Sub(d.At) >= pa.CompletionWakeRetryWindow:
-		return effectResult{state: store.EffectFailed, outcome: "bot_work_close_blocker_undelivered"}
+		return effectResult{state: ledger.EffectFailed, outcome: "bot_work_close_blocker_undelivered"}
 	default:
 		return effectResult{deferErr: err}
 	}

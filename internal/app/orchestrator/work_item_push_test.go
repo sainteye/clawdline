@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
@@ -30,7 +32,7 @@ func TestACompletedWorkItemPushIsRecoveredExactlyOnce(t *testing.T) {
 	}
 	defer later.Close()
 	var got WorkItemCompletedPush
-	b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		got = WorkItemCompletedPush{WorkID: "item-a", Terminal: terminal, Title: title, Body: body, Tag: tag}
 		return 1, 0, nil
 	}}}

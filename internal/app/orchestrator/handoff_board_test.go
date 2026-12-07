@@ -42,7 +42,7 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 		if tc.id == verifying {
 			item.VerifyGate, item.GateSnapshotCycle = true, 1
 		}
-		if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 			if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 				return err
 			}
@@ -53,7 +53,7 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 			t.Fatal(err)
 		}
 	}
-	if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	if err := testSQLite(b.Store).Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: pending,
 			Mode: "new_session", State: "assigning", HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 	}); err != nil {
@@ -82,14 +82,14 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 		t.Fatalf("replay moved %d handoffs", n)
 	}
 	for _, tc := range []struct{ id, owner string }{{owned, to}, {other, rootConversation}, {closed, rootConversation}, {verifying, to}, {pending, rootConversation}} {
-		item, err := b.Store.Work.Items.WorkV2Item(ctx, tc.id)
+		item, err := testSQLite(b.Store).Work.Items.WorkV2Item(ctx, tc.id)
 		if err != nil || item.OwnerSession != tc.owner {
 			t.Fatalf("item %s owner=%q err=%v", tc.id, item.OwnerSession, err)
 		}
 		if tc.id == verifying && item.Phase != work.PhaseImplementing {
 			t.Fatalf("old verification survived a new owner: %s", item.Phase)
 		}
-		assignments, err := b.Store.Work.Assignments.WorkV2Assignments(ctx, tc.id)
+		assignments, err := testSQLite(b.Store).Work.Assignments.WorkV2Assignments(ctx, tc.id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +269,7 @@ func (f *handoffMessageBoardFixture) create(scope string, actor sb.Actor, name s
 
 func (f *handoffMessageBoardFixture) change(scope string, actor, target sb.Actor, cmd sb.Command, key string) string {
 	f.t.Helper()
-	out, err := sessionstore.NewBoard(f.b.Store.DB()).ChangeSessionBoard(f.ctx, scope, actor, target, cmd, key, f.now)
+	out, err := sessionstore.NewBoard(testSQLite(f.b.Store).DB()).ChangeSessionBoard(f.ctx, scope, actor, target, cmd, key, f.now)
 	if err != nil {
 		f.t.Fatalf("%s: %v", cmd.Action, err)
 	}
@@ -320,7 +320,7 @@ func (f *handoffMessageBoardFixture) receiveOnce() {
 
 func (f *handoffMessageBoardFixture) page(scope, actor, id string) sb.Page {
 	f.t.Helper()
-	out, err := sessionstore.NewBoard(f.b.Store.DB()).SessionBoardPage(f.ctx, scope, actor, id, 0, 0)
+	out, err := sessionstore.NewBoard(testSQLite(f.b.Store).DB()).SessionBoardPage(f.ctx, scope, actor, id, 0, 0)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func (f *handoffMessageBoardFixture) page(scope, actor, id string) sb.Page {
 
 func (f *handoffMessageBoardFixture) denied(actor sb.Actor, board string) {
 	f.t.Helper()
-	if _, err := sessionstore.NewBoard(f.b.Store.DB()).SessionBoardPage(f.ctx, f.project.ID, actor.ID, board, 0, 0); !errors.Is(err, sb.ErrDenied) {
+	if _, err := sessionstore.NewBoard(testSQLite(f.b.Store).DB()).SessionBoardPage(f.ctx, f.project.ID, actor.ID, board, 0, 0); !errors.Is(err, sb.ErrDenied) {
 		f.t.Fatalf("actor %s still has membership on %s: %v", actor.ID, board, err)
 	}
 }

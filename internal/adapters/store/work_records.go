@@ -1,12 +1,12 @@
 package store
 
 import (
-	"encoding/json"
+	"github.com/sainteye/clawdline/internal/domain/work"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/workstore"
-	"github.com/sainteye/clawdline/internal/domain/work"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // Work data aliases keep consumer signatures independent of the SQLite adapter.
@@ -85,7 +85,6 @@ const WorkOpenLimit = 2_000
 const WorkCursorRowLimit = 50_000
 
 const (
-	WorkV2OpenLimit       = 2_000
 	WorkV2PlanningLimit   = 1_000
 	WorkV2AssignmentLimit = 4_000
 	WorkV2DocumentLimit   = 32
@@ -119,21 +118,12 @@ const (
 	ReferenceImageSweepIntervalLimit = 6 * time.Hour
 )
 
-// MoveOf is the row a change writes.
-func MoveOf(id string, c work.Change, at time.Time) WorkMove {
-	evidence := c.Evidence
-	if evidence == nil {
-		evidence = map[string]any{}
-	}
-	body, _ := json.Marshal(evidence)
-	return WorkMove{WorkID: id, From: c.From, To: c.To, State: c.State, Trigger: c.Trigger, Actor: c.Actor,
-		Evidence: body, At: at}
-}
+func MoveOf(id string, c work.Change, at time.Time) WorkMove { return domainledger.MoveOf(id, c, at) }
 
 func workPolicy() workstore.Policy {
 	return workstore.Policy{
 		CursorRows:            WorkCursorRowLimit,
-		OpenItems:             WorkV2OpenLimit,
+		OpenItems:             domainledger.WorkV2OpenLimit,
 		PlanningItems:         WorkV2PlanningLimit,
 		Assignments:           WorkV2AssignmentLimit,
 		Documents:             WorkV2DocumentLimit,

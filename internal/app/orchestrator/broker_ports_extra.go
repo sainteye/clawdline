@@ -6,9 +6,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
 var (
@@ -24,6 +25,7 @@ const processStartTolerance = 5 * time.Second
 
 // SquadPort encapsulates squad catalog lookup and auto-dispatch policy queries.
 type SquadPort interface {
+	squadLaunchFiles
 	SupportsAutoDispatch() bool
 	AutoDispatchEnabled(ctx context.Context) (bool, error)
 	SupportsAutoAssignable() bool
@@ -34,6 +36,7 @@ type SquadPort interface {
 
 // SquadPortFuncs adapts function callbacks to SquadPort for tests.
 type SquadPortFuncs struct {
+	squadLaunchFiles
 	OnAutoDispatchEnabled func(ctx context.Context) (bool, error)
 	OnAutoAssignable      func(ctx context.Context, personaID, projectPath string) (bool, error)
 	OnResolveSnapshot     func(ctx context.Context, personaID, projectPath string) (json.RawMessage, error)
@@ -216,7 +219,7 @@ func (f SessionObserverPortFuncs) NoticeRead(ctx context.Context, root session.S
 // language preferences, and model/linger defaults so orchestrator does not
 // depend directly on nextconfig or whisper adapters.
 type SettingsPolicyPort interface {
-	Terminal() projects.TerminalChoice
+	Terminal() project.TerminalChoice
 	SupportsPolicy() bool
 	Policy() (base, local string)
 	ClaudeSetsLanguage() bool
@@ -233,7 +236,7 @@ type SettingsPolicyPort interface {
 
 // SettingsPolicyPortFuncs adapts function callbacks to SettingsPolicyPort for tests.
 type SettingsPolicyPortFuncs struct {
-	OnTerminal                   func() projects.TerminalChoice
+	OnTerminal                   func() project.TerminalChoice
 	OnPolicy                     func() (base, local string)
 	OnClaudeSetsLanguage         func() bool
 	OnChildLinger                func() time.Duration
@@ -247,9 +250,9 @@ type SettingsPolicyPortFuncs struct {
 	OnBotWorkContinuationEnabled func() bool
 }
 
-func (f SettingsPolicyPortFuncs) Terminal() projects.TerminalChoice {
+func (f SettingsPolicyPortFuncs) Terminal() project.TerminalChoice {
 	if f.OnTerminal == nil {
-		return projects.TerminalAuto
+		return project.TerminalAuto
 	}
 	return f.OnTerminal()
 }
@@ -338,6 +341,7 @@ func (f SettingsPolicyPortFuncs) BotWorkContinuationEnabled() bool {
 // ProcessPort encapsulates OS process start-time lookup, working directory
 // inspection, and resource usage checks.
 type ProcessPort interface {
+	Gone(pid int) (gone, known bool)
 	SupportsStart() bool
 	Start(pid int) time.Time
 	SupportsCWDs() bool
@@ -348,9 +352,17 @@ type ProcessPort interface {
 
 // ProcessPortFuncs adapts function callbacks to ProcessPort for tests.
 type ProcessPortFuncs struct {
+	OnGone  func(pid int) (gone, known bool)
 	OnStart func(pid int) time.Time
 	OnCWDs  func(ctx context.Context) ([]string, error)
 	OnUses  func(ctx context.Context, path string) string
+}
+
+func (f ProcessPortFuncs) Gone(pid int) (gone, known bool) {
+	if f.OnGone == nil {
+		return false, false
+	}
+	return f.OnGone(pid)
 }
 
 func (f ProcessPortFuncs) SupportsStart() bool { return f.OnStart != nil }
@@ -450,9 +462,9 @@ func (b *Broker) processStartTime(pid int) time.Time {
 	return b.Processes.Start(pid)
 }
 
-func (b *Broker) terminalChoice() projects.TerminalChoice {
+func (b *Broker) terminalChoice() project.TerminalChoice {
 	if b.Settings == nil {
-		return projects.TerminalAuto
+		return project.TerminalAuto
 	}
 	return b.Settings.Terminal()
 }
@@ -501,4 +513,23 @@ func (b *Broker) dispatchPermission() (string, error) {
 		return "full", nil
 	}
 	return b.Settings.DispatchPermission()
+}
+
+type squadLaunchFiles interface {
+	PublishFor(stateDir, launchID, snapshotID, capability string, document json.RawMessage, t squad.LaunchTask) (squad.LaunchFiles, error)
+	RecordTerminal(files squad.LaunchFiles, terminal string) error
+}
+
+func (f SquadPortFuncs) PublishFor(stateDir, launchID, snapshotID, capability string, document json.RawMessage, t squad.LaunchTask) (squad.LaunchFiles, error) {
+	if f.squadLaunchFiles == nil {
+		return squad.LaunchFiles{}, errSquadPortUnavailable
+	}
+	return f.squadLaunchFiles.PublishFor(stateDir, launchID, snapshotID, capability, document, t)
+}
+
+func (f SquadPortFuncs) RecordTerminal(files squad.LaunchFiles, terminal string) error {
+	if f.squadLaunchFiles == nil {
+		return errSquadPortUnavailable
+	}
+	return f.squadLaunchFiles.RecordTerminal(files, terminal)
 }

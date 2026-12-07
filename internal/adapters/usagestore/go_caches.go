@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // GoCache is one exact build-cache directory created by Clawdline. A row is
@@ -26,18 +27,7 @@ const GoCacheSchema = `CREATE TABLE IF NOT EXISTS broker_go_caches (
 CREATE INDEX IF NOT EXISTS broker_go_caches_owner ON broker_go_caches(owner_kind, owner_id);
 `
 
-// retained after removal so a restarted sweep can explain its last outcome.
-type GoCache struct {
-	Path        string
-	OwnerKind   string
-	OwnerID     string
-	Purpose     string
-	Rebuildable bool
-	CreatedAt   time.Time
-	LastOutcome string
-	LastReason  string
-	LastAt      time.Time
-}
+type GoCache = ledger.GoCache
 
 // RegisterGoCache is immutable and idempotent. Validation of broker-owned
 // scratch happens at the app boundary before this write.

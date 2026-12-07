@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
 func (r Record) canAmendWorkClose() bool {
@@ -29,7 +29,7 @@ func (b *Broker) collectCloseAmendment(ctx context.Context, r Record, round int)
 	}
 	result, _, err := b.Tasks.ReadReport(r.ID, round)
 	switch {
-	case errors.Is(err, taskdir.ErrNoResult):
+	case errors.Is(err, task.ErrNoResult):
 		return closeAmendmentRefusal("report_round", "Publish the signed round report with clawdline task finish, or run clawdline session report --close from the worker Session. / 請用 clawdline task finish 送出簽署回報，或在原工作階段執行 clawdline session report --close。")
 	case err != nil || result.ReportRound != round || result.Status != "success" || !b.authentic(ctx, r, result):
 		return closeAmendmentRefusal("result", "The signed report could not be verified. Use this task's directory and a successful report with an explicit close decision. / 無法驗證簽署回報。請使用本任務的目錄，提交成功結果及明確的關閉決策。")
@@ -63,7 +63,7 @@ func (b *Broker) AmendWorkerClose(ctx context.Context, id, secret string, close 
 
 // A machine-wide Session report cannot amend another worker's task result.
 func (b *Broker) refuseWorkerSessionReport(ctx context.Context, worker session.Session) error {
-	rows, err := b.Store.Tasks.Broker.BrokerTasksForWorker(ctx, worker.ConversationID)
+	rows, err := b.Store.BrokerTasksForWorker(ctx, worker.ConversationID)
 	if err != nil {
 		return storeError(err)
 	}

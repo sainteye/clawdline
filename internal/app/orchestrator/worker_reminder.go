@@ -6,7 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -116,7 +117,7 @@ func (b *Broker) RecordWorkerReminder(ctx context.Context, d WorkerReminder) err
 	if d.Conditions == 0 || d.Round < 1 {
 		return nil
 	}
-	_, ids, err := b.mutateTx(ctx, d.TaskID, "task.worker_reminded", func(_ *store.Tx, r *Record) ([]store.Effect, error) {
+	_, ids, err := b.mutateTx(ctx, d.TaskID, "task.worker_reminded", func(_ ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
 		if !workerReminderEligible(*r, d.Round) {
 			return nil, errUnchanged
 		}
@@ -134,7 +135,7 @@ func (b *Broker) RecordWorkerReminder(ctx context.Context, d WorkerReminder) err
 		if err != nil {
 			return nil, err
 		}
-		return []store.Effect{{Kind: effectWorkerReminder, Subject: r.ID, Payload: payload}}, nil
+		return []ledger.Effect{{Kind: effectWorkerReminder, Subject: r.ID, Payload: payload}}, nil
 	})
 	if err != nil {
 		if errors.Is(err, errUnchanged) {
@@ -146,23 +147,23 @@ func (b *Broker) RecordWorkerReminder(ctx context.Context, d WorkerReminder) err
 	return nil
 }
 
-func runWorkerReminder(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runWorkerReminder(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var d WorkerReminder
 	if json.Unmarshal(e.Payload, &d) != nil || d.TaskID != e.Subject || d.Conditions == 0 || d.Round < 1 {
-		return effectResult{state: store.EffectFailed, outcome: "worker_reminder_unreadable"}
+		return effectResult{state: ledger.EffectFailed, outcome: "worker_reminder_unreadable"}
 	}
 	r, _, err := b.Record(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: store.EffectFailed, outcome: "worker_missing"}
+			return effectResult{state: ledger.EffectFailed, outcome: "worker_missing"}
 		}
 		return effectResult{deferErr: err}
 	}
 	if !workerReminderEligible(r, d.Round) {
-		return effectResult{state: store.EffectDone, outcome: "worker_not_eligible"}
+		return effectResult{state: ledger.EffectDone, outcome: "worker_not_eligible"}
 	}
 	if d.Conversation != "" && r.ChildConversationID != "" && r.ChildConversationID != d.Conversation {
-		return effectResult{state: store.EffectDone, outcome: "worker_session_changed"}
+		return effectResult{state: ledger.EffectDone, outcome: "worker_session_changed"}
 	}
 	age := b.now().Sub(d.At)
 	if workReminded := b.workRemindedSink(); workReminded == nil {
@@ -172,9 +173,9 @@ func runWorkerReminder(ctx context.Context, b *Broker, e store.Effect) effectRes
 	}
 	switch {
 	case err == nil:
-		return effectResult{state: store.EffectDone, outcome: "bot_worker_reminded"}
+		return effectResult{state: ledger.EffectDone, outcome: "bot_worker_reminded"}
 	case AssistantWorkRefused(pa.Code(err)) || age >= pa.CompletionWakeRetryWindow:
-		return effectResult{state: store.EffectFailed, outcome: "bot_worker_reminder_undelivered"}
+		return effectResult{state: ledger.EffectFailed, outcome: "bot_worker_reminder_undelivered"}
 	default:
 		return effectResult{deferErr: err}
 	}

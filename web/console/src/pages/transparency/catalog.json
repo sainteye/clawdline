@@ -18,7 +18,7 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projects/launch.go",
+          "path": "internal/domain/project/launch.go",
           "symbol": "noteInstructionPrefix"
         }
       ],
@@ -48,8 +48,12 @@
           "symbol": "Broker.SessionLanguage"
         },
         {
-          "path": "internal/adapters/projects/claude_language.go",
+          "path": "internal/domain/project/launch.go",
           "symbol": "BoardLanguageInstruction"
+        },
+        {
+          "path": "internal/domain/project/policy.go",
+          "symbol": "CodexBoardLanguage"
         }
       ],
       "original": [
@@ -79,6 +83,10 @@
         {
           "path": "internal/adapters/projects/launch.go",
           "symbol": "Admit"
+        },
+        {
+          "path": "internal/domain/project/launch.go",
+          "symbol": "CodexNoteInstruction"
         }
       ],
       "original": [
@@ -140,6 +148,10 @@
         {
           "path": "internal/adapters/projects/claude_language.go",
           "symbol": "ClaudeSetsLanguage"
+        },
+        {
+          "path": "internal/domain/project/language.go",
+          "symbol": "ClaudeLanguage"
         }
       ],
       "original": [
@@ -2413,7 +2425,7 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projects/launch.go",
+          "path": "internal/domain/project/policy.go",
           "symbol": "ShellQuoted"
         },
         {
@@ -2431,6 +2443,10 @@
         {
           "path": "internal/adapters/nextconfig/nextconfig.go",
           "symbol": "Settables"
+        },
+        {
+          "path": "internal/domain/project/plan.go",
+          "symbol": "Launch.ShellCommandWithEnv"
         }
       ],
       "original": [],
@@ -2455,7 +2471,7 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projects/antigravity_context.go",
+          "path": "internal/domain/project/launch.go",
           "symbol": "AntigravityContext.TurnReminder"
         },
         {
@@ -2588,7 +2604,7 @@
           "symbol": "OwnedContext"
         },
         {
-          "path": "internal/adapters/projects/antigravity_context.go",
+          "path": "internal/domain/project/launch.go",
           "symbol": "AntigravityContext.Document"
         },
         {
@@ -2733,7 +2749,7 @@
           "path": "internal/app/orchestrator/owned_child.go"
         },
         {
-          "path": "internal/adapters/projects/antigravity_context.go"
+          "path": "internal/domain/project/launch.go"
         },
         {
           "path": "internal/adapters/antigravitylaunch/store.go"
@@ -2873,7 +2889,7 @@
           "path": "internal/app/orchestrator/owned_child.go"
         },
         {
-          "path": "internal/adapters/projects/antigravity_context.go"
+          "path": "internal/domain/project/launch.go"
         },
         {
           "path": "internal/adapters/antigravitylaunch/store.go"
@@ -5741,17 +5757,17 @@
     "internal/adapters/projectassistantstore/schema.go": "66ebda06f62df212cb1707b4ce8136b172ec024e76f61b779018763592c56889",
     "internal/adapters/projectassistantstore/team.go": "a3309630b8a2e4087c8c2bc7e3e243a281d1d71fa122ba2eda18d04177deadbc",
     "internal/adapters/projectassistantwebhook/input.go": "14d39aff8cfccbbd197e1cc2eb40cc705e3581532ce42d10fb31055c8547342c",
-    "internal/adapters/projects/antigravity_context.go": "1d5095fd6597948253b9a696f344953634d9407eb07bb2ac02bf5f3a93c16c7a",
-    "internal/adapters/projects/claude_language.go": "e517c19fb8f886b85bdc5ceb2be82efa364ad932d6a05310eb93b2aaf549e348",
-    "internal/adapters/projects/launch.go": "07b6bde75535b64568eb24463ddfd947ea990e18f79cb2612194b4c61d6d36e1",
+    "internal/adapters/projects/antigravity_context.go": "63ef2b74acafe18cd39ad5af258093d54872b6619b12228f3fb42d8875917cf6",
+    "internal/adapters/projects/claude_language.go": "3de9dd14eac433aece7a247014bd81f2ca9a98d5391e1b733e486056bab389b5",
+    "internal/adapters/projects/launch.go": "94a6efe73a9b35006b980fdafbea5ab534525d86c15a6e8f665c64164dfdd5cf",
+    "internal/adapters/sessionstore/codegraph_guidance.go": "d889ed8aabc5941edd054941b70f99e95f90678bbb37a031c1ac461272fe3c1a",
     "internal/adapters/skillfile/skillfile.go": "a10a410e8966b71a8c4d6666e0155a4b0b12cb3f513d9843038e3e2e2118ffde",
     "internal/adapters/squadfiles/bot_skills.go": "35fe20acdcc0b38e4c6aaed8dc02c52211fc4a05c349481218c65977cc5a6076",
-    "internal/adapters/squadfiles/launch.go": "8f3e51f35df23fc2c34537eab07a58857f81eaac0cf1c3236c6c2d9253ac4e6a",
-    "internal/adapters/sessionstore/codegraph_guidance.go": "d889ed8aabc5941edd054941b70f99e95f90678bbb37a031c1ac461272fe3c1a",
-    "internal/adapters/workstore/workflow.go": "ff7f48a93e9cb77cb8d87fec4b48b842ba3ee15785700cd7221651c43643269d",
-    "internal/adapters/taskdir/broker.go": "3db3f641bb0220d264e794006ebe7bd03655f52d20669ac30d4b3ba79a42f91d",
+    "internal/adapters/squadfiles/launch.go": "b8141de8611690c782189f374feb5a60320588ccadbebbc76c962a8a73dc6462",
+    "internal/adapters/taskdir/broker.go": "675846e6423f4407ce24471935c04162208004c10de7b8e73414f11e52ef8778",
     "internal/adapters/transcript/antigravity_context.go": "10ac3182e3edbbdcaff82f905c93153c554210e11b17fcd8b422f656514baf2c",
-    "internal/adapters/workflowlaunch/launch.go": "c55581044183814ff6a40cf29cb6e2fe16db54dece78e7d7fc7ccd5007198c15",
+    "internal/adapters/workflowlaunch/launch.go": "f49401323a18b6f289d0059624a87e0152861825f7485f3fb14906d07e1f87b3",
+    "internal/adapters/workstore/workflow.go": "ff7f48a93e9cb77cb8d87fec4b48b842ba3ee15785700cd7221651c43643269d",
     "internal/app/botdevserver/approval.go": "4073788d665fe31fadb794cf2bd99d2d391933e9b441d3a6fad6f628df8d91a7",
     "internal/app/botdevserver/listeners.go": "29b729f845657476fedf07788cb763a39eeb0e3dc06cba4e084dc18c1624fdb0",
     "internal/app/botdevserver/revoke.go": "a4e78794851913fe1c090ce8d55de3ee2e66698a5451d23720eb61c5925677f7",
@@ -5760,26 +5776,26 @@
     "internal/app/botnetwork/routes.go": "2ce97e7608f8668d38cd4050786a1cc9265cc5b6b44942373e37710f0b4ed2d9",
     "internal/app/botnetwork/service.go": "41e78b7e53c91425b9431bc179e5997d554f49036fd303b13cb190792b2aa13f",
     "internal/app/browserbridge/profiles.go": "8088462c32df54ad8a2ca9b1c184a2f431656dc30908572f1704c9a66867bcd2",
-    "internal/app/orchestrator/assistant_work_completion.go": "2ca06cb97af4f6416898dd29a8f71a2143e13848a6e9a60b31c4f7ce1dbbe933",
-    "internal/app/orchestrator/brief.go": "15a8da1acf22a56c6ad8269c35a8ae018e29a6dc5ad64ebe2e0439c3cc6b7524",
-    "internal/app/orchestrator/child_guide.go": "121a4a38087cdacc3ea3976b719158401cac8a1233b2024413f4fe6f44ea10d1",
-    "internal/app/orchestrator/compact.go": "0d49b7d309680ffaa370266ab94139bc7a042b6c5c81e3a805e69d554688e88a",
+    "internal/app/orchestrator/assistant_work_completion.go": "665d773d75fbe79d01c2e4d87fd7faa68fccb3b86741dfa035e5b30569c50068",
+    "internal/app/orchestrator/brief.go": "97216ecdf3d7c76d4fdc615d9316af85df6a8e14fce406c0b4d4c0a7847751aa",
+    "internal/app/orchestrator/child_guide.go": "758e2d25062a46d24a8b8d360f65f0b3411e3de6d1e6a5ded7f5257daed08d5a",
+    "internal/app/orchestrator/compact.go": "f73b0d3887a6dde3cc4a5c6ace3bb080189b4cb9ac6a89696f921a3883cf7615",
     "internal/app/orchestrator/detached_pairing.go": "a7fb88d602c51199d38046bf6d421f5d5c8cbe8edaa84899d80c62c0387c95f2",
     "internal/app/orchestrator/dispatch-policy.md": "76f7655bba762fe92b17f5018f42cb556a539c2bf4347ad666fc5a322f5c99e2",
-    "internal/app/orchestrator/dispatch.go": "d9b24a179169dbb2b94c9ef497d22387354ff439869033621cccf719030a3b30",
+    "internal/app/orchestrator/dispatch.go": "badf7353c86d86e7238eec9e75fbe1a64afa696e615011124a2a78bd5073de70",
     "internal/app/orchestrator/handoff_pack.go": "5e52c5471634c056c3409ea22131535ea8d2ffec1aaf2128c1fe1951195727c4",
-    "internal/app/orchestrator/handoffs.go": "b576268476df21afafdc2d5f5911edafc78d953ce51c0281e239fc4714bac03b",
-    "internal/app/orchestrator/language.go": "5b2af9e92e8935aff531f981ea7d6282705f0f2a2853109c523c6ba4971657cc",
+    "internal/app/orchestrator/handoffs.go": "76e372d4c9604c95ccb833bdbea9725e90bd4e575b923cca6ea6cf0100ca4aea",
+    "internal/app/orchestrator/language.go": "e437c61457409c3b49c47c59c793625746f30c9f70edd7c38c8e7f0d2ee5fe2a",
     "internal/app/orchestrator/milestone_name.go": "590d98d9d1842636dc58613f86c4e088483f860c098aba0ab9f82eb292a7c641",
-    "internal/app/orchestrator/notice.go": "aacdb3a4b32764fbcf636fd84a10ef053cf3f53fecb12df03b04556543519e50",
-    "internal/app/orchestrator/owned_child.go": "47fea102b7d5625b4dc8f41292a6b65f17ce6a8668b90c72a46b9fc6d2e2a257",
+    "internal/app/orchestrator/notice.go": "a3809be13c7be238e7e6fd455cbc5d0cc172bc0e669c83d3dc4efa6031ff5881",
+    "internal/app/orchestrator/owned_child.go": "2019a994059eb30c6879551486ab5267c6a84a5ff4725221e59c21b6873e4b5d",
     "internal/app/orchestrator/policy.go": "f165e3bbc9b3c96b60a9a14de6b7cbd942eed6146771a4cd59ae2c7a4385624f",
     "internal/app/orchestrator/policy_projection.go": "964d5d2db030ae7a489bfc00d393c68c74d8aaef05be70c3dd489cf45191d925",
-    "internal/app/orchestrator/project_assistant_actor.go": "3bad284d6631f8622b5ffda5dbe9d664defa7bf5636ff79568c9a1b56f105152",
-    "internal/app/orchestrator/project_assistant_message.go": "ddb621324e652a7cbdd461e701be15b10fb6f5ff99fe04f4d570183e0f23c9eb",
+    "internal/app/orchestrator/project_assistant_actor.go": "5c5b3f28bda5793baefeadb3680a09a2303557b7168c1bf550164e22f91e0111",
+    "internal/app/orchestrator/project_assistant_message.go": "93cd6e9fb6677a4801426a7db53d4d266f74ef3a215fac596e7ed04c8fda44d9",
     "internal/app/orchestrator/scheduled.go": "2555cdca780f69a4e7d3123ed34b5e5138e74932275c2e503b6214ac80481bbf",
-    "internal/app/orchestrator/session_pause.go": "7dbc7124d97077c0d4a96038bc5af65a37eb8ae2ceee8e1096f9de3a6339544a",
-    "internal/app/orchestrator/work_auto_close.go": "10a56aaa73993c2205db4f69f5def93a031cb680d123c9fc018aa8412e2e95a9",
+    "internal/app/orchestrator/session_pause.go": "0767816ee02f731bb35bf39062f8eda2d123cd056561f15516a665733e578a7d",
+    "internal/app/orchestrator/work_auto_close.go": "0d3dcf9bc7bba936de21dc316ea608f8c8c812b52dee800a71efcfccd713e2d5",
     "internal/app/owned_context.go": "e509fed28f92238ee7095e992f4e99ea8fb6c5ba86d9060c3b7bfa8644c05bfd",
     "internal/app/projectassistant/artifact_titles.go": "17b45f2bd68c73f5f323822ca753035dfb0b526fd126658a69089d355ab7d342",
     "internal/app/projectassistant/attempt.go": "35e890094c340f77ffee8bbfc92a6894273301b59713647bfcd17c1eccea70b7",
@@ -5867,6 +5883,10 @@
     "internal/domain/codegraphguidance/guidance.go": "51134ce9715502fb770248bc426ed8e819b9a1e67a3f55620a58ace6869526f4",
     "internal/domain/codegraphguidance/instructions.json": "9085696deeffafee39e64446ba41a16fd5c4b817dcf726f9fbccfbcb75922e12",
     "internal/domain/persona/argv.go": "2b318ab0462bdafb5be21c410d8dc0d5f5c2f7d1040cf206c510b38c89211871",
+    "internal/domain/project/language.go": "8572020348b403cd088b2c1f1fd9c4e344e443c1faac9fdce2ced6d8c4de320f",
+    "internal/domain/project/launch.go": "2e2c5c4ad8da4f063d0f7d5932db919bf93806d1aa34f5e1e1aef658a51b9c3f",
+    "internal/domain/project/plan.go": "a543df5822518662cd550646d5cca63d4e0f579ee81ed0e83b643ba67da1cbf0",
+    "internal/domain/project/policy.go": "6d474940886a332fdc6a918c3c0084bbc0cab84810b312968091b90acb7ffe2f",
     "internal/domain/projectassistant/actor.go": "4def5b1b674e55c2b4f6d942ab72c31b18bc4db14c856bab03bfa62253c869bd",
     "internal/domain/projectassistant/charter.go": "5e419b8c4b635617c019044fe410f9141ece5fdf345aa1c7e285f9ffd82b76c6",
     "internal/domain/projectassistant/charter_playbooks.go": "ddf166065359f05dabd39efd11e151f3cd95320e366c9fe7a3217302f3a89388",

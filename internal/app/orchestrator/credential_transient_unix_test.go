@@ -69,7 +69,7 @@ func TestAnUnreadableCredentialPassDoesNotDiscardOfflineReceipts(t *testing.T) {
 	if got.State != StateBriefed || got.AcceptedAt.IsZero() {
 		t.Fatalf("after one unreadable pass the signed offline receipt left %q accepted_at=%v", got.State, got.AcceptedAt)
 	}
-	if had, err := b.Store.Tasks.Broker.HasBrokerNote(ctx, id, "The approach changed."); err != nil || !had {
+	if had, err := testSQLite(b.Store).Tasks.Broker.HasBrokerNote(ctx, id, "The approach changed."); err != nil || !had {
 		t.Fatalf("after one unreadable pass the signed progress note was not kept: %v %v", had, err)
 	}
 

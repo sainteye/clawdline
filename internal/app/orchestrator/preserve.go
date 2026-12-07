@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/domain/repository"
 )
 
 // WorkPreservation is the broker's recovery receipt for a Bot worker.
@@ -55,7 +55,7 @@ func (b *Broker) preserveBotWork(ctx context.Context, r Record) (*WorkPreservati
 	if entry == nil {
 		return nil, errors.New("the repository does not list this checkout")
 	}
-	if nested, err := git.NestedRepository(w.Path); err != nil || nested != "" {
+	if nested, err := b.Git.NestedRepository(w.Path); err != nil || nested != "" {
 		return nil, errors.New("a nested repository may hold changes outside the snapshot")
 	}
 	if filtered, err := b.Git.Filtered(ctx, w.Path); err != nil || filtered {
@@ -110,7 +110,7 @@ func (b *Broker) preserveBotWork(ctx context.Context, r Record) (*WorkPreservati
 	return b.saveWorkerPatches(ctx, r, snap, staged, saved)
 }
 
-func (b *Broker) saveWorkerPatches(ctx context.Context, r Record, snap git.Snapshot, staged string, saved *WorkPreservation) (*WorkPreservation, error) {
+func (b *Broker) saveWorkerPatches(ctx context.Context, r Record, snap repository.Snapshot, staged string, saved *WorkPreservation) (*WorkPreservation, error) {
 	parent := filepath.Join(b.ReclaimedDir(), r.ID)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, err

@@ -31,7 +31,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 	r := orchestrator.Record{ID: id, Title: "Completed task", Assistant: "claude",
 		State: orchestrator.StateSuccess, CreatedAt: end.Add(-time.Minute), FinishedAt: end,
 		ChildTerminalID: "%1", ChildBackend: "tmux", Result: &taskdir.Result{Summary: "Retained after closing"}}
-	_, err := s.broker.Store.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, State: string(r.State),
+	_, err := s.broker.Store.(*store.BrokerStore).Store.Tasks.Broker.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, State: string(r.State),
 		Assistant: r.Assistant, CreatedAt: r.CreatedAt, Record: r.Encode()}, nil, nil, func(tx *store.Tx) error {
 		return tx.PutLinger(store.Linger{Task: id, Pane: r.ChildTerminalID, Backend: r.ChildBackend,
 			Deadline: deadline, CreatedAt: end})
@@ -91,7 +91,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 	}
 	readDetail(deadline.Unix())
 	readRow(deadline.Unix())
-	if _, err := proposalstore.NewHandover(s.broker.Store.DB()).TakeLinger(ctx, id, nil, nil); err != nil {
+	if _, err := proposalstore.NewHandover(s.broker.Store.(*store.BrokerStore).Store.DB()).TakeLinger(ctx, id, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	readDetail(0)

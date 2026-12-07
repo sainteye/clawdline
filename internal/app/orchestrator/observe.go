@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -33,7 +33,7 @@ import (
 //     seen, whether a root is showing a menu — the next reading recomputes all
 //     of them, and a restart begins a new epoch in which the old ones are not
 //     compared anyway. They live here, in memory, and reach a reader through
-//     /v1/diagnostics and the task's own detail, never through the store.
+//     /v1/diagnostics and the task's own detail, never through the ledger.
 
 // stallFactor is how many ticks may pass without a finished pass before the
 // beat is called stalled. Three: one late pass is a slow terminal, three is a
@@ -262,7 +262,7 @@ func (b *Broker) recordDeath(ctx context.Context, trace *PanicTrace, restarts in
 	// A fresh context: the death is a fact whatever the caller's deadline.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := b.Store.Append(writeCtx, store.Event{Kind: kind, Subject: "broker", Payload: payload}); err != nil {
+	if err := b.Store.Append(writeCtx, ledger.Event{Kind: kind, Subject: "broker", Payload: payload}); err != nil {
 		log.Printf("orchestrator: the beat's death could not be recorded: %v", err)
 	}
 }
@@ -459,7 +459,7 @@ func (o *observations) sawDraft(noticeID, text string) string {
 // progressKnown answers whether this exact progress.json body was already
 // settled for this task — taken, or refused for good. Re-reading an unchanged
 // file is an observation; only a body not settled before is offered to the
-// store.
+// ledger.
 func (o *observations) progressKnown(taskID, body string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -660,7 +660,7 @@ func (b *Broker) observe(ctx context.Context, rd reading, live []Record) {
 			"task": c.task, "from": c.from, "to": c.to, "terminal": c.e.TerminalID,
 			"first_unseen_at": c.e.FirstUnseenAt.Unix(),
 		})
-		_ = b.Store.Append(ctx, store.Event{Kind: "task.executor." + c.to, Subject: c.task, Payload: payload})
+		_ = b.Store.Append(ctx, ledger.Event{Kind: "task.executor." + c.to, Subject: c.task, Payload: payload})
 	}
 }
 
@@ -673,10 +673,10 @@ func (b *Broker) observe(ctx context.Context, rd reading, live []Record) {
 type progressBus struct {
 	mu   sync.Mutex
 	next int
-	subs map[int]chan store.BrokerNote
+	subs map[int]chan ledger.BrokerNote
 }
 
-func (p *progressBus) publish(n store.BrokerNote) {
+func (p *progressBus) publish(n ledger.BrokerNote) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, ch := range p.subs {
@@ -689,16 +689,16 @@ func (p *progressBus) publish(n store.BrokerNote) {
 
 // SubscribeProgress opens a feed of accepted notes. The caller must call the
 // returned function when it stops reading.
-func (b *Broker) SubscribeProgress() (<-chan store.BrokerNote, func()) {
+func (b *Broker) SubscribeProgress() (<-chan ledger.BrokerNote, func()) {
 	p := &b.progress
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.subs == nil {
-		p.subs = map[int]chan store.BrokerNote{}
+		p.subs = map[int]chan ledger.BrokerNote{}
 	}
 	p.next++
 	id := p.next
-	ch := make(chan store.BrokerNote, 64)
+	ch := make(chan ledger.BrokerNote, 64)
 	p.subs[id] = ch
 	return ch, func() {
 		p.mu.Lock()
@@ -710,14 +710,14 @@ func (b *Broker) SubscribeProgress() (<-chan store.BrokerNote, func()) {
 // RecentProgress is the newest notes of every live task, oldest first, for a
 // stream that has just connected: a page that reconnects is level without
 // replaying anything, as the Swift app's stream is on attach.
-func (b *Broker) RecentProgress(ctx context.Context) ([]store.BrokerNote, error) {
+func (b *Broker) RecentProgress(ctx context.Context) ([]ledger.BrokerNote, error) {
 	live, err := b.liveTasks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []store.BrokerNote{}
+	out := []ledger.BrokerNote{}
 	for _, r := range live {
-		notes, err := b.Store.Tasks.Broker.BrokerNotes(ctx, r.ID, progressKept)
+		notes, err := b.Store.BrokerNotes(ctx, r.ID, progressKept)
 		if err != nil {
 			return nil, err
 		}

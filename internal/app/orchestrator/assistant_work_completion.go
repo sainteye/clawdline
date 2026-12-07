@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -33,49 +33,49 @@ func init() {
 	effectHandlers[EffectAssistantWorkLanding] = effectHandler{idempotent: true, run: runAssistantWorkLanding}
 }
 
-func runDiscoveryHandoff(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runDiscoveryHandoff(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var handoff work.DiscoveryHandoff
 	if json.Unmarshal(e.Payload, &handoff) != nil || handoff.Bot == "" || handoff.Machine == "" || handoff.WorkID != e.Subject {
-		return effectResult{state: store.EffectFailed, outcome: "discovery_handoff_invalid"}
+		return effectResult{state: ledger.EffectFailed, outcome: "discovery_handoff_invalid"}
 	}
 	lastAttempt := b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow
 	discovery := b.discoveryHandoffFn()
 	if discovery == nil {
 		if lastAttempt {
-			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
 		}
 		return effectResult{deferErr: errors.New("Bot discovery handoff host is unavailable")}
 	}
 	outcome, err := discovery(HostContext(ctx), handoff)
 	if err == nil {
-		return effectResult{state: store.EffectDone, outcome: outcome}
+		return effectResult{state: ledger.EffectDone, outcome: outcome}
 	}
 	if code := pa.Code(err); AssistantWorkRefused(code) || lastAttempt {
-		return effectResult{state: store.EffectFailed, outcome: string(code)}
+		return effectResult{state: ledger.EffectFailed, outcome: string(code)}
 	}
 	return effectResult{deferErr: err}
 }
 
-func runAssistantWorkCompleted(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runAssistantWorkCompleted(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	r, _, err := b.Record(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: store.EffectFailed, outcome: "worker_missing"}
+			return effectResult{state: ledger.EffectFailed, outcome: "worker_missing"}
 		}
 		return effectResult{deferErr: err}
 	}
 	if len(e.Payload) > 0 {
 		var round int
 		if err := json.Unmarshal(e.Payload, &round); err != nil || round < 1 {
-			return effectResult{state: store.EffectFailed, outcome: "work_report_round_invalid"}
+			return effectResult{state: ledger.EffectFailed, outcome: "work_report_round_invalid"}
 		}
 		if !r.awaitingDispatcher() || r.AssistantReview.Round != round || r.AssistantReview.Pending != "" {
-			return effectResult{state: store.EffectDone, outcome: "work_report_superseded"}
+			return effectResult{state: ledger.EffectDone, outcome: "work_report_superseded"}
 		}
 		return deliverAssistantWork(ctx, b, r, b.workCompletedSink(), r.AssistantReview.ReportedAt, "bot_work_report_delivered")
 	}
 	if r.AssistantOwner == nil || !r.State.Terminal() {
-		return effectResult{state: store.EffectFailed, outcome: "worker_not_settled"}
+		return effectResult{state: ledger.EffectFailed, outcome: "worker_not_settled"}
 	}
 	if r.AssistantReview != nil && r.Result != nil && r.Result.ReportRound > 0 {
 		return deliverAssistantWork(ctx, b, r, b.workChangedSink(), r.FinishedAt, "bot_work_end_delivered")
@@ -93,38 +93,38 @@ func runAssistantWorkCompleted(ctx context.Context, b *Broker, e store.Effect) e
 	return deliverAssistantWork(ctx, b, r, sink, r.FinishedAt, "bot_work_completion_delivered")
 }
 
-func runAssistantWorkLanding(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runAssistantWorkLanding(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	r, _, err := b.Record(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: store.EffectFailed, outcome: "worker_missing"}
+			return effectResult{state: ledger.EffectFailed, outcome: "worker_missing"}
 		}
 		return effectResult{deferErr: err}
 	}
 	if r.AssistantOwner == nil || r.Landing == nil || !pa.SettledLanding(string(r.Landing.State)) {
-		return effectResult{state: store.EffectFailed, outcome: "worker_landing_not_settled"}
+		return effectResult{state: ledger.EffectFailed, outcome: "worker_landing_not_settled"}
 	}
 	return deliverAssistantWork(ctx, b, r, b.workChangedSink(), r.Landing.At, "bot_work_landing_delivered")
 }
 
-func runAssistantWorkWaiting(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runAssistantWorkWaiting(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	r, _, err := b.Record(ctx, e.Subject)
 	if err != nil {
 		if isNotFound(err) {
-			return effectResult{state: store.EffectFailed, outcome: "worker_missing"}
+			return effectResult{state: ledger.EffectFailed, outcome: "worker_missing"}
 		}
 		return effectResult{deferErr: err}
 	}
 	switch {
 	case r.AssistantOwner == nil:
-		return effectResult{state: store.EffectFailed, outcome: "worker_not_bot_owned"}
+		return effectResult{state: ledger.EffectFailed, outcome: "worker_not_bot_owned"}
 	case r.State.Terminal():
 		// The terminal effect delivers the same task once.
-		return effectResult{state: store.EffectDone, outcome: "worker_settled_first"}
+		return effectResult{state: ledger.EffectDone, outcome: "worker_settled_first"}
 	case r.awaitingDispatcher():
-		return effectResult{state: store.EffectDone, outcome: "worker_reported_first"}
+		return effectResult{state: ledger.EffectDone, outcome: "worker_reported_first"}
 	case r.AwaitingDialogSince.IsZero():
-		return effectResult{state: store.EffectDone, outcome: "person_already_answered"}
+		return effectResult{state: ledger.EffectDone, outcome: "person_already_answered"}
 	}
 	return deliverAssistantWork(ctx, b, r, b.workCompletedSink(), r.AwaitingDialogSince, "bot_work_waiting_delivered")
 }
@@ -132,7 +132,7 @@ func runAssistantWorkWaiting(ctx context.Context, b *Broker, e store.Effect) eff
 func deliverAssistantWork(ctx context.Context, b *Broker, r Record, sink func(context.Context, AssistantWorkSnapshot) error, since time.Time, outcome string) effectResult {
 	if sink == nil {
 		if b.now().Sub(since) >= pa.CompletionWakeRetryWindow {
-			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
+			return effectResult{state: ledger.EffectFailed, outcome: "bot_host_unavailable"}
 		}
 		return effectResult{deferErr: errors.New("Bot completion host is unavailable")}
 	}
@@ -142,11 +142,11 @@ func deliverAssistantWork(ctx context.Context, b *Broker, r Record, sink func(co
 	snapshot.LastAttempt = b.now().Sub(since) >= pa.CompletionWakeRetryWindow
 	err := sink(HostContext(ctx), snapshot)
 	if err == nil {
-		return effectResult{state: store.EffectDone, outcome: outcome}
+		return effectResult{state: ledger.EffectDone, outcome: outcome}
 	}
 	code := pa.Code(err)
 	if AssistantWorkRefused(code) || snapshot.LastAttempt {
-		return effectResult{state: store.EffectFailed, outcome: string(code)}
+		return effectResult{state: ledger.EffectFailed, outcome: string(code)}
 	}
 	return effectResult{deferErr: err}
 }

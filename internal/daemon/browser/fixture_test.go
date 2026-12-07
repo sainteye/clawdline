@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
@@ -60,7 +62,7 @@ func browserTestBroker(t *testing.T, dir string, live ...session.Session) *orche
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: dir, Live: func(context.Context) []session.Session { return live }}
+	return &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Live: func(context.Context) []session.Session { return live }}
 }
 
 func newTestBrowser(t *testing.T) *Service {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // Place is StartPoints.Place: one directory a session can be started in.
@@ -237,18 +238,7 @@ func isDirectory(path string) bool {
 	return err == nil && st.IsDir()
 }
 
-// usable is StartPoints.usable.
-func usable(path string) bool {
-	if !filepath.IsAbs(path) {
-		return false
-	}
-	for _, r := range path {
-		if r < 0x20 || r == 0x7f {
-			return false
-		}
-	}
-	return true
-}
+func usable(path string) bool { return project.UsablePath(path) }
 
 // tidy is StartPoints.tidy: dedupe by path, drop what is not a durable
 // directory any more, newest first, and cap.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // refusalMessage is what a refusal said, for the sentences a caller fixes a
@@ -110,7 +111,7 @@ func TestTheLineACodexChildIsTypedCarriesTheEffort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := shellCommand(launch, r, "/tmp/tasks", "/work/app")
+	got := shellCommand(project.Launch(launch), r, "/tmp/tasks", "/work/app")
 	want := "env -u CODEX_THREAD_ID -u CODEX_SESSION_ID -u CODEX_SANDBOX -u CODEX_SANDBOX_NETWORK_DISABLED -u CLAWDLINE_SQUAD_CAPABILITY_FILE -u CLAWDLINE_ANTIGRAVITY_CAPABILITY_FILE " +
 		projects.ClawdlinePathEnv() + " codex --model gpt-5.6-sol --config model_reasoning_effort=xhigh --add-dir '/tmp/tasks' " +
 		`--ask-for-approval on-request -c 'approvals_reviewer="auto_review"' --sandbox workspace-write -c sandbox_workspace_write.network_access=true ` +

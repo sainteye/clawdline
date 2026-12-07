@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -81,7 +83,7 @@ func TestDashboardReadsCoordinatorAndObligationsWithTheLocalToken(t *testing.T) 
 	broker := moduleBroker(t)
 	svc := New(Runtime{
 		Broker:   broker,
-		Store:    broker.Store,
+		Store:    broker.Store.(*store.BrokerStore).Store,
 		StateDir: broker.Dir,
 		Reading: func(context.Context) session.Inventory {
 			return session.Inventory{Complete: true}
@@ -137,5 +139,5 @@ func moduleBroker(t *testing.T) *orchestrator.Broker {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	return &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir}
 }

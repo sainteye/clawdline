@@ -2,13 +2,14 @@ package observability
 
 import (
 	"context"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const (
@@ -76,7 +77,7 @@ func (s *Service) maybeStartStorageBreakdownScan(force bool) bool {
 		totalBudget := time.Duration(orchestrator.StorageBreakdownCategoryCount()*orchestrator.StorageBreakdownCategorySecondsLimit+5) * time.Second
 		ctx, cancel := context.WithTimeout(context.Background(), totalBudget)
 		defer cancel()
-		buckets, total, lower := orchestrator.ScanStorageBreakdown(ctx, stateDir)
+		buckets, total, lower := orchestrator.ScanStorageBreakdown(ctx, stateDir, resourcefs.DevStorageSize)
 		canceled := ctx.Err() != nil
 		s.storageBreakdown.mu.Lock()
 		if !canceled || !s.storageBreakdown.known {

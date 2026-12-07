@@ -192,7 +192,7 @@ func (b *Broker) ReadInventory(ctx context.Context, project string, claims []str
 		Schema:     InventorySchema,
 		Repository: repo,
 		At:         b.now(),
-		TaskRoot:   b.Tasks.Dir,
+		TaskRoot:   taskRoot(b.Tasks),
 		Live:       []InventoryRow{},
 		Unlanded:   []InventoryRow{},
 		Droppable:  []InventoryRow{},

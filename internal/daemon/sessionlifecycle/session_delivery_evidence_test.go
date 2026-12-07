@@ -195,7 +195,7 @@ func TestSessionDeliveryCrashAfterEventIsUnknownAndNeverDuplicated(t *testing.T)
 	t.Cleanup(func() { reopened.Close() })
 	s.store = reopened
 	s.runtime.Store = reopened
-	s.broker.Store = reopened
+	s.broker.Store = store.NewBrokerStore(reopened)
 	for i := 0; i < 2; i++ {
 		rec := evidenceReport(t, s, sess.ID, "Verified.", raw, "crashed")
 		if rec.Code != 409 || !strings.Contains(rec.Body.String(), "request_outcome_unknown") {

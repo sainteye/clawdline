@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
@@ -176,7 +177,7 @@ func termIO(b *Broker) *TerminalPortFuncs {
 	if f, ok := b.TerminalIO.(*TerminalPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &TerminalPortFuncs{}
+	f := &TerminalPortFuncs{OnHoldsTyped: terminal.HoldsTyped}
 	b.TerminalIO = f
 	return f
 }

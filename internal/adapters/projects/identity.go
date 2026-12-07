@@ -21,6 +21,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 func sha(text string) string {
@@ -162,15 +164,7 @@ func CanonicalProjectKey(projectDir string) (string, bool) {
 	return canonicalFilesystemPath(raw), true
 }
 
-// Scope identifies which squad settings a place uses. A repository and each
-// of its linked worktrees share one scope; a directory outside Git has its own
-// place scope. CanonicalProjectKey's bool only means the path was absolute, so
-// callers must use this tagged result when they need to distinguish the two.
-type Scope struct {
-	Kind string
-	Key  string
-	ID   string
-}
+type Scope = project.Scope
 
 const (
 	ScopeRepository = "repo"

@@ -6,8 +6,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // Whether this machine can open a child, answered before anything exists
@@ -40,9 +40,9 @@ var childNeeds = []ports.CapabilityName{ports.CapOpenChild, ports.CapReadScreen,
 // childPlan is which terminal a child would open in now, and the facts that
 // decided it.
 type childPlan struct {
-	kind      projects.PlanKind
-	choice    projects.TerminalChoice
-	reach     projects.TmuxReach
+	kind      project.PlanKind
+	choice    project.TerminalChoice
+	reach     project.TmuxReach
 	itermOpen bool
 	// itermErr is iTerm2's running state failing to be read. The plan then
 	// reads it as closed, as the spawn always has; the capability reads it as
@@ -54,23 +54,23 @@ type childPlan struct {
 
 // planChild reads the three facts a spawn chooses its terminal from.
 func (b *Broker) planChild(ctx context.Context) childPlan {
-	p := childPlan{choice: projects.TerminalAuto, reach: projects.TmuxAbsent}
+	p := childPlan{choice: project.TerminalAuto, reach: project.TmuxAbsent}
 	if b.Launcher != nil {
 		p.asked = true
 		p.itermOpen, p.itermErr = b.Launcher.ITermRunning(ctx)
-		p.reach = projects.TmuxReach(b.Launcher.TmuxReach(ctx))
+		p.reach = project.TmuxReach(b.Launcher.TmuxReach(ctx))
 	}
 	p.choice = b.terminalChoice()
-	p.kind = projects.ChoosePlan(p.choice, p.itermOpen, p.reach)
+	p.kind = project.ChoosePlan(p.choice, p.itermOpen, p.reach)
 	return p
 }
 
 // backend is the session backend the plan opens a child in, or "" for none.
 func (p childPlan) backend() string {
 	switch p.kind {
-	case projects.PlanITerm:
+	case project.PlanITerm:
 		return "iterm"
-	case projects.PlanTmux, projects.PlanTmuxDetached, projects.PlanITermTmux:
+	case project.PlanTmux, project.PlanTmuxDetached, project.PlanITermTmux:
 		return "tmux"
 	}
 	return ""
@@ -82,14 +82,14 @@ func (p childPlan) capability(goos string) ports.Capability {
 	switch backend := p.backend(); {
 	case backend == "iterm":
 		c.State, c.Via, c.Reason = ports.CapabilityAvailable, []string{backend}, "a new iTerm2 tab for each child"
-	case p.kind == projects.PlanITermTmux:
+	case p.kind == project.PlanITermTmux:
 		c.State, c.Via, c.Reason = ports.CapabilityAvailable, []string{backend},
 			"a new tmux session for each child, shown in an iTerm2 tab"
 	case backend == "tmux":
 		c.State, c.Via, c.Reason = ports.CapabilityAvailable, []string{backend}, "a new detached tmux session for each child"
 	case !p.asked:
 		c.State, c.Reason = ports.CapabilityUnknown, "this broker has no launcher to ask"
-	case p.itermErr != nil && p.choice != projects.TerminalTmux:
+	case p.itermErr != nil && p.choice != project.TerminalTmux:
 		c.State, c.Reason = ports.CapabilityUnknown, "whether iTerm2 is running could not be read: "+p.itermErr.Error()
 	default:
 		c.State, c.Reason = ports.CapabilityUnavailable, p.failure(goos)
@@ -105,9 +105,9 @@ func (p childPlan) capability(goos string) ports.Capability {
 func (p childPlan) failure(goos string) string {
 	mac := goos == "darwin"
 	switch {
-	case p.kind == projects.PlanNoTmux && mac:
+	case p.kind == project.PlanNoTmux && mac:
 		return "tmux is the terminal for new sessions in Settings, and there is no tmux on this machine."
-	case p.kind == projects.PlanNoTmux:
+	case p.kind == project.PlanNoTmux:
 		return "tmux is the terminal for new sessions in Settings, and tmux is not installed."
 	case p.choice.NamesITerm() && mac:
 		return "iTerm2 is not running, and this will not launch it for you."
@@ -117,7 +117,7 @@ func (p childPlan) failure(goos string) string {
 	// auto, with neither iTerm2 open nor a tmux server running.
 	var tmux string
 	switch p.reach {
-	case projects.TmuxAbsent:
+	case project.TmuxAbsent:
 		tmux = "tmux is not installed"
 	default:
 		tmux = "no tmux server is running, and the auto terminal setting opens a child only into a running one " +

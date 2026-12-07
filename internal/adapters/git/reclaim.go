@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/domain/repository"
+
 	"github.com/google/uuid"
 )
 
@@ -23,15 +25,7 @@ import (
 // and a sweep that runs the program a repository names is a sweep with the
 // repository's permissions, not this daemon's.
 
-// WorktreeEntry is one checkout as `git worktree list --porcelain` names it.
-type WorktreeEntry struct {
-	Path     string
-	Head     string
-	Branch   string // refs/heads/…, empty when detached
-	Detached bool
-	Locked   bool
-	Prunable bool
-}
+type WorktreeEntry = repository.WorktreeEntry
 
 // Worktrees lists every checkout the repository knows. An error is "could not
 // ask", never "there are none".
@@ -69,21 +63,7 @@ func (g *Git) Worktrees(ctx context.Context, repo string) ([]WorktreeEntry, erro
 	return list, nil
 }
 
-// Snapshot is what a checkout holds, as git objects: the commit it is on, that
-// commit's tree, and the tree of everything in the checkout that is not
-// ignored — tracked edits, deletions and untracked files alike.
-//
-// Tree == HeadTree is the only "clean" this package gives: `status --porcelain`
-// is a report for a person, and a tree id is the thing a later reader can
-// compare with and a patch can be checked against.
-type Snapshot struct {
-	Head     string
-	HeadTree string
-	Tree     string
-}
-
-// Dirty is whether the checkout holds anything its commit does not.
-func (s Snapshot) Dirty() bool { return s.Tree != s.HeadTree }
+type Snapshot = repository.Snapshot
 
 // SnapshotCheckout reads a checkout's whole non-ignored state into a tree,
 // through a temporary index so the checkout's own index is never touched.
@@ -225,8 +205,7 @@ func (g *Git) CommitMessage(ctx context.Context, repo, commit string) (string, e
 	return g.readOnly(ctx, repo, "show", "-s", "--format=%B", commit, "--")
 }
 
-// ErrRefExists is a CreateRef that found the ref already there.
-var ErrRefExists = errors.New("ref already exists")
+var ErrRefExists = repository.ErrRefExists
 
 // CreateRef points a new ref at commit, refusing when the ref already exists:
 // a preservation ref is written once and never moved.
@@ -419,4 +398,8 @@ func (g *Git) safe(ctx context.Context, dir string, env []string, stdin []byte, 
 func (g *Git) safeString(ctx context.Context, dir string, env []string, stdin []byte, args ...string) (string, error) {
 	out, err := g.safe(ctx, dir, env, stdin, args...)
 	return strings.TrimSpace(string(out)), err
+}
+
+func (*Git) NestedRepository(checkout string) (string, error) {
+	return NestedRepository(checkout)
 }

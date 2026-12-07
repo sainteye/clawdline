@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 // A child that was briefed and then sat still.
@@ -374,7 +374,7 @@ func (b *Broker) reportStall(ctx context.Context, rd reading, r Record, p *Pulse
 	p.Stalled++
 	p.SpawnFail++
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state == store.EffectDone && res.outcome == "closed" {
+		if res.state == ledger.EffectDone && res.outcome == "closed" {
 			p.Closed++
 		}
 	}
@@ -568,7 +568,7 @@ func (b *Broker) briefingHeld(ctx context.Context, rd reading, r Record) heldRea
 		}
 		return heldNot
 	}
-	if terminal.HoldsTyped(screen, r.ID) {
+	if b.TerminalIO != nil && b.TerminalIO.HoldsTyped(screen, r.ID) {
 		return heldInComposer
 	}
 	return heldNot

@@ -17,13 +17,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	domaintask "github.com/sainteye/clawdline/internal/domain/task"
 )
 
-// GateStorageError is a durable-submission refusal callers branch on without
-// parsing filesystem prose.
-type GateStorageError struct{ Code string }
-
-func (e *GateStorageError) Error() string { return e.Code }
+type GateStorageError = domaintask.GateStorageError
 
 func gateStorageError(code string) error { return &GateStorageError{Code: code} }
 

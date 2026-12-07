@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+
+	"github.com/google/uuid"
 )
 
 func enableTestResources(t *testing.T, b *Broker) {
@@ -40,7 +41,7 @@ func TestManagedCallbackUsesRegisteredPathsAndKeepsItsResults(t *testing.T) {
 	if r.State != StateSuccess {
 		t.Fatal(r.Verdict)
 	}
-	rows, _, err := usagestore.NewResource(b.Store.DB()).TaskResourcesByOwnerPage(ctx, "task", id, "")
+	rows, _, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", id, "")
 	if err != nil || len(rows) != 2 {
 		t.Fatal(rows, err)
 	}
@@ -111,7 +112,7 @@ func TestManagedCallbackRefusesBeforeStartingOnDiskPressure(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(req.Dir, "should-not-run")); !os.IsNotExist(err) {
 		t.Fatal("command ran", err)
 	}
-	rows, _, _ := usagestore.NewResource(b.Store.DB()).TaskResourcesByOwnerPage(ctx, "task", req.TaskID, "")
+	rows, _, _ := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", req.TaskID, "")
 	if len(rows) != 0 {
 		t.Fatal(rows)
 	}
@@ -222,7 +223,7 @@ func TestManagedCallbackKeepsDescendantThatClosedItsInheritedLock(t *testing.T) 
 	if presence := b.callbackResourcePresence(r); presence != "present" {
 		t.Fatal("descendant was mistaken for completion", presence)
 	}
-	rows, _, err := usagestore.NewResource(b.Store.DB()).TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
+	rows, _, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +315,7 @@ func TestProcessUseObservationProtectsManagedScratchAndRawLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := settledWithin(t, b, ctx, req.TaskID, 10*time.Second)
-	rows, _, err := usagestore.NewResource(b.Store.DB()).TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
+	rows, _, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
 	if err != nil || len(rows) != 2 {
 		t.Fatal(rows, err)
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // PauseSchema is applied with the coordination tables.
@@ -28,14 +29,7 @@ const PauseSchema = `CREATE TABLE IF NOT EXISTS session_pauses (
 );
 `
 
-// PauseRow is the receiver's durable coordination receipt. Delivery is never
-// confused with observation or the receiver's safe-point acknowledgement.
-type PauseRow struct {
-	Target, ID, Requester, Reason, WakeCondition string
-	AcceptedAt, DeliveredAt, ObservedAt, SafeAt  time.Time
-	WakeRequestedAt, WakeDeliveredAt, ResumedAt  time.Time
-	DeliveryError, WakeError                     string
-}
+type PauseRow = domainledger.PauseRow
 
 const pauseColumns = `target_session, request_id, requester_session, reason, wake_condition,
  accepted_at, delivered_at, observed_at, safe_at, wake_requested_at, wake_delivered_at,

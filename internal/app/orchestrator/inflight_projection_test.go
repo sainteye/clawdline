@@ -22,7 +22,7 @@ func TestInflightDoesNotInspectSettledCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range records {
-		if _, err := proposalstore.NewHandover(b.Store.DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

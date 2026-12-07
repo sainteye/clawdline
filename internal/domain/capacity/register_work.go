@@ -31,7 +31,7 @@ func workBounds() []Entry {
 			Told:      []Channel{Diagnostics, Notice, Health},
 			EvictedBy: Person,
 			Projects:  true,
-			Sources:   []string{"internal/adapters/store.WorkOpenLimit", "internal/adapters/store.WorkV2OpenLimit"},
+			Sources:   []string{"internal/adapters/store.WorkOpenLimit", "internal/domain/ledger.WorkV2OpenLimit"},
 		},
 		{
 			// One page of the current Board. The page is an observation, not
@@ -122,7 +122,7 @@ func workBounds() []Entry {
 			Limit: 64, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender, Health},
 			EvictedBy: Person,
-			Sources:   []string{"internal/adapters/store.WorkV2RootLandingLimit"},
+			Sources:   []string{"internal/domain/ledger.WorkV2RootLandingLimit", "internal/adapters/store.WorkV2RootLandingLimit"},
 		},
 		{
 			Name: WorkItemTitleBytes, Class: Evidence, Unit: Bytes,

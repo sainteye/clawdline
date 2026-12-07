@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+
+	"github.com/google/uuid"
 )
 
 func resourceRouter(t *testing.T) (*orchestrator.Broker, http.Handler, string, string) {
@@ -25,7 +27,7 @@ func resourceRouter(t *testing.T) (*orchestrator.Broker, http.Handler, string, s
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = broker.CloseTaskResources() })
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store}))
+	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Broker: broker, Store: broker.Store.(*store.BrokerStore).Store}))
 	return broker, handler, local, machine
 }
 

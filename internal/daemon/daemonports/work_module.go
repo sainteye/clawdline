@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
@@ -17,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/repository"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -98,6 +98,13 @@ type WorkRuntime struct {
 	Close                     WorkCloseRuntime
 }
 
+// WorkCloseGit reads repository evidence used for root reminders.
+type WorkCloseGit interface {
+	IsAncestor(ctx context.Context, repo, commit, branch string) (bool, error)
+	Worktrees(ctx context.Context, repo string) ([]repository.WorktreeEntry, error)
+	WorktreeCommitSince(ctx context.Context, dir string, since int64) (string, error)
+}
+
 // WorkCloseRuntime supplies the terminal, viewer, and release facts used by the automatic close sweep.
 type WorkCloseRuntime struct {
 	StateDir                   string
@@ -109,7 +116,7 @@ type WorkCloseRuntime struct {
 	RecordCloseEvent           func(context.Context, string, string, map[string]any)
 	RefreshWorkAutoCloseViewer func(context.Context, session.Session, time.Duration)
 	ExternalViewerRefusal      func(context.Context, session.Session, time.Duration) string
-	Git                        func() *gitadapter.Git
+	Git                        func() WorkCloseGit
 	Version                    func() string
 	RunningCommit              func() string
 }

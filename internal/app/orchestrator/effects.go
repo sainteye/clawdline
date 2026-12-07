@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/terminal"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
@@ -95,7 +97,7 @@ var ErrEffectInsideWrite = errors.New("an effect was asked for from inside a wri
 // outside is the effect guard. Every method below that reaches a terminal,
 // the push services or git's write side asks it first.
 func outside() error {
-	if store.InsideWrite() {
+	if ports.InsideWrite() {
 		return ErrEffectInsideWrite
 	}
 	return nil
@@ -186,12 +188,12 @@ func (b *Broker) typeLine(ctx context.Context, terminalID, text string) error {
 
 // effectResult is how one attempt of an effect ended.
 type effectResult struct {
-	state   string // store.EffectDone, EffectFailed or EffectUnknown
+	state   string // ledger.EffectDone, EffectFailed or EffectUnknown
 	outcome string
-	events  []store.Event
+	events  []ledger.Event
 	// answer completes the request receipt the effect answers; release gives
 	// the reservation back instead, for an answer about this moment only.
-	answer  *store.ReceiptAnswer
+	answer  *receipt.Answer
 	release bool
 	unsent  bool
 	// stage is the rung this attempt reached. Empty means the effect never
@@ -209,7 +211,7 @@ type effectResult struct {
 // finds out whether the first happened, and so may be made after a crash.
 type effectHandler struct {
 	idempotent bool
-	run        func(ctx context.Context, b *Broker, e store.Effect) effectResult
+	run        func(ctx context.Context, b *Broker, e ledger.Effect) effectResult
 }
 
 var effectHandlers = map[string]effectHandler{
@@ -235,7 +237,7 @@ var effectHandlers = map[string]effectHandler{
 	EffectHumanInterventionPush: {idempotent: false, run: runHumanInterventionPush},
 }
 
-func (b *Broker) fault(point string, e store.Effect) {
+func (b *Broker) fault(point string, e ledger.Effect) {
 	if b.EffectFault != nil {
 		b.EffectFault(point, e)
 	}
@@ -254,12 +256,12 @@ func (b *Broker) runEffect(ctx context.Context, id int64) (res effectResult, err
 		return effectResult{err: err}, err
 	}
 	if !b.hold(id) {
-		return effectResult{err: store.ErrEffectTaken}, store.ErrEffectTaken
+		return effectResult{err: ledger.ErrEffectTaken}, ledger.ErrEffectTaken
 	}
 	defer b.release(id)
 	run, cancel := effectContext(ctx)
 	defer cancel()
-	outbox := b.outboxStore()
+	outbox := b.Store
 	if outbox == nil {
 		return effectResult{err: errOutboxStoreUnavailable}, errOutboxStoreUnavailable
 	}
@@ -276,7 +278,7 @@ func (b *Broker) runEffect(ctx context.Context, id int64) (res effectResult, err
 	}
 	h, ok := effectHandlers[e.Kind]
 	if !ok {
-		res := effectResult{state: store.EffectFailed, outcome: "no handler for effect kind " + e.Kind}
+		res := effectResult{state: ledger.EffectFailed, outcome: "no handler for effect kind " + e.Kind}
 		return res, b.finishEffect(run, e, res)
 	}
 	b.fault("started", e)
@@ -288,15 +290,15 @@ func (b *Broker) runEffect(ctx context.Context, id int64) (res effectResult, err
 		return res, res.deferErr
 	}
 	b.clearDeferred(id)
-	if res.stage == "" && res.state == store.EffectDone {
+	if res.stage == "" && res.state == ledger.EffectDone {
 		res.stage = StageExecuted
 	}
 	return res, b.finishEffect(run, e, res)
 }
 
-func (b *Broker) finishEffect(ctx context.Context, e store.Effect, res effectResult) error {
+func (b *Broker) finishEffect(ctx context.Context, e ledger.Effect, res effectResult) error {
 	if res.state == "" {
-		res.state = store.EffectFailed
+		res.state = ledger.EffectFailed
 	}
 	answer := res.answer
 	if res.release {
@@ -306,7 +308,7 @@ func (b *Broker) finishEffect(ctx context.Context, e store.Effect, res effectRes
 	defer cancel()
 	var err error
 	var message messageEffect
-	outbox := b.outboxStore()
+	outbox := b.Store
 	if e.Kind == EffectMessage && json.Unmarshal(e.Payload, &message) == nil && message.WorkContinuation {
 		err = b.finishAssistantContinuation(rec, e, message, res, answer)
 	} else if outbox == nil {
@@ -333,11 +335,11 @@ func (b *Broker) runRecorded(ctx context.Context, ids []int64) []effectResult {
 	out := make([]effectResult, 0, len(ids))
 	for _, id := range ids {
 		if len(ids) > 0 {
-			b.fault("committed", store.Effect{ID: id})
+			b.fault("committed", ledger.Effect{ID: id})
 		}
 		res, err := b.runEffect(ctx, id)
 		if err != nil {
-			res = effectResult{state: store.EffectFailed, outcome: err.Error(), err: err}
+			res = effectResult{state: ledger.EffectFailed, outcome: err.Error(), err: err}
 		}
 		out = append(out, res)
 	}
@@ -372,9 +374,9 @@ func (b *Broker) recoverEffects(ctx context.Context, rd *reading) int {
 	return n
 }
 
-func (b *Broker) collectRecoverableEffects(ctx context.Context) (adopted, unattended []store.Effect) {
+func (b *Broker) collectRecoverableEffects(ctx context.Context) (adopted, unattended []ledger.Effect) {
 	var err error
-	adopted, err = b.Store.Tasks.Outbox.AdoptEffects(ctx)
+	adopted, err = b.Store.AdoptEffects(ctx)
 	if err != nil {
 		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
 	}
@@ -382,11 +384,11 @@ func (b *Broker) collectRecoverableEffects(ctx context.Context) (adopted, unatte
 	return adopted, unattended
 }
 
-func (b *Broker) drainRecoveredEffects(ctx context.Context, rd *reading, adopted, unattended []store.Effect, workResultsOnly bool) int {
+func (b *Broker) drainRecoveredEffects(ctx context.Context, rd *reading, adopted, unattended []ledger.Effect, workResultsOnly bool) int {
 	// Delivery receipts deliberately leave their push pending. Share the beat's
 	// single machine reading; standalone recovery reads lazily only if needed.
-	settle := func(e store.Effect, why string) int {
-		if e.Kind == EffectSessionDeliveryPush && e.State == store.EffectPending {
+	settle := func(e ledger.Effect, why string) int {
+		if e.Kind == EffectSessionDeliveryPush && e.State == ledger.EffectPending {
 			if rd == nil {
 				r := b.read(ctx)
 				rd = &r
@@ -422,24 +424,24 @@ func isWorkResultEffect(kind string) bool {
 
 // unattended is this handle's own open effects that nothing in this process is
 // holding and that are past the age at which "unheld" stops being a race.
-func (b *Broker) unattended(ctx context.Context) []store.Effect {
-	own, err := b.Store.Tasks.Outbox.OwnOpenEffects(ctx)
+func (b *Broker) unattended(ctx context.Context) []ledger.Effect {
+	own, err := b.Store.OwnOpenEffects(ctx)
 	if err != nil {
 		log.Printf("orchestrator: this broker's own unfinished effects could not be read: %v", err)
 		return nil
 	}
 	now := b.now()
-	out := make([]store.Effect, 0, len(own))
+	out := make([]ledger.Effect, 0, len(own))
 	for _, e := range own {
 		if b.holding(e.ID) {
 			continue
 		}
-		if e.Kind == EffectSessionDeliveryPush && e.State == store.EffectPending {
+		if e.Kind == EffectSessionDeliveryPush && e.State == ledger.EffectPending {
 			out = append(out, e)
 			continue
 		}
 		since, limit := e.CreatedAt, unattendedPending
-		if e.State == store.EffectStarted {
+		if e.State == ledger.EffectStarted {
 			if until, ok := b.deferredUntil(e.ID); ok && !now.Before(until) {
 				out = append(out, e)
 				continue
@@ -456,10 +458,10 @@ func (b *Broker) unattended(ctx context.Context) []store.Effect {
 
 // settleEffect runs or closes one unattended effect and answers 1 when it
 // settled it. why is what the `unknown` outcome says about how it was left.
-func (b *Broker) settleEffect(ctx context.Context, e store.Effect, why string) int {
+func (b *Broker) settleEffect(ctx context.Context, e ledger.Effect, why string) int {
 	h, known := effectHandlers[e.Kind]
-	if e.State == store.EffectStarted && (!known || !h.idempotent) {
-		res := effectResult{state: store.EffectUnknown, outcome: why, stage: StageUnknown}
+	if e.State == ledger.EffectStarted && (!known || !h.idempotent) {
+		res := effectResult{state: ledger.EffectUnknown, outcome: why, stage: StageUnknown}
 		if e.Receipt != nil {
 			res.answer = refusalAnswer(refuse(http.StatusConflict, "request_outcome_unknown",
 				"The request was being carried out when whoever was carrying it out stopped, so whether it took "+
@@ -467,7 +469,7 @@ func (b *Broker) settleEffect(ctx context.Context, e store.Effect, why string) i
 		}
 		payload, _ := json.Marshal(map[string]any{"effect": e.ID, "kind": e.Kind, "subject": e.Subject,
 			"stage": string(StageUnknown)})
-		res.events = []store.Event{{Kind: "effect.unknown", Subject: e.Subject, Payload: payload}}
+		res.events = []ledger.Event{{Kind: "effect.unknown", Subject: e.Subject, Payload: payload}}
 		if err := b.finishEffect(ctx, e, res); err == nil {
 			return 1
 		}
@@ -480,9 +482,9 @@ func (b *Broker) settleEffect(ctx context.Context, e store.Effect, why string) i
 }
 
 // refusalAnswer is a refusal as a receipt keeps it.
-func refusalAnswer(ref Refusal) *store.ReceiptAnswer {
+func refusalAnswer(ref Refusal) *receipt.Answer {
 	body, _ := json.Marshal(storedRefusal{Code: ref.Code, Message: ref.Message, Extra: ref.Extra})
-	return &store.ReceiptAnswer{Status: ref.Status, Body: body}
+	return &receipt.Answer{Status: ref.Status, Body: body}
 }
 
 // storedRefusal is a refusal's shape inside a receipt: enough to say it again
@@ -503,23 +505,23 @@ type worktreeEffect struct {
 	Detached   bool   `json:"detached,omitempty"`
 }
 
-func runPlanReviewDocument(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runPlanReviewDocument(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	if b.RecordPlanReview == nil {
-		return effectResult{state: store.EffectFailed, outcome: "plan review document handler unavailable"}
+		return effectResult{state: ledger.EffectFailed, outcome: "plan review document handler unavailable"}
 	}
 	if err := b.RecordPlanReview(ctx, e.Subject); err != nil {
 		log.Printf("orchestrator: task %s: plan review document could not be recorded: %v", e.Subject, err)
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), err: err}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), err: err}
 	}
-	return effectResult{state: store.EffectDone, outcome: "plan review document recorded"}
+	return effectResult{state: ledger.EffectDone, outcome: "plan review document recorded"}
 }
 
 // runWorktree makes the checkout, or finds it already made — the branch at
 // that path is the answer to "did the first attempt happen".
-func runWorktree(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runWorktree(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var w worktreeEffect
 	if err := json.Unmarshal(e.Payload, &w); err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "unreadable effect: " + err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: "unreadable effect: " + err.Error()}
 	}
 	payload := func(extra map[string]any) json.RawMessage {
 		body := map[string]any{"task": e.Subject, "path": w.Path, "branch": w.Branch}
@@ -534,35 +536,35 @@ func runWorktree(ctx context.Context, b *Broker, e store.Effect) effectResult {
 			if entries, err := b.Git.Worktrees(ctx, w.Repository); err == nil {
 				for _, entry := range entries {
 					if filepath.Clean(entry.Path) == filepath.Clean(w.Path) && entry.Detached && entry.Head == w.Base {
-						return effectResult{state: store.EffectDone, outcome: "already there",
-							events: []store.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}}
+						return effectResult{state: ledger.EffectDone, outcome: "already there",
+							events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}}
 					}
 				}
 			}
-			return effectResult{state: store.EffectFailed, outcome: "the detached checkout path is taken by something else",
-				events: []store.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}}
+			return effectResult{state: ledger.EffectFailed, outcome: "the detached checkout path is taken by something else",
+				events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}}
 		}
 		if exists, known := b.Git.BranchExists(ctx, w.Repository, w.Branch); known && exists {
-			return effectResult{state: store.EffectDone, outcome: "already there",
-				events: []store.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}}
+			return effectResult{state: ledger.EffectDone, outcome: "already there",
+				events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}}
 		}
-		return effectResult{state: store.EffectFailed, outcome: "the checkout path is taken by something else",
-			events: []store.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}}
+		return effectResult{state: ledger.EffectFailed, outcome: "the checkout path is taken by something else",
+			events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}}
 	}
 	if w.Detached {
 		if err := b.Git.AddDetachedWorktree(ctx, w.Repository, w.Path, w.Base); err != nil {
-			return effectResult{state: store.EffectFailed, outcome: err.Error(),
-				events: []store.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(map[string]any{"error": err.Error()})}}}
+			return effectResult{state: ledger.EffectFailed, outcome: err.Error(),
+				events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(map[string]any{"error": err.Error()})}}}
 		}
-		return effectResult{state: store.EffectDone, outcome: "added",
-			events: []store.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(nil)}}}
+		return effectResult{state: ledger.EffectDone, outcome: "added",
+			events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(nil)}}}
 	}
 	if err := b.Git.AddWorktree(ctx, w.Repository, w.Path, w.Branch, w.Base); err != nil {
-		return effectResult{state: store.EffectFailed, outcome: err.Error(),
-			events: []store.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(map[string]any{"error": err.Error()})}}}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(),
+			events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(map[string]any{"error": err.Error()})}}}
 	}
-	return effectResult{state: store.EffectDone, outcome: "added",
-		events: []store.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(nil)}}}
+	return effectResult{state: ledger.EffectDone, outcome: "added",
+		events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(nil)}}}
 }
 
 // --- child.close ----------------------------------------------------------
@@ -587,10 +589,10 @@ type closeChildEffect struct {
 // the panes of the session named for the task, or the iTerm2 session by the id
 // iTerm2 gave back (see closeChild). A second attempt after a crash finds the
 // pane or session gone and closes nothing.
-func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runCloseChild(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var c closeChildEffect
 	if err := json.Unmarshal(e.Payload, &c); err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "unreadable effect: " + err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: "unreadable effect: " + err.Error()}
 	}
 	if c.WorkConversation != "" {
 		r, _, err := b.Record(ctx, e.Subject)
@@ -599,7 +601,7 @@ func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult 
 		}
 		if r.botWorker() && r.AssistantReview != nil && (r.AssistantReview.EndReason == assistantReviewClosed ||
 			r.AssistantReview.EndReason == assistantReviewTimeout) {
-			return effectResult{state: store.EffectDone, outcome: "work_close_requires_audit"}
+			return effectResult{state: ledger.EffectDone, outcome: "work_close_requires_audit"}
 		}
 	}
 	if c.Backend == "owned" {
@@ -608,14 +610,14 @@ func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult 
 	if c.WorkConversation != "" {
 		target, ok := b.sessionByTerminal(ctx, c.Pane)
 		if ok && target.ConversationID != "" && target.ConversationID != c.WorkConversation {
-			return effectResult{state: store.EffectDone, outcome: "work_session_replaced"}
+			return effectResult{state: ledger.EffectDone, outcome: "work_session_replaced"}
 		}
 		if c.Backend == "iterm" && (!ok || target.ConversationID == "") {
-			return effectResult{state: store.EffectFailed, outcome: "work_session_unconfirmed"}
+			return effectResult{state: ledger.EffectFailed, outcome: "work_session_unconfirmed"}
 		}
 	}
 	if b.Launcher == nil {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon has no launcher"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon has no launcher"}
 	}
 	var (
 		closed bool
@@ -627,7 +629,7 @@ func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult 
 	case "iterm":
 		closer, ok := b.Launcher.(itermCloser)
 		if !ok {
-			return effectResult{state: store.EffectFailed, outcome: "this daemon cannot close an iTerm2 session"}
+			return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot close an iTerm2 session"}
 		}
 		var before time.Time
 		if c.Before > 0 {
@@ -635,29 +637,29 @@ func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult 
 		}
 		closed, err = closer.CloseITermChild(ctx, c.Pane, before)
 	default:
-		return effectResult{state: store.EffectFailed, outcome: "no close for a " + c.Backend + " child"}
+		return effectResult{state: ledger.EffectFailed, outcome: "no close for a " + c.Backend + " child"}
 	}
 	body := map[string]any{"task": e.Subject, "pane": c.Pane, "session": c.Session, "closed": closed}
 	if c.Backend != "" {
 		body["backend"] = c.Backend
 	}
-	res := effectResult{state: store.EffectDone, outcome: "closed"}
+	res := effectResult{state: ledger.EffectDone, outcome: "closed"}
 	if !closed {
 		res.outcome = "not closed"
 	}
 	if err != nil {
 		body["error"] = err.Error()
-		res.state, res.outcome = store.EffectFailed, err.Error()
+		res.state, res.outcome = ledger.EffectFailed, err.Error()
 		// A close the terminal did not answer, and a look afterwards could
 		// not settle: neither done nor failed, and not tried again.
 		var unconfirmed terminal.Unconfirmed
 		if errors.As(err, &unconfirmed) {
 			body["unconfirmed"] = true
-			res.state = store.EffectUnknown
+			res.state = ledger.EffectUnknown
 		}
 	}
 	payload, _ := json.Marshal(body)
-	res.events = []store.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}
+	res.events = []ledger.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}
 	return res
 }
 
@@ -691,15 +693,15 @@ type messageAnswer struct {
 // runMessage types one message. It is not idempotent — nothing can tell
 // afterwards whether the bytes went in — so a recovery never repeats an
 // attempt that had begun.
-func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runMessage(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var m messageEffect
 	if err := json.Unmarshal(e.Payload, &m); err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "unreadable effect: " + err.Error(),
+		return effectResult{state: ledger.EffectFailed, outcome: "unreadable effect: " + err.Error(),
 			answer: refusalAnswer(refuse(http.StatusInternalServerError, "encoding_failed", "The message could not be read back."))}
 	}
 	target, ok := b.sessionByTerminal(ctx, m.Target)
 	if !ok || !target.IsAssistant() {
-		return effectResult{state: store.EffectFailed, outcome: "target gone", release: true, unsent: true,
+		return effectResult{state: ledger.EffectFailed, outcome: "target gone", release: true, unsent: true,
 			answer: refusalAnswer(refuse(http.StatusNotFound, "target_not_found",
 				"No current assistant session has that terminal id."))}
 	}
@@ -713,13 +715,13 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 		return nil
 	}
 	if ref := checkWork(ctx, target); ref != nil {
-		return effectResult{state: store.EffectFailed, outcome: ref.Code, unsent: true, answer: refusalAnswer(*ref)}
+		return effectResult{state: ledger.EffectFailed, outcome: ref.Code, unsent: true, answer: refusalAnswer(*ref)}
 	}
 	// A target showing a menu would read the message as an answer to it.
 	// Nothing was typed, so the reservation is given back: a resend of the
 	// same request, once the menu is gone, is still the first delivery.
 	if b.isChoosing(ctx, target.ID) {
-		return effectResult{state: store.EffectFailed, outcome: "target_busy", release: true, unsent: true,
+		return effectResult{state: ledger.EffectFailed, outcome: "target_busy", release: true, unsent: true,
 			answer: refusalAnswer(refuse(http.StatusConflict, "target_busy",
 				"The target is showing a menu; typing would answer it instead of delivering the message."))}
 	}
@@ -754,7 +756,7 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 		var busy lane.Busy
 		var busyNative interface{ BusyBeforeWrite() bool }
 		if errors.As(err, &busy) || (botMessage && errors.As(err, &busyNative) && busyNative.BusyBeforeWrite()) {
-			return effectResult{state: store.EffectFailed, outcome: "terminal_busy", release: true, unsent: true,
+			return effectResult{state: ledger.EffectFailed, outcome: "terminal_busy", release: true, unsent: true,
 				answer: refusalAnswer(refuseWith(http.StatusTooManyRequests, "terminal_busy",
 					"The target's terminal was being written to and did not come free; nothing was typed.",
 					map[string]any{"retry_after": 5}))}
@@ -762,22 +764,22 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 		if botMessage {
 			var ref Refusal
 			if errors.As(err, &ref) {
-				return effectResult{state: store.EffectFailed, outcome: ref.Error(), unsent: true, answer: refusalAnswer(ref)}
+				return effectResult{state: ledger.EffectFailed, outcome: ref.Error(), unsent: true, answer: refusalAnswer(ref)}
 			}
 			var unsent terminal.Unsent
 			if errors.As(err, &unsent) {
-				return effectResult{state: store.EffectFailed, outcome: "work_message_unsent", release: true, unsent: true,
+				return effectResult{state: ledger.EffectFailed, outcome: "work_message_unsent", release: true, unsent: true,
 					answer: refusalAnswer(refuse(http.StatusConflict, "work_message_unsent", "The correction was refused before sending. / 修正指示尚未送出。"))}
 			}
 			var held terminal.Unsubmitted
 			if errors.As(err, &held) {
-				return effectResult{state: store.EffectFailed, outcome: "work_message_unsubmitted",
+				return effectResult{state: ledger.EffectFailed, outcome: "work_message_unsubmitted",
 					answer: refusalAnswer(refuse(http.StatusConflict, "work_message_unsubmitted", "The terminal write was not submitted. Inspect the work Session before sending again."))}
 			}
-			return effectResult{state: store.EffectUnknown, outcome: "work_message_delivery_unconfirmed", stage: StageUnknown,
+			return effectResult{state: ledger.EffectUnknown, outcome: "work_message_delivery_unconfirmed", stage: StageUnknown,
 				answer: refusalAnswer(refuse(http.StatusBadGateway, "work_message_delivery_unconfirmed", "The terminal write could not be confirmed. Inspect the work Session before sending again."))}
 		}
-		return effectResult{state: store.EffectFailed, outcome: err.Error(),
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(),
 			answer: refusalAnswer(refuseRaw(http.StatusBadGateway, "delivery_failed", err.Error()))}
 	}
 	at := b.now()
@@ -788,9 +790,9 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 	payload, _ := json.Marshal(map[string]any{"from": m.Source, "effect": e.ID, "stage": string(StageDelivered),
 		"accepted": m.Accepted, "delivered": at.Unix()})
 	return effectResult{
-		state: store.EffectDone, outcome: "typed", stage: StageDelivered,
-		answer: &store.ReceiptAnswer{Status: http.StatusOK, Body: body},
-		events: []store.Event{{Kind: "session.message", Subject: target.ID, Payload: payload}},
+		state: ledger.EffectDone, outcome: "typed", stage: StageDelivered,
+		answer: &receipt.Answer{Status: http.StatusOK, Body: body},
+		events: []ledger.Event{{Kind: "session.message", Subject: target.ID, Payload: payload}},
 	}
 }
 
@@ -835,18 +837,18 @@ func heldReasonLanguage(language, code string) string {
 
 // runDeadLetterPush sends the one push a dead letter owes. Tapping it opens
 // the root the notice was for, when this machine is watching it.
-func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runDeadLetterPush(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	if !b.pushEnabled("push_on_dead_letter", true) {
-		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
+		return effectResult{state: ledger.EffectDone, outcome: "disabled_by_user"}
 	}
 	var d deadLetterEffect
 	_ = json.Unmarshal(e.Payload, &d)
 	r, _, err := b.Record(ctx, e.Subject)
 	if err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "task unreadable: " + err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: "task unreadable: " + err.Error()}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	title := r.Title
 	if title == "" {
@@ -859,19 +861,19 @@ func runDeadLetterPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 	pushTitle, said := deadLetterText(language, title, string(r.State), d.Attempts, d.Reason)
 	sent, failed, err := b.sendPush(ctx, pushTitle, said, r.RootTerminalID, "dead-letter-"+r.ID, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"task": r.ID, "notice": d.Notice, "sent": sent, "failed": failed})
-	events := []store.Event{{Kind: "task.completion.dead_letter.pushed", Subject: r.ID, Payload: body}}
+	events := []ledger.Event{{Kind: "task.completion.dead_letter.pushed", Subject: r.ID, Payload: body}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
 		// Nobody asked to be notified. There is nothing to retry: the dead
 		// letter is still counted in /v1/diagnostics and listed by
 		// /v1/orchestrator/completions.
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	}
-	return effectResult{state: store.EffectDone, outcome: "pushed", events: events}
+	return effectResult{state: ledger.EffectDone, outcome: "pushed", events: events}
 }
 
 func deadLetterText(language, title, state string, attempts int, reason string) (string, string) {

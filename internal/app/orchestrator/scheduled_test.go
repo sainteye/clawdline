@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,13 +89,13 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			}
 			switch {
 			case c.redirect:
-				if err := os.Symlink(t.TempDir(), b.Tasks.Dir); err != nil {
+				if err := os.Symlink(t.TempDir(), taskRoot(b.Tasks)); err != nil {
 					t.Skipf("directory symlink unavailable: %v", err)
 				}
 			case c.external:
-				b.Tasks.Dir = t.TempDir()
+				b.Tasks = taskdir.Root{Dir: t.TempDir()}
 			default:
-				if err := os.Mkdir(b.Tasks.Dir, 0o700); err != nil {
+				if err := os.Mkdir(taskRoot(b.Tasks), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}

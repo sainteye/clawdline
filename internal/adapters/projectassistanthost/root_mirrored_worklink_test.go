@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -135,7 +134,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		// main-chat owner so ResolveRootOpener runs live during delivery.
 		a.BotOwner.Fence.Key, a.BotOwner.Fence.ConversationID = opener.Key, opener.ConversationID
 		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
-		if _, err := proposalstore.NewHandover(f.o.Broker.Store.DB()).UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+		if _, err := f.o.Broker.Store.UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 			var err error
 			o.Record, err = json.Marshal(a)
 			return &o, nil, err
@@ -245,7 +244,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
 		a.BotOwner.DeliveredAt = now.Unix()
 		a.BotOwner.DeliveryID = "legacy-report-1"
-		if _, err := proposalstore.NewHandover(f.o.Broker.Store.DB()).UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+		if _, err := f.o.Broker.Store.UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 			var err error
 			o.Record, err = json.Marshal(a)
 			return &o, nil, err
@@ -610,7 +609,7 @@ func TestBrokerReconcilesVanishedRootWorkLinks(t *testing.T) {
 			}
 			assertMirroredRootSettled(t, f, opener.Key, worker.Key, a.ID, pa.WorkUnknown, pa.WorkUnknown)
 			f.o.Broker.Pass(ctx)
-			if n, err := f.o.Broker.Store.EventCount(ctx, "root_assignment.closed"); err != nil || n != 1 {
+			if n, err := f.st.EventCount(ctx, "root_assignment.closed"); err != nil || n != 1 {
 				t.Fatalf("after repeated reconciliation, root closure events = %d, %v, want one", n, err)
 			}
 		})

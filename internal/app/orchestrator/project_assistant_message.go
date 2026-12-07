@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	requestreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -61,9 +61,9 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	// The receipt belongs to the owning Bot conversation, so its keys never
 	// collide with a terminal's `clawdline send` keys or another Bot's.
 	who := sha256.Sum256([]byte(owner.Fence.Key.MachineID + "\x00" + owner.Fence.Key.BotID + "\x00" + owner.Fence.ConversationID))
-	receipt := store.ReceiptKey{Scope: ScopeMessages, Actor: "bot:" + hex.EncodeToString(who[:16]), Key: key}
+	receipt := requestreceipt.Key{Scope: ScopeMessages, Actor: "bot:" + hex.EncodeToString(who[:16]), Key: key}
 	sum := sha256.Sum256([]byte(taskID + "\x00" + text))
-	claim, err := b.Store.Tasks.Receipts.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), store.ReceiptPolicy{}, b.now())
+	claim, err := b.Store.ClaimReceipt(ctx, receipt, hex.EncodeToString(sum[:]), requestreceipt.Policy{}, b.now())
 	if err != nil {
 		return Relayed{}, storeError(err)
 	}
@@ -75,7 +75,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	recorded := false
 	defer func() {
 		if !recorded {
-			_ = b.Store.Tasks.Receipts.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
+			_ = b.Store.ReleaseReceipt(context.WithoutCancel(ctx), receipt)
 		}
 	}()
 
@@ -163,7 +163,7 @@ func (b *Broker) assistantChildMessageTarget(ctx context.Context, r *Record) (se
 		if !ok || !sameAssistantWorkSession(*r, target) {
 			return session.Session{}, assistantFailure(pa.Expired, "work_finished")
 		}
-		closing, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, r.ID)
+		closing, err := b.Store.Effects(ctx, EffectCloseChild, r.ID)
 		if err != nil {
 			return session.Session{}, storeError(err)
 		}

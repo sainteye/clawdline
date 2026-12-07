@@ -486,7 +486,7 @@ func TestADeadLetterIsTypedOnceMoreWhenItsRootTurnsIdle(t *testing.T) {
 		!again.Notice.LastAttemptAt.Equal(now) {
 		t.Fatalf("the extra attempt is not on the record: %+v", again.Notice)
 	}
-	if retyped, err := b.Store.EventCount(ctx, "task.completion.retyped"); err != nil || retyped != 1 {
+	if retyped, err := testSQLite(b.Store).EventCount(ctx, "task.completion.retyped"); err != nil || retyped != 1 {
 		t.Fatalf("%d retyped events: %v", retyped, err)
 	}
 	for i := 0; i < 5; i++ {
