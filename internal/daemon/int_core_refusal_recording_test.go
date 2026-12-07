@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
+	"github.com/sainteye/clawdline/internal/domain/computer"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
@@ -118,20 +118,8 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		t.Fatalf("expected machine-scoped 401 to guide toward orchestrator-token, got %s", orchNoAuthRec.Body.String())
 	}
 
-	// Verify routes that call MarkRefusal record their typed refusal code instead of http_403
-	// (full /v1/computer/commands integration is verified in internal/daemon/routes_test.go).
-	httptransport.WithRoutes(httptransport.RouteSpec{
-		Route:  httptransport.Route{Method: "*", Pattern: "/v1/test-typed-refusal"},
-		Policy: httptransport.PolicyMachine,
-		Handle: func(w http.ResponseWriter, r *http.Request) {
-			httptransport.MarkRefusal(w, "typed_custom_refusal", "")
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"ok":false,"code":"typed_custom_refusal"}`))
-		},
-	})(srv.Server)
-	h = srv.Handler()
-	compReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7727/v1/test-typed-refusal", strings.NewReader(`{}`))
+	// The computer handler refuses a command with no Session before calling a driver.
+	compReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7727/v1/computer/commands", strings.NewReader(`{}`))
 	compReq.Header.Set("X-Clawdline-Orchestrator", machineToken)
 	compReq.Header.Set("Content-Type", "application/json")
 	compRec := httptest.NewRecorder()
@@ -142,13 +130,13 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	var compBody struct {
 		Code string `json:"code"`
 	}
-	if err := json.Unmarshal(compRec.Body.Bytes(), &compBody); err != nil || compBody.Code != "typed_custom_refusal" {
+	if err := json.Unmarshal(compRec.Body.Bytes(), &compBody); err != nil || compBody.Code != string(computer.CodeBadRequest) {
 		t.Fatalf("expected typed error code in response, got %s", compRec.Body.String())
 	}
 	sum2 := intCoreQueryRefusalSummary(t, srv)
 	foundComp := 0
 	for _, row := range sum2.Recent {
-		if row.Target == "POST /v1/test-typed-refusal" {
+		if row.Target == "POST /v1/computer/commands" {
 			foundComp++
 			if row.Code != compBody.Code || strings.HasPrefix(row.Code, "http_") {
 				t.Fatalf("typed error code mismatch: got %q, want %q (%+v)", row.Code, compBody.Code, row)
@@ -156,7 +144,7 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		}
 	}
 	if foundComp != 1 {
-		t.Fatalf("expected exactly 1 recorded POST /v1/test-typed-refusal refusal, got %d", foundComp)
+		t.Fatalf("expected exactly 1 recorded POST /v1/computer/commands refusal, got %d", foundComp)
 	}
 
 	// Verify unauthenticated GET and HEAD /apple-touch-icon*.png serve icon-192.png (200) through real handler

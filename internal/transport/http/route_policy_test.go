@@ -4,8 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,51 +13,49 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
 
-// TestHTTPProductionCodeUsesRoutePath prevents any handler or middleware in
-// internal/transport/http from reading r.URL.Path directly (or via an alias
-// like u := r.URL; u.Path) instead of the mux-aligned routePath(r). Reading
-// r.URL.Path caused the 2026-09-18 %2F path-normalization mismatch between the
-// gate and http.ServeMux.
+// The gate and the assembled handlers must agree on the request path before
+// a dynamic segment is decoded.
 func TestHTTPProductionCodeUsesRoutePath(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
 	fset := token.NewFileSet()
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, filepath.Join(".", name), nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		urlAliases := make(map[string]bool)
-		ast.Inspect(file, func(n ast.Node) bool {
-			if assign, ok := n.(*ast.AssignStmt); ok {
-				for i := 0; i < len(assign.Lhs) && i < len(assign.Rhs); i++ {
-					if sel, ok := assign.Rhs[i].(*ast.SelectorExpr); ok && sel.Sel.Name == "URL" {
-						if id, ok := assign.Lhs[i].(*ast.Ident); ok {
-							urlAliases[id.Name] = true
+	for _, root := range []string{".", filepath.Join("..", "..", "daemon")} {
+		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			urlAliases := make(map[string]bool)
+			ast.Inspect(file, func(n ast.Node) bool {
+				if assign, ok := n.(*ast.AssignStmt); ok {
+					for i := 0; i < len(assign.Lhs) && i < len(assign.Rhs); i++ {
+						if sel, ok := assign.Rhs[i].(*ast.SelectorExpr); ok && sel.Sel.Name == "URL" {
+							if id, ok := assign.Lhs[i].(*ast.Ident); ok {
+								urlAliases[id.Name] = true
+							}
 						}
 					}
 				}
-			}
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Path" {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Path" {
+					return true
+				}
+				if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "URL" {
+					pos := fset.Position(sel.Pos())
+					t.Errorf("%s reads .URL.Path directly; use RoutePath(r) and DecodeSegment for dynamic segments", pos)
+				}
+				if id, ok := sel.X.(*ast.Ident); ok && urlAliases[id.Name] {
+					pos := fset.Position(sel.Pos())
+					t.Errorf("%s reads %s.Path via URL alias; use RoutePath(r)", pos, id.Name)
+				}
 				return true
-			}
-			if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "URL" {
-				pos := fset.Position(sel.Pos())
-				t.Errorf("%s:%d reads .URL.Path directly; use routePath(r) (and decodeSegment for dynamic segments)", name, pos.Line)
-			}
-			if id, ok := sel.X.(*ast.Ident); ok && urlAliases[id.Name] {
-				pos := fset.Position(sel.Pos())
-				t.Errorf("%s:%d reads %s.Path via URL alias; use routePath(r)", name, pos.Line, id.Name)
-			}
-			return true
+			})
+			return nil
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -65,19 +63,8 @@ func TestHTTPProductionCodeUsesRoutePath(t *testing.T) {
 // declares an explicit policy and no pattern is registered twice with
 // conflicting policies.
 func TestRoutePolicyTableComplete(t *testing.T) {
-	routes := (&Server{}).routeTable()
-	if len(routes) == 0 {
-		t.Fatal("routeTable returned no routes")
-	}
-	seen := make(map[string]Route, len(routes))
-	for _, rt := range routes {
-		if !rt.policy.declared {
-			t.Errorf("route %s %s has no declared routePolicy", rt.Method, rt.Pattern)
-		}
-		if prev, dup := seen[rt.Pattern]; dup {
-			t.Errorf("duplicate pattern %s (%s and %s)", rt.Pattern, prev.Method, rt.Method)
-		}
-		seen[rt.Pattern] = rt.Route
+	if err := VerifyDeclaredPolicies(&Server{}); err != nil {
+		t.Fatal(err)
 	}
 }
 

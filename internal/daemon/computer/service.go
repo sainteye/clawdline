@@ -81,6 +81,7 @@ type Options struct {
 // without depending on *httptransport.Server.
 type Service struct {
 	mu           sync.Mutex
+	closeOnce    sync.Once
 	stateDir     string
 	bridge       *computerbridge.Bridge
 	liveSession  func(ctx context.Context, conversation string) (session.Session, error)
@@ -210,13 +211,16 @@ func (s *Service) Bridge() *computerbridge.Bridge {
 
 // Close stops the driver process, if one was started.
 func (s *Service) Close() error {
-	s.mu.Lock()
-	b, d := s.bridge, s.driver
-	s.mu.Unlock()
-	if b == nil || d == nil {
-		return nil
-	}
-	return d.Close()
+	var err error
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		b, d := s.bridge, s.driver
+		s.mu.Unlock()
+		if b != nil && d != nil {
+			err = d.Close()
+		}
+	})
+	return err
 }
 
 // StaticRoutes declares the /v1/computer/* routes for contract generation and verification.

@@ -54,10 +54,9 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 		t.Fatalf("daemon.New: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = srv.StopProjectAssistants(context.Background())
+		_ = srv.Close()
 		_ = srv.StopCodeGraph(context.Background())
 		_ = srv.CloseTaskResources()
-		_ = srv.CloseComputer()
 		srv.StopGitHub()
 	})
 	if projectassistantwebhook.FailureFieldBodyTooLarge != projectassistants.RoutineWebhookBodyField {
@@ -227,10 +226,9 @@ func TestDaemonNewWiresProjectAssistantPorts(t *testing.T) {
 		t.Fatalf("daemon.New: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = srv.StopProjectAssistants(context.Background())
+		_ = srv.Close()
 		_ = srv.StopCodeGraph(context.Background())
 		_ = srv.CloseTaskResources()
-		_ = srv.CloseComputer()
 		srv.StopGitHub()
 	})
 	token, _, err := srv.CloudCredentials()
@@ -367,10 +365,9 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 			t.Fatalf("daemon.New: %v", err)
 		}
 		t.Cleanup(func() {
-			_ = srv.StopProjectAssistants(context.Background())
+			_ = srv.Close()
 			_ = srv.StopCodeGraph(context.Background())
 			_ = srv.CloseTaskResources()
-			_ = srv.CloseComputer()
 			srv.StopGitHub()
 		})
 		token, _, err := srv.CloudCredentials()

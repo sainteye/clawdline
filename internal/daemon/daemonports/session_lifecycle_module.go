@@ -7,7 +7,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -42,6 +41,7 @@ type SessionLifecycleService interface {
 	AdmitExecutionTarget(context.Context, string, string, string) error
 	AdmitPinnedSessionRequest(http.ResponseWriter, *http.Request) bool
 	AdmitPinnedTarget(http.ResponseWriter, *http.Request, string) bool
+	RecheckPinnedTarget(http.ResponseWriter, *http.Request, string) bool
 }
 
 // SessionLifecycleBroker is the task evidence and receipts used by the module.
@@ -102,7 +102,6 @@ type SessionLifecycleRuntime struct {
 	OpenDeliveredTodos           func(context.Context, string) ([]work.DirectTodoV2, bool, error)
 	AgentPath                    func(session.Session, string) (string, bool)
 	AgentTranscriptPage          func(string, session.Session, string, int, int64) contract.TranscriptPage
-	TranscriptEntry              func(transcript.Entry, time.Time) contract.TranscriptEntry
 	MachineID                    func() string
 	LiveOf                       func(session.Session) ownrecords.Live
 }

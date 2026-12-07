@@ -89,7 +89,7 @@ func serviceForTitle(t *testing.T, item session.Session) (*Service, featureRoute
 	s.runtime.OwnOverlay = func(context.Context, []ownrecords.Live) (ownrecords.Own, error) {
 		return ownrecords.Own{}, nil
 	}
-	s.runtime.AdmitPinnedTarget = func(http.ResponseWriter, *http.Request, string) bool { return true }
+	s.runtime.RecheckPinnedTarget = func(http.ResponseWriter, *http.Request, string) bool { return true }
 	title := httptransport.RouteSpec{
 		Route:  httptransport.Route{Method: "*", Pattern: "/v1/sessions/"},
 		Policy: httptransport.PolicySessions,

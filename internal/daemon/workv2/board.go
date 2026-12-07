@@ -40,7 +40,7 @@ import (
 func boardViewer(r *http.Request) boardstore.Viewer {
 	a := httptransport.AccessOf(r)
 	verdict := a.Verdict()
-	v := boardstore.Viewer{ID: "machine", CanWrite: a.IsMachine(), CanManage: a.IsMachine()}
+	v := boardstore.Viewer{ID: "machine", CanWrite: a.IsMachine(), CanManage: a.IsMachine(), NarrativeProvider: "codex"}
 	if verdict.Allowed {
 		if !a.IsMachine() {
 			v.ID = verdict.Device

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 	"github.com/sainteye/clawdline/internal/contract"
 )
@@ -42,6 +43,15 @@ func macSaying(langs, locale string) whisper.Machine {
 
 func linuxWith(env map[string]string) whisper.Machine {
 	return whisper.Machine{GOOS: "linux", Getenv: func(k string) string { return env[k] }}
+}
+
+func TestVoiceFollowEndsWithTraditionalChineseCatalogFallback(t *testing.T) {
+	asMachine(t, linuxWith(map[string]string{"LANG": "en_US.UTF-8"}))
+	follow := voiceFollow(nextconfig.Values{}, true)
+	want := whisper.Answer{Tag: "zh-Hant", Source: whisper.FromCatalog}
+	if len(follow) != 2 || follow[0].Tag != "en_US.UTF-8" || follow[1] != want {
+		t.Fatalf("voice fallback = %+v, want machine language followed by %+v", follow, want)
+	}
 }
 
 func writeSettings(t *testing.T, s *Service, body string) {

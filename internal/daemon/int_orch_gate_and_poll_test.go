@@ -183,6 +183,17 @@ func TestRoutePolicyMatrix(t *testing.T) {
 			t.Errorf("%s %s = %d (%q), want %q: %s", tc.method, tc.path, rec.Code, got, tc.refusal, rec.Body)
 		}
 	}
+	const dispatchPolicy = "/v1/settings/dispatch%2Dpolicy"
+	for _, device := range []string{reader, sender} {
+		rec := intOrchServe(h, intOrchRequest(http.MethodGet, dispatchPolicy, "", device, "", ""))
+		if rec.Code != http.StatusForbidden || intOrchRefusal(rec) != "forbidden" ||
+			!strings.Contains(rec.Body.String(), "Only this machine may read its dispatch policy.") {
+			t.Errorf("paired dispatch-policy read did not hit the local-read gate: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if rec := intOrchServe(h, intOrchRequest(http.MethodGet, dispatchPolicy, "", local, "", "")); rec.Code != http.StatusOK {
+		t.Errorf("local dispatch-policy read: %d %s", rec.Code, rec.Body)
+	}
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/orchestrator/proposals"},
 		{http.MethodPost, "/v1/orchestrator/tasks/t1/complete"},

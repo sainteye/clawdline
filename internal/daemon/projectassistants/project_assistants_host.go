@@ -277,6 +277,10 @@ func (s *hostRuntime) StopProjectAssistants(ctx context.Context) error {
 	p.transition.Lock()
 	defer p.transition.Unlock()
 	p.mu.Lock()
+	if p.stopped {
+		p.mu.Unlock()
+		return nil
+	}
 	p.allowed, p.stopped = false, true
 	h := p.host
 	netSource := p.network

@@ -89,7 +89,7 @@ func TestRouteStatsCountCallersByKind(t *testing.T) {
 	mux.HandleFunc("/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "{}")
 	})
-	h := stats.countRoutes(mux, f.g.wrap(noteCaller(mux)))
+	h := stats.countRoutes(mux, f.g.wrapWithPolicies(testRoutePolicies(), noteCaller(mux)))
 
 	path := "/v1/sessions/%250/info"
 	bearer := func(tok string) map[string]string { return map[string]string{"Authorization": "Bearer " + tok} }

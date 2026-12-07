@@ -103,14 +103,10 @@ type SessionLaunchRuntime struct {
 
 type SessionMeasureRuntime struct {
 	AgentRows                        func() capacity.Reading
-	PromptSuggestionUsage            func() (int, int)
-	RecapUsage                       func(bool) int
 	LaunchHoldCount                  func() int
 	SecretUsage                      func() (int64, int64)
-	WaitTargetsReading               func() capacity.Reading
 	ScheduledClosesReading           func() capacity.Reading
 	WorkViewerReading                func() capacity.Reading
-	TitleReading                     func(bool) capacity.Reading
 	ExecutionMachine                 func() string
 	HumanInterventionCapacityReading func(bool) capacity.Reading
 }

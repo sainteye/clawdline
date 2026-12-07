@@ -10,10 +10,7 @@ import (
 )
 
 // Receipt scopes of the routes in this package.
-const (
-	ScopePlaces = "places"
-	scopePlaces = ScopePlaces
-)
+const ScopePlaces = "places"
 
 // cloudActorPrefix namespaces a Cloud viewer's device id as an actor, so that
 // no viewer's id can ever spell a paired device's or this machine's own.

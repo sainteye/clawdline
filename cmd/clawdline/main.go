@@ -320,7 +320,7 @@ func serve() {
 	// starts and whether or not Cloud is on (health.go).
 	// A stopping daemon stops it first, so the durable store is flushed and
 	// closed rather than abandoned mid-write.
-	cloudCtx, stopCloud := computerShutdownContext(srv.Close)
+	cloudCtx, stopCloud := computerShutdownContext(srv.CloseComputer)
 	defer stopCloud()
 	srv.StartVoiceWork(cloudCtx)
 	stopAPIPerformance := startLocalObservability(cloudCtx, srv)
@@ -359,8 +359,13 @@ func serve() {
 		stopProjectAssistants()
 		stopAntigravityAll()
 	}
+	closeModules := sync.OnceFunc(func() {
+		if err := srv.Close(); err != nil {
+			log.Print(err)
+		}
+	})
 	go stopConnectionHealthOnSignal(startConnectionHealth(cfg.Dir, srv), func() {
-		stopServing(stopOwnedHosts, stopCloud, stopCodeGraph)
+		stopServing(stopOwnedHosts, stopCloud, stopCodeGraph, closeModules)
 	})
 	srv.StartScheduler(context.Background())
 	// The broker's beat: collect what children wrote, run the two clocks, and
@@ -386,7 +391,7 @@ func serve() {
 	stopCloudLine := startCloudLine(cloudCtx, cfg, srv, cloud)
 	defer stopCloudLine()
 	if err := srv.Serve(ln); err != nil {
-		stopServing(stopOwnedHosts, func() { stopCloud(); stopCloudLine() }, stopCodeGraph)
+		stopServing(stopOwnedHosts, func() { stopCloud(); stopCloudLine() }, stopCodeGraph, closeModules)
 		refuseToServe(1, err.Error())
 	}
 }

@@ -270,13 +270,9 @@ func maySend(r *http.Request) bool {
 // credential on a route that accepts it.
 func machineAuthed(r *http.Request) bool { return accessOf(r).machine }
 
-func (g *gate) wrap(next http.Handler) http.Handler {
-	return g.wrapWithPolicies(compiledRoutePolicies(), next)
-}
-
 func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) http.Handler {
 	if policies == nil {
-		policies = compiledRoutePolicies()
+		panic("HTTP gate requires the registered route policies")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := routePath(r)
@@ -370,27 +366,6 @@ func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) h
 	})
 }
 
-// openPath reports whether a request path needs no token, combining the
-// routes declared open in routeTable with the console's static shell assets.
-func openPath(p string) bool {
-	pol, _ := compiledRoutePolicies().lookup(p)
-	return pol.open || openStaticAssetPath(p)
-}
-
-// machineScoped reports whether a path accepts the orchestrator credential in
-// place of a device credential, as declared beside each route in routeTable.
-func machineScoped(p string) bool {
-	pol, _ := compiledRoutePolicies().lookup(p)
-	return pol.allowsMachine(p)
-}
-
-// taskSecretRoute reports whether a child may report with its own task secret,
-// as declared beside the task and proposal routes in routeTable.
-func taskSecretRoute(method, p string) bool {
-	pol, _ := compiledRoutePolicies().lookup(p)
-	return pol.allowsTaskSecret(method, p)
-}
-
 // gateEvidenceBody is the one changing body that is intentionally not JSON:
 // its exact bytes are the evidence artifact and its Content-Type is persisted
 // in the receipt. The custom task-secret and metadata headers force a browser
@@ -398,14 +373,6 @@ func taskSecretRoute(method, p string) bool {
 func gateEvidenceBody(r *http.Request) bool {
 	return r.Method == http.MethodPost && strings.HasPrefix(routePath(r), "/v1/orchestrator/tasks/") &&
 		strings.HasSuffix(routePath(r), "/gate-evidence")
-}
-
-// writePolicy evaluates the write capability declared beside each route in
-// routeTable. Session actions and dispatch still enforce their own narrower
-// handler checks behind the gate.
-func writePolicy(method, p string, machine bool, v auth.Verdict) (int, string, string) {
-	pol, _ := compiledRoutePolicies().lookup(p)
-	return pol.checkWrite(method, p, machine, v)
 }
 
 // Only these two POSTs acknowledge this reader's own metadata. No suffix,

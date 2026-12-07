@@ -1,10 +1,10 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
@@ -204,16 +204,20 @@ type routePolicyTable struct {
 	fallbacks []prefixPolicy
 }
 
-var (
-	compiledPoliciesOnce sync.Once
-	compiledPolicies     *routePolicyTable
-)
-
-func compiledRoutePolicies() *routePolicyTable {
-	compiledPoliciesOnce.Do(func() {
-		compiledPolicies = buildRoutePolicyTable((&Server{}).routeTable())
-	})
-	return compiledPolicies
+// VerifyDeclaredPolicies checks the complete mux table, including modules.
+func VerifyDeclaredPolicies(s *Server) error {
+	routes := s.routeTable()
+	seen := make(map[string]string, len(routes))
+	for _, rt := range routes {
+		if !rt.policy.declared {
+			return fmt.Errorf("route %s %s has no declared policy", rt.Method, rt.Pattern)
+		}
+		if previous, exists := seen[rt.Pattern]; exists {
+			return fmt.Errorf("duplicate mux pattern %s (%s and %s)", rt.Pattern, previous, rt.Method)
+		}
+		seen[rt.Pattern] = rt.Method
+	}
+	return nil
 }
 
 func buildRoutePolicyTable(routes []route) *routePolicyTable {

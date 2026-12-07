@@ -78,10 +78,6 @@ const machineScopeMessage = "This daemon's X-Clawdline-Orchestrator token was re
 	"not accept it: only a paired device's token may call it. Every clawdline command calls only routes that " +
 	"token opens."
 
-func gateUnauthorizedMessage(p string) string {
-	return gateUnauthorizedMessageWith(compiledRoutePolicies(), p)
-}
-
 func gateUnauthorizedMessageWith(policies *routePolicyTable, p string) string {
 	pol, _ := policies.lookup(p)
 	if !pol.allowsMachine(p) {

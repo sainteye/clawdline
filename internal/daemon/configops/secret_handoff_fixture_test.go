@@ -51,19 +51,11 @@ func newHandoffFixture(t *testing.T) (*handoffFixture, string, string) {
 			return session.Session{ID: "pane-source"}, nil
 		},
 	})
-	f := newServiceFixture(t, s, testRoutes{
-		{
-			Route:  httptransport.Route{Method: "*", Pattern: handoffPersonRoute},
-			Policy: httptransport.PolicyMachineOrSend,
-			Handle: func(w http.ResponseWriter, r *http.Request) {
-				actor, ok := daemonports.RequirePersonWorkV2(w, r)
-				if !ok {
-					return
-				}
-				parts := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), handoffPersonRoute), "/")
-				s.SubmitSecretHandoff(w, r, strings.TrimPrefix(parts[0], "conversation:"), parts[1], actor)
-			},
-		},
+	work := workv2.New(dir)
+	work.BindRuntime(workv2.Runtime{
+		Store: st, SecretPending: s.SecretPending, SubmitSecret: s.SubmitSecretHandoff,
+	})
+	f := newServiceFixture(t, s, work, testRoutes{
 		{
 			Route:  httptransport.Route{Method: "*", Pattern: handoffAgentRoute + "/"},
 			Policy: httptransport.PolicyMachine,

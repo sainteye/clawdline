@@ -2,6 +2,8 @@ package http
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -167,11 +169,17 @@ func WithBackgroundHook(fn func(context.Context)) Option {
 	}
 }
 
-// WithCloseHook registers a shutdown cleanup callback invoked by Close.
-func WithCloseHook(fn func() error) Option {
+// WithCloseHook registers a named module cleanup callback invoked by Close.
+func WithCloseHook(name string, fn func() error) Option {
 	return func(s *Server) {
 		if fn != nil {
-			s.ensureExt().closeHooks = append(s.ensureExt().closeHooks, fn)
+			ext := s.ensureExt()
+			ext.closeHooks = append(ext.closeHooks, func() error {
+				if err := fn(); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+				return nil
+			})
 		}
 	}
 }
@@ -192,18 +200,18 @@ func (s *Server) Routes() []Route {
 	return out
 }
 
-// Close runs all registered module shutdown hooks, returning the first error.
+// Close runs all registered module shutdown hooks and joins their errors.
 func (s *Server) Close() error {
 	if s.ext == nil {
 		return nil
 	}
-	var firstErr error
+	var errs []error
 	for _, fn := range s.ext.closeHooks {
-		if err := fn(); err != nil && firstErr == nil {
-			firstErr = err
+		if err := fn(); err != nil {
+			errs = append(errs, err)
 		}
 	}
-	return firstErr
+	return errors.Join(errs...)
 }
 
 // GateHandle exposes auth-authority controls for standalone feature-module HTTP

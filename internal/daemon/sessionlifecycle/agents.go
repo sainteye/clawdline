@@ -2,16 +2,13 @@ package sessionlifecycle
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -60,45 +57,10 @@ func (s *Service) sessionAgentRoute(w http.ResponseWriter, r *http.Request, sess
 		httptransport.WriteRefusal(w, http.StatusNotFound, "not_found", "that background agent is not part of this session")
 		return
 	}
-	httptransport.WriteJSON(w, s.agentTranscriptPageBefore(agentID, item, path, limit, before))
-}
-
-func (s *Service) agentTranscriptPageBefore(id string, item session.Session, path string, limit int, before int64) contract.TranscriptPage {
-	if s.runtime.AgentTranscriptPage != nil {
-		return s.runtime.AgentTranscriptPage(id, item, path, limit, before)
+	project := s.runtime.AgentTranscriptPage
+	if project == nil {
+		httptransport.WriteJSON(w, contract.TranscriptPage{ID: agentID, Evidence: contract.EvidenceNone, Entries: []contract.TranscriptEntry{}})
+		return
 	}
-	page := contract.TranscriptPage{ID: id, Entries: []contract.TranscriptEntry{}}
-	var read transcript.Page
-	var err error
-	switch item.Assistant {
-	case session.AssistantClaude:
-		read, err = transcript.ReadClaudeAgentBefore(path, limit, before)
-	case session.AssistantAntigravity:
-		read, err = transcript.ReadAntigravityAgentBefore(path, limit, before)
-	default:
-		read, err = transcript.ReadCodexBefore(path, limit, before)
-	}
-	if errors.Is(err, transcript.ErrNoRecord) {
-		page.Evidence = contract.EvidenceTranscript
-		return page
-	}
-	if err != nil {
-		page.Evidence = contract.EvidenceNone
-		page.Note = err.Error()
-		return page
-	}
-	page.Evidence = contract.EvidenceTranscript
-	page.Signature = read.Signature
-	entries := make([]contract.TranscriptEntry, 0, len(read.Entries))
-	now := time.Now()
-	for _, entry := range read.Entries {
-		row := s.runtime.TranscriptEntry(entry, now)
-		entries = append(entries, row)
-	}
-	page.Entries = entries
-	page.NextBefore = read.NextBefore
-	if read.Unread > 0 {
-		page.Unread = &contract.TranscriptUnread{Reason: "transcript_read_window", Bytes: read.Unread, WindowBytes: transcript.ReadBudget}
-	}
-	return page
+	httptransport.WriteJSON(w, project(agentID, item, path, limit, before))
 }

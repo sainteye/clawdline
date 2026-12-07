@@ -16,7 +16,7 @@ func TestHealthAnswersTheDoor(t *testing.T) {
 	s := &Server{cfg: config.Config{Dir: "/secret/state/dir", Port: 7757}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", s.health)
-	h := f.g.wrap(mux)
+	h := f.g.wrapWithPolicies(testRoutePolicies(), mux)
 	read := func(headers map[string]string) contract.Health {
 		t.Helper()
 		rec := call{method: http.MethodGet, path: "/v1/health", headers: headers}.do(h)
