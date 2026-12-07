@@ -61,6 +61,54 @@ func diffRoutes(a, b []httptransport.Route) []httptransport.Route {
 	return out
 }
 
+func TestDaemonVoiceRoutesShareSettingsAndRecapMode(t *testing.T) {
+	cfg := config.Config{Dir: t.TempDir(), Host: "127.0.0.1", Port: 7798}
+	srv, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Store().Close() })
+	t.Cleanup(func() { _ = srv.Close() })
+	if routes := srv.Routes(); !reflect.DeepEqual(routes, Routes()) {
+		t.Fatalf("mounted and static routes differ: %v and %v", diffRoutes(routes, Routes()), diffRoutes(Routes(), routes))
+	}
+	local, _, err := srv.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+	call := func(method, path, body string) string {
+		t.Helper()
+		req := httptest.NewRequest(method, "http://127.0.0.1:7798"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+local)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	call(http.MethodPost, "/v1/settings/voice", `{"voice_vocabulary":["Clawdline"]}`)
+	if settings := call(http.MethodGet, "/v1/settings", ""); !strings.Contains(settings, `"voice_vocabulary":["Clawdline"]`) {
+		t.Fatalf("general settings did not see the voice settings write: %s", settings)
+	}
+	for _, tc := range []struct {
+		mode string
+		on   bool
+	}{
+		{"on_demand", true},
+		{"off", false},
+	} {
+		call(http.MethodPost, "/v1/settings/copilot", `{"session_recaps":"`+tc.mode+`"}`)
+		if on := srv.SessionRecaps().On(); on != tc.on {
+			t.Fatalf("the recap book after setting %q: enabled = %v", tc.mode, on)
+		}
+	}
+}
+
 // Verify that computer control module routes mounted via WithRouteModule record
 // their typed refusal codes in /v1/refusal-stats through the full daemon Handler.
 func TestDaemonComputerRefusalStatsRecorded(t *testing.T) {

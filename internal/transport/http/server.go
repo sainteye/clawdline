@@ -55,9 +55,8 @@ import (
 )
 
 type Server struct {
-	botWorkReader    workmetrics.Reader
-	workClose        workAutoClose
-	questionAnalysis copilotQuestionBook
+	botWorkReader workmetrics.Reader
+	workClose     workAutoClose
 	// recaps keeps each Session's forked recap (session_recaps.go).
 	recaps            *recapBook
 	projectAssistants projectAssistantServer
@@ -69,8 +68,7 @@ type Server struct {
 	modelCatalogService *modelcatalog.Service
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-	voiceWorkState
-	codegraphMu sync.Mutex
+	codegraphMu         sync.Mutex
 	browserState
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext                 *serverExtensions
@@ -338,11 +336,10 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	recapPlanner := planner.New()
 	recapPlanner.Timeout = maxSessionRecapDuration
 	srv.recaps = newRecapBook(cfg.Dir, recapPlanner.Recap, func() string {
-		v, err := srv.readCopilot()
-		if err != nil {
-			return copilot.RecapOff
+		if srv.ext != nil && srv.ext.sessionRecapMode != nil {
+			return srv.ext.sessionRecapMode()
 		}
-		return v.Effective().SessionRecaps
+		return copilot.RecapOff
 	}, srv.recordPath)
 	srv.recaps.language = srv.productLanguage
 	srv.readings.Observe(srv.recaps.Observe)

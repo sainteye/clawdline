@@ -13,6 +13,9 @@ import (
 // WriteJSON encodes one JSON contract payload with application/json Content-Type.
 func WriteJSON(w http.ResponseWriter, v any) { writeJSON(w, v) }
 
+// WriteJSONStatus encodes a JSON payload with the specified status.
+func WriteJSONStatus(w http.ResponseWriter, status int, v any) { writeJSONStatus(w, status, v) }
+
 // WriteRefusal writes a standard refusal response eligible for catalog lookup.
 func WriteRefusal(w http.ResponseWriter, status int, code, detail string) {
 	writeRefusal(w, status, code, detail)
@@ -113,6 +116,9 @@ func WriteRawAuthRefusal(w http.ResponseWriter, status int, code, detail string)
 // WriteBrokerRefusal writes a broker refusal envelope, carrying its extras.
 func WriteBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) { writeBrokerRefusal(w, ref) }
 
+// WriteActionRefusal encodes a refusal from a Session action or lookup.
+func WriteActionRefusal(w http.ResponseWriter, err error) { writeActionRefusal(w, err) }
+
 // DecodeSegment percent-decodes one route path segment.
 func DecodeSegment(segment string) string { return decodeSegment(segment) }
 
@@ -130,6 +136,9 @@ func NarrativeProvider(r *http.Request) string { return boardViewer(r).Narrative
 
 // ActorOf names the caller a receipt is filed under.
 func ActorOf(r *http.Request) string { return actorOf(r) }
+
+// RequestActor returns the actor identity used for per-device receipts.
+func RequestActor(r *http.Request) string { return actorOf(r) }
 
 // RequestDigest is the digest a receipt is filed under.
 func RequestDigest(parts ...[]byte) string { return requestDigest(parts...) }

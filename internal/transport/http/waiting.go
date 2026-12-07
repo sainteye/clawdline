@@ -39,7 +39,12 @@ func (s *Server) waiting() *app.Waiting {
 // productLanguage is independent of the agent and voice language settings.
 // An absent or unreadable setting uses the English source catalog.
 func (s *Server) productLanguage() string {
-	values, err := nextconfig.Open(s.cfg.Dir).Read()
+	return ProductLanguage(s.cfg.Dir)
+}
+
+// ProductLanguage returns the language for daemon-authored copy.
+func ProductLanguage(dir string) string {
+	values, err := nextconfig.Open(dir).Read()
 	if err != nil {
 		return "en"
 	}

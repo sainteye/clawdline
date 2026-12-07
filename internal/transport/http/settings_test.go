@@ -531,3 +531,32 @@ func TestITermIntegrationRequiresFreshConsentAndCanBeRevoked(t *testing.T) {
 		}
 	}
 }
+
+// The settings window can write the key, and a value that could not be a
+// language is refused by name rather than stored for whisper to choke on.
+func TestVoiceLanguageIsASettableKey(t *testing.T) {
+	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.settingsRoute(rec, req)
+		return rec
+	}
+	for _, ok := range []string{"auto", "zh-Hant", "zh-Hans", "zh_TW", "en"} {
+		if rec := post(`{"voice_language":"` + ok + `"}`); rec.Code != http.StatusOK {
+			t.Fatalf("%s refused: %d %s", ok, rec.Code, rec.Body)
+		}
+	}
+	var snap contract.SettingsSnapshot
+	rec := post(`{"voice_language":"zh-Hant"}`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil || snap.VoiceLanguage == nil || *snap.VoiceLanguage != "zh-Hant" {
+		t.Fatalf("snapshot = %s (%v)", rec.Body, err)
+	}
+	for _, bad := range []string{`""`, `"../zh"`, `"zh Hant"`, `"1zh"`, `7`} {
+		rec := post(`{"voice_language":` + bad + `}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_voice_language") {
+			t.Fatalf("%s: %d %s", bad, rec.Code, rec.Body)
+		}
+	}
+}

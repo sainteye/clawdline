@@ -269,7 +269,7 @@ func brokerLanguage(s *Server) string {
 	}
 	// Keep the pre-localization authoring fallback independently of product
 	// copy. A new English UI default is not an instruction to existing agents.
-	return agentVoiceFallbackLanguage
+	return AgentVoiceFallbackLanguage
 }
 
 func brokerMaxChildren(s *Server) int {

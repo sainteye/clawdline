@@ -20,6 +20,7 @@ import (
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
+	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -31,6 +32,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
 	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
 	squads := squadhttp.New(squadhttp.Options{})
+	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -42,6 +44,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithRouteModule(squads),
 		httptransport.WithCapacityArea("squad", squads.CapacityMeasures),
 		httptransport.WithCapacityArea("squadpackage", squads.PackageCapacityMeasures),
+		httptransport.WithRouteModule(voice),
+		httptransport.WithSessionRecapMode(voice.SessionRecapMode),
+		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
+		httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -85,6 +91,19 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		Receipted: srv.Receipted,
 		RunIntent: srv.RunIntent,
 		DraftRole: srv.RoleDrafter(),
+	})
+	voice.BindRuntime(voicecopilot.Runtime{
+		Store:              srv.Store(),
+		Sessions:           srv.ServeSessions,
+		Transcript:         srv.ServeTranscript,
+		FindSession:        srv.FindSession,
+		FindSessionForRead: srv.FindSessionForRead,
+		TaskRecord:         srv.ReadTaskRecord,
+		TodoConversation:   srv.FindTodoConversation,
+		WorkSystem:         srv.WorkSystem,
+		Recaps:             srv.SessionRecaps(),
+		ProjectPaths:       srv.ProjectPaths,
+		GitHubConnection:   srv.GitHubConnection,
 	})
 	return srv, nil
 }

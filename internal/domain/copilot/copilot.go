@@ -5,7 +5,7 @@
 //
 // The key is written, never read back: every answer carries only whether one
 // is set and its last four characters. A phone starts a call with a short-lived
-// client secret the machine mints from it (internal/transport/http/copilot.go).
+// client secret the machine mints from it (internal/daemon/voicecopilot/copilot.go).
 package copilot
 
 import (

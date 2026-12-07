@@ -170,7 +170,8 @@ const defaultCatalog = "en"
 // An unconfigured agent or voice session keeps its pre-localization fallback.
 // Product copy defaults to English without changing a person's existing
 // authoring or dictation behavior.
-const agentVoiceFallbackLanguage = "zh-Hant"
+// AgentVoiceFallbackLanguage is the catalog fallback for speech and agent replies.
+const AgentVoiceFallbackLanguage = "zh-Hant"
 
 // strings returns the one line that carries the catalog into the document.
 //

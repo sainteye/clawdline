@@ -36,6 +36,8 @@ const (
 	// characters, which a client escaping everything outside ASCII writes in
 	// twelve bytes each.
 	commandBodyLimit = 2 << 20
+	// VoiceBodyLimit is the browser dictation endpoint's limit for an encoded recording.
+	VoiceBodyLimit = 20 << 20
 	// authBodyLimit is the Swift app's reading of an auth or push body.
 	authBodyLimit = capacity.AuthBodyBytes
 	// terminalBodyLimit is one terminal request: the largest is a 1 MiB
@@ -50,7 +52,7 @@ var bodyLimits = map[string]int64{
 	"/v1/auth/":         authBodyLimit,
 	"/v1/push/":         authBodyLimit,
 	"/v1/sessions/":     sendBodyLimit,
-	"/v1/voice":         voiceBodyLimit,
+	"/v1/voice":         VoiceBodyLimit,
 	"/v1/voice/preview": capacity.MaximumWhisperPreviewBodyBytes,
 	"/v1/terminals/":    terminalBodyLimit,
 	// One project's settings with contents (project_sync.go).

@@ -70,11 +70,36 @@ const settingsRequestBodyLimit = capacity.DefaultModelsBodyBytes
 // settingsFile is this daemon's own config.json. The retired Swift app's
 // directory is refused, spelled as the fixed path that app always used.
 func (s *Server) settingsFile() *nextconfig.File {
-	if f, ok := settingsFiles.Load(s.cfg.Dir); ok {
+	return SettingsFile(s.cfg.Dir)
+}
+
+// SettingsFile returns the shared settings reader and writer for a state directory.
+func SettingsFile(dir string) *nextconfig.File {
+	if f, ok := settingsFiles.Load(dir); ok {
 		return f.(*nextconfig.File)
 	}
-	f, _ := settingsFiles.LoadOrStore(s.cfg.Dir, nextconfig.Open(s.cfg.Dir, swiftDirs()...))
+	f, _ := settingsFiles.LoadOrStore(dir, nextconfig.Open(dir, swiftDirs()...))
 	return f.(*nextconfig.File)
+}
+
+// ValidateSettingsChanges validates settings with the shared file contract.
+func ValidateSettingsChanges(w http.ResponseWriter, body map[string]json.RawMessage) (map[string]any, bool) {
+	changes, refusal := settingsChanges(body)
+	if refusal != nil {
+		writeRawRefusal(w, http.StatusBadRequest, refusal.code, refusal.message)
+		return nil, false
+	}
+	return changes, true
+}
+
+// SettingsSnapshot reads the generated settings values for a feature's narrow reply.
+func SettingsSnapshot(f *nextconfig.File, v nextconfig.Values) contract.SettingsSnapshot {
+	return settingsSnapshot(f, v).SettingsSnapshot
+}
+
+// WriteSettingsFailure encodes a shared settings file error.
+func WriteSettingsFailure(w http.ResponseWriter, f *nextconfig.File, err error) {
+	writeSettingsFailure(w, f, err)
 }
 
 // settingsRoute reads or changes this app's settings file.

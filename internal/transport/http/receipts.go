@@ -25,7 +25,6 @@ import (
 // Receipt scopes of the routes in this package.
 const (
 	scopePlaces       = "places"
-	scopeVoice        = "voice"
 	scopeIntent       = "intent"
 	scopePairingAgent = "pairing-agent"
 )
@@ -98,6 +97,12 @@ func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.Re
 func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	policy store.ReceiptPolicy, file func(status int) bool, wt *writeStageTiming, body func(http.ResponseWriter)) {
 	receiptedOn(s.store, w, r, k, digest, policy, file, wt, body)
+}
+
+// WriteReceipted applies the transport's default receipt policy to a feature module operation.
+func WriteReceipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(status int) bool, body func(http.ResponseWriter)) {
+	receiptedOn(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
 }
 
 // receiptedOn is the receipt protocol over one store, shared by Server routes

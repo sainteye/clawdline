@@ -233,10 +233,10 @@ internal/transport/cloud.CloudReadConcurrencyLimit # lane: eight Cloud read work
 internal/transport/cloud.(*ingressScheduler).run:chan(depth) # lane: Cloud commands waiting for the one worker that answers them in arrival order, as deep as cloud.relay_queue; past it the command is answered 429 cloud_ingress_busy at once, so the loop sorting requests never waits and nothing fills (limits N20)
 internal/transport/http.(*Server).pastRoute.limit # page: past conversations in one answer
 internal/transport/http.(*Server).projectReaders:chan(4) # lane: project readers at a time
+internal/transport/http.VoiceBodyLimit # admission: one voice body
 internal/transport/http.keyBodyLimit # admission: one keys request body
 internal/transport/http.package:chan(4) # lane: terminal openings waiting (start.go)
 internal/transport/http.sendBodyLimit # admission: one send body
-internal/transport/http.voiceBodyLimit # admission: one voice body
 internal/adapters/push.endpointLimit # admission: one push endpoint, refused past 2 KiB; it is what keeps push.subscriptions' limit at its longest under half its read bound
 internal/adapters/taskdir.resultLimit # read: one result.json or result.json.tmp, refused whole past it (limits N9); the child's /complete answers result_unreadable
 internal/adapters/taskdir.noteLimit # read: one progress.json, accepted.json or result.json.ready, refused whole past it (limits N9)

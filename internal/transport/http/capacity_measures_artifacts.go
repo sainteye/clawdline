@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/copilot"
 	"github.com/sainteye/clawdline/internal/domain/voicework"
 )
 
@@ -20,35 +21,6 @@ func (s *Server) outputArtifactMeasure(index int) func() capacity.Reading {
 		values := [5]int64{int64(sessions), bytes, largest, files, path}
 		return capacity.Reading{Known: true, Used: values[index], Note: "durable output indexes; source file bytes are not copied into the store"}
 	}
-}
-
-func (s *Server) questionAnalysisMeasure(active bool) func() capacity.Reading {
-	const note = "demand-only question analysis; source revision and conversation identity remain pinned"
-	return func() capacity.Reading {
-		s.questionAnalysis.Lock()
-		defer s.questionAnalysis.Unlock()
-		used := int64(len(s.questionAnalysis.contexts))
-		if active {
-			used = int64(s.questionAnalysis.active)
-		}
-		return capacity.Reading{Known: true, Used: used, Note: note}
-	}
-}
-
-func (s *Server) voiceAutoContinueMeasure() capacity.Reading {
-	settings, err := s.readCopilot()
-	if err != nil {
-		return capacity.Unmeasured("voice settings unavailable")
-	}
-	return capacity.Reading{Known: true, Used: int64(settings.Effective().WorkAutoContinue), Note: "configured automatic tasks per batch, default three; next batch requires approval; unrelated to concurrency or retained inbox size"}
-}
-
-func (s *Server) voiceVocabularyTermsMeasure() capacity.Reading {
-	values, err := s.settingsFile().Read()
-	if err != nil {
-		return capacity.Unmeasured("the settings file cannot be read")
-	}
-	return capacity.Reading{Known: true, Used: int64(len(readVoiceOptions(values, true).custom))}
 }
 
 func (s *Server) artifactsImageMeasure(size bool) func() capacity.Reading {
@@ -97,19 +69,22 @@ func (s *Server) artifactsCapacityMeasures() map[string]func() capacity.Reading 
 	questionZero := func() capacity.Reading {
 		return capacity.Reading{Known: true, Used: 0, Note: "demand-only question analysis; source revision and conversation identity remain pinned"}
 	}
-	return map[string]func() capacity.Reading{
+	autoContinueDefault := func() capacity.Reading {
+		return capacity.Reading{Known: true, Used: int64((copilot.Settings{}).Effective().WorkAutoContinue), Note: "voice module not wired"}
+	}
+	measures := map[string]func() capacity.Reading{
 		"voice.question_replies":                      questionZero,
 		"voice.question_pages":                        questionZero,
 		"voice.question_input_characters":             questionZero,
-		"voice.question_contexts":                     s.questionAnalysisMeasure(false),
+		"voice.question_contexts":                     questionZero,
 		"voice.question_context_seconds":              questionZero,
-		"voice.question_concurrent":                   s.questionAnalysisMeasure(true),
+		"voice.question_concurrent":                   questionZero,
 		"voice.question_output_tokens":                questionZero,
 		"voice.github_change_rows":                    noteReading("per-report cap on commit rows; incomplete history is marked in the report"),
 		"voice.github_change_characters":              noteReading("per-commit cap on the characters of evidence handed to the call"),
 		"voice.github_response_bytes":                 noteReading("per-GitHub response cap for release and commit history reads"),
 		"voice.github_read_seconds":                   noteReading("per-request deadline for reading GitHub history"),
-		"voice.work_auto_continue":                    s.voiceAutoContinueMeasure,
+		"voice.work_auto_continue":                    autoContinueDefault,
 		"voice.work_request_milliseconds":             noteReading("per-workspace-request transport deadline; no automatic retry of a mutation"),
 		"voice.work_execution_milliseconds":           noteReading("per-tool execution deadline; an expired write stays unknown"),
 		"voice.work_poll_milliseconds":                noteReading("client refresh interval while the workspace or a call is open"),
@@ -138,7 +113,7 @@ func (s *Server) artifactsCapacityMeasures() map[string]func() capacity.Reading 
 		"icons.request_bytes":                         noteReading("per-request byte guard"),
 		capacity.ScreensCaptureSlots:                  s.screensCaptureSlotsMeasure,
 		capacity.VoiceModelDownloadBytes:              noteReading("per-download guard; the temporary file is released after verification"),
-		"voice.vocabulary_terms":                      s.voiceVocabularyTermsMeasure,
+		"voice.vocabulary_terms":                      func() capacity.Reading { return capacity.Reading{Known: true} },
 		"voice.vocabulary_term_characters":            noteReading("per-term guard on a settings write"),
 		"voice.vocabulary_project_terms":              noteReading("per-dictation guard; project names are read only when ticked"),
 		"voice.polish_terms":                          noteReading("per-cleanup guard; further terms are repaired locally"),
@@ -172,6 +147,12 @@ func (s *Server) artifactsCapacityMeasures() map[string]func() capacity.Reading 
 		capacity.ArtifactsDrops:                       s.artifactsDropMeasure(false),
 		capacity.ArtifactsDropsYoung:                  s.artifactsDropMeasure(true),
 	}
+	if s.ext != nil && s.ext.capacityMeasures != nil {
+		for name, read := range s.ext.capacityMeasures() {
+			measures[name] = read
+		}
+	}
+	return measures
 }
 
 func (s *Server) voiceWorkCapacity(kind string) capacity.Reading {
