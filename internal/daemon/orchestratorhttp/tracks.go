@@ -1,14 +1,14 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // `GET /v1/board/tracks?project=&track=&cursor=`: the old app's cards placed
@@ -24,24 +24,6 @@ import (
 // (design-decisions D34).
 const TracksPageSize = 200
 
-type tracksDeps struct {
-	presence func(context.Context) (work.Presence, work.PresenceSource)
-	now      func() time.Time
-}
-
-var tracksByServer sync.Map // *Server -> *tracksDeps
-
-func (s *Server) tracks() *tracksDeps {
-	if d, ok := tracksByServer.Load(s); ok {
-		return d.(*tracksDeps)
-	}
-	d, _ := tracksByServer.LoadOrStore(s, &tracksDeps{
-		presence: s.tracksPresence,
-		now:      time.Now,
-	})
-	return d.(*tracksDeps)
-}
-
 // tracksPresence is this daemon's reading of the running assistants.
 //
 // A card's spans name a session by its terminal id or by its conversation id,
@@ -49,7 +31,7 @@ func (s *Server) tracks() *tracksDeps {
 // answered and every assistant in it has a conversation id: an assistant whose
 // conversation could not be identified may be the very session a span names,
 // and it must not be read as gone.
-func (s *Server) tracksPresence(ctx context.Context) (work.Presence, work.PresenceSource) {
+func (s *Service) tracksPresence(ctx context.Context) (work.Presence, work.PresenceSource) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	inv := s.reading(ctx)
@@ -72,38 +54,37 @@ func (s *Server) tracksPresence(ctx context.Context) (work.Presence, work.Presen
 
 var tracksQueryKeys = map[string]bool{"project": true, "track": true, "cursor": true}
 
-func (s *Server) boardTracks(w http.ResponseWriter, r *http.Request) {
+func (s *Service) boardTracks(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The tracks are read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The tracks are read with GET.")
 		return
 	}
 	values := r.URL.Query()
 	for key, v := range values {
 		if !tracksQueryKeys[key] || len(v) != 1 || v[0] == "" || len(v[0]) > 200 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "Unknown board tracks query field.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Unknown board tracks query field.")
 			return
 		}
 	}
 	track := work.Track(values.Get("track"))
 	if track != "" && track != work.TrackTodo && track != work.TrackBoard && track != work.TrackBacklog {
-		writeRefusal(w, http.StatusBadRequest, "invalid_track", "A track is todo, board or backlog.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_track", "A track is todo, board or backlog.")
 		return
 	}
 
-	d := s.tracks()
 	project := values.Get("project")
 	if project != "" {
-		writeRefusal(w, http.StatusNotFound, "project_not_found", "This board has no such project.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "project_not_found", "This board has no such project.")
 		return
 	}
 	board := work.BoardSource{Status: "disabled"}
 	history := work.HistorySource{Status: "disabled"}
-	presence, presenceSource := d.presence(r.Context())
+	presence, presenceSource := s.tracksPresence(r.Context())
 
-	projection := work.Project(nil, presence, d.now(), work.DefaultStall)
+	projection := work.Project(nil, presence, s.now(), work.DefaultStall)
 	rows, next, err := projection.Page(track, values.Get("cursor"), TracksPageSize)
 	if err != nil {
-		writeRefusal(w, http.StatusBadRequest, "invalid_cursor", "That cursor was not written by this route.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_cursor", "That cursor was not written by this route.")
 		return
 	}
 	projection.Rows = rows
@@ -114,7 +95,7 @@ func (s *Server) boardTracks(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := json.Marshal(map[string]any{"tracks": body})
 	if err != nil {
-		writeRawRefusal(w, http.StatusInternalServerError, "internal", err.Error())
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

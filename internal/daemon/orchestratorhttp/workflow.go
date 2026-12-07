@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"encoding/json"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The retired per-message workflow route.
@@ -59,21 +60,21 @@ func (c *retiredWorkflow) note(at time.Time) {
 }
 
 // diagnostics is the block /v1/diagnostics carries under broker.
-func (c *retiredWorkflow) diagnostics() *contract.BrokerWorkflowRetired {
+func (c *retiredWorkflow) diagnostics(epoch int64) *contract.BrokerWorkflowRetired {
 	return &contract.BrokerWorkflowRetired{Calls: c.calls.Load(), LastAt: c.last.Load(), Since: epoch}
 }
 
 // brokerSessionWorkflow answers the helper. Identity is not resolved: the
 // answer does not depend on which session asked, and resolving it would add a
 // way for a step that does nothing to fail.
-func (s *Server) brokerSessionWorkflow(w http.ResponseWriter, r *http.Request) {
+func (s *Service) brokerSessionWorkflow(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
 			"the workflow route is read with GET and written with POST")
 		return
 	}
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden",
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden",
 			"Recording managed workflow facts needs the machine credential.")
 		return
 	}
@@ -83,7 +84,7 @@ func (s *Server) brokerSessionWorkflow(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err != nil || len(raw) > workflowBodyLimit || json.Unmarshal(raw, &body) != nil || body == nil ||
 			strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
-			writeAuthRefusal(w, http.StatusBadRequest, "bad_request",
+			httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request",
 				"A bounded JSON command and Idempotency-Key are required.")
 			return
 		}
@@ -92,9 +93,9 @@ func (s *Server) brokerSessionWorkflow(w http.ResponseWriter, r *http.Request) {
 		if v, ok := body["run_id"].(string); ok && v != "" && len(v) <= 80 {
 			runID = &v
 		}
-		s.retired.note(time.Now())
+		s.retired.note(s.now())
 	}
-	writeJSON(w, contract.BrokerWorkflowAnswer{
+	httptransport.WriteJSON(w, contract.BrokerWorkflowAnswer{
 		OK: true,
 		Workflow: contract.BrokerWorkflowOutcome{
 			Status:    http.StatusOK,
@@ -105,4 +106,9 @@ func (s *Server) brokerSessionWorkflow(w http.ResponseWriter, r *http.Request) {
 			Message:   workflowRetiredMessage,
 		},
 	})
+}
+
+// WorkflowRetired reports traffic from Sessions still calling the retired workflow route.
+func (s *Service) WorkflowRetired() *contract.BrokerWorkflowRetired {
+	return s.retired.diagnostics(s.snapshot().StartedAt)
 }

@@ -1,10 +1,10 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/skills"
@@ -32,12 +32,12 @@ func TestWorkflowInfoUsesTheLaunchSnapshotAndPreservesKnownOff(t *testing.T) {
 	if err := st.BindWorkflowConversation(ctx, launch.ID, "%1", "original"); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: st, cfg: config.Config{Dir: t.TempDir()}}
-	if _, err := s.settingsFile().Set(map[string]any{"workflow_profile": "clawdline", "codegraph_enabled": true}); err != nil {
+	s := New(Runtime{Store: st, StateDir: t.TempDir()})
+	if _, err := nextconfig.Open(s.snapshot().StateDir).Set(map[string]any{"workflow_profile": "clawdline", "codegraph_enabled": true}); err != nil {
 		t.Fatal(err)
 	}
 	info := contract.SessionInfo{}
-	s.fillWorkflowInfo(ctx, session.Session{ID: "%1", ConversationID: "original"}, &info)
+	s.FillWorkflowInfo(ctx, session.Session{ID: "%1", ConversationID: "original"}, &info)
 	if info.Workflow == nil || info.Workflow.State != "recorded" || info.Workflow.ProfileID != "poteto" || info.Workflow.Digest != snap.Digest || info.Workflow.CodegraphEnabled == nil || *info.Workflow.CodegraphEnabled {
 		t.Fatalf("machine setting substituted for snapshot: %+v", info.Workflow)
 	}
@@ -52,12 +52,12 @@ func TestWorkflowInfoUsesTheLaunchSnapshotAndPreservesKnownOff(t *testing.T) {
 	if known, ok := wire["codegraph_enabled"]; !ok || known != false {
 		t.Fatalf("known off became absent/unknown: %s", encoded)
 	}
-	s.fillWorkflowInfo(ctx, session.Session{ID: "%old", ConversationID: "legacy"}, &info)
+	s.FillWorkflowInfo(ctx, session.Session{ID: "%old", ConversationID: "legacy"}, &info)
 	if info.Workflow.State != "legacy_unsnapshotted" || info.Workflow.ProfileID != "" || info.Workflow.CodegraphEnabled != nil {
 		t.Fatalf("legacy session acquired current settings: %+v", info.Workflow)
 	}
 	st.Close()
-	s.fillWorkflowInfo(ctx, session.Session{ID: "%1", ConversationID: "original"}, &info)
+	s.FillWorkflowInfo(ctx, session.Session{ID: "%1", ConversationID: "original"}, &info)
 	if info.Workflow.State != "unavailable" {
 		t.Fatalf("unreadable store became legacy/default: %+v", info.Workflow)
 	}
@@ -81,10 +81,10 @@ func TestWorkflowInfoCanReadTheProvenLaunchBeforeObserverBinding(t *testing.T) {
 	if err := st.RecordWorkflowTerminal(ctx, launch.ID, "%1"); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{store: st}
+	s := New(Runtime{Store: st})
 	for _, conversation := range []string{"", "not-yet-bound"} {
 		var info contract.SessionInfo
-		s.fillWorkflowInfo(ctx, session.Session{ID: "%1", ConversationID: conversation, WorkflowLaunchID: launch.ID}, &info)
+		s.FillWorkflowInfo(ctx, session.Session{ID: "%1", ConversationID: conversation, WorkflowLaunchID: launch.ID}, &info)
 		if info.Workflow.State != "recorded" || info.Workflow.Digest != snap.Digest {
 			t.Fatalf("early info lost launch: %+v", info.Workflow)
 		}
@@ -93,12 +93,12 @@ func TestWorkflowInfoCanReadTheProvenLaunchBeforeObserverBinding(t *testing.T) {
 		t.Fatalf("GET unexpectedly bound a conversation: %v %v", found, err)
 	}
 	var info contract.SessionInfo
-	s.fillWorkflowInfo(ctx, session.Session{ID: "%other", WorkflowLaunchID: launch.ID}, &info)
+	s.FillWorkflowInfo(ctx, session.Session{ID: "%other", WorkflowLaunchID: launch.ID}, &info)
 	if info.Workflow.State == "recorded" {
 		t.Fatal("a different terminal borrowed the launch")
 	}
 	for _, freshness := range []session.Freshness{session.FreshnessUnverified, session.FreshnessMissing} {
-		s.fillWorkflowInfo(ctx, session.Session{ID: "%1", WorkflowLaunchID: launch.ID, Observation: session.Observation{Freshness: freshness}}, &info)
+		s.FillWorkflowInfo(ctx, session.Session{ID: "%1", WorkflowLaunchID: launch.ID, Observation: session.Observation{Freshness: freshness}}, &info)
 		if info.Workflow.State == "recorded" {
 			t.Fatal("a retained row was treated as live proof")
 		}
@@ -106,7 +106,7 @@ func TestWorkflowInfoCanReadTheProvenLaunchBeforeObserverBinding(t *testing.T) {
 	if err := st.FailWorkflowLaunch(ctx, launch.ID); err != nil {
 		t.Fatal(err)
 	}
-	s.fillWorkflowInfo(ctx, session.Session{ID: "%1", WorkflowLaunchID: launch.ID}, &info)
+	s.FillWorkflowInfo(ctx, session.Session{ID: "%1", WorkflowLaunchID: launch.ID}, &info)
 	if info.Workflow.State == "recorded" {
 		t.Fatal("failed launch was shown as recorded")
 	}

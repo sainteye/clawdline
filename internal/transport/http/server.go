@@ -140,9 +140,6 @@ type Server struct {
 	// records — the Swift store is read for the Swift app's tasks and never
 	// written (plan.md §4).
 	broker *orchestrator.Broker
-	// retired counts the calls the retired workflow route still gets
-	// (workflow.go), for /v1/diagnostics.
-	retired retiredWorkflow
 	intentState
 	// term is the terminal routes' service and its seams (terminals.go).
 	term terminalState

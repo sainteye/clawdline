@@ -1,15 +1,11 @@
-package http
+package orchestratorhttp
 
 import (
-	"context"
-	"log"
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Runs: the proof that a person said something to a session (design-decisions
@@ -35,40 +31,6 @@ import (
 // What a run does not prove is which session relays it: the orchestrator
 // credential is the whole machine's, and the session route below answers
 // whoever holds it (internal/domain/work/runs.go).
-
-var runsByServer sync.Map // *Server -> *app.Runs
-
-// runs is this server's run keeper.
-func (s *Server) runs() *app.Runs {
-	if r, ok := runsByServer.Load(s); ok {
-		return r.(*app.Runs)
-	}
-	got, _ := runsByServer.LoadOrStore(s, &app.Runs{Store: s.store})
-	return got.(*app.Runs)
-}
-
-// personPrincipal is the credential a person wrote with: this Mac's own
-// browser, or a paired device.
-func personPrincipal(r *http.Request) string {
-	v := accessOf(r).verdict
-	if v.Local {
-		return "local"
-	}
-	return "device:" + v.Device
-}
-
-// issueRun records the run of a message a person just had typed into sess.
-// The bytes are already typed, so a run that could not be recorded is
-// logged and the send still succeeds; the session then has no run to relay
-// that message under, which is the refusal side, never the believing one.
-func (s *Server) issueRun(ctx context.Context, r *http.Request, sess session.Session, text string) {
-	if s.store == nil {
-		return
-	}
-	if _, err := s.runs().Issue(context.WithoutCancel(ctx), sess, personPrincipal(r), text); err != nil {
-		log.Printf("runs: the run of a message to %s was not recorded: %v", sess.ID, err)
-	}
-}
 
 type runWire struct {
 	ID         string `json:"id"`
@@ -97,48 +59,31 @@ func runOf(r work.Run) runWire {
 // session relays its person's newest message under. The session is named by
 // its conversation id — the root.session_id a dispatch sends — or its
 // terminal id.
-func (s *Server) sessionRun(w http.ResponseWriter, r *http.Request, id string) {
-	if !machineAuthed(r) {
-		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "A session reads its run with the orchestrator token.")
+func (s *Service) sessionRun(w http.ResponseWriter, r *http.Request, id string) {
+	if !httptransport.MachineAuthed(r) {
+		httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "A session reads its run with the orchestrator token.")
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A run is read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "A run is read with GET.")
 		return
 	}
 	id = strings.TrimSpace(id)
-	if id == "" || s.store == nil {
-		writeRefusal(w, http.StatusNotFound, "not_found", "No such session.")
+	runs := s.snapshot().Runs
+	if id == "" || runs == nil {
+		httptransport.WriteRefusal(w, http.StatusNotFound, "not_found", "No such session.")
 		return
 	}
-	run, ok, err := s.runs().Latest(r.Context(), id)
+	run, ok, err := runs.Latest(r.Context(), id)
 	switch {
 	case err != nil:
 		w.Header().Set("Retry-After", "1")
-		writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The runs could not be read.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The runs could not be read.")
 	case !ok:
-		writeRefusal(w, http.StatusNotFound, "no_run",
+		httptransport.WriteRefusal(w, http.StatusNotFound, "no_run",
 			"Nobody has sent this session a message through Clawdline, so it has no run to relay a person's words under. "+
 				"A person typing straight into the terminal is not a run; ask them to answer in Clawdline.")
 	default:
-		writeJSON(w, runOneWire{OK: true, Run: runOf(run)})
+		httptransport.WriteJSON(w, runOneWire{OK: true, Run: runOf(run)})
 	}
-}
-
-// relayRun is the run a session's relay names, found and checked as a
-// relay's run; nil for a write a person made as themselves. Its refusals are
-// the board's (*app.WorkError), answered by the route that asked.
-func (s *Server) relayRun(ctx context.Context, id string) (*work.Run, error) {
-	if id == "" {
-		return nil, nil
-	}
-	if s.store == nil {
-		return nil, &app.WorkError{Status: http.StatusServiceUnavailable, Code: "store_unavailable",
-			Message: "This daemon keeps no runs."}
-	}
-	run, err := s.runs().Relay(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return &run, nil
 }

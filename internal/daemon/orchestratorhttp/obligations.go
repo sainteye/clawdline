@@ -1,13 +1,12 @@
-package http
+package orchestratorhttp
 
 import (
-	"context"
 	"net/http"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // obligations publishes everything still owed, loudest first.
@@ -22,10 +21,10 @@ import (
 // still pending — and not off a table of its own (D01): the table this used to
 // read was written by a dispatch path the broker never took, so a delivery
 // waiting to land was never on it.
-func (s *Server) obligations(w http.ResponseWriter, r *http.Request) {
-	open, err := s.owed(r.Context(), s.reading(r.Context()).Sessions)
+func (s *Service) obligations(w http.ResponseWriter, r *http.Request) {
+	open, err := s.broker().Owed(r.Context(), s.reading(r.Context()).Sessions)
 	if err != nil {
-		writeRawRefusal(w, http.StatusInternalServerError, "store_unreadable", err.Error())
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "store_unreadable", err.Error())
 		return
 	}
 
@@ -36,7 +35,7 @@ func (s *Server) obligations(w http.ResponseWriter, r *http.Request) {
 			ID:         o.ID,
 			Kind:       contract.ObligationKind(o.Kind),
 			Subject:    o.Subject,
-			Mover:      wireMover(o.Mover),
+			Mover:      httptransport.WireMover(o.Mover),
 			OpenedAt:   o.OpenedAt.Unix(),
 			AgeSeconds: int64(o.Age(now).Seconds()),
 			Escalation: contract.Escalation(o.Escalate(now, task.DefaultThresholds)),
@@ -44,18 +43,9 @@ func (s *Server) obligations(w http.ResponseWriter, r *http.Request) {
 			Note:       o.Note,
 		})
 	}
-	writeJSON(w, contract.ObligationList{
+	httptransport.WriteJSON(w, contract.ObligationList{
 		Obligations: rows,
 		Stuck:       int64(len(task.Stuck(open, now, task.DefaultThresholds))),
 		At:          now.Unix(),
 	})
-}
-
-// owed is what every session on the machine still owes, against one reading of
-// the sessions: the broker's pending landings, each named against the terminal
-// its root is in now (orchestrator.Owed). The session list, the close action
-// and this route all ask it, so a row that reads blocked is the close that
-// refuses, for the same reason.
-func (s *Server) owed(ctx context.Context, sessions []session.Session) ([]task.Obligation, error) {
-	return s.broker.Owed(ctx, sessions)
 }

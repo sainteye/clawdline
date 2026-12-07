@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -10,19 +10,19 @@ import (
 	"github.com/sainteye/clawdline/skills"
 )
 
-func (s *Server) prepareWorkflow(ctx context.Context, root, resume, parent string) (workflowlaunch.Prepared, error) {
-	return (workflowlaunch.Service{Store: s.store, Dir: s.cfg.Dir, Resolve: skills.ResolveWorkflow}).Prepare(ctx, root, resume, parent)
+// PrepareWorkflowForAudience freezes the instructions for a Session launch.
+func (s *Service) PrepareWorkflowForAudience(ctx context.Context, root, resume, parent string, audience projects.LaunchAudience) (workflowlaunch.Prepared, error) {
+	return s.workflowLaunch().PrepareForAudience(ctx, root, resume, parent, audience)
 }
 
-func (s *Server) prepareWorkflowForAudience(ctx context.Context, root, resume, parent string, audience projects.LaunchAudience) (workflowlaunch.Prepared, error) {
-	return (workflowlaunch.Service{Store: s.store, Dir: s.cfg.Dir, Resolve: skills.ResolveWorkflow}).PrepareForAudience(ctx, root, resume, parent, audience)
-}
-func (s *Server) fillWorkflowInfo(ctx context.Context, item session.Session, info *contract.SessionInfo) {
+// FillWorkflowInfo projects the instructions recorded for this Session.
+func (s *Service) FillWorkflowInfo(ctx context.Context, item session.Session, info *contract.SessionInfo) {
 	info.Workflow = &contract.SessionWorkflow{State: "legacy_unsnapshotted"}
-	if s.store == nil {
+	st := s.snapshot().Store
+	if st == nil {
 		return
 	}
-	snap, found, err := s.store.WorkflowSnapshotForConversation(ctx, item.ConversationID)
+	snap, found, err := st.WorkflowSnapshotForConversation(ctx, item.ConversationID)
 	if err != nil {
 		info.Workflow.State = "unavailable"
 		return
@@ -31,7 +31,7 @@ func (s *Server) fillWorkflowInfo(ctx context.Context, item session.Session, inf
 		// Inventory readers are answered before background observers bind the
 		// conversation. A live process and its terminal receipt already prove
 		// which instructions launched; this read never creates a binding.
-		launch, exists, readErr := s.store.WorkflowLaunchByID(ctx, item.WorkflowLaunchID)
+		launch, exists, readErr := st.WorkflowLaunchByID(ctx, item.WorkflowLaunchID)
 		if readErr != nil {
 			info.Workflow.State = "unavailable"
 			return
@@ -49,4 +49,9 @@ func (s *Server) fillWorkflowInfo(ctx context.Context, item session.Session, inf
 		value.Stages = append(value.Stages, contract.WorkflowStage{ID: stage.ID, Title: stage.Title, Output: stage.Output, Acceptance: stage.Acceptance})
 	}
 	info.Workflow = value
+}
+
+func (s *Service) workflowLaunch() workflowlaunch.Service {
+	rt := s.snapshot()
+	return workflowlaunch.Service{Store: rt.Store, Dir: rt.StateDir, Resolve: skills.ResolveWorkflow}
 }

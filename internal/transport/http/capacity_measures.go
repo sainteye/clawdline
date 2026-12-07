@@ -15,8 +15,8 @@ var capacityMeasureAreas = []struct {
 }{
 	{"antigravity", (*Server).antigravityCapacityMeasures},
 	{"artifacts", (*Server).artifactsCapacityMeasures},
-	{"board", func(*Server) map[string]func() capacity.Reading { return nil }},
-	{"broker", (*Server).brokerCapacityMeasures},
+	{"board", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the workv2 module.
+	{"broker", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the orchestrator module.
 	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the browser module.
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
@@ -31,7 +31,7 @@ var capacityMeasureAreas = []struct {
 	{"projectfiles", (*Server).projectFilesCapacityMeasures},
 	{"projectsync", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the projectsops module.
 	{"release", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ReleaseMeasures() }},
-	{"resources", (*Server).resourcesCapacityMeasures},
+	{"resources", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the orchestrator module.
 	{"session", (*Server).sessionCapacityMeasures},
 	{"sessions", (*Server).sessionsCapacityMeasures},
 	{"store", (*Server).storeCapacityMeasures},

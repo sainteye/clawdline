@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -12,7 +12,8 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
-func (s *Server) resourcesCapacityMeasures() map[string]func() capacity.Reading {
+// ResourcesCapacityMeasures reports the managed resource bounds and usage.
+func (s *Service) ResourcesCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"resources.admission_measurement_attempts": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "a managed usage revision conflict allows one new scan per admission measurement; read failures are returned directly"}
@@ -61,7 +62,11 @@ func (s *Server) resourcesCapacityMeasures() map[string]func() capacity.Reading 
 		"resources.cache_total_bytes":   func() capacity.Reading { return s.resourceUsageReading("cache_total") },
 		"resources.scratch_total_bytes": func() capacity.Reading { return s.resourceUsageReading("scratch") },
 		capacity.MachineDiskLow: func() capacity.Reading {
-			r := s.store.Reading(s.cfg.Dir)
+			rt := s.snapshot()
+			if rt.Store == nil {
+				return capacity.Unmeasured("no store")
+			}
+			r := rt.Store.Reading(rt.StateDir)
 			if !r.HasDiskFree {
 				return capacity.Unmeasured("filesystem free space is unavailable")
 			}
@@ -85,7 +90,11 @@ func (s *Server) resourcesCapacityMeasures() map[string]func() capacity.Reading 
 		"resources.storage_breakdown_refresh_seconds":  noteReading("background coalesced refresh interval for /v1/machine/storage/breakdown"),
 		"resources.storage_breakdown_debounce_seconds": noteReading("minimum interval coalescing manual storage breakdown refresh requests"),
 		"resources.disk_reserve_bytes": func() capacity.Reading {
-			r := s.store.Reading(s.cfg.Dir)
+			rt := s.snapshot()
+			if rt.Store == nil {
+				return capacity.Unmeasured("no store")
+			}
+			r := rt.Store.Reading(rt.StateDir)
 			if !r.HasDiskFree {
 				return capacity.Unmeasured("filesystem free space is unavailable")
 			}
@@ -96,14 +105,12 @@ func (s *Server) resourcesCapacityMeasures() map[string]func() capacity.Reading 
 
 // Resource scans are scheduled work, never a recursive walk on every dashboard
 // read. Until a registered resource has a measured sweep, its usage stays unknown.
-func (s *Server) resourceUsageReading(kind string) capacity.Reading {
-	if s.broker != nil && s.broker.ResourceServiceRequired && s.broker.Resources == nil {
+func (s *Service) resourceUsageReading(kind string) capacity.Reading {
+	b := s.broker()
+	if b == nil || b.Resources == nil {
 		return capacity.Unmeasured("resource service unavailable")
 	}
-	if s.broker == nil || s.broker.Resources == nil {
-		return capacity.Unmeasured("resource service unavailable")
-	}
-	u := s.broker.Resources.Usage()
+	u := b.Resources.Usage()
 	if !u.Known {
 		return capacity.Unmeasured("registered resource usage awaits a verified sweep")
 	}
@@ -129,10 +136,11 @@ func lowDiskReading(free int64) capacity.Reading {
 // lowDiskSourceTimeout bounds the whole largest-source measurement.
 const lowDiskSourceTimeout = 20 * time.Second
 
-// lowDiskSources measures the usual large users: the default Go build cache,
+// LowDiskSources measures the usual large users: the default Go build cache,
 // this daemon's task data and the shared temporary directory. Each is bounded
 // by file count; a source that cannot be read is reported unmeasured.
-func (s *Server) lowDiskSources(ctx context.Context) []capacity.DiskSource {
+func (s *Service) LowDiskSources(ctx context.Context) []capacity.DiskSource {
+	rt := s.snapshot()
 	ctx, cancel := context.WithTimeout(ctx, lowDiskSourceTimeout)
 	defer cancel()
 	tmp := "/tmp"
@@ -141,14 +149,14 @@ func (s *Server) lowDiskSources(ctx context.Context) []capacity.DiskSource {
 	}
 	paths := []struct{ what, dir string }{
 		{"gocache", defaultGoCache()},
-		{"tasks", filepath.Join(s.cfg.Dir, "tasks")},
+		{"tasks", filepath.Join(rt.StateDir, "tasks")},
 		{"tmp", tmp},
 	}
 	out := make([]capacity.DiskSource, 0, len(paths))
 	for _, p := range paths {
 		src := capacity.DiskSource{What: p.what}
-		if p.dir != "" && s.treeBytes != nil {
-			if n, complete, err := s.treeBytes(ctx, p.dir, taskresource.DiskSourceScanFilesLimit); err == nil {
+		if p.dir != "" && rt.TreeBytes != nil {
+			if n, complete, err := rt.TreeBytes(ctx, p.dir, taskresource.DiskSourceScanFilesLimit); err == nil {
 				src.Bytes, src.Known, src.Complete = n, true, complete
 			}
 		}
@@ -168,4 +176,8 @@ func defaultGoCache() string {
 		return ""
 	}
 	return filepath.Join(dir, "go-build")
+}
+
+func noteReading(note string) func() capacity.Reading {
+	return func() capacity.Reading { return capacity.Reading{Known: true, Note: note} }
 }

@@ -28,7 +28,9 @@ func TestEveryRemedyNamesARouteThisDaemonServes(t *testing.T) {
 		t.Fatalf("the task routes do not read %q", orchestrator.HeaderTaskSecret)
 	}
 	patterns := []string{}
-	for _, r := range Routes() {
+	s := &Server{}
+	mountOrchestratorTest(s)
+	for _, r := range s.routeTable() {
 		patterns = append(patterns, r.Pattern)
 	}
 	served := func(route string) bool {
@@ -71,11 +73,11 @@ func TestEveryRemedyNamesARouteThisDaemonServes(t *testing.T) {
 // remedyHandlers is each remedy route served by the handler the mux registers
 // for it. The test below fails when a remedy names a route that is not here,
 // so a new way out cannot be added without something that serves it.
-func remedyHandlers(s *Server) map[string]http.HandlerFunc {
+func remedyHandlers(t *testing.T, s *Server) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"/v1/orchestrator/inventory": s.brokerInventory,
-		"/v1/orchestrator/handoffs":  s.handoffsRoute,
-		"/v1/orchestrator/reclaim":   s.reclaimRoute,
+		"/v1/orchestrator/handoffs":  orchestratorTestHandler(t, s, "/v1/orchestrator/handoffs"),
+		"/v1/orchestrator/reclaim":   orchestratorTestHandler(t, s, "/v1/orchestrator/reclaim"),
 	}
 }
 
@@ -106,7 +108,7 @@ func serveRemedy(s *Server, h http.HandlerFunc, method, target string) *httptest
 // remedy that names a route is served here, and a 501 fails.
 func TestFollowingEveryRemedyReachesARouteThatIsImplemented(t *testing.T) {
 	s := remedyServer(t)
-	handlers := remedyHandlers(s)
+	handlers := remedyHandlers(t, s)
 	for code, r := range orchestrator.Remedies {
 		if r.Route == "" {
 			continue
@@ -132,7 +134,7 @@ func TestFollowingEveryRemedyReachesARouteThatIsImplemented(t *testing.T) {
 // `/rebind` is not a way round it, because it refuses a holder that is alive.
 func TestTheSuccessionRemedyDoesNotSendAnybodyToTheRouteThatIsNotThere(t *testing.T) {
 	s := remedyServer(t)
-	rec := serveRemedy(s, s.orchestratorCoordinatorRoute, http.MethodPost, "/v1/orchestrator/coordinator/successions")
+	rec := serveRemedy(s, orchestratorTestHandler(t, s, "/v1/orchestrator/coordinator/"), http.MethodPost, "/v1/orchestrator/coordinator/successions")
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("the successions route answered %d; this test is about the one that does not exist", rec.Code)
 	}

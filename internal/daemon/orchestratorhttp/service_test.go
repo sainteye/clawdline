@@ -1,12 +1,19 @@
 package orchestratorhttp
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -68,4 +75,67 @@ func TestStaticRoutesNameEveryMovedPattern(t *testing.T) {
 			t.Fatalf("StaticRoutes lacks %s", p)
 		}
 	}
+}
+
+func TestDashboardReadsCoordinatorAndObligationsWithTheLocalToken(t *testing.T) {
+	broker := moduleBroker(t)
+	svc := New(Runtime{
+		Broker:   broker,
+		Store:    broker.Store,
+		StateDir: broker.Dir,
+		Reading: func(context.Context) session.Inventory {
+			return session.Inventory{Complete: true}
+		},
+	})
+	handler, local, machine := moduleRouter(t, broker.Dir, svc)
+	const coordinatorPath = "/v1/next/coordinator"
+	res := serve(t, handler, http.MethodGet, coordinatorPath, local, "", false)
+	var coordinator contract.CoordinatorSnapshot
+	if err := json.Unmarshal(res.Body.Bytes(), &coordinator); err != nil || res.Code != http.StatusOK ||
+		coordinator.Registered || coordinator.Record != nil || coordinator.Liveness != contract.LivenessOffline {
+		t.Fatalf("coordinator: %d %s (%v)", res.Code, res.Body, err)
+	}
+	if rec := serve(t, handler, http.MethodPost, coordinatorPath, local, "{}", false); rec.Code != http.StatusForbidden {
+		t.Fatalf("local write: %d %s", rec.Code, rec.Body)
+	}
+	if rec := serve(t, handler, http.MethodPost, coordinatorPath, machine, "{}", true); rec.Code != http.StatusMethodNotAllowed ||
+		!strings.Contains(rec.Body.String(), "route_moved") {
+		t.Fatalf("machine write: %d %s", rec.Code, rec.Body)
+	}
+	res = serve(t, handler, http.MethodGet, "/v1/next/obligations", local, "", false)
+	var obligations contract.ObligationList
+	if err := json.Unmarshal(res.Body.Bytes(), &obligations); err != nil || res.Code != http.StatusOK ||
+		obligations.Obligations == nil || len(obligations.Obligations) != 0 || obligations.Stuck != 0 {
+		t.Fatalf("obligations: %d %s (%v)", res.Code, res.Body, err)
+	}
+}
+
+func moduleRouter(t *testing.T, dir string, svc *Service) (http.Handler, string, string) {
+	t.Helper()
+	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gate.Close)
+	local, err := gate.LocalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := gate.MachineToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return handler, local, machine
+}
+
+func moduleBroker(t *testing.T) *orchestrator.Broker {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
 }

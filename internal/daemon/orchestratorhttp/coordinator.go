@@ -1,13 +1,13 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The machine role's routes, as the Swift app has them
@@ -30,31 +31,27 @@ import (
 // POST, so the role has one door to be registered and moved through
 // (DG-5). A POST there is refused with the name of that door.
 
-func (s *Server) coordinator() *app.Coordinator {
+func (s *Service) coordinator(read func(context.Context) session.Inventory) *app.Coordinator {
+	rt := s.snapshot()
 	return &app.Coordinator{
-		Store:           s.store,
-		MachineStateDir: s.cfg.Dir,
-		Read: func(ctx context.Context) session.Inventory {
-			return s.reading(ctx)
-		},
-		ProcessStart: ownrecords.ProcessStart,
-		Broker:       s.broker,
+		Store: rt.Store, MachineStateDir: rt.StateDir, Read: read,
+		ProcessStart: ownrecords.ProcessStart, Broker: rt.Broker,
 	}
 }
 
 // coordinatorRoute is the Dashboard's read of the role.
-func (s *Server) coordinatorRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) coordinatorRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusMethodNotAllowed, Code: "route_moved",
+		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusMethodNotAllowed, Code: "route_moved",
 			Message: "The role is registered and moved through POST /v1/orchestrator/coordinator/register and " +
 				"/rebind; this route only reads it."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	st, err := s.coordinator().State(ctx)
+	st, err := s.coordinator(s.reading).State(ctx)
 	if err != nil {
-		writeCoordinatorError(w, err)
+		httptransport.WriteCoordinatorError(w, err)
 		return
 	}
 	candidates := []string{}
@@ -70,11 +67,12 @@ func (s *Server) coordinatorRoute(w http.ResponseWriter, r *http.Request) {
 			liveness = contract.LivenessOffline
 		}
 	}
-	writeJSON(w, contract.CoordinatorSnapshot{
+	slices.Sort(candidates)
+	httptransport.WriteJSON(w, contract.CoordinatorSnapshot{
 		Registered: st.Record != nil && st.Liveness != coordinator.Offline,
 		Record:     wireCoordinator(activeCoordinatorRecord(st)),
 		Liveness:   liveness,
-		Candidates: sortedStrings(candidates),
+		Candidates: candidates,
 	})
 }
 
@@ -101,16 +99,16 @@ func wireCoordinator(rec *coordinator.Record) *contract.CoordinatorRecord {
 }
 
 // orchestratorCoordinatorRoute is everything under /v1/orchestrator/coordinator.
-func (s *Server) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Request) {
-	p := strings.TrimSuffix(routePath(r), "/")
+func (s *Service) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Request) {
+	p := strings.TrimSuffix(httptransport.RoutePath(r), "/")
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
 	post := r.Method == http.MethodPost
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	switch {
 	case get && p == "/v1/orchestrator/coordinator":
-		if !machineAuthed(r) {
-			writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Inspecting the role needs the orchestrator token.")
+		if !httptransport.MachineAuthed(r) {
+			httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "Inspecting the role needs the orchestrator token.")
 			return
 		}
 		s.coordinatorInspection(ctx, w)
@@ -120,36 +118,34 @@ func (s *Server) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Req
 		s.coordinatorBearings(ctx, w)
 	case post && p == "/v1/orchestrator/coordinator/register":
 		var body contract.CoordinatorRegisterRequest
-		if !decodeClosed(w, r, &body, "session_id") {
+		if !httptransport.DecodeClosed(w, r, &body, "session_id") {
 			return
 		}
-		c := s.coordinator()
-		c.Read = s.freshReading
+		c := s.coordinator(s.freshReading)
 		st, created, err := c.Register(ctx, strings.TrimSpace(body.SessionID))
 		if err != nil {
-			writeCoordinatorError(w, err)
+			httptransport.WriteCoordinatorError(w, err)
 			return
 		}
-		writeJSON(w, contract.CoordinatorRegisterResult{OK: true, Created: created, Coordinator: coordinatorMetadata(st)})
+		httptransport.WriteJSON(w, contract.CoordinatorRegisterResult{OK: true, Created: created, Coordinator: coordinatorMetadata(st)})
 	case post && p == "/v1/orchestrator/coordinator/rebind":
 		var body contract.CoordinatorRebindRequest
-		if !decodeClosed(w, r, &body, "expected_coordinator_id", "expected_generation", "session_id") {
+		if !httptransport.DecodeClosed(w, r, &body, "expected_coordinator_id", "expected_generation", "session_id") {
 			return
 		}
 		if body.ExpectedGeneration < 1 || body.ExpectedCoordinatorID == "" {
-			writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
+			httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
 				Message: "expected_coordinator_id and a positive expected_generation are required: read the role first."})
 			return
 		}
-		c := s.coordinator()
-		c.Read = s.freshReading
+		c := s.coordinator(s.freshReading)
 		st, moved, err := c.Rebind(ctx, body.ExpectedCoordinatorID, body.ExpectedGeneration,
 			strings.TrimSpace(body.SessionID))
 		if err != nil {
-			writeCoordinatorError(w, err)
+			httptransport.WriteCoordinatorError(w, err)
 			return
 		}
-		writeJSON(w, contract.CoordinatorRebindResult{OK: true, Rebound: moved, Coordinator: coordinatorMetadata(st)})
+		httptransport.WriteJSON(w, contract.CoordinatorRebindResult{OK: true, Rebound: moved, Coordinator: coordinatorMetadata(st)})
 	case strings.HasPrefix(p, "/v1/orchestrator/coordinator/successions"):
 		// Not implemented, said by name rather than answered 404, so a caller
 		// following the Swift guide learns why.
@@ -165,7 +161,7 @@ func (s *Server) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Req
 		// remedy table (orchestrator/remedy.go), which is what the refusal
 		// carries; this route keeps its own copy because a caller reaching it
 		// directly never sees that refusal.
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusNotImplemented, Code: "succession_unavailable",
+		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusNotImplemented, Code: "succession_unavailable",
 			Message: "Succession — moving the machine role together with the work — is not implemented on this " +
 				"daemon, and nothing else moves the role while its session is live: /v1/orchestrator/coordinator/rebind " +
 				"answers coordinator_online until a reading proves the bound session offline. What does work: the " +
@@ -174,54 +170,50 @@ func (s *Server) orchestratorCoordinatorRoute(w http.ResponseWriter, r *http.Req
 				"the id and generation from GET /v1/orchestrator/coordinator.",
 			Extra: map[string]any{"implemented": false}})
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
 }
 
-// startCoordinator opens a machine Session through the same bounded,
+// StartCoordinator opens a machine Session through the same bounded,
 // receipted terminal path as an ordinary start. Its cwd is never an input or
 // a Project. The Session must be observed and registered before it wears the
 // role; opening a terminal alone is not a role receipt.
-func (s *Server) startCoordinator(w http.ResponseWriter, r *http.Request, assistant string) {
-	release, ok := admitOpening(w, r)
+func (s *Service) StartCoordinator(w http.ResponseWriter, r *http.Request, assistant string) {
+	rt := s.snapshot()
+	if rt.Store == nil || rt.OpenMachineSession == nil {
+		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "store_unavailable", errNoBroker.Error())
+		return
+	}
+	release, ok := httptransport.AdmitOpening(w, r)
 	if !ok {
 		return
 	}
 	defer release()
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	c := s.coordinator()
-	c.Read = s.freshReading
+	c := s.coordinator(s.freshReading)
 	st, err := c.State(ctx)
 	if err != nil {
-		writeCoordinatorError(w, err)
+		httptransport.WriteCoordinatorError(w, err)
 		return
 	}
-	if code := machineStartBlock(st, s.cfg.Dir); code != "" {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusConflict, Code: code,
+	if code := machineStartBlock(st, rt.StateDir); code != "" {
+		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusConflict, Code: code,
 			Message: "A machine Session cannot be started until the existing role and Sessions are fully accounted for."})
 		return
 	}
-	workspace := projects.MachineWorkspace(s.cfg.Dir)
-	if err := ensureMachineWorkspace(s.cfg.Dir); err != nil {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusConflict, Code: "machine_workspace_invalid",
+	workspace := projects.MachineWorkspace(rt.StateDir)
+	if err := ensureMachineWorkspace(rt.StateDir); err != nil {
+		httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusConflict, Code: "machine_workspace_invalid",
 			Message: "The machine workspace or its instructions could not be prepared; nothing was started."})
 		return
 	}
-	starter := s.starter(s.startReadingFrom(st.Seen.Inventory))
-	var made app.Started
-	if projects.OwnedAssistant(assistant) {
-		var row session.Session
-		row, err = s.openOwnedAssistant(ctx, starter, projects.Place{Path: workspace}, "", "", nil, assistant)
-		made = app.Started{ID: row.ID, Backend: string(row.Backend)}
-	} else {
-		made, err = starter.Start(ctx, projects.Place{Path: workspace}, assistant, "", "", "")
-	}
+	made, err := rt.OpenMachineSession(ctx, st.Seen.Inventory, workspace, assistant)
 	if err != nil {
-		writeStartRefusal(w, err)
+		httptransport.WriteStartRefusal(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "id": made.ID, "backend": made.Backend, "assistant": assistant,
+	httptransport.WriteJSON(w, map[string]any{"ok": true, "id": made.ID, "backend": made.Backend, "assistant": assistant,
 		"model": made.Model, "cwd": filepath.Clean(workspace), "attach": made.Attach,
 		"scope": "machine", "registration": "pending", "at": time.Now().Unix()})
 }
@@ -302,47 +294,6 @@ func ensureMachineWorkspace(stateDir string) error {
 	return nil
 }
 
-// decodeClosed reads a closed JSON body: every key must be one of allowed.
-func decodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...string) bool {
-	var raw map[string]json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
-			Message: "The body must be one JSON object."})
-		return false
-	}
-	ok := map[string]bool{}
-	for _, k := range allowed {
-		ok[k] = true
-	}
-	unknown := []string{}
-	for k := range raw {
-		if !ok[k] {
-			unknown = append(unknown, k)
-		}
-	}
-	if len(unknown) > 0 {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
-			Message: "Unknown field(s): " + strings.Join(sortedStrings(unknown), ", ") + ".", RawMessage: true})
-		return false
-	}
-	encoded, _ := json.Marshal(raw)
-	if err := json.Unmarshal(encoded, into); err != nil {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusBadRequest, Code: "bad_request",
-			Message: "A field has the wrong type: " + err.Error(), RawMessage: true})
-		return false
-	}
-	return true
-}
-
-func writeCoordinatorError(w http.ResponseWriter, err error) {
-	var ref app.RoleRefusal
-	if errors.As(err, &ref) {
-		writeBrokerRefusal(w, orchestrator.Refusal{Status: ref.Status, Code: ref.Code, Message: ref.Message, RawMessage: ref.RawMessage, Extra: ref.Extra})
-		return
-	}
-	writeBrokerError(w, err)
-}
-
 // The ledger survives a closed Session for delivery aliases and CAS. Only an
 // online or unreadable binding occupies the role; proven offline is unregistered.
 func activeCoordinatorRecord(st app.State) *coordinator.Record {
@@ -387,11 +338,11 @@ func coordinatorMetadata(st app.State) contract.CoordinatorMetadata {
 	return out
 }
 
-func (s *Server) coordinatorInspection(ctx context.Context, w http.ResponseWriter) {
-	c := s.coordinator()
+func (s *Service) coordinatorInspection(ctx context.Context, w http.ResponseWriter) {
+	c := s.coordinator(s.reading)
 	st, err := c.State(ctx)
 	if err != nil {
-		writeCoordinatorError(w, err)
+		httptransport.WriteCoordinatorError(w, err)
 		return
 	}
 	registration := "available"
@@ -403,7 +354,7 @@ func (s *Server) coordinatorInspection(ctx context.Context, w http.ResponseWrite
 	case st.Status != "absent":
 		registration = "blocked"
 	}
-	writeJSON(w, contract.CoordinatorInspection{
+	httptransport.WriteJSON(w, contract.CoordinatorInspection{
 		Version:      1,
 		ObservedAt:   time.Now().Unix(),
 		Store:        contract.CoordinatorStoreState{Status: string(st.Status)},
@@ -413,14 +364,14 @@ func (s *Server) coordinatorInspection(ctx context.Context, w http.ResponseWrite
 	})
 }
 
-func (s *Server) coordinatorBearings(ctx context.Context, w http.ResponseWriter) {
-	c := s.coordinator()
+func (s *Service) coordinatorBearings(ctx context.Context, w http.ResponseWriter) {
+	c := s.coordinator(s.reading)
 	st, err := c.State(ctx)
 	if err != nil {
-		writeCoordinatorError(w, err)
+		httptransport.WriteCoordinatorError(w, err)
 		return
 	}
-	writeJSON(w, wireBearings(c.Bearings(ctx, st), st))
+	httptransport.WriteJSON(w, wireBearings(c.Bearings(ctx, st), st))
 }
 
 func wireBearings(b app.Bearings, st app.State) contract.CoordinatorBearings {
@@ -460,11 +411,11 @@ func wireBearings(b app.Bearings, st app.State) contract.CoordinatorBearings {
 	return out
 }
 
-// ownCrown is the crown this daemon's own role draws on one row, or nil. The
+// OwnCrown is the crown this daemon's own role draws on one row, or nil. The
 // matching rule and the command table are Coordinator.sessionProjection's,
 // which the Swift store's reader already ports; handing it this store's
 // record keeps one rule for both sources rather than a second copy of it.
-func ownCrown(rec *coordinator.Record, live ownrecords.Live) *contract.SessionCoordinator {
+func OwnCrown(rec *coordinator.Record, live ownrecords.Live) *contract.SessionCoordinator {
 	if rec == nil {
 		return nil
 	}

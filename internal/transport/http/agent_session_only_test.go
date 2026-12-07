@@ -77,6 +77,7 @@ func wholeServer(t *testing.T, host ports.TerminalHost, screen ports.ScreenHost)
 		screens: app.NewScreens(hosts, nil, nil)}
 	t.Cleanup(s.screens.Stop)
 	bindTestWorkModule(s)
+	mountOrchestratorTest(s)
 	handler := s.Handler()
 	local, machine, err := s.CloudCredentials()
 	if err != nil {

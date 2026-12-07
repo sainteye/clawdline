@@ -1037,8 +1037,8 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 
 	// One role, one source: this daemon's own. Without one, nobody wears the
 	// crown; the retired Swift app's coordinator record is no longer read.
-	if in.ownRole {
-		row.Coordinator = ownCrown(in.role, in.live)
+	if crown := s.orchestratorHooks().OwnCrown; in.ownRole && crown != nil {
+		row.Coordinator = crown(in.role, in.live)
 	}
 
 	extra := ownCloseReasons(item, in.owed, in.owedErr)

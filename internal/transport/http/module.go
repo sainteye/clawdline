@@ -132,6 +132,7 @@ type serverExtensions struct {
 	updateCheckerFactory UpdateCheckerFactory
 	work                 WorkV2Hooks
 	configOps            ConfigOpsHooks
+	orchestrator         OrchestratorHooks
 }
 
 // WithWorkV2Hooks connects work callbacks to the transport's shared endpoints.

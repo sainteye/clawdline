@@ -107,6 +107,15 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithObservabilityService(observe),
 		httptransport.WithBackgroundHook(observe.RunUpdateCheck),
 		httptransport.WithRouteModule(orch),
+		httptransport.WithOrchestratorHooks(httptransport.OrchestratorHooks{
+			OwnCrown: orchestratorhttp.OwnCrown, StartCoordinator: orch.StartCoordinator,
+			PrepareWorkflow:  orch.PrepareWorkflowForAudience,
+			FillWorkflowInfo: orch.FillWorkflowInfo,
+			WorkflowRetired:  orch.WorkflowRetired,
+			LowDiskSources:   orch.LowDiskSources,
+		}),
+		httptransport.WithCapacityArea("broker", orch.BrokerCapacityMeasures),
+		httptransport.WithCapacityArea("resources", orch.ResourcesCapacityMeasures),
 		httptransport.WithRouteModule(cloud),
 		httptransport.WithCapacityArea("cloud", func() map[string]func() capacity.Reading {
 			out := cloud.CapacityMeasures()
@@ -195,8 +204,18 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		OwnerBot:  bots.BrowserOwnerBot,
 	})
 	orch.BindRuntime(orchestratorhttp.Runtime{
-		Broker:  srv.OrchestratorBroker(),
-		TaskRow: srv.BrokerTaskRow,
+		Broker:             srv.OrchestratorBroker(),
+		Store:              srv.Store(),
+		StateDir:           cfg.Dir,
+		StartedAt:          httptransport.OrchestratorStartedAt(),
+		Runs:               srv.OrchestratorRuns(),
+		TaskRow:            srv.BrokerTaskRow,
+		Reading:            srv.Reading,
+		FreshReading:       srv.OrchestratorFreshReading,
+		SessionSubroute:    srv.ServeOrchestratorSessionSubroute,
+		NameHandoff:        srv.NameOrchestratorHandoff,
+		OpenMachineSession: srv.OpenMachineSession,
+		TreeBytes:          srv.OrchestratorTreeBytes(),
 	})
 	observe.BindRuntime(observability.Runtime{
 		Performance:   srv.APIPerformanceRuntime,
