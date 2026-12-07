@@ -22255,7 +22255,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxBriefingReplyRunes"
+      "internal/daemon/voicecopilot.maxBriefingReplyRunes"
     ]
   },
   {
@@ -22295,7 +22295,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.copilotDecisionBodyLimit"
+      "internal/daemon/voicecopilot.copilotDecisionBodyLimit"
     ]
   },
   {
@@ -22315,7 +22315,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotDecisionSaidRunes"
+      "internal/daemon/voicecopilot.maxCopilotDecisionSaidRunes"
     ]
   },
   {
@@ -22335,7 +22335,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotDecisionSessions"
+      "internal/daemon/voicecopilot.maxCopilotDecisionSessions"
     ]
   },
   {
@@ -22355,7 +22355,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotDecisionDuration"
+      "internal/daemon/voicecopilot.maxCopilotDecisionDuration"
     ]
   },
   {
@@ -22395,7 +22395,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.copilotJournalBodyLimit"
+      "internal/daemon/voicecopilot.copilotJournalBodyLimit"
     ]
   },
   {
@@ -22415,7 +22415,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotJournalEntries"
+      "internal/daemon/voicecopilot.maxCopilotJournalEntries"
     ]
   },
   {
@@ -22434,7 +22434,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotJournalAge"
+      "internal/daemon/voicecopilot.maxCopilotJournalAge"
     ]
   },
   {
@@ -22453,7 +22453,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotJournalTextRunes"
+      "internal/daemon/voicecopilot.maxCopilotJournalTextRunes"
     ]
   },
   {
@@ -22493,7 +22493,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.copilotLiveBodyLimit",
+      "internal/daemon/voicecopilot.copilotLiveBodyLimit",
       "internal/app/cloudops.copilotLiveCloudBodyLimit"
     ]
   },
@@ -22554,7 +22554,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.copilotRecapBodyLimit"
+      "internal/daemon/voicecopilot.copilotRecapBodyLimit"
     ]
   },
   {
@@ -22574,7 +22574,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotRecapRunes"
+      "internal/daemon/voicecopilot.maxCopilotRecapRunes"
     ]
   },
   {
@@ -22594,7 +22594,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotRecapInputRunes"
+      "internal/daemon/voicecopilot.maxCopilotRecapInputRunes"
     ]
   },
   {
@@ -22613,7 +22613,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotRecapReplyRunes"
+      "internal/daemon/voicecopilot.maxCopilotRecapReplyRunes"
     ]
   },
   {
@@ -22633,7 +22633,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotRecapPages"
+      "internal/daemon/voicecopilot.maxCopilotRecapPages"
     ]
   },
   {
@@ -22653,7 +22653,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotRecapDuration"
+      "internal/daemon/voicecopilot.maxCopilotRecapDuration"
     ]
   },
   {
@@ -22713,7 +22713,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotGitHubChangesDuration"
+      "internal/daemon/voicecopilot.maxCopilotGitHubChangesDuration"
     ]
   },
   {
@@ -22832,7 +22832,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotQuestionConcurrent"
+      "internal/daemon/voicecopilot.maxCopilotQuestionConcurrent"
     ]
   },
   {
@@ -22852,7 +22852,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotQuestionAge"
+      "internal/daemon/voicecopilot.maxCopilotQuestionAge"
     ]
   },
   {
@@ -22872,7 +22872,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotQuestionContexts"
+      "internal/daemon/voicecopilot.maxCopilotQuestionContexts"
     ]
   },
   {
@@ -22892,7 +22892,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotQuestionInputRunes"
+      "internal/daemon/voicecopilot.maxCopilotQuestionInputRunes"
     ]
   },
   {
@@ -22912,7 +22912,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotQuestionOutputTokens"
+      "internal/daemon/voicecopilot.maxCopilotQuestionOutputTokens"
     ]
   },
   {
@@ -22932,7 +22932,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotQuestionPages"
+      "internal/daemon/voicecopilot.maxCopilotQuestionPages"
     ]
   },
   {
@@ -22952,7 +22952,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxCopilotQuestionReplies"
+      "internal/daemon/voicecopilot.maxCopilotQuestionReplies"
     ]
   },
   {
@@ -22972,7 +22972,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.voiceProjectTermLimit"
+      "internal/daemon/voicecopilot.voiceProjectTermLimit"
     ]
   },
   {

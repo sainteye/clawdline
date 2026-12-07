@@ -235,15 +235,11 @@ func TestHomeDocumentStartsHiddenInEnglishAndEmbedsOnlyValidEnglish(t *testing.T
 	}
 }
 
-func TestProductEnglishDefaultLeavesAgentAndVoiceFallbackUnchanged(t *testing.T) {
+func TestProductEnglishDefaultLeavesAgentAndVoiceSettingsIndependent(t *testing.T) {
 	dir := t.TempDir()
 	s := &Server{cfg: config.Config{Dir: dir}}
 	if defaultCatalog != "en" || brokerLanguage(s) != "zh-Hant" {
 		t.Fatalf("product=%q agent=%q", defaultCatalog, brokerLanguage(s))
-	}
-	follow := voiceFollow(nextconfig.Values{}, true)
-	if len(follow) == 0 || follow[len(follow)-1].Tag != "zh-Hant" {
-		t.Fatalf("voice fallback = %#v", follow)
 	}
 	if _, err := nextconfig.Open(dir).Set(map[string]any{"language": "ja", "voice_language": "ko", "product_language": "de"}); err != nil {
 		t.Fatal(err)

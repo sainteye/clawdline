@@ -25,7 +25,6 @@ import (
 // Receipt scopes of the routes in this package.
 const (
 	scopePlaces       = "places"
-	scopeVoice        = "voice"
 	scopeIntent       = "intent"
 	scopePairingAgent = "pairing-agent"
 )
@@ -97,6 +96,17 @@ func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.Re
 
 func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	policy store.ReceiptPolicy, file func(status int) bool, wt *writeStageTiming, body func(http.ResponseWriter)) {
+	writeReceipted(s.store, w, r, k, digest, policy, file, wt, body)
+}
+
+// WriteReceipted applies the transport's default receipt policy to a feature module operation.
+func WriteReceipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(status int) bool, body func(http.ResponseWriter)) {
+	writeReceipted(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
+}
+
+func writeReceipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	policy store.ReceiptPolicy, file func(status int) bool, wt *writeStageTiming, body func(http.ResponseWriter)) {
 	ctx := r.Context()
 	claimStart := time.Now()
 	claimRecorded := false
@@ -111,7 +121,7 @@ func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k sto
 	defer recordClaim()
 	deadline := time.Now().Add(receiptWait)
 	for {
-		claim, err := s.store.ClaimReceipt(ctx, k, digest, policy, time.Now())
+		claim, err := st.ClaimReceipt(ctx, k, digest, policy, time.Now())
 		if err != nil {
 			if errors.Is(err, store.ErrBusy) {
 				w.Header().Set("Retry-After", "1")
@@ -153,7 +163,7 @@ func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k sto
 			writeAuthRefusal(rec, http.StatusConflict, "request_outcome_unknown",
 				"The daemon stopped while this request was being carried out, so whether it took effect is unknown. "+
 					"It was not repeated; look before asking again under a new key.")
-			_ = s.store.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
+			_ = st.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
 			markRefusalCode(w, rec.refusalCode)
 			markRefusalRule(w, rec.refusalRule)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -186,7 +196,7 @@ func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k sto
 	if rec.status == 0 || !file(rec.status) {
 		// Nothing was written — the caller left while it queued — or the
 		// answer is about this moment: the key is given back.
-		_ = s.store.ReleaseReceipt(keep, k)
+		_ = st.ReleaseReceipt(keep, k)
 		if wt != nil {
 			wt.receipt += time.Since(fileStart)
 		}
@@ -194,7 +204,7 @@ func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k sto
 			return
 		}
 	} else {
-		if err := s.store.CompleteReceipt(keep, k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()}); err != nil {
+		if err := st.CompleteReceipt(keep, k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()}); err != nil {
 			// The effect happened and its answer could not be filed; the caller
 			// still gets it, and a retry finds the reservation this process holds.
 			rec.header.Set("Idempotent-Unfiled", "true")

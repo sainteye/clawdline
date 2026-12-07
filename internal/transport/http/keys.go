@@ -15,7 +15,7 @@ import (
 // question's sixty-four-digit fingerprint beside it, and nothing else.
 //
 // Every other body on this daemon is bounded — `/send` at the Swift server's
-// twenty megabytes (actions.go), `/voice` at its own (voice.go), `/v1/settings`
+// twenty megabytes (actions.go), `/voice` at its own (body.go), `/v1/settings`
 // at 64 KiB — and this one was not, so `{"key":"<a few hundred megabytes>"}`
 // was read into memory before the allowlist below ever looked at it. The
 // server sets no `ReadTimeout` either, so it was read slowly if the caller

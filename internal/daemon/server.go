@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
+	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -27,10 +28,15 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
+	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(comp),
 		httptransport.WithComputerService(comp),
 		httptransport.WithCloseHook(comp.Close),
+		httptransport.WithRouteModule(voice),
+		httptransport.WithSessionRecapMode(voice.SessionRecapMode),
+		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
+		httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -67,5 +73,18 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		return nil, err
 	}
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
+	voice.BindRuntime(voicecopilot.Runtime{
+		Store:              srv.Store(),
+		Sessions:           srv.ServeSessions,
+		Transcript:         srv.ServeTranscript,
+		FindSession:        srv.FindSession,
+		FindSessionForRead: srv.FindSessionForRead,
+		TaskRecord:         srv.ReadTaskRecord,
+		TodoConversation:   srv.FindTodoConversation,
+		WorkSystem:         srv.WorkSystem,
+		Recaps:             srv.SessionRecaps(),
+		ProjectPaths:       srv.ProjectPaths,
+		GitHubConnection:   srv.GitHubConnection,
+	})
 	return srv, nil
 }

@@ -174,8 +174,6 @@ func TestRoutePolicyMatrix(t *testing.T) {
 		{"sender blocked on percent-encoded local-only settings", http.MethodPost, "/v1/setting%73", false, sender, http.StatusForbidden, "Only this machine's own token may change its settings."},
 		{"local allowed on local-only settings", http.MethodPost, "/v1/settings", false, localOnly, 0, ""},
 		{"sender blocked on local-only project-assistants settings", http.MethodPost, "/v1/settings/project-assistants", false, sender, http.StatusForbidden, "Only this machine's own token may change its settings."},
-		{"local allowed on voice setup", http.MethodPost, "/v1/voice/setup", false, localOnly, 0, ""},
-		{"sender allowed on copilot call", http.MethodPost, "/v1/voice/copilot-session", false, sender, 0, ""},
 		{"local without send blocked on board write", http.MethodPost, "/v1/board", false, localOnly, http.StatusForbidden, "This device may only read the board."},
 		{"machine allowed on board write", http.MethodPost, "/v1/board", true, denied, 0, ""},
 		{"machine allowed on squad agent write", http.MethodPost, "/v1/squad/definitions/a", true, denied, 0, ""},
@@ -210,7 +208,6 @@ func TestPercentEncodedRoutesCannotBypassGateOrHandlerPolicies(t *testing.T) {
 		{http.MethodGet, "/v1/settings/dispatch%2Dpolicy", f.local, http.StatusOK},
 		{http.MethodPut, "/v1/settings/dispatch%2Dpolicy", f.send, http.StatusForbidden},
 		{http.MethodPost, "/v1/setting%73", f.send, http.StatusForbidden},
-		{http.MethodPost, "/v1/voice/setu%70", f.send, http.StatusForbidden},
 	} {
 		headers := map[string]string{"Authorization": "Bearer " + tc.token}
 		body := ""

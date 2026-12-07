@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 )
 
@@ -86,6 +87,9 @@ type serverExtensions struct {
 	backgroundHooks  []func(context.Context)
 	closeHooks       []func() error
 	computer         ComputerService
+	sessionRecapMode func() string
+	startVoiceWork   func(context.Context)
+	capacityMeasures func() map[string]func() capacity.Reading
 }
 
 func (s *Server) ensureExt() *serverExtensions {
@@ -162,6 +166,28 @@ func WithComputerService(svc ComputerService) Option {
 			s.ensureExt().computer = svc
 		}
 	}
+}
+
+// WithSessionRecapMode supplies the mode used by the shared Session recap book.
+func WithSessionRecapMode(mode func() string) Option {
+	return func(s *Server) { s.ensureExt().sessionRecapMode = mode }
+}
+
+// WithVoiceWorkStart attaches the voice worker to the daemon shutdown context.
+func WithVoiceWorkStart(start func(context.Context)) Option {
+	return func(s *Server) { s.ensureExt().startVoiceWork = start }
+}
+
+// StartVoiceWork provides the daemon lifetime to the registered voice worker.
+func (s *Server) StartVoiceWork(ctx context.Context) {
+	if s.ext != nil && s.ext.startVoiceWork != nil {
+		s.ext.startVoiceWork(ctx)
+	}
+}
+
+// WithArtifactCapacityMeasures adds feature-owned readings to the artifacts area.
+func WithArtifactCapacityMeasures(measures func() map[string]func() capacity.Reading) Option {
+	return func(s *Server) { s.ensureExt().capacityMeasures = measures }
 }
 
 // Routes returns this Server's sorted route table, including registered modules.

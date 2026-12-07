@@ -4,18 +4,18 @@ package capacity
 // screens.* and voice.*: pictures, icons, screen captures and voice models.
 func artifactsBounds() []Entry {
 	return []Entry{
-		{Name: "voice.question_replies", Class: Buffer, Unit: Rows, Limit: 5, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotQuestionReplies"}},
-		{Name: "voice.question_pages", Class: Buffer, Unit: Rows, Limit: 5, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotQuestionPages"}},
-		{Name: "voice.question_input_characters", Class: Buffer, Unit: Characters, Limit: 40000, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotQuestionInputRunes"}},
-		{Name: "voice.question_contexts", Class: Buffer, Unit: Rows, Limit: 16, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotQuestionContexts"}},
-		{Name: "voice.question_context_seconds", Class: Observation, Unit: Seconds, Limit: 300, AtLimit: EvictOldest, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotQuestionAge"}},
-		{Name: "voice.question_concurrent", Class: Buffer, Unit: Rows, Limit: 2, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotQuestionConcurrent"}},
-		{Name: "voice.question_output_tokens", Class: Buffer, Unit: Tokens, Limit: 1400, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotQuestionOutputTokens"}},
+		{Name: "voice.question_replies", Class: Buffer, Unit: Rows, Limit: 5, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotQuestionReplies"}},
+		{Name: "voice.question_pages", Class: Buffer, Unit: Rows, Limit: 5, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotQuestionPages"}},
+		{Name: "voice.question_input_characters", Class: Buffer, Unit: Characters, Limit: 40000, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotQuestionInputRunes"}},
+		{Name: "voice.question_contexts", Class: Buffer, Unit: Rows, Limit: 16, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotQuestionContexts"}},
+		{Name: "voice.question_context_seconds", Class: Observation, Unit: Seconds, Limit: 300, AtLimit: EvictOldest, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotQuestionAge"}},
+		{Name: "voice.question_concurrent", Class: Buffer, Unit: Rows, Limit: 2, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotQuestionConcurrent"}},
+		{Name: "voice.question_output_tokens", Class: Buffer, Unit: Tokens, Limit: 1400, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotQuestionOutputTokens"}},
 
 		{Name: "voice.github_change_rows", Class: Buffer, Unit: Rows, Limit: 50, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/adapters/githubissues.ChangeRowsLimit"}},
 		{Name: "voice.github_change_characters", Class: Buffer, Unit: Characters, Limit: 240, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/adapters/githubissues.ChangeEvidenceRunesLimit"}},
 		{Name: "voice.github_response_bytes", Class: Buffer, Unit: Bytes, Limit: 4 << 20, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/adapters/githubissues.ChangeResponseBytesLimit"}},
-		{Name: "voice.github_read_seconds", Class: Buffer, Unit: Seconds, Limit: 12, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/transport/http.maxCopilotGitHubChangesDuration"}},
+		{Name: "voice.github_read_seconds", Class: Buffer, Unit: Seconds, Limit: 12, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/daemon/voicecopilot.maxCopilotGitHubChangesDuration"}},
 
 		{Name: "voice.work_auto_continue", Class: Buffer, Unit: Rows, Limit: 8, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person, Sources: []string{"internal/domain/voicework.MaxAutoContinue"}},
 		{Name: "voice.work_plan_rounds", Class: Buffer, Unit: Rows, Limit: 4, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person, Sources: []string{"internal/domain/voicework.MaxPlanRounds"}},
@@ -166,7 +166,7 @@ func artifactsBounds() []Entry {
 			// forty the project picker lists. Further projects are not added.
 			Name: "voice.vocabulary_project_terms", Class: Buffer, Unit: Rows,
 			Limit: 40, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.voiceProjectTermLimit"},
+			Sources: []string{"internal/daemon/voicecopilot.voiceProjectTermLimit"},
 		},
 		{
 			// How many terms one cleanup turn is shown; the rest are still
@@ -214,91 +214,91 @@ func artifactsBounds() []Entry {
 			// reply keeps its beginning and its end, where the question is.
 			Name: "voice.copilot_briefing_reply_characters", Class: Buffer, Unit: Characters,
 			Limit: 1500, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxBriefingReplyRunes"},
+			Sources: []string{"internal/daemon/voicecopilot.maxBriefingReplyRunes"},
 		},
 		{
 			// One spoken sentence the voice copilot's Decision API judges.
 			Name: "voice.copilot_decision_said_characters", Class: Buffer, Unit: Characters,
 			Limit: 1000, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person,
-			Sources: []string{"internal/transport/http.maxCopilotDecisionSaidRunes"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotDecisionSaidRunes"},
 		},
 		{
 			// The decision route's request: one sentence as JSON, with room for escaping.
 			Name: "voice.copilot_decision_body_bytes", Class: Buffer, Unit: Bytes,
 			Limit: 65536, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person,
-			Sources: []string{"internal/transport/http.copilotDecisionBodyLimit"},
+			Sources: []string{"internal/daemon/voicecopilot.copilotDecisionBodyLimit"},
 		},
 		{
 			// The Sessions a call may hand the decision to choose among.
 			Name: "voice.copilot_decision_sessions", Class: Buffer, Unit: Rows,
 			Limit: 200, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotDecisionSessions"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotDecisionSessions"},
 		},
 		{
 			// A slower decision is abandoned; the copilot chooses from the list itself.
 			Name: "voice.copilot_decision_timeout_milliseconds", Class: Buffer, Unit: Milliseconds,
 			Limit: 8000, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotDecisionDuration"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotDecisionDuration"},
 		},
 		{
 			// One call journal request: a turn or two of lines.
 			Name: "voice.copilot_journal_body_bytes", Class: Buffer, Unit: Bytes,
 			Limit: 65536, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.copilotJournalBodyLimit"},
+			Sources: []string{"internal/daemon/voicecopilot.copilotJournalBodyLimit"},
 		},
 		{
 			// How many lines one journal request may append.
 			Name: "voice.copilot_journal_entries", Class: Buffer, Unit: Rows,
 			Limit: 200, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotJournalEntries"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotJournalEntries"},
 		},
 		{
 			// How much of one journal line is kept; the rest is cut.
 			Name: "voice.copilot_journal_text_characters", Class: Buffer, Unit: Characters,
 			Limit: 4000, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotJournalTextRunes"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotJournalTextRunes"},
 		},
 		{
 			// How long call journals are kept; an older day's file is removed.
 			Name: "voice.copilot_journal_seconds", Class: Observation, Unit: Seconds,
 			Limit: 1209600, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotJournalAge"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotJournalAge"},
 		},
 		{
 			// How many transcript pages one spoken Session recap reads.
 			Name: "voice.copilot_recap_pages", Class: Buffer, Unit: Rows,
 			Limit: 40, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotRecapPages"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotRecapPages"},
 		},
 		{
 			// What the recap model is shown; the oldest lines after the first request go first.
 			Name: "voice.copilot_recap_input_characters", Class: Buffer, Unit: Characters,
 			Limit: 60000, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotRecapInputRunes"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotRecapInputRunes"},
 		},
 		{
 			// How much of one request, reply or report a recap keeps, both ends.
 			Name: "voice.copilot_recap_line_characters", Class: Buffer, Unit: Characters,
 			Limit: 1200, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotRecapReplyRunes"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotRecapReplyRunes"},
 		},
 		{
 			// A longer recap is not handed to the copilot.
 			Name: "voice.copilot_recap_characters", Class: Buffer, Unit: Characters,
 			Limit: 2500, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotRecapRunes"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotRecapRunes"},
 		},
 		{
 			// A slower recap is abandoned; the copilot reads the record itself.
 			Name: "voice.copilot_recap_timeout_milliseconds", Class: Buffer, Unit: Milliseconds,
 			Limit: 25000, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxCopilotRecapDuration"},
+			Sources: []string{"internal/daemon/voicecopilot.maxCopilotRecapDuration"},
 		},
 		{
 			// The recap route's request: which Session.
 			Name: "voice.copilot_recap_body_bytes", Class: Buffer, Unit: Bytes,
 			Limit: 4096, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person,
-			Sources: []string{"internal/transport/http.copilotRecapBodyLimit"},
+			Sources: []string{"internal/daemon/voicecopilot.copilotRecapBodyLimit"},
 		},
 		{
 			// A pasted OpenAI key longer than this is refused by the settings route.
@@ -328,7 +328,7 @@ func artifactsBounds() []Entry {
 			// The whole GPT-Live call start body: offer, instructions and JSON.
 			Name: "voice.copilot_live_body_bytes", Class: Buffer, Unit: Bytes,
 			Limit: CopilotLiveBodyBytes, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person,
-			Sources: []string{"internal/transport/http.copilotLiveBodyLimit", "internal/app/cloudops.copilotLiveCloudBodyLimit"},
+			Sources: []string{"internal/daemon/voicecopilot.copilotLiveBodyLimit", "internal/app/cloudops.copilotLiveCloudBodyLimit"},
 		},
 	}
 }

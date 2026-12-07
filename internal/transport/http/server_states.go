@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
@@ -11,17 +10,6 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
-
-// voiceWorkState encapsulates the asynchronous voice-work batch execution state.
-// Lock boundary: all fields are guarded by voiceWorkMu.
-type voiceWorkState struct {
-	voiceWorkMu        sync.Mutex
-	voiceWorkWake      uint64
-	voiceWorkSessions  []copilotDecisionSession
-	voiceWorkContracts json.RawMessage
-	voiceWorkRunning   bool
-	voiceWorkContext   context.Context
-}
 
 // browserState encapsulates the Clawdline browser bridge, profile registry, and
 // test-Chrome extension relaunch tracking.

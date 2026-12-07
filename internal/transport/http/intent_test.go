@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -32,6 +34,17 @@ func TestIntentBoundsMatchTheCapacityRegister(t *testing.T) {
 	}
 }
 
+func intentServer(t *testing.T) *Server {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return &Server{cfg: config.Config{Dir: dir}, store: st}
+}
+
 func intentCall(s *Server, key, body string, caps auth.Caps) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/v1/intents", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -47,7 +60,7 @@ func intentCall(s *Server, key, body string, caps auth.Caps) *httptest.ResponseR
 }
 
 func TestIntentTurnsOneSentenceIntoAReceiptedDraft(t *testing.T) {
-	s := voiceServer(t)
+	s := intentServer(t)
 	s.intentContext = func(context.Context) ([]planner.Place, []string) {
 		return []planner.Place{{ID: "project-one", Label: "One", Path: "/one"}}, []string{"claude", "codex"}
 	}
@@ -77,7 +90,7 @@ func TestIntentTurnsOneSentenceIntoAReceiptedDraft(t *testing.T) {
 }
 
 func TestIntentRefusesBeforeSpendingAPlannerTurn(t *testing.T) {
-	s := voiceServer(t)
+	s := intentServer(t)
 	runs := 0
 	s.planIntent = func(context.Context, string, []planner.Place, []string) (contract.IntentDraft, error) {
 		runs++
@@ -107,7 +120,7 @@ func TestIntentRefusesBeforeSpendingAPlannerTurn(t *testing.T) {
 }
 
 func TestIntentDoesNotFileTemporaryFailures(t *testing.T) {
-	s := voiceServer(t)
+	s := intentServer(t)
 	s.intentContext = func(context.Context) ([]planner.Place, []string) { return nil, nil }
 	runs := 0
 	s.planIntent = func(context.Context, string, []planner.Place, []string) (contract.IntentDraft, error) {
@@ -131,7 +144,7 @@ func TestIntentDoesNotFileTemporaryFailures(t *testing.T) {
 }
 
 func TestIntentQueueRefusesTheThirdTurn(t *testing.T) {
-	s := voiceServer(t)
+	s := intentServer(t)
 	s.intentQueued = intentQueueLimit
 	s.intentContext = func(context.Context) ([]planner.Place, []string) { return nil, nil }
 	s.planIntent = func(context.Context, string, []planner.Place, []string) (contract.IntentDraft, error) {
@@ -145,7 +158,7 @@ func TestIntentQueueRefusesTheThirdTurn(t *testing.T) {
 }
 
 func TestIntentRunsOnePlannerAtATimeWhileOneWaits(t *testing.T) {
-	s := voiceServer(t)
+	s := intentServer(t)
 	s.intentContext = func(context.Context) ([]planner.Place, []string) { return nil, nil }
 	entered := make(chan struct{}, 2)
 	release := make(chan struct{})
