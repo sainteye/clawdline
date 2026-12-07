@@ -366,3 +366,212 @@ func TestFreshMainPeerRequestAndReplyCarryMainChatContinuation(t *testing.T) {
 		})
 	}
 }
+
+func TestFreshContinuationIncludesVisibleNonUserAssistantReplies(t *testing.T) {
+	x, turn, filtered := handoffFixture()
+	turn.MessageID = "current-input"
+	mainFence := x.Messages[0].Fence
+	routineFence := mainFence
+	routineFence.BindingID = "routine-binding"
+	routineFence.Generation = 2
+	followUpFence := mainFence
+	followUpFence.BindingID = "followup-binding"
+	followUpFence.Generation = 3
+	noticeFence := mainFence
+	noticeFence.BindingID = "notice-binding"
+	noticeFence.Generation = 4
+	replyFence := mainFence
+	replyFence.BindingID = "reply-binding"
+	replyFence.Generation = 5
+	leadFence := mainFence
+	leadFence.BindingID = "lead-binding"
+	leadFence.Generation = 6
+	roomFence := mainFence
+	roomFence.BindingID = "room-binding"
+	roomFence.Generation = 7
+	badSlotFence := mainFence
+	badSlotFence.BindingID = "bad-slot-binding"
+	badSlotFence.Generation = 8
+	peerReqFence := mainFence
+	peerReqFence.BindingID = "peer-req-binding"
+	peerReqFence.Generation = 9
+	turn.Fence.Generation = 10
+
+	x.Bindings = []pa.ExecutionBinding{
+		{Fence: routineFence, Agent: pa.ClaudeCode, SessionSlot: "routine-run-1", NativeSessionID: "routine-sid"},
+		{Fence: followUpFence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+		{Fence: noticeFence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+		{Fence: replyFence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+		{Fence: leadFence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+		{Fence: roomFence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+		{Fence: badSlotFence, Agent: pa.ClaudeCode, SessionSlot: "routine-other", NativeSessionID: "bad-sid"},
+		{Fence: peerReqFence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+	}
+	x.Turns = []pa.Turn{
+		{ID: "t-routine", RoutineRunID: "run-1", Fence: routineFence, MessageID: "n-routine", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-followup", RoutineRunID: "run-2", Fence: followUpFence, MessageID: "n-followup", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-notice", Origin: pa.HostNoticeOrigin, Fence: noticeFence, MessageID: "n-notice", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-reply", Origin: pa.BotReplyOrigin, ExchangeID: "ex-1", Hops: 1, Fence: replyFence, MessageID: "n-reply", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-lead", Origin: pa.LeadCallOrigin, Fence: leadFence, MessageID: "n-lead", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-room", Origin: pa.HostNoticeOrigin, Fence: roomFence, MessageID: "n-room", State: pa.TurnSucceeded, MemoryRevision: 2, Room: &pa.RoomTicket{Group: pa.BotKey{MachineID: "machine", BotID: "g1"}, ThroughSeq: 1}},
+		{ID: "t-bad-slot", RoutineRunID: "run-3", Fence: badSlotFence, MessageID: "n-bad-slot", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-peer-req", Origin: pa.BotRequestOrigin, ExchangeID: "ex-2", Hops: 1, Fence: peerReqFence, MessageID: "n-peer-req", State: pa.TurnSucceeded, MemoryRevision: 2},
+		turn,
+	}
+	x.Messages = []pa.Message{
+		{ID: "n-routine", TurnID: "t-routine", Fence: routineFence, Seq: 1, Kind: pa.NoticeMessage, Text: "每週流程量測報表"},
+		{ID: "a-routine", TurnID: "t-routine", Fence: routineFence, Seq: 2, Kind: pa.AssistantMessage, Text: "clawdline metrics work 還沒上線"},
+		{ID: "a-routine-quiet", TurnID: "t-routine", Fence: routineFence, Seq: 3, Kind: pa.AssistantMessage, Text: "quiet hidden output", Output: &pa.Output{Quiet: true}},
+		{ID: "n-followup", TurnID: "t-followup", Fence: followUpFence, Seq: 4, Kind: pa.NoticeMessage, Text: "稍後追蹤"},
+		{ID: "a-followup", TurnID: "t-followup", Fence: followUpFence, Seq: 5, Kind: pa.AssistantMessage, Text: "追蹤結果已完成"},
+		{ID: "n-notice", TurnID: "t-notice", Fence: noticeFence, Seq: 6, Kind: pa.NoticeMessage, Text: "Work completion report"},
+		{ID: "a-notice", TurnID: "t-notice", Fence: noticeFence, Seq: 7, Kind: pa.AssistantMessage, Text: "派工都已經上線了"},
+		// Real bot_reply notices carry Exchange metadata and may have empty text.
+		{ID: "n-reply", TurnID: "t-reply", Fence: replyFence, Seq: 8, Kind: pa.NoticeMessage, Exchange: &pa.Exchange{ID: "ex-1"}},
+		{ID: "a-reply", TurnID: "t-reply", Fence: replyFence, Seq: 9, Kind: pa.AssistantMessage, Text: "對方 Bot 回報已確認"},
+		{ID: "n-lead", TurnID: "t-lead", Fence: leadFence, Seq: 10, Kind: pa.NoticeMessage, Text: "Lead greeting"},
+		{ID: "a-lead", TurnID: "t-lead", Fence: leadFence, Seq: 11, Kind: pa.AssistantMessage, Text: "大總管已接手"},
+		{ID: "n-room", TurnID: "t-room", Fence: roomFence, Seq: 12, Kind: pa.NoticeMessage, Text: "Room turn"},
+		{ID: "a-room", TurnID: "t-room", Fence: roomFence, Seq: 13, Kind: pa.AssistantMessage, Text: "Room-only reply must not leak"},
+		{ID: "n-bad-slot", TurnID: "t-bad-slot", Fence: badSlotFence, Seq: 14, Kind: pa.NoticeMessage, Text: "Mismatched slot"},
+		{ID: "a-bad-slot", TurnID: "t-bad-slot", Fence: badSlotFence, Seq: 15, Kind: pa.AssistantMessage, Text: "Mismatched slot reply must not enter"},
+		{ID: "n-peer-req", TurnID: "t-peer-req", Fence: peerReqFence, Seq: 16, Kind: pa.NoticeMessage, Text: "Peer request"},
+		{ID: "a-peer-req", TurnID: "t-peer-req", Fence: peerReqFence, Seq: 17, Kind: pa.AssistantMessage, Text: "Peer request reply must not enter"},
+		{ID: turn.MessageID, TurnID: turn.ID, Fence: turn.Fence, Seq: 18, Kind: pa.UserMessage, Text: "為什麼指令還沒上線？"},
+	}
+
+	h, err := newSessionHandoff(x, turn, filtered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		id     string
+		source string
+		label  string
+	}{
+		{"a-routine", "routine", "每週流程量測報表"},
+		{"a-followup", "routine", "稍後追蹤"},
+		{"a-notice", "host_notice", ""},
+		{"a-reply", "bot_reply", ""},
+		{"a-lead", "lead_call", ""},
+	}
+	if len(h.Continuation) != len(want) {
+		t.Fatalf("got %d continuation entries (%+v), want %d", len(h.Continuation), h.Continuation, len(want))
+	}
+	for i, w := range want {
+		got := h.Continuation[i]
+		if got.MessageID != w.id || got.Source != w.source || got.Label != w.label || got.Kind != pa.AssistantMessage {
+			t.Fatalf("entry[%d] = %+v, want id=%q source=%q label=%q", i, got, w.id, w.source, w.label)
+		}
+	}
+	opening, err := h.Opening(turn, filtered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, absent := range []string{"quiet hidden output", "Room-only reply", "Mismatched slot reply", "Peer request reply"} {
+		if strings.Contains(opening, absent) {
+			t.Fatalf("opening leaked excluded message %q: %s", absent, opening)
+		}
+	}
+
+	// Forgetting either the routine notice or the reply removes the entry.
+	filteredForgotten := filtered
+	filteredForgotten.Memory.ForgottenSourceIDs = []string{"n-routine"}
+	hForgotten, err := newSessionHandoff(x, turn, filteredForgotten)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range hForgotten.Continuation {
+		if q.MessageID == "a-routine" {
+			t.Fatalf("forgotten routine notice still allowed reply: %+v", q)
+		}
+	}
+}
+
+func TestResumedChatCatchUpDeliversIsolatedRoutineOnceAndRespectsBoundaries(t *testing.T) {
+	x, turn, filtered := handoffFixture()
+	main1 := x.Messages[0].Fence
+	routine1 := main1
+	routine1.BindingID = "routine-1"
+	routine1.Generation = 2
+	compact1 := main1
+	compact1.BindingID = "compact-1"
+	compact1.Generation = 3
+	unknown1 := main1
+	unknown1.BindingID = "unknown-1"
+	unknown1.Generation = 4
+	turn.Fence.BindingID = "main-2"
+	turn.Fence.Generation = 5
+	turn.MessageID = "u2"
+
+	resumed := pa.ExecutionBinding{Fence: turn.Fence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"}
+	x.Bindings = []pa.ExecutionBinding{
+		{Fence: main1, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+		{Fence: routine1, Agent: pa.ClaudeCode, SessionSlot: "routine-run-1", NativeSessionID: "routine-sid"},
+		{Fence: compact1, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+		{Fence: unknown1, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"},
+	}
+	x.Turns = []pa.Turn{
+		{ID: "t-main-1", Origin: pa.UserOrigin, Fence: main1, MessageID: "u1", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-routine-1", RoutineRunID: "run-1", Fence: routine1, MessageID: "n-routine-1", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-compact-1", Origin: pa.CompactOrigin, Fence: compact1, MessageID: "n-compact-1", State: pa.TurnSucceeded, MemoryRevision: 2},
+		{ID: "t-unknown-1", Origin: pa.UserOrigin, Fence: unknown1, MessageID: "u-unknown", State: pa.TurnUnknown, MemoryRevision: 2},
+		turn,
+	}
+	x.Messages = []pa.Message{
+		{ID: "u1", TurnID: "t-main-1", Fence: main1, Seq: 1, Kind: pa.UserMessage, Text: "早安"},
+		{ID: "a1", TurnID: "t-main-1", Fence: main1, Seq: 2, Kind: pa.AssistantMessage, Text: "早安，有什麼需要幫忙？"},
+		{ID: "n-routine-1", TurnID: "t-routine-1", Fence: routine1, Seq: 3, Kind: pa.NoticeMessage, Text: "每週流程量測報表"},
+		{ID: "a-routine-1", TurnID: "t-routine-1", Fence: routine1, Seq: 4, Kind: pa.AssistantMessage, Text: "clawdline metrics work 還沒上線"},
+		{ID: "n-compact-1", TurnID: "t-compact-1", Fence: compact1, Seq: 5, Kind: pa.NoticeMessage, Text: "Compact"},
+		{ID: "u-unknown", TurnID: "t-unknown-1", Fence: unknown1, Seq: 6, Kind: pa.UserMessage, Text: "中斷中的本機輸入不應混入 catch-up"},
+		{ID: "u2", TurnID: turn.ID, Fence: turn.Fence, Seq: 7, Kind: pa.UserMessage, Text: "為什麼指令還沒上線？"},
+	}
+
+	// Compact must not advance seenSeq, and the resumed session's own unknown
+	// turn must not be quoted as an outside-session message.
+	catchUp, err := resumedChatCatchUp(x, turn, resumed, filtered.Memory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(catchUp, "Quoted historical output only") || !strings.Contains(catchUp, "clawdline metrics work 還沒上線") || !strings.Contains(catchUp, "每週流程量測報表") {
+		t.Fatalf("expected isolated routine catch-up, got: %q", catchUp)
+	}
+	if strings.Contains(catchUp, "早安") || strings.Contains(catchUp, "中斷中的本機輸入") {
+		t.Fatalf("catch-up leaked same-session messages: %q", catchUp)
+	}
+
+	// After a manual NewSession reset past the routine, nothing leaks.
+	xReset := x
+	xReset.Conversation.SessionResetAfter = 4
+	if got, err := resumedChatCatchUp(xReset, turn, resumed, filtered.Memory); err != nil || got != "" {
+		t.Fatalf("catch-up crossed SessionResetAfter: got=%q err=%v", got, err)
+	}
+
+	// After forgetting through revision 3, revision-2 routine output is excluded.
+	memForgot := filtered.Memory
+	memForgot.Revision = 3
+	memForgot.ForgottenThrough = 3
+	if got, err := resumedChatCatchUp(x, turn, resumed, memForgot); err != nil || got != "" {
+		t.Fatalf("catch-up leaked forgotten routine output: got=%q err=%v", got, err)
+	}
+
+	// Once turn u2 succeeds on main-sid, a subsequent turn u3 receives no duplicate catch-up.
+	main2 := turn.Fence
+	turn3 := turn
+	turn3.ID = "turn-3"
+	turn3.MessageID = "u3"
+	turn3.Fence.BindingID = "main-3"
+	turn3.Fence.Generation = 6
+	x.Bindings = append(x.Bindings, pa.ExecutionBinding{Fence: main2, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"})
+	x.Turns[len(x.Turns)-1].State = pa.TurnSucceeded
+	x.Turns = append(x.Turns, turn3)
+	x.Messages = append(x.Messages,
+		pa.Message{ID: "a2", TurnID: turn.ID, Fence: main2, Seq: 8, Kind: pa.AssistantMessage, Text: "我來查一下"},
+		pa.Message{ID: "u3", TurnID: turn3.ID, Fence: turn3.Fence, Seq: 9, Kind: pa.UserMessage, Text: "查得怎樣？"},
+	)
+	resumedNext := pa.ExecutionBinding{Fence: turn3.Fence, Agent: pa.ClaudeCode, NativeSessionID: "main-sid"}
+	if got, err := resumedChatCatchUp(x, turn3, resumedNext, filtered.Memory); err != nil || got != "" {
+		t.Fatalf("subsequent resumed turn repeated already-seen catch-up: got=%q err=%v", got, err)
+	}
+}

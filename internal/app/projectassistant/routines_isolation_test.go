@@ -355,3 +355,73 @@ func TestRoutineScheduleIsolationStorageFailureHaltsAndRollsBack(t *testing.T) {
 	s.reply <- app.PromptResult{}
 	f.idle(t)
 }
+
+func TestIsolatedRoutineReplyIsDeliveredToNextResumedAndFreshMainTurns(t *testing.T) {
+	f := newRoutineIsolationFixture(t)
+	f.main(t)
+
+	// Run an isolated scheduled routine that posts its report to the main chat.
+	d := f.schedule(t, "weekly-metrics", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
+	f.tick(t)
+	rs := f.receive(t)
+	if rs.open.Binding.SessionSlot != "routine-"+rs.prompt.Turn.RoutineRunID || rs.open.Resume {
+		t.Fatalf("expected isolated routine session, got open=%+v", rs.open)
+	}
+	const reportText = "本週工作量測短報做不出來：clawdline metrics work 指令還沒上線。"
+	rs.reply <- app.PromptResult{FinalText: reportText}
+	f.idle(t)
+
+	// Person follows up directly in main chat without quoting: main-A resumes
+	// AND receives the missed routine report as quoted historical output.
+	f.submit(t, "為什麼指令還沒上線？ 是否可以去上線")
+	ms := f.receive(t)
+	if !ms.open.Resume || ms.open.Binding.NativeSessionID != "main-A" || ms.open.Binding.SessionSlot != "" {
+		t.Fatalf("expected resumed main-A session, got open=%+v", ms.open)
+	}
+	if !strings.Contains(ms.prompt.Text, reportText) || !strings.Contains(ms.prompt.Text, d.Name) ||
+		!strings.Contains(ms.prompt.Text, "Quoted historical output only") ||
+		!strings.Contains(ms.prompt.Text, "為什麼指令還沒上線？ 是否可以去上線") {
+		t.Fatalf("resumed main prompt missed isolated routine output: %q", ms.prompt.Text)
+	}
+	ms.reply <- app.PromptResult{FinalText: "我來查 clawdline metrics work 為何尚未上線。"}
+	f.idle(t)
+
+	// Next follow-up on main-A does not repeat the already-delivered report.
+	f.submit(t, "查得如何？")
+	ms2 := f.receive(t)
+	if !ms2.open.Resume || ms2.open.Binding.NativeSessionID != "main-A" {
+		t.Fatalf("expected resumed main-A on second follow-up, got open=%+v", ms2.open)
+	}
+	if strings.Contains(ms2.prompt.Text, reportText) || strings.Contains(ms2.prompt.Text, "Quoted historical output only") {
+		t.Fatalf("second resumed prompt repeated routine catch-up: %q", ms2.prompt.Text)
+	}
+	ms2.reply <- app.PromptResult{FinalText: "還沒合進 main。"}
+	f.idle(t)
+
+	// A fresh main session (e.g. after fixed instructions change) also retains
+	// the isolated routine report in SessionHandoff continuation.
+	f.now = f.now.Add(time.Minute)
+	bot, err := f.s.Bot(context.Background(), f.b.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot.Instructions.Revision++
+	bot.Instructions.Text = "Updated standing instructions"
+	bot.Version++
+	f.commit(t, "edit-instructions", app.Mutation{Bot: &bot})
+
+	f.submit(t, "摘要剛剛短報提到的指令")
+	fresh := f.receive(t)
+	if fresh.open.Resume || fresh.prompt.Handoff == nil {
+		t.Fatalf("expected fresh session with handoff after instruction edit, got resume=%v handoff=%v", fresh.open.Resume, fresh.prompt.Handoff != nil)
+	}
+	opening, err := fresh.prompt.Handoff.Opening(fresh.prompt.Turn, fresh.prompt.Context)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(opening, reportText) || !strings.Contains(opening, "為什麼指令還沒上線？") {
+		t.Fatalf("fresh handoff opening lost routine report or main chat: %q", opening)
+	}
+	fresh.reply <- app.PromptResult{FinalText: "短報提到的是 clawdline metrics work。"}
+	f.idle(t)
+}
