@@ -1,7 +1,8 @@
-package http
+package observability
 
 import (
 	"context"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"sync"
 	"time"
@@ -33,9 +34,9 @@ type storageBreakdownState struct {
 // machineStorageBreakdownRoute serves GET /v1/machine/storage/breakdown from
 // the coalesced in-memory cache so dashboard reads complete in <50ms without
 // blocking on disk walks. Pass ?refresh=1 to request a debounced background scan.
-func (s *Server) machineStorageBreakdownRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) machineStorageBreakdownRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The storage breakdown is read with GET.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The storage breakdown is read with GET.")
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -43,11 +44,11 @@ func (s *Server) machineStorageBreakdownRoute(w http.ResponseWriter, r *http.Req
 		s.maybeStartStorageBreakdownScan(wantRefresh)
 	}
 	out := s.snapshotStorageBreakdown(r.Context())
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
-func (s *Server) maybeStartStorageBreakdownScan(force bool) bool {
-	if s.cfg.Dir == "" {
+func (s *Service) maybeStartStorageBreakdownScan(force bool) bool {
+	if s.dir == "" {
 		return false
 	}
 	now := time.Now()
@@ -70,7 +71,7 @@ func (s *Server) maybeStartStorageBreakdownScan(force bool) bool {
 	s.storageBreakdown.scanCount++
 	s.storageBreakdown.mu.Unlock()
 
-	stateDir := s.cfg.Dir
+	stateDir := s.dir
 	go func() {
 		totalBudget := time.Duration(orchestrator.StorageBreakdownCategoryCount()*orchestrator.StorageBreakdownCategorySecondsLimit+5) * time.Second
 		ctx, cancel := context.WithTimeout(context.Background(), totalBudget)
@@ -93,7 +94,7 @@ func (s *Server) maybeStartStorageBreakdownScan(force bool) bool {
 	return true
 }
 
-func (s *Server) snapshotStorageBreakdown(ctx context.Context) contract.MachineStorageBreakdown {
+func (s *Service) snapshotStorageBreakdown(ctx context.Context) contract.MachineStorageBreakdown {
 	s.storageBreakdown.mu.Lock()
 	buckets := make([]contract.MachineStorageBucket, len(s.storageBreakdown.buckets))
 	copy(buckets, s.storageBreakdown.buckets)

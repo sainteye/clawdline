@@ -1,17 +1,22 @@
-package http
+package observability
 
 import (
 	"context"
 	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"math"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/grok"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/contract"
 )
+
+var grokResolver = sync.OnceValue(func() *antigravity.Resolver { return grok.NewResolver(grok.DefaultCandidates(), nil) })
 
 // renewGrokSignIn runs the verified Grok CLI's own silent refresh. A busy or
 // unreadable installation probe is unavailable, never an expired sign-in.
@@ -42,7 +47,8 @@ func nativeGeminiWindows(reading *contract.SessionLimits) []providerquota.Window
 	return windows
 }
 
-func (s *Server) recordNativeGeminiQuota(reading *contract.SessionLimits, err error) {
+// RecordNativeGeminiQuota records an Antigravity host's account quota reading.
+func (s *Service) RecordNativeGeminiQuota(reading *contract.SessionLimits, err error) {
 	problem := ""
 	if err != nil {
 		problem = "unavailable"
@@ -50,19 +56,22 @@ func (s *Server) recordNativeGeminiQuota(reading *contract.SessionLimits, err er
 	s.providerQuotaReader().RecordGemini(time.Now(), nativeGeminiWindows(reading), problem)
 }
 
-func (s *Server) providerQuotaReader() *providerquota.Service {
+// ProviderQuotas is the account quota service behind /v1/provider-quotas.
+func (s *Service) ProviderQuotas() *providerquota.Service { return s.providerQuotaReader() }
+
+func (s *Service) providerQuotaReader() *providerquota.Service {
 	s.providerQuotaOnce.Do(func() {
 		if s.providerQuotaService == nil {
 			home, _ := os.UserHomeDir()
-			s.providerQuotaService = providerquota.New(home, s.quotaReader())
+			s.providerQuotaService = providerquota.New(home, s.QuotaReader())
 			s.providerQuotaService.WithGrokRenewal(renewGrokSignIn)
 			s.providerQuotaService.WithGeminiSource(func() func(context.Context) ([]providerquota.Window, string) {
-				host := s.antigravitySessions.Load()
-				if host == nil {
+				quota := s.geminiAccountQuota()
+				if quota == nil {
 					return nil
 				}
 				return func(ctx context.Context) ([]providerquota.Window, string) {
-					reading, err := host.AccountQuota(ctx)
+					reading, err := quota(ctx)
 					if err != nil {
 						return nil, "unavailable"
 					}
@@ -73,17 +82,18 @@ func (s *Server) providerQuotaReader() *providerquota.Service {
 	})
 	return s.providerQuotaService
 }
-func (s *Server) providerQuotas(w http.ResponseWriter, r *http.Request) {
-	s.serveProviderQuotas(w, r, canonicalPolicyPath(routePath(r)) == "/v1/provider-quotas/refresh")
+
+func (s *Service) providerQuotas(w http.ResponseWriter, r *http.Request) {
+	s.serveProviderQuotas(w, r, httptransport.CanonicalPolicyPath(httptransport.RoutePath(r)) == "/v1/provider-quotas/refresh")
 }
 
-func (s *Server) providerQuotasRefresh(w http.ResponseWriter, r *http.Request) {
+func (s *Service) providerQuotasRefresh(w http.ResponseWriter, r *http.Request) {
 	s.serveProviderQuotas(w, r, true)
 }
 
-func (s *Server) serveProviderQuotas(w http.ResponseWriter, r *http.Request, refresh bool) {
+func (s *Service) serveProviderQuotas(w http.ResponseWriter, r *http.Request, refresh bool) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Provider quotas are read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Provider quotas are read with GET.")
 		return
 	}
 	now := time.Now()
@@ -95,18 +105,18 @@ func (s *Server) serveProviderQuotas(w http.ResponseWriter, r *http.Request, ref
 		snapshot = reader.Snapshot(now)
 	}
 	s.recordDoctorQuota(snapshot)
-	writeJSON(w, snapshot)
+	httptransport.WriteJSON(w, snapshot)
 }
 
 // Both full and summary Session Info read the responding machine's account
 // cache. No browser-side provider cache can substitute another machine's row.
-func (s *Server) grokSessionLimits(now time.Time) *contract.SessionLimits {
+func (s *Service) GrokSessionLimits(now time.Time) *contract.SessionLimits {
 	return providerQuotaLimits("Grok", s.providerQuotaReader().Grok(now), now)
 }
 
 // Gemini Session Info and summary share the same account quota service as the
 // global footer, avoiding per-conversation drift or duplicate provider reads.
-func (s *Server) geminiSessionLimits(now time.Time) *contract.SessionLimits {
+func (s *Service) GeminiSessionLimits(now time.Time) *contract.SessionLimits {
 	return providerQuotaLimits("Gemini", s.providerQuotaReader().Gemini(now), now)
 }
 

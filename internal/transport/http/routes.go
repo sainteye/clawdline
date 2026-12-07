@@ -137,10 +137,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/health"}, s.health, policyOpen},
 		{Route{"*", "/v1/diagnostics"}, s.diagnostics, policyDeviceDefault},
 		{Route{"*", "/v1/capacity"}, s.capacityRoute, policyDeviceDefault},
-		// The dashboard behind the session counts: this machine's CPU and memory and
-		// each session's share (machine_usage.go). Any paired device, as /v1/capacity.
-		{Route{"*", "/v1/machine/usage"}, s.machineUsageRoute, policyDeviceDefault},
-		{Route{"*", "/v1/machine/storage/breakdown"}, s.machineStorageBreakdownRoute, policyDeviceDefault},
 		{Route{"*", "/v1/sessions"}, s.sessions, policyDeviceDefault},
 		{Route{"*", "/v1/sessions/"}, s.sessionSubroute, policySessions},
 		// What this feature has done to the machine, published (screen.go).
@@ -184,9 +180,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/orchestrator/sessions"}, s.brokerAddressBook, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/sessions/"}, s.brokerSessionRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/assistants"}, s.brokerAssistants, policyOrchestrator},
-		{Route{"*", "/v1/provider-quotas"}, s.providerQuotas, policyDeviceDefault},
-		{Route{"*", "/v1/provider-quotas/refresh"}, s.providerQuotasRefresh, policyDeviceDefault},
-		{Route{"*", "/v1/doctor"}, s.doctorReport, policyMachine},
 		{Route{"*", "/v1/orchestrator/landings"}, s.brokerLandings, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/notify"}, s.brokerMachineNotify, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/coordinator"}, s.orchestratorCoordinatorRoute, policyOrchestrator},
@@ -217,7 +210,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/projects"}, s.projectCatalogRoute, policyDeviceDefault},
 		{Route{"*", "/v1/projects/"}, s.projectsRoute, policyProjects},
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
-		{Route{"*", "/v1/usage/"}, s.usageRoute, policyMachine},
 		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute, policyMachine},
 		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute, policyDeviceDefault},
 		{Route{"*", "/reports/"}, s.reportRoute, policyDeviceDefault},

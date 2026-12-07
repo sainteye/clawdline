@@ -13,7 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -35,6 +38,11 @@ type Runtime struct {
 	ListedPlaces  func(context.Context) []projects.Place
 	OpenRoot      func(context.Context, string, orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error)
 	UpdateChecker httptransport.UpdateCheckerFactory
+	Store         func() *store.Store
+	Broker        func() *orchestrator.Broker
+	DiskSummary   func() contract.MachineDiskSummary
+	BotShell      func() ports.BotShellState
+	GeminiQuota   func() func(context.Context) (*contract.SessionLimits, error)
 }
 
 // Service owns the observability HTTP handlers and the update and
@@ -62,6 +70,8 @@ type Service struct {
 	// devStanding is the last answer of update_dev_standing.go, for the one
 	// pair of commits it was asked about.
 	devStanding devStandingMemo
+
+	machineState
 }
 
 var _ httptransport.ObservabilityService = (*Service)(nil)
@@ -69,7 +79,13 @@ var _ httptransport.ObservabilityService = (*Service)(nil)
 var _ httptransport.RouteModule = (*Service)(nil)
 
 // New constructs an observability service for the daemon state directory.
-func New(dir string) *Service { return &Service{dir: dir} }
+func New(dir string, opts ...Option) *Service {
+	s := &Service{dir: dir}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
 
 // BindRuntime attaches the live recorders before the daemon serves requests.
 func (s *Service) BindRuntime(runtime Runtime) { s.runtime = runtime }
@@ -85,6 +101,12 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/fresh"}, Handle: s.updateFreshRoute, Policy: httptransport.PolicyMachine},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/apply"}, Handle: s.updateApplyRoute, Policy: httptransport.PolicyMachineOrSend},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/update/dev-release"}, Handle: s.updateDevReleaseRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/machine/usage"}, Handle: s.machineUsageRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/machine/storage/breakdown"}, Handle: s.machineStorageBreakdownRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/provider-quotas"}, Handle: s.providerQuotas, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/provider-quotas/refresh"}, Handle: s.providerQuotasRefresh, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/doctor"}, Handle: s.doctorReport, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/usage/"}, Handle: s.usageRoute, Policy: httptransport.PolicyMachine},
 	}
 }
 

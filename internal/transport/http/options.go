@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/app/issuesync"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -167,20 +166,8 @@ func WithSubagents(p SubagentsPort) Option {
 	return func(s *Server) { s.agents = p }
 }
 
-func WithMachineUsage(p MachineUsagePort) Option {
-	return func(s *Server) { s.machineUsage = p }
-}
-
-func WithDoctor(p DoctorPort) Option {
-	return func(s *Server) { s.doctor = p }
-}
-
 func WithTurnReports(p TurnReportPort) Option {
 	return func(s *Server) { s.turnReports = p }
-}
-
-func WithQuotaReader(r *limits.Reader) Option {
-	return func(s *Server) { s.quotas = r }
 }
 
 func WithAPIPerformanceStore(opener apiperformance.StoreOpener) Option {

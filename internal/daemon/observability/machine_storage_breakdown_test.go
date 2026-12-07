@@ -1,9 +1,10 @@
-package http
+package observability
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
-func waitForBreakdownKnown(t *testing.T, s *Server) {
+func waitForBreakdownKnown(t *testing.T, s *Service) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -31,7 +32,6 @@ func waitForBreakdownKnown(t *testing.T, s *Server) {
 }
 
 func TestMachineStorageBreakdownCachesAndLeaksNoPaths(t *testing.T) {
-	withoutInheritedNextEnv(t)
 	cfg := config.Load()
 	cfg.Dir = filepath.Join(t.TempDir(), "state-root-secret-dir")
 	cfg.Port = 7761
@@ -68,20 +68,8 @@ func TestMachineStorageBreakdownCachesAndLeaksNoPaths(t *testing.T) {
 	}
 	_ = os.Symlink(outside, filepath.Join(cfg.Dir, "chrome-profile"))
 
-	s, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		waitForBreakdownKnown(t, s)
-		_ = s.store.Close()
-	})
-
-	h := s.Handler()
-	token, _, err := s.CloudCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, h, token := breakdownService(t, cfg.Dir)
+	t.Cleanup(func() { waitForBreakdownKnown(t, s) })
 
 	// First call returns immediately and starts the background scan.
 	first := ask2(t, h, token, http.MethodGet, "/v1/machine/storage/breakdown")
@@ -156,24 +144,11 @@ func TestMachineStorageBreakdownCachesAndLeaksNoPaths(t *testing.T) {
 }
 
 func TestMachineStorageBreakdownCoalescesManualRefresh(t *testing.T) {
-	withoutInheritedNextEnv(t)
 	cfg := config.Load()
 	cfg.Dir = filepath.Join(t.TempDir(), "next")
 	cfg.Port = 7762
-	s, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		waitForBreakdownKnown(t, s)
-		_ = s.store.Close()
-	})
-
-	h := s.Handler()
-	token, _, err := s.CloudCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, h, token := breakdownService(t, cfg.Dir)
+	t.Cleanup(func() { waitForBreakdownKnown(t, s) })
 
 	_ = ask2(t, h, token, http.MethodGet, "/v1/machine/storage/breakdown")
 	waitForBreakdownKnown(t, s)
@@ -208,8 +183,7 @@ func TestMachineStorageBreakdownCoalescesManualRefresh(t *testing.T) {
 }
 
 func TestMachineStorageBreakdownRefusesNonGetAndUnauthorized(t *testing.T) {
-	withoutInheritedNextEnv(t)
-	h, token := daemonFixture(t, config.Load())
+	_, h, token := breakdownService(t, filepath.Join(t.TempDir(), "next"))
 
 	post := ask2(t, h, token, http.MethodPost, "/v1/machine/storage/breakdown")
 	if post.Code != http.StatusMethodNotAllowed {
@@ -263,20 +237,11 @@ func TestMachineStorageBreakdownCountsDatabaseSidecarsAndMarksCanceledLowerBound
 }
 
 func TestMachineStorageBreakdownHeadDoesNotStartScan(t *testing.T) {
-	withoutInheritedNextEnv(t)
 	cfg := config.Load()
 	cfg.Dir = filepath.Join(t.TempDir(), "next")
 	cfg.Port = 7763
-	s, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.store.Close() })
-	token, _, err := s.CloudCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := ask2(t, s.Handler(), token, http.MethodHead, "/v1/machine/storage/breakdown")
+	s, h, token := breakdownService(t, cfg.Dir)
+	rec := ask2(t, h, token, http.MethodHead, "/v1/machine/storage/breakdown")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("HEAD returned %d: %s", rec.Code, rec.Body)
 	}
@@ -286,4 +251,22 @@ func TestMachineStorageBreakdownHeadDoesNotStartScan(t *testing.T) {
 	if scans != 0 {
 		t.Fatalf("HEAD unexpectedly started %d background scan(s)", scans)
 	}
+}
+
+// breakdownService is a Service on dir behind the real gate, with a paired
+// reader's token.
+func breakdownService(t *testing.T, dir string) (*Service, http.Handler, string) {
+	t.Helper()
+	f := newGateFixture(t)
+	s := New(dir)
+	return s, f.use(s), f.read
+}
+
+func ask2(t *testing.T, h http.Handler, token, method, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	headers := map[string]string{}
+	if token != "" {
+		headers["Authorization"] = "Bearer " + token
+	}
+	return call{method: method, path: path, headers: headers}.do(h)
 }

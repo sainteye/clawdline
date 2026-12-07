@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The dashboard behind the session counts is a person's screen, read from a
@@ -20,17 +20,16 @@ import (
 // and `go test`, its parent, for a session that started it — so the daemon's
 // process is counted once, as the daemon, and not again in the session above.
 func TestAPairedDeviceReadsTheMachinesUsage(t *testing.T) {
-	f, _ := newGateFixture(t)
+	f := newGateFixture(t)
 	parent := os.Getppid()
 	reading := session.Inventory{Provenance: "ps", Complete: true, Sessions: []session.Session{
 		{ID: "%7", Assistant: session.AssistantClaude, PID: parent, TTY: "/dev/pts/7"},
 		// A shell is not a session row, as on the session list.
 		{ID: "%8", PID: parent},
 	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, machineUsage: testMachineUsagePort()}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/machine/usage", s.machineUsageRoute)
-	h := f.g.wrap(mux)
+	s := New("", WithMachineUsage(testMachineUsagePort()))
+	s.BindRuntime(Runtime{Reading: func(context.Context) session.Inventory { return reading }})
+	h := f.use(s)
 
 	reader := map[string]string{"Authorization": "Bearer " + f.read}
 	rec := call{method: http.MethodGet, path: "/v1/machine/usage", headers: reader}.do(h)
@@ -86,18 +85,15 @@ func TestAPairedDeviceReadsTheMachinesUsage(t *testing.T) {
 
 type unsupportedMachineUsage struct{}
 
-func (unsupportedMachineUsage) Sample(context.Context, []MachineUsageRoot) (contract.MachineUsage, error) {
-	return contract.MachineUsage{}, ErrMachineUsageUnsupported
+func (unsupportedMachineUsage) Sample(context.Context, []httptransport.MachineUsageRoot) (contract.MachineUsage, error) {
+	return contract.MachineUsage{}, httptransport.ErrMachineUsageUnsupported
 }
 
 // The unsupported refusal wording is keyed in productcopy across all shipped
 // locales; changing it breaks localized copy on Windows.
 func TestMachineUsageUnsupportedPreservesCatalogDetailKey(t *testing.T) {
-	f, _ := newGateFixture(t)
-	s := &Server{machineUsage: unsupportedMachineUsage{}}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/machine/usage", s.machineUsageRoute)
-	h := f.g.wrap(mux)
+	f := newGateFixture(t)
+	h := f.use(New("", WithMachineUsage(unsupportedMachineUsage{})))
 	rec := call{
 		method:  http.MethodGet,
 		path:    "/v1/machine/usage",

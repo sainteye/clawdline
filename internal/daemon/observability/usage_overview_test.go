@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"encoding/json"
@@ -28,7 +28,7 @@ func TestUsageOverviewRouteValidatesAndPreservesNullGaps(t *testing.T) {
 	if status == 200 {
 		t.Fatal("unauthenticated usage disclosed")
 	}
-	if err := u.s.store.Close(); err != nil {
+	if err := u.st.Close(); err != nil {
 		t.Fatal(err)
 	}
 	status, raw = u.get("/v1/usage/overview", nil)

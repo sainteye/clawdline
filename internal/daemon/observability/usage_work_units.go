@@ -1,12 +1,12 @@
-package http
+package observability
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"log"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -18,29 +18,27 @@ import (
 // child task and a Board item leave in the token ledger at their edges, and
 // GET /v1/usage/work-units, which reads them back as deltas.
 
-var workUnitsByServer sync.Map // *Server -> *app.WorkUnitRecorder
-
-// workUnits is this server's cursor recorder, over its token ledger.
-func (s *Server) workUnits() *app.WorkUnitRecorder {
-	if r, ok := workUnitsByServer.Load(s); ok {
-		return r.(*app.WorkUnitRecorder)
-	}
-	got, _ := workUnitsByServer.LoadOrStore(s, app.NewWorkUnitRecorder(s.usageLedger()))
-	return got.(*app.WorkUnitRecorder)
+// workUnits is this service's cursor recorder, over its token ledger.
+func (s *Service) workUnits() *app.WorkUnitRecorder {
+	s.workUnitsOnce.Do(func() { s.workUnitRec = app.NewWorkUnitRecorder(s.usageLedger()) })
+	return s.workUnitRec
 }
 
-// workUnitEdge is the broker's Broker.WorkUnitEdge: it only queues.
-func (s *Server) workUnitEdge() func(taskID, edge, outcome string, at time.Time) {
-	return func(taskID, edge, outcome string, at time.Time) {
-		s.workUnits().TaskEdge(taskID, edge, outcome, at)
-	}
+// WorkUnitEdge is the broker's Broker.WorkUnitEdge: it only queues.
+func (s *Service) WorkUnitEdge(taskID, edge, outcome string, at time.Time) {
+	s.workUnits().TaskEdge(taskID, edge, outcome, at)
 }
+
+// WorkUnitsWaiting is how many board and task edges wait to be recorded.
+func (s *Service) WorkUnitsWaiting() int { return s.workUnits().Waiting() }
 
 // startWorkUnits has the Board's committed writes told to the recorder, runs
 // its worker, and settles behind cursors after every ledger pass.
-func (s *Server) startWorkUnits(ctx context.Context) {
+func (s *Service) startWorkUnits(ctx context.Context) {
 	rec := s.workUnits()
-	s.store.ObserveWorkV2(rec.ObserveBoard)
+	if st := s.store(); st != nil {
+		st.ObserveWorkV2(rec.ObserveBoard)
+	}
 	u := s.usageLedger()
 	u.AfterPass = func(ctx context.Context) {
 		if err := u.SettleWorkCursors(ctx); err != nil && ctx.Err() == nil {
@@ -52,25 +50,25 @@ func (s *Server) startWorkUnits(ctx context.Context) {
 
 // usageWorkUnits is GET /v1/usage/work-units?since=…: a query it does not read
 // is refused by name rather than ignored.
-func (s *Server) usageWorkUnits(w http.ResponseWriter, r *http.Request) {
+func (s *Service) usageWorkUnits(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for key, values := range q {
 		if key != "since" || len(values) != 1 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request",
 				"The work units read one query field, since: `14d`, `36h` or a Unix time in seconds.")
 			return
 		}
 	}
 	got, err := s.usageLedger().WorkUnitsSince(r.Context(), q.Get("since"))
 	if errors.Is(err, app.ErrCompareSince) {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "since: "+err.Error()+".")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "since: "+err.Error()+".")
 		return
 	}
 	if err != nil {
 		usageStoreRefusal(w, err)
 		return
 	}
-	writeJSON(w, usageWorkReport(got))
+	httptransport.WriteJSON(w, usageWorkReport(got))
 }
 
 // ---------- the wire shapes ----------

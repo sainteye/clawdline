@@ -1,14 +1,14 @@
-package http
+package observability
 
 import (
 	"context"
 	"errors"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -19,22 +19,19 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 )
 
-var usageByServer sync.Map // *Server -> *app.UsageLedger
-
-// usageLedger is this server's token ledger (docs/token-ledger.md): the
+// usageLedger is this service's token ledger (docs/token-ledger.md): the
 // reader StartUsage runs, and what a usage route will answer from.
-func (s *Server) usageLedger() *app.UsageLedger {
-	if u, ok := usageByServer.Load(s); ok {
-		return u.(*app.UsageLedger)
-	}
-	home, _ := os.UserHomeDir()
-	got, _ := usageByServer.LoadOrStore(s, app.NewUsageLedger(s.store, home))
-	return got.(*app.UsageLedger)
+func (s *Service) usageLedger() *app.UsageLedger {
+	s.usageOnce.Do(func() {
+		home, _ := os.UserHomeDir()
+		s.usage = app.NewUsageLedger(s.store(), home)
+	})
+	return s.usage
 }
 
 // StartUsage runs the token ledger's reading passes. Without a home
 // directory there is nothing to read, and the daemon says so and goes on.
-func (s *Server) StartUsage(ctx context.Context) {
+func (s *Service) StartUsage(ctx context.Context) {
 	u := s.usageLedger()
 	s.startWorkUnits(ctx)
 	if u.Home == "" {
@@ -44,8 +41,8 @@ func (s *Server) StartUsage(ctx context.Context) {
 	go u.Run(ctx)
 }
 
-// usageDiagnostics is /v1/diagnostics.usage: the reading loop's own account.
-func (s *Server) usageDiagnostics() *contract.UsageDiagnostics {
+// UsageDiagnostics is /v1/diagnostics.usage: the reading loop's own account.
+func (s *Service) UsageDiagnostics() *contract.UsageDiagnostics {
 	p := s.usageLedger().Pulse()
 	out := &contract.UsageDiagnostics{
 		Running:           p.Running,
@@ -72,47 +69,43 @@ func (s *Server) usageDiagnostics() *contract.UsageDiagnostics {
 // "What a person and a session see"), GET /v1/usage/compare-compaction and
 // GET /v1/usage/compare-handoff. The gate lets a paired device and this
 // machine's orchestrator token through (machineScoped); both only read.
-func (s *Server) usageRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) usageRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The token ledger is read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The token ledger is read with GET.")
 		return
 	}
-	if routePath(r) == workmetrics.Path {
-		if bots := s.projectAssistantRuntime(); bots != nil {
-			bots.BotWorkMetrics(w, r)
-		} else {
-			writeRefusal(w, http.StatusServiceUnavailable, "work_metrics_unavailable", "The retained Bot work records could not be read.")
-		}
+	if httptransport.RoutePath(r) == workmetrics.Path {
+		s.botWorkMetrics(w, r)
 		return
 	}
-	if routePath(r) == "/v1/usage/compare-compaction" {
+	if httptransport.RoutePath(r) == "/v1/usage/compare-compaction" {
 		s.usageCompareCompaction(w, r)
 		return
 	}
-	if routePath(r) == "/v1/usage/overview" {
+	if httptransport.RoutePath(r) == "/v1/usage/overview" {
 		s.usageOverview(w, r)
 		return
 	}
-	if routePath(r) == "/v1/usage/compare-handoff" {
+	if httptransport.RoutePath(r) == "/v1/usage/compare-handoff" {
 		s.usageCompareHandoff(w, r)
 		return
 	}
-	if routePath(r) == "/v1/usage/work-units" {
+	if httptransport.RoutePath(r) == "/v1/usage/work-units" {
 		s.usageWorkUnits(w, r)
 		return
 	}
-	if routePath(r) == "/v1/usage/work-samples" {
+	if httptransport.RoutePath(r) == "/v1/usage/work-samples" {
 		s.usageWorkSamples(w, r)
 		return
 	}
-	parts := strings.Split(strings.TrimPrefix(routePath(r), "/v1/usage/"), "/")
+	parts := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/usage/"), "/")
 	if len(parts) != 2 || parts[1] == "" {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	kind, id := parts[0], parts[1]
 	if !cloudvocab.ValidUsageID(id) {
-		writeRefusal(w, http.StatusBadRequest, "bad_request",
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request",
 			"An id is letters, digits, '-', '_' and '.', at most 200 of them.")
 		return
 	}
@@ -126,16 +119,16 @@ func (s *Server) usageRoute(w http.ResponseWriter, r *http.Request) {
 	case "items":
 		got, err := u.ForItem(ctx, id)
 		if errors.Is(err, app.ErrUsageNoItem) {
-			writeRefusal(w, http.StatusNotFound, "unknown_item", "No Board item has this id.")
+			httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_item", "No Board item has this id.")
 			return
 		}
 		if err != nil {
 			usageStoreRefusal(w, err)
 			return
 		}
-		writeJSON(w, usageItem(got, s.usageWindows(ctx)))
+		httptransport.WriteJSON(w, usageItem(got, s.usageWindows(ctx)))
 	default:
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 	}
 }
 
@@ -143,49 +136,49 @@ func (s *Server) usageRoute(w http.ResponseWriter, r *http.Request) {
 // (docs/token-ledger.md "Did compacting early pay"): the child tasks created
 // since then, grouped by the compaction window they were launched with. A
 // query it does not read is refused by name rather than ignored.
-func (s *Server) usageCompareCompaction(w http.ResponseWriter, r *http.Request) {
+func (s *Service) usageCompareCompaction(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for key, values := range q {
 		if key != "since" || len(values) != 1 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request",
 				"The comparison reads one query field, since: `14d`, `36h` or a Unix time in seconds.")
 			return
 		}
 	}
 	got, err := s.usageLedger().CompareCompactionSince(r.Context(), q.Get("since"))
 	if errors.Is(err, app.ErrCompareSince) {
-		writeRawRefusal(w, http.StatusBadRequest, "bad_request", "since: "+err.Error()+".")
+		httptransport.WriteRawRefusal(w, http.StatusBadRequest, "bad_request", "since: "+err.Error()+".")
 		return
 	}
 	if err != nil {
 		usageStoreRefusal(w, err)
 		return
 	}
-	writeJSON(w, usageComparison(got))
+	httptransport.WriteJSON(w, usageComparison(got))
 }
 
 // usageCompareHandoff is GET /v1/usage/compare-handoff?since=…
 // (docs/token-ledger.md "Did handing over pay"): the items finished since
 // then, grouped by whether a milestone handoff carried them.
-func (s *Server) usageCompareHandoff(w http.ResponseWriter, r *http.Request) {
+func (s *Service) usageCompareHandoff(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for key, values := range q {
 		if key != "since" || len(values) != 1 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request",
 				"The comparison reads one query field, since: `14d`, `36h` or a Unix time in seconds.")
 			return
 		}
 	}
 	got, err := s.usageLedger().CompareHandoffSince(r.Context(), q.Get("since"))
 	if errors.Is(err, app.ErrCompareSince) {
-		writeRawRefusal(w, http.StatusBadRequest, "bad_request", "since: "+err.Error()+".")
+		httptransport.WriteRawRefusal(w, http.StatusBadRequest, "bad_request", "since: "+err.Error()+".")
 		return
 	}
 	if err != nil {
 		usageStoreRefusal(w, err)
 		return
 	}
-	writeJSON(w, usageHandoffComparison(got))
+	httptransport.WriteJSON(w, usageHandoffComparison(got))
 }
 
 func usageHandoffComparison(c app.HandoffComparison) contract.UsageHandoffComparison {
@@ -210,11 +203,11 @@ func usageHandoffComparison(c app.HandoffComparison) contract.UsageHandoffCompar
 // (docs/token-ledger.md "Did a change make one unit of work cheaper"): one
 // raw sample per child task created in the range. The report is folded by
 // whoever asked, from these alone, so it can be recomputed from a frozen copy.
-func (s *Server) usageWorkSamples(w http.ResponseWriter, r *http.Request) {
+func (s *Service) usageWorkSamples(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for key, values := range q {
 		if (key != "since" && key != "until") || len(values) != 1 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request",
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request",
 				"The work samples read two query fields: since (`14d`, `36h` or a Unix time) and until (a Unix time).")
 			return
 		}
@@ -222,14 +215,14 @@ func (s *Server) usageWorkSamples(w http.ResponseWriter, r *http.Request) {
 	u := s.usageLedger()
 	got, err := u.WorkSamplesSince(r.Context(), q.Get("since"), q.Get("until"))
 	if errors.Is(err, app.ErrCompareSince) || errors.Is(err, app.ErrWorkUntil) {
-		writeRawRefusal(w, http.StatusBadRequest, "bad_request", err.Error()+".")
+		httptransport.WriteRawRefusal(w, http.StatusBadRequest, "bad_request", err.Error()+".")
 		return
 	}
 	if err != nil {
 		usageStoreRefusal(w, err)
 		return
 	}
-	writeJSON(w, usageWorkSamples(got))
+	httptransport.WriteJSON(w, usageWorkSamples(got))
 }
 
 func usageWorkSamples(ws app.WorkSamples) contract.UsageWorkSamples {
@@ -251,13 +244,13 @@ func usageWorkSamples(ws app.WorkSamples) contract.UsageWorkSamples {
 
 func usageStoreRefusal(w http.ResponseWriter, err error) {
 	log.Printf("usage: the ledger could not be read: %v", err)
-	writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The token ledger could not be read.")
+	httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The token ledger could not be read.")
 }
 
 // usageSession answers one session. A conversation with no row is one the
 // ledger has not read yet when its transcript is there, and unknown when it
 // is not: an empty total is never the answer for either.
-func (s *Server) usageSession(ctx context.Context, w http.ResponseWriter, u *app.UsageLedger, id string) {
+func (s *Service) usageSession(ctx context.Context, w http.ResponseWriter, u *app.UsageLedger, id string) {
 	rows, err := u.Store.UsageRowsForConversations(ctx, []string{id})
 	if err != nil {
 		usageStoreRefusal(w, err)
@@ -273,12 +266,12 @@ func (s *Server) usageSession(ctx context.Context, w http.ResponseWriter, u *app
 		}
 	}
 	if !own && parent != "" {
-		writeRawRefusal(w, http.StatusNotFound, "unknown_session",
+		httptransport.WriteRawRefusal(w, http.StatusNotFound, "unknown_session",
 			"That conversation is a subagent; its bill is in its session's delegate: /v1/usage/sessions/"+parent)
 		return
 	}
 	if !own && !usageTranscriptExists(u.Home, id) {
-		writeRefusal(w, http.StatusNotFound, "unknown_session",
+		httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_session",
 			"The ledger has no reading of this conversation and no transcript names it.")
 		return
 	}
@@ -287,7 +280,7 @@ func (s *Server) usageSession(ctx context.Context, w http.ResponseWriter, u *app
 		usageStoreRefusal(w, err)
 		return
 	}
-	writeJSON(w, usageSession(got, s.usageWindows(ctx)))
+	httptransport.WriteJSON(w, usageSession(got, s.usageWindows(ctx)))
 }
 
 // usageTranscriptExists is whether a transcript of this conversation is on
@@ -313,7 +306,7 @@ func usageTranscriptExists(home, id string) bool {
 
 // usageTask answers one child task: known when a session names it or the
 // broker has its record.
-func (s *Server) usageTask(ctx context.Context, w http.ResponseWriter, u *app.UsageLedger, id string) {
+func (s *Service) usageTask(ctx context.Context, w http.ResponseWriter, u *app.UsageLedger, id string) {
 	got, err := u.ForTask(ctx, id)
 	if err != nil {
 		usageStoreRefusal(w, err)
@@ -322,7 +315,7 @@ func (s *Server) usageTask(ctx context.Context, w http.ResponseWriter, u *app.Us
 	if len(got.Sessions) == 0 {
 		_, err := u.Store.BrokerTask(ctx, id)
 		if errors.Is(err, store.ErrNoTask) {
-			writeRefusal(w, http.StatusNotFound, "unknown_task",
+			httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_task",
 				"No child task has this id and no session's first message names it.")
 			return
 		}
@@ -331,7 +324,7 @@ func (s *Server) usageTask(ctx context.Context, w http.ResponseWriter, u *app.Us
 			return
 		}
 	}
-	writeJSON(w, usageTask(got, s.usageWindows(ctx)))
+	httptransport.WriteJSON(w, usageTask(got, s.usageWindows(ctx)))
 }
 
 // ---------- the wire shapes ----------
@@ -391,8 +384,9 @@ type windowOf func(taskID, assignment string) *int64
 
 // usageWindows reads the broker's records for windowOf, each one at most once
 // an answer: an item's bill names the same task in every session of it.
-func (s *Server) usageWindows(ctx context.Context) windowOf {
-	if s.broker == nil {
+func (s *Service) usageWindows(ctx context.Context) windowOf {
+	broker := s.broker()
+	if broker == nil {
 		return func(string, string) *int64 { return nil }
 	}
 	tasks := map[string]*int64{}
@@ -404,7 +398,7 @@ func (s *Server) usageWindows(ctx context.Context) windowOf {
 				return w
 			}
 			var w *int64
-			if r, _, err := s.broker.Record(ctx, taskID); err == nil {
+			if r, _, err := broker.Record(ctx, taskID); err == nil {
 				w = r.AutoCompactWindow
 			}
 			tasks[taskID] = w
@@ -414,7 +408,7 @@ func (s *Server) usageWindows(ctx context.Context) windowOf {
 				return w
 			}
 			var w *int64
-			if a, err := s.broker.RootAssignmentByID(ctx, assignment); err == nil && a.Executor != nil {
+			if a, err := broker.RootAssignmentByID(ctx, assignment); err == nil && a.Executor != nil {
 				w = a.Executor.AutoCompactWindow
 			}
 			assignments[assignment] = w

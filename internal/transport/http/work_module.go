@@ -80,7 +80,7 @@ func (s *Server) WorkRuntime() WorkRuntime {
 		DecisionClosed: func(ctx context.Context, c app.DecisionClosure) {
 			s.tellFormerOwner(ctx, c.Owner, c.Notice())
 		},
-		WaitingWorkUnits: func() int { return s.workUnits().Waiting() },
+		WaitingWorkUnits: s.workUnitsWaiting,
 		CloudMachineID:   s.noteCloudMachineID,
 		SecretPending: func(id, conversation string) bool {
 			if pending := s.configOpsHooks().SecretPending; pending != nil {

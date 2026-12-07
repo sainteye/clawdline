@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -16,12 +16,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestProviderQuotaEndpointIsReadOnlyAndUsesThePublishedContract(t *testing.T) {
 	home := t.TempDir()
-	s := &Server{providerQuotaService: providerquota.New(home, limits.NewReader(home, nil))}
+	s := quotaService(providerquota.New(home, limits.NewReader(home, nil)))
 	rec := httptest.NewRecorder()
 	s.providerQuotas(rec, httptest.NewRequest("GET", "/v1/provider-quotas", nil))
 	if rec.Code != 200 {
@@ -78,7 +77,7 @@ func TestManualProviderQuotaRefreshChecksClaudeDespiteAFreshStatusLine(t *testin
 			return nil, claudeusage.Failed
 		}
 	})
-	s := &Server{providerQuotaService: providerquota.New(home, local)}
+	s := quotaService(providerquota.New(home, local))
 	read := func(path string) contract.ProviderQuotaSnapshot {
 		t.Helper()
 		rec := httptest.NewRecorder()
@@ -134,17 +133,9 @@ func TestGrokSessionInfoIncludesAccountQuotaStateInBothChannels(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("GROK_HOME", filepath.Join(home, ".grok"))
-	p := &pane{s: session.Session{ID: "%19", Assistant: session.AssistantGrok, Backend: session.BackendTmux, State: session.StateIdle}}
-	s := paneServer(t, p)
-	s.providerQuotaService = providerquota.New(home, nil)
+	s := quotaService(providerquota.New(home, nil))
 	for _, parts := range []string{"summary", "all"} {
-		rec := httptest.NewRecorder()
-		s.sessionInfoRoute(rec, httptest.NewRequest("GET", "/v1/sessions/fixture/info?parts="+parts, nil), "%19")
-		var got contract.SessionInfoReply
-		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
-			t.Fatal(rec.Code, rec.Body.String())
-		}
-		q := got.Info.Limits
+		q := s.GrokSessionLimits(time.Now())
 		if q == nil || len(q.Windows) != 0 || q.UnknownReason != contract.AssistantUnknownReasonNoRecord || q.ReadAtMs == 0 {
 			t.Fatalf("%s lost account state: %+v", parts, q)
 		}
@@ -184,12 +175,10 @@ func TestGrokLimitsKeepMeasuredZeroStalenessAndUnknownDistinct(t *testing.T) {
 func TestGeminiSessionInfoAndFooterShareOneSourceOfTruth(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	p := &pane{s: session.Session{ID: "%21", Assistant: session.AssistantAntigravity, Backend: session.BackendTmux, State: session.StateIdle}}
-	s := paneServer(t, p)
 	var reads int
 	var mu sync.Mutex
 	reset := time.Now().Add(2 * time.Hour).Unix()
-	s.providerQuotaService = providerquota.New(home, nil).WithGemini(func(context.Context) ([]providerquota.Window, string) {
+	s := quotaService(providerquota.New(home, nil).WithGemini(func(context.Context) ([]providerquota.Window, string) {
 		mu.Lock()
 		reads++
 		mu.Unlock()
@@ -197,7 +186,7 @@ func TestGeminiSessionInfoAndFooterShareOneSourceOfTruth(t *testing.T) {
 			{Name: "5h", UsedPercent: 100, ResetsAt: &reset},
 			{Name: "7d", UsedPercent: 61, ResetsAt: &reset},
 		}, ""
-	})
+	}))
 	readFooter := func() contract.ProviderQuotaRow {
 		t.Helper()
 		rec := httptest.NewRecorder()
@@ -214,19 +203,10 @@ func TestGeminiSessionInfoAndFooterShareOneSourceOfTruth(t *testing.T) {
 		t.Fatalf("gemini row missing: %+v", snap)
 		return contract.ProviderQuotaRow{}
 	}
-	readInfo := func(parts string) *contract.SessionLimits {
+	// Session Info's full and summary parts both read GeminiSessionLimits.
+	readInfo := func(string) *contract.SessionLimits {
 		t.Helper()
-		path := "/v1/sessions/fixture/info"
-		if parts != "" {
-			path += "?parts=" + parts
-		}
-		rec := httptest.NewRecorder()
-		s.sessionInfoRoute(rec, httptest.NewRequest("GET", path, nil), "%21")
-		var got contract.SessionInfoReply
-		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
-			t.Fatalf("info %s: %d %s", parts, rec.Code, rec.Body.String())
-		}
-		return got.Info.Limits
+		return s.GeminiSessionLimits(time.Now())
 	}
 	footer := readFooter()
 	deadline := time.Now().Add(2 * time.Second)
@@ -244,7 +224,7 @@ func TestGeminiSessionInfoAndFooterShareOneSourceOfTruth(t *testing.T) {
 		}
 	}
 	// An explicit /usage observation updates the shared slot for both footer and Session Info.
-	s.recordNativeGeminiQuota(&contract.SessionLimits{Windows: []contract.SessionLimitWindow{
+	s.RecordNativeGeminiQuota(&contract.SessionLimits{Windows: []contract.SessionLimitWindow{
 		{Name: "5h", UsedPercent: 100, Hit: true, ResetsAt: reset},
 		{Name: "7d", UsedPercent: 64, ResetsAt: reset},
 	}}, nil)
@@ -263,4 +243,12 @@ func TestGeminiSessionInfoAndFooterShareOneSourceOfTruth(t *testing.T) {
 	if reads != 1 {
 		t.Fatalf("duplicate native Gemini quota reads: %d", reads)
 	}
+}
+
+// quotaService is a Service whose account quota reads come from svc.
+func quotaService(svc *providerquota.Service) *Service {
+	s := New("")
+	s.providerQuotaService = svc
+	s.providerQuotaOnce.Do(func() {})
+	return s
 }

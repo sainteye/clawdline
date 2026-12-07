@@ -1,7 +1,8 @@
-package http
+package observability
 
 import (
 	"context"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"sort"
 	"time"
 
@@ -14,33 +15,7 @@ import (
 const reclaimSummaryLimit = 30 * time.Second
 
 func reclaimSummaryAge() time.Duration {
-	return min(reclaimSummaryLimit, time.Duration(CapacityLimit(capacity.CacheReclaimSummary))*time.Second)
-}
-
-// machineDiskSummary uses the capacity beat's existing statfs reading. An
-// absent or stalled reading is unknown; zero free bytes is a known result.
-func (s *Server) machineDiskSummary() contract.MachineDiskSummary {
-	b := s.capacity()
-	_, stalled := b.verdict(time.Now())
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return machineDiskFromCapacity(b.rows, b.at, stalled)
-}
-
-func machineDiskFromCapacity(rows []capacity.Status, at time.Time, stalled bool) contract.MachineDiskSummary {
-	out := contract.MachineDiskSummary{}
-	if stalled || at.IsZero() {
-		return out
-	}
-	out.At = at.Unix()
-	for _, row := range rows {
-		if row.Entry.Name == capacity.StoreDB && row.Reading.Known && row.Reading.HasDiskFree {
-			out.Known = true
-			out.FreeBytes = row.Reading.DiskFree
-			break
-		}
-	}
-	return out
+	return min(reclaimSummaryLimit, time.Duration(httptransport.CapacityLimit(capacity.CacheReclaimSummary))*time.Second)
 }
 
 // Only these fixed codes can reach a paired device. A corrupted or newer
@@ -91,25 +66,41 @@ func machineReclaimCounts(rows []store.ReclaimCount, at int64) contract.MachineR
 // machineReclaimSummary holds grouped decisions for the registered age. One
 // dashboard polling every three seconds causes at most one SQL aggregation per
 // cache interval, including when the store read fails.
-func (s *Server) machineReclaimSummary(ctx context.Context) contract.MachineReclaimSummary {
+func (s *Service) machineReclaimSummary(ctx context.Context) contract.MachineReclaimSummary {
 	s.reclaimSummaryMu.Lock()
 	defer s.reclaimSummaryMu.Unlock()
 	now := time.Now()
 	if s.reclaimSummaryAt.IsZero() || now.Sub(s.reclaimSummaryAt) >= reclaimSummaryAge() {
 		s.reclaimSummaryAt = now
 		s.reclaimSummary = contract.MachineReclaimSummary{At: now.Unix(), Reasons: []contract.MachineReclaimReason{}}
-		if s.store != nil {
-			if rows, err := s.store.ReclaimCounts(ctx); err == nil {
+		if st := s.store(); st != nil {
+			if rows, err := st.ReclaimCounts(ctx); err == nil {
 				s.reclaimSummary = machineReclaimCounts(rows, now.Unix())
 			}
 		}
 	}
 	out := s.reclaimSummary
-	if s.broker != nil {
-		if last := s.broker.LastReclaim(); last != nil {
+	if b := s.broker(); b != nil {
+		if last := b.LastReclaim(); last != nil {
 			out.LastSweepAt = last.At.Unix()
 			out.Deferred = int64(last.Deferred)
 		}
 	}
 	return out
+}
+
+// ReclaimSummaryReading is the cache.reclaim_summary capacity row: the age of
+// the grouped reclaim reading, dropped once it outlives its registered age.
+func (s *Service) ReclaimSummaryReading() capacity.Reading {
+	s.reclaimSummaryMu.Lock()
+	defer s.reclaimSummaryMu.Unlock()
+	if s.reclaimSummaryAt.IsZero() {
+		return capacity.Reading{Known: true, Note: "no grouped reclaim reading yet"}
+	}
+	if time.Since(s.reclaimSummaryAt) >= reclaimSummaryAge() {
+		s.reclaimSummaryAt = time.Time{}
+		s.reclaimSummary = contract.MachineReclaimSummary{}
+		return capacity.Reading{Known: true, Note: "expired grouped reclaim reading"}
+	}
+	return capacity.Reading{Known: true, Used: int64(time.Since(s.reclaimSummaryAt) / time.Second)}
 }

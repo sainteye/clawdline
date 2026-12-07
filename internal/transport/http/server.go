@@ -19,11 +19,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
-	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -59,7 +57,6 @@ type Server struct {
 	turnReports           TurnReportPort
 	apiPerfStore          apiperformance.StoreOpener
 	refusalMetricsStore   refusalmetrics.StoreOpener
-	quotas                *limits.Reader
 	cfg                   config.Config
 	// routeStats counts every API call by route and caller (route_stats.go).
 	routeStats     *routeStats
@@ -143,16 +140,6 @@ type Server struct {
 	// records — the Swift store is read for the Swift app's tasks and never
 	// written (plan.md §4).
 	broker *orchestrator.Broker
-	// Quota metadata readers are shared by every paired browser on this daemon.
-	doctor               DoctorPort
-	doctorBusy           atomic.Bool
-	providerQuotaOnce    sync.Once
-	providerQuotaService *providerquota.Service
-	machineUsage         MachineUsagePort
-	reclaimSummaryMu     sync.Mutex
-	reclaimSummaryAt     time.Time
-	reclaimSummary       contract.MachineReclaimSummary
-	storageBreakdown     storageBreakdownState
 	// retired counts the calls the retired workflow route still gets
 	// (workflow.go), for /v1/diagnostics.
 	retired retiredWorkflow

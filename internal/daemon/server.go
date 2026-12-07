@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
+	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
@@ -60,7 +61,12 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	if err != nil {
 		return nil, nil, err
 	}
-	observe := observability.New(cfg.Dir)
+	observe := observability.New(cfg.Dir,
+		observability.WithMachineUsage(NewMachineUsageAdapter()),
+		observability.WithBotWorkMetrics(workmetrics.NewReader),
+		observability.WithDoctor(NewDoctorAdapter(cfg.Dir)),
+		observability.WithQuotaReader(quotas),
+	)
 	configs := configops.New(configops.Options{
 		StateDir: cfg.Dir, SkillMenu: NewSkillMenuAdapter(), SkillInstaller: NewSkillInstallAdapter(cfg.Dir),
 	})
@@ -118,8 +124,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		}),
 		httptransport.WithTreeBytes(gocache.TreeBytes),
 		httptransport.WithSubagents(subagents.New(home)),
-		httptransport.WithMachineUsage(NewMachineUsageAdapter()),
-		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithRouteModule(projects),
 		httptransport.WithProjectsOpsService(projects),
 		httptransport.WithCapacityArea("memory", projects.MemoryCapacityMeasures),
@@ -129,7 +133,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithCapacityArea("toollibrary", configs.ToolLibraryCapacityMeasures),
 		httptransport.WithConfigOps(configs.Hooks()),
 		httptransport.WithTurnReports(reports),
-		httptransport.WithQuotaReader(quotas),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
@@ -203,6 +206,11 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		ListedPlaces:  srv.ListedPlaces,
 		OpenRoot:      srv.OpenRootAssignment,
 		UpdateChecker: srv.UpdateCheckerFactory(),
+		Store:         srv.Store,
+		Broker:        srv.OrchestratorBroker,
+		DiskSummary:   srv.MachineDiskSummary,
+		BotShell:      srv.BotShellState,
+		GeminiQuota:   srv.AntigravityAccountQuota,
 	})
 	cloud.BindRuntime(cloudhttp.Runtime{
 		Store:              srv.Store(),
