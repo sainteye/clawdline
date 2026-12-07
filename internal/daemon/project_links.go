@@ -20,6 +20,8 @@ func newProjectLinksAdapter() httptransport.ProjectLinksPort {
 	return projectLinksAdapter{cache: projectlinks.NewCache()}
 }
 
+// Get walks project links using a fresh reader per walk so the current home
+// directory is always respected (the cache still bounds walk frequency).
 func (a projectLinksAdapter) Get(ctx context.Context, cwd string) (httptransport.ProjectLinksReading, time.Time) {
 	read := func(ctx context.Context) projectlinks.Reading {
 		home, _ := os.UserHomeDir()
@@ -95,6 +97,8 @@ func wireProjectLinks(rows []projectlinks.Link) []contract.ProjectLink {
 	return out
 }
 
+// wireProjectDeployQuiet carries the reason a repository on GitHub still has
+// no deploy row without translating the producer's own words.
 func wireProjectDeployQuiet(quiet *projectlinks.DeployQuiet) *contract.ProjectDeployQuiet {
 	if quiet == nil {
 		return nil

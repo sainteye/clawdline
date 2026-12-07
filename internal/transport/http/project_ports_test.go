@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"time"
 
@@ -125,15 +124,41 @@ func testProjectSyncFactory() ProjectSyncFactory {
 	}
 }
 
+type mappedTestProjectSyncError struct {
+	sentinel error
+	err      error
+}
+
+func (e mappedTestProjectSyncError) Error() string   { return e.err.Error() }
+func (e mappedTestProjectSyncError) Unwrap() []error { return []error{e.sentinel, e.err} }
+
+func mapTestProjectSyncError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, psync.ErrNotOffered):
+		return mappedTestProjectSyncError{sentinel: ErrProjectSyncNotOffered, err: err}
+	case errors.Is(err, psync.ErrSourceMismatch):
+		return mappedTestProjectSyncError{sentinel: ErrProjectSyncSourceMismatch, err: err}
+	case errors.Is(err, psync.ErrCloneTarget):
+		return mappedTestProjectSyncError{sentinel: ErrProjectSyncCloneTarget, err: err}
+	case errors.Is(err, psync.ErrCloneBusy):
+		return mappedTestProjectSyncError{sentinel: ErrProjectSyncCloneBusy, err: err}
+	case errors.Is(err, psync.ErrInvalid):
+		return mappedTestProjectSyncError{sentinel: ErrProjectSyncInvalid, err: err}
+	case errors.Is(err, psync.ErrNoCloneRoot):
+		return mappedTestProjectSyncError{sentinel: ErrProjectSyncNoCloneRoot, err: err}
+	default:
+		return err
+	}
+}
+
 func (a testProjectSyncPort) Manifest(ctx context.Context) domain.Manifest {
 	return a.svc.Manifest(ctx)
 }
 func (a testProjectSyncPort) Entry(ctx context.Context, repo string) (domain.Entry, error) {
 	entry, err := a.svc.Entry(ctx, repo)
-	if errors.Is(err, psync.ErrNotOffered) {
-		return entry, fmt.Errorf("%w: %v", ErrProjectSyncNotOffered, err)
-	}
-	return entry, err
+	return entry, mapTestProjectSyncError(err)
 }
 func (a testProjectSyncPort) State() any                       { return a.svc.State() }
 func (a testProjectSyncPort) Detach(repo string) (bool, error) { return a.svc.Detach(repo) }
@@ -151,18 +176,5 @@ func (a testProjectSyncPort) Apply(ctx context.Context, req ProjectSyncApplyRequ
 		Clone:         req.Clone,
 		ReplaceSource: req.ReplaceSource,
 	})
-	switch {
-	case errors.Is(err, psync.ErrSourceMismatch):
-		return res, fmt.Errorf("%w: %v", ErrProjectSyncSourceMismatch, err)
-	case errors.Is(err, psync.ErrCloneTarget):
-		return res, fmt.Errorf("%w: %v", ErrProjectSyncCloneTarget, err)
-	case errors.Is(err, psync.ErrCloneBusy):
-		return res, fmt.Errorf("%w: %v", ErrProjectSyncCloneBusy, err)
-	case errors.Is(err, psync.ErrInvalid):
-		return res, fmt.Errorf("%w: %v", ErrProjectSyncInvalid, err)
-	case errors.Is(err, psync.ErrNoCloneRoot):
-		return res, fmt.Errorf("%w: %v", ErrProjectSyncNoCloneRoot, err)
-	default:
-		return res, err
-	}
+	return res, mapTestProjectSyncError(err)
 }

@@ -3,12 +3,27 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
 	domain "github.com/sainteye/clawdline/internal/domain/projectsync"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+// mappedProjectSyncError tags an adapter error with its transport sentinel
+// without rewriting or duplicating the underlying error text (which HTTP
+// refusal bodies and translation-key lookups rely on verbatim).
+type mappedProjectSyncError struct {
+	sentinel error
+	err      error
+}
+
+func (e mappedProjectSyncError) Error() string {
+	return e.err.Error()
+}
+
+func (e mappedProjectSyncError) Unwrap() []error {
+	return []error{e.sentinel, e.err}
+}
 
 type projectSyncAdapter struct {
 	svc *psync.Service
@@ -40,10 +55,7 @@ func (a projectSyncAdapter) Manifest(ctx context.Context) domain.Manifest {
 
 func (a projectSyncAdapter) Entry(ctx context.Context, repo string) (domain.Entry, error) {
 	entry, err := a.svc.Entry(ctx, repo)
-	if errors.Is(err, psync.ErrNotOffered) {
-		return entry, fmt.Errorf("%w: %v", httptransport.ErrProjectSyncNotOffered, err)
-	}
-	return entry, err
+	return entry, mapProjectSyncError(err)
 }
 
 func (a projectSyncAdapter) State() any {
@@ -82,16 +94,18 @@ func mapProjectSyncError(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, psync.ErrNotOffered):
+		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncNotOffered, err: err}
 	case errors.Is(err, psync.ErrSourceMismatch):
-		return fmt.Errorf("%w: %v", httptransport.ErrProjectSyncSourceMismatch, err)
+		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncSourceMismatch, err: err}
 	case errors.Is(err, psync.ErrCloneTarget):
-		return fmt.Errorf("%w: %v", httptransport.ErrProjectSyncCloneTarget, err)
+		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncCloneTarget, err: err}
 	case errors.Is(err, psync.ErrCloneBusy):
-		return fmt.Errorf("%w: %v", httptransport.ErrProjectSyncCloneBusy, err)
+		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncCloneBusy, err: err}
 	case errors.Is(err, psync.ErrInvalid):
-		return fmt.Errorf("%w: %v", httptransport.ErrProjectSyncInvalid, err)
+		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncInvalid, err: err}
 	case errors.Is(err, psync.ErrNoCloneRoot):
-		return fmt.Errorf("%w: %v", httptransport.ErrProjectSyncNoCloneRoot, err)
+		return mappedProjectSyncError{sentinel: httptransport.ErrProjectSyncNoCloneRoot, err: err}
 	default:
 		return err
 	}
