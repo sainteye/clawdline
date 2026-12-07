@@ -561,7 +561,7 @@ export const cloudClientPart2 = {
       if (found.length === 1) return sessionIdentity(found[0]);
       if (found.length > 1) {
           throw cloudError("cloud_session_ambiguous",
-              "more than one Mac published this session id");
+              "more than one machine published this session id");
       }
       throw cloudError("not_found", "this session is not in the Cloud inventory");
   },
@@ -717,7 +717,7 @@ export const cloudClientPart2 = {
       if (typeof machine !== "string" || !machine) return null;
       if (this._machineImplements(machine, type, { statusGate: false }) !== "no") return null;
       return this._evidentMac(machine)
-          ? cloudError("cloud_feature_unavailable", "this Mac answered that it does not know " + type)
+          ? cloudError("cloud_feature_unavailable", "this machine answered that it does not know " + type)
           : cloudError("cloud_machine_unsupported", "this machine does not implement " + type);
   },
 
@@ -795,7 +795,7 @@ export const cloudClientPart2 = {
       if (choice && candidates.indexOf(choice) >= 0) return answer(choice, true);
       if (candidates.length === 1) return answer(candidates[0], false);
       if (!found.rows.length) {
-          return refusal("cloud_read_unavailable", "no Mac has published an inventory to this account yet");
+          return refusal("cloud_read_unavailable", "no machine has published an inventory to this account yet");
       }
       if (!candidates.length) {
           var paired = found.rows.length > found.unpaired.length;

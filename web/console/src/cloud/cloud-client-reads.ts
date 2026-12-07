@@ -34,7 +34,7 @@ export const cloudClientPart4 = {
           var routed = this._scheduleBody(schedule);
           if (routed.machine !== machine) {
               return Promise.reject(cloudError("cloud_schedule_machine_mismatch",
-                  "a schedule cannot be moved to a Project on another Mac"));
+                  "a schedule cannot be moved to a Project on another machine"));
           }
           return this._machineRequest(machine, "schedule-update",
               { id: scheduleID, schedule: routed.schedule }, "action");
@@ -189,7 +189,7 @@ export const cloudClientPart4 = {
       catch (error: any) { return Promise.reject(error); }
       var artifact = String(id == null ? "" : id);
       if (!artifact) return Promise.reject(cloudError("malformed_read", "image() needs an artifact id"));
-      var cacheKey = identity.machine + " " + artifact;
+      var cacheKey = identity.machine + "\u0000" + artifact;
       var cached = this._cachedImage(cacheKey);
       if (cached) return Promise.resolve(cached);
       var self = this;
@@ -303,7 +303,7 @@ export const cloudClientPart4 = {
       // skeleton. Widening it is a relay decision, not one this file may take.
       if (!this.allowWrites) {
           return Promise.reject(notPublished(cloudError("cloud_read_needs_send_prompt",
-              "this device may not ask the Mac for reads")));
+              "this device may not ask the machine for reads")));
       }
       // Before the waiter, the subscription and the sequence: a machine known not to implement
       // this word is sent nothing, and the page hears so now instead of at the read timeout.
@@ -417,7 +417,7 @@ export const cloudClientPart4 = {
    */
   _readTimedOut(this: CloudClient, key?: any, waiters?: any, probe?: any) {
       var ref = waiters.ref;
-      var timeout = cloudError("cloud_read_timeout", "the Mac did not answer this read");
+      var timeout = cloudError("cloud_read_timeout", "the machine did not answer this read");
       if (!probe || !ref || !this.macCapabilities.has(waiters.machine)) {
           this._settleRead(key, null, timeout);
           return;
@@ -435,7 +435,7 @@ export const cloudClientPart4 = {
           if (isFailureCode(row.undeliverable) || Number.isFinite(row.executed_at_ms)) {
               return cloudFailure(isFailureCode(row.undeliverable)
                   ? row.undeliverable : "reply_not_received",
-                  "the Mac executed this command and its reply did not arrive",
+                  "the machine executed this command and its reply did not arrive",
                   { layer: "mac_reply", ref: ref });
           }
           return timeout;
@@ -545,7 +545,7 @@ export const cloudClientPart4 = {
       }
       var target = pending ? pending.machine : ctlChannelMachine(frame.ch, decodedChannelSegment);
       if (!refusal && frame.status === "machine_offline") {
-          refusal = failureFromRelay("machine_offline", { message: "the Mac is not connected to the relay" });
+          refusal = failureFromRelay("machine_offline", { message: "the machine is not connected to the relay" });
           if (target) this._rememberMachineOffline(target);
       } else if (!refusal && frame.status === "delivered" && target) {
           this.machineOffline.delete(target);
@@ -579,7 +579,7 @@ export const cloudClientPart4 = {
   _offlineRefusal(this: CloudClient, machine?: any) {
       if (!isMachineOffline(this.machineOffline, machine, this.now())) return null;
       return failureFromRelay("machine_offline", {
-          message: "the Mac was not connected to the relay a moment ago" });
+          message: "the machine was not connected to the relay a moment ago" });
   },
 
 
@@ -874,7 +874,7 @@ export const cloudClientPart4 = {
           return Promise.resolve(out);
       }
       return Promise.reject(this.orchestratorSnapshots.size
-          ? cloudError("cloud_" + name + "_unpublished", "this Mac does not publish its " + name + " over the relay")
+          ? cloudError("cloud_" + name + "_unpublished", "this machine does not publish its " + name + " over the relay")
           : cloudError("cloud_read_unavailable", "no orchestrator snapshot has arrived from this account yet"));
   },
 }

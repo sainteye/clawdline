@@ -2763,7 +2763,7 @@ let paintedCatalog = ""
 
 function paintStatic(): void {
   const t = T()
-  const signature = [t.webScheduleNew, t.webScheduleTitle, t.webScheduleModel, nextWord("scheduleEffortField"), t.webScheduleDelete, t.webCancel].join("")
+  const signature = [t.webScheduleNew, t.webScheduleTitle, t.webScheduleModel, nextWord("scheduleEffortField"), t.webScheduleDelete, t.webCancel].join("\u0001")
   if (signature === paintedCatalog) return
   paintedCatalog = signature
   const text = (node: Element | null, value: string | undefined) => {

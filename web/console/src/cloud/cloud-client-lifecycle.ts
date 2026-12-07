@@ -594,7 +594,7 @@ export const cloudClientPart1 = {
           // The row keeps what this sentence replaces.
           probe.original = error;
           throw cloudError("unreadable_envelope",
-              "this browser cannot decrypt the paired Mac's Session data");
+              "this browser cannot decrypt the paired machine's Session data");
       }
       // `sender` is the one clear envelope field excluded from the signature. Select the key
       // from the persisted machine binding, verify/decrypt the channel, and only then accept

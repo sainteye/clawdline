@@ -16,7 +16,7 @@ export const cloudClientPart5 = {
       if (signal?.aborted) return Promise.reject(this._abortedRead());
       if (!this._knownMachines().length) {
           return Promise.reject(cloudError("cloud_read_unavailable",
-              "no Mac has published an inventory to this account yet"));
+              "no machine has published an inventory to this account yet"));
       }
       var self = this;
       var found = this._machinesFor("schedules");
@@ -93,7 +93,7 @@ export const cloudClientPart5 = {
               if (settled.length && settled[0].error) throw settled[0].error;
               if (!retained(machine)) {
                   throw self.orchestratorSnapshots.has(machine)
-                      ? cloudError("cloud_snippets_unpublished", "this Mac does not publish its snippets over the relay")
+                      ? cloudError("cloud_snippets_unpublished", "this machine does not publish its snippets over the relay")
                       : cloudError("cloud_read_unavailable", "no orchestrator snapshot has arrived from this machine yet");
               }
               var answer = self._orchestratorRows("snippets", "snippets");

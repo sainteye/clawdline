@@ -226,7 +226,7 @@ function statusShape(s: Row | null): string {
     JSON.stringify(s.coordination || {}),
     disposition.scope || "", disposition.taskId || "", disposition.title || "",
     closeabilityShape(s),
-  ].join("")
+  ].join("\u001f")
 }
 
 /** Only an idle session takes a `/model`: typed into a working one it interrupts the turn. */
