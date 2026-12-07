@@ -30,7 +30,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-
 	"io"
 	"log"
 	"net/http"
@@ -43,6 +42,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -191,7 +191,7 @@ func (s *Service) startPairingAgent(w http.ResponseWriter, r *http.Request, raw 
 	out, err := dispatch(ctx, run)
 	if err != nil {
 		log.Printf("cloud: handing the pairing with %s to an assistant was refused: %v", machineID, err)
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	log.Printf("cloud: handed the pairing with %s to %s task %s", machineID, run.Assistant, out.Record.ID)

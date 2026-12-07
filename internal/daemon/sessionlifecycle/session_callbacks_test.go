@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 func TestCallbackRowsDistinguishQueueExecutionAndCompletion(t *testing.T) {
@@ -13,7 +13,7 @@ func TestCallbackRowsDistinguishQueueExecutionAndCompletion(t *testing.T) {
 	if got := callbackShell(r, nil); got.State != "running" || got.Kind != "callback" || got.Command != "go test ./..." || got.StartedAt != 12 {
 		t.Fatalf("%+v", got)
 	}
-	if got := callbackShell(r, map[string]heavySlotPlace{"task": httptransport.NewSessionLifecycleHeavyPlace("", "queued")}); got.State != "queued" {
+	if got := callbackShell(r, map[string]heavySlotPlace{"task": daemonports.NewSessionLifecycleHeavyPlace("", "queued")}); got.State != "queued" {
 		t.Fatalf("%+v", got)
 	}
 	r.State = orchestrator.StateFailure

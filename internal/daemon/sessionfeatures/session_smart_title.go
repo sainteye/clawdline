@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -22,7 +23,7 @@ import (
 func (s *Service) SmartSessionTitle(w http.ResponseWriter, r *http.Request, id string, findContext context.Context) {
 	item, err := s.runtime.Find(findContext, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	first, err := s.firstRequest(item)
@@ -36,7 +37,7 @@ func (s *Service) SmartSessionTitle(w http.ResponseWriter, r *http.Request, id s
 			"This session's first request could not be read, so no model turn was started.")
 		return
 	}
-	if httptransport.ScrubText(first) == "" {
+	if daemonports.ScrubText(first) == "" {
 		httptransport.WriteRefusal(w, http.StatusConflict, "conversation_empty",
 			"This session has no first request to name yet. Send its first message, then try again.")
 		return
@@ -44,7 +45,7 @@ func (s *Service) SmartSessionTitle(w http.ResponseWriter, r *http.Request, id s
 
 	assistant, err := s.namingAssistantFor(item)
 	if err != nil {
-		httptransport.WriteSettingsFailure(w, s.settingsFile(), err)
+		daemonports.WriteSettingsFailure(w, s.settingsFile(), err)
 		return
 	}
 	if !s.enterIntent() {

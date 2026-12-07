@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -19,7 +20,7 @@ func (s *sessionCore) ServeSessions(w http.ResponseWriter, r *http.Request) {
 	// (producer.go): a page's first read, the Cloud fleet's and the streams'
 	// are one build of the machine, not one each. The build keeps the eight
 	// seconds this route gave its own.
-	var snapshot httptransport.SessionsSnapshot
+	var snapshot daemonports.SessionsSnapshot
 	if r.URL.Query().Get("parts") == "list" && r.URL.Query().Get("fresh") == "1" {
 		// A person's send must check the current execution against a scan
 		// begun after the press, not the producer's previous list tick.
@@ -120,7 +121,7 @@ func (s *sessionCore) ServeSessions(w http.ResponseWriter, r *http.Request) {
 			At       int64          `json:"at"`
 			Complete bool           `json:"complete"`
 			Sessions []presentation `json:"sessions"`
-		}{At: snapshot.At, Complete: httptransport.CloudListComplete(snapshot.Scan), Sessions: rows})
+		}{At: snapshot.At, Complete: daemonports.CloudListComplete(snapshot.Scan), Sessions: rows})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(snapshot)
@@ -137,18 +138,18 @@ func (s *sessionCore) botDispatchProject(headers map[string]*contract.SessionBot
 	header := &contract.SessionBotDispatchProject{Key: dir, Name: filepath.Base(dir)}
 	icons := s.projectIcons()
 	if icons == nil {
-		header.Icon = httptransport.WireIcon(icon.Generated(dir))
+		header.Icon = daemonports.WireIcon(icon.Generated(dir))
 	} else {
 		if label := strings.TrimSpace(icons.Label(dir)); label != "" {
 			header.Name = label
 		}
-		header.Icon = httptransport.WireIcon(icons.For(dir))
+		header.Icon = daemonports.WireIcon(icons.For(dir))
 	}
 	headers[dir] = header
 	return header
 }
 
-func (s *sessionCore) refreshSnapshotIcons(snapshot *httptransport.SessionsSnapshot) error {
+func (s *sessionCore) refreshSnapshotIcons(snapshot *daemonports.SessionsSnapshot) error {
 	icons := s.projectIcons()
 	if icons == nil {
 		return nil
@@ -159,11 +160,11 @@ func (s *sessionCore) refreshSnapshotIcons(snapshot *httptransport.SessionsSnaps
 	// A copy that stays a list when it is empty: appending nothing to a nil
 	// slice gives nil, which went out as `"sessions": null`, and a machine with
 	// no sessions then read as one still loading (the header waited forever).
-	rows := make([]httptransport.SessionRowWire, len(snapshot.Sessions))
+	rows := make([]daemonports.SessionRowWire, len(snapshot.Sessions))
 	copy(rows, snapshot.Sessions)
 	projectHeaders := make(map[string]*contract.SessionBotDispatchProject)
 	for i := range rows {
-		rows[i].Icon = httptransport.WireIcon(icons.For(rows[i].CWD))
+		rows[i].Icon = daemonports.WireIcon(icons.For(rows[i].CWD))
 		if dispatch := rows[i].BotDispatch; dispatch != nil && dispatch.Project != nil {
 			next := *dispatch
 			next.Project = s.botDispatchProject(projectHeaders, dispatch.Project.Key)

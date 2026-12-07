@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -46,7 +47,7 @@ func (s *sessionCore) ServePlace(w http.ResponseWriter, r *http.Request) {
 	for _, p := range strings.Split(raw, "/") {
 		v, err := url.PathUnescape(p)
 		if err != nil {
-			httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No such route", "")
+			daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No such route", "")
 			return
 		}
 		parts = append(parts, v)
@@ -67,7 +68,7 @@ func (s *sessionCore) ServePlace(w http.ResponseWriter, r *http.Request) {
 		persona, parts = parts[n-1], parts[:n-2]
 		_, builtin := personas.Known(persona)
 		if !builtin && !squad.ValidCustomID(persona) {
-			httptransport.WritePlaceRefusal(w, http.StatusBadRequest, "unknown_persona",
+			daemonports.WritePlaceRefusal(w, http.StatusBadRequest, "unknown_persona",
 				"No persona named that. GET /v1/personas lists the ones this machine has.", "")
 			return
 		}
@@ -79,7 +80,7 @@ func (s *sessionCore) ServePlace(w http.ResponseWriter, r *http.Request) {
 			assistant = parts[2]
 		}
 		if !projects.KnownAssistant(assistant) {
-			httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No assistant named that", "")
+			daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No assistant named that", "")
 			return
 		}
 		model := ""
@@ -89,7 +90,7 @@ func (s *sessionCore) ServePlace(w http.ResponseWriter, r *http.Request) {
 			// launches use, for every assistant; `as` stays the persona marker.
 			_, valid := projects.ModelName(model)
 			if !valid || model == "as" {
-				httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No model named that", "")
+				daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No model named that", "")
 				return
 			}
 		}
@@ -99,7 +100,7 @@ func (s *sessionCore) ServePlace(w http.ResponseWriter, r *http.Request) {
 		if len(parts) == 4 {
 			assistant, conversation = parts[2], parts[3]
 			if !projects.KnownAssistant(assistant) {
-				httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No such route", "")
+				daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No such route", "")
 				return
 			}
 		}
@@ -109,7 +110,7 @@ func (s *sessionCore) ServePlace(w http.ResponseWriter, r *http.Request) {
 		if len(parts) == 3 {
 			assistant = parts[2]
 			if !projects.KnownAssistant(assistant) {
-				httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No such route", "")
+				daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No such route", "")
 				return
 			}
 		}
@@ -154,19 +155,19 @@ func (s *sessionCore) writing(w http.ResponseWriter, r *http.Request, body func(
 
 func (s *sessionCore) startPlace(w http.ResponseWriter, r *http.Request, id, assistant, model, persona string) {
 	if projects.OwnedAssistant(assistant) && s.ownedHost(session.Assistant(assistant)) == nil {
-		httptransport.RefuseOwnedFoundation(w, assistant)
+		daemonports.RefuseOwnedFoundation(w, assistant)
 		return
 	}
 	if id == projects.MachinePlaceID {
 		if model != "" || persona != "" {
-			httptransport.WritePlaceRefusal(w, http.StatusBadRequest, "machine_start_options_unsupported",
+			daemonports.WritePlaceRefusal(w, http.StatusBadRequest, "machine_start_options_unsupported",
 				"A machine Session uses the configured default model and no Project persona.", "")
 			return
 		}
 		s.runtime.Core.StartCoordinator(w, r, assistant)
 		return
 	}
-	release, ok := httptransport.AdmitOpening(w, r)
+	release, ok := daemonports.AdmitOpening(w, r)
 	if !ok {
 		return
 	}
@@ -184,7 +185,7 @@ func (s *sessionCore) startPlace(w http.ResponseWriter, r *http.Request, id, ass
 	}
 	if !ok {
 		log.Printf("audit place.start place=%.64s ok=0 why=not_found", id)
-		httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
+		daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
 		return
 	}
 	if projects.OwnedAssistant(assistant) {
@@ -193,7 +194,7 @@ func (s *sessionCore) startPlace(w http.ResponseWriter, r *http.Request, id, ass
 		made, err := ag.OpenOwnedAssistant(ctx, starter, place, persona, model, nil, assistant)
 		if err != nil {
 			refusal := ag.OwnedStartRefusal(assistant, err)
-			httptransport.WritePlaceRefusal(w, refusal.Status, refusal.Code, refusal.Message, refusal.App)
+			daemonports.WritePlaceRefusal(w, refusal.Status, refusal.Code, refusal.Message, refusal.App)
 			return
 		}
 		httptransport.WriteJSON(w, contract.PlaceStarted{OK: true, ID: made.ID, Backend: contract.BackendOwned, Assistant: assistant, Model: model, Persona: made.Persona, Place: place.ID, CWD: place.Path, At: time.Now().Unix()})
@@ -207,13 +208,13 @@ func (s *sessionCore) startPlace(w http.ResponseWriter, r *http.Request, id, ass
 		if assistant == projects.AssistantCodex {
 			name = "Codex"
 		}
-		httptransport.WritePlaceRefusal(w, http.StatusConflict, "assistant_sign_in_required",
+		daemonports.WritePlaceRefusal(w, http.StatusConflict, "assistant_sign_in_required",
 			name+" is installed but not signed in. Sign in on this machine, then retry this Session.", name)
 		return
 	}
 	made, err := starter.Start(ctx, place, assistant, model, "", persona)
 	if err != nil {
-		code := httptransport.WriteSessionStartRefusal(w, err)
+		code := daemonports.WriteSessionStartRefusal(w, err)
 		log.Printf("audit place.start place=%s cwd=%q assistant=%s persona=%s ok=0 why=%s",
 			place.ID, place.Path, assistant, persona, code)
 		return
@@ -252,7 +253,7 @@ func (s *sessionCore) resumePlace(w http.ResponseWriter, r *http.Request, id, as
 		s.runtime.Core.ResumeOwnedAssistant(w, r, id, conversation, persona, assistant)
 		return
 	}
-	release, ok := httptransport.AdmitOpening(w, r)
+	release, ok := daemonports.AdmitOpening(w, r)
 	if !ok {
 		return
 	}
@@ -270,7 +271,7 @@ func (s *sessionCore) resumePlace(w http.ResponseWriter, r *http.Request, id, as
 	}
 	if !ok {
 		log.Printf("audit place.resume place=%.64s ok=0 why=not_found", id)
-		httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
+		daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
 		return
 	}
 	made, err := starter.Resume(ctx, place, conversation, assistant, persona)
@@ -286,7 +287,7 @@ func (s *sessionCore) resumePlace(w http.ResponseWriter, r *http.Request, id, as
 			if uerr := projects.CodexUnarchive(ctx, conversation); uerr != nil {
 				log.Printf("audit place.resume place=%s assistant=%s session=%.64s ok=0 why=unarchive_failed err=%v",
 					place.ID, assistant, conversation, uerr)
-				httptransport.WritePlaceRefusal(w, http.StatusServiceUnavailable, "codex_unavailable",
+				daemonports.WritePlaceRefusal(w, http.StatusServiceUnavailable, "codex_unavailable",
 					"Codex could not bring this archived conversation back. Retry the request.", "")
 				return
 			}
@@ -295,7 +296,7 @@ func (s *sessionCore) resumePlace(w http.ResponseWriter, r *http.Request, id, as
 		made, err = starter.Start(ctx, place, assistant, "", conversation, persona)
 	}
 	if err != nil {
-		code := httptransport.WriteSessionStartRefusal(w, err)
+		code := daemonports.WriteSessionStartRefusal(w, err)
 		log.Printf("audit place.resume place=%s cwd=%q assistant=%s session=%.64s persona=%s ok=0 why=%s",
 			place.ID, place.Path, assistant, conversation, persona, code)
 		return
@@ -317,7 +318,7 @@ func (s *sessionCore) resumePlace(w http.ResponseWriter, r *http.Request, id, as
 
 func (s *sessionCore) pastRoute(w http.ResponseWriter, r *http.Request, id, assistant string) {
 	if projects.OwnedAssistant(assistant) && s.ownedHost(session.Assistant(assistant)) == nil {
-		httptransport.RefuseOwnedFoundation(w, assistant)
+		daemonports.RefuseOwnedFoundation(w, assistant)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -326,7 +327,7 @@ func (s *sessionCore) pastRoute(w http.ResponseWriter, r *http.Request, id, assi
 	starter := s.starter(reading)
 	place, ok := starter.Place(ctx, id)
 	if !ok {
-		httptransport.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
+		daemonports.WritePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
 		return
 	}
 	// One more than is sent, so the answer can say whether there were more.
@@ -351,7 +352,7 @@ func (s *sessionCore) pastRoute(w http.ResponseWriter, r *http.Request, id, assi
 		}, r.URL.Query().Get("cursor"))
 		if err != nil {
 			log.Printf("places: codex history page for %s: %v", place.ID, err)
-			httptransport.WritePlaceRefusal(w, http.StatusServiceUnavailable, "codex_unavailable", "Codex history could not be read. Retry the request.", "")
+			daemonports.WritePlaceRefusal(w, http.StatusServiceUnavailable, "codex_unavailable", "Codex history could not be read. Retry the request.", "")
 			return
 		}
 	} else {

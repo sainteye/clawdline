@@ -13,9 +13,9 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Options selects the module's state directory.
@@ -74,10 +74,10 @@ func (s *Service) BindRuntime(runtime Runtime) {
 }
 
 func (s *Service) settingsFile() *nextconfig.File {
-	return httptransport.SettingsFile(s.stateDir)
+	return daemonports.SettingsFile(s.stateDir)
 }
 
-func (s *Service) productLanguage() string { return httptransport.ProductLanguage(s.stateDir) }
+func (s *Service) productLanguage() string { return daemonports.ProductLanguage(s.stateDir) }
 
 // SessionRecapMode reads the current Copilot setting for the shared recap book.
 func (s *Service) SessionRecapMode() string {

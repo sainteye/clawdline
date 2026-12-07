@@ -3,12 +3,13 @@ package configops
 import (
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"io"
 	"mime"
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/notificationrule"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -55,7 +56,7 @@ func (s *Service) notificationRulesRoute(w http.ResponseWriter, r *http.Request)
 	case http.MethodGet, http.MethodHead:
 		v, err := f.Read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		answer, err := notificationRulesAnswer(v)
@@ -157,7 +158,7 @@ func (s *Service) notificationRulesRoute(w http.ResponseWriter, r *http.Request)
 				httptransport.WriteRawRefusal(w, http.StatusConflict, "notification_rule_conflict", "The notification rule changed or the limit was reached.")
 				return
 			}
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		answer, _ := notificationRulesAnswer(v)

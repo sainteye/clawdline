@@ -2,21 +2,22 @@ package sessions
 
 import (
 	"context"
-	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 func TestConfirmedStartsShareAnEarlyInventoryReadForWatchingStreams(t *testing.T) {
 	p := &listProducer{done: t.Context(), every: 700 * time.Millisecond, subs: map[int]chan struct{}{}}
 	reads := make(chan bool, 2)
-	p.sessions.SetBuilder(func(ctx context.Context) (httptransport.SessionsSnapshot, error) {
+	p.sessions.SetBuilder(func(ctx context.Context) (daemonports.SessionsSnapshot, error) {
 		_, fresh := app.ReadingSince(ctx)
 		reads <- fresh
-		return httptransport.SessionsSnapshot{}, nil
+		return daemonports.SessionsSnapshot{}, nil
 	})
 	p.tasks.SetBuilder(func(context.Context) (contract.TaskList, error) { return contract.TaskList{}, nil })
 	p.startConfirmed("%1")
@@ -55,12 +56,12 @@ func TestLaunchSignalAdvancesOnlyItsPendingInventoryCheck(t *testing.T) {
 	// The test drives the check via the signal, well before any timer can fire.
 	p := &listProducer{done: t.Context(), every: time.Hour, subs: map[int]chan struct{}{}}
 	var builds atomic.Int64
-	p.sessions.SetBuilder(func(ctx context.Context) (httptransport.SessionsSnapshot, error) {
+	p.sessions.SetBuilder(func(ctx context.Context) (daemonports.SessionsSnapshot, error) {
 		builds.Add(1)
 		if _, fresh := app.ReadingSince(ctx); !fresh {
 			t.Error("a launch signal reused the pre-launch inventory")
 		}
-		return httptransport.SessionsSnapshot{Sessions: []httptransport.SessionRowWire{
+		return daemonports.SessionsSnapshot{Sessions: []daemonports.SessionRowWire{
 			{SessionRow: contract.SessionRow{ID: "%1", State: contract.SessionStateIdle}},
 		}}, nil
 	})
@@ -88,9 +89,9 @@ func TestLaunchSignalAdvancesOnlyItsPendingInventoryCheck(t *testing.T) {
 func TestEarlyInventoryMissKeepsTheScheduledLaunchCheck(t *testing.T) {
 	p := &listProducer{done: t.Context(), every: time.Hour, subs: map[int]chan struct{}{}}
 	var builds atomic.Int64
-	p.sessions.SetBuilder(func(context.Context) (httptransport.SessionsSnapshot, error) {
+	p.sessions.SetBuilder(func(context.Context) (daemonports.SessionsSnapshot, error) {
 		builds.Add(1)
-		return httptransport.SessionsSnapshot{Sessions: []httptransport.SessionRowWire{
+		return daemonports.SessionsSnapshot{Sessions: []daemonports.SessionRowWire{
 			{SessionRow: contract.SessionRow{ID: "%9", State: contract.SessionStateIdle}},
 		}}, nil
 	})

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -28,12 +29,12 @@ func (s *workCore) workV2PersonaSuggestion(w http.ResponseWriter, r *http.Reques
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "An AI role suggestion is requested with POST.")
 		return
 	}
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
 	var body contract.PersonaSuggestionRequest
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -41,7 +42,7 @@ func (s *workCore) workV2PersonaSuggestion(w http.ResponseWriter, r *http.Reques
 	provider := httptransport.NarrativeProvider(r)
 	view, err := s.workV2().Item(r.Context(), id)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	if body.ExpectedVersion != view.Item.Version {
@@ -54,7 +55,7 @@ func (s *workCore) workV2PersonaSuggestion(w http.ResponseWriter, r *http.Reques
 			"The role catalog does not fit inside one bounded classification turn, so no model turn was started.")
 		return
 	}
-	k, ok := httptransport.WorkKey(w, r, actor)
+	k, ok := daemonports.WorkKey(w, r, actor)
 	if !ok {
 		return
 	}
@@ -166,6 +167,6 @@ func personaSuggestionRequest(item work.ItemV2) (planner.PersonaRequest, error) 
 		if next < 0 {
 			next = 0
 		}
-		request.Description = httptransport.CapBytes(request.Description, next)
+		request.Description = daemonports.CapBytes(request.Description, next)
 	}
 }

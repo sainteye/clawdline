@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -20,7 +21,7 @@ func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, 
 	close, err := session.ParseReportClose(decision)
 	if err != nil {
 		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "work_close_invalid", "Use ready, or keep with a reason and optional until landing.",
-			httptransport.WorkArgumentDetails("work_close_invalid"))
+			daemonports.WorkArgumentDetails("work_close_invalid"))
 		return
 	}
 	var proof orchestrator.SessionDeliveryLanding
@@ -29,7 +30,7 @@ func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, 
 	}
 	out, err := s.runtime.Broker.ReportSessionDeliveryWithReport(r.Context(), terminal, summary, evidence, proof, close, reportFiles)
 	if err != nil {
-		httptransport.WriteWorkCommunicationRefusal(w, err, "session_report")
+		daemonports.WriteWorkCommunicationRefusal(w, err, "session_report")
 		return
 	}
 	s.runtime.WorkViewerChanged()
@@ -62,24 +63,24 @@ func (s *Service) RecordSessionDelivery(w http.ResponseWriter, r *http.Request, 
 		answer.OpenTodosTruncated = truncated
 		for _, td := range rows {
 			answer.OpenTodos = append(answer.OpenTodos, contract.BrokerOpenTodo{
-				ID: td.ID, Text: app.TodoPreview(td.Text), SentAt: httptransport.OptionalUnix(td.SentAt), ReadAt: httptransport.OptionalUnix(td.ReadAt)})
+				ID: td.ID, Text: app.TodoPreview(td.Text), SentAt: daemonports.OptionalUnix(td.SentAt), ReadAt: daemonports.OptionalUnix(td.ReadAt)})
 		}
 	}
 	httptransport.WriteJSON(w, answer)
 }
 
 func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id string) {
-	secret := httptransport.TaskSecret(r)
+	secret := daemonports.TaskSecret(r)
 	record, _, err := s.runtime.Broker.Authenticate(r.Context(), id, secret)
 	if err != nil {
-		httptransport.WriteWorkCommunicationRefusal(w, err, "credential")
+		daemonports.WriteWorkCommunicationRefusal(w, err, "credential")
 		return
 	}
 	if r.URL.Query().Get("mode") == "close_revision" {
 		httptransport.WriteJSON(w, map[string]int64{"input_revision": record.WorkInputRevision})
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, httptransport.WorkCloseAmendmentBodyBytes())
+	r.Body = http.MaxBytesReader(w, r.Body, daemonports.WorkCloseAmendmentBodyBytes())
 	var body struct {
 		Close         json.RawMessage `json:"close"`
 		InputRevision *int64          `json:"input_revision"`
@@ -95,7 +96,7 @@ func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id 
 	close, err := session.ParseReportClose(body.Close)
 	if err != nil || close.Unstated {
 		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "work_close_invalid", "Use ready, or keep with a reason and optional until landing.",
-			httptransport.WorkArgumentDetails("work_close_invalid"))
+			daemonports.WorkArgumentDetails("work_close_invalid"))
 		return
 	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
@@ -108,7 +109,7 @@ func (s *Service) WorkCloseAmendment(w http.ResponseWriter, r *http.Request, id 
 	httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "task-close-amendment", Actor: id, Key: key}, httptransport.RequestDigest(raw),
 		func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
 			if err := s.runtime.Broker.AmendWorkerClose(r.Context(), id, secret, close, *body.InputRevision); err != nil {
-				httptransport.WriteWorkCommunicationRefusal(w, err, "close")
+				daemonports.WriteWorkCommunicationRefusal(w, err, "close")
 				return
 			}
 			s.runtime.WorkViewerChanged()
@@ -122,7 +123,7 @@ func (s *Service) SessionDelivery(w http.ResponseWriter, r *http.Request, id str
 			"Reporting root delivery needs the orchestrator token.")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, httptransport.SessionDeliveryBodyBytes())
+	r.Body = http.MaxBytesReader(w, r.Body, daemonports.SessionDeliveryBodyBytes())
 	var body struct {
 		Summary     string                               `json:"summary"`
 		Evidence    json.RawMessage                      `json:"delivery_evidence,omitempty"`

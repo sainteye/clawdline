@@ -7,8 +7,8 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // executionMemo is what ObserveExecutions last committed, and for which scan.
@@ -41,7 +41,7 @@ type executionMemo struct {
 // is too large to remember.
 func executionScanKey(machine string, seen []store.ExecutionSeen, present map[string]bool,
 	inv session.Inventory) (string, bool) {
-	if len(seen) > httptransport.ExecutionMemoLimit || len(present) > httptransport.ExecutionMemoLimit {
+	if len(seen) > daemonports.ExecutionMemoLimit || len(present) > daemonports.ExecutionMemoLimit {
 		return "", false
 	}
 	var b strings.Builder

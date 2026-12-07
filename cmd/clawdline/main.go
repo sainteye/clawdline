@@ -23,12 +23,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal/owned"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
-	"github.com/sainteye/clawdline/internal/domain/session"
-
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon"
 	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -401,7 +400,7 @@ func serve() {
 // a machine that was never enrolled must all leave a working local daemon
 // behind. Each of those is recorded where `/v1/cloud/status` can say it, which
 // is the difference between a quiet failure and a legible one.
-func startLocalObservability(ctx context.Context, srv *httptransport.Server) func() {
+func startLocalObservability(ctx context.Context, srv *daemon.Server) func() {
 	stopPerf := srv.StartAPIPerformance(ctx)
 	stopRefusals := srv.StartRefusalMetrics(ctx)
 	return func() {
@@ -410,7 +409,7 @@ func startLocalObservability(ctx context.Context, srv *httptransport.Server) fun
 	}
 }
 
-func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.Server, cloud *cloudhttp.Service) func() {
+func startCloudLine(ctx context.Context, cfg config.Config, srv *daemon.Server, cloud *cloudhttp.Service) func() {
 	ctx, stopAll := context.WithCancel(ctx)
 	admit := cloudAdmission(cfg.Dir)
 	httptransport.SetCloudUnavailable(cfg.Dir)

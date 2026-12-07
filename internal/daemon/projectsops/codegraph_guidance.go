@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/codegraphguidance"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -75,7 +76,7 @@ func (s *Service) ConfigureCodegraphGuidance(ctx context.Context, w http.Respons
 	}
 	item, err := s.runtime.FindSession(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if item.ConversationID != body.Conversation || guidanceConversation(item) == "" {

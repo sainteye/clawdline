@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/productcopy"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestWorkErrorPreservesFixedAndRuntimeMessageOrigins(t *testing.T) {
@@ -34,7 +34,7 @@ func TestWorkErrorPreservesFixedAndRuntimeMessageOrigins(t *testing.T) {
 				ref.Current = &app.WorkView{}
 				writeWorkError(w, ref)
 			} else {
-				httptransport.WriteWorkV2Error(w, ref)
+				daemonports.WriteWorkV2Error(w, ref)
 			}
 			var body map[string]any
 			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {

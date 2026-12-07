@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -102,7 +103,7 @@ func (s *capacityState) capacity() *capacityBeat {
 		b := &capacityBeat{
 			resolved: resolved, problems: problems, tracker: capacity.NewTracker(),
 			measure: s.Measures, since: time.Now(), poke: make(chan struct{}, 1),
-			loc: time.Local, language: func() string { return httptransport.ProductLanguage(s.owner.dir) },
+			loc: time.Local, language: func() string { return daemonports.ProductLanguage(s.owner.dir) },
 		}
 		if st := s.store(); st != nil {
 			b.record = st.Append
@@ -489,7 +490,7 @@ func (s *capacityState) capacityRoute(w http.ResponseWriter, r *http.Request) {
 		if counts, err := st.BrokerNoticeCounts(r.Context()); err != nil {
 			out.CompletionsError = err.Error()
 		} else {
-			wire := httptransport.BrokerNoticeCountsWire(counts, time.Unix(out.At, 0))
+			wire := daemonports.BrokerNoticeCountsWire(counts, time.Unix(out.At, 0))
 			out.Completions = &wire
 		}
 	}

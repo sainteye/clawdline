@@ -15,23 +15,9 @@ import (
 // (see ownEvents).
 func (s *Server) events(w http.ResponseWriter, r *http.Request) { s.ownEvents(w, r) }
 
-// The broker's progress notes, on the stream (docs/broker-design.md E4, #25).
-//
-// A child's note is never typed into its root's terminal: that would interrupt
-// a root in the middle of the turn it is waiting in. It used to reach nobody
-// at all — two shipped guides said a note would wake the root, and a child
-// once asked its root a question that way, heard nothing, and decided alone.
-// So a note goes where the root's person is looking instead: this stream, as
-// an `orchestrator-progress` event. A child that must wake somebody has
-// /notify.
-//
-// Each note's identity is its row in the store. A connection is sent the
-// newest notes of every live task when it opens — a page that reconnects is
-// level without asking, and never has to replay anything — and then each note
-// as it is accepted, and never the same note twice.
-
 // progressFeed is one connection's view of the broker's notes.
 type progressFeed struct {
+	source ProgressSource
 	notes  <-chan store.BrokerNote
 	cancel func()
 	// sent is the identities already written, bounded: notes are published
@@ -48,12 +34,15 @@ const progressIdentitiesKept = 1024
 // possibly both, which the identity check absorbs — and never in neither.
 func (s *Server) openProgress() *progressFeed {
 	f := &progressFeed{sent: map[int64]bool{}}
-	if s.broker == nil {
+	if s.ext != nil && s.ext.events.Progress != nil {
+		f.source = s.ext.events.Progress()
+	}
+	if f.source == nil {
 		ch := make(chan store.BrokerNote)
 		f.notes, f.cancel = ch, func() {}
 		return f
 	}
-	f.notes, f.cancel = s.broker.SubscribeProgress()
+	f.notes, f.cancel = f.source.SubscribeProgress()
 	return f
 }
 
@@ -61,13 +50,13 @@ func (f *progressFeed) close() { f.cancel() }
 
 // snapshot writes the newest notes of every live task, as one frame, when
 // there are any.
-func (f *progressFeed) snapshot(ctx context.Context, s *Server, w http.ResponseWriter, flusher http.Flusher) {
-	if s.broker == nil {
+func (f *progressFeed) snapshot(ctx context.Context, w http.ResponseWriter, flusher http.Flusher) {
+	if f.source == nil {
 		return
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	notes, err := s.broker.RecentProgress(readCtx)
+	notes, err := f.source.RecentProgress(readCtx)
 	if err != nil || len(notes) == 0 {
 		return
 	}
@@ -111,4 +100,37 @@ func (f *progressFeed) remember(seq int64) {
 		delete(f.sent, f.order[0])
 		f.order = f.order[1:]
 	}
+}
+
+// EventSources are the live product and progress readers for the event stream.
+type EventSources struct {
+	Sessions func() SessionEventSource
+	Progress func() ProgressSource
+}
+
+// SessionEvent carries the stable comparison and the complete frame payload.
+type SessionEvent struct {
+	Generation int64
+	Identity   []byte
+	Payload    any
+}
+
+// SessionEventSource is a stream's view of the shared, cached products.
+type SessionEventSource struct {
+	Subscribe    func() (int, <-chan struct{})
+	Unsubscribe  func(int)
+	Snapshot     func() SessionEvent
+	PeekSnapshot func() (SessionEvent, bool)
+	TaskList     func() (contract.TaskList, error)
+	PeekTasks    func() (contract.TaskList, bool)
+}
+
+// ProgressSource reads historical and live progress after subscription.
+type ProgressSource interface {
+	SubscribeProgress() (<-chan store.BrokerNote, func())
+	RecentProgress(context.Context) ([]store.BrokerNote, error)
+}
+
+func WithEventSources(sources EventSources) Option {
+	return func(s *Server) { s.ensureExt().events = sources }
 }

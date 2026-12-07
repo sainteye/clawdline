@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func working(terminal string) contract.CloseReason {
@@ -59,7 +59,7 @@ func TestARepeatedScheduleIsOneEntry(t *testing.T) {
 
 func TestTheScheduleRefusesAtItsCap(t *testing.T) {
 	c := &closeSchedule{}
-	for i := 0; i < httptransport.ScheduledCloseCapacity(); i++ {
+	for i := 0; i < daemonports.ScheduledCloseCapacity(); i++ {
 		if _, _, err := c.add(fmt.Sprintf("%%%d", i), "conv", "local"); err != nil {
 			t.Fatalf("%d: %v", i, err)
 		}
@@ -142,7 +142,7 @@ func TestTheSweepDropsAnExpiredTurn(t *testing.T) {
 	now := time.Unix(1000, 0)
 	c := scheduled(t, &now)
 	f := &sweepFake{audit: blockedAudit("%84", "self", working("%84"))}
-	now = now.Add(httptransport.ScheduledCloseWindow() - time.Second)
+	now = now.Add(daemonports.ScheduledCloseWindow() - time.Second)
 	c.sweep(context.Background(), f.do())
 	if c.count() != 1 {
 		t.Fatal("dropped before its expiry")

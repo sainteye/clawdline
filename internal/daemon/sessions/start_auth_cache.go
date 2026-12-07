@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 type fileStatStamp struct {
@@ -73,7 +73,7 @@ func (c *signInCheckCache) isFreshSignedIn(assistant string, stamp signInBinaryS
 	if !ok || entry.stamp != stamp {
 		return false
 	}
-	return c.clock().Sub(entry.at) < httptransport.MaxSignInCheckAgeSeconds*time.Second
+	return c.clock().Sub(entry.at) < daemonports.MaxSignInCheckAgeSeconds*time.Second
 }
 
 func (c *signInCheckCache) recordSignedIn(assistant string, stamp signInBinaryStamp) {

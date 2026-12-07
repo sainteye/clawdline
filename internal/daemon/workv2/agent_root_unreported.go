@@ -13,8 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const (
@@ -74,7 +74,7 @@ func (s *automaticClose) SweepRootReminders(ctx context.Context, rows []session.
 	if len(candidates) == 0 {
 		return
 	}
-	reports, err := s.ports.Store.LatestEvents(ctx, httptransport.EventSessionDelivered, subjects)
+	reports, err := s.ports.Store.LatestEvents(ctx, daemonports.EventSessionDelivered, subjects)
 	if err != nil {
 		log.Printf("Bot Root reminders: report receipts unavailable: %v", err)
 		return
@@ -153,7 +153,7 @@ func (s *automaticClose) rootReminderTail(row session.Session) string {
 			if entry.Kind != transcript.KindAssistant {
 				continue
 			}
-			if text := httptransport.ScrubText(entry.Text); text != "" {
+			if text := daemonports.ScrubText(entry.Text); text != "" {
 				if len(text) > rootUnreportedTailLimit {
 					text = strings.ToValidUTF8(text[len(text)-rootUnreportedTailLimit:], "")
 				}
@@ -161,7 +161,7 @@ func (s *automaticClose) rootReminderTail(row session.Session) string {
 			}
 		}
 	}
-	return httptransport.CapBytes(httptransport.ScrubText(row.Line), rootUnreportedTailLimit)
+	return daemonports.CapBytes(daemonports.ScrubText(row.Line), rootUnreportedTailLimit)
 }
 
 type rootReminderProbe struct {

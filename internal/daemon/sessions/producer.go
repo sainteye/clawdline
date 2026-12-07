@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // The session list and the task list are built once per tick, by one producer,
@@ -29,8 +29,8 @@ import (
 type listProducer struct {
 	done     context.Context
 	every    time.Duration
-	sessions httptransport.LatestSessionProduct[httptransport.SessionsSnapshot]
-	tasks    httptransport.LatestSessionProduct[contract.TaskList]
+	sessions daemonports.LatestSessionProduct[daemonports.SessionsSnapshot]
+	tasks    daemonports.LatestSessionProduct[contract.TaskList]
 
 	mu          sync.Mutex
 	subs        map[int]chan struct{}
@@ -50,8 +50,8 @@ type launchInventoryCheck struct {
 // lists initializes the shared Session and task products on first use.
 func (s *sessionCore) lists() *listProducer {
 	s.listsOnce.Do(func() {
-		p := &listProducer{done: s.done, every: httptransport.SessionStreamTick(), subs: map[int]chan struct{}{}}
-		p.sessions.SetBuilder(func(ctx context.Context) (httptransport.SessionsSnapshot, error) {
+		p := &listProducer{done: s.done, every: daemonports.SessionStreamTick(), subs: map[int]chan struct{}{}}
+		p.sessions.SetBuilder(func(ctx context.Context) (daemonports.SessionsSnapshot, error) {
 			return s.sessionsPayload(ctx), nil
 		})
 		p.tasks.SetBuilder(func(ctx context.Context) (contract.TaskList, error) {
@@ -197,7 +197,7 @@ func (p *listProducer) run(ctx context.Context) {
 }
 
 // snapshot is the session list no older than one tick.
-func (p *listProducer) snapshot() httptransport.SessionsSnapshot {
+func (p *listProducer) snapshot() daemonports.SessionsSnapshot {
 	value, _ := p.sessions.Get(p.every)
 	return value
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -16,7 +17,7 @@ func (s *sessionCore) nativeTerminalScreen(w http.ResponseWriter, r *http.Reques
 	}
 	frame, err := s.actionsWithPictures(app.Pictures{}).NativeTerminal(r.Context(), id, nil)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if !s.admitPinnedTarget(w, r, id) {
@@ -32,7 +33,7 @@ func (s *sessionCore) nativeTerminalInput(ctx context.Context, w http.ResponseWr
 		return
 	}
 	if _, err := s.actionsWithPictures(app.Pictures{}).NativeTerminal(ctx, id, &input); err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.ActionResult{OK: true, ID: id, Action: "keyed"})

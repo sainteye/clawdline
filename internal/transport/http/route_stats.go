@@ -2,10 +2,12 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -21,21 +23,6 @@ import (
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
-
-// Every API call this daemon answers, counted by route and by who asked
-// (`/v1/diagnostics.routes`). It exists so a before/after number for a change
-// to what the console asks comes from the daemon itself rather than from a
-// browser somebody ran by hand.
-//
-// **A key is a route's shape, never its spelling.** The method, the pattern
-// the mux matched, and below a prefix pattern only approved route words.
-// Bot routes use their dispatcher and mask identifiers by position. Generic
-// routes replace any segment outside routeWords with `:id`. Only the fixed
-// Bot read mode can affect the route key beyond the path.
-//
-// Counters run from the daemon's start and are never reset: two readings are
-// compared by subtracting them, which a reset would make wrong for every other
-// reader.
 
 const (
 	// MaxRouteStatKeys is how many distinct route shapes are counted. Past it
@@ -517,7 +504,7 @@ func (c *countingWriter) ClawdlineRefusalRule(rule string) {
 
 // noteSlowDetail records a privacy-free stage timing breakdown on the current
 // request's performance operation so slow-request logs can show where time went.
-func noteSlowDetail(r *http.Request, detail string) {
+func NoteSlowDetail(r *http.Request, detail string) {
 	if r == nil || detail == "" {
 		return
 	}
@@ -595,3 +582,58 @@ func (s *Server) routeStatsTable() *routeStats {
 	s.routeStatsOnce.Do(func() { s.routeStats = newRouteStats(time.Now()) })
 	return s.routeStats
 }
+
+// capacityOverrides is the register resolved against CLAWDLINE_NEXT_CAPACITY,
+// once per process: every adapter that enforces a row's limit and the beat
+// that measures it read the same numbers.
+var capacityOverrides = sync.OnceValues(func() ([]capacity.Resolved, []string) {
+	resolved, problems := capacity.Resolve(capacity.Register(), os.Getenv(capacity.OverrideEnv))
+	for _, p := range problems {
+		log.Printf("capacity: %s refused: %s", capacity.OverrideEnv, p)
+	}
+	for _, r := range resolved {
+		if r.Overridden {
+			// Said once, where a person reading why something filled early
+			// will look: this limit is lower than the one the register ships.
+			log.Printf("capacity: %s is overridden to %d %s (default %d)", r.Entry.Name, r.Limit, r.Entry.Unit, r.Entry.Limit)
+		}
+	}
+	return resolved, problems
+})
+
+// CapacityLimit is the limit this process runs a registered row at: the
+// register's default, or lower when CLAWDLINE_NEXT_CAPACITY says so.
+func CapacityLimit(name string) int64 {
+	resolved, _ := ResolvedCapacity()
+	return capacity.Limit(resolved, name)
+}
+
+// ResolvedCapacity is the shared effective register for enforcement and sampling.
+func ResolvedCapacity() ([]capacity.Resolved, []string) { return capacityOverrides() }
+
+func noteReading(note string) func() capacity.Reading {
+	return func() capacity.Reading { return capacity.Reading{Known: true, Note: note} }
+}
+
+func (s *Server) GateCapacityReading(audit bool) capacity.Reading {
+	g := s.gate()
+	if g.files == nil {
+		return capacity.Unmeasured(fmt.Sprint(g.err))
+	}
+	if audit {
+		return g.files.AuditReading()
+	}
+	return g.files.DevicesReading()
+}
+
+// Version is this build as `clawdline version` prints it.
+func (s *Server) Version() string { return s.version }
+
+// CountCloudRoutineHook attributes a verified Cloud delivery to the same
+// diagnostic route row as a directly received webhook.
+func (s *Server) CountCloudRoutineHook(w http.ResponseWriter, r *http.Request, handle http.Handler) {
+	key := routeKey(r.Method, "/hooks/routines/", r.URL.EscapedPath())
+	s.routeStatsTable().countRoute(key, callerCloud, w, r, handle)
+}
+
+func (s *Server) RouteKeyReading() capacity.Reading { return s.routeStatsTable().keys() }

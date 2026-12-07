@@ -20,8 +20,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // releaseUpdateServer is a daemon running from release v0.10.0 of a test
@@ -507,7 +507,7 @@ func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *
 
 // testService is a Service on dir that reports version and checks the hosted
 // BUILD.json with update.
-func testService(dir, version string, update httptransport.UpdateCheckerPort) *Service {
+func testService(dir, version string, update daemonports.UpdateCheckerPort) *Service {
 	s := New(dir)
 	s.BindRuntime(Runtime{Version: func() string { return version }})
 	s.update = update

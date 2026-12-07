@@ -148,12 +148,7 @@ func WirePromptSuggestion(reading app.ScreenReading) *contract.PromptSuggestion 
 	return &contract.PromptSuggestion{ID: reading.PromptID, Text: reading.PromptText, ConversationID: reading.PromptConversation, Source: "claude-terminal", State: state, ObservedAt: reading.PromptAt}
 }
 
-// CloudPromptChanges is a content-free invalidation signal. Only the current
-// authenticated s/ row carries the suggestion, never the ss/ status feed.
-func (s *Server) CloudPromptChanges() <-chan struct{} {
-	screens := sessionScreens(s)
-	if screens == nil {
-		return nil
-	}
-	return screens.PromptChanges()
-}
+// PublishScreen enqueues a moved revision for the active event streams.
+func (s *Server) PublishScreen(id, revision string) { s.screenBus.publish(id, revision) }
+
+func (s *Server) ScreenEventReading() capacity.Reading { return s.screenBus.reading() }

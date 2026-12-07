@@ -9,6 +9,7 @@ import (
 
 	boardstore "github.com/sainteye/clawdline/internal/adapters/board"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -108,7 +109,7 @@ func (s *Service) boardApply(w http.ResponseWriter, r *http.Request, actor strin
 	}
 	k := store.ReceiptKey{Scope: boardScope, Actor: actor, Key: c.RequestID}
 	policy := store.ReceiptPolicy{Limit: int(httptransport.CapacityLimit(capacity.BoardReceipts))}
-	replay, proceed := httptransport.ClaimOnce(s.runtime.Store, w, r, k, boardstore.CommandDigest(raw), policy, "request_id_conflict")
+	replay, proceed := daemonports.ClaimOnce(s.runtime.Store, w, r, k, boardstore.CommandDigest(raw), policy, "request_id_conflict")
 	if replay != nil {
 		var a boardReceiptAnswer
 		if err := json.Unmarshal(replay.Body, &a); err != nil {

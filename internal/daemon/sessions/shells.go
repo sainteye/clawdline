@@ -2,7 +2,6 @@ package sessions
 
 import (
 	"context"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,8 +9,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // shellPath reads /v1/sessions/{session}/shells/{shell}. Split before decoded,
@@ -35,7 +36,7 @@ func (s *Service) sessionShellRoute(w http.ResponseWriter, r *http.Request, sess
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "a shell's output is a GET")
 		return
 	}
-	if strings.HasPrefix(shellID, httptransport.CallbackShellPrefix) {
+	if strings.HasPrefix(shellID, daemonports.CallbackShellPrefix) {
 		s.runtime.CallbackOutput(w, r, sessionID, shellID)
 		return
 	}
@@ -50,7 +51,7 @@ func (s *Service) sessionShellRoute(w http.ResponseWriter, r *http.Request, sess
 		httptransport.WriteRefusal(w, http.StatusNotFound, "not_found", "that background command is not part of this session")
 		return
 	}
-	var reader httptransport.SessionShellOutputs
+	var reader daemonports.SessionShellOutputs
 	if s.runtime.ShellOutputs != nil {
 		reader = s.runtime.ShellOutputs()
 	}
@@ -62,7 +63,7 @@ func (s *Service) sessionShellRoute(w http.ResponseWriter, r *http.Request, sess
 	defer cancel()
 	item, err := s.runtime.FindForRead(ctx, sessionID)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	out, ok := reader.ShellOutput(ctx, item, shellID, window)
@@ -71,7 +72,7 @@ func (s *Service) sessionShellRoute(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	httptransport.WriteJSON(w, contract.ShellOutputReply{
-		Shell:     httptransport.WireShells([]session.Shell{out.Shell})[0],
+		Shell:     daemonports.WireShells([]session.Shell{out.Shell})[0],
 		Text:      out.Text,
 		Truncated: out.Truncated,
 		Ended:     out.Ended,

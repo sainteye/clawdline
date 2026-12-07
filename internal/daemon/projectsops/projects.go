@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -396,7 +397,7 @@ func (s *Service) placesRoute(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.Places = append(out.Places, contract.StartPlace{ID: p.ID, Label: p.Label, Path: p.Path,
-			At: p.At.Unix(), Icon: httptransport.WireIcon(grid), Repo: repo, ProjectID: projectID,
+			At: p.At.Unix(), Icon: daemonports.WireIcon(grid), Repo: repo, ProjectID: projectID,
 			Setup: setups[setupLookupKey{path: p.Path, repo: repo, icon: sources[p.Path]}]})
 	}
 	httptransport.WriteJSON(w, out)

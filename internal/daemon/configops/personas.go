@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -30,7 +31,7 @@ func (s *Service) personasRoute(w http.ResponseWriter, r *http.Request) {
 	out := personaCatalog()
 	catalog, err := s.runtime.SquadCatalog(r.Context())
 	if err != nil {
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 		return
 	}
 	for _, d := range catalog.Definitions {

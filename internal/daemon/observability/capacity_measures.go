@@ -5,20 +5,20 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/capacityprobe"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type capacityState struct {
 	owner            *Service
-	capacityRuntime  httptransport.ObservabilityCapacityRuntime
+	capacityRuntime  daemonports.ObservabilityCapacityRuntime
 	registry         *capacityprobe.Registry
 	capacityBeatOnce sync.Once
 	capacityBeat     *capacityBeat
 }
 
 // Capacity exposes the background capacity operations used by the transport.
-func (s *Service) Capacity() httptransport.ObservabilityCapacity { return s.capacity }
+func (s *Service) Capacity() daemonports.ObservabilityCapacity { return s.capacity }
 
 // WithCapacityArea overlays one area's measurements onto the default providers.
 func (s *Service) WithCapacityArea(area string, provider func() map[string]func() capacity.Reading) {
@@ -26,7 +26,7 @@ func (s *Service) WithCapacityArea(area string, provider func() map[string]func(
 }
 
 // BindRuntime attaches the shared transport readings before startup.
-func (s *capacityState) BindRuntime(rt httptransport.ObservabilityCapacityRuntime) {
+func (s *capacityState) BindRuntime(rt daemonports.ObservabilityCapacityRuntime) {
 	s.capacityRuntime = rt
 }
 

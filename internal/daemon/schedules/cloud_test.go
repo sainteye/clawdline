@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	appschedules "github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -70,7 +71,7 @@ func cloudStandIn(t *testing.T) *standIn {
 	const place = "place-clawdline-go"
 	svc := New(Options{StateDir: state})
 	runs := &app.Runs{Store: st}
-	svc.BindRuntime(httptransport.ScheduleRuntime{
+	svc.BindRuntime(daemonports.ScheduleRuntime{
 		Store:  st,
 		Broker: broker,
 		Places: func(context.Context) []appschedules.SchedulePlace {

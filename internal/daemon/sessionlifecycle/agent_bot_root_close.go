@@ -8,8 +8,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // CloseBotRoot is the broker's CloseBotRoot: a Bot closing a Root it opened
@@ -46,7 +46,7 @@ func (s *Service) CloseBotRoot(ctx context.Context, a orchestrator.RootAssignmen
 		s.runtime.WorkViewerChanged()
 		return &orchestrator.BotRootCloseRefusal{Code: "close_scheduled"}
 	}
-	ctx, more := context.WithTimeout(ctx, httptransport.CloseBudget)
+	ctx, more := context.WithTimeout(ctx, daemonports.CloseBudget)
 	defer more()
 	guarded := app.WithOperationCheck(ctx, func() error {
 		next, refusal := s.agentAuditClose(ctx, caller, terminal)
@@ -141,7 +141,7 @@ func (s *Service) CancelBotRoot(ctx context.Context, a orchestrator.RootAssignme
 	if audit.RootAssignment != a.ID {
 		return &orchestrator.BotRootCloseRefusal{Code: "session_not_found"}
 	}
-	ctx, more := context.WithTimeout(ctx, httptransport.CloseBudget)
+	ctx, more := context.WithTimeout(ctx, daemonports.CloseBudget)
 	defer more()
 	closed, err := s.runtime.CloseActions(caller).ClosePinned(ctx, audit.Target.ID, true, audit.Target.PID, audit.Target.ExpectedStart)
 	if err != nil {
@@ -179,7 +179,7 @@ func (s *Service) CloseBotChild(ctx context.Context, r orchestrator.Record) erro
 	if audit.Target.ConversationID != r.ChildConversationID {
 		return nil
 	}
-	if !httptransport.ExecutionPinned(audit.Target) {
+	if !daemonports.ExecutionPinned(audit.Target) {
 		return &orchestrator.BotRootCloseRefusal{Code: "close_blocked", Field: "work_report_execution_unknown"}
 	}
 	if onlyTerminalWorking(audit) {
@@ -195,7 +195,7 @@ func (s *Service) CloseBotChild(ctx context.Context, r orchestrator.Record) erro
 	if audit.State != string(contract.CloseabilityStateSafe) || audit.Target.State != session.StateIdle {
 		return botCloseAuditRefusal(audit)
 	}
-	ctx, more := context.WithTimeout(ctx, httptransport.CloseBudget)
+	ctx, more := context.WithTimeout(ctx, daemonports.CloseBudget)
 	defer more()
 	s.runtime.RefreshWorkViewer(ctx, audit.Target)
 	guarded := app.WithOperationCheck(ctx, func() error {
@@ -204,7 +204,7 @@ func (s *Service) CloseBotChild(ctx context.Context, r orchestrator.Record) erro
 			return app.Refusal{Code: refusal.code, Detail: refusal.message}
 		}
 		if refusal != nil || next.Version != audit.Version || next.Target.ConversationID != r.ChildConversationID ||
-			next.State != string(contract.CloseabilityStateSafe) || next.Target.State != session.StateIdle || !httptransport.ExecutionPinned(next.Target) {
+			next.State != string(contract.CloseabilityStateSafe) || next.Target.State != session.StateIdle || !daemonports.ExecutionPinned(next.Target) {
 			return app.Refusal{Code: "close_not_proven", Detail: "The Session changed since it was read."}
 		}
 		if code := s.runtime.WorkAutoCloseViewer(ctx, next.Target); code != "" {

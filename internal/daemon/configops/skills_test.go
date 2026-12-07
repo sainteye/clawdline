@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/skillmenu"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -21,19 +22,19 @@ import (
 
 type testSkillMenuAdapter struct{ cache *skillmenu.Cache }
 
-func newTestSkillMenu() httptransport.SkillMenuPort {
+func newTestSkillMenu() daemonports.SkillMenuPort {
 	return &testSkillMenuAdapter{cache: skillmenu.NewCache()}
 }
 
-func toTestSkillReading(r skillmenu.Reading) httptransport.SkillMenuReading {
-	skills := make([]httptransport.SkillMenuEntry, 0, len(r.Skills))
+func toTestSkillReading(r skillmenu.Reading) daemonports.SkillMenuReading {
+	skills := make([]daemonports.SkillMenuEntry, 0, len(r.Skills))
 	for _, s := range r.Skills {
-		skills = append(skills, httptransport.SkillMenuEntry{Name: s.Name, Description: s.Description, Source: string(s.Source), Invocation: s.Invocation})
+		skills = append(skills, daemonports.SkillMenuEntry{Name: s.Name, Description: s.Description, Source: string(s.Source), Invocation: s.Invocation})
 	}
-	return httptransport.SkillMenuReading{Skills: skills, Truncated: r.Truncated}
+	return daemonports.SkillMenuReading{Skills: skills, Truncated: r.Truncated}
 }
 
-func fromTestSkillReading(r httptransport.SkillMenuReading) skillmenu.Reading {
+func fromTestSkillReading(r daemonports.SkillMenuReading) skillmenu.Reading {
 	skills := make([]skillmenu.Skill, 0, len(r.Skills))
 	for _, s := range r.Skills {
 		skills = append(skills, skillmenu.Skill{Name: s.Name, Description: s.Description, Source: skillmenu.Source(s.Source), Invocation: s.Invocation})
@@ -41,22 +42,22 @@ func fromTestSkillReading(r httptransport.SkillMenuReading) skillmenu.Reading {
 	return skillmenu.Reading{Skills: skills, Truncated: r.Truncated}
 }
 
-func (a *testSkillMenuAdapter) Get(key string, read func() httptransport.SkillMenuReading) (httptransport.SkillMenuReading, time.Time) {
+func (a *testSkillMenuAdapter) Get(key string, read func() daemonports.SkillMenuReading) (daemonports.SkillMenuReading, time.Time) {
 	r, at := a.cache.Get(key, func() skillmenu.Reading { return fromTestSkillReading(read()) })
 	return toTestSkillReading(r), at
 }
 func (a *testSkillMenuAdapter) SetLimit(limit int64)      { a.cache.SetLimit(limit) }
 func (a *testSkillMenuAdapter) Reading() capacity.Reading { return a.cache.Reading() }
-func (a *testSkillMenuAdapter) Claude(cwd, home string) httptransport.SkillMenuReading {
+func (a *testSkillMenuAdapter) Claude(cwd, home string) daemonports.SkillMenuReading {
 	return toTestSkillReading(skillmenu.Claude(cwd, home))
 }
-func (a *testSkillMenuAdapter) Codex(path, home string) httptransport.SkillMenuReading {
+func (a *testSkillMenuAdapter) Codex(path, home string) daemonports.SkillMenuReading {
 	return toTestSkillReading(skillmenu.Codex(path, home))
 }
-func (a *testSkillMenuAdapter) WithCodexPrompts(r httptransport.SkillMenuReading, home string) httptransport.SkillMenuReading {
+func (a *testSkillMenuAdapter) WithCodexPrompts(r daemonports.SkillMenuReading, home string) daemonports.SkillMenuReading {
 	return toTestSkillReading(skillmenu.WithCodexPrompts(fromTestSkillReading(r), home))
 }
-func (a *testSkillMenuAdapter) Antigravity(cwd, home string) httptransport.SkillMenuReading {
+func (a *testSkillMenuAdapter) Antigravity(cwd, home string) daemonports.SkillMenuReading {
 	return toTestSkillReading(skillmenu.Antigravity(cwd, home))
 }
 

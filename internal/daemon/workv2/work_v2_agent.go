@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -128,7 +129,7 @@ func (s *workCore) workV2AgentItemRoute(w http.ResponseWriter, r *http.Request, 
 // are the other half of the answer, or answering an empty list, which would
 // read as "nothing of yours finished".
 func (s *workCore) addUnacknowledgedCompletions(ctx context.Context, answer map[string]any, conversation string) {
-	list := []httptransport.UnacknowledgedCompletionWire{}
+	list := []daemonports.UnacknowledgedCompletionWire{}
 	if s.runtime.Broker == nil || s.runtime.Store == nil {
 		answer["unacknowledged_completions"] = list
 		answer["unacknowledged_completions_unknown"] = true
@@ -141,7 +142,7 @@ func (s *workCore) addUnacknowledgedCompletions(ctx context.Context, answer map[
 		return
 	}
 	for _, c := range rows {
-		list = append(list, httptransport.UnacknowledgedCompletionWire{
+		list = append(list, daemonports.UnacknowledgedCompletionWire{
 			TaskID: c.Record.ID, Title: c.Record.Title, State: string(c.Record.State),
 			Kind:       orchestrator.NoticeKind(c.Record),
 			ResultPath: s.runtime.Broker.ResultPath(c.Record.ID), NoticeID: c.Notice.ID,
@@ -172,7 +173,7 @@ func (s *workCore) addTodoAutoTake(answer map[string]any) {
 // terminal. With the setting off every take is refused and nothing changes.
 func (s *workCore) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, conversation, id string) {
 	var body struct{}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -217,7 +218,7 @@ func (s *workCore) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, 
 		})
 	if err != nil {
 		release()
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -234,7 +235,7 @@ func (s *workCore) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, 
 			Text string `json:"text"`
 		} `json:"todos"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -279,7 +280,7 @@ func (s *workCore) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, 
 		})
 	if err != nil {
 		release()
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -315,7 +316,7 @@ func (s *workCore) agentCreateItem(w http.ResponseWriter, r *http.Request) {
 		Steps              []string                 `json:"steps"`
 		Assign             *workV2EpicAssignRequest `json:"assign"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -485,7 +486,7 @@ func (s *workCore) relayRefuser(w http.ResponseWriter, r *http.Request, k store.
 			}
 			return
 		}
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 	}
 }
 
@@ -528,7 +529,7 @@ func (s *workCore) agentCancelItem(w http.ResponseWriter, r *http.Request, id st
 			Run string `json:"run"`
 		} `json:"via"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -586,7 +587,7 @@ func (s *workCore) agentClaimItem(w http.ResponseWriter, r *http.Request, id str
 			Run string `json:"run"`
 		} `json:"via"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -608,7 +609,7 @@ func (s *workCore) agentClaimItem(w http.ResponseWriter, r *http.Request, id str
 		refuse(err)
 		return
 	}
-	if !httptransport.SessionInWorkProject(sess, item.Item) {
+	if !daemonports.SessionInWorkProject(sess, item.Item) {
 		refuse(&app.WorkError{Status: http.StatusConflict, Code: "project_mismatch",
 			Message: "This Session is not working in that item's Project; nothing was claimed."})
 		return
@@ -676,7 +677,7 @@ func (s *workCore) agentCreateEpicChild(w http.ResponseWriter, r *http.Request, 
 		Steps              []string                 `json:"steps"`
 		Assign             *workV2EpicAssignRequest `json:"assign"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -689,7 +690,7 @@ func (s *workCore) agentCreateEpicChild(w http.ResponseWriter, r *http.Request, 
 	}
 	refuse := func(err error) {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 	}
 	if body.Assign != nil {
 		if err := body.Assign.check(); err != nil {
@@ -723,7 +724,7 @@ func (s *workCore) agentCreateEpicChild(w http.ResponseWriter, r *http.Request, 
 	b, _ := json.Marshal(answer)
 	if err := s.runtime.Store.CompleteReceipt(context.WithoutCancel(r.Context()), k,
 		store.ReceiptAnswer{Status: http.StatusCreated, Body: b}); err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -747,7 +748,7 @@ func (s *workCore) agentAssignEpicChild(w http.ResponseWriter, r *http.Request, 
 			Run string `json:"run"`
 		} `json:"via"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -811,7 +812,7 @@ func (s *workCore) agentAssignOnRun(ctx context.Context, id, sessionID, runID st
 	if err != nil {
 		return err
 	}
-	if !httptransport.SessionInWorkProject(sess, item.Item) {
+	if !daemonports.SessionInWorkProject(sess, item.Item) {
 		return &app.WorkError{Status: http.StatusConflict, Code: "project_mismatch",
 			Message: "This Session is not working in that item's Project; nothing was assigned."}
 	}

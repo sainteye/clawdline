@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -29,7 +30,7 @@ func (s *workCore) agentProposeItem(w http.ResponseWriter, r *http.Request) {
 		SourceWorkID        string `json:"source_work_id"`
 		SourceTodoID        string `json:"source_todo_id"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -67,12 +68,12 @@ func (s *workCore) agentProposeItem(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	answer, _ := json.Marshal(map[string]any{"ok": true, "proposal": proposalV2Of(p)})
 	if err := s.runtime.Store.CompleteReceipt(r.Context(), k, store.ReceiptAnswer{Status: http.StatusCreated, Body: answer}); err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -86,7 +87,7 @@ func (s *workCore) agentReopenItem(w http.ResponseWriter, r *http.Request, id st
 		SessionID       string `json:"session_id"`
 		Reason          string `json:"reason"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -104,7 +105,7 @@ func (s *workCore) agentReopenItem(w http.ResponseWriter, r *http.Request, id st
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -123,7 +124,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 		Deployment         string                  `json:"deployment"`
 		NoDeploymentReason string                  `json:"no_deployment_reason"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -135,7 +136,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 	item, err := s.workV2().Item(r.Context(), id)
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	var candidate *contract.WorkGateCandidateReceipt
@@ -145,7 +146,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 			body.Candidate, time.Now().Truncate(time.Second))
 		if err != nil {
 			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		roundID = newWorkV2UUID()
@@ -153,14 +154,14 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 	}
 	if refusal := noLandingWithLanding(body.NoLandingReason, body.Landing); refusal != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, refusal)
+		daemonports.WriteWorkV2Error(w, refusal)
 		return
 	}
 	var detections []orchestrator.LandingDetection
 	if work.Phase(body.Next) == work.PhaseDeploying {
 		if _, detections, err = s.detectItemLandings(r.Context(), id); err != nil {
 			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 	}
@@ -178,7 +179,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 	landing, landingErr := verifyWorkV2DirectLanding(r.Context(), gitadapter.New(), item, body.SessionID, repo, body.Landing)
 	if landingErr != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, landingErr)
+		daemonports.WriteWorkV2Error(w, landingErr)
 		return
 	}
 	var effects []store.Effect
@@ -206,7 +207,7 @@ func (s *workCore) agentAdvancePhase(w http.ResponseWriter, r *http.Request, id 
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, withDetections(err, detections))
+		daemonports.WriteWorkV2Error(w, withDetections(err, detections))
 		return
 	}
 	s.runtime.Broker.RunEffects(r.Context(), changed.EffectIDs)
@@ -224,7 +225,7 @@ func (s *workCore) agentAddDocumentOrStep(w http.ResponseWriter, r *http.Request
 		Reference       string `json:"reference"`
 		Position        int64  `json:"position"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -259,7 +260,7 @@ func (s *workCore) agentAddDocumentOrStep(w http.ResponseWriter, r *http.Request
 	}
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -272,7 +273,7 @@ func (s *workCore) agentDeleteDocument(w http.ResponseWriter, r *http.Request, i
 		ExpectedVersion int64  `json:"expected_version"`
 		SessionID       string `json:"session_id"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -289,7 +290,7 @@ func (s *workCore) agentDeleteDocument(w http.ResponseWriter, r *http.Request, i
 		})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -302,7 +303,7 @@ func (s *workCore) agentChangeStep(w http.ResponseWriter, r *http.Request, id, s
 		SessionID       string `json:"session_id"`
 		Reason          string `json:"reason"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -319,7 +320,7 @@ func (s *workCore) agentChangeStep(w http.ResponseWriter, r *http.Request, id, s
 		})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -329,7 +330,7 @@ func (s *workCore) agentChangeStep(w http.ResponseWriter, r *http.Request, id, s
 func (s *workCore) agentSessionTodosRoute(w http.ResponseWriter, r *http.Request, parts []string) {
 	sessionID := parts[1]
 	if err := s.bindFirstSessionTodos(r.Context(), sessionID); err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	switch {
@@ -349,26 +350,26 @@ func (s *workCore) agentSessionTodosRoute(w http.ResponseWriter, r *http.Request
 func (s *workCore) agentListSessionTodos(w http.ResponseWriter, r *http.Request, sessionID string) {
 	rows, truncated, err := s.workV2().DirectTodos(r.Context(), sessionID, false, true)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	out := make([]workv2.DirectTodoWire, 0, len(rows))
 	for _, td := range rows {
 		images, imageErr := s.workV2().DirectTodoImages(r.Context(), td.ID)
 		if imageErr != nil {
-			httptransport.WriteWorkV2Error(w, imageErr)
+			daemonports.WriteWorkV2Error(w, imageErr)
 			return
 		}
 		out = append(out, directTodoWire(td, images))
 	}
 	items, itemTruncated, err := s.workV2().List(r.Context(), "", sessionID, "open", "")
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	recent, recentTruncated, err := s.workV2().RecentlyCompleted(r.Context(), sessionID)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	itemOf := func(v app.WorkV2View) workV2ItemWire { return s.ItemWire(nil, v) }
@@ -397,7 +398,7 @@ func (s *workCore) agentListSessionTodos(w http.ResponseWriter, r *http.Request,
 
 func (s *workCore) agentCompleteSessionTodo(w http.ResponseWriter, r *http.Request, sessionID, todoID string) {
 	var body struct{}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -413,7 +414,7 @@ func (s *workCore) agentCompleteSessionTodo(w http.ResponseWriter, r *http.Reque
 		})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

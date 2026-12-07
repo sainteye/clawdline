@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -25,7 +26,7 @@ func (s *botHTTP) sessionBotSender(ctx context.Context, id string) (session.Sess
 		if !row.IsAssistant() || row.ConversationID == "" || row.ConversationID != id && row.ID != id {
 			continue
 		}
-		if sender.ID != "" || !httptransport.CurrentExecution(row, inv) || httptransport.ExecutionFingerprint(row) == "" {
+		if sender.ID != "" || !daemonports.CurrentExecution(row, inv) || daemonports.ExecutionFingerprint(row) == "" {
 			return session.Session{}, projects.Scope{}, false
 		}
 		sender = row

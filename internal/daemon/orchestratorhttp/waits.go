@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -28,7 +29,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/orchestrator/waits" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		rows, err := s.broker().Waits(ctx)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.WaitList{Waits: make([]contract.Wait, 0, len(rows)), At: time.Now().Unix()}
@@ -42,7 +43,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body contract.WaitRequest
-		if !httptransport.DecodeClosed(w, r, &body, "repository", "paths", "owner_session_id", "waiter_session_id", "reason", "release_condition") {
+		if !daemonports.DecodeClosed(w, r, &body, "repository", "paths", "owner_session_id", "waiter_session_id", "reason", "release_condition") {
 			return
 		}
 		out, err := s.broker().RegisterWait(ctx, orchestrator.WaitRequest{
@@ -58,7 +59,7 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 				httptransport.WriteBrokerRefusal(w, ref)
 				return
 			}
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.WaitResult{OK: true, Deduplicated: out.Deduplicated, Wait: wireWait(out.Wait)})
@@ -73,22 +74,22 @@ func (s *Service) waitsRoute(w http.ResponseWriter, r *http.Request) {
 		switch action {
 		case "release":
 			var body contract.WaitReleaseRequest
-			if !httptransport.DecodeClosed(w, r, &body, "owner_session_id", "commit", "note") {
+			if !daemonports.DecodeClosed(w, r, &body, "owner_session_id", "commit", "note") {
 				return
 			}
 			n, err := s.broker().ReleaseWait(ctx, id, strings.TrimSpace(body.OwnerSessionID), body.Commit, body.Note)
 			if err != nil {
-				httptransport.WriteBrokerError(w, err)
+				daemonports.WriteBrokerError(w, err)
 				return
 			}
 			httptransport.WriteJSON(w, contract.WaitReleaseResult{OK: true, ID: id, Released: int64(n)})
 		case "cancel":
 			var body contract.WaitCancelRequest
-			if !httptransport.DecodeClosed(w, r, &body, "waiter_session_id") {
+			if !daemonports.DecodeClosed(w, r, &body, "waiter_session_id") {
 				return
 			}
 			if err := s.broker().CancelWait(ctx, id, strings.TrimSpace(body.WaiterSessionID)); err != nil {
-				httptransport.WriteBrokerError(w, err)
+				daemonports.WriteBrokerError(w, err)
 				return
 			}
 			httptransport.WriteJSON(w, contract.WaitCancelResult{OK: true, ID: id})
@@ -146,7 +147,7 @@ func (s *Service) completionsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		rows, err := s.broker().Completions(ctx, !pending)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.CompletionList{Completions: make([]contract.CompletionRow, 0, len(rows)), PendingOnly: pending,
@@ -162,12 +163,12 @@ func (s *Service) completionsRoute(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteJSON(w, out)
 	case p == "/v1/orchestrator/completions/reconcile" && r.Method == http.MethodPost:
 		var body contract.CompletionReconcileRequest
-		if !httptransport.DecodeClosed(w, r, &body, "task_id", "include_dead_letter") {
+		if !daemonports.DecodeClosed(w, r, &body, "task_id", "include_dead_letter") {
 			return
 		}
 		rearmed, limited, err := s.broker().Rearm(ctx, strings.TrimSpace(body.TaskID), body.IncludeDeadLetter)
 		if err != nil {
-			httptransport.WriteBrokerError(w, err)
+			daemonports.WriteBrokerError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.CompletionReconcileResult{OK: true, Rearmed: rearmed, Limited: limited, BatchLimit: 25})
@@ -232,10 +233,10 @@ func (s *Service) brokerDetached(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	out, err := s.broker().Dispatch(ctx, req)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerDispatchResult{
-		OK: true, Task: s.TaskRow(ctx, out.Record), Replayed: out.Replayed, Warnings: httptransport.BrokerWarnings(out.Warnings),
+		OK: true, Task: s.TaskRow(ctx, out.Record), Replayed: out.Replayed, Warnings: daemonports.BrokerWarnings(out.Warnings),
 	})
 }

@@ -8,11 +8,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/doctor"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// DoctorAdapter adapts internal/adapters/doctor to httptransport.DoctorPort.
+// DoctorAdapter adapts internal/adapters/doctor to daemonports.DoctorPort.
 type DoctorAdapter struct {
 	dir      string
 	once     sync.Once
@@ -46,7 +46,7 @@ func (a *DoctorAdapter) BuildReport(ctx context.Context, version string, snapsho
 	report.ObserveBotShell(botShell)
 	b, err := json.Marshal(report)
 	if err != nil || len(b) > doctor.ReportBytesLimit {
-		return nil, httptransport.ErrDoctorReportTooLarge
+		return nil, daemonports.ErrDoctorReportTooLarge
 	}
 	return b, nil
 }

@@ -2,35 +2,13 @@ package http
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
-	"github.com/sainteye/clawdline/internal/adapters/process"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
-	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
-	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/browserbridge"
-	"github.com/sainteye/clawdline/internal/app/computerbridge"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
-	"github.com/sainteye/clawdline/internal/domain/computer"
-	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
-	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
 // RoutePolicy declares a route's gate admission and write-authorization contract.
@@ -120,139 +98,16 @@ func (s *Server) routeModules() []RouteModule {
 	return nil
 }
 
-// ComputerService is the narrow bridge interface between the extracted computer
-// feature module and remaining in-process callers (Bot host computer access).
-type ComputerService interface {
-	Bridge() *computerbridge.Bridge
-	Driver() computer.Driver
-	SetBotLiveness(check func(computer.Actor) bool)
-	PersonOperates(r *http.Request) bool
-	Close() error
-}
-
-// BrowserService connects the browser module to Bot host actions, machine
-// settings and Session cleanup while those callers remain in the transport.
-type BrowserService interface {
-	Profiles() *browserbridge.Profiles
-	Policy() (nextconfig.BrowserPolicy, error)
-	SetSettings(*nextconfig.File, map[string]any) (nextconfig.Values, error)
-	ForgetClosedSession(string)
-}
-
-// ConfigOpsHooks connects the extracted configuration module to shared
-// Session routes, background workers and diagnostic readings.
-type ConfigOpsHooks struct {
-	PushSend                 func(context.Context, string, string, string, string, string) (adapterpush.Delivery, error)
-	NotificationEnabled      func(string) bool
-	ReadModelCatalog         func(string) (mc.Catalog, error)
-	ModelOffered             func(string, string) (bool, []string)
-	ModelCatalogUsage        func() (int, int64, int)
-	SubmitSecretHandoff      func(http.ResponseWriter, *http.Request, string, string, string)
-	ClaimSecretHandoff       func(http.ResponseWriter, *http.Request, string)
-	SecretPending            func(string, string) bool
-	SecretUsage              func() (int64, int64)
-	SessionSkills            func(http.ResponseWriter, *http.Request, string)
-	SkillsReading            func() capacity.Reading
-	PushReading              func() capacity.Reading
-	NotificationRulesReading func() capacity.Reading
-}
-
-// AntigravityService connects the managed bridge and protocol-owned Sessions
-// to the shared inventory, project routes and dispatch paths.
-type AntigravityService interface {
-	Start(context.Context)
-	Close() error
-	BindTerminals(*process.PS, *transcript.Host, []ports.TerminalHost)
-	Terminal() ports.TerminalHost
-	Bindings() ports.AntigravityBindings
-	CheckActionPolicy(context.Context, ports.AntigravityBinding) error
-	AvailableAssistants() []contract.StartAssistant
-	OwnedHost(session.Assistant) *antigravitysession.Host
-	OwnedHosts() []*antigravitysession.Host
-	OwnedModel(app.Starter, string, string) string
-	OwnedStartRefusal(string, error) app.StartRefusal
-	OpenOwnedAssistant(context.Context, app.Starter, projects.Place, string, string, []string, string) (session.Session, error)
-	OwnedHistory(context.Context, projects.Place, string, string, int) (contract.PastSessionList, error)
-	ResumeOwnedAssistant(context.Context, projects.Place, string, string, string) (contract.PlaceResumed, error)
-	OpenOwnedChild(context.Context, orchestrator.Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (orchestrator.OwnedChild, error)
-	StopOwnedChild(context.Context, string, string, string) error
-	ProjectConsent(http.ResponseWriter, *http.Request, string, func([]byte) (string, string, string), func(http.ResponseWriter, int, string, string)) (contract.AntigravityConsentStatus, bool)
-	RenewGrokSignIn(context.Context) error
-}
-
-// SessionFeaturesHooks connects the feature module to shared Session actions,
-// list projections and lifecycle events.
-type SessionFeaturesHooks struct {
-	SessionTail             func(session.Session) (transcript.Page, error)
-	NamingAssistant         func(session.Session) (string, error)
-	TitleRoute              func(context.Context, http.ResponseWriter, *http.Request, string, string)
-	MachineTitleRoute       func(http.ResponseWriter, *http.Request, string)
-	AutomaticTitle          func(context.Context, session.Session)
-	NameHandoff             func(orchestrator.Handoff)
-	WithOwnTitles           func(ownrecords.Snapshot, time.Time) ownrecords.Snapshot
-	DisplayLabel            func(context.Context, session.Session) string
-	PublishedLabel          func(session.Session) string
-	RecapsOn                func() bool
-	RecapFor                func(session.Session) *contract.SessionRecap
-	PromptSuggestion        func(session.Session, string, time.Time) *contract.PromptSuggestion
-	ReloadPromptSuggestions func()
-	WaitTargets             func(context.Context, []*ownrecords.Task, map[string]string, map[string]HeavySlotPlace) ([]contract.SessionWaitTarget, int64)
-	Rotation                func(context.Context, session.Session) *contract.SessionRotation
-	RunIntent               func(func()) bool
-	StartWaiting            func(context.Context)
-	CapacityMeasures        func() map[string]func() capacity.Reading
-}
-
-// WithSessionFeaturesHooks attaches the operations consumed by shared routes.
-func WithSessionFeaturesHooks(hooks SessionFeaturesHooks) Option {
-	return func(s *Server) { s.ensureExt().sessionFeatures = hooks }
-}
-
-func (s *Server) sessionFeaturesHooks() *SessionFeaturesHooks {
-	if s.ext == nil {
-		return &SessionFeaturesHooks{}
-	}
-	return &s.ext.sessionFeatures
-}
-
 // serverExtensions holds modular route registrations and lifecycle hooks in a
 // single struct pointer so Server does not grow fields as features are wired in.
 type serverExtensions struct {
-	modules           []RouteModule
-	projectAssistants ProjectAssistantRuntime
-	extraRoutes       []route
-	healthHooks       []func(*contract.Health)
-	diagnosticsHooks  []func(context.Context, *contract.Diagnostics)
-	backgroundHooks   []func(context.Context)
-	closeHooks        []func() error
-	computer          ComputerService
-	browser           BrowserService
-	antigravity       AntigravityService
-	schedules         ScheduleService
-	squad             SquadRuntime
-	startVoiceWork    func(context.Context)
-	projectsOps       ProjectsOpsService
-	observability     ObservabilityService
-	// updateCheckerFactory builds the hosted BUILD.json checker the
-	// observability module uses outside a release install (WithUpdateChecker).
-	updateCheckerFactory UpdateCheckerFactory
-	work                 WorkV2Hooks
-	configOps            ConfigOpsHooks
-	orchestrator         OrchestratorHooks
-	sessions             SessionService
-	sessionFeatures      SessionFeaturesHooks
-}
-
-// WithWorkV2Hooks connects work callbacks to the transport's shared endpoints.
-func WithWorkV2Hooks(hooks WorkV2Hooks) Option {
-	return func(s *Server) { s.ensureExt().work = hooks }
-}
-
-func (s *Server) workHooks() *WorkV2Hooks {
-	if s.ext == nil {
-		return &WorkV2Hooks{}
-	}
-	return &s.ext.work
+	modules          []RouteModule
+	extraRoutes      []route
+	healthHooks      []func(*contract.Health)
+	diagnosticsHooks []func(context.Context, *contract.Diagnostics)
+	backgroundHooks  []func(context.Context)
+	closeHooks       []func() error
+	events           EventSources
 }
 
 func (s *Server) ensureExt() *serverExtensions {
@@ -260,18 +115,6 @@ func (s *Server) ensureExt() *serverExtensions {
 		s.ext = &serverExtensions{}
 	}
 	return s.ext
-}
-
-// WithConfigOps attaches the configuration module's shared operations.
-func WithConfigOps(hooks ConfigOpsHooks) Option {
-	return func(s *Server) { s.ensureExt().configOps = hooks }
-}
-
-func (s *Server) configOpsHooks() *ConfigOpsHooks {
-	if s.ext == nil {
-		return &ConfigOpsHooks{}
-	}
-	return &s.ext.configOps
 }
 
 // WithRouteModule mounts a vertical feature module's routes on Server.
@@ -333,49 +176,6 @@ func WithCloseHook(fn func() error) Option {
 	}
 }
 
-// WithComputerService attaches the extracted computer control service for
-// in-process Bot host access and shutdown cleanup.
-func WithComputerService(svc ComputerService) Option {
-	return func(s *Server) {
-		if svc != nil {
-			s.ensureExt().computer = svc
-		}
-	}
-}
-
-// WithVoiceWorkStart attaches the voice worker to the daemon shutdown context.
-func WithVoiceWorkStart(start func(context.Context)) Option {
-	return func(s *Server) { s.ensureExt().startVoiceWork = start }
-}
-
-// StartVoiceWork provides the daemon lifetime to the registered voice worker.
-func (s *Server) StartVoiceWork(ctx context.Context) {
-	if s.ext != nil && s.ext.startVoiceWork != nil {
-		s.ext.startVoiceWork(ctx)
-	}
-}
-
-// WithAntigravityService installs the daemon's provider runtime.
-func WithAntigravityService(svc AntigravityService) Option {
-	return func(s *Server) { s.ensureExt().antigravity = svc }
-}
-
-// WithBrowserService attaches the extracted browser service for in-process use.
-func WithBrowserService(svc BrowserService) Option {
-	return func(s *Server) {
-		if svc != nil {
-			s.ensureExt().browser = svc
-		}
-	}
-}
-
-func (s *Server) browserService() BrowserService {
-	if s.ext == nil {
-		return nil
-	}
-	return s.ext.browser
-}
-
 // Routes returns this Server's sorted route table, including registered modules.
 func (s *Server) Routes() []Route {
 	table := s.routeTable()
@@ -404,21 +204,6 @@ func (s *Server) Close() error {
 		}
 	}
 	return firstErr
-}
-
-// CloseComputer stops the computer driver if a ComputerService was wired.
-func (s *Server) CloseComputer() error {
-	if s.ext != nil && s.ext.computer != nil {
-		return s.ext.computer.Close()
-	}
-	return nil
-}
-
-// SetComputerBotLiveness registers how a Bot actor's turn is judged live.
-func (s *Server) SetComputerBotLiveness(check func(computer.Actor) bool) {
-	if s.ext != nil && s.ext.computer != nil {
-		s.ext.computer.SetBotLiveness(check)
-	}
 }
 
 // GateHandle exposes auth-authority controls for standalone feature-module HTTP
@@ -498,55 +283,3 @@ func squadAgentPath(path string) bool {
 // SquadAgentPath reports whether path is one of the squad routes a local Agent
 // may write with the machine credential.
 func SquadAgentPath(path string) bool { return squadAgentPath(path) }
-
-var ErrSquadLaunchProject = errors.New("unknown_project")
-var ErrSquadLaunchDefinition = errors.New("unknown_definition")
-
-// SquadRuntime provides the squad operations shared by transport entry points.
-type SquadRuntime interface {
-	Catalog(context.Context) (squad.Catalog, error)
-	AutoDispatchEnabled(context.Context) (bool, error)
-	ResolveLaunch(context.Context, string, string) (squad.LaunchSnapshot, error)
-	ResolveSnapshot(context.Context, string, string) (json.RawMessage, error)
-	SessionRole(context.Context, session.Session) string
-	RequireWorkActor(http.ResponseWriter, *http.Request, string) bool
-}
-
-var errSquadUnavailable = errors.New("squad runtime is not attached")
-
-// BindSquadRuntime attaches the daemon's squad callbacks before serving requests.
-func (s *Server) BindSquadRuntime(runtime SquadRuntime) {
-	s.ensureExt().squad = runtime
-}
-
-func (s *Server) squadRuntime() SquadRuntime {
-	if s.ext == nil {
-		return nil
-	}
-	return s.ext.squad
-}
-
-func (s *Server) squadCatalog(ctx context.Context) (squad.Catalog, error) {
-	if squad := s.squadRuntime(); squad != nil {
-		return squad.Catalog(ctx)
-	}
-	return squad.Catalog{}, errSquadUnavailable
-}
-
-func (s *Server) squadListedPlaces(ctx context.Context) []projects.Place {
-	return s.listProjectPlaces(s.liveDirectories(ctx), int(CapacityLimit(capacity.SquadPlaceLookup)))
-}
-
-func (s *Server) squadAutoDispatchEnabled(ctx context.Context) (bool, error) {
-	if squad := s.squadRuntime(); squad != nil {
-		return squad.AutoDispatchEnabled(ctx)
-	}
-	return false, errSquadUnavailable
-}
-
-func (s *Server) sessionSquadRole(ctx context.Context, row session.Session) string {
-	if squad := s.squadRuntime(); squad != nil {
-		return squad.SessionRole(ctx, row)
-	}
-	return ""
-}

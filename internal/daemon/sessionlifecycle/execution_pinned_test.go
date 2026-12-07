@@ -10,8 +10,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type executionFixture struct {
@@ -35,7 +35,7 @@ func pinnedFixture(t *testing.T) (*executionFixture, string) {
 		f.asked.Add(1)
 		return session.Inventory{Sessions: []session.Session{f.row}, Complete: true, Provenance: "tmux", Sources: map[string]bool{"tmux": true}}
 	}, 0)
-	f.BindRuntime(httptransport.SessionLifecycleRuntime{
+	f.BindRuntime(daemonports.SessionLifecycleRuntime{
 		Store: st, FreshReading: f.reading.Fresh, RecentReading: f.reading.ScannedWithin,
 		MachineID: func() string { return "machine-fixture" }, LiveOf: testLive,
 	})

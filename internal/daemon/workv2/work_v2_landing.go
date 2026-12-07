@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -266,7 +267,7 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 		Deployment         string                `json:"deployment"`
 		NoDeploymentReason string                `json:"no_deployment_reason"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -276,7 +277,7 @@ func (s *workCore) agentFinishItem(w http.ResponseWriter, r *http.Request, id st
 	}
 	refuse := func(err error) {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 	}
 	if refusal := noLandingWithLanding(body.NoLandingReason, body.Landing); refusal != nil {
 		refuse(refusal)

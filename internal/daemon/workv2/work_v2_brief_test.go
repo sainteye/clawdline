@@ -8,9 +8,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestBoardDesignGuidanceFollowsTheAssignedKindAndLanguage(t *testing.T) {
@@ -62,7 +62,7 @@ func TestBoardAssignmentDeliversDesignGuidanceToANewRoot(t *testing.T) {
 }
 
 type briefBroker struct {
-	httptransport.WorkBroker
+	daemonports.WorkBroker
 	terminalID string
 	opened     orchestrator.RootAssignmentRequest
 }

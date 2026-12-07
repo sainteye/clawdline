@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -17,7 +18,7 @@ import (
 
 // sessionAction routes /v1/sessions/{id}/{verb}.
 func (s *Service) sessionAction(w http.ResponseWriter, r *http.Request) {
-	id, verb, ok := httptransport.SessionVerb(r)
+	id, verb, ok := daemonports.SessionVerb(r)
 	if !ok {
 		httptransport.WriteNoSuchRoute(w, r)
 		return
@@ -55,13 +56,13 @@ func (s *Service) sessionAction(w http.ResponseWriter, r *http.Request) {
 
 	switch verb {
 	case "codegraph-guidance":
-		s.writeAction(w, r, httptransport.SessionKeyBodyBytes, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.runtime.Core.ConfigureCodegraphGuidance(ctx, w, r, id, raw) })
+		s.writeAction(w, r, daemonports.SessionKeyBodyBytes, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.runtime.Core.ConfigureCodegraphGuidance(ctx, w, r, id, raw) })
 	case "native-terminal":
-		s.writeAction(w, r, httptransport.SessionKeyBodyBytes, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.nativeTerminalInput(ctx, w, id, raw) })
+		s.writeAction(w, r, daemonports.SessionKeyBodyBytes, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.nativeTerminalInput(ctx, w, id, raw) })
 	case "send":
 		s.routeSessionSend(s.ActionPictures(), requestContext, ctx, w, r, id)
 	case "interrupt":
-		s.writeAction(w, r, httptransport.SessionKeyBodyBytes, func(string, int64) string {
+		s.writeAction(w, r, daemonports.SessionKeyBodyBytes, func(string, int64) string {
 			return "that body could not be read"
 		}, func(w http.ResponseWriter, raw []byte) {
 			var body map[string]any
@@ -70,7 +71,7 @@ func (s *Service) sessionAction(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if _, err := s.Actions().Interrupt(app.WithRemoteControlUserSubmission(ctx), id); err != nil {
-				httptransport.WriteActionRefusal(w, err)
+				daemonports.WriteActionRefusal(w, err)
 				return
 			}
 			httptransport.WriteJSON(w, contract.ActionResult{OK: true, ID: id, Action: "interrupted"})
@@ -93,7 +94,7 @@ func (s *Service) sessionAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *sessionCore) writeAction(w http.ResponseWriter, r *http.Request, limit int64, tooLarge func(string, int64) string, act func(http.ResponseWriter, []byte)) {
-	httptransport.SessionActionWrite(s.runtime.Store, w, r, limit, tooLarge, act)
+	daemonports.SessionActionWrite(s.runtime.Store, w, r, limit, tooLarge, act)
 }
 func (s *sessionCore) closeActions(r *http.Request) app.Actions {
 	if s.runtime.Core.CloseActions != nil {
@@ -103,7 +104,7 @@ func (s *sessionCore) closeActions(r *http.Request) app.Actions {
 }
 
 func (s *Service) keyWrite(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) {
-	s.writeAction(w, r, httptransport.SessionKeyBodyBytes, func(string, int64) string {
+	s.writeAction(w, r, daemonports.SessionKeyBodyBytes, func(string, int64) string {
 		return "That is larger than one key. A key is \"1\"…\"9\", \"tab\", \"shift+tab\", \"submit\" or \"enter\"."
 	}, func(w http.ResponseWriter, raw []byte) {
 		s.Key(ctx, w, id, raw)
@@ -117,7 +118,7 @@ func (s *Service) archiveWrite(w http.ResponseWriter, r *http.Request, id string
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "an archive needs an Idempotency-Key header")
 		return
 	}
-	s.writeAction(w, r, httptransport.SessionCloseBodyBytes, func(size string, limit int64) string {
+	s.writeAction(w, r, daemonports.SessionCloseBodyBytes, func(size string, limit int64) string {
 		return fmt.Sprintf("That was %s bytes and an archive's options are at most %d.", size, limit)
 	}, func(w http.ResponseWriter, raw []byte) {
 		s.Archive(w, r, id, raw)
@@ -125,7 +126,7 @@ func (s *Service) archiveWrite(w http.ResponseWriter, r *http.Request, id string
 }
 
 func (s *sessionCore) closeSessionAction(requestContext, ctx context.Context, w http.ResponseWriter, r *http.Request, id string) {
-	s.writeAction(w, r, httptransport.SessionCloseBodyBytes, func(size string, limit int64) string {
+	s.writeAction(w, r, daemonports.SessionCloseBodyBytes, func(size string, limit int64) string {
 		return fmt.Sprintf("That was %s bytes and a close's options are at most %d.", size, limit)
 	}, func(w http.ResponseWriter, raw []byte) {
 		var body contract.CloseRequest
@@ -145,15 +146,15 @@ func (s *sessionCore) closeSessionAction(requestContext, ctx context.Context, w 
 		// the wait for it to leave, then the terminal — and the ordinary
 		// fifteen seconds is shorter than the ladder's own worst case, so
 		// the route would have cut it off part way through.
-		ctx, more := context.WithTimeout(requestContext, httptransport.CloseBudget)
+		ctx, more := context.WithTimeout(requestContext, daemonports.CloseBudget)
 		defer more()
 		closed, err := s.closeActions(r).ClosePinned(app.WithRemoteControlUserSubmission(ctx), id, body.Force, pin.PID, pin.Started)
 		if err != nil {
-			httptransport.WriteActionRefusal(w, err)
+			daemonports.WriteActionRefusal(w, err)
 			return
 		}
 		if err := s.recordRootClosure(ctx, pin.RootAssignment, closed, "close", body.Force); err != nil {
-			httptransport.WriteRootCloseReceiptRefusal(w)
+			daemonports.WriteRootCloseReceiptRefusal(w)
 			return
 		}
 		httptransport.WriteJSON(w, contract.ActionResult{OK: true, ID: id, Action: "closed", Forced: body.Force})

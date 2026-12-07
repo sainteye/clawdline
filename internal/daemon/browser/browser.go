@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/browserlaunch"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -141,7 +142,7 @@ type browserSiteNotice struct {
 // derives the owner any longer (deleted, forgotten, another conversation),
 // nothing is sent rather than naming the wrong Bot or a Session.
 func (s *Service) browserSiteNotice(ctx context.Context, n browserbridge.NewSite) (browserSiteNotice, bool) {
-	language := httptransport.ProductLanguage(s.cfg.Dir)
+	language := daemonports.ProductLanguage(s.cfg.Dir)
 	if strings.HasPrefix(n.Conversation, browserbridge.BotOwnerPrefix) {
 		if s.ownerBot == nil {
 			return browserSiteNotice{}, false
@@ -252,7 +253,7 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 	if refusal, ok := browserbridge.IsRefusal(err); ok {
 		switch refusal {
 		case browserbridge.SetupRequired:
-			httptransport.WriteBrowserSetupRequired(w)
+			daemonports.WriteBrowserSetupRequired(w)
 		case browserbridge.ExtensionReloadRequired:
 			httptransport.WriteRefusal(w, http.StatusConflict, string(refusal), "Chrome is connected and needs a newer Clawdline extension. Follow the extension update steps in Settings, Chrome.")
 		case browserbridge.NativeTools:
@@ -874,7 +875,7 @@ func (s *Service) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(changes) != 0 {
 			if _, err := s.SetSettings(f, changes); err != nil {
-				httptransport.WriteSettingsFailure(w, f, err)
+				daemonports.WriteSettingsFailure(w, f, err)
 				return
 			}
 		}
@@ -884,7 +885,7 @@ func (s *Service) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	values, err := f.Read()
 	if err != nil {
-		httptransport.WriteSettingsFailure(w, f, err)
+		daemonports.WriteSettingsFailure(w, f, err)
 		return
 	}
 	enabled, _ := values.Bool("browser_enabled")
@@ -892,7 +893,7 @@ func (s *Service) browserSettingsRoute(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	policy, err := values.BrowserPolicy()
 	if err != nil {
-		httptransport.WriteSettingsFailure(w, f, err)
+		daemonports.WriteSettingsFailure(w, f, err)
 		return
 	}
 	httptransport.WriteJSON(w, map[string]any{"browser_policy": policy, "browser_mode": values.BrowserMode(), "browser_enabled": enabled, "browser_notify_new_site": notify})

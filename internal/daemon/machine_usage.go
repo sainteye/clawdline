@@ -7,10 +7,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/machineusage"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
-// MachineUsageAdapter adapts internal/adapters/machineusage to httptransport.MachineUsagePort.
+// MachineUsageAdapter adapts internal/adapters/machineusage to daemonports.MachineUsagePort.
 type MachineUsageAdapter struct {
 	once    sync.Once
 	sampler *machineusage.Sampler
@@ -20,11 +20,11 @@ func NewMachineUsageAdapter() *MachineUsageAdapter {
 	return &MachineUsageAdapter{}
 }
 
-func (a *MachineUsageAdapter) Sample(ctx context.Context, roots []httptransport.MachineUsageRoot) (contract.MachineUsage, error) {
+func (a *MachineUsageAdapter) Sample(ctx context.Context, roots []daemonports.MachineUsageRoot) (contract.MachineUsage, error) {
 	a.once.Do(func() {
 		a.sampler = machineusage.NewSampler()
 	})
-	byKey := make(map[string]httptransport.MachineUsageRoot, len(roots))
+	byKey := make(map[string]daemonports.MachineUsageRoot, len(roots))
 	in := make([]machineusage.Root, 0, len(roots))
 	for _, r := range roots {
 		byKey[r.Key] = r
@@ -32,7 +32,7 @@ func (a *MachineUsageAdapter) Sample(ctx context.Context, roots []httptransport.
 	}
 	u, err := a.sampler.Usage(ctx, in)
 	if errors.Is(err, machineusage.ErrUnsupported) {
-		return contract.MachineUsage{}, httptransport.ErrMachineUsageUnsupported
+		return contract.MachineUsage{}, daemonports.ErrMachineUsageUnsupported
 	}
 	if err != nil {
 		return contract.MachineUsage{}, err

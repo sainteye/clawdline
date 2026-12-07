@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -33,12 +34,12 @@ func (s *Service) SessionSkills(w http.ResponseWriter, r *http.Request, id strin
 	defer cancel()
 	item, err := s.runtime.FindSessionForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	home, _ := os.UserHomeDir()
 	var key string
-	var read func() httptransport.SkillMenuReading
+	var read func() daemonports.SkillMenuReading
 	switch item.Assistant {
 	case session.AssistantClaude:
 		// No working directory is this daemon not knowing where the session
@@ -53,15 +54,15 @@ func (s *Service) SessionSkills(w http.ResponseWriter, r *http.Request, id strin
 			return
 		}
 		key = "claude\x00" + item.CWD
-		read = func() httptransport.SkillMenuReading { return s.skillMenu.Claude(item.CWD, home) }
+		read = func() daemonports.SkillMenuReading { return s.skillMenu.Claude(item.CWD, home) }
 	case session.AssistantCodex:
 		if s.skillMenu == nil {
 			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
 			return
 		}
 		key = "codex\x00" + item.ConversationID + "\x00" + item.CWD
-		read = func() httptransport.SkillMenuReading {
-			var reading httptransport.SkillMenuReading
+		read = func() daemonports.SkillMenuReading {
+			var reading daemonports.SkillMenuReading
 			if item.ConversationID != "" {
 				if path := transcript.CodexPath(home, item.ConversationID); path != "" {
 					reading = s.skillMenu.Codex(path, home)
@@ -80,12 +81,12 @@ func (s *Service) SessionSkills(w http.ResponseWriter, r *http.Request, id strin
 			return
 		}
 		key = "antigravity\x00" + item.CWD
-		read = func() httptransport.SkillMenuReading { return s.skillMenu.Antigravity(item.CWD, home) }
+		read = func() daemonports.SkillMenuReading { return s.skillMenu.Antigravity(item.CWD, home) }
 	default:
 		if !s.runtime.AdmitPinnedTarget(w, r, id) {
 			return
 		}
-		writeSkills(w, httptransport.SkillMenuReading{Skills: []httptransport.SkillMenuEntry{}}, time.Now())
+		writeSkills(w, daemonports.SkillMenuReading{Skills: []daemonports.SkillMenuEntry{}}, time.Now())
 		return
 	}
 	reading, at := s.skillMenu.Get(key, read)
@@ -95,7 +96,7 @@ func (s *Service) SessionSkills(w http.ResponseWriter, r *http.Request, id strin
 	writeSkills(w, reading, at)
 }
 
-func writeSkills(w http.ResponseWriter, r httptransport.SkillMenuReading, at time.Time) {
+func writeSkills(w http.ResponseWriter, r daemonports.SkillMenuReading, at time.Time) {
 	reply := contract.SkillsReply{
 		Skills:     make([]contract.AssistantSkill, 0, len(r.Skills)),
 		ObservedAt: float64(at.UnixMilli()) / 1000,

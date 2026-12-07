@@ -7,8 +7,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // MaximumWaitTargets is how many waited-on tasks one Session row names. A
@@ -25,7 +25,7 @@ func (s *Service) waitTargetsReading() capacity.Reading {
 // Session; a heavy callback by the command it runs and its place at the
 // compile slot; anything else by its own title.
 func (s *Service) WaitTargets(ctx context.Context, tasks []*ownrecords.Task, labels map[string]string,
-	places map[string]httptransport.HeavySlotPlace) ([]contract.SessionWaitTarget, int64) {
+	places map[string]daemonports.HeavySlotPlace) ([]contract.SessionWaitTarget, int64) {
 	if n := int64(len(tasks)); n > s.waitTargetsSeen.Load() {
 		s.waitTargetsSeen.Store(n)
 	}

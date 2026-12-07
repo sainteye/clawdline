@@ -9,6 +9,7 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -52,7 +53,7 @@ func (s *Service) voiceSettingsRoute(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet, http.MethodHead:
 		v, err := f.Read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, s.voiceSettingsSnapshot(f, v))
@@ -74,7 +75,7 @@ func (s *Service) voiceSettingsRoute(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		changes, ok := httptransport.ValidateSettingsChanges(w, body)
+		changes, ok := daemonports.ValidateSettingsChanges(w, body)
 		if !ok {
 			return
 		}
@@ -88,7 +89,7 @@ func (s *Service) voiceSettingsRoute(w http.ResponseWriter, r *http.Request) {
 			v, err = f.Set(changes)
 		}
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, s.voiceSettingsSnapshot(f, v))
@@ -98,7 +99,7 @@ func (s *Service) voiceSettingsRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) voiceSettingsSnapshot(f *nextconfig.File, v nextconfig.Values) voiceSettingsAnswer {
-	snapshot := httptransport.SettingsSnapshot(f, v)
+	snapshot := daemonports.SettingsSnapshot(f, v)
 	openai, err := s.readCopilot()
 	out := voiceSettingsAnswer{
 		Transcription: voiceTranscriptionEngine(v),

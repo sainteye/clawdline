@@ -13,12 +13,13 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-type Runtime = httptransport.SessionFeaturesRuntime
+type Runtime = daemonports.SessionFeaturesRuntime
 
 type Options struct {
 	StateDir      string
@@ -74,9 +75,9 @@ func (s *Service) BindRuntime(runtime Runtime) {
 
 func (s *Service) Recaps() *recapBook { return s.recaps }
 
-func (s *Service) settingsFile() *nextconfig.File { return httptransport.SettingsFile(s.dir) }
+func (s *Service) settingsFile() *nextconfig.File { return daemonports.SettingsFile(s.dir) }
 
-func (s *Service) productLanguage() string { return httptransport.ProductLanguage(s.dir) }
+func (s *Service) productLanguage() string { return daemonports.ProductLanguage(s.dir) }
 
 // The admission mutex protects the queue depth. The second mutex serializes
 // model turns across planning, title and role suggestions.
@@ -92,7 +93,7 @@ type intentState struct {
 	intentQueued        int
 }
 
-func (s *Service) ownedHost(assistant session.Assistant) httptransport.SessionNamingHost {
+func (s *Service) ownedHost(assistant session.Assistant) daemonports.SessionNamingHost {
 	if s.runtime.OwnedHost == nil {
 		return nil
 	}

@@ -13,10 +13,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // checkWorkV2Persona refuses a persona an assignment cannot carry: one on an
@@ -99,7 +99,7 @@ func (s *workCore) assignWorkV2ExistingSession(ctx context.Context, id, actor, e
 	if err != nil {
 		return app.WorkV2View{}, err
 	}
-	if !httptransport.SessionInWorkProject(sess, item.Item) {
+	if !daemonports.SessionInWorkProject(sess, item.Item) {
 		return app.WorkV2View{}, &app.WorkError{Status: http.StatusConflict, Code: "project_mismatch", Message: "The chosen Session is not working in this item's Project."}
 	}
 	briefItem, err := s.workV2().PreviewAssignment(ctx, item.Item)
@@ -200,7 +200,7 @@ func (s *workCore) assignWorkV2NewSession(ctx context.Context, id, actor, epicOw
 	if personaID != "" {
 		snapshot, err := s.runtime.ResolveSquadLaunch(ctx, personaID, item.Item.ProjectPath)
 		if err != nil {
-			if errors.Is(err, httptransport.ErrSquadLaunchDefinition) {
+			if errors.Is(err, daemonports.ErrSquadLaunchDefinition) {
 				return app.WorkV2View{}, &app.WorkError{Status: http.StatusBadRequest, Code: "unknown_persona", Message: "No installed role has that ID."}
 			}
 			return app.WorkV2View{}, err

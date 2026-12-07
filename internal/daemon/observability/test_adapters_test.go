@@ -11,8 +11,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type testDoctorAdapter struct {
@@ -21,7 +21,7 @@ type testDoctorAdapter struct {
 	recorder *doctor.Recorder
 }
 
-func testDoctorPort(dir string) httptransport.DoctorPort {
+func testDoctorPort(dir string) daemonports.DoctorPort {
 	return &testDoctorAdapter{dir: dir}
 }
 
@@ -46,7 +46,7 @@ func (a *testDoctorAdapter) BuildReport(ctx context.Context, version string, sna
 	report.ObserveBotShell(botShell)
 	b, err := json.Marshal(report)
 	if err != nil || len(b) > doctor.ReportBytesLimit {
-		return nil, httptransport.ErrDoctorReportTooLarge
+		return nil, daemonports.ErrDoctorReportTooLarge
 	}
 	return b, nil
 }
@@ -56,11 +56,11 @@ type testMachineUsageAdapter struct {
 	sampler *machineusage.Sampler
 }
 
-func testMachineUsagePort() httptransport.MachineUsagePort { return &testMachineUsageAdapter{} }
+func testMachineUsagePort() daemonports.MachineUsagePort { return &testMachineUsageAdapter{} }
 
-func (a *testMachineUsageAdapter) Sample(ctx context.Context, roots []httptransport.MachineUsageRoot) (contract.MachineUsage, error) {
+func (a *testMachineUsageAdapter) Sample(ctx context.Context, roots []daemonports.MachineUsageRoot) (contract.MachineUsage, error) {
 	a.once.Do(func() { a.sampler = machineusage.NewSampler() })
-	byKey := make(map[string]httptransport.MachineUsageRoot, len(roots))
+	byKey := make(map[string]daemonports.MachineUsageRoot, len(roots))
 	in := make([]machineusage.Root, 0, len(roots))
 	for _, r := range roots {
 		byKey[r.Key] = r
@@ -68,7 +68,7 @@ func (a *testMachineUsageAdapter) Sample(ctx context.Context, roots []httptransp
 	}
 	u, err := a.sampler.Usage(ctx, in)
 	if errors.Is(err, machineusage.ErrUnsupported) {
-		return contract.MachineUsage{}, httptransport.ErrMachineUsageUnsupported
+		return contract.MachineUsage{}, daemonports.ErrMachineUsageUnsupported
 	}
 	if err != nil {
 		return contract.MachineUsage{}, err

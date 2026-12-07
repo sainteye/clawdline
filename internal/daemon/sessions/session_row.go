@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -89,12 +90,12 @@ func rowAcceptance(conversation string, pending map[string]store.PendingAcceptan
 //
 // Fields that cannot be supported are left at their zero value and the
 // contract marks them optional, so they are absent rather than invented.
-func (s *sessionCore) sessionRow(in rowInput) httptransport.SessionRowWire {
+func (s *sessionCore) sessionRow(in rowInput) daemonports.SessionRowWire {
 	item := in.item
 	state := string(item.State)
 	var glyph *contract.Icon
 	if icons := s.projectIcons(); icons != nil {
-		glyph = httptransport.WireIcon(icons.For(item.CWD))
+		glyph = daemonports.WireIcon(icons.For(item.CWD))
 	}
 	row := contract.SessionRow{
 		Icon:     glyph,
@@ -119,7 +120,7 @@ func (s *sessionCore) sessionRow(in rowInput) httptransport.SessionRowWire {
 		// one of them — a session that has not written anything yet — is
 		// worth waiting out rather than acting on.
 		Identity:      contract.IdentityBinding(item.Binding),
-		Shells:        httptransport.WireShells(item.Shells),
+		Shells:        daemonports.WireShells(item.Shells),
 		Agents:        wireAgents(item.Agents),
 		AgentsReading: wireAgentReading(item.AgentReading),
 		// When this row last moved, from this daemon: the list's order no
@@ -130,7 +131,7 @@ func (s *sessionCore) sessionRow(in rowInput) httptransport.SessionRowWire {
 		Persona:      item.Persona,
 		MachineScope: projects.IsMachineWorkspace(s.dir, item.CWD),
 	}
-	if screens := s.screens; screens != nil && httptransport.CurrentExecution(item, in.inv) {
+	if screens := s.screens; screens != nil && daemonports.CurrentExecution(item, in.inv) {
 		item.ExpectedStart = in.live.ProcessStart
 		row.PromptSuggestion = s.promptSuggestion(item, "", time.Now())
 		if screens.PromptSupported(item) {
@@ -147,7 +148,7 @@ func (s *sessionCore) sessionRow(in rowInput) httptransport.SessionRowWire {
 			row.ProjectKey = value
 		}
 	}
-	out := httptransport.SessionRowWire{ContextPercent: s.contextPercent(item), ProcessPID: item.PID, ProcessStart: in.live.ProcessStart}
+	out := daemonports.SessionRowWire{ContextPercent: s.contextPercent(item), ProcessPID: item.PID, ProcessStart: in.live.ProcessStart}
 	// Only a waiting row says whether its screen was read: it is what tells
 	// the card a terminal that is not answering from a dialog nothing
 	// recognised. Elsewhere it would flicker with the terminal's health and
@@ -181,7 +182,7 @@ func (s *sessionCore) sessionRow(in rowInput) httptransport.SessionRowWire {
 		row.Owed = work.Owed
 		row.Disposition = work.Disposition
 		if work.Disposition != nil && work.Disposition.Scope == "session" {
-			superseded, known := httptransport.SessionReceiptSuperseded(in.live, in.latestRun, in.latestDelivery, in.latestRunErr, in.latestDeliveryErr, work.Disposition)
+			superseded, known := daemonports.SessionReceiptSuperseded(in.live, in.latestRun, in.latestDelivery, in.latestRunErr, in.latestDeliveryErr, work.Disposition)
 			if !known {
 				row.WorkState = contract.WorkStateUnknown
 				row.Disposition = nil
@@ -257,7 +258,7 @@ func (s *sessionCore) sessionRow(in rowInput) httptransport.SessionRowWire {
 		Bound: in.live.Assistant != "" && in.live.PID != 0 &&
 			!in.live.ProcessStart.IsZero() && (in.live.ConversationID != "" ||
 			item.Assistant == session.AssistantCodex && item.Binding == session.BindingNoRecord) ||
-			httptransport.ProtocolOwnedConversation(item),
+			daemonports.ProtocolOwnedConversation(item),
 		Matches: in.matches,
 		// The completeness that decides whether this row's reading is stale is
 		// the completeness of the source that lists this row, not the AND over
@@ -266,7 +267,7 @@ func (s *sessionCore) sessionRow(in rowInput) httptransport.SessionRowWire {
 		// with `session_inventory_stale` — including ten tmux panes iTerm2 has
 		// never listed and could not be hiding — and nothing on this Mac could
 		// be closed for as long as that window was open.
-		InventoryComplete:   httptransport.SessionSourceComplete(in.inv, item),
+		InventoryComplete:   daemonports.SessionSourceComplete(in.inv, item),
 		InventoryObservedAt: in.inv.ObservedAt,
 		Now:                 in.now,
 		Generation:          in.generation,
@@ -304,7 +305,7 @@ func wireSessionObservation(item session.Session, inv session.Inventory) *contra
 			ObservedAt: inv.ObservedAt,
 			Provenance: session.OwningSource(item),
 		}
-		if httptransport.SessionSourceComplete(inv, item) {
+		if daemonports.SessionSourceComplete(inv, item) {
 			obs.Freshness = session.FreshnessCurrent
 		} else {
 			obs.Freshness = session.FreshnessMissing

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -21,7 +22,7 @@ func (s *Service) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet, http.MethodHead:
 		v, err := f.Read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, s.defaultModelsSnapshot(f, v))
@@ -43,7 +44,7 @@ func (s *Service) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		changes, ok := httptransport.ValidateSettingsChanges(w, body)
+		changes, ok := daemonports.ValidateSettingsChanges(w, body)
 		if !ok {
 			return
 		}
@@ -67,7 +68,7 @@ func (s *Service) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
 			v, err = f.Set(changes)
 		}
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, s.defaultModelsSnapshot(f, v))
@@ -102,7 +103,7 @@ type defaultModelOption struct {
 // The lists are the model catalog's (model_catalog.go), so this picker and
 // every other screen offer the same models for one agent.
 func (s *Service) defaultModelsSnapshot(f *nextconfig.File, v nextconfig.Values) defaultModelsAnswer {
-	snapshot := httptransport.SettingsSnapshot(f, v)
+	snapshot := daemonports.SettingsSnapshot(f, v)
 	models := map[string][]defaultModelOption{"codex": {}, "claude": {}, "antigravity": {}}
 	for _, assistant := range []string{"codex", "claude", "antigravity"} {
 		catalog, _ := s.ReadModelCatalog(assistant)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -266,7 +267,7 @@ func (c *Core) ResolveLaunch(ctx context.Context, personaID, projectPath string)
 	if projectPath != "" {
 		resolved, ok := projects.ResolveScope(projectPath)
 		if !ok {
-			return squad.LaunchSnapshot{}, httptransport.ErrSquadLaunchProject
+			return squad.LaunchSnapshot{}, daemonports.ErrSquadLaunchProject
 		}
 		scope = resolved
 	}
@@ -283,7 +284,7 @@ func (c *Core) ResolveLaunch(ctx context.Context, personaID, projectPath string)
 		}
 	}
 	if definition == nil {
-		return squad.LaunchSnapshot{}, httptransport.ErrSquadLaunchDefinition
+		return squad.LaunchSnapshot{}, daemonports.ErrSquadLaunchDefinition
 	}
 	effective, err := c.Effective(ctx, scope, "")
 	if err != nil {
@@ -297,7 +298,7 @@ func (c *Core) ResolveLaunch(ctx context.Context, personaID, projectPath string)
 		}
 	}
 	if choice == nil {
-		return squad.LaunchSnapshot{}, httptransport.ErrSquadLaunchDefinition
+		return squad.LaunchSnapshot{}, daemonports.ErrSquadLaunchDefinition
 	}
 	out := squad.LaunchSnapshot{
 		DefinitionID: id, ScopeID: scope.ID, ScopeKind: scope.Kind,

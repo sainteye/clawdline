@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -34,7 +35,7 @@ func newDeliveryFixture(t *testing.T) (*deliveryFixture, session.Session) {
 		ConversationID: "10000000-0000-4000-8000-000000000009", State: session.StateIdle}
 	broker.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	f := &deliveryFixture{Service: New(), store: st, broker: broker}
-	f.BindRuntime(httptransport.SessionLifecycleRuntime{
+	f.BindRuntime(daemonports.SessionLifecycleRuntime{
 		Store: st, Broker: broker, WorkViewerChanged: func() {},
 		OpenDeliveredTodos: app.NewWorkSystemV2(st).OpenDeliveredTodos,
 	})

@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -19,7 +20,7 @@ import (
 )
 
 func (s *workCore) workV2Create(w http.ResponseWriter, r *http.Request) {
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
@@ -33,7 +34,7 @@ func (s *workCore) workV2Create(w http.ResponseWriter, r *http.Request) {
 		ReviewRequired     bool                     `json:"review_required"`
 		IssueSync          *workv2.IssueSyncRequest `json:"issue_sync"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -63,7 +64,7 @@ func (s *workCore) workV2Create(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	if target != nil {
@@ -79,7 +80,7 @@ func (s *workCore) workV2Edit(w http.ResponseWriter, r *http.Request, id string,
 	actor := ""
 	if person {
 		var ok bool
-		actor, ok = httptransport.RequirePersonWorkV2(w, r)
+		actor, ok = daemonports.RequirePersonWorkV2(w, r)
 		if !ok {
 			return
 		}
@@ -112,7 +113,7 @@ func (s *workCore) workV2Edit(w http.ResponseWriter, r *http.Request, id string,
 		} `json:"base"`
 		OverwriteConflicts bool `json:"overwrite_conflicts"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -163,7 +164,7 @@ func (s *workCore) workV2Edit(w http.ResponseWriter, r *http.Request, id string,
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -186,7 +187,7 @@ func (s *workCore) agentReviseAcceptance(w http.ResponseWriter, r *http.Request,
 			Run string `json:"run"`
 		} `json:"via"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -238,7 +239,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "This action is made with POST.")
 		return
 	}
-	actor, ok := httptransport.RequirePersonWorkV2(w, r)
+	actor, ok := daemonports.RequirePersonWorkV2(w, r)
 	if !ok {
 		return
 	}
@@ -255,7 +256,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 		// IssueSync opts the item into issue sync as it is assigned.
 		IssueSync *workv2.IssueSyncRequest `json:"issue_sync"`
 	}
-	raw, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	raw, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -267,7 +268,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 		}
 		item, err := s.workV2().Item(r.Context(), id)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		if target, ok = s.runtime.IssueSyncTarget(w, r, item.Item.ProjectPath, body.IssueSync); !ok {
@@ -291,7 +292,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 		before, readErr := s.workV2().Item(r.Context(), id)
 		if readErr != nil {
 			_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-			httptransport.WriteWorkV2Error(w, readErr)
+			daemonports.WriteWorkV2Error(w, readErr)
 			return
 		}
 		convertingOwner = workV2ActiveOwner(before)
@@ -332,7 +333,7 @@ func (s *workCore) workV2PersonAction(w http.ResponseWriter, r *http.Request, id
 	_ = out
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	if action == "convert" && convertingOwner.ID != "" {
@@ -433,7 +434,7 @@ func (s *workCore) workV2Reset(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Confirmation string `json:"confirmation"`
 	}
-	if _, ok := httptransport.ReadWorkV2Body(w, r, &body); !ok {
+	if _, ok := daemonports.ReadWorkV2Body(w, r, &body); !ok {
 		return
 	}
 	if body.Confirmation != confirmation {

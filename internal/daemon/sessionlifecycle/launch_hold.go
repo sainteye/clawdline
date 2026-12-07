@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // A Session this daemon has just started is a shell for its first seconds:
@@ -54,7 +54,7 @@ func (h *launchHolds) opened(id string) {
 			delete(h.until, key)
 		}
 	}
-	for len(h.until) >= httptransport.MaxLaunchHoldRows {
+	for len(h.until) >= daemonports.MaxLaunchHoldRows {
 		oldest, first := "", time.Time{}
 		for key, until := range h.until {
 			if oldest == "" || until.Before(first) {
@@ -63,7 +63,7 @@ func (h *launchHolds) opened(id string) {
 		}
 		delete(h.until, oldest)
 	}
-	h.until[id] = now.Add(httptransport.LaunchHoldSecondsLimit * time.Second)
+	h.until[id] = now.Add(daemonports.LaunchHoldSecondsLimit * time.Second)
 }
 
 // remaining is how much of id's window is left; zero when it was not launched
@@ -88,7 +88,7 @@ func (h *launchHolds) remaining(id string) time.Duration {
 // or the assistant whose screen has not been read yet, it reads again until
 // the assistant is there, the window closes, or ctx ends; the last reading is
 // what it answers.
-func (s *Service) awaitLaunchedAssistant(ctx context.Context, actions httptransport.SessionLifecycleActions, id string,
+func (s *Service) awaitLaunchedAssistant(ctx context.Context, actions daemonports.SessionLifecycleActions, id string,
 	item session.Session, err error) (session.Session, error) {
 	holds := &s.launches
 	var screenDeadline time.Time

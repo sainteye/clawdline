@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -165,11 +166,11 @@ func (s *Service) SaveSessionTitle(item session.Session, raw string, now time.Ti
 // by the info route and by clearing a title, where the reply must name the rung
 // that has just become visible instead of flashing the terminal's raw label.
 func (s *Service) SessionDisplayLabel(ctx context.Context, item session.Session) string {
-	live := httptransport.SessionLiveRecord(item)
+	live := daemonports.SessionLiveRecord(item)
 	lives := []ownrecords.Live{live}
 	view := ownrecords.Snapshot{}
 	if s.runtime.Store != nil {
-		records, release := httptransport.SessionRecordsContext(ctx)
+		records, release := daemonports.SessionRecordsContext(ctx)
 		own, err := s.runtime.OwnOverlay(records, lives)
 		release()
 		if err == nil {
@@ -184,7 +185,7 @@ func (s *Service) SessionDisplayLabel(ctx context.Context, item session.Session)
 	if project == "" && item.CWD != "" {
 		project = filepath.Base(item.CWD)
 	}
-	return httptransport.SessionRowLabel(item, view.TitleOf(live, item.CustomTitle, lives), project)
+	return daemonports.SessionRowLabel(item, view.TitleOf(live, item.CustomTitle, lives), project)
 }
 
 // PublishedSessionLabel uses the shared list's title without making a send

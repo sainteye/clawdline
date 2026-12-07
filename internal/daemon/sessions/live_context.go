@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // liveContext answers how full each Session's context window is, for the list
-// row, from a short tail of its record at most every httptransport.LiveContextRefreshSecondsLimit.
+// row, from a short tail of its record at most every daemonports.LiveContextRefreshSecondsLimit.
 type liveContext struct {
 	mu   sync.Mutex
 	rows map[string]liveContextRow
@@ -50,7 +50,7 @@ func (l *liveContext) percent(s *sessionCore, item session.Session) (int64, bool
 	l.mu.Lock()
 	held, ok := l.rows[item.ID]
 	l.mu.Unlock()
-	if ok && (held.size == size && held.mod == mod || now.Sub(held.at) < httptransport.LiveContextRefreshSecondsLimit*time.Second) {
+	if ok && (held.size == size && held.mod == mod || now.Sub(held.at) < daemonports.LiveContextRefreshSecondsLimit*time.Second) {
 		return held.percent, held.known
 	}
 	var status transcript.ClaudeStatusLine
@@ -64,7 +64,7 @@ func (l *liveContext) percent(s *sessionCore, item session.Session) (int64, bool
 		row.percent, row.known = int64(math.Ceil(min(100, max(0, at.UsedPercent)))), true
 	}
 	l.mu.Lock()
-	if _, present := l.rows[item.ID]; !present && len(l.rows) >= httptransport.MaxLiveContextRows {
+	if _, present := l.rows[item.ID]; !present && len(l.rows) >= daemonports.MaxLiveContextRows {
 		oldest, first := "", time.Time{}
 		for id, r := range l.rows {
 			if oldest == "" || r.at.Before(first) {

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -53,9 +54,9 @@ func (s *Service) codegraphAdmission(w http.ResponseWriter, r *http.Request) boo
 			return false
 		}
 	}
-	values, err := httptransport.SettingsFile(s.stateDir).Read()
+	values, err := daemonports.SettingsFile(s.stateDir).Read()
 	if err != nil {
-		httptransport.WriteSettingsFailure(w, httptransport.SettingsFile(s.stateDir), err)
+		daemonports.WriteSettingsFailure(w, daemonports.SettingsFile(s.stateDir), err)
 		return false
 	}
 	enabled, _ := values.Bool("codegraph_enabled")
@@ -84,7 +85,7 @@ func (s *Service) sessionCodeGraphRoute(w http.ResponseWriter, r *http.Request, 
 	}
 	item, err := s.runtime.FindSessionForRead(r.Context(), id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if item.CWD == "" {
@@ -98,7 +99,7 @@ func (s *Service) sessionCodeGraphRoute(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Service) codegraphEnabled() bool {
-	values, err := httptransport.SettingsFile(s.stateDir).Read()
+	values, err := daemonports.SettingsFile(s.stateDir).Read()
 	enabled, _ := values.Bool("codegraph_enabled")
 	return err == nil && enabled
 }
@@ -173,7 +174,7 @@ func (s *Service) writeCodeGraphView(w http.ResponseWriter, r *http.Request, roo
 		return
 	}
 	// Recheck after scanning, so an off switch during the read does not publish data.
-	values, err := httptransport.SettingsFile(s.stateDir).Read()
+	values, err := daemonports.SettingsFile(s.stateDir).Read()
 	enabled, _ := values.Bool("codegraph_enabled")
 	if err != nil || !enabled {
 		httptransport.WriteRefusal(w, 403, "codegraph_disabled", "CodeGraph is disabled or its setting is unavailable.")

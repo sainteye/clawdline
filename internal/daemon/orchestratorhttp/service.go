@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -21,7 +22,7 @@ import (
 // Runtime is what the composition root binds once the transport Server exists.
 // A missing broker fails closed with a store_unavailable refusal.
 type Runtime struct {
-	httptransport.OrchestratorHostPorts
+	daemonports.OrchestratorHostPorts
 	Broker             *orchestrator.Broker
 	Store              *store.Store
 	StateDir           string
@@ -32,7 +33,7 @@ type Runtime struct {
 	SessionSubroute    func(http.ResponseWriter, *http.Request, string, string)
 	NameHandoff        func(orchestrator.Handoff)
 	OpenMachineSession func(context.Context, session.Inventory, string, string) (app.Started, error)
-	TreeBytes          httptransport.TreeBytesFunc
+	TreeBytes          daemonports.TreeBytesFunc
 	Now                func() time.Time
 }
 
@@ -195,8 +196,8 @@ func StaticRoutes() []httptransport.Route {
 }
 
 // TransportHooks connects the remaining core Session and diagnostics callers.
-func (s *Service) TransportHooks() httptransport.OrchestratorHooks {
-	return httptransport.OrchestratorHooks{
+func (s *Service) TransportHooks() daemonports.OrchestratorHooks {
+	return daemonports.OrchestratorHooks{
 		OwnCrown: OwnCrown, StartCoordinator: s.StartCoordinator, PrepareWorkflow: s.PrepareWorkflowForAudience,
 		FillWorkflowInfo: s.FillWorkflowInfo, WorkflowRetired: s.WorkflowRetired, LowDiskSources: s.LowDiskSources,
 		MatchRootWorkProcess: MatchRootWorkProcess, OwnChild: OwnChild,
@@ -213,11 +214,11 @@ func (s *Service) quota(assistant string, now time.Time) limits.Quota {
 	return limits.Quota{}
 }
 
-func (s *Service) publishedSessions(ctx context.Context, inv session.Inventory) httptransport.PublishedSessions {
+func (s *Service) publishedSessions(ctx context.Context, inv session.Inventory) daemonports.PublishedSessions {
 	if read := s.snapshot().PublishedSessions; read != nil {
 		return read(ctx, inv)
 	}
-	return httptransport.PublishedSessions{}
+	return daemonports.PublishedSessions{}
 }
 
 // MatchRootWorkProcess checks an opening receipt against a live process.

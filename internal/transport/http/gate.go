@@ -745,7 +745,7 @@ func writeAuthErrorWithSource(w http.ResponseWriter, status int, e contract.Auth
 	}
 	markFixedRefusalKey(w, e.DetailKey)
 	markRefusal(w, e.Code, e.DetailKey)
-	e.RequestID = requestID()
+	e.RequestID = RequestID()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	enc := json.NewEncoder(w)
@@ -774,4 +774,14 @@ func (s *Server) CloudCredentials() (local string, machine string, err error) {
 		machine = token
 	}
 	return local, machine, nil
+}
+
+// UpdateTailscale refreshes the gate's policy after a committed settings write.
+func (s *Server) UpdateTailscale(v nextconfig.Values) { s.gate().setTailscale(v) }
+
+// AuditSecurity records an event in the gate's security journal.
+func (s *Server) AuditSecurity(event string, fields map[string]string) {
+	if g := s.gate(); g.files != nil {
+		g.files.Audit(event, fields)
+	}
 }

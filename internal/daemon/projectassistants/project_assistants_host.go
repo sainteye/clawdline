@@ -30,6 +30,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -646,7 +647,7 @@ func decodeProjectAssistantSetting(w http.ResponseWriter, r *http.Request) (bool
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		return false, paHTTPFailure(pa.Invalid, "content_type")
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, httptransport.SettingsRequestBodyLimit))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, daemonports.SettingsRequestBodyLimit))
 	token, err := dec.Token()
 	if err != nil || token != json.Delim('{') {
 		return false, paHTTPFailure(pa.Invalid, "enabled")

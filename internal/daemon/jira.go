@@ -8,10 +8,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/jiraissues"
 	"github.com/sainteye/clawdline/internal/app/issuesync"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
-// JiraAdapter adapts internal/adapters/jiraissues to httptransport.JiraPort.
+// JiraAdapter adapts internal/adapters/jiraissues to daemonports.JiraPort.
 type JiraAdapter struct {
 	dir    string
 	mu     sync.Mutex
@@ -37,15 +37,15 @@ func (a *JiraAdapter) httpClient() *jiraissues.Client {
 	return a.client
 }
 
-func (a *JiraAdapter) Status() httptransport.JiraStatus {
+func (a *JiraAdapter) Status() daemonports.JiraStatus {
 	cred, err := a.store().Load()
 	switch {
 	case err == nil:
-		return httptransport.JiraStatus{State: "connected", Site: cred.Site, Email: cred.Email, Account: cred.Account}
+		return daemonports.JiraStatus{State: "connected", Site: cred.Site, Email: cred.Email, Account: cred.Account}
 	case errors.Is(err, jiraissues.ErrNotConnected):
-		return httptransport.JiraStatus{State: "disconnected"}
+		return daemonports.JiraStatus{State: "disconnected"}
 	default:
-		return httptransport.JiraStatus{State: "failed", Error: "jira_credential_unreadable"}
+		return daemonports.JiraStatus{State: "failed", Error: "jira_credential_unreadable"}
 	}
 }
 
@@ -57,15 +57,15 @@ func (a *JiraAdapter) ConnectedSite() (string, bool) {
 	return cred.Site, true
 }
 
-func (a *JiraAdapter) Connect(ctx context.Context, site, email, token string) (httptransport.JiraStatus, error) {
+func (a *JiraAdapter) Connect(ctx context.Context, site, email, token string) (daemonports.JiraStatus, error) {
 	cred := jiraissues.Credential{Site: site, Email: email, Token: token}
 	account, err := a.httpClient().Myself(ctx, cred)
 	if err != nil {
-		return httptransport.JiraStatus{}, err
+		return daemonports.JiraStatus{}, err
 	}
 	cred.Account = account
 	if err := a.store().Save(cred); err != nil {
-		return httptransport.JiraStatus{}, errJiraCredentialUnwritable
+		return daemonports.JiraStatus{}, errJiraCredentialUnwritable
 	}
 	return a.Status(), nil
 }
@@ -86,20 +86,20 @@ func (a *JiraAdapter) Projects(ctx context.Context) (string, any, error) {
 	return cred.Site, projects, nil
 }
 
-func (a *JiraAdapter) ClassifyError(err error) httptransport.JiraErrorKind {
+func (a *JiraAdapter) ClassifyError(err error) daemonports.JiraErrorKind {
 	switch {
 	case errors.Is(err, errJiraCredentialUnwritable):
-		return httptransport.JiraErrorCredentialUnwritable
+		return daemonports.JiraErrorCredentialUnwritable
 	case errors.Is(err, jiraissues.ErrNotConnected):
-		return httptransport.JiraErrorNotConnected
+		return daemonports.JiraErrorNotConnected
 	case errors.Is(err, jiraissues.ErrUnauthorized):
-		return httptransport.JiraErrorUnauthorized
+		return daemonports.JiraErrorUnauthorized
 	case errors.Is(err, jiraissues.ErrRateLimited):
-		return httptransport.JiraErrorRateLimited
+		return daemonports.JiraErrorRateLimited
 	case errors.Is(err, jiraissues.ErrTargetNotFound):
-		return httptransport.JiraErrorTargetNotFound
+		return daemonports.JiraErrorTargetNotFound
 	default:
-		return httptransport.JiraErrorUnreachable
+		return daemonports.JiraErrorUnreachable
 	}
 }
 

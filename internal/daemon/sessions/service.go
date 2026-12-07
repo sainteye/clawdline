@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -20,13 +21,13 @@ import (
 )
 
 // Runtime is the Session and broker surface supplied by the composition root.
-type Runtime = httptransport.SessionRuntime
+type Runtime = daemonports.SessionRuntime
 
 type Options struct {
 	StateDir     string
 	TerminalHost ports.OwnedTerminals
 	// TurnReports reads the turn status reports that `clawdline report` stores.
-	TurnReports httptransport.TurnReportPort
+	TurnReports daemonports.TurnReportPort
 }
 
 type Service struct {
@@ -34,7 +35,7 @@ type Service struct {
 	artifactRoutes      artifactRoutes
 	snippetRoutes       snippetRoutes
 	host                ports.OwnedTerminals
-	reports             httptransport.TurnReportPort
+	reports             daemonports.TurnReportPort
 	term                terminalState
 	transcriptBaselines transcriptBaselines
 	facts               *transcript.RecordFacts
@@ -58,7 +59,7 @@ type sessionCore struct {
 	restore *app.SessionRestore
 	archive *app.SessionArchive
 
-	providers     *httptransport.SessionProviders
+	providers     *daemonports.SessionProviders
 	liveContext   *liveContext
 	lastScreen    atomic.Pointer[screenReading]
 	listsOnce     sync.Once
@@ -71,7 +72,7 @@ type sessionCore struct {
 func New(opts Options) *Service {
 	ctx, stop := context.WithCancel(context.Background())
 	svc := &Service{
-		sessionCore: sessionCore{dir: opts.StateDir, done: ctx, stop: stop, liveContext: newLiveContext(), providers: &httptransport.SessionProviders{}},
+		sessionCore: sessionCore{dir: opts.StateDir, done: ctx, stop: stop, liveContext: newLiveContext(), providers: &daemonports.SessionProviders{}},
 		host:        opts.TerminalHost, reports: opts.TurnReports,
 		facts: transcript.NewRecordFacts(), pictures: newPictures(opts.StateDir),
 		thumbs: artifacts.NewThumbnailCache(int(httptransport.CapacityLimit(capacity.CacheImageThumbs))),
@@ -175,7 +176,7 @@ func (s *Service) executionMachine() string {
 	return ""
 }
 
-func (s *sessionCore) ownedHost(assistant session.Assistant) httptransport.SessionOwnedHistory {
+func (s *sessionCore) ownedHost(assistant session.Assistant) daemonports.SessionOwnedHistory {
 	if s.runtime.Media.OwnedHistory != nil {
 		return s.runtime.Media.OwnedHistory(assistant)
 	}

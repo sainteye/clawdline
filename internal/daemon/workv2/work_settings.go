@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -31,7 +32,7 @@ func (s *workCore) workGateSettingsRoute(w http.ResponseWriter, r *http.Request)
 	case http.MethodGet, http.MethodHead:
 		answer, err := read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, answer)
@@ -42,7 +43,7 @@ func (s *workCore) workGateSettingsRoute(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		var body map[string]json.RawMessage
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, httptransport.SettingsRequestBodyLimit))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, daemonports.SettingsRequestBodyLimit))
 		if err := dec.Decode(&body); err != nil || body == nil {
 			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a work gate settings change")
 			return
@@ -53,7 +54,7 @@ func (s *workCore) workGateSettingsRoute(w http.ResponseWriter, r *http.Request)
 				return
 			}
 		}
-		changes, ok := httptransport.ValidateSettingsChanges(w, body)
+		changes, ok := daemonports.ValidateSettingsChanges(w, body)
 		if !ok {
 			return
 		}
@@ -64,12 +65,12 @@ func (s *workCore) workGateSettingsRoute(w http.ResponseWriter, r *http.Request)
 			_, err = f.Set(changes)
 		}
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		answer, err := read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, answer)
@@ -114,7 +115,7 @@ func (s *workCore) workflowSettingsRoute(w http.ResponseWriter, r *http.Request)
 	case http.MethodGet, http.MethodHead:
 		answer, err := read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, answer)
@@ -125,7 +126,7 @@ func (s *workCore) workflowSettingsRoute(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		var body map[string]json.RawMessage
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, httptransport.SettingsRequestBodyLimit))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, daemonports.SettingsRequestBodyLimit))
 		if err := dec.Decode(&body); err != nil || body == nil {
 			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a workflow settings change")
 			return
@@ -151,7 +152,7 @@ func (s *workCore) workflowSettingsRoute(w http.ResponseWriter, r *http.Request)
 			}
 			delete(body, "dispatch_full_permission")
 		}
-		changes, ok := httptransport.ValidateSettingsChanges(w, body)
+		changes, ok := daemonports.ValidateSettingsChanges(w, body)
 		if !ok {
 			return
 		}
@@ -163,7 +164,7 @@ func (s *workCore) workflowSettingsRoute(w http.ResponseWriter, r *http.Request)
 			values, err = f.Set(changes)
 		}
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		if s.runtime.WorkflowSettingsChanged != nil {
@@ -171,7 +172,7 @@ func (s *workCore) workflowSettingsRoute(w http.ResponseWriter, r *http.Request)
 		}
 		answer, err := read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, answer)

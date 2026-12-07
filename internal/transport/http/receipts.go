@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,15 +13,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
-
-// Durable request receipts for the routes that open things (D03, G15).
-//
-// Starting a session, resuming one and transcribing a recording used to file
-// their answers in a map in this process for ten minutes: a retry after a
-// restart — the moment a client is most likely to be unsure its request
-// landed — found nothing and opened a second tab. They file them in the
-// store's one receipt table now, under their own scope, with the request's
-// digest beside the key.
 
 // Receipt scopes of the routes in this package.
 const (
@@ -75,38 +67,15 @@ func requestDigest(parts ...[]byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// receipted answers one request under its receipt: the first time by running
-// body, every later time with what that first time answered. file says which
-// answers are kept; one that is not — about this moment rather than the
-// request, a full queue — gives the reservation back so a retry is run.
-func (s *Server) receipted(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	file func(status int) bool, body func(http.ResponseWriter)) {
-	s.receiptedFor(w, r, k, digest, store.ReceiptPolicy{}, file, body)
-}
-
-// receiptedFor is `receipted` with a scope's own policy. A scope whose
-// requests are frequent keeps a shorter window: the limit is per scope inside
-// its window, and a window long enough to fill it would refuse new requests
-// rather than answering retries (see scopeSessions).
-func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	policy store.ReceiptPolicy, file func(status int) bool, body func(http.ResponseWriter)) {
-	s.receiptedForTimed(w, r, k, digest, policy, file, nil, body)
-}
-
-func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
-	policy store.ReceiptPolicy, file func(status int) bool, wt *writeStageTiming, body func(http.ResponseWriter)) {
-	receiptedOn(s.store, w, r, k, digest, policy, file, wt, body)
-}
-
 // WriteReceipted applies the transport's default receipt policy to a feature module operation.
 func WriteReceipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	file func(status int) bool, body func(http.ResponseWriter)) {
-	receiptedOn(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
+	WriteReceiptWithPolicy(st, w, r, k, digest, store.ReceiptPolicy{}, file, nil, body)
 }
 
 // receiptedOn is the receipt protocol over one store, shared by Server routes
 // and feature modules that hold the store directly.
-func receiptedOn(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+func WriteReceiptWithPolicy(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	policy store.ReceiptPolicy, file func(status int) bool, wt *writeStageTiming, body func(http.ResponseWriter)) {
 	ctx := r.Context()
 	claimStart := time.Now()
@@ -221,4 +190,110 @@ func receiptedOn(st *store.Store, w http.ResponseWriter, r *http.Request, k stor
 	}
 	w.WriteHeader(rec.status)
 	_, _ = w.Write(rec.body.Bytes())
+}
+
+func WriteReceiptReplay(w http.ResponseWriter, a *store.ReceiptAnswer) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Idempotent-Replayed", "true")
+	w.WriteHeader(a.Status)
+	_, _ = w.Write(a.Body)
+}
+
+// recorder keeps what a handler wrote so it can be filed under its key.
+type recorder struct {
+	header      http.Header
+	status      int
+	body        bytes.Buffer
+	refusalCode string
+	refusalRule string
+}
+
+func (r *recorder) Header() http.Header { return r.header }
+
+func (r *recorder) WriteHeader(status int) {
+	if r.status == 0 {
+		r.status = status
+	}
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.body.Write(b)
+}
+
+func (r *recorder) ClawdlineRefusalCode(code string) {
+	if r.refusalCode == "" {
+		r.refusalCode = code
+	}
+}
+
+func (r *recorder) ClawdlineRefusalRule(rule string) {
+	if r.refusalRule == "" {
+		r.refusalRule = rule
+	}
+}
+
+// Receipted answers one request with a durable receipt under the default policy.
+func Receipted(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	file func(int) bool, body func(http.ResponseWriter)) {
+	WriteReceipted(st, w, r, k, digest, file, body)
+}
+
+// workReceiptWait bounds the wait for a claimed work write to finish.
+const workReceiptWait = 10 * time.Second
+
+func ClaimReceipt(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	p store.ReceiptPolicy, mismatch string) (replay *store.ReceiptAnswer, proceed bool) {
+	ctx := r.Context()
+	deadline := time.Now().Add(workReceiptWait)
+	for {
+		claim, err := st.ClaimReceipt(ctx, k, digest, p, time.Now())
+		if err != nil {
+			w.Header().Set("Retry-After", "1")
+			writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable",
+				"The request's receipt could not be read; nothing was done.")
+			return nil, false
+		}
+		switch claim.Outcome {
+		case store.ReceiptNew:
+			return nil, true
+		case store.ReceiptReplay:
+			return &claim.Answer, false
+		case store.ReceiptMismatch:
+			writeRefusal(w, http.StatusConflict, mismatch,
+				"This key was already used for a different request; nothing was done. Use a new key.")
+		case store.ReceiptExpired:
+			writeRefusal(w, http.StatusConflict, "receipt_expired",
+				"This key's window has passed. The request was answered once and is not carried out again.")
+		case store.ReceiptFull:
+			w.Header().Set("Retry-After", strconv.Itoa(int(claim.RetryAfter/time.Second)+1))
+			writeRefusal(w, http.StatusTooManyRequests, "receipts_full",
+				"This route holds as many answered requests as it keeps inside their window; nothing was done.")
+		case store.ReceiptOrphaned:
+			rec := &recorder{header: http.Header{}}
+			writeRefusal(rec, http.StatusConflict, "request_outcome_unknown",
+				"The daemon stopped while this request was being carried out, so whether it took effect is unknown. "+
+					"It was not repeated; read what it changed before asking again under a new key.")
+			_ = st.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(rec.status)
+			_, _ = w.Write(rec.body.Bytes())
+		case store.ReceiptPending:
+			if time.Now().After(deadline) {
+				w.Header().Set("Retry-After", "1")
+				writeRefusal(w, http.StatusConflict, "request_in_progress",
+					"The same request is still being carried out; ask again for its answer.")
+				return nil, false
+			}
+			select {
+			case <-ctx.Done():
+				return nil, false
+			case <-time.After(100 * time.Millisecond):
+			}
+			continue
+		}
+		return nil, false
+	}
 }

@@ -2,11 +2,13 @@ package configops
 
 import (
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"mime"
 	"net/http"
+
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // integrationSettingsRoute exposes only machine-wide opt-ins. A partial write
@@ -81,7 +83,7 @@ func (s *Service) integrationSettingsRoute(w http.ResponseWriter, r *http.Reques
 		}
 		if len(changes) != 0 {
 			if _, err := f.Set(changes); err != nil {
-				httptransport.WriteSettingsFailure(w, f, err)
+				daemonports.WriteSettingsFailure(w, f, err)
 				return
 			}
 		}
@@ -91,7 +93,7 @@ func (s *Service) integrationSettingsRoute(w http.ResponseWriter, r *http.Reques
 	}
 	answer, err := read()
 	if err != nil {
-		httptransport.WriteSettingsFailure(w, f, err)
+		daemonports.WriteSettingsFailure(w, f, err)
 		return
 	}
 	httptransport.WriteJSON(w, answer)

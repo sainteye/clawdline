@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -76,7 +77,7 @@ func (s *Service) SessionTodosRead(w http.ResponseWriter, r *http.Request, id st
 	defer cancel()
 	item, err := s.runtime.FindSessionForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if item.ConversationID == "" {
@@ -98,7 +99,7 @@ func (s *Service) writeTodos(w http.ResponseWriter, r *http.Request, session str
 	}
 	page, err := s.runtime.Broker.SessionTodos(r.Context(), session, orchestrator.TodoFilter(q.Get("state")), q.Get("cursor"))
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	out := todosWire{OK: true, SessionID: page.Session, State: string(page.Filter), Counts: map[string]int{},
@@ -108,12 +109,12 @@ func (s *Service) writeTodos(w http.ResponseWriter, r *http.Request, session str
 	}
 	for _, t := range page.Todos {
 		out.Todos = append(out.Todos, todoWire{
-			ID: t.ID, Origin: string(t.Origin), TaskID: t.Task, WorkID: httptransport.OptionalString(t.WorkID),
+			ID: t.ID, Origin: string(t.Origin), TaskID: t.Task, WorkID: daemonports.OptionalString(t.WorkID),
 			Title: t.Title, Project: t.Project, OwnerSession: t.Owner, OwnerAssistant: t.OwnerAssistant,
-			State: string(t.State), Reason: t.Reason, LandingState: httptransport.OptionalString(string(t.Landing)),
-			HandedTo:  httptransport.OptionalString(t.HandedTo),
+			State: string(t.State), Reason: t.Reason, LandingState: daemonports.OptionalString(string(t.Landing)),
+			HandedTo:  daemonports.OptionalString(t.HandedTo),
 			CreatedAt: t.CreatedAt.Unix(), UpdatedAt: t.UpdatedAt.Unix(),
-			HandedOffAt: httptransport.OptionalUnix(t.HandedOffAt), ClosedAt: httptransport.OptionalUnix(t.ClosedAt),
+			HandedOffAt: daemonports.OptionalUnix(t.HandedOffAt), ClosedAt: daemonports.OptionalUnix(t.ClosedAt),
 			Escalation: t.Escalation,
 		})
 	}

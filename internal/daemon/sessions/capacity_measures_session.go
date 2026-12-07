@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // SessionCapacityMeasures measures every row of the register's "session" area
@@ -118,7 +118,7 @@ func (s *Service) SessionCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		capacity.SessionDirectTodos: func() capacity.Reading {
 			counts, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
-			return httptransport.CountedCapacityReading(counts["direct_todos"], err, "")
+			return daemonports.CountedCapacityReading(counts["direct_todos"], err, "")
 		},
 		capacity.HumanInterventionsOpen: func() capacity.Reading {
 			return s.runtime.Core.HumanInterventionCapacityReading(true)
@@ -170,5 +170,5 @@ func (s *Service) sessionBoardOccupancy(kind string) capacity.Reading {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	n, err := s.runtime.Store.SessionBoardOccupancy(ctx, kind)
-	return httptransport.CountedCapacityReading(n, err, "machine total for boards, highest occupancy of one board for members and posts")
+	return daemonports.CountedCapacityReading(n, err, "machine total for boards, highest occupancy of one board for members and posts")
 }

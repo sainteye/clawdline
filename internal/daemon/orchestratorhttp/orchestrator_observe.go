@@ -12,7 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // What the broker says about itself, on the two routes that describe this
@@ -132,7 +132,7 @@ func (s *Service) Diagnostics(ctx context.Context) *contract.BrokerDiagnostics {
 		out.Store.Status = contract.BrokerStoreStatusUnavailable
 	}
 	if counts, err := s.snapshot().Store.BrokerNoticeCounts(ctx); err == nil {
-		out.Notices = httptransport.BrokerNoticeCountsWire(counts, now)
+		out.Notices = daemonports.BrokerNoticeCountsWire(counts, now)
 	}
 
 	seen := s.broker().Observed()

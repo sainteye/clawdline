@@ -6,12 +6,13 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *sessionCore) CloseEvidence(w http.ResponseWriter, ctx context.Context, id, expected string, force bool) (httptransport.SessionClosePin, bool) {
-	var pin httptransport.SessionClosePin
+func (s *sessionCore) CloseEvidence(w http.ResponseWriter, ctx context.Context, id, expected string, force bool) (daemonports.SessionClosePin, bool) {
+	var pin daemonports.SessionClosePin
 	inv := s.freshReading(ctx)
 	snapshot := s.SnapshotFrom(ctx, inv)
 	for _, row := range snapshot.Sessions {
@@ -35,7 +36,7 @@ func (s *sessionCore) CloseEvidence(w http.ResponseWriter, ctx context.Context, 
 			httptransport.MarkRefusalRule(w, key)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(httptransport.SessionCloseRefusalWire("close_blocked", "This Session still has unfinished work.", c.Reasons))
+			_ = json.NewEncoder(w).Encode(daemonports.SessionCloseRefusalWire("close_blocked", "This Session still has unfinished work.", c.Reasons))
 			return pin, false
 		case "closeability_unknown":
 			httptransport.WriteRefusal(w, http.StatusConflict, "closeability_unknown", "The Session cannot be read clearly enough to close.")

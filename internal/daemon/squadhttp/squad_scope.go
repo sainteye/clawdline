@@ -1,8 +1,10 @@
 package squadhttp
 
 import (
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
+
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func squadScopeRefusal(w http.ResponseWriter, err error) {
@@ -15,6 +17,6 @@ func squadScopeRefusal(w http.ResponseWriter, err error) {
 	case "unknown_project":
 		httptransport.WriteRefusal(w, http.StatusNotFound, "unknown_project", "That Project is not known to this machine.")
 	default:
-		httptransport.WriteSquadFailure(w, err, true)
+		daemonports.WriteSquadFailure(w, err, true)
 	}
 }

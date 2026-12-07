@@ -29,8 +29,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // connectionHealthOffEnv turns the connection-health runtime off for a boot.
@@ -69,7 +69,7 @@ func connectionHealthStoreDir(stateDir string) string {
 // retention and Cloud is on, and refused before any request until the
 // identity pairing has recorded the master secret's content-key epoch
 // (docs/health-identity-handover.md).
-func startConnectionHealth(stateDir string, srv *httptransport.Server) *connectionHealthLife {
+func startConnectionHealth(stateDir string, srv *daemon.Server) *connectionHealthLife {
 	if strings.EqualFold(os.Getenv(connectionHealthOffEnv), "off") {
 		log.Printf("connection health: off (%s=off)", connectionHealthOffEnv)
 		return nil

@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -39,7 +40,7 @@ func (s *Service) sessionBoardActor(ctx context.Context, inv session.Inventory, 
 		if (!qualified && row.ConversationID != id) || (qualified && actorID != id) {
 			continue
 		}
-		if actor.ID != "" || !httptransport.CurrentExecution(row, inv) || httptransport.ExecutionFingerprint(row) == "" {
+		if actor.ID != "" || !daemonports.CurrentExecution(row, inv) || daemonports.ExecutionFingerprint(row) == "" {
 			return sb.Actor{}, "", false
 		}
 		label := row.Label
@@ -336,7 +337,7 @@ func (s *Service) projectSessionBoardNames(presence bool, boards []sb.Board, pos
 	if !hasMembers && len(posts) == 0 {
 		return
 	}
-	var snapshot httptransport.SessionFeatureList
+	var snapshot daemonports.SessionFeatureList
 	if presence && hasMembers && s.runtime.SessionList != nil {
 		snapshot = s.runtime.SessionList()
 		setSessionBoardPresence(snapshot, boards)
@@ -370,7 +371,7 @@ func (s *Service) projectSessionBoardNames(presence bool, boards []sb.Board, pos
 	}
 }
 
-func setSessionBoardPresence(snapshot httptransport.SessionFeatureList, boards []sb.Board) {
+func setSessionBoardPresence(snapshot daemonports.SessionFeatureList, boards []sb.Board) {
 	complete := snapshot.CloudComplete
 	present := make(map[string]sb.Presence, snapshot.Count)
 	unbound := make(map[string]bool)
@@ -444,7 +445,7 @@ func (s *Service) checkInactiveSessionBoards(ctx context.Context, previous map[s
 	return s.archiveInactiveSessionBoards(ctx, previous, boards, snapshot, now)
 }
 
-func (s *Service) archiveInactiveSessionBoards(ctx context.Context, previous map[string]sb.Board, boards []sb.Board, snapshot httptransport.SessionFeatureList, now time.Time) (map[string]sb.Board, error) {
+func (s *Service) archiveInactiveSessionBoards(ctx context.Context, previous map[string]sb.Board, boards []sb.Board, snapshot daemonports.SessionFeatureList, now time.Time) (map[string]sb.Board, error) {
 	// A disabled or unreadable source can still hold a board member. Only
 	// the complete inventory authorizes an archive.
 	if !snapshot.Complete {

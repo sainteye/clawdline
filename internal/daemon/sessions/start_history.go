@@ -13,9 +13,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/terminal/owned"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // startReading is one look at the machine for one request: the places list's
@@ -114,7 +114,7 @@ func (s *sessionCore) starter(reading startReading) app.Starter {
 			return values.GeminiStepExplanations()
 		},
 		CodexSessionPermission: func() string {
-			values, err := httptransport.SettingsFile(s.dir).Read()
+			values, err := daemonports.SettingsFile(s.dir).Read()
 			if err != nil {
 				return projects.CodexSessionPermissionNative
 			}
@@ -224,11 +224,11 @@ func manualConversationTitle(rows []swiftTitle, id, custom string) string {
 	return hit.Title
 }
 
-// personLauncher is httptransport.NewSessionLauncher with this daemon's warm shells: a Session a
+// personLauncher is daemonports.NewSessionLauncher with this daemon's warm shells: a Session a
 // person starts may take a login shell already waiting in its directory. The
 // broker's launcher stays cold — a child's worktree is never started in twice.
 func (s *sessionCore) personLauncher() terminal.Launcher {
-	l := httptransport.NewSessionLauncher()
+	l := daemonports.NewSessionLauncher()
 	l.Warm = s.WarmShells()
 	return l
 }
@@ -240,7 +240,7 @@ func (s *sessionCore) newWarmShells() *terminal.WarmShells {
 	w := terminal.NewWarmShells()
 	w.Lang = owned.Machine{}.Lang
 	w.Enabled = func() bool {
-		values, err := httptransport.SettingsFile(s.dir).Read()
+		values, err := daemonports.SettingsFile(s.dir).Read()
 		return err != nil || values.WarmShells()
 	}
 	return w

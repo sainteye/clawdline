@@ -1,5 +1,4 @@
-// Package daemon is the composition root that wires concrete platform adapters
-// into the HTTP transport Server without internal/transport/http importing them.
+// Package daemon wires feature modules and platform adapters to the HTTP transport.
 package daemon
 
 import (
@@ -22,6 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	"github.com/sainteye/clawdline/internal/daemon/configops"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/observability"
 	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
@@ -38,14 +38,14 @@ import (
 )
 
 // New constructs a fully wired daemon HTTP Server for production use.
-// Callers may append extra httptransport.Option values to override individual ports in tests.
-func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, error) {
+// Callers may append extra Option values to override individual ports in tests.
+func New(cfg config.Config, opts ...Option) (*Server, error) {
 	srv, _, err := NewWithCloud(cfg, opts...)
 	return srv, err
 }
 
 // NewWithCloud also returns the module used by the process's Cloud ingress.
-func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, *cloudhttp.Service, error) {
+func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Service, error) {
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
@@ -56,7 +56,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	sessFeat := sessionfeatures.New(sessionfeatures.Options{StateDir: cfg.Dir, RecapMode: voice.SessionRecapMode})
 	browser := browserhttp.New(cfg)
-	ag := antigravity.New(cfg, httptransport.SettingsFile(cfg.Dir))
+	ag := antigravity.New(cfg, daemonports.SettingsFile(cfg.Dir))
 	jira := NewJiraAdapter(cfg.Dir)
 	projects, err := projectsops.New(projectsops.Options{
 		StateDir:    cfg.Dir,
@@ -84,68 +84,74 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	work := workv2.New(cfg.Dir)
 	lifecycle := sessionlifecycle.New()
 	wireCapacityAreas(observe, bots, work, sess, sessFeat, voice, ag, comp, squads, browser, orch, cloud, projects, configs)
-	base := []httptransport.Option{
+	srv, err := newAssembly(cfg, &featureBindings{
+		projectAssistants: bots, work: work.TransportHooks(), sessions: sess,
+		schedules: sched, computer: comp, sessionFeatures: sessFeat.Hooks(),
+		startVoiceWork: voice.StartVoiceWork, antigravity: ag, browser: browser,
+		observability: observe, orchestrator: orch.TransportHooks(), projectsOps: projects, configOps: configs.Hooks(),
+		updateCheckerFactory: func(webRoot string) daemonports.UpdateCheckerPort { return updatecheck.New(webRoot) },
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	srv.lifecycle = lifecycle
+	srv.bootID = bootid.Read
+	srv.agents = subagents.New(home)
+	srv.desktopCapabilities = func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
+		return desktop.New(pasteboardAvailable).Capabilities(ctx)
+	}
+	srv.SessionProviders.SetRemoteControl(clauderemote.New())
+	srv.Server = httptransport.New(cfg,
 		httptransport.WithRouteModule(bots),
-		httptransport.WithProjectAssistantRuntime(bots),
 		httptransport.WithBackgroundHook(bots.MaintainRuntime),
 		httptransport.WithCloseHook(bots.Close),
 		httptransport.WithRouteModule(work),
-		httptransport.WithWorkV2Hooks(work.TransportHooks()),
 		httptransport.WithRouteModule(sess),
 		httptransport.WithRouteModule(lifecycle),
-		httptransport.WithSessionLifecycleService(lifecycle),
-		httptransport.WithSessionService(sess),
 		httptransport.WithBackgroundHook(sess.ReportOsascript),
 		httptransport.WithCloseHook(sess.Close),
 		httptransport.WithRouteModule(sched),
-		httptransport.WithScheduleService(sched),
 		httptransport.WithBackgroundHook(sched.RunScheduler),
 		httptransport.WithDiagnosticsHook(sched.PopulateDiagnostics),
 		httptransport.WithRouteModule(comp),
-		httptransport.WithComputerService(comp),
 		httptransport.WithCloseHook(comp.Close),
 		httptransport.WithRouteModule(squads),
 		httptransport.WithRouteModule(voice),
 		httptransport.WithRouteModule(sessFeat),
-		httptransport.WithSessionFeaturesHooks(sessFeat.Hooks()),
 		httptransport.WithBackgroundHook(sessFeat.MaintainSessionBoardActivity),
-		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
-		httptransport.WithAntigravityService(ag),
 		httptransport.WithCloseHook(ag.Close),
 		httptransport.WithRouteModule(browser),
-		httptransport.WithBrowserService(browser),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithRouteModule(observe),
-		httptransport.WithObservabilityService(observe),
 		httptransport.WithBackgroundHook(observe.RunUpdateCheck),
 		httptransport.WithRouteModule(orch),
-		httptransport.WithOrchestratorHooks(orch.TransportHooks()),
+		httptransport.WithHealthHook(srv.CapacityHealth),
 		httptransport.WithHealthHook(orch.PopulateHealth),
 		httptransport.WithRouteModule(cloud),
 		httptransport.WithBackgroundHook(cloud.MaintainPeerStore),
 		httptransport.WithCloseHook(cloud.Close),
-		httptransport.WithClaudeRemote(clauderemote.New()),
-		httptransport.WithBootID(bootid.Read),
-		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
-			return desktop.New(pasteboardAvailable).Capabilities(ctx)
-		}),
-		httptransport.WithSubagents(subagents.New(home)),
 		httptransport.WithRouteModule(projects),
-		httptransport.WithProjectsOpsService(projects),
 		httptransport.WithBackgroundHook(projects.MaintainProjectMemory),
 		httptransport.WithRouteModule(configs),
-		httptransport.WithConfigOps(configs.Hooks()),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
-		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
-			return updatecheck.New(webRoot)
+		httptransport.WithEventSources(httptransport.EventSources{
+			Sessions: srv.sessionEventSource,
+			Progress: func() httptransport.ProgressSource {
+				if srv.broker == nil {
+					return nil
+				}
+				return srv.broker
+			},
 		}),
+	)
+	for _, opt := range opts {
+		if opt != nil {
+			opt(srv)
+		}
 	}
-	base = append(base, opts...)
-	srv, err := httptransport.New(cfg, base...)
-	if err != nil {
-		return nil, nil, err
-	}
+	srv.configureInventory()
+	observe.Capacity().BindRuntime(srv.observabilityCapacityRuntime())
 	squadCore := &squadhttp.Core{Store: srv.Store(), PlaceList: srv.ListedPlaces}
 	srv.BindSquadRuntime(squadCore)
 	broker := orch.NewBroker(srv.Store(), cfg.Dir, cfg.Port, srv.BindOrchestratorPorts)
@@ -154,16 +160,16 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	orch.BindRuntime(orchestratorhttp.Runtime{
 		OrchestratorHostPorts: srv.OrchestratorHostPorts(),
 		Broker:                broker, Store: srv.Store(), StateDir: cfg.Dir,
-		StartedAt: httptransport.OrchestratorStartedAt(), Runs: srv.OrchestratorRuns(),
+		StartedAt: daemonports.OrchestratorStartedAt(), Runs: srv.OrchestratorRuns(),
 		Reading: srv.Reading, FreshReading: srv.OrchestratorFreshReading,
 		SessionSubroute: srv.ServeOrchestratorSessionSubroute, NameHandoff: srv.NameOrchestratorHandoff,
 		OpenMachineSession: srv.OpenMachineSession, TreeBytes: gocache.TreeBytes,
 	})
-	sessFeat.BindRuntime(httptransport.SessionFeaturesRuntimeFor(srv))
+	sessFeat.BindRuntime(SessionFeaturesRuntimeFor(srv))
 	srv.ObserveSessionRecaps(sessFeat.Recaps().Observe)
 	bindAntigravityRuntime(ag, srv)
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
-	sess.BindRuntime(httptransport.SessionRuntimeFor(srv))
+	sess.BindRuntime(SessionRuntimeFor(srv))
 	bots.BindRuntime(projectassistants.Runtime{
 		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: sess.ArtifactThumbnails(),
 		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,
@@ -199,7 +205,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	squads.BindRuntime(squadhttp.Options{
 		Core:      squadCore,
 		Reading:   srv.Reading,
-		Receipted: srv.Receipted,
+		Receipted: httptransport.ReceiptedOver(srv.Store()),
 		RunIntent: sessFeat.RunIntent,
 		DraftRole: sessFeat.RoleDrafter(),
 	})
@@ -301,10 +307,18 @@ func wireCapacityAreas(
 	observe.WithCapacityArea("toollibrary", configs.ToolLibraryCapacityMeasures)
 }
 
-func bindAntigravityRuntime(ag *antigravity.Service, srv *httptransport.Server) {
+func bindAntigravityRuntime(ag *antigravity.Service, srv *Server) {
 	title, quota, memory := srv.OwnedSessionCallbacks()
 	ag.BindRuntime(antigravity.Runtime{
 		Store: srv.Store(), RegisteredProject: srv.RegisteredProjectPath, Language: srv.OrchestratorBroker().SessionLanguage,
 		Title: title, GeminiQuota: quota, Memory: memory,
 	})
+}
+
+// Option configures the daemon before its runtime callbacks are bound.
+type Option func(*Server)
+
+// WithUpdateChecker supplies the hosted build checker to observability.
+func WithUpdateChecker(factory daemonports.UpdateCheckerFactory) Option {
+	return func(s *Server) { s.ext.updateCheckerFactory = factory }
 }

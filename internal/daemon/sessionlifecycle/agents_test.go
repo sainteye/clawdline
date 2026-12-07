@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -103,9 +104,9 @@ func TestAgentTranscriptPageReadsAntigravitySubagent(t *testing.T) {
 	}
 	reader := subagents.New(home)
 	svc := New()
-	svc.BindRuntime(httptransport.SessionLifecycleRuntime{
+	svc.BindRuntime(daemonports.SessionLifecycleRuntime{
 		AgentPath: reader.AgentPath,
-		Actions: func() httptransport.SessionLifecycleActions {
+		Actions: func() daemonports.SessionLifecycleActions {
 			return testActions{read: func(context.Context) session.Inventory {
 				return session.Inventory{Complete: true, Sessions: []session.Session{item}}
 			}}

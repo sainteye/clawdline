@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // A producer callback for Gemini and Grok Sessions, never a list/read side effect. It reuses the existing
@@ -31,7 +31,7 @@ func (s *Service) AutomaticOwnedTitle(ctx context.Context, item session.Session)
 		return
 	}
 	defer s.intentRun.Unlock()
-	live := httptransport.SessionLiveRecord(item)
+	live := daemonports.SessionLiveRecord(item)
 	view := s.WithOwnSessionTitles(ownrecords.Snapshot{}, time.Now())
 	if s.runtime.Store != nil {
 		own, readErr := s.runtime.OwnOverlay(ctx, []ownrecords.Live{live})
@@ -45,7 +45,7 @@ func (s *Service) AutomaticOwnedTitle(ctx context.Context, item session.Session)
 		return
 	}
 	first, err := s.firstRequest(item)
-	if err != nil || strings.TrimSpace(httptransport.ScrubText(first)) == "" {
+	if err != nil || strings.TrimSpace(daemonports.ScrubText(first)) == "" {
 		return
 	}
 	assistant, err := s.namingAssistantFor(item)

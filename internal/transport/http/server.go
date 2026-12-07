@@ -12,54 +12,26 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/logs"
-	"github.com/sainteye/clawdline/internal/adapters/process"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/terminal"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 type Server struct {
-	// ext holds registered vertical feature modules and lifecycle hooks.
-	ext *serverExtensions
-
-	*SessionProviders
-	bootID              BootIDFunc
-	desktopCapabilities DesktopCapabilitiesFunc
-
+	ext                 *serverExtensions
+	cfg                 config.Config
+	routeStats          *routeStats
+	routeStatsOnce      sync.Once
+	version             string
+	screenBus           *screenBus
 	apiPerfStore        apiperformance.StoreOpener
 	refusalMetricsStore refusalmetrics.StoreOpener
-	cfg                 config.Config
-	// routeStats counts every API call by route and caller (route_stats.go).
-	routeStats     *routeStats
-	routeStatsOnce sync.Once
-	// version is this build as `clawdline version` prints it, for /v1/health
-	// (SetVersion). Empty leaves `version` out of the answer.
-	version   string
-	store     *store.Store
-	lifecycle SessionLifecycleService
-	// agents reads provider-native background threads. Broker children are
-	// already first-class records and are joined with these in the console.
-	agents SubagentsPort
-	// screenBus carries a moved screen's revision to every open event stream.
-	screenBus *screenBus
-	// broker is bound by the daemon. Session and Board callers still share
-	// the same broker as the orchestrator route module.
-	broker *orchestrator.Broker
 }
 
 // servedBy names which implementation answered. It is how a reader tells this
@@ -67,114 +39,14 @@ type Server struct {
 // transcript, a log or a capture taken while both existed.
 const servedBy = "clawdline-go"
 
-func New(cfg config.Config, opts ...Option) (*Server, error) {
-	// A store that cannot be opened is a refusal at startup, not a daemon that
-	// runs without durability and discovers it later.
-	st, err := store.Open(cfg.Dir)
-	if err != nil {
-		return nil, fmt.Errorf("could not open the store at %s: %w", cfg.Dir, err)
-	}
-	hosts := terminal.Hosts()
-	terminal.ConnectTerminalServer(hosts, cfg.Dir)
-	identity := transcript.NewHost()
-	processes := process.New()
-	processes.RemoteControl = identity.RemoteControlSession
-	srv := &Server{store: st, cfg: cfg, SessionProviders: &SessionProviders{}}
-	srv.applyOptions(opts)
-	srv.inventory = app.Inventory{
-		Process:   processes,
-		Terminals: hosts,
-		Identity:  identity,
-		Screen:    terminal.NewScreens(hosts...),
-		// The list's screens are held and refreshed behind the answer; the
-		// live reader above stays what a keystroke and the broker read.
-		Held:     app.NewHeldScreens(terminal.NewScreens(hosts...)),
-		Activity: app.NewActivityReads(),
-		Agents:   srv.agents,
-	}
-
-	if ag := srv.antigravityService(); ag != nil {
-		ag.BindTerminals(processes, identity, hosts)
-		hosts = append(hosts, ag.Terminal())
-	}
-	srv.inventory.Terminals = hosts
-	srv.inventory.SquadRole = srv.sessionSquadRole
-	isolated := config.Isolated()
-	srv.inventory.DiscoverExternal = func() bool {
-		if isolated {
-			// A live process can name an open rollout outside the provider home.
-			return false
-		}
-		v, err := srv.settingsFile().Read()
-		// An unreadable preference must not broaden discovery.
-		return err == nil && v.SessionAutoDiscovery()
-	}
-	// Background agents resolver is wired when WithSubagents provides a reader.
-	srv.ConfigureInventory(srv.inventory)
-	inventoryBackoffMax := time.Duration(CapacityLimit(capacity.CacheSessionInventory)) * time.Second
-	inventoryBackoffFirst := min(app.ScreenBackoffFirst, inventoryBackoffMax)
-	for _, host := range srv.inventory.Terminals {
-		if configurable, ok := host.(interface {
-			SetInventoryBackoff(time.Duration, time.Duration)
-		}); ok {
-			configurable.SetInventoryBackoff(inventoryBackoffFirst, inventoryBackoffMax)
+func New(cfg config.Config, opts ...Option) *Server {
+	srv := &Server{cfg: cfg, screenBus: newScreenBus()}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(srv)
 		}
 	}
-	// An iTerm2 that stops answering Apple Events writes one diagnosis into
-	// this daemon's own logs directory (docs/limits.md N64).
-	terminal.ConfigureITermStall(filepath.Join(cfg.Dir, logs.DirName), terminal.StallLimits{
-		Failures:     int(CapacityLimit(capacity.ITermStallFailures)),
-		Diagnoses:    int(CapacityLimit(capacity.ITermStallDiagnoses)),
-		Cooldown:     time.Duration(CapacityLimit(capacity.ITermStallCooldown)) * time.Second,
-		SectionBytes: int(CapacityLimit(capacity.ITermStallSectionBytes)),
-		Step:         time.Duration(CapacityLimit(capacity.ITermStallStepSeconds)) * time.Second,
-	})
-	// The iTerm2 scan switch follows the settings file from the first
-	// reading on; a write that names it moves it again (settings.go).
-	if v, err := srv.settingsFile().Read(); err == nil {
-		applyITermScan(v)
-	} else {
-		terminal.SetITermIntegration(false)
-		log.Printf("settings: could not read iTerm2 consent; integration stays off: %v", err)
-	}
-	srv.readings.Observe(func(ctx context.Context, inv session.Inventory) {
-		if err := app.ReconcileWorkflowLaunches(ctx, srv.store, inv); err != nil {
-			log.Printf("workflow launch reconciliation: %v", err)
-		}
-		if err := app.ReconcileSquadLaunches(ctx, srv.store, srv.cfg.Dir, inv); err != nil {
-			log.Printf("squad launch reconciliation: %v", err)
-		}
-	})
-	srv.inventory.Held.SetLimits(CapacityLimit(capacity.ScreensCaptureSlots),
-		CapacityLimit(capacity.CacheTerminalScreens))
-	srv.setSubagentLimit(CapacityLimit(capacity.CacheBackgroundAgents))
-	srv.inventory.Activity.SetLimit(CapacityLimit(capacity.SessionsActivityReads))
-	if h, ok := srv.inventory.Identity.(*transcript.Host); ok {
-		h.Titles().SetLimit(CapacityLimit(capacity.CacheTranscriptTitles))
-		h.Movements().SetLimit(CapacityLimit(capacity.CacheSessionActivity))
-	}
-	srv.screenBus = newScreenBus()
-	return srv, nil
-}
-
-// reading is this machine's last bounded display list while its next scan runs.
-//
-// Every route that draws or projects rows reads this. A prior row beyond
-// app.InventoryTTL is marked unverified while one scan serves the console,
-// Cloud publisher and broker's pass instead of three separate scans.
-func (s *Server) reading(ctx context.Context) session.Inventory {
-	return s.SessionProviders.Reading(ctx)
-}
-
-// freshReading is a reading taken for this call.
-//
-// It is for the two callers that decide something from it rather than draw it:
-// the broker's beat, which settles a task and closes a session when a child's
-// tab is no longer there, and a person's action, which names a session and
-// then types into it. Neither may be answered from a snapshot that had already
-// finished before they asked (docs/design-decisions.md D05 ③).
-func (s *Server) freshReading(ctx context.Context) session.Inventory {
-	return s.SessionProviders.FreshReading(ctx)
+	return srv
 }
 
 func (s *Server) Handler() http.Handler {
@@ -233,7 +105,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		Version:    s.version,
 		APILevel:   APILevel,
 	}
-	s.CapacityHealth(&h)
 	if s.ext != nil {
 		for _, fn := range s.ext.healthHooks {
 			fn(&h)
@@ -247,9 +118,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 // internal/daemon/schedules). It is started by the daemon rather than by the
 // first request, because a schedule nobody happens to visit is still due.
 func (s *Server) StartScheduler(ctx context.Context) {
-	// Reference-image files no row names: swept at Open, then on this clock.
-	// Events past their retention: pruned now, then on the same clock.
-	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
 	if s.ext != nil {
 		for _, fn := range s.ext.backgroundHooks {
 			go fn(ctx)
@@ -310,19 +178,6 @@ func Listen(cfg config.Config) (net.Listener, error) {
 
 // Serve answers on a listener Listen bound.
 func (s *Server) Serve(ln net.Listener) error {
-	// Construction does not launch subprocesses. Serve owns and joins the
-	// bounded reclaim worker, including when the HTTP listener fails early.
-	if screens := sessionScreens(s); screens != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			if taken := screens.Reclaim(ctx); len(taken) > 0 {
-				log.Printf("live screens: took back %d pipe(s) from a previous run: %v", len(taken), taken)
-			}
-		}()
-		defer func() { cancel(); <-done }()
-	}
 	addr := ln.Addr().String()
 	if s.cfg.Host != "127.0.0.1" && s.cfg.Host != "localhost" {
 		// Said out loud, once, in the log a person reads when something is
@@ -339,4 +194,17 @@ func (s *Server) Serve(ln net.Listener) error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return srv.Serve(ln)
+}
+
+// PopulateDiagnostics fills the diagnostics owned by the HTTP transport.
+func (s *Server) PopulateDiagnostics(ctx context.Context, out *contract.Diagnostics) {
+	out.Console = consoleReading(WebRoot())
+	out.Routes = s.routeStatsTable().reading()
+	out.ServedBy = servedBy
+	out.Port = int64(s.cfg.Port)
+	if s.ext != nil {
+		for _, fn := range s.ext.diagnosticsHooks {
+			fn(ctx, out)
+		}
+	}
 }

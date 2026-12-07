@@ -14,8 +14,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestShellPathSplitsBeforeItDecodes(t *testing.T) {
@@ -80,7 +80,7 @@ func TestTheShellRouteServesAnnouncedCommandsOnly(t *testing.T) {
 	}}
 	dir := t.TempDir()
 	h, gate := newSessionRouter(t, config.Config{Dir: dir}, New(Options{StateDir: dir}), Runtime{
-		ShellOutputs: func() httptransport.SessionShellOutputs { return host },
+		ShellOutputs: func() daemonports.SessionShellOutputs { return host },
 		FindForRead: func(_ context.Context, id string) (session.Session, error) {
 			for _, row := range reading.Sessions {
 				if row.ID == id {

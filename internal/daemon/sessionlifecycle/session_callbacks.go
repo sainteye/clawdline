@@ -7,11 +7,12 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // CallbackShellPrefix identifies a broker callback in the Session shell list.
-const CallbackShellPrefix = httptransport.CallbackShellPrefix
+const CallbackShellPrefix = daemonports.CallbackShellPrefix
 
 func callbackShell(record orchestrator.Record, places map[string]heavySlotPlace) contract.SessionShell {
 	cb := record.Callback
@@ -60,12 +61,12 @@ func (s *Service) SessionCallbackOutput(w http.ResponseWriter, r *http.Request, 
 	}
 	item, err := s.runtime.Actions().Find(r.Context(), sessionID)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	record, out, err := s.runtime.Broker.ReadCallbackOutput(r.Context(), strings.TrimPrefix(shellID, CallbackShellPrefix), item.ConversationID)
 	if err != nil {
-		httptransport.WriteBrokerError(w, err)
+		daemonports.WriteBrokerError(w, err)
 		return
 	}
 	_, _, places := s.RunningHeavyCallback(r.Context())

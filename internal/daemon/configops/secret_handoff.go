@@ -14,6 +14,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -38,7 +39,7 @@ func (s *Service) SubmitSecretHandoff(w http.ResponseWriter, r *http.Request, co
 	var body struct {
 		Value string `json:"value"`
 	}
-	_, ok := httptransport.ReadWorkV2Body(w, r, &body)
+	_, ok := daemonports.ReadWorkV2Body(w, r, &body)
 	if !ok {
 		return
 	}
@@ -55,7 +56,7 @@ func (s *Service) SubmitSecretHandoff(w http.ResponseWriter, r *http.Request, co
 	// the value or its length. Retrying that operation acknowledges its first
 	// submission; it cannot compare or replace the secret. The version marker
 	// also makes legacy, body-derived receipts fail closed on retry.
-	k, ok := httptransport.BeginWorkV2Write(s.runtime.Store, w, r, actor, []byte("secret-handoff-operation-v2"))
+	k, ok := daemonports.BeginWorkV2Write(s.runtime.Store, w, r, actor, []byte("secret-handoff-operation-v2"))
 	if !ok {
 		return
 	}
@@ -98,7 +99,7 @@ func (s *Service) ClaimSecretHandoff(w http.ResponseWriter, r *http.Request, id 
 		CallbackPort   int    `json:"callback_port"`
 		Nonce          string `json:"nonce"`
 	}
-	if _, ok := httptransport.ReadWorkV2Body(w, r, &body); !ok {
+	if _, ok := daemonports.ReadWorkV2Body(w, r, &body); !ok {
 		return
 	}
 	nonce, nonceErr := base64.RawURLEncoding.DecodeString(body.Nonce)

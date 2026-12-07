@@ -11,9 +11,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // A Session's own close, carried out when its turn ends.
@@ -72,7 +72,7 @@ func (c *closeSchedule) add(terminal, caller, actor string) (scheduledClose, boo
 		return have, false, nil
 	}
 	_, replacing := c.pending[terminal]
-	if !replacing && len(c.pending) >= httptransport.ScheduledCloseCapacity() {
+	if !replacing && len(c.pending) >= daemonports.ScheduledCloseCapacity() {
 		return scheduledClose{}, false, errCloseScheduleFull
 	}
 	sc := scheduledClose{Terminal: terminal, Caller: caller, Actor: actor, At: c.clock()}
@@ -141,7 +141,7 @@ func (c *closeSchedule) sweep(ctx context.Context, do closeSweep) {
 		if ctx.Err() != nil {
 			return
 		}
-		expired := c.clock().Sub(sc.At) >= httptransport.ScheduledCloseWindow()
+		expired := c.clock().Sub(sc.At) >= daemonports.ScheduledCloseWindow()
 		drop := func(why string, reasons []contract.CloseReason) {
 			c.settle(sc)
 			payload := map[string]any{"why": why, "conversation": sc.Caller}
@@ -195,7 +195,7 @@ func (s *Service) scheduledCloseSweep(ctx context.Context) {
 	s.closes.sweep(ctx, closeSweep{
 		audit: s.agentAuditClose,
 		close: func(ctx context.Context, sc scheduledClose) (session.Session, error) {
-			ctx, more := context.WithTimeout(ctx, httptransport.CloseBudget)
+			ctx, more := context.WithTimeout(ctx, daemonports.CloseBudget)
 			defer more()
 			return s.runtime.CloseActions(sc.Actor).Close(ctx, sc.Terminal, false)
 		},

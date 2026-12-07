@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
@@ -54,7 +55,7 @@ func (s *Service) currentRemoteSession(ctx context.Context, id string) (agenthan
 			count++
 		}
 	}
-	if count != 1 || !httptransport.CurrentExecution(found, inv) {
+	if count != 1 || !daemonports.CurrentExecution(found, inv) {
 		return agenthandoff.Endpoint{}, errors.New("remote_source_unverified")
 	}
 	generation := s.runtime.ObserveExecutions(ctx, inv, items)[found.ID]

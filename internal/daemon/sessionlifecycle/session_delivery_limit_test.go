@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 func TestSessionDeliveryRejectsOversizedBodyWith413(t *testing.T) {
 	s, _ := newDeliveryFixture(t)
-	oversized := `{"summary":"` + strings.Repeat("a", int(httptransport.SessionDeliveryBodyBytes())+1024) + `"}`
+	oversized := `{"summary":"` + strings.Repeat("a", int(daemonports.SessionDeliveryBodyBytes())+1024) + `"}`
 	req := localRequest(http.MethodPost, "/v1/orchestrator/sessions/pane-4/complete", oversized)
 	rec := httptest.NewRecorder()
 	s.serve(rec, req)

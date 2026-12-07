@@ -25,6 +25,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -64,7 +65,7 @@ type Service struct {
 	dir string
 
 	mu      sync.Mutex
-	runtime httptransport.ScheduleRuntime
+	runtime daemonports.ScheduleRuntime
 	book    *schedules.ScheduleBook
 
 	pulse atomic.Pointer[schedules.Pulse]
@@ -79,14 +80,14 @@ func New(opts Options) *Service {
 
 // BindRuntime attaches the daemon's store, broker, places, audit and
 // notification callbacks. It is called once, before any request is served.
-func (s *Service) BindRuntime(rt httptransport.ScheduleRuntime) {
+func (s *Service) BindRuntime(rt daemonports.ScheduleRuntime) {
 	s.mu.Lock()
 	s.runtime = rt
 	s.book = nil
 	s.mu.Unlock()
 }
 
-func (s *Service) rt() httptransport.ScheduleRuntime {
+func (s *Service) rt() daemonports.ScheduleRuntime {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.runtime

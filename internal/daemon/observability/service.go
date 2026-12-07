@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -37,7 +38,7 @@ type Runtime struct {
 	Reading       func(context.Context) session.Inventory
 	ListedPlaces  func(context.Context) []projects.Place
 	OpenRoot      func(context.Context, string, orchestrator.RootAssignmentRequest) (orchestrator.RootAssignment, bool, error)
-	UpdateChecker httptransport.UpdateCheckerFactory
+	UpdateChecker daemonports.UpdateCheckerFactory
 	Store         func() *store.Store
 	Broker        func() *orchestrator.Broker
 	DiskSummary   func() contract.MachineDiskSummary
@@ -63,7 +64,7 @@ type Service struct {
 
 	// update is the update check behind GET /v1/update (update.go), made on
 	// first use; RunUpdateCheck starts its background refresh.
-	update     httptransport.UpdateCheckerPort
+	update     daemonports.UpdateCheckerPort
 	updateOnce sync.Once
 	// releaseUpdate is set by tests or resolved via releaseUpdateOnce (update.go).
 	releaseUpdate     *updater.Daemon
@@ -75,7 +76,7 @@ type Service struct {
 	machineState
 }
 
-var _ httptransport.ObservabilityService = (*Service)(nil)
+var _ daemonports.ObservabilityService = (*Service)(nil)
 
 var _ httptransport.RouteModule = (*Service)(nil)
 
@@ -141,7 +142,7 @@ func (s *Service) refusals() *refusalmetrics.Runtime {
 }
 
 func (s *Service) refuse(w http.ResponseWriter, status int, code, en, zh string) {
-	if httptransport.ProductLanguage(s.dir) == "zh-Hant" {
+	if daemonports.ProductLanguage(s.dir) == "zh-Hant" {
 		en = zh
 	}
 	httptransport.WriteRawRefusal(w, status, code, en)

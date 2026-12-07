@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	domain "github.com/sainteye/clawdline/internal/domain/opsdocs"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -83,7 +84,7 @@ func (s *Service) opsRoute(w http.ResponseWriter, r *http.Request, placeID strin
 			}
 			list, err := s.ops().List(r.Context(), key)
 			if err != nil {
-				httptransport.WriteWorkV2Error(w, err)
+				daemonports.WriteWorkV2Error(w, err)
 				return
 			}
 			httptransport.WriteJSON(w, list)
@@ -103,7 +104,7 @@ func (s *Service) opsRoute(w http.ResponseWriter, r *http.Request, placeID strin
 			}
 			read, err := s.ops().Read(r.Context(), key, id)
 			if err != nil {
-				httptransport.WriteWorkV2Error(w, err)
+				daemonports.WriteWorkV2Error(w, err)
 				return
 			}
 			httptransport.WriteJSON(w, read)
@@ -116,7 +117,7 @@ func (s *Service) opsRoute(w http.ResponseWriter, r *http.Request, placeID strin
 					return
 				}
 				if err := s.ops().Delete(r.Context(), key, id); err != nil {
-					httptransport.WriteWorkV2Error(w, err)
+					daemonports.WriteWorkV2Error(w, err)
 					return
 				}
 				httptransport.WriteJSON(w, contract.OpsDeleted{OK: true, Deleted: id})
@@ -210,7 +211,7 @@ func (s *Service) opsCreate(w http.ResponseWriter, r *http.Request, key string, 
 		}
 		c, err := s.ops().CreateCollection(ctx, key, in.Name)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		httptransport.WriteJSONStatus(w, http.StatusCreated, contract.OpsCollectionAnswer{Collection: c})
@@ -223,7 +224,7 @@ func (s *Service) opsCreate(w http.ResponseWriter, r *http.Request, key string, 
 		e, err := s.ops().CreateMarkdown(ctx, key, app.NewOpsMarkdown{Name: in.Name, Content: in.Content,
 			Collection: in.Collection, Git: in.Git})
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		httptransport.WriteJSONStatus(w, http.StatusCreated, contract.OpsEntryAnswer{Entry: e})
@@ -237,7 +238,7 @@ func (s *Service) opsCreate(w http.ResponseWriter, r *http.Request, key string, 
 		e, err := s.ops().Create(ctx, key, app.NewOpsEntry{Kind: in.Kind, URL: in.URL, Path: in.Path,
 			Title: in.Title, Collection: in.Collection})
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		httptransport.WriteJSONStatus(w, http.StatusCreated, contract.OpsEntryAnswer{Entry: e})
@@ -265,7 +266,7 @@ func (s *Service) opsUpdate(w http.ResponseWriter, r *http.Request, key, id stri
 	if domain.ValidCollectionID(id) {
 		c, err := s.ops().UpdateCollection(r.Context(), key, id, patch)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, contract.OpsCollectionAnswer{Collection: c})
@@ -273,7 +274,7 @@ func (s *Service) opsUpdate(w http.ResponseWriter, r *http.Request, key, id stri
 	}
 	e, version, err := s.ops().Update(r.Context(), key, id, patch)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.OpsEntryAnswer{Entry: e, Version: version})
@@ -350,12 +351,12 @@ func (s *Service) opsResolveRequest(w http.ResponseWriter, r *http.Request, key,
 	}
 	conversation, err := s.runtime.SessionTodoConversation(ctx, in.Terminal, false)
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	e, todo, err := s.ops().ResolveRequest(ctx, key, id, in.Terminal, conversation, httptransport.PersonPrincipal(r))
 	if err != nil {
-		httptransport.WriteWorkV2Error(w, err)
+		daemonports.WriteWorkV2Error(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, contract.OpsResolveRequested{Entry: e, Todo: contract.OpsTodoRef{ID: todo}})
@@ -408,7 +409,7 @@ func (s *Service) opsAgentRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		list, err := s.ops().List(ctx, key)
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		list.Place = place
@@ -423,7 +424,7 @@ func (s *Service) opsAgentRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		read, err := s.ops().Read(r.Context(), "", parts[0])
 		if err != nil {
-			httptransport.WriteWorkV2Error(w, err)
+			daemonports.WriteWorkV2Error(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, read)
@@ -453,7 +454,7 @@ func (s *Service) opsAgentRoute(w http.ResponseWriter, r *http.Request) {
 			e, err := s.ops().Resolve(r.Context(), id, app.OpsResolution{Todo: in.Todo, Title: in.Title,
 				Reason: in.Reason, NeedsAccess: in.NeedsAccess})
 			if err != nil {
-				httptransport.WriteWorkV2Error(w, err)
+				daemonports.WriteWorkV2Error(w, err)
 				return
 			}
 			httptransport.WriteJSON(w, contract.OpsEntryAnswer{Entry: e})

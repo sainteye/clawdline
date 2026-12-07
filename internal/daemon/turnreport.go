@@ -2,12 +2,12 @@ package daemon
 
 import (
 	"github.com/sainteye/clawdline/internal/adapters/turnreport"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 type turnReportAdapter struct{}
 
-func NewTurnReportAdapter() httptransport.TurnReportPort { return turnReportAdapter{} }
+func NewTurnReportAdapter() daemonports.TurnReportPort { return turnReportAdapter{} }
 
 func (turnReportAdapter) ReadStored(dir, id string) ([]byte, error) {
 	return turnreport.ReadStored(dir, id)

@@ -13,8 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func settingsCall(t *testing.T, s *fixture, method, contentType, body string) (*httptest.ResponseRecorder, contract.SettingsSnapshot, contract.Refusal) {
@@ -421,7 +421,7 @@ func TestITermIntegrationRequiresFreshConsentAndCanBeRevoked(t *testing.T) {
 			t.Fatal(err)
 		}
 		terminal.SetITermIntegration(true)
-		httptransport.ApplyITermScan(v)
+		daemonports.ApplyITermScan(v)
 		if terminal.ITermIntegration() || terminal.ITermScan() {
 			t.Fatalf("legacy settings enabled iTerm2: %s", legacy)
 		}

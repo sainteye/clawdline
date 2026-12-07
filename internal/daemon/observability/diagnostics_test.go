@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -24,7 +25,7 @@ func TestAPairedDeviceReadsTheCapacityPanel(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	f.svc.BindRuntime(Runtime{Store: func() *store.Store { return st }})
-	f.svc.capacity.BindRuntime(httptransport.ObservabilityCapacityRuntime{
+	f.svc.capacity.BindRuntime(daemonports.ObservabilityCapacityRuntime{
 		Diagnostics: func(_ context.Context, d *contract.Diagnostics) { d.Port = 7757 },
 	})
 	var samples atomic.Int64

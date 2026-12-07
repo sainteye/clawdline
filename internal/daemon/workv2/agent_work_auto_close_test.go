@@ -18,10 +18,10 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const sweepTaskID = "40000000-0000-4000-8000-000000000005"
@@ -55,8 +55,8 @@ func newCloseSweepFixture(t *testing.T) (*routeFixture, *closeSweepTerminal, str
 		return session.Inventory{Complete: true, Sessions: []session.Session{p.row}}
 	}
 	f.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return true }
-	f.runtime.Close.AuditClose = func(context.Context, string, string) (httptransport.WorkCloseAudit, string) {
-		return httptransport.WorkCloseAudit{Target: p.row, Version: "pinned", State: string(contract.CloseabilityStateSafe)}, ""
+	f.runtime.Close.AuditClose = func(context.Context, string, string) (daemonports.WorkCloseAudit, string) {
+		return daemonports.WorkCloseAudit{Target: p.row, Version: "pinned", State: string(contract.CloseabilityStateSafe)}, ""
 	}
 	actions := app.Actions{
 		Reading:   app.NewInventoryReading(f.runtime.Reading, time.Nanosecond),
@@ -67,7 +67,7 @@ func newCloseSweepFixture(t *testing.T) (*routeFixture, *closeSweepTerminal, str
 		return actions.CloseAudited(ctx, row)
 	}
 
-	f.runtime.Close.RecordAuditedRootClosure = func(context.Context, httptransport.WorkCloseAudit, session.Session, string) error { return nil }
+	f.runtime.Close.RecordAuditedRootClosure = func(context.Context, daemonports.WorkCloseAudit, session.Session, string) error { return nil }
 	f.runtime.Close.RecordCloseEvent = func(context.Context, string, string, map[string]any) {}
 	f.runtime.Close.RefreshWorkAutoCloseViewer = func(context.Context, session.Session, time.Duration) {}
 	f.runtime.Close.ExternalViewerRefusal = func(context.Context, session.Session, time.Duration) string { return "" }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -32,7 +33,7 @@ func (s *sessionCore) routeSessionSend(pictures app.Pictures, requestContext, ct
 			wt.Body().Milliseconds(), wt.Receipt().Milliseconds(), cgDur.Milliseconds(), finishDur.Milliseconds(),
 			timing.Find.Milliseconds(), timing.Host.Milliseconds(), timing.TurnWait.Milliseconds(),
 			timing.Images.Milliseconds(), timing.Write.Milliseconds(), postDur.Milliseconds(), bk, timing.ImageCount)
-		httptransport.NoteSlowDetail(r, summary)
+		daemonports.NoteSlowDetail(r, summary)
 		if elapsed := time.Since(reqStart); elapsed >= time.Duration(apiperformance.SlowThresholdMS)*time.Millisecond {
 			log.Printf("slow-stages: route=%q total_ms=%d %s", "POST /v1/sessions/:id/send", elapsed.Milliseconds(), summary)
 		}
@@ -40,7 +41,7 @@ func (s *sessionCore) routeSessionSend(pictures app.Pictures, requestContext, ct
 
 	// Pictures travel inside this body, so it may be large; past the Swift
 	// server's limit it is refused with that server's words.
-	httptransport.SessionActionWriteTimed(s.runtime.Store, w, r, httptransport.SendBodyLimit, func(size string, limit int64) string {
+	daemonports.SessionActionWriteTimed(s.runtime.Store, w, r, httptransport.SendBodyLimit, func(size string, limit int64) string {
 		return fmt.Sprintf("That was %s bytes and the limit is %d. Send fewer or smaller pictures.", size, limit)
 	}, &wt, func(w http.ResponseWriter, raw []byte) {
 		s.handleSessionSend(pictures, requestContext, ctx, w, r, id, raw, &wt, &timing, &cgDur, &finishDur, &postDur)
@@ -71,7 +72,7 @@ func (s *sessionCore) handleSessionSend(pictures app.Pictures, requestContext, c
 	suffix, finish, err := s.prepareSend(ctx, id, body.Conversation, body.Text)
 	*cgDur += time.Since(cgStart)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	typed := body.Text
@@ -86,7 +87,7 @@ func (s *sessionCore) handleSessionSend(pictures app.Pictures, requestContext, c
 	finish(err)
 	*finishDur += time.Since(finishStart)
 	if err != nil {
-		httptransport.WriteGuidanceSendRefusal(w, err, suffix)
+		daemonports.WriteGuidanceSendRefusal(w, err, suffix)
 		return
 	}
 	postStart := time.Now()

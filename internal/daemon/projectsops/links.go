@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -39,7 +40,7 @@ func (s *Service) sessionLinksRoute(w http.ResponseWriter, r *http.Request, id s
 	defer cancel()
 	item, err := s.runtime.FindSessionForRead(ctx, id)
 	if err != nil {
-		httptransport.WriteActionRefusal(w, err)
+		daemonports.WriteActionRefusal(w, err)
 		return
 	}
 	if strings.TrimSpace(item.CWD) == "" {

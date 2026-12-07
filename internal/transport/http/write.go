@@ -98,10 +98,10 @@ func markRefusalRule(w http.ResponseWriter, rule string) {
 // writeRefusalAbout is writeRefusal for a refusal that can name what it was
 // pointed at: a route this daemon does not own.
 func writeRefusalAbout(w http.ResponseWriter, status int, code, detail string, about contract.Refusal) {
-	writeRefusalAboutWithSource(w, status, code, detail, about, true)
+	WriteRefusalAboutWithSource(w, status, code, detail, about, true)
 }
 
-func writeRefusalAboutWithSource(w http.ResponseWriter, status int, code, detail string, about contract.Refusal, fixed bool) {
+func WriteRefusalAboutWithSource(w http.ResponseWriter, status int, code, detail string, about contract.Refusal, fixed bool) {
 	about.Error = code
 	about.Detail = detail
 	about.DetailKey = ""
@@ -116,11 +116,11 @@ func writeRefusalAboutWithSource(w http.ResponseWriter, status int, code, detail
 	_ = json.NewEncoder(w).Encode(about)
 }
 
-func closeRefusalWire(code, detail string, reasons []contract.CloseReason) contract.CloseRefusal {
+func CloseRefusalWire(code, detail string, reasons []contract.CloseReason) contract.CloseRefusal {
 	return closeRefusalWireWithSource(code, detail, reasons, true)
 }
 
-func closeRefusalWireRaw(code, detail string, reasons []contract.CloseReason) contract.CloseRefusal {
+func CloseRefusalWireRaw(code, detail string, reasons []contract.CloseReason) contract.CloseRefusal {
 	return closeRefusalWireWithSource(code, detail, reasons, false)
 }
 
@@ -147,3 +147,8 @@ func writeNoSuchRoute(w http.ResponseWriter, r *http.Request) {
 	writeRefusalAbout(w, http.StatusNotImplemented, "not_implemented",
 		"this daemon does not own that route yet", contract.Refusal{Route: p})
 }
+
+// refusalDetailFixed says the detail is authored copy a catalog may key. A
+// Cause usually carries runtime text, but the bare "nothing was typed" marker
+// that app.beforeTheFirstByte adds repeats the same fixed sentence; without
+// this, every refusal made before the first byte reached a person untranslated.

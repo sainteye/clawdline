@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -102,7 +103,7 @@ func newProjectFixture(t *testing.T, opts Options) routerFixture {
 	t.Cleanup(func() { _ = st.Close() })
 	const place = "project-fixture"
 	project := workv2.ProjectWire{ID: place, Path: root}
-	runtime := httptransport.ProjectsOpsRuntime{
+	runtime := daemonports.ProjectsOpsRuntime{
 		Store:   st,
 		Project: func(_ context.Context, id string) (workv2.ProjectWire, bool) { return project, id == place },
 		Projects: func(context.Context) map[string]workv2.ProjectWire {

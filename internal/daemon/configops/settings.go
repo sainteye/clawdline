@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
@@ -61,7 +62,7 @@ func (s *Service) settingsRoute(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet, http.MethodHead:
 		v, err := f.Read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, settingsSnapshot(f, v))
@@ -76,7 +77,7 @@ func (s *Service) settingsRoute(w http.ResponseWriter, r *http.Request) {
 			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a settings change")
 			return
 		}
-		changes, ok := httptransport.ValidateSettingsChanges(w, body)
+		changes, ok := daemonports.ValidateSettingsChanges(w, body)
 		if !ok {
 			return
 		}
@@ -118,7 +119,7 @@ func (s *Service) settingsRoute(w http.ResponseWriter, r *http.Request) {
 				pahttp.WriteFailure(w, err, httptransport.MarkRefusal)
 				return
 			}
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		s.applyPromptSuggestionSetting(changes)
@@ -130,7 +131,7 @@ func (s *Service) settingsRoute(w http.ResponseWriter, r *http.Request) {
 		_, scanChanged := changes["iterm_scan"]
 		_, integrationChanged := changes["iterm_integration"]
 		if scanChanged || integrationChanged {
-			httptransport.ApplyITermScan(v)
+			daemonports.ApplyITermScan(v)
 		}
 		httptransport.WriteJSON(w, settingsSnapshot(f, v))
 	default:
@@ -185,7 +186,7 @@ type settingsSnapshotWire struct {
 
 func settingsSnapshot(f *nextconfig.File, v nextconfig.Values) settingsSnapshotWire {
 	gates := v.WorkGates()
-	return settingsSnapshotWire{SettingsSnapshot: httptransport.SettingsSnapshot(f, v), PlanningGate: gates.Planning, VerifyGate: gates.Verify}
+	return settingsSnapshotWire{SettingsSnapshot: daemonports.SettingsSnapshot(f, v), PlanningGate: gates.Planning, VerifyGate: gates.Verify}
 }
 
 func (s *Service) setMachineSettings(ctx context.Context, f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
@@ -208,7 +209,7 @@ func (s *Service) applyPromptSuggestionSetting(changes map[string]any) {
 func (s *Service) ApplyWorkflowSettings(changes map[string]any, values nextconfig.Values) {
 	s.applyPromptSuggestionSetting(changes)
 	if _, changed := changes["iterm_integration"]; changed {
-		httptransport.ApplyITermScan(values)
+		daemonports.ApplyITermScan(values)
 	}
 	_, changed := changes["warm_shells"]
 	clear := s.runtime.ClearWarmShells

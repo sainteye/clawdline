@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestProviderCapacityBlockOverridesReceiptsWithoutInventingAMenu(t *testing.T) {
@@ -33,7 +33,7 @@ func TestProviderCapacityBlockOverridesReceiptsWithoutInventingAMenu(t *testing.
 }
 
 // rowJSON is a whole row as it is sent, the shadowed menu included.
-func rowJSON(t *testing.T, row httptransport.SessionRowWire) map[string]any {
+func rowJSON(t *testing.T, row daemonports.SessionRowWire) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(row)
 	if err != nil {

@@ -6,14 +6,15 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"image"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -86,7 +87,7 @@ func (s *Service) transcriptToolRead(w http.ResponseWriter, r *http.Request, id 
 }
 
 func toolResultScope(id string, item session.Session) string {
-	fingerprint := httptransport.ExecutionFingerprint(item)
+	fingerprint := daemonports.ExecutionFingerprint(item)
 	if fingerprint == "" {
 		return ""
 	}

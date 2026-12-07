@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -56,10 +57,10 @@ func (s *Service) brokerCallback(w http.ResponseWriter, r *http.Request) {
 		Root: orchestrator.RootRef{SessionID: body.Root.SessionID, Assistant: body.Root.Assistant, Label: body.Root.Label},
 	})
 	if err != nil {
-		httptransport.WriteWorkCommunicationRefusal(w, err, "callback")
+		daemonports.WriteWorkCommunicationRefusal(w, err, "callback")
 		return
 	}
 	httptransport.WriteJSON(w, contract.BrokerDispatchResult{
-		OK: true, Task: s.TaskRow(ctx, out.Record), Replayed: out.Replayed, Warnings: httptransport.BrokerWarnings(out.Warnings),
+		OK: true, Task: s.TaskRow(ctx, out.Record), Replayed: out.Replayed, Warnings: daemonports.BrokerWarnings(out.Warnings),
 	})
 }

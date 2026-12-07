@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -35,11 +36,11 @@ type Service struct {
 }
 
 var _ httptransport.RouteModule = (*Service)(nil)
-var _ httptransport.BrowserService = (*Service)(nil)
+var _ daemonports.BrowserService = (*Service)(nil)
 
 // New constructs a browser service for the daemon state directory.
 func New(cfg config.Config) *Service {
-	return &Service{cfg: cfg, settings: httptransport.SettingsFile(cfg.Dir)}
+	return &Service{cfg: cfg, settings: daemonports.SettingsFile(cfg.Dir)}
 }
 
 // BindRuntime attaches live authorities before the daemon serves requests.

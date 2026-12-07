@@ -3,10 +3,12 @@ package observability
 import (
 	"context"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // machineUsageRoute is GET /v1/machine/usage: the dashboard the session counts
@@ -23,19 +25,19 @@ func (s *Service) machineUsageRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.machineUsage == nil {
-		httptransport.WriteRefusal(w, http.StatusNotImplemented, "machine_usage_unsupported", httptransport.ErrMachineUsageUnsupported.Error())
+		httptransport.WriteRefusal(w, http.StatusNotImplemented, "machine_usage_unsupported", daemonports.ErrMachineUsageUnsupported.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 
-	roots := []httptransport.MachineUsageRoot{{Key: "daemon", PID: os.Getpid(), IsDaemon: true}}
+	roots := []daemonports.MachineUsageRoot{{Key: "daemon", PID: os.Getpid(), IsDaemon: true}}
 	for _, item := range s.inventory(ctx).Sessions {
 		// Only assistant sessions are rows, as on the session list.
 		if item.Assistant == "" || item.PID <= 0 {
 			continue
 		}
-		roots = append(roots, httptransport.MachineUsageRoot{
+		roots = append(roots, daemonports.MachineUsageRoot{
 			Key:       "session:" + item.ID,
 			PID:       item.PID,
 			ID:        item.ID,
@@ -47,7 +49,7 @@ func (s *Service) machineUsageRoute(w http.ResponseWriter, r *http.Request) {
 
 	out, err := s.machineUsage.Sample(ctx, roots)
 	switch {
-	case errors.Is(err, httptransport.ErrMachineUsageUnsupported):
+	case errors.Is(err, daemonports.ErrMachineUsageUnsupported):
 		httptransport.WriteRefusal(w, http.StatusNotImplemented, "machine_usage_unsupported", err.Error())
 		return
 	case err != nil:

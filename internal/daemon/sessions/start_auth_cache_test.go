@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 func TestSessionSignInCheckCachesOnlyProvenSignedIn(t *testing.T) {
@@ -65,8 +65,8 @@ func TestSessionSignInCheckCachesOnlyProvenSignedIn(t *testing.T) {
 		t.Fatalf("calls after positive cache hit = %d, want 3", got)
 	}
 
-	// Expiring past httptransport.MaxSignInCheckAgeSeconds re-probes.
-	now = now.Add((httptransport.MaxSignInCheckAgeSeconds + 1) * time.Second)
+	// Expiring past daemonports.MaxSignInCheckAgeSeconds re-probes.
+	now = now.Add((daemonports.MaxSignInCheckAgeSeconds + 1) * time.Second)
 	if s.assistantNeedsSignIn(context.Background(), projects.AssistantClaude) {
 		t.Fatal("re-probed signed-in claude should be launchable")
 	}

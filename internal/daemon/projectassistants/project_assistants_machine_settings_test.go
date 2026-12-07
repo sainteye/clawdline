@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func paMachineSettingsPut(t *testing.T, f *paServerFixture, token string, body map[string]any, header string) *httptest.ResponseRecorder {
@@ -98,7 +98,7 @@ func TestBotReplyLanguageSharesTheCloudDocumentAndSurvivesOlderWrites(t *testing
 		t.Fatal("an older client erased the preference while saving other settings")
 	}
 	cleared := paMachineSettingsAnswer(t, save(2, "clear", map[string]any{"reply_language": ""}))
-	if cleared.Settings.ReplyLanguage == nil || *cleared.Settings.ReplyLanguage != "" || f.s.BotReplyLanguage() != httptransport.ProductLanguage(f.s.cfg.Dir) {
+	if cleared.Settings.ReplyLanguage == nil || *cleared.Settings.ReplyLanguage != "" || f.s.BotReplyLanguage() != daemonports.ProductLanguage(f.s.cfg.Dir) {
 		t.Fatal("clearing the preference did not restore the product language")
 	}
 }

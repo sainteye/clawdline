@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -42,7 +43,7 @@ func (s *Service) notificationSettingsRoute(w http.ResponseWriter, r *http.Reque
 	case http.MethodGet, http.MethodHead:
 		answer, err := read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, answer)
@@ -63,7 +64,7 @@ func (s *Service) notificationSettingsRoute(w http.ResponseWriter, r *http.Reque
 				return
 			}
 		}
-		changes, ok := httptransport.ValidateSettingsChanges(w, body)
+		changes, ok := daemonports.ValidateSettingsChanges(w, body)
 		if !ok {
 			return
 		}
@@ -72,12 +73,12 @@ func (s *Service) notificationSettingsRoute(w http.ResponseWriter, r *http.Reque
 			_, err = f.Set(changes)
 		}
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		answer, err := read()
 		if err != nil {
-			httptransport.WriteSettingsFailure(w, f, err)
+			daemonports.WriteSettingsFailure(w, f, err)
 			return
 		}
 		httptransport.WriteJSON(w, answer)

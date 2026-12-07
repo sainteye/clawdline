@@ -5,7 +5,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // RunningHeavyCallback returns the one callback that both declared heavy work
@@ -42,7 +42,7 @@ func (s *Service) RunningHeavyCallback(ctx context.Context) (string, *contract.S
 	return "", nil, nil
 }
 
-type heavySlotPlace = httptransport.SessionLifecycleHeavyPlace
+type heavySlotPlace = daemonports.SessionLifecycleHeavyPlace
 
 func heavySlotPlaces(lease orchestrator.LeaseView) map[string]heavySlotPlace {
 	places := map[string]heavySlotPlace{}
@@ -52,11 +52,11 @@ func heavySlotPlaces(lease orchestrator.LeaseView) map[string]heavySlotPlace {
 		if h.Phase == "running" {
 			phase = "running"
 		}
-		places[h.CallbackTaskID] = httptransport.NewSessionLifecycleHeavyPlace(h.Reason, phase)
+		places[h.CallbackTaskID] = daemonports.NewSessionLifecycleHeavyPlace(h.Reason, phase)
 	}
 	for _, w := range lease.Queue {
 		if w.CallbackTaskID != "" {
-			places[w.CallbackTaskID] = httptransport.NewSessionLifecycleHeavyPlace(w.Reason, "queued")
+			places[w.CallbackTaskID] = daemonports.NewSessionLifecycleHeavyPlace(w.Reason, "queued")
 		}
 	}
 	return places

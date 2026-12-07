@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func launchFixture(t *testing.T, becomeAt int) (*Service, http.HandlerFunc, *int, *int) {
@@ -24,7 +24,7 @@ func launchFixture(t *testing.T, becomeAt int) (*Service, http.HandlerFunc, *int
 		}
 		return session.Inventory{Complete: true, Sessions: []session.Session{row}}
 	}}
-	svc.BindRuntime(httptransport.SessionLifecycleRuntime{Actions: func() httptransport.SessionLifecycleActions {
+	svc.BindRuntime(daemonports.SessionLifecycleRuntime{Actions: func() daemonports.SessionLifecycleActions {
 		return actions
 	}})
 	handler := guardedSessionRoute(svc, func(w http.ResponseWriter, r *http.Request) {
@@ -73,17 +73,17 @@ func TestALaunchThatNeverBecomesAnAssistantIsRefusedWhenItsWindowCloses(t *testi
 func TestLaunchHoldsForgetTheOldestPastTheirBound(t *testing.T) {
 	clock := time.Unix(1_800_000_000, 0)
 	h := &launchHolds{until: map[string]time.Time{}, now: func() time.Time { return clock }}
-	for i := 0; i <= httptransport.MaxLaunchHoldRows; i++ {
+	for i := 0; i <= daemonports.MaxLaunchHoldRows; i++ {
 		h.opened("%" + string(rune('A'+i%26)) + strings.Repeat("x", i/26))
 		clock = clock.Add(time.Millisecond)
 	}
-	if len(h.until) != httptransport.MaxLaunchHoldRows {
+	if len(h.until) != daemonports.MaxLaunchHoldRows {
 		t.Fatalf("remembered %d launches", len(h.until))
 	}
 	if h.remaining("%A") != 0 {
 		t.Fatal("the oldest launch is still remembered")
 	}
-	clock = clock.Add(httptransport.LaunchHoldSecondsLimit * time.Second)
+	clock = clock.Add(daemonports.LaunchHoldSecondsLimit * time.Second)
 	if h.remaining("%B") != 0 {
 		t.Fatal("a launch is remembered after its window")
 	}

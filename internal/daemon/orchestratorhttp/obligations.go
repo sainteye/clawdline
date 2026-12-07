@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/task"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -35,7 +36,7 @@ func (s *Service) obligations(w http.ResponseWriter, r *http.Request) {
 			ID:         o.ID,
 			Kind:       contract.ObligationKind(o.Kind),
 			Subject:    o.Subject,
-			Mover:      httptransport.WireMover(o.Mover),
+			Mover:      daemonports.WireMover(o.Mover),
 			OpenedAt:   o.OpenedAt.Unix(),
 			AgeSeconds: int64(o.Age(now).Seconds()),
 			Escalation: contract.Escalation(o.Escalate(now, task.DefaultThresholds)),
