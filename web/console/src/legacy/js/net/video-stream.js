@@ -1,5 +1,5 @@
 import { createFile } from "mp4box";
-import { VIDEO_CHUNK_BYTES, VIDEO_MAX_BYTES, normalizeDocumentLocator, isVideoPath } from "./document-links.js";
+import { VIDEO_CHUNK_BYTES, VIDEO_MAX_BYTES, normalizeDocumentLocator, isVideoPath } from "../../../pages/documents/document-links.ts";
 import { videoChunkAnswer } from "./video.js";
 
 function failure() {

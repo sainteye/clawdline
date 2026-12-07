@@ -1,20 +1,13 @@
-import { DOCUMENTS_REQUEST_WAITING } from "../bus/channels.ts"
+import { DOCUMENTS_REQUEST_WAITING, type DocumentsRequest } from "../bus/channels.ts"
 import { useChannel } from "../bus/use-channel.ts"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import type { PageModule } from "./types.js"
-import {
-  bindDocuments,
-  documentIdentityForSession,
-  documentLocatorFromHash,
-  hasDocumentIntent,
-  publishedRows,
-  type DocumentsPage,
-  type DocumentsRequest,
-} from "../legacy/documents-bridge.js"
+import { hostedDocuments } from "./documents/document-api.ts"
+import { documentHash, documentIdentityForSession, documentLocatorFromHash, hasDocumentIntent } from "./documents/document-links.ts"
+import { bindDocuments, type DocumentsPage } from "./documents/documents-model.ts"
 import { clearDocumentsIntent, takeDocumentsIntent } from "./lazy-intents.js"
 import { requestPage } from "../overlays/index.js"
 import * as L from "../legacy/bridge.js"
-import { documentHash } from "../legacy/js/net/document-links.js"
 import { leaveDetail, listHash } from "../page-detail.js"
 import { bindDocumentFullscreen, type DocumentFullscreen } from "./documents/fullscreen.js"
 import sectionMarkup from "./documents/section.html?raw"
@@ -53,37 +46,13 @@ function stepToDocument(address: string): void {
   }
 }
 
-/**
- * The Documents page: `section#documents-page` in the Swift app's `index.html`,
- * driven by its `view/documents.js`.
- *
- * The fragment beside this file is that section's markup between its own tags
- * (index.html lines 551–574), whitespace included, and the copied module fills
- * it: its words, the listing, one document, the two share controls and the
- * status line. React owns the section element and nothing inside it.
- *
- * What the original's `main.js` does for this page is done here: bind once,
- * `enter` on arrival and `leave` on departure, the keyboard landing on the
- * heading; and `#session-documents` in the `⋯` menu resolves the row's identity
- * with `documentIdentityForSession` and opens the page on it, where a refusal —
- * two Macs publishing one id, a row with no identity — is drawn by
- * `openSessionError` rather than swallowed.
- *
- * A complete `#document=…` address is opened here after `App` selects this
- * page. The locator is validated before the copied document controller reads
- * it; malformed links show its error state instead of becoming a list route.
- *
- * `transportChanged` is not wired either: it exists there for a Cloud
- * connection that comes back, and this page has one transport that is either
- * answering or not. The module's own retry — `held` and `scheduleRetry` — is
- * still what handles a refusal it can wait out.
- */
+/** Resolve the requested Session before the page lists its documents. */
 function openSessionDocumentsRequest(bound: DocumentsPage | null, request: DocumentsRequest | undefined): void {
   const id = request?.id
   if (!bound || !id) return
   let identity
   try {
-    identity = documentIdentityForSession(publishedRows(), id)
+    identity = documentIdentityForSession(L.publishedSessions(), id, hostedDocuments ? "cloud" : "live")
   } catch (error) {
     bound.openSessionError(error)
     return
@@ -138,7 +107,7 @@ function DocumentsPageView({ shown }: { shown: boolean }) {
     let fromPop = false
     const onClick = (ev: MouseEvent) => {
       if (!(ev.target as Element | null)?.closest?.(".document-row")) return
-      const locator = page.current?.state().locator
+      const locator = page.current?.currentLocator()
       if (!locator) return
       listScroll.current = root.scrollTop
       root.scrollTop = 0
@@ -158,7 +127,7 @@ function DocumentsPageView({ shown }: { shown: boolean }) {
     const restoreList = () => requestAnimationFrame(() => { root.scrollTop = listScroll.current })
     const onPop = () => {
       if (root.hidden || hasDocumentIntent(location.hash)) return
-      if (!page.current?.state().locator) return
+      if (!page.current?.currentLocator()) return
       fromPop = true
       try { listBack.click() } finally { fromPop = false }
       restoreList()

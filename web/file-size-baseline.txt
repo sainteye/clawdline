@@ -13,7 +13,7 @@ web/console/src/pages/settings/window/SettingsWindow.tsx	1367
 web/console/src/pages/work/WorkV2.tsx	1717
 web/console/src/realtime/realtime-copilot.ts	2410
 web/console/src/session/Composer.tsx	1054
-web/console/src/session/Detail.tsx	1202
+web/console/src/session/Detail.tsx	1196
 web/console/src/session/SessionBoards.tsx	1066
 web/console/src/session/Snippets.tsx	1148
 web/console/src/session/Start.tsx	1553

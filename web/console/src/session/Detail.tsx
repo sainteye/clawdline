@@ -1,4 +1,5 @@
-import { BROWSER_TAKEOVER, SNIPPET_PROJECT_KNOWN } from "../bus/channels.ts"
+import { publish } from "../bus/bus.ts"
+import { BROWSER_TAKEOVER, OPEN_DOCUMENTS, SNIPPET_PROJECT_KNOWN } from "../bus/channels.ts"
 import { useChannel } from "../bus/use-channel.ts"
 import { HeaderOptions, type HeaderOption } from "./HeaderOptions.js"
 import { ToolLibrary } from "../tool-library/ToolLibrary.js"
@@ -26,7 +27,6 @@ import {
 import { requestConfirm, requestInfo, useClosingId } from "../overlays/index.js"
 import { toast, toastFailure } from "../overlays/toast.js"
 import * as L from "../legacy/bridge.js"
-import { requestDocuments } from "../legacy/documents-bridge.js"
 import { requestUserMessages } from "./user-messages-data.ts"
 import { requestSnippets, snippetProjectFor } from "./snippets-data.ts"
 import { askInterrupt } from "./screen-runtime.ts"
@@ -1115,7 +1115,7 @@ function Tools({
                 onClick={() => {
                   if (!row) return
                   closeMenu(false)
-                  requestDocuments(row.id)
+                  publish(OPEN_DOCUMENTS, { id: row.id })
                 }}
               >
                 {documentsMenuWord()}
@@ -1178,12 +1178,6 @@ function pageLanguage(): string {
   return document.documentElement.lang || navigator.language || "en"
 }
 
-/**
- * Stand-in for `words(language).menu` in `view/documents.js`, which is not
- * copied: its `words()` is not exported, so taking the word would mean taking
- * the whole documents page. The word is that module's own table, not the
- * catalog.
- */
 function documentsMenuWord(): string {
   return catalogWord("literal", "6a2079c8124f")
 }

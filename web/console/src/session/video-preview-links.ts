@@ -1,8 +1,7 @@
-import { documentLocatorFromHash, isVideoPath } from "../legacy/js/net/document-links.js"
-import type { DocumentLocator } from "../legacy/documents-bridge.js"
+import { documentLocatorFromHash, isVideoPath, type DocumentLocator } from "../pages/documents/document-links.ts"
 
 export function videoLocatorFromHash(hash: string): DocumentLocator | null {
-  const locator = documentLocatorFromHash(hash) as DocumentLocator | null
+  const locator = documentLocatorFromHash(hash)
   return locator && isVideoPath(locator.path) ? locator : null
 }
 

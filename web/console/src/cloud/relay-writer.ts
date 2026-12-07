@@ -4,7 +4,7 @@
 // Refusals preserve whether a write was never sent or its outcome is unknown.
 import type { CarriedWord } from "./carry.js"
 import { videoChunkAnswer } from "../legacy/js/net/video.js"
-import { VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../legacy/js/net/document-links.js"
+import { VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../pages/documents/document-links.ts"
 import {
   cloudProjectID,
   type CloudFailureLike,

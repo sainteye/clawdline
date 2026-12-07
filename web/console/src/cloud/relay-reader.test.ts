@@ -6,7 +6,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionsSnapshot, TranscriptPage } from "@clawdline/contract"
-import { documentIdentityForSession } from "../legacy/js/net/document-links.js"
+import { documentIdentityForSession } from "../pages/documents/document-links.ts"
 import { arrangeSessions } from "../session/order.ts"
 import { RelayReader, headerReadDiagnostics, statusActivity, ROW_RESTATE_MS, TRANSCRIPT_LINE_REREAD_MS, TRANSCRIPT_MAX_REUSE_MS, type CloudEvent, type CloudIdentity, type CloudReadClient, type CloudRow, type CloudSchedules, type CloudSnippets } from "./relay-reader.ts"
 import { acceptSnapshot } from "../../../core/src/fleet-accept.ts"

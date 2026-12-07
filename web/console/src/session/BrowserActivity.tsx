@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react"
 import { currentCatalogTag } from "../catalog.js"
 import { nextWord } from "../next-strings.js"
-import { inlineImageDimensions } from "../legacy/js/view/document-html-images.js"
+import { inlineImageDimensions } from "../pages/documents/document-html.ts"
 import * as L from "../legacy/bridge.js"
 import { openImagePreview } from "./media/transcript-images.js"
 import { documentVisibility, Poller, type PollState } from "../poll.js"

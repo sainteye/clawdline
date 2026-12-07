@@ -1,21 +1,40 @@
 import { publish } from "../bus/bus.ts"
 import { controlIconHTML } from "../ui/control-icon.ts"
 import { VIDEO_PREVIEW_PAUSE, VIDEO_PREVIEW_SLOT } from "../bus/channels.ts"
-import { catalogFormat, catalogWord } from "../catalog.js"
-import { mountVideo } from "../legacy/js/net/video.js"
+import { catalogFormat, catalogWord, catalogWordLanguage } from "../catalog.js"
+import { loadVideo, loadVideoPosters, loadVideoStream, mountVideo } from "../legacy/js/net/video.js"
 import { failureSentence } from "../lib/failure-text.ts"
 import { showModalWithoutChoice } from "../modal-focus.js"
-import type { DocumentLocator } from "../legacy/documents-bridge.js"
+import { documentChunkReader } from "../pages/documents/document-api.ts"
+import type { DocumentLocator } from "../pages/documents/document-links.ts"
 import { enterVideoHistory, closeVideoHistory } from "./video-history.js"
 import { videoCardPosters } from "./video-card-state.js"
 import { videoLocatorFromHash, videoLocatorFromLink } from "./video-preview-links.js"
 
-type ReadVideo = (locator: DocumentLocator, options: {
-  signal: AbortSignal; stream: boolean; progress(percent: number): void
-}) => Promise<unknown>
+type VideoReadOptions = { signal: AbortSignal; progress?: (percent: number) => void }
+type PosterReadOptions = VideoReadOptions & { poster: true; byteBudget: number }
+type StreamReadOptions = VideoReadOptions & { stream: true }
+export type PublishedVideo = Awaited<ReturnType<typeof loadVideo>>
+
+export function readPublishedVideo(locator: DocumentLocator, options: PosterReadOptions): ReturnType<typeof loadVideoPosters>
+export function readPublishedVideo(locator: DocumentLocator, options: StreamReadOptions): ReturnType<typeof loadVideoStream>
+export function readPublishedVideo(locator: DocumentLocator, options: VideoReadOptions): ReturnType<typeof loadVideo>
+export async function readPublishedVideo(locator: DocumentLocator, options: VideoReadOptions | PosterReadOptions | StreamReadOptions) {
+  const read = documentChunkReader(locator, options.signal)
+  if ("poster" in options) return loadVideoPosters(locator, read, options)
+  if ("stream" in options) return loadVideoStream(locator, read, options)
+  return loadVideo(locator, read, options)
+}
+
+export function mountPublishedVideo(element: HTMLElement, answer: PublishedVideo): () => void {
+  const dispose = mountVideo(element, answer, catalogWord("documents", "videoError"), undefined)
+  const failure = element.querySelector<HTMLElement>(".document-video-error")
+  if (failure) failure.lang = catalogWordLanguage("documents", "videoError")
+  return dispose
+}
 
 /** One modal, one bounded transfer. Closing destroys the decoder and cancels pending reads. */
-export function bindVideoPreview(doc: Document, read: ReadVideo): () => void {
+export function bindVideoPreview(doc: Document): () => void {
   const win = doc.defaultView!
   const dialog = doc.createElement("dialog")
   dialog.className = "video-lightbox"
@@ -86,12 +105,12 @@ export function bindVideoPreview(doc: Document, read: ReadVideo): () => void {
     status.textContent = catalogFormat("documents", "videoLoading", [0])
     status.dataset.state = "loading"
     try {
-      const answer = await read(locator, { signal: controller.signal, stream: true, progress(percent) {
+      const answer = await readPublishedVideo(locator, { signal: controller.signal, stream: true, progress(percent) {
         if (pending === controller && !controller.signal.aborted)
           status.textContent = catalogFormat("documents", "videoLoading", [percent])
-      } }) as { media_type: string; blob?: Blob; stream?: unknown; path: string }
+      } })
       if (pending !== controller || controller.signal.aborted || !dialog.open) return
-      if (answer.media_type !== "video/mp4" || (!(answer.blob instanceof Blob) && typeof answer.stream !== "function"))
+      if (answer.media_type !== "video/mp4" || typeof answer.stream !== "function")
         throw Object.assign(new Error("Invalid video answer"), { code: "video_answer_invalid" })
       const failed = (caught: unknown) => {
         if (pending !== controller || controller.signal.aborted || !dialog.open) return
@@ -107,8 +126,6 @@ export function bindVideoPreview(doc: Document, read: ReadVideo): () => void {
         status.textContent = ""
         status.dataset.state = "ready"
       }
-      if (!answer.stream) ready()
-      if (!answer.stream) cover.hidden = true
       dispose = mountVideo(player, answer, catalogWord("documents", "videoError"), dismiss, {
         error: failed, ready, poster: posterURL,
         playable() {

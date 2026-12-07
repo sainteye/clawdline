@@ -48,7 +48,7 @@ import {
 } from "./cloud/all-machine-sessions.js"
 import { bindServiceWorkerNavigation } from "./push/navigation.js"
 import { isBotFragment } from "./project-assistants/bot-destination.ts"
-import { hasDocumentIntent, hasDocumentPageIntent, readPublishedDocument } from "./legacy/documents-bridge.js"
+import { hasDocumentIntent, hasDocumentPageIntent } from "./pages/documents/document-links.ts"
 import { bindVideoPreview } from "./session/video-preview.js"
 import { videoLocatorFromHash } from "./session/video-preview-links.js"
 import "./session/video-preview.css"
@@ -195,7 +195,7 @@ export default function App({
     pageAdmitted(name, { knows, peerAccess: !!cloudPeerAccess, operationsAccess: cloudOperationsAccess, localOwner })
 
   const [page, setPage] = useState<Page>(() => initialShellPage(location.pathname, hasDocumentPageIntent(location.hash)))
-  useLayoutEffect(() => bindVideoPreview(document, readPublishedDocument), [])
+  useLayoutEffect(() => bindVideoPreview(document), [])
   useEffect(() => bindServiceWorkerNavigation(navigator.serviceWorker, (hash) => publish(NOTIFICATION_NAVIGATE, hash)), [])
 
   const [menu, setMenu] = useState(false)

@@ -1,6 +1,6 @@
 import { openVideoStream } from "./video-stream.js";
 import { videoChunkAnswer } from "./video.js";
-import { VIDEO_CHUNK_BYTES, normalizeDocumentLocator } from "./document-links.js";
+import { VIDEO_CHUNK_BYTES, normalizeDocumentLocator } from "../../../pages/documents/document-links.ts";
 
 export const VIDEO_PREVIEW_FRAMES = 4;
 const fractions = [0.35, 0.60, 0.12, 0.82];

@@ -14,7 +14,7 @@
     "projects": "src/pages/projects/project-list.ts and the two non-pinned legacy bridges",
     "worktree": "src/pages/projects/pinned-worktree-copy.json (fixed copy in pinned lifecycle renderer)",
     "count": "ui-copy.json (complete interpolated numeric phrases)",
-    "documents": "src/pages/documents/copy-adapter.ts and pinned src/legacy/js/view/documents.js",
+    "documents": "src/pages/documents/documents-model.ts, src/pages/documents/fullscreen.ts and src/session/video-preview.ts",
     "http": "internal/productcopy/http_refusals/<tag>.json (daemon Feature commit 690229e0)"
   },
   "counts": {

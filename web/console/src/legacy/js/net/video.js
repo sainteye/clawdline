@@ -1,6 +1,6 @@
 import { mountStreamingVideo } from "./video-stream-player.js";
 import { base64Bytes } from "./cloud-crypto.js";
-import { normalizeDocumentLocator, isVideoPath, VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "./document-links.js";
+import { normalizeDocumentLocator, isVideoPath, VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../../../pages/documents/document-links.ts";
 
 function invalid() {
     return Object.assign(new TypeError("The video chunk did not match the requested file."), { code: "video_answer_invalid" });
@@ -54,6 +54,16 @@ export async function loadVideo(wanted, readChunk, options = {}) {
     } finally {
         chunks.length = 0;
     }
+}
+
+export async function loadVideoStream(wanted, readChunk, options) {
+    const { openVideoStream } = await import("./video-stream.js");
+    return openVideoStream(wanted, readChunk, options);
+}
+
+export async function loadVideoPosters(wanted, readChunk, options) {
+    const { openVideoPosters } = await import("./video-posters.js");
+    return openVideoPosters(wanted, readChunk, options);
 }
 
 /** Blob previews retain their opaque frame; streams use trusted native console controls. */

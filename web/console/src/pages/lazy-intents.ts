@@ -5,9 +5,9 @@ import {
   OPEN_NEW_WORK_ITEM,
   OPEN_WORK_ITEM,
   WORK_INTENT_WAITING,
+  type DocumentsRequest,
 } from "../bus/channels.ts"
 import { mailbox } from "../bus/mailbox.ts"
-import type { DocumentsRequest } from "../legacy/documents-bridge.ts"
 import type { WorkV2Item } from "./work/api.ts"
 import type { NewWorkItemDraft } from "./work/new-item.ts"
 

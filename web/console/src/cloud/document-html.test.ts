@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { documentAnswer, documentBytesAnswer, documentHash, documentLocatorFromHash } from "../legacy/js/net/document-links.js"
+import { documentAnswer, documentBytesAnswer, documentHash, documentLocatorFromHash } from "../pages/documents/document-links.ts"
 
 const locator = { machine: "machine-a", session: "session-a", scope: "project", path: "artifacts/report.html" }
 const text = "<p>成果</p>"
@@ -27,7 +27,7 @@ test("Markdown and plain text keep their existing byte representation", () => {
   }
 })
 
-import { validInlineImage } from "../legacy/js/view/document-html-images.js"
+import { validInlineImage } from "../pages/documents/document-html.ts"
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5WQAAAAASUVORK5CYII="
 
 test("inline screenshots require canonical PNG or JPEG data and bounded dimensions", () => {

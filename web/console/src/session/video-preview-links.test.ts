@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { videoLocatorFromHash, videoLocatorFromLink } from "./video-preview-links.ts"
-import { documentHash } from "../legacy/js/net/document-links.js"
+import { documentHash } from "../pages/documents/document-links.ts"
 
 const locator = { machine: "machine-a", session: "session-a", scope: "project", path: "clip.mp4" }
 const base = "https://app.clawdline.com/#session=session-a"
