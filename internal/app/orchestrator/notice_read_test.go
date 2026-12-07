@@ -118,14 +118,22 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	typedFor := map[string]int{}
-	restarted := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live,
-		Clock: func() time.Time { return now },
-		Sessions: &SessionObserverPortFuncs{
-			OnNoticeRead: func(context.Context, session.Session, string) (bool, error) {
-				return false, nil
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Resources.Git},
+			Dir:       b.Dir,
+			Clock:     func() time.Time { return now },
+		},
+		Host: SessionHost{
+			Live: b.Live,
+			Sessions: &SessionObserverPortFuncs{
+				OnNoticeRead: func(context.Context, session.Session, string) (bool, error) {
+					return false, nil
+				},
 			},
 		},
-	}
+	})
 	termIO(restarted).OnType = func(_ context.Context, _ string, text string) error {
 		for _, id := range []string{unread.Notice.ID, seen.Notice.ID} {
 			if containsID(text, id) {

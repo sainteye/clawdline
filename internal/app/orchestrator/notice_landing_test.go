@@ -39,7 +39,7 @@ func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string,
 	if root {
 		r.Root = &RootRef{SessionID: rootConversation, Assistant: "claude"}
 	}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -104,12 +104,12 @@ func TestSettlementRecordsNothingToLandForAChildWithNoRoot(t *testing.T) {
 	if l := landingOf(t, b, ctx, id); l.State != LandingNothingToLand {
 		t.Fatalf("at settlement: %s, want nothing_to_land", l.State)
 	}
-	b.detectLandings(ctx)
+	b.DetectLandings(ctx)
 	if l := landingOf(t, b, ctx, id); l.State != LandingNothingToLand {
 		t.Fatalf("after the redundant look: %s, want nothing_to_land", l.State)
 	}
-	if said := b.landingDetect.said; said != 0 {
-		t.Errorf("the detector logged %d line(s): %v", said, b.landingDetect.logged)
+	if said := b.LandingDetect.Said; said != 0 {
+		t.Errorf("the detector logged %d line(s): %v", said, b.LandingDetect.Logged)
 	}
 }
 
@@ -139,14 +139,14 @@ func TestOnlyAChildThatDeclaredAndWroteNothingIsSettledByTheBroker(t *testing.T)
 		t.Fatal(err)
 	}
 	b.PumpNotices(ctx)
-	b.detectLandings(ctx)
+	b.DetectLandings(ctx)
 	for _, r := range []Record{dirty, committed, declared, timedOut} {
 		if l := landingOf(t, b, ctx, r.ID); l.State != LandingPending {
 			t.Errorf("task %s: landing %s, want it left pending for a root", r.ID, l.State)
 		}
 	}
-	if said := b.landingDetect.said; said != 0 {
-		t.Errorf("leaving a root's decision to the root was logged %d time(s): %v", said, b.landingDetect.logged)
+	if said := b.LandingDetect.Said; said != 0 {
+		t.Errorf("leaving a root's decision to the root was logged %d time(s): %v", said, b.LandingDetect.Logged)
 	}
 	// The one with a change in its checkout is told to commit it, by path.
 	settled, _, _ := b.Record(ctx, dirty.ID)

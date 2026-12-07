@@ -241,8 +241,17 @@ func TestABriefingHeldAcrossADaemonRestartIsPressedAfterIt(t *testing.T) {
 	x.mu.Lock()
 	x.now = x.now.Add(3 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
-	restarted := &Broker{Store: x.b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git}, Dir: x.b.Dir, Live: x.b.Live,
-		TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: presses.press}}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     x.b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Dir:       x.b.Dir,
+		},
+		Host: SessionHost{
+			Live:       x.b.Live,
+			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: presses.press},
+		},
+	})
 	x.wire(restarted)
 	x.b = restarted
 	presses.after = func(int) { x.show(readingScreen) }
@@ -294,8 +303,17 @@ func TestTheHeldVerdictSaysWhatHappened(t *testing.T) {
 	x.mu.Lock()
 	x.now = x.now.Add(4 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
-	restarted := &Broker{Store: x.b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git}, Dir: x.b.Dir, Live: x.b.Live,
-		TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: termIO(x.b).OnSubmitHeld}}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     x.b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Dir:       x.b.Dir,
+		},
+		Host: SessionHost{
+			Live:       x.b.Live,
+			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: termIO(x.b).OnSubmitHeld},
+		},
+	})
 	x.wire(restarted)
 	x.b = restarted
 	x.run(5 * time.Minute)

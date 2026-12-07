@@ -330,7 +330,7 @@ func TestAChildsNotifyPushesToItsRoot(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, RootTerminalID: "%1",
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AgentNotify(ctx, id, "s", "done", "it is done"); err != nil {
@@ -410,14 +410,14 @@ func TestTheDetachedDoorTakesOnlyUnattendedBriefs(t *testing.T) {
 	project := t.TempDir()
 	id := "a3111111-1111-4111-8111-111111111111"
 	writeBrief(t, b, id, project, map[string]any{"root": map[string]any{"session_id": nil, "poll_only": true}})
-	if r, err := b.readDraftAs(id, false, true); err != nil || r.Root != nil {
+	if r, err := b.ReadDraftAs(id, false, true); err != nil || r.Root != nil {
 		t.Fatalf("a detached brief at the detached door: %v %+v", err, r.Root)
 	}
-	if _, err := b.readDraftAs(id, false, false); refusalCode(err) != "detached_route_required" {
+	if _, err := b.ReadDraftAs(id, false, false); refusalCode(err) != "detached_route_required" {
 		t.Fatalf("a detached brief at the owned door: %v", err)
 	}
 	writeBrief(t, b, id, project, nil)
-	if _, err := b.readDraftAs(id, false, true); refusalCode(err) != "detached_task_required" {
+	if _, err := b.ReadDraftAs(id, false, true); refusalCode(err) != "detached_task_required" {
 		t.Fatalf("an owned brief at the detached door: %v", err)
 	}
 }

@@ -57,11 +57,11 @@ func settledChild(t *testing.T, b *Broker, ctx context.Context, id, backend, pan
 	change func(*Record)) Record {
 	t.Helper()
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
-		CreatedAt: b.now(), Claims: []string{}, ChildTerminalID: pane, ChildBackend: backend}
+		CreatedAt: b.Now(), Claims: []string{}, ChildTerminalID: pane, ChildBackend: backend}
 	if change != nil {
 		change(&r)
 	}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	settled, err := b.Settle(ctx, id, end, "done", nil)
@@ -79,7 +79,7 @@ func aReading(itermComplete bool, sessions ...session.Session) reading {
 	for _, s := range sessions {
 		m[s.ID] = s
 	}
-	return reading{sessions: m, sources: map[string]bool{"tmux": true, "iterm": itermComplete}}
+	return reading{Sessions: m, Sources: map[string]bool{"tmux": true, "iterm": itermComplete}}
 }
 
 func idleClaude(id string) session.Session {
@@ -129,20 +129,20 @@ func TestTheTabPolicyIsOneTable(t *testing.T) {
 		linger time.Duration
 		want   TabPlan
 	}{
-		{"a success lingers", plain, StateSuccess, linger, TabPlan{TabRuleLinger, true, linger}},
-		{"a failure lingers", plain, StateFailure, linger, TabPlan{TabRuleLinger, true, linger}},
-		{"a timeout is left open", plain, StateTimeout, linger, TabPlan{TabRuleUnfinished, false, 0}},
-		{"a cancel is closed at once", plain, StateCancelled, linger, TabPlan{TabRuleCancelled, true, 0}},
-		{"a negative linger keeps it", plain, StateSuccess, -1, TabPlan{TabRuleLingerOff, false, 0}},
-		{"a child that never started is closed", plain, StateSpawnFailed, -1, TabPlan{TabRuleSpawnFailed, true, 0}},
-		{"on_success after a success", sched("on_success"), StateSuccess, linger, TabPlan{TabRuleScheduleOnSuccess, true, 0}},
-		{"on_success after a failure", sched("on_success"), StateFailure, linger, TabPlan{TabRuleScheduleOnSuccess, false, 0}},
-		{"no close_tab is on_success", sched(""), StateSuccess, -1, TabPlan{TabRuleScheduleOnSuccess, true, 0}},
-		{"always leaves a timeout open", sched("always"), StateTimeout, linger, TabPlan{TabRuleScheduleAlways, false, 0}},
-		{"on_success leaves a timeout open", sched("on_success"), StateTimeout, linger, TabPlan{TabRuleScheduleOnSuccess, false, 0}},
-		{"always after a failure", sched("always"), StateFailure, -1, TabPlan{TabRuleScheduleAlways, true, 0}},
-		{"never after a success", sched("never"), StateSuccess, linger, TabPlan{TabRuleScheduleNever, false, 0}},
-		{"a cancel closes even a never", sched("never"), StateCancelled, linger, TabPlan{TabRuleCancelled, true, 0}},
+		{"a success lingers", plain, StateSuccess, linger, TabPlan{Rule: TabRuleLinger, Close: true, After: linger}},
+		{"a failure lingers", plain, StateFailure, linger, TabPlan{Rule: TabRuleLinger, Close: true, After: linger}},
+		{"a timeout is left open", plain, StateTimeout, linger, TabPlan{Rule: TabRuleUnfinished, Close: false, After: 0}},
+		{"a cancel is closed at once", plain, StateCancelled, linger, TabPlan{Rule: TabRuleCancelled, Close: true, After: 0}},
+		{"a negative linger keeps it", plain, StateSuccess, -1, TabPlan{Rule: TabRuleLingerOff, Close: false, After: 0}},
+		{"a child that never started is closed", plain, StateSpawnFailed, -1, TabPlan{Rule: TabRuleSpawnFailed, Close: true, After: 0}},
+		{"on_success after a success", sched("on_success"), StateSuccess, linger, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: true, After: 0}},
+		{"on_success after a failure", sched("on_success"), StateFailure, linger, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: false, After: 0}},
+		{"no close_tab is on_success", sched(""), StateSuccess, -1, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: true, After: 0}},
+		{"always leaves a timeout open", sched("always"), StateTimeout, linger, TabPlan{Rule: TabRuleScheduleAlways, Close: false, After: 0}},
+		{"on_success leaves a timeout open", sched("on_success"), StateTimeout, linger, TabPlan{Rule: TabRuleScheduleOnSuccess, Close: false, After: 0}},
+		{"always after a failure", sched("always"), StateFailure, -1, TabPlan{Rule: TabRuleScheduleAlways, Close: true, After: 0}},
+		{"never after a success", sched("never"), StateSuccess, linger, TabPlan{Rule: TabRuleScheduleNever, Close: false, After: 0}},
+		{"a cancel closes even a never", sched("never"), StateCancelled, linger, TabPlan{Rule: TabRuleCancelled, Close: true, After: 0}},
 	}
 	for _, c := range cases {
 		if got := tabPolicy(c.r, c.end, c.linger); got != c.want {
@@ -247,11 +247,11 @@ func TestAFinishedITermChildIsClosedEvenWhenITermCannotListEveryWindow(t *testin
 		t.Fatalf("a finished iTerm2 child owes no close: %+v %v", l, owed)
 	}
 	partial := aReading(false, idleClaude("GUID-1"))
-	if n := b.closeLingers(ctx, partial); n != 0 || len(launcher.closes()) != 0 {
+	if n := b.CloseLingers(ctx, partial); n != 0 || len(launcher.closes()) != 0 {
 		t.Fatal("closed before its linger was over")
 	}
 	now = now.Add(3*time.Minute + time.Second)
-	if n := b.closeLingers(ctx, partial); n != 1 {
+	if n := b.CloseLingers(ctx, partial); n != 1 {
 		t.Fatalf("closed %d", n)
 	}
 	asked := launcher.closes()
@@ -273,16 +273,16 @@ func TestAnITermTabThatWasNotSeenIsNotCalledGone(t *testing.T) {
 	launcher := &itermChildCloser{}
 	b.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00002-0000-4000-8000-000000000002"
 	settledChild(t, b, ctx, id, "iterm", "GUID-2", StateFailure, nil)
 	now = now.Add(time.Second)
 
-	b.closeLingers(ctx, aReading(false))
+	b.CloseLingers(ctx, aReading(false))
 	if _, owed := lingerOwed(t, b, ctx, id); !owed {
 		t.Fatal("a tab an incomplete iTerm2 reading did not see was dropped as gone")
 	}
-	b.closeLingers(ctx, aReading(true))
+	b.CloseLingers(ctx, aReading(true))
 	if _, owed := lingerOwed(t, b, ctx, id); owed {
 		t.Fatal("a complete iTerm2 reading without the tab did not drop it")
 	}
@@ -317,12 +317,12 @@ func TestATabUsedAfterItsTaskEndedIsLeftOpen(t *testing.T) {
 	working := idleClaude("%41")
 	working.State = session.StateWorking
 	now = start.Add(10 * time.Second)
-	b.closeLingers(ctx, aReading(true, idleClaude("%41"), idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
+	b.CloseLingers(ctx, aReading(true, idleClaude("%41"), idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
 	now = start.Add(time.Minute)
-	b.closeLingers(ctx, aReading(true, working, idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
+	b.CloseLingers(ctx, aReading(true, working, idleClaude("%42"), conv(idleClaude("%43"), "conv-a")))
 	now = start.Add(3*time.Minute + time.Second)
 	codex := session.Session{ID: "%42", Assistant: session.AssistantCodex, State: session.StateIdle}
-	b.closeLingers(ctx, aReading(true, idleClaude("%41"), codex, conv(idleClaude("%43"), "conv-b")))
+	b.CloseLingers(ctx, aReading(true, idleClaude("%41"), codex, conv(idleClaude("%43"), "conv-b")))
 
 	if len(launcher.closed) != 0 {
 		t.Fatalf("closed %v, a tab somebody else is using", launcher.closed)
@@ -545,7 +545,7 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	launcher := &itermChildCloser{answer: terminal.Unconfirmed{Why: "iTerm2 did not answer in time."}}
 	b.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	first := "7ab00050-0000-4000-8000-000000000050"
 	second := "7ab00051-0000-4000-8000-000000000051"
 	settledChild(t, b, ctx, first, "iterm", "GUID-A", StateSuccess, nil)
@@ -553,7 +553,7 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	now = now.Add(time.Second)
 	both := aReading(false, idleClaude("GUID-A"), idleClaude("GUID-B"))
 
-	if n := b.closeLingers(ctx, both); n != 0 || len(launcher.closes()) != 1 {
+	if n := b.CloseLingers(ctx, both); n != 0 || len(launcher.closes()) != 1 {
 		t.Fatalf("closed %d, asked %+v: want one unanswered close", n, launcher.closes())
 	}
 	asked := launcher.closes()[0].id
@@ -562,13 +562,13 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	if len(effects) != 1 || effects[0].State != store.EffectUnknown {
 		t.Fatalf("the unanswered close was recorded as %+v", effects)
 	}
-	b.closeLingers(ctx, both)
+	b.CloseLingers(ctx, both)
 	if len(launcher.closes()) != 1 {
 		t.Fatal("another iTerm2 close was made while iTerm2 was not answering")
 	}
 	now = now.Add(itermCloseQuiet + time.Second)
 	launcher.answer = nil
-	if n := b.closeLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 || launcher.closes()[1].id == asked {
+	if n := b.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 || launcher.closes()[1].id == asked {
 		t.Fatalf("after the quiet: closed %d, asked %+v", n, launcher.closes())
 	}
 }
@@ -583,15 +583,15 @@ func TestOneITermCloseIsMadePerPass(t *testing.T) {
 	launcher := &itermChildCloser{}
 	b.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	settledChild(t, b, ctx, "7ab00070-0000-4000-8000-000000000070", "iterm", "GUID-C", StateSuccess, nil)
 	settledChild(t, b, ctx, "7ab00071-0000-4000-8000-000000000071", "iterm", "GUID-D", StateSuccess, nil)
 	now = now.Add(time.Second)
 	both := aReading(false, idleClaude("GUID-C"), idleClaude("GUID-D"))
-	if n := b.closeLingers(ctx, both); n != 1 || len(launcher.closes()) != 1 {
+	if n := b.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 1 {
 		t.Fatalf("first pass closed %d, asked %+v", n, launcher.closes())
 	}
-	if n := b.closeLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 {
+	if n := b.CloseLingers(ctx, both); n != 1 || len(launcher.closes()) != 2 {
 		t.Fatalf("second pass closed %d, asked %+v", n, launcher.closes())
 	}
 }
@@ -605,17 +605,17 @@ func TestALingerNothingCanDecideIsLetGoAfterADay(t *testing.T) {
 	launcher := &fakeLauncher{}
 	b.Launcher = launcher
 	b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-	b.lingerStarted = now.Add(-time.Minute) // a broker that was already running
+	b.LingerStarted = now.Add(-time.Minute) // a broker that was already running
 	id := "7ab00060-0000-4000-8000-000000000060"
 	settledChild(t, b, ctx, id, "tmux", "%71", StateSuccess, nil)
-	unanswered := reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": false}}
+	unanswered := reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": false}}
 	now = now.Add(time.Hour)
-	b.closeLingers(ctx, unanswered)
+	b.CloseLingers(ctx, unanswered)
 	if _, owed := lingerOwed(t, b, ctx, id); !owed {
 		t.Fatal("let go within the day")
 	}
 	now = now.Add(lingerGiveUp)
-	b.closeLingers(ctx, unanswered)
+	b.CloseLingers(ctx, unanswered)
 	if _, owed := lingerOwed(t, b, ctx, id); owed {
 		t.Fatal("still owed a day after its deadline")
 	}
@@ -642,7 +642,7 @@ func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
 	settledChild(t, b, ctx, quiet, "tmux", "%45", StateSuccess, nil)
 
 	now = start.Add(10 * time.Second)
-	b.closeLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
+	b.CloseLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
 	now = start.Add(time.Minute)
 	if kept, err := b.KeepAfterPersonMessage(ctx, "%44"); err != nil || kept != 1 {
 		t.Fatalf("kept %d, %v; want the one close owed to %%44 given up", kept, err)
@@ -651,8 +651,8 @@ func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
 		t.Fatalf("a second message kept %d, %v; nothing is left to give up", kept, err)
 	}
 	now = start.Add(3*time.Minute + time.Second)
-	b.lingers = lingerMemory{}
-	b.closeLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
+	b.Lingers = lingerMemory{}
+	b.CloseLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
 
 	for _, c := range launcher.closed {
 		if c[0] == "%44" {

@@ -380,17 +380,26 @@ func TestMachineItemReceiptFailureKeepsTheCreatedItemForReplay(t *testing.T) {
 func TestMachineItemNewSessionDialogIsAwaitingUserNotAssigned(t *testing.T) {
 	s, machine, projectPane, project := intWorkRegisteredMachineItemServer(t)
 	dir := s.broker.Dir
-	*s.broker = orchestrator.Broker{Store: store.NewBrokerStore(s.store), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
-		ScreenReadEvery: 10 * time.Millisecond,
-		Launcher:        intWorkOneTmuxPane{terminal: projectPane.s.ID},
-		Live:            func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} },
-		TerminalIO: &orchestrator.TerminalPortFuncs{
-			OnScreen: func(_ context.Context, id string) (string, bool) {
-				return intWorkOrchestratorScreen(t, "codex-update"), id == projectPane.s.ID
-			},
-			OnType: func(context.Context, string, string) error { return nil },
+	*s.broker = *orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(s.store),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
 		},
-	}
+		Dispatch: orchestrator.LaunchOptions{
+			ScreenReadEvery: 10 * time.Millisecond,
+		},
+		Host: orchestrator.SessionHost{
+			Launcher: intWorkOneTmuxPane{terminal: projectPane.s.ID},
+			Live:     func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} },
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnScreen: func(_ context.Context, id string) (string, bool) {
+					return intWorkOrchestratorScreen(t, "codex-update"), id == projectPane.s.ID
+				},
+				OnType: func(context.Context, string, string) error { return nil },
+			},
+		},
+	})
 	run := intWorkIssueTestRun(t, s, machine, "Create a Board item and delegate it to a new Session")
 	var request map[string]any
 	_ = json.Unmarshal([]byte(intWorkSessionItemBody(t, machine.s.ConversationID, run, project, "feature")), &request)

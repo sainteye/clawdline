@@ -29,7 +29,13 @@ func testService(t *testing.T) (*Service, *orchestrator.Broker) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+	})
 	svc := New(Options{StateDir: dir})
 	svc.BindRuntime(Runtime{Store: st, Broker: broker})
 	return svc, broker

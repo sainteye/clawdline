@@ -205,21 +205,27 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		ConversationID: "worker-conv-1",
 		State:          session.StateIdle,
 	}
-	broker := &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
-
-		Dir:             dir,
-		Bots:            orchestrator.BotService{AssistantAuthority: authority},
-		Launcher:        launcher,
-		ScreenReadEvery: time.Millisecond,
-		Settings:        orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
-		Live:            func(context.Context) []session.Session { return []session.Session{workerSession} },
-		Sessions:        orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }},
-		TerminalIO: &orchestrator.TerminalPortFuncs{
-			OnScreen: func(context.Context, string) (string, bool) { return string(screenBytes), true },
-			OnType:   func(context.Context, string, string) error { return nil },
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
+			Dir:       dir,
 		},
-	}
+		Bots: &orchestrator.BotService{AssistantAuthority: authority},
+		Host: orchestrator.SessionHost{
+			Launcher: launcher,
+			Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
+			Live:     func(context.Context) []session.Session { return []session.Session{workerSession} },
+			Sessions: orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }},
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnScreen: func(context.Context, string) (string, bool) { return string(screenBytes), true },
+				OnType:   func(context.Context, string, string) error { return nil },
+			},
+		},
+		Dispatch: orchestrator.LaunchOptions{
+			ScreenReadEvery: time.Millisecond,
+		},
+	})
 
 	originMsg := pa.Message{ID: "msg-origin", Fence: fence, TurnID: originTurnID, Seq: 1, Kind: pa.UserMessage, Text: "Please dispatch the work.", At: time.Now()}
 	originTurn := pa.Turn{

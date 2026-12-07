@@ -174,7 +174,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 	if err != nil || s.Link.State != pa.WorkAccepted {
 		t.Fatalf("accepted projection %+v %v", s, err)
 	}
-	if _, err = b.mutate(ctx, r.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
+	if _, err = b.Mutate(ctx, r.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	s, err = b.AssistantStatus(ctx, q.Actor, r.ID)
@@ -349,7 +349,19 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 	if err != nil || held.State != StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
-	restarted := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, Bots: BotService{AssistantBridge: b.Bots.AssistantBridge}}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Dir:       b.Dir,
+		},
+		Host: SessionHost{
+			Live:       b.Live,
+			Launcher:   b.Launcher,
+			TerminalIO: b.TerminalIO,
+		},
+		Bots: &BotService{AssistantBridge: b.Bots.AssistantBridge},
+	})
 	restarted.Bots.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
@@ -391,10 +403,10 @@ func TestAssistantBrokerHonorsMachineAndTerminalBackpressure(t *testing.T) {
 	t.Run("machine child capacity", func(t *testing.T) {
 		b, ctx, c, q, calls := assistantBrokerFixture(t)
 		b.MaxChildren = 1
-		for i := 0; i < b.machineChildren(); i++ {
+		for i := 0; i < b.MachineChildren(); i++ {
 			id := fmt.Sprintf("a0000000-0000-4000-8000-%012d", i)
 			r := Record{Protocol: Protocol, ID: id, Assistant: "codex", State: StateBriefed, ProjectDir: c.Project.Directory, Claims: []string{}, CreatedAt: time.Now()}
-			if err := b.save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+			if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
 		}

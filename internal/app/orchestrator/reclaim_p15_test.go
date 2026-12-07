@@ -129,9 +129,15 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 		{ID: idCheckedOut, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idCheckedOut}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
 	}
 
-	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: g}, Clock: func() time.Time { return now }}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Git: g},
+			Clock:     func() time.Time { return now },
+		},
+	})
 	rep := ReclaimReport{At: now}
-	b.reclaimMergedBranches(ctx, records, &rep, false)
+	b.ReclaimMergedBranches(ctx, records, &rep, false)
 
 	if _, err := g.RefCommit(ctx, repo, "refs/heads/clawdline/task/"+idEligible); err == nil {
 		t.Fatalf("eligible merged task branch should have been deleted")
@@ -200,18 +206,21 @@ func TestReclaimRootWorktreesRemovesOldCleanLandedOnly(t *testing.T) {
 	oldDirty := makeRootWT("old-dirty", oldTime, true)
 	recentClean := makeRootWT("recent-clean", now.Add(-24*time.Hour), false)
 
-	b := &Broker{
-		Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}, Git: g},
-
-		Clock: func() time.Time { return now },
-		Processes: &ProcessPortFuncs{
-			OnUses: func(context.Context, string) string {
-				return "absent"
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}, Git: g},
+			Clock:     func() time.Time { return now },
+		},
+		Host: SessionHost{
+			Processes: &ProcessPortFuncs{
+				OnUses: func(context.Context, string) string {
+					return "absent"
+				},
 			},
 		},
-	}
+	})
 	rep := ReclaimReport{At: now}
-	b.reclaimRootWorktrees(ctx, &rep, false)
+	b.ReclaimRootWorktrees(ctx, &rep, false)
 
 	if _, err := os.Stat(oldClean); !os.IsNotExist(err) {
 		t.Fatalf("old clean landed root-worktree should be removed: %v", err)

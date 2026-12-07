@@ -28,7 +28,7 @@ func TestBotReviewGetsItsFullWindowAfterLateReport(t *testing.T) {
 	now := time.Now()
 	b.Clock = func() time.Time { return now }
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
-	if _, err := b.mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
 		r.TimeoutMinutes = 60
 		return nil
 	}); err != nil {
@@ -178,7 +178,7 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = b.noteChildConversation(ctx, b.read(ctx), r)
+	r = b.NoteChildConversation(ctx, b.Read(ctx), r)
 	if r.ChildConversationID != worker.ConversationID {
 		t.Fatalf("worker was not bound to its conversation: %+v", r)
 	}
@@ -247,7 +247,7 @@ func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 		}
 		current, _, err := b.Record(ctx, r.ID)
 		if err != nil || current.ChildTerminalID != worker.ID || current.Worktree.Path != r.Worktree.Path ||
-			current.Worktree.Branch != r.Worktree.Branch || current.awaitingDispatcher() {
+			current.Worktree.Branch != r.Worktree.Branch || current.AwaitingDispatcher() {
 			t.Fatalf("dispatch did not reuse its worker and branch: %+v %v", current, err)
 		}
 	}
@@ -289,7 +289,7 @@ func TestBotWorkUnsentCorrectionKeepsTheReportOpen(t *testing.T) {
 		t.Fatalf("definite refusal: %v", err)
 	}
 	current, _, err := b.Record(ctx, r.ID)
-	if err != nil || !current.awaitingDispatcher() || current.AssistantReview.Pending != "" || current.expectedReportRound() != 1 {
+	if err != nil || !current.AwaitingDispatcher() || current.AssistantReview.Pending != "" || current.ExpectedReportRound() != 1 {
 		t.Fatalf("unsent correction advanced the report: %+v %v", current.AssistantReview, err)
 	}
 	termIO(b).OnType = func(context.Context, string, string) error { return nil }
@@ -321,7 +321,7 @@ func TestBotWorkAnUnknownCorrectionCanBeConfirmedByTheNextReport(t *testing.T) {
 	}
 	sendAssistantRoundReport(t, b, ctx, r, secret, 2)
 	after, _, err := b.Record(ctx, r.ID)
-	if err != nil || calls != 1 || !after.awaitingDispatcher() || after.AssistantReview.Round != 2 ||
+	if err != nil || calls != 1 || !after.AwaitingDispatcher() || after.AssistantReview.Round != 2 ||
 		after.AssistantReview.Pending != "" || after.AssistantReview.DeliveryUnknown {
 		t.Fatalf("signed round did not confirm the correction: %+v, sends=%d, %v", after.AssistantReview, calls, err)
 	}
@@ -365,14 +365,23 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	}
 	defer reopened.Close()
 	var latest pa.WorkLink
-	restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live, Bots: BotService{AssistantBridge: &AssistantBridgeFuncs{
-		OnWorkCompleted: testBridge(b).OnWorkCompleted,
-		OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
-			latest = snapshot.Link
-			return nil
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(reopened),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Dir:       b.Dir,
 		},
-	}},
-	}
+		Host: SessionHost{
+			Live: b.Live,
+		},
+		Bots: &BotService{AssistantBridge: &AssistantBridgeFuncs{
+			OnWorkCompleted: testBridge(b).OnWorkCompleted,
+			OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+				latest = snapshot.Link
+				return nil
+			},
+		}},
+	})
 	restarted.Pass(ctx)
 	if latest.State != pa.WorkCompleted || latest.ReviewEndReason != assistantReviewClosed || wakes != 1 {
 		t.Fatalf("terminal update recovery: %+v; review turns %d", latest, wakes)
@@ -395,18 +404,28 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	}
 	defer reopened.Close()
 	var reviews int
-	restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Launcher: b.Launcher, Live: b.Live, Bots: BotService{AssistantAuthority: b.Bots.AssistantAuthority,
-		AssistantBridge: &AssistantBridgeFuncs{
-			OnWorkChanged: testBridge(b).OnWorkChanged,
-			OnWorkCompleted: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
-				reviews++
-				if snapshot.Link.State != pa.WorkAwaitingDispatcher || snapshot.Link.ReportRound != 1 || snapshot.Result != "Worker result." {
-					t.Errorf("recovered report: %+v", snapshot)
-				}
-				return nil
-			},
-		}},
-	}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(reopened),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Dir:       b.Dir,
+		},
+		Host: SessionHost{
+			Launcher: b.Launcher,
+			Live:     b.Live,
+		},
+		Bots: &BotService{AssistantAuthority: b.Bots.AssistantAuthority,
+			AssistantBridge: &AssistantBridgeFuncs{
+				OnWorkChanged: testBridge(b).OnWorkChanged,
+				OnWorkCompleted: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+					reviews++
+					if snapshot.Link.State != pa.WorkAwaitingDispatcher || snapshot.Link.ReportRound != 1 || snapshot.Result != "Worker result." {
+						t.Errorf("recovered report: %+v", snapshot)
+					}
+					return nil
+				},
+			}},
+	})
 	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {
 		t.Fatal(err)
 	}

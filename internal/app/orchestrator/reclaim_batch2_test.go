@@ -15,7 +15,7 @@ import (
 )
 
 func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
-	b := &Broker{}
+	b := New(Config{})
 
 	reviewOK := Record{
 		ID:        "rev-1",
@@ -24,34 +24,34 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		Isolation: IsolationNone,
 		Claims:    []string{}, // explicitly empty declared writes
 	}
-	if got := b.reclaimGraceFor(reviewOK); got != time.Duration(taskresource.ReviewScratchRetentionSecondsLimit)*time.Second {
+	if got := b.ReclaimGraceFor(reviewOK); got != time.Duration(taskresource.ReviewScratchRetentionSecondsLimit)*time.Second {
 		t.Fatalf("succeeded read-only review grace = %v, want %ds", got, taskresource.ReviewScratchRetentionSecondsLimit)
 	}
 
 	// Nil Claims (unknown declared writes) must stay on 24h default.
 	nilClaims := reviewOK
 	nilClaims.Claims = nil
-	if got := b.reclaimGraceFor(nilClaims); got != ReclaimGraceDefault {
+	if got := b.ReclaimGraceFor(nilClaims); got != ReclaimGraceDefault {
 		t.Fatalf("nil-claims review grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
 	// Callback tasks must stay on 24h default even with empty Claims.
 	cbTask := reviewOK
 	cbTask.Callback = &Callback{}
-	if got := b.reclaimGraceFor(cbTask); got != ReclaimGraceDefault {
+	if got := b.ReclaimGraceFor(cbTask); got != ReclaimGraceDefault {
 		t.Fatalf("callback task grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
 	// Non-read-only kind (e.g. implement) must stay on 24h default even with empty Claims.
 	implEmpty := reviewOK
 	implEmpty.Kind = "implement"
-	if got := b.reclaimGraceFor(implEmpty); got != ReclaimGraceDefault {
+	if got := b.ReclaimGraceFor(implEmpty); got != ReclaimGraceDefault {
 		t.Fatalf("implement task grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
 	reviewFailed := reviewOK
 	reviewFailed.State = StateFailure
-	if got := b.reclaimGraceFor(reviewFailed); got != ReclaimGraceDefault {
+	if got := b.ReclaimGraceFor(reviewFailed); got != ReclaimGraceDefault {
 		t.Fatalf("failed review grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
@@ -62,7 +62,7 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		Isolation: IsolationNone,
 		Claims:    []string{"internal/a.go"},
 	}
-	if got := b.reclaimGraceFor(writeTask); got != ReclaimGraceDefault {
+	if got := b.ReclaimGraceFor(writeTask); got != ReclaimGraceDefault {
 		t.Fatalf("task with write claims grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
@@ -74,12 +74,12 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		Claims:    []string{},
 		Worktree:  &Worktree{Path: "/nonexistent/wt"},
 	}
-	if got := b.reclaimGraceFor(wtTask); got != ReclaimGraceDefault {
+	if got := b.ReclaimGraceFor(wtTask); got != ReclaimGraceDefault {
 		t.Fatalf("worktree task grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
 	b.Resources.ReclaimGrace = 42 * time.Second
-	if got := b.reclaimGraceFor(reviewOK); got != 42*time.Second {
+	if got := b.ReclaimGraceFor(reviewOK); got != 42*time.Second {
 		t.Fatalf("explicit broker ReclaimGrace override = %v, want 42s", got)
 	}
 }
@@ -159,21 +159,25 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 
 	activeDir, activeCache := mkCache("active-old", realReadme, oldTime, oldTime)
 
-	b := &Broker{
-		Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}},
-		Processes: &ProcessPortFuncs{
-			OnUses: func(_ context.Context, path string) string {
-				if path == activeDir || path == activeCache {
-					return "present"
-				}
-				return "absent"
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Resources: ResourceService{Tasks: taskdir.Root{Dir: tasksDir}},
+		},
+		Host: SessionHost{
+			Processes: &ProcessPortFuncs{
+				OnUses: func(_ context.Context, path string) string {
+					if path == activeDir || path == activeCache {
+						return "present"
+					}
+					return "absent"
+				},
 			},
 		},
-	}
+	})
 
 	// Dry run reports the exact same Removed count and BytesFreed as a real run without deleting anything.
 	dry := ReclaimReport{At: now}
-	b.reclaimRootAssignmentCaches(context.Background(), &dry, true)
+	b.ReclaimRootAssignmentCaches(context.Background(), &dry, true)
 	if dry.Removed != 1 || dry.BytesFreed < 1024 || dry.Kept != 5 {
 		t.Fatalf("dry-run summary = removed:%d bytes:%d kept:%d decisions:%+v", dry.Removed, dry.BytesFreed, dry.Kept, dry.Decisions)
 	}
@@ -183,7 +187,7 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 
 	// Real sweep removes ONLY aged-valid/go-cache and preserves artifacts, ASSIGNMENT.md, and all other caches.
 	real := ReclaimReport{At: now}
-	b.reclaimRootAssignmentCaches(context.Background(), &real, false)
+	b.ReclaimRootAssignmentCaches(context.Background(), &real, false)
 	if real.Removed != 1 || real.BytesFreed != dry.BytesFreed || real.Kept != 5 {
 		t.Fatalf("real sweep = removed:%d bytes:%d kept:%d (dry bytes:%d)", real.Removed, real.BytesFreed, real.Kept, dry.BytesFreed)
 	}

@@ -61,14 +61,22 @@ func cloudStandIn(t *testing.T) *standIn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(state), Git: git.New()}, Dir: state,
-		Launcher: oneTmuxPane{pane: "%99"},
-		Live: func(context.Context) []session.Session {
-			return []session.Session{{ID: "%99", Assistant: session.AssistantClaude}}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(state), Git: git.New()},
+			Dir:       state,
 		},
-		TerminalIO: &orchestrator.TerminalPortFuncs{
-			OnType: func(context.Context, string, string) error { return nil },
-		}}
+		Host: orchestrator.SessionHost{
+			Launcher: oneTmuxPane{pane: "%99"},
+			Live: func(context.Context) []session.Session {
+				return []session.Session{{ID: "%99", Assistant: session.AssistantClaude}}
+			},
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnType: func(context.Context, string, string) error { return nil },
+			},
+		},
+	})
 	const place = "place-clawdline-go"
 	svc := New(Options{StateDir: state})
 	runs := &app.Runs{Store: st}

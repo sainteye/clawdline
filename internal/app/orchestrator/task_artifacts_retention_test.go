@@ -21,7 +21,7 @@ func artifactTask(t *testing.T, change func(*Record)) (*Broker, Record, string) 
 	if change != nil {
 		change(&r)
 	}
-	if _, err := b.mutate(ctx, r.ID, "test.fixture", func(x *Record) error { *x = r; return nil }); err != nil {
+	if _, err := b.Mutate(ctx, r.ID, "test.fixture", func(x *Record) error { *x = r; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(r.Dir, "artifacts", "evidence.txt")

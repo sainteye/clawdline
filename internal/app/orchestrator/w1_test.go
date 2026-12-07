@@ -96,7 +96,7 @@ func TestAnUnreadableRowIsListedAndItsIDIsRefused(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, ProjectDir: dir, Repository: dir,
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	before := corrupt(t, dir, id)
@@ -112,7 +112,7 @@ func TestAnUnreadableRowIsListedAndItsIDIsRefused(t *testing.T) {
 		t.Fatalf("reading the row answered %v, want task_unreadable (not 404, not 500)", err)
 	}
 
-	rows, err := b.rows(ctx, dir)
+	rows, err := b.Rows(ctx, dir)
 	if err != nil || len(rows) != 1 || rows[0].Section != VisibilityUnreadable || rows[0].State != StateUnreadable {
 		t.Fatalf("inventory rows = %+v (err %v), want one unreadable row", rows, err)
 	}
@@ -151,12 +151,12 @@ func TestACreateNeverReplacesAStoredTask(t *testing.T) {
 	id := "c2222222-2222-4222-8222-222222222222"
 	first := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "first", State: StateQueued,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if _, err := b.create(ctx, first, HashSecret("s")); err != nil {
+	if _, err := b.Create(ctx, first, HashSecret("s")); err != nil {
 		t.Fatal(err)
 	}
 	second := first
 	second.Title = "second"
-	if _, err := b.create(ctx, second, HashSecret("t")); refusalCode(err) != "task_exists" {
+	if _, err := b.Create(ctx, second, HashSecret("t")); refusalCode(err) != "task_exists" {
 		t.Fatalf("a second create answered %v, want task_exists", err)
 	}
 	if got, _, _ := b.Record(ctx, id); got.Title != "first" {
@@ -208,7 +208,7 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateSpawning, CreatedAt: now,
 			Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: pane, ChildBackend: "tmux",
 			SpawnedAt: now.Add(-5 * time.Minute)}
-		if err := b.save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -290,7 +290,7 @@ func TestATurnIsNotAReceiptAndAcceptedIs(t *testing.T) {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateSpawning, CreatedAt: now,
 			Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: "%" + string(rune('5'+i)),
 			ChildBackend: "tmux", SpawnedAt: now}
-		if err := b.save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -351,7 +351,7 @@ func TestCompleteOnlyCollectsTheFile(t *testing.T) {
 	id := "f1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, TimeoutMinutes: 240}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Complete(ctx, id, "s"); refusalCode(err) != "result_not_written" {
@@ -399,7 +399,7 @@ func TestABrokerVerdictIsNotAResult(t *testing.T) {
 	id := "f2222222-2222-4222-8222-222222222222"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed, CreatedAt: time.Now(),
 		Claims: []string{}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	settled, err := b.Settle(ctx, id, StateTimeout, "The task passed its timeout without writing a result.", nil)
@@ -488,7 +488,7 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 			r.Isolation = IsolationWorktree
 			r.Worktree = &Worktree{Repository: repo, Branch: BranchName(id), Base: "x", Path: filepath.Join(b.Dir, id)}
 		}
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -516,7 +516,7 @@ func TestAnIsolatedTaskKeepsItsDeclaredWrites(t *testing.T) {
 	// unlanded whatever its branch holds (W3, D01, D19); B1 filed an empty
 	// branch as droppable on the word of the checkout's HEAD. The unlanded
 	// row carries the declared list as its write set.
-	if _, err := b.mutate(ctx, isolated, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, isolated, "task.test", func(r *Record) error {
 		r.ChildTerminalID = "%3"
 		r.Landing = &Landing{State: LandingPending, Note: settlementNote(SettlementEmpty), Settlement: SettlementEmpty}
 		return nil
@@ -575,7 +575,7 @@ func TestARefusedProgressFileIsSaidOnce(t *testing.T) {
 	id := "b1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed, CreatedAt: time.Now(),
 		Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: "%3"}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	long := strings.Repeat("字", progressLimit+1)

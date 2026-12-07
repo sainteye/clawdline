@@ -20,7 +20,11 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 		bm.Fatal(err)
 	}
 	bm.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st)}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store: store.NewBrokerStore(st),
+		},
+	})
 	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
 	start := time.Now().Add(-30 * 24 * time.Hour)

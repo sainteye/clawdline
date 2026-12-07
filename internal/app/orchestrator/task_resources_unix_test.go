@@ -220,7 +220,7 @@ func TestManagedCallbackKeepsDescendantThatClosedItsInheritedLock(t *testing.T) 
 		t.Fatal("callback process identity missing")
 	}
 	t.Cleanup(func() { _ = syscall.Kill(-r.Callback.PGID, syscall.SIGKILL) })
-	if presence := b.callbackResourcePresence(r); presence != "present" {
+	if presence := b.CallbackResourcePresence(r); presence != "present" {
 		t.Fatal("descendant was mistaken for completion", presence)
 	}
 	rows, _, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", r.ID, "")
@@ -251,17 +251,17 @@ func TestManagedCallbackWithMissingExecutionIdentityIsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(files.log(), []byte("retained unknown execution"), 0o600); err != nil {
+	if err := os.WriteFile(files.Log(), []byte("retained unknown execution"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if presence := b.callbackResourcePresence(r); presence != "unknown" {
+	if presence := b.CallbackResourcePresence(r); presence != "unknown" {
 		t.Fatal(presence)
 	}
-	decision := b.reclaimCallback(ctx, r, r.FinishedAt.Add(8*24*time.Hour), false)
+	decision := b.ReclaimCallback(ctx, r, r.FinishedAt.Add(8*24*time.Hour), false)
 	if decision.Outcome != ReclaimKept || decision.Reason != WhyOwnerUnknown {
 		t.Fatal(decision)
 	}
-	if _, err := os.Stat(files.log()); err != nil {
+	if _, err := os.Stat(files.Log()); err != nil {
 		t.Fatal("unknown execution log removed", err)
 	}
 }
@@ -293,16 +293,16 @@ func TestManagedCallbackRawLogKeepsAnOpenReaderAfterSevenDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := settledWithin(t, b, ctx, req.TaskID, 10*time.Second)
-	file, err := os.Open((callbackFiles{r.Dir}).log())
+	file, err := os.Open((callbackFiles{Dir: r.Dir}).Log())
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := b.reclaimCallback(ctx, r, r.FinishedAt.Add(8*24*time.Hour), false)
+	decision := b.ReclaimCallback(ctx, r, r.FinishedAt.Add(8*24*time.Hour), false)
 	_ = file.Close()
 	if decision.Outcome != ReclaimKept || (decision.Reason != WhyOwnerPresent && decision.Reason != WhyOwnerUnknown) {
 		t.Fatal(decision)
 	}
-	if _, err := os.Stat((callbackFiles{r.Dir}).log()); err != nil {
+	if _, err := os.Stat((callbackFiles{Dir: r.Dir}).Log()); err != nil {
 		t.Fatal("open log removed", err)
 	}
 }
@@ -340,10 +340,10 @@ func TestProcessUseObservationProtectsManagedScratchAndRawLogs(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if d := b.reclaimCallback(ctx, r, now, false); d.Outcome != ReclaimKept {
+		if d := b.ReclaimCallback(ctx, r, now, false); d.Outcome != ReclaimKept {
 			t.Fatal(d)
 		}
-		if _, err := os.Stat((callbackFiles{r.Dir}).log()); err != nil {
+		if _, err := os.Stat((callbackFiles{Dir: r.Dir}).Log()); err != nil {
 			t.Fatal("protected raw log removed", err)
 		}
 	}
@@ -357,7 +357,7 @@ func TestProcessUseObservationProtectsManagedScratchAndRawLogs(t *testing.T) {
 			t.Fatal(item)
 		}
 	}
-	if d := b.reclaimCallback(ctx, r, now, false); d.Outcome != ReclaimRemoved {
+	if d := b.ReclaimCallback(ctx, r, now, false); d.Outcome != ReclaimRemoved {
 		t.Fatal(d)
 	}
 	if raw, err := os.ReadFile(filepath.Join(r.Dir, "artifacts", "result.txt")); err != nil || string(raw) != "result\n" {

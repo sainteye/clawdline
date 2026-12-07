@@ -84,19 +84,19 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 		} else {
 			r.Worktree = nil
 		}
-		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Keep unreadable work visible too; the projection cannot infer its state.
 	broken := template
 	broken.ID = "a9200000-0000-4000-8000-000000000001"
-	if err := b.save(ctx, broken, HashSecret("s"), "task.test"); err != nil {
+	if err := b.Save(ctx, broken, HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
 	corrupt(t, b.Dir, broken.ID)
 	for _, exclude := range []string{"", "a9100000-0000-4000-8000-000000000005", broken.ID} {
-		all, err := b.rows(ctx, repo)
+		all, err := b.Rows(ctx, repo)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestInflightMatchesFullProjection(t *testing.T) {
 	r := template
 	r.ID = "a9300000-0000-4000-8000-000000000001"
 	r.State = StateBriefed
-	if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := b.Inflight(context.Background(), repo, "")

@@ -37,7 +37,7 @@ func TestCodexSessionCarriesTheBoardLanguage(t *testing.T) {
 	}
 	launcher := &recordingLauncher{pane: "%92"}
 	b.Launcher = launcher
-	if _, err := b.openSession(ctx, t.TempDir(), "clawdline-language-test", "codex", "", "", nil); err != nil {
+	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-language-test", "codex", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(launcher.line(),
@@ -54,7 +54,14 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 	sets := false
 	settings := testSettingsFromDir(dir)
 	settings.OnClaudeSetsLanguage = func() bool { return sets }
-	b := &Broker{Dir: dir, Settings: settings}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Dir: dir,
+		},
+		Host: SessionHost{
+			Settings: settings,
+		},
+	})
 	if got := b.SessionLanguage("claude"); got != "Traditional Chinese (繁體中文)" {
 		t.Fatalf("SessionLanguage(claude) = %q", got)
 	}
@@ -65,14 +72,25 @@ func TestSessionLanguageFollowsClawdlineAndDefersToThePersonsClaudeSettings(t *t
 	if got := b.SessionLanguage("claude"); got != "" {
 		t.Fatalf("with the person's own setting, SessionLanguage = %q, want none", got)
 	}
-	if got := (&Broker{Dir: dir}).SessionLanguage("claude"); got != "" {
+	if got := (New(Config{
+		Ledger: &TaskLedger{
+			Dir: dir,
+		},
+	})).SessionLanguage("claude"); got != "" {
 		t.Fatalf("with no reader, SessionLanguage = %q, want none", got)
 	}
 }
 
 func TestProductLanguageDoesNotChangeAgentLanguage(t *testing.T) {
 	dir := t.TempDir()
-	b := &Broker{Dir: dir, Settings: testSettingsFromDir(dir)}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Dir: dir,
+		},
+		Host: SessionHost{
+			Settings: testSettingsFromDir(dir),
+		},
+	})
 	if got := b.ProductLanguage(); got != "en" {
 		t.Fatalf("new installation product language = %q", got)
 	}

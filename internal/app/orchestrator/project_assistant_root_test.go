@@ -320,10 +320,10 @@ func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing
 
 func TestRootAdmissionRollsBackWithoutAClaimedReceipt(t *testing.T) {
 	b, ctx, _, _ := assistantRootFixture(t)
-	id := b.newID()
-	receipt := store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: b.newID()}
+	id := b.AllocateTaskID()
+	receipt := store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: b.AllocateTaskID()}
 	assignment := RootAssignment{ID: id, RequestID: receipt.Key, State: AssignmentAccepted}
-	if err := b.acceptRootAssignment(ctx, assignment, receipt, b.now()); !errors.Is(err, store.ErrConflict) {
+	if err := b.AcceptRootAssignment(ctx, assignment, receipt, b.Now()); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("admitting without a claimed receipt: %v", err)
 	}
 	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, store.TableRootAssignments, id); !errors.Is(err, store.ErrNoOpened) {

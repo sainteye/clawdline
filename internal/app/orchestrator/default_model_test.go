@@ -3,8 +3,9 @@ package orchestrator
 import (
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 )
 
 func TestAChildUsesTheMachinesDefaultModelUnlessItsBriefOverridesIt(t *testing.T) {
@@ -41,13 +42,13 @@ func TestABrokerOpenedSessionUsesTheMachinesDefaultModel(t *testing.T) {
 	}
 	launcher := &recordingLauncher{pane: "%93"}
 	b.Launcher = launcher
-	if _, err := b.openSession(ctx, t.TempDir(), "clawdline-root-default-model", "claude", "", "", nil); err != nil {
+	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-root-default-model", "claude", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(launcher.line(), " claude --model claude-opus-5-5") {
 		t.Fatalf("machine default: %s", launcher.line())
 	}
-	if _, err := b.openSession(ctx, t.TempDir(), "clawdline-root-explicit-model", "claude", "sonnet", "", nil); err != nil {
+	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-root-explicit-model", "claude", "sonnet", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(launcher.line(), " claude --model sonnet") || strings.Contains(launcher.line(), "claude-opus-5-5") {
@@ -67,7 +68,7 @@ func TestANativeChildSelectsItsOwnDefaultBeforeFailingClosedWithoutContext(t *te
 			return "medium"
 		}
 		completed := false
-		got := b.spawn(ctx, Record{Assistant: projects.AssistantAntigravity, ReasoningEffort: explicit}, t.TempDir(), "synthetic", func() { completed = true })
+		got := b.Spawn(ctx, Record{Assistant: projects.AssistantAntigravity, ReasoningEffort: explicit}, t.TempDir(), "synthetic", func() { completed = true })
 		want := explicit
 		wantReads := 0
 		if explicit == "" {

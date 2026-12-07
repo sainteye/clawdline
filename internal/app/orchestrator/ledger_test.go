@@ -40,7 +40,11 @@ func TestAFutureUpdatedAtDoesNotKeepTheLedgerOnFullScans(t *testing.T) {
 	}
 	create("skewed", time.Now().Add(time.Hour))
 	counted := &countingLedgerStore{BrokerStorePort: store.NewBrokerStore(st)}
-	b := &Broker{Store: counted}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store: counted,
+		},
+	})
 	if _, _, err := b.Records(ctx); err != nil {
 		t.Fatal(err)
 	}

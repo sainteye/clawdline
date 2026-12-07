@@ -235,10 +235,18 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()}, Dir: dir,
-			Live: func(context.Context) []session.Session {
-				return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
-			}}, st
+		return New(Config{
+			Ledger: &TaskLedger{
+				Store:     store.NewBrokerStore(st),
+				Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+				Dir:       dir,
+			},
+			Host: SessionHost{
+				Live: func(context.Context) []session.Session {
+					return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
+				},
+			},
+		}), st
 	}
 	ctx := context.Background()
 	start := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
@@ -362,7 +370,11 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 // version 2 had already lost its separate ack step (about 70 characters), so
 // the same branch with leftovers comes in at 51% and is held to two thirds.
 func TestTheFirstNoticeAndTheReminderAreShort(t *testing.T) {
-	b := &Broker{Resources: ResourceService{Tasks: taskdir.New("/Users/someone/.config/clawdline-next/tasks")}}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Resources: ResourceService{Tasks: taskdir.New("/Users/someone/.config/clawdline-next/tasks")},
+		},
+	})
 	id := "ae000000-0000-4000-8000-000000000009"
 	wt := &Worktree{Branch: "clawdline/task/" + id,
 		Path: "/Users/someone/.config/clawdline-next/worktrees/clawdline-3b9e26c1/" + id}

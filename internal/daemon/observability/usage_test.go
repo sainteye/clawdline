@@ -411,7 +411,13 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 	u := newUsageFixture(t)
 	u.seed()
 	st := u.st
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: u.s.dir}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       u.s.dir,
+		},
+	})
 	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
 	ctx := context.Background()
 	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})

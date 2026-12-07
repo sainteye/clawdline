@@ -25,13 +25,21 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { _ = st.Close() })
-	b := &Broker{
-		Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()}, Dir: dir,
-		ScreenReadEvery: 10 * time.Millisecond,
-		Live: func(context.Context) []session.Session {
-			return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+			Dir:       dir,
 		},
-	}
+		Dispatch: LaunchOptions{
+			ScreenReadEvery: 10 * time.Millisecond,
+		},
+		Host: SessionHost{
+			Live: func(context.Context) []session.Session {
+				return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
+			},
+		},
+	})
 	ctx := context.Background()
 	start := time.Now().Add(-30 * 24 * time.Hour)
 	for i := 0; i < finished; i++ {
@@ -43,7 +51,7 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 			Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
 		n := &store.BrokerNotice{ID: "n-" + id, TaskID: id, State: "acknowledged",
 			CreatedAt: at, AcknowledgedAt: at.Add(2 * time.Minute)}
-		if err := b.saveWith(ctx, r, HashSecret("s"), "task.success", n); err != nil {
+		if err := b.SaveWith(ctx, r, HashSecret("s"), "task.success", n); err != nil {
 			tb.Fatal(err)
 		}
 	}
@@ -53,7 +61,7 @@ func historyBroker(tb testing.TB, finished, live int) (*Broker, context.Context)
 			State: StateBriefed, CreatedAt: time.Now().Add(-time.Duration(i) * time.Minute), Claims: []string{},
 			ProjectDir: "/repo", Repository: "/repo",
 			Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			tb.Fatal(err)
 		}
 	}

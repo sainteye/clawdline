@@ -86,8 +86,8 @@ func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 }
 
 func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) {
-	b := &Broker{}
-	if !b.notifyEnabled() || !b.pushEnabled("push_on_waiting", true) || b.pushEnabled("smart_notifications", false) {
+	b := New(Config{})
+	if !b.NotifyEnabled() || !b.PushEnabled("push_on_waiting", true) || b.PushEnabled("smart_notifications", false) {
 		t.Fatal("nil notification port fallback semantics mismatch")
 	}
 	if b.Bots.PermissionReader(b.Outbox.Notifications) != nil {
@@ -181,15 +181,17 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 		},
 	}
 	var gotDest PushDestination
-	b := &Broker{
-		Store: fake,
-		Outbox: OutboxService{Notifications: NotificationPortFuncs{
-			OnSend: func(_ context.Context, _, _, _, _ string, dest PushDestination) (int, int, error) {
-				gotDest = dest
-				return 1, 0, nil
-			},
-		}},
-	}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store: fake,
+			Outbox: OutboxService{Notifications: NotificationPortFuncs{
+				OnSend: func(_ context.Context, _, _, _, _ string, dest PushDestination) (int, int, error) {
+					gotDest = dest
+					return 1, 0, nil
+				},
+			}},
+		},
+	})
 
 	// MachineNotifyBot records via OutboxStorePort without touching SQLite.
 	res, err := b.MachineNotifyBot(ctx, "Notice", "Ready", "bot-1", "conv-1")
@@ -292,13 +294,17 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 		rows:    map[string]store.BrokerRow{rec.ID: row},
 		notices: map[string]store.BrokerNotice{rec.ID: {ID: "notice-1", TaskID: rec.ID, State: string(NoticeDelivered)}},
 	}
-	b := &Broker{Store: fake}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store: fake,
+		},
+	})
 
 	got, _, err := b.Record(ctx, rec.ID)
 	if err != nil || got.Title != "In-memory task" || got.Notice == nil || got.Notice.ID != "notice-1" || got.Notice.State != NoticeDelivered {
 		t.Fatalf("Broker.Record via LedgerStore = (%+v, %v)", got, err)
 	}
-	all, bad, err := b.ledger(ctx)
+	all, bad, err := b.Ledger(ctx)
 	if err != nil || len(bad) != 0 || len(all) != 1 || all[0].Notice == nil || all[0].Notice.ID != "notice-1" {
 		t.Fatalf("Broker.ledger via LedgerStore = (%+v, %+v, %v)", all, bad, err)
 	}
@@ -314,13 +320,15 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 
 func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 	ctx := context.Background()
-	b := &Broker{
-		Outbox: OutboxService{Notifications: NotificationPortFuncs{
-			OnSend: func(_ context.Context, _, _, _, _ string, _ PushDestination) (int, int, error) {
-				return 1, 0, nil
-			},
-		}},
-	}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Outbox: OutboxService{Notifications: NotificationPortFuncs{
+				OnSend: func(_ context.Context, _, _, _, _ string, _ PushDestination) (int, int, error) {
+					return 1, 0, nil
+				},
+			}},
+		},
+	})
 	if _, err := b.MachineNotify(ctx, "Notice", "Ready", ""); err == nil {
 		t.Fatal("MachineNotify with nil outboxStore succeeded, want error")
 	}
@@ -332,8 +340,8 @@ func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 	}
 	payload, _ := json.Marshal(completionPush{Terminal: "%1", After: time.Unix(1, 0), Tag: "done"})
 	n := b.settleDeliveryPush(ctx, store.Effect{ID: 7, Kind: EffectSessionDeliveryPush, Payload: payload}, reading{
-		at:      time.Unix(10, 0),
-		sources: map[string]bool{"tmux": true},
+		At:      time.Unix(10, 0),
+		Sources: map[string]bool{"tmux": true},
 	})
 	if n != 0 {
 		t.Fatalf("settleDeliveryPush with nil outboxStore = %d, want 0", n)

@@ -28,16 +28,16 @@ func stuckBroker(t *testing.T) (*Broker, context.Context, *stuckClock, *[]RootAs
 func seedAssignment(t *testing.T, b *Broker, ctx context.Context, id, state string) {
 	t.Helper()
 	a := RootAssignment{ID: id, State: state, Assistant: "claude", Label: "Board item",
-		CreatedAt: b.now().Unix(), Executor: &openedSession{TerminalID: "%90"}}
-	if err := b.createOpened(ctx, store.TableRootAssignments, id, state, a, "root_assignment.accepted", b.now()); err != nil {
+		CreatedAt: b.Now().Unix(), Executor: &openedSession{TerminalID: "%90"}}
+	if err := b.CreateOpened(ctx, store.TableRootAssignments, id, state, a, "root_assignment.accepted", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func seedHandoff(t *testing.T, b *Broker, ctx context.Context, id, state string) {
 	t.Helper()
-	h := Handoff{ID: id, State: state, Assistant: "claude", CreatedAt: b.now().Unix()}
-	if err := b.createOpened(ctx, store.TableHandoffs, id, state, h, "handoff.opening", b.now()); err != nil {
+	h := Handoff{ID: id, State: state, Assistant: "claude", CreatedAt: b.Now().Unix()}
+	if err := b.CreateOpened(ctx, store.TableHandoffs, id, state, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -125,7 +125,7 @@ func TestAnOpeningTwentyNineMinutesOldIsLeftAlone(t *testing.T) {
 	seedHandoff(t, b, ctx, "h-young", HandoffOpening)
 
 	clock.at = clock.at.Add(29 * time.Minute)
-	if n := b.failStuckOpenings(ctx); n != 0 {
+	if n := b.FailStuckOpenings(ctx); n != 0 {
 		t.Fatalf("%d openings failed at 29 minutes", n)
 	}
 	if a := assignmentState(t, b, ctx, "a-young"); a.State != AssignmentTerminalOpened || a.Failure != "" {
@@ -149,25 +149,25 @@ func TestAnOpeningThatMovedOnIsNotOverwritten(t *testing.T) {
 	seedHandoff(t, b, ctx, "h-delivered", HandoffOpening)
 
 	clock.at = clock.at.Add(20 * time.Minute)
-	if _, err := b.updateAssignment(ctx, "a-briefed", "root_assignment.briefed", func(x *RootAssignment) {
-		x.State, x.BriefedAt = AssignmentBriefed, b.now().Unix()
+	if _, err := b.UpdateAssignment(ctx, "a-briefed", "root_assignment.briefed", func(x *RootAssignment) {
+		x.State, x.BriefedAt = AssignmentBriefed, b.Now().Unix()
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.updateAssignment(ctx, "a-touched", "root_assignment.briefing", func(x *RootAssignment) {
-		x.BriefAttemptedAt = b.now().Unix()
+	if _, err := b.UpdateAssignment(ctx, "a-touched", "root_assignment.briefing", func(x *RootAssignment) {
+		x.BriefAttemptedAt = b.Now().Unix()
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.updateHandoff(ctx, "h-delivered", "handoff.delivered", func(x *Handoff) {
-		x.State, x.DeliveredAt = HandoffDelivered, b.now().Unix()
+	if _, err := b.UpdateHandoff(ctx, "h-delivered", "handoff.delivered", func(x *Handoff) {
+		x.State, x.DeliveredAt = HandoffDelivered, b.Now().Unix()
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	// 40 minutes after they were opened, 20 after they last changed.
 	clock.at = clock.at.Add(20 * time.Minute)
-	if n := b.failStuckOpenings(ctx); n != 0 {
+	if n := b.FailStuckOpenings(ctx); n != 0 {
 		t.Fatalf("%d rows that moved on were failed", n)
 	}
 	if a := assignmentState(t, b, ctx, "a-briefed"); a.State != AssignmentBriefed || a.Failure != "" {
@@ -183,7 +183,7 @@ func TestAnOpeningThatMovedOnIsNotOverwritten(t *testing.T) {
 	// Long after: the briefed and delivered rows still stand; the touched
 	// one that never moved on is failed.
 	clock.at = clock.at.Add(24 * time.Hour)
-	if n := b.failStuckOpenings(ctx); n != 1 {
+	if n := b.FailStuckOpenings(ctx); n != 1 {
 		t.Fatalf("%d rows failed a day later, want only the one still opening", n)
 	}
 	if a := assignmentState(t, b, ctx, "a-briefed"); a.State != AssignmentBriefed {

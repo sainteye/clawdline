@@ -28,7 +28,7 @@ func TestAnUnreadableCredentialPassDoesNotDiscardOfflineReceipts(t *testing.T) {
 	secret := NewSecret()
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateSpawning, CreatedAt: now,
 		Claims: []string{}, TimeoutMinutes: 240, SpawnedAt: now, ChildTerminalID: "%7", ChildBackend: "tmux"}
-	if err := b.save(ctx, r, localCredentialPrefix+HashSecret(secret), "task.spawned"); err != nil {
+	if err := b.Save(ctx, r, localCredentialPrefix+HashSecret(secret), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	b.Reading = func(context.Context) session.Inventory {

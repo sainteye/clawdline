@@ -37,12 +37,16 @@ func TestPlatformCapabilityNamesAreTheContracts(t *testing.T) {
 // needs are the broker's own answer — the same reading its door refuses on.
 func TestDiagnosticsNamesEveryPlatformCapability(t *testing.T) {
 	s := intSessNew(t)
-	s.broker = &orchestrator.Broker{TerminalCapabilities: func(context.Context) ports.Capabilities {
-		return ports.Capabilities{
-			{Name: ports.CapReadScreen, State: ports.CapabilityUnavailable, Reason: "the fake machine cannot read"},
-			{Name: ports.CapSendKeys, State: ports.CapabilityAvailable, Via: []string{"tmux"}},
-		}
-	}}
+	s.broker = orchestrator.New(orchestrator.Config{
+		Dispatch: orchestrator.LaunchOptions{
+			TerminalCapabilities: func(context.Context) ports.Capabilities {
+				return ports.Capabilities{
+					{Name: ports.CapReadScreen, State: ports.CapabilityUnavailable, Reason: "the fake machine cannot read"},
+					{Name: ports.CapSendKeys, State: ports.CapabilityAvailable, Via: []string{"tmux"}},
+				}
+			},
+		},
+	})
 	d := s.platformDiagnostics(context.Background())
 	if d.Os != runtime.GOOS || d.Arch != runtime.GOARCH || len(d.Capabilities) != len(ports.CapabilityNames) {
 		t.Fatalf("%+v", d)

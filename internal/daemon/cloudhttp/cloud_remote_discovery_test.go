@@ -46,17 +46,27 @@ func peerMessageService(t *testing.T) (*Service, *peerMessageFixture, agenthando
 		PID: 1, State: session.StateIdle, ConversationID: "10000000-0000-4000-8000-000000000001",
 		Observation: session.Observation{Freshness: session.FreshnessCurrent}}
 	target := agenthandoff.Endpoint{MachineID: "target-machine", SessionID: item.ID, ExecutionGeneration: strings.Repeat("a", 32)}
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir, Live: func(context.Context) []session.Session {
-		return []session.Session{item}
-	}, TerminalIO: &orchestrator.TerminalPortFuncs{
-		OnType: func(_ context.Context, terminal, text string) error {
-			if terminal != item.ID {
-				t.Fatalf("woke %s, want %s", terminal, item.ID)
-			}
-			f.messages = append(f.messages, text)
-			return nil
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       dir,
 		},
-	}}
+		Host: orchestrator.SessionHost{
+			Live: func(context.Context) []session.Session {
+				return []session.Session{item}
+			},
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnType: func(_ context.Context, terminal, text string) error {
+					if terminal != item.ID {
+						t.Fatalf("woke %s, want %s", terminal, item.ID)
+					}
+					f.messages = append(f.messages, text)
+					return nil
+				},
+			},
+		},
+	})
 	s.BindRuntime(Runtime{
 		Store:  st,
 		Broker: broker,

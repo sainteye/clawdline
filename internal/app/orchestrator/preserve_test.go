@@ -143,7 +143,7 @@ func TestBotSettlementSavesVerifiedPatchWhenBranchCannotAdvance(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	first, err := b.preserveBotWork(ctx, r)
+	first, err := b.PreserveBotWork(ctx, r)
 	if err != nil || first == nil || first.Patch == "" {
 		t.Fatalf("interrupted settlement did not publish a patch: %+v %v", first, err)
 	}
@@ -201,7 +201,7 @@ func TestBotPreservationRetryFindsExistingWIPWithoutMovingTheBranch(t *testing.T
 	writeWorkerFile(t, r, "a.go", "staged version\n")
 	packGit(t, r.Worktree.Path, "add", "a.go")
 	writeWorkerFile(t, r, "a.go", "working version\n")
-	first, err := b.preserveBotWork(ctx, r)
+	first, err := b.PreserveBotWork(ctx, r)
 	if err != nil || first == nil || first.Commit == "" {
 		t.Fatalf("interrupted first settlement did not save work: %+v, %v", first, err)
 	}

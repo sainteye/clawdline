@@ -24,7 +24,7 @@ func TestInventoryDoesNotCountHiddenSettledCommits(t *testing.T) {
 	}
 	for _, r := range records {
 		r.Worktree.Branch = "removed-delivery"
-		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
@@ -87,9 +87,9 @@ func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
-			b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
+			b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
 			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
-			row := b.row(ctx, r, time.Now(), b.occupancySnapshot(ctx))
+			row := b.Row(ctx, r, time.Now(), b.OccupancySnapshot(ctx))
 			if row.Do != tc.wantDo || row.Why != tc.wantWhy {
 				t.Fatalf("do=%s why=%q want %s %q repo=%s", row.Do, row.Why, tc.wantDo, tc.wantWhy, repo)
 			}

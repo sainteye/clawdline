@@ -19,10 +19,20 @@ func decisionBroker(t *testing.T, s *store.Store, dir string, sent *[]sentPush) 
 	if s != nil {
 		port = store.NewBrokerStore(s)
 	}
-	return &Broker{Store: port, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir, Settings: testSettingsFromDir(dir), Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
-		*sent = append(*sent, sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag})
-		return 1, 0, nil
-	}}}}
+	return New(Config{
+		Ledger: &TaskLedger{
+			Store:     port,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       dir,
+			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+				*sent = append(*sent, sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag})
+				return 1, 0, nil
+			}}},
+		},
+		Host: SessionHost{
+			Settings: testSettingsFromDir(dir),
+		},
+	})
 }
 
 func TestABotDecisionPushesOnceAndNotAgainAfterARestart(t *testing.T) {

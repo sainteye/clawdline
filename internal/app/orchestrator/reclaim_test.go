@@ -22,7 +22,7 @@ func TestCompletedCallbackScratchUsesItsOwnOwnerProof(t *testing.T) {
 	r.Gate = nil
 	r.Callback = &Callback{NotStarted: true}
 	r.Verdict = "verified fixture"
-	if _, err := b.mutate(ctx, r.ID, "test.fixture", func(x *Record) error { *x = r; return nil }); err != nil {
+	if _, err := b.Mutate(ctx, r.ID, "test.fixture", func(x *Record) error { *x = r; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	b.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
@@ -71,7 +71,7 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	id := "ee3d0000-0000-4000-8000-000000000001"
 	r := Record{Protocol: Protocol, ID: id, State: StateBriefed, Dir: b.Resources.Tasks.Path(id),
 		ProjectDir: t.TempDir(), CreatedAt: now, Callback: &Callback{NotStarted: true}}
-	if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
 		t.Fatal(err)
 	}
 	scope := ResourceOwnerScope()
@@ -85,7 +85,7 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.State, r.FinishedAt, r.Verdict = StateFailure, now, "fixture stopped before launch"
-	if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(a.Path, "temporary"), []byte("rebuildable"), 0o600); err != nil {
@@ -100,7 +100,7 @@ func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	if _, err := os.Stat(a.Path); err != nil {
 		t.Fatalf("admission ran early scratch cleanup: %v", err)
 	}
-	b.requestManagedResourceCleanup(ctx)
+	b.RequestManagedResourceCleanup(ctx)
 	done := resourcesvc.CleanupProgress(&b.Resources).Done
 	select {
 	case <-done:
@@ -150,7 +150,7 @@ func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 			r.ChildBackend = "tmux"
 			eligibleFile = reclaimFixtureArtifact(t, r)
 		}
-		if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -212,7 +212,7 @@ func TestReclaimRecordsTimedOutOwnerProofAndChecksTheNextTask(t *testing.T) {
 			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
 		records[i] = r
 		paths[i] = reclaimFixtureArtifact(t, r)
-		if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -259,7 +259,7 @@ func TestReclaimRecordsSweepDeadlineAndDefersTheNextTask(t *testing.T) {
 		r := Record{Protocol: Protocol, ID: id, State: StateSuccess, CreatedAt: finishedAt, FinishedAt: finishedAt,
 			Dir: b.Resources.Tasks.Path(id), ChildTerminalID: "%finished", ChildBackend: "tmux"}
 		reclaimFixtureArtifact(t, r)
-		if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}

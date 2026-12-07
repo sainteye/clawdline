@@ -46,43 +46,53 @@ func outboxFault() func(point string, e store.Effect) {
 
 // NewBroker constructs the broker and binds the daemon-owned adapters.
 func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*orchestrator.Broker)) *orchestrator.Broker {
-	b := &orchestrator.Broker{
-		Store: store.NewBrokerStore(st),
-		Bots:  orchestrator.BotService{BotPresence: &orchestrator.BotPresence{}},
-		Resources: orchestrator.ResourceService{
-			Projects:       projects.BrokerProjects{},
-			FS:             brokerfs.Resources{},
-			Tasks:          taskdir.New(dir),
-			Git:            git.New(),
-			AsyncAdmission: true,
-			ReclaimAuto:    os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
-			ReclaimGrace:   reclaimGrace(),
-		},
-		Outbox: orchestrator.OutboxService{
-			EffectFault: outboxFault(),
-			// A scheduled Codex conversation leaves its list after its tab
-			// closes when the schedule asks for archiving.
-			ArchiveConversation: func(ctx context.Context, assistant, conversation string) error {
-				if assistant != projects.AssistantCodex {
-					return errors.New("archiving is supported for Codex conversations only")
-				}
-				return projects.CodexArchive(ctx, conversation)
+	b := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store: store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{
+				Projects:       projects.BrokerProjects{},
+				FS:             brokerfs.Resources{},
+				Tasks:          taskdir.New(dir),
+				Git:            git.New(),
+				AsyncAdmission: true,
+				ReclaimAuto:    os.Getenv("CLAWDLINE_NEXT_RECLAIM") != "off",
+				ReclaimGrace:   reclaimGrace(),
 			},
+			Outbox: orchestrator.OutboxService{
+				EffectFault: outboxFault(),
+				// A scheduled Codex conversation leaves its list after its tab
+				// closes when the schedule asks for archiving.
+				ArchiveConversation: func(ctx context.Context, assistant, conversation string) error {
+					if assistant != projects.AssistantCodex {
+						return errors.New("archiving is supported for Codex conversations only")
+					}
+					return projects.CodexArchive(ctx, conversation)
+				},
+			},
+			Dir: dir,
 		},
-		SquadActorRequired:   true,
-		Fault:                beatFault(),
-		AssistantQuotas:      s.assistantQuotas,
-		Settings:             SettingsPort{StateDir: dir},
-		TerminalCapabilities: terminal.NewLauncher().Capabilities,
-		Lanes:                app.TerminalLanes(),
-		Processes:            ProcessPort{},
-		LeaseLine:            int(httptransport.CapacityLimit(capacity.LeasesQueue)),
-		OpenWaits:            int(httptransport.CapacityLimit(capacity.WaitsOpen)),
-		Port:                 port,
-		Dir:                  dir,
-		Language:             daemonports.AgentLanguage(dir),
-		MaxChildren:          brokerMaxChildren(dir),
-	}
+		Bots: &orchestrator.BotService{BotPresence: &orchestrator.BotPresence{}},
+		Dispatch: orchestrator.LaunchOptions{
+			SquadActorRequired:   true,
+			AssistantQuotas:      s.assistantQuotas,
+			TerminalCapabilities: terminal.NewLauncher().Capabilities,
+			Lanes:                app.TerminalLanes(),
+			Port:                 port,
+			MaxChildren:          brokerMaxChildren(dir),
+		},
+		Beat: orchestrator.BeatOptions{
+			Fault: beatFault(),
+		},
+		Host: orchestrator.SessionHost{
+			Settings:  SettingsPort{StateDir: dir},
+			Processes: ProcessPort{},
+			Language:  daemonports.AgentLanguage(dir),
+		},
+		Coordination: orchestrator.CoordinationOptions{
+			LeaseLine: int(httptransport.CapacityLimit(capacity.LeasesQueue)),
+			OpenWaits: int(httptransport.CapacityLimit(capacity.WaitsOpen)),
+		},
+	})
 
 	if bind != nil {
 		bind(b)

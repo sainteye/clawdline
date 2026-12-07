@@ -7111,7 +7111,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MaxCallbackArgs"
+      "internal/app/orchestrator.MaxCallbackArgs",
+      "internal/app/orchestrator/brokerstate.MaxCallbackArgs"
     ]
   },
   {
@@ -7131,7 +7132,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.CallbackCommandLimit"
+      "internal/app/orchestrator.CallbackCommandLimit",
+      "internal/app/orchestrator/brokerstate.CallbackCommandLimit"
     ]
   },
   {
@@ -7150,7 +7152,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.CallbackLogLimit"
+      "internal/app/orchestrator.CallbackLogLimit",
+      "internal/app/orchestrator/brokerstate.CallbackLogLimit"
     ]
   },
   {
@@ -7170,7 +7173,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MaxCallbacksPerMachine"
+      "internal/app/orchestrator.MaxCallbacksPerMachine",
+      "internal/app/orchestrator/brokerstate.MaxCallbacksPerMachine"
     ]
   },
   {
@@ -7190,7 +7194,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MaxCallbacksPerRoot"
+      "internal/app/orchestrator.MaxCallbacksPerRoot",
+      "internal/app/orchestrator/brokerstate.MaxCallbacksPerRoot"
     ]
   },
   {
@@ -7209,7 +7214,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.CallbackTailLimit"
+      "internal/app/orchestrator.CallbackTailLimit",
+      "internal/app/orchestrator/brokerstate.CallbackTailLimit"
     ]
   },
   {
@@ -15243,7 +15249,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MaxAlsoWorkIDs"
+      "internal/app/orchestrator.MaxAlsoWorkIDs",
+      "internal/app/orchestrator/dispatchsvc.MaxAlsoWorkIDs"
     ]
   },
   {
@@ -15263,7 +15270,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.briefEnterLimit"
+      "internal/app/orchestrator/beatsvc.BriefEnterLimit"
     ]
   },
   {
@@ -15283,7 +15290,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.briefHeldGraceSecondsLimit"
+      "internal/app/orchestrator/beatsvc.BriefHeldGraceSecondsLimit"
     ]
   },
   {
@@ -15323,7 +15330,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MaxHandoffPackBytes"
+      "internal/app/orchestrator.MaxHandoffPackBytes",
+      "internal/app/orchestrator/dispatchsvc.MaxHandoffPackBytes"
     ]
   },
   {
@@ -15342,7 +15350,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.HandoffPackageRetentionSecondsLimit"
+      "internal/app/orchestrator.HandoffPackageRetentionSecondsLimit",
+      "internal/app/orchestrator/brokerstate.HandoffPackageRetentionSecondsLimit"
     ]
   },
   {
@@ -15361,7 +15370,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.HandoffPackageSweepLimit"
+      "internal/app/orchestrator.HandoffPackageSweepLimit",
+      "internal/app/orchestrator/brokerstate.HandoffPackageSweepLimit"
     ]
   },
   {
@@ -15381,7 +15391,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MaxHandoffPatchBytes"
+      "internal/app/orchestrator.MaxHandoffPatchBytes",
+      "internal/app/orchestrator/dispatchsvc.MaxHandoffPatchBytes"
     ]
   },
   {
@@ -15401,7 +15412,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MaxHandoffWorktrees"
+      "internal/app/orchestrator.MaxHandoffWorktrees",
+      "internal/app/orchestrator/dispatchsvc.MaxHandoffWorktrees"
     ]
   },
   {
@@ -15760,7 +15772,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.LeaseQueueLimit"
+      "internal/app/orchestrator.LeaseQueueLimit",
+      "internal/app/orchestrator/brokerstate.LeaseQueueLimit"
     ]
   },
   {
@@ -16224,7 +16237,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.deferredEffectRetryLimit"
+      "internal/app/orchestrator/brokerstate.DeferredEffectRetryLimit"
     ]
   },
   {
@@ -16283,7 +16296,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.OpeningStuckSecondsLimit"
+      "internal/app/orchestrator.OpeningStuckSecondsLimit",
+      "internal/app/orchestrator/beatsvc.OpeningStuckSecondsLimit"
     ]
   },
   {
@@ -18558,7 +18572,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.MergedBranchRetentionSecondsLimit"
+      "internal/app/orchestrator.MergedBranchRetentionSecondsLimit",
+      "internal/app/orchestrator/beatsvc.MergedBranchRetentionSecondsLimit"
     ]
   },
   {
@@ -18617,7 +18632,7 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/capacity.ResourceProcessTableReadsLimit",
-      "internal/app/orchestrator.package:chan(capacity.ResourceProcessTableReadsLimit)"
+      "internal/app/orchestrator/beatsvc.package:chan(capacity.ResourceProcessTableReadsLimit)"
     ]
   },
   {
@@ -18694,7 +18709,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.RootAssignmentCacheRetentionSecondsLimit"
+      "internal/app/orchestrator.RootAssignmentCacheRetentionSecondsLimit",
+      "internal/app/orchestrator/brokerstate.RootAssignmentCacheRetentionSecondsLimit"
     ]
   },
   {
@@ -18713,7 +18729,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.RootWorktreeRetentionSecondsLimit"
+      "internal/app/orchestrator.RootWorktreeRetentionSecondsLimit",
+      "internal/app/orchestrator/brokerstate.RootWorktreeRetentionSecondsLimit"
     ]
   },
   {
@@ -18830,7 +18847,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.StorageBreakdownCategorySecondsLimit"
+      "internal/app/orchestrator.StorageBreakdownCategorySecondsLimit",
+      "internal/app/orchestrator/brokerstate.StorageBreakdownCategorySecondsLimit"
     ]
   },
   {
@@ -23325,7 +23343,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/orchestrator.WaitsOpenLimit"
+      "internal/app/orchestrator.WaitsOpenLimit",
+      "internal/app/orchestrator/dispatchsvc.WaitsOpenLimit"
     ]
   },
   {

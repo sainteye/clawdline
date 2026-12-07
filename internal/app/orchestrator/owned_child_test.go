@@ -126,7 +126,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), body, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := b.collect(ctx, out.Record); !ok || err != nil {
+	if ok, err := b.Collect(ctx, out.Record); !ok || err != nil {
 		t.Fatal("existing result collector", err)
 	}
 	r, _, _ := b.Record(ctx, id)
@@ -240,7 +240,7 @@ func TestOwnedChildCloseRequiresExactBinding(t *testing.T) {
 				}
 				return nil
 			}
-			effects := b.closeChild(r, true)
+			effects := b.CloseChild(r, true)
 			if len(effects) != 1 {
 				t.Fatal("no launcher must still close owned")
 			}
@@ -267,7 +267,7 @@ func TestOwnedChildUnavailablePreservesTypedRefusal(t *testing.T) {
 	// Even a complete empty owned source is sufficient to conclude absence;
 	// an incomplete source cannot do so, and a replacement native row is left.
 	l := store.Linger{Pane: "owned:acp:synthetic", Backend: "owned", Session: "native", Deadline: time.Now()}
-	step, _ := lingerStepFor(l, reading{sources: map[string]bool{"owned": true}}, lingerWatch{}, "antigravity")
+	step, _ := lingerStepFor(l, reading{Sources: map[string]bool{"owned": true}}, lingerWatch{}, "antigravity")
 	if step != lingerGone {
 		t.Fatal("complete empty owned source not honored")
 	}
@@ -280,12 +280,12 @@ func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
 			now := time.Now()
 			b.Clock = func() time.Time { return now }
 			b.testSettings().OnChildLinger = func() time.Duration { return 0 }
-			b.lingerStarted = now.Add(-time.Minute)
+			b.LingerStarted = now.Add(-time.Minute)
 			owned := ownedFixture(b.Dir)
 			r := Record{Protocol: Protocol, ID: "d8300005-0000-4000-8000-000000000005", Assistant: "antigravity", State: StateBriefed,
 				ChildBackend: "owned", ChildTerminalID: owned.Row.ID, ChildConversationID: owned.Row.ConversationID,
 				ProjectDir: b.Dir, Claims: []string{}, CreatedAt: now}
-			if err := b.save(ctx, r, HashSecret("synthetic-secret"), "task.briefed"); err != nil {
+			if err := b.Save(ctx, r, HashSecret("synthetic-secret"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
 			b.Reading = func(context.Context) session.Inventory {
@@ -308,7 +308,7 @@ func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
 					t.Fatal(err)
 				}
 				if end == StateSuccess {
-					b.closeLingers(ctx, b.read(ctx))
+					b.CloseLingers(ctx, b.Read(ctx))
 				}
 			}
 			if closed != 1 {

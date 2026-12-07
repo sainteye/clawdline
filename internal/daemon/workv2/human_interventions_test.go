@@ -154,12 +154,16 @@ func humanInterventionTestServer(t *testing.T) (*noteFixture, string, string) {
 		ConversationID: "10000000-0000-4000-8000-000000000001", State: session.StateWorking, Label: "Manager"}
 	target := session.Session{ID: "pane-target", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		ConversationID: "10000000-0000-4000-8000-000000000002", State: session.StateWorking, Label: "Delivery"}
-	broker := &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
-		Dir: dir,
-
-		Live: func(context.Context) []session.Session { return []session.Session{source, target} },
-	}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+		Host: orchestrator.SessionHost{
+			Live: func(context.Context) []session.Session { return []session.Session{source, target} },
+		},
+	})
 	actions := app.Actions{Inventory: app.Inventory{Process: todoProcesses{session.Inventory{
 		Sessions: []session.Session{target}, Complete: true, Provenance: "ps", Sources: map[string]bool{"ps": true},
 	}}}}

@@ -12,7 +12,7 @@ func TestCallbackOutputIsBoundedOwnedAndDoesNotAcknowledgeCompletion(t *testing.
 	b, ctx := newTestBroker(t)
 	id := "c1000000-0000-4000-8000-000000000001"
 	r := Record{Protocol: Protocol, ID: id, Kind: TaskKindCallback, State: StateSuccess, CreatedAt: time.Now(), Dir: t.TempDir(), Root: &RootRef{SessionID: rootConversation}, Callback: &Callback{Argv: []string{"echo", "a b"}}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(r.Dir, "output.log")
@@ -56,7 +56,7 @@ func TestAQueuedCallbackWithoutALogIsNotFinished(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c1000000-0000-4000-8000-000000000002"
 	r := Record{Protocol: Protocol, ID: id, Kind: TaskKindCallback, State: StateQueued, CreatedAt: time.Now(), Dir: t.TempDir(), Root: &RootRef{SessionID: rootConversation}, Callback: &Callback{Argv: []string{"true"}}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	got, out, err := b.ReadCallbackOutput(ctx, id, rootConversation)

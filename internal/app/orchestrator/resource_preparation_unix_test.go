@@ -265,7 +265,12 @@ func TestPreparationRestartRequiresAFreshServiceProof(t *testing.T) {
 	}
 	waitPreparationIdle(t, b)
 	old := b.Resources.Managed
-	next := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, AsyncAdmission: true, Managed: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}}}
+	next := New(Config{
+		Ledger: &TaskLedger{
+			Store:     b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, AsyncAdmission: true, Managed: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}},
+		},
+	})
 	var calls atomic.Int32
 	next.Resources.Managed.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		calls.Add(1)

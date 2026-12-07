@@ -30,7 +30,7 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 			CreatedAt: time.Now().Add(time.Duration(i) * time.Second), Claims: claims,
 			Root: &RootRef{SessionID: rootConversation, Assistant: "claude", Label: "root"}}
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
@@ -64,7 +64,13 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 	// shorter list. Read by a broker that has not decoded it before — a
 	// restarted daemon — because this one keeps the rows it has decoded.
 	corrupt(t, b.Dir, newer)
-	restarted := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks}, Dir: b.Dir}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks},
+			Dir:       b.Dir,
+		},
+	})
 	if _, err := restarted.PendingLandings(ctx, rd); refusalCode(err) != "landings_incomplete" {
 		t.Fatalf("an unreadable record: %v, want landings_incomplete", err)
 	}
@@ -149,7 +155,7 @@ func TestARootsNotificationSpendsTheSameHourlyAllowance(t *testing.T) {
 	id := "e800000a-0000-4000-8000-00000000000a"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.AgentNotify(ctx, id, "s", "t", "b"); refusalCode(err) != "agent_notify_disabled" {

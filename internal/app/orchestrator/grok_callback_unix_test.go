@@ -4,9 +4,10 @@ package orchestrator
 
 import (
 	"context"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestGrokCallbackReturnsToItsActualOwnedRoot(t *testing.T) {

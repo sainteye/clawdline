@@ -94,7 +94,7 @@
 # provider's own files reads: the status line's cache, and the Codex rollouts
 # under a directory this daemon does not own (read).
 # The completion notice's retry (2026-09-20) split one ladder into two and gave
-# the pump a hold that is not an attempt (internal/app/orchestrator/notice.go).
+# the pump a hold that is not an attempt (internal/app/orchestrator/beatsvc/notice.go).
 # It registered no row: a notice is one ledger row per task, already measured by
 # store.db, and the ladders hold nothing — they only decide when the next pass
 # may type. The lines it added are the top rung of the delivered ladder and the
@@ -157,49 +157,53 @@ internal/adapters/transcript.maxShellID # admission: the longest background comm
 internal/adapters/transcript.recordReadLimit # read: the tail of one transcript (limits N17)
 internal/adapters/transcript.statusCacheLimit # read: Claude Code's own per-session status-line cache, where the context reading gets its exact window and the session's cost; a fixed handful of fields rewritten in place, so nothing accumulates behind it and past this it is not read at all (limits N17, the transcript read family)
 internal/app/cloudops.cloudEnvelopeCiphertextLimit # admission: one Cloud answer's ciphertext
-internal/app/orchestrator.(*Broker).SubscribeProgress:chan(64) # store: a progress subscriber's buffer (limits N19 buffer class, C3)
+internal/app/orchestrator/beatsvc.(*Service).SubscribeProgress:chan(64) # store: a progress subscriber's buffer (limits N19 buffer class, C3)
 internal/app/orchestrator.MilestoneSummaryLimit # admission: the most bytes a milestone handoff's summary may have; a longer one is a 422 bad_milestone_summary and nothing opens (limits N76)
+internal/app/orchestrator/brokerstate.MilestoneSummaryLimit # admission: the most bytes a milestone handoff's summary may have; a longer one is a 422 bad_milestone_summary and nothing opens (limits N76)
 internal/app/orchestrator.AttemptLimit # parameter: completion notice attempts before dead letter, spent on either ladder and never on a hold (limits N7: a dead letter is pushed once, W5, and counted in the Settings page's capacity block, C4)
-internal/app/orchestrator.maxAckWait # parameter: the longest this broker waits between two typings of one completion notice, and so the top rung of the delivered ladder; what it waits for is a root finishing a turn and answering, which asking again inside a minute does not help
-internal/app/orchestrator.maxChoosingHold # parameter: how long one completion notice is held, without spending an attempt, while its root shows something waiting to be answered; at it the notice goes to dead letter with the reason and the ceiling on it and the person is pushed; nothing accumulates (limits N7)
-internal/app/orchestrator.maxNoticeHold # parameter: how long one notice is held back for a busy terminal lane or a composer with something already in it before the hold spends an attempt instead of holding again (a menu has maxChoosingHold); nothing accumulates, and the reason is on the notice where GET /v1/orchestrator/completions shows it
-internal/app/orchestrator.maxAutoCompactWindow # parameter: the largest claude_auto_compact_window, past Claude Code's own 1M window where the variable changes nothing; the setting and a task.json refuse a larger one by name (limits: When launched sessions compact)
-internal/app/orchestrator.maxRetypeAge # parameter: how old a dead-lettered completion notice may be and still be typed once more when its root next reads idle; older ones stay listed on the completions list and the root's session-todos (limits N7)
-internal/app/orchestrator.assignmentFieldLimit # admission: one Root Assignment field, refused past it (W6; the Swift app's 8192 bytes)
-internal/app/orchestrator.assignmentLabelLimit # admission: a Root Assignment's label, refused past it (W6)
-internal/app/orchestrator.assignmentListLimit # page: one read of the Root Assignments; the rows ride on store.db (W6)
-internal/app/orchestrator.assignmentTotalLimit # admission: a Root Assignment's five fields together, refused past it (W6)
-internal/app/orchestrator.graphDestinationLimit # admission: a task graph's destination, refused past it (W6)
-internal/app/orchestrator.graphLineLimit # admission: one acceptance, unknown or out-of-scope line of a task graph (W6)
-internal/app/orchestrator.graphListLimit # admission: how many acceptance, unknown or out-of-scope lines a node or graph carries (W6)
-internal/app/orchestrator.graphNodeLimit # admission: nodes in one task graph, refused past it (W6; the Swift app's 32)
-internal/app/orchestrator.graphTitleLimit # admission: a task graph node's title, refused past it (W6)
-internal/app/orchestrator.handoffFromLimit # admission: a handoff's from_session, refused past it (W6)
-internal/app/orchestrator.handoffListLimit # page: one read of the handoffs; the rows ride on store.db (W6)
-internal/app/orchestrator.handoffTitleLimit # admission: a handoff's title, refused past it (W6)
-internal/app/orchestrator.instructionsLimit # admission: a dispatch's instructions
-internal/app/orchestrator.kindLimit # admission: a dispatch's kind (limits N8's silent cut, C3)
-internal/app/orchestrator.landingDetectLimit # parameter: pending landings one look of the landing detector asks git about, one in twelve beat passes; the rest are the next look's, which starts after the last one examined (landing_detect.go)
+internal/app/orchestrator/brokerstate.AttemptLimit # parameter: completion notice attempts before dead letter, spent on either ladder and never on a hold (limits N7: a dead letter is pushed once, W5, and counted in the Settings page's capacity block, C4)
+internal/app/orchestrator/brokerstate.MaxAckWait # parameter: the longest this broker waits between two typings of one completion notice, and so the top rung of the delivered ladder; what it waits for is a root finishing a turn and answering, which asking again inside a minute does not help
+internal/app/orchestrator/beatsvc.MaxChoosingHold # parameter: how long one completion notice is held, without spending an attempt, while its root shows something waiting to be answered; at it the notice goes to dead letter with the reason and the ceiling on it and the person is pushed; nothing accumulates (limits N7)
+internal/app/orchestrator/beatsvc.MaxNoticeHold # parameter: how long one notice is held back for a busy terminal lane or a composer with something already in it before the hold spends an attempt instead of holding again (a menu has maxChoosingHold); nothing accumulates, and the reason is on the notice where GET /v1/orchestrator/completions shows it
+internal/app/orchestrator/dispatchsvc.maxAutoCompactWindow # parameter: the largest claude_auto_compact_window, past Claude Code's own 1M window where the variable changes nothing; the setting and a task.json refuse a larger one by name (limits: When launched sessions compact)
+internal/app/orchestrator/beatsvc.maxRetypeAge # parameter: how old a dead-lettered completion notice may be and still be typed once more when its root next reads idle; older ones stay listed on the completions list and the root's session-todos (limits N7)
+internal/app/orchestrator/brokerstate.AssignmentFieldLimit # admission: one Root Assignment field, refused past it (W6; the Swift app's 8192 bytes)
+internal/app/orchestrator/brokerstate.AssignmentLabelLimit # admission: a Root Assignment's label, refused past it (W6)
+internal/app/orchestrator/brokerstate.AssignmentListLimit # page: one read of the Root Assignments; the rows ride on store.db (W6)
+internal/app/orchestrator/brokerstate.AssignmentTotalLimit # admission: a Root Assignment's five fields together, refused past it (W6)
+internal/app/orchestrator/brokerstate.graphDestinationLimit # admission: a task graph's destination, refused past it (W6)
+internal/app/orchestrator/brokerstate.graphLineLimit # admission: one acceptance, unknown or out-of-scope line of a task graph (W6)
+internal/app/orchestrator/brokerstate.graphListLimit # admission: how many acceptance, unknown or out-of-scope lines a node or graph carries (W6)
+internal/app/orchestrator/brokerstate.graphNodeLimit # admission: nodes in one task graph, refused past it (W6; the Swift app's 32)
+internal/app/orchestrator/brokerstate.graphTitleLimit # admission: a task graph node's title, refused past it (W6)
+internal/app/orchestrator/brokerstate.HandoffFromLimit # admission: a handoff's from_session, refused past it (W6)
+internal/app/orchestrator/brokerstate.HandoffListLimit # page: one read of the handoffs; the rows ride on store.db (W6)
+internal/app/orchestrator/brokerstate.HandoffTitleLimit # admission: a handoff's title, refused past it (W6)
+internal/app/orchestrator/dispatchsvc.instructionsLimit # admission: a dispatch's instructions
+internal/app/orchestrator/dispatchsvc.kindLimit # admission: a dispatch's kind (limits N8's silent cut, C3)
+internal/app/orchestrator/beatsvc.LandingDetectLimit # parameter: pending landings one look of the landing detector asks git about, one in twelve beat passes; the rest are the next look's, which starts after the last one examined (landing_detect.go)
 internal/app/orchestrator.messageTextLimit # admission: one relayed message
-internal/app/orchestrator.notifyBodyLimit # admission: one agent push body
-internal/app/orchestrator.notifyHourLimit # parameter: agent pushes an hour, refused past it (limits N6, ✓)
-internal/app/orchestrator.notifyTaskLimit # parameter: agent pushes a task, refused past it (limits N6, ✓)
-internal/app/orchestrator.notifyTitleLimit # admission: one agent push title
-internal/app/orchestrator.progressLimit # admission: one progress note (limits N5: the file path drops it silently, W1 G34)
-internal/app/orchestrator.readyLimit # parameter: how long a child has to reach a prompt
+internal/app/orchestrator/brokerstate.NotifyBodyLimit # admission: one agent push body
+internal/app/orchestrator/brokerstate.NotifyHourLimit # parameter: agent pushes an hour, refused past it (limits N6, ✓)
+internal/app/orchestrator/brokerstate.NotifyTaskLimit # parameter: agent pushes a task, refused past it (limits N6, ✓)
+internal/app/orchestrator/brokerstate.NotifyTitleLimit # admission: one agent push title
+internal/app/orchestrator/brokerstate.ProgressLimit # admission: one progress note (limits N5: the file path drops it silently, W1 G34)
+internal/app/orchestrator/brokerstate.ReadyLimit # parameter: how long a child has to reach a prompt
 internal/app/orchestrator.RespawnLimit # parameter: retries descending from one dispatch
-internal/app/orchestrator.reclaimForeignLimit # page: foreign checkouts one sweep report names; the count is whole (W6, limits N11)
-internal/app/orchestrator.reclaimSweepLimit # parameter: subjects one reclamation sweep asks git about; the rest are the next sweep's (W6, broker-design #29)
-internal/app/orchestrator.rootLabelLimit # admission: a root label (limits N8's silent cut, C3)
+internal/app/orchestrator/dispatchsvc.RespawnLimit # parameter: retries descending from one dispatch
+internal/app/orchestrator/beatsvc.reclaimForeignLimit # page: foreign checkouts one sweep report names; the count is whole (W6, limits N11)
+internal/app/orchestrator/beatsvc.ReclaimSweepLimit # parameter: subjects one reclamation sweep asks git about; the rest are the next sweep's (W6, broker-design #29)
+internal/app/orchestrator/dispatchsvc.rootLabelLimit # admission: a root label (limits N8's silent cut, C3)
 internal/domain/session.ReportTextLimit # admission: short delivery receipt text
-internal/app/orchestrator.stallIdleLimit # parameter: how long a briefed, unsigned child reads idle before its one nudge (limits: A child that stalls after its briefing)
-internal/app/orchestrator.stallReportLimit # parameter: how long it stays idle after the nudge before its root is told it stalled (limits: A child that stalls after its briefing)
-internal/app/orchestrator.summaryLimit # admission: a child summary, cut silently (limits N8: W2 stores it whole, D25)
-internal/app/orchestrator.titleLimit # admission: a dispatch title (limits N8's silent cut, C3)
-internal/app/orchestrator.todoPageLimit # page: one read of a session's to-do list (T2); the rest are a cursor away, and the table is inside store.db's row
-internal/app/orchestrator.trimStack.limit # page: a panic stack kept in diagnostics
+internal/app/orchestrator/beatsvc.StallIdleLimit # parameter: how long a briefed, unsigned child reads idle before its one nudge (limits: A child that stalls after its briefing)
+internal/app/orchestrator/beatsvc.stallReportLimit # parameter: how long it stays idle after the nudge before its root is told it stalled (limits: A child that stalls after its briefing)
+internal/app/orchestrator/brokerstate.SummaryLimit # admission: a child summary, cut silently (limits N8: W2 stores it whole, D25)
+internal/app/orchestrator/dispatchsvc.TitleLimit # admission: a dispatch title (limits N8's silent cut, C3)
+internal/app/orchestrator/brokerstate.TodoPageLimit # page: one read of a session's to-do list (T2); the rest are a cursor away, and the table is inside store.db's row
+internal/app/orchestrator/beatsvc.trimStack.limit # page: a panic stack kept in diagnostics
 internal/app/lane.DefaultLimit # admission: writers to terminals at once; a full lane refuses at the door with 429 and nothing accumulates
 internal/app/orchestrator.PolicyLimit # admission: the characters of house rules a briefing carries; past 90% it says near_limit and only the base is cut, never the person's own section
+internal/app/orchestrator/dispatchsvc.PolicyLimit # admission: the characters of house rules a briefing carries; past 90% it says near_limit and only the base is cut, never the person's own section
 internal/domain/auth.MaxPasswordIterations # parameter: the password hash's cost range
 internal/domain/auth.nameLimit # admission: a device name
 internal/domain/cloud.LedgerFairnessActorLimit # store: the Cloud command ledger, not wired (limits N23, G32): registered when it is
@@ -332,7 +336,8 @@ cmd/clawdline.webhookAnswerLimit # read: one Cloud answer to `clawdline webhook 
 cmd/clawdline.webhookURLFileLimit # read: the --url-file `clawdline webhook fire` reads the webhook URL from, one line of well under 1 KiB
 cmd/clawdline.workBaselineReadLimit # read: a frozen work baseline file, at most workSampleLimit samples of a few hundred bytes; a larger file is refused (limits N74)
 internal/app/orchestrator.CancelReasonLimit # admission: a task cancel's reason, 500 bytes after its whitespace is collapsed; longer is refused 422 reason_too_long, never cut (limits N75)
-internal/app/orchestrator.cancelKeyLimit # admission: a task cancel's Idempotency-Key, 200 characters as a board write's; longer is refused 400 bad_idempotency_key (limits N75)
+internal/app/orchestrator/dispatchsvc.CancelReasonLimit # admission: a task cancel's reason, 500 bytes after its whitespace is collapsed; longer is refused 422 reason_too_long, never cut (limits N75)
+internal/app/orchestrator/dispatchsvc.CancelKeyLimit # admission: a task cancel's Idempotency-Key, 200 characters as a board write's; longer is refused 400 bad_idempotency_key (limits N75)
 internal/daemon/workv2.sessionTodoDecisionReadMillisecondsLimit # parameter: an optional decision projection waits at most 300 ms; on timeout the Session todo answer still returns with decisions_unavailable, and no capacity accumulates
 internal/adapters/turnreport.fullTextLimit # read: the largest code file whose whole text `clawdline report` carries, 70 000 bytes; a larger one carries only its diffs and says so (limits N77)
 internal/adapters/turnreport.markdownLimit # read: the largest Markdown file `clawdline report` renders whole, 1 MiB; a larger one carries only its diffs and says so (limits N77)

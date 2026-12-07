@@ -1,0 +1,514 @@
+package beatsvc
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
+)
+
+// InventorySchema is the version the digest is salted with.
+const InventorySchema = 1
+
+type Visibility = outboxsvc.Visibility
+
+const (
+	VisibilityLive       = outboxsvc.VisibilityLive
+	VisibilityUnlanded   = outboxsvc.VisibilityUnlanded
+	VisibilitySettled    = outboxsvc.VisibilitySettled
+	VisibilityUnmerged   = outboxsvc.VisibilityUnmerged
+	VisibilityUnreadable = outboxsvc.VisibilityUnreadable
+)
+
+// The `do` a row suggests.
+const (
+	DoCoordinate     = "coordinate_or_take_over"
+	DoLandOrAbandon  = "land_or_abandon"
+	DoNothingToLand  = "nothing_to_land"
+	DoDispose        = "dispose"
+	WhyMergedClean   = "merged_and_clean"
+	WhyBranchEmpty   = "branch_empty"
+	WhyOrphanedCheck = "checkout_orphaned"
+	// WhyCarriedByLanding is an incorporated delivery whose carrier's landing
+	// still stands on the target and whose branch has nothing past the head
+	// that incorporation proved.
+	WhyCarriedByLanding = "carried_by_landing"
+	// DoInspect is the one `do` no route can carry out: a person has to look
+	// at the row. The safe default while nobody does is that it stays.
+	DoInspect = "inspect"
+)
+
+type InventoryRow = outboxsvc.InventoryRow
+
+type inventoryTimingKey struct{}
+
+// InventoryTiming records privacy-free stage durations for GET /v1/orchestrator/inventory.
+type InventoryTiming struct {
+	Repo      time.Duration
+	Ledger    time.Duration
+	Occupancy time.Duration
+	Branches  time.Duration
+	Rows      time.Duration
+	Records   int
+	Selected  int
+}
+
+// Summary formats stage timings with fixed ASCII labels for slow-request logs.
+func (t InventoryTiming) Summary() string {
+	return fmt.Sprintf("repo=%dms ledger=%dms occ=%dms branch=%dms rows=%dms sel=%d tot=%d",
+		t.Repo.Milliseconds(), t.Ledger.Milliseconds(), t.Occupancy.Milliseconds(),
+		t.Branches.Milliseconds(), t.Rows.Milliseconds(), t.Selected, t.Records)
+}
+
+// WithInventoryTiming attaches a caller-owned timing struct to ctx.
+func WithInventoryTiming(ctx context.Context, t *InventoryTiming) context.Context {
+	if t == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, inventoryTimingKey{}, t)
+}
+
+func inventoryTimingOf(ctx context.Context) *InventoryTiming {
+	if ctx == nil {
+		return nil
+	}
+	t, _ := ctx.Value(inventoryTimingKey{}).(*InventoryTiming)
+	return t
+}
+
+// ReadInventory builds the answer for one repository.
+func (b *Maintenance) ReadInventory(ctx context.Context, project string, claims []string) (brokerstate.Inventory, error) {
+	t := inventoryTimingOf(ctx)
+	repoStart := time.Now()
+	repo, err := b.RepositoryOf(ctx, project)
+	if t != nil {
+		t.Repo = time.Since(repoStart)
+	}
+	if err != nil {
+		return brokerstate.Inventory{}, err
+	}
+	rows, err := b.Rows(ctx, repo)
+	if err != nil {
+		return brokerstate.Inventory{}, err
+	}
+	inv := brokerstate.Inventory{
+		Schema:     InventorySchema,
+		Repository: repo,
+		At:         b.tasks.Now(),
+		TaskRoot:   brokerstate.TaskRoot(b.tasks.Resources.Tasks),
+		Live:       []InventoryRow{},
+		Unlanded:   []InventoryRow{},
+		Droppable:  []InventoryRow{},
+		Unreadable: []InventoryRow{},
+	}
+	for _, row := range rows {
+		switch row.Section {
+		case VisibilityLive:
+			row.Overlaps = brokerstate.OverlapWith(row.Claims, claims)
+			inv.Live = append(inv.Live, row)
+		case VisibilityUnlanded:
+			inv.Unlanded = append(inv.Unlanded, row)
+		case VisibilityUnreadable:
+			inv.Unreadable = append(inv.Unreadable, row)
+		}
+		if row.Do == DoDispose {
+			inv.Droppable = append(inv.Droppable, row)
+		}
+	}
+	inv.Generation = Generation(repo, rows)
+	return inv, nil
+}
+
+// RepositoryOf resolves a caller's directory to the repository the answer is
+// about, refusing in the Swift app's words when it is not one.
+func (b *Maintenance) RepositoryOf(ctx context.Context, project string) (string, error) {
+	if project == "" || !strings.HasPrefix(project, "/") {
+		return "", brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			"project must be an absolute path inside a Git repository.")
+	}
+	repo, err := b.tasks.Resources.Git.Toplevel(ctx, project)
+	if err != nil || repo == "" || !strings.HasPrefix(repo, "/") {
+		return "", brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			"project must be an absolute path inside a Git repository.")
+	}
+	return repo, nil
+}
+
+// Rows reads every task this broker holds for a repository and decides what
+// each one is.
+func (b *Maintenance) Rows(ctx context.Context, repo string) ([]InventoryRow, error) {
+	return b.RowsMatching(ctx, repo, nil)
+}
+
+// RowsMatching applies a caller's projection before reading Git cleanup facts.
+// Nil selects the full inventory, including settled disposal advice.
+func (b *Maintenance) RowsMatching(ctx context.Context, repo string, include func(brokerstate.Record) bool) ([]InventoryRow, error) {
+	t := inventoryTimingOf(ctx)
+	ledgerStart := time.Now()
+	records, bad, err := b.tasks.Ledger(ctx)
+	if t != nil {
+		t.Ledger = time.Since(ledgerStart)
+		t.Records = len(records)
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := b.tasks.Now()
+	out := []InventoryRow{}
+	occupied := b.OccupancySnapshot(ctx)
+	selected := []brokerstate.Record{}
+	for _, r := range records {
+		if !inRepository(r, repo) || (include != nil && !include(r)) {
+			continue
+		}
+		selected = append(selected, r)
+	}
+	if t != nil {
+		t.Selected = len(selected)
+	}
+	branches := b.BranchPresence(selected)
+	var occBefore, branchBefore time.Duration
+	if t != nil {
+		occBefore = t.Occupancy
+		branchBefore = t.Branches
+	}
+	rowsStart := time.Now()
+	for _, r := range selected {
+		out = append(out, b.RowWithBranches(ctx, r, now, occupied, branches))
+	}
+	if t != nil {
+		totalRows := time.Since(rowsStart)
+		nested := (t.Occupancy - occBefore) + (t.Branches - branchBefore)
+		if totalRows > nested {
+			t.Rows = totalRows - nested
+		}
+	}
+	for _, u := range bad {
+		home := u.Repository
+		if home == "" {
+			home = u.Project
+		}
+		if home != repo && !strings.HasPrefix(home, repo+"/") {
+			continue
+		}
+		age := int(now.Sub(u.CreatedAt).Seconds())
+		if age < 0 {
+			age = 0
+		}
+		out = append(out, InventoryRow{
+			Section: VisibilityUnreadable, Task: u.ID, State: brokerstate.StateUnreadable, Assistant: u.Assistant,
+			Age: age, Do: DoInspect, Why: "record_unreadable", StoredState: u.StoredState, Cause: u.Cause,
+			Project: u.Project, Created: u.CreatedAt,
+		})
+	}
+	// Ascending by id, which is what the Swift app sorts by and what makes the
+	// digest reproducible without sorting inside it.
+	sort.Slice(out, func(i, j int) bool { return out[i].Task < out[j].Task })
+	return out, nil
+}
+
+func inRepository(r brokerstate.Record, repo string) bool {
+	home := r.ProjectDir
+	if r.Worktree != nil && r.Worktree.Repository != "" {
+		home = r.Worktree.Repository
+	}
+	if r.Repository != "" {
+		home = r.Repository
+	}
+	return home == repo || strings.HasPrefix(home, repo+"/")
+}
+
+// SettledLanding names the receipts whose work no longer belongs in inflight.
+// Unknown and legacy states still require the full Git reading.
+func SettledLanding(state brokerstate.LandingState) bool {
+	switch state {
+	case brokerstate.LandingLanded, brokerstate.LandingIncorporated, brokerstate.LandingAbandoned, brokerstate.LandingNothingToLand:
+		return true
+	}
+	return false
+}
+
+// Row decides one task's section, its `do` and its `why`.
+//
+// Every git fact here can be unknown, and unknown never authorises a removal:
+// a branch listing that failed keeps the row visible, and a `dirty` nobody
+// could read is not permission to dispose of a checkout. That rule is the
+// reason this reads as much as it does.
+func (b *Maintenance) Row(ctx context.Context, r brokerstate.Record, now time.Time, occupied func(...string) (string, error)) InventoryRow {
+	return b.RowWithBranches(ctx, r, now, occupied, b.tasks.Resources.Git.BranchExists)
+}
+
+func (b *Maintenance) RowWithBranches(ctx context.Context, r brokerstate.Record, now time.Time, occupied func(...string) (string, error), branches branchPresenceReader) InventoryRow {
+	row := InventoryRow{
+		Task:      r.ID,
+		Title:     r.Title,
+		State:     r.State,
+		Assistant: r.Assistant,
+		// `claims` is the lease: what this task reserves in the shared tree.
+		// An isolated task reserves nothing there, and its declared list
+		// travels as declared_writes instead (D21).
+		Claims:     r.Lease(),
+		Age:        r.Age(now),
+		LeaseScope: r.Scope(),
+	}
+	if declared, known := r.DeclaredWrites(); known {
+		row.DeclaredWrites = declared
+	}
+	if r.Root != nil {
+		row.RootLabel = r.Root.Label
+		row.RootKey = brokerstate.RootKey(r.Root)
+	}
+	if r.Worktree != nil {
+		row.Branch = r.Worktree.Branch
+		row.Head = r.Worktree.Head
+		row.Path = r.Worktree.Path
+		row.OnDisk = brokerstate.DirExists(r.Worktree.Path)
+	}
+	if r.Landing != nil {
+		row.Landing = r.Landing.State
+		row.Target = r.Landing.Target
+		row.Obligation = b.Obligation(r)
+	}
+
+	if !r.State.Terminal() {
+		row.Section = VisibilityLive
+		row.Do = DoCoordinate
+		return row
+	}
+
+	if SettledLanding(row.Landing) {
+		row.Section = VisibilitySettled
+	}
+
+	if r.Worktree == nil {
+		if row.Section == "" {
+			row.Section = VisibilitySettled
+		}
+		return row
+	}
+
+	dirty, dirtyKnown := false, false
+	kept := ""
+	if row.OnDisk {
+		dirty, dirtyKnown = b.tasks.Resources.Git.Dirty(ctx, r.Worktree.Path)
+	} else {
+		// A checkout the sweep took is not unknown: what it held was
+		// recorded before it went (reclaim.go).
+		dirty, kept, dirtyKnown = b.ReclaimedDirty(ctx, r.ID)
+	}
+	// Settled rows appear only when they can offer disposal. Without a
+	// known-clean checkout (or its reclamation receipt), no Git fact can
+	// authorize that offer. Avoid re-reading refs and ancestry for every
+	// archived delivery on each inventory read and dispatch admission.
+	// Pending and legacy unresolved landings still need the full advice.
+	if row.Section == VisibilitySettled && (!dirtyKnown || dirty) {
+		return row
+	}
+
+	readBranch := branches
+	if row.OnDisk || !SettledLanding(row.Landing) {
+		// Existing checkouts and unresolved landings need an immediate
+		// read. A branch restored after the batch must not become an
+		// orphan or disappear from outstanding work when its checkout is gone.
+		readBranch = b.branchExistsTimed
+	}
+	exists, branchKnown := readBranch(ctx, r.Worktree.Repository, r.Worktree.Branch)
+	row.Branched = exists
+	// Merged into the target the record names, and into nothing else (D19).
+	// The first version asked about the main checkout's HEAD, which is
+	// whatever branch somebody last checked out there: a delivery could read
+	// as merged because a person was standing on it, and as unmerged because
+	// they were not. No target on the record is no answer.
+	merged, mergedKnown := false, false
+	if branchKnown && exists && row.Target != "" {
+		merged, mergedKnown = b.tasks.Resources.Git.Merged(ctx, r.Worktree.Repository, r.Worktree.Branch, "refs/heads/"+row.Target)
+	}
+	if mergedKnown {
+		row.Merged = &merged
+	}
+	// Droppable is decided first and fails safe: the branch must have been
+	// readable, and the checkout must have been readable and clean. Anything
+	// unknown is not permission.
+	//
+	// And never while the landing record says pending (D01): that record is
+	// the one answer to "did this land", and a row filed as settled because
+	// git shows the branch merged would be a second answer beside it — the
+	// shape of the Swift app's 53 / 24 / 17. A merged branch whose landing
+	// is still pending is unlanded, with `merged: true` saying what is left
+	// to do: record it.
+	if row.Landing != brokerstate.LandingPending && branchKnown && dirtyKnown && !dirty {
+		switch {
+		case !exists && row.OnDisk:
+			row.Do = DoDispose
+			row.Why = WhyOrphanedCheck
+		case exists && mergedKnown && merged:
+			// Only disposal's reason needs the count here. Settled rows that
+			// cannot offer disposal never expose it or use it in their receipt.
+			commits, commitsKnown := b.tasks.Resources.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
+			row.Do = DoDispose
+			if commitsKnown && commits == 0 {
+				row.Why = WhyBranchEmpty
+			} else {
+				row.Why = WhyMergedClean
+			}
+		case exists:
+			row.Why = b.settledUnmergedDisposal(ctx, r)
+			if row.Why != "" {
+				row.Do = DoDispose
+			}
+		}
+	}
+	// And never while the session that worked in the checkout may still be
+	// there (D13, G22): `dispose` is advice to remove it, and advice the
+	// sweep would refuse is not advice. The beat's last reading answers.
+	if row.Do == DoDispose {
+		if gone, _, _ := resourcesvc.OwnerGone(brokerstate.ReclaimTabsOrEmpty(b.tasks.Resources.Reclamation.LastTabs()), brokerstate.ResourceTask(r), occupied, r.Worktree.Path); !gone {
+			row.Do, row.Why = "", ""
+		}
+	}
+	if row.Do == DoDispose {
+		row.Section = VisibilitySettled
+		return row
+	}
+
+	if row.Section == VisibilitySettled {
+		return row
+	}
+	if row.Landing == brokerstate.LandingPending {
+		row.Section = VisibilityUnlanded
+	} else if branchKnown && !exists {
+		row.Section = VisibilitySettled
+		return row
+	} else if mergedKnown && merged {
+		row.Section = VisibilitySettled
+		return row
+	} else {
+		row.Section = VisibilityUnlanded
+	}
+
+	// Unresolved work still needs its full count, including failed reads:
+	// unknown is advice to inspect, never permission to discard work.
+	commits, commitsKnown := b.tasks.Resources.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
+	row.Do, row.Why = LandingAdvice(r, commits, commitsKnown, dirty, dirtyKnown, kept)
+	return row
+}
+
+// settledUnmergedDisposal is why a clean checkout whose branch is not on a
+// target may still go, or "" when it may not. The settlement decides what has
+// to be true; the branch is kept either way, so the question is only whether
+// the checkout holds anything the branch and the record do not.
+//
+//   - nothing_to_land and abandoned: the branch carries no commit past its
+//     base. An abandoned delivery that did commit keeps its checkout — "not
+//     wanted" is a person's word, not proof that nothing in it matters.
+//   - incorporated: the named carrier's landing is still landed, on the same
+//     target and commit, and that commit is still on the target; and the
+//     branch has nothing past the delivery head the incorporation proved.
+//
+// Any read that fails answers "".
+func (b *Maintenance) settledUnmergedDisposal(ctx context.Context, r brokerstate.Record) string {
+	w := r.Worktree
+	if r.Landing == nil || w == nil {
+		return ""
+	}
+	switch r.Landing.State {
+	case brokerstate.LandingNothingToLand, brokerstate.LandingAbandoned:
+		if commits, known := b.tasks.Resources.Git.Commits(ctx, w.Repository, w.Base, w.Branch); known && commits == 0 {
+			return WhyBranchEmpty
+		}
+	case brokerstate.LandingIncorporated:
+		l := r.Landing
+		if l.CarrierTask == "" || l.Commit == "" || l.Target == "" || l.DeliveryHead == "" {
+			return ""
+		}
+		carrier, _, err := b.tasks.Record(ctx, l.CarrierTask)
+		if err != nil || carrier.Landing == nil || carrier.Landing.State != brokerstate.LandingLanded ||
+			carrier.Landing.Commit != l.Commit || carrier.Landing.Target != l.Target {
+			return ""
+		}
+		if on, err := b.tasks.Resources.Git.IsAncestor(ctx, w.Repository, l.Commit, "refs/heads/"+l.Target); err != nil || !on {
+			return ""
+		}
+		if commits, known := b.tasks.Resources.Git.Commits(ctx, w.Repository, l.DeliveryHead, w.Branch); known && commits == 0 {
+			return WhyCarriedByLanding
+		}
+	}
+	return ""
+}
+
+// LandingAdvice is `nothing_to_land` and the sentence that refuses it.
+//
+// The order is the Swift app's and each clause is a separate sentence on
+// purpose: "this task declared paths" and "its branch carries commits" send a
+// person to two different places. What the checkout itself shows is one
+// sentence shared with the gate that admits `nothing_to_land`
+// (deliveryEvidence, nothingToLandRefusal), because a reason the advice gives
+// and a reason the refusal gives are answers to the same question and were
+// two copies of it.
+func LandingAdvice(r brokerstate.Record, commits int, commitsKnown, dirty, dirtyKnown bool, kept string) (string, string) {
+	// The lease, not the declared list: for a task in the shared tree they
+	// are the same paths, and for an isolated one its branch is the evidence
+	// of what it wrote, as it was before D21 kept the list.
+	if n := len(r.Lease()); n > 0 {
+		return DoLandOrAbandon, "this task declared " + strconv.Itoa(n) + " path(s) to write"
+	}
+	if r.Landing != nil && r.Landing.Target != "" {
+		return DoLandOrAbandon, "its landing obligation already names the target " + r.Landing.Target
+	}
+	if r.Worktree != nil {
+		if why := DeliveryEvidence(commits, commitsKnown, dirty, dirtyKnown, kept); why != "" {
+			return DoLandOrAbandon, why
+		}
+	}
+	return DoNothingToLand, ""
+}
+
+// Generation is the receipt a dispatch must carry back.
+func Generation(repo string, rows []InventoryRow) string {
+	lines := []string{
+		"clawdline-inventory-v" + strconv.Itoa(InventorySchema),
+		"repository=" + repo,
+	}
+	rowLines := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.Section == VisibilitySettled && row.Do != DoDispose {
+			continue
+		}
+		section := string(row.Section)
+		if row.Do == DoDispose {
+			section = "droppable"
+		}
+		paths := append([]string{}, row.Claims...)
+		sort.Strings(paths)
+		if row.Do == DoDispose {
+			paths = nil
+		}
+		rowLines = append(rowLines, strings.Join([]string{
+			section, row.Task, row.Branch, row.Why, row.Do, strings.Join(paths, ","),
+		}, "\t"))
+	}
+	sort.Strings(rowLines)
+	sum := sha256.Sum256([]byte(strings.Join(append(lines, rowLines...), "\n")))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// ParseClaims reads the `claims=` query: comma separated, trimmed, empties
+// dropped.
+func ParseClaims(raw string) []string {
+	out := []string{}
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}

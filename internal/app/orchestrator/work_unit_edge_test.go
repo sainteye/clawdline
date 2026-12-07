@@ -24,11 +24,11 @@ func TestATaskEndIsToldOnceWithItsOutcomeHoweverItEnds(t *testing.T) {
 			id := "33333333-3333-4333-8333-333333333333"
 			r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateQueued,
 				CreatedAt: time.Now(), Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-			if _, err := b.create(ctx, r, HashSecret("s")); err != nil {
+			if _, err := b.Create(ctx, r, HashSecret("s")); err != nil {
 				t.Fatal(err)
 			}
 			// The same dispatch replayed: refused, and not a second start.
-			if _, err := b.create(ctx, r, HashSecret("s")); refusalCode(err) != "task_exists" {
+			if _, err := b.Create(ctx, r, HashSecret("s")); refusalCode(err) != "task_exists" {
 				t.Fatalf("a replayed dispatch: %v", err)
 			}
 			if _, err := b.Settle(ctx, id, end, "it ended", nil); err != nil {

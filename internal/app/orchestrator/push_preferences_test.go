@@ -10,15 +10,17 @@ import (
 
 func TestDisabledEventPreferencesDoNotCallThePushService(t *testing.T) {
 	called := 0
-	b := &Broker{
-		Outbox: OutboxService{Notifications: &NotificationPortFuncs{
-			OnPushEnabled: func(string) bool { return false },
-			OnPush: func(context.Context, string, string, string, string) (int, int, error) {
-				called++
-				return 1, 0, nil
-			},
-		}},
-	}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Outbox: OutboxService{Notifications: &NotificationPortFuncs{
+				OnPushEnabled: func(string) bool { return false },
+				OnPush: func(context.Context, string, string, string, string) (int, int, error) {
+					called++
+					return 1, 0, nil
+				},
+			}},
+		},
+	})
 	rows := []struct {
 		name string
 		kind string

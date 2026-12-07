@@ -26,7 +26,7 @@ func TestUploadedHandoffSummaryIsWrittenAndDeliveredOnce(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: NewUUID(), Assistant: "codex", Title: "Scheduled export",
 		State: StateBriefed, ScheduleID: NewUUID(), ChildTerminalID: "%1", ChildConversationID: rootConversation,
 		PermissionMode: "full", CreatedAt: time.Now(), Claims: []string{}, ProjectDir: t.TempDir(), TimeoutMinutes: 30}
-	if err := b.save(ctx, r, HashSecret("test-secret"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("test-secret"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	yes := true
@@ -85,13 +85,13 @@ func TestUploadedHandoffSummaryRefusesInvalidInputBeforeWriting(t *testing.T) {
 func TestHandoffSummaryPublicationPreservesExistingFiles(t *testing.T) {
 	b, _ := newTestBroker(t)
 	id := NewUUID()
-	if err := b.writeHandoffSummary(id, []byte(goodMilestone)); err != nil {
+	if err := b.WriteHandoffSummary(id, []byte(goodMilestone)); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.writeHandoffSummary(id, []byte(goodMilestone)); err != nil {
+	if err := b.WriteHandoffSummary(id, []byte(goodMilestone)); err != nil {
 		t.Fatalf("identical retry: %v", err)
 	}
-	if err := b.writeHandoffSummary(id, []byte("different")); refusalCode(err) != "handoff_package_conflict" {
+	if err := b.WriteHandoffSummary(id, []byte("different")); refusalCode(err) != "handoff_package_conflict" {
 		t.Fatalf("different retry: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(b.HandoffRoot(), id, "handoff.md"))

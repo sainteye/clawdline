@@ -74,7 +74,7 @@ func managedCleanupFixture(t *testing.T, count int) (*Broker, []taskresources.Al
 
 func runManagedCleanupForTest(t *testing.T, b *Broker) {
 	t.Helper()
-	b.requestManagedResourceCleanup(context.Background())
+	b.RequestManagedResourceCleanup(context.Background())
 	done := resourcesvc.CleanupProgress(&b.Resources).Done
 	select {
 	case <-done:
@@ -211,5 +211,5 @@ func assertManagedCleanupBytes(t *testing.T, resources []taskresources.Allocatio
 }
 
 func sweepManagedForTest(b *Broker, ctx context.Context, after string, budget time.Duration) (string, error) {
-	return resourcesvc.SweepManagedBatches(ctx, b.resourceService(), after, budget)
+	return resourcesvc.SweepManagedBatches(ctx, b.ResourceService(), after, budget)
 }

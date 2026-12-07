@@ -42,8 +42,17 @@ func intWorkReassignServer(t *testing.T) (*intWorkFixture, *intWorkTwoPanes, app
 	hosts := []ports.TerminalHost{two}
 	dir := s.broker.Dir
 	s.ConfigureInventory(app.Inventory{Terminals: hosts, Screen: two})
-	*s.broker = orchestrator.Broker{Store: store.NewBrokerStore(s.store), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
-		Settings: orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir}, Processes: orchestratorhttp.ProcessPort{}}
+	*s.broker = *orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(s.store),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+		Host: orchestrator.SessionHost{
+			Settings:  orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir},
+			Processes: orchestratorhttp.ProcessPort{},
+		},
+	})
 	return s, two, v
 }
 

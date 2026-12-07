@@ -19,7 +19,7 @@ func nativeFinished(t *testing.T, b *Broker, ctx context.Context, row *session.S
 	}
 	r := Record{Protocol: Protocol, ID: "c6f30000-0000-4000-8000-000000000099", Assistant: "antigravity", Title: "Synthetic native result", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}, Root: &RootRef{SessionID: row.ConversationID, Assistant: "antigravity"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	r, err := b.Settle(ctx, r.ID, StateSuccess, "done", nil)
@@ -116,7 +116,7 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 			}
 			now = now.Add(24 * time.Hour)
 			b.PumpNotices(ctx)
-			b.retypeIfIdle(ctx, first, []session.Session{row}, now)
+			b.RetypeIfIdle(ctx, first, []session.Session{row}, now)
 			if sends != 1 {
 				t.Fatalf("uncertain prompt sent %d times", sends)
 			}

@@ -127,7 +127,7 @@ func TestEveryCommandACompletionNoticeNamesRuns(t *testing.T) {
 		Claims: []string{"a.go"}, Landing: &orchestrator.Landing{State: orchestrator.LandingPending}}
 	fill := map[string]string{"<branch>": "main", "<commit>": "abc123"}
 
-	b := &orchestrator.Broker{}
+	b := orchestrator.New(orchestrator.Config{})
 	lands := 0
 	for name, r := range records {
 		line := b.FinishedLine(r, "n-1")

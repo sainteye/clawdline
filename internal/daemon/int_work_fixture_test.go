@@ -84,10 +84,17 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 		srv.ConfigureInventory(app.Inventory{Terminals: []ports.TerminalHost{pane}, Screen: pane})
 	}
 	srv.BindSquadRuntime(&squadhttp.Core{Store: srv.Store(), PlaceList: srv.ListedPlaces})
-	broker := &orchestrator.Broker{
-		Store: store.NewBrokerStore(srv.Store()), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
-		Settings: orchestratorhttp.SettingsPort{StateDir: dir}, Processes: orchestratorhttp.ProcessPort{},
-	}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(srv.Store()),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+		Host: orchestrator.SessionHost{
+			Settings:  orchestratorhttp.SettingsPort{StateDir: dir},
+			Processes: orchestratorhttp.ProcessPort{},
+		},
+	})
 	srv.SetOrchestratorBroker(broker)
 	orch.BindRuntime(orchestratorhttp.Runtime{
 		OrchestratorHostPorts: srv.OrchestratorHostPorts(),

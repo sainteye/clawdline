@@ -45,7 +45,7 @@ func checkedOutTask(t *testing.T, b *Broker, ctx context.Context, repo, id strin
 		Isolation: IsolationWorktree, ProjectDir: repo, Repository: repo, TimeoutMinutes: 240,
 		Root:     &RootRef{SessionID: rootConversation, Assistant: "claude"},
 		Worktree: &Worktree{Repository: repo, Path: path, Branch: BranchName(id), Base: base, Head: base}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -166,7 +166,7 @@ func TestASharedCheckoutDeliveryIsToldWhatToRecord(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "shared", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, LeaseScope: LeaseShared,
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	settled, err := b.Settle(ctx, id, StateSuccess, "done", nil)
@@ -290,7 +290,7 @@ func TestTheCompletionNoticeCountsTheRootsOtherRunningTasks(t *testing.T) {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "live", State: StateBriefed,
 			CreatedAt: time.Now(), Claims: []string{},
 			Root: &RootRef{SessionID: root, Assistant: "claude"}}
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -376,7 +376,7 @@ func TestASuccessfulPlanReviewOnAnItemRecordsADocumentEffect(t *testing.T) {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "review", Kind: kind, WorkID: workID,
 			State: StateBriefed, CreatedAt: time.Now(), ProjectDir: "/p", TimeoutMinutes: 30,
 			Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -414,12 +414,12 @@ func TestAReviewDocumentEffectSurvivesTheGapAfterSettlement(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "review", Kind: "plan_review", WorkID: "item-a",
 		State: StateBriefed, CreatedAt: time.Now(), ProjectDir: "/p", TimeoutMinutes: 30,
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	called := 0
 	b.Outbox.RecordPlanReview = func(context.Context, string) error { called++; return nil }
-	_, ids, err := b.settle(ctx, id, StateSuccess, "", &taskdirResultForTest)
+	_, ids, err := b.SettleResult(ctx, id, StateSuccess, "", &taskdirResultForTest)
 	if err != nil || len(ids) != 1 || called != 0 {
 		t.Fatalf("settlement must durably owe one effect before executing it: ids=%v called=%d err=%v", ids, called, err)
 	}
@@ -427,7 +427,7 @@ func TestAReviewDocumentEffectSurvivesTheGapAfterSettlement(t *testing.T) {
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectPending {
 		t.Fatalf("effect was not persisted with settlement: %+v %v", effects, err)
 	}
-	b.runRecorded(ctx, ids)
+	b.RunRecorded(ctx, ids)
 	if called != 1 {
 		t.Fatalf("document handler ran %d times", called)
 	}

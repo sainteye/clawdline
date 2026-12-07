@@ -74,9 +74,9 @@ func TestForcedRootCloseIsNotCompletion(t *testing.T) {
 	if got.Closure == nil || got.Closure.Safe || !got.Closure.Forced {
 		t.Fatalf("forced close was treated as safe: %+v", got.Closure)
 	}
-	rd := reading{sessions: map[string]session.Session{"%8": {ID: "%8"}}, sources: map[string]bool{"tmux": true}}
+	rd := reading{Sessions: map[string]session.Session{"%8": {ID: "%8"}}, Sources: map[string]bool{"tmux": true}}
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
-	p := b.rootCleanup(ctx, rd, got)
+	p := b.RootCleanup(ctx, rd, got)
 	if p.Completion || p.Eligible || p.Reason != "close_forced_or_uncertain" {
 		t.Fatalf("forced cleanup: %+v", p)
 	}
@@ -90,12 +90,12 @@ func TestRootCleanupKeepsActiveUnknownAndUnregisteredScratch(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ = b.RootAssignmentByID(ctx, a.ID)
-	active := reading{sessions: map[string]session.Session{"%4": closed}, sources: map[string]bool{"tmux": true}}
-	if p := b.rootCleanup(ctx, active, a); p.Owner != "present" || p.Eligible || p.Reason != "owner_present" {
+	active := reading{Sessions: map[string]session.Session{"%4": closed}, Sources: map[string]bool{"tmux": true}}
+	if p := b.RootCleanup(ctx, active, a); p.Owner != "present" || p.Eligible || p.Reason != "owner_present" {
 		t.Fatalf("active owner: %+v", p)
 	}
-	unknown := reading{sessions: map[string]session.Session{"%8": {ID: "%8"}}, sources: map[string]bool{"tmux": false}}
-	if p := b.rootCleanup(ctx, unknown, a); p.Owner != "unknown" || p.Eligible || p.Reason != "owner_unknown" {
+	unknown := reading{Sessions: map[string]session.Session{"%8": {ID: "%8"}}, Sources: map[string]bool{"tmux": false}}
+	if p := b.RootCleanup(ctx, unknown, a); p.Owner != "unknown" || p.Eligible || p.Reason != "owner_unknown" {
 		t.Fatalf("unknown owner: %+v", p)
 	}
 	thatDir := t.TempDir()
@@ -109,8 +109,8 @@ func TestRootCleanupKeepsActiveUnknownAndUnregisteredScratch(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
-	absent := reading{sessions: map[string]session.Session{"%8": {ID: "%8"}}, sources: map[string]bool{"tmux": true}}
-	p := b.rootCleanup(ctx, absent, a)
+	absent := reading{Sessions: map[string]session.Session{"%8": {ID: "%8"}}, Sources: map[string]bool{"tmux": true}}
+	p := b.RootCleanup(ctx, absent, a)
 	if !p.Completion || p.Owner != "absent" || p.Scratch != "unregistered" ||
 		p.Preservation != "unverified" || p.Eligible || p.Reason != "scratch_not_registered" {
 		t.Fatalf("unregistered scratch: %+v", p)
@@ -122,7 +122,7 @@ func TestRootCleanupKeepsActiveUnknownAndUnregisteredScratch(t *testing.T) {
 		t.Fatalf("symlink was changed: %v", err)
 	}
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, errors.New("process table unavailable") }
-	if p := b.rootCleanup(ctx, absent, a); p.Owner != "unknown" || p.Eligible {
+	if p := b.RootCleanup(ctx, absent, a); p.Owner != "unknown" || p.Eligible {
 		t.Fatalf("unreadable process table: %+v", p)
 	}
 }

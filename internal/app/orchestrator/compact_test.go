@@ -215,7 +215,7 @@ func TestTheWindowIsBounded(t *testing.T) {
 	// A hand-edited settings file with a value out of range is read as none,
 	// not clamped into a window nobody chose.
 	b.testSettings().OnAutoCompactWindow = windowOf(10)
-	if w := b.autoCompactFor("claude", nil); !windowIs(w, 0) {
+	if w := b.AutoCompactFor("claude", nil); !windowIs(w, 0) {
 		t.Fatalf("an out-of-range setting launches with %v", w)
 	}
 }
@@ -238,7 +238,7 @@ func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 	launcher := &recordingLauncher{pane: "%91"}
 	b.Launcher = launcher
 	project := t.TempDir()
-	opened, err := b.openSession(ctx, project, "clawdline-root-test", "claude", "", "", []string{b.Dir})
+	opened, err := b.OpenSession(ctx, project, "clawdline-root-test", "claude", "", "", []string{b.Dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 		t.Fatalf("the opened session records %v", opened.AutoCompactWindow)
 	}
 
-	opened, err = b.openSession(ctx, project, "clawdline-root-test2", "codex", "", "", []string{b.Dir})
+	opened, err = b.OpenSession(ctx, project, "clawdline-root-test2", "codex", "", "", []string{b.Dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestASessionTheBrokerOpensCarriesTheWindow(t *testing.T) {
 	}
 
 	b.testSettings().OnAutoCompactWindow = nil
-	opened, err = b.openSession(ctx, project, "clawdline-root-test3", "claude", "", "", []string{b.Dir})
+	opened, err = b.OpenSession(ctx, project, "clawdline-root-test3", "claude", "", "", []string{b.Dir})
 	if err != nil {
 		t.Fatal(err)
 	}

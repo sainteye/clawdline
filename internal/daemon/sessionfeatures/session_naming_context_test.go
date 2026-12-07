@@ -43,7 +43,13 @@ func TestNamingReadsTheAssignmentNotItsLaunchLine(t *testing.T) {
 		Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{dir: dir, runtime: Runtime{Store: st, Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir}}}
+	s := &Service{dir: dir, runtime: Runtime{Store: st, Broker: orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       dir,
+		},
+	})}}
 
 	for _, language := range []string{"en", "zh-Hant", "ja"} {
 		line := orchestrator.AssignmentLine(id, filepath.Join(dir, "root-assignments", id, "ASSIGNMENT.md"), language)

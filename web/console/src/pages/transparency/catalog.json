@@ -24,7 +24,7 @@
       ],
       "original": [
         "查核路徑：internal/app/start.go → internal/adapters/projects/launch.go (Admit)\n",
-        "語言：internal/app/orchestrator/language.go (SessionLanguage)\n",
+        "語言：internal/app/orchestrator/brokerstate/language.go (SessionLanguage)\n",
         "空記憶不注入：internal/adapters/memory/memory.go (LaunchText)\n",
         "無角色不建角色快照：internal/app/squad_launch.go (prepareSquadLaunch)"
       ],
@@ -44,8 +44,8 @@
       ],
       "sources": [
         {
-          "path": "internal/app/orchestrator/language.go",
-          "symbol": "Broker.SessionLanguage"
+          "path": "internal/app/orchestrator/brokerstate/language.go",
+          "symbol": "SessionHost.SessionLanguage"
         },
         {
           "path": "internal/domain/project/launch.go",
@@ -142,8 +142,8 @@
       ],
       "sources": [
         {
-          "path": "internal/app/orchestrator/language.go",
-          "symbol": "Broker.SessionLanguage"
+          "path": "internal/app/orchestrator/brokerstate/language.go",
+          "symbol": "SessionHost.SessionLanguage"
         },
         {
           "path": "internal/adapters/projects/claude_language.go",
@@ -886,8 +886,8 @@
       ],
       "sources": [
         {
-          "path": "internal/app/orchestrator/handoffs.go",
-          "symbol": "assignmentFieldLimit"
+          "path": "internal/app/orchestrator/brokerstate/handoffs.go",
+          "symbol": "AssignmentFieldLimit"
         },
         {
           "path": "internal/daemon/workv2/work_v2_brief.go",
@@ -1319,16 +1319,16 @@
       ],
       "sources": [
         {
-          "path": "internal/app/orchestrator/brief.go",
+          "path": "internal/app/orchestrator/dispatchsvc/brief.go",
           "symbol": "announce"
         },
         {
-          "path": "internal/app/orchestrator/child_guide.go",
+          "path": "internal/app/orchestrator/dispatchsvc/child_guide.go",
           "symbol": "ChildGuide"
         },
         {
-          "path": "internal/app/orchestrator/policy.go",
-          "symbol": "Broker.childPolicy"
+          "path": "internal/app/orchestrator/dispatchsvc/policy.go",
+          "symbol": "Service.childPolicy"
         },
         {
           "path": "internal/app/orchestrator/outboxsvc/detached_pairing.go",
@@ -2022,8 +2022,8 @@
           "symbol": "InvestigationInstructions"
         },
         {
-          "path": "internal/app/orchestrator/scheduled.go",
-          "symbol": "Broker.DispatchScheduled"
+          "path": "internal/app/orchestrator/dispatchsvc/scheduled.go",
+          "symbol": "Service.DispatchScheduled"
         }
       ],
       "original": [
@@ -2052,12 +2052,12 @@
       ],
       "sources": [
         {
-          "path": "internal/app/orchestrator/handoffs.go",
+          "path": "internal/app/orchestrator/brokerstate/handoffs.go",
           "symbol": "Handoff"
         },
         {
-          "path": "internal/app/orchestrator/handoff_pack.go",
-          "symbol": "Broker.writeHandoffPack"
+          "path": "internal/app/orchestrator/dispatchsvc/handoff_pack.go",
+          "symbol": "Coordination.writeHandoffPack"
         },
         {
           "path": "internal/daemon/workv2/work_v2_brief.go",
@@ -2437,7 +2437,7 @@
           "symbol": "Starter.Place"
         },
         {
-          "path": "internal/app/orchestrator/compact.go",
+          "path": "internal/app/orchestrator/dispatchsvc/compact.go",
           "symbol": "AutoCompactEnv"
         },
         {
@@ -2695,12 +2695,12 @@
           "symbol": "Starter.Start"
         },
         {
-          "path": "internal/app/orchestrator/dispatch.go",
-          "symbol": "Broker.checkGeneration"
+          "path": "internal/app/orchestrator/dispatchsvc/dispatch.go",
+          "symbol": "Service.checkGeneration"
         },
         {
-          "path": "internal/app/orchestrator/handoffs.go",
-          "symbol": "Broker.openSession"
+          "path": "internal/app/orchestrator/dispatchsvc/handoffs.go",
+          "symbol": "Coordination.OpenSession"
         },
         {
           "path": "internal/adapters/projects/launch.go",
@@ -2746,7 +2746,7 @@
           "path": "internal/app/owned_context.go"
         },
         {
-          "path": "internal/app/orchestrator/owned_child.go"
+          "path": "internal/app/orchestrator/dispatchsvc/owned_child.go"
         },
         {
           "path": "internal/domain/project/launch.go"
@@ -2833,12 +2833,12 @@
           "symbol": "Starter.Start"
         },
         {
-          "path": "internal/app/orchestrator/dispatch.go",
-          "symbol": "Broker.checkGeneration"
+          "path": "internal/app/orchestrator/dispatchsvc/dispatch.go",
+          "symbol": "Service.checkGeneration"
         },
         {
-          "path": "internal/app/orchestrator/handoffs.go",
-          "symbol": "Broker.openSession"
+          "path": "internal/app/orchestrator/dispatchsvc/handoffs.go",
+          "symbol": "Coordination.OpenSession"
         },
         {
           "path": "internal/adapters/projects/launch.go",
@@ -2886,7 +2886,7 @@
           "path": "internal/app/owned_context.go"
         },
         {
-          "path": "internal/app/orchestrator/owned_child.go"
+          "path": "internal/app/orchestrator/dispatchsvc/owned_child.go"
         },
         {
           "path": "internal/domain/project/launch.go"
@@ -3264,8 +3264,8 @@
       ],
       "sources": [
         {
-          "path": "internal/app/orchestrator/brief.go",
-          "symbol": "Broker.writeGateCheckerBrief"
+          "path": "internal/app/orchestrator/dispatchsvc/brief.go",
+          "symbol": "Service.writeGateCheckerBrief"
         },
         {
           "path": "internal/domain/snippet/default_playbook.go",
@@ -5431,8 +5431,8 @@
           "symbol": "workStatusDescription"
         },
         {
-          "path": "internal/app/orchestrator/brief.go",
-          "symbol": "Broker.ChildBrief"
+          "path": "internal/app/orchestrator/dispatchsvc/brief.go",
+          "symbol": "Service.ChildBrief"
         },
         {
           "path": "internal/app/orchestrator/botsvc/work_completion.go",
@@ -5681,6 +5681,7 @@
     "internal/adapters/projectassistantacp/client.go": "8f8e725a7690f7dbe184341f60550869093fe3bddbc9f6f110de29049bb0e743",
     "internal/adapters/projectassistantacp/client_compaction.go": "e6b3cdc3301ff2d3e605808f23e484f2a6df07635ef28112f027268b00db114f",
     "internal/adapters/projectassistantacp/client_context.go": "ffbe8738e67474001201176766fbc9052a2e9004dc7fbebffb5334846fd78375",
+    "internal/adapters/projectassistantacp/client_steering.go": "24d8dafb19c6efb394321bcef3e8b6825f8674a2ab550754c147a8cdf3e9591b",
     "internal/adapters/projectassistantacp/compaction.go": "b9d3eb425548603dd71f1f3c3ae709de4809af8fd59175db94a19f2aa2121bdb",
     "internal/adapters/projectassistantacp/extension_files.go": "4478b6303549dec9f6dded208811aae540c53bc5f2d899af8b658a5d828b3b81",
     "internal/adapters/projectassistantacp/fallback_error.go": "1eaf2cc231f8ff22dc8a14cfc850906ccf7ff9b9bf2908312bbb51ade1afad06",
@@ -5776,28 +5777,34 @@
     "internal/app/botnetwork/routes.go": "2ce97e7608f8668d38cd4050786a1cc9265cc5b6b44942373e37710f0b4ed2d9",
     "internal/app/botnetwork/service.go": "41e78b7e53c91425b9431bc179e5997d554f49036fd303b13cb190792b2aa13f",
     "internal/app/browserbridge/profiles.go": "8088462c32df54ad8a2ca9b1c184a2f431656dc30908572f1704c9a66867bcd2",
+    "internal/app/orchestrator/beatsvc/notice.go": "d8d1dd078812f1c9e97171951f34a894a2b231e07373f3f7a2890723ec5b17cb",
+    "internal/app/orchestrator/beatsvc/session_pause.go": "97c6c2037573ae5b2fec7d7fe41e4e8e21685696a12fe55615edde5020ae0b2a",
     "internal/app/orchestrator/botsvc/authority.go": "f533a8a059d02ff652328bf5dc8b188ebade117a197e9858bb23071970a1e0fe",
     "internal/app/orchestrator/botsvc/message.go": "b14d9009bd2602287cd50e1078e6bcab8c5ba68d60d2defe7a481a56ef53dfc0",
     "internal/app/orchestrator/botsvc/work_completion.go": "25e6de129056e0f63e03cfd20cc96ec9705165a0c8083c026f49703181e71aee",
-    "internal/app/orchestrator/brief.go": "ef6ea99445bcb3489581d000d0e9999fd199ab1149ff034528b4ca321633428a",
-    "internal/app/orchestrator/child_guide.go": "758e2d25062a46d24a8b8d360f65f0b3411e3de6d1e6a5ded7f5257daed08d5a",
-    "internal/app/orchestrator/compact.go": "f73b0d3887a6dde3cc4a5c6ace3bb080189b4cb9ac6a89696f921a3883cf7615",
-    "internal/app/orchestrator/dispatch-policy.md": "76f7655bba762fe92b17f5018f42cb556a539c2bf4347ad666fc5a322f5c99e2",
-    "internal/app/orchestrator/dispatch.go": "e732bc49fe18e2cee8a1d78ce01274095ca14e10f13d6a573e4a8c90430ecc3f",
-    "internal/app/orchestrator/handoff_pack.go": "5e52c5471634c056c3409ea22131535ea8d2ffec1aaf2128c1fe1951195727c4",
-    "internal/app/orchestrator/handoffs.go": "4f7aeaca68a6e52c22eab78245a5d3f75e4e020d68df9c89675e04fd1a6cb8b2",
-    "internal/app/orchestrator/language.go": "e437c61457409c3b49c47c59c793625746f30c9f70edd7c38c8e7f0d2ee5fe2a",
-    "internal/app/orchestrator/notice.go": "5711d7738a399358e4eae902f2abec33791c3e928d4baff2cae6e78d25f2755b",
+    "internal/app/orchestrator/brokerstate/handoffs.go": "0a3e904177843fd6f5a0694d58cd3c9238bed99d0093966c1e2baed9fca01408",
+    "internal/app/orchestrator/brokerstate/language.go": "687b6078a97be7f039376256fa9de9e9a6b48e97baa64ec97e85ee7a0c165d9a",
+    "internal/app/orchestrator/dispatchsvc/assignment_effects.go": "9d998741c18ffa0be2ccc0edea790a426dc4003567cd97b61a7565fbc0ecb080",
+    "internal/app/orchestrator/dispatchsvc/assignments.go": "99f54725e3c33dcc7af81f549c8c98dcec3dbd52481ca654ca63ed77df6e857e",
+    "internal/app/orchestrator/dispatchsvc/brief.go": "22ab4216ca847c3a00f4d5f0a5241ac4db6d3b60820326f46916a96c0c09a1f9",
+    "internal/app/orchestrator/dispatchsvc/brief_delivery.go": "d7f4ed8c75c87b835a7b24bbf26ada14f390600f4cfc977f620c326c0534eaec",
+    "internal/app/orchestrator/dispatchsvc/child_guide.go": "41259ce5ff3e366ee6b8e55e4044e7a7667173a85e099cf0c710f6274888ec18",
+    "internal/app/orchestrator/dispatchsvc/compact.go": "fd864d34e1c08a4a89c5c224866fa16ea49674e3584aadf9fd8f633120f92c5d",
+    "internal/app/orchestrator/dispatchsvc/dispatch-policy.md": "76f7655bba762fe92b17f5018f42cb556a539c2bf4347ad666fc5a322f5c99e2",
+    "internal/app/orchestrator/dispatchsvc/dispatch.go": "2ed5f8cc0a8e0b26be87a56484dd05106b7abef0e8711483a00ca43e51846d08",
+    "internal/app/orchestrator/dispatchsvc/handoff_pack.go": "c2071296e70121932ba227b13b84e237101b922ff3d97ae9e42e6231f395ab06",
+    "internal/app/orchestrator/dispatchsvc/handoffs.go": "7db837dc4b2ae71fa300c46c831943aa9085d46dfa34d551d375e196966bd4fd",
+    "internal/app/orchestrator/dispatchsvc/owned_child.go": "5a65f54615b205a7a57cd6e5b36534efa0a19a352e90ac6494303c4f59871190",
+    "internal/app/orchestrator/dispatchsvc/policy.go": "491bd3fa51fb5e56e13b3c96221262d2396eec2abd17fad4ce7b7796cf6d954b",
+    "internal/app/orchestrator/dispatchsvc/policy_projection.go": "8db5eaa3ad5797106addbc3a77b3b36f3f8189b35bd6809a59ec993e5237e23c",
+    "internal/app/orchestrator/dispatchsvc/scheduled.go": "c4852f6ca817683f66783017cfed9f766870179b065326b2ac51640d25a2c03b",
+    "internal/app/orchestrator/dispatchsvc/settlement.go": "888353c7aa733a0f1413b98874c1c1f5d3ba0f225d7d0b6f9ee1f82e0d2920cb",
+    "internal/app/orchestrator/dispatchsvc/spawn.go": "c5ab6859e74b668c3e2e9790c56f07637a1bd36a20a7185c5d5c6e7b12abb0ee",
     "internal/app/orchestrator/outboxsvc/detached_pairing.go": "1ebc2abd9b8b13854bfd3321176bc6046ce0658f7f0a7d98997f5f32613afc84",
     "internal/app/orchestrator/outboxsvc/milestone_name.go": "e2920044060f489ace6af95d2cad02ab8127cf76a8dc35173107a327cfa049ed",
     "internal/app/orchestrator/outboxsvc/notice_wire.go": "81a89a04d5d7c3da9e4913def63409272874b39fbb1902affb04fbca7a262c58",
-    "internal/app/orchestrator/owned_child.go": "75cbd0fe432c942ed40dfbff40e098371d70db67f3017450415cd5ae6654ec19",
-    "internal/app/orchestrator/policy.go": "f165e3bbc9b3c96b60a9a14de6b7cbd942eed6146771a4cd59ae2c7a4385624f",
-    "internal/app/orchestrator/policy_projection.go": "964d5d2db030ae7a489bfc00d393c68c74d8aaef05be70c3dd489cf45191d925",
-    "internal/app/orchestrator/project_assistant_actor.go": "9c88301112f22cbb1b972fbf07323e96ca8769c69f90cd59478c288e20a58f2f",
-    "internal/app/orchestrator/scheduled.go": "79dc87825b5b0d05af4534312b6e1b1eaa25aadcb2602d4e3acc530f2d1b14d4",
-    "internal/app/orchestrator/session_pause.go": "b055ade53243a08c847939df61dd5f145d4b5215b18ed7de83ae1349b64efbfd",
-    "internal/app/orchestrator/work_auto_close.go": "31782237ecc5adcb83d148ba03c6b8b78ae245b59ad8bf463762806c9cf2fcda",
+    "internal/app/orchestrator/project_assistant_actor.go": "b54fb04536f52b0dfdf69dfc84783c0f5044f350f74a868e59f92f0efba1fd40",
+    "internal/app/orchestrator/work_auto_close.go": "ae5a717fe37ca161a7ca1b4a1d557f1d48352fcc0d1d0246c7fa602fbb12ad61",
     "internal/app/owned_context.go": "e509fed28f92238ee7095e992f4e99ea8fb6c5ba86d9060c3b7bfa8644c05bfd",
     "internal/app/projectassistant/artifact_titles.go": "17b45f2bd68c73f5f323822ca753035dfb0b526fd126658a69089d355ab7d342",
     "internal/app/projectassistant/attempt.go": "35e890094c340f77ffee8bbfc92a6894273301b59713647bfcd17c1eccea70b7",
@@ -5846,6 +5853,7 @@
     "internal/daemon/antigravity/antigravity_project_owner.go": "65a2d049ab3ace5fd2f07525a79cb75967b7436f3769784ee5b3480cf863f4bb",
     "internal/daemon/antigravity/antigravity_runtime.go": "fe7ba75bd09022b78ab6183ddefacf54a115cf04efc0417957629da447a88caf",
     "internal/daemon/antigravity/grok_owned.go": "68ec3e2ae22e2f548188084d470690287c09dfd2f38dd6972acbdeb3be20cbc3",
+    "internal/daemon/assembly_projects_ops.go": "32cd28e37ff289ec7ea20897054d8e08ad4bab3f76ee813df2e6a11bd828a7d8",
     "internal/daemon/configops/integration_settings.go": "39cd9213de52243300696d2d75afaa658ea326e28a10b45b239caad3c1b9b7a4",
     "internal/daemon/orchestratorhttp/coordinator.go": "21ae3a467eb3601187e6773ceef73c6edc6f80ba96dd537864782018ae31b7a6",
     "internal/daemon/orchestratorhttp/workflow_launch.go": "de25690905c1ab4751e9e52b54200fe6bd5f2dbb9176300928d7e4af41c85c57",
@@ -5880,6 +5888,7 @@
     "internal/daemon/voicecopilot/voice_polish.go": "b8c10d3898ee1d04ed815468011fb43d57efbc1f7488143982a8bc6f02f753cd",
     "internal/daemon/workv2/work_v2.go": "a06a88c6edbdc898996b69bf3afb10ce728649a5c55a785221304ac5d0fb8beb",
     "internal/daemon/workv2/work_v2_brief.go": "ab481af29e112709ac7ec9fd8d5c9ed5d809bf4f9c3dd22090e01d363f5b8aed",
+    "internal/daemon/workv2/work_v2_person_writes.go": "3c19b14718a1bc72de508e8db27907658da5f631056584715d96ac689b3f9db5",
     "internal/domain/agenthandoff/bot_assistant.go": "d6598c29f1384edc5575329fa40a7bf5908b1f2f851b8ad1620d487a66462ab3",
     "internal/domain/agenthandoff/bot_wire.go": "bddd27e286f534321125bb4a175cedf3df19388bb2055c2d3e9ef420b84ad862",
     "internal/domain/codegraphguidance/guidance.go": "51134ce9715502fb770248bc426ed8e819b9a1e67a3f55620a58ace6869526f4",

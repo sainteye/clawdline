@@ -34,10 +34,10 @@ const archivedConversation = "c6900000-0000-4000-8000-000000000001"
 func settledScheduledCodexRun(t *testing.T, b *Broker, ctx context.Context, id string, archive bool) {
 	t.Helper()
 	r := Record{Protocol: Protocol, ID: id, Assistant: "codex", Title: "hourly", State: StateBriefed,
-		CreatedAt: b.now(), Claims: []string{}, ChildTerminalID: "%41", ChildBackend: "tmux",
+		CreatedAt: b.Now(), Claims: []string{}, ChildTerminalID: "%41", ChildBackend: "tmux",
 		ChildConversationID: archivedConversation, ScheduleID: "5c000000-0000-4000-8000-0000000000a1",
 		ScheduleTitle: "hourly", ScheduleArchiveConversation: archive}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
@@ -55,9 +55,9 @@ func machineReading(complete bool, tabs ...session.Session) func(context.Context
 }
 
 func idleCodexTab() reading {
-	return reading{sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantCodex,
+	return reading{Sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantCodex,
 		State: session.StateIdle, ConversationID: archivedConversation}},
-		sources: map[string]bool{"tmux": true}, complete: true}
+		Sources: map[string]bool{"tmux": true}, Complete: true}
 }
 
 // A scheduled Codex run that asks for it has its conversation archived once
@@ -78,9 +78,9 @@ func TestAScheduledCodexRunIsArchivedAfterItsTabCloses(t *testing.T) {
 
 	// A broker that has been watching for a while, so the close is made now
 	// and the effect's wall-clock stamp is this test's now.
-	b.lingerStarted = now.Add(-time.Hour)
+	b.LingerStarted = now.Add(-time.Hour)
 	b.Reading = machineReading(true)
-	if n := b.closeLingers(ctx, idleCodexTab()); n != 1 || len(launcher.closed) != 1 {
+	if n := b.CloseLingers(ctx, idleCodexTab()); n != 1 || len(launcher.closed) != 1 {
 		t.Fatalf("closed %d, launcher %v", n, launcher.closed)
 	}
 	if calls.count() != 0 {
@@ -119,9 +119,9 @@ func TestOnlyAnAskingRunIsArchivedAndAGoneTabCounts(t *testing.T) {
 	b.Outbox.ArchiveConversation = calls.archive
 	b.Reading = machineReading(true)
 	settledScheduledCodexRun(t, b, ctx, "c6900002-0000-4000-8000-000000000002", false)
-	b.closeLingers(ctx, idleCodexTab())
+	b.CloseLingers(ctx, idleCodexTab())
 	now = now.Add(21 * time.Second)
-	b.closeLingers(ctx, idleCodexTab())
+	b.CloseLingers(ctx, idleCodexTab())
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)
 	if calls.count() != 0 {
@@ -129,11 +129,11 @@ func TestOnlyAnAskingRunIsArchivedAndAGoneTabCounts(t *testing.T) {
 	}
 
 	settledScheduledCodexRun(t, b, ctx, "c6900003-0000-4000-8000-000000000003", true)
-	gone := reading{sessions: map[string]session.Session{"%99": {ID: "%99", Assistant: session.AssistantClaude}},
-		sources: map[string]bool{"tmux": true}, complete: true}
-	b.closeLingers(ctx, gone)
+	gone := reading{Sessions: map[string]session.Session{"%99": {ID: "%99", Assistant: session.AssistantClaude}},
+		Sources: map[string]bool{"tmux": true}, Complete: true}
+	b.CloseLingers(ctx, gone)
 	now = now.Add(21 * time.Second)
-	b.closeLingers(ctx, gone)
+	b.CloseLingers(ctx, gone)
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)
 	if calls.count() != 1 {
@@ -152,9 +152,9 @@ func TestAConversationWhoseTabIsStillOpenIsNotArchived(t *testing.T) {
 	b.Outbox.ArchiveConversation = calls.archive
 	id := "c6900004-0000-4000-8000-000000000004"
 	settledScheduledCodexRun(t, b, ctx, id, true)
-	b.lingerStarted = now.Add(-time.Hour)
-	b.closeLingers(ctx, idleCodexTab())
-	b.Reading = machineReading(true, idleCodexTab().sessions["%41"])
+	b.LingerStarted = now.Add(-time.Hour)
+	b.CloseLingers(ctx, idleCodexTab())
+	b.Reading = machineReading(true, idleCodexTab().Sessions["%41"])
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)
 	if calls.count() != 0 {
@@ -176,8 +176,8 @@ func archiveRefusalAfterClose(t *testing.T, id string, rd func(context.Context) 
 	calls := &archiveCalls{}
 	b.Outbox.ArchiveConversation = calls.archive
 	settledScheduledCodexRun(t, b, ctx, id, true)
-	b.lingerStarted = now.Add(-time.Hour)
-	b.closeLingers(ctx, idleCodexTab())
+	b.LingerStarted = now.Add(-time.Hour)
+	b.CloseLingers(ctx, idleCodexTab())
 	b.Reading = rd
 	now = now.Add(time.Minute)
 	b.RecoverEffects(ctx)

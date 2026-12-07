@@ -30,13 +30,21 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 	}
 	defer st.Close()
 	entered, release := make(chan struct{}), make(chan struct{})
-	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
-		Fault: func(pass int64) {
-			if pass == 2 {
-				close(entered)
-				<-release
-			}
-		}}
+	b := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+		Beat: orchestrator.BeatOptions{
+			Fault: func(pass int64) {
+				if pass == 2 {
+					close(entered)
+					<-release
+				}
+			},
+		},
+	})
 	svc := New(Runtime{Broker: b, Store: st})
 	core := daemonports.NewHTTPServer(config.Config{Dir: t.TempDir()}, httptransport.WithHealthHook(svc.PopulateHealth))
 	handler := core.Handler()

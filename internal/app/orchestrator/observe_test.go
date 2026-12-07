@@ -42,8 +42,6 @@ func waitFor(t *testing.T, limit time.Duration, what string, cond func() bool) {
 // a loop that recovers quietly, which is the Swift app's "looked alive the
 // whole time" in a different shape.
 func TestAPanickingBeatIsRecoveredCountedAndRecorded(t *testing.T) {
-	restartBase = 10 * time.Millisecond
-	t.Cleanup(func() { restartBase = time.Second })
 	b, ctx := newTestBroker(t)
 	b.Fault = func(pass int64) {
 		if pass == 2 {
@@ -110,8 +108,6 @@ func TestAStalledBeatIsReportedAndNotDoubled(t *testing.T) {
 
 // A beat that exits without being asked (runtime.Goexit) is a death too.
 func TestABeatThatExitsIsRestarted(t *testing.T) {
-	restartBase = 10 * time.Millisecond
-	t.Cleanup(func() { restartBase = time.Second })
 	b, ctx := newTestBroker(t)
 	var once sync.Once
 	b.Fault = func(pass int64) {
@@ -150,11 +146,11 @@ func fiveBriefed(t *testing.T, b *Broker, ctx context.Context) []Record {
 	} {
 		r := Record{
 			Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
-			CreatedAt: b.now(), Claims: []string{}, TimeoutMinutes: 240,
+			CreatedAt: b.Now(), Claims: []string{}, TimeoutMinutes: 240,
 			ChildTerminalID: "%" + string(rune('a'+i)),
 			Root:            &RootRef{SessionID: rootConversation, Assistant: "claude"},
 		}
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
@@ -312,11 +308,22 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	}
 	typed := map[string]int{}
 	typer := func(_ context.Context, terminal, _ string) error { typed[terminal]++; return nil }
-	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)}, Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
+			Dir:       dir,
+			Clock:     clock,
+		},
+		Host: SessionHost{
+			Live:       live,
+			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer},
+		},
+	})
 	id := "b1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: now, Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(context.Background(), r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(context.Background(), r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -344,7 +351,18 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	b = &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)}, Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
+	b = New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
+			Dir:       dir,
+			Clock:     clock,
+		},
+		Host: SessionHost{
+			Live:       live,
+			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer},
+		},
+	})
 
 	rootHere, rootTab = true, "%7"
 	now = now.Add(5 * time.Minute)
@@ -412,7 +430,7 @@ func TestTheLastFailedAttemptDeadLetters(t *testing.T) {
 func TestARecordRewriteCannotMoveANotice(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	r := finished(t, b, ctx, "d1111111-1111-4111-8111-111111111111")
-	_, err := b.mutate(ctx, r.ID, "task.test", func(now *Record) error {
+	_, err := b.Mutate(ctx, r.ID, "task.test", func(now *Record) error {
 		now.Notice.State = NoticeAcknowledged
 		return nil
 	})
@@ -459,7 +477,13 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	b := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)}, Dir: dir}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir)},
+			Dir:       dir,
+		},
+	})
 	ctx := context.Background()
 	r, _, err := b.Record(ctx, id)
 	if err != nil {
@@ -487,7 +511,7 @@ func TestAnAcceptedNoteReachesTheStream(t *testing.T) {
 	id := "f1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	notes, cancel := b.SubscribeProgress()

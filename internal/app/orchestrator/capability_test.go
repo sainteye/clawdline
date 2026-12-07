@@ -87,8 +87,19 @@ func TestAMachineThatCannotOpenAChildIsRefusedBeforeAnythingExists(t *testing.T)
 	if _, err := os.Stat(filepath.Join(b.Resources.Tasks.Path(id), "CHILD.md")); !os.IsNotExist(err) {
 		t.Fatalf("a refused dispatch wrote CHILD.md: %v", err)
 	}
-	if len(b.dispatches) != 0 {
-		t.Fatalf("a refused dispatch was counted: %d", len(b.dispatches))
+	req := DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true}
+	for range b.MachineChildren() {
+		if _, err := b.Dispatch(ctx, req); refusalCode(err) != "no_child_capability" {
+			t.Fatalf("repeated refusal: %v", err)
+		}
+	}
+	b.TerminalCapabilities = nil
+	b.Launcher = nil
+	if _, err := b.Dispatch(ctx, req); refusalCode(err) == "rate_limited" {
+		t.Fatalf("capability refusals spent the rate window: %v", err)
+	}
+	if _, _, err := b.Record(ctx, id); err != nil {
+		t.Fatalf("dispatch after clearing the capability refusal: %v", err)
 	}
 }
 
@@ -159,21 +170,21 @@ func TestTheNoChildSentenceSaysWhatThisPlatformIs(t *testing.T) {
 		want   string
 		unwant string
 	}{
-		{"darwin", childPlan{choice: projects.TerminalTmux, kind: projects.PlanNoTmux, asked: true},
+		{"darwin", childPlan{Choice: projects.TerminalTmux, Kind: projects.PlanNoTmux, Asked: true},
 			"there is no tmux on this machine", ""},
-		{"darwin", childPlan{choice: projects.TerminalITerm, kind: projects.PlanNotRunning, asked: true},
+		{"darwin", childPlan{Choice: projects.TerminalITerm, Kind: projects.PlanNotRunning, Asked: true},
 			"iTerm2 is not running, and this will not launch it for you.", ""},
-		{"linux", childPlan{choice: projects.TerminalAuto, kind: projects.PlanNotRunning, asked: true},
+		{"linux", childPlan{Choice: projects.TerminalAuto, Kind: projects.PlanNotRunning, Asked: true},
 			"linux has no iTerm2, and tmux is not installed.", "not running"},
-		{"linux", childPlan{choice: projects.TerminalAuto, kind: projects.PlanNotRunning, asked: true, reach: projects.TmuxInstalled},
+		{"linux", childPlan{Choice: projects.TerminalAuto, Kind: projects.PlanNotRunning, Asked: true, Reach: projects.TmuxInstalled},
 			"no tmux server is running", "iTerm2 is not running"},
-		{"windows", childPlan{choice: projects.TerminalITerm, kind: projects.PlanNotRunning, asked: true},
+		{"windows", childPlan{Choice: projects.TerminalITerm, Kind: projects.PlanNotRunning, Asked: true},
 			"windows has no iTerm2; set it to tmux", "not running"},
-		{"windows", childPlan{choice: projects.TerminalTmux, kind: projects.PlanNoTmux, asked: true},
+		{"windows", childPlan{Choice: projects.TerminalTmux, Kind: projects.PlanNoTmux, Asked: true},
 			"tmux is not installed", "this machine"},
 	}
 	for _, c := range cases {
-		got := c.plan.capability(c.goos)
+		got := c.plan.Capability(c.goos)
 		if got.State != ports.CapabilityUnavailable || !strings.Contains(got.Reason, c.want) ||
 			(c.unwant != "" && strings.Contains(got.Reason, c.unwant)) {
 			t.Errorf("%s %+v: %+v", c.goos, c.plan, got)
@@ -194,9 +205,9 @@ func TestAResultFinishedWithoutNodeIsTheOneCollected(t *testing.T) {
 	id := "c7000005-0000-4000-8000-000000000005"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "w7", State: StateBriefed,
 		Claims: []string{}, TimeoutMinutes: 240}
-	r.CreatedAt = b.now()
+	r.CreatedAt = b.Now()
 	r.Dir = b.Resources.Tasks.Path(id)
-	if err := b.save(ctx, r, HashSecret(w1Secret), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	brief := b.ChildBrief(r, b.Dir)

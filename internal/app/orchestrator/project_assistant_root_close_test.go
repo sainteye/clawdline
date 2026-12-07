@@ -3,9 +3,10 @@ package orchestrator
 import (
 	"context"
 	"errors"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -65,7 +66,7 @@ func TestBotRootCloseIsOwnedAndNeverForced(t *testing.T) {
 	if err != nil || stored.Closure != nil {
 		t.Fatalf("a blocked close recorded a closure: %+v %v", stored.Closure, err)
 	}
-	if _, err := b.updateAssignment(ctx, a.ID, "test.other_owner", func(x *RootAssignment) {
+	if _, err := b.UpdateAssignment(ctx, a.ID, "test.other_owner", func(x *RootAssignment) {
 		x.BotOwner.Fence.Project.ProjectID = "another-project"
 	}); err != nil {
 		t.Fatal(err)
@@ -97,7 +98,7 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 			if err != nil || a.Executor == nil {
 				t.Fatalf("open = %+v %v", a, err)
 			}
-			a, err = b.updateAssignment(ctx, a.ID, "test.owned_executor", func(a *RootAssignment) {
+			a, err = b.UpdateAssignment(ctx, a.ID, "test.owned_executor", func(a *RootAssignment) {
 				a.Executor.TerminalID = "owned:acp:synthetic-root"
 				a.Executor.Backend = string(session.BackendOwned)
 				a.Assistant = string(session.AssistantAntigravity)
@@ -171,7 +172,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 			row := session.Session{ID: a.Executor.TerminalID, Backend: session.Backend(a.Executor.Backend),
 				Assistant: session.Assistant(a.Assistant), ConversationID: rootConversation}
 			b.Live = func(context.Context) []session.Session { return []session.Session{row} }
-			rd := reading{inventory: session.Inventory{ObservedAt: now, Sources: map[string]bool{"tmux": true}}}
+			rd := reading{Inventory: session.Inventory{ObservedAt: now, Sources: map[string]bool{"tmux": true}}}
 			deliveries, closures := 0, 0
 			bridge := testBridge(b)
 			bridge.OnRootDelivered = func(context.Context, AssistantRootDelivery) error { deliveries++; return nil }
@@ -191,7 +192,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := b.recordVanishedBotRoot(ctx, rd, a); !errors.Is(err, errRootDeliveryPending) {
+				if err := b.RecordVanishedBotRoot(ctx, rd, a); !errors.Is(err, errRootDeliveryPending) {
 					t.Fatalf("absence during pending report = %v", err)
 				}
 				stored, err := b.RootAssignmentByID(ctx, a.ID)
@@ -202,7 +203,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				if err != nil || len(effects) != 1 || (effects[0].State != store.EffectPending && effects[0].State != store.EffectStarted) {
 					t.Fatalf("report effects = %+v, %v", effects, err)
 				}
-				b.runRecorded(ctx, []int64{effects[0].ID})
+				b.RunRecorded(ctx, []int64{effects[0].ID})
 				stored, err = b.RootAssignmentByID(ctx, a.ID)
 				if err != nil || stored.BotOwner.DeliveredAt == 0 || deliveries != 1 || closures != 0 {
 					t.Fatalf("accepted delivery did not settle: report=%+v, deliveries=%d, closes=%d, err=%v", stored.BotOwner, deliveries, closures, err)
@@ -210,7 +211,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				return
 			}
 
-			if err := b.recordVanishedBotRoot(ctx, rd, a); err != nil {
+			if err := b.RecordVanishedBotRoot(ctx, rd, a); err != nil {
 				t.Fatal(err)
 			}
 			var refusal Refusal
@@ -270,7 +271,11 @@ func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
 		ID: owned.Executor.TerminalID, Backend: session.BackendOwned, Assistant: session.AssistantAntigravity,
 		ConversationID: "conv-acp-synthetic-1", PID: 27170, ExpectedStart: opened.Add(30 * time.Minute),
 	}
-	b := &Broker{Processes: testProcessPort()}
+	b := New(Config{
+		Host: SessionHost{
+			Processes: testProcessPort(),
+		},
+	})
 	if !b.RootExecutorMatches(owned, respawned) {
 		t.Fatal("restarted owned:acp: Root should match its assignment")
 	}

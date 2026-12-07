@@ -22,9 +22,9 @@ func seedPackage(t *testing.T, b *Broker, h Handoff, size int) string {
 	}
 	h.Dir = dir
 	if h.CreatedAt == 0 {
-		h.CreatedAt = b.now().Unix()
+		h.CreatedAt = b.Now().Unix()
 	}
-	if err := b.createOpened(t.Context(), store.TableHandoffs, h.ID, h.State, h, "handoff.opening", b.now()); err != nil {
+	if err := b.CreateOpened(t.Context(), store.TableHandoffs, h.ID, h.State, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -93,8 +93,8 @@ func TestAPackageNothingProvesEndedIsKept(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "keep.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := Handoff{ID: idEnded, State: HandoffDelivered, Dir: outside, CreatedAt: b.now().Unix()}
-	if err := b.createOpened(ctx, store.TableHandoffs, idEnded, h.State, h, "handoff.opening", b.now()); err != nil {
+	h := Handoff{ID: idEnded, State: HandoffDelivered, Dir: outside, CreatedAt: b.Now().Unix()}
+	if err := b.CreateOpened(ctx, store.TableHandoffs, idEnded, h.State, h, "handoff.opening", b.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {

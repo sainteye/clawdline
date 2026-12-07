@@ -3,11 +3,12 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
@@ -48,7 +49,7 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 		launchIO(b).OnTrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
 		r := Record{Protocol: Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: c.assistant,
 			Title: "daily", Claims: []string{}, ScheduleID: c.schedule, Worktree: c.worktree}
-		got := b.spawn(ctx, r, project, "s", func() {})
+		got := b.Spawn(ctx, r, project, "s", func() {})
 		if got.State == StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.name, got.SpawnError)
 		}
@@ -105,7 +106,7 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			if err := os.MkdirAll(b.Resources.Tasks.Path(r.ID), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if got := b.spawn(ctx, r, project, "s", func() {}); got.State == StateSpawnFailed {
+			if got := b.Spawn(ctx, r, project, "s", func() {}); got.State == StateSpawnFailed {
 				t.Fatalf("the tab did not open: %s", got.SpawnError)
 			}
 			line := launcher.line()

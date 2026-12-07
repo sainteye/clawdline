@@ -139,10 +139,11 @@ def rows():
                 # notification to a person. Preserve it with the wire fields.
                 if category == "notification_copy_source" and (
                     path.relative_to(ROOT).as_posix() in {
-                        "internal/app/orchestrator/notice.go",
+                        "internal/app/orchestrator/beatsvc/notice.go",
+                        "internal/app/orchestrator/brokerstate/notice.go",
                         "internal/app/orchestrator/outboxsvc/notice_wire.go",
                     }
-                    or path.name == "callback.go" and function == "callbackFinishedLine"
+                    or path.name == "callback.go" and function in {"callbackFinishedLine", "CallbackFinishedLine"}
                 ):
                     category, channel, contract = "agent_protocol_copy", "clawdline.notice", "preserve_agent_envelope_text"
                 elif category == "notification_copy_source" and (

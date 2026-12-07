@@ -43,7 +43,7 @@ func w6Git(t *testing.T, dir string, args ...string) string {
 func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane string, shape func(path string)) Record {
 	t.Helper()
 	base := w6Git(t, repo, "rev-parse", "HEAD")
-	path := b.worktreePath(repo, id)
+	path := b.WorktreePath(repo, id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func w6Checkout(t *testing.T, b *Broker, ctx context.Context, repo, id, pane str
 	if err := os.WriteFile(filepath.Join(r.Dir, "result.json"), resultBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.save(ctx, r, HashSecret("s"), "task.success"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -139,7 +139,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		w6Git(t, path, "commit", "-q", "-m", "landed work")
 	})
 	w6Git(t, repo, "merge", "-q", "--ff-only", BranchName(landed))
-	if _, err := b.mutate(ctx, landed, "task.landed", func(r *Record) error {
+	if _, err := b.Mutate(ctx, landed, "task.landed", func(r *Record) error {
 		r.Landing = &Landing{State: LandingLanded, Target: "main", Commit: lr.Worktree.Head, At: time.Now().Add(-time.Hour),
 			DeliveryHead: lr.Worktree.Head}
 		return nil
@@ -213,7 +213,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{landed, dirty, empty, present, unknown} {
-		if !dirExists(b.worktreePath(repo, id)) {
+		if !dirExists(b.WorktreePath(repo, id)) {
 			t.Fatalf("a dry run removed %s", id[:8])
 		}
 	}
@@ -246,7 +246,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		if d.Outcome != w[0] || d.Reason != w[1] {
 			t.Errorf("%s: %s/%s, want %s/%s (%v)", id[:8], d.Outcome, d.Reason, w[0], w[1], d.Evidence)
 		}
-		gone := !dirExists(b.worktreePath(repo, id))
+		gone := !dirExists(b.WorktreePath(repo, id))
 		if gone != (w[0] != ReclaimKept) {
 			t.Errorf("%s: on disk=%v after %s", id[:8], !gone, d.Outcome)
 		}
@@ -298,11 +298,11 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		}
 	}
 	// A checkout the sweep took is not unknown to the landing route.
-	if r, _, _ := b.Record(ctx, empty); b.nothingToLandRefusal(ctx, r) != "" {
-		t.Errorf("nothing_to_land after the empty checkout was taken: %q", b.nothingToLandRefusal(ctx, r))
+	if r, _, _ := b.Record(ctx, empty); b.NothingToLandRefusal(ctx, r) != "" {
+		t.Errorf("nothing_to_land after the empty checkout was taken: %q", b.NothingToLandRefusal(ctx, r))
 	}
-	if r, _, _ := b.Record(ctx, dirty); !strings.Contains(b.nothingToLandRefusal(ctx, r), "commit") {
-		t.Errorf("nothing_to_land for the dirty one: %q", b.nothingToLandRefusal(ctx, r))
+	if r, _, _ := b.Record(ctx, dirty); !strings.Contains(b.NothingToLandRefusal(ctx, r), "commit") {
+		t.Errorf("nothing_to_land for the dirty one: %q", b.NothingToLandRefusal(ctx, r))
 	}
 
 	// Said once (#46): a second sweep changes nothing and writes no event.
@@ -353,7 +353,7 @@ func TestACheckoutWrittenDuringTheSweepIsKept(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(r.Worktree.Path, "late.txt"), []byte("written after the snapshot"), 0o644)
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
-	d := b.removeCheckout(ctx, r, snap, ReclaimDecision{Task: id, Subject: ReclaimWorktree, Path: r.Worktree.Path,
+	d := b.RemoveCheckout(ctx, r, snap, ReclaimDecision{Task: id, Subject: ReclaimWorktree, Path: r.Worktree.Path,
 		Evidence: map[string]any{}})
 	if d.Outcome != ReclaimKept || d.Reason != WhyChanged || !dirExists(r.Worktree.Path) {
 		t.Fatalf("%+v", d)
@@ -452,7 +452,7 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	id := "c6300001-0000-4000-8000-000000000001"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed, CreatedAt: now,
 		Claims: []string{}, ChildTerminalID: "%41", ChildBackend: "tmux"}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
@@ -465,23 +465,32 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	// A new broker on the same store, an hour later.
 	later := now.Add(time.Hour)
 	launcher := &fakeLauncher{}
-	b2 := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Launcher: launcher,
-		Clock: func() time.Time { return later }}
-	full := reading{sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateIdle}},
-		sources: map[string]bool{"tmux": true}, complete: true}
-	if n := b2.closeLingers(ctx, full); n != 0 || len(launcher.closed) != 0 {
+	b2 := New(Config{
+		Ledger: &TaskLedger{
+			Store:     b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Dir:       b.Dir,
+			Clock:     func() time.Time { return later },
+		},
+		Host: SessionHost{
+			Launcher: launcher,
+		},
+	})
+	full := reading{Sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateIdle}},
+		Sources: map[string]bool{"tmux": true}, Complete: true}
+	if n := b2.CloseLingers(ctx, full); n != 0 || len(launcher.closed) != 0 {
 		t.Fatal("closed at once on the first look after a restart")
 	}
 	later = later.Add(21 * time.Second)
-	if n := b2.closeLingers(ctx, reading{sessions: map[string]session.Session{}, sources: map[string]bool{"tmux": true}}); n != 0 {
+	if n := b2.CloseLingers(ctx, reading{Sessions: map[string]session.Session{}, Sources: map[string]bool{"tmux": true}}); n != 0 {
 		t.Fatal("a reading with no terminals in it decided")
 	}
-	waiting := reading{sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateWaiting}},
-		sources: map[string]bool{"tmux": true}, complete: true}
-	if n := b2.closeLingers(ctx, waiting); n != 0 || len(launcher.closed) != 0 {
+	waiting := reading{Sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateWaiting}},
+		Sources: map[string]bool{"tmux": true}, Complete: true}
+	if n := b2.CloseLingers(ctx, waiting); n != 0 || len(launcher.closed) != 0 {
 		t.Fatal("a tab with a question on it was closed")
 	}
-	if n := b2.closeLingers(ctx, full); n != 1 || len(launcher.closed) != 1 || launcher.closed[0][0] != "%41" {
+	if n := b2.CloseLingers(ctx, full); n != 1 || len(launcher.closed) != 1 || launcher.closed[0][0] != "%41" {
 		t.Fatalf("closed %d, launcher %v", n, launcher.closed)
 	}
 	if rows, _ := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx); len(rows) != 0 {
@@ -491,7 +500,7 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	b.testSettings().OnChildLinger = func() time.Duration { return -1 }
 	id2 := "c6300002-0000-4000-8000-000000000002"
 	r.ID, r.State = id2, StateBriefed
-	_ = b.save(ctx, r, HashSecret("s"), "task.queued")
+	_ = b.Save(ctx, r, HashSecret("s"), "task.queued")
 	_, _ = b.Settle(ctx, id2, StateSuccess, "done", nil)
 	if rows, _ := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx); len(rows) != 0 {
 		t.Fatalf("a kept-open child owes a close: %+v", rows)
@@ -661,20 +670,20 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 	save := func(id, node string, state State) {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: node, State: state, CreatedAt: time.Now(),
 			Claims: []string{}, Graph: w6Graph(node)}
-		if err := b.save(ctx, r, HashSecret("s"), "task.x"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.x"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	join := Record{Graph: w6Graph("join")}
-	if err := b.checkGraph(ctx, join); refusalCode(err) != "graph_frontier_blocked" {
+	if err := b.CheckGraph(ctx, join); refusalCode(err) != "graph_frontier_blocked" {
 		t.Fatalf("join before anything ran: %v", err)
 	}
 	save("c6600001-0000-4000-8000-000000000001", "a", StateBriefed)
-	if err := b.checkGraph(ctx, Record{Graph: w6Graph("a")}); refusalCode(err) != "graph_node_active" {
+	if err := b.CheckGraph(ctx, Record{Graph: w6Graph("a")}); refusalCode(err) != "graph_node_active" {
 		t.Fatalf("a second a: %v", err)
 	}
 	save("c6600002-0000-4000-8000-000000000002", "b", StateFailure)
-	err := b.checkGraph(ctx, join)
+	err := b.CheckGraph(ctx, join)
 	if refusalCode(err) != "graph_dependency_failed" {
 		t.Fatalf("join after b failed: %v", err)
 	}
@@ -684,7 +693,7 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 	}
 	other := w6Graph("b")
 	other.Destination = "something else"
-	if err := b.checkGraph(ctx, Record{Graph: other}); refusalCode(err) != "graph_definition_conflict" {
+	if err := b.CheckGraph(ctx, Record{Graph: other}); refusalCode(err) != "graph_definition_conflict" {
 		t.Fatalf("a second definition: %v", err)
 	}
 }

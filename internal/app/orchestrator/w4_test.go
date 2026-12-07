@@ -21,7 +21,7 @@ func TestARootOwesItsChildsPendingLanding(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	root := session.Session{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}
@@ -74,7 +74,7 @@ func TestAPendingLandingNamesWhoMustMove(t *testing.T) {
 		{Protocol: Protocol, ID: scheduled, Assistant: "claude", Title: "t", State: StateBriefed,
 			CreatedAt: time.Now(), Claims: []string{"b.go"}, ScheduleID: "5c000001-0000-4000-8000-000000000001"},
 	} {
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := b.Settle(ctx, r.ID, StateSuccess, "done", nil); err != nil {
@@ -108,7 +108,7 @@ func TestAnUnreadableRowMakesWhatIsOwedUnknown(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	corrupt(t, b.Dir, id)

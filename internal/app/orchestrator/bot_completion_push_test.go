@@ -36,16 +36,26 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 	}
 	defer later.Close()
 	pushes := 0
-	b := &Broker{Store: store.NewBrokerStore(later), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir, Settings: testSettingsFromDir(dir), Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
-		pushes++
-		if dest.Bot != p.Bot || dest.Conversation != p.Conversation || dest.Message != p.Message || terminal != "" || tag != p.Tag {
-			t.Fatalf("wrong destination %q %q %q %q", dest.Bot, dest.Conversation, terminal, tag)
-		}
-		if title != productcopy.Format("en", "bot.message.title", map[string]string{"name": p.Name}) || title != "Synthetic Bot" || body != "The report is ready" {
-			t.Fatalf("push reads %q / %q", title, body)
-		}
-		return 1, 0, nil
-	}}}}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(later),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       dir,
+			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+				pushes++
+				if dest.Bot != p.Bot || dest.Conversation != p.Conversation || dest.Message != p.Message || terminal != "" || tag != p.Tag {
+					t.Fatalf("wrong destination %q %q %q %q", dest.Bot, dest.Conversation, terminal, tag)
+				}
+				if title != productcopy.Format("en", "bot.message.title", map[string]string{"name": p.Name}) || title != "Synthetic Bot" || body != "The report is ready" {
+					t.Fatalf("push reads %q / %q", title, body)
+				}
+				return 1, 0, nil
+			}}},
+		},
+		Host: SessionHost{
+			Settings: testSettingsFromDir(dir),
+		},
+	})
 	if n := b.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d", n)
 	}
@@ -72,7 +82,11 @@ func TestBotMessagePushRecoversOnceAndLeadsToItsMessage(t *testing.T) {
 func TestAQueuedCompletionWithoutAMessageDoesNotPush(t *testing.T) {
 	payload, _ := json.Marshal(botCompletedPush{Bot: "bot", Conversation: "chat", Turn: "turn", Name: "Synthetic Bot", Tag: "bot-completed-machine-bot-turn"})
 	pushes := 0
-	b := &Broker{Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
+		},
+	})
 	if got := runBotCompletedPush(context.Background(), b, store.Effect{Payload: payload}); got.Outcome != "superseded_no_message" || pushes != 0 {
 		t.Fatalf("legacy completion %+v / %d", got, pushes)
 	}
@@ -88,7 +102,13 @@ func TestOnlyAMessageForThePersonEnqueuesAPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	b := &Broker{Store: store.NewBrokerStore(s), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(s),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       dir,
+		},
+	})
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Name: "Synthetic Bot"}
 	f := pa.Fence{Key: bot.Key, ConversationID: "chat"}
 	cases := []struct {
@@ -133,7 +153,13 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	b := &Broker{Store: store.NewBrokerStore(s), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(s),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       dir,
+		},
+	})
 	bot := pa.Bot{Key: pa.BotKey{MachineID: "machine", BotID: "bot"}, Name: "Synthetic Bot"}
 	reply := pa.Message{ID: "reply-turn", TurnID: "turn", Seq: 2, Kind: pa.AssistantMessage, Text: "已開始驗證。接下來：\n- 重跑檢查\n- 回報結果\n\n這段是聊天室詳情。", Fence: pa.Fence{ConversationID: "chat"}, ForPerson: pa.ForPersonFlag(true)}
 	tx, err := s.ProjectAssistantDatabase().BeginTx(ctx, nil)

@@ -91,7 +91,7 @@ func TestATakeoverOpensWithAHandoffPack(t *testing.T) {
 		State: StateSuccess, CreatedAt: time.Now(), Claims: []string{}, WorkID: item, ProjectDir: repo,
 		Worktree: &Worktree{Repository: repo, Path: wt, Branch: "clawdline/task/x", Base: base},
 		Result:   &taskdir.Result{Status: "failure", Summary: "Stopped: the weekly quota ran out."}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 

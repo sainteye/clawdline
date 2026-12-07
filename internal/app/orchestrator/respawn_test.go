@@ -28,7 +28,7 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "task.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.save(ctx, Record{Protocol: Protocol, ID: original, Assistant: "claude", Title: "retry me",
+	if err := b.Save(ctx, Record{Protocol: Protocol, ID: original, Assistant: "claude", Title: "retry me",
 		State: StateSpawnFailed, CreatedAt: time.Now(), Claims: []string{}, Dir: dir}, HashSecret("s"), "task.spawn_failed"); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestRespawnIsLimitedPerFamily(t *testing.T) {
 	}
 
 	done := "92222222-2222-4222-8222-222222222222"
-	if err := b.save(ctx, Record{Protocol: Protocol, ID: done, Assistant: "claude", State: StateSuccess,
+	if err := b.Save(ctx, Record{Protocol: Protocol, ID: done, Assistant: "claude", State: StateSuccess,
 		CreatedAt: time.Now(), Claims: []string{}}, HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}

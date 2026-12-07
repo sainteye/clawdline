@@ -22,7 +22,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	id := "a1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if told != 1 {
@@ -30,7 +30,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	}
 
 	// A change that commits.
-	if _, err := b.mutate(ctx, id, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
 		r.Title = "the title a viewer reads"
 		return nil
 	}); err != nil {
@@ -42,7 +42,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 
 	// The beat's call: the change it asked for is already true, so nothing is
 	// committed and nothing is told.
-	if _, err := b.mutate(ctx, id, "task.test", func(r *Record) error { return errUnchanged }); err != nil {
+	if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error { return errUnchanged }); err != nil {
 		t.Fatal(err)
 	}
 	if told != 2 {
@@ -50,7 +50,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 	}
 
 	// A refused change writes nothing either.
-	if _, err := b.mutate(ctx, "b2222222-2222-4222-8222-222222222222", "task.test",
+	if _, err := b.Mutate(ctx, "b2222222-2222-4222-8222-222222222222", "task.test",
 		func(r *Record) error { return nil }); err == nil {
 		t.Fatal("a change to a task that is not stored was accepted")
 	}
@@ -60,7 +60,7 @@ func TestACommittedTaskWriteIsToldAndAnUnchangedChangeIsNot(t *testing.T) {
 
 	// A daemon with no Cloud link tells nobody, and writes as it always did.
 	b.Outbox.TaskListChanged = nil
-	if _, err := b.mutate(ctx, id, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
 		r.Title = "written with nobody listening"
 		return nil
 	}); err != nil {

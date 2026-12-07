@@ -65,9 +65,12 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 		return nil, err
 	}
 	s := New(cfg)
-	broker := &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projectadapter.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New()},
-	}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projectadapter.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(cfg.Dir), Git: git.New()},
+		},
+	})
 	s.BindRuntime(Runtime{
 		Store: st, Broker: broker, Icons: icons, Memory: memory.New(cfg.Dir),
 		Thumbs: artifacts.NewThumbnailCache(int(httptransport.CapacityLimit(capacity.CacheImageThumbs))),

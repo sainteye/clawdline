@@ -102,7 +102,7 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 		for _, s := range live {
 			sessions[s.ID] = s
 		}
-		if b.tendHandoffBoards(ctx, reading{sessions: sessions}) != 1 {
+		if b.TendHandoffBoards(ctx, reading{Sessions: sessions}) != 1 {
 			fail(fmt.Errorf("receiver did not acquire its work"))
 			return
 		}

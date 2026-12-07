@@ -80,7 +80,7 @@ func newDialogRig(t *testing.T, id string) *stallRig {
 		t.Fatal(err)
 	}
 	x.show(bypassScreen)
-	if _, err := x.b.mutate(x.ctx, id, "task.spawned", func(r *Record) error {
+	if _, err := x.b.Mutate(x.ctx, id, "task.spawned", func(r *Record) error {
 		r.AwaitingDialogSince = x.now
 		r.Dir = x.b.Resources.Tasks.Path(id)
 		return nil
@@ -105,7 +105,7 @@ func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 		Title: "daily", Claims: []string{}, ScheduleID: "5c000000-0000-4000-8000-000000000004"}
 
 	started := time.Now()
-	got := b.spawn(ctx, r, t.TempDir(), dialogSecret, func() {})
+	got := b.Spawn(ctx, r, t.TempDir(), dialogSecret, func() {})
 	if took := time.Since(started); took > 30*time.Second {
 		t.Fatalf("the briefing waited %v on a dialog before leaving it", took)
 	}
@@ -138,7 +138,13 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git}, Dir: x.b.Dir}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(reopened),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Dir:       x.b.Dir,
+		},
+	})
 	x.wire(restarted)
 	x.b = restarted
 	x.show(stalledScreen)

@@ -15,15 +15,17 @@ import (
 
 func TestCompletionPushUsesSessionAndPreference(t *testing.T) {
 	var pushes []string
-	b := &Broker{
-		Outbox: OutboxService{Notifications: &NotificationPortFuncs{
-			OnPushEnabled: func(key string) bool { return key != "smart_notifications" },
-			OnPush: func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
-				pushes = append(pushes, terminal+":"+body)
-				return 1, 0, nil
-			},
-		}},
-	}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Outbox: OutboxService{Notifications: &NotificationPortFuncs{
+				OnPushEnabled: func(key string) bool { return key != "smart_notifications" },
+				OnPush: func(_ context.Context, _, body, terminal, _ string) (int, int, error) {
+					pushes = append(pushes, terminal+":"+body)
+					return 1, 0, nil
+				},
+			}},
+		},
+	})
 	ctx := context.Background()
 	e := store.Effect{Kind: EffectSessionDeliveryPush, Subject: "%1", Payload: []byte(`{"terminal":"%1","tag":"delivery","summary":"The work is ready.","language":"en"}`)}
 	if got := runCompletionPush(ctx, b, e); got.State != store.EffectDone || len(pushes) != 1 || !strings.HasPrefix(pushes[0], "%1:") || strings.Contains(pushes[0], "The work is ready") {
@@ -128,7 +130,7 @@ func TestBatchPushWaitsForLastChildAndSendsOnce(t *testing.T) {
 			State: StateBriefed, CreatedAt: time.Now(), Claims: []string{},
 			Root:           &RootRef{SessionID: rootConversation, Assistant: "claude"},
 			RootTerminalID: "%1", BatchID: "batch-one"}
-		if err := b.save(ctx, r, HashSecret("secret"), "task.queued"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("secret"), "task.queued"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -181,8 +183,16 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 				State: session.StateWorking, Evidence: session.EvidenceRegistry,
 				Observation: session.Observation{ObservedAt: at.Add(time.Second), Freshness: session.FreshnessCurrent}}
 			pushes := 0
-			b := &Broker{Store: store.NewBrokerStore(later), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Live: func(context.Context) []session.Session { return []session.Session{row} },
-				Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}}
+			b := New(Config{
+				Ledger: &TaskLedger{
+					Store:     store.NewBrokerStore(later),
+					Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+					Outbox:    OutboxService{Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}},
+				},
+				Host: SessionHost{
+					Live: func(context.Context) []session.Session { return []session.Session{row} },
+				},
+			})
 			b.RecoverEffects(ctx)
 			if pushes != 0 {
 				t.Fatal("restart pushed before the final answer ended")
@@ -294,7 +304,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 	<-entered
 	// A second recovery may already have read the pending row before the
 	// first claimed it. It must neither resend nor clear the first hold.
-	b.settleDeliveryPush(ctx, rows[0], b.read(ctx))
+	b.settleDeliveryPush(ctx, rows[0], b.Read(ctx))
 	b.RecoverEffects(ctx)
 	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 	close(release)

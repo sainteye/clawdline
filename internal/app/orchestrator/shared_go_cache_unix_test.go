@@ -133,12 +133,12 @@ func TestSharedGoTrimUsesChildLifetimeWithoutAResult(t *testing.T) {
 			b.Resources.Managed.Policy = func() taskresource.Policy { return policy }
 
 			r := Record{Protocol: Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
-				ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.now()}
+				ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.Now()}
 			r.Dir = b.Resources.Tasks.Path(r.ID)
 			if err := os.MkdirAll(filepath.Join(r.Dir, "artifacts"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
+			if err := b.Save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 				t.Fatal(err)
 			}
 			r, err := attachTestSharedGoCache(b, ctx, r, true)
@@ -153,16 +153,16 @@ func TestSharedGoTrimUsesChildLifetimeWithoutAResult(t *testing.T) {
 			if err := os.WriteFile(entry, []byte("cached"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err = b.mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
+			_, err = b.Mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
 				r.State = tc.state
 				if tc.tab {
-					r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.now()
+					r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.Now()
 				}
 				if tc.state == StateSpawning {
-					r.AwaitingDialogSince = b.now()
+					r.AwaitingDialogSince = b.Now()
 				}
 				if tc.state.Terminal() {
-					r.FinishedAt = b.now()
+					r.FinishedAt = b.Now()
 				}
 				return nil
 			})
@@ -224,12 +224,12 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			}
 
 			r := Record{Protocol: Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
-				ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.now()}
+				ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.Now()}
 			r.Dir = b.Resources.Tasks.Path(r.ID)
 			if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
+			if err := b.Save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 				t.Fatal(err)
 			}
 			r, err := attachTestSharedGoCache(b, ctx, r, true)
@@ -244,9 +244,9 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 			if err := os.WriteFile(entry, []byte("cached"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err = b.mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
-				r.State, r.FinishedAt = StateCancelled, b.now()
-				r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.now()
+			_, err = b.Mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
+				r.State, r.FinishedAt = StateCancelled, b.Now()
+				r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = "%child", "tmux", b.Now()
 				return nil
 			})
 			if err != nil {
@@ -339,12 +339,12 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
 
 	r := Record{Protocol: Protocol, ID: uuid.NewString(), Title: "Fixture", Assistant: "codex",
-		ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.now()}
+		ProjectDir: t.TempDir(), State: StateQueued, CreatedAt: b.Now()}
 	r.Dir = b.Resources.Tasks.Path(r.ID)
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	r, err := attachTestSharedGoCache(b, ctx, r, true)
@@ -358,8 +358,8 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	if err := os.WriteFile(entry, []byte("cached"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
-		r.State, r.FinishedAt = StateSpawnFailed, b.now()
+	if _, err := b.Mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
+		r.State, r.FinishedAt = StateSpawnFailed, b.Now()
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -395,15 +395,19 @@ func TestSharedGoTrimRecoversAfterProcessTableSaturation(t *testing.T) {
 	for i := range release {
 		blocked := make(chan struct{})
 		release[i] = sync.OnceFunc(func() { close(blocked) })
-		reader := &Broker{Processes: &ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) {
-			started <- struct{}{}
-			<-blocked
-			return nil, nil
-		}}}
+		reader := New(Config{
+			Host: SessionHost{
+				Processes: &ProcessPortFuncs{OnCWDs: func(context.Context) ([]string, error) {
+					started <- struct{}{}
+					<-blocked
+					return nil, nil
+				}},
+			},
+		})
 		go func() {
 			readCtx, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
-			_, err := reader.readProcessCWDs(readCtx)
+			_, err := reader.ReadProcessCWDs(readCtx)
 			returned <- err
 		}()
 	}
@@ -492,21 +496,21 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 	var last Record
 	for i := 1; i <= consumers; i++ {
 		r := Record{Protocol: Protocol, ID: fmt.Sprintf("d0000000-0000-4000-8000-%012d", i), Title: "Fixture",
-			Assistant: "codex", ProjectDir: project, State: StateQueued, CreatedAt: b.now()}
+			Assistant: "codex", ProjectDir: project, State: StateQueued, CreatedAt: b.Now()}
 		r.Dir = b.Resources.Tasks.Path(r.ID)
 		if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := b.save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
+		if err := b.Save(ctx, r, HashSecret(w1Secret), "task.queued"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := attachTestSharedGoCache(b, ctx, r, true); err != nil {
 			t.Fatal(err)
 		}
 		var err error
-		last, err = b.mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
-			r.State, r.FinishedAt = StateCancelled, b.now()
-			r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = fmt.Sprintf("%%%d", i), "tmux", b.now()
+		last, err = b.Mutate(ctx, r.ID, "task.fixture", func(r *Record) error {
+			r.State, r.FinishedAt = StateCancelled, b.Now()
+			r.ChildTerminalID, r.ChildBackend, r.SpawnedAt = fmt.Sprintf("%%%d", i), "tmux", b.Now()
 			return nil
 		})
 		if err != nil {
@@ -563,7 +567,7 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 		}
 	})
 	t.Run("running consumer is not absent", func(t *testing.T) {
-		if _, err := b.mutate(ctx, last.ID, "task.fixture", func(r *Record) error {
+		if _, err := b.Mutate(ctx, last.ID, "task.fixture", func(r *Record) error {
 			r.State, r.FinishedAt = StateBriefed, time.Time{}
 			return nil
 		}); err != nil {
@@ -588,27 +592,27 @@ func TestReusedCallbackGroupDoesNotKeepACacheInUseOnDarwin(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	pid := cmd.Process.Pid
-	started := b.leaderStart(pid)
+	started := b.LeaderStart(pid)
 	if started == 0 || callbackGroupPresence(pid) != "present" {
 		t.Fatal("fixture process group was not observable")
 	}
 	r := Record{Dir: t.TempDir(), State: StateSuccess,
 		Callback: &Callback{PID: pid, PGID: pid, LeaderStart: started - 5}}
-	files := callbackFiles{r.Dir}
-	lock, err := fence(files.lock())
+	files := callbackFiles{Dir: r.Dir}
+	lock, err := fence(files.Lock())
 	if err != nil || lock == nil {
 		t.Fatal("fixture callback lock", err)
 	}
-	if got := b.callbackResourcePresence(r); got != "present" {
+	if got := b.CallbackResourcePresence(r); got != "present" {
 		unfence(lock)
 		t.Fatal("held lock did not pin the cache", got)
 	}
 	unfence(lock)
-	if got := b.callbackResourcePresence(r); got != "absent" {
+	if got := b.CallbackResourcePresence(r); got != "absent" {
 		t.Fatal("reused number incorrectly pinned the cache", got)
 	}
 	r.Callback.LeaderStart = started
-	if got := b.callbackResourcePresence(r); got != "present" {
+	if got := b.CallbackResourcePresence(r); got != "present" {
 		t.Fatal("active original group was treated as recycled", got)
 	}
 }
@@ -709,7 +713,7 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	if err != nil || !owner.Complete || !owner.OutputsSaved || owner.Presence != "absent" {
 		t.Fatal(owner, err)
 	}
-	if !b.callbackResourceMetadataNeeded(ctx, first.ID) {
+	if !b.CallbackResourceMetadataNeeded(ctx, first.ID) {
 		t.Fatal("shared consumer exit proof can expire")
 	}
 	if _, err := b.Resources.Managed.Seal(ctx, ResourceOwnerScope(), resource.ID); err != nil {
@@ -786,7 +790,7 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 
 func attachTestSharedGoCache(b *Broker, ctx context.Context, r Record, beforeStart bool) (Record, error) {
 	updated := r
-	next, err := b.resourceService().AttachSharedGoCache(ctx, resourceTask(r), beforeStart, resourceMutator(b, &updated))
+	next, err := b.ResourceService().AttachSharedGoCache(ctx, resourceTask(r), beforeStart, resourceMutator(b, &updated))
 	if next.ID == "" {
 		return Record{}, err
 	}

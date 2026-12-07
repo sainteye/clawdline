@@ -53,7 +53,7 @@ func TestCallbackRefusalRetainsResourceLookupCauseAndDeadlineAfterAttemptEnds(t 
 			r, files := stranded(t, b, ctx, id, 0)
 			r.Callback.Intent = CallbackIntentHeavy
 			r.Repository, r.ProjectDir = r.Callback.Dir, r.Callback.Dir
-			if err := b.save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+			if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
 				t.Fatal(err)
 			}
 			probe, err := b.Resources.Managed.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache)
@@ -71,7 +71,7 @@ func TestCallbackRefusalRetainsResourceLookupCauseAndDeadlineAfterAttemptEnds(t 
 				_, err := b.Resources.Managed.Plan(c, ResourceOwnerScope(), []string{probe.Resource.ID})
 				return taskresource.Usage{}, err
 			}
-			runCallbackStart(attempt, b, store.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
+			b.RunCallbackStart(attempt, store.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
 			got, _, err := b.Record(ctx, r.ID)
 			if err != nil || got.State != StateFailure || !got.Callback.NotStarted || attempted(files) {
 				t.Fatal("refusal lost or command attempted", got.State, err)
@@ -167,7 +167,7 @@ func TestCompileLeaseDoesNotWaitForOptionalCacheTargetMaintenance(t *testing.T) 
 	id := "e9200000-0000-4000-8000-000000000001"
 	r, _ := stranded(t, b, ctx, id, 0)
 	r.Repository, r.ProjectDir = r.Callback.Dir, r.Callback.Dir
-	if err := b.save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Resources.Managed.Allocate(ctx, ResourceOwnerScope(), "task", r.ID, taskresource.Cache); err != nil {

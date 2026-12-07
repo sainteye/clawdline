@@ -28,19 +28,25 @@ func newTestBroker(t *testing.T) (*Broker, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	b := &Broker{
-		Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
-
-		Dir:       dir,
-		Settings:  testSettingsFromDir(dir),
-		Processes: testProcessPort(),
-		// The briefing waits step Clock; the pause between screen
-		// readings is real time, and 2 s of it was most of a dozen tests.
-		ScreenReadEvery: 10 * time.Millisecond,
-		Live: func(context.Context) []session.Session {
-			return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+			Dir:       dir,
 		},
-	}
+		Host: SessionHost{
+			Settings:  testSettingsFromDir(dir),
+			Processes: testProcessPort(),
+			Live: func(context.Context) []session.Session {
+				return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
+			},
+		},
+		Dispatch: LaunchOptions{
+			// The briefing waits step Clock; the pause between screen
+			// readings is real time, and 2 s of it was most of a dozen tests.
+			ScreenReadEvery: 10 * time.Millisecond,
+		},
+	})
 	return b, context.Background()
 }
 
@@ -52,7 +58,7 @@ func finished(t *testing.T, b *Broker, ctx context.Context, id string) Record {
 		CreatedAt: time.Now(), Claims: []string{},
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"},
 	}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	settled, err := b.Settle(ctx, id, StateSuccess, "done", nil)
@@ -115,14 +121,14 @@ func TestAProvenBriefingSurvivesTheDispatchThatWasStillTyping(t *testing.T) {
 	id := "33333333-3333-4333-8333-333333333333"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateQueued,
 		CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Progress(ctx, id, "s", "read the brief, starting"); err != nil {
 		t.Fatal(err)
 	}
 	// What Dispatch now does with what the spawn learned.
-	after, err := b.mutate(ctx, id, "task.spawned", func(now *Record) error {
+	after, err := b.Mutate(ctx, id, "task.spawned", func(now *Record) error {
 		now.ChildTerminalID = "%9"
 		if now.State == StateQueued {
 			now.State = StateSpawning

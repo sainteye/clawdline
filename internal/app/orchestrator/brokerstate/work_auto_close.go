@@ -1,0 +1,49 @@
+package brokerstate
+
+import (
+	"time"
+)
+
+func WorkAutoCloseChildSettledLanding(r Record) bool {
+	if r.Landing == nil {
+		return false
+	}
+	switch r.Landing.State {
+	case LandingLanded:
+		return r.Landing.Target != ""
+	case LandingNothingToLand:
+		return true
+	default:
+		return false
+	}
+}
+
+func (r Record) ChildCloseSettled() bool {
+	return r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" &&
+		r.WorkCloseReviewSettled() && WorkAutoCloseChildSettledLanding(r) && !r.Landing.At.IsZero()
+}
+
+func (r Record) WorkCloseReportAt() time.Time {
+	if !r.CloseAmendedAt.IsZero() {
+		return r.CloseAmendedAt
+	}
+	if r.AssistantReview != nil && !r.AssistantReview.ReportedAt.IsZero() {
+		return r.AssistantReview.ReportedAt
+	}
+	return r.FinishedAt
+}
+
+func (r Record) ChildCloseScheduled() bool {
+	return !r.CloseRequestedFor.IsZero() && r.CloseRequestedFor.Equal(r.WorkCloseReportAt())
+}
+
+// ApplySettledWorktreeHead keeps an authenticated Bot review round's reported
+// delivery commit past Base when its branch was cleaned up before settlement,
+// so proveDelivery can still verify it on the target branch.
+func ApplySettledWorktreeHead(r *Record, commit string) {
+	if commit == "" && r.AssistantReview != nil &&
+		r.Worktree.Head != "" && r.Worktree.Head != r.Worktree.Base {
+		return
+	}
+	r.Worktree.Head = commit
+}

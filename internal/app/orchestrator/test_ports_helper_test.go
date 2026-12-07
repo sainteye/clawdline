@@ -2,8 +2,9 @@ package orchestrator
 
 import (
 	"context"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
@@ -65,7 +66,7 @@ func (b *Broker) testSquad() *SquadPortFuncs {
 	if f, ok := b.Squad.(*SquadPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &SquadPortFuncs{squadLaunchFiles: squadfiles.Publisher{}}
+	f := &SquadPortFuncs{SquadLaunchFiles: squadfiles.Publisher{}}
 	b.Squad = f
 	return f
 }

@@ -23,10 +23,10 @@ import (
 func runningChild(t *testing.T, b *Broker, ctx context.Context, id string) Record {
 	t.Helper()
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "wrong brief", State: StateBriefed,
-		CreatedAt: b.now(), Claims: []string{"a.go"}, LeaseScope: LeaseShared, TimeoutMinutes: 240,
+		CreatedAt: b.Now(), Claims: []string{"a.go"}, LeaseScope: LeaseShared, TimeoutMinutes: 240,
 		ChildTerminalID: "%9", ChildBackend: "tmux",
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude", Label: "root tab"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -88,7 +88,7 @@ func TestARootCancelsAChildItDispatchedByMistake(t *testing.T) {
 
 	// The claim and the child slot: a live task holds both, a cancelled one
 	// neither.
-	live, err := b.liveTasks(ctx)
+	live, err := b.LiveTasks(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestOnlyTheRootOrThePersonMayCancel(t *testing.T) {
 	orphan := "ca000000-0000-4000-8000-000000000003"
 	r := runningChild(t, b, ctx, orphan)
 	r.Root = nil
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.CancelTask(ctx, orphan, "r", "k", asRoot()); err == nil {
@@ -379,8 +379,17 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 
 	// The next broker, on the same store, past the age at which an unheld
 	// effect is unattended.
-	next := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Launcher: launcher,
-		Clock: func() time.Time { return time.Now().Add(time.Hour) }}
+	next := New(Config{
+		Ledger: &TaskLedger{
+			Store:     b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Dir:       b.Dir,
+			Clock:     func() time.Time { return time.Now().Add(time.Hour) },
+		},
+		Host: SessionHost{
+			Launcher: launcher,
+		},
+	})
 	if n := next.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d effect(s), want 1", n)
 	}

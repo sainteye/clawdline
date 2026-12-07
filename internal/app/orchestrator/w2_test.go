@@ -38,29 +38,33 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &Broker{
-		Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
-
-		Dir: dir,
-		Live: func(context.Context) []session.Session {
-			return []session.Session{
-				{ID: w2Source, Assistant: session.AssistantClaude, ConversationID: rootConversation},
-				{ID: w2Target, Assistant: session.AssistantClaude, ConversationID: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"},
-			}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+			Dir:       dir,
 		},
-		Processes: &ProcessPortFuncs{OnGone: store.ProcessGone},
-		TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped,
-			OnType: func(_ context.Context, terminal, text string) error {
-				f, err := os.OpenFile(filepath.Join(dir, "typed.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-				if err != nil {
-					return err
+		Host: SessionHost{
+			Live: func(context.Context) []session.Session {
+				return []session.Session{
+					{ID: w2Source, Assistant: session.AssistantClaude, ConversationID: rootConversation},
+					{ID: w2Target, Assistant: session.AssistantClaude, ConversationID: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"},
 				}
-				defer f.Close()
-				_, err = f.WriteString(terminal + " " + text + "\n")
-				return err
+			},
+			Processes: &ProcessPortFuncs{OnGone: store.ProcessGone},
+			TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped,
+				OnType: func(_ context.Context, terminal, text string) error {
+					f, err := os.OpenFile(filepath.Join(dir, "typed.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+					if err != nil {
+						return err
+					}
+					defer f.Close()
+					_, err = f.WriteString(terminal + " " + text + "\n")
+					return err
+				},
 			},
 		},
-	}
+	})
 	return b, st
 }
 
@@ -244,13 +248,13 @@ func TestTheBeatDoesNotReadTheHistory(t *testing.T) {
 		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "old", State: StateSuccess,
 			CreatedAt: time.Now(), Claims: []string{}, Instructions: long,
 			Result: &taskdir.Result{Status: "success", Summary: long}}
-		if err := b.save(ctx, r, HashSecret("s"), "task.success"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.success"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	live := Record{Protocol: Protocol, ID: "d1111111-1111-4111-8111-111111111111", Assistant: "claude",
 		Title: "live", State: StateBriefed, CreatedAt: time.Now(), Claims: []string{}, Instructions: long}
-	if err := b.save(ctx, live, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, live, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -299,12 +303,12 @@ func TestAnEffectInsideTheWriteRightIsRefused(t *testing.T) {
 	ctx := context.Background()
 	id := "e1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed, CreatedAt: time.Now(), Claims: []string{}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	var inside error
-	if _, err := b.mutate(ctx, id, "task.test", func(r *Record) error {
-		inside = b.typeLine(ctx, w2Target, "typed under the lock")
+	if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
+		inside = b.TypeLine(ctx, w2Target, "typed under the lock")
 		return errUnchanged
 	}); err != nil {
 		t.Fatal(err)
@@ -315,7 +319,7 @@ func TestAnEffectInsideTheWriteRightIsRefused(t *testing.T) {
 	if n := typedLines(t, dir); n != 0 {
 		t.Fatal("the line was typed")
 	}
-	if err := b.typeLine(ctx, w2Target, "typed outside"); err != nil || typedLines(t, dir) != 1 {
+	if err := b.TypeLine(ctx, w2Target, "typed outside"); err != nil || typedLines(t, dir) != 1 {
 		t.Fatalf("typing outside the write failed: %v", err)
 	}
 }
@@ -335,7 +339,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 	id := "f1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", ProjectDir: repo, Isolation: IsolationWorktree,
 		State: StateQueued, CreatedAt: time.Now(), Claims: []string{"a.go"}}
-	w, _, err := b.planWorktree(ctx, r)
+	w, _, err := b.PlanWorktree(ctx, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +347,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 		t.Fatal("planning made the checkout")
 	}
 	r.Worktree = w
-	ids, err := b.create(ctx, r, HashSecret("s"), store.Effect{Kind: EffectWorktree, Subject: id,
+	ids, err := b.Create(ctx, r, HashSecret("s"), store.Effect{Kind: EffectWorktree, Subject: id,
 		Payload: []byte(`{"repository":"` + w.Repository + `","path":"` + w.Path + `","branch":"` + w.Branch + `","base":"` + w.Base + `"}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -351,7 +355,7 @@ func TestTheWorktreeIsAnEffectOfTheRecordedTask(t *testing.T) {
 	if dirExists(w.Path) {
 		t.Fatal("the checkout exists before its effect ran")
 	}
-	res := b.runRecorded(ctx, ids)
+	res := b.RunRecorded(ctx, ids)
 	if len(res) != 1 || res[0].State != store.EffectDone || !dirExists(w.Path) {
 		t.Fatalf("the effect ran as %+v and the checkout is there: %v", res, dirExists(w.Path))
 	}
@@ -374,13 +378,13 @@ func TestAQueuedTaskWhoseDispatcherDiedIsSettled(t *testing.T) {
 	id := "f2222222-2222-4222-8222-222222222222"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateQueued, CreatedAt: time.Now(),
 		Claims: []string{"x"}, Dispatcher: "999999:dead"}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	mine := "f3333333-3333-4333-8333-333333333333"
 	r2 := r
 	r2.ID, r2.Dispatcher = mine, testSQLite(b.Store).Tasks.Outbox.Owner()
-	if err := b.save(ctx, r2, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r2, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	b.Pass(ctx)

@@ -136,7 +136,13 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 	}
 	defer st.Close()
 	dir := t.TempDir()
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+	})
 	receipt := func(id, owner, summary string) contract.TranscriptEntry {
 		t.Helper()
 		r := orchestrator.Record{ID: id, Kind: "review", Title: "Independent interface review",

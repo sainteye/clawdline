@@ -2,13 +2,21 @@ package orchestrator
 
 import (
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 )
 
 func TestDispatchUsesMachinePermissionUnlessTaskExplicitlyOverrides(t *testing.T) {
 	dir := t.TempDir()
-	b := &Broker{Dir: dir, Settings: testSettingsFromDir(dir)}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Dir: dir,
+		},
+		Host: SessionHost{
+			Settings: testSettingsFromDir(dir),
+		},
+	})
 	p := Protocol
 	claims := []string{}
 	root := json.RawMessage(`{"session_id":"10000000-0000-4000-8000-000000000001","assistant":"claude"}`)
@@ -17,13 +25,13 @@ func TestDispatchUsesMachinePermissionUnlessTaskExplicitlyOverrides(t *testing.T
 		if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"orchestrator_permission": mode}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := b.admit(d.TaskID, d, false, false)
+		got, err := b.Admit(d.TaskID, d, false, false)
 		if err != nil || got.PermissionMode != mode {
 			t.Fatalf("default %s: %s %v", mode, got.PermissionMode, err)
 		}
 		explicit := d
 		explicit.PermissionMode = "ask"
-		got, err = b.admit(d.TaskID, explicit, false, false)
+		got, err = b.Admit(d.TaskID, explicit, false, false)
 		if err != nil || got.PermissionMode != "ask" {
 			t.Fatalf("explicit: %s %v", got.PermissionMode, err)
 		}

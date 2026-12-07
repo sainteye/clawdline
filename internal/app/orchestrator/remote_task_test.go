@@ -28,28 +28,32 @@ func TestOpenRemoteTaskAntigravity(t *testing.T) {
 	}
 
 	var passedAddDirs []string
-	b := &Broker{
-		Dir: brokerDir,
-		OwnedChildren: &OwnedChildPortFuncs{
-			OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
-				if cwd != projectDir {
-					t.Fatalf("unexpected cwd: %s", cwd)
-				}
-				passedAddDirs = addDirs
-				return targetSession, nil
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Dir: brokerDir,
+		},
+		Host: SessionHost{
+			OwnedChildren: &OwnedChildPortFuncs{
+				OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
+					if cwd != projectDir {
+						t.Fatalf("unexpected cwd: %s", cwd)
+					}
+					passedAddDirs = addDirs
+					return targetSession, nil
+				},
+			},
+			Live: func(ctx context.Context) []session.Session {
+				return []session.Session{targetSession}
+			},
+			TerminalIO: &TerminalPortFuncs{
+				OnType: func(ctx context.Context, terminalID, text string) error {
+					typedSession = terminalID
+					typedText = text
+					return nil
+				},
 			},
 		},
-		Live: func(ctx context.Context) []session.Session {
-			return []session.Session{targetSession}
-		},
-		TerminalIO: &TerminalPortFuncs{
-			OnType: func(ctx context.Context, terminalID, text string) error {
-				typedSession = terminalID
-				typedText = text
-				return nil
-			},
-		},
-	}
+	})
 
 	body := agenthandoff.TaskBody{
 		Assistant:    "antigravity",
@@ -105,27 +109,31 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 	}
 
 	now := time.Unix(1793957000, 0)
-	b := &Broker{
-		Clock: func() time.Time { return now },
-		Settings: &SettingsPolicyPortFuncs{
-			OnDefaultModel: func(assistant string) string {
-				if assistant == "antigravity" {
-					return "gemini-3.8-flash"
-				}
-				return ""
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Clock: func() time.Time { return now },
+		},
+		Host: SessionHost{
+			Settings: &SettingsPolicyPortFuncs{
+				OnDefaultModel: func(assistant string) string {
+					if assistant == "antigravity" {
+						return "gemini-3.8-flash"
+					}
+					return ""
+				},
+			},
+			OwnedChildren: &OwnedChildPortFuncs{
+				OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
+					capturedModel = model
+					capturedPersona = persona
+					capturedAddDirs = addDirs
+					return targetSession, nil
+				},
 			},
 		},
-		OwnedChildren: &OwnedChildPortFuncs{
-			OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
-				capturedModel = model
-				capturedPersona = persona
-				capturedAddDirs = addDirs
-				return targetSession, nil
-			},
-		},
-	}
+	})
 
-	opened, err := b.openSession(ctx, t.TempDir(), "test-name", "antigravity", "", "frontend", []string{"/extra/dir"})
+	opened, err := b.OpenSession(ctx, t.TempDir(), "test-name", "antigravity", "", "frontend", []string{"/extra/dir"})
 	if err != nil {
 		t.Fatalf("openSession failed: %v", err)
 	}
@@ -148,7 +156,11 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 
 func TestOpenRemoteTaskUnknownAssistant(t *testing.T) {
 	ctx := context.Background()
-	b := &Broker{Dir: t.TempDir()}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Dir: t.TempDir(),
+		},
+	})
 	body := agenthandoff.TaskBody{
 		Assistant:    "unregistered_agent",
 		Title:        "Title",
@@ -169,28 +181,30 @@ func TestComposerReadyOwnedSessionStates(t *testing.T) {
 		State:     session.StateIdle,
 	}
 
-	b := &Broker{
-		Live: func(ctx context.Context) []session.Session {
-			return []session.Session{current}
+	b := New(Config{
+		Host: SessionHost{
+			Live: func(ctx context.Context) []session.Session {
+				return []session.Session{current}
+			},
 		},
-	}
+	})
 
 	// 1. Idle -> ready
-	ready, err := b.composerReady(ctx, current.ID, "antigravity")
+	ready, err := b.ComposerReady(ctx, current.ID, "antigravity")
 	if !ready || err != nil {
 		t.Fatalf("expected ready on idle, got ready=%v, err=%v", ready, err)
 	}
 
 	// 2. Waiting -> errShowingDialog
 	current.State = session.StateWaiting
-	ready, err = b.composerReady(ctx, current.ID, "antigravity")
+	ready, err = b.ComposerReady(ctx, current.ID, "antigravity")
 	if ready || err != errShowingDialog {
 		t.Fatalf("expected errShowingDialog on waiting, got ready=%v, err=%v", ready, err)
 	}
 
 	// 3. Working -> busy error
 	current.State = session.StateWorking
-	ready, err = b.composerReady(ctx, current.ID, "antigravity")
+	ready, err = b.ComposerReady(ctx, current.ID, "antigravity")
 	if ready || err == nil || !strings.Contains(err.Error(), "busy working") {
 		t.Fatalf("expected busy error on working, got ready=%v, err=%v", ready, err)
 	}

@@ -78,7 +78,7 @@ func TestCallbackAdmissionFailureIsRecordedAfterItsContextExpires(t *testing.T) 
 	enableTestResources(t, b)
 	r, files := stranded(t, b, ctx, "e9000000-0000-4000-8000-000000000002", 0)
 	r.Callback.Intent = CallbackIntentHeavy
-	if err := b.save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("fixture"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	attempt, cancel := context.WithCancel(ctx)
@@ -87,7 +87,7 @@ func TestCallbackAdmissionFailureIsRecordedAfterItsContextExpires(t *testing.T) 
 		cancel()
 		return taskresource.Usage{}, context.DeadlineExceeded
 	}
-	runCallbackStart(attempt, b, store.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
+	b.RunCallbackStart(attempt, store.Effect{Kind: EffectCallbackStart, Subject: r.ID, Attempts: 0})
 	got, _, err := b.Record(ctx, r.ID)
 	if err != nil || got.State != StateFailure || !got.Callback.NotStarted {
 		t.Fatal("expired admission lost its failure receipt", got.State, err)
@@ -125,7 +125,7 @@ func TestCallbackCancelledDuringAdmissionNeverStarts(t *testing.T) {
 	once.Do(func() { close(release) })
 	<-finished
 	deadline := time.Now().Add(3 * time.Second)
-	for b.startOpen(ctx, req.TaskID) {
+	for b.StartOpen(ctx, req.TaskID) {
 		if time.Now().After(deadline) {
 			t.Fatal("cancelled admission effect did not finish")
 		}

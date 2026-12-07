@@ -31,11 +31,11 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "waiting child", State: StateSpawning,
 		CreatedAt: now, Claims: []string{}, TimeoutMinutes: 60, SpawnedAt: now,
 		AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := b.mutate(ctx, id, "task.spawned", func(r *Record) error {
+		if _, err := b.Mutate(ctx, id, "task.spawned", func(r *Record) error {
 			r.AwaitingDialogSince = now
 			return nil
 		}); err != nil {
@@ -69,13 +69,13 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 
 func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 	b, ctx := newTestBroker(t)
-	now := b.now()
+	now := b.Now()
 	b.Clock = func() time.Time { return now }
 	id := "b0a10001-0000-4000-8000-000000000002"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "Synthetic result", State: StateSuccess,
 		CreatedAt: now, FinishedAt: now, Claims: []string{}, TimeoutMinutes: 60, Landing: &Landing{State: LandingPending},
 		AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.finished"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.finished"); err != nil {
 		t.Fatal(err)
 	}
 	var deliveries, reviews atomic.Int32

@@ -65,7 +65,7 @@ func t2Task(id string, claims []string, at time.Time) Record {
 // admit records a task the way a dispatch does: create, with its to-do.
 func admit(t *testing.T, b *Broker, ctx context.Context, r Record) {
 	t.Helper()
-	if _, err := b.create(ctx, r, HashSecret("s")); err != nil {
+	if _, err := b.Create(ctx, r, HashSecret("s")); err != nil {
 		t.Fatalf("create %s: %v", r.ID[:8], err)
 	}
 }
@@ -138,7 +138,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 		t.Fatalf("to-do = %+v", row)
 	}
 	// The same dispatch again is refused and makes nothing twice.
-	if _, err := b.create(ctx, t2Task(id, []string{"a.go"}, clock.now()), HashSecret("s")); refusalCode(err) != "task_exists" {
+	if _, err := b.Create(ctx, t2Task(id, []string{"a.go"}, clock.now()), HashSecret("s")); refusalCode(err) != "task_exists" {
 		t.Fatalf("a second create answered %v", err)
 	}
 	if n := count(t, h, `SELECT COUNT(*) FROM todos WHERE task_id = ?`, id); n != 1 || todoEvents(t, h, id, "todo.opened") != 1 {
@@ -159,7 +159,7 @@ func TestADispatchOpensItsRootsTodoInTheSameWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	lost := "70d00003-0000-4000-8000-000000000003"
-	if _, err := b.create(ctx, t2Task(lost, nil, clock.now()), HashSecret("s")); err == nil {
+	if _, err := b.Create(ctx, t2Task(lost, nil, clock.now()), HashSecret("s")); err == nil {
 		t.Fatal("a dispatch whose to-do could not be written was recorded")
 	}
 	if n := count(t, h, `SELECT COUNT(*) FROM broker_tasks WHERE id = ?`, lost); n != 0 {
@@ -330,10 +330,8 @@ func TestARootThatDiesHandsItsTodoOff(t *testing.T) {
 	expectTodo(t, b, ctx, r.ID, work.TodoStateOpen, work.ReasonDispatched)
 	// A reading that is not fresh has not said anybody left either.
 	seen(b, true)
-	b.observed.mu.Lock()
-	b.observed.seen.at = clock.now().Add(-time.Hour)
-	b.observed.mu.Unlock()
-	if got := b.ownerLiveness(rootConversation, "claude"); got != work.Unknown {
+	clock.advance(time.Hour)
+	if got := b.OwnerLiveness(rootConversation, "claude"); got != work.Unknown {
 		t.Fatalf("a stale reading placed the root as %s", got)
 	}
 
@@ -455,12 +453,12 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	// Written by a writer that kept no to-dos — the store before T2, or a
 	// crash window — while still owed, and one that is over.
 	missed := t2Task("70d00071-0000-4000-8000-000000000071", []string{"a.go"}, clock.now())
-	if err := b.save(ctx, missed, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, missed, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	over := t2Task("70d00072-0000-4000-8000-000000000072", []string{}, clock.now())
 	over.State = StateSuccess
-	if err := b.save(ctx, over, HashSecret("s"), "task.success"); err != nil {
+	if err := b.Save(ctx, over, HashSecret("s"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	// History: tasks that ended long ago, with a root and without one.
@@ -471,7 +469,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 		if i%2 == 1 {
 			old.Root = nil
 		}
-		if err := b.save(ctx, old, HashSecret("s"), "task.success"); err != nil {
+		if err := b.Save(ctx, old, HashSecret("s"), "task.success"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -481,7 +479,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	settled := behind
 	settled.State, settled.Landing = StateFailure, &Landing{State: LandingAbandoned}
 	if _, _, err := testSQLite(b.Store).Tasks.Broker.UpdateBrokerTask(ctx, behind.ID, func(_ *store.Tx, row store.BrokerRow) (*store.BrokerWrite, error) {
-		return &store.BrokerWrite{Row: b.storedRow(settled)}, nil
+		return &store.BrokerWrite{Row: b.StoredRow(settled)}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +502,14 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	start := func() *Broker {
-		nb := &Broker{Store: store.NewBrokerStore(st), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()}, Dir: dir, Clock: clock.now}
+		nb := New(Config{
+			Ledger: &TaskLedger{
+				Store:     store.NewBrokerStore(st),
+				Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+				Dir:       dir,
+				Clock:     clock.now,
+			},
+		})
 		seen(nb, true, rootConversation)
 		stopped, cancel := context.WithCancel(ctx)
 		cancel()

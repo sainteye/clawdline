@@ -28,7 +28,7 @@ func dispatchedWork(t *testing.T) (*Broker, context.Context, pa.WorkRequest, Rec
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.mutate(ctx, out.Record.ID, "task.accepted", func(r *Record) error {
+	r, err := b.Mutate(ctx, out.Record.ID, "task.accepted", func(r *Record) error {
 		r.State = StateBriefed
 		r.AssistantOwner.BotName = "Atlas"
 		return nil
@@ -92,7 +92,7 @@ func TestABotCannotMessageWorkItDoesNotOwnOrThatIsNotRunning(t *testing.T) {
 		t.Fatalf("oversize answered %v", err)
 	}
 
-	if _, err := b.mutate(ctx, r.ID, "test.owner", func(r *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.owner", func(r *Record) error {
 		r.AssistantOwner.Fence.Project.ProjectID = "another-project"
 		return nil
 	}); err != nil {
@@ -101,7 +101,7 @@ func TestABotCannotMessageWorkItDoesNotOwnOrThatIsNotRunning(t *testing.T) {
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", "foreign"); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("another Project's task answered %v", err)
 	}
-	if _, err := b.mutate(ctx, r.ID, "test.owner", func(r *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.owner", func(r *Record) error {
 		r.AssistantOwner.Fence.Project = q.Actor.Fence.Project
 		r.State = StateQueued
 		return nil
@@ -111,7 +111,7 @@ func TestABotCannotMessageWorkItDoesNotOwnOrThatIsNotRunning(t *testing.T) {
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", "early"); pa.Code(err) != pa.Offline {
 		t.Fatalf("an unbriefed task answered %v", err)
 	}
-	if _, err := b.mutate(ctx, r.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
+	if _, err := b.Mutate(ctx, r.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Settle(ctx, r.ID, StateCancelled, "cancelled", (*taskdir.Result)(nil)); err != nil {
@@ -137,7 +137,7 @@ func TestEveryBotOfTheProjectMessagesItsDispatchedWork(t *testing.T) {
 		func(r *Record) { r.AssistantOwner.Fence.ConversationID = "another-chat" },
 		func(r *Record) { r.AssistantOwner.Fence.Key.BotID = "atlas" },
 	} {
-		if _, err := b.mutate(ctx, r.ID, "test.owner", func(r *Record) error { alter(r); return nil }); err != nil {
+		if _, err := b.Mutate(ctx, r.ID, "test.owner", func(r *Record) error { alter(r); return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "hi", fmt.Sprintf("peer-%d", i)); err != nil {
@@ -169,12 +169,12 @@ func TestABotMessageResumesAFinishedTaskWhoseSessionIsStillOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r = b.noteChildConversation(ctx, b.read(ctx), r); r.ChildConversationID != worker.ConversationID {
+	if r = b.NoteChildConversation(ctx, b.Read(ctx), r); r.ChildConversationID != worker.ConversationID {
 		t.Fatalf("worker was not bound to its conversation: %+v", r)
 	}
 	typed := 0
 	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
-	if _, err = b.mutate(ctx, r.ID, "test.finished", func(r *Record) error { r.State = StateSuccess; return nil }); err != nil {
+	if _, err = b.Mutate(ctx, r.ID, "test.finished", func(r *Record) error { r.State = StateSuccess; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "One more thing.", "resume")
@@ -216,7 +216,7 @@ func TestAResolvedWorkOwnerReachesOnlyThatOwnersWork(t *testing.T) {
 	} {
 		owner := q.Actor.Fence
 		c.alter(&owner)
-		r, err := b.mutate(ctx, out.Record.ID, "task.accepted", func(r *Record) error {
+		r, err := b.Mutate(ctx, out.Record.ID, "task.accepted", func(r *Record) error {
 			r.State = StateBriefed
 			r.AssistantOwner.Fence = owner
 			return nil
@@ -247,7 +247,7 @@ func TestWorkReadsAndMessagesDoNotNeedDispatchAbility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.mutate(ctx, out.Record.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
+	if _, err = b.Mutate(ctx, out.Record.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	termIO(b).OnType = func(context.Context, string, string) error { return nil }

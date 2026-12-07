@@ -15,15 +15,22 @@ import (
 func TestScheduleNotificationLanguageIsProductPreferenceOnly(t *testing.T) {
 	dir := t.TempDir()
 	settings := nextconfig.Open(dir)
-	broker := &orchestrator.Broker{Dir: dir, Settings: orchestrator.SettingsPolicyPortFuncs{
-		OnProductLanguage: func() string {
-			values, err := settings.Read()
-			if err != nil {
-				t.Fatal(err)
-			}
-			return nextconfig.ProductLanguage(values)
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Dir: dir,
 		},
-	}}
+		Host: orchestrator.SessionHost{
+			Settings: orchestrator.SettingsPolicyPortFuncs{
+				OnProductLanguage: func() string {
+					values, err := settings.Read()
+					if err != nil {
+						t.Fatal(err)
+					}
+					return nextconfig.ProductLanguage(values)
+				},
+			},
+		},
+	})
 	book := ScheduleBook{Broker: broker}
 	if got := book.notificationLanguage(); got != "en" {
 		t.Fatalf("unset product language = %q", got)

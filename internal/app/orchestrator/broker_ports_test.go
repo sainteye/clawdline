@@ -3,8 +3,9 @@ package orchestrator
 import (
 	"context"
 	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/terminal"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
@@ -149,26 +150,26 @@ func TestLaunchPortFuncsWorkflowPrecedenceAndNilDefaults(t *testing.T) {
 
 func TestBrokerNilPortsFailClosed(t *testing.T) {
 	ctx := context.Background()
-	b := &Broker{}
-	if b.canType() || b.canTypeBoundWork() || b.canSubmitHeld() || b.canTypePrepared() || b.canReadScreen() {
+	b := New(Config{})
+	if b.CanType() || b.CanTypeBoundWork() || b.CanSubmitHeld() || b.CanTypePrepared() || b.CanReadScreen() {
 		t.Fatal("nil TerminalIO reported supported op")
 	}
-	if b.isChoosing(ctx, "t1") || b.stashRebound() {
+	if b.IsChoosing(ctx, "t1") || b.StashRebound() {
 		t.Fatal("nil TerminalIO reported choosing/rebound")
 	}
-	if s, ok := b.captureScreen(ctx, "t1"); ok || s != "" {
+	if s, ok := b.CaptureScreen(ctx, "t1"); ok || s != "" {
 		t.Fatalf("nil TerminalIO captureScreen = (%q, %v)", s, ok)
 	}
-	if b.canOpenOwnedChild() || b.canOpenOwnedSession() || b.canOpenOwnedSessionFor() || b.canCloseOwnedChild() {
+	if b.CanOpenOwnedChild() || b.CanOpenOwnedSession() || b.CanOpenOwnedSessionFor() || b.CanCloseOwnedChild() {
 		t.Fatal("nil OwnedChildren reported supported op")
 	}
-	if b.supportsWorkflow() {
+	if b.SupportsWorkflow() {
 		t.Fatal("nil Launch reported supportsWorkflow")
 	}
-	if err := b.trustClaudeProject("/tmp"); err != nil {
+	if err := b.TrustClaudeProject("/tmp"); err != nil {
 		t.Fatalf("nil Launch trustClaudeProject = %v", err)
 	}
-	if got := b.memoryFor("/tmp"); got != "" {
+	if got := b.MemoryFor("/tmp"); got != "" {
 		t.Fatalf("nil Launch memoryFor = %q", got)
 	}
 }

@@ -296,12 +296,27 @@ func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 	if e != nil {
 		t.Fatal(e)
 	}
-	broker := &orchestrator.Broker{Store: hoststore.NewBrokerStore(f.st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()}, Dir: dir, Launcher: f.launcher, ScreenReadEvery: time.Millisecond, Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
-		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
-	}, TerminalIO: &orchestrator.TerminalPortFuncs{
-		OnType:   func(context.Context, string, string) error { return nil },
-		OnScreen: func(context.Context, string) (string, bool) { return string(screen), true },
-	}}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     hoststore.NewBrokerStore(f.st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
+			Dir:       dir,
+		},
+		Host: orchestrator.SessionHost{
+			Launcher: f.launcher,
+			Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
+			Live: func(context.Context) []session.Session {
+				return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
+			},
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnType:   func(context.Context, string, string) error { return nil },
+				OnScreen: func(context.Context, string) (string, bool) { return string(screen), true },
+			},
+		},
+		Dispatch: orchestrator.LaunchOptions{
+			ScreenReadEvery: time.Millisecond,
+		},
+	})
 	return broker
 }
 
@@ -866,7 +881,22 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	}
 	oldBroker := f.o.Broker
 	f.o.Database = f.st.ProjectAssistantDatabase()
-	f.o.Broker = &orchestrator.Broker{Store: hoststore.NewBrokerStore(f.st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: oldBroker.Resources.Tasks, Git: oldBroker.Resources.Git}, Dir: oldBroker.Dir, Launcher: oldBroker.Launcher, ScreenReadEvery: oldBroker.ScreenReadEvery, Settings: oldBroker.Settings, Live: oldBroker.Live, TerminalIO: oldBroker.TerminalIO}
+	f.o.Broker = orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     hoststore.NewBrokerStore(f.st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: oldBroker.Resources.Tasks, Git: oldBroker.Resources.Git},
+			Dir:       oldBroker.Dir,
+		},
+		Host: orchestrator.SessionHost{
+			Launcher:   oldBroker.Launcher,
+			Settings:   oldBroker.Settings,
+			Live:       oldBroker.Live,
+			TerminalIO: oldBroker.TerminalIO,
+		},
+		Dispatch: orchestrator.LaunchOptions{
+			ScreenReadEvery: oldBroker.ScreenReadEvery,
+		},
+	})
 	f.start(t)
 	f.enable(t)
 	s, err = f.h.Service()
@@ -990,7 +1020,7 @@ func TestHostReopenedDisableQuiescesMoreThanOneHistoryPage(t *testing.T) {
 	}
 	// Simulate a process restart before any queue recovery: a new Broker/Host,
 	// the same real retained database, and no old live execution owner.
-	f.o.Broker = &orchestrator.Broker{}
+	f.o.Broker = orchestrator.New(orchestrator.Config{})
 	f.start(t)
 	if e := f.h.Disable(context.Background()); e != nil {
 		t.Fatal(e)

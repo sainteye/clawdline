@@ -59,24 +59,33 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 	var mu sync.Mutex
 	shown := intWorkOrchestratorScreen(t, "codex-update")
 	dir := s.broker.Dir
-	*s.broker = orchestrator.Broker{Store: store.NewBrokerStore(s.store), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir,
-		Settings:        orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir},
-		Processes:       orchestratorhttp.ProcessPort{},
-		ScreenReadEvery: 10 * time.Millisecond,
-		Launcher:        intWorkOneTmuxPane{terminal: p.s.ID},
-		Live:            func(context.Context) []session.Session { return []session.Session{p.s} },
-		TerminalIO: &orchestrator.TerminalPortFuncs{
-			OnScreen: func(_ context.Context, id string) (string, bool) {
-				mu.Lock()
-				defer mu.Unlock()
-				return shown, id == p.s.ID
-			},
-			OnType: func(_ context.Context, id, text string) error {
-				p.intWorkAct("type:" + id + ":" + text)
-				return nil
+	*s.broker = *orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(s.store),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+		Host: orchestrator.SessionHost{
+			Settings:  orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir},
+			Processes: orchestratorhttp.ProcessPort{},
+			Launcher:  intWorkOneTmuxPane{terminal: p.s.ID},
+			Live:      func(context.Context) []session.Session { return []session.Session{p.s} },
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnScreen: func(_ context.Context, id string) (string, bool) {
+					mu.Lock()
+					defer mu.Unlock()
+					return shown, id == p.s.ID
+				},
+				OnType: func(_ context.Context, id, text string) error {
+					p.intWorkAct("type:" + id + ":" + text)
+					return nil
+				},
 			},
 		},
-	}
+		Dispatch: orchestrator.LaunchOptions{
+			ScreenReadEvery: 10 * time.Millisecond,
+		},
+	})
 	s.broker.Outbox.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {
 		s.settleAwaitedAssignments(ctx)
 	}

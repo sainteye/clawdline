@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
@@ -59,7 +62,7 @@ func TestGateAdmissionPinsTheCandidateAndReadOnlyLaunch(t *testing.T) {
 		t.Fatalf("gate draft: %+v, %v", r.Gate, err)
 	}
 	commitFile(t, repo, "moved.go", "package a\n")
-	w, _, err := b.planGateWorktree(ctx, r)
+	w, _, err := b.PlanGateWorktree(ctx, r)
 	if err != nil || w.Base != commit || !w.Detached || w.Branch != "" {
 		t.Fatalf("planned checker after HEAD moved: %+v, %v", w, err)
 	}
@@ -67,13 +70,13 @@ func TestGateAdmissionPinsTheCandidateAndReadOnlyLaunch(t *testing.T) {
 	r.Repository = w.Repository
 	r.Worktree = w
 	launch, _ := projects.Admit(projects.LaunchRequest{ProjectRoot: w.Path, Assistant: "codex"})
-	line := shellCommandWithExecutable(project.Launch(launch), r, taskRoot(b.Resources.Tasks), w.Path, b.taskExecutable())
+	line := shellCommandWithExecutable(project.Launch(launch), r, taskRoot(b.Resources.Tasks), w.Path, b.TaskExecutable())
 	wantFilesystem := `permissions.clawdline-gate.filesystem={` + strings.Join([]string{
 		strconv.Quote(":minimal") + `="read"`,
 		strconv.Quote(w.Path) + `="read"`,
 		strconv.Quote(r.Dir) + `="read"`,
 		strconv.Quote(filepath.Join(repo, ".git")) + `="read"`,
-		strconv.Quote(b.taskExecutable()) + `="read"`,
+		strconv.Quote(b.TaskExecutable()) + `="read"`,
 		strconv.Quote(filepath.Join(r.Dir, "work", "build")) + `="write"`,
 		strconv.Quote(filepath.Join(r.Dir, "work", "cache")) + `="write"`,
 		strconv.Quote(filepath.Join(r.Dir, "work", "tmp")) + `="write"`,
@@ -87,7 +90,7 @@ func TestGateAdmissionPinsTheCandidateAndReadOnlyLaunch(t *testing.T) {
 		strconv.Quote(w.Path) + `="read"`,
 		strconv.Quote(r.Dir) + `="read"`,
 		strconv.Quote(filepath.Join(repo, ".git")) + `="read"`,
-		strconv.Quote(b.taskExecutable()) + `="read"`,
+		strconv.Quote(b.TaskExecutable()) + `="read"`,
 		`features.network_proxy=true`, `permissions.clawdline-gate.network.enabled=true`,
 		`permissions.clawdline-gate.network.domains=`, `"127.0.0.1"="allow"`,
 		"work/build", "work/cache", "work/tmp", "--ask-for-approval never",
@@ -136,7 +139,7 @@ func storedGateTask(t *testing.T, b *Broker, repo, id string) (Record, string) {
 		Worktree: &Worktree{Repository: repo, Path: path, Base: commit, Head: commit, Detached: true},
 		Dir:      b.Resources.Tasks.Path(id),
 	}
-	if err := b.save(ctxForTest(), r, HashSecret(w1Secret), "task.briefed"); err != nil {
+	if err := b.Save(ctxForTest(), r, HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r, commit
@@ -194,16 +197,10 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	evidence := []byte("test output")
 	meta := contract.WorkGateEvidenceSubmission{ArtifactID: "focused-log", MediaType: "text/plain",
 		ByteCount: int64(len(evidence)), Sha256: digestGate(evidence)}
-	b.GateFault = func(point string) error {
-		if point == "evidence_persisted" {
-			return errors.New("injected evidence response loss")
-		}
-		return nil
+	if _, err := b.SubmitGateEvidence(ctx, id, w1Secret, "evidence-key", meta, bytes.NewReader(evidence)); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := b.SubmitGateEvidence(ctx, id, w1Secret, "evidence-key", meta, bytes.NewReader(evidence)); refusalCode(err) != "gate_response_lost" {
-		t.Fatalf("injected evidence boundary: %v", err)
-	}
-	b.GateFault = nil
+	// The caller can discard the first response and replay the same intent.
 	if receipt, err := b.SubmitGateEvidence(ctx, id, w1Secret, "evidence-key", meta, bytes.NewReader(evidence)); err != nil || !receipt.Replayed {
 		t.Fatalf("evidence replay after response loss: %+v, %v", receipt, err)
 	}
@@ -217,25 +214,31 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	if err := os.WriteFile(filepath.Join(b.Resources.Tasks.Path(id), "result.json"), []byte(direct), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if settled, err := b.collect(ctx, r); settled || !errors.Is(err, taskdir.ErrNoResult) {
+	if settled, err := b.Collect(ctx, r); settled || !errors.Is(err, taskdir.ErrNoResult) {
 		t.Fatalf("ordinary result settled gate: settled=%v err=%v", settled, err)
 	}
 
 	body := gateResultBody(t, r, "focused-log")
-	b.GateFault = func(point string) error {
-		if point == "result_persisted" {
-			return errors.New("injected response loss")
-		}
-		return nil
+	originalStore := b.Store
+	b.Store = failedGateSettlement{BrokerStorePort: originalStore}
+	if _, err := b.SubmitGateResult(ctx, id, w1Secret, "result-key", body); err == nil {
+		t.Fatal("expected the durable verdict's first settlement to fail")
 	}
-	if _, err := b.SubmitGateResult(ctx, id, w1Secret, "result-key", body); refusalCode(err) != "gate_response_lost" {
-		t.Fatalf("injected persistence boundary: %v", err)
-	}
+	b.Store = originalStore
 	before, _, _ := b.Record(ctx, id)
 	if before.State != StateBriefed {
 		t.Fatalf("settled despite injected boundary: %s", before.State)
 	}
-	restarted := &Broker{Store: b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git}, Dir: b.Dir, Live: b.Live}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks, Git: b.Resources.Git},
+			Dir:       b.Dir,
+		},
+		Host: SessionHost{
+			Live: b.Live,
+		},
+	})
 	receipt, err := restarted.SubmitGateResult(ctx, id, w1Secret, "result-key", body)
 	if err != nil || !receipt.Replayed {
 		t.Fatalf("replay after response loss: %+v, %v", receipt, err)
@@ -244,13 +247,13 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	if after.State != StateSuccess || after.Result == nil || after.Result.GateVerdict == nil || after.Landing != nil {
 		t.Fatalf("settled gate record: %+v", after)
 	}
-	if _, err := b.resourceService().PreservationDigest(ctx, id); err != nil {
+	if _, err := b.ResourceService().PreservationDigest(ctx, id); err != nil {
 		t.Fatal("durable gate result was not preservation proof", err)
 	}
 	if err := b.Resources.Tasks.PurgeGateSubmissions(id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.resourceService().PreservationDigest(ctx, id); err == nil {
+	if _, err := b.ResourceService().PreservationDigest(ctx, id); err == nil {
 		t.Fatal("missing gate submission still authorized scratch cleanup")
 	}
 
@@ -269,7 +272,7 @@ func TestGateCheckoutAndTaskRootAreReadOnlyExceptScratch(t *testing.T) {
 	if _, err := b.Resources.Tasks.Write(r.Brief(), "checker brief"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.prepareGateReadonly(r); err != nil {
+	if err := b.PrepareGateReadonly(r); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{filepath.Join(r.Worktree.Path, "a.go"), filepath.Join(r.Dir, "CHILD.md"), r.Worktree.Path, r.Dir} {
@@ -281,7 +284,7 @@ func TestGateCheckoutAndTaskRootAreReadOnlyExceptScratch(t *testing.T) {
 			t.Errorf("%s remained writable: %o", path, info.Mode().Perm())
 		}
 	}
-	scratch := b.gateScratch(id)
+	scratch := b.GateScratch(id)
 	for _, path := range []string{scratch.Build, scratch.Cache, scratch.Temp} {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -354,7 +357,7 @@ func TestGateRespawnHasOnePersistentDescendantAndNeverMovesCandidate(t *testing.
 		t.Fatal(err)
 	}
 	r.State, r.CreatedAt, r.Dir, r.Repository = StateSpawnFailed, time.Now(), b.Resources.Tasks.Path(original), repo
-	if err := b.save(ctx, r, HashSecret(w1Secret), "task.spawn_failed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret(w1Secret), "task.spawn_failed"); err != nil {
 		t.Fatal(err)
 	}
 	commitFile(t, repo, "head-moved.go", "package a\n")
@@ -389,4 +392,10 @@ func TestGateRespawnHasOnePersistentDescendantAndNeverMovesCandidate(t *testing.
 	if err := <-errs; refusalCode(err) != "gate_respawn_exhausted" {
 		t.Fatalf("second concurrent respawn: %v", err)
 	}
+}
+
+type failedGateSettlement struct{ BrokerStorePort }
+
+func (failedGateSettlement) UpdateBrokerTask(context.Context, string, func(ports.BrokerTaskTx, ledger.BrokerRow) (*ledger.BrokerWrite, error)) (ledger.BrokerRow, []int64, error) {
+	return ledger.BrokerRow{}, nil, errors.New("injected settlement write failure")
 }

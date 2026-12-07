@@ -43,11 +43,11 @@ func cacheTask(t *testing.T, pane string, register bool, states ...State) (*Brok
 	if err := os.WriteFile(filepath.Join(r.Dir, "result.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.save(ctx, r, HashSecret("fictional-secret"), "task.success"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("fictional-secret"), "task.success"); err != nil {
 		t.Fatal(err)
 	}
 	if register {
-		if err := b.registerGateGoCache(ctx, r); err != nil {
+		if err := b.RegisterGateGoCache(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -94,7 +94,7 @@ func oneCache(t *testing.T, b *Broker, ctx context.Context, id string) (outcome,
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("Go cache registration: %d rows, %v", len(rows), err)
 	}
-	if rows[0].Path != b.gateScratch(id).Cache || rows[0].OwnerKind != "task" ||
+	if rows[0].Path != b.GateScratch(id).Cache || rows[0].OwnerKind != "task" ||
 		rows[0].OwnerID != id || !rows[0].Rebuildable || rows[0].Purpose == "" || rows[0].CreatedAt.IsZero() {
 		t.Fatalf("incomplete durable cache owner: %+v", rows[0])
 	}
@@ -103,7 +103,7 @@ func oneCache(t *testing.T, b *Broker, ctx context.Context, id string) (outcome,
 
 func TestGateGoCacheRegistrationRejectsSharedAndEscapedPaths(t *testing.T) {
 	b, ctx, r, cache := cacheTask(t, "%child", true)
-	if err := b.registerGateGoCache(ctx, r); err != nil {
+	if err := b.RegisterGateGoCache(ctx, r); err != nil {
 		t.Fatalf("idempotent registration: %v", err)
 	}
 	if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterGoCache(ctx, store.GoCache{Path: cache, OwnerKind: "task",
@@ -130,12 +130,12 @@ func TestGateGoCacheRegistrationRejectsSharedAndEscapedPaths(t *testing.T) {
 	if err := validateGateGoCache(r.Dir, cache); err == nil {
 		t.Fatal("a symlink escape was accepted")
 	}
-	if err := b.registerGateGoCache(ctx, r); err == nil {
+	if err := b.RegisterGateGoCache(ctx, r); err == nil {
 		t.Fatal("the broker registered an escaped cache")
 	}
 	// The launch preparation must reject the same escape before its chmod.
 	r.Worktree = &Worktree{Path: t.TempDir(), Detached: true}
-	if err := b.prepareGateReadonly(r); err == nil {
+	if err := b.PrepareGateReadonly(r); err == nil {
 		t.Fatal("gate preparation accepted a symlink into shared storage")
 	}
 	if info, err := os.Stat(shared); err != nil || info.Mode().Perm() != 0o500 {
@@ -274,7 +274,7 @@ func TestGateGoCacheRemovalFailureRetriesAndInterruptedIntentRecovers(t *testing
 	// work/, but before it records the final cache outcome. The next sweep
 	// reconciles that exact intent rather than losing the cleanup history.
 	b2, ctx2, r2, _ := cacheTask(t, "%child", true)
-	if err := usagestore.NewResource(testSQLite(b2.Store).DB()).MarkGoCacheCleanup(ctx2, b2.gateScratch(r2.ID).Cache, "task", r2.ID,
+	if err := usagestore.NewResource(testSQLite(b2.Store).DB()).MarkGoCacheCleanup(ctx2, b2.GateScratch(r2.ID).Cache, "task", r2.ID,
 		reclaimRemoving, WhyWorkScratch, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestLegacyResourceUsageCountsGateCacheOnceInsideScratch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.Dir, "work", "other-temporary"), []byte("scratch"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	usage, err := b.resourceService().LegacyUsage(ctx)
+	usage, err := b.ResourceService().LegacyUsage(ctx)
 	if err != nil || !usage.Known {
 		t.Fatal(usage, err)
 	}
@@ -328,7 +328,7 @@ func TestLegacyScratchKeepsMissingOrChangedSavedResults(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			decision := b.reclaimTaskDir(ctx, b.read(ctx), r, time.Now(), false)
+			decision := b.ReclaimTaskDir(ctx, b.Read(ctx), r, time.Now(), false)
 			if decision.Outcome != ReclaimKept || decision.Reason != WhyOutputsUnverified {
 				t.Fatal(decision)
 			}
@@ -349,7 +349,7 @@ func TestLegacyScratchTreatsEmptyListsInSavedResultAsTheAcceptedResult(t *testin
 	if err := os.WriteFile(filepath.Join(r.Dir, "result.json"), []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	decision := b.reclaimTaskDir(ctx, b.read(ctx), r, time.Now(), false)
+	decision := b.ReclaimTaskDir(ctx, b.Read(ctx), r, time.Now(), false)
 	if decision.Outcome != ReclaimRemoved || decision.Reason != WhyWorkScratch {
 		t.Fatal(decision)
 	}

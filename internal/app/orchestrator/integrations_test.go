@@ -27,13 +27,13 @@ func TestBrokerUsesMachineIntegrationsForChildrenAndOpenedSessions(t *testing.T)
 		}
 		launcher := &recordingLauncher{pane: "%93"}
 		b.Launcher = launcher
-		if _, err := b.openSession(ctx, t.TempDir(), "clawdline-integration-test", assistant, "", "", nil); err != nil || calls != 2 || !strings.Contains(launcher.line(), "MACHINE-INTEGRATION") {
+		if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-integration-test", assistant, "", "", nil); err != nil || calls != 2 || !strings.Contains(launcher.line(), "MACHINE-INTEGRATION") {
 			t.Fatalf("opened %s missed opt-in: calls=%d err=%v %s", assistant, calls, err, launcher.line())
 		}
 		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			return "", errors.New("unreadable opt-in")
 		}
-		if _, err := b.openSession(ctx, t.TempDir(), "clawdline-integration-refused", assistant, "", "", nil); err == nil {
+		if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-integration-refused", assistant, "", "", nil); err == nil {
 			t.Fatal("opened despite unreadable opt-in")
 		}
 	}
@@ -201,7 +201,7 @@ func TestBrokerPrepareWorkflowDefaultsToRootAudienceForHandoffs(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := b.prepareWorkflow(context.Background(), t.TempDir(), "")
+	prepared, err := b.PrepareWorkflow(context.Background(), t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

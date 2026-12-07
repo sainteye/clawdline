@@ -127,15 +127,19 @@ func newW4(t *testing.T) *w4Fixture {
 	t.Cleanup(func() { _ = st.Close() })
 	f := &w4Fixture{dir: dir, st: st, term: &w4Terminal{},
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
-	f.b = &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
-
-		Dir:        dir,
-		Launcher:   f.term,
-		Live:       func(context.Context) []session.Session { return f.term.sessions() },
-		TerminalIO: &orchestrator.TerminalPortFuncs{OnType: f.term.typeLine},
-		Clock:      f.at,
-	}
+	f.b = orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+			Dir:       dir,
+			Clock:     f.at,
+		},
+		Host: orchestrator.SessionHost{
+			Launcher:   f.term,
+			Live:       func(context.Context) []session.Session { return f.term.sessions() },
+			TerminalIO: &orchestrator.TerminalPortFuncs{OnType: f.term.typeLine},
+		},
+	})
 	f.book = &ScheduleBook{
 		Store: schedulestore.New(st.DB()), Broker: f.b, Now: f.at, Location: time.UTC,
 		IsDirectory: func(p string) bool {

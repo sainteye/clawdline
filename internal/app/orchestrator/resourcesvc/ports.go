@@ -2,15 +2,16 @@ package resourcesvc
 
 import (
 	"context"
+	"io"
+	"os"
+	"time"
+
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/repository"
 	"github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
-	"io"
-	"os"
-	"time"
 )
 
 // GitPort performs repository and worktree operations for the broker.

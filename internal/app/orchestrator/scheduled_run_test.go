@@ -22,7 +22,7 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 			CreatedAt: now.Add(-31 * time.Minute), Claims: []string{}, TimeoutMinutes: 30,
 			ChildTerminalID: pane, ChildBackend: "tmux", SpawnedAt: now.Add(-31 * time.Minute),
 			AcceptedAt: now.Add(-30 * time.Minute), ScheduleID: schedule, ScheduleCloseTab: closeTabOnSuccess}
-		if err := b.save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -304,7 +304,7 @@ func TestTheSpawnClockSettlesAnUnbriefedChildWithoutAReading(t *testing.T) {
 			Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: "4F1C0000-0000-4000-8000-00000000A00" + id[len(id)-1:],
 			ChildBackend: "iterm", SpawnedAt: now.Add(-5 * time.Minute), Unbriefed: unbriefed,
 			SpawnError: "the child session did not reach a prompt"}
-		if err := b.save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
 	}

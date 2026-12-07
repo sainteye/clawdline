@@ -29,7 +29,13 @@ func TestACompletionNoticeCarriesWhatTheDeliveryLeft(t *testing.T) {
 	}
 	defer st.Close()
 	dir := t.TempDir()
-	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)}, Dir: dir}
+	b := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir)},
+			Dir:       dir,
+		},
+	})
 	s := newMediaTestService(t)
 	s.runtime.Media.TaskRecord = b.Record
 	ctx := context.Background()

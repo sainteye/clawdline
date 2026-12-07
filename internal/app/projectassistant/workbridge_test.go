@@ -180,13 +180,28 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()}, Dir: dir, Bots: orchestrator.BotService{AssistantAuthority: authority}, Launcher: launcher, ScreenReadEvery: time.Millisecond,
-		Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
-			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
-		}, TerminalIO: &orchestrator.TerminalPortFuncs{
-			OnType:   func(context.Context, string, string) error { return nil },
-			OnScreen: func(context.Context, string) (string, bool) { return string(screen), true },
-		}}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store:     store.NewBrokerStore(st),
+			Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
+			Dir:       dir,
+		},
+		Bots: &orchestrator.BotService{AssistantAuthority: authority},
+		Host: orchestrator.SessionHost{
+			Launcher: launcher,
+			Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
+			Live: func(context.Context) []session.Session {
+				return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
+			},
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnType:   func(context.Context, string, string) error { return nil },
+				OnScreen: func(context.Context, string) (string, bool) { return string(screen), true },
+			},
+		},
+		Dispatch: orchestrator.LaunchOptions{
+			ScreenReadEvery: time.Millisecond,
+		},
+	})
 	repository := &bridgeRepository{data: Export{Bot: pa.Bot{Key: key, Project: scope, ConversationID: "chat", Version: 1}, Conversation: pa.Conversation{Key: key, ID: "chat", BindingID: "binding", Generation: 1, ActiveTurnID: "turn"}}, receipts: map[string]pa.Receipt{}}
 	bridge, err := NewWorkBridge(WorkBridgeOptions{Repository: repository, Broker: broker, Clock: time.Now})
 	if err != nil {

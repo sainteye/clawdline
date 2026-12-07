@@ -1,12 +1,13 @@
 package orchestrator
 
 import (
-	"github.com/sainteye/clawdline/internal/domain/project"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/domain/project"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 )
@@ -95,7 +96,7 @@ func TestSupportAnswerAdmissionCannotBecomeAnOrdinaryDeveloperTask(t *testing.T)
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			writeBrief(t, b, id, b.Dir, map[string]any{"kind": TaskKindSupportAnswer, "assistant": c.assistant, "isolation": c.isolation, "claims": c.claims})
-			_, err := b.readDraftAs(id, c.scheduled, false)
+			_, err := b.ReadDraftAs(id, c.scheduled, false)
 			if (err == nil) != c.valid {
 				t.Fatalf("admission valid=%v: %v", c.valid, err)
 			}

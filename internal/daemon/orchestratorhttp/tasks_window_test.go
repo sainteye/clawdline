@@ -26,7 +26,11 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st)}
+	broker := orchestrator.New(orchestrator.Config{
+		Ledger: &orchestrator.TaskLedger{
+			Store: store.NewBrokerStore(st),
+		},
+	})
 	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
 	base := time.Now().Add(-90 * 24 * time.Hour).Truncate(time.Second)
@@ -77,7 +81,13 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Helper()
 		// A broker of its own, so nothing this one holds stands in for
 		// reading the table.
-		fresh := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Resources.Tasks}, Dir: broker.Dir}
+		fresh := orchestrator.New(orchestrator.Config{
+			Ledger: &orchestrator.TaskLedger{
+				Store:     store.NewBrokerStore(st),
+				Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: broker.Resources.Tasks},
+				Dir:       broker.Dir,
+			},
+		})
 		records, unreadable, err := fresh.Records(ctx)
 		if err != nil {
 			t.Fatal(err)

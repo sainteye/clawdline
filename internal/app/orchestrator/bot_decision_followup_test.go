@@ -26,12 +26,22 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	t.Cleanup(func() { s.Close() })
 	now := time.Now()
 	var sent []quietPush
-	b := &Broker{Store: store.NewBrokerStore(s), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}}, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now },
-		Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
-			sent = append(sent, quietPush{sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag}, dest.Quiet})
-			return 1, 0, nil
-		}}}, Bots: BotService{BotPresence: &BotPresence{}},
-	}
+	b := New(Config{
+		Ledger: &TaskLedger{
+			Store:     store.NewBrokerStore(s),
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}},
+			Dir:       dir,
+			Clock:     func() time.Time { return now },
+			Outbox: OutboxService{Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+				sent = append(sent, quietPush{sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag}, dest.Quiet})
+				return 1, 0, nil
+			}}},
+		},
+		Host: SessionHost{
+			Settings: testSettingsFromDir(dir),
+		},
+		Bots: &BotService{BotPresence: &BotPresence{}},
+	})
 	return b, &sent, &now
 }
 

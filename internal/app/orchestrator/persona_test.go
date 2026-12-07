@@ -71,7 +71,7 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 		b.Live = func(context.Context) []session.Session { return []session.Session{{ID: "%64", Assistant: which}} }
 		r := Record{Protocol: Protocol, ID: "7ab00050-0000-4000-8000-000000000050", Assistant: c.assistant,
 			Title: "t", Claims: []string{}, Persona: "security"}
-		got := b.spawn(ctx, r, t.TempDir(), "s", func() {})
+		got := b.Spawn(ctx, r, t.TempDir(), "s", func() {})
 		if got.State == StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.assistant, got.SpawnError)
 		}
@@ -141,7 +141,7 @@ func TestAHandoffOpensWithoutAPersona(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	launcher := &recordingLauncher{pane: "%66"}
 	b.Launcher = launcher
-	if _, err := b.openSession(ctx, t.TempDir(), "clawdline-handoff-test", "claude", "", "", nil); err != nil {
+	if _, err := b.OpenSession(ctx, t.TempDir(), "clawdline-handoff-test", "claude", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(launcher.line(), "--append-system-prompt-file") {

@@ -12,7 +12,7 @@ func brokerBounds() []Entry {
 		{
 			Name: OrchestratorDeferredEffectRetrySeconds, Class: Cache, Unit: Seconds, Limit: 10,
 			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.deferredEffectRetryLimit"},
+			Sources: []string{"internal/app/orchestrator/brokerstate.DeferredEffectRetryLimit"},
 		},
 		{Name: "orchestrator.delivery_bytes", Class: Buffer, Unit: Bytes, Limit: 256 << 10, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/session.DeliveryEvidenceBytesLimit"}},
 		// The other tasks one result.json may say it carried; a longer
@@ -30,7 +30,7 @@ func brokerBounds() []Entry {
 			Limit: 64, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/app/orchestrator.LeaseQueueLimit"},
+			Sources:   []string{"internal/app/orchestrator.LeaseQueueLimit", "internal/app/orchestrator/brokerstate.LeaseQueueLimit"},
 		},
 		{
 			// The machine role's earlier bindings, kept only to route a
@@ -63,7 +63,7 @@ func brokerBounds() []Entry {
 			Limit: 256, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/app/orchestrator.WaitsOpenLimit"},
+			Sources:   []string{"internal/app/orchestrator.WaitsOpenLimit", "internal/app/orchestrator/dispatchsvc.WaitsOpenLimit"},
 		},
 		{
 			// A Root Assignment at terminal_opened, or a handoff at opening,
@@ -75,7 +75,7 @@ func brokerBounds() []Entry {
 			Name: OpeningStuckSeconds, Class: Observation, Unit: Seconds,
 			Limit: 1800, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.OpeningStuckSecondsLimit"},
+			Sources: []string{"internal/app/orchestrator.OpeningStuckSecondsLimit", "internal/app/orchestrator/beatsvc.OpeningStuckSecondsLimit"},
 		},
 		{
 			// Enters the beat presses on a child's briefing that is still
@@ -86,7 +86,7 @@ func brokerBounds() []Entry {
 			Name: DispatchBriefEnterPresses, Class: Buffer, Unit: Rows,
 			Limit: 3, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Notice}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.briefEnterLimit"},
+			Sources: []string{"internal/app/orchestrator/beatsvc.BriefEnterLimit"},
 		},
 		{
 			// How long after the last Enter on a held briefing — every press
@@ -98,7 +98,7 @@ func brokerBounds() []Entry {
 			Name: DispatchBriefHeldGraceSeconds, Class: Observation, Unit: Seconds,
 			Limit: 60, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics, Notice}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.briefHeldGraceSecondsLimit"},
+			Sources: []string{"internal/app/orchestrator/beatsvc.BriefHeldGraceSecondsLimit"},
 		},
 		{
 			// The items one child carries beside its work_id: one branch and
@@ -108,7 +108,7 @@ func brokerBounds() []Entry {
 			Name: DispatchAlsoWorkIDs, Class: Buffer, Unit: Rows,
 			Limit: 7, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.MaxAlsoWorkIDs"},
+			Sources: []string{"internal/app/orchestrator.MaxAlsoWorkIDs", "internal/app/orchestrator/dispatchsvc.MaxAlsoWorkIDs"},
 		},
 		{
 			// The worktrees one handoff pack reads, the bytes of one
@@ -118,19 +118,19 @@ func brokerBounds() []Entry {
 			Name: HandoffWorktrees, Class: Buffer, Unit: Rows,
 			Limit: 16, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.MaxHandoffWorktrees"},
+			Sources: []string{"internal/app/orchestrator.MaxHandoffWorktrees", "internal/app/orchestrator/dispatchsvc.MaxHandoffWorktrees"},
 		},
 		{
 			Name: HandoffPatchBytes, Class: Buffer, Unit: Bytes,
 			Limit: 8 << 20, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.MaxHandoffPatchBytes"},
+			Sources: []string{"internal/app/orchestrator.MaxHandoffPatchBytes", "internal/app/orchestrator/dispatchsvc.MaxHandoffPatchBytes"},
 		},
 		{
 			Name: HandoffPackBytes, Class: Buffer, Unit: Bytes,
 			Limit: 32 << 20, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.MaxHandoffPackBytes"},
+			Sources: []string{"internal/app/orchestrator.MaxHandoffPackBytes", "internal/app/orchestrator/dispatchsvc.MaxHandoffPackBytes"},
 		},
 		{
 			// A handoff package under <state dir>/handoffs/<id> is removed
@@ -142,7 +142,7 @@ func brokerBounds() []Entry {
 			Name: HandoffPackageRetentionSeconds, Class: Journal, Unit: Seconds,
 			Limit: 24 * 60 * 60, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.HandoffPackageRetentionSecondsLimit"},
+			Sources: []string{"internal/app/orchestrator.HandoffPackageRetentionSecondsLimit", "internal/app/orchestrator/brokerstate.HandoffPackageRetentionSecondsLimit"},
 		},
 		{
 			// The most expired packages one hourly sweep removes; the rest
@@ -150,7 +150,7 @@ func brokerBounds() []Entry {
 			Name: HandoffPackageSweepRows, Class: Buffer, Unit: Rows,
 			Limit: 64, AtLimit: Coalesce,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/app/orchestrator.HandoffPackageSweepLimit"},
+			Sources: []string{"internal/app/orchestrator.HandoffPackageSweepLimit", "internal/app/orchestrator/brokerstate.HandoffPackageSweepLimit"},
 		},
 	}
 }

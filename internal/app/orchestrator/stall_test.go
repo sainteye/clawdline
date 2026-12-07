@@ -23,7 +23,7 @@ func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
 	if r.TimeoutMinutes != 0 || !r.Deadline().IsZero() {
 		t.Fatalf("new dispatch carried a wall-clock deadline: %+v", r)
 	}
-	if _, err := b.mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
 		r.TimeoutMinutes = 60
 		return nil
 	}); err != nil {
@@ -111,7 +111,7 @@ func TestBotWorkerCanWaitOnItsCallbackPastTheIdleWindow(t *testing.T) {
 		Root:     &RootRef{SessionID: worker.ConversationID},
 		Callback: &Callback{CallingSessionID: worker.ID},
 	}
-	if err := b.save(ctx, callback, "", "task.queued"); err != nil {
+	if err := b.Save(ctx, callback, "", "task.queued"); err != nil {
 		t.Fatal(err)
 	}
 	b.Bots.RememberCallback(id, 0)
@@ -172,7 +172,7 @@ func newStallRigWithHash(t *testing.T, id, hash string) *stallRig {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "stalled child", State: StateSpawning,
 		CreatedAt: x.now, Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: x.pane, ChildBackend: "tmux",
 		SpawnedAt: x.now, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, hash, "task.spawned"); err != nil {
+	if err := b.Save(ctx, r, hash, "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	return x
@@ -338,16 +338,16 @@ func TestAChildShowingAMenuIsNotTypedAt(t *testing.T) {
 	// reading. That reading is asked directly: a menu is never idle to it,
 	// though the trust dialog's `❯ No, exit` is a caret session.ReadState
 	// calls an idle prompt.
-	rd := reading{sessions: map[string]session.Session{x.pane: {ID: x.pane}}}
+	rd := reading{Sessions: map[string]session.Session{x.pane: {ID: x.pane}}}
 	r := Record{ID: x.id, Assistant: "claude", ChildTerminalID: x.pane}
 	for _, name := range []string{"claude-trust", "claude-composer"} {
 		x.show(screen(t, name))
-		if x.b.childIdle(x.ctx, rd, r) {
+		if x.b.ChildIdle(x.ctx, rd, r) {
 			t.Errorf("%s reads as an idle child", name)
 		}
 	}
 	x.show(stalledScreen)
-	if !x.b.childIdle(x.ctx, rd, r) {
+	if !x.b.ChildIdle(x.ctx, rd, r) {
 		t.Error("the stalled child's screen does not read as idle")
 	}
 }
@@ -381,7 +381,16 @@ func TestANudgeIsNeverRepeatedAcrossARestart(t *testing.T) {
 	if got := x.nudges(); len(got) != 1 {
 		t.Fatalf("typed %d lines, want the nudge", len(got))
 	}
-	restarted := &Broker{Store: x.b.Store, Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git}, Dir: x.b.Dir, Live: x.b.Live}
+	restarted := New(Config{
+		Ledger: &TaskLedger{
+			Store:     x.b.Store,
+			Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: x.b.Resources.Tasks, Git: x.b.Resources.Git},
+			Dir:       x.b.Dir,
+		},
+		Host: SessionHost{
+			Live: x.b.Live,
+		},
+	})
 	x.wire(restarted)
 	x.b = restarted
 	x.run(stallIdleLimit + time.Minute)

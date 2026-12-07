@@ -81,7 +81,7 @@ func isolatedTask(t *testing.T, b *Broker, ctx context.Context, repo, id string)
 			Base: base, Head: base},
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"},
 	}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -392,7 +392,7 @@ func TestALandingWithNoRecordedBaseIsRefused(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "pre-W3", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"}, ProjectDir: repo, Repository: repo,
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
@@ -528,14 +528,14 @@ func TestTheInventoryReadsTheRecordedTarget(t *testing.T) {
 			t.Fatalf("droppable with no reading of the machine: %+v", d)
 		}
 	}
-	if _, err := b.mutate(ctx, id, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
 		r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
-		sources: map[string]bool{"tmux": true}, complete: true})
+	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
+		Sources: map[string]bool{"tmux": true}, Complete: true})
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 	if inv, err = b.ReadInventory(ctx, repo, nil); err != nil {
 		t.Fatal(err)
@@ -557,7 +557,7 @@ func TestAPendingLandingSaysWhetherItsOwnerIsHere(t *testing.T) {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: time.Now(), Claims: []string{"a.go"},
 		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}
 	settled, err := b.Settle(ctx, id, StateSuccess, "done", nil)

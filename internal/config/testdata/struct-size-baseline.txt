@@ -13,8 +13,8 @@ internal/adapters/projectassistanthost	NativeWork	61	100
 internal/adapters/projectassistanthost	Options	44	100
 internal/adapters/projectassistantstore	Store	40	154
 internal/adapters/transcript	LedgerState	49	100
-internal/app/orchestrator	Broker	42	536
-internal/app/orchestrator	Record	71	100
+internal/app/orchestrator	Broker	40	181
+internal/app/orchestrator/brokerstate	Record	71	100
 internal/app/projectassistant	Engine	40	224
 internal/app/projectassistant	Service	40	105
 internal/transport/cloud	Link	44	182

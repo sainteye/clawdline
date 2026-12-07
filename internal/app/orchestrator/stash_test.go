@@ -259,7 +259,7 @@ func TestNoStashWhereTheKeystrokeMeansSomethingElse(t *testing.T) {
 	if len(c.pressed) != 0 || len(c.typed) != 0 {
 		t.Fatalf("rebound ctrl+s: pressed %v, typed %q", c.pressed, c.typed)
 	}
-	if b.mayStash("codex") {
+	if b.MayStash("codex") {
 		t.Fatal("a Codex root would be sent Claude Code's stash key")
 	}
 }

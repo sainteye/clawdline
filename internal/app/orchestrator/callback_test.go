@@ -44,7 +44,7 @@ func settledWithin(t *testing.T, b *Broker, ctx context.Context, id string, d ti
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.State.Terminal() && !b.startOpen(ctx, id) {
+		if r.State.Terminal() && !b.StartOpen(ctx, id) {
 			return r
 		}
 		if time.Now().After(deadline) {
@@ -175,7 +175,7 @@ func TestADispatchCannotCallItselfACallback(t *testing.T) {
 	id := "c0000000-0000-4000-8000-000000000004"
 	root, _ := json.Marshal(map[string]any{"session_id": rootConversation, "assistant": "claude"})
 	p, claims := 1, []string{}
-	_, err := b.admit(id, draft{Protocol: &p, TaskID: id, Assistant: "claude", ProjectDir: t.TempDir(), Kind: TaskKindCallback,
+	_, err := b.Admit(id, draft{Protocol: &p, TaskID: id, Assistant: "claude", ProjectDir: t.TempDir(), Kind: TaskKindCallback,
 		Title: "Do the thing", Instructions: "Do it", Claims: &claims, Root: (*json.RawMessage)(&root)}, false, false)
 	if refusalCode(err) != "bad_task" {
 		t.Fatalf("a dispatch of kind callback was %v; it has no command for the daemon to run and must be refused", err)
@@ -192,7 +192,7 @@ func TestCallbacksHaveTheirOwnCapAndTakeNoChildSlot(t *testing.T) {
 			Root:     &RootRef{SessionID: rootConversation, Assistant: "claude"},
 			Callback: &Callback{Argv: []string{"true"}, Dir: t.TempDir()},
 		}
-		if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -200,7 +200,7 @@ func TestCallbacksHaveTheirOwnCapAndTakeNoChildSlot(t *testing.T) {
 	if got := refusalCode(err); got != "callback_capacity" {
 		t.Fatalf("callback %d was %q, want callback_capacity", MaxCallbacksPerRoot+1, got)
 	}
-	live, err := b.liveTasks(ctx)
+	live, err := b.LiveTasks(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestACallbackPastItsTimeoutIsStopped(t *testing.T) {
 	r, _, _ := b.Record(ctx, id)
 	later := time.Now().Add(2 * time.Minute)
 	b.Clock = func() time.Time { return later }
-	if !b.tendCallback(ctx, r) {
+	if !b.TendCallback(ctx, r) {
 		t.Fatal("the beat did not settle a callback past its timeout")
 	}
 	r = settledWithin(t, b, ctx, id, time.Second)
@@ -286,20 +286,20 @@ func stranded(t *testing.T, b *Broker, ctx context.Context, id string, pid int) 
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}
-	return r, callbackFiles{r.Dir}
+	return r, callbackFiles{Dir: r.Dir}
 }
 
 func TestARestartedDaemonSettlesACallbackFromItsExitFile(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c0000000-0000-4000-8000-000000000008"
 	r, files := stranded(t, b, ctx, id, 999999)
-	_ = os.WriteFile(files.attempt(), []byte("x"), 0o600)
-	_ = os.WriteFile(files.log(), []byte("pushed\nall green\n"), 0o600)
-	_ = os.WriteFile(files.exit(), []byte("0"), 0o600)
-	if !b.tendCallback(ctx, r) {
+	_ = os.WriteFile(files.Attempt(), []byte("x"), 0o600)
+	_ = os.WriteFile(files.Log(), []byte("pushed\nall green\n"), 0o600)
+	_ = os.WriteFile(files.Exit(), []byte("0"), 0o600)
+	if !b.TendCallback(ctx, r) {
 		t.Fatal("the beat did not settle from the exit file")
 	}
 	r, _, _ = b.Record(ctx, id)
@@ -314,9 +314,9 @@ func TestAnAttemptedCallbackWithNoExitIsNeverRunAgain(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	id := "c0000000-0000-4000-8000-000000000009"
 	r, files := stranded(t, b, ctx, id, 0)
-	_ = os.WriteFile(files.attempt(), []byte("x"), 0o600)
-	got := runCallbackStart(ctx, b, store.Effect{Kind: EffectCallbackStart, Subject: id})
-	if _, err := os.Stat(files.pid()); err == nil {
+	_ = os.WriteFile(files.Attempt(), []byte("x"), 0o600)
+	got := b.RunCallbackStart(ctx, store.Effect{Kind: EffectCallbackStart, Subject: id})
+	if _, err := os.Stat(files.Pid()); err == nil {
 		t.Fatalf("the command was started again: %s", got.Outcome)
 	}
 	r, _, _ = b.Record(ctx, id)
@@ -343,7 +343,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			ids, err := b.create(ctx, r, "", store.Effect{Kind: EffectCallbackStart, Subject: id})
+			ids, err := b.Create(ctx, r, "", store.Effect{Kind: EffectCallbackStart, Subject: id})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -405,7 +405,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 					return taskresources.OwnerState{}, errors.New(wantCause)
 				}
 			}
-			res := runCallbackStart(attempt, b, e)
+			res := b.RunCallbackStart(attempt, e)
 			if strings.HasSuffix(phase, "deadline") && !errors.Is(attempt.Err(), context.DeadlineExceeded) {
 				t.Fatalf("attempt did not expire: %v", attempt.Err())
 			}
@@ -419,7 +419,13 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer reopened.Close()
-			restarted := &Broker{Store: store.NewBrokerStore(reopened), Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks}, Dir: b.Dir}
+			restarted := New(Config{
+				Ledger: &TaskLedger{
+					Store:     store.NewBrokerStore(reopened),
+					Resources: ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: b.Resources.Tasks},
+					Dir:       b.Dir,
+				},
+			})
 			got, _, err := restarted.Record(ctx, id)
 			if err != nil {
 				t.Fatal(err)
@@ -437,11 +443,11 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if replay, err := restarted.StartCallback(ctx, req); err != nil || !replay.Replayed {
 				t.Fatalf("same ID was not replayed: %+v, %v", replay, err)
 			}
-			if replay := runCallbackStart(ctx, restarted, e); replay.State != store.EffectDone {
+			if replay := restarted.RunCallbackStart(ctx, e); replay.State != store.EffectDone {
 				t.Fatalf("settled start was retried: %+v", replay)
 			}
 			restarted.RecoverEffects(ctx)
-			b.tendCallback(ctx, r) // even an old beat snapshot cannot replace the verdict
+			b.TendCallback(ctx, r) // even an old beat snapshot cannot replace the verdict
 			again, _, err := restarted.Record(ctx, id)
 			if err != nil || again.State != got.State || again.Verdict != got.Verdict || !again.FinishedAt.Equal(got.FinishedAt) || again.Notice.ID != got.Notice.ID {
 				t.Fatalf("terminal receipt changed: %+v, %v", again, err)
@@ -450,7 +456,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 			if err != nil || len(afterEffects) != 1 || afterEffects[0].Attempts != effects[0].Attempts || afterEffects[0].Outcome != effects[0].Outcome {
 				t.Fatalf("start effect was repeated or replaced: %+v, %v", afterEffects, err)
 			}
-			for _, path := range []string{filepath.Join(req.Dir, "should-not-run"), (callbackFiles{r.Dir}).attempt(), (callbackFiles{r.Dir}).pid()} {
+			for _, path := range []string{filepath.Join(req.Dir, "should-not-run"), (callbackFiles{Dir: r.Dir}).Attempt(), (callbackFiles{Dir: r.Dir}).Pid()} {
 				if _, err := os.Stat(path); !os.IsNotExist(err) {
 					t.Fatalf("command launch evidence exists at %s: %v", path, err)
 				}
@@ -496,10 +502,10 @@ func TestARestartedDaemonAdoptsACallbackStillRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = stopGroup(proc.pgid, time.Second); proc.wait() })
-	got := runCallbackStart(ctx, b, store.Effect{Kind: EffectCallbackStart, Subject: id})
+	t.Cleanup(func() { _ = stopGroup(proc.Pgid, time.Second); proc.Wait() })
+	got := b.RunCallbackStart(ctx, store.Effect{Kind: EffectCallbackStart, Subject: id})
 	r, _, _ = b.Record(ctx, id)
-	if r.Callback.PID != proc.pid || r.State.Terminal() {
+	if r.Callback.PID != proc.Pid || r.State.Terminal() {
 		t.Fatalf("not adopted (%s): %+v, %s", got.Outcome, r.Callback, r.State)
 	}
 }
@@ -514,14 +520,14 @@ func TestNoCommandStartsAfterItsCallbackIsSettled(t *testing.T) {
 	if _, err := b.Settle(ctx, id, StateCancelled, "cancelled", nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := startCallbackProcess(r, files, b.callbackLive(ctx, id))
+	_, err := startCallbackProcess(r, files, b.CallbackLive(ctx, id))
 	if !errors.Is(err, errCallbackSettled) {
 		t.Fatalf("a start after settlement answered %v", err)
 	}
 	if attempted(files) {
 		t.Fatal("the attempt marker was written for a settled callback")
 	}
-	if held, _ := lockHeld(files.lock()); held {
+	if held, _ := lockHeld(files.Lock()); held {
 		t.Fatal("the refused start kept the lock")
 	}
 }
@@ -534,22 +540,22 @@ func TestTheLockFencesStartingFromSettling(t *testing.T) {
 	r, files := stranded(t, b, ctx, id, 0)
 	// Keep the command alive until cleanup so the assertion observes a held lock.
 	r.Callback.Argv = []string{"sleep", "60"}
-	held, err := fence(files.lock())
+	held, err := fence(files.Lock())
 	if err != nil || held == nil {
 		t.Fatalf("fence: %v", err)
 	}
-	if _, err := startCallbackProcess(r, files, b.callbackLive(ctx, id)); err == nil || attempted(files) {
+	if _, err := startCallbackProcess(r, files, b.CallbackLive(ctx, id)); err == nil || attempted(files) {
 		t.Fatal("a start began while a settler held the lock")
 	}
 	unfence(held)
 
-	proc, err := startCallbackProcess(r, files, b.callbackLive(ctx, id))
+	proc, err := startCallbackProcess(r, files, b.CallbackLive(ctx, id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = stopGroup(proc.pgid, time.Second); proc.wait() })
-	_ = os.Remove(files.attempt()) // as if the marker were not there: the lock alone must stop the beat
-	if b.tendCallback(ctx, r) {
+	t.Cleanup(func() { _ = stopGroup(proc.Pgid, time.Second); proc.Wait() })
+	_ = os.Remove(files.Attempt()) // as if the marker were not there: the lock alone must stop the beat
+	if b.TendCallback(ctx, r) {
 		t.Fatal("the beat settled a callback whose command holds the lock")
 	}
 	if now, _, _ := b.Record(ctx, id); now.State.Terminal() {
@@ -562,13 +568,13 @@ func TestAVerdictKeepsTheLastLineOfALongOutput(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	files := callbackFiles{dir}
+	files := callbackFiles{Dir: dir}
 	var out strings.Builder
 	for i := 0; i < 2000; i++ {
 		out.WriteString(strings.Repeat("noise ", 20) + "\n")
 	}
 	out.WriteString("FAILED: the stamp is behind\n")
-	_ = os.WriteFile(files.log(), []byte(out.String()), 0o600)
+	_ = os.WriteFile(files.Log(), []byte(out.String()), 0o600)
 	got := callbackVerdict("exit 1 after 2m", files)
 	if !strings.HasPrefix(got, "exit 1 after 2m") || !strings.HasSuffix(strings.TrimSpace(got), "FAILED: the stamp is behind") {
 		t.Fatalf("verdict %q", got)
@@ -577,14 +583,14 @@ func TestAVerdictKeepsTheLastLineOfALongOutput(t *testing.T) {
 		t.Fatalf("verdict is %d runes, past %d", n, summaryLimit)
 	}
 	// A single oversized UTF-8 line still retains the actual failure suffix.
-	if err := os.WriteFile(files.log(), []byte(strings.Repeat("訊息", summaryLimit)+"FAILED: final error\n"), 0o600); err != nil {
+	if err := os.WriteFile(files.Log(), []byte(strings.Repeat("訊息", summaryLimit)+"FAILED: final error\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got = callbackVerdict("exit 1", files)
 	if len([]rune(got)) > summaryLimit || !strings.HasSuffix(got, "FAILED: final error") {
 		t.Fatal("failure suffix lost or verdict unbounded")
 	}
-	if err := os.WriteFile(files.log(), nil, 0o600); err != nil {
+	if err := os.WriteFile(files.Log(), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := callbackVerdict(strings.Repeat("status", summaryLimit), files); len([]rune(got)) > summaryLimit {
@@ -600,15 +606,15 @@ func TestAFinishedCallbacksFilesAreReclaimedAfterAWeek(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := settledWithin(t, b, ctx, id, 10*time.Second)
-	files := callbackFiles{r.Dir}
-	if d := b.reclaimCallback(ctx, r, r.FinishedAt.Add(24*time.Hour), false); d.Outcome != "" {
+	files := callbackFiles{Dir: r.Dir}
+	if d := b.ReclaimCallback(ctx, r, r.FinishedAt.Add(24*time.Hour), false); d.Outcome != "" {
 		t.Fatalf("a day-old callback was %+v", d)
 	}
-	d := b.reclaimCallback(ctx, r, r.FinishedAt.Add(CallbackRetentionDays*24*time.Hour), false)
+	d := b.ReclaimCallback(ctx, r, r.FinishedAt.Add(CallbackRetentionDays*24*time.Hour), false)
 	if d.Outcome != ReclaimRemoved || d.Reason != WhyCallbackFiles {
 		t.Fatalf("%+v", d)
 	}
-	if _, err := os.Stat(files.log()); !os.IsNotExist(err) {
+	if _, err := os.Stat(files.Log()); !os.IsNotExist(err) {
 		t.Fatal("output.log survived its reclaim")
 	}
 }

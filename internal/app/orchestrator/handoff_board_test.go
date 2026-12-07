@@ -63,22 +63,22 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 	h := Handoff{ID: id, State: HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
 		Assistant: "claude", BoardItems: []string{owned, other, closed, verifying, pending},
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.createOpened(ctx, store.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+	if err := b.CreateOpened(ctx, store.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
 		t.Fatal(err)
 	}
 	to := "7bd00000-0000-4000-8000-000000000020"
-	read := reading{sessions: map[string]session.Session{"%2": {
+	read := reading{Sessions: map[string]session.Session{"%2": {
 		ID: "%2", Assistant: session.AssistantClaude, ConversationID: to, State: session.StateIdle,
 		Activity: session.Activity{Reason: session.ActivityNoRecord}}}}
-	if n := b.tendHandoffBoards(ctx, read); n != 0 {
+	if n := b.TendHandoffBoards(ctx, read); n != 0 {
 		t.Fatalf("idle receiver moved %d handoffs before reading", n)
 	}
-	read.sessions["%2"] = session.Session{ID: "%2", Assistant: session.AssistantClaude,
+	read.Sessions["%2"] = session.Session{ID: "%2", Assistant: session.AssistantClaude,
 		ConversationID: to, State: session.StateIdle, Activity: session.Activity{At: now}}
-	if n := b.tendHandoffBoards(ctx, read); n != 1 {
+	if n := b.TendHandoffBoards(ctx, read); n != 1 {
 		t.Fatalf("working receiver moved %d handoffs", n)
 	}
-	if n := b.tendHandoffBoards(ctx, read); n != 0 {
+	if n := b.TendHandoffBoards(ctx, read); n != 0 {
 		t.Fatalf("replay moved %d handoffs", n)
 	}
 	for _, tc := range []struct{ id, owner string }{{owned, to}, {other, rootConversation}, {closed, rootConversation}, {verifying, to}, {pending, rootConversation}} {
@@ -117,13 +117,13 @@ func TestFailedHandoffCannotTransferBoardWork(t *testing.T) {
 	id := "7bd00000-0000-4000-8000-000000000030"
 	h := Handoff{ID: id, State: HandoffSpawnFailed, BoardItems: []string{"7bd00000-0000-4000-8000-000000000031"},
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.createOpened(ctx, store.TableHandoffs, id, HandoffSpawnFailed, h, "handoff.spawn_failed", time.Now()); err != nil {
+	if err := b.CreateOpened(ctx, store.TableHandoffs, id, HandoffSpawnFailed, h, "handoff.spawn_failed", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	to := "7bd00000-0000-4000-8000-000000000020"
-	read := reading{sessions: map[string]session.Session{"%2": {
+	read := reading{Sessions: map[string]session.Session{"%2": {
 		ID: "%2", Assistant: session.AssistantClaude, ConversationID: to, State: session.StateWorking}}}
-	if n := b.tendHandoffBoards(ctx, read); n != 0 {
+	if n := b.TendHandoffBoards(ctx, read); n != 0 {
 		t.Fatalf("failed handoff moved %d Board items", n)
 	}
 }
@@ -304,7 +304,7 @@ func (f *handoffMessageBoardFixture) bindReceiver() {
 }
 
 func (f *handoffMessageBoardFixture) read() int {
-	return f.b.tendHandoffBoards(f.ctx, reading{sessions: map[string]session.Session{f.receiver.ID: f.receiver}})
+	return f.b.TendHandoffBoards(f.ctx, reading{Sessions: map[string]session.Session{f.receiver.ID: f.receiver}})
 }
 
 func (f *handoffMessageBoardFixture) receiveOnce() {

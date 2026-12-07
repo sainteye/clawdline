@@ -25,7 +25,7 @@ func TestInventoryBatchesBranchPresence(t *testing.T) {
 	}
 	for i, r := range records {
 		r.Worktree.Branch = fmt.Sprintf("removed-delivery-%d", i)
-		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
@@ -69,13 +69,13 @@ func TestInventoryBranchReadingIsFreshAndMatchesIndividualReads(t *testing.T) {
 	r := records[0]
 	r.Worktree.Branch = "delivery"
 	r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
-	if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+	if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 		t.Fatal(err)
 	}
-	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
+	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
 	b.testProcesses().OnCWDs = func(_ context.Context) ([]string, error) { return nil, nil }
 	read := func(want int) Inventory {
 		t.Helper()
@@ -84,7 +84,7 @@ func TestInventoryBranchReadingIsFreshAndMatchesIndividualReads(t *testing.T) {
 			t.Fatalf("droppable=%d want=%d err=%v", len(inv.Droppable), want, err)
 		}
 		if want != 0 {
-			individual := b.row(ctx, r, inv.At, b.occupancySnapshot(ctx))
+			individual := b.Row(ctx, r, inv.At, b.OccupancySnapshot(ctx))
 			if !reflect.DeepEqual(inv.Droppable[0], individual) {
 				t.Fatal("batch changed the individual row's evidence")
 			}
@@ -110,7 +110,7 @@ func TestInventoryBranchBatchFailureFallsBackToIndividualEvidence(t *testing.T) 
 	repo := gitRepo(t)
 	// Exceed the platform's argument limit so the batch cannot start. An
 	// unrelated malformed legacy row must not hide this readable branch.
-	lookup := b.branchPresence([]Record{
+	lookup := b.BranchPresence([]Record{
 		{State: StateSuccess, Worktree: &Worktree{Repository: repo, Branch: strings.Repeat("x", 1<<20)}},
 		{State: StateSuccess, Worktree: &Worktree{Repository: repo, Branch: "main"}},
 	})
@@ -139,14 +139,14 @@ func TestInventoryBranchBatchKeepsRepositoryAndLegacySemantics(t *testing.T) {
 		r.Worktree = &w
 		selected = append(selected, r)
 	}
-	lookup := b.branchPresence(append(selected, Record{State: StateSuccess, Worktree: &Worktree{Repository: other, Branch: "topic/leaf"}}))
+	lookup := b.BranchPresence(append(selected, Record{State: StateSuccess, Worktree: &Worktree{Repository: other, Branch: "topic/leaf"}}))
 	if exists, known := lookup(ctx, other, "topic/leaf"); exists || !known {
 		t.Fatal("branch presence crossed repository boundaries")
 	}
 	now := time.Now()
 	for _, r := range selected {
-		got := b.rowWithBranches(ctx, r, now, b.occupancySnapshot(ctx), lookup)
-		want := b.row(ctx, r, now, b.occupancySnapshot(ctx))
+		got := b.RowWithBranches(ctx, r, now, b.OccupancySnapshot(ctx), lookup)
+		want := b.Row(ctx, r, now, b.OccupancySnapshot(ctx))
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("branch %q changed inventory evidence", r.Worktree.Branch)
 		}
@@ -162,9 +162,9 @@ func TestInventoryExistingCheckoutDoesNotUseEarlierBranchAbsence(t *testing.T) {
 	r := records[0]
 	r.Worktree.Branch, r.Worktree.Path = "delivery", repo
 	r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
-	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
+	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return nil, nil }
-	lookup := b.branchPresence([]Record{r})
+	lookup := b.BranchPresence([]Record{r})
 	if exists, known := lookup(ctx, repo, "delivery"); exists || !known {
 		t.Fatal("expected the initial branch to be absent")
 	}
@@ -174,8 +174,8 @@ func TestInventoryExistingCheckoutDoesNotUseEarlierBranchAbsence(t *testing.T) {
 	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "new delivery")
 	gitIn(t, repo, "checkout", "-q", "main")
 	now := time.Now()
-	got := b.rowWithBranches(ctx, r, now, b.occupancySnapshot(ctx), lookup)
-	want := b.row(ctx, r, now, b.occupancySnapshot(ctx))
+	got := b.RowWithBranches(ctx, r, now, b.OccupancySnapshot(ctx), lookup)
+	want := b.Row(ctx, r, now, b.OccupancySnapshot(ctx))
 	if got.Do == DoDispose || !reflect.DeepEqual(got, want) {
 		t.Fatal("earlier branch absence changed an existing checkout's disposal evidence")
 	}
@@ -204,7 +204,7 @@ func TestInventoryMissingCheckoutReadsUnresolvedBranchesImmediately(t *testing.T
 			// batch inputs alone cannot keep this unresolved row fresh.
 			retired := r
 			retired.Landing = &Landing{State: LandingLanded, Target: "main"}
-			lookup := b.branchPresence([]Record{retired, r})
+			lookup := b.BranchPresence([]Record{retired, r})
 			if exists, known := lookup(ctx, repo, r.Worktree.Branch); exists || !known {
 				t.Fatal("initial branch absence not established")
 			}
@@ -212,8 +212,8 @@ func TestInventoryMissingCheckoutReadsUnresolvedBranchesImmediately(t *testing.T
 			gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "restored work")
 			gitIn(t, repo, "checkout", "-q", "main")
 			now := time.Now()
-			got := b.rowWithBranches(ctx, r, now, b.occupancySnapshot(ctx), lookup)
-			want := b.row(ctx, r, now, b.occupancySnapshot(ctx))
+			got := b.RowWithBranches(ctx, r, now, b.OccupancySnapshot(ctx), lookup)
+			want := b.Row(ctx, r, now, b.OccupancySnapshot(ctx))
 			if want.Section != VisibilityUnlanded || want.Do != DoLandOrAbandon {
 				t.Fatalf("invalid immediate-read control: %+v", want)
 			}
@@ -238,14 +238,14 @@ func TestInventoryMissingCheckoutRestoredDuringRequestStaysVisible(t *testing.T)
 	unresolved.Worktree.Branch = "restored-delivery"
 	retired.Worktree.Branch = unresolved.Worktree.Branch
 	for _, r := range []Record{first, unresolved, retired} {
-		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: first.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: now}, nil); err != nil {
 		t.Fatal(err)
 	}
-	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})
+	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Complete: true, Sources: map[string]bool{"tmux": true}})
 	created := false
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 		if !created {
@@ -290,8 +290,8 @@ func TestInventoryMissingCheckoutRestoredDuringRequestStaysVisible(t *testing.T)
 func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	repo := gitRepo(t)
-	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
-		sources: map[string]bool{"tmux": true}, complete: true})
+	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1", Assistant: session.AssistantClaude}},
+		Sources: map[string]bool{"tmux": true}, Complete: true})
 	b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 
 	// checkout dispatches an isolated task, gives it a checkout on disk,
@@ -306,7 +306,7 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 		if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.mutate(ctx, id, "task.test", func(r *Record) error {
+		if _, err := b.Mutate(ctx, id, "task.test", func(r *Record) error {
 			r.ChildTerminalID, r.ChildBackend = "%77", "tmux"
 			return nil
 		}); err != nil {
@@ -395,7 +395,7 @@ func TestInventoryOffersSettledCleanCheckouts(t *testing.T) {
 		t.Fatal("control: the incorporated checkout did not return once the later commit was gone")
 	}
 	// An incorporation is only as good as its carrier's landing.
-	if _, err := b.mutate(ctx, carrier.ID, "task.test", func(r *Record) error {
+	if _, err := b.Mutate(ctx, carrier.ID, "task.test", func(r *Record) error {
 		r.Landing.State = LandingPending
 		return nil
 	}); err != nil {

@@ -32,7 +32,7 @@ func archivedInventory(t *testing.T, count int) (*Broker, context.Context, strin
 			Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "removed", fmt.Sprint(i)), Branch: "main", Base: base, Head: base},
 			Landing:  &Landing{State: LandingLanded, Target: "main"},
 		}
-		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,7 +123,7 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 			}
 			r.ChildTerminalID = "%77"
 			r.ChildBackend = "tmux"
-			b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
+			b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
 			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 			if tc.receipt != "" {
 				if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
@@ -142,7 +142,7 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 			if tc.brokenGit {
 				b.Resources.Git.(*git.Git).Binary = filepath.Join(t.TempDir(), "missing-git")
 			}
-			row := b.row(ctx, r, time.Now(), b.occupancySnapshot(ctx))
+			row := b.Row(ctx, r, time.Now(), b.OccupancySnapshot(ctx))
 			if row.Section != tc.want || (row.Do == DoDispose) != tc.disposable {
 				t.Fatalf("section=%s do=%s, want %s disposal=%v", row.Section, row.Do, tc.want, tc.disposable)
 			}
@@ -162,14 +162,14 @@ func TestInventoryReadsProcessOccupancyOncePerRequest(t *testing.T) {
 	for _, r := range records {
 		r.ChildTerminalID = "%77"
 		r.ChildBackend = "tmux"
-		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
+	b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
 	calls := 0
 	var failure error
 	var cwds []string
@@ -280,10 +280,10 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			Worktree: &Worktree{Repository: repo, Path: wt, Branch: "task/direct-timing", Base: base, Head: base},
 			Landing:  &Landing{State: LandingLanded, Target: "main"},
 		}
-		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
+		b.KeepReading(reading{Sessions: map[string]session.Session{"%1": {ID: "%1"}}, Sources: map[string]bool{"tmux": true}, Complete: true})
 		b.Resources.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.08", false)}
 		b.testProcesses().OnCWDs = func(context.Context) ([]string, error) {
 			time.Sleep(80 * time.Millisecond)
@@ -312,7 +312,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 				Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
 				Landing:  &Landing{State: LandingLanded, Target: "main"},
 			}
-			if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+			if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
@@ -340,7 +340,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 				Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone-fb", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
 				Landing:  &Landing{State: LandingLanded, Target: "main"},
 			}
-			if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+			if err := b.Save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {

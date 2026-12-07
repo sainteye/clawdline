@@ -167,7 +167,7 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 		{Protocol: Protocol, ID: notified, Assistant: "claude", Title: "Docs", State: StateBriefed, Root: root,
 			CreatedAt: now, Claims: []string{}, ProjectDir: project, TimeoutMinutes: 240},
 	} {
-		if err := b.save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
+		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -175,7 +175,7 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	o := b.gatherMilestoneObligations(ctx, rootConversation, []string{itemID})
+	o := b.GatherMilestoneObligations(ctx, rootConversation, []string{itemID})
 	text := renderMilestoneObligations(rootConversation, o)
 	for _, want := range []string{itemID, decision, running, owed, notified, "deploying"} {
 		if !strings.Contains(text, want) {
@@ -196,13 +196,13 @@ func TestAMilestoneHandoffKeepsOwnersAndReceiptsTraceable(t *testing.T) {
 	h := Handoff{ID: id, State: HandoffDelivered, ProjectDir: project, FromSession: rootConversation,
 		Assistant: "claude", BoardItems: []string{itemID}, Milestone: true, Carried: o.Carried(),
 		Opened: &openedSession{TerminalID: "%2"}}
-	if err := b.createOpened(ctx, store.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+	if err := b.CreateOpened(ctx, store.TableHandoffs, id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
 		t.Fatal(err)
 	}
 	to := "3a100000-0000-4000-8000-000000000030"
-	read := reading{sessions: map[string]session.Session{"%2": {ID: "%2", Assistant: session.AssistantClaude,
+	read := reading{Sessions: map[string]session.Session{"%2": {ID: "%2", Assistant: session.AssistantClaude,
 		ConversationID: to, State: session.StateIdle, Activity: session.Activity{At: now}}}}
-	if n := b.tendHandoffBoards(ctx, read); n != 1 {
+	if n := b.TendHandoffBoards(ctx, read); n != 1 {
 		t.Fatalf("moved %d handoffs", n)
 	}
 	got, err := testSQLite(b.Store).Work.Items.WorkV2Item(ctx, itemID)
@@ -252,17 +252,17 @@ func TestAMilestoneHandoffWithNoItemsStillNamesItsReceiver(t *testing.T) {
 	} {
 		h := Handoff{ID: tc.id, State: HandoffDelivered, FromSession: rootConversation, Assistant: "claude",
 			Milestone: tc.milestone, Opened: &openedSession{TerminalID: tc.terminal}}
-		if err := b.createOpened(ctx, store.TableHandoffs, tc.id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
+		if err := b.CreateOpened(ctx, store.TableHandoffs, tc.id, HandoffDelivered, h, "handoff.delivered", now); err != nil {
 			t.Fatal(err)
 		}
 	}
-	read := reading{sessions: map[string]session.Session{
+	read := reading{Sessions: map[string]session.Session{
 		"%3": {ID: "%3", Assistant: session.AssistantClaude, ConversationID: "3a100000-0000-4000-8000-000000000050",
 			State: session.StateIdle, Activity: session.Activity{At: now}},
 		"%4": {ID: "%4", Assistant: session.AssistantClaude, ConversationID: "3a100000-0000-4000-8000-000000000051",
 			State: session.StateIdle, Activity: session.Activity{At: now}},
 	}}
-	b.tendHandoffBoards(ctx, read)
+	b.TendHandoffBoards(ctx, read)
 	milestone, _ := b.HandoffByID(ctx, "3a100000-0000-4000-8000-000000000040")
 	plain, _ := b.HandoffByID(ctx, "3a100000-0000-4000-8000-000000000041")
 	if milestone.Receiver != "3a100000-0000-4000-8000-000000000050" || plain.Receiver != "" {

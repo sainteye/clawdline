@@ -61,7 +61,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 		}
 		return nil
 	}
-	if _, err := b.mutate(ctx, r.ID, "test.owned", func(rec *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *Record) error {
 		rec.ChildBackend = "owned"
 		rec.ChildTerminalID = "owned:acp:child-cancel"
 		return nil
@@ -169,7 +169,7 @@ func TestBotCancelGateTaskRefusedAndCLIBotCancelAllowed(t *testing.T) {
 	r, _, _ := startAssistantReview(t, b, ctx, q)
 
 	// Mark task as a verification gate task; Bot cancel must refuse it.
-	if _, err := b.mutate(ctx, r.ID, "test.gate", func(rec *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.gate", func(rec *Record) error {
 		rec.Gate = &GateOrigin{}
 		return nil
 	}); err != nil {
@@ -417,7 +417,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	q2.Title = "Finished second task"
 	r2, _, _ := startAssistantReview(t, b, ctx, q2)
 	// Mark r2 terminal so EffectAssistantWorkCompleted with empty payload delivers it.
-	if _, err := b.mutate(ctx, r2.ID, "test.done", func(rec *Record) error {
+	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *Record) error {
 		rec.State = StateSuccess
 		rec.FinishedAt = now
 		rec.AssistantReview = nil
@@ -460,7 +460,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 		t.Fatal(err)
 	}
 	// Run completion once so it hits deferFirst and records itself in b.deferred.
-	b.runRecorded(ctx, compID)
+	b.RunRecorded(ctx, compID)
 
 	// After deferredEffectRetryLimit (10s) — far shorter than unattendedStarted (3m) —
 	// the deferred completion retries on its own even before unattendedPending (30s).
@@ -490,7 +490,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	r, _, _ := startAssistantReview(t, b, ctx, q)
-	if _, err := b.mutate(ctx, r.ID, "test.owned", func(rec *Record) error {
+	if _, err := b.Mutate(ctx, r.ID, "test.owned", func(rec *Record) error {
 		rec.ChildBackend = "owned"
 		rec.ChildTerminalID = "owned:acp:stop-fail"
 		return nil
@@ -514,7 +514,7 @@ func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 		t.Fatalf("task became terminal despite failed stop: %+v %v", stored.State, err)
 	}
 	// Claims remain held in the live ledger while stop is unconfirmed.
-	live, _, err := b.liveLedger(ctx)
+	live, _, err := b.LiveLedger(ctx)
 	if err != nil || len(live) != 1 || live[0].ID != r.ID || len(live[0].Claims) != 1 || live[0].Claims[0] != "a.go" {
 		t.Fatalf("live ledger did not retain claims while stop was unconfirmed: %+v %v", live, err)
 	}
@@ -524,7 +524,7 @@ func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 	if _, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Abort", "k-stop-fail"); err != nil {
 		t.Fatalf("retry cancel after stop recovered: %v", err)
 	}
-	liveAfter, _, err := b.liveLedger(ctx)
+	liveAfter, _, err := b.LiveLedger(ctx)
 	if err != nil || len(liveAfter) != 0 {
 		t.Fatalf("live ledger still held task after confirmed stop: %+v %v", liveAfter, err)
 	}
@@ -653,7 +653,7 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	q2.Claims = []string{}
 	q2.Command.IdempotencyKey = "adopted-second-task"
 	r2, _, _ := startAssistantReview(t, b, ctx, q2)
-	if _, err := b.mutate(ctx, r2.ID, "test.done", func(rec *Record) error {
+	if _, err := b.Mutate(ctx, r2.ID, "test.done", func(rec *Record) error {
 		rec.State = StateSuccess
 		rec.FinishedAt = now
 		rec.AssistantReview = nil
