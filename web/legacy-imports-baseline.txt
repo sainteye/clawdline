@@ -44,7 +44,7 @@ web/console/src/session/board-workflow.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/session/command-model.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/session/command-model.ts	web/console/src/legacy/js/core/pixels.js
 web/console/src/session/command-model.ts	web/console/src/legacy/js/core/util.js
-web/console/src/session/command-model.ts	web/console/src/legacy/native-commands.json
+web/console/src/session/command-catalog.ts	web/console/src/legacy/native-commands.json
 web/console/src/session/composer-drafts.ts	web/console/src/legacy/js/session/selection.js
 web/console/src/session/current-closeability.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/session/fleet-bridge.ts	web/console/src/legacy/js/core/env.js
