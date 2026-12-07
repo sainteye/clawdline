@@ -112,7 +112,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 		return
 	}
 	var answer []byte
-	effect, err := board.NewDiscoveryService(s.store).JudgeDiscovery(r.Context(), key.MachineID, key.BotID, q.ID, actor, q.DiscoveryDecision,
+	effect, err := board.NewDiscoveryService(&s.store.Work.Items, &s.store.Work.Assignments).JudgeDiscovery(r.Context(), key.MachineID, key.BotID, q.ID, actor, q.DiscoveryDecision,
 		func(result board.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer) {
 			reply := discoveryReply(key, map[string]any{"ok": true, "work_id": result.Item.ID, "version": q.Version + 1})
 			answer, _ = json.Marshal(reply)
@@ -163,19 +163,19 @@ func (s *botHTTP) discoveryRead(r *http.Request, key pa.BotKey) (any, error) {
 	limit := capacity.MaximumDiscoveryInboxPageRows + 1
 	switch q.Get("collection") {
 	case "projects":
-		return s.store.DiscoveryProjects(ctx, machine, bot)
+		return s.store.Work.Assignments.DiscoveryProjects(ctx, machine, bot)
 	case "cards":
 		var ids []string
 		if err := json.Unmarshal([]byte(round), &ids); err != nil || len(ids) == 0 || len(ids) > pa.MaxPageRows {
 			return nil, paHTTPFailure(pa.Invalid, "discovery_card_messages")
 		}
-		rows, err := s.store.DiscoveryCards(ctx, machine, bot, round, offset, limit)
+		rows, err := s.store.Work.Assignments.DiscoveryCards(ctx, machine, bot, round, offset, limit)
 		return discoveryPage(rows, offset), err
 	case "rounds":
-		rows, err := s.store.DiscoveryRounds(ctx, machine, bot, project, offset, limit)
+		rows, err := s.store.Work.Assignments.DiscoveryRounds(ctx, machine, bot, project, offset, limit)
 		return discoveryPage(rows, offset), err
 	case "findings":
-		rows, err := s.store.DiscoveryProposals(ctx, machine, bot, project, q.Get("type"), q.Get("group"), round, limit)
+		rows, err := s.store.Work.Assignments.DiscoveryProposals(ctx, machine, bot, project, q.Get("type"), q.Get("group"), round, limit)
 		next := ""
 		if len(rows) > capacity.MaximumDiscoveryInboxPageRows {
 			rows = rows[:capacity.MaximumDiscoveryInboxPageRows]
@@ -183,13 +183,13 @@ func (s *botHTTP) discoveryRead(r *http.Request, key pa.BotKey) (any, error) {
 		}
 		return map[string]any{"items": rows, "next": next}, err
 	case "discarded":
-		rows, err := s.store.DiscoveryDiscarded(ctx, machine, bot, round, offset, limit)
+		rows, err := s.store.Work.Assignments.DiscoveryDiscarded(ctx, machine, bot, round, offset, limit)
 		return discoveryPage(rows, offset), err
 	case "rules":
 		if err := s.discoveryProjectForBot(r, key, project); err != nil {
 			return nil, err
 		}
-		rows, err := s.store.DiscoveryRules(ctx, machine, project, offset, limit)
+		rows, err := s.store.Work.Assignments.DiscoveryRules(ctx, machine, project, offset, limit)
 		return discoveryPage(rows, offset), err
 	default:
 		return nil, paHTTPFailure(pa.Invalid, "discovery_collection")
@@ -206,7 +206,7 @@ func discoveryPage[T any](rows []T, offset int) map[string]any {
 }
 
 func (s *botHTTP) discoveryProjectForBot(r *http.Request, key pa.BotKey, id string) error {
-	rows, err := s.store.DiscoveryProjects(r.Context(), key.MachineID, key.BotID)
+	rows, err := s.store.Work.Assignments.DiscoveryProjects(r.Context(), key.MachineID, key.BotID)
 	if err != nil {
 		return err
 	}
@@ -225,17 +225,17 @@ func (s *botHTTP) discoveryAction(r *http.Request, key pa.BotKey, q discoveryAct
 			return err
 		}
 	}
-	return s.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	return s.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		switch q.Action {
 		case "save_rule":
 			if strings.TrimSpace(q.Topic) == "" {
 				return paHTTPFailure(pa.Invalid, "discovery_topic")
 			}
-			return tx.PutDiscoveryRule(key.MachineID, q.ProjectID, work.DiscoveryRule{ID: q.IdempotencyKey, Topic: q.Topic, Reason: q.Reason})
+			return tx.Discovery().PutDiscoveryRule(key.MachineID, q.ProjectID, work.DiscoveryRule{ID: q.IdempotencyKey, Topic: q.Topic, Reason: q.Reason})
 		case "remove_rule":
-			return tx.RemoveDiscoveryRule(key.MachineID, q.ProjectID, q.ID)
+			return tx.Discovery().RemoveDiscoveryRule(key.MachineID, q.ProjectID, q.ID)
 		default:
-			return tx.DiscoverySeen(key.MachineID, key.BotID, time.Now())
+			return tx.Discovery().DiscoverySeen(key.MachineID, key.BotID, time.Now())
 		}
 	})
 }

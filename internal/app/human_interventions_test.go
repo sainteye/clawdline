@@ -62,7 +62,7 @@ func TestHumanInterventionsPruneOnlyResolvedHistoryAndPreserveCount(t *testing.T
 		t.Fatal(err)
 	}
 	defer st.Close()
-	service := NewHumanInterventions(st)
+	service := NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	now := time.Unix(1700000000, 0)
 	service.Now = func() time.Time { now = now.Add(time.Second); return now }
 	c := CreateHumanIntervention{SourceConversation: "root", SourceLabel: "Manager", TargetConversation: "target", TargetSession: "pane-17",
@@ -104,7 +104,7 @@ func TestHumanInterventionReadAndResolutionSurviveStoreReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHumanInterventions(st)
+	h := NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	c := CreateHumanIntervention{SourceConversation: "source", SourceLabel: "Manager", TargetConversation: "target", TargetSession: "pane-17",
 		Kind: "answer", Title: "Choose a date", Summary: "A date is needed.", Action: "Choose the date.", Reason: "Only the person knows it."}
 	row, _, err := h.Create(context.Background(), c, store.ReceiptKey{}, nil)
@@ -123,7 +123,7 @@ func TestHumanInterventionReadAndResolutionSurviveStoreReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	h = NewHumanInterventions(st)
+	h = NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	rows, _, err := h.List(context.Background(), "target")
 	if err != nil || len(rows) != 1 || rows[0].ReadAt == nil || rows[0].ResolvedAt != nil || rows[0].Version != read.Version {
 		t.Fatalf("reopened read: %+v, %v", rows, err)
@@ -140,7 +140,7 @@ func TestBrowserTakeoverNoteSurvivesReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	service := NewHumanInterventions(st)
+	service := NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	c := CreateHumanIntervention{SourceConversation: "root", TargetConversation: "target", TargetSession: "pane-17", Kind: "browser", Title: "Sign in", Summary: "The page needs sign-in.", Action: "Take over the tab.", Reason: "The person signs in."}
 	note, _, err := service.Create(context.Background(), c, store.ReceiptKey{}, nil)
 	if err != nil {
@@ -160,7 +160,7 @@ func TestHumanInterventionReadDoesNotBlockResolveFromOlderCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	h := NewHumanInterventions(st)
+	h := NewHumanInterventions(&st.Work.Items, &st.Work.Workflow)
 	c := CreateHumanIntervention{SourceConversation: "source", TargetConversation: "target", TargetSession: "pane-17",
 		Kind: "answer", Title: "Choose a date", Summary: "A date is needed.", Action: "Choose the date.", Reason: "Only the person knows it."}
 	row, _, err := h.Create(context.Background(), c, store.ReceiptKey{}, nil)

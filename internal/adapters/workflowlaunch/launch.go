@@ -56,7 +56,7 @@ func (s Service) PrepareForAudience(ctx context.Context, root, resume, parent st
 	}
 	if inherited != "" {
 		var found bool
-		snap, found, err = s.Store.WorkflowSnapshotForConversation(ctx, inherited)
+		snap, found, err = s.Store.Work.Workflow.WorkflowSnapshotForConversation(ctx, inherited)
 		if err != nil || !found {
 			if err != nil || resume != "" {
 				return Prepared{}, err
@@ -143,7 +143,7 @@ func (s Service) PrepareForAudience(ctx context.Context, root, resume, parent st
 		}
 		text = strings.Join(parts, "\n\n")
 	}
-	launch, err := s.Store.PrepareWorkflowLaunch(ctx, snap)
+	launch, err := s.Store.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -162,7 +162,7 @@ func (p Prepared) Record(ctx context.Context, terminal string) error {
 	if p.ID == "" {
 		return nil
 	}
-	return p.store.RecordWorkflowTerminal(ctx, p.ID, terminal)
+	return p.store.Work.Workflow.RecordWorkflowTerminal(ctx, p.ID, terminal)
 }
 
 // Bind records a daemon-owned provider's exact native conversation before its first input.
@@ -174,11 +174,11 @@ func (p Prepared) Bind(ctx context.Context, terminal, conversation string) error
 	if err := p.Record(ctx, terminal); err != nil {
 		return err
 	}
-	return p.store.BindWorkflowConversation(ctx, p.ID, terminal, conversation)
+	return p.store.Work.Workflow.BindWorkflowConversation(ctx, p.ID, terminal, conversation)
 }
 func (p Prepared) Fail(ctx context.Context) {
 	if p.ID != "" {
-		_ = p.store.FailWorkflowLaunch(ctx, p.ID)
+		_ = p.store.Work.Workflow.FailWorkflowLaunch(ctx, p.ID)
 	}
 }
 

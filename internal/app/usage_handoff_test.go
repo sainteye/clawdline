@@ -22,18 +22,18 @@ func (h *compareHarness) doneItem(id string, cycle int64, via string, owners ...
 	item := work.ItemV2{ID: id, ProjectID: "p", ProjectPath: "/p", Kind: work.KindFeature, Title: "Work",
 		Phase: work.PhaseDone, DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "person",
 		CreatedAt: closed.Add(-10 * time.Hour), UpdatedAt: closed, ClosedAt: closed, Cycle: cycle, Version: 1}
-	if err := h.st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+	if err := h.st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
 		open := item
 		open.ClosedAt = time.Time{}
-		if err := tx.CreateItem(open, "person", "{}"); err != nil {
+		if err := tx.Items().CreateItem(open, "person", "{}"); err != nil {
 			return err
 		}
 		// A create never writes closed_at; the change to done does.
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
-		if err := tx.PutItem(prev, item, "item.done", "person", "{}"); err != nil {
+		if err := tx.Items().PutItem(prev, item, "item.done", "person", "{}"); err != nil {
 			return err
 		}
 		for i, s := range owners {
@@ -42,7 +42,7 @@ func (h *compareHarness) doneItem(id string, cycle int64, via string, owners ...
 				actor = "handoff:" + via
 			}
 			from := closed.Add(-time.Duration(len(owners)-i) * 4 * time.Hour)
-			if err := tx.CreateAssignment(work.AssignmentV2{ID: orchestrator.NewUUID(), WorkID: id,
+			if err := tx.Assignments().CreateAssignment(work.AssignmentV2{ID: orchestrator.NewUUID(), WorkID: id,
 				Mode: "existing_session", SessionID: s, Assistant: "claude", State: "released", HumanActor: actor,
 				CreatedAt: from, UpdatedAt: from, ReleasedAt: closed}); err != nil {
 				return err

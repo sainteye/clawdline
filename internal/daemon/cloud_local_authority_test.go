@@ -53,7 +53,7 @@ func TestACloudViewerManagesTheBoardOnPurpose(t *testing.T) {
 	if err := json.Unmarshal(answer.Payload, &reply); err != nil || !reply.Body.Board.Viewer.CanManage {
 		t.Fatalf("Cloud board reply lacked manage access: %s (%v)", answer.Payload, err)
 	}
-	after, err := srv.Store().BoardSettings(t.Context())
+	after, err := srv.Store().Work.Board.BoardSettings(t.Context())
 	if err != nil || after.Revision != before.Board.Revision+1 || after.NarrativeConsent == nil || *after.NarrativeConsent != "codex" {
 		t.Fatalf("Cloud consent did not persist: before revision %d, after %+v (%v)", before.Board.Revision, after, err)
 	}
@@ -67,7 +67,7 @@ func TestACloudViewerManagesTheBoardOnPurpose(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("LAN-paired sender managed the board: %d %s", rec.Code, rec.Body)
 	}
-	final, err := srv.Store().BoardSettings(t.Context())
+	final, err := srv.Store().Work.Board.BoardSettings(t.Context())
 	if err != nil || final.Revision != after.Revision || final.Enabled != after.Enabled {
 		t.Fatalf("refused LAN command changed board settings: %+v (%v)", final, err)
 	}

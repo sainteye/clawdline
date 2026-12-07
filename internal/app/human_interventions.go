@@ -27,12 +27,13 @@ const (
 var humanInterventionTaskID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 type HumanInterventions struct {
-	Store *store.Store
-	Now   func() time.Time
+	Store  WorkV2Writer
+	Reader HumanInterventionReader
+	Now    func() time.Time
 }
 
-func NewHumanInterventions(st *store.Store) *HumanInterventions {
-	return &HumanInterventions{Store: st, Now: time.Now}
+func NewHumanInterventions(st WorkV2Writer, reader HumanInterventionReader) *HumanInterventions {
+	return &HumanInterventions{Store: st, Reader: reader, Now: time.Now}
 }
 
 type CreateHumanIntervention struct {
@@ -179,7 +180,7 @@ func (h *HumanInterventions) CreateWithEffect(ctx context.Context, c CreateHuman
 		Summary: strings.TrimSpace(c.Summary), Action: strings.TrimSpace(c.Action), Reason: strings.TrimSpace(c.Reason),
 		Detail: c.Detail, Options: c.Options, DocumentURL: c.DocumentURL, CreatedAt: at, Version: 1}
 	err := h.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.AddHumanIntervention(out, at); err != nil {
+		if err := tx.Interventions().AddHumanIntervention(out, at); err != nil {
 			return err
 		}
 		if effect != nil && !c.RequestedByPerson {
@@ -199,7 +200,7 @@ func (h *HumanInterventions) CreateWithEffect(ctx context.Context, c CreateHuman
 }
 
 func (h *HumanInterventions) List(ctx context.Context, conversation string) ([]work.HumanIntervention, int64, error) {
-	return h.Store.HumanInterventions(ctx, conversation)
+	return h.Reader.HumanInterventions(ctx, conversation)
 }
 
 func (h *HumanInterventions) Update(ctx context.Context, id, conversation, action, resolution string, version int64, k store.ReceiptKey, answer func(work.HumanIntervention) []byte) (work.HumanIntervention, []byte, error) {
@@ -227,7 +228,7 @@ func (h *HumanInterventions) update(ctx context.Context, id, conversation, sourc
 	}
 	at := h.Now().UTC().Truncate(time.Second)
 	err := h.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.HumanIntervention(id)
+		prev, err := tx.Interventions().HumanIntervention(id)
 		if err != nil {
 			return err
 		}
@@ -242,7 +243,7 @@ func (h *HumanInterventions) update(ctx context.Context, id, conversation, sourc
 			// advances the version another copy's resolve is checked against.
 			out = prev
 			if prev.ReadAt == nil {
-				if err := tx.MarkHumanInterventionRead(prev.ID, at); err != nil {
+				if err := tx.Interventions().MarkHumanInterventionRead(prev.ID, at); err != nil {
 					return err
 				}
 				out.ReadAt = &at
@@ -277,7 +278,7 @@ func (h *HumanInterventions) update(ctx context.Context, id, conversation, sourc
 			out.ResolvedAt = nil
 			out.Resolution = ""
 		}
-		if err := tx.PutHumanIntervention(prev, out); err != nil {
+		if err := tx.Interventions().PutHumanIntervention(prev, out); err != nil {
 			return err
 		}
 		out.Version++
@@ -308,4 +309,8 @@ func mapHumanInterventionError(err error) error {
 	default:
 		return &WorkError{Status: http.StatusServiceUnavailable, Code: "store_unavailable", Message: "The intervention could not be saved."}
 	}
+}
+
+type HumanInterventionReader interface {
+	HumanInterventions(ctx context.Context, conversation string) ([]work.HumanIntervention, int64, error)
 }

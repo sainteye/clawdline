@@ -216,12 +216,12 @@ func TestASessionsClaimIsRefusedByNameAndWritesNothing(t *testing.T) {
 	}
 	cancelled = intWorkReadItem(t, s, cancelled.ID)
 	var elsewhere work.ItemV2
-	if err := s.store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+	if err := s.store.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
 		now := time.Now()
 		elsewhere = work.ItemV2{ID: "20000000-0000-4000-8000-00000000e15e", ProjectID: "other", ProjectPath: "/elsewhere",
 			Kind: work.KindFeature, Title: "Elsewhere", Description: "Elsewhere.", Phase: work.PhaseCreated,
 			DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "person", CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-		return tx.CreateItem(elsewhere, "person", "{}")
+		return tx.Items().CreateItem(elsewhere, "person", "{}")
 	}); err != nil {
 		t.Fatal(err)
 	}

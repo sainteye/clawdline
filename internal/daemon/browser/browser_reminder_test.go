@@ -31,7 +31,7 @@ func TestBrowserReminderIsDurableIdempotentAndDoesNotEnableUse(t *testing.T) {
 	if again.Code != first.Code || again.Body.String() != first.Body.String() {
 		t.Fatalf("replay: %d %s", again.Code, again.Body)
 	}
-	rows, _, err := app.NewHumanInterventions(s.broker.Store).List(context.Background(), conversation)
+	rows, _, err := app.NewHumanInterventions(&s.broker.Store.Work.Items, &s.broker.Store.Work.Workflow).List(context.Background(), conversation)
 	if err != nil || len(rows) != 1 || rows[0].Kind != "browser" || rows[0].TargetSession != "pane-target" {
 		t.Fatalf("reminder: %+v %v", rows, err)
 	}

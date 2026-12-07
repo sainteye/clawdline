@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 )
 
 // The events table is the operational journal: every fact the daemon records
@@ -144,7 +146,7 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 	// head of the table.
 	for s.prunes.cursor > 0 {
 		if err := ctx.Err(); err != nil {
-			return s.notePrune(out, began), err
+			return notePrune(s.base, out, began), err
 		}
 		var removed int64
 		more := false
@@ -159,7 +161,7 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 			return removed, err
 		})
 		if err != nil {
-			return s.notePrune(out, began), err
+			return notePrune(s.base, out, began), err
 		}
 		deleted(removed)
 		if !more {
@@ -170,13 +172,13 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 	// The kept rows behind the cursor that a newer row about the same subject,
 	// written since the last prune began, has superseded.
 	if s.prunes.cursor > 0 && top > s.prunes.mark {
-		newest, err := s.newestKeptSince(ctx, s.prunes.mark, top)
+		newest, err := newestKeptSince(ctx, s.base.Reader(), s.prunes.mark, top)
 		if err != nil {
-			return s.notePrune(out, began), err
+			return notePrune(s.base, out, began), err
 		}
 		for len(newest) > 0 {
 			if err := ctx.Err(); err != nil {
-				return s.notePrune(out, began), err
+				return notePrune(s.base, out, began), err
 			}
 			n := min(len(newest), batch)
 			var removed int64
@@ -195,7 +197,7 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 				return removed, nil
 			})
 			if err != nil {
-				return s.notePrune(out, began), err
+				return notePrune(s.base, out, began), err
 			}
 			deleted(removed)
 			newest = newest[n:]
@@ -206,7 +208,7 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 	// The walk, from the cursor on.
 	for done := false; !done; {
 		if err := ctx.Err(); err != nil {
-			return s.notePrune(out, began), err
+			return notePrune(s.base, out, began), err
 		}
 		after := s.prunes.cursor
 		excess := total - int64(keep)
@@ -259,13 +261,13 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, age, keptAge tim
 			return removed, err
 		})
 		if err != nil {
-			return s.notePrune(out, began), err
+			return notePrune(s.base, out, began), err
 		}
 		s.prunes.cursor = after
 		out.Walked += walked
 		deleted(removed)
 	}
-	out = s.notePrune(out, began)
+	out = notePrune(s.base, out, began)
 	if out.Removed > 0 {
 		log.Printf("store: the events prune removed %d row(s) in %d batch(es), %s", out.Removed, out.Batches, out.Took)
 	}
@@ -280,13 +282,13 @@ type keptSubject struct {
 
 // newestKeptSince is, for each subject of a kept kind with a row in
 // (after, through], its newest such row.
-func (s *Store) newestKeptSince(ctx context.Context, after, through int64) ([]keptSubject, error) {
+func newestKeptSince(ctx context.Context, db *sql.DB, after, through int64) ([]keptSubject, error) {
 	kinds := make([]any, 0, len(eventKindsReadLatest)+2)
 	kinds = append(kinds, after, through)
 	for kind := range eventKindsReadLatest {
 		kinds = append(kinds, kind)
 	}
-	rows, err := s.base.Reader().QueryContext(ctx, `SELECT kind, subject, MAX(seq) FROM events
+	rows, err := db.QueryContext(ctx, `SELECT kind, subject, MAX(seq) FROM events
 		WHERE seq > ? AND seq <= ? AND kind IN (?`+strings.Repeat(",?", len(eventKindsReadLatest)-1)+`)
 		GROUP BY kind, subject`, kinds...)
 	if err != nil {
@@ -340,8 +342,8 @@ func deleteSeqs(ctx context.Context, tx *sql.Tx, seqs []int64) (int64, error) {
 	return removed, nil
 }
 
-func (s *Store) notePrune(out EventPrune, began time.Time) EventPrune {
+func notePrune(db *sqlitedb.DB, out EventPrune, began time.Time) EventPrune {
 	out.Took = time.Since(began)
-	s.base.RecordPrune(out.Removed)
+	db.RecordPrune(out.Removed)
 	return out
 }

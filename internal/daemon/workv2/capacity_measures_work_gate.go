@@ -12,15 +12,15 @@ import (
 func (s *workCore) WorkGateCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		capacity.WorkGateRoundDetailsPerItem: func() capacity.Reading {
-			n, err := s.runtime.Store.WorkGateRoundDetailsPerItemCount(context.Background())
+			n, err := s.runtime.Store.Work.Gates.WorkGateRoundDetailsPerItemCount(context.Background())
 			return daemonports.CountedCapacityReading(n, err, "fullest item in the retained gate round store")
 		},
 		capacity.WorkGateRoundDetailsPerStore: func() capacity.Reading {
-			n, err := s.runtime.Store.WorkGateRoundDetailsPerStoreCount(context.Background())
+			n, err := s.runtime.Store.Work.Gates.WorkGateRoundDetailsPerStoreCount(context.Background())
 			return daemonports.CountedCapacityReading(n, err, "retained gate rounds")
 		},
 		capacity.WorkGateTasksPerRound: func() capacity.Reading {
-			n, err := s.runtime.Store.WorkGateTasksPerRoundCount(context.Background())
+			n, err := s.runtime.Store.Work.Gates.WorkGateTasksPerRoundCount(context.Background())
 			return daemonports.CountedCapacityReading(n, err, "fullest persisted gate task lineage")
 		},
 		capacity.WorkGateClaimsPerRound: func() capacity.Reading {

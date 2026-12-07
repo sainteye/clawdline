@@ -329,7 +329,7 @@ func (p *Participation) decisionMove(tx *store.WorkTx, d work.Decision, principa
 	}
 	var closed *DecisionClosure
 	err := tx.WorkV2(func(v *store.WorkV2Tx) error {
-		it, err := v.Item(d.WorkID)
+		it, err := v.Items().Item(d.WorkID)
 		if errors.Is(err, store.ErrNoWorkV2) {
 			return nil
 		}
@@ -339,7 +339,7 @@ func (p *Participation) decisionMove(tx *store.WorkTx, d work.Decision, principa
 		if it.DecisionID != d.ID || it.Condition != work.ConditionWaitingUser {
 			return nil
 		}
-		owner, err := v.ActiveAssignment(it.ID)
+		owner, err := v.Assignments().ActiveAssignment(it.ID)
 		if err != nil {
 			return err
 		}
@@ -353,7 +353,7 @@ func (p *Participation) decisionMove(tx *store.WorkTx, d work.Decision, principa
 		if via != nil {
 			event["run"] = via.Evidence()
 		}
-		if err := v.PutItem(it, next, "decision.closed", d.AnsweredBy, payload(event)); err != nil {
+		if err := v.Items().PutItem(it, next, "decision.closed", d.AnsweredBy, payload(event)); err != nil {
 			return err
 		}
 		closed = &DecisionClosure{Decision: d, ItemID: it.ID, Title: it.Title, Owner: owner}

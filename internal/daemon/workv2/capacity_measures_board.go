@@ -31,7 +31,7 @@ func (s *Service) BoardCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read bound; overview coverage says truncated"}
 		},
 		capacity.UsageWorkCursorRows: func() capacity.Reading {
-			n, err := s.runtime.Store.WorkCursorCount(context.Background())
+			n, err := s.runtime.Store.Work.Board.WorkCursorCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -64,7 +64,7 @@ func (s *Service) BoardCapacityMeasures() map[string]func() capacity.Reading {
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
-			v2, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
+			v2, err := s.runtime.Store.Work.Items.WorkV2CapacityCounts(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

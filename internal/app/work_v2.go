@@ -59,13 +59,6 @@ type WorkV2GateSettings struct {
 	Verify   bool
 }
 
-func NewWorkSystemV2(st *store.Store) *WorkSystemV2 {
-	if st == nil {
-		return NewWorkSystemV2WithRepository(nil)
-	}
-	return NewWorkSystemV2WithRepository(st)
-}
-
 func (w *WorkSystemV2) now() time.Time {
 	if w.Now != nil {
 		return time.Unix(w.Now().Unix(), 0)
@@ -133,14 +126,14 @@ func revisionRunGate(tx *store.WorkV2Tx, prev work.ItemV2, c EditWorkV2) error {
 	if err := work.RelayTo(*c.RevisionRun, c.OwnerSession, time.Time{}); err != nil {
 		return relayRefusal(err)
 	}
-	acceptanceAt, err := tx.AcceptanceChangedAt(prev)
+	acceptanceAt, err := tx.Items().AcceptanceChangedAt(prev)
 	if err != nil {
 		return workV2Error(http.StatusServiceUnavailable, "acceptance_history_unavailable", "The current acceptance version's source could not be checked; nothing changed.")
 	}
 	if !c.RevisionRun.At.After(acceptanceAt) {
 		return work.RefuseV2("run_before_acceptance", "That message predates the current acceptance state; ask the person for a new instruction.")
 	}
-	owned, err := tx.ActiveOwnedItemCount(prev.OwnerSession)
+	owned, err := tx.Items().ActiveOwnedItemCount(prev.OwnerSession)
 	if err != nil {
 		return err
 	}
@@ -318,7 +311,7 @@ func captureWorkV2Gates(i *work.ItemV2, g WorkV2GateSettings, at time.Time) erro
 // callback lets a later slice add its aggregate work without weakening this
 // core's atomicity.
 func (w *WorkSystemV2) InvalidateVerificationAuthorization(tx *store.WorkV2Tx, prev, next work.ItemV2, reason string) error {
-	if err := tx.InvalidateWorkV2VerificationAuthorization(prev, next, reason); err != nil {
+	if err := tx.Gates().InvalidateWorkV2VerificationAuthorization(prev, next, reason); err != nil {
 		return err
 	}
 	if w.VerificationInvalidator != nil {
@@ -332,7 +325,7 @@ func (w *WorkSystemV2) authorizeVerification(tx *store.WorkV2Tx, item work.ItemV
 		return store.WorkGateAuthorization{}, nil
 	}
 	if w.VerificationAuthorizer == nil {
-		a, err := tx.WorkGateAuthorization(item)
+		a, err := tx.Gates().WorkGateAuthorization(item)
 		if err == nil {
 			return a, nil
 		}
@@ -345,7 +338,7 @@ func (w *WorkSystemV2) authorizeVerification(tx *store.WorkV2Tx, item work.ItemV
 	if err := w.VerificationAuthorizer(tx, item); err != nil {
 		return store.WorkGateAuthorization{}, err
 	}
-	return tx.WorkGateAuthorization(item)
+	return tx.Gates().WorkGateAuthorization(item)
 }
 
 // PreviewAssignment returns the gate facts a presently unsnapshotted item
@@ -399,12 +392,12 @@ func (w *WorkSystemV2) Create(ctx context.Context, n NewWorkV2, file WorkV2Filer
 	v := WorkV2View{Item: i, Assignments: []work.AssignmentV2{}, Documents: []work.DocumentV2{}, Images: []work.ImageV2{},
 		Steps: []work.StepV2{}, Events: []work.EventV2{}}
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if existing, ok, err := tx.PristineEquivalentItem(i); err != nil {
+		if existing, ok, err := tx.Items().PristineEquivalentItem(i); err != nil {
 			return err
 		} else if ok {
 			v.Item = existing
 			if n.IssueTarget != nil {
-				if err := tx.LinkIssue(existing, *n.IssueTarget, n.Actor, now); err != nil {
+				if err := tx.Issues().LinkIssue(existing, *n.IssueTarget, n.Actor, now); err != nil {
 					return err
 				}
 				v.IssueLink = &store.IssueLink{WorkID: existing.ID, Target: *n.IssueTarget}
@@ -416,12 +409,12 @@ func (w *WorkSystemV2) Create(ctx context.Context, n NewWorkV2, file WorkV2Filer
 			}
 			return nil
 		}
-		if err := tx.CreateItem(i, n.Actor, payload(map[string]any{"project_id": i.ProjectID, "kind": i.Kind,
+		if err := tx.Items().CreateItem(i, n.Actor, payload(map[string]any{"project_id": i.ProjectID, "kind": i.Kind,
 			"review_required": i.ReviewRequired})); err != nil {
 			return err
 		}
 		if n.IssueTarget != nil {
-			if err := tx.LinkIssue(i, *n.IssueTarget, n.Actor, now); err != nil {
+			if err := tx.Issues().LinkIssue(i, *n.IssueTarget, n.Actor, now); err != nil {
 				return err
 			}
 			v.IssueLink = &store.IssueLink{WorkID: i.ID, Target: *n.IssueTarget}
@@ -640,7 +633,7 @@ func referenceMediaType(t string) bool {
 func (w *WorkSystemV2) AddImage(ctx context.Context, id string, c AddImageV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -664,12 +657,12 @@ func (w *WorkSystemV2) AddImage(ctx context.Context, id string, c AddImageV2, fi
 		image := work.ImageV2{ID: newWorkID(), WorkID: id, Title: c.Title, MediaType: c.MediaType,
 			ByteCount: int64(len(c.Data)), Width: c.Width, Height: c.Height, Position: c.Position,
 			CreatedBy: c.Actor, CreatedAt: now}
-		if err := tx.AddImage(image, c.Data); err != nil {
+		if err := tx.Documents().AddImage(image, c.Data); err != nil {
 			return err
 		}
 		next := prev
 		next.UpdatedAt = now
-		if err := tx.PutItem(prev, next, "image.added", c.Actor, payload(map[string]any{
+		if err := tx.Items().PutItem(prev, next, "image.added", c.Actor, payload(map[string]any{
 			"image_id": image.ID, "title": image.Title, "byte_count": image.ByteCount,
 			"width": image.Width, "height": image.Height})); err != nil {
 			return err
@@ -689,7 +682,7 @@ func (w *WorkSystemV2) AddImage(ctx context.Context, id string, c AddImageV2, fi
 func (w *WorkSystemV2) DeleteImage(ctx context.Context, id, imageID string, expected int64, actor string, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -699,16 +692,16 @@ func (w *WorkSystemV2) DeleteImage(ctx context.Context, id, imageID string, expe
 		if prev.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "Reopen terminal work before changing its reference images.")
 		}
-		image, err := tx.Image(imageID)
+		image, err := tx.Documents().Image(imageID)
 		if err != nil || image.WorkID != id {
 			return work.RefuseV2("image_not_found", "No such reference image belongs to this item.")
 		}
-		if err := tx.DeleteImage(imageID); err != nil {
+		if err := tx.Documents().DeleteImage(imageID); err != nil {
 			return err
 		}
 		next := prev
 		next.UpdatedAt = w.now()
-		if err := tx.PutItem(prev, next, "image.deleted", actor, payload(map[string]string{"image_id": imageID})); err != nil {
+		if err := tx.Items().PutItem(prev, next, "image.deleted", actor, payload(map[string]string{"image_id": imageID})); err != nil {
 			return err
 		}
 		next.Version++

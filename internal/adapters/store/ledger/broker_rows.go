@@ -1,10 +1,13 @@
 package ledger
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 )
 
 // BrokerRow is one task as this store holds it.
@@ -58,4 +61,22 @@ func ScanBroker(sc Scanner) (BrokerRow, error) {
 
 type Scanner interface {
 	Scan(dest ...any) error
+}
+
+func QueryBroker(ctx context.Context, base *sqlitedb.DB, query string, args ...any) ([]BrokerRow, error) {
+	rows, err := base.Reader().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []BrokerRow{}
+	for rows.Next() {
+		row, err := ScanBroker(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	base.RecordRead(int64(len(out)), 0)
+	return out, rows.Err()
 }

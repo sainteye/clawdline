@@ -414,7 +414,7 @@ func (s *workCore) workV2Reset(w http.ResponseWriter, r *http.Request) {
 	if !httptransport.RequireLocal(w, r) {
 		return
 	}
-	counts, err := s.runtime.Store.WorkV1Counts(r.Context())
+	counts, err := s.runtime.Store.Work.Board.WorkV1Counts(r.Context())
 	if err != nil {
 		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "store_unavailable", err.Error())
 		return
@@ -441,7 +441,7 @@ func (s *workCore) workV2Reset(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusConflict, "confirmation_mismatch", "The v1 counts changed or the exact dry-run confirmation was not supplied.")
 		return
 	}
-	deleted, err := s.runtime.Store.ResetWorkV1(r.Context())
+	deleted, err := s.runtime.Store.Work.Board.ResetWorkV1(r.Context())
 	if err != nil {
 		httptransport.WriteRawRefusal(w, http.StatusServiceUnavailable, "reset_failed", err.Error())
 		return

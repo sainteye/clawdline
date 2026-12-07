@@ -30,7 +30,7 @@ func TestFreshResumeAndChildrenKeepTheirFrozenWorkflow(t *testing.T) {
 	if err := first.Record(ctx, "%1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.BindWorkflowConversation(ctx, first.ID, "%1", "original"); err != nil {
+	if err := st.Work.Workflow.BindWorkflowConversation(ctx, first.ID, "%1", "original"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nextconfig.Open(dir).Set(map[string]any{"workflow_profile": "poteto", "codegraph_enabled": true}); err != nil {
@@ -49,7 +49,7 @@ func TestFreshResumeAndChildrenKeepTheirFrozenWorkflow(t *testing.T) {
 		t.Fatalf("resume gained new instructions: %+v %v", resumed, err)
 	}
 	for _, p := range []Prepared{child, resumed} {
-		l, found, err := st.WorkflowLaunchByID(ctx, p.ID)
+		l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, p.ID)
 		if err != nil || !found || l.Snapshot.ProfileID != "clawdline" || l.Snapshot.CodeGraphEnabled {
 			t.Fatalf("snapshot changed: %+v %v", l, err)
 		}
@@ -117,7 +117,7 @@ func TestImageReviewSamplesEachNewExecutionButNeverChangesExistingLaunches(t *te
 			if err != nil || p.Text != before.Instructions {
 				t.Fatalf("disabled %s changed bytes: %q %v", profile, p.Text, err)
 			}
-			l, found, err := st.WorkflowLaunchByID(ctx, p.ID)
+			l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, p.ID)
 			if err != nil || !found || l.SnapshotID != before.Digest {
 				t.Fatalf("disabled snapshot changed: %+v %v", l, err)
 			}
@@ -153,7 +153,7 @@ func TestImageReviewSamplesEachNewExecutionButNeverChangesExistingLaunches(t *te
 		if err != nil || resumed.Text != "" {
 			t.Fatalf("resume reinjected: %q %v", resumed.Text, err)
 		}
-		l, found, err := st.WorkflowLaunchByID(ctx, resumed.ID)
+		l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, resumed.ID)
 		if err != nil || !found || !l.Snapshot.SpaceSavingImages {
 			t.Fatalf("resume rewrote frozen consent: %+v %v", l, err)
 		}
@@ -208,7 +208,7 @@ func TestBrowserUseIsToldToEachNewExecutionButNeverToAResume(t *testing.T) {
 	if err != nil || off.Text != before.Instructions || strings.Contains(off.Text, "clawdline browser") {
 		t.Fatalf("disabled browser changed bytes: %q %v", off.Text, err)
 	}
-	if l, found, err := st.WorkflowLaunchByID(ctx, off.ID); err != nil || !found || l.SnapshotID != before.Digest || l.Snapshot.BrowserUse {
+	if l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, off.ID); err != nil || !found || l.SnapshotID != before.Digest || l.Snapshot.BrowserUse {
 		t.Fatalf("disabled snapshot changed: %+v %v", l, err)
 	}
 	if _, err := nextconfig.Open(dir).Set(map[string]any{"browser_enabled": true, "space_saving_images": true}); err != nil {
@@ -218,7 +218,7 @@ func TestBrowserUseIsToldToEachNewExecutionButNeverToAResume(t *testing.T) {
 	if err != nil || on.Text != workflow.SpaceSavingImageInstructions()+"\n\n"+workflow.BrowserUseInstructions() {
 		t.Fatalf("missing browser rules: %q %v", on.Text, err)
 	}
-	l, found, err := st.WorkflowLaunchByID(ctx, on.ID)
+	l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, on.ID)
 	if err != nil || !found || !l.Snapshot.BrowserUse || l.Snapshot.Schema != 2 || l.Snapshot.Validate() != nil {
 		t.Fatalf("browser use not sealed: %+v %v", l, err)
 	}
@@ -241,7 +241,7 @@ func TestBrowserUseIsToldToEachNewExecutionButNeverToAResume(t *testing.T) {
 		if err != nil || resumed.Text != "" {
 			t.Fatalf("resume reinjected: %q %v", resumed.Text, err)
 		}
-		l, found, err := st.WorkflowLaunchByID(ctx, resumed.ID)
+		l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, resumed.ID)
 		if err != nil || !found || !l.Snapshot.BrowserUse {
 			t.Fatalf("resume rewrote frozen browser choice: %+v %v", l, err)
 		}
@@ -305,7 +305,7 @@ func TestToolSuggestionsAreOffByDefaultAndRequireAgreementWhenEnabled(t *testing
 			if err != nil || p.Text != before.Instructions {
 				t.Fatalf("disabled %s changed instructions: %v", profile, err)
 			}
-			l, found, err := st.WorkflowLaunchByID(ctx, p.ID)
+			l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, p.ID)
 			if err != nil || !found || l.SnapshotID != before.Digest {
 				t.Fatalf("disabled digest changed: %+v %v", l, err)
 			}
@@ -341,7 +341,7 @@ func TestToolSuggestionsAreOffByDefaultAndRequireAgreementWhenEnabled(t *testing
 		if err != nil || resume.Text != "" {
 			t.Fatalf("resume reinjected: %+v %v", resume, err)
 		}
-		l, found, err := st.WorkflowLaunchByID(ctx, resume.ID)
+		l, found, err := st.Work.Workflow.WorkflowLaunchByID(ctx, resume.ID)
 		if err != nil || !found || !l.Snapshot.ToolLibrarySuggestions {
 			t.Fatalf("resume mutated consent: %+v %v", l, err)
 		}

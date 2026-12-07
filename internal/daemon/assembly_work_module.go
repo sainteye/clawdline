@@ -169,7 +169,7 @@ func (part *coordinationAssembly) sessionTodosRead(w http.ResponseWriter, r *htt
 
 func (part *coordinationAssembly) humanInterventions() *app.HumanInterventions {
 	s := part.server
-	return app.NewHumanInterventions(s.store)
+	return app.NewHumanInterventions(&s.store.Work.Items, &s.store.Work.Workflow)
 }
 
 func (part *coordinationAssembly) heardFrom(sess session.Session) {
@@ -228,7 +228,7 @@ func (part *coordinationAssembly) workV2() *app.WorkSystemV2 {
 	if hook := s.workHooks().WorkSystem; hook != nil {
 		return hook()
 	}
-	return app.NewWorkSystemV2(s.store)
+	return app.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(s.store))
 }
 
 func (part *coordinationAssembly) workViewerChanged() {

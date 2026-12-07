@@ -14,10 +14,14 @@ func testBrokerRepositories(st *store.Store) BrokerRepositories {
 	}
 	db := st.DB()
 	return BrokerRepositories{
-		Handover:      proposalstore.NewHandover(db),
-		ResourceStore: usagestore.NewResource(db),
-		SquadLaunches: squadstore.NewLaunch(db),
-		SessionBoards: sessionstore.NewBoard(db),
-		SessionPauses: sessionstore.New(db),
+		Handover:         proposalstore.NewHandover(db),
+		WorkItems:        &st.Work.Items,
+		WorkBoard:        &st.Work.Board,
+		WorkTodos:        &st.Work.Workflow,
+		WorkflowLaunches: &st.Work.Workflow,
+		ResourceStore:    usagestore.NewResource(db),
+		SquadLaunches:    squadstore.NewLaunch(db),
+		SessionBoards:    sessionstore.NewBoard(db),
+		SessionPauses:    sessionstore.New(db),
 	}
 }

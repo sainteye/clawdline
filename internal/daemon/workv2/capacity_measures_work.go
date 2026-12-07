@@ -14,11 +14,11 @@ import (
 func (s *workCore) WorkCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		capacity.WorkOpen: func() capacity.Reading {
-			n, err := s.runtime.Store.WorkOpenCount(context.Background())
+			n, err := s.runtime.Store.Work.Board.WorkOpenCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
-			v2, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
+			v2, err := s.runtime.Store.Work.Items.WorkV2CapacityCounts(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -115,7 +115,7 @@ func (s *workCore) WorkCapacityMeasures() map[string]func() capacity.Reading {
 	}
 }
 func (s *workCore) workV2CapacityReading(name string) capacity.Reading {
-	counts, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
+	counts, err := s.runtime.Store.Work.Items.WorkV2CapacityCounts(context.Background())
 	if err != nil {
 		return capacity.Unmeasured(err.Error())
 	}
@@ -123,7 +123,7 @@ func (s *workCore) workV2CapacityReading(name string) capacity.Reading {
 }
 
 func (s *workCore) workV2DocumentCapacityReading() capacity.Reading {
-	counts, err := s.runtime.Store.WorkV2CapacityCounts(context.Background())
+	counts, err := s.runtime.Store.Work.Items.WorkV2CapacityCounts(context.Background())
 	if err != nil {
 		return capacity.Unmeasured(err.Error())
 	}
@@ -139,7 +139,7 @@ func (s *workCore) workV2DocumentCapacityReading() capacity.Reading {
 		if group.count < store.WorkV2DocumentLimit {
 			continue
 		}
-		ids, err := s.runtime.Store.WorkV2ItemsAtDocumentLimit(context.Background(), group.closed)
+		ids, err := s.runtime.Store.Work.Items.WorkV2ItemsAtDocumentLimit(context.Background(), group.closed)
 		if err != nil {
 			return capacity.Unmeasured(err.Error())
 		}

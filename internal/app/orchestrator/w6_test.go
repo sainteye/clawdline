@@ -528,11 +528,11 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 	item := work.ItemV2{ID: workID, ProjectID: "p", ProjectPath: project, Kind: work.KindFeature,
 		Title: "Continue", Phase: work.PhaseImplementing, DeploymentPolicy: work.DeployAgentDecides,
 		OwnerSession: rootConversation, CreatedBy: "person", CreatedAt: when, UpdatedAt: when, Cycle: 1, Version: 1}
-	if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "person", "{}"); err != nil {
+	if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: workID,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: workID,
 			Mode: "existing_session", SessionID: rootConversation, TerminalID: "%1", Assistant: "claude",
 			State: "active", HumanActor: "person", CreatedAt: when, UpdatedAt: when})
 	}); err != nil {

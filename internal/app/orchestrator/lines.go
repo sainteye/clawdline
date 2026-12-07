@@ -58,7 +58,7 @@ func (b *Broker) bindLine(ctx context.Context, r *Record) error {
 // proposals are read in a transaction of the board's own.
 func (b *Broker) lineFor(ctx context.Context, r Record) (workID, from string, err error) {
 	var prior []work.Proposal
-	err = b.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	err = b.WorkBoard.WriteWork(ctx, func(tx *store.WorkTx) error {
 		var err error
 		prior, err = tx.PriorProposals("", r.ID)
 		return err
@@ -185,7 +185,7 @@ func (b *Broker) checkNamedWork(ctx context.Context, r Record) error {
 // closed, and a store that did not answer refuses.
 func (b *Broker) checkAlsoWork(ctx context.Context, r Record) error {
 	for _, id := range r.AlsoWorkIDs {
-		v2, err := b.Store.WorkV2Item(ctx, id)
+		v2, err := b.WorkItems.WorkV2Item(ctx, id)
 		switch {
 		case errors.Is(err, store.ErrNoWorkV2):
 			return refuseRawWith(http.StatusUnprocessableEntity, "also_work_not_found",
@@ -206,13 +206,13 @@ func (b *Broker) checkAlsoWork(ctx context.Context, r Record) error {
 
 // checkLineWork is checkNamedWork for the task's own line, work_id.
 func (b *Broker) checkLineWork(ctx context.Context, r Record) error {
-	it, err := b.Store.WorkItem(ctx, r.WorkID)
+	it, err := b.WorkBoard.WorkItem(ctx, r.WorkID)
 	found := true
 	switch {
 	case errors.Is(err, store.ErrNoWork):
 		// A Board (v2) item is a line too: an Epic's owner dispatches the
 		// review of its plan with --work-id <item> (work-system.md).
-		if v2, v2err := b.Store.WorkV2Item(ctx, r.WorkID); v2err == nil {
+		if v2, v2err := b.WorkItems.WorkV2Item(ctx, r.WorkID); v2err == nil {
 			if err := nameableV2(v2, r); err != nil {
 				return err
 			}
@@ -248,7 +248,7 @@ func (b *Broker) commitNamedWork(ctx context.Context, r Record) error {
 		return nil
 	}
 	f := TaskFactsOf(r)
-	return b.Store.WriteWork(ctx, func(tx *store.WorkTx) error {
+	return b.WorkBoard.WriteWork(ctx, func(tx *store.WorkTx) error {
 		it, err := tx.Item(r.WorkID)
 		if errors.Is(err, store.ErrNoWork) {
 			// A Board (v2) item: its owner and phase are the Session's to
@@ -281,9 +281,9 @@ func (b *Broker) checkPlanReviewBlocking(ctx context.Context, it work.ItemV2, r 
 	// the review task in the same transaction (the store has one connection).
 	var docs []work.DocumentV2
 	review := work.PlanReviewSummary{Legacy: true}
-	if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	if err := b.WorkItems.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		var err error
-		if docs, err = tx.PlanDocuments(it.ID); err != nil {
+		if docs, err = tx.Documents().PlanDocuments(it.ID); err != nil {
 			return err
 		}
 		ref := ""

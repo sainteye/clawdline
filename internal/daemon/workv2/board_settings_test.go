@@ -46,7 +46,7 @@ func TestBoardSettingsMovedIntoTheStoreAndReplayTheirOwnRevision(t *testing.T) {
 		t.Fatalf("read before the carry-over: %+v %v", got, err)
 	}
 	// A read writes nothing.
-	if _, err := st.BoardSettings(ctx); !errors.Is(err, store.ErrNoBoardSettings) {
+	if _, err := st.Work.Board.BoardSettings(ctx); !errors.Is(err, store.ErrNoBoardSettings) {
 		t.Fatalf("a read carried the document over: %v", err)
 	}
 	post := func(body string) (int, map[string]any) {
@@ -116,7 +116,7 @@ func TestAnUnreadableOldDocumentIsNotAFreshBoard(t *testing.T) {
 	if err := s.carryBoardSettings(context.Background()); !errors.As(err, &refusal) || refusal.Status != 503 {
 		t.Fatalf("carrying an unreadable document answered %v", err)
 	}
-	if _, err := st.BoardSettings(context.Background()); !errors.Is(err, store.ErrNoBoardSettings) {
+	if _, err := st.Work.Board.BoardSettings(context.Background()); !errors.Is(err, store.ErrNoBoardSettings) {
 		t.Fatalf("something was carried over from a document nobody could read: %v", err)
 	}
 }

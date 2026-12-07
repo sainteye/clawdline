@@ -208,7 +208,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		State:          session.StateIdle,
 	}
 	broker := &orchestrator.Broker{
-		BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st,
+		BrokerRepositories: orchestrator.BrokerRepositories{WorkItems: &st.Work.Items, WorkBoard: &st.Work.Board, WorkTodos: &st.Work.Workflow, WorkflowLaunches: &st.Work.Workflow, Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st,
 		Tasks:              taskdir.New(dir),
 		Git:                gitadapter.New(),
 		Dir:                dir,

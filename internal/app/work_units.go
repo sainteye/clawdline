@@ -288,7 +288,7 @@ func (r *WorkUnitRecorder) markMissing(ctx context.Context, e WorkUnitEvent, cau
 	}
 	marker := store.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge, Session: e.Session,
 		At: e.At, TakenAt: now, Outcome: e.Outcome, State: store.WorkCursorMissing}
-	if _, err := r.Ledger.Store.AddWorkCursors(ctx, nil, []store.WorkCursor{marker}); err != nil {
+	if _, err := r.Ledger.Work.Cursors.AddWorkCursors(ctx, nil, []store.WorkCursor{marker}); err != nil {
 		r.sayOnce("missing:"+e.key(), "usage: the %s cursor of %s %s is missing (%v), and that could not be recorded: %v",
 			e.Edge, e.Kind, e.ID, cause, err)
 	}
@@ -354,18 +354,17 @@ func (r *WorkUnitRecorder) record(ctx context.Context, e WorkUnitEvent) error {
 		marker = &store.WorkCursor{UnitKind: e.Kind, UnitID: e.ID, Cycle: e.Cycle, Edge: e.Edge,
 			At: e.At, TakenAt: now, Outcome: e.Outcome}
 	}
-	_, err = u.Store.AddWorkCursors(ctx, marker, rows)
+	_, err = u.Work.Cursors.AddWorkCursors(ctx, marker, rows)
 	return err
 }
 
 // resolveStep fills a step event's cycle from its item, and a "next open
 // step" event's step.
 func (r *WorkUnitRecorder) resolveStep(ctx context.Context, e *WorkUnitEvent) error {
-	st := r.Ledger.Store
 	if e.Item == "" {
 		return errors.New("a step edge needs its item")
 	}
-	item, err := st.WorkV2Item(ctx, e.Item)
+	item, err := r.Ledger.Work.Items.WorkV2Item(ctx, e.Item)
 	if err != nil {
 		return err
 	}
@@ -375,7 +374,7 @@ func (r *WorkUnitRecorder) resolveStep(ctx context.Context, e *WorkUnitEvent) er
 	if e.ID != "" {
 		return nil
 	}
-	steps, err := st.WorkV2Steps(ctx, e.Item)
+	steps, err := r.Ledger.Work.Items.WorkV2Steps(ctx, e.Item)
 	if err != nil {
 		return err
 	}
@@ -566,7 +565,7 @@ func (u *UsageLedger) SettleWorkCursors(ctx context.Context) error {
 	if err := u.settleLateTasks(ctx); err != nil {
 		return err
 	}
-	waiting, err := u.Store.WorkCursorsAwaitingSettlement(ctx, WorkLedgerBehind, workSettleBatch)
+	waiting, err := u.Work.Cursors.WorkCursorsAwaitingSettlement(ctx, WorkLedgerBehind, workSettleBatch)
 	if err != nil || len(waiting) == 0 {
 		return err
 	}
@@ -602,7 +601,7 @@ func (u *UsageLedger) SettleWorkCursors(ctx context.Context) error {
 	for i := range rows {
 		rows[i].TakenAt = now
 	}
-	_, err = u.Store.AddWorkCursors(ctx, nil, rows)
+	_, err = u.Work.Cursors.AddWorkCursors(ctx, nil, rows)
 	return err
 }
 
@@ -611,7 +610,7 @@ func (u *UsageLedger) SettleWorkCursors(ctx context.Context) error {
 // as a settled end. The end cursor saw none of them, so the reading is an
 // upper bound (settled_after_growth) rather than the task's exact end.
 func (u *UsageLedger) settleLateTasks(ctx context.Context) error {
-	ends, err := u.Store.WorkCursorEndsWithoutSessions(ctx, WorkUnitTask, u.now().Add(-u.window()), workSettleBatch)
+	ends, err := u.Work.Cursors.WorkCursorEndsWithoutSessions(ctx, WorkUnitTask, u.now().Add(-u.window()), workSettleBatch)
 	if err != nil {
 		return err
 	}
@@ -640,7 +639,7 @@ func (u *UsageLedger) settleLateTasks(ctx context.Context) error {
 				Outcome: c.Outcome, State: WorkSettledAfterGrowth, Reading: body})
 		}
 	}
-	_, err = u.Store.AddWorkCursors(ctx, nil, rows)
+	_, err = u.Work.Cursors.AddWorkCursors(ctx, nil, rows)
 	return err
 }
 
@@ -722,7 +721,7 @@ func (u *UsageLedger) WorkUnits(ctx context.Context, since, until time.Time) (Wo
 	if err := u.SettleWorkCursors(ctx); err != nil {
 		u.sayOnce("settle", "usage: behind work cursors could not be settled: "+err.Error())
 	}
-	rows, more, err := u.Store.WorkCursorsBetween(ctx, since, until, workUnitAnswerLimit)
+	rows, more, err := u.Work.Cursors.WorkCursorsBetween(ctx, since, until, workUnitAnswerLimit)
 	if err != nil {
 		return WorkUnitReport{}, err
 	}

@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -26,7 +26,7 @@ func voiceWorkState(raw []byte) (voicework.State, error) {
 	return state, nil
 }
 
-func (s *Store) VoiceWork(ctx context.Context) (voicework.State, error) {
+func (s *BoardStore) VoiceWork(ctx context.Context) (voicework.State, error) {
 	var raw []byte
 	err := s.base.Reader().QueryRowContext(ctx, `SELECT body FROM voice_assistant_workspace WHERE id=1`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -38,9 +38,9 @@ func (s *Store) VoiceWork(ctx context.Context) (voicework.State, error) {
 	return voiceWorkState(raw)
 }
 
-func (s *Store) UpdateVoiceWork(ctx context.Context, change func(*voicework.State) error) (voicework.State, error) {
+func (s *BoardStore) UpdateVoiceWork(ctx context.Context, change func(*voicework.State) error) (voicework.State, error) {
 	var state voicework.State
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		var raw []byte
 		err := tx.QueryRowContext(ctx, `SELECT body FROM voice_assistant_workspace WHERE id=1`).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {

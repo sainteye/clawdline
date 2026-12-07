@@ -161,11 +161,11 @@ func TestIntSessReportedTurnSaysWhichBoardItemAwaitsAcceptance(t *testing.T) {
 		CreatedAt: at, UpdatedAt: at, Cycle: 1, Version: 1}
 	next := item
 	next.Phase, next.UpdatedAt = work.PhaseDeploying, at.Add(time.Second)
-	if err := s.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := s.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.PutItem(item, next, "item.phase_changed", sess.ConversationID, `{}`)
+		return tx.Items().PutItem(item, next, "item.phase_changed", sess.ConversationID, `{}`)
 	}); err != nil {
 		t.Fatal(err)
 	}

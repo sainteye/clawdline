@@ -90,7 +90,7 @@ func (s *Service) explicitBotRootCloseProof(ctx context.Context, a orchestrator.
 	if a.BotOwner == nil || a.BotOwner.DeliveredAt == 0 {
 		return "", "work_report_missing_or_superseded"
 	}
-	acceptance, err := s.runtime.Store.WorkV2PendingAcceptanceForSessions(ctx, []string{row.ConversationID})
+	acceptance, err := s.runtime.Store.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{row.ConversationID})
 	if _, pending := acceptance[row.ConversationID]; err != nil || pending {
 		return "", "work_acceptance_pending_or_unknown"
 	}
@@ -237,7 +237,7 @@ func (s *Service) CloseBotChild(ctx context.Context, r orchestrator.Record) erro
 }
 
 func (s *Service) explicitChildCloseProof(ctx context.Context, r orchestrator.Record, row session.Session) string {
-	acceptance, err := s.runtime.Store.WorkV2PendingAcceptanceForSessions(ctx, []string{row.ConversationID})
+	acceptance, err := s.runtime.Store.Work.Items.WorkV2PendingAcceptanceForSessions(ctx, []string{row.ConversationID})
 	if _, pending := acceptance[row.ConversationID]; err != nil || pending {
 		return "work_acceptance_pending_or_unknown"
 	}

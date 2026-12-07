@@ -142,11 +142,11 @@ func TestSecretHandoffLegacyReceiptFailsClosedWithoutRewritingIt(t *testing.T) {
 			}
 			wantOutcome := store.ReceiptPending
 			if state != "pending" {
-				note, err := s.runtime.Store.HumanIntervention(t.Context(), id)
+				note, err := s.runtime.Store.Work.Workflow.HumanIntervention(t.Context(), id)
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, _, err = app.NewHumanInterventions(s.runtime.Store).Update(t.Context(), id, target, "resolve", "", note.Version, k,
+				_, _, err = app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow).Update(t.Context(), id, target, "resolve", "", note.Version, k,
 					func(work.HumanIntervention) []byte { return []byte(`{"ok":true,"received":true}`) })
 				if err != nil {
 					t.Fatal(err)
@@ -178,7 +178,7 @@ func TestSecretHandoffConcurrentSubmissionsKeepOneValue(t *testing.T) {
 		t.Run(fmt.Sprintf("same-key=%t", sameKey), func(t *testing.T) {
 			s, source, target := newHandoffFixture(t)
 			id, path := secretHandoffReceiptNote(t, s, source, target, "create")
-			before, err := s.runtime.Store.HumanIntervention(t.Context(), id)
+			before, err := s.runtime.Store.Work.Workflow.HumanIntervention(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,7 +215,7 @@ func TestSecretHandoffConcurrentSubmissionsKeepOneValue(t *testing.T) {
 			if accepted != wantAccepted {
 				t.Fatalf("accepted %d requests, want %d", accepted, wantAccepted)
 			}
-			note, err := s.runtime.Store.HumanIntervention(t.Context(), id)
+			note, err := s.runtime.Store.Work.Workflow.HumanIntervention(t.Context(), id)
 			if err != nil || note.ResolvedAt == nil || note.Version != before.Version+1 {
 				t.Fatalf("Note was not completed exactly once: %v", err)
 			}
@@ -265,7 +265,7 @@ func TestSecretHandoffOnlyTargetMayClaimOnce(t *testing.T) {
 	if submitted.Code != http.StatusOK || strings.Contains(submitted.Body.String(), secret) {
 		t.Fatalf("submit: %d %s", submitted.Code, submitted.Body)
 	}
-	note, err := s.runtime.Store.HumanIntervention(t.Context(), id)
+	note, err := s.runtime.Store.Work.Workflow.HumanIntervention(t.Context(), id)
 	if err != nil || strings.Contains(note.Title+note.Summary+note.Action+note.Reason+note.Detail+note.Resolution, secret) {
 		t.Fatalf("Note stored value: %v", err)
 	}
@@ -338,7 +338,7 @@ func TestSecretHandoffOnlyTargetMayClaimOnce(t *testing.T) {
 	if again.Code != http.StatusConflict || strings.Contains(again.Body.String(), secret) {
 		t.Fatalf("reclaimed: %d %s", again.Code, again.Body)
 	}
-	note, err = s.runtime.Store.HumanIntervention(t.Context(), id)
+	note, err = s.runtime.Store.Work.Workflow.HumanIntervention(t.Context(), id)
 	if err != nil || note.ResolvedAt == nil || note.Resolution != "Secret Handoff used" {
 		t.Fatalf("not handled: %+v %v", note, err)
 	}
@@ -406,7 +406,7 @@ func TestSecretHandoffRejectedSubmissionKeepsNotePending(t *testing.T) {
 			if submitted.Code != tc.status {
 				t.Fatalf("submit: %d %s", submitted.Code, submitted.Body)
 			}
-			note, err := s.runtime.Store.HumanIntervention(t.Context(), result.Note.ID)
+			note, err := s.runtime.Store.Work.Workflow.HumanIntervention(t.Context(), result.Note.ID)
 			if err != nil || note.ResolvedAt != nil || note.ReadAt != nil || note.Version != result.Note.Version {
 				t.Fatalf("rejected submission changed the Note: %+v %v", note, err)
 			}

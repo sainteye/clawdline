@@ -103,18 +103,18 @@ func (s *Store) StartEffect(ctx context.Context, id int64) (Effect, error) {
 // request's receipt, all in one transaction.
 func (s *Store) FinishEffect(ctx context.Context, id int64, state, outcome string, events []Event, answer *ReceiptAnswer) error {
 	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		return s.finishEffect(ctx, tx, id, state, outcome, events, answer)
+		return finishEffect(ctx, tx, s.Owner(), id, state, outcome, events, answer)
 	})
 }
 
 // FinishEffect records an effect alongside the broker row it changed.
 func (t *Tx) FinishEffect(id int64, state, outcome string, events []Event, answer *ReceiptAnswer) error {
-	n, err := t.s.finishEffect(t.ctx, t.tx, id, state, outcome, events, answer)
+	n, err := finishEffect(t.ctx, t.tx, t.s.Owner(), id, state, outcome, events, answer)
 	t.wrote += n
 	return err
 }
 
-func (s *Store) finishEffect(ctx context.Context, tx *sql.Tx, id int64, state, outcome string, events []Event, answer *ReceiptAnswer) (int64, error) {
+func finishEffect(ctx context.Context, tx *sql.Tx, owner string, id int64, state, outcome string, events []Event, answer *ReceiptAnswer) (int64, error) {
 	switch state {
 	case EffectDone, EffectFailed, EffectUnknown:
 	default:
@@ -127,7 +127,7 @@ func (s *Store) finishEffect(ctx context.Context, tx *sql.Tx, id int64, state, o
 	if err != nil {
 		return 0, err
 	}
-	if e.Owner != s.Owner() || (e.State != EffectStarted && !(state == EffectUnknown && e.State == EffectPending)) {
+	if e.Owner != owner || (e.State != EffectStarted && !(state == EffectUnknown && e.State == EffectPending)) {
 		return 0, ErrEffectTaken
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -137,7 +137,7 @@ func (s *Store) finishEffect(ctx context.Context, tx *sql.Tx, id int64, state, o
 	}
 	changed := int64(1)
 	if e.Receipt != nil && answer != nil {
-		if err := ledger.CompleteReceipt(ctx, tx, s.Owner(), *e.Receipt, *answer); err != nil {
+		if err := ledger.CompleteReceipt(ctx, tx, owner, *e.Receipt, *answer); err != nil {
 			return 0, err
 		}
 		changed++

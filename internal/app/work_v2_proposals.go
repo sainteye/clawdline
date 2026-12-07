@@ -33,16 +33,16 @@ func (w *WorkSystemV2) Propose(ctx context.Context, p work.ProposalV2) (work.Pro
 		// The source may be any Session's item or to-do: it records what
 		// revealed the work, not who may propose it (2026-11-29).
 		if p.SourceWorkID != "" {
-			if _, err := tx.Item(p.SourceWorkID); err != nil {
+			if _, err := tx.Items().Item(p.SourceWorkID); err != nil {
 				return work.RefuseV2("proposal_source_invalid", "The source item does not exist.")
 			}
 		}
 		if p.SourceTodoID != "" {
-			if _, err := tx.DirectTodo(p.SourceTodoID); err != nil {
+			if _, err := tx.Todos().DirectTodo(p.SourceTodoID); err != nil {
 				return work.RefuseV2("proposal_source_invalid", "The source to-do does not exist.")
 			}
 		}
-		return tx.CreateProposal(p)
+		return tx.Proposals().CreateProposal(p)
 	})
 	return p, mapWorkV2Error(err)
 }
@@ -62,11 +62,11 @@ type ProposalDecisionV2 struct {
 func (w *WorkSystemV2) ResolveProposal(ctx context.Context, id, actor string, c ProposalDecisionV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		p, err := tx.Proposal(id)
+		p, err := tx.Proposals().Proposal(id)
 		if err != nil {
 			return work.RefuseV2("proposal_not_found", "No proposal has that id.")
 		}
-		discovery, err := tx.IsDiscoveryProposal(id)
+		discovery, err := tx.Discovery().IsDiscoveryProposal(id)
 		if err != nil {
 			return err
 		}
@@ -78,7 +78,7 @@ func (w *WorkSystemV2) ResolveProposal(ctx context.Context, id, actor string, c 
 		}
 		now := w.now()
 		if c.Decision == "reject" {
-			if err := tx.ResolveProposal(p, "rejected", "", now); err != nil {
+			if err := tx.Proposals().ResolveProposal(p, "rejected", "", now); err != nil {
 				return err
 			}
 			return nil
@@ -123,10 +123,10 @@ func acceptProposal(tx *store.WorkV2Tx, p work.ProposalV2, actor string, c Propo
 	if err := work.ValidateNewV2(i); err != nil {
 		return WorkV2View{}, err
 	}
-	if err := tx.CreateItem(i, actor, payload(map[string]string{"proposal_id": p.ID})); err != nil {
+	if err := tx.Items().CreateItem(i, actor, payload(map[string]string{"proposal_id": p.ID})); err != nil {
 		return WorkV2View{}, err
 	}
-	if err := tx.ResolveProposal(p, "accepted", i.ID, now); err != nil {
+	if err := tx.Proposals().ResolveProposal(p, "accepted", i.ID, now); err != nil {
 		return WorkV2View{}, err
 	}
 	return WorkV2View{Item: i}, nil

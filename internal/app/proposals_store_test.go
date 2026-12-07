@@ -250,8 +250,8 @@ func TestParticipationReadsThroughPureProposalRepositoryFake(t *testing.T) {
 }
 
 func TestConstructorsAvoidTypedNilRepositories(t *testing.T) {
-	if ws := NewWorkSystemV2(nil); ws.Store != nil {
-		t.Fatalf("NewWorkSystemV2(nil) boxed typed-nil *store.Store: %T", ws.Store)
+	if ws := NewWorkSystemV2WithRepository(nil); ws.Store != nil {
+		t.Fatalf("NewWorkSystemV2WithRepository(nil) boxed typed-nil *store.Store: %T", ws.Store)
 	}
 	if p := NewParticipationWithRepository(&WorkBoard{}, nil); p.store() != nil {
 		t.Fatalf("NewParticipationWithRepository(&WorkBoard{}, nil) boxed typed-nil *store.Store: %T", p.store())

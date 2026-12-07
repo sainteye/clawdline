@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"database/sql"
@@ -8,21 +8,21 @@ import (
 )
 
 // OpsList is OpsList inside a write.
-func (t *WorkV2Tx) OpsList(key string) ([]opsdocs.Collection, []opsdocs.Entry, error) {
+func (t *OpsTx) OpsList(key string) ([]opsdocs.Collection, []opsdocs.Entry, error) {
 	return usagestore.OpsList(t.ctx, t.tx, key)
 }
 
-func (t *WorkV2Tx) OpsEntry(id string) (opsdocs.Entry, error) {
+func (t *OpsTx) OpsEntry(id string) (opsdocs.Entry, error) {
 	return usagestore.ScanOpsEntry(t.tx.QueryRowContext(t.ctx, `SELECT `+usagestore.OpsEntryColumns+` FROM ops_entries WHERE id=?`, id))
 }
 
-func (t *WorkV2Tx) OpsCollection(id string) (opsdocs.Collection, error) {
+func (t *OpsTx) OpsCollection(id string) (opsdocs.Collection, error) {
 	return usagestore.ScanOpsCollection(t.tx.QueryRowContext(t.ctx,
 		`SELECT id,project_key,name,position FROM ops_collections WHERE id=?`, id))
 }
 
 // OpsNextPosition is one past the last position in a collection.
-func (t *WorkV2Tx) OpsNextPosition(key, collection string) (int64, error) {
+func (t *OpsTx) OpsNextPosition(key, collection string) (int64, error) {
 	var n sql.NullInt64
 	err := t.tx.QueryRowContext(t.ctx, `SELECT MAX(position) FROM ops_entries WHERE project_key=? AND collection=?`,
 		key, collection).Scan(&n)
@@ -34,7 +34,7 @@ func (t *WorkV2Tx) OpsNextPosition(key, collection string) (int64, error) {
 
 // InsertOpsEntry adds an entry, refused with ErrOpsFull at the Project's
 // bound.
-func (t *WorkV2Tx) InsertOpsEntry(e opsdocs.Entry) error {
+func (t *OpsTx) InsertOpsEntry(e opsdocs.Entry) error {
 	var n int64
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM ops_entries WHERE project_key=?`, e.ProjectKey).Scan(&n); err != nil {
 		return err
@@ -52,7 +52,7 @@ func (t *WorkV2Tx) InsertOpsEntry(e opsdocs.Entry) error {
 }
 
 // PutOpsEntry replaces an existing entry's mutable fields.
-func (t *WorkV2Tx) PutOpsEntry(e opsdocs.Entry) error {
+func (t *OpsTx) PutOpsEntry(e opsdocs.Entry) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE ops_entries SET title=?,title_source=?,collection=?,position=?,path=?,
     url=?,type=?,status=?,access_note=?,resolve_terminal=?,resolve_todo=?,updated_at=? WHERE id=?`,
 		e.Title, e.TitleSource, e.Collection, e.Position, e.Path, e.URL, e.Type, e.Status, e.AccessNote,
@@ -67,7 +67,7 @@ func (t *WorkV2Tx) PutOpsEntry(e opsdocs.Entry) error {
 	return nil
 }
 
-func (t *WorkV2Tx) DeleteOpsEntry(id string) error {
+func (t *OpsTx) DeleteOpsEntry(id string) error {
 	res, err := t.tx.ExecContext(t.ctx, `DELETE FROM ops_entries WHERE id=?`, id)
 	if err != nil {
 		return err
@@ -84,7 +84,7 @@ func (t *WorkV2Tx) DeleteOpsEntry(id string) error {
 
 // InsertOpsCollection adds a collection at the end, refused with ErrOpsFull
 // at the Project's bound.
-func (t *WorkV2Tx) InsertOpsCollection(c opsdocs.Collection, now int64) (opsdocs.Collection, error) {
+func (t *OpsTx) InsertOpsCollection(c opsdocs.Collection, now int64) (opsdocs.Collection, error) {
 	var n int64
 	var last sql.NullInt64
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*),MAX(position) FROM ops_collections WHERE project_key=?`,
@@ -105,7 +105,7 @@ func (t *WorkV2Tx) InsertOpsCollection(c opsdocs.Collection, now int64) (opsdocs
 	return c, err
 }
 
-func (t *WorkV2Tx) PutOpsCollection(c opsdocs.Collection, now int64) error {
+func (t *OpsTx) PutOpsCollection(c opsdocs.Collection, now int64) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE ops_collections SET name=?,position=?,updated_at=? WHERE id=?`,
 		c.Name, c.Position, now, c.ID)
 	if err != nil {
@@ -120,7 +120,7 @@ func (t *WorkV2Tx) PutOpsCollection(c opsdocs.Collection, now int64) error {
 
 // DeleteOpsCollection removes a collection and moves its entries to no
 // collection, after the entries already there.
-func (t *WorkV2Tx) DeleteOpsCollection(c opsdocs.Collection, now int64) error {
+func (t *OpsTx) DeleteOpsCollection(c opsdocs.Collection, now int64) error {
 	next, err := t.OpsNextPosition(c.ProjectKey, "")
 	if err != nil {
 		return err
@@ -141,7 +141,7 @@ func (t *WorkV2Tx) DeleteOpsCollection(c opsdocs.Collection, now int64) error {
 }
 
 // PutOpsPendingRename records a rename before the disk is touched.
-func (t *WorkV2Tx) PutOpsPendingRename(p opsdocs.PendingRename) error {
+func (t *OpsTx) PutOpsPendingRename(p opsdocs.PendingRename) error {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT OR REPLACE INTO ops_pending_renames (entry_id,project_key,from_path,to_path)
     VALUES (?,?,?,?)`, p.EntryID, p.ProjectKey, p.From, p.To)
 	if err == nil {
@@ -150,7 +150,7 @@ func (t *WorkV2Tx) PutOpsPendingRename(p opsdocs.PendingRename) error {
 	return err
 }
 
-func (t *WorkV2Tx) DeleteOpsPendingRename(entryID string) error {
+func (t *OpsTx) DeleteOpsPendingRename(entryID string) error {
 	_, err := t.tx.ExecContext(t.ctx, `DELETE FROM ops_pending_renames WHERE entry_id=?`, entryID)
 	if err == nil {
 		t.wrote++

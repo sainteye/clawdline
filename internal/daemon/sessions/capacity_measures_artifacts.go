@@ -157,7 +157,7 @@ func (s *Service) voiceWorkCapacity(kind string) capacity.Reading {
 	if s.runtime.Store == nil {
 		return capacity.Unmeasured("the assistant store is unavailable")
 	}
-	state, err := s.runtime.Store.VoiceWork(context.Background())
+	state, err := s.runtime.Store.Work.Board.VoiceWork(context.Background())
 	if err != nil {
 		return capacity.Unmeasured("the assistant work list cannot be read")
 	}

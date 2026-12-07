@@ -216,7 +216,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 		made.Proposal.SubjectStatus != string(work.SubjectUnknown) {
 		t.Fatalf("track: %d %s", rec.Code, rec.Body)
 	}
-	moves, _, err := app.NewWorkBoard(st).Moves(context.Background(), lines[0], 0)
+	moves, _, err := app.NewWorkBoard(&st.Work.Board).Moves(context.Background(), lines[0], 0)
 	if err != nil || len(moves) == 0 || moves[0].From != work.Place("proposal") ||
 		moves[0].Actor != "user_via_session:"+mine.ID ||
 		!strings.Contains(string(moves[0].Evidence), `"session":"root-conv"`) {
@@ -251,7 +251,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 	if rec := do(person, http.MethodPost, "/v1/work/decisions/"+opened.Decision.ID, "d3", `{"answer":"r"}`); rec.Code != 200 {
 		t.Fatalf("answer: %d %s", rec.Code, rec.Body)
 	}
-	moves, _, err = app.NewWorkBoard(st).Moves(context.Background(), lines[0], 0)
+	moves, _, err = app.NewWorkBoard(&st.Work.Board).Moves(context.Background(), lines[0], 0)
 	if err != nil || len(moves) == 0 || moves[len(moves)-1].Trigger != "decision_answered" {
 		t.Fatalf("moves after the decision: %+v, %v", moves, err)
 	}

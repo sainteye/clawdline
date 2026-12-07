@@ -141,14 +141,14 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 		return errors.New("handoff receiver is not a distinct bound Session")
 	}
 	now := b.now()
-	return b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+	return b.WorkItems.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		_, err := tx.UpdateOpened(store.TableHandoffs, h.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 			current, err := decodeHandoff(o)
 			if err != nil || current.State != HandoffDelivered || current.BoardTransferredAt != 0 {
 				return nil, nil, err
 			}
 			for _, id := range current.BoardItems {
-				item, err := tx.Item(id)
+				item, err := tx.Items().Item(id)
 				if errors.Is(err, store.ErrNoWorkV2) {
 					continue
 				}
@@ -159,14 +159,14 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 					filepath.Clean(item.ProjectPath) != filepath.Clean(current.ProjectDir) {
 					continue
 				}
-				old, err := tx.ActiveAssignment(id)
+				old, err := tx.Assignments().ActiveAssignment(id)
 				if err != nil {
 					return nil, nil, err
 				}
 				if old.ID == "" || old.SessionID != current.FromSession {
 					continue
 				}
-				pending, err := tx.PendingAssignment(id)
+				pending, err := tx.Assignments().PendingAssignment(id)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -176,7 +176,7 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 					continue
 				}
 				old.State, old.ReleasedAt, old.UpdatedAt = "released", now, now
-				if err := tx.UpdateAssignment(old); err != nil {
+				if err := tx.Assignments().UpdateAssignment(old); err != nil {
 					return nil, nil, err
 				}
 				nextAssignment := work.AssignmentV2{
@@ -186,21 +186,21 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 					GatePreviewed: old.GatePreviewed, PlanningGate: old.PlanningGate,
 					VerifyGate: old.VerifyGate, CycleBaseCommit: old.CycleBaseCommit,
 				}
-				if err := tx.CreateAssignment(nextAssignment); err != nil {
+				if err := tx.Assignments().CreateAssignment(nextAssignment); err != nil {
 					return nil, nil, err
 				}
 				next := item
 				next.OwnerSession, next.UpdatedAt = receiver, now
 				if next.VerifyGate && (next.Phase == work.PhaseVerifying || next.Phase == work.PhaseMerging) {
 					next.Phase = work.PhaseImplementing
-					if err := tx.InvalidateWorkV2VerificationAuthorization(item, next, "handoff"); err != nil {
+					if err := tx.Gates().InvalidateWorkV2VerificationAuthorization(item, next, "handoff"); err != nil {
 						return nil, nil, err
 					}
 				}
 				payload, _ := json.Marshal(map[string]string{"handoff_id": current.ID,
 					"from_session": current.FromSession, "to_session": receiver,
 					"assignment_id": nextAssignment.ID})
-				if err := tx.HandOverItem(item, next, "assignment.handed_off", "handoff:"+current.ID, string(payload)); err != nil {
+				if err := tx.Items().HandOverItem(item, next, "assignment.handed_off", "handoff:"+current.ID, string(payload)); err != nil {
 					return nil, nil, err
 				}
 			}

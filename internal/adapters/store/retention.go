@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 )
 
@@ -71,7 +72,7 @@ func (s *Store) PruneDoneEffects(ctx context.Context, now time.Time, keepLatest 
 		}
 	}
 	args = append(args, RetentionPruneBatchLimit)
-	return s.prune(ctx, `DELETE FROM outbox WHERE id IN (
+	return prune(ctx, s.base, `DELETE FROM outbox WHERE id IN (
 	  SELECT id FROM outbox WHERE state = 'done' AND finished_at > 0 AND finished_at < ?
 	    AND id NOT IN (`+keep+`)
 	  ORDER BY id LIMIT ?)`, args...)
@@ -90,14 +91,14 @@ func (s *Store) PruneReceiptTombstones(ctx context.Context, now time.Time) (int6
 		args = append(args, len(p), p)
 	}
 	args = append(args, RetentionPruneBatchLimit)
-	return s.prune(ctx, `DELETE FROM request_receipts WHERE rowid IN (
+	return prune(ctx, s.base, `DELETE FROM request_receipts WHERE rowid IN (
 	  SELECT rowid FROM request_receipts WHERE state = 'expired' AND created_at < ?`+derived.String()+`
 	  ORDER BY created_at LIMIT ?)`, args...)
 }
 
-func (s *Store) prune(ctx context.Context, query string, args ...any) (int64, error) {
+func prune(ctx context.Context, db *sqlitedb.DB, query string, args ...any) (int64, error) {
 	var n int64
-	err := s.write(ctx, func(tx *sql.Tx) (int64, error) {
+	err := db.Write(ctx, func(tx *sql.Tx) (int64, error) {
 		res, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {
 			return 0, err
@@ -113,7 +114,7 @@ func (s *Store) prune(ctx context.Context, query string, args ...any) (int64, er
 // Pending, delivered, and dead-letter notices are never touched.
 func (s *Store) PruneBrokerNotices(ctx context.Context, now time.Time) (int64, error) {
 	cutoff := now.Add(-BrokerNoticeAckedRetentionSecondsLimit * time.Second).Unix()
-	return s.prune(ctx, `DELETE FROM broker_notices WHERE notice_id IN (
+	return prune(ctx, s.base, `DELETE FROM broker_notices WHERE notice_id IN (
 	  SELECT notice_id FROM broker_notices
 	  WHERE state = 'acknowledged' AND acknowledged_at > 0 AND acknowledged_at < ?
 	  ORDER BY acknowledged_at ASC LIMIT ?)`, cutoff, RetentionPruneBatchLimit)
@@ -206,34 +207,4 @@ func compactUsageStateJSON(raw string) string {
 		return `{"daily_project_version":1,"compacted":true}`
 	}
 	return string(b)
-}
-
-// PruneFailedWorkflows deletes at most RetentionPruneBatchLimit failed
-// workflow launches and unreferenced launch snapshots older than
-// WorkflowFailedRetentionSecondsLimit. Pending/bound launches and bound
-// workflow_conversations are never deleted.
-func (s *Store) PruneFailedWorkflows(ctx context.Context, now time.Time) (int64, int64, error) {
-	var tables int
-	if err := s.base.Reader().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('workflow_launches','workflow_snapshots','workflow_conversations')`).Scan(&tables); err != nil {
-		return 0, 0, err
-	}
-	if tables != 3 {
-		return 0, 0, nil
-	}
-	cutoff := now.Add(-WorkflowFailedRetentionSecondsLimit * time.Second).Unix()
-	launches, err := s.prune(ctx, `DELETE FROM workflow_launches WHERE id IN (
-	  SELECT id FROM workflow_launches
-	  WHERE state = 'failed' AND created_at > 0 AND created_at < ?
-	  ORDER BY created_at ASC LIMIT ?)`, cutoff, RetentionPruneBatchLimit)
-	if err != nil {
-		return 0, 0, err
-	}
-	snapshots, err := s.prune(ctx, `DELETE FROM workflow_snapshots WHERE id IN (
-	  SELECT id FROM workflow_snapshots
-	  WHERE created_at > 0 AND created_at < ?
-	    AND id NOT IN (SELECT snapshot_id FROM workflow_launches)
-	    AND id NOT IN (SELECT snapshot_id FROM workflow_conversations)
-	  ORDER BY created_at ASC LIMIT ?)`, cutoff, RetentionPruneBatchLimit)
-	return launches, snapshots, err
 }

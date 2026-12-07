@@ -43,14 +43,14 @@ func (w *WorkSystemV2) DecideWorkGate(ctx context.Context, itemID string,
 	}
 	now := w.now()
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		item, err := tx.Item(itemID)
+		item, err := tx.Items().Item(itemID)
 		if err != nil {
 			return err
 		}
 		if item.Version != request.ExpectedVersion {
 			return store.ErrConflict
 		}
-		escalation, err := tx.OpenWorkGateEscalation(itemID)
+		escalation, err := tx.Gates().OpenWorkGateEscalation(itemID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return work.RefuseV2("verification_escalation_missing", "This item has no unresolved verification escalation.")
@@ -76,18 +76,18 @@ func (w *WorkSystemV2) DecideWorkGate(ctx context.Context, itemID string,
 			return err
 		}
 		if action == contract.WorkGateDecisionActionDirection || action == contract.WorkGateDecisionActionReassign {
-			if err := tx.ResetWorkGateFailures(item); err != nil {
+			if err := tx.Gates().ResetWorkGateFailures(item); err != nil {
 				return err
 			}
 		}
-		if err := tx.ResolveWorkGateEscalation(escalation.ID, action, request.Reason, now); err != nil {
+		if err := tx.Gates().ResolveWorkGateEscalation(escalation.ID, action, request.Reason, now); err != nil {
 			return err
 		}
 		actor := request.SessionID
 		if person {
 			actor = "person"
 		}
-		return tx.PutItem(item, next, "verification.escalation_resolved", actor,
+		return tx.Items().PutItem(item, next, "verification.escalation_resolved", actor,
 			payload(map[string]any{"action": action, "reason": request.Reason}))
 	})
 	if err != nil {
@@ -109,17 +109,17 @@ func queueWorkGateRetryRound(tx *store.WorkV2Tx, item work.ItemV2, escalation st
 		return work.RefuseV2("verification_candidate_stale", "Retry needs the escalation's still-current frozen candidate.")
 	}
 	roundID := gateDeterministicID(escalation.ID + ":retry")
-	persona, err := tx.WorkGateCheckerPersona(item)
+	persona, err := tx.Gates().WorkGateCheckerPersona(item)
 	if err != nil {
 		return err
 	}
-	if err := tx.ResolveWorkGateEscalation(escalation.ID, contract.WorkGateDecisionActionRetry, request.Reason, now); err != nil {
+	if err := tx.Gates().ResolveWorkGateEscalation(escalation.ID, contract.WorkGateDecisionActionRetry, request.Reason, now); err != nil {
 		return err
 	}
-	if err := tx.ResetWorkGateFailures(item); err != nil {
+	if err := tx.Gates().ResetWorkGateFailures(item); err != nil {
 		return err
 	}
-	if err := tx.CreateWorkGateRound(contract.WorkGateRound{ID: roundID, ItemID: item.ID,
+	if err := tx.Gates().CreateWorkGateRound(contract.WorkGateRound{ID: roundID, ItemID: item.ID,
 		Cycle: item.Cycle, Acceptance: contract.WorkGateAcceptance{Criteria: item.AcceptanceCriteria,
 			Version: item.AcceptanceVersion, Digest: item.AcceptanceDigest}, Candidate: *escalation.Candidate,
 		CheckerPersona: persona, State: contract.WorkGateRoundStateQueued, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
@@ -131,7 +131,7 @@ func queueWorkGateRetryRound(tx *store.WorkV2Tx, item work.ItemV2, escalation st
 	next := item
 	next.UpdatedAt = now
 	next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseVerifying, "", "", ""
-	return tx.PutItem(item, next, "verification.escalation_resolved", request.SessionID,
+	return tx.Items().PutItem(item, next, "verification.escalation_resolved", request.SessionID,
 		payload(map[string]any{"action": contract.WorkGateDecisionActionRetry, "reason": request.Reason}))
 }
 
@@ -146,7 +146,7 @@ func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalatio
 		}
 		next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseImplementing, work.ConditionBlocked, "", ""
 		if escalation.Candidate != nil {
-			if err := tx.AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(escalation.ID + ":direction"),
+			if err := tx.Gates().AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(escalation.ID + ":direction"),
 				ItemID: item.ID, RoundID: escalation.RoundID, SessionID: escalation.Candidate.OwnerSessionID,
 				Body: request.Direction, CreatedAt: now, UpdatedAt: now}); err != nil {
 				return work.ItemV2{}, err
@@ -162,14 +162,14 @@ func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalatio
 		prev := next
 		work.SetAcceptance(&next, request.AcceptanceCriteria)
 		next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseImplementing, "", "", ""
-		if err := tx.InvalidateWorkV2VerificationAuthorization(prev, next, "escalation_acceptance_revised"); err != nil {
+		if err := tx.Gates().InvalidateWorkV2VerificationAuthorization(prev, next, "escalation_acceptance_revised"); err != nil {
 			return work.ItemV2{}, err
 		}
 	case contract.WorkGateDecisionActionReassign:
 		if strings.TrimSpace(request.TargetSessionID) == "" {
 			return work.ItemV2{}, work.RefuseV2("target_session_required", "Reassignment needs a replacement Session.")
 		}
-		if err := tx.ReassignWorkGateOwner(item, gateDeterministicID(escalation.ID+":assignment"),
+		if err := tx.Gates().ReassignWorkGateOwner(item, gateDeterministicID(escalation.ID+":assignment"),
 			request.TargetSessionID, request.SessionID, now); err != nil {
 			return work.ItemV2{}, err
 		}
@@ -180,7 +180,7 @@ func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalatio
 			return work.ItemV2{}, work.RefuseV2("verification_candidate_stale", "Override may authorize only the escalation's current frozen candidate.")
 		}
 		kind := workGateOverrideKind(escalation.Kind, person)
-		if err := tx.AddWorkGateAuthorization(store.WorkGateAuthorization{ItemID: item.ID,
+		if err := tx.Gates().AddWorkGateAuthorization(store.WorkGateAuthorization{ItemID: item.ID,
 			RoundID: escalation.RoundID, Cycle: item.Cycle, CriteriaVersion: item.AcceptanceVersion,
 			CriteriaDigest: item.AcceptanceDigest, CandidateCommit: escalation.Candidate.Commit,
 			CandidateTree: escalation.Candidate.Tree, Kind: kind, Actor: request.SessionID,
@@ -189,7 +189,7 @@ func applyWorkGateDecisionAction(tx *store.WorkV2Tx, item work.ItemV2, escalatio
 		}
 		next.Phase, next.Condition, next.UserAction, next.DecisionID = work.PhaseVerifying, "", "", ""
 	case contract.WorkGateDecisionActionCancel:
-		if err := tx.ReleaseWorkGateOwner(item.ID, now); err != nil {
+		if err := tx.Gates().ReleaseWorkGateOwner(item.ID, now); err != nil {
 			return work.ItemV2{}, err
 		}
 		next.Phase, next.Condition, next.UserAction, next.OwnerSession, next.DecisionID = work.PhaseCancelled, "", "", "", ""
@@ -341,7 +341,7 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due store.Work
 	a, round, now := due.Attempt, due.Round, c.now()
 	if a.State == contract.WorkGateAttemptStateQueued {
 		if err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			return tx.SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateDispatching,
+			return tx.Gates().SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateDispatching,
 				a.TaskID, a.RespawnOf, "", time.Time{}, now)
 		}); err != nil {
 			return out, err
@@ -372,7 +372,7 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due store.Work
 			if errors.As(err, &refusal) && refusal.Status == 429 {
 				backoff := time.Duration(contract.WorkGateRetryBackoffSecondsLimit) * time.Second
 				return out, c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-					return tx.SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateQueued,
+					return tx.Gates().SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateQueued,
 						taskID, a.RespawnOf, refusal.Code, now.Add(backoff), now)
 				})
 			}
@@ -382,20 +382,20 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due store.Work
 			if !errors.As(err, &refusal) {
 				if held, heldErr := c.record(ctx, taskID); heldErr == nil && held.ID == taskID {
 					err = c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-						return tx.SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateRunning,
+						return tx.Gates().SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateRunning,
 							held.ID, a.RespawnOf, "dispatch_response_lost", time.Time{}, now)
 					})
 					return out, err
 				}
 				return out, c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-					return tx.SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateDispatching,
+					return tx.Gates().SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateDispatching,
 						taskID, a.RespawnOf, "dispatch_unknown", now.Add(time.Duration(contract.WorkGateRetryBackoffSecondsLimit)*time.Second), now)
 				})
 			}
 			return c.technicalFailure(ctx, due, "dispatch_"+refusal.Code)
 		}
 		if err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			return tx.SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateRunning,
+			return tx.Gates().SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateRunning,
 				dispatched.Record.ID, a.RespawnOf, "", time.Time{}, now)
 		}); err != nil {
 			return out, err
@@ -421,7 +421,7 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due store.Work
 				respawned.Record = descendant
 			} else if findErr != nil {
 				return out, c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-					return tx.SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateRunning,
+					return tx.Gates().SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateRunning,
 						a.TaskID, a.RespawnOf, "respawn_unknown", now.Add(time.Duration(contract.WorkGateRetryBackoffSecondsLimit)*time.Second), now)
 				})
 			} else {
@@ -429,11 +429,11 @@ func (c *WorkGateCoordinator) processAttempt(ctx context.Context, due store.Work
 			}
 		}
 		err = c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			if err := tx.SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateFailed,
+			if err := tx.Gates().SetWorkGateAttempt(round.ID, a.ID, contract.WorkGateAttemptStateFailed,
 				a.TaskID, a.RespawnOf, "spawn_failed", time.Time{}, now); err != nil {
 				return err
 			}
-			return tx.AddWorkGateAttempt(round.ID, gateDeterministicID(round.ID+":attempt:1"),
+			return tx.Gates().AddWorkGateAttempt(round.ID, gateDeterministicID(round.ID+":attempt:1"),
 				respawned.Record.ID, a.TaskID, contract.WorkGateAttemptStateRunning, now)
 		})
 		out.Retried++
@@ -454,11 +454,11 @@ func (c *WorkGateCoordinator) technicalFailure(ctx context.Context, due store.Wo
 	now := c.now()
 	if due.Attempt.Attempt == 0 {
 		err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			if err := tx.SetWorkGateAttempt(due.Round.ID, due.Attempt.ID, contract.WorkGateAttemptStateFailed,
+			if err := tx.Gates().SetWorkGateAttempt(due.Round.ID, due.Attempt.ID, contract.WorkGateAttemptStateFailed,
 				due.Attempt.TaskID, due.Attempt.RespawnOf, code, time.Time{}, now); err != nil {
 				return err
 			}
-			return tx.AddWorkGateAttempt(due.Round.ID, gateDeterministicID(due.Round.ID+":attempt:1"),
+			return tx.Gates().AddWorkGateAttempt(due.Round.ID, gateDeterministicID(due.Round.ID+":attempt:1"),
 				"", "", contract.WorkGateAttemptStateQueued, now)
 		})
 		out.Retried++
@@ -466,7 +466,7 @@ func (c *WorkGateCoordinator) technicalFailure(ctx context.Context, due store.Wo
 	}
 	owner, live := c.escalationOwner(ctx, due.Round.ItemID)
 	err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.FinishWorkGateAttemptAndRound(due.Round.ID, due.Attempt.ID, code,
+		if err := tx.Gates().FinishWorkGateAttemptAndRound(due.Round.ID, due.Attempt.ID, code,
 			contract.WorkGateRoundStateTechnicalFailure, now); err != nil {
 			return err
 		}
@@ -474,7 +474,7 @@ func (c *WorkGateCoordinator) technicalFailure(ctx context.Context, due store.Wo
 			"Independent verification failed twice for technical reasons.", 0, owner, live, now); err != nil {
 			return err
 		}
-		item, err := tx.Item(due.Round.ItemID)
+		item, err := tx.Items().Item(due.Round.ItemID)
 		if err != nil {
 			return err
 		}
@@ -484,7 +484,7 @@ func (c *WorkGateCoordinator) technicalFailure(ctx context.Context, due store.Wo
 			next.Condition = work.ConditionWaitingUser
 			next.UserAction = "Independent verification failed twice; choose retry, repair, reassign, override, or cancel."
 		}
-		return tx.PutItem(item, next, "verification.technical_escalated", "verification-coordinator",
+		return tx.Items().PutItem(item, next, "verification.technical_escalated", "verification-coordinator",
 			payload(map[string]any{"round_id": due.Round.ID, "failure": code}))
 	})
 	out.Escalated++
@@ -507,16 +507,16 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 	owner, live := c.escalationOwner(ctx, due.Round.ItemID)
 	now := c.now()
 	return c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		item, err := tx.Item(due.Round.ItemID)
+		item, err := tx.Items().Item(due.Round.ItemID)
 		if err != nil {
 			return err
 		}
 		if item.Cycle != due.Round.Cycle || item.AcceptanceVersion != due.Round.Acceptance.Version ||
 			item.AcceptanceDigest != due.Round.Acceptance.Digest || item.Phase != work.PhaseVerifying {
-			return tx.FinishWorkGateAttemptAndRound(due.Round.ID, due.Attempt.ID, "current_tuple_changed",
+			return tx.Gates().FinishWorkGateAttemptAndRound(due.Round.ID, due.Attempt.ID, "current_tuple_changed",
 				contract.WorkGateRoundStateStale, now)
 		}
-		if err := tx.SetWorkGateAttempt(due.Round.ID, due.Attempt.ID, contract.WorkGateAttemptStateSucceeded,
+		if err := tx.Gates().SetWorkGateAttempt(due.Round.ID, due.Attempt.ID, contract.WorkGateAttemptStateSucceeded,
 			due.Attempt.TaskID, due.Attempt.RespawnOf, "", time.Time{}, now); err != nil {
 			return err
 		}
@@ -527,7 +527,7 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 				CandidateCommit: due.Round.Candidate.Commit, CandidateTree: due.Round.Candidate.Tree,
 				Kind: "pass", Actor: due.Attempt.TaskID}
 		}
-		if err := tx.CompleteWorkGateRound(due.Round, result, auth, now); err != nil {
+		if err := tx.Gates().CompleteWorkGateRound(due.Round, result, auth, now); err != nil {
 			return err
 		}
 		next := item
@@ -535,13 +535,13 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 		switch result.Verdict {
 		case contract.WorkGateVerdictPASS:
 			next.Condition, next.UserAction, next.DecisionID = "", "", ""
-			if err := tx.ResetWorkGateFailures(item); err != nil {
+			if err := tx.Gates().ResetWorkGateFailures(item); err != nil {
 				return err
 			}
 		case contract.WorkGateVerdictNEEDSWORK:
 			next.Condition = work.ConditionEvidenceUnknown
 			next.UserAction = ""
-			if err := tx.ResetWorkGateFailures(item); err != nil {
+			if err := tx.Gates().ResetWorkGateFailures(item); err != nil {
 				return err
 			}
 		case contract.WorkGateVerdictFAIL:
@@ -551,7 +551,7 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 					failed++
 				}
 			}
-			consecutive, err := tx.IncrementWorkGateFail(item, failed)
+			consecutive, err := tx.Gates().IncrementWorkGateFail(item, failed)
 			if err != nil {
 				return err
 			}
@@ -575,12 +575,12 @@ func (c *WorkGateCoordinator) applyResult(ctx context.Context, due store.WorkGat
 		if body == "" {
 			body = "Independent verification returned " + string(result.Verdict) + "."
 		}
-		if err := tx.AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(due.Round.ID + ":feedback"),
+		if err := tx.Gates().AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(due.Round.ID + ":feedback"),
 			ItemID: item.ID, RoundID: due.Round.ID, SessionID: due.Round.Candidate.OwnerSessionID,
 			Body: body, CreatedAt: now, UpdatedAt: now}); err != nil {
 			return err
 		}
-		return tx.PutItem(item, next, "verification."+strings.ToLower(string(result.Verdict)),
+		return tx.Items().PutItem(item, next, "verification."+strings.ToLower(string(result.Verdict)),
 			"verification-coordinator", payload(map[string]any{"round_id": due.Round.ID, "verdict": result.Verdict}))
 	})
 }
@@ -609,7 +609,7 @@ func (c *WorkGateCoordinator) escalate(tx *store.WorkV2Tx, round contract.WorkGa
 	if owner != "" && live {
 		state = contract.WorkGateEscalationStateWaitingParentOwner
 	}
-	if err := tx.CreateWorkGateEscalation(store.WorkGateEscalationRecord{WorkGateEscalation: contract.WorkGateEscalation{
+	if err := tx.Gates().CreateWorkGateEscalation(store.WorkGateEscalationRecord{WorkGateEscalation: contract.WorkGateEscalation{
 		ID: gateDeterministicID(round.ID + ":escalation"), ItemID: round.ItemID, RoundID: round.ID,
 		Kind: kind, State: state, Reason: reason, Candidate: &round.Candidate,
 		ConsecutiveFailures: failures, WaitingSince: now.Unix(), CreatedAt: now.Unix(), UpdatedAt: now.Unix()},
@@ -617,7 +617,7 @@ func (c *WorkGateCoordinator) escalate(tx *store.WorkV2Tx, round contract.WorkGa
 		return err
 	}
 	if owner != "" && live {
-		return tx.AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(round.ID + ":parent-courtesy"),
+		return tx.Gates().AddWorkGateFeedback(store.WorkGateFeedback{ID: gateDeterministicID(round.ID + ":parent-courtesy"),
 			ItemID: round.ItemID, RoundID: round.ID, SessionID: owner, Body: reason,
 			CreatedAt: now, UpdatedAt: now})
 	}
@@ -636,7 +636,7 @@ func (c *WorkGateCoordinator) routeEscalations(ctx context.Context) error {
 			if c.OwnerLive != nil && c.OwnerLive(ctx, row.ParentOwner) {
 				if row.OwnerOfflineSince != 0 {
 					err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-						return tx.SetWorkGateEscalationRouting(row.ID, row.State, 0, row.PromotedAt,
+						return tx.Gates().SetWorkGateEscalationRouting(row.ID, row.State, 0, row.PromotedAt,
 							row.NotificationState, now)
 					})
 					if err != nil {
@@ -647,7 +647,7 @@ func (c *WorkGateCoordinator) routeEscalations(ctx context.Context) error {
 			}
 			if row.OwnerOfflineSince == 0 {
 				if err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-					return tx.SetWorkGateEscalationRouting(row.ID, row.State, now.Unix(), row.PromotedAt,
+					return tx.Gates().SetWorkGateEscalationRouting(row.ID, row.State, now.Unix(), row.PromotedAt,
 						row.NotificationState, now)
 				}); err != nil {
 					return err
@@ -658,18 +658,18 @@ func (c *WorkGateCoordinator) routeEscalations(ctx context.Context) error {
 				continue
 			}
 			if err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-				item, err := tx.Item(row.ItemID)
+				item, err := tx.Items().Item(row.ItemID)
 				if err != nil {
 					return err
 				}
 				next := item
 				next.Condition, next.UserAction, next.DecisionID, next.UpdatedAt = work.ConditionWaitingUser,
 					"The parent owner remained offline for 900 seconds; the person must decide.", "", now
-				if err := tx.PutItem(item, next, "verification.escalation_promoted", "verification-coordinator",
+				if err := tx.Items().PutItem(item, next, "verification.escalation_promoted", "verification-coordinator",
 					payload(map[string]any{"escalation_id": row.ID})); err != nil {
 					return err
 				}
-				return tx.SetWorkGateEscalationRouting(row.ID, contract.WorkGateEscalationStateWaitingUser,
+				return tx.Gates().SetWorkGateEscalationRouting(row.ID, contract.WorkGateEscalationStateWaitingUser,
 					row.OwnerOfflineSince, now.Unix(), "executed", now)
 			}); err != nil {
 				return err
@@ -679,7 +679,7 @@ func (c *WorkGateCoordinator) routeEscalations(ctx context.Context) error {
 		}
 		if row.State == contract.WorkGateEscalationStateWaitingUser && row.NotificationState == "accepted" {
 			if err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-				return tx.SetWorkGateEscalationRouting(row.ID, row.State, row.OwnerOfflineSince,
+				return tx.Gates().SetWorkGateEscalationRouting(row.ID, row.State, row.OwnerOfflineSince,
 					row.PromotedAt, "executed", now)
 			}); err != nil {
 				return err
@@ -689,7 +689,7 @@ func (c *WorkGateCoordinator) routeEscalations(ctx context.Context) error {
 		}
 		if row.State == contract.WorkGateEscalationStateWaitingUser && row.NotificationState == "executed" && !sendNotification {
 			if err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-				return tx.SetWorkGateEscalationRouting(row.ID, row.State, row.OwnerOfflineSince,
+				return tx.Gates().SetWorkGateEscalationRouting(row.ID, row.State, row.OwnerOfflineSince,
 					row.PromotedAt, "unknown", now)
 			}); err != nil {
 				return err
@@ -707,7 +707,7 @@ func (c *WorkGateCoordinator) routeEscalations(ctx context.Context) error {
 				state = "delivered"
 			}
 			if err := c.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-				return tx.SetWorkGateEscalationRouting(row.ID, row.State, row.OwnerOfflineSince,
+				return tx.Gates().SetWorkGateEscalationRouting(row.ID, row.State, row.OwnerOfflineSince,
 					row.PromotedAt, state, now)
 			}); err != nil {
 				return err

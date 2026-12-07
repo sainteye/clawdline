@@ -36,8 +36,6 @@ type PolicyError struct {
 func (e *PolicyError) Error() string { return e.Message }
 
 // ItemReader is the consumer-owned read boundary for Work v2 items.
-// *store.Store satisfies this interface implicitly while preserving the
-// single SQLite database and shared read/write pool.
 type ItemReader interface {
 	WorkV2Item(ctx context.Context, id string) (work.ItemV2, error)
 	WorkV2Items(ctx context.Context, project, owner, status, search string, limit int) ([]work.ItemV2, bool, error)

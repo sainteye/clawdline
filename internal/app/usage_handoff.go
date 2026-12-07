@@ -131,7 +131,7 @@ func (u *UsageLedger) CompareHandoffSince(ctx context.Context, raw string) (Hand
 // opened since then, and folds them.
 func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (HandoffComparison, error) {
 	until := u.now()
-	items, more, err := u.Store.WorkV2DoneSince(ctx, since, handoffItemLimit)
+	items, more, err := u.Work.Items.WorkV2DoneSince(ctx, since, handoffItemLimit)
 	if err != nil {
 		return HandoffComparison{}, err
 	}
@@ -149,7 +149,7 @@ func (u *UsageLedger) CompareHandoff(ctx context.Context, since time.Time) (Hand
 	var rows []owned
 	share := map[string]int{}
 	for _, item := range items {
-		assignments, err := u.Store.WorkV2Assignments(ctx, item.ID)
+		assignments, err := u.Work.Assignments.WorkV2Assignments(ctx, item.ID)
 		if err != nil {
 			return HandoffComparison{}, err
 		}

@@ -41,7 +41,7 @@ VALUES ('feature-a','p','/p','feature','Existing','Existing','created','','','re
 		if err != nil {
 			t.Fatalf("open %d: %v", round, err)
 		}
-		got, err := s.WorkV2Item(context.Background(), "feature-a")
+		got, err := s.Work.Items.WorkV2Item(context.Background(), "feature-a")
 		if err != nil || got.Title != "Existing" || got.ReviewRequired {
 			t.Fatalf("open %d: existing Feature after the migration: %+v %v", round, got, err)
 		}
@@ -52,21 +52,21 @@ VALUES ('feature-a','p','/p','feature','Existing','Existing','created','','','re
 		item := work.ItemV2{ID: "feature-b", ProjectID: "p", ProjectPath: "/p", Kind: work.KindFeature, Title: "New",
 			Description: "New", Phase: work.PhaseCreated, DeploymentPolicy: work.DeployAgentDecides, ReviewRequired: true,
 			CreatedBy: "local", CreatedAt: time.Unix(5, 0), UpdatedAt: time.Unix(5, 0), Cycle: 1, Version: 1}
-		if err := s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error { return tx.CreateItem(item, "local", `{}`) }); err != nil {
+		if err := s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error { return tx.Items().CreateItem(item, "local", `{}`) }); err != nil {
 			t.Fatal(err)
 		}
-		created, err := s.WorkV2Item(context.Background(), "feature-b")
+		created, err := s.Work.Items.WorkV2Item(context.Background(), "feature-b")
 		if err != nil || !created.ReviewRequired {
 			t.Fatalf("checked Feature round trip: %+v %v", created, err)
 		}
 		next := created
 		next.ReviewRequired = false
-		if err := s.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
-			return tx.PutItem(created, next, "item.edited", "local", `{}`)
+		if err := s.Work.Items.WriteWorkV2(context.Background(), func(tx *WorkV2Tx) error {
+			return tx.Items().PutItem(created, next, "item.edited", "local", `{}`)
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if updated, err := s.WorkV2Item(context.Background(), "feature-b"); err != nil || updated.ReviewRequired {
+		if updated, err := s.Work.Items.WorkV2Item(context.Background(), "feature-b"); err != nil || updated.ReviewRequired {
 			t.Fatalf("unchecking did not persist: %+v %v", updated, err)
 		}
 		s.Close()

@@ -61,7 +61,7 @@ func TestDecisionPushCopyUsesProductLanguageAndKeepsAuthoredWords(t *testing.T) 
 func newParticipation(t *testing.T) (*Participation, *WorkBoard, *store.Store, *boardClock) {
 	t.Helper()
 	w, st, clock := newBoard(t)
-	p := NewParticipationWithRepository(w, testProposalRepository{st, proposalstore.NewProposal(st.DB())})
+	p := NewParticipationWithRepository(w, testProposalRepository{&st.Work.Board, proposalstore.NewProposal(st.DB())})
 	p.Proposals.Location, p.Digests.Location = time.UTC, time.UTC
 	return p, w, st, clock
 }
@@ -86,7 +86,7 @@ func sent(t *testing.T, st *store.Store, id, workID, kind, owner string, at time
 func owes(t *testing.T, st *store.Store, task, workID, owner string, at time.Time) {
 	t.Helper()
 	_, _, err := st.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
-		return nil, tx.PutTodo(work.Todo{ID: work.TodoID(work.OriginDispatch, task), Origin: work.OriginDispatch,
+		return nil, tx.Todos().PutTodo(work.Todo{ID: work.TodoID(work.OriginDispatch, task), Origin: work.OriginDispatch,
 			Task: task, WorkID: workID, Title: "task " + task[len(task)-2:], Project: "/p", Owner: owner,
 			State: work.TodoStateOpen, Reason: work.ReasonDispatched, CreatedAt: at, UpdatedAt: at}, nil)
 	})
@@ -699,7 +699,7 @@ func TestUnansweredDefaultsStand(t *testing.T) {
 	if got, _ := p.Proposal(ctx, v.Proposal.ID); got.State != work.ProposalExpired {
 		t.Fatalf("after the wait: %+v", got)
 	}
-	if _, err := st.WorkItem(ctx, line); !errors.Is(err, store.ErrNoWork) {
+	if _, err := st.Work.Board.WorkItem(ctx, line); !errors.Is(err, store.ErrNoWork) {
 		t.Fatalf("an unanswered proposal made a work item: %v", err)
 	}
 	// A late answer is still a person's answer.
@@ -711,7 +711,7 @@ func TestUnansweredDefaultsStand(t *testing.T) {
 	stuck := work.Decision{ID: newWorkID(), Session: theRoot, WorkID: tracked.Item.ID, Question: "stuck?", Options: []work.Option{{ID: "a", Label: "a"},
 		{ID: "b", Label: "b"}}, Default: "a", Blocking: true, State: work.DecisionOpen, CreatedAt: clock.at,
 		DueAt: clock.at.Add(time.Hour), Push: work.PushPending}
-	if err := st.WriteWork(ctx, func(tx *store.WorkTx) error { return tx.PutDecision(stuck, nil, 0) }); err != nil {
+	if err := st.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error { return tx.PutDecision(stuck, nil, 0) }); err != nil {
 		t.Fatal(err)
 	}
 	clock.at = clock.at.Add(11 * time.Minute)
@@ -885,7 +885,7 @@ func TestADecisionRequiresTheOwningSessionsBoardItem(t *testing.T) {
 		t.Fatalf("no source: %v", err)
 	}
 
-	v2 := NewWorkSystemV2(st)
+	v2 := NewWorkSystemV2WithRepository(newTestWorkV2Repository(st))
 	created, err := v2.Create(ctx, NewWorkV2{ProjectID: "project-p", ProjectPath: "/p", Kind: work.KindIssue,
 		Title: "A contextual decision", Description: "The item explains why the question exists.", Actor: "user"}, nil)
 	if err != nil {
@@ -1011,13 +1011,13 @@ func lands(t *testing.T, st *store.Store, task, workID, owner string, at time.Ti
 	r.Landing = &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", At: at, Commit: "abc"}
 	putTask(t, st, r)
 	_, _, err = st.UpdateBrokerTask(context.Background(), task, func(tx *store.Tx, _ store.BrokerRow) (*store.BrokerWrite, error) {
-		prev, err := tx.Todo(work.TodoID(work.OriginDispatch, task))
+		prev, err := tx.Todos().Todo(work.TodoID(work.OriginDispatch, task))
 		if err != nil {
 			return nil, err
 		}
 		next := prev.Todo
 		next.State, next.Reason, next.UpdatedAt, next.ClosedAt = work.TodoStateDone, work.ReasonLanded, at, at
-		return nil, tx.PutTodo(next, &prev)
+		return nil, tx.Todos().PutTodo(next, &prev)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1172,6 +1172,6 @@ func TestARuleWithdrawsWhatItWouldNoLongerPropose(t *testing.T) {
 }
 
 type testProposalRepository struct {
-	*store.Store
+	WorkBoardRepository
 	*proposalstore.ProposalStore
 }

@@ -1,15 +1,14 @@
-package store
+package workstore
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -185,7 +184,7 @@ type WorkGateExport struct {
 // WorkGateRoundDetailsPerItemCount is the fullest retained verification
 // history for one item. Diagnostics reports the scope the limit actually
 // refuses rather than the total population across unrelated items.
-func (s *Store) WorkGateRoundDetailsPerItemCount(ctx context.Context) (int64, error) {
+func (s *GateStore) WorkGateRoundDetailsPerItemCount(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(n),0) FROM (
       SELECT COUNT(*) n FROM work_v2_gate_rounds GROUP BY item_id)`).Scan(&n)
@@ -193,7 +192,7 @@ func (s *Store) WorkGateRoundDetailsPerItemCount(ctx context.Context) (int64, er
 }
 
 // WorkGateRoundDetailsPerStoreCount is every retained verification round.
-func (s *Store) WorkGateRoundDetailsPerStoreCount(ctx context.Context) (int64, error) {
+func (s *GateStore) WorkGateRoundDetailsPerStoreCount(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.base.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM work_v2_gate_rounds`).Scan(&n)
 	return n, err
@@ -201,7 +200,7 @@ func (s *Store) WorkGateRoundDetailsPerStoreCount(ctx context.Context) (int64, e
 
 // WorkGateTasksPerRoundCount is the fullest persisted attempt lineage for
 // one round. The initial task and its one bounded retry are both attempts.
-func (s *Store) WorkGateTasksPerRoundCount(ctx context.Context) (int64, error) {
+func (s *GateStore) WorkGateTasksPerRoundCount(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.base.Reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(n),0) FROM (
       SELECT COUNT(*) n FROM work_v2_gate_attempts GROUP BY round_id)`).Scan(&n)
@@ -212,7 +211,7 @@ func openWorkV2Gates(db *sql.DB) error {
 	if _, err := db.Exec(workV2GateSchema); err != nil {
 		return err
 	}
-	has, err := hasColumn(db, "work_v2_gate_rounds", "base_commit")
+	has, err := sqlitedb.HasColumn(db, "work_v2_gate_rounds", "base_commit")
 	if err != nil {
 		return err
 	}
@@ -241,7 +240,7 @@ func decodeGateResult(raw string) (*contract.WorkGateResult, error) {
 	return &result, err
 }
 
-func (t *WorkV2Tx) CreateWorkGateRound(round contract.WorkGateRound, baseCommit string) error {
+func (t *GateTx) CreateWorkGateRound(round contract.WorkGateRound, baseCommit string) error {
 	var perItem, total, active, escalation int64
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_gate_rounds WHERE item_id=?`, round.ItemID).Scan(&perItem); err != nil {
 		return err
@@ -338,7 +337,7 @@ func scanWorkGateAttempt(sc scanner) (contract.WorkGateAttempt, error) {
 const workGateAttemptColumns = `id,round_id,attempt,state,task_id,respawn_of,failure_code,
   next_retry_at,created_at,updated_at,finished_at`
 
-func (t *WorkV2Tx) WorkGateRound(id string) (contract.WorkGateRound, error) {
+func (t *GateTx) WorkGateRound(id string) (contract.WorkGateRound, error) {
 	round, err := scanWorkGateRound(t.tx.QueryRowContext(t.ctx, `SELECT `+workGateRoundColumns+`
     FROM work_v2_gate_rounds WHERE id=?`, id))
 	if err == sql.ErrNoRows {
@@ -363,11 +362,11 @@ func (t *WorkV2Tx) WorkGateRound(id string) (contract.WorkGateRound, error) {
 	return round, rows.Err()
 }
 
-func (s *Store) WorkGateRound(ctx context.Context, id string) (contract.WorkGateRound, error) {
+func (s *GateStore) WorkGateRound(ctx context.Context, id string) (contract.WorkGateRound, error) {
 	var out contract.WorkGateRound
-	err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+	err := (&ItemStore{s.repository}).WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
 		var err error
-		out, err = tx.WorkGateRound(id)
+		out, err = tx.Gates().WorkGateRound(id)
 		return err
 	})
 	return out, err
@@ -375,7 +374,7 @@ func (s *Store) WorkGateRound(ctx context.Context, id string) (contract.WorkGate
 
 // DueWorkGateAttempts is a stable, future-excluding pass ordered so one row
 // with a deferred retry cannot starve later runnable work.
-func (s *Store) DueWorkGateAttempts(ctx context.Context, now time.Time, limit int) ([]WorkGateDue, error) {
+func (s *GateStore) DueWorkGateAttempts(ctx context.Context, now time.Time, limit int) ([]WorkGateDue, error) {
 	if limit <= 0 || limit > contract.WorkGateDueRowsPerPassLimit {
 		return nil, fmt.Errorf("verification due limit must be 1..%d", contract.WorkGateDueRowsPerPassLimit)
 	}
@@ -418,7 +417,7 @@ func (s *Store) DueWorkGateAttempts(ctx context.Context, now time.Time, limit in
 	return out, nil
 }
 
-func (t *WorkV2Tx) SetWorkGateAttempt(roundID, attemptID string, state contract.WorkGateAttemptState,
+func (t *GateTx) SetWorkGateAttempt(roundID, attemptID string, state contract.WorkGateAttemptState,
 	taskID, respawnOf, failure string, nextRetry time.Time, at time.Time) error {
 	finished := any(nil)
 	if state == contract.WorkGateAttemptStateSucceeded || state == contract.WorkGateAttemptStateFailed ||
@@ -459,7 +458,7 @@ func gateUnix(at time.Time) int64 {
 	return at.Unix()
 }
 
-func (t *WorkV2Tx) AddWorkGateAttempt(roundID, attemptID, taskID, respawnOf string,
+func (t *GateTx) AddWorkGateAttempt(roundID, attemptID, taskID, respawnOf string,
 	state contract.WorkGateAttemptState, at time.Time) error {
 	var count int64
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_gate_attempts WHERE round_id=?`, roundID).Scan(&count); err != nil {
@@ -477,7 +476,7 @@ func (t *WorkV2Tx) AddWorkGateAttempt(roundID, attemptID, taskID, respawnOf stri
 	return err
 }
 
-func (t *WorkV2Tx) CompleteWorkGateRound(round contract.WorkGateRound, result contract.WorkGateResult,
+func (t *GateTx) CompleteWorkGateRound(round contract.WorkGateRound, result contract.WorkGateResult,
 	authorization *WorkGateAuthorization, at time.Time) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_gate_rounds SET state='complete',result=?,updated_at=?,finished_at=?
     WHERE id=? AND state IN ('queued','dispatching','running')`, encodeGate(result), at.Unix(), at.Unix(), round.ID)
@@ -502,7 +501,7 @@ func (t *WorkV2Tx) CompleteWorkGateRound(round contract.WorkGateRound, result co
 	return nil
 }
 
-func (t *WorkV2Tx) FinishWorkGateAttemptAndRound(roundID, attemptID, failure string,
+func (t *GateTx) FinishWorkGateAttemptAndRound(roundID, attemptID, failure string,
 	state contract.WorkGateRoundState, at time.Time) error {
 	if state != contract.WorkGateRoundStateStale && state != contract.WorkGateRoundStateTechnicalFailure {
 		return fmt.Errorf("unsupported terminal verification round state %q", state)
@@ -528,7 +527,7 @@ func (t *WorkV2Tx) FinishWorkGateAttemptAndRound(roundID, attemptID, failure str
 	return nil
 }
 
-func (t *WorkV2Tx) CreateWorkGateEscalation(row WorkGateEscalationRecord) error {
+func (t *GateTx) CreateWorkGateEscalation(row WorkGateEscalationRecord) error {
 	candidate := ""
 	if row.Candidate != nil {
 		candidate = encodeGate(row.Candidate)
@@ -570,12 +569,12 @@ const workGateEscalationColumns = `id,item_id,round_id,kind,state,reason,candida
   parent_owner,waiting_since,owner_offline_since,promoted_at,resolution,resolution_reason,resolved_at,
   notification_state,created_at,updated_at`
 
-func (t *WorkV2Tx) OpenWorkGateEscalation(itemID string) (WorkGateEscalationRecord, error) {
+func (t *GateTx) OpenWorkGateEscalation(itemID string) (WorkGateEscalationRecord, error) {
 	return scanWorkGateEscalation(t.tx.QueryRowContext(t.ctx, `SELECT `+workGateEscalationColumns+`
     FROM work_v2_gate_escalations WHERE item_id=? AND state<>'resolved'`, itemID))
 }
 
-func (s *Store) OpenWorkGateEscalations(ctx context.Context) ([]WorkGateEscalationRecord, error) {
+func (s *GateStore) OpenWorkGateEscalations(ctx context.Context) ([]WorkGateEscalationRecord, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+workGateEscalationColumns+`
     FROM work_v2_gate_escalations WHERE state<>'resolved' ORDER BY created_at,id`)
 	if err != nil {
@@ -593,7 +592,7 @@ func (s *Store) OpenWorkGateEscalations(ctx context.Context) ([]WorkGateEscalati
 	return out, rows.Err()
 }
 
-func (t *WorkV2Tx) SetWorkGateEscalationRouting(id string, state contract.WorkGateEscalationState,
+func (t *GateTx) SetWorkGateEscalationRouting(id string, state contract.WorkGateEscalationState,
 	offlineSince, promotedAt int64, notificationState string, at time.Time) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_gate_escalations SET state=?,owner_offline_since=?,
       promoted_at=?,notification_state=?,updated_at=? WHERE id=? AND state<>'resolved'`, state,
@@ -608,7 +607,7 @@ func (t *WorkV2Tx) SetWorkGateEscalationRouting(id string, state contract.WorkGa
 	return nil
 }
 
-func (t *WorkV2Tx) ResolveWorkGateEscalation(id string, action contract.WorkGateDecisionAction,
+func (t *GateTx) ResolveWorkGateEscalation(id string, action contract.WorkGateDecisionAction,
 	reason string, at time.Time) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_gate_escalations SET state='resolved',resolution=?,
       resolution_reason=?,resolved_at=?,updated_at=? WHERE id=? AND state<>'resolved'`, action, reason,
@@ -623,7 +622,7 @@ func (t *WorkV2Tx) ResolveWorkGateEscalation(id string, action contract.WorkGate
 	return nil
 }
 
-func (t *WorkV2Tx) ReassignWorkGateOwner(item work.ItemV2, assignmentID, target, actor string, at time.Time) error {
+func (t *GateTx) ReassignWorkGateOwner(item work.ItemV2, assignmentID, target, actor string, at time.Time) error {
 	if _, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_assignments SET state='released',released_at=?,updated_at=?
       WHERE work_id=? AND state='active'`, at.Unix(), at.Unix(), item.ID); err != nil {
 		return err
@@ -639,7 +638,7 @@ func (t *WorkV2Tx) ReassignWorkGateOwner(item work.ItemV2, assignmentID, target,
 	return err
 }
 
-func (t *WorkV2Tx) ReleaseWorkGateOwner(itemID string, at time.Time) error {
+func (t *GateTx) ReleaseWorkGateOwner(itemID string, at time.Time) error {
 	_, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_assignments SET state='released',released_at=?,updated_at=?
     WHERE work_id=? AND state='active'`, at.Unix(), at.Unix(), itemID)
 	if err == nil {
@@ -648,7 +647,7 @@ func (t *WorkV2Tx) ReleaseWorkGateOwner(itemID string, at time.Time) error {
 	return err
 }
 
-func (t *WorkV2Tx) WorkGateAuthorization(item work.ItemV2) (WorkGateAuthorization, error) {
+func (t *GateTx) WorkGateAuthorization(item work.ItemV2) (WorkGateAuthorization, error) {
 	var out WorkGateAuthorization
 	var created int64
 	err := t.tx.QueryRowContext(t.ctx, `SELECT item_id,round_id,cycle,criteria_version,criteria_digest,
@@ -670,7 +669,7 @@ func (t *WorkV2Tx) WorkGateAuthorization(item work.ItemV2) (WorkGateAuthorizatio
 // WorkGateCompactDetails is the Board-card gate read. It uses a fixed number
 // of bounded queries for the entire page and never reads claim evidence,
 // acceptance text, attempts, or round history.
-func (s *Store) WorkGateCompactDetails(ctx context.Context, items []work.ItemV2) (map[string]contract.WorkGateCompactRead, error) {
+func (s *GateStore) WorkGateCompactDetails(ctx context.Context, items []work.ItemV2) (map[string]contract.WorkGateCompactRead, error) {
 	out := make(map[string]contract.WorkGateCompactRead, len(items))
 	if len(items) == 0 {
 		return out, nil
@@ -799,7 +798,7 @@ func (s *Store) WorkGateCompactDetails(ctx context.Context, items []work.ItemV2)
 	return out, nil
 }
 
-func (t *WorkV2Tx) AddWorkGateAuthorization(authorization WorkGateAuthorization, at time.Time) error {
+func (t *GateTx) AddWorkGateAuthorization(authorization WorkGateAuthorization, at time.Time) error {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_gate_authorizations
       (item_id,round_id,cycle,criteria_version,criteria_digest,candidate_commit,candidate_tree,kind,actor,reason,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`, authorization.ItemID, authorization.RoundID, authorization.Cycle,
@@ -818,7 +817,9 @@ func (t *WorkV2Tx) AddWorkGateAuthorization(authorization WorkGateAuthorization,
 	return err
 }
 
-func (t *WorkV2Tx) invalidateWorkGateAuthorization(prev, next work.ItemV2, reason string) error {
+// InvalidateWorkV2VerificationAuthorization stales authorization and rounds that no
+// longer match the item cycle and acceptance criteria.
+func (t *GateTx) InvalidateWorkV2VerificationAuthorization(prev, next work.ItemV2, reason string) error {
 	now := next.UpdatedAt
 	if now.IsZero() {
 		now = time.Now().Truncate(time.Second)
@@ -844,7 +845,7 @@ func (t *WorkV2Tx) invalidateWorkGateAuthorization(prev, next work.ItemV2, reaso
 	return nil
 }
 
-func (t *WorkV2Tx) WorkGateMetrics(itemID string) (WorkGateMetrics, error) {
+func (t *GateTx) WorkGateMetrics(itemID string) (WorkGateMetrics, error) {
 	var out WorkGateMetrics
 	err := t.tx.QueryRowContext(t.ctx, `SELECT rounds,fails,findings,overrides,consecutive_fails,
       counter_cycle,counter_digest FROM work_v2_gate_metrics WHERE item_id=?`, itemID).Scan(
@@ -856,7 +857,7 @@ func (t *WorkV2Tx) WorkGateMetrics(itemID string) (WorkGateMetrics, error) {
 	return out, err
 }
 
-func (t *WorkV2Tx) WorkGateCheckerPersona(item work.ItemV2) (string, error) {
+func (t *GateTx) WorkGateCheckerPersona(item work.ItemV2) (string, error) {
 	switch item.Kind {
 	case work.KindIssue:
 		return "code-reviewer", nil
@@ -879,7 +880,7 @@ func (t *WorkV2Tx) WorkGateCheckerPersona(item work.ItemV2) (string, error) {
 	}
 }
 
-func (t *WorkV2Tx) IncrementWorkGateFail(item work.ItemV2, findings int64) (int64, error) {
+func (t *GateTx) IncrementWorkGateFail(item work.ItemV2, findings int64) (int64, error) {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_gate_metrics
       (item_id,fails,findings,consecutive_fails,counter_cycle,counter_digest) VALUES (?,1,?,1,?,?)
       ON CONFLICT(item_id) DO UPDATE SET fails=fails+1,findings=findings+excluded.findings,
@@ -898,7 +899,7 @@ func (t *WorkV2Tx) IncrementWorkGateFail(item work.ItemV2, findings int64) (int6
 	return count, err
 }
 
-func (t *WorkV2Tx) ResetWorkGateFailures(item work.ItemV2) error {
+func (t *GateTx) ResetWorkGateFailures(item work.ItemV2) error {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_gate_metrics(item_id,counter_cycle,counter_digest)
     VALUES (?,?,?) ON CONFLICT(item_id) DO UPDATE SET consecutive_fails=0,counter_cycle=excluded.counter_cycle,
       counter_digest=excluded.counter_digest`, item.ID, item.Cycle, item.AcceptanceDigest)
@@ -908,7 +909,7 @@ func (t *WorkV2Tx) ResetWorkGateFailures(item work.ItemV2) error {
 	return err
 }
 
-func (t *WorkV2Tx) AddWorkGateFeedback(row WorkGateFeedback) error {
+func (t *GateTx) AddWorkGateFeedback(row WorkGateFeedback) error {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_gate_feedback
       (id,item_id,round_id,session_id,body,state,created_at,updated_at) VALUES (?,?,?,?,?,'accepted',?,?)`,
 		row.ID, row.ItemID, row.RoundID, row.SessionID, row.Body, row.CreatedAt.Unix(), row.UpdatedAt.Unix())
@@ -917,362 +918,3 @@ func (t *WorkV2Tx) AddWorkGateFeedback(row WorkGateFeedback) error {
 	}
 	return err
 }
-
-func (s *Store) DueWorkGateFeedback(ctx context.Context, limit int) ([]WorkGateFeedback, error) {
-	if limit <= 0 || limit > contract.WorkGateDueRowsPerPassLimit {
-		return nil, fmt.Errorf("verification feedback limit must be 1..%d", contract.WorkGateDueRowsPerPassLimit)
-	}
-	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,item_id,round_id,session_id,body,state,created_at,updated_at
-    FROM work_v2_gate_feedback WHERE state IN ('accepted','executed') ORDER BY created_at,id LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []WorkGateFeedback{}
-	for rows.Next() {
-		var row WorkGateFeedback
-		var created, updated int64
-		if err := rows.Scan(&row.ID, &row.ItemID, &row.RoundID, &row.SessionID, &row.Body, &row.State,
-			&created, &updated); err != nil {
-			return nil, err
-		}
-		row.CreatedAt, row.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
-		out = append(out, row)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) WorkGateFeedbacks(ctx context.Context, itemID string) ([]WorkGateFeedback, error) {
-	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,item_id,round_id,session_id,body,state,created_at,updated_at
-    FROM work_v2_gate_feedback WHERE item_id=? ORDER BY created_at,id`, itemID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []WorkGateFeedback{}
-	for rows.Next() {
-		var row WorkGateFeedback
-		var created, updated int64
-		if err := rows.Scan(&row.ID, &row.ItemID, &row.RoundID, &row.SessionID, &row.Body, &row.State,
-			&created, &updated); err != nil {
-			return nil, err
-		}
-		row.CreatedAt, row.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
-		out = append(out, row)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) SetWorkGateFeedbackState(ctx context.Context, id, from, to string, at time.Time) error {
-	return s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		res, err := tx.tx.ExecContext(ctx, `UPDATE work_v2_gate_feedback SET state=?,updated_at=? WHERE id=? AND state=?`,
-			to, at.Unix(), id, from)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrConflict
-		}
-		tx.wrote++
-		return nil
-	})
-}
-
-func (s *Store) ObserveWorkGateFeedback(ctx context.Context, sessionID string, at time.Time) error {
-	return s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		res, err := tx.tx.ExecContext(ctx, `UPDATE work_v2_gate_feedback SET state='observed',updated_at=?
-      WHERE session_id=? AND state IN ('delivered','unknown')`, at.Unix(), sessionID)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err == nil {
-			tx.wrote += n
-		}
-		return err
-	})
-}
-
-func (s *Store) WorkGateRecentRounds(ctx context.Context, itemID string, limit int) ([]contract.WorkGateRound, bool, error) {
-	if limit <= 0 || limit > contract.WorkGateRecentRoundsPerItemReadLimit {
-		return nil, false, fmt.Errorf("verification history limit must be 1..%d", contract.WorkGateRecentRoundsPerItemReadLimit)
-	}
-	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+workGateRoundColumns+` FROM work_v2_gate_rounds
-    WHERE item_id=? ORDER BY created_at DESC,id DESC LIMIT ?`, itemID, limit+1)
-	if err != nil {
-		return nil, false, err
-	}
-	out := []contract.WorkGateRound{}
-	for rows.Next() {
-		r, err := scanWorkGateRound(rows)
-		if err != nil {
-			return nil, false, err
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, false, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, false, err
-	}
-	truncated := len(out) > limit
-	if truncated {
-		out = out[:limit]
-	}
-	for n := range out {
-		full, err := s.WorkGateRound(ctx, out[n].ID)
-		if err != nil {
-			return nil, false, err
-		}
-		out[n] = full
-	}
-	return out, truncated, nil
-}
-
-func (s *Store) WorkGateDetail(ctx context.Context, item work.ItemV2) (contract.WorkGateDetailRead, error) {
-	rounds, truncated, err := s.WorkGateRecentRounds(ctx, item.ID, contract.WorkGateRecentRoundsPerItemReadLimit)
-	if err != nil {
-		return contract.WorkGateDetailRead{}, err
-	}
-	for n := range rounds {
-		rounds[n] = publicWorkGateRound(rounds[n])
-	}
-	var metrics WorkGateMetrics
-	var authorization *WorkGateAuthorization
-	err = s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		var inner error
-		metrics, inner = tx.WorkGateMetrics(item.ID)
-		if inner != nil {
-			return inner
-		}
-		current, inner := tx.WorkGateAuthorization(item)
-		if inner == sql.ErrNoRows {
-			return nil
-		}
-		if inner != nil {
-			return inner
-		}
-		authorization = &current
-		return nil
-	})
-	if err != nil {
-		return contract.WorkGateDetailRead{}, err
-	}
-	detail := contract.WorkGateDetailRead{Acceptance: contract.WorkGateAcceptance{Criteria: item.AcceptanceCriteria,
-		Version: item.AcceptanceVersion, Digest: item.AcceptanceDigest}, RecentRounds: rounds,
-		RecentRoundsTruncated: truncated, Compact: contract.WorkGateCompactRead{PlanningGate: item.PlanningGate,
-			VerifyGate: item.VerifyGate, GateSnapshotCycle: item.GateSnapshotCycle, Metrics: metrics.WorkGateMetrics}}
-	if authorization != nil {
-		detail.Compact.CurrentAuthorization = &contract.WorkGateAuthorizationSummary{Kind: authorization.Kind,
-			Reason: authorization.Reason, CreatedAt: authorization.CreatedAt.Unix()}
-	}
-	if item.HasGateSnapshot() {
-		detail.CycleSnapshot = &contract.WorkGateCycleSnapshot{Cycle: item.GateSnapshotCycle,
-			CapturedAt: item.GateSnapshotAt.Unix(), PlanningGate: item.PlanningGate, VerifyGate: item.VerifyGate,
-			CycleBaseCommit: item.CycleBaseCommit}
-	}
-	if len(rounds) != 0 {
-		r := rounds[0]
-		detail.Candidate = &r.Candidate
-		summary := contract.WorkGateRoundSummary{ID: r.ID, State: r.State, CandidateCommit: r.Candidate.Commit,
-			CriteriaDigest: r.Acceptance.Digest, CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt}
-		if r.Result != nil {
-			summary.Verdict = r.Result.Verdict
-		}
-		detail.Compact.LatestRound = &summary
-	}
-	row, err := scanWorkGateEscalation(s.base.Reader().QueryRowContext(ctx, `SELECT `+workGateEscalationColumns+`
-    FROM work_v2_gate_escalations WHERE item_id=? AND state<>'resolved'`, item.ID))
-	if err == nil {
-		if row.Candidate != nil {
-			candidate := publicWorkGateCandidate(*row.Candidate)
-			row.Candidate = &candidate
-		}
-		detail.Compact.Escalation = &row.WorkGateEscalation
-	} else if err != sql.ErrNoRows {
-		return contract.WorkGateDetailRead{}, err
-	}
-	return detail, nil
-}
-
-// Public gate reads keep the immutable identity needed to understand a
-// verdict, but never carry this machine's repository or worktree paths. The
-// coordinator reads the stored round directly and retains both paths when it
-// creates or validates the checker checkout.
-func publicWorkGateCandidate(candidate contract.WorkGateCandidateReceipt) contract.WorkGateCandidateReceipt {
-	candidate.Repository = ""
-	candidate.Worktree = ""
-	return candidate
-}
-
-func publicWorkGateRound(round contract.WorkGateRound) contract.WorkGateRound {
-	round.Candidate = publicWorkGateCandidate(round.Candidate)
-	return round
-}
-
-func (t *WorkV2Tx) exportableWorkGateRounds(item work.ItemV2) ([]contract.WorkGateRound, error) {
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT id FROM work_v2_gate_rounds r
-    WHERE r.item_id=? AND r.state IN ('complete','stale','technical_failure')
-      AND NOT EXISTS (SELECT 1 FROM work_v2_gate_authorizations a
-        WHERE a.round_id=r.id AND a.invalidated_at IS NULL)
-      AND NOT EXISTS (SELECT 1 FROM work_v2_gate_escalations e
-        WHERE e.round_id=r.id AND e.state<>'resolved')
-      AND NOT (r.cycle=? AND r.criteria_digest=? AND
-        CASE WHEN json_valid(r.result) THEN json_extract(r.result,'$.verdict')='FAIL' ELSE 0 END
-        AND COALESCE((SELECT consecutive_fails FROM work_v2_gate_metrics m WHERE m.item_id=r.item_id),0)>0)
-    ORDER BY r.created_at,r.id`, item.ID, item.Cycle, item.AcceptanceDigest)
-	if err != nil {
-		return nil, err
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	out := make([]contract.WorkGateRound, 0, len(ids))
-	for _, id := range ids {
-		round, err := t.WorkGateRound(id)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, round)
-	}
-	return out, nil
-}
-
-func workGateExportDocument(item work.ItemV2, rounds []contract.WorkGateRound) WorkGateExport {
-	publicRounds := make([]contract.WorkGateRound, len(rounds))
-	for n := range rounds {
-		publicRounds[n] = publicWorkGateRound(rounds[n])
-	}
-	document, _ := json.Marshal(struct {
-		Protocol    string                   `json:"protocol"`
-		ItemID      string                   `json:"item_id"`
-		ItemVersion int64                    `json:"item_version"`
-		Rounds      []contract.WorkGateRound `json:"rounds"`
-	}{Protocol: "clawdline.work-gate-export.v1", ItemID: item.ID, ItemVersion: item.Version, Rounds: publicRounds})
-	document = append(document, '\n')
-	sum := sha256.Sum256(document)
-	return WorkGateExport{ItemID: item.ID, ItemVersion: item.Version, SHA256: hex.EncodeToString(sum[:]),
-		ByteCount: int64(len(document)), RoundCount: int64(len(rounds)), Document: document}
-}
-
-func (s *Store) ExportWorkGateDetails(ctx context.Context, itemID string) (WorkGateExport, error) {
-	var out WorkGateExport
-	err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		item, err := tx.Item(itemID)
-		if err != nil {
-			return err
-		}
-		rounds, err := tx.exportableWorkGateRounds(item)
-		if err != nil {
-			return err
-		}
-		out = workGateExportDocument(item, rounds)
-		return nil
-	})
-	return out, err
-}
-
-func (s *Store) PurgeWorkGateDetails(ctx context.Context, itemID string, expectedVersion int64,
-	expectedDigest string, at time.Time) (int64, error) {
-	var purged int64
-	err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		item, err := tx.Item(itemID)
-		if err != nil {
-			return err
-		}
-		if item.Version != expectedVersion {
-			return ErrConflict
-		}
-		rounds, err := tx.exportableWorkGateRounds(item)
-		if err != nil {
-			return err
-		}
-		export := workGateExportDocument(item, rounds)
-		if export.SHA256 != expectedDigest {
-			return ErrConflict
-		}
-		for _, round := range rounds {
-			for _, attempt := range round.Attempts {
-				taskID := attempt.TaskID
-				if taskID == "" {
-					taskID = attempt.ID
-				}
-				if _, err := tx.tx.ExecContext(ctx, `INSERT INTO work_v2_gate_cleanup(task_id,state,created_at,updated_at)
-            VALUES (?,'accepted',?,?) ON CONFLICT(task_id) DO NOTHING`, taskID, at.Unix(), at.Unix()); err != nil {
-					return err
-				}
-			}
-			res, err := tx.tx.ExecContext(ctx, `DELETE FROM work_v2_gate_rounds WHERE id=?`, round.ID)
-			if err != nil {
-				return err
-			}
-			n, _ := res.RowsAffected()
-			purged += n
-		}
-		next := item
-		next.UpdatedAt = at
-		if err := tx.PutItem(item, next, "verification.details_purged", "person",
-			encodeGate(map[string]any{"sha256": export.SHA256, "rounds": purged})); err != nil {
-			return err
-		}
-		tx.wrote += purged
-		return nil
-	})
-	return purged, err
-}
-
-func (s *Store) DueWorkGateCleanup(ctx context.Context, limit int) ([]string, error) {
-	if limit <= 0 || limit > contract.WorkGateDueRowsPerPassLimit {
-		return nil, fmt.Errorf("verification cleanup limit must be 1..%d", contract.WorkGateDueRowsPerPassLimit)
-	}
-	rows, err := s.base.Reader().QueryContext(ctx, `SELECT task_id FROM work_v2_gate_cleanup
-    WHERE state='accepted' ORDER BY created_at,task_id LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) CompleteWorkGateCleanup(ctx context.Context, taskID string, _ time.Time) error {
-	return s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		res, err := tx.tx.ExecContext(ctx, `DELETE FROM work_v2_gate_cleanup
-      WHERE task_id=? AND state='accepted'`, taskID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrConflict
-		}
-		tx.wrote++
-		return nil
-	})
-}
-
-// Compile-time use of decode helpers guards accidental weakening when the
-// schema changes independently of the generated contract.
-var _ = decodeCandidate
-var _ = decodeGateResult

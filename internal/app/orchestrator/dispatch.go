@@ -245,10 +245,10 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	// launch before preparing a child: inventory observers run after readers
 	// and may not yet have saved this conversation. No extra scan is needed.
 	if b.Store != nil && rootSession.WorkflowLaunchID != "" {
-		if err := b.Store.RecordWorkflowTerminal(ctx, rootSession.WorkflowLaunchID, rootTerminal); err != nil {
+		if err := b.WorkflowLaunches.RecordWorkflowTerminal(ctx, rootSession.WorkflowLaunchID, rootTerminal); err != nil {
 			return Dispatched{}, err
 		}
-		if err := b.Store.BindWorkflowConversation(ctx, rootSession.WorkflowLaunchID, rootTerminal, rootSession.ConversationID); err != nil {
+		if err := b.WorkflowLaunches.BindWorkflowConversation(ctx, rootSession.WorkflowLaunchID, rootTerminal, rootSession.ConversationID); err != nil {
 			return Dispatched{}, err
 		}
 	}

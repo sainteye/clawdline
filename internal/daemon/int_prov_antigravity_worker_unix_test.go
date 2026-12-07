@@ -82,7 +82,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if err := workflow.Bind(ctx, child.Row.ID, child.Row.ConversationID); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot, found, err := s.store.WorkflowSnapshotForConversation(ctx, child.Row.ConversationID); err != nil || !found || !snapshot.CodeGraphEnabled {
+	if snapshot, found, err := s.store.Work.Workflow.WorkflowSnapshotForConversation(ctx, child.Row.ConversationID); err != nil || !found || !snapshot.CodeGraphEnabled {
 		t.Fatal("Gemini workflow receipt missing", err)
 	}
 	if _, err := os.Stat(filepath.Join(profile, "last-prompt.json")); !os.IsNotExist(err) {

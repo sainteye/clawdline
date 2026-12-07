@@ -3,13 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // ReconcileWorkflowLaunches requires the actual provider to descend from the
 // launch wrapper. Terminal reuse or a matching cwd alone cannot create a binding.
-func ReconcileWorkflowLaunches(ctx context.Context, st *store.Store, inv session.Inventory) error {
+func ReconcileWorkflowLaunches(ctx context.Context, st WorkflowObservationRepository, inv session.Inventory) error {
 	seen := map[string]session.Session{}
 	var order []string
 	var failures []error
@@ -49,4 +50,10 @@ func ReconcileWorkflowLaunches(ctx context.Context, st *store.Store, inv session
 		}
 	}
 	return errors.Join(failures...)
+}
+
+type WorkflowObservationRepository interface {
+	WorkflowLaunchByID(ctx context.Context, id string) (store.WorkflowLaunch, bool, error)
+	RecordWorkflowTerminal(ctx context.Context, launchID, terminalID string) error
+	BindWorkflowConversation(ctx context.Context, launchID, terminalID, conversationID string) error
 }

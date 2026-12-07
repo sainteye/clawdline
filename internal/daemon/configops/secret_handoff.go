@@ -20,7 +20,7 @@ import (
 )
 
 func (s *Service) secretHandoffNote(ctx context.Context, id string) (bool, bool, string, string) {
-	note, err := s.runtime.Store.HumanIntervention(ctx, id)
+	note, err := s.runtime.Store.Work.Workflow.HumanIntervention(ctx, id)
 	if err != nil || note.Kind != "secret" {
 		return false, false, "", ""
 	}
@@ -31,7 +31,7 @@ func (s *Service) secretHandoffNote(ctx context.Context, id string) (bool, bool,
 // Note, work receipts, audit stream and Cloud response never hold the value.
 func (s *Service) SubmitSecretHandoff(w http.ResponseWriter, r *http.Request, conversation, id, actor string) {
 	w.Header().Set("Cache-Control", "no-store")
-	note, err := s.runtime.Store.HumanIntervention(r.Context(), id)
+	note, err := s.runtime.Store.Work.Workflow.HumanIntervention(r.Context(), id)
 	if err != nil || note.Kind != "secret" || note.TargetConversation != conversation {
 		httptransport.WriteRefusal(w, http.StatusNotFound, "secret_handoff_unavailable", "This Secret Handoff is no longer available.")
 		return
@@ -70,7 +70,7 @@ func (s *Service) SubmitSecretHandoff(w http.ResponseWriter, r *http.Request, co
 	// Completion acknowledges the person's handoff, not the tool's later
 	// claim. Commit the Note and receipt together before publishing the value.
 	if err := s.secretHandoffs.PutAndCommit(id, conversation, []byte(body.Value), func() error {
-		_, _, err := app.NewHumanInterventions(s.runtime.Store).Update(r.Context(), id, conversation, "resolve", "", note.Version, k,
+		_, _, err := app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow).Update(r.Context(), id, conversation, "resolve", "", note.Version, k,
 			func(work.HumanIntervention) []byte { return answer })
 		return err
 	}); err != nil {
@@ -122,8 +122,8 @@ func (s *Service) ClaimSecretHandoff(w http.ResponseWriter, r *http.Request, id 
 		httptransport.WriteRefusal(w, http.StatusConflict, "secret_handoff_unavailable", "The value was already claimed, expired, or has not arrived.")
 		return
 	}
-	if note, err := s.runtime.Store.HumanIntervention(r.Context(), id); err == nil {
-		if _, _, err = app.NewHumanInterventions(s.runtime.Store).Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, store.ReceiptKey{}, nil); err == nil {
+	if note, err := s.runtime.Store.Work.Workflow.HumanIntervention(r.Context(), id); err == nil {
+		if _, _, err = app.NewHumanInterventions(&s.runtime.Store.Work.Items, &s.runtime.Store.Work.Workflow).Update(r.Context(), id, target, "resolve", "Secret Handoff used", note.Version, store.ReceiptKey{}, nil); err == nil {
 			s.secretHandoffs.ForgetClaim(id)
 		}
 	}

@@ -21,7 +21,7 @@ import (
 // Every record is filed under the canonical key, which is also the root
 // every file path is relative to.
 type OpsDocuments struct {
-	Store     *store.Store
+	Store     WorkV2Writer
 	Documents OpsDocumentRepository
 	// Home is the person's home directory, which the instruction-file
 	// inventory reads beside the Project.
@@ -164,7 +164,7 @@ func (o *OpsDocuments) checkCollection(tx *store.WorkV2Tx, key, collection strin
 	if collection == "" {
 		return nil
 	}
-	c, err := tx.OpsCollection(collection)
+	c, err := tx.Ops().OpsCollection(collection)
 	if err != nil || c.ProjectKey != key {
 		return opsError(http.StatusNotFound, "ops_collection_not_found", "No collection has that id in this Project.")
 	}
@@ -220,12 +220,12 @@ func (o *OpsDocuments) Create(ctx context.Context, key string, n NewOpsEntry) (c
 		if err := o.checkCollection(tx, key, e.Collection); err != nil {
 			return err
 		}
-		pos, err := tx.OpsNextPosition(key, e.Collection)
+		pos, err := tx.Ops().OpsNextPosition(key, e.Collection)
 		if err != nil {
 			return err
 		}
 		e.Position = pos
-		if err := tx.InsertOpsEntry(e); err != nil {
+		if err := tx.Ops().InsertOpsEntry(e); err != nil {
 			return err
 		}
 		return nil
@@ -302,7 +302,7 @@ func (o *OpsDocuments) CreateCollection(ctx context.Context, key, name string) (
 	c := domain.Collection{ID: domain.NewCollectionID(), ProjectKey: key, Name: clean}
 	err := o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		var err error
-		if c, err = tx.InsertOpsCollection(c, o.now().Unix()); err != nil {
+		if c, err = tx.Ops().InsertOpsCollection(c, o.now().Unix()); err != nil {
 			return err
 		}
 		return nil
@@ -329,7 +329,7 @@ func (o *OpsDocuments) UpdateCollection(ctx context.Context, key, id string, p O
 	}
 	var out domain.Collection
 	err := o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		c, err := tx.OpsCollection(id)
+		c, err := tx.Ops().OpsCollection(id)
 		if err != nil || c.ProjectKey != key {
 			return store.ErrNoOps
 		}
@@ -343,7 +343,7 @@ func (o *OpsDocuments) UpdateCollection(ctx context.Context, key, id string, p O
 		if p.Position != nil {
 			c.Position = *p.Position
 		}
-		if err := tx.PutOpsCollection(c, o.now().Unix()); err != nil {
+		if err := tx.Ops().PutOpsCollection(c, o.now().Unix()); err != nil {
 			return err
 		}
 		out = c
@@ -389,7 +389,7 @@ func (o *OpsDocuments) Update(ctx context.Context, key, id string, p OpsPatch) (
 	}
 	var out domain.Entry
 	err = o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		cur, err := tx.OpsEntry(id)
+		cur, err := tx.Ops().OpsEntry(id)
 		if err != nil {
 			return err
 		}
@@ -406,7 +406,7 @@ func (o *OpsDocuments) Update(ctx context.Context, key, id string, p OpsPatch) (
 			}
 			cur.Collection = *p.Collection
 			if p.Position == nil {
-				if cur.Position, err = tx.OpsNextPosition(key, cur.Collection); err != nil {
+				if cur.Position, err = tx.Ops().OpsNextPosition(key, cur.Collection); err != nil {
 					return err
 				}
 			}
@@ -415,7 +415,7 @@ func (o *OpsDocuments) Update(ctx context.Context, key, id string, p OpsPatch) (
 			cur.Position = *p.Position
 		}
 		cur.UpdatedAt = o.now().Unix()
-		if err := tx.PutOpsEntry(cur); err != nil {
+		if err := tx.Ops().PutOpsEntry(cur); err != nil {
 			return err
 		}
 		out = cur
@@ -441,12 +441,12 @@ func (o *OpsDocuments) rename(ctx context.Context, e domain.Entry, newName strin
 		dir = e.Path[:i+1]
 	}
 	pending := domain.PendingRename{EntryID: e.ID, ProjectKey: e.ProjectKey, From: e.Path, To: dir + newName}
-	if err := o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.PutOpsPendingRename(pending) }); err != nil {
+	if err := o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Ops().PutOpsPendingRename(pending) }); err != nil {
 		return mapOpsError(err)
 	}
 	_, err := projectfiles.RenameTree(e.ProjectKey, e.Path, newName, func(to string) error {
 		return o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			cur, err := tx.OpsEntry(e.ID)
+			cur, err := tx.Ops().OpsEntry(e.ID)
 			if err != nil {
 				return err
 			}
@@ -454,19 +454,19 @@ func (o *OpsDocuments) rename(ctx context.Context, e domain.Entry, newName strin
 			if cur.TitleSource == domain.TitleFile {
 				cur.Title = domain.FileTitle(to)
 			}
-			if err := tx.PutOpsEntry(cur); err != nil {
+			if err := tx.Ops().PutOpsEntry(cur); err != nil {
 				return err
 			}
-			return tx.DeleteOpsPendingRename(e.ID)
+			return tx.Ops().DeleteOpsPendingRename(e.ID)
 		})
 	})
 	if err != nil {
 		// The disk is as it was or the record moved; a pending row left
 		// behind is settled on the next read or start.
 		_ = o.Store.WriteWorkV2(context.WithoutCancel(ctx), func(tx *store.WorkV2Tx) error {
-			cur, readErr := tx.OpsEntry(e.ID)
+			cur, readErr := tx.Ops().OpsEntry(e.ID)
 			if readErr == nil && cur.Path == e.Path {
-				return tx.DeleteOpsPendingRename(e.ID)
+				return tx.Ops().DeleteOpsPendingRename(e.ID)
 			}
 			return nil
 		})
@@ -502,7 +502,7 @@ func (o *OpsDocuments) settle(ctx context.Context, key string) {
 func (o *OpsDocuments) settleOne(ctx context.Context, p domain.PendingRename) {
 	e, err := o.Documents.OpsEntry(ctx, p.EntryID)
 	if err != nil {
-		_ = o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.DeleteOpsPendingRename(p.EntryID) })
+		_ = o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Ops().DeleteOpsPendingRename(p.EntryID) })
 		return
 	}
 	path, err := projectfiles.SettleRename(p.ProjectKey, p.From, p.To, e.Path)
@@ -510,20 +510,20 @@ func (o *OpsDocuments) settleOne(ctx context.Context, p domain.PendingRename) {
 		return
 	}
 	_ = o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		cur, err := tx.OpsEntry(p.EntryID)
+		cur, err := tx.Ops().OpsEntry(p.EntryID)
 		if err != nil {
-			return tx.DeleteOpsPendingRename(p.EntryID)
+			return tx.Ops().DeleteOpsPendingRename(p.EntryID)
 		}
 		if cur.Path != path {
 			cur.Path, cur.UpdatedAt = path, o.now().Unix()
 			if cur.TitleSource == domain.TitleFile {
 				cur.Title = domain.FileTitle(path)
 			}
-			if err := tx.PutOpsEntry(cur); err != nil {
+			if err := tx.Ops().PutOpsEntry(cur); err != nil {
 				return err
 			}
 		}
-		return tx.DeleteOpsPendingRename(p.EntryID)
+		return tx.Ops().DeleteOpsPendingRename(p.EntryID)
 	})
 }
 
@@ -533,19 +533,19 @@ func (o *OpsDocuments) Delete(ctx context.Context, key, id string) error {
 	err := o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		switch {
 		case domain.ValidEntryID(id):
-			e, err := tx.OpsEntry(id)
+			e, err := tx.Ops().OpsEntry(id)
 			if err != nil || e.ProjectKey != key {
 				return store.ErrNoOps
 			}
-			if err := tx.DeleteOpsEntry(id); err != nil {
+			if err := tx.Ops().DeleteOpsEntry(id); err != nil {
 				return err
 			}
 		case domain.ValidCollectionID(id):
-			c, err := tx.OpsCollection(id)
+			c, err := tx.Ops().OpsCollection(id)
 			if err != nil || c.ProjectKey != key {
 				return store.ErrNoOps
 			}
-			if err := tx.DeleteOpsCollection(c, o.now().Unix()); err != nil {
+			if err := tx.Ops().DeleteOpsCollection(c, o.now().Unix()); err != nil {
 				return err
 			}
 		default:
@@ -576,26 +576,26 @@ func (o *OpsDocuments) ResolveRequest(ctx context.Context, key, id, terminal, co
 	}
 	var out domain.Entry
 	err = o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		cur, err := tx.OpsEntry(id)
+		cur, err := tx.Ops().OpsEntry(id)
 		if err != nil {
 			return err
 		}
 		if cur.ResolveTodo != "" {
-			prev, err := tx.DirectTodo(cur.ResolveTodo)
+			prev, err := tx.Todos().DirectTodo(cur.ResolveTodo)
 			if err == nil && prev.CompletedAt.IsZero() && prev.ReadAt.IsZero() {
 				next := prev
 				next.CompletedAt, next.CompletedBy = now, actor
-				if err := tx.PutDirectTodo(prev, next); err != nil {
+				if err := tx.Todos().PutDirectTodo(prev, next); err != nil {
 					return err
 				}
 			}
 		}
-		if err := tx.CreateDirectTodo(td); err != nil {
+		if err := tx.Todos().CreateDirectTodo(td); err != nil {
 			return err
 		}
 		cur.Status, cur.AccessNote = domain.StatusResolving, ""
 		cur.ResolveTerminal, cur.ResolveTodo, cur.UpdatedAt = terminal, td.ID, now.Unix()
-		if err := tx.PutOpsEntry(cur); err != nil {
+		if err := tx.Ops().PutOpsEntry(cur); err != nil {
 			return err
 		}
 		out = cur
@@ -635,7 +635,7 @@ func (o *OpsDocuments) Resolve(ctx context.Context, id string, r OpsResolution) 
 	}
 	var out domain.Entry
 	err := o.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		cur, err := tx.OpsEntry(id)
+		cur, err := tx.Ops().OpsEntry(id)
 		if err != nil {
 			return err
 		}
@@ -651,7 +651,7 @@ func (o *OpsDocuments) Resolve(ctx context.Context, id string, r OpsResolution) 
 			}
 		}
 		cur.UpdatedAt = o.now().Unix()
-		if err := tx.PutOpsEntry(cur); err != nil {
+		if err := tx.Ops().PutOpsEntry(cur); err != nil {
 			return err
 		}
 		out = cur

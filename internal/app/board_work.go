@@ -41,7 +41,7 @@ import (
 // page before the sweep has recorded it; a sweep records it once. When the broker records a fact, one line in its transaction can make
 // the two writes one (report.md).
 type WorkBoard struct {
-	Store  *store.Store
+	Store  WorkBoardRepository
 	Policy work.Policy
 	// Rules are the automatic rules; nil is work.SweepRules().
 	Rules []work.SweepRule
@@ -55,7 +55,7 @@ type WorkBoard struct {
 }
 
 // NewWorkBoard is the board with the default clocks.
-func NewWorkBoard(st *store.Store) *WorkBoard {
+func NewWorkBoard(st WorkBoardRepository) *WorkBoard {
 	return &WorkBoard{Store: st, Policy: work.DefaultPolicy(), Now: time.Now}
 }
 
@@ -684,4 +684,15 @@ func (w *WorkBoard) Moves(ctx context.Context, id string, after int64) ([]store.
 		next = moves[len(moves)-1].Seq
 	}
 	return moves, next, nil
+}
+
+type WorkBoardRepository interface {
+	WorkSweepCandidates(ctx context.Context) ([]string, error)
+	WorkTasks(ctx context.Context, ids []string) (map[string][]store.BrokerRow, error)
+	WorkItem(ctx context.Context, id string) (work.Item, error)
+	WriteWork(ctx context.Context, fn func(*store.WorkTx) error) error
+	WorkBoard(ctx context.Context, project string, since time.Time, limit int) ([]work.Item, bool, error)
+	WorkBacklog(ctx context.Context, q store.BacklogQuery) ([]work.Item, error)
+	BacklogCounts(ctx context.Context, project string) (map[work.ItemState]int, error)
+	WorkMoves(ctx context.Context, id string, after int64, limit int) ([]store.WorkMove, error)
 }

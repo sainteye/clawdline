@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -30,11 +31,11 @@ func TestWorkV2ReferenceImageRouteReadsOnlyDurableBoardBytes(t *testing.T) {
 		DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "local", CreatedAt: at, UpdatedAt: at,
 		Cycle: 1, Version: 1}
 	data := []byte("png bytes")
-	if err := st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "reference.png", MediaType: "image/png",
+		return tx.Documents().AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "reference.png", MediaType: "image/png",
 			Width: 2, Height: 1, CreatedBy: "local", CreatedAt: at}, data)
 	}); err != nil {
 		t.Fatal(err)
@@ -61,7 +62,7 @@ func TestWorkV2ReferenceImageRouteReadsOnlyDurableBoardBytes(t *testing.T) {
 	}
 	// A row whose file differs, then is gone, is a named 410 — never a 500,
 	// never an empty picture — for the full picture and the thumbnail alike.
-	path := filepath.Join(store.ReferenceImagesDir(dir), imageID+".png")
+	path := filepath.Join(workstore.ReferenceImagesDir(dir), imageID+".png")
 	for _, c := range []struct{ code, body string }{{"image_file_mismatch", "other"}, {"image_file_missing", ""}} {
 		if c.body == "" {
 			if err := os.Remove(path); err != nil {
@@ -111,11 +112,11 @@ func TestWorkV2ImageRouteAlsoReadsDirectTodoReferences(t *testing.T) {
 		CreatedBy: "local", CreatedAt: at, Version: 1}
 	imageID := "32000000-0000-4000-8000-000000000010"
 	data := []byte("todo png bytes")
-	if err := st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateDirectTodo(todo); err != nil {
+	if err := st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		if err := tx.Todos().CreateDirectTodo(todo); err != nil {
 			return err
 		}
-		return tx.AddDirectTodoImage(work.DirectTodoImageV2{ID: imageID, TodoID: todo.ID,
+		return tx.Todos().AddDirectTodoImage(work.DirectTodoImageV2{ID: imageID, TodoID: todo.ID,
 			Title: "todo.png", MediaType: "image/png", Width: 2, Height: 1, CreatedBy: "local", CreatedAt: at}, data)
 	}); err != nil {
 		t.Fatal(err)
@@ -152,11 +153,11 @@ func TestWorkV2ReferenceImageThumbnailIsSmallAndBounded(t *testing.T) {
 	if err := png.Encode(&stored, picture); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "local", `{}`); err != nil {
+	if err := st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "local", `{}`); err != nil {
 			return err
 		}
-		return tx.AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "reference.png", MediaType: "image/png",
+		return tx.Documents().AddImage(work.ImageV2{ID: imageID, WorkID: itemID, Title: "reference.png", MediaType: "image/png",
 			Width: 1600, Height: 873, CreatedBy: "local", CreatedAt: at}, stored.Bytes())
 	}); err != nil {
 		t.Fatal(err)
@@ -194,8 +195,8 @@ func TestWorkV2ReferenceImageThumbnailIsSmallAndBounded(t *testing.T) {
 		}
 	}
 
-	if err := st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		return tx.DeleteImage(imageID)
+	if err := st.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		return tx.Documents().DeleteImage(imageID)
 	}); err != nil {
 		t.Fatal(err)
 	}

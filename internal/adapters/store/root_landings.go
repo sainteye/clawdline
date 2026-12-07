@@ -10,6 +10,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
 )
 
 // A root landing is the broker's record of a landing no child task carries:
@@ -55,20 +57,6 @@ const WorkV2RootLandingLimit = 64
 // root landings.
 var ErrRootLandingsFull = errors.New("root landings full")
 
-// RootLanding is one broker_root_landings row.
-type RootLanding struct {
-	ID           string
-	WorkID       string
-	SessionID    string
-	Repository   string
-	Target       string
-	Commit       string
-	TargetCommit string
-	Remote       string
-	RemoteCommit string
-	RecordedAt   time.Time
-}
-
 // RootLandingID is the id a landing of commit on target in repository, for
 // item workID, is stored under: the same four always answer the same id.
 func RootLandingID(workID, repository, commit, target string) string {
@@ -85,7 +73,7 @@ func openRootLandings(db *sql.DB) error {
 // RecordRootLanding writes l in the item's transaction and answers the row as
 // stored: the existing one when this landing was recorded before, whatever
 // later target or remote tips l carries.
-func (t *WorkV2Tx) RecordRootLanding(l RootLanding) (RootLanding, error) {
+func (t *landingTx) RecordRootLanding(l RootLanding) (RootLanding, error) {
 	l.ID = RootLandingID(l.WorkID, l.Repository, l.Commit, l.Target)
 	existing, err := scanRootLanding(t.tx.QueryRowContext(t.ctx,
 		`SELECT `+rootLandingColumns+` FROM broker_root_landings WHERE id = ?`, l.ID))
@@ -109,7 +97,7 @@ func (t *WorkV2Tx) RecordRootLanding(l RootLanding) (RootLanding, error) {
 		l.TargetCommit, l.Remote, l.RemoteCommit, l.RecordedAt.Unix()); err != nil {
 		return RootLanding{}, err
 	}
-	t.wrote++
+	*t.wrote += 1
 	l.RecordedAt = time.Unix(l.RecordedAt.Unix(), 0)
 	return l, nil
 }
@@ -155,7 +143,7 @@ func (s *Store) RootLandings(ctx context.Context, workID string) ([]RootLanding,
 }
 
 // RootLandings is RootLandings inside the item's transaction.
-func (t *WorkV2Tx) RootLandings(workID string) ([]RootLanding, error) {
+func (t *landingTx) RootLandings(workID string) ([]RootLanding, error) {
 	return queryRootLandings(t.ctx, t.tx, workID)
 }
 
@@ -261,11 +249,13 @@ func migrateLegacyLandings(db *sql.DB) error {
 	return nil
 }
 
-// WorkV2Tasks is WorkV2Tx.Tasks outside a write: the broker tasks bound to
-// one item, for a read.
-func (s *Store) WorkV2Tasks(ctx context.Context, workID string) ([]BrokerRow, error) {
-	if err := reading(); err != nil {
-		return nil, err
-	}
-	return queryWorkV2Tasks(ctx, s.base.Reader(), workID)
+// landingTx keeps the broker ledger in the same transaction as a work change.
+type landingTx struct {
+	ctx   context.Context
+	tx    *sql.Tx
+	wrote *int64
+}
+
+func newLandingTx(ctx context.Context, tx *sql.Tx, wrote *int64) workstore.LandingTx {
+	return &landingTx{ctx: ctx, tx: tx, wrote: wrote}
 }

@@ -56,6 +56,7 @@ const usageChildOpening = "You are a Clawdline CHILD agent for task "
 // child task and a Board item spent.
 type UsageLedger struct {
 	Store    *store.Store
+	Work     UsageWorkRepositories
 	Usage    UsageRepository
 	Handover UsageHandoverRepository
 	// Home is the directory whose .claude and .codex are read.
@@ -85,9 +86,8 @@ type UsageLedger struct {
 	pulse   *UsagePulse
 }
 
-// NewUsageLedger is a ledger over st, reading the transcripts under home.
-func NewUsageLedger(st *store.Store, usage UsageRepository, handover UsageHandoverRepository, home string) *UsageLedger {
-	return &UsageLedger{Store: st, Usage: usage, Handover: handover, Home: home}
+func NewUsageLedger(st *store.Store, usage UsageRepository, handover UsageHandoverRepository, work UsageWorkRepositories, home string) *UsageLedger {
+	return &UsageLedger{Store: st, Work: work, Usage: usage, Handover: handover, Home: home}
 }
 
 func (u *UsageLedger) now() time.Time {
@@ -826,14 +826,14 @@ func conversationsOf(rows []store.UsageRow) []string {
 // owner and every owner in its assignment history — whole, and the child
 // tasks each of them dispatched between its assignment and its end.
 func (u *UsageLedger) ForItem(ctx context.Context, itemID string) (ItemUsage, error) {
-	item, err := u.Store.WorkV2Item(ctx, itemID)
+	item, err := u.Work.Items.WorkV2Item(ctx, itemID)
 	if errors.Is(err, store.ErrNoWorkV2) || errors.Is(err, sql.ErrNoRows) {
 		return ItemUsage{}, ErrUsageNoItem
 	}
 	if err != nil {
 		return ItemUsage{}, err
 	}
-	assignments, err := u.Store.WorkV2Assignments(ctx, itemID)
+	assignments, err := u.Work.Assignments.WorkV2Assignments(ctx, itemID)
 	if err != nil {
 		return ItemUsage{}, err
 	}

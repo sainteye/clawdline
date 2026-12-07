@@ -37,14 +37,14 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent, err := b.Store.PrepareWorkflowLaunch(ctx, snapshot)
+	parent, err := b.Store.Work.Workflow.PrepareWorkflowLaunch(ctx, snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.RecordWorkflowTerminal(ctx, parent.ID, "%parent"); err != nil {
+	if err := b.Store.Work.Workflow.RecordWorkflowTerminal(ctx, parent.ID, "%parent"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.BindWorkflowConversation(ctx, parent.ID, "%parent", rootConversation); err != nil {
+	if err := b.Store.Work.Workflow.BindWorkflowConversation(ctx, parent.ID, "%parent", rootConversation); err != nil {
 		t.Fatal(err)
 	}
 	configDir := t.TempDir()
@@ -90,7 +90,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatal("squad not bound before send")
 		}
-		workflow, found, err := b.Store.WorkflowSnapshotForConversation(ctx, row.ConversationID)
+		workflow, found, err := b.Store.Work.Workflow.WorkflowSnapshotForConversation(ctx, row.ConversationID)
 		if err != nil || !found || !workflow.CodeGraphEnabled {
 			t.Fatal("workflow not bound before first Gemini input", err)
 		}

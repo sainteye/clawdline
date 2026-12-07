@@ -49,7 +49,7 @@ func boardSettingsError(err error) error {
 // it answers what that document says; a document that cannot be read is a
 // refusal, as it was before, and never a fresh board.
 func (s *Service) boardSettings(ctx context.Context) (boardstore.SettingsState, error) {
-	row, err := s.runtime.Store.BoardSettings(ctx)
+	row, err := s.runtime.Store.Work.Board.BoardSettings(ctx)
 	if errors.Is(err, store.ErrNoBoardSettings) {
 		doc, found, derr := s.settings.Document()
 		switch {
@@ -72,7 +72,7 @@ func (s *Service) boardSettings(ctx context.Context) (boardstore.SettingsState, 
 // when there is no row yet and there is a document. The command path runs it
 // before claiming the write receipt.
 func (s *Service) carryBoardSettings(ctx context.Context) error {
-	if _, err := s.runtime.Store.BoardSettings(ctx); !errors.Is(err, store.ErrNoBoardSettings) {
+	if _, err := s.runtime.Store.Work.Board.BoardSettings(ctx); !errors.Is(err, store.ErrNoBoardSettings) {
 		if err != nil {
 			return boardSettingsError(err)
 		}
@@ -82,7 +82,7 @@ func (s *Service) carryBoardSettings(ctx context.Context) error {
 	if err != nil || !found {
 		return err
 	}
-	if _, err := s.runtime.Store.SeedBoardSettings(ctx, store.BoardSettings(doc), s.settings.Path()); err != nil {
+	if _, err := s.runtime.Store.Work.Board.SeedBoardSettings(ctx, store.BoardSettings(doc), s.settings.Path()); err != nil {
 		return boardSettingsError(err)
 	}
 	return nil
@@ -123,7 +123,7 @@ func (s *Service) boardApply(w http.ResponseWriter, r *http.Request, actor strin
 	if !proceed {
 		return boardstore.Outcome{}, true
 	}
-	next, err := s.runtime.Store.ApplyBoardSettings(r.Context(), k,
+	next, err := s.runtime.Store.Work.Board.ApplyBoardSettings(r.Context(), k,
 		func(cur store.BoardSettings) (store.BoardSettings, error) {
 			row, err := boardstore.Transition(boardstore.SettingsRow(cur), c, time.Now())
 			return store.BoardSettings(row), err

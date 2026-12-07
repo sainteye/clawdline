@@ -29,7 +29,7 @@ func newCompareHarness(t *testing.T) *compareHarness {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	now := time.Unix(1_790_400_000, 0)
-	u := NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), t.TempDir())
+	u := NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), UsageWorkRepositories{Items: &st.Work.Items, Assignments: &st.Work.Assignments, Cursors: &st.Work.Board}, t.TempDir())
 	u.Now = func() time.Time { return now }
 	return &compareHarness{t: t, st: st, u: u, now: now}
 }

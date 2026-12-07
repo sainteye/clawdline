@@ -22,7 +22,7 @@ func (s *Service) FillWorkflowInfo(ctx context.Context, item session.Session, in
 	if st == nil {
 		return
 	}
-	snap, found, err := st.WorkflowSnapshotForConversation(ctx, item.ConversationID)
+	snap, found, err := st.Work.Workflow.WorkflowSnapshotForConversation(ctx, item.ConversationID)
 	if err != nil {
 		info.Workflow.State = "unavailable"
 		return
@@ -31,7 +31,7 @@ func (s *Service) FillWorkflowInfo(ctx context.Context, item session.Session, in
 		// Inventory readers are answered before background observers bind the
 		// conversation. A live process and its terminal receipt already prove
 		// which instructions launched; this read never creates a binding.
-		launch, exists, readErr := st.WorkflowLaunchByID(ctx, item.WorkflowLaunchID)
+		launch, exists, readErr := st.Work.Workflow.WorkflowLaunchByID(ctx, item.WorkflowLaunchID)
 		if readErr != nil {
 			info.Workflow.State = "unavailable"
 			return

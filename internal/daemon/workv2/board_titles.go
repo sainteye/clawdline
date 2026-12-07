@@ -27,7 +27,7 @@ func (s *Service) BoardTitles(ctx context.Context, projectPath, assistant string
 	if s.runtime.Store == nil || s.runtime.Broker == nil || len(conversations) == 0 {
 		return out, nil
 	}
-	ids, err := s.runtime.Store.WorkV2RootAssignmentsForSessions(ctx, projectPath, assistant, conversations)
+	ids, err := s.runtime.Store.Work.Assignments.WorkV2RootAssignmentsForSessions(ctx, projectPath, assistant, conversations)
 	if err != nil {
 		return out, err
 	}

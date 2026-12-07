@@ -127,7 +127,7 @@ func TestNoteOperationsRequireOneLiveAssistantSource(t *testing.T) {
 					t.Fatalf("%s %s: %d %s", operation.method, operation.path, rec.Code, rec.Body)
 				}
 			}
-			rows, _, err := app.NewHumanInterventions(s.store).List(context.Background(), "10000000-0000-4000-8000-000000000002")
+			rows, _, err := app.NewHumanInterventions(&s.store.Work.Items, &s.store.Work.Workflow).List(context.Background(), "10000000-0000-4000-8000-000000000002")
 			if err != nil || len(rows) != 0 {
 				t.Fatalf("invalid source wrote a note: %v %v", rows, err)
 			}
@@ -449,11 +449,11 @@ func TestAgentWithdrawsOnlyOwnOpenNoteAndPersonCanReopen(t *testing.T) {
 	if r := post(source, "Overwrite", result.Note.Version, "withdraw-closed"); r.Code != 422 {
 		t.Fatalf("closed: %d %s", r.Code, r.Body)
 	}
-	stored, err := s.store.HumanIntervention(context.Background(), id)
+	stored, err := s.store.Work.Workflow.HumanIntervention(context.Background(), id)
 	if err != nil || !stored.Withdrawn || stored.ResolvedAt == nil {
 		t.Fatalf("stored: %+v %v", stored, err)
 	}
-	attention, err := s.store.OpenHumanInterventionCounts(context.Background())
+	attention, err := s.store.Work.Workflow.OpenHumanInterventionCounts(context.Background())
 	if err != nil || attention[target] != 0 {
 		t.Fatalf("attention: %v %v", attention, err)
 	}

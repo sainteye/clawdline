@@ -54,10 +54,10 @@ func (s *Service) BindRuntime(rt Runtime) {
 	s.automaticClose.ports = &s.workCore.runtime
 	s.serveHumanInterventions = s.HumanInterventions
 	s.serveAgentHumanInterventions = s.AgentHumanInterventions
-	board := app.NewWorkBoard(rt.Store)
+	board := app.NewWorkBoard(&rt.Store.Work.Board)
 	board.OpenLimit = httptransport.CapacityLimit(capacity.WorkOpen)
 	board.Also = s.SweepParticipation
-	s.system = app.NewWorkSystemV2(rt.Store)
+	s.system = app.NewWorkSystemV2WithRepository(daemonports.NewWorkV2Repository(rt.Store))
 	s.system.GateSettings = s.readGateSettings
 	s.workClose.reviewSettled = rt.Close.ReviewSettled
 	p := app.NewParticipationWithRepository(board, daemonports.NewProposalRepository(rt.Store))

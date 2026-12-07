@@ -3,12 +3,13 @@ package orchestratorhttp
 import (
 	"context"
 	"encoding/json"
+	"testing"
+
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/skills"
-	"testing"
 )
 
 func TestWorkflowInfoUsesTheLaunchSnapshotAndPreservesKnownOff(t *testing.T) {
@@ -22,14 +23,14 @@ func TestWorkflowInfoUsesTheLaunchSnapshotAndPreservesKnownOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launch, err := st.PrepareWorkflowLaunch(ctx, snap)
+	launch, err := st.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordWorkflowTerminal(ctx, launch.ID, "%1"); err != nil {
+	if err := st.Work.Workflow.RecordWorkflowTerminal(ctx, launch.ID, "%1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.BindWorkflowConversation(ctx, launch.ID, "%1", "original"); err != nil {
+	if err := st.Work.Workflow.BindWorkflowConversation(ctx, launch.ID, "%1", "original"); err != nil {
 		t.Fatal(err)
 	}
 	s := New(Runtime{Store: st, StateDir: t.TempDir()})
@@ -74,11 +75,11 @@ func TestWorkflowInfoCanReadTheProvenLaunchBeforeObserverBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launch, err := st.PrepareWorkflowLaunch(ctx, snap)
+	launch, err := st.Work.Workflow.PrepareWorkflowLaunch(ctx, snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordWorkflowTerminal(ctx, launch.ID, "%1"); err != nil {
+	if err := st.Work.Workflow.RecordWorkflowTerminal(ctx, launch.ID, "%1"); err != nil {
 		t.Fatal(err)
 	}
 	s := New(Runtime{Store: st})
@@ -89,7 +90,7 @@ func TestWorkflowInfoCanReadTheProvenLaunchBeforeObserverBinding(t *testing.T) {
 			t.Fatalf("early info lost launch: %+v", info.Workflow)
 		}
 	}
-	if _, found, err := st.WorkflowSnapshotForConversation(ctx, "not-yet-bound"); err != nil || found {
+	if _, found, err := st.Work.Workflow.WorkflowSnapshotForConversation(ctx, "not-yet-bound"); err != nil || found {
 		t.Fatalf("GET unexpectedly bound a conversation: %v %v", found, err)
 	}
 	var info contract.SessionInfo
@@ -103,7 +104,7 @@ func TestWorkflowInfoCanReadTheProvenLaunchBeforeObserverBinding(t *testing.T) {
 			t.Fatal("a retained row was treated as live proof")
 		}
 	}
-	if err := st.FailWorkflowLaunch(ctx, launch.ID); err != nil {
+	if err := st.Work.Workflow.FailWorkflowLaunch(ctx, launch.ID); err != nil {
 		t.Fatal(err)
 	}
 	s.FillWorkflowInfo(ctx, session.Session{ID: "%1", WorkflowLaunchID: launch.ID}, &info)

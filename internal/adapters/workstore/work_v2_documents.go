@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 // AddDocument inserts a new document. The limit counts every document but the
 // item's one completion_report, which always has its own place: a second one
 // is a revision (ReviseDocument), never a second row.
-func (t *WorkV2Tx) AddDocument(d work.DocumentV2) error {
+func (t *DocumentTx) AddDocument(d work.DocumentV2) error {
 	var n int64
 	if d.Role == work.DocumentCompletionReport {
 		if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_documents WHERE work_id=? AND role=?`,
@@ -25,7 +25,7 @@ func (t *WorkV2Tx) AddDocument(d work.DocumentV2) error {
 	} else if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_documents WHERE work_id=? AND role<>?`,
 		d.WorkID, work.DocumentCompletionReport).Scan(&n); err != nil {
 		return err
-	} else if n >= WorkV2DocumentLimit {
+	} else if n >= t.s.policy.Documents {
 		return ErrWorkV2DocsFull
 	}
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_documents
@@ -42,7 +42,7 @@ func (t *WorkV2Tx) AddDocument(d work.DocumentV2) error {
 // the one with the same role and title. The earliest wins when an older store
 // holds duplicates. The caller keeps plan, plan_review and the review
 // boundary away from it (work.DocumentRevisable).
-func (t *WorkV2Tx) RevisableDocument(workID, role, title string) (work.DocumentV2, bool, error) {
+func (t *DocumentTx) RevisableDocument(workID, role, title string) (work.DocumentV2, bool, error) {
 	q, args := `SELECT id,work_id,role,title,body,reference,position,version,created_at,updated_at
     FROM work_v2_documents WHERE work_id=? AND role=? AND title=? ORDER BY created_at,rowid LIMIT 1`,
 		[]any{workID, role, title}
@@ -67,7 +67,7 @@ func (t *WorkV2Tx) RevisableDocument(workID, role, title string) (work.DocumentV
 // ReviseDocument replaces one document's title, body, reference and position
 // and stores its new version, keeping its id and creation time. It never
 // counts against the limit: the row is already there.
-func (t *WorkV2Tx) ReviseDocument(d work.DocumentV2) error {
+func (t *DocumentTx) ReviseDocument(d work.DocumentV2) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_documents SET title=?,body=?,reference=?,position=?,
     version=?,updated_at=? WHERE id=? AND work_id=?`, d.Title, d.Body, d.Reference, d.Position, d.Version,
 		d.UpdatedAt.Unix(), d.ID, d.WorkID)
@@ -86,7 +86,7 @@ func (t *WorkV2Tx) ReviseDocument(d work.DocumentV2) error {
 // ItemDocument is one document of one item, with whether it is the item's
 // latest plan, read inside the transaction that may delete it. A document of
 // another item is not found.
-func (t *WorkV2Tx) ItemDocument(workID, docID string) (work.DocumentV2, bool, bool, error) {
+func (t *DocumentTx) ItemDocument(workID, docID string) (work.DocumentV2, bool, bool, error) {
 	var d work.DocumentV2
 	var created, updated int64
 	var latestPlan int
@@ -105,9 +105,8 @@ func (t *WorkV2Tx) ItemDocument(workID, docID string) (work.DocumentV2, bool, bo
 	return d, latestPlan == 1, true, nil
 }
 
-// DeleteDocument removes one document of one item, freeing its place under
-// WorkV2DocumentLimit.
-func (t *WorkV2Tx) DeleteDocument(workID, docID string) error {
+// DeleteDocument removes a document and frees a slot on its item.
+func (t *DocumentTx) DeleteDocument(workID, docID string) error {
 	res, err := t.tx.ExecContext(t.ctx, `DELETE FROM work_v2_documents WHERE id=? AND work_id=?`, docID, workID)
 	if err != nil {
 		return err
@@ -125,7 +124,7 @@ func (t *WorkV2Tx) DeleteDocument(workID, docID string) error {
 // insertion order as plans and reviews. Seconds tie, so rowid breaks it. A
 // plan_review carries its reference, the review task whose receipt the
 // planning gate reads.
-func (t *WorkV2Tx) PlanDocuments(workID string) ([]work.DocumentV2, error) {
+func (t *DocumentTx) PlanDocuments(workID string) ([]work.DocumentV2, error) {
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT role, title, body, reference, created_at FROM work_v2_documents
     WHERE work_id=? AND (role IN ('plan','plan_review') OR
       (role='other' AND title=?)) ORDER BY created_at, rowid`, workID,
@@ -150,7 +149,7 @@ func (t *WorkV2Tx) PlanDocuments(workID string) ([]work.DocumentV2, error) {
 // PlanReviewDocument is the plan_review an item already holds for one review
 // task, read inside the transaction that would otherwise add a second. The
 // earliest wins when an older store holds duplicates.
-func (t *WorkV2Tx) PlanReviewDocument(workID, reference string) (work.DocumentV2, bool, error) {
+func (t *DocumentTx) PlanReviewDocument(workID, reference string) (work.DocumentV2, bool, error) {
 	var d work.DocumentV2
 	var created, updated int64
 	err := t.tx.QueryRowContext(t.ctx, `SELECT id,work_id,role,title,body,reference,position,version,created_at,updated_at
@@ -173,7 +172,7 @@ func (t *WorkV2Tx) BrokerTask(id string) (BrokerRow, error) {
 	return ledger.ScanBroker(t.tx.QueryRowContext(t.ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id = ?`, id))
 }
 
-func (s *Store) WorkV2Documents(ctx context.Context, workID string) ([]work.DocumentV2, error) {
+func (s *ItemStore) WorkV2Documents(ctx context.Context, workID string) ([]work.DocumentV2, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT id,work_id,role,title,body,reference,position,version,created_at,updated_at
     FROM work_v2_documents WHERE work_id=? ORDER BY position,id`, workID)
 	if err != nil {
@@ -194,16 +193,16 @@ func (s *Store) WorkV2Documents(ctx context.Context, workID string) ([]work.Docu
 	return out, rows.Err()
 }
 
-func (t *WorkV2Tx) AddImage(i work.ImageV2, data []byte) error {
+func (t *DocumentTx) AddImage(i work.ImageV2, data []byte) error {
 	var count, itemBytes, totalBytes int64
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*),COALESCE(SUM(byte_count),0)
     FROM work_v2_images WHERE work_id=?`, i.WorkID).Scan(&count, &itemBytes); err != nil {
 		return err
 	}
-	if count >= WorkV2ImageLimit {
+	if count >= t.s.policy.Images {
 		return ErrWorkV2ImagesFull
 	}
-	if int64(len(data)) > WorkV2ImageItemLimit-itemBytes {
+	if int64(len(data)) > t.s.policy.ImageItemBytes-itemBytes {
 		return ErrWorkV2ImageBytesFull
 	}
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT
@@ -211,10 +210,10 @@ func (t *WorkV2Tx) AddImage(i work.ImageV2, data []byte) error {
     COALESCE((SELECT SUM(byte_count) FROM session_direct_todo_images),0)`).Scan(&totalBytes); err != nil {
 		return err
 	}
-	if int64(len(data)) > WorkV2ImageTotalLimit-totalBytes {
+	if int64(len(data)) > t.s.policy.ImageStoreBytes-totalBytes {
 		return ErrWorkV2ImageBytesFull
 	}
-	sum, err := t.addImageFile(imageRef{i.ID, i.MediaType}, data)
+	sum, err := (&WorkV2Tx{t.workV2State}).addImageFile(imageRef{i.ID, i.MediaType}, data)
 	if err != nil {
 		return err
 	}
@@ -253,11 +252,11 @@ func scanWorkV2Image(sc scanner) (work.ImageV2, error) {
 
 const workV2ImageColumns = `id,work_id,title,media_type,byte_count,width,height,position,created_by,created_at`
 
-func (t *WorkV2Tx) Image(id string) (work.ImageV2, error) {
+func (t *DocumentTx) Image(id string) (work.ImageV2, error) {
 	return scanWorkV2Image(t.tx.QueryRowContext(t.ctx, `SELECT `+workV2ImageColumns+` FROM work_v2_images WHERE id=?`, id))
 }
 
-func (t *WorkV2Tx) DeleteImage(id string) error {
+func (t *DocumentTx) DeleteImage(id string) error {
 	r := imageRef{id: id}
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT media_type FROM work_v2_images WHERE id=?`, id).Scan(&r.mediaType); err != nil {
 		return err
@@ -276,7 +275,7 @@ func (t *WorkV2Tx) DeleteImage(id string) error {
 	return nil
 }
 
-func (s *Store) WorkV2Images(ctx context.Context, workID string) ([]work.ImageV2, error) {
+func (s *MediaStore) WorkV2Images(ctx context.Context, workID string) ([]work.ImageV2, error) {
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT `+workV2ImageColumns+`
     FROM work_v2_images WHERE work_id=? ORDER BY position,id`, workID)
 	if err != nil {
@@ -301,7 +300,7 @@ func (s *Store) WorkV2Images(ctx context.Context, workID string) ([]work.ImageV2
 // for a photograph stored since photographs stayed JPEG. A row whose file is
 // gone or is not the bytes it recorded answers ErrReferenceImageMissing or
 // ErrReferenceImageMismatch, with ok true: the image exists and cannot be read.
-func (s *Store) WorkV2ImageBytes(ctx context.Context, id string) ([]byte, string, bool, error) {
+func (s *MediaStore) WorkV2ImageBytes(ctx context.Context, id string) ([]byte, string, bool, error) {
 	if err := reading(); err != nil {
 		return nil, "", false, err
 	}
@@ -313,11 +312,11 @@ func (s *Store) WorkV2ImageBytes(ctx context.Context, id string) ([]byte, string
 	return data, r.mediaType, true, err
 }
 
-func (t *WorkV2Tx) AddStep(s work.StepV2) error {
+func (t *ItemTx) AddStep(s work.StepV2) error {
 	var n int64
 	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_steps WHERE work_id=?`, s.WorkID).Scan(&n); err != nil {
 		return err
-	} else if n >= WorkV2StepLimit {
+	} else if n >= t.s.policy.Steps {
 		return ErrWorkV2StepsFull
 	}
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_steps
@@ -330,7 +329,7 @@ func (t *WorkV2Tx) AddStep(s work.StepV2) error {
 	return err
 }
 
-func (t *WorkV2Tx) Step(id string) (work.StepV2, error) {
+func (t *ItemTx) Step(id string) (work.StepV2, error) {
 	return scanWorkV2Step(t.tx.QueryRowContext(t.ctx, `SELECT id,work_id,title,done,position,created_by,completed_by,created_at,completed_at,version,cancelled_at,cancelled_by,cancel_reason
     FROM work_v2_steps WHERE id=?`, id))
 }
@@ -355,11 +354,11 @@ func scanWorkV2Step(row scanner) (work.StepV2, error) {
 	return st, nil
 }
 
-func (t *WorkV2Tx) Steps(workID string) ([]work.StepV2, error) {
+func (t *ItemTx) Steps(workID string) ([]work.StepV2, error) {
 	return queryWorkV2Steps(t.ctx, t.tx, workID)
 }
 
-func (t *WorkV2Tx) PutStep(prev, next work.StepV2) error {
+func (t *ItemTx) PutStep(prev, next work.StepV2) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_steps SET title=?,done=?,position=?,completed_by=?,completed_at=?,cancelled_at=?,cancelled_by=?,cancel_reason=?,version=version+1
     WHERE id=? AND version=?`, next.Title, next.Done, next.Position, next.CompletedBy, ledger.ZeroOrUnix(next.CompletedAt), ledger.ZeroOrUnix(next.CancelledAt), next.CancelledBy, next.CancelReason, prev.ID, prev.Version)
 	if err != nil {
@@ -375,7 +374,7 @@ func (t *WorkV2Tx) PutStep(prev, next work.StepV2) error {
 	return nil
 }
 
-func (s *Store) WorkV2Steps(ctx context.Context, workID string) ([]work.StepV2, error) {
+func (s *ItemStore) WorkV2Steps(ctx context.Context, workID string) ([]work.StepV2, error) {
 	return queryWorkV2Steps(ctx, s.base.Reader(), workID)
 }
 

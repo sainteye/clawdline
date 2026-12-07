@@ -36,13 +36,13 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 	sourcePane, receiverPane := "%"+"801", "ttys008"
 	now := time.Now()
 	itemID := NewUUID()
-	if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(work.ItemV2{ID: itemID, ProjectID: "rotation-fixture", ProjectPath: project,
+	if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(work.ItemV2{ID: itemID, ProjectID: "rotation-fixture", ProjectPath: project,
 			Kind: work.KindFeature, Title: "換手測試", Phase: work.PhaseImplementing, DeploymentPolicy: work.DeployAgentDecides,
 			OwnerSession: source, CreatedBy: "person", CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}, "person", "{}"); err != nil {
 			return err
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: itemID, Mode: "existing_session", SessionID: source,
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: itemID, Mode: "existing_session", SessionID: source,
 			TerminalID: sourcePane, Assistant: "codex", State: "active", HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 	}); err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 			fail(fmt.Errorf("receiver did not acquire its work"))
 			return
 		}
-		moved, err := b.Store.WorkV2Item(ctx, itemID)
+		moved, err := b.Store.Work.Items.WorkV2Item(ctx, itemID)
 		if err != nil || moved.OwnerSession != receiver {
 			fail(fmt.Errorf("wrong Board owner: %v", err))
 			return

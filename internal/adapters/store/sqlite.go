@@ -23,11 +23,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/adapters/workstore"
 )
 
 type Store struct {
 	base   *sqlitedb.DB
-	images *imageFiles
+	Work   workstore.Repositories
 	prunes eventPruneState
 }
 
@@ -78,7 +79,10 @@ func hasColumn(db *sql.DB, table, column string) (bool, error) {
 
 // Open prepares the store under the daemon's own state root.
 func Open(dir string) (*Store, error) {
-	images := &imageFiles{dir: ReferenceImagesDir(dir)}
+	return openWithMedia(dir, workstore.NewMediaFiles(dir, ReferenceImageBatchLimit, ReferenceImageOrphanAgeLimit))
+}
+
+func openWithMedia(dir string, images *workstore.MediaFiles) (*Store, error) {
 	base, err := sqlitedb.Open(dir,
 		sqlitedb.WithSchema(schema+schedulestore.LegacySchema, sessionstore.ExecutionSchema),
 		sqlitedb.WithMigration(openStoreSchema),
@@ -89,8 +93,8 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{base: base, images: images}
-	if _, err := s.SweepReferenceImages(context.Background(), time.Now()); err != nil {
+	s := &Store{base: base, Work: workstore.New(base, images, workPolicy(), newLandingTx)}
+	if _, err := s.Work.Media.SweepReferenceImages(context.Background(), time.Now()); err != nil {
 		log.Printf("store: the reference-image sweep at open failed: %v", err)
 	}
 	return s, nil
@@ -126,25 +130,19 @@ func openStoreSchema(db *sql.DB) error {
 	if err := openW2(db); err != nil {
 		return err
 	}
-	if err := openTodos(db); err != nil {
+	if err := workstore.EnsureTodoSchema(db); err != nil {
 		return err
 	}
 	if err := openCoordination(db); err != nil {
 		return err
 	}
-	if err := openWork(db); err != nil {
-		return err
-	}
-	if err := openWorkV2(db); err != nil {
-		return err
-	}
-	if err := sqlitedb.ApplyDDL(db, voiceWorkSchema); err != nil {
+	if err := workstore.EnsureSchema(db); err != nil {
 		return err
 	}
 	if err := migrateLegacyLandings(db); err != nil {
 		return err
 	}
-	if err := openHumanInterventions(db); err != nil {
+	if err := workstore.EnsureInterventionSchema(db); err != nil {
 		return err
 	}
 	if err := proposalstore.EnsureHandoverSchema(db, usagestore.GoCacheSchema+usagestore.TaskResourceSchema); err != nil {
@@ -162,7 +160,7 @@ func openStoreSchema(db *sql.DB) error {
 	if err := usagestore.EnsureSchema(db); err != nil {
 		return err
 	}
-	if err := openWorkCursors(db); err != nil {
+	if err := workstore.EnsureCursorSchema(db); err != nil {
 		return err
 	}
 	if err := sessionstore.EnsureRestoreSchema(db); err != nil {

@@ -180,7 +180,7 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 	old := f.o.Broker
 	f.o.Database = f.st.ProjectAssistantDatabase()
 	f.o.Reader = f.st.ProjectAssistantReader()
-	f.o.Broker = &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(f.st.DB()), ResourceStore: usagestore.NewResource(f.st.DB()), SquadLaunches: squadstore.NewLaunch(f.st.DB()), SessionBoards: sessionstore.NewBoard(f.st.DB()), SessionPauses: sessionstore.New(f.st.DB())}, Store: f.st, Tasks: old.Tasks, Git: old.Git, Dir: old.Dir, Launcher: old.Launcher, ScreenReadEvery: old.ScreenReadEvery, Settings: old.Settings, Live: old.Live, TerminalIO: old.TerminalIO}
+	f.o.Broker = &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{WorkItems: &f.st.Work.Items, WorkBoard: &f.st.Work.Board, WorkTodos: &f.st.Work.Workflow, WorkflowLaunches: &f.st.Work.Workflow, Handover: proposalstore.NewHandover(f.st.DB()), ResourceStore: usagestore.NewResource(f.st.DB()), SquadLaunches: squadstore.NewLaunch(f.st.DB()), SessionBoards: sessionstore.NewBoard(f.st.DB()), SessionPauses: sessionstore.New(f.st.DB())}, Store: f.st, Tasks: old.Tasks, Git: old.Git, Dir: old.Dir, Launcher: old.Launcher, ScreenReadEvery: old.ScreenReadEvery, Settings: old.Settings, Live: old.Live, TerminalIO: old.TerminalIO}
 	f.start(t)
 	s, err = f.h.Service()
 	if err != nil {

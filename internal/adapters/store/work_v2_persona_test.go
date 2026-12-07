@@ -55,19 +55,19 @@ VALUES ('asg-a','item-a','new_session','conv','%1','claude','default','active','
 		t.Fatalf("persona migration: has=%v err=%v", has, err)
 	}
 	ctx := context.Background()
-	got, err := s.WorkV2Assignments(ctx, "item-a")
+	got, err := s.Work.Assignments.WorkV2Assignments(ctx, "item-a")
 	if err != nil || len(got) != 1 || got[0].ID != "asg-a" || got[0].Persona != "" {
 		t.Fatalf("existing assignment after the migration: %+v %v", got, err)
 	}
 	now := time.Unix(5, 0)
-	if err := s.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
-		return tx.CreateAssignment(work.AssignmentV2{ID: "asg-b", WorkID: "item-a", Mode: "new_session",
+	if err := s.Work.Items.WriteWorkV2(ctx, func(tx *WorkV2Tx) error {
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "asg-b", WorkID: "item-a", Mode: "new_session",
 			Assistant: "codex", Model: "default", State: "failed", HumanActor: "local", CreatedAt: now, UpdatedAt: now,
 			Persona: "reality-checker"})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.WorkV2Assignments(ctx, "item-a")
+	got, err = s.Work.Assignments.WorkV2Assignments(ctx, "item-a")
 	if err != nil || len(got) != 2 || got[1].ID != "asg-b" || got[1].Persona != "reality-checker" {
 		t.Fatalf("persona round trip: %+v %v", got, err)
 	}

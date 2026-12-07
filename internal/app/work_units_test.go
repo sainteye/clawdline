@@ -78,7 +78,7 @@ func has(states []string, want string) bool {
 
 func (h *usageHarness) cursors(kind, id, cycle string) []store.WorkCursor {
 	h.t.Helper()
-	got, err := h.store.WorkCursorsOf(context.Background(), store.WorkCursorUnit{Kind: kind, ID: id, Cycle: cycle})
+	got, err := h.store.Work.Board.WorkCursorsOf(context.Background(), store.WorkCursorUnit{Kind: kind, ID: id, Cycle: cycle})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -206,15 +206,15 @@ func TestATaskTheLedgerHadNotFoundAtItsEndIsFoundLater(t *testing.T) {
 // putItem changes a stored item and lets the Board's observer hear it.
 func putItem(t *testing.T, h *usageHarness, id string, change func(*work.ItemV2)) {
 	t.Helper()
-	if err := h.store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+	if err := h.store.Work.Items.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
 		next := prev
 		change(&next)
 		next.UpdatedAt = prev.UpdatedAt.Add(time.Minute)
-		return tx.PutItem(prev, next, "test", "local", `{}`)
+		return tx.Items().PutItem(prev, next, "test", "local", `{}`)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -226,15 +226,15 @@ func putItem(t *testing.T, h *usageHarness, id string, change func(*work.ItemV2)
 func TestAnItemHandedOverIsMeasuredPerSessionAcrossTheHandoff(t *testing.T) {
 	h, rec := newWorkHarness(t)
 	ctx := context.Background()
-	h.store.ObserveWorkV2(rec.ObserveBoard)
-	t.Cleanup(func() { h.store.ObserveWorkV2(nil) })
+	h.store.Work.Items.ObserveWorkV2(rec.ObserveBoard)
+	t.Cleanup(func() { h.store.Work.Items.ObserveWorkV2(nil) })
 	t0 := time.Unix(1_790_000_000, 0)
 	item := work.ItemV2{ID: "10000000-0000-4000-8000-0000000000a1", ProjectID: "p", ProjectPath: "/p",
 		Kind: work.KindIssue, Title: "Fix it", Description: "Fix it", Phase: work.PhaseAssigned,
 		DeploymentPolicy: work.DeployAgentDecides, OwnerSession: "owner-a", CreatedBy: "local",
 		CreatedAt: t0, UpdatedAt: t0, Cycle: 1, Version: 1}
-	if err := h.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		return tx.CreateItem(item, "local", `{}`)
+	if err := h.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		return tx.Items().CreateItem(item, "local", `{}`)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +404,7 @@ func TestAWorkCursorHoldsNoTranscriptText(t *testing.T) {
 	h.record(rec, WorkUnitEvent{Kind: WorkUnitTask, ID: "t-text", Edge: store.WorkCursorEnd, Outcome: "success"})
 	h.pass()
 	rep := h.units()
-	rows, _, err := h.store.WorkCursorsBetween(context.Background(), time.Unix(0, 0), time.Time{}, 100)
+	rows, _, err := h.store.Work.Board.WorkCursorsBetween(context.Background(), time.Unix(0, 0), time.Time{}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestAWorkCursorHoldsNoTranscriptText(t *testing.T) {
 
 func TestCancelledStepUsageEndsAsCancelledAndStartsTheNextOpenStep(t *testing.T) {
 	h, rec := newWorkHarness(t)
-	w := NewWorkSystemV2(h.store)
+	w := NewWorkSystemV2WithRepository(newTestWorkV2Repository(h.store))
 	w.GateSettings = func(context.Context) (WorkV2GateSettings, error) { return WorkV2GateSettings{}, nil }
 	v := implementingWorkV2Test(t, w)
 	ctx := context.Background()
@@ -438,7 +438,7 @@ func TestCancelledStepUsageEndsAsCancelledAndStartsTheNextOpenStep(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.store.ObserveWorkV2(rec.ObserveBoard)
+	h.store.Work.Items.ObserveWorkV2(rec.ObserveBoard)
 	if _, err = w.ChangeStep(ctx, v.Item.ID, full.Steps[0].ID, "session-a", AnyVersion, "cancel", "已與使用者確認不再需要", nil); err != nil {
 		t.Fatal(err)
 	}

@@ -27,20 +27,20 @@ func TestATodoIsWrittenOnceAndOnlyFromWhatWasRead(t *testing.T) {
 		CreatedAt: at, UpdatedAt: at}
 	put := func(next work.Todo, prev *TodoRow) error {
 		_, _, err := s.UpdateBrokerTask(ctx, id, func(tx *Tx, _ BrokerRow) (*BrokerWrite, error) {
-			return nil, tx.PutTodo(next, prev, Event{Kind: "todo.test", Subject: next.ID})
+			return nil, tx.Todos().PutTodo(next, prev, Event{Kind: "todo.test", Subject: next.ID})
 		})
 		return err
 	}
 	if _, err := s.CreateBrokerTaskTx(ctx, BrokerRow{ID: id, Project: "/p", Assistant: "claude", State: "briefed",
 		CreatedAt: at, SecretHash: "h", Record: []byte(`{}`)}, nil, nil,
-		func(tx *Tx) error { return tx.PutTodo(todo, nil) }); err != nil {
+		func(tx *Tx) error { return tx.Todos().PutTodo(todo, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	// The same first write again is refused: one to-do per fact.
 	if err := put(todo, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a second first write answered %v", err)
 	}
-	held, err := s.Todo(ctx, todo.ID)
+	held, err := s.Work.Workflow.Todo(ctx, todo.ID)
 	if err != nil || held.Version != 0 || held.State != work.TodoStateOpen || !held.CreatedAt.Equal(at) {
 		t.Fatalf("held %+v %v", held, err)
 	}
@@ -55,7 +55,7 @@ func TestATodoIsWrittenOnceAndOnlyFromWhatWasRead(t *testing.T) {
 	if err := put(stale, &held); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a stale write answered %v", err)
 	}
-	now, _ := s.Todo(ctx, todo.ID)
+	now, _ := s.Work.Workflow.Todo(ctx, todo.ID)
 	if now.State != work.TodoStateDone || now.Version != 1 || !now.ClosedAt.Equal(at.Add(time.Hour)) {
 		t.Fatalf("after the stale write: %+v", now)
 	}
@@ -66,19 +66,19 @@ func TestATodoIsWrittenOnceAndOnlyFromWhatWasRead(t *testing.T) {
 		t.Fatalf("an unknown state answered %v", err)
 	}
 
-	counts, err := s.TodoCounts(ctx, "conv")
+	counts, err := s.Work.Workflow.TodoCounts(ctx, "conv")
 	if err != nil || counts[work.TodoStateDone] != 1 || len(counts) != 1 {
 		t.Fatalf("counts %v %v", counts, err)
 	}
-	if owed, err := s.OutstandingTodos(ctx); err != nil || len(owed) != 0 {
+	if owed, err := s.Work.Workflow.OutstandingTodos(ctx); err != nil || len(owed) != 0 {
 		t.Fatalf("outstanding %v %v", owed, err)
 	}
-	if missing, err := s.TasksWithoutTodo(ctx, work.OriginDispatch); err != nil || len(missing) != 0 {
+	if missing, err := s.Work.Workflow.TasksWithoutTodo(ctx, work.OriginDispatch); err != nil || len(missing) != 0 {
 		t.Fatalf("tasks without a to-do: %v %v", missing, err)
 	}
 	// Reading from inside a write would wait on the one connection for ever.
 	_, _, err = s.UpdateBrokerTask(ctx, id, func(*Tx, BrokerRow) (*BrokerWrite, error) {
-		_, err := s.Todo(ctx, todo.ID)
+		_, err := s.Work.Workflow.Todo(ctx, todo.ID)
 		return nil, err
 	})
 	if !errors.Is(err, ErrNestedWrite) {

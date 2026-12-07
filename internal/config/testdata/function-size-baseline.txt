@@ -31,7 +31,6 @@ internal/adapters/projectassistantstore/routines_human.go	ViewStore.ReadRoutines
 internal/adapters/projects/launch.go	Admit	93	42
 internal/adapters/squadfiles/launch.go	PublishFor	105	32
 internal/adapters/store/events_retention.go	Store.pruneEvents	110	27
-internal/adapters/store/work_v2.go	openWorkV2	111	44
 internal/adapters/subagents/reader.go	Reader.readClaude	104	35
 internal/app/browserbridge/bridge.go	Bridge.run	140	46
 internal/app/orchestrator/callback.go	Broker.StartCallback	105	36

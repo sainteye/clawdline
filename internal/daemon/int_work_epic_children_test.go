@@ -39,14 +39,14 @@ func intWorkEpicChildrenServer(t *testing.T, phase work.Phase) (*intWorkFixture,
 		t.Fatal(err)
 	}
 	if phase != work.PhaseAssigned {
-		if err := s.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			prev, err := tx.Item(epic.Item.ID)
+		if err := s.store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+			prev, err := tx.Items().Item(epic.Item.ID)
 			if err != nil {
 				return err
 			}
 			next := prev
 			next.Phase = phase
-			return tx.PutItem(prev, next, "item.phase_changed", intWorkEpicOwnerConversation, `{}`)
+			return tx.Items().PutItem(prev, next, "item.phase_changed", intWorkEpicOwnerConversation, `{}`)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +151,7 @@ func TestTheEpicsOwnerCreatesAChildAssignedToAnotherSession(t *testing.T) {
 	if again.Code != http.StatusCreated || again.Body.String() != rec.Body.String() {
 		t.Fatalf("replay: %d %s", again.Code, again.Body)
 	}
-	items, _, err := s.store.WorkV2Items(context.Background(), "", "", "all", "", 100)
+	items, _, err := s.store.Work.Items.WorkV2Items(context.Background(), "", "", "all", "", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestTheChildrenRouteRefusesByName(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"error":"parent_not_epic"`) {
 		t.Errorf("a Feature as the parent: %d %s", rec.Code, rec.Body)
 	}
-	items, _, err := s.store.WorkV2Items(context.Background(), "", "", "all", "", 100)
+	items, _, err := s.store.Work.Items.WorkV2Items(context.Background(), "", "", "all", "", 100)
 	if err != nil {
 		t.Fatal(err)
 	}

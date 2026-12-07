@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"context"
@@ -84,7 +84,7 @@ func scanIssueLink(row interface{ Scan(...any) error }, extra ...any) (IssueLink
 
 // LinkIssue opts an item into sync. Setting the same target again is a
 // no-op; changing it is allowed only while no issue exists yet.
-func (t *WorkV2Tx) LinkIssue(item work.ItemV2, target work.IssueTarget, actor string, at time.Time) error {
+func (t *IssueLinkTx) LinkIssue(item work.ItemV2, target work.IssueTarget, actor string, at time.Time) error {
 	if err := target.Validate(); err != nil {
 		return err
 	}
@@ -114,12 +114,12 @@ func (t *WorkV2Tx) LinkIssue(item work.ItemV2, target work.IssueTarget, actor st
 	t.wrote++
 	payload, _ := json.Marshal(map[string]string{"provider": string(target.Provider), "repo": target.Repo,
 		"jira_site": target.JiraSite, "jira_project": target.JiraProject})
-	return t.AppendEvent(work.EventV2{WorkID: item.ID, Kind: "issue.linked", Actor: actor,
+	return (&ItemTx{t.workV2State}).AppendEvent(work.EventV2{WorkID: item.ID, Kind: "issue.linked", Actor: actor,
 		PreviousVersion: item.Version, NextVersion: item.Version, Payload: string(payload), At: at})
 }
 
 // IssueLinks answers the links of the given items, by item id.
-func (s *Store) IssueLinks(ctx context.Context, ids []string) (map[string]IssueLink, error) {
+func (s *GateStore) IssueLinks(ctx context.Context, ids []string) (map[string]IssueLink, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (s *Store) IssueLinks(ctx context.Context, ids []string) (map[string]IssueL
 // PendingIssueLinks answers the links due now whose item phase owes the
 // tracker a call, by the rule of work.NextIssueOp written as SQL so a limit
 // never hides a due link behind rows that owe nothing.
-func (s *Store) PendingIssueLinks(ctx context.Context, now time.Time, limit int) ([]DueIssueLink, error) {
+func (s *GateStore) PendingIssueLinks(ctx context.Context, now time.Time, limit int) ([]DueIssueLink, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
@@ -185,8 +185,8 @@ func (s *Store) PendingIssueLinks(ctx context.Context, now time.Time, limit int)
 
 // RecordIssueSynced stores what a call established and writes an item event
 // when the tracker's state changed.
-func (s *Store) RecordIssueSynced(ctx context.Context, id string, observed work.IssueObserved, key, url string, at time.Time) error {
-	return s.WriteWorkV2(ctx, func(t *WorkV2Tx) error {
+func (s *GateStore) RecordIssueSynced(ctx context.Context, id string, observed work.IssueObserved, key, url string, at time.Time) error {
+	return (&ItemStore{s.repository}).WriteWorkV2(ctx, func(t *WorkV2Tx) error {
 		var prev string
 		var version int64
 		if err := t.tx.QueryRowContext(t.ctx, `SELECT l.observed, i.version FROM work_v2_issue_links l
@@ -203,7 +203,7 @@ func (s *Store) RecordIssueSynced(ctx context.Context, id string, observed work.
 			return nil
 		}
 		payload, _ := json.Marshal(map[string]string{"observed": string(observed), "external_key": key, "url": url})
-		return t.AppendEvent(work.EventV2{WorkID: id, Kind: "issue.synced", Actor: "daemon",
+		return t.Items().AppendEvent(work.EventV2{WorkID: id, Kind: "issue.synced", Actor: "daemon",
 			PreviousVersion: version, NextVersion: version, Payload: string(payload), At: at})
 	})
 }
@@ -211,8 +211,8 @@ func (s *Store) RecordIssueSynced(ctx context.Context, id string, observed work.
 // RecordIssueFailed stores a failed call and when to try again. An item event
 // is written only when the failure's code changes, so a link retried for an
 // hour does not fill the item's history.
-func (s *Store) RecordIssueFailed(ctx context.Context, id, code string, attempts int, next, at time.Time) error {
-	return s.WriteWorkV2(ctx, func(t *WorkV2Tx) error {
+func (s *GateStore) RecordIssueFailed(ctx context.Context, id, code string, attempts int, next, at time.Time) error {
+	return (&ItemStore{s.repository}).WriteWorkV2(ctx, func(t *WorkV2Tx) error {
 		var prev string
 		var version int64
 		if err := t.tx.QueryRowContext(t.ctx, `SELECT l.last_error, i.version FROM work_v2_issue_links l
@@ -228,15 +228,15 @@ func (s *Store) RecordIssueFailed(ctx context.Context, id, code string, attempts
 			return nil
 		}
 		payload, _ := json.Marshal(map[string]string{"error": code})
-		return t.AppendEvent(work.EventV2{WorkID: id, Kind: "issue.failed", Actor: "daemon",
+		return t.Items().AppendEvent(work.EventV2{WorkID: id, Kind: "issue.failed", Actor: "daemon",
 			PreviousVersion: version, NextVersion: version, Payload: string(payload), At: at})
 	})
 }
 
 // RetryIssueLink makes a failed link due now; the person's Retry.
-func (s *Store) RetryIssueLink(ctx context.Context, id string, at time.Time) (bool, error) {
+func (s *GateStore) RetryIssueLink(ctx context.Context, id string, at time.Time) (bool, error) {
 	found := false
-	err := s.WriteWorkV2(ctx, func(t *WorkV2Tx) error {
+	err := (&ItemStore{s.repository}).WriteWorkV2(ctx, func(t *WorkV2Tx) error {
 		res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_issue_links SET next_attempt_at = 0, updated_at = ?
 		  WHERE work_id = ?`, at.Unix(), id)
 		if err != nil {

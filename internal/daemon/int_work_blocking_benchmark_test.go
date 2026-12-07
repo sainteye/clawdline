@@ -66,21 +66,21 @@ func TestBoardBlockingLoadDistribution(t *testing.T) {
 						}
 						return err
 					}
-					items, _, err := s.store.WorkV2ItemsPage(context.Background(), "", "", "open", "", 0, "", app.WorkV2ListPageLimit)
+					items, _, err := s.store.Work.Items.WorkV2ItemsPage(context.Background(), "", "", "open", "", 0, "", app.WorkV2ListPageLimit)
 					if err != nil {
 						return err
 					}
 					for _, item := range items {
-						if _, err = s.store.WorkV2Documents(context.Background(), item.ID); err != nil {
+						if _, err = s.store.Work.Items.WorkV2Documents(context.Background(), item.ID); err != nil {
 							return err
 						}
-						if _, err = s.store.WorkV2Images(context.Background(), item.ID); err != nil {
+						if _, err = s.store.Work.Media.WorkV2Images(context.Background(), item.ID); err != nil {
 							return err
 						}
-						if _, err = s.store.WorkV2Steps(context.Background(), item.ID); err != nil {
+						if _, err = s.store.Work.Items.WorkV2Steps(context.Background(), item.ID); err != nil {
 							return err
 						}
-						if _, err = s.store.WorkV2ActiveClaim(context.Background(), item.ID); err != nil {
+						if _, err = s.store.Work.Assignments.WorkV2ActiveClaim(context.Background(), item.ID); err != nil {
 							return err
 						}
 						_ = s.intWorkService.ItemWire(s.workV2Projects(context.Background()), app.WorkV2View{Item: item})

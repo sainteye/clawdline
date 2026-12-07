@@ -48,7 +48,7 @@ VALUES ('proposal', 'line', 'root', 'session', '/project', 'Checked condition',
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := st.WriteWork(ctx, func(tx *store.WorkTx) error {
+	if err := st.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 		prev, err := tx.Proposal("proposal")
 		if err != nil {
 			return err
@@ -206,7 +206,7 @@ VALUES
 			t.Fatalf("rows after opening %d: %+v", open+1, rows)
 		}
 		if open == 0 {
-			err = st.WriteWork(ctx, func(tx *store.WorkTx) error {
+			err = st.Work.Board.WriteWork(ctx, func(tx *store.WorkTx) error {
 				prev, err := tx.Decision("waiting")
 				if err != nil {
 					return err

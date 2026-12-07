@@ -141,7 +141,7 @@ func TestDaemonSecretHandoffLeavesOnlyAReceiptInTheNoteList(t *testing.T) {
 		t.Fatal(err)
 	}
 	const target = "10000000-0000-4000-8000-000000000002"
-	note, _, err := app.NewHumanInterventions(srv.Store()).Create(t.Context(), app.CreateHumanIntervention{
+	note, _, err := app.NewHumanInterventions(&srv.Store().Work.Items, &srv.Store().Work.Workflow).Create(t.Context(), app.CreateHumanIntervention{
 		SourceConversation: "10000000-0000-4000-8000-000000000001",
 		TargetConversation: target, TargetSession: "%2", Kind: "secret",
 		Title: "Synthetic credential", Summary: "A fixture needs a value.",

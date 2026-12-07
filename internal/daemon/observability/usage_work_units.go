@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"log"
 	"net/http"
 	"time"
+
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
@@ -37,7 +38,7 @@ func (s *Service) WorkUnitsWaiting() int { return s.workUnits().Waiting() }
 func (s *Service) startWorkUnits(ctx context.Context) {
 	rec := s.workUnits()
 	if st := s.store(); st != nil {
-		st.ObserveWorkV2(rec.ObserveBoard)
+		st.Work.Items.ObserveWorkV2(rec.ObserveBoard)
 	}
 	u := s.usageLedger()
 	u.AfterPass = func(ctx context.Context) {

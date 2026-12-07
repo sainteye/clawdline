@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 var (
@@ -115,11 +116,38 @@ type SquadLaunchRepository interface {
 
 // BrokerRepositories binds domain persistence and optional outbox and ledger overrides.
 type BrokerRepositories struct {
-	OutboxStore   OutboxStorePort
-	LedgerStore   LedgerReadStorePort
-	Handover      HandoverRepository
-	ResourceStore ResourceRepository
-	SquadLaunches SquadLaunchRepository
-	SessionBoards SessionBoardRepository
-	SessionPauses SessionPauseRepository
+	OutboxStore      OutboxStorePort
+	LedgerStore      LedgerReadStorePort
+	Handover         HandoverRepository
+	ResourceStore    ResourceRepository
+	SquadLaunches    SquadLaunchRepository
+	SessionBoards    SessionBoardRepository
+	SessionPauses    SessionPauseRepository
+	WorkItems        BrokerWorkItemRepository
+	WorkBoard        BrokerWorkBoardRepository
+	WorkTodos        BrokerTodoRepository
+	WorkflowLaunches BrokerWorkflowRepository
+}
+
+type BrokerWorkItemRepository interface {
+	WriteWorkV2(ctx context.Context, fn func(*store.WorkV2Tx) error) error
+	WorkV2Item(ctx context.Context, id string) (work.ItemV2, error)
+	WorkV2ItemsPage(ctx context.Context, project, owner, status, search string, afterUpdated int64, afterID string, limit int) ([]work.ItemV2, bool, error)
+}
+
+type BrokerWorkBoardRepository interface {
+	WriteWork(ctx context.Context, fn func(*store.WorkTx) error) error
+	WorkItem(ctx context.Context, id string) (work.Item, error)
+}
+
+type BrokerTodoRepository interface {
+	TasksWithoutTodo(ctx context.Context, origin work.TodoOrigin) ([]string, error)
+	OutstandingTodos(ctx context.Context) ([]store.TodoRow, error)
+	TodoCounts(ctx context.Context, owner string) (map[work.TodoState]int, error)
+	Todos(ctx context.Context, q store.TodoQuery) ([]store.TodoRow, error)
+}
+
+type BrokerWorkflowRepository interface {
+	RecordWorkflowTerminal(ctx context.Context, launchID, terminalID string) error
+	BindWorkflowConversation(ctx context.Context, launchID, terminalID, conversationID string) error
 }

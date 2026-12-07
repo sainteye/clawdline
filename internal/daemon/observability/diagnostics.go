@@ -152,7 +152,7 @@ func (s *capacityState) HumanInterventionCapacityReading(open bool) capacity.Rea
 	if st == nil {
 		return capacity.Unmeasured("the store is not configured")
 	}
-	maxOpen, total, err := st.HumanInterventionCapacityCounts(context.Background())
+	maxOpen, total, err := st.Work.Workflow.HumanInterventionCapacityCounts(context.Background())
 	if err != nil {
 		return capacity.Unmeasured(err.Error())
 	}

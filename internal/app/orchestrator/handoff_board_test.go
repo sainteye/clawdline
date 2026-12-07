@@ -42,19 +42,19 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 		if tc.id == verifying {
 			item.VerifyGate, item.GateSnapshotCycle = true, 1
 		}
-		if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-			if err := tx.CreateItem(item, "person", "{}"); err != nil {
+		if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+			if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 				return err
 			}
-			return tx.CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: tc.id,
+			return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: tc.id,
 				Mode: "existing_session", SessionID: rootConversation, TerminalID: "%1", Assistant: "claude",
 				State: "active", HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		return tx.CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: pending,
+	if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: NewUUID(), WorkID: pending,
 			Mode: "new_session", State: "assigning", HumanActor: "person", CreatedAt: now, UpdatedAt: now})
 	}); err != nil {
 		t.Fatal(err)
@@ -82,14 +82,14 @@ func TestHandoffBoardTransferWaitsForReceiverAndMovesOnlyCapturedWork(t *testing
 		t.Fatalf("replay moved %d handoffs", n)
 	}
 	for _, tc := range []struct{ id, owner string }{{owned, to}, {other, rootConversation}, {closed, rootConversation}, {verifying, to}, {pending, rootConversation}} {
-		item, err := b.Store.WorkV2Item(ctx, tc.id)
+		item, err := b.Store.Work.Items.WorkV2Item(ctx, tc.id)
 		if err != nil || item.OwnerSession != tc.owner {
 			t.Fatalf("item %s owner=%q err=%v", tc.id, item.OwnerSession, err)
 		}
 		if tc.id == verifying && item.Phase != work.PhaseImplementing {
 			t.Fatalf("old verification survived a new owner: %s", item.Phase)
 		}
-		assignments, err := b.Store.WorkV2Assignments(ctx, tc.id)
+		assignments, err := b.Store.Work.Assignments.WorkV2Assignments(ctx, tc.id)
 		if err != nil {
 			t.Fatal(err)
 		}

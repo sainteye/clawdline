@@ -68,7 +68,7 @@ func TestDaemonHistoryScanUsesOnlyTheIsolatedHome(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			ledger := app.NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), historyHome)
+			ledger := app.NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), app.UsageWorkRepositories{Items: &st.Work.Items, Assignments: &st.Work.Assignments, Cursors: &st.Work.Board}, historyHome)
 			ledger.Now = func() time.Time { return now }
 			pass, err := ledger.Pass(context.Background())
 			if err != nil {

@@ -303,7 +303,7 @@ func (s *Store) BrokerTasks(ctx context.Context, repository string) ([]BrokerRow
 		args = append(args, repository)
 	}
 	query += ` ORDER BY created_at DESC, id DESC`
-	return s.queryBroker(ctx, query, args...)
+	return ledger.QueryBroker(ctx, s.base, query, args...)
 }
 
 // BrokerTasksInState reads the tasks whose state column is one of states,
@@ -321,7 +321,7 @@ func (s *Store) BrokerTasksInState(ctx context.Context, states []string) ([]Brok
 	for i, v := range states {
 		args[i] = v
 	}
-	return s.queryBroker(ctx,
+	return ledger.QueryBroker(ctx, s.base,
 		`SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE state IN (`+marks+`) ORDER BY created_at ASC, id ASC`,
 		args...)
 }
@@ -331,7 +331,7 @@ func (s *Store) BrokerTasksForWorker(ctx context.Context, conversation string) (
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return s.queryBroker(ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
+	return ledger.QueryBroker(ctx, s.base, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 		WHERE json_valid(record) AND json_extract(record, '$.child_conversation_id') = ?`, conversation)
 }
 
@@ -345,28 +345,10 @@ func (s *Store) BrokerTasksOwingLanding(ctx context.Context) ([]BrokerRow, error
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	return s.queryBroker(ctx,
+	return ledger.QueryBroker(ctx, s.base,
 		`SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 		 WHERE json_valid(record) AND json_extract(record, '$.landing.state') = 'pending'
 		 ORDER BY created_at ASC, id ASC`)
-}
-
-func (s *Store) queryBroker(ctx context.Context, query string, args ...any) ([]BrokerRow, error) {
-	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []BrokerRow{}
-	for rows.Next() {
-		row, err := ledger.ScanBroker(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, row)
-	}
-	s.base.RecordRead(int64(len(out)), 0)
-	return out, rows.Err()
 }
 
 // BrokerHead is a task row without its record: the columns lifted beside it,
@@ -386,7 +368,7 @@ type BrokerHead struct {
 // nothing is decoded: a reader that already holds a row at this version has
 // nothing more to fetch.
 func (s *Store) BrokerTaskHeads(ctx context.Context) ([]BrokerHead, error) {
-	return s.queryHeads(ctx, `SELECT `+headColumns+` FROM broker_tasks ORDER BY created_at DESC, id DESC`)
+	return queryHeads(ctx, s.base.Reader(), `SELECT `+headColumns+` FROM broker_tasks ORDER BY created_at DESC, id DESC`)
 }
 
 // BrokerTaskHeadsSince reads the heads of the rows written at or after since,
@@ -394,7 +376,7 @@ func (s *Store) BrokerTaskHeads(ctx context.Context) ([]BrokerHead, error) {
 // itself up to date without reading the history again; broker_tasks_updated
 // keeps its cost the number of rows written, not the number stored.
 func (s *Store) BrokerTaskHeadsSince(ctx context.Context, since time.Time) ([]BrokerHead, error) {
-	return s.queryHeads(ctx, `SELECT `+headColumns+` FROM broker_tasks WHERE updated_at >= ?`, since.Unix())
+	return queryHeads(ctx, s.base.Reader(), `SELECT `+headColumns+` FROM broker_tasks WHERE updated_at >= ?`, since.Unix())
 }
 
 // BrokerTally is the task table in three numbers. Rows are never deleted and
@@ -425,11 +407,11 @@ func (s *Store) BrokerTaskTally(ctx context.Context) (BrokerTally, error) {
 
 const headColumns = `id, project, repository, assistant, state, created_at, updated_at, version`
 
-func (s *Store) queryHeads(ctx context.Context, query string, args ...any) ([]BrokerHead, error) {
+func queryHeads(ctx context.Context, db *sql.DB, query string, args ...any) ([]BrokerHead, error) {
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +482,7 @@ func (s *Store) BrokerTaskRecords(ctx context.Context, ids []string) (map[string
 		for i, v := range batch {
 			args[i] = v
 		}
-		rows, err := s.queryBroker(ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id IN (`+marks+`)`, args...)
+		rows, err := ledger.QueryBroker(ctx, s.base, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id IN (`+marks+`)`, args...)
 		if err != nil {
 			return nil, err
 		}

@@ -196,7 +196,7 @@ func (s *Service) copilotWorkRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		state, err := s.runtime.Store.VoiceWork(r.Context())
+		state, err := s.runtime.Store.Work.Board.VoiceWork(r.Context())
 		if err != nil {
 			s.copilotWorkFailure(w, err)
 			return
@@ -238,7 +238,7 @@ func (s *Service) copilotWorkRoute(w http.ResponseWriter, r *http.Request) {
 	daemonports.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "voice-assistant-work", Actor: httptransport.RequestActor(r), Key: requestKey}, httptransport.RequestDigest(raw), func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
 		now := time.Now().Unix()
 		var claimed, prepared *voicework.Task
-		state, err := s.runtime.Store.UpdateVoiceWork(r.Context(), func(state *voicework.State) error {
+		state, err := s.runtime.Store.Work.Board.UpdateVoiceWork(r.Context(), func(state *voicework.State) error {
 			var actionErr error
 			claimed, prepared, actionErr = s.applyVoiceWorkAction(state, in, now)
 			return actionErr
@@ -252,7 +252,7 @@ func (s *Service) copilotWorkRoute(w http.ResponseWriter, r *http.Request) {
 			hasContext := len(s.voiceWorkContracts) > 0
 			s.voiceWorkMu.Unlock()
 			if !hasContext {
-				state, err = s.runtime.Store.UpdateVoiceWork(r.Context(), func(next *voicework.State) error {
+				state, err = s.runtime.Store.Work.Board.UpdateVoiceWork(r.Context(), func(next *voicework.State) error {
 					next.PlannerError = "voice_work_context_needed"
 					next.Revision++
 					return nil
@@ -325,7 +325,7 @@ func (s *Service) runVoiceWorkLoop(ctx context.Context) {
 		sessions := append([]copilotDecisionSession(nil), s.voiceWorkSessions...)
 		contracts := append(json.RawMessage(nil), s.voiceWorkContracts...)
 		s.voiceWorkMu.Unlock()
-		state, err := s.runtime.Store.VoiceWork(ctx)
+		state, err := s.runtime.Store.Work.Board.VoiceWork(ctx)
 		if err != nil {
 			log.Printf("voice-work: stage=store outcome=read_failed type=%T", err)
 			return
@@ -364,7 +364,7 @@ func (s *Service) failStaleVoiceWorkFocus(ctx context.Context, pending []voicewo
 		}
 		if !found {
 			stale = true
-			_, failureErr := s.runtime.Store.UpdateVoiceWork(ctx, func(next *voicework.State) error {
+			_, failureErr := s.runtime.Store.Work.Board.UpdateVoiceWork(ctx, func(next *voicework.State) error {
 				next.FailPlanning([]string{input.ID}, "voice_work_focus_changed", "admission")
 				return nil
 			})
@@ -475,7 +475,7 @@ func (s *Service) recordVoiceWorkFailure(ctx context.Context, stage string, ids 
 		code = "voice_work_plan_changed"
 	}
 	log.Printf("voice-work: stage=%s outcome=failed inputs=%v code=%s reason=%s type=%T", stage, ids, code, reason, err)
-	_, failureErr := s.runtime.Store.UpdateVoiceWork(ctx, func(next *voicework.State) error {
+	_, failureErr := s.runtime.Store.Work.Board.UpdateVoiceWork(ctx, func(next *voicework.State) error {
 		next.FailPlanning(ids, code, stage)
 		return nil
 	})
@@ -497,7 +497,7 @@ func (s *Service) runVoiceWorkRound(ctx context.Context, autoContinue int, workA
 		}
 	}
 	if exhausted {
-		_, _ = s.runtime.Store.UpdateVoiceWork(ctx, func(next *voicework.State) error {
+		_, _ = s.runtime.Store.Work.Board.UpdateVoiceWork(ctx, func(next *voicework.State) error {
 			next.FailPlanning(ids, "voice_work_continuation_limit", "admission")
 			return nil
 		})
@@ -516,7 +516,7 @@ func (s *Service) runVoiceWorkRound(ctx context.Context, autoContinue int, workA
 	}
 	if err == nil {
 		stage = "apply"
-		_, err = s.runtime.Store.UpdateVoiceWork(ctx, func(next *voicework.State) error {
+		_, err = s.runtime.Store.Work.Board.UpdateVoiceWork(ctx, func(next *voicework.State) error {
 			current, readErr := s.readCopilot()
 			if readErr != nil || !current.WorkEnabled {
 				return voicework.ErrConflict

@@ -63,7 +63,7 @@ func (l *VerifiedLandingV2) complete() bool {
 func (w *WorkSystemV2) Advance(ctx context.Context, id string, c AdvanceWorkV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -86,7 +86,7 @@ func (w *WorkSystemV2) Advance(ctx context.Context, id string, c AdvanceWorkV2, 
 }
 
 func collectAdvanceLandingEvidence(tx *store.WorkV2Tx, id string, c AdvanceWorkV2) (bool, []string, error) {
-	rows, err := tx.Tasks(id)
+	rows, err := tx.Items().Tasks(id)
 	if err != nil {
 		return false, nil, err
 	}
@@ -144,7 +144,7 @@ func (w *WorkSystemV2) verifyAdvanceGates(tx *store.WorkV2Tx, id string, prev wo
 		return work.RefuseV2("acceptance_required", "Write acceptance criteria before verification begins.")
 	}
 	if prev.Kind == work.KindEpic || prev.Kind.FeatureLike() {
-		plans, err := tx.PlanDocuments(id)
+		plans, err := tx.Documents().PlanDocuments(id)
 		if err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func (w *WorkSystemV2) verifyAdvanceGates(tx *store.WorkV2Tx, id string, prev wo
 			return err
 		}
 		if prev.Kind == work.KindEpic && c.Next == work.PhaseDone {
-			_, open, err := tx.Children(id)
+			_, open, err := tx.Items().Children(id)
 			if err != nil {
 				return err
 			}
@@ -170,7 +170,7 @@ func (w *WorkSystemV2) verifyAdvanceGates(tx *store.WorkV2Tx, id string, prev wo
 
 func (w *WorkSystemV2) queueAdvanceVerificationRound(tx *store.WorkV2Tx, id string, prev work.ItemV2, c AdvanceWorkV2) error {
 	if prev.Kind == work.KindEpic {
-		_, open, err := tx.Children(id)
+		_, open, err := tx.Items().Children(id)
 		if err != nil {
 			return err
 		}
@@ -179,7 +179,7 @@ func (w *WorkSystemV2) queueAdvanceVerificationRound(tx *store.WorkV2Tx, id stri
 				fmt.Sprintf("Finish or cancel every Epic child before its final Reality Checker round; %d remain open.", open))
 		}
 	}
-	active, err := tx.ActiveAssignment(id)
+	active, err := tx.Assignments().ActiveAssignment(id)
 	if err != nil {
 		return err
 	}
@@ -193,7 +193,7 @@ func (w *WorkSystemV2) queueAdvanceVerificationRound(tx *store.WorkV2Tx, id stri
 				"acceptance digest; none matches. From this Session's worktree, with the candidate committed, run "+
 				"`clawdline item phase "+id+" verifying`: it registers the worktree, branch and HEAD commit itself.")
 	}
-	persona, err := tx.WorkGateCheckerPersona(prev)
+	persona, err := tx.Gates().WorkGateCheckerPersona(prev)
 	if err != nil {
 		return err
 	}
@@ -206,11 +206,11 @@ func (w *WorkSystemV2) queueAdvanceVerificationRound(tx *store.WorkV2Tx, id stri
 			ID: c.AttemptID, RoundID: c.RoundID, Attempt: 0, State: contract.WorkGateAttemptStateQueued,
 			CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
 		}}}
-	return tx.CreateWorkGateRound(round, prev.CycleBaseCommit)
+	return tx.Gates().CreateWorkGateRound(round, prev.CycleBaseCommit)
 }
 
 func ensureWorkV2StepsClosed(tx *store.WorkV2Tx, id string) error {
-	steps, err := tx.Steps(id)
+	steps, err := tx.Items().Steps(id)
 	if err != nil {
 		return err
 	}
@@ -255,13 +255,13 @@ func (w *WorkSystemV2) advanceTx(tx *store.WorkV2Tx, id string, prev work.ItemV2
 	next.Phase, next.Condition, next.UserAction, next.UpdatedAt, next.DecisionID = c.Next, "", "", now, ""
 	if c.Next == work.PhaseDone {
 		next.ClosedAt, next.OwnerSession = now, ""
-		a, err := tx.ActiveAssignment(id)
+		a, err := tx.Assignments().ActiveAssignment(id)
 		if err != nil {
 			return work.ItemV2{}, nil, err
 		}
 		if a.ID != "" {
 			a.State, a.ReleasedAt, a.UpdatedAt = "released", now, now
-			if err := tx.UpdateAssignment(a); err != nil {
+			if err := tx.Assignments().UpdateAssignment(a); err != nil {
 				return work.ItemV2{}, nil, err
 			}
 		}
@@ -277,7 +277,7 @@ func (w *WorkSystemV2) advanceTx(tx *store.WorkV2Tx, id string, prev work.ItemV2
 		if repo == "" {
 			repo = prev.ProjectPath
 		}
-		recorded, err := tx.RecordRootLanding(store.RootLanding{WorkID: id, SessionID: c.SessionID, Repository: repo,
+		recorded, err := tx.Landings().RecordRootLanding(store.RootLanding{WorkID: id, SessionID: c.SessionID, Repository: repo,
 			Target: c.Landing.Target, Commit: c.Landing.Commit, TargetCommit: c.Landing.TargetCommit,
 			Remote: c.Landing.Remote, RemoteCommit: c.Landing.RemoteCommit, RecordedAt: now})
 		if err != nil {
@@ -296,7 +296,7 @@ func (w *WorkSystemV2) advanceTx(tx *store.WorkV2Tx, id string, prev work.ItemV2
 	if c.Finish {
 		change["finish"] = true
 	}
-	if err := tx.PutItem(prev, next, "item.phase_changed", c.Actor, payload(change)); err != nil {
+	if err := tx.Items().PutItem(prev, next, "item.phase_changed", c.Actor, payload(change)); err != nil {
 		return work.ItemV2{}, nil, err
 	}
 	next.Version++
@@ -351,7 +351,7 @@ var finishNext = map[work.Phase]work.Phase{
 func (w *WorkSystemV2) Finish(ctx context.Context, id string, c FinishWorkV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		cur, err := tx.Item(id)
+		cur, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -458,12 +458,12 @@ type FinishFactsV2 struct {
 func (w *WorkSystemV2) FinishFacts(ctx context.Context, id string) (FinishFactsV2, error) {
 	var out FinishFactsV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		item, err := tx.Item(id)
+		item, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
 		out.Item = item
-		rows, err := tx.Tasks(id)
+		rows, err := tx.Items().Tasks(id)
 		if err != nil {
 			return err
 		}
@@ -486,7 +486,7 @@ func (w *WorkSystemV2) FinishFacts(ctx context.Context, id string) (FinishFactsV
 			out.Landings = append(out.Landings, BoundLandingV2{Task: r.ID, Target: l.Target, Commit: l.Commit, Repository: repo})
 		}
 		if item.VerifyGate {
-			a, err := tx.WorkGateAuthorization(item)
+			a, err := tx.Gates().WorkGateAuthorization(item)
 			switch {
 			case err == nil:
 				out.Candidate = a.CandidateCommit
@@ -505,7 +505,7 @@ func (w *WorkSystemV2) Cancel(ctx context.Context, id string, expected int64, ac
 	}
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -516,18 +516,18 @@ func (w *WorkSystemV2) Cancel(ctx context.Context, id string, expected int64, ac
 			return work.RefuseV2("item_terminal", "This item is already terminal.")
 		}
 		now := w.now()
-		if a, err := tx.ActiveAssignment(id); err != nil {
+		if a, err := tx.Assignments().ActiveAssignment(id); err != nil {
 			return err
 		} else if a.ID != "" {
 			a.State, a.ReleasedAt, a.UpdatedAt = "released", now, now
-			if err := tx.UpdateAssignment(a); err != nil {
+			if err := tx.Assignments().UpdateAssignment(a); err != nil {
 				return err
 			}
 		}
 		next := prev
 		next.Phase, next.OwnerSession, next.Condition, next.UserAction, next.DecisionID = work.PhaseCancelled, "", "", "", ""
 		next.ClosedAt, next.UpdatedAt = now, now
-		if err := tx.PutItem(prev, next, "item.cancelled", actor, payload(map[string]string{"reason": reason})); err != nil {
+		if err := tx.Items().PutItem(prev, next, "item.cancelled", actor, payload(map[string]string{"reason": reason})); err != nil {
 			return err
 		}
 		next.Version++
@@ -558,7 +558,7 @@ func (w *WorkSystemV2) Complete(ctx context.Context, id string, expected int64, 
 	}
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -568,7 +568,7 @@ func (w *WorkSystemV2) Complete(ctx context.Context, id string, expected int64, 
 		if prev.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "This item is already terminal.")
 		}
-		steps, err := tx.Steps(id)
+		steps, err := tx.Items().Steps(id)
 		if err != nil {
 			return err
 		}
@@ -579,18 +579,18 @@ func (w *WorkSystemV2) Complete(ctx context.Context, id string, expected int64, 
 			}
 		}
 		now := w.now()
-		if a, err := tx.ActiveAssignment(id); err != nil {
+		if a, err := tx.Assignments().ActiveAssignment(id); err != nil {
 			return err
 		} else if a.ID != "" {
 			a.State, a.ReleasedAt, a.UpdatedAt = "released", now, now
-			if err := tx.UpdateAssignment(a); err != nil {
+			if err := tx.Assignments().UpdateAssignment(a); err != nil {
 				return err
 			}
 		}
 		next := prev
 		next.Phase, next.OwnerSession, next.Condition, next.UserAction, next.DecisionID = work.PhaseDone, "", "", "", ""
 		next.ClosedAt, next.UpdatedAt = now, now
-		if err := tx.PutItem(prev, next, workV2PersonCompletion, actor, payload(map[string]any{
+		if err := tx.Items().PutItem(prev, next, workV2PersonCompletion, actor, payload(map[string]any{
 			"from": prev.Phase, "open_steps": open, "note": note})); err != nil {
 			return err
 		}
@@ -609,7 +609,7 @@ func (w *WorkSystemV2) Complete(ctx context.Context, id string, expected int64, 
 func (w *WorkSystemV2) Reopen(ctx context.Context, id string, expected int64, actor string, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -624,7 +624,7 @@ func (w *WorkSystemV2) Reopen(ctx context.Context, id string, expected int64, ac
 		next.ClosedAt, next.UpdatedAt, next.Cycle = time.Time{}, w.now(), prev.Cycle+1
 		next.GateSnapshotCycle, next.GateSnapshotAt, next.PlanningGate, next.VerifyGate = 0, time.Time{}, false, false
 		next.CycleBaseCommit = ""
-		if err := tx.PutItem(prev, next, "item.reopened", actor, payload(map[string]int64{"cycle": next.Cycle})); err != nil {
+		if err := tx.Items().PutItem(prev, next, "item.reopened", actor, payload(map[string]int64{"cycle": next.Cycle})); err != nil {
 			return err
 		}
 		next.Version++
@@ -662,7 +662,7 @@ func (w *WorkSystemV2) ReopenIncomplete(ctx context.Context, id string, c AgentR
 	}
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -672,7 +672,7 @@ func (w *WorkSystemV2) ReopenIncomplete(ctx context.Context, id string, c AgentR
 		if prev.Phase != work.PhaseDone {
 			return work.RefuseV2("item_not_done", "Only completed work can have its completion retracted by an Agent.")
 		}
-		completed, err := tx.LatestAssignment(id)
+		completed, err := tx.Assignments().LatestAssignment(id)
 		if err != nil {
 			return err
 		}
@@ -684,13 +684,13 @@ func (w *WorkSystemV2) ReopenIncomplete(ctx context.Context, id string, c AgentR
 		// A person's completion releases the assignment at ClosedAt too, so
 		// the assignment ledger alone cannot tell it from the Session's own;
 		// the event that closed the item can.
-		if closing, _, err := tx.LatestEventOf(id, "item.phase_changed", workV2PersonCompletion); err != nil {
+		if closing, _, err := tx.Items().LatestEventOf(id, "item.phase_changed", workV2PersonCompletion); err != nil {
 			return err
 		} else if closing == workV2PersonCompletion {
 			return work.RefuseV2("not_completing_session",
 				"A person completed this item; only a person may reopen it.")
 		}
-		active, err := tx.ActiveAssignment(id)
+		active, err := tx.Assignments().ActiveAssignment(id)
 		if err != nil {
 			return err
 		}
@@ -702,7 +702,7 @@ func (w *WorkSystemV2) ReopenIncomplete(ctx context.Context, id string, c AgentR
 			SessionID: c.SessionID, TerminalID: completed.TerminalID, Assistant: completed.Assistant,
 			Model: completed.Model, State: "active", HumanActor: c.SessionID,
 			RootAssignment: completed.RootAssignment, CreatedAt: now, UpdatedAt: now}
-		if err := tx.CreateAssignment(assignment); err != nil {
+		if err := tx.Assignments().CreateAssignment(assignment); err != nil {
 			return err
 		}
 		next := prev
@@ -717,7 +717,7 @@ func (w *WorkSystemV2) ReopenIncomplete(ctx context.Context, id string, c AgentR
 		if err := w.InvalidateVerificationAuthorization(tx, prev, next, "completion_retracted"); err != nil {
 			return err
 		}
-		if err := tx.PutItem(prev, next, "item.completion_retracted", c.SessionID, payload(map[string]any{
+		if err := tx.Items().PutItem(prev, next, "item.completion_retracted", c.SessionID, payload(map[string]any{
 			"assignment_id": assignment.ID, "previous_assignment_id": completed.ID,
 			"cycle": next.Cycle, "reason": c.Reason, "gate_snapshot_cycle": next.GateSnapshotCycle,
 			"planning_gate": next.PlanningGate, "verify_gate": next.VerifyGate,
@@ -746,7 +746,7 @@ type AddStepV2 struct {
 func (w *WorkSystemV2) AddStep(ctx context.Context, id string, c AddStepV2, file WorkV2Filer) (WorkV2View, error) {
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -765,12 +765,12 @@ func (w *WorkSystemV2) AddStep(ctx context.Context, id string, c AddStepV2, file
 		}
 		now := w.now()
 		step := work.StepV2{ID: newWorkID(), WorkID: id, Title: c.Title, Position: c.Position, CreatedBy: c.SessionID, CreatedAt: now, Version: 1}
-		if err := tx.AddStep(step); err != nil {
+		if err := tx.Items().AddStep(step); err != nil {
 			return err
 		}
 		next := prev
 		next.UpdatedAt = now
-		if err := tx.PutItem(prev, next, "step.added", c.SessionID, payload(map[string]string{"step_id": step.ID})); err != nil {
+		if err := tx.Items().PutItem(prev, next, "step.added", c.SessionID, payload(map[string]string{"step_id": step.ID})); err != nil {
 			return err
 		}
 		next.Version++
@@ -806,7 +806,7 @@ func (w *WorkSystemV2) ChangeStep(ctx context.Context, id, stepID, session strin
 	}
 	var out WorkV2View
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.Item(id)
+		prev, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
@@ -816,7 +816,7 @@ func (w *WorkSystemV2) ChangeStep(ctx context.Context, id, stepID, session strin
 		if err := agentItemWrite(prev, session, "change steps of"); err != nil {
 			return err
 		}
-		step, err := tx.Step(stepID)
+		step, err := tx.Items().Step(stepID)
 		if err != nil || step.WorkID != id {
 			return work.RefuseV2("step_not_found", "No such subtask belongs to this item.")
 		}
@@ -845,7 +845,7 @@ func (w *WorkSystemV2) ChangeStep(ctx context.Context, id, stepID, session strin
 			stepNext.CancelledAt, stepNext.CancelledBy, stepNext.CancelReason = time.Time{}, "", ""
 		}
 		if (action == "complete" && !step.Done) || (action == "cancel" && step.CancelledAt.IsZero()) || (action == "reopen" && !step.CancelledAt.IsZero()) {
-			if err := tx.PutStep(step, stepNext); err != nil {
+			if err := tx.Items().PutStep(step, stepNext); err != nil {
 				return err
 			}
 			stepNext.Version++
@@ -854,7 +854,7 @@ func (w *WorkSystemV2) ChangeStep(ctx context.Context, id, stepID, session strin
 		next := prev
 		if step.Version != stepVersion {
 			next.UpdatedAt = w.now()
-			if err := tx.PutItem(prev, next, kind, session, payload(map[string]string{"step_id": step.ID, "reason": reason})); err != nil {
+			if err := tx.Items().PutItem(prev, next, kind, session, payload(map[string]string{"step_id": step.ID, "reason": reason})); err != nil {
 				return err
 			}
 			next.Version++
@@ -894,14 +894,14 @@ func AgentExpectedVersion(v int64) int64 {
 // as they assign it (docs/issue-sync.md). A closed item takes no new link.
 func (w *WorkSystemV2) LinkIssue(ctx context.Context, id string, target work.IssueTarget, actor string) error {
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		item, err := tx.Item(id)
+		item, err := tx.Items().Item(id)
 		if err != nil {
 			return err
 		}
 		if item.Phase.Terminal() {
 			return work.RefuseV2("item_terminal", "A closed item is not synced.")
 		}
-		return tx.LinkIssue(item, target, actor, w.now())
+		return tx.Issues().LinkIssue(item, target, actor, w.now())
 	})
 	return mapWorkV2Error(err)
 }

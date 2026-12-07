@@ -1,8 +1,8 @@
-package store
+package workstore
 
 import "context"
 
-func (s *Store) workV2StepCounts(ctx context.Context, ids string) (map[string]WorkV2StepCounts, error) {
+func (s *ItemStore) workV2StepCounts(ctx context.Context, ids string) (map[string]WorkV2StepCounts, error) {
 	out := map[string]WorkV2StepCounts{}
 	rows, err := s.base.Reader().QueryContext(ctx, `SELECT work_id,
       COUNT(*),

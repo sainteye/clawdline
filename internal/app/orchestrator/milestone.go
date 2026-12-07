@@ -185,7 +185,7 @@ type milestoneTask struct{ ID, Title, State string }
 func (b *Broker) gatherMilestoneObligations(ctx context.Context, from string, items []string) milestoneObligations {
 	var o milestoneObligations
 	for _, id := range items {
-		item, err := b.Store.WorkV2Item(ctx, id)
+		item, err := b.WorkItems.WorkV2Item(ctx, id)
 		if err != nil {
 			o.ItemsUnread = true
 			continue

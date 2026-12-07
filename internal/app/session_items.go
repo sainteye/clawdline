@@ -143,14 +143,14 @@ func (w *WorkSystemV2) CreateFromSession(ctx context.Context, n NewSessionItemV2
 	}
 	var out WorkV2View
 	err = w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if backed, err := tx.ItemsCreatedBy(actor); err != nil {
+		if backed, err := tx.Items().ItemsCreatedBy(actor); err != nil {
 			return err
 		} else if backed >= runItemLimit {
 			return workV2Error(http.StatusTooManyRequests, "run_items_exhausted",
 				fmt.Sprintf("That message has already created %d items, as many as one message may; nothing was created. "+
 					"Ask the person to send another message if they want more.", runItemLimit))
 		}
-		if err := tx.CreateItem(i, actor, payload(map[string]any{"project_id": i.ProjectID, "kind": i.Kind,
+		if err := tx.Items().CreateItem(i, actor, payload(map[string]any{"project_id": i.ProjectID, "kind": i.Kind,
 			"via_run": n.Run.ID, "via_decision": n.Decision, "session_id": n.SessionID})); err != nil {
 			return err
 		}
@@ -166,7 +166,7 @@ func (w *WorkSystemV2) CreateFromSession(ctx context.Context, n NewSessionItemV2
 			a := work.AssignmentV2{ID: newWorkID(), WorkID: i.ID, Mode: "existing_session", SessionID: n.SessionID,
 				TerminalID: n.TerminalID, Assistant: n.Assistant, State: "active", HumanActor: actor,
 				CreatedAt: now, UpdatedAt: now}
-			if err := tx.CreateAssignment(a); err != nil {
+			if err := tx.Assignments().CreateAssignment(a); err != nil {
 				return err
 			}
 			seeded, err := addSessionItemSteps(tx, i, steps, n.SessionID, now)
@@ -175,7 +175,7 @@ func (w *WorkSystemV2) CreateFromSession(ctx context.Context, n NewSessionItemV2
 			}
 			next := i
 			next.OwnerSession, next.Phase = n.SessionID, work.PhaseAssigned
-			if err := tx.PutItem(i, next, "item.assigned", actor, payload(map[string]any{
+			if err := tx.Items().PutItem(i, next, "item.assigned", actor, payload(map[string]any{
 				"assignment_id": a.ID, "mode": a.Mode, "pending": false, "session_id": a.SessionID,
 				"seeded_steps": len(seeded), "via_run": n.Run.ID})); err != nil {
 				return err
@@ -230,7 +230,7 @@ func addSessionItemSteps(tx *store.WorkV2Tx, item work.ItemV2, titles []string, 
 	for position, title := range titles {
 		step := work.StepV2{ID: newWorkID(), WorkID: item.ID, Title: title, Position: int64(position),
 			CreatedBy: session, CreatedAt: at, Version: 1}
-		if err := tx.AddStep(step); err != nil {
+		if err := tx.Items().AddStep(step); err != nil {
 			return nil, err
 		}
 		steps = append(steps, step)

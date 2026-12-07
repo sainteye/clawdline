@@ -29,7 +29,7 @@ func newBoard(t *testing.T) (*WorkBoard, *store.Store, *boardClock) {
 	}
 	t.Cleanup(func() { st.Close() })
 	clock := &boardClock{at: time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)}
-	w := NewWorkBoard(st)
+	w := NewWorkBoard(&st.Work.Board)
 	w.Now = clock.now
 	w.Policy.Location = time.UTC
 	return w, st, clock
@@ -58,7 +58,7 @@ func putTask(t *testing.T, st *store.Store, r orchestrator.Record) {
 
 func moves(t *testing.T, st *store.Store, id string) []store.WorkMove {
 	t.Helper()
-	m, err := st.WorkMoves(context.Background(), id, 0, 100)
+	m, err := st.Work.Board.WorkMoves(context.Background(), id, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestACommandIsFiledWithTheChangeItMade(t *testing.T) {
 
 // work.open: at the limit a new item is refused and nothing is let go.
 func TestTheOpenLimitRefusesAndLetsNothingGo(t *testing.T) {
-	w, _, _ := newBoard(t)
+	w, st, _ := newBoard(t)
 	w.OpenLimit = 2
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
@@ -243,7 +243,7 @@ func TestTheOpenLimitRefusesAndLetsNothingGo(t *testing.T) {
 	if !errors.As(err, &we) || we.Code != "work_full" || we.Status != 507 {
 		t.Fatalf("past the limit: %v", err)
 	}
-	if n, _ := w.Store.WorkOpenCount(ctx); n != 2 {
+	if n, _ := st.Work.Board.WorkOpenCount(ctx); n != 2 {
 		t.Fatalf("open %d", n)
 	}
 	page, _ := w.Backlog(ctx, "/p", "")
@@ -286,7 +286,7 @@ func TestDoneElsewhereClosesWithoutSayingSomebodyGaveUp(t *testing.T) {
 	}
 	// It is in the store that way, not only in the answer: the CHECK on the
 	// board's own table admits the reason.
-	stored, err := st.WorkItem(ctx, id)
+	stored, err := st.Work.Board.WorkItem(ctx, id)
 	if err != nil || stored.ClosedReason != work.ClosedDoneElsewhere {
 		t.Fatalf("the stored row: %+v %v", stored, err)
 	}

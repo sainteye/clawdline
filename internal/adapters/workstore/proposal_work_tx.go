@@ -1,4 +1,4 @@
-package store
+package workstore
 
 import (
 	"database/sql"

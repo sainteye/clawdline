@@ -19,13 +19,13 @@ func TestIntSessSessionRowCarriesEpicPresentationParentOnlyForAnIndependentRoot(
 	child := epic
 	child.ID, child.Kind, child.ParentID, child.Title = "10000000-0000-4000-8000-000000000102", work.KindFeature, epic.ID, "Child"
 	child.OwnerSession = ""
-	if err := s.store.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
+	if err := s.store.Work.Items.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
 		for _, card := range []work.ItemV2{epic, child} {
-			if err := tx.CreateItem(card, "local", "{}"); err != nil {
+			if err := tx.Items().CreateItem(card, "local", "{}"); err != nil {
 				return err
 			}
 		}
-		return tx.CreateAssignment(work.AssignmentV2{ID: "epic-child", WorkID: child.ID, Mode: "new_session",
+		return tx.Assignments().CreateAssignment(work.AssignmentV2{ID: "epic-child", WorkID: child.ID, Mode: "new_session",
 			SessionID: item.ConversationID, TerminalID: item.ID, Assistant: "codex", State: "active",
 			HumanActor: work.EpicOwnerActor("original-owner"), RootAssignment: "root-child", CreatedAt: at, UpdatedAt: at})
 	}); err != nil {

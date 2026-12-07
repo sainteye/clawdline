@@ -104,11 +104,11 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 	foreign := item
 	foreign.ID = NewUUID()
 	foreign.ProjectID = "another-project"
-	if err := b.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateItem(item, "person", "{}"); err != nil {
+	if err := b.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		if err := tx.Items().CreateItem(item, "person", "{}"); err != nil {
 			return err
 		}
-		return tx.CreateItem(foreign, "person", "{}")
+		return tx.Items().CreateItem(foreign, "person", "{}")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 	if link.BoardItemID != item.ID || link.Title != dispatched.Record.Title {
 		t.Fatalf("missing Board link: %+v", link)
 	}
-	got, err := b.Store.WorkV2Item(ctx, item.ID)
+	got, err := b.Store.Work.Items.WorkV2Item(ctx, item.ID)
 	if err != nil || got.OwnerSession != item.OwnerSession || got.Phase != item.Phase || got.Version != item.Version {
 		t.Fatalf("dispatch changed the Board item: %+v %v", got, err)
 	}

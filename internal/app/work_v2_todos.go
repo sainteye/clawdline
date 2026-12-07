@@ -3,12 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/domain/work"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 type NewDirectTodoV2 struct {
@@ -31,7 +32,7 @@ func (w *WorkSystemV2) CreateDirectTodo(ctx context.Context, n NewDirectTodoV2, 
 		if err := refuseSecondPlaybook(tx, td.SessionID, td.Text); err != nil {
 			return err
 		}
-		if err := tx.CreateDirectTodo(td); err != nil {
+		if err := tx.Todos().CreateDirectTodo(td); err != nil {
 			return err
 		}
 		if file != nil {
@@ -85,7 +86,7 @@ func (w *WorkSystemV2) CreateSessionTodos(ctx context.Context, n NewSessionTodos
 			CreatedBy: n.SessionID, CreatedAt: now, ReadAt: now, Version: 1})
 	}
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		if err := tx.CreateDirectTodos(rows); err != nil {
+		if err := tx.Todos().CreateDirectTodos(rows); err != nil {
 			return err
 		}
 		if file != nil {
@@ -119,11 +120,11 @@ func (w *WorkSystemV2) EditDirectTodo(ctx context.Context, id, session, actor, t
 	}
 	var out work.DirectTodoV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.DirectTodo(id)
+		prev, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
-		if exists, submitted, err := tx.FirstTodoSend(id); err != nil {
+		if exists, submitted, err := tx.Todos().FirstTodoSend(id); err != nil {
 			return err
 		} else if exists && !submitted {
 			return workV2Error(http.StatusConflict, "todo_delivery_unknown", "The first delivery may already have reached this Session. Check its screen before sending another instruction.")
@@ -140,7 +141,7 @@ func (w *WorkSystemV2) EditDirectTodo(ctx context.Context, id, session, actor, t
 			next := prev
 			next.Text, next.CreatedBy = text, actor
 			next.SentAt, next.ReadAt = time.Time{}, time.Time{}
-			if err := tx.PutDirectTodo(prev, next); err != nil {
+			if err := tx.Todos().PutDirectTodo(prev, next); err != nil {
 				return err
 			}
 			next.Version++
@@ -176,7 +177,7 @@ func (w *WorkSystemV2) AddDirectTodoImage(ctx context.Context, id string, c AddD
 	var out work.DirectTodoV2
 	var image work.DirectTodoImageV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.DirectTodo(id)
+		prev, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
@@ -199,10 +200,10 @@ func (w *WorkSystemV2) AddDirectTodoImage(ctx context.Context, id string, c AddD
 		image = work.DirectTodoImageV2{ID: newWorkID(), TodoID: id, Title: c.Title, MediaType: c.MediaType,
 			ByteCount: int64(len(c.Data)), Width: c.Width, Height: c.Height, Position: c.Position,
 			CreatedBy: c.Actor, CreatedAt: w.now()}
-		if err := tx.AddDirectTodoImage(image, c.Data); err != nil {
+		if err := tx.Todos().AddDirectTodoImage(image, c.Data); err != nil {
 			return err
 		}
-		if err := tx.PutDirectTodo(prev, prev); err != nil {
+		if err := tx.Todos().PutDirectTodo(prev, prev); err != nil {
 			return err
 		}
 		out = prev
@@ -302,7 +303,7 @@ func TodoPreview(text string) string {
 func (w *WorkSystemV2) MarkDirectTodoSent(ctx context.Context, id, session string, at time.Time, expectedVersion ...int64) (work.DirectTodoV2, error) {
 	var out work.DirectTodoV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.DirectTodo(id)
+		prev, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
@@ -314,7 +315,7 @@ func (w *WorkSystemV2) MarkDirectTodoSent(ctx context.Context, id, session strin
 		}
 		next := prev
 		next.SentAt, next.ReadAt = time.Unix(at.Unix(), 0), time.Time{}
-		if err := tx.PutDirectTodo(prev, next); err != nil {
+		if err := tx.Todos().PutDirectTodo(prev, next); err != nil {
 			return err
 		}
 		next.Version++
@@ -331,7 +332,7 @@ func (w *WorkSystemV2) MarkDirectTodoSent(ctx context.Context, id, session strin
 func (w *WorkSystemV2) CompleteDirectTodo(ctx context.Context, id, session, actor string, person bool, file TodoV2Filer) (work.DirectTodoV2, error) {
 	var out work.DirectTodoV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.DirectTodo(id)
+		prev, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
@@ -341,7 +342,7 @@ func (w *WorkSystemV2) CompleteDirectTodo(ctx context.Context, id, session, acto
 		}
 		next := prev
 		next.CompletedAt, next.CompletedBy = w.now(), actor
-		if err := tx.PutDirectTodo(prev, next); err != nil {
+		if err := tx.Todos().PutDirectTodo(prev, next); err != nil {
 			return err
 		}
 		next.Version++
@@ -369,7 +370,7 @@ func (w *WorkSystemV2) CompleteDirectTodo(ctx context.Context, id, session, acto
 func (w *WorkSystemV2) TakeDirectTodo(ctx context.Context, id, session string, file TodoV2Filer) (work.DirectTodoV2, error) {
 	var out work.DirectTodoV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.DirectTodo(id)
+		prev, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
@@ -391,7 +392,7 @@ func (w *WorkSystemV2) TakeDirectTodo(ctx context.Context, id, session string, f
 		case !prev.SentAt.IsZero():
 			return work.RefuseV2("todo_already_sent", "The person already sent that to-do to this Session as a message; work on it from there.")
 		}
-		open, err := tx.OpenDirectTodos(session)
+		open, err := tx.Todos().OpenDirectTodos(session)
 		if err != nil {
 			return err
 		}
@@ -417,7 +418,7 @@ func (w *WorkSystemV2) TakeDirectTodo(ctx context.Context, id, session string, f
 		if next.ReadAt.IsZero() {
 			next.ReadAt = now
 		}
-		if err := tx.PutDirectTodo(prev, next); err != nil {
+		if err := tx.Todos().PutDirectTodo(prev, next); err != nil {
 			return err
 		}
 		next.Version++
@@ -441,7 +442,7 @@ func fileTodo(tx *store.WorkV2Tx, file TodoV2Filer, td work.DirectTodoV2) error 
 func (w *WorkSystemV2) ReopenDirectTodo(ctx context.Context, id, session string, file TodoV2Filer) (work.DirectTodoV2, error) {
 	var out work.DirectTodoV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		prev, err := tx.DirectTodo(id)
+		prev, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
@@ -459,7 +460,7 @@ func (w *WorkSystemV2) ReopenDirectTodo(ctx context.Context, id, session string,
 		}
 		next := prev
 		next.CompletedAt, next.CompletedBy = time.Time{}, ""
-		if err := tx.PutDirectTodo(prev, next); err != nil {
+		if err := tx.Todos().PutDirectTodo(prev, next); err != nil {
 			return err
 		}
 		next.Version++
@@ -476,7 +477,7 @@ func (w *WorkSystemV2) ReopenDirectTodo(ctx context.Context, id, session string,
 
 func (w *WorkSystemV2) DeleteDirectTodo(ctx context.Context, id, session string, file func() (store.ReceiptKey, store.ReceiptAnswer, bool)) error {
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		deleted, err := tx.DeleteDirectTodo(id, session)
+		deleted, err := tx.Todos().DeleteDirectTodo(id, session)
 		if err != nil {
 			return err
 		}
@@ -504,7 +505,7 @@ func refuseSecondPlaybook(tx *store.WorkV2Tx, session, text string) error {
 	if _, ok := work.PlaybookRunTitle(text); !ok {
 		return nil
 	}
-	open, err := tx.OpenDirectTodoTexts(session)
+	open, err := tx.Todos().OpenDirectTodoTexts(session)
 	if err != nil {
 		return err
 	}
@@ -524,7 +525,7 @@ func (w *WorkSystemV2) BindPendingTodos(ctx context.Context, owner, conversation
 		return nil
 	}
 	return mapWorkV2Error(w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		texts, err := tx.OpenDirectTodoTexts(owner)
+		texts, err := tx.Todos().OpenDirectTodoTexts(owner)
 		if err != nil {
 			return err
 		}
@@ -533,7 +534,7 @@ func (w *WorkSystemV2) BindPendingTodos(ctx context.Context, owner, conversation
 				return err
 			}
 		}
-		return tx.BindDirectTodos(owner, conversation)
+		return tx.Todos().BindDirectTodos(owner, conversation)
 	}))
 }
 
@@ -542,7 +543,7 @@ func (w *WorkSystemV2) BindPendingTodos(ctx context.Context, owner, conversation
 // automatically, even after the Session acquires its conversation id.
 func (w *WorkSystemV2) PrepareFirstTodoSend(ctx context.Context, id, conversation string, expectedVersion int64) (first bool, err error) {
 	err = w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		td, err := tx.DirectTodo(id)
+		td, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
@@ -552,7 +553,7 @@ func (w *WorkSystemV2) PrepareFirstTodoSend(ctx context.Context, id, conversatio
 		if err := CheckDirectTodoSend(td, conversation, w.now()); err != nil {
 			return err
 		}
-		exists, submitted, err := tx.FirstTodoSend(id)
+		exists, submitted, err := tx.Todos().FirstTodoSend(id)
 		if err != nil {
 			return err
 		}
@@ -566,7 +567,7 @@ func (w *WorkSystemV2) PrepareFirstTodoSend(ctx context.Context, id, conversatio
 			return workV2Error(http.StatusConflict, "todo_awaiting_read", "This delivery was sent moments ago and the Session has not read it yet.")
 		}
 		first = true
-		return tx.ReserveFirstTodoSend(id)
+		return tx.Todos().ReserveFirstTodoSend(id)
 	})
 	return first, mapWorkV2Error(err)
 }
@@ -575,11 +576,11 @@ func (w *WorkSystemV2) PrepareFirstTodoSend(ctx context.Context, id, conversatio
 // typed. A confirmed submission preserves an agent queue read racing the send.
 func (w *WorkSystemV2) FinishFirstTodoSend(ctx context.Context, id string, at time.Time, unsent bool) (out work.DirectTodoV2, err error) {
 	err = w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		td, err := tx.DirectTodo(id)
+		td, err := tx.Todos().DirectTodo(id)
 		if err != nil {
 			return err
 		}
-		if err := tx.FinishFirstTodoSend(id, unsent); err != nil {
+		if err := tx.Todos().FinishFirstTodoSend(id, unsent); err != nil {
 			return err
 		}
 		out = td
@@ -587,7 +588,7 @@ func (w *WorkSystemV2) FinishFirstTodoSend(ctx context.Context, id string, at ti
 			return nil
 		}
 		out.SentAt = time.Unix(at.Unix(), 0)
-		if err := tx.PutDirectTodo(td, out); err != nil {
+		if err := tx.Todos().PutDirectTodo(td, out); err != nil {
 			return err
 		}
 		out.Version++
