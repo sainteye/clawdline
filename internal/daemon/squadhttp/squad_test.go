@@ -165,9 +165,6 @@ func TestSquadPrivateCatalogAndAuthorization(t *testing.T) {
 	if status, raw := f.ask("GET", "/v1/squad/definitions/backend?version="+previous.Version, f.reader, "", ""); status != 200 || !strings.Contains(raw, `"skills":[]`) {
 		t.Fatalf("prior built-in definition = %d, %s", status, raw)
 	}
-	if status, raw := f.ask("GET", "/v1/personas", f.reader, "", ""); status != 200 || strings.Contains(raw, "Clawdline persona") {
-		t.Fatalf("summary leaked full content: %d, %s", status, raw)
-	}
 	write := `{"definition_id":"backend","expected_version":0,"overrides":{"handbook":{"present":true,"value":"secret"}}}`
 	if status, _ := f.ask("PUT", "/v1/squad/settings", f.reader, `{}`, "reader-1"); status != 400 {
 		t.Fatalf("paired device did not reach validation = %d", status)

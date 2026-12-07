@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
-	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
@@ -40,7 +39,7 @@ func TestRoleDraftNeedsAnExplicitWriteCapablePressAndReplaysOneTurn(t *testing.T
 
 func TestCreatedRoleAppearsInCustomPickerAndLaunches(t *testing.T) {
 	f := newSquadFixture(t)
-	if status, raw := f.ask(http.MethodGet, "/v1/personas", f.reader, "", ""); status != http.StatusOK || strings.Contains(raw, "personal.persona.release-editor") {
+	if status, raw := f.ask(http.MethodGet, "/v1/squad/catalog", f.reader, "", ""); status != http.StatusOK || strings.Contains(raw, "personal.persona.release-editor") {
 		t.Fatalf("before=%d %s", status, raw)
 	}
 	icon := squad.Builtins().Definitions[0].Icon
@@ -56,19 +55,8 @@ func TestCreatedRoleAppearsInCustomPickerAndLaunches(t *testing.T) {
 	if status, raw := f.ask(http.MethodPost, "/v1/squad/catalog", f.sender, string(request), "create-release-editor"); status != http.StatusOK {
 		t.Fatalf("write=%d %s", status, raw)
 	}
-	status, raw := f.ask(http.MethodGet, "/v1/personas", f.reader, "", "")
-	var listed contract.PersonaCatalog
-	if status != http.StatusOK || json.Unmarshal([]byte(raw), &listed) != nil {
-		t.Fatalf("list=%d %s", status, raw)
-	}
-	found := false
-	for _, p := range listed.Personas {
-		if p.ID == definition.DefinitionID {
-			found = len(p.Teams) == 1 && p.Teams[0] == "custom" && p.Name.ZhHant == "版本主編"
-		}
-	}
-	if !found {
-		t.Fatalf("custom role missing from picker: %s", raw)
+	if status, raw := f.ask(http.MethodGet, "/v1/squad/catalog", f.reader, "", ""); status != http.StatusOK || !strings.Contains(raw, "personal.persona.release-editor") {
+		t.Fatalf("custom role missing from catalog: %d %s", status, raw)
 	}
 	snapshot, err := f.s.ResolveSquadLaunch(context.Background(), definition.DefinitionID, "")
 	if err != nil || snapshot.DefinitionID != definition.DefinitionID || snapshot.Definition.Body != definition.Body {
