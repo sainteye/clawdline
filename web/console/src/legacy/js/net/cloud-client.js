@@ -9,8 +9,6 @@ import {
 } from "./client.js";
 import {
     base64Bytes,
-    importMasterSecret,
-    importSenderPublicKey,
     openEnvelope,
     parseEnvelopeChannel,
     sealEnvelope
@@ -18,6 +16,13 @@ import {
 import { T } from "../core/i18n.js";
 import { placeInventory } from "./cloud-places.js";
 import { ViewerRekey, validRekeyControl } from "../../../cloud/viewer-rekey.ts";
+import { MachineKeyRing } from "../../../cloud/machine-key-ring.ts";
+import {
+    RELAY_SUBSCRIPTION_LIMIT,
+    RESUBSCRIBE_LIMIT,
+    SUBSCRIPTION_IDLE_MS,
+    SubscriptionLeaseManager
+} from "../../../cloud/subscription-leases.ts";
 import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "./viewer-health-hook.js";
 import { machinePresentation, machinePresentationForFleet } from "../session/selection.js";
 import {
@@ -194,15 +199,7 @@ const IMAGE_CACHE_MAX_ENTRY_BYTES = 8 * 1024 * 1024;
  * longer reads have to be let go before it is reached; and a `t/` channel held with nobody reading
  * it still receives every other device's answers on it.
  */
-const RELAY_SUBSCRIPTION_LIMIT = 8;
-const SUBSCRIPTION_IDLE_MS = 2 * 60 * 1000;
-
-/**
- * How many times one socket asks the relay again, unprompted, for a channel its `subscriptions`
- * answer left out (`_reconcileSubscriptions`). A relay that keeps losing the channel is not asked
- * in a loop; past this, only a read that needs the channel sends its own `subscribe` again.
- */
-const RESUBSCRIBE_LIMIT = 2;
+// Subscription bounds live in cloud/subscription-leases.ts.
 
 /**
  * How long a machine the relay called `machine_offline` is not asked again: five seconds, doubling
@@ -410,29 +407,9 @@ export class CloudClient {
         this.selectionTransportIdentity = ["cloud", this.url, this.account || "",
             this.deviceID || ""].join("\u0000");
         this.keyID = options.keyID || "ms-1";
-        this.masterKeys = new Map();
-        if (options.masterKeys) {
-            Object.keys(options.masterKeys).forEach((key) => this.masterKeys.set(key, options.masterKeys[key]));
-        }
-        if (options.masterKey) this.masterKeys.set(this.keyID, options.masterKey);
-        this.machinePairings = new Map();
-        this.pairingGeneration = {};
-        if (options.machinePairings) {
-            Object.keys(options.machinePairings).forEach((machine) =>
-                this.machinePairings.set(machine, options.machinePairings[machine]));
-        }
-        this.resolveMachinePairing = options.resolveMachinePairing || null;
         this.bindLegacyMachine = options.bindLegacyMachine || null;
-        // A composition root that supplies either hook has opted into strict machine scoping.
-        // The fallback keeps old isolated CloudClient callers source-compatible; hosted boot
-        // always supplies both hooks and therefore never guesses an unknown outbound target.
-        this.machineKeyScoping = !!(this.resolveMachinePairing || this.bindLegacyMachine ||
+        var initialMachineKeyScoping = !!(options.resolveMachinePairing || this.bindLegacyMachine ||
             options.machinePairings);
-        this.senderKeys = new Map();
-        if (options.senderKeys) {
-            Object.keys(options.senderKeys).forEach((sender) => this.senderKeys.set(sender, options.senderKeys[sender]));
-        }
-        this.resolveSenderKey = options.resolveSenderKey || null;
         this.allowWrites = options.allowWrites === true;
         this.nextSequence = options.nextSequence || null;
         if (this.allowWrites && typeof this.nextSequence !== "function") {
@@ -445,18 +422,9 @@ export class CloudClient {
         this.ready = false;
         this.connectionAnnounced = false;
         this.listeners = new Set();
-        this.pendingSubscriptions = new Set();
-        // The channels the relay holds for this socket, oldest use first, and how many reads wait on
-        // each. The relay keeps at most `RELAY_SUBSCRIPTION_LIMIT` per connection and refuses the
-        // whole frame past it, so an unheld channel is let go once it idles or when room is needed.
-        this.socketSubscriptions = new Map();
-        this.subscriptionHolds = new Map();
-        // The subscribe and unsubscribe frames sent on this socket that the relay has not answered
-        // yet, oldest first, and how often each channel was asked for again (`_reconcileSubscriptions`).
-        this.subscriptionFrames = [];
-        this.resubscribes = new Map();
         this.subscriptionLimit = options.subscriptionLimit || RELAY_SUBSCRIPTION_LIMIT;
         this.subscriptionIdleMs = options.subscriptionIdleMs || SUBSCRIPTION_IDLE_MS;
+        this.subscriptionLeases = this._createSubscriptionLeases();
         // Set by `keepConnected`: where `revalidate` goes, because the socket's lifecycle lives there.
         // It answers whether a connection is on its way, which a retired client needs to know.
         this.lifecycle = null;
@@ -610,32 +578,13 @@ export class CloudClient {
         // the viewer.
         this.readyAt = null;
         this.opensSinceReady = new Map();
-        this.senderKeyLookups = sameViewer ? new Map(prior.senderKeyLookups) : new Map();
-        this.pairingLookups = sameViewer ? new Map(prior.pairingLookups) : new Map();
+        this.keyRing = this._createKeyRing(options, initialMachineKeyScoping, sameViewer ? prior._keys() : null);
         this.viewerVerified = sameViewer ? new Map(prior.viewerVerified) : new Map();
         // What each authenticated `orch/<machine>` snapshot said the machine is — its descriptor
         // and app build — kept apart from the snapshot, which a renewal starts empty, so the
         // renewed client still knows a Linux executor from a Mac before any snapshot is realigned.
         this.machineDescriptors = sameViewer
             ? new Map(prior.machineDescriptors) : this._loadMachineDescriptors();
-        // Machines whose envelopes this browser cannot attribute to any pairing: no pairing, no
-        // legacy binding, no key for the sender (`_openEnvelopeFrame`). Per machine, never the
-        // account's door; a renewal keeps it, and a pairing found for the machine clears it.
-        this.unpairedMachines = sameViewer ? new Map(prior.unpairedMachines) : new Map();
-        // Machines the pairing store answered "none" for, and never anything else, so the next
-        // envelope from one does not open IndexedDB again. One client's memory only: a renewal asks
-        // again, and a pairing completed in this page or another tab of this browser clears the machine
-        // (`forgetMachinePairingAnswer`, and its `paired` message on the tab channel).
-        this.pairingAbsent = new Set();
-        // The same memory for the two other answers the key store gives the receive path: a pairing
-        // it holds only part of (`machine_key_incomplete`), and a sender key it has or has not. Each
-        // envelope used to open IndexedDB for them again — four opens for an incomplete pairing.
-        // One client's memory, like `pairingAbsent`: a renewal asks again; a pairing completed in
-        // this page or another tab, or a verification that fails under a remembered key, forgets.
-        this.pairingIncomplete = new Map();
-        this.storeSenderKeys = new Map();
-        this.senderKeyAbsent = new Set();
-        this.pairingSeen = sameViewer ? new Set(prior.pairingSeen) : new Set();
         this.pendingBySequence = new Map();
         this.lastRelayError = null;
         this.closedFailure = null;
@@ -883,12 +832,7 @@ export class CloudClient {
         if (!this.ready || this.retired) return;
         // Re-request retained state, including on read-only sockets. No claim that the discarded
         // first envelope was delivered: only the newly verified copy can advance replay state.
-        var channels = Array.from(this.pendingSubscriptions).filter(function (name) {
-            // Terminal channels also occupy this subscription set, though the content envelope
-            // parser deliberately does not parse their separate wire protocol.
-            var parts = name.split("/");
-            return parts[1] && decodedChannelSegment(parts[1]) === machine;
-        });
+        var channels = this.subscriptionLeases.channelsForMachine(machine, decodedChannelSegment);
         if (channels.length) {
             this._sendSubscriptionFrame("unsubscribe", channels);
             this._sendSubscriptionFrame("subscribe", channels);
@@ -964,15 +908,7 @@ export class CloudClient {
         if (this.handlers && this.handlers.hello) this.handlers.hello({ write: this.allowWrites });
         if (this.handlers && this.handlers.conn) this.handlers.conn("live");
         this._emit({ type: "connection", state: "live", account: this.account, device: this.deviceID });
-        if (this.pendingSubscriptions.size) {
-            // Newest last; past the relay's ceiling the oldest are forgotten rather than sent in a
-            // frame the relay would refuse whole, which would leave every read on this socket deaf.
-            var channels = Array.from(this.pendingSubscriptions).slice(-this.subscriptionLimit);
-            this.pendingSubscriptions = new Set(channels);
-            var at = this.now();
-            this.socketSubscriptions = new Map(channels.map(function (channel) { return [channel, at]; }));
-            this._sendSubscriptionFrame("subscribe", channels);
-        }
+        this.subscriptionLeases.replayOnReady();
         // Any connection that did not take over from a live socket — a first one, a return from a
         // page the browser froze, a reconnect after a drop — may follow a relay eviction, whose replay holds
         // no rows. Every machine that says it can answer is asked for its rows; a renewal already
@@ -1055,145 +991,74 @@ export class CloudClient {
         });
     }
 
+    _createKeyRing(options, scoping, resumeFrom) {
+        var opts = options || {};
+        return new MachineKeyRing({
+            keyID: () => this.keyID || "ms-1",
+            machineKeyScoping: scoping,
+            resolverContext: this,
+            masterKeys: opts.masterKeys || null,
+            masterKey: opts.masterKey || null,
+            machinePairings: opts.machinePairings || null,
+            senderKeys: opts.senderKeys || null,
+            resolveMachinePairing: opts.resolveMachinePairing || null,
+            resolveSenderKey: opts.resolveSenderKey || null,
+            lookupMachinePairing: (machine) => this._machinePairing(machine),
+            lookupMasterKey: (keyID) => this._masterKey(keyID),
+            resumeFrom: resumeFrom || null,
+            now: () => (this.viewerEvents ? this.viewerEvents.now() : Date.now()),
+            createError: cloudError,
+            createFailure: cloudFailure,
+            machinePairingRequiredMessage: MACHINE_PAIRING_REQUIRED_MESSAGE
+        });
+    }
+
+    _keys() {
+        if (!this.keyRing) this.keyRing = this._createKeyRing(null, false, null);
+        return this.keyRing;
+    }
+
+    get masterKeys() { return this._keys().masterKeys; }
+    set masterKeys(v) { this._keys().masterKeys = v; }
+    get machinePairings() { return this._keys().machinePairings; }
+    set machinePairings(v) { this._keys().machinePairings = v; }
+    get senderKeys() { return this._keys().senderKeys; }
+    set senderKeys(v) { this._keys().senderKeys = v; }
+    get storeSenderKeys() { return this._keys().storeSenderKeys; }
+    set storeSenderKeys(v) { this._keys().storeSenderKeys = v; }
+    get senderKeyAbsent() { return this._keys().senderKeyAbsent; }
+    set senderKeyAbsent(v) { this._keys().senderKeyAbsent = v; }
+    get senderKeyLookups() { return this._keys().senderKeyLookups; }
+    set senderKeyLookups(v) { this._keys().senderKeyLookups = v; }
+    get pairingAbsent() { return this._keys().pairingAbsent; }
+    set pairingAbsent(v) { this._keys().pairingAbsent = v; }
+    get pairingIncomplete() { return this._keys().pairingIncomplete; }
+    set pairingIncomplete(v) { this._keys().pairingIncomplete = v; }
+    get pairingSeen() { return this._keys().pairingSeen; }
+    set pairingSeen(v) { this._keys().pairingSeen = v; }
+    get pairingLookups() { return this._keys().pairingLookups; }
+    set pairingLookups(v) { this._keys().pairingLookups = v; }
+    get unpairedMachines() { return this._keys().unpairedMachines; }
+    set unpairedMachines(v) { this._keys().unpairedMachines = v; }
+    get pairingGeneration() { return this._keys().pairingGeneration; }
+    set pairingGeneration(v) { this._keys().pairingGeneration = v; }
+    get machineKeyScoping() { return this._keys().machineKeyScoping; }
+    set machineKeyScoping(v) { this._keys().machineKeyScoping = v; }
+    get resolveMachinePairing() { return this._keys().resolveMachinePairing; }
+    set resolveMachinePairing(v) { this._keys().resolveMachinePairing = v; }
+    get resolveSenderKey() { return this._keys().resolveSenderKey; }
+    set resolveSenderKey(v) { this._keys().resolveSenderKey = v; }
+
     async _senderKey(sender, envelope, probe) {
-        var value = this.senderKeys.get(sender);
-        var source = value === undefined ? null : "memory";
-        if (value === undefined && this.storeSenderKeys.has(sender)) {
-            value = this.storeSenderKeys.get(sender);
-            source = "memory";
-        } else if (value === undefined && this.senderKeyAbsent.has(sender)) {
-            value = null;
-            source = "memory";
-        } else if (value === undefined && this.resolveSenderKey) {
-            source = "store";
-            if (probe) probe.senderKeySource = source;
-            var asked = Date.now();
-            try { value = await this.resolveSenderKey(sender, envelope); }
-            finally { if (probe) probe.senderKeyLookupMs = Math.max(0, Date.now() - asked); }
-            // The store's answer, kept for the next envelope from this sender: a key until a
-            // verification under it fails (`_openEnvelopeFrame`), none until a pairing completes here.
-            if (typeof sender === "string" && sender) {
-                if (value && typeof value === "object" && !(value instanceof ArrayBuffer) && !ArrayBuffer.isView(value)) {
-                    boundedSet(this.storeSenderKeys, sender, value, 16);
-                } else if (!value) {
-                    this.senderKeyAbsent.add(sender);
-                    if (this.senderKeyAbsent.size > 16) {
-                        this.senderKeyAbsent.delete(this.senderKeyAbsent.values().next().value);
-                    }
-                }
-            }
-        }
-        // Observation only: whether a key was found, and where.
-        if (probe) {
-            probe.senderKeySource = source;
-            probe.senderKeyFound = !!value;
-        }
-        if (typeof sender === "string" && sender) {
-            this.senderKeyLookups.delete(sender);
-            this.senderKeyLookups.set(sender, !!value);
-            if (this.senderKeyLookups.size > 8) {
-                this.senderKeyLookups.delete(this.senderKeyLookups.keys().next().value);
-            }
-        }
-        if (!value) return null;
-        if (typeof value === "string" || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-            value = await importSenderPublicKey(value);
-            this.senderKeys.set(sender, value);
-        }
-        return value;
+        return this._keys().resolveSender(sender, envelope, probe);
     }
 
     async _masterKey(keyID) {
-        var value = this.masterKeys.get(keyID);
-        if (!value) throw cloudError("unknown_key", "no account master key for " + keyID);
-        if (typeof value === "string" || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-            value = await importMasterSecret(value);
-            this.masterKeys.set(keyID, value);
-        }
-        if (value.extractable !== false) throw cloudError("extractable_key", "the account master key is extractable");
-        return value;
+        return this._keys().resolveMasterKey(keyID);
     }
 
     async _machinePairing(machine, probe) {
-        if (probe) {
-            probe.pairingFoundBefore = this.pairingLookups.has(machine)
-                ? this.pairingLookups.get(machine) : null;
-        }
-        var value = this.machinePairings.get(machine);
-        var source = value === undefined ? null : "memory";
-        if (value === undefined && this.pairingAbsent.has(machine)) {
-            value = null;
-            source = "memory";
-        } else if (value === undefined && this.pairingIncomplete.has(machine)) {
-            // The store's typed answer for this machine a moment ago, said again without asking it.
-            if (probe) {
-                probe.pairingSource = "memory";
-                probe.pairingLookupMs = 0;
-            }
-            var known = this.pairingIncomplete.get(machine);
-            throw Object.assign(new Error(known.message), { code: known.code });
-        } else if (value === undefined && this.resolveMachinePairing) {
-            source = "store";
-            if (probe) probe.pairingSource = source;
-            var asked = Date.now();
-            var generation = this.pairingGeneration;
-            try { value = await this.resolveMachinePairing(machine); }
-            catch (error) {
-                if (generation !== this.pairingGeneration) {
-                    throw cloudError("cloud_reconnecting", "the machine pairing changed during lookup");
-                }
-                // Only the typed half-pairing is remembered. A store that failed to answer at all —
-                // an iOS app resumed before IndexedDB is back — is asked again at the next envelope.
-                if (error && error.code === "machine_key_incomplete") {
-                    boundedSet(this.pairingIncomplete, machine,
-                        { code: error.code, message: String(error.message || error.code) }, 16);
-                }
-                throw error;
-            }
-            finally { if (probe) probe.pairingLookupMs = Math.max(0, Date.now() - asked); }
-            if (generation !== this.pairingGeneration) {
-                throw cloudError("cloud_reconnecting", "the machine pairing changed during lookup");
-            }
-            if (value) {
-                this.machinePairings.set(machine, value);
-                this.pairingSeen.add(machine);
-                this.unpairedMachines.delete(machine);
-            } else if ((value === null || value === undefined) && !this.pairingSeen.has(machine)) {
-                // Kept only for a machine this viewer never found a pairing for: a store that said
-                // yes once and now says nothing (a resume) is asked again at every envelope.
-                this.pairingAbsent.add(machine);
-            }
-        }
-        // Observation only: whether this browser holds a pairing for the machine, which kind, and
-        // under which key id. The record is written before the checks below, so a pairing they
-        // refuse is still named in the row that reports the refusal.
-        if (probe) {
-            probe.pairingSource = source;
-            probe.pairing = value || null;
-        }
-        this._notePairingLookup(machine, value);
-        if (!value) return null;
-        if (value.machineID !== machine || typeof value.senderID !== "string" || !value.senderID ||
-            typeof value.keyID !== "string" || !value.keyID || !value.masterKey || !value.senderKey) {
-            this._noteUnpairedMachine(machine, value && value.senderID, "machine_key_incomplete");
-            // An inbound envelope can name any enrolled machine on the account. A stale or
-            // half-written pairing for a second machine is that device's actionable state; it
-            // must not raise the account-wide pairing door and hide Sessions from healthy
-            // machines. Outbound work has selected this machine explicitly, so it keeps the
-            // actionable `machine_key_incomplete` error below.
-            if (probe) {
-                throw cloudFailure("machine_not_paired",
-                    "this browser's pairing for the envelope's machine is incomplete",
-                    { detail: { machine: machine, reason: "machine_key_incomplete" } });
-            }
-            throw cloudError("machine_key_incomplete",
-                "This browser's pairing for the selected machine is incomplete. "
-                + "Start the Pair a Browser flow on that machine, then try again.");
-        }
-        if (value.masterKey.extractable !== false || value.senderKey.extractable !== false) {
-            throw cloudError("extractable_key", "the paired machine keys are extractable");
-        }
-        return value;
+        return this._keys().resolveMachinePairingRecord(machine, probe);
     }
 
     /**
@@ -1222,16 +1087,8 @@ export class CloudClient {
 
     _forgetPairingAnswer(machine) {
         if (typeof machine !== "string" || !machine) return;
-        // A new pin invalidates successful answers too. A lookup already awaiting storage
-        // cannot repopulate either a positive or negative answer from the old generation.
-        this.pairingGeneration = {};
-        this.machinePairings.delete(machine);
+        this._keys().forgetMachinePairing(machine);
         if (this.viewerRekey && this.viewerRekey.isPending(machine)) this.viewerRekey.cancel();
-        this.pairingAbsent.delete(machine);
-        this.pairingIncomplete.delete(machine);
-        this.unpairedMachines.delete(machine);
-        // The pairing just stored named a sender this client may have been told has no key.
-        this.senderKeyAbsent.clear();
     }
 
     /**
@@ -1241,9 +1098,7 @@ export class CloudClient {
      * this; the account's door does not.
      */
     machineAccess(machine) {
-        var seen = this.unpairedMachines.get(machine);
-        return seen ? Object.assign({ state: "not_paired",
-            code: seen.code || "machine_not_paired" }, seen) : null;
+        return this._keys().machineAccess(machine);
     }
 
     /** The descriptor and app build the last authenticated `orch/` snapshot of `machine` named. */
@@ -1254,22 +1109,11 @@ export class CloudClient {
 
     /** Which machines this viewer's store answered with a pairing and which with none; ids only. */
     _notePairingLookup(machine, value) {
-        if (typeof machine !== "string" || !machine) return;
-        this.pairingLookups.delete(machine);
-        this.pairingLookups.set(machine, !!value);
-        if (this.pairingLookups.size > 8) {
-            this.pairingLookups.delete(this.pairingLookups.keys().next().value);
-        }
+        this._keys().notePairingLookup(machine, value);
     }
 
     async _outboundMachinePairing(machine) {
-        var pairing = await this._machinePairing(machine);
-        if (pairing) return pairing;
-        if (!this.machineKeyScoping) {
-            return { machineID: machine, senderID: "", keyID: this.keyID,
-                masterKey: await this._masterKey(this.keyID), senderKey: {} };
-        }
-        throw cloudError("machine_pairing_required", MACHINE_PAIRING_REQUIRED_MESSAGE);
+        return this._keys().resolveOutboundPairing(machine);
     }
 
     /**
@@ -1347,9 +1191,7 @@ export class CloudClient {
         } catch (error) {
             // A remembered store key that no longer verifies is forgotten, so the next envelope
             // reads the store again: another tab of this browser may have paired since.
-            if (!pairing && this.storeSenderKeys.get(envelope.sender) === key) {
-                this.storeSenderKeys.delete(envelope.sender);
-            }
+            if (!pairing) this._keys().forgetStoreSenderKeyIfMatches(envelope.sender, key);
             // Relay readiness proves the viewer's signing identity, not that the account content
             // key in this browser still matches the Mac. WebCrypto otherwise reports a bare
             // OperationError, which left the page claiming "live" over an empty Session list.
@@ -1396,8 +1238,7 @@ export class CloudClient {
                 throw cloudError("machine_key_incomplete",
                     "the legacy machine pairing could not be persisted");
             }
-            this.machinePairings.set(routedMachine, migrated);
-            this.pairingSeen.add(routedMachine);
+            this._keys().recordBoundPairing(routedMachine, migrated);
         }
         if (routedMachine) this.unpairedMachines.delete(routedMachine);
         // A live envelope is the machine talking now; a realigned one is only what it said last.
@@ -1445,15 +1286,7 @@ export class CloudClient {
 
     /** One machine's "not paired in this browser" state, bounded to the last eight machines. */
     _noteUnpairedMachine(machine, sender, code) {
-        var seen = this.unpairedMachines.get(machine);
-        var now = this.viewerEvents.now();
-        this.unpairedMachines.delete(machine);
-        this.unpairedMachines.set(machine, { sender: typeof sender === "string" ? sender.slice(0, 128) : null,
-            code: code || seen && seen.code || "machine_not_paired",
-            since_ms: seen ? seen.since_ms : now, last_ms: now, envelopes: seen ? seen.envelopes + 1 : 1 });
-        if (this.unpairedMachines.size > 8) {
-            this.unpairedMachines.delete(this.unpairedMachines.keys().next().value);
-        }
+        this._keys().noteUnpairedMachine(machine, sender, code);
     }
 
     /** A legacy binding proven but not stored: one row, rate limited like the rest. Never throws. */
@@ -1491,23 +1324,11 @@ export class CloudClient {
             var meta = envelopeMetadata(envelope, realign);
             var target = this._targetMachineHint();
             var pairing = probe.pairing && typeof probe.pairing === "object" ? probe.pairing : null;
-            var withPairing = [];
-            var withoutPairing = [];
-            this.machinePairings.forEach(function (_, machine) { withPairing.push(machine); });
-            // A pairing this client holds — resolved, handed in, or bound from a legacy pin after
-            // its lookup answered none — outranks that lookup's answer.
-            this.pairingLookups.forEach(function (had, machine) {
-                if (withPairing.indexOf(machine) >= 0) return;
-                if (had) withPairing.push(machine);
-                else if (withoutPairing.indexOf(machine) < 0) withoutPairing.push(machine);
-            });
-            var found = [];
-            var missing = [];
-            this.senderKeys.forEach(function (_, sender) { if (found.indexOf(sender) < 0) found.push(sender); });
-            this.senderKeyLookups.forEach(function (had, sender) {
-                if (had && found.indexOf(sender) < 0) found.push(sender);
-                if (!had && missing.indexOf(sender) < 0) missing.push(sender);
-            });
+            var keySummary = this._keys().diagnosticSummary();
+            var withPairing = keySummary.withPairing;
+            var withoutPairing = keySummary.withoutPairing;
+            var found = keySummary.senderKeysFound;
+            var missing = keySummary.senderKeysMissing;
             var opensTotal = 0;
             this.opensSinceReady.forEach(function (count) { opensTotal += count; });
             var data = Object.assign(meta, {
@@ -3635,7 +3456,7 @@ export class CloudClient {
                 if (!full) {
                     self.subscribe([channel]);
                     waiters.channel = channel;
-                    self.subscriptionHolds.set(channel, (self.subscriptionHolds.get(channel) || 0) + 1);
+                    self.subscriptionLeases.hold(channel);
                 }
             } catch (error) {
                 self._settleRead(key, null, cloudError("malformed_read", error.message));
@@ -3972,131 +3793,59 @@ export class CloudClient {
      * used to send its `subscribe` again, and the relay answers each one with a `subscriptions`
      * frame. Room is made first by letting go of channels nobody is reading (`_trimSubscriptions`).
      */
+    _createSubscriptionLeases() {
+        return new SubscriptionLeaseManager({
+            limit: () => this.subscriptionLimit || RELAY_SUBSCRIPTION_LIMIT,
+            idleMs: () => this.subscriptionIdleMs || SUBSCRIPTION_IDLE_MS,
+            resubscribeLimit: RESUBSCRIBE_LIMIT,
+            now: () => (typeof this.now === "function" ? this.now() : Date.now()),
+            sendFrame: (type, channels) => this._send({ type: type, channels: channels }),
+            dispatchFrame: (type, channels) => this._sendSubscriptionFrame(type, channels),
+            onTrim: (incoming, keep) => this._trimSubscriptions(incoming, keep),
+            onResubscribe: (channels) => this.subscribe(channels)
+        });
+    }
+
+    _leases() {
+        if (!this.subscriptionLeases) this.subscriptionLeases = this._createSubscriptionLeases();
+        return this.subscriptionLeases;
+    }
+
+    get pendingSubscriptions() { return this._leases().pendingSubscriptions; }
+    set pendingSubscriptions(v) { this._leases().pendingSubscriptions = v; }
+    get socketSubscriptions() { return this._leases().socketSubscriptions; }
+    set socketSubscriptions(v) { this._leases().socketSubscriptions = v; }
+    get subscriptionHolds() { return this._leases().subscriptionHolds; }
+    set subscriptionHolds(v) { this._leases().subscriptionHolds = v; }
+    get subscriptionFrames() { return this._leases().subscriptionFrames; }
+    set subscriptionFrames(v) { this._leases().subscriptionFrames = v; }
+    get resubscribes() { return this._leases().resubscribes; }
+    set resubscribes(v) { this._leases().resubscribes = v; }
+
     subscribe(channels) {
-        if (!Array.isArray(channels) || !channels.length) throw new TypeError("subscribe needs channels");
-        channels.forEach(function (channel) {
-            // Terminal replies share this socket and subscription reconciliation with
-            // session channels, although terminal envelopes have a separate decoder.
-            // A lost terminal channel must be valid on the resend path too.
-            if (/^termd?\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{22}$/.test(channel)
-                || /^termr\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{22}$/.test(channel)) return;
-            parseEnvelopeChannel(channel);
-        });
-        var at = this.now();
-        var fresh = [];
-        channels.forEach((channel) => {
-            this.pendingSubscriptions.delete(channel);
-            this.pendingSubscriptions.add(channel);
-            if (this.socketSubscriptions.has(channel)) {
-                this.socketSubscriptions.delete(channel);
-                this.socketSubscriptions.set(channel, at);
-            } else if (fresh.indexOf(channel) < 0) {
-                fresh.push(channel);
-            }
-        });
-        if (!this.ready) {
-            // Sent at `ready` in one frame (`_becameReady`), so what waits for it is held under the
-            // relay's ceiling as well: the oldest channels no read waits on are forgotten first.
-            var over = this.pendingSubscriptions.size - this.subscriptionLimit;
-            Array.from(this.pendingSubscriptions).forEach((channel) => {
-                if (over <= 0 || this.subscriptionHolds.get(channel)) return;
-                this.pendingSubscriptions.delete(channel);
-                over -= 1;
-            });
-            return this;
-        }
-        this._trimSubscriptions(fresh.length, channels);
-        // Room the trim could not make — every other channel held has a read waiting on it — is not
-        // taken anyway: the relay refuses the whole frame past its ceiling. The newest are kept, as at
-        // `ready`; a read never gets here without room (`_subscriptionRoom`).
-        var room = Math.max(0, this.subscriptionLimit - this.socketSubscriptions.size);
-        if (fresh.length > room) {
-            fresh.splice(0, fresh.length - room).forEach((channel) => this.pendingSubscriptions.delete(channel));
-        }
-        if (!fresh.length) return this;
-        this._sendSubscriptionFrame("subscribe", fresh);
-        fresh.forEach((channel) => this.socketSubscriptions.set(channel, at));
+        this._leases().subscribe(channels, this.ready);
         return this;
     }
 
-    /** A subscribe or unsubscribe sent, and remembered as unanswered until the relay's reply. */
     _sendSubscriptionFrame(type, channels) {
-        this._send({ type: type, channels: channels });
-        this.subscriptionFrames.push({ type: type, channels: channels.slice() });
+        this._leases().send(type, channels);
     }
 
-    /** A new socket, or none: the relay holds nothing for it and owes it no answer. */
     _forgetSocketSubscriptions() {
-        this.socketSubscriptions = new Map();
-        this.subscriptionFrames = [];
-        this.resubscribes = new Map();
+        this._leases().forgetSocket();
     }
 
-    /** The channels still on their way to the relay in a subscribe it has not answered. */
     _subscribesInFlight() {
-        var coming = new Set();
-        this.subscriptionFrames.forEach(function (sent) {
-            if (sent.type === "subscribe") sent.channels.forEach(function (channel) { coming.add(channel); });
-        });
-        return coming;
+        return this._leases().subscribesInFlight();
     }
 
-    /**
-     * The relay's `subscriptions` answer is the truth about this socket; `socketSubscriptions` is
-     * only what this page expects it to hold, recorded the moment a `subscribe` leaves. The two
-     * used to be allowed to differ for good: a channel the relay lost was believed held, never sent
-     * again, and every read on it waited out its whole timeout while the machine's answers were
-     * acked `fanout=0` — on the machine reply channel, every Project read.
-     *
-     * **Which answer this is.** The relay applies one socket's frames in order and answers each
-     * subscribe or unsubscribe with exactly one frame: `subscriptions`, the whole list it holds
-     * after it, or `error`, having applied none of it. So this frame answers the oldest entry in
-     * `subscriptionFrames`, and its list reflects every frame up to that one and none after. A
-     * channel in a subscribe still unanswered may be missing from it legitimately — the relay has
-     * not read that frame yet — and is left alone; its own answer will say. Any other channel this
-     * page wants (believed held, or waited on by a read) that the list lacks is lost: it is struck
-     * from `socketSubscriptions` and subscribed again through `subscribe`, under the same ceiling
-     * and trim as any other. That resend is itself in flight until answered, so a second answer
-     * arriving before it never sends it twice; and each channel is asked for again at most
-     * `RESUBSCRIBE_LIMIT` times per socket, so a relay that keeps dropping it is not asked in a
-     * loop. Past that a read on the channel still sends its own `subscribe`, since the channel is
-     * no longer recorded as held. A channel the relay holds and this page does not want is left
-     * as it is: it costs a slot and nothing else, and the next unsubscribe or socket clears it.
-     */
     _reconcileSubscriptions(frame) {
-        this.subscriptionFrames.shift();
-        if (!Array.isArray(frame.channels)) return;
-        var held = new Set(frame.channels);
-        var coming = this._subscribesInFlight();
-        var wanted = new Set(this.socketSubscriptions.keys());
-        this.subscriptionHolds.forEach(function (_, channel) { wanted.add(channel); });
-        var again = [];
-        wanted.forEach((channel) => {
-            if (held.has(channel) || coming.has(channel)) return;
-            this.socketSubscriptions.delete(channel);
-            var tries = this.resubscribes.get(channel) || 0;
-            if (tries >= RESUBSCRIBE_LIMIT) return;
-            this.resubscribes.set(channel, tries + 1);
-            again.push(channel);
-        });
-        if (again.length && this.ready) this.subscribe(again);
+        this._leases().reconcile(frame.channels, this.ready);
     }
 
-    /**
-     * The relay refused the oldest subscription frame still unanswered (see
-     * `_reconcileSubscriptions` for why it is that one) and applied none of it. A refused subscribe
-     * holds nothing, so its channels stop being recorded as held — the next read on one sends it
-     * again — and the reads waiting on them fail now with the relay's code instead of sitting out
-     * their timeout for an answer that cannot reach this socket. A channel a later subscribe also
-     * carries is still on its way and keeps its record.
-     */
     _subscriptionRefused(code) {
-        var refused = this.subscriptionFrames.shift();
-        if (!refused || refused.type !== "subscribe") return [];
-        var coming = this._subscribesInFlight();
-        var retracted = refused.channels.filter(function (channel) { return !coming.has(channel); });
+        var retracted = this._leases().recordRefusal();
         if (!retracted.length) return [];
-        retracted.forEach((channel) => this.socketSubscriptions.delete(channel));
         var failure = failureFromRelay(code, { message: "the relay refused this subscription" });
         Array.from(this.readWaiters.entries()).forEach((entry) => {
             if (entry[1].channel && retracted.indexOf(entry[1].channel) >= 0) {
@@ -4106,58 +3855,19 @@ export class CloudClient {
         return retracted;
     }
 
-    /** A read on `channel` settled: one fewer holder, and its idle time counts from now. */
     _releaseSubscription(channel) {
-        var holds = (this.subscriptionHolds.get(channel) || 0) - 1;
-        if (holds > 0) this.subscriptionHolds.set(channel, holds);
-        else this.subscriptionHolds.delete(channel);
-        if (this.socketSubscriptions.has(channel)) {
-            this.socketSubscriptions.delete(channel);
-            this.socketSubscriptions.set(channel, this.now());
-        }
+        this._leases().release(channel);
     }
 
-    /**
-     * Whether a read may hold `channel`: `null`, or the refusal it gets instead. The relay holds
-     * `subscriptionLimit` channels per connection and answers a subscribe past that with an `error`
-     * frame that names no request, so a read on a ninth channel while eight others are each waited
-     * on used to be sent anyway and then sat out its whole read timeout. It is refused now, before a
-     * sequence is spent — nothing reached the relay or the Mac, so pressing again is safe — as
-     * `cloud_read_busy`: the eight reads ahead of it are waiting on a Mac's answers. A channel a read
-     * already holds costs nothing more, and one nobody reads is let go to make room.
-     */
     _subscriptionRoom(channel) {
-        if (this.subscriptionHolds.get(channel) || this.subscriptionHolds.size < this.subscriptionLimit) return null;
+        var leases = this._leases();
+        if (leases.hasRoom(channel)) return null;
         return cloudFailure("cloud_read_busy", "every channel this connection may hold has a read waiting on it",
-            { detail: { lane: "subscriptions", limit: this.subscriptionLimit } });
+            { detail: { lane: "subscriptions", limit: leases.limit } });
     }
 
-    /**
-     * Let go of held channels no read is waiting on: every one idle for `subscriptionIdleMs`, and
-     * then the least recently used until `incoming` more fit under the relay's ceiling. Lazy — done
-     * when the next subscription is made — so it adds no timer; a token renewal starts a socket with
-     * none at all. Never a channel in `keep`, and never one a read still waits on.
-     */
     _trimSubscriptions(incoming, keep) {
-        var at = this.now();
-        var holds = this.subscriptionHolds;
-        var drop = [];
-        var free = [];
-        this.socketSubscriptions.forEach((usedAt, channel) => {
-            if (keep.indexOf(channel) >= 0 || holds.get(channel)) return;
-            if (at - usedAt >= this.subscriptionIdleMs) drop.push(channel);
-            else free.push(channel);
-        });
-        var over = this.socketSubscriptions.size - drop.length + incoming - this.subscriptionLimit;
-        for (var i = 0; i < free.length && over > 0; i += 1, over -= 1) drop.push(free[i]);
-        if (!drop.length) return;
-        drop.forEach((channel) => {
-            this.socketSubscriptions.delete(channel);
-            this.pendingSubscriptions.delete(channel);
-        });
-        for (var start = 0; start < drop.length; start += this.subscriptionLimit) {
-            this._sendSubscriptionFrame("unsubscribe", drop.slice(start, start + this.subscriptionLimit));
-        }
+        this._leases().trim(incoming, keep);
     }
 
     /**
