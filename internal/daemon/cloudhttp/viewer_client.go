@@ -1,4 +1,4 @@
-package http
+package cloudhttp
 
 // The local viewer is owned by the daemon. The CLI and DoorGate console both
 // use this same line, signing sequence and replay window. A browser never
@@ -10,38 +10,42 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *Server) viewerSettings() (adaptercloud.Settings, *cloudkeys.Files, error) {
+func (s *Service) viewerSettings() (adaptercloud.Settings, *cloudkeys.Files, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return adaptercloud.Settings{}, nil, err
 	}
 	foreign := filepath.Join(home, ".config", "clawdline")
-	settings, err := adaptercloud.ReadSettings(nextconfig.Open(s.cfg.Dir, foreign))
+	settings, err := adaptercloud.ReadSettings(nextconfig.Open(s.stateDir, foreign))
 	if err != nil {
 		return adaptercloud.Settings{}, nil, err
 	}
-	keys, err := cloudkeys.Open(s.cfg.Dir, foreign)
+	keys, err := cloudkeys.Open(s.stateDir, foreign)
 	return settings, keys, err
 }
 
 // withViewer holds the service lock for an operation. This keeps a file change
 // from replacing the line mid-read and prevents two callers using one reply
 // name concurrently. New login or pairing files take effect on the next call.
-func (s *Server) withViewer(ctx context.Context, use func(*adaptercloud.ViewerClient) (any, error)) (any, error) {
+func (s *Service) withViewer(ctx context.Context, use func(*adaptercloud.ViewerClient) (any, error)) (any, error) {
 	s.viewerMu.Lock()
 	defer s.viewerMu.Unlock()
+	if s.viewerClosed {
+		return nil, context.Canceled
+	}
 	settings, keys, err := s.viewerSettings()
 	if err != nil {
 		return nil, err
@@ -117,7 +121,7 @@ func writeViewerError(w http.ResponseWriter, err error) {
 			code = "viewer_authorization_revoked"
 		}
 	}
-	writeAuthRefusal(w, status, code, code)
+	httptransport.WriteAuthRefusal(w, status, code, code)
 }
 
 func viewerDestination(r *http.Request) adaptercloud.ViewerDestination {
@@ -125,20 +129,8 @@ func viewerDestination(r *http.Request) adaptercloud.ViewerDestination {
 	return adaptercloud.ViewerDestination{MachineID: q.Get("machine"), SessionID: q.Get("session"), ExecutionGeneration: q.Get("generation")}
 }
 
-func (s *Server) cloudViewerRoute(w http.ResponseWriter, r *http.Request) {
-	if !requireLocal(w, r) {
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	path := routePath(r)
-	if path == "/v1/cloud/viewer/actions" && r.Method != http.MethodPost ||
-		path != "/v1/cloud/viewer/actions" && r.Method != http.MethodGet {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "bad_request")
-		return
-	}
-	result, err := s.withViewer(ctx, func(client *adaptercloud.ViewerClient) (any, error) {
+func (s *Service) viewerRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) (any, error) {
+	return s.withViewer(ctx, func(client *adaptercloud.ViewerClient) (any, error) {
 		switch path {
 		case "/v1/cloud/viewer/machines":
 			return client.MachineStates(ctx)
@@ -161,7 +153,7 @@ func (s *Server) cloudViewerRoute(w http.ResponseWriter, r *http.Request) {
 			return client.ReadDetail(ctx, viewerDestination(r))
 		case "/v1/cloud/viewer/actions":
 			var input adaptercloud.ViewerMutation
-			r.Body = http.MaxBytesReader(w, r.Body, sendBodyLimit)
+			r.Body = http.MaxBytesReader(w, r.Body, httptransport.SendBodyLimit)
 			decoder := json.NewDecoder(r.Body)
 			decoder.DisallowUnknownFields()
 			if err := decoder.Decode(&input); err != nil {
@@ -182,9 +174,4 @@ func (s *Server) cloudViewerRoute(w http.ResponseWriter, r *http.Request) {
 			return nil, adaptercloud.ViewerRefusal{Code: "bad_request"}
 		}
 	})
-	if err != nil {
-		writeViewerError(w, err)
-		return
-	}
-	writeJSON(w, result)
 }

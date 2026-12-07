@@ -29,6 +29,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon"
+	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -312,7 +313,7 @@ func serve() {
 	if err := app.WritePersonaFiles(cfg.Dir); err != nil {
 		log.Printf("personas: %v", err)
 	}
-	srv, err := daemon.New(cfg)
+	srv, cloud, err := daemon.NewWithCloud(cfg)
 	if err != nil {
 		refuseToServe(1, err.Error())
 	}
@@ -321,7 +322,7 @@ func serve() {
 	// starts and whether or not Cloud is on (health.go).
 	// A stopping daemon stops it first, so the durable store is flushed and
 	// closed rather than abandoned mid-write.
-	cloudCtx, stopCloud := computerShutdownContext(srv.CloseComputer)
+	cloudCtx, stopCloud := computerShutdownContext(srv.Close)
 	defer stopCloud()
 	srv.StartVoiceWork(cloudCtx)
 	stopAPIPerformance := startLocalObservability(cloudCtx, srv)
@@ -426,7 +427,7 @@ func serve() {
 	if err := srv.SettleOpsRenames(context.Background()); err != nil {
 		log.Printf("ops: pending renames were not settled: %v", err)
 	}
-	stopCloudLine := startCloudLine(cloudCtx, cfg, srv)
+	stopCloudLine := startCloudLine(cloudCtx, cfg, srv, cloud)
 	defer stopCloudLine()
 	if err := srv.Serve(ln); err != nil {
 		stopServing(stopOwnedHosts, func() { stopCloud(); stopCloudLine() }, stopCodeGraph)
@@ -452,7 +453,7 @@ func startLocalObservability(ctx context.Context, srv *httptransport.Server) fun
 	}
 }
 
-func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.Server) func() {
+func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.Server, cloud *cloudhttp.Service) func() {
 	ctx, stopAll := context.WithCancel(ctx)
 	admit := cloudAdmission(cfg.Dir)
 	httptransport.SetCloudUnavailable(cfg.Dir)
@@ -462,8 +463,8 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.S
 		ContentKeyRuntime: true,
 		Dir:               cfg.Dir,
 		ForeignDirs:       foreignDirs(),
-		Receipts:          srv.CloudSessionReceipts(),
-		AdmitExecution:    srv.CloudAdmitExecution,
+		Receipts:          cloud.CloudSessionReceipts(),
+		AdmitExecution:    cloud.CloudAdmitExecution,
 		Sessions:          srv.CloudSessions,
 		SessionsFresh:     srv.CloudSessionsFresh,
 		PromptChanges:     srv.CloudPromptChanges(),
@@ -475,14 +476,14 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.S
 		OnRefusal:             srv.RecordCloudRefusal,
 		TerminalService:       srv.CloudTerminalService,
 		TerminalProject:       srv.CloudTerminalProject,
-		PeerReceipts:          srv.PeerReceipts(),
+		PeerReceipts:          cloud.PeerReceipts(),
 		PeerAdmitTarget:       srv.AdmitExecutionTarget,
-		PeerExecute:           srv.PeerExecute,
-		PeerTaskStartOpen:     srv.PeerTaskStartOpen,
+		PeerExecute:           cloud.PeerExecute,
+		PeerTaskStartOpen:     cloud.PeerTaskStartOpen,
 		PeerTaskProject:       srv.CloudTerminalProject,
-		PeerInventory:         srv.PeerInventory,
-		PeerTaskMessageNotice: srv.PeerTaskMessageNotice,
-		PeerTaskNotice:        srv.PeerTaskNotice,
+		PeerInventory:         cloud.PeerInventory,
+		PeerTaskMessageNotice: cloud.PeerTaskMessageNotice,
+		PeerTaskNotice:        cloud.PeerTaskNotice,
 		Authorize: func(r *http.Request) {
 			local, machine, err := srv.CloudCredentials()
 			if err != nil {
@@ -594,7 +595,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.S
 	}
 	gate := &cloudUpdateGate{ctx: ctx, ready: admit, open: reload,
 		final: cloudtransport.OpenRefusedForGood, logf: log.Printf}
-	srv.SetCloudReload(gate.reload)
+	cloud.SetCloudReload(gate.reload)
 	if err := gate.reload(); err != nil {
 		// A malformed setting is loud, but never takes the local daemon down.
 		log.Printf("cloud: the line is off: %v", err)

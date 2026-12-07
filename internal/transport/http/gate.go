@@ -747,3 +747,26 @@ func writeAuthErrorWithSource(w http.ResponseWriter, status int, e contract.Auth
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(contract.AuthRefusal{Error: e})
 }
+
+// CloudCredentials hands the Cloud link the two credentials the gate judges an
+// in-process request by: this machine's own device token, and the orchestrator
+// token that the machine-scoped routes want instead.
+//
+// They are returned rather than reached for, because the gate's store is this
+// package's and the link is not. Neither is logged, and the orchestrator token
+// being unusable is not an error here: the link carries what it has, and a
+// machine-scoped route then refuses for itself with its own sentence.
+func (s *Server) CloudCredentials() (local string, machine string, err error) {
+	g := s.gate()
+	if g.err != nil {
+		return "", "", g.err
+	}
+	local, err = g.auth.LocalToken()
+	if err != nil {
+		return "", "", err
+	}
+	if token, err := g.files.MachineToken(); err == nil {
+		machine = token
+	}
+	return local, machine, nil
+}

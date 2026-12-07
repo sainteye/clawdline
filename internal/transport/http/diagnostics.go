@@ -7,14 +7,11 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
-	"github.com/sainteye/clawdline/internal/adapters/peerstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -48,37 +45,6 @@ import (
 // capacityPushDeadline bounds one pass's pushes, retries and all, like the
 // dead letter's.
 const capacityPushDeadline = 2 * time.Minute
-
-func (s *Server) terminalCapacity(name string) capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
-	if !ok {
-		return capacity.Reading{Known: true, Note: "Cloud terminal line is off"}
-	}
-	reader, ok := line.(interface{ TerminalCapacity(string) capacity.Reading })
-	if !ok {
-		return capacity.Unmeasured("Cloud line does not report terminal capacity")
-	}
-	return reader.TerminalCapacity(name)
-}
-
-func (s *Server) peerStoreCapacity(name string) capacity.Reading {
-	usage, err := peerstore.ReadUsage(context.Background(), filepath.Join(s.cfg.Dir, cloudkeys.DirName))
-	if err != nil {
-		return capacity.Unmeasured(err.Error())
-	}
-	var used int64
-	switch name {
-	case capacity.CloudPeerPairs:
-		used = usage.Pairs
-	case capacity.CloudPeerGrants:
-		used = usage.Grants
-	case capacity.CloudPeerInbox:
-		used = usage.Inbox
-	case capacity.CloudPeerOutbox:
-		used = usage.Outbox
-	}
-	return capacity.Reading{Known: true, Used: used}
-}
 
 // capacityOverrides is the register resolved against CLAWDLINE_NEXT_CAPACITY,
 // once per process: every adapter that enforces a row's limit and the beat
@@ -275,71 +241,6 @@ func (s *Server) humanInterventionCapacityReading(open bool) capacity.Reading {
 		return capacity.Reading{Known: true, Used: maxOpen}
 	}
 	return capacity.Reading{Known: true, Used: total}
-}
-
-// spoolReadings are the Cloud spool's two rows. A line that is off, or was
-// never built, has no spool: that is a known zero, said in the note.
-func (s *Server) spoolReadings() (rows, bytes capacity.Reading) {
-	line, ok := cloudLines.Load(s.cfg.Dir)
-	if !ok {
-		off := capacity.Reading{Known: true, Note: "the Cloud line is off: there is no spool"}
-		return off, off
-	}
-	q, ok := line.(interface {
-		SpoolReadings() (rows, bytes capacity.Reading, ok bool)
-	})
-	if !ok {
-		unknown := capacity.Unmeasured("this Cloud line does not report its spool")
-		return unknown, unknown
-	}
-	rows, bytes, ok = q.SpoolReadings()
-	if !ok {
-		never := capacity.Reading{Known: true, Note: "the Cloud line was never built: there is no spool"}
-		return never, never
-	}
-	return rows, bytes
-}
-
-// spoolChannelReadings are the same spool's other two rows, answered the same
-// way as the two above: a line that is off, or was never built, is a known
-// zero said in the note rather than an unmeasured row.
-func (s *Server) spoolChannelReadings() (channelBytes, receipts capacity.Reading) {
-	line, ok := cloudLines.Load(s.cfg.Dir)
-	if !ok {
-		off := capacity.Reading{Known: true, Note: "the Cloud line is off: there is no spool"}
-		return off, off
-	}
-	q, ok := line.(interface {
-		SpoolChannelReadings() (channelBytes, receipts capacity.Reading, ok bool)
-	})
-	if !ok {
-		unknown := capacity.Unmeasured("this Cloud line does not report its spool")
-		return unknown, unknown
-	}
-	channelBytes, receipts, ok = q.SpoolChannelReadings()
-	if !ok {
-		never := capacity.Reading{Known: true, Note: "the Cloud line was never built: there is no spool"}
-		return never, never
-	}
-	return channelBytes, receipts
-}
-
-func (s *Server) spoolRefusalReading() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
-	if !ok {
-		return capacity.Reading{Known: true, Note: "the Cloud line is off: there is no spool"}
-	}
-	q, ok := line.(interface {
-		SpoolRefusalReading() (capacity.Reading, bool)
-	})
-	if !ok {
-		return capacity.Unmeasured("this Cloud line does not report its spool")
-	}
-	r, ok := q.SpoolRefusalReading()
-	if !ok {
-		return capacity.Reading{Known: true, Note: "the Cloud line was never built: there is no spool"}
-	}
-	return r
 }
 
 // StartCapacity runs the register's beat on the scheduler's tick, the first

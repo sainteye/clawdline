@@ -1,4 +1,4 @@
-package http
+package cloudhttp
 
 // `POST /v1/cloud/pairing/agent` — carry a browser's pairing offer to another
 // machine through an assistant on this one.
@@ -30,6 +30,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+
 	"io"
 	"log"
 	"net/http"
@@ -38,13 +39,15 @@ import (
 	"time"
 	"unicode"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+const scopePairingAgent = "pairing-agent"
 
 // cloudMachineID is the shape the Cloud gives a machine id, and the only one
 // this route puts into a brief.
@@ -57,38 +60,38 @@ type pairAgentDirect struct {
 	cloudtransport.PairingState
 }
 
-func (s *Server) cloudPairingAgentRoute(w http.ResponseWriter, r *http.Request) {
-	if !requireLocal(w, r) {
+func (s *Service) cloudPairingAgentRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.RequireLocal(w, r) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A pairing is handed to this machine's assistant with POST.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A pairing is handed to this machine's assistant with POST.")
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 8<<10))
 	if err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "That request body could not be read.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "That request body could not be read.")
 		return
 	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if key != "" {
 		if len(key) > 200 {
-			writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "An Idempotency-Key is at most 200 characters.")
+			httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "An Idempotency-Key is at most 200 characters.")
 			return
 		}
-		actor := actorOf(r)
+		actor := httptransport.ActorOf(r)
 		if actor == "" {
 			actor = "local"
 		}
-		s.receipted(w, r, store.ReceiptKey{Scope: scopePairingAgent, Actor: actor, Key: key},
-			requestDigest(raw), func(status int) bool { return status < 500 && status != http.StatusTooManyRequests },
+		httptransport.Receipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: scopePairingAgent, Actor: actor, Key: key},
+			httptransport.RequestDigest(raw), func(status int) bool { return status < 500 && status != http.StatusTooManyRequests },
 			func(w http.ResponseWriter) { s.startPairingAgent(w, r, raw) })
 		return
 	}
 	s.startPairingAgent(w, r, raw)
 }
 
-func (s *Server) startPairingAgent(w http.ResponseWriter, r *http.Request, raw []byte) {
+func (s *Service) startPairingAgent(w http.ResponseWriter, r *http.Request, raw []byte) {
 	pairing, ok := s.cloudPairing(w)
 	if !ok {
 		return
@@ -104,31 +107,31 @@ func (s *Server) startPairingAgent(w http.ResponseWriter, r *http.Request, raw [
 	}
 	// The same eight KiB the offer route reads, for the same reason.
 	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&body); err != nil {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "That request body is not readable JSON.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "That request body is not readable JSON.")
 		return
 	}
 	offer := strings.TrimSpace(body.Offer)
 	if offer == "" || len(offer) > 4096 {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "A pairing code is 1 to 4096 characters.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_request", "A pairing code is 1 to 4096 characters.")
 		return
 	}
 	if _, err := pairing.CheckOffer(offer); err != nil {
-		writeRawAuthRefusal(w, http.StatusBadRequest, "bad_offer",
+		httptransport.WriteRawAuthRefusal(w, http.StatusBadRequest, "bad_offer",
 			"That is not a pairing code a browser on this account is showing now: "+err.Error())
 		return
 	}
 	machineID := strings.TrimSpace(body.MachineID)
 	if !cloudMachineID.MatchString(machineID) {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_machine", "machine_id is not a Clawdline Cloud machine id.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_machine", "machine_id is not a Clawdline Cloud machine id.")
 		return
 	}
-	if body.Scope != "" && !adaptercloud.ValidViewerScope(body.Scope) {
-		writeAuthRefusal(w, 400, "invalid_viewer_scope", "Choose readonly or operate.")
+	if body.Scope != "" && !validViewerScope(body.Scope) {
+		httptransport.WriteAuthRefusal(w, 400, "invalid_viewer_scope", "Choose readonly or operate.")
 		return
 	}
 	assistant := strings.TrimSpace(body.Assistant)
 	if assistant != "" && assistant != projects.AssistantClaude && assistant != projects.AssistantCodex {
-		writeAuthRefusal(w, http.StatusBadRequest, "bad_assistant", "Choose Claude or Codex for pairing.")
+		httptransport.WriteAuthRefusal(w, http.StatusBadRequest, "bad_assistant", "Choose Claude or Codex for pairing.")
 		return
 	}
 	if assistant == "" {
@@ -145,7 +148,7 @@ func (s *Server) startPairingAgent(w http.ResponseWriter, r *http.Request, raw [
 			writeCloudPairingError(w, err)
 			return
 		}
-		writeJSON(w, pairAgentDirect{Mode: "direct", PairingState: state})
+		httptransport.WriteJSON(w, pairAgentDirect{Mode: "direct", PairingState: state})
 		return
 	}
 
@@ -153,15 +156,15 @@ func (s *Server) startPairingAgent(w http.ResponseWriter, r *http.Request, raw [
 		// The hand-off carries no scope to the other machine, and dropping the
 		// one asked for would hand that machine's default to a browser this
 		// person meant to limit.
-		writeAuthRefusal(w, 400, "invalid_viewer_scope",
+		httptransport.WriteAuthRefusal(w, 400, "invalid_viewer_scope",
 			"A scope can only be chosen when pairing with this machine; choose it on the other machine instead.")
 		return
 	}
 	checked, _ := pairing.CheckOffer(offer)
-	projectDir, err := orchestrator.PairingAgentDir(s.cfg.Dir)
+	projectDir, err := orchestrator.PairingAgentDir(s.stateDir)
 	if err != nil {
 		log.Printf("cloud: could not make the folder a pairing hand-off starts in: %v", err)
-		writeAuthRefusal(w, http.StatusInternalServerError, "no_folder",
+		httptransport.WriteAuthRefusal(w, http.StatusInternalServerError, "no_folder",
 			"This machine could not make the folder the assistant starts in.")
 		return
 	}
@@ -174,21 +177,21 @@ func (s *Server) startPairingAgent(w http.ResponseWriter, r *http.Request, raw [
 		Offer:       offer,
 	}
 	trust, trustReason := pairAgentTrust(run.Assistant, projectDir)
-	dispatch := s.pairAgent
+	dispatch := s.runtime.DispatchPairingAgent
 	if dispatch == nil {
-		if s.broker == nil {
-			writeAuthRefusal(w, http.StatusServiceUnavailable, "broker_unavailable",
+		if s.runtime.Broker == nil {
+			httptransport.WriteAuthRefusal(w, http.StatusServiceUnavailable, "broker_unavailable",
 				"This daemon cannot start an assistant task.")
 			return
 		}
-		dispatch = s.broker.DispatchPairingAgent
+		dispatch = s.runtime.Broker.DispatchPairingAgent
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
 	out, err := dispatch(ctx, run)
 	if err != nil {
 		log.Printf("cloud: handing the pairing with %s to an assistant was refused: %v", machineID, err)
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	log.Printf("cloud: handed the pairing with %s to %s task %s", machineID, run.Assistant, out.Record.ID)
@@ -196,7 +199,7 @@ func (s *Server) startPairingAgent(w http.ResponseWriter, r *http.Request, raw [
 	if trustReason != "" {
 		answer["trust_reason"] = trustReason
 	}
-	writeJSON(w, answer)
+	httptransport.WriteJSON(w, answer)
 }
 
 // Whether the assistant's first screen will be a composer.
@@ -241,38 +244,38 @@ func pairAgentTrust(assistant, dir string) (string, string) {
 // stopped. This machine's own token only, like the POST; it answers tasks of
 // kind cloud-pairing and nothing else, so it is not a way to read other work;
 // and it answers the state and the task's own sentence, never the brief.
-func (s *Server) cloudPairingAgentTaskRoute(w http.ResponseWriter, r *http.Request) {
-	if !requireLocal(w, r) {
+func (s *Service) cloudPairingAgentTaskRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.RequireLocal(w, r) {
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A pairing hand-off is read with GET.")
+		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A pairing hand-off is read with GET.")
 		return
 	}
-	id := decodeSegment(strings.TrimPrefix(routePath(r), "/v1/cloud/pairing/agent/"))
+	id := httptransport.DecodeSegment(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/cloud/pairing/agent/"))
 	if !orchestrator.IsTaskID(id) {
-		writeAuthRefusal(w, http.StatusNotFound, "not_found", "No pairing hand-off has that id.")
+		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "not_found", "No pairing hand-off has that id.")
 		return
 	}
-	read := s.pairAgentTask
+	read := s.runtime.ReadPairingTask
 	if read == nil {
-		if s.broker == nil {
-			writeAuthRefusal(w, http.StatusServiceUnavailable, "broker_unavailable",
+		if s.runtime.Broker == nil {
+			httptransport.WriteAuthRefusal(w, http.StatusServiceUnavailable, "broker_unavailable",
 				"This daemon has no assistant tasks to read.")
 			return
 		}
 		read = func(ctx context.Context, id string) (orchestrator.Record, error) {
-			rec, _, err := s.broker.Record(ctx, id)
+			rec, _, err := s.runtime.Broker.Record(ctx, id)
 			return rec, err
 		}
 	}
 	rec, err := read(r.Context(), id)
 	if err != nil || rec.Kind != orchestrator.PairingAgentKind {
 		// Another kind of task reads as no task at all.
-		writeAuthRefusal(w, http.StatusNotFound, "not_found", "No pairing hand-off has that id.")
+		httptransport.WriteAuthRefusal(w, http.StatusNotFound, "not_found", "No pairing hand-off has that id.")
 		return
 	}
-	writeJSON(w, orchestrator.PairingAgentProgressOf(rec))
+	httptransport.WriteJSON(w, orchestrator.PairingAgentProgressOf(rec))
 }
 
 // pairAgentMachineName is a machine's name reduced to what may sit in a brief:
@@ -311,10 +314,10 @@ func pairAgentMachineName(raw string) string {
 // installed, in the order the assistants route answers, which is the one the
 // console's own forms pick when nothing else was chosen. Claude when neither
 // reads as installed, so the dispatch refuses by name rather than here.
-func (s *Server) pairAgentAssistant() string {
+func (s *Service) pairAgentAssistant() string {
 	now := time.Now()
 	for _, a := range limits.Assistants {
-		if s.quotaReader().Quota(a, now).Installed {
+		if s.assistantInstalled(a, now) {
 			return a
 		}
 	}

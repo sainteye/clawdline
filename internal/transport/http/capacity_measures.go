@@ -20,7 +20,7 @@ var capacityMeasureAreas = []struct {
 	{"browser", (*Server).browserCapacityMeasures},
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
-	{"cloud", (*Server).cloudCapacityMeasures},
+	{"cloud", (*Server).connectionHealthCapacityMeasures},
 	{"computer", (*Server).computerCapacityMeasures},
 	{"console", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ConsoleMeasures() }},
 	{"daemon", (*Server).daemonCapacityMeasures},

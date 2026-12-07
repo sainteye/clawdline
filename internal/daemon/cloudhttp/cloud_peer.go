@@ -1,4 +1,4 @@
-package http
+package cloudhttp
 
 // Local and paired-viewer routes for a fixed machine peer exchange. The
 // target inbox is structured work, never injected into ordinary chat.
@@ -10,17 +10,15 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
-	"github.com/sainteye/clawdline/internal/adapters/peerstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	peerapp "github.com/sainteye/clawdline/internal/app/agenthandoff"
 	peercontract "github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type CloudPeerLine interface {
@@ -28,36 +26,36 @@ type CloudPeerLine interface {
 	ControlPeer(context.Context, cloudtransport.PeerControlInput) (cloudtransport.PeerControlResult, error)
 }
 
-func (s *Server) cloudPeerControlRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) cloudPeerControlRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer pair or grant is changed with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer pair or grant is changed with POST.")
 		return
 	}
-	access := accessOf(r).verdict
+	access := httptransport.AccessOf(r).Verdict()
 	if !access.Allowed || !(access.Local || access.Caps.Has(auth.Send)) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This device may not manage machine peer grants.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may not manage machine peer grants.")
 		return
 	}
 	line := s.peerLine()
 	if line == nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The machine peer line is unavailable.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The machine peer line is unavailable.")
 		return
 	}
 	var input cloudtransport.PeerControlInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&input); err != nil {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The peer control request is invalid.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The peer control request is invalid.")
 		return
 	}
 	answer, err := line.ControlPeer(r.Context(), input)
 	if err != nil {
-		writeRefusal(w, http.StatusConflict, "peer_control_refused", "The machine peer action was refused.")
+		httptransport.WriteRefusal(w, http.StatusConflict, "peer_control_refused", "The machine peer action was refused.")
 		return
 	}
-	writeJSON(w, answer)
+	httptransport.WriteJSON(w, answer)
 }
 
-func (s *Server) peerLine() CloudPeerLine {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func (s *Service) peerLine() CloudPeerLine {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return nil
 	}
@@ -67,29 +65,29 @@ func (s *Server) peerLine() CloudPeerLine {
 
 // PeerReceipts gives the machine peer receiver this daemon's existing durable
 // idempotency table. The Cloud link never receives a viewer credential here.
-func (s *Server) PeerReceipts() peerapp.Receipts { return s.store }
+func (s *Service) PeerReceipts() peerapp.Receipts { return s.runtime.Store }
 
 // PeerExecute is called only after authenticated envelope opening, two fresh
 // authority reads and a receipt claim. A message or handoff lands in a
 // separate inbox with its exact source and target execution identity.
-func (s *Server) PeerExecute(ctx context.Context, request peercontract.Request, body []byte) error {
-	if err := s.AdmitExecutionTarget(ctx, request.Target.MachineID, request.Target.SessionID, request.Target.ExecutionGeneration); err != nil {
+func (s *Service) PeerExecute(ctx context.Context, request peercontract.Request, body []byte) error {
+	if err := s.CloudAdmitExecution(ctx, request.Target.MachineID, request.Target.SessionID, request.Target.ExecutionGeneration); err != nil {
 		return err
 	}
-	st, err := peerstore.Open(filepath.Join(s.cfg.Dir, cloudkeys.DirName))
+	st, err := s.openPeerStore()
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	if err := st.PutInbox(ctx, peerstore.InboxItem{Request: request, Body: string(body), At: time.Now().UTC()}); err != nil {
+	if err := st.putMessage(ctx, request, body); err != nil {
 		return err
 	}
-	if s.broker == nil {
+	if s.runtime.Broker == nil {
 		return errors.New("peer_session_delivery_unavailable")
 	}
 	// The broker's durable idempotency receipt prevents an uncertain send from
 	// being injected twice. Recheck the exact execution at the effect boundary.
-	if err := s.AdmitExecutionTarget(ctx, request.Target.MachineID, request.Target.SessionID, request.Target.ExecutionGeneration); err != nil {
+	if err := s.CloudAdmitExecution(ctx, request.Target.MachineID, request.Target.SessionID, request.Target.ExecutionGeneration); err != nil {
 		return err
 	}
 	notice, err := json.Marshal(map[string]any{"protocol": "clawdline.peer_message", "request": request,
@@ -97,23 +95,23 @@ func (s *Server) PeerExecute(ctx context.Context, request peercontract.Request, 
 	if err != nil {
 		return err
 	}
-	_, err = s.broker.RemoteTaskNotice(ctx, request.Target.SessionID, string(notice), "peer-message-"+request.RequestID)
+	_, err = s.runtime.Broker.RemoteTaskNotice(ctx, request.Target.SessionID, string(notice), "peer-message-"+request.RequestID)
 	return err
 }
 
-func (s *Server) cloudPeerSendRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) cloudPeerSendRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer message is sent with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer message is sent with POST.")
 		return
 	}
-	access := accessOf(r).verdict
+	access := httptransport.AccessOf(r).Verdict()
 	if !access.Allowed || !(access.Local || access.Caps.Has(auth.Send)) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This device may not send peer work.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may not send peer work.")
 		return
 	}
 	line := s.peerLine()
 	if line == nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The machine peer line is unavailable.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The machine peer line is unavailable.")
 		return
 	}
 	var input struct {
@@ -122,7 +120,7 @@ func (s *Server) cloudPeerSendRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, peercontract.MaxBodyBytes+4096)).Decode(&input); err != nil ||
 		len(input.Body) == 0 || len(input.Body) > peercontract.MaxBodyBytes {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The peer request or body is invalid.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The peer request or body is invalid.")
 		return
 	}
 	result, err := line.PublishPeer(r.Context(), input.Request, []byte(input.Body))
@@ -132,37 +130,37 @@ func (s *Server) cloudPeerSendRoute(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &refusal) {
 			code = refusal.Error()
 		}
-		writeJSON(w, peerapp.Result{RequestID: input.Request.RequestID, Code: code,
+		httptransport.WriteJSON(w, peerapp.Result{RequestID: input.Request.RequestID, Code: code,
 			MachineExecution: "unknown", RelayAccepted: "unknown", RelayDelivered: "unknown",
 			SessionDelivered: "unknown", AgentObserved: "unknown", AgentAcknowledged: "unknown"})
 		return
 	}
-	writeJSON(w, result)
+	httptransport.WriteJSON(w, result)
 }
 
-func (s *Server) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer inbox is read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer inbox is read with GET.")
 		return
 	}
-	access := accessOf(r).verdict
+	access := httptransport.AccessOf(r).Verdict()
 	if !access.Allowed || !(access.Local || access.Caps.Has(auth.Read)) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This device may not read the peer inbox.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may not read the peer inbox.")
 		return
 	}
 	query := r.URL.Query()
 	machine, session, generation := query.Get("machine_id"), query.Get("session_id"), query.Get("execution_generation")
 	if len(query.Get("before")) > 128 {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The peer inbox cursor is invalid.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The peer inbox cursor is invalid.")
 		return
 	}
-	if err := s.AdmitExecutionTarget(r.Context(), machine, session, generation); err != nil {
-		writeRefusal(w, http.StatusConflict, "execution_generation_changed", "The target Session execution changed or could not be verified.")
+	if err := s.CloudAdmitExecution(r.Context(), machine, session, generation); err != nil {
+		httptransport.WriteRefusal(w, http.StatusConflict, "execution_generation_changed", "The target Session execution changed or could not be verified.")
 		return
 	}
-	st, err := peerstore.Open(filepath.Join(s.cfg.Dir, cloudkeys.DirName))
+	st, err := s.openPeerStore()
 	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The peer inbox is unavailable.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The peer inbox is unavailable.")
 		return
 	}
 	defer st.Close()
@@ -170,11 +168,11 @@ func (s *Server) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 		MachineID: machine, SessionID: session, ExecutionGeneration: generation,
 	}, query.Get("before"))
 	if err != nil {
-		if errors.Is(err, peerstore.ErrNotFound) {
-			writeRefusal(w, http.StatusNotFound, "peer_cursor_not_found", "The peer inbox cursor does not belong to this execution.")
+		if isMissingPeerRecord(err) {
+			httptransport.WriteRefusal(w, http.StatusNotFound, "peer_cursor_not_found", "The peer inbox cursor does not belong to this execution.")
 			return
 		}
-		writeRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The peer inbox is unavailable.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The peer inbox is unavailable.")
 		return
 	}
 	type inboxDelivery struct {
@@ -186,11 +184,11 @@ func (s *Server) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 	filtered := make([]inboxDelivery, 0, len(items))
 	for _, item := range items {
 		actor, key, _ := peercontract.ReceiptIdentity(item.Request)
-		claim, err := s.store.LookupReceipt(r.Context(), store.ReceiptKey{
+		claim, err := s.runtime.Store.LookupReceipt(r.Context(), store.ReceiptKey{
 			Scope: peercontract.ReceiptScope, Actor: actor, Key: key,
 		})
 		if err != nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "peer_receipt_unavailable", "The target receipt is unavailable.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_receipt_unavailable", "The target receipt is unavailable.")
 			return
 		}
 		receipt := peerapp.Result{RequestID: item.Request.RequestID, Code: "handoff_receipt_unavailable",
@@ -207,7 +205,7 @@ func (s *Server) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 		filtered = append(filtered, inboxDelivery{Request: item.Request,
 			BodyBase64: base64.StdEncoding.EncodeToString([]byte(item.Body)), At: item.At, Receipt: receipt})
 	}
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
 		MachineID          string          `json:"machine_id"`
 		SessionID          string          `json:"session_id"`
 		ExpectedGeneration string          `json:"expected_generation"`
@@ -216,32 +214,32 @@ func (s *Server) cloudPeerInboxRoute(w http.ResponseWriter, r *http.Request) {
 	}{MachineID: machine, SessionID: session, ExpectedGeneration: generation, NextBefore: nextBefore, Items: filtered})
 }
 
-func (s *Server) cloudPeerOutboxRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) cloudPeerOutboxRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer relay receipt is read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A peer relay receipt is read with GET.")
 		return
 	}
-	access := accessOf(r).verdict
+	access := httptransport.AccessOf(r).Verdict()
 	if !access.Allowed || !(access.Local || access.Caps.Has(auth.Read)) {
-		writeRefusal(w, http.StatusForbidden, "forbidden", "This device may not read peer relay receipts.")
+		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may not read peer relay receipts.")
 		return
 	}
-	rawID := strings.TrimPrefix(routePath(r), "/v1/cloud/peer/outbox/")
+	rawID := strings.TrimPrefix(httptransport.RoutePath(r), "/v1/cloud/peer/outbox/")
 	if rawID == "" || strings.Contains(rawID, "/") {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "A peer request ID is required.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A peer request ID is required.")
 		return
 	}
-	id := decodeSegment(rawID)
-	st, err := peerstore.Open(filepath.Join(s.cfg.Dir, cloudkeys.DirName))
+	id := httptransport.DecodeSegment(rawID)
+	st, err := s.openPeerStore()
 	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The peer relay receipt is unavailable.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The peer relay receipt is unavailable.")
 		return
 	}
 	defer st.Close()
 	item, err := st.Outbox(r.Context(), id)
 	if err != nil || item.Request.Source.MachineID != s.executionMachine() {
-		writeRefusal(w, http.StatusNotFound, "peer_request_missing", "This machine has no such peer request.")
+		httptransport.WriteRefusal(w, http.StatusNotFound, "peer_request_missing", "This machine has no such peer request.")
 		return
 	}
-	writeJSON(w, item)
+	httptransport.WriteJSON(w, item)
 }

@@ -21,6 +21,12 @@ type ExecutionRefusal struct{ Code string }
 
 func (e *ExecutionRefusal) Error() string { return e.Code }
 
+type executionState struct {
+	executions executionMemo
+	// Fixtures can supply a machine identity without starting a Cloud link.
+	executionMachineID string
+}
+
 func (s *Server) executionMachine() string {
 	if s.executionMachineID != "" {
 		return s.executionMachineID
@@ -68,6 +74,11 @@ func currentExecution(item session.Session, inv session.Inventory) bool {
 		return item.Observation.Freshness == session.FreshnessCurrent
 	}
 	return sourceCompleteRow(inv, item)
+}
+
+// CurrentExecution reports whether the inventory confirms this Session row.
+func CurrentExecution(item session.Session, inv session.Inventory) bool {
+	return currentExecution(item, inv)
 }
 
 // observeExecutions uses current kernel-pinned or protocol-owned rows. The previous

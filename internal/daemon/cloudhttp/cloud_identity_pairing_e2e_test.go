@@ -1,4 +1,4 @@
-package http
+package cloudhttp
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,9 +16,10 @@ import (
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/healthsealed"
-	"github.com/sainteye/clawdline/internal/config"
+
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // TestIdentityPairingRoutesEndToEnd is the machine in the local route
@@ -71,9 +73,9 @@ func TestIdentityPairingRoutesEndToEnd(t *testing.T) {
 		Log:    t.Logf,
 	}
 	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir}}
-	SetCloudLine(dir, identityPairingLine{identity: identity})
-	t.Cleanup(func() { SetCloudLine(dir, nil) })
+	s := newRouteHarness(t, New(Options{StateDir: dir}))
+	httptransport.SetCloudLine(dir, identityPairingLine{identity: identity})
+	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 

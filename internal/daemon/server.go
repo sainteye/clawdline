@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
@@ -27,12 +28,19 @@ import (
 // New constructs a fully wired daemon HTTP Server for production use.
 // Callers may append extra httptransport.Option values to override individual ports in tests.
 func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, error) {
+	srv, _, err := NewWithCloud(cfg, opts...)
+	return srv, err
+}
+
+// NewWithCloud also returns the module used by the process's Cloud ingress.
+func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, *cloudhttp.Service, error) {
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
 	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
+	cloud := cloudhttp.New(cloudhttp.Options{StateDir: cfg.Dir})
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -48,6 +56,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithSessionRecapMode(voice.SessionRecapMode),
 		httptransport.WithVoiceWorkStart(voice.StartVoiceWork),
 		httptransport.WithArtifactCapacityMeasures(voice.CapacityMeasures),
+		httptransport.WithRouteModule(cloud),
+		httptransport.WithCapacityArea("cloud", cloud.CapacityMeasures),
+		httptransport.WithBackgroundHook(cloud.MaintainPeerStore),
+		httptransport.WithCloseHook(cloud.Close),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -81,7 +93,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	base = append(base, opts...)
 	srv, err := httptransport.New(cfg, base...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sched.BindRuntime(srv.ScheduleRuntime())
 	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
@@ -105,5 +117,16 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		ProjectPaths:       srv.ProjectPaths,
 		GitHubConnection:   srv.GitHubConnection,
 	})
-	return srv, nil
+	cloud.BindRuntime(cloudhttp.Runtime{
+		Store:              srv.Store(),
+		Broker:             srv.CloudBroker(),
+		AssistantInstalled: srv.CloudAssistantInstalled,
+		Version:            srv.CloudVersion,
+		ProjectDir:         srv.CloudTerminalProject,
+		AdmitExecution:     srv.AdmitExecutionTarget,
+		FreshReading:       srv.CloudFreshReading,
+		ObserveExecutions:  srv.CloudObserveExecutions,
+		Inventory:          srv.CloudInventory,
+	})
+	return srv, cloud, nil
 }

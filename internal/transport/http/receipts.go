@@ -24,9 +24,8 @@ import (
 
 // Receipt scopes of the routes in this package.
 const (
-	scopePlaces       = "places"
-	scopeIntent       = "intent"
-	scopePairingAgent = "pairing-agent"
+	scopePlaces = "places"
+	scopeIntent = "intent"
 )
 
 // cloudActorPrefix namespaces a Cloud viewer's device id as an actor, so that

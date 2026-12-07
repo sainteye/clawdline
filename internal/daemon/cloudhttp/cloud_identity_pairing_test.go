@@ -1,10 +1,11 @@
-package http
+package cloudhttp
 
 import (
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,10 +13,10 @@ import (
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/auth"
+
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type identityPairingLine struct {
@@ -27,7 +28,7 @@ func (l identityPairingLine) IdentityPairing() *cloudtransport.IdentityPairing {
 
 // newIdentityRouteHarness runs the real IdentityPairing with a scripted run
 // that shows a QR and asks for the decision the way the adapter's run does.
-func newIdentityRouteHarness(t *testing.T) (*Server, chan error) {
+func newIdentityRouteHarness(t *testing.T) (*routeHarness, chan error) {
 	t.Helper()
 	key, err := domaincloud.NewDeviceKey(nil)
 	if err != nil {
@@ -56,25 +57,15 @@ func newIdentityRouteHarness(t *testing.T) (*Server, chan error) {
 		},
 	}
 	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir}}
-	SetCloudLine(dir, identityPairingLine{identity: identity})
-	t.Cleanup(func() { SetCloudLine(dir, nil) })
+	s := newRouteHarness(t, New(Options{StateDir: dir}))
+	httptransport.SetCloudLine(dir, identityPairingLine{identity: identity})
+	t.Cleanup(func() { httptransport.SetCloudLine(dir, nil) })
 	return s, outcome
 }
 
-func identityRequest(s *Server, local bool, method, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{},
-		access{verdict: auth.Verdict{Allowed: true, Local: local}}))
-	rec := httptest.NewRecorder()
-	if strings.HasSuffix(path, "/decision") {
-		s.cloudIdentityPairingDecisionRoute(rec, req)
-	} else {
-		s.cloudIdentityPairingRoute(rec, req)
-	}
-	return rec
+func identityRequest(s *routeHarness, local bool, method, path, body string) *httptest.ResponseRecorder {
+	return s.do(method, path, s.token(local), body)
 }
-
 func TestIdentityPairingRoutesAreThisMachinesOnly(t *testing.T) {
 	s, _ := newIdentityRouteHarness(t)
 	for _, c := range []struct{ method, path, body string }{

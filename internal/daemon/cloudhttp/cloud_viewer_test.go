@@ -1,4 +1,4 @@
-package http
+package cloudhttp
 
 import (
 	"net/http"
@@ -7,7 +7,7 @@ import (
 )
 
 func TestLocalViewerRoutesRequireThisMachinesOwnDoor(t *testing.T) {
-	h := newPushStandIn(t)
+	h := newRouteHarness(t, New(Options{StateDir: t.TempDir()}))
 	for _, tc := range []struct {
 		name, method, path, credential string
 		want                           int

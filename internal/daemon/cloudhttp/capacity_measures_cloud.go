@@ -1,4 +1,4 @@
-package http
+package cloudhttp
 
 import (
 	"fmt"
@@ -6,10 +6,15 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/capacityprobe"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func (s *Server) cloudRekeyPendingMeasure() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func noteReading(note string) func() capacity.Reading {
+	return func() capacity.Reading { return capacity.Reading{Known: true, Note: note} }
+}
+
+func (s *Service) cloudRekeyPendingMeasure() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return capacity.Reading{Known: true, Note: "Cloud key runtime is inactive"}
 	}
@@ -19,9 +24,9 @@ func (s *Server) cloudRekeyPendingMeasure() capacity.Reading {
 	return capacity.Unmeasured("Cloud link does not expose raw key exchange usage")
 }
 
-func (s *Server) cloudBrowserInviteMeasure(history bool) func() capacity.Reading {
+func (s *Service) cloudBrowserInviteMeasure(history bool) func() capacity.Reading {
 	return func() capacity.Reading {
-		line, ok := cloudLines.Load(s.cfg.Dir)
+		line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 		if !ok {
 			if history {
 				return capacity.Reading{Known: true, Note: "Cloud line is off; nothing is kept"}
@@ -42,8 +47,8 @@ func (s *Server) cloudBrowserInviteMeasure(history bool) func() capacity.Reading
 	}
 }
 
-func (s *Server) cloudTaskListRereadMeasure() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func (s *Service) cloudTaskListRereadMeasure() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return capacity.Reading{Known: true,
 			Note: "the Cloud line is off: this machine's own task list is not read for Cloud at all"}
@@ -62,8 +67,8 @@ func (s *Server) cloudTaskListRereadMeasure() capacity.Reading {
 	return reading
 }
 
-func (s *Server) cloudRelayQueueMeasure() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func (s *Service) cloudRelayQueueMeasure() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return capacity.Reading{Known: true, Note: "the Cloud line is off: there is no queue"}
 	}
@@ -78,14 +83,14 @@ func (s *Server) cloudRelayQueueMeasure() capacity.Reading {
 		return capacity.Reading{Known: true, Note: "the Cloud line was never built: there is no queue"}
 	}
 	r := capacity.Reading{Known: true, Used: int64(waiting), Counters: counters}
-	if limit := CapacityLimit(capacity.CloudRelayQueue); int64(depth) != limit {
+	if limit := httptransport.CapacityLimit(capacity.CloudRelayQueue); int64(depth) != limit {
 		r.Note = fmt.Sprintf("the queue holds %d, not the register's %d", depth, limit)
 	}
 	return r
 }
 
-func (s *Server) cloudReadQueueMeasure() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func (s *Service) cloudReadQueueMeasure() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return capacity.Reading{Known: true, Note: "the Cloud line is off: there is no read queue"}
 	}
@@ -99,8 +104,8 @@ func (s *Server) cloudReadQueueMeasure() capacity.Reading {
 	return waiting
 }
 
-func (s *Server) cloudLaneRefusalsMeasure() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func (s *Service) cloudLaneRefusalsMeasure() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return capacity.Reading{Known: true, Note: "the Cloud line is off: there is no busy reply queue"}
 	}
@@ -111,8 +116,8 @@ func (s *Server) cloudLaneRefusalsMeasure() capacity.Reading {
 	return reader.LaneRefusalReading()
 }
 
-func (s *Server) cloudPeerIngressMeasure() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func (s *Service) cloudPeerIngressMeasure() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return capacity.Reading{Known: true, Note: "the Cloud peer line is off"}
 	}
@@ -165,9 +170,9 @@ var cloudTerminalCapacityRows = []string{
 	capacity.CloudTerminalUnconfirmed,
 }
 
-// cloudCapacityMeasures measures every row of the register's "cloud" area
-// (capacity.AreaOf), one reading per row.
-func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
+// CapacityMeasures supplies the module's Cloud readings. The transport
+// contributes its connection-health measurements to the same area.
+func (s *Service) CapacityMeasures() map[string]func() capacity.Reading {
 	out := map[string]func() capacity.Reading{
 		"cloud.persona_display_cache":             noteReading("one browser session-storage catalog; revalidated before use; browser occupancy is not measured"),
 		"cloud.read_plaintext_bytes":              noteReading("per-read byte guard; no retained buffer"),
@@ -227,9 +232,6 @@ func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
 		name := row
 		out[name] = func() capacity.Reading { return s.terminalCapacity(name) }
 	}
-	for name, m := range s.connectionHealthCapacityMeasures() {
-		out[name] = m
-	}
 	for name, measure := range capacityprobe.PerformanceMeasures() {
 		if strings.HasPrefix(name, "cloud.") {
 			out[name] = measure
@@ -238,8 +240,8 @@ func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
 	return out
 }
 
-func (s *Server) cloudBotFollowMeasure() capacity.Reading {
-	line, ok := cloudLines.Load(s.cfg.Dir)
+func (s *Service) cloudBotFollowMeasure() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
 	if !ok {
 		return capacity.Reading{Known: true}
 	}
@@ -248,4 +250,81 @@ func (s *Server) cloudBotFollowMeasure() capacity.Reading {
 		return capacity.Unmeasured("this Cloud line does not report its Bot follow lane")
 	}
 	return reader.BotFollowReading()
+}
+
+func (s *Service) terminalCapacity(name string) capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
+		return capacity.Reading{Known: true, Note: "Cloud terminal line is off"}
+	}
+	reader, ok := line.(interface{ TerminalCapacity(string) capacity.Reading })
+	if !ok {
+		return capacity.Unmeasured("Cloud line does not report terminal capacity")
+	}
+	return reader.TerminalCapacity(name)
+}
+
+// spoolReadings are the Cloud spool's two rows. A line that is off, or was
+// never built, has no spool: that is a known zero, said in the note.
+func (s *Service) spoolReadings() (rows, bytes capacity.Reading) {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
+		off := capacity.Reading{Known: true, Note: "the Cloud line is off: there is no spool"}
+		return off, off
+	}
+	q, ok := line.(interface {
+		SpoolReadings() (rows, bytes capacity.Reading, ok bool)
+	})
+	if !ok {
+		unknown := capacity.Unmeasured("this Cloud line does not report its spool")
+		return unknown, unknown
+	}
+	rows, bytes, ok = q.SpoolReadings()
+	if !ok {
+		never := capacity.Reading{Known: true, Note: "the Cloud line was never built: there is no spool"}
+		return never, never
+	}
+	return rows, bytes
+}
+
+// spoolChannelReadings are the same spool's other two rows, answered the same
+// way as the two above: a line that is off, or was never built, is a known
+// zero said in the note rather than an unmeasured row.
+func (s *Service) spoolChannelReadings() (channelBytes, receipts capacity.Reading) {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
+		off := capacity.Reading{Known: true, Note: "the Cloud line is off: there is no spool"}
+		return off, off
+	}
+	q, ok := line.(interface {
+		SpoolChannelReadings() (channelBytes, receipts capacity.Reading, ok bool)
+	})
+	if !ok {
+		unknown := capacity.Unmeasured("this Cloud line does not report its spool")
+		return unknown, unknown
+	}
+	channelBytes, receipts, ok = q.SpoolChannelReadings()
+	if !ok {
+		never := capacity.Reading{Known: true, Note: "the Cloud line was never built: there is no spool"}
+		return never, never
+	}
+	return channelBytes, receipts
+}
+
+func (s *Service) spoolRefusalReading() capacity.Reading {
+	line, ok := httptransport.RegisteredCloudLine(s.stateDir)
+	if !ok {
+		return capacity.Reading{Known: true, Note: "the Cloud line is off: there is no spool"}
+	}
+	q, ok := line.(interface {
+		SpoolRefusalReading() (capacity.Reading, bool)
+	})
+	if !ok {
+		return capacity.Unmeasured("this Cloud line does not report its spool")
+	}
+	r, ok := q.SpoolRefusalReading()
+	if !ok {
+		return capacity.Reading{Known: true, Note: "the Cloud line was never built: there is no spool"}
+	}
+	return r
 }
