@@ -20,11 +20,13 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 
 const markerName = ".clawdline-deps.json"
+const localViteCaches = new Set([".vite", ".vite-temp"])
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { encoding: "utf8", ...options })
@@ -137,6 +139,18 @@ function keepExisting(modules, lockHash, rows) {
   const sourceReady = marker?.mode !== "shared" ||
     (typeof marker.source === "string" && existsSync(marker.source) && statSync(marker.source).isDirectory())
   if (marker?.schema === 1 && marker.lock === lockHash && sourceReady && localWorkspaceLinksAreReady(modules, rows)) {
+    // Older shared views could write Vite's generated files into the primary checkout.
+    if (marker.mode === "shared") {
+      for (const name of localViteCaches) {
+        const path = join(modules, name)
+        if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) continue
+        try {
+          unlinkSync(path)
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error
+        }
+      }
+    }
     return true
   }
   rmSync(modules, { recursive: true, force: true })
@@ -165,7 +179,7 @@ function sharedView(web, sourceModules, modules, lockHash, rows) {
     }
 
     for (const entry of readdirSync(sourceModules, { withFileTypes: true })) {
-      if (entry.name === markerName || entry.name.startsWith(".node_modules-")) continue
+      if (entry.name === markerName || localViteCaches.has(entry.name) || entry.name.startsWith(".node_modules-")) continue
       const hiddenWorkspaces = internal.get(entry.name)
       if (hiddenWorkspaces && entry.name.startsWith("@")) {
         const scope = join(stage, entry.name)

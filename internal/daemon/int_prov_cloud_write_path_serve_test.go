@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The Mac half of `web/console/src/cloud/write-path.e2e.ts`, on a loopback
@@ -40,6 +42,7 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 		t.Fatalf("this listens on 127.0.0.1 only, not %q", address)
 	}
 	p := intProvWaitingPane("%4", "")
+	p.s.PID = os.Getpid()
 	var mu sync.Mutex
 	var typed []map[string]any
 	lag := false
@@ -52,6 +55,11 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 	}
 	s := intProvPaneServer(t, p)
 	bridge := intProvCloudBridge(t, s)
+	httptransport.SetCloudLine(s.cfg.Dir, intProvCloudLine{machine: bridge.MachineID})
+	t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
+	bridge.AdmitExecution = s.AdmitExecutionTarget
+	bridge.Receipts = s.Store()
+	bridge.EnforceSessionReceipts = true
 
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -92,7 +100,7 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 		inv := s.Inventory().Read(r.Context())
 		for _, item := range inv.Sessions {
 			if item.ID == "%4" {
-				reply(w, map[string]any{"id": item.ID, "state": item.State, "menu": intProvSnapshotRow(t, s, item).Menu})
+				reply(w, intProvSnapshotRow(t, s, item))
 				return
 			}
 		}

@@ -1,9 +1,9 @@
-package http
+package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/desktop"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -37,7 +36,7 @@ func TestPlatformCapabilityNamesAreTheContracts(t *testing.T) {
 // /v1/diagnostics.platform names every capability, and the three a dispatch
 // needs are the broker's own answer — the same reading its door refuses on.
 func TestDiagnosticsNamesEveryPlatformCapability(t *testing.T) {
-	s := capacityServer(t)
+	s := intSessNew(t)
 	s.broker = &orchestrator.Broker{TerminalCapabilities: func(context.Context) ports.Capabilities {
 		return ports.Capabilities{
 			{Name: ports.CapReadScreen, State: ports.CapabilityUnavailable, Reason: "the fake machine cannot read"},
@@ -81,7 +80,7 @@ func TestSettingsRefuseWhatThisMachineCannotDo(t *testing.T) {
 		{map[string]any{"notch": true, "width": 800.0}, "notch: notch is unavailable on this machine (linux)"},
 	} {
 		got := platformSettingRefusal(linux, "linux", c.changes)
-		if got == nil || got.code != "capability_unavailable" || !strings.HasPrefix(got.message, c.says) {
+		if got == nil || !strings.HasPrefix(got.Error(), c.says) {
 			t.Errorf("%v: %+v", c.changes, got)
 		}
 	}
@@ -96,9 +95,14 @@ func TestSettingsRefuseWhatThisMachineCannotDo(t *testing.T) {
 	}
 
 	// And through the route, on whatever this test runs on.
-	s := &Server{cfg: config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")},
-		desktopCapabilities: testDesktopCapabilities}
-	rec, _, refusal := settingsCall(t, s, http.MethodPost, "application/json", `{"hotkey":"cmd+shift+k"}`)
+	s := intSessNew(t)
+	local, _ := intSessCredentials(t, s)
+	rec := intCoreCall{method: http.MethodPost, path: "/v1/settings", body: `{"hotkey":"cmd+shift+k"}`,
+		headers: map[string]string{"Authorization": "Bearer " + local, "Content-Type": "application/json"}}.do(s.Handler())
+	var refusal contract.Refusal
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil {
+		t.Fatalf("settings: %d %s (%v)", rec.Code, rec.Body, err)
+	}
 	switch runtime.GOOS {
 	case "darwin":
 		if rec.Code != http.StatusOK {

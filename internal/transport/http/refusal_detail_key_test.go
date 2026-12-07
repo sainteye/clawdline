@@ -2,41 +2,14 @@ package http
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
-
-func TestAssignmentErrorKeepsExistingFieldsAndProvenance(t *testing.T) {
-	const detail = "This device may read, and not send."
-	for _, tc := range []struct {
-		name string
-		err  error
-		code string
-		raw  bool
-	}{
-		{"fixed", &app.WorkError{Code: "forbidden", Message: detail}, "forbidden", false},
-		{"typed raw collision", &app.WorkError{Code: "forbidden", Message: detail, RawMessage: true}, "forbidden", true},
-		{"external collision", errors.New(detail), "assignment_failed", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := assignmentErrorWire(tc.err)
-			if body["code"] != tc.code || body["message"] != detail {
-				t.Fatalf("existing fields changed: %#v", body)
-			}
-			key, hasKey := body["detail_key"]
-			if hasKey == tc.raw || hasKey && key != productcopy.HTTPRefusalKey(detail) {
-				t.Fatalf("message origin lost: %#v", body)
-			}
-		})
-	}
-}
 
 func TestFlatRefusalKeepsWireFieldsAndAddsOnlyKnownDetailKey(t *testing.T) {
 	const detail = "that is not a session action"
@@ -67,11 +40,11 @@ func TestFlatRefusalKeepsWireFieldsAndAddsOnlyKnownDetailKey(t *testing.T) {
 func TestCloseRefusalKeepsReasonsAndAddsOnlyKnownDetailKey(t *testing.T) {
 	const detail = "This Session still has unfinished work."
 	reasons := []contract.CloseReason{{Code: "task_running"}}
-	got := closeRefusalWire("close_blocked", detail, reasons)
+	got := CloseRefusalWire("close_blocked", detail, reasons)
 	if got.Error != "close_blocked" || got.Detail != detail || got.DetailKey != productcopy.HTTPRefusalKey(detail) || len(got.Reasons) != 1 || got.Reasons[0].Code != "task_running" {
 		t.Fatalf("close refusal = %#v", got)
 	}
-	unknown := closeRefusalWire("close_blocked", "An external process named abc is still running.", reasons)
+	unknown := CloseRefusalWire("close_blocked", "An external process named abc is still running.", reasons)
 	if unknown.DetailKey != "" {
 		t.Fatalf("dynamic close refusal gained a key: %#v", unknown)
 	}
@@ -133,41 +106,7 @@ func TestExternalDetailMatchingFixedCopyStillHasNoKey(t *testing.T) {
 	w = httptest.NewRecorder()
 	writeBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusForbidden, Code: "forbidden", Message: detail, RawMessage: true})
 	assertNoKey("broker", w, true)
-	if got := closeRefusalWireRaw("close_blocked", detail, nil); got.DetailKey != "" || got.Detail != detail {
+	if got := CloseRefusalWireRaw("close_blocked", detail, nil); got.DetailKey != "" || got.Detail != detail {
 		t.Fatalf("close refusal gave external copy a key: %#v", got)
-	}
-}
-
-func TestForwardedCoordinatorRefusalsKeepMessageOrigins(t *testing.T) {
-	const detail = "This device may read, and not send."
-	for _, tc := range []struct {
-		name string
-		raw  bool
-		send func(*httptest.ResponseRecorder, bool)
-	}{
-		{"coordinator fixed", false, func(w *httptest.ResponseRecorder, raw bool) {
-			writeCoordinatorError(w, app.RoleRefusal{Status: 403, Code: "forbidden", Message: detail, RawMessage: raw})
-		}},
-		{"coordinator raw collision", true, func(w *httptest.ResponseRecorder, raw bool) {
-			writeCoordinatorError(w, app.RoleRefusal{Status: 403, Code: "forbidden", Message: detail, RawMessage: raw})
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			tc.send(w, tc.raw)
-			var body struct {
-				Error map[string]any `json:"error"`
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
-			if w.Code != 403 || body.Error["code"] != "forbidden" || body.Error["message"] != detail {
-				t.Fatalf("wire refusal = %d %#v", w.Code, body.Error)
-			}
-			key, hasKey := body.Error["detail_key"]
-			if hasKey == tc.raw || hasKey && key != productcopy.HTTPRefusalKey(detail) {
-				t.Fatalf("message origin lost: %#v", body.Error)
-			}
-		})
 	}
 }

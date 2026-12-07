@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -45,6 +45,8 @@ function fixture() {
   mkdirSync(join(modules, "external-package"), { recursive: true })
   writeJSON(join(modules, "external-package/package.json"), { name: "external-package", version: "1.0.0" })
   mkdirSync(join(modules, ".bin"), { recursive: true })
+  mkdirSync(join(modules, ".vite"))
+  mkdirSync(join(modules, ".vite-temp"))
   mkdirSync(join(modules, "@clawdline"), { recursive: true })
   for (const name of ["contract", "core", "console"]) {
     symlinkSync(`../../${name}`, join(modules, "@clawdline", name), "dir")
@@ -91,8 +93,17 @@ test("a matching worktree reuses external packages but resolves workspaces local
     assert.equal(realpathSync(join(modules, "@clawdline/core")), realpathSync(join(f.worktree, "web/core")))
     assert.equal(readFileSync(join(modules, "@clawdline/core/branch.txt"), "utf8"), "feature\n")
 
+    const sourceCache = join(f.main, "web/node_modules/.vite")
+    assert.equal(existsSync(join(modules, ".vite")), false)
+    assert.equal(existsSync(join(modules, ".vite-temp")), false)
+    symlinkSync(sourceCache, join(modules, ".vite"), "dir")
+    mkdirSync(join(modules, ".vite-temp"))
+
     const before = statSync(modules).ino
     ensure(f)
+    assert.equal(existsSync(join(modules, ".vite")), false, "an old shared cache link is removed")
+    assert.equal(statSync(sourceCache).isDirectory(), true)
+    assert.equal(statSync(join(modules, ".vite-temp")).isDirectory(), true, "a local cache is retained")
     assert.equal(statSync(modules).ino, before, "a second run should keep the ready dependency view")
     assert.equal(readFileSync(f.log, "utf8").trim().split("\n").length, 1, "only the first run should validate the source install")
   } finally {

@@ -234,24 +234,3 @@ func TestHomeDocumentStartsHiddenInEnglishAndEmbedsOnlyValidEnglish(t *testing.T
 		t.Fatalf("broken catalog embedded: %d %s", rec.Code, rec.Body.String())
 	}
 }
-
-func TestProductEnglishDefaultLeavesAgentAndVoiceSettingsIndependent(t *testing.T) {
-	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir}}
-	if defaultCatalog != "en" || AgentLanguage(s.cfg.Dir) != "zh-Hant" {
-		t.Fatalf("product=%q agent=%q", defaultCatalog, AgentLanguage(s.cfg.Dir))
-	}
-	if _, err := nextconfig.Open(dir).Set(map[string]any{"language": "ja", "voice_language": "ko", "product_language": "de"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := AgentLanguage(s.cfg.Dir); got != "ja" {
-		t.Fatalf("agent language changed: %q", got)
-	}
-	values, err := nextconfig.Open(dir).Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := values.String("voice_language"); got != "ko" {
-		t.Fatalf("voice language changed: %q", got)
-	}
-}

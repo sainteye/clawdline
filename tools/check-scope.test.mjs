@@ -120,10 +120,11 @@ test('a capacity, refusal-source or reference change selects contract-gen', () =
 })
 
 // On 2026-11-27 two register rows reached main without a measure: the gate
-// ran the register's own tests and not the HTTP package's measure tests.
+// ran the register's own tests and missed the daemon's measure tests.
 test('a register or measure change selects the capacity measure tests', () => {
-  for (const path of ['internal/domain/capacity/register_store.go', 'internal/transport/http/capacity_measures_store.go',
+  for (const path of ['internal/domain/capacity/register_store.go', 'internal/daemon/observability/capacity_measures_store.go',
+    'internal/daemon/int_orch_capacity_measures_test.go', 'internal/daemon/int_orch_capacity_snapshot_test.go',
     'internal/transport/http/testdata/capacity_measures.golden.json'])
     assert.equal(guardPlan([path], false).measures, true, path);
-  assert.equal(guardPlan(['internal/transport/http/usage.go'], false).measures, false);
+  assert.equal(guardPlan(['internal/daemon/observability/usage.go'], false).measures, false);
 });
