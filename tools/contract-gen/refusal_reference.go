@@ -32,7 +32,13 @@ func refusalReference(root string) (map[string][]string, error) {
 			if walkErr != nil {
 				return walkErr
 			}
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			if entry.IsDir() {
+				if entry.Name() == "testdata" || strings.HasPrefix(entry.Name(), ".") {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
 				return nil
 			}
 			file, err := parser.ParseFile(fset, path, nil, 0)
@@ -53,7 +59,7 @@ func refusalReference(root string) (map[string][]string, error) {
 				}
 				arg := -1
 				switch name {
-				case "writeRefusal", "writeRawRefusal", "writeAuthRefusal", "writeRawAuthRefusal", "writeRawRefusalAbout", "refusalStatsRefusal":
+				case "writeRefusal", "writeRawRefusal", "writeAuthRefusal", "writeRawAuthRefusal", "writeRefusalAbout", "refusalStatsRefusal":
 					arg = 2
 				case "refuseGate":
 					arg = 4

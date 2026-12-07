@@ -56,7 +56,7 @@ func (c *rosterCache) read(
 		if c.readErr != nil {
 			return c.readErr
 		}
-		if now.Sub(c.readAt) >= CloudTerminalRosterRefreshLimit*time.Second {
+		if nowFn().Sub(c.readAt) >= CloudTerminalRosterRefreshLimit*time.Second {
 			return errRosterReadWait
 		}
 		return nil

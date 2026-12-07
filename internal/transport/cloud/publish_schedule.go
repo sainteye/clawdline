@@ -168,15 +168,27 @@ func (p *Publisher) open() <-chan struct{} {
 func (p *Publisher) close() {
 	p.mu.Lock()
 	asks := p.asks
+	rows := p.rows
 	p.asks, p.running = nil, false
 	if p.richAckCh != nil {
 		close(p.richAckCh)
 		p.richAckCh = nil
 	}
 	p.mu.Unlock()
+	refusal := &cloudops.Refusal{Status: 503, Code: "cloud_reconnecting",
+		Message: "This machine's Cloud line went down before its Sessions were stated."}
 	for _, answer := range asks {
-		answer <- snapshotResult{refusal: &cloudops.Refusal{Status: 503, Code: "cloud_reconnecting",
-			Message: "This machine's Cloud line went down before its Sessions were stated."}}
+		answer <- snapshotResult{refusal: refusal}
+	}
+	if rows != nil {
+		for {
+			select {
+			case ask := <-rows:
+				ask.answer <- snapshotResult{refusal: refusal}
+			default:
+				return
+			}
+		}
 	}
 }
 

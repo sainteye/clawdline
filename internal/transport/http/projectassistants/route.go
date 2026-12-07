@@ -46,7 +46,7 @@ func defaultRoutePath(r *http.Request) string {
 func defaultDecodeSegment(s string) string {
 	v, err := url.PathUnescape(s)
 	if err != nil {
-		return ""
+		return s
 	}
 	return v
 }

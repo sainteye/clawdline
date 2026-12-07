@@ -182,12 +182,14 @@ export function disableClassicSessionView(host: StatusReadsHost): void {
     else host.subscriptionHolds.delete(channel)
     host._releaseClassicRead(channel)
   }
-  for (const [readChannel, timer] of host.classicSessionReads) {
-    host.clearTimeout(timer)
-    host._releaseClassicRead(readChannel)
+  if (host.classicSessionReads) {
+    for (const [readChannel, timer] of host.classicSessionReads) {
+      host.clearTimeout(timer)
+      host._releaseClassicRead(readChannel)
+    }
+    host.classicSessionReads.clear()
   }
-  host.classicSessionReads.clear()
-  host.classicSessionAttempted.clear()
+  host.classicSessionAttempted?.clear()
   host.classicSessionPass = null
   host.classicSessionMachine = null
   host.classicSessionTarget = null

@@ -501,7 +501,7 @@ func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *
 	}
 
 	s, hostedHits, _ := releaseUpdateServer(t, t.TempDir(), "v0.10.0")
-	var observed time.Duration
+	var observed atomic.Int64
 	orig := s.releaseUpdate.Checker.Env.Client
 	transport := orig.Transport
 	if transport == nil {
@@ -511,9 +511,7 @@ func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *
 		Transport: deadlineInspectRoundTripper{
 			base: transport,
 			onCheck: func(remaining time.Duration) {
-				if observed == 0 {
-					observed = remaining
-				}
+				observed.CompareAndSwap(0, int64(remaining))
 			},
 		},
 	}
@@ -525,7 +523,7 @@ func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *
 	if hostedHits.Load() != 0 {
 		t.Fatalf("signed release check touched hosted BUILD.json %d times", hostedHits.Load())
 	}
-	if observed < 5*time.Second {
-		t.Fatalf("signed release manifest deadline = %v, want fixed default budget (~10s), not hosted 1s override", observed)
+	if time.Duration(observed.Load()) < 5*time.Second {
+		t.Fatalf("signed release manifest deadline = %v, want fixed default budget (~10s), not hosted 1s override", time.Duration(observed.Load()))
 	}
 }

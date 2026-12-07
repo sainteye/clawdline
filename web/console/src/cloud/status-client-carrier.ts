@@ -109,7 +109,7 @@ export interface CarrierHost {
   carrierMachines: Set<string>
 
   setTimeout: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> | number
-  nextSequence(sender: string): Promise<number>
+  nextSequence?: ((sender: string) => Promise<number>) | null
   subscribe(channels: string[]): void
   machineDescriptor(machine: string): MachineDescriptorRecord | null
   _carrierFor(machine: string): StatusClientCarrierHandle | null
@@ -241,6 +241,7 @@ export async function sealAndPublishCarrierOffer(
   const offline = host._offlineRefusal(machine)
   if (offline) throw offline
   const pairing = await host._outboundMachinePairing(machine)
+  if (!host.nextSequence) throw refused("cloud_read_unavailable", "no sequence generator is configured")
   const sequence = await host.nextSequence(host.deviceID)
   if (!Number.isSafeInteger(sequence) || sequence < 0) throw refused("bad_sequence", "invalid envelope sequence")
   const request = {
@@ -561,10 +562,14 @@ export function transferCarriers(host: CarrierHost, prior: CarrierHost): void {
   if (!host.account || !host.deviceID ||
     host.selectionTransportIdentity !== prior.selectionTransportIdentity) return
   prior.carrierCredentialRenewed = true
+  if (prior.carrierPairingRefusals?.size) {
+    host.carrierPairingRefusals ??= new Set()
+    for (const refusedMachine of prior.carrierPairingRefusals) host.carrierPairingRefusals.add(refusedMachine)
+  }
   if (!host.directCarriers?.transfer) return
   const reading = new Set(Array.from(prior.carrierReads?.values() ?? [], (read) => read.identity.machine))
   for (const machine of prior.carrierMachines ?? []) {
-    if (reading.has(machine) || host.carrierPairingRefusals?.has(machine)) continue
+    if (reading.has(machine) || prior.carrierPairingRefusals?.has(machine)) continue
     const previous = prior._carrierFor(machine)
     if (!previous?.open || prior.carrierReceiveQueues?.has(JSON.stringify([machine, previous.channelGeneration]))) {
       continue
@@ -585,8 +590,16 @@ export function transferCarriers(host: CarrierHost, prior: CarrierHost): void {
 }
 
 export function closeCarriers(host: CarrierHost, code: string): void {
+  host.carrierReads?.clear()
   for (const machine of [...host.carrierMachines]) {
-    try { host._carrierFor(machine)?.close(code) } catch { /* already gone */ }
+    try {
+      const carrier = host._carrierFor(machine)
+      if (carrier) {
+        host.carrierWatched.get(carrier)?.()
+        host.carrierWatched.delete(carrier)
+        carrier.close(code)
+      }
+    } catch { /* already gone */ }
   }
   host.carrierMachines.clear()
 }

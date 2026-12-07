@@ -192,7 +192,7 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		return staysQueued(pa.SteerFallbackScope)
 	case a.pendingPermissions != 0:
 		return staysQueued(pa.SteerFallbackPermissionPending)
-	case running == "" || c.ActiveTurnID != running || a.sessionState.isClosing() || a.stopped.Load():
+	case running == "" || c.ActiveTurnID != running || a.sessionState.isClosing() || a.sessionState.isOpening() || a.stopped.Load():
 		return staysQueued(pa.SteerFallbackTurnEnded)
 	case len(a.steering) != 0 || a.steeringSettlement != nil:
 		return staysQueued(pa.SteerFallbackBusy)

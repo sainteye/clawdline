@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/app/cloudops"
 )
 
 func TestDecideTickScheduleMatrix(t *testing.T) {
@@ -232,5 +234,28 @@ func TestTickReEvaluatesProbeDeadlineAfterUnwatchedLog(t *testing.T) {
 	p.tick(context.Background())
 	if reads != 1 {
 		t.Fatalf("expected immediate probe pass when unwatched log elapsed >= UnwatchedProbe, got reads=%d", reads)
+	}
+}
+
+func TestPublisherCloseDrainsPendingStateRowWaiters(t *testing.T) {
+	p := &Publisher{Now: time.Now}
+	_ = p.open()
+	done := make(chan *cloudops.Refusal, 1)
+	go func() {
+		_, refusal := p.StateRow(context.Background(), "viewer-1", "session-1")
+		done <- refusal
+	}()
+	deadline := time.Now().Add(time.Second)
+	for len(p.rows) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	p.close()
+	select {
+	case refusal := <-done:
+		if refusal == nil || refusal.Code != "cloud_reconnecting" {
+			t.Fatalf("StateRow after close = %+v, want cloud_reconnecting", refusal)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("StateRow remained blocked after Publisher.close()")
 	}
 }

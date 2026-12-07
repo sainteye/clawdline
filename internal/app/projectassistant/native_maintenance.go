@@ -275,7 +275,10 @@ func (r *Engine) maintenanceTarget(ctx context.Context, intent NativeMaintenance
 func (r *Engine) runNativeMaintenance(ctx context.Context, a *runtimeActor, intent NativeMaintenanceIntent, bot pa.Bot, target pa.ProjectResolution, provider Provider, check func(context.Context) error) (result NativeCompactionResult, err error) {
 	binding := intent.Binding
 	a.mu.Lock()
-	a.sessionState.beginOpening()
+	if !a.sessionState.beginOpening() {
+		a.mu.Unlock()
+		return result, runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup")
+	}
 	a.mu.Unlock()
 	session, err := provider.Open(ctx, OpenRequest{Bot: bot, PrimaryAgent: binding.Agent, Binding: binding, Directory: target.Directory, Resume: true},
 		func(context.Context, ProtocolEvent) error {

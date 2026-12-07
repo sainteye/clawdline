@@ -162,6 +162,10 @@ func (e *Envelope) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.options.RosterEvents(w, r)
 		return
 	}
+	if e.options.Handle == nil {
+		e.writeFailure(w, Failure(pa.Unsupported, "handler"))
+		return
+	}
 	payload, err := e.options.Handle(w, r)
 	if err != nil {
 		e.writeFailure(w, err)

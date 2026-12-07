@@ -653,7 +653,10 @@ func (r *Engine) startPeerExchange(ctx context.Context, t pa.Turn) error {
 // called; the caller then returns the refusal as it is.
 func (r *Engine) openAttemptSession(ctx context.Context, a *runtimeActor, s *attemptStart) (ProviderSession, bool, error) {
 	a.mu.Lock()
-	a.sessionState.beginOpening()
+	if !a.sessionState.beginOpening() {
+		a.mu.Unlock()
+		return nil, false, runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup")
+	}
 	a.mu.Unlock()
 	session, entered, err := r.openNativeSession(ctx, a, s)
 	a.mu.Lock()

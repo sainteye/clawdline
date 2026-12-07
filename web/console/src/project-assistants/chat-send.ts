@@ -277,7 +277,6 @@ export async function submitCallSend(ctx:SendContext,input:CallInput) {
 export async function checkHeldReceipts(ctx:SendContext,control:AbortController) {
   const {attachments,attachmentsFor,changeText,current,draftKey,flush,observation,pendingRows,reads,recoveryKey,refresh,sendState,source,valid,view,w}=ctx
   const {composerState,rememberFiles,setFiles,setImages,setRecovery,setRecoveryNotice}=attachments
-  const {pendingAttachments}=sendState.get()
   let received=false
   try{
     for(const row of pendingRows){
@@ -302,7 +301,7 @@ export async function checkHeldReceipts(ctx:SendContext,control:AbortController)
         view.heldOutcomes.settle(draftKey,id,{...row,receipt:answer.receipt})
         if(editing){
           const composer=composerState.current
-          const sentPictures=intent.images??pendingAttachments[attachmentsFor(row)]?.images.map(picture=>picture.url)??[]
+          const sentPictures=intent.images??sendState.get().pendingAttachments[attachmentsFor(row)]?.images.map(picture=>picture.url)??[]
           const samePictures=sentPictures.length===(row.pictures??0)&&composer.images.length===sentPictures.length
             &&composer.images.every((picture,index)=>picture.url===sentPictures[index])
           const sameFiles=composer.files.length===(intent.upload_ids?.length??0)
@@ -428,7 +427,7 @@ async function rebindSend(ctx:SendContext,r:SendRun,s:AbortSignal):Promise<boole
 // startSend captures the submission, journals it and clears the composer.
 function startSend(ctx:SendContext,additional:SendRun["additional"],plain:boolean):SendRun {
   const {attachments,attachmentsFor,changeText,draftKey,fence,followingRef,handoff,key,messages,scope,sendState,session,setFollowing,source,valid,view}=ctx
-  const {files,images,recovering,rememberFiles,setImages}=attachments
+  const {files,images,recovering,rememberFiles,setFiles,setImages}=attachments
   const {quote,text}=sendState.get()
   const artifact=additional?.message
   const review=!!additional&&!artifact
@@ -446,7 +445,7 @@ function startSend(ctx:SendContext,additional:SendRun["additional"],plain:boolea
   followingRef.current=true;setFollowing(true)
   // Journal at submission, before the attachment preflight can yield to navigation.
   view.heldOutcomes.activate(draftKey,holdSend(r,null));view.heldOutcomes.beginTransport(draftKey,r.id)
-  if(!additional){changeText("");setImages([]);sendState.setQuote("");view.quotes.delete(draftKey);rememberFiles(false);view.flush(draftKey)}
+  if(!additional){changeText("");setImages([]);setFiles([]);sendState.setQuote("");view.quotes.delete(draftKey);rememberFiles(false);view.flush(draftKey)}
   const asset=attachmentsFor(holdSend(r,null)),assets={images:pictures,files:selected}
   r.saved=pictures.length||selected.length?saveSendAttachments(asset,assets).catch(()=>{if(valid())sendState.setDraftDurable(false)}):undefined
   return r

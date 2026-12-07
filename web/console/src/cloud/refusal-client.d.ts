@@ -137,12 +137,14 @@ export interface SubscriptionFrameRecord {
   [key: string]: unknown
 }
 
+export declare function withCatalogRefusals<TBase extends new (...args: any[]) => object>(BaseClient: TBase): TBase
+
 export declare class CatalogCloudClient {
   account: string | null
   deviceID: string | null
   devicePrivateKey?: CryptoKey | null
-  ready?: boolean
-  retired?: boolean
+  ready: boolean
+  retired: boolean
   continuityUnproven?: boolean
   allowWrites?: boolean
   closedFailure?: Error | null
@@ -180,7 +182,7 @@ export declare class CatalogCloudClient {
   now: () => number
   setTimeout: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> | number
   clearTimeout: (timer: ReturnType<typeof setTimeout> | number | null | undefined) => void
-  nextSequence(sender: string): Promise<number>
+  nextSequence?: ((sender: string) => Promise<number>) | null
 
   constructor(options?: Record<string, unknown>)
 
@@ -195,7 +197,7 @@ export declare class CatalogCloudClient {
   retire(): void
   stop(): void
   machineDescriptor(machine: string): MachineDescriptorRecord | null
-  resolveMachinePairing(machine: string): Promise<unknown>
+  resolveMachinePairing?: ((machine: string) => Promise<unknown>) | null
   forgetMachinePairingAnswer?(machine: string): void
 
   _voiceHost(): VoiceHostSelection
@@ -227,7 +229,7 @@ export declare class CatalogCloudClient {
   _viewerEventTarget(remember: boolean): unknown
   _viewerEventCandidates(): Array<{ machine: string; [key: string]: unknown }>
   _recoverSessions(): void
-  _relayAnswered(frame: Record<string, unknown>, refusal: unknown): void
+  _relayAnswered(frame: Record<string, unknown>, refusal: unknown, receivedAt?: number): void
   _machineImplements(machine: string, type: string, options?: Record<string, unknown>): string
   _machinePairing(machine: string, probe?: EnvelopeProbe): Promise<MachinePairingRecord | null>
   _outboundMachinePairing(machine: string): Promise<MachinePairingRecord>
@@ -239,7 +241,7 @@ export declare class CatalogCloudClient {
   _sendSubscriptionFrame(type: string, channels: string[]): void
   _trimSubscriptions(need: number, keep?: string[]): void
   _subscriptionRoom(channel: string): Error | null
-  _subscriptionRefused(code: string): unknown
+  _subscriptionRefused(code: string): string[]
   _recordReceiveFailure(error: unknown, envelope: unknown, realign: boolean, probe?: EnvelopeProbe | Record<string, unknown>): void
   _compareKeyID(envelope: CloudEnvelope, machine: string, keyID: string): void
   _sawAuthenticatedEnvelope(envelope: CloudEnvelope, channel: ParsedEnvelopeChannel | { kind: string }, machine: string): void
@@ -254,7 +256,7 @@ export declare class CatalogCloudClient {
     receivedAt?: number,
     openingAt?: number,
   ): unknown
-  _receiveEnvelope(envelope: CloudEnvelope, realign: boolean): Promise<unknown>
+  _receiveEnvelope(envelope: CloudEnvelope, realign: boolean, receivedAt?: number): Promise<unknown>
   _sessionIdentity(value: unknown): { machine: string; session: string }
   _abortedRead(): Error & { code: string }
   _watchReadAbort(key: string, waiters: ReadWaitersGroup, waiter: ReadWaiterEntry): void
@@ -271,14 +273,14 @@ export declare class CatalogCloudClient {
     machine: string,
     type: string,
     body: Record<string, unknown>,
-    envelopeClass: "ctl",
+    envelopeClass: "ctl" | "dispatch",
     pending?: PublishPendingContext,
   ): Promise<unknown>
   _settleRead(key: string, body: unknown, error: unknown): unknown
   _withRef(error: unknown, ref: PendingCommandRef | null | undefined): unknown
   _continueFrom(prior: CatalogCloudClient): void
   _emit(event: CloudEvent & Record<string, unknown>): unknown
-  _viaSuccessor<T>(fn: (next: CatalogCloudClient) => T): T
+  _viaSuccessor<T>(fn: (next: CatalogCloudClient) => T | Promise<T>): Promise<T>
   _cachedImage(key: string): ImageAnswerBytes | null
   _rememberImage(key: string, answer: ImageAnswerBytes): void
   _whenImageSlotFree<T>(fn: () => Promise<T>): Promise<T>

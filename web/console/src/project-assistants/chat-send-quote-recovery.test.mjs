@@ -191,3 +191,41 @@ test("sendMessage keeps a newly chosen quote if the user picked one while send w
   assert.equal(sendState.get().quote, "msg-2")
   assert.equal(view.quotes.get(draftKey), "msg-2")
 })
+
+test("sendMessage clears selected files on submission and restores them on provably not sent", async () => {
+  const sampleFile = { id: "up-1", file: { name: "spec.pdf", size: 12, type: "application/pdf" } }
+  let currentFiles = [sampleFile]
+  const applyFiles = (update) => {
+    currentFiles = typeof update === "function" ? update(currentFiles) : update
+  }
+
+  // 1. Successful submission clears composer files so the next message does not re-attach them.
+  const ok = makeHarness(async (intent) => ({
+    contract_version: "project-assistants.v1",
+    receipt: {
+      id: "rcpt-1",
+      event_seq: 1,
+      resource_id: "turn-1",
+      state: "accepted",
+      command: { ...intent.command, content_hash: "h1" },
+    },
+  }))
+  ok.ctx.attachments.files = currentFiles
+  ok.ctx.attachments.setFiles = applyFiles
+  ok.ctx.canTryText = true
+  const okResult = await sendMessage(ok.ctx)
+  assert.equal(okResult.state, "accepted")
+  assert.deepEqual(currentFiles, [])
+
+  // 2. Provably not_sent failure restores the selected files back into the composer.
+  currentFiles = [sampleFile]
+  const fail = makeHarness(async () => {
+    throw notSent(failure("pa_offline"))
+  })
+  fail.ctx.attachments.files = currentFiles
+  fail.ctx.attachments.setFiles = applyFiles
+  fail.ctx.canTryText = true
+  const failResult = await sendMessage(fail.ctx)
+  assert.equal(failResult.state, "refused")
+  assert.deepEqual(currentFiles, [sampleFile])
+})

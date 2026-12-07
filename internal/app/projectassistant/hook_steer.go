@@ -90,7 +90,7 @@ func hookSteerTurnEligible(t, active pa.Turn, explicitSendNow bool) bool {
 	if t.Origin == pa.CompactOrigin || t.Origin == pa.LeadCallOrigin || t.RoutineRunID != "" || pa.RestartSourceTurn(t) != "" {
 		return false
 	}
-	if t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID) {
+	if t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID || t.Hops > active.Hops) {
 		return false
 	}
 	if active.MainPeerRequest && !pa.DirectUserTurn(t) && !t.ExchangeSupplement {

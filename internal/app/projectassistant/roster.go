@@ -115,9 +115,19 @@ func (s *Service) SubscribeRoster(ctx context.Context, request pa.RosterRequest)
 		}
 		resolved, err := s.opts.Projects.Resolve(ctx, pa.ProjectSelection{MachineID: scope.MachineID, ProjectID: scope.ProjectID})
 		if err != nil {
+			// In a machine-wide roster stream (request.ProjectID == ""), an individual
+			// Bot whose project was unregistered or moved on disk must not 404 the
+			// entire machine's Bots page; explicit project-scoped feeds and any
+			// authorization/scope refusal still fail strictly.
+			if request.ProjectID == "" && (pa.Code(err) == pa.NotFound || pa.Code(err) == pa.StaleVersion) {
+				return nil
+			}
 			return err
 		}
 		if !resolved.Current || !resolved.Available || resolved.Scope != scope {
+			if request.ProjectID == "" {
+				return nil
+			}
 			return serviceFailure(pa.ScopeDenied, "roster_project")
 		}
 		return nil

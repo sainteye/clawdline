@@ -41,6 +41,9 @@ func (r *Engine) appendBotMessage(ctx context.Context, p CollaborationRepository
 func (r *Engine) borrowRecipientActor(key pa.BotKey) *runtimeActor {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
 	a := r.actors[key]
 	if a == nil || a.owner.isRetained() || a.maintenance {
 		return nil
