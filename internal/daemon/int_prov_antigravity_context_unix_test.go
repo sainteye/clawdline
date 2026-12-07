@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"context"
@@ -16,18 +16,17 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testing.T) {
-	s := capacityServer(t)
-	bindFixtureProjects(s, &icon.Registry{})
-	host := mountAntigravityFixture(s).Terminal()
-	s.terminals = []ports.TerminalHost{host}
-	s.inventory = app.Inventory{Terminals: s.terminals}
-	s.broker = newBroker(s)
+	s := intProvNew(t, config.Config{})
+
+	host := intProvMountAntigravityFixture(s).Terminal()
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{host}})
+
 	profile := t.TempDir()
 	for _, dir := range []string{"antigravity-acp", ".git"} {
 		if err := os.MkdirAll(filepath.Join(profile, dir), 0700); err != nil {
@@ -56,13 +55,13 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if len(places) != 1 {
 		t.Fatal("isolated Project missing")
 	}
-	stop, err := s.startAntigravityFixture(context.Background())
+	stop, err := intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { stop() }()
 	rec := httptest.NewRecorder()
-	s.startPlace(rec, httptest.NewRequest(http.MethodPost, "/v1/places/fixture/start/antigravity/as/backend", nil), places[0].ID, "antigravity", "", "backend")
+	intProvPlaceRequest(t, s, rec, httptest.NewRequest(http.MethodPost, "/v1/places/fixture/start/antigravity/as/backend", nil), places[0].ID, "start/antigravity", "", "backend")
 	var started contract.PlaceStarted
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &started) != nil || started.Persona != "backend" {
 		t.Fatalf("start=%d %s", rec.Code, rec.Body.String())
@@ -102,13 +101,13 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	var prompt []struct {
+	var intProvPrompt []struct {
 		Text     string
 		Resource struct{ Text string }
 	}
 	// AGY 1.5 keeps only a link to an embedded resource, so the role travels
 	// in the prompt's own text, before the person's unchanged input.
-	if json.Unmarshal(data, &prompt) != nil || len(prompt) != 1 || !strings.HasPrefix(prompt[0].Text, "<clawdline_instructions>\n") || !strings.Contains(prompt[0].Text, "golang-concurrency") || !strings.HasSuffix(prompt[0].Text, "\n</clawdline_instructions>\n\noriginal user input") {
+	if json.Unmarshal(data, &intProvPrompt) != nil || len(intProvPrompt) != 1 || !strings.HasPrefix(intProvPrompt[0].Text, "<clawdline_instructions>\n") || !strings.Contains(intProvPrompt[0].Text, "golang-concurrency") || !strings.HasSuffix(intProvPrompt[0].Text, "\n</clawdline_instructions>\n\noriginal user input") {
 		t.Fatalf("role/skill or original input missing: %s", data)
 	}
 	data, err = os.ReadFile(filepath.Join(profile, "last-capability-path"))
@@ -124,17 +123,17 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 		t.Fatal("wrong capability owner", err)
 	}
 	stop()
-	stop, err = s.startAntigravityFixture(context.Background())
+	stop, err = intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	wrong := httptest.NewRecorder()
-	s.resumeOwnedAssistant(wrong, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, row.ConversationID, "architect", projects.AssistantAntigravity)
+	intProvPlaceRequest(t, s, wrong, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, "resume/antigravity", row.ConversationID, "architect")
 	if wrong.Code != http.StatusConflict || !strings.Contains(wrong.Body.String(), "snapshot_persona_conflict") {
 		t.Fatal("resume changed the original role", wrong.Code, wrong.Body.String())
 	}
 	resumed := httptest.NewRecorder()
-	s.resumeOwnedAssistant(resumed, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, row.ConversationID, "backend", projects.AssistantAntigravity)
+	intProvPlaceRequest(t, s, resumed, httptest.NewRequest(http.MethodPost, "/resume", nil), places[0].ID, "resume/antigravity", row.ConversationID, "backend")
 	var result contract.PlaceResumed
 	if resumed.Code != 200 || json.Unmarshal(resumed.Body.Bytes(), &result) != nil || result.ID != row.ID || result.Persona != "backend" {
 		t.Fatal("original role did not resume", resumed.Code, resumed.Body.String())

@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -17,14 +16,17 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/lane"
-	"github.com/sainteye/clawdline/internal/app/terminals"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
+	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	"github.com/sainteye/clawdline/internal/domain/terminal"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-func syntheticViewerPin(t *testing.T) *adaptercloud.PinnedStore {
+func intProvSyntheticViewerPin(t *testing.T) *adaptercloud.PinnedStore {
 	t.Helper()
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -38,13 +40,14 @@ func syntheticViewerPin(t *testing.T) *adaptercloud.PinnedStore {
 }
 
 func TestCloudQueuedSendRechecksOriginalViewerAfterTheLaneWait(t *testing.T) {
-	p := waitingPane("%4", "")
-	s, h, _, _ := wholeServer(t, touchPane{p}, touchPane{p})
+	p := intProvWaitingPane("%4", "")
+	s := intProvPaneServer(t, p)
+	h := s.Handler()
 	local, machine, err := s.CloudCredentials()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pins := syntheticViewerPin(t)
+	pins := intProvSyntheticViewerPin(t)
 	b := cloudops.Bridge{MachineID: "machine", AllowCommands: func() bool { return true }, Router: cloudtransport.Router{Handler: h, Authorize: cloudtransport.LocalAuthorizer(local, machine)}}
 	b.Authority = func(_ context.Context, sender string, _ ed25519.PublicKey, write bool) cloudops.Authority {
 		scope, err := pins.ViewerScope(sender)
@@ -80,96 +83,10 @@ func TestCloudQueuedSendRechecksOriginalViewerAfterTheLaneWait(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("queued send did not finish")
 	}
-	for _, effect := range p.done() {
+	for _, effect := range p.intProvDone() {
 		if effect == "send:never typed" {
 			t.Fatal("downgraded send reached the host")
 		}
-	}
-}
-
-type scopeTerminalLine struct {
-	pairingOnlyLine
-	pins *adaptercloud.PinnedStore
-}
-
-func (l scopeTerminalLine) PinnedTerminalViewer(string) (string, bool) { return "synthetic", true }
-func (l scopeTerminalLine) TerminalViewerAccess(string) error          { return nil }
-func (l scopeTerminalLine) TerminalViewerOperate(device string) error {
-	scope, err := l.pins.ViewerScope(device)
-	if err != nil || scope != adaptercloud.ScopeOperate {
-		return terminal.Refuse(terminal.RefusalCode("viewer_read_only"), "This device may read, and not send.")
-	}
-	return nil
-}
-
-func TestCloudDowngradeVoidsTerminalLeaseAndPreservesReads(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
-	id := terminal.ID(f.open(f.local).ID)
-	pins := syntheticViewerPin(t)
-	pair := &cloudtransport.Pairing{Pinned: pins}
-	SetCloudLine(f.dir, scopeTerminalLine{pairingOnlyLine: pairingOnlyLine{pair}, pins: pins})
-	t.Cleanup(func() { SetCloudLine(f.dir, nil) })
-	svc, err := f.s.CloudTerminalService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pair.OnScopeChange = func(string) error { svc.Revalidate(); return nil }
-	p := terminals.Principal{Cloud: true, Device: "viewer"}
-	lease, err := svc.SetControl(context.Background(), p, id, "tab", terminals.Acquire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	watch, err := svc.Watch(context.Background(), p, id, "tab")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Stop()
-	if err := pair.SetViewerScope("viewer", adaptercloud.ScopeReadOnly); err != nil {
-		t.Fatal(err)
-	}
-	if svc.Control(id).Held {
-		t.Fatal("downgrade retained lease")
-	}
-	if _, err := svc.List(context.Background(), p, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Find(context.Background(), p, id); err != nil {
-		t.Fatal(err)
-	}
-	for _, effect := range []func() error{
-		func() error {
-			_, _, err := svc.Input(context.Background(), p, id, "tab", lease.Epoch, 1, []byte("forbidden"))
-			return err
-		},
-		func() error { return svc.Resize(context.Background(), p, id, "tab", lease.Epoch, 80, 24) },
-		func() error { return svc.Close(context.Background(), p, id, "tab", lease.Epoch) },
-		func() error {
-			_, err := svc.SetControl(context.Background(), p, id, "tab", terminals.Acquire)
-			return err
-		},
-	} {
-		if code, _ := terminal.CodeOf(effect()); code != "viewer_read_only" {
-			t.Fatalf("effect: %s", code)
-		}
-	}
-	// The stream's next event must remain readable after the lease notification.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	stop := errors.New("frame observed")
-	frames := 0
-	err = watch.Run(ctx, func(event terminals.Event) error {
-		if event.Kind == terminals.EventRefusal {
-			encoded, _ := json.Marshal(event)
-			t.Fatalf("downgrade closed read stream: %s", encoded)
-		}
-		if event.Kind == terminals.EventFrame {
-			frames++
-			return stop
-		}
-		return nil
-	})
-	if !errors.Is(err, stop) || frames != 1 {
-		t.Fatalf("readonly stream: frames=%d err=%v", frames, err)
 	}
 }
 
@@ -179,10 +96,10 @@ func TestCloudDowngradeVoidsTerminalLeaseAndPreservesReads(t *testing.T) {
 // are two askers — not a replay of each other, and not a key "reused for a
 // different request".
 func TestTwoCloudViewersDoNotShareReceipts(t *testing.T) {
-	s := cloudStandIn(t)
+	s := intProvCloudStandIn(t)
 	s.bridge.AllowCommands = func() bool { return true }
 	runs := 0
-	mountTestSessionFeatures(s.server, TestSessionFeatureOptions{PlanIntent: func(_ context.Context, text string, _ []planner.Place, _ []string) (contract.IntentDraft, error) {
+	features := intProvMountSessionFeatures(t, s.server, sessionfeatures.Options{PlanIntent: func(_ context.Context, text string, _ []planner.Place, _ []string) (contract.IntentDraft, error) {
 		runs++
 		return contract.IntentDraft{Instructions: text, Kind: "session", Days: []string{}}, nil
 	}})
@@ -190,7 +107,12 @@ func TestTwoCloudViewersDoNotShareReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.bridge.Router = cloudtransport.Router{Handler: s.server.Handler(), Authorize: cloudtransport.LocalAuthorizer(local, machine)}
+	handler, gate, err := httptransport.NewRouter(s.server.cfg, httptransport.GateOptions{}, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gate.Close)
+	s.bridge.Router = cloudtransport.Router{Handler: handler, Authorize: cloudtransport.LocalAuthorizer(local, machine)}
 	askAs := func(sender string, seq uint64, body map[string]any) (cloudops.Answer, map[string]any) {
 		t.Helper()
 		plaintext, err := json.Marshal(body)
@@ -215,7 +137,7 @@ func TestTwoCloudViewersDoNotShareReceipts(t *testing.T) {
 		if !answer.OK() {
 			t.Fatalf("%s was answered %d/%q %s", viewer.sender, answer.Status, answer.Code, answer.Payload)
 		}
-		draft, _ := bodyOf(t, payload)["draft"].(map[string]any)
+		draft, _ := intProvBodyOf(t, payload)["draft"].(map[string]any)
 		if draft["instructions"] != viewer.text {
 			t.Fatalf("%s was answered another viewer's draft: %v", viewer.sender, draft)
 		}
@@ -237,28 +159,34 @@ func TestTwoCloudViewersDoNotShareReceipts(t *testing.T) {
 // the hotkey is a global keyboard grab, so only this machine's own token
 // changes it.
 func TestTheActorHeaderClosesTheLocalDoorToo(t *testing.T) {
-	f, h := newGateFixture(t)
+	s := intProvNew(t, config.Config{})
+	h := s.Handler()
+	local, _, err := s.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := intProvDevice(t, s, auth.NewCaps(auth.Read, auth.Send))
 	for _, tc := range []struct {
 		name    string
 		headers map[string]string
 		want    int
 	}{{
 		name: "this machine's own token changes this machine's settings",
-		headers: map[string]string{"Authorization": "Bearer " + f.local,
+		headers: map[string]string{"Authorization": "Bearer " + local,
 			"Content-Type": "application/json"},
 		want: http.StatusOK,
 	}, {
 		name: "and changes nothing once it says it is a device",
-		headers: map[string]string{"Authorization": "Bearer " + f.local,
-			actorHeader: actorDevice, "Content-Type": "application/json"},
+		headers: map[string]string{"Authorization": "Bearer " + local,
+			cloudvocab.ActorHeader: cloudvocab.ActorDevice, "Content-Type": "application/json"},
 		want: http.StatusForbidden,
 	}, {
 		name: "a paired device that may send was never this machine",
-		headers: map[string]string{"Authorization": "Bearer " + f.send,
+		headers: map[string]string{"Authorization": "Bearer " + sender,
 			"Content-Type": "application/json"},
 		want: http.StatusForbidden,
 	}} {
-		rec := call{path: "/v1/settings", body: `{}`, headers: tc.headers}.do(h)
+		rec := intProvCall{path: "/v1/settings", body: `{}`, headers: tc.headers}.intProvDo(h)
 		if rec.Code != tc.want {
 			t.Errorf("%s: %d %s, want %d", tc.name, rec.Code, rec.Body, tc.want)
 		}

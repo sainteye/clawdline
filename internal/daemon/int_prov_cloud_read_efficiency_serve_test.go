@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -19,17 +19,17 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // Opt-in local transport benchmark. The terminal host and roster are synthetic;
 // cloudops admission, the HTTP transcript route, parser and execution store are real.
 // No daemon, real terminal, Cloud service or credential is used.
-func RunServeCloudReadEfficiency(t *testing.T, mount MountSessions) {
+func TestServeCloudReadEfficiency(t *testing.T) {
 	ready := os.Getenv("CLAWDLINE_READ_BENCH_READY")
 	if ready == "" {
 		t.Skip("set CLAWDLINE_READ_BENCH_READY to a task-owned ready file")
@@ -38,30 +38,27 @@ func RunServeCloudReadEfficiency(t *testing.T, mount MountSessions) {
 	// Stable synthetic path keeps serialized payload size fixed across arms.
 	home := filepath.Join(filepath.Dir(ready), "fixture-home")
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	item.CWD = filepath.Join(home, "code", "app")
 	item.ConversationID = "11111111-1111-4111-8111-111111111111"
 	path := transcript.ClaudePath(home, item.CWD, item.ConversationID)
 	if err := os.RemoveAll(home); err != nil {
 		t.Fatal(err)
 	}
-	p := waitingPane(item.ID, "")
+	p := intProvWaitingPane(item.ID, "")
 	p.s = item
 	p.s.Backend = session.BackendTmux
 	p.s.State = session.StateIdle
 	p.s.PID = os.Getpid()
-	// slowPane supplies explicit tmux provenance without calling tmux. Zero delay.
-	host := &slowPane{pane: p}
-	s := paneServer(t, p)
-	s.terminals = []ports.TerminalHost{host}
-	s.inventory = app.Inventory{Terminals: s.terminals, Screen: p}
-	s.readings = app.NewInventoryReading(s.inventory.Read, 0)
-	s.executionMachineID = "mac_a"
-	inv := s.inventory.Read(context.Background())
+	s := intProvPaneServer(t, p)
+	httptransport.SetCloudLine(s.cfg.Dir, intProvCloudLine{machine: "mac_a"})
+	t.Cleanup(func() { httptransport.SetCloudLine(s.cfg.Dir, nil) })
+	inv := s.Inventory().Read(context.Background())
 	items := inv.Assistants()
 	if len(items) != 1 {
 		t.Fatalf("synthetic inventory: %+v", inv)
 	}
-	gen := s.observeExecutions(context.Background(), inv, items, []ownrecords.Live{liveOf(items[0])})[item.ID]
+	gen := s.observeExecutions(context.Background(), inv, items, []ownrecords.Live{daemonports.SessionLive(items[0])})[item.ID]
 	if gen == "" {
 		t.Fatal("no synthetic execution generation")
 	}
@@ -102,7 +99,7 @@ func RunServeCloudReadEfficiency(t *testing.T, mount MountSessions) {
 			return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: true,
 				WriteGateAllows: true, ReadTranscriptAllows: !revoked}
 		}}
-	handler := mount(t, s)
+	handler := s.Handler()
 	local, machine, err := s.CloudCredentials()
 	if err != nil {
 		t.Fatal(err)

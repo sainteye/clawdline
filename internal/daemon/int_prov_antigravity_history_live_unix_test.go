@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"context"
@@ -17,15 +17,15 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // This opt-in probe uses an existing personal profile without copying its
 // credentials. It sends exactly two tiny synthetic prompts, without retries,
 // through an isolated server and workspace; the running daemon is untouched.
-func geminiLiveConfiguration(t *testing.T) []byte {
+func intProvGeminiLiveConfiguration(t *testing.T) []byte {
 	t.Helper()
 	path := os.Getenv("CLAWDLINE_GEMINI_FREE_RESUME_TEST_CONFIG")
 	if path == "" {
@@ -62,13 +62,12 @@ func geminiLiveConfiguration(t *testing.T) []byte {
 }
 
 func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
-	raw := geminiLiveConfiguration(t)
-	s := capacityServer(t)
-	bindFixtureProjects(s, &icon.Registry{})
-	host := mountAntigravityFixture(s).Terminal()
-	s.terminals = []ports.TerminalHost{host}
-	s.inventory = app.Inventory{Terminals: s.terminals}
-	s.broker = newBroker(s)
+	raw := intProvGeminiLiveConfiguration(t)
+	s := intProvNew(t, config.Config{})
+
+	host := intProvMountAntigravityFixture(s).Terminal()
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{host}})
+
 	if err := os.WriteFile(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +82,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 	if len(places) != 1 {
 		t.Fatal("isolated workspace unavailable")
 	}
-	stop, err := s.startAntigravityFixture(context.Background())
+	stop, err := intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +92,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 		}
 	})
 	rec := httptest.NewRecorder()
-	s.startPlace(rec, httptest.NewRequest(http.MethodPost, "/v1/places/probe/start/antigravity", nil), places[0].ID, "antigravity", "", "")
+	intProvPlaceRequest(t, s, rec, httptest.NewRequest(http.MethodPost, "/v1/places/probe/start/antigravity", nil), places[0].ID, "start/antigravity", "", "")
 	var started contract.PlaceStarted
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &started) != nil || !started.OK {
 		var refusal contract.PlaceRefusal
@@ -118,12 +117,12 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(45 * time.Second)
 		for time.Now().Before(deadline) {
-			inv := s.inventory.Read(context.Background())
+			inv := s.Inventory().Read(context.Background())
 			for _, row := range inv.Sessions {
 				if row.ID != started.ID {
 					continue
 				}
-				page := s.transcriptPage(row.ID, row, 100)
+				page := intProvTranscriptPage(t, s, row.ID, 100)
 				for _, entry := range page.Entries {
 					if entry.Role == "assistant" && strings.TrimSpace(entry.Text) == want && row.State == session.StateIdle {
 						return row
@@ -138,15 +137,15 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 	send("Remember this synthetic marker: ORCHARD-67148. Reply only SAVED. Do not use tools.")
 	original := await("SAVED")
 	stop()
-	stop, err = s.startAntigravityFixture(context.Background())
+	stop, err = intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv := s.inventory.Read(context.Background())
+	inv := s.Inventory().Read(context.Background())
 	if len(inv.Sessions) != 1 || inv.Sessions[0].ID != started.ID || inv.Sessions[0].ConversationID != original.ConversationID {
 		t.Fatal("restart lost exact conversation identity")
 	}
-	page := s.transcriptPage(started.ID, inv.Sessions[0], 100)
+	page := intProvTranscriptPage(t, s, started.ID, 100)
 	if len(page.Entries) != 2 || page.Entries[1].Text != "SAVED" {
 		t.Fatal("saved history unavailable before native resume")
 	}
@@ -156,15 +155,15 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 		t.Fatal("resumed a different native conversation")
 	}
 	stop()
-	stop, err = s.startAntigravityFixture(context.Background())
+	stop, err = intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv = s.inventory.Read(context.Background())
+	inv = s.Inventory().Read(context.Background())
 	if len(inv.Sessions) != 1 || inv.Sessions[0].ID != started.ID {
 		t.Fatal("second restart lost stable owned ID")
 	}
-	page = s.transcriptPage(started.ID, inv.Sessions[0], 100)
+	page = intProvTranscriptPage(t, s, started.ID, 100)
 	if len(page.Entries) != 4 {
 		t.Fatalf("history after two restarts has %d entries, want 4", len(page.Entries))
 	}
@@ -178,7 +177,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 	if targetFile == "" {
 		t.Skip("explicit native history target required")
 	}
-	raw := geminiLiveConfiguration(t)
+	raw := intProvGeminiLiveConfiguration(t)
 	targetRaw, err := os.ReadFile(targetFile)
 	if err != nil {
 		t.Fatal("native target receipt unavailable")
@@ -190,12 +189,11 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 	if json.Unmarshal(targetRaw, &target) != nil || !filepath.IsAbs(target.CWD) || target.NativeID == "" {
 		t.Fatal("invalid native target receipt")
 	}
-	s := capacityServer(t)
-	bindFixtureProjects(s, &icon.Registry{})
-	host := mountAntigravityFixture(s).Terminal()
-	s.terminals = []ports.TerminalHost{host}
-	s.inventory = app.Inventory{Terminals: s.terminals}
-	s.broker = newBroker(s)
+	s := intProvNew(t, config.Config{})
+
+	host := intProvMountAntigravityFixture(s).Terminal()
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{host}})
+
 	if err := os.WriteFile(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +207,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 	if len(places) != 1 {
 		t.Fatal("exact import workspace unavailable")
 	}
-	stop, err := s.startAntigravityFixture(context.Background())
+	stop, err := intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +226,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 	for !found {
 		past := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/v1/places/probe/sessions/antigravity?cursor="+url.QueryEscape(cursor), nil).WithContext(deadline)
-		s.pastRoute(past, req, places[0].ID, "antigravity")
+		intProvPlaceRequest(t, s, past, req, places[0].ID, "sessions/antigravity", "", "")
 		var history contract.PastSessionList
 		if past.Code != 200 || json.Unmarshal(past.Body.Bytes(), &history) != nil {
 			t.Fatalf("native history listing status=%d", past.Code)
@@ -248,25 +246,25 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 		cursor = history.NextCursor
 	}
 	response := httptest.NewRecorder()
-	s.resumePlace(response, httptest.NewRequest(http.MethodPost, "/v1/places/probe/resume/antigravity/import", nil), places[0].ID, "antigravity", target.NativeID, "")
+	intProvPlaceRequest(t, s, response, httptest.NewRequest(http.MethodPost, "/v1/places/probe/resume/antigravity/import", nil), places[0].ID, "resume/antigravity", target.NativeID, "")
 	var resumed contract.PlaceResumed
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &resumed) != nil || !resumed.OK {
 		t.Fatalf("native import status=%d", response.Code)
 	}
-	inv := s.inventory.Read(context.Background())
+	inv := s.Inventory().Read(context.Background())
 	if len(inv.Sessions) != 1 || inv.Sessions[0].ConversationID != target.NativeID {
 		t.Fatal("native import identity mismatch")
 	}
-	page := s.transcriptPage(resumed.ID, inv.Sessions[0], 1000)
+	page := intProvTranscriptPage(t, s, resumed.ID, 1000)
 	if len(page.Entries) < 2 || page.Truncation != nil {
 		t.Fatal("native replay was not completely imported")
 	}
 	stop()
-	stop, err = s.startAntigravityFixture(context.Background())
+	stop, err = intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv = s.inventory.Read(context.Background())
+	inv = s.Inventory().Read(context.Background())
 	if len(inv.Sessions) != 1 || inv.Sessions[0].ID != resumed.ID || inv.Sessions[0].ConversationID != target.NativeID {
 		t.Fatal("imported identity lost after restart")
 	}
@@ -275,7 +273,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 	held := ""
 	seen := map[string]bool{}
 	for {
-		part := s.transcriptPageBefore(resumed.ID, inv.Sessions[0], 1, before, held)
+		part := intProvTranscriptPageBefore(t, s, resumed.ID, 1, before, held)
 		if part.Note != "" || len(part.Entries) != 1 || seen[part.Entries[0].ID] {
 			t.Fatal("imported older page was unreadable or repeated")
 		}

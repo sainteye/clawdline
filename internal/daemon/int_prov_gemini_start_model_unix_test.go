@@ -1,10 +1,9 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"encoding/json"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,12 +12,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestGeminiStartAppliesOfferedModelBeforePublishing(t *testing.T) {
 	for _, model := range []string{"synthetic-pro", "unoffered"} {
 		t.Run(model, func(t *testing.T) {
-			s, _ := automaticGeminiFixture(t)
+			s, _ := intProvAutomaticGeminiFixture(t)
 			dir := t.TempDir()
 			fixture := filepath.Join(t.TempDir(), "places.json")
 			raw, _ := json.Marshal([]string{dir})
@@ -31,7 +31,7 @@ func TestGeminiStartAppliesOfferedModelBeforePublishing(t *testing.T) {
 				t.Fatal("isolated project missing")
 			}
 			rec := httptest.NewRecorder()
-			s.startPlace(rec, httptest.NewRequest(http.MethodPost, "/v1/places/fixture/start/antigravity/"+model, nil), places[0].ID, "antigravity", model, "")
+			intProvPlaceRequest(t, s, rec, httptest.NewRequest(http.MethodPost, "/v1/places/fixture/start/antigravity/"+model, nil), places[0].ID, "start/antigravity", model, "")
 			h := s.ownedHost(session.AssistantAntigravity)
 			inv, _ := h.Inventory(t.Context())
 			if model == "unoffered" {

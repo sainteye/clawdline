@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 // the relay seam — can be driven against this daemon's bridge and routes in one
 // run. It is skipped unless asked for:
 //
-//	CLAWDLINE_WRITE_PATH_ADDR=127.0.0.1:<port> go test ./internal/transport/http -run TestServeTheWritePathForAPage
+//	CLAWDLINE_WRITE_PATH_ADDR=127.0.0.1:<port> go test ./internal/daemon -run TestServeTheWritePathForAPage
 //
 // The e2e file starts it itself. Only the relay is missing: the page's copied
 // client is replaced by one that hands the plaintext it would have sealed to
@@ -39,19 +39,19 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 	if err != nil || host != "127.0.0.1" {
 		t.Fatalf("this listens on 127.0.0.1 only, not %q", address)
 	}
-	p := waitingPane("%4", "")
+	p := intProvWaitingPane("%4", "")
 	var mu sync.Mutex
 	var typed []map[string]any
 	lag := false
 	// A prompt answered puts the next tool call's prompt up — the moment a
 	// digit meant for the first can land on the second.
-	p.onKey = func(p *pane, b []byte) {
+	p.onKey = func(p *intProvPane, b []byte) {
 		if string(b) == "\r" {
-			p.show(prompt("rm -rf /", 1))
+			p.intProvShow(intProvPrompt("rm -rf /", 1))
 		}
 	}
-	s := paneServer(t, p)
-	bridge := cloudBridge(s)
+	s := intProvPaneServer(t, p)
+	bridge := intProvCloudBridge(t, s)
 
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -73,12 +73,12 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		before := len(p.done())
-		answer := bridge.Handle(r.Context(), sealed(t, in.Seq, in.Body))
+		before := len(p.intProvDone())
+		answer := bridge.Handle(r.Context(), intProvSealed(t, in.Seq, in.Body))
 		// What a send typed becomes a user turn, dated now, as a transcript
 		// would record it.
-		for _, act := range p.done()[before:] {
-			if text, ok := strings.CutPrefix(act, "send:"); ok {
+		for _, intProvAct := range p.intProvDone()[before:] {
+			if text, ok := strings.CutPrefix(intProvAct, "send:"); ok {
 				mu.Lock()
 				typed = append(typed, map[string]any{"role": "user", "text": text, "at": time.Now().Unix()})
 				mu.Unlock()
@@ -89,10 +89,10 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 		reply(w, map[string]any{"status": answer.Status, "code": answer.Code, "read": answer.Name, "payload": payload})
 	})
 	mux.HandleFunc("/row", func(w http.ResponseWriter, r *http.Request) {
-		inv := s.inventory.Read(r.Context())
+		inv := s.Inventory().Read(r.Context())
 		for _, item := range inv.Sessions {
 			if item.ID == "%4" {
-				reply(w, map[string]any{"id": item.ID, "state": item.State, "menu": wireMenu(item)})
+				reply(w, map[string]any{"id": item.ID, "state": item.State, "menu": intProvSnapshotRow(t, s, item).Menu})
 				return
 			}
 		}
@@ -111,9 +111,9 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 		var in struct{ Command string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if in.Command == "" {
-			p.show("")
+			p.intProvShow("")
 		} else {
-			p.show(prompt(in.Command, 1))
+			p.intProvShow(intProvPrompt(in.Command, 1))
 		}
 		reply(w, map[string]any{"ok": true})
 	})
@@ -127,7 +127,7 @@ func TestServeTheWritePathForAPage(t *testing.T) {
 	})
 	mux.HandleFunc("/acts", func(w http.ResponseWriter, r *http.Request) {
 		// An empty list is a list: `null` would read as "could not say".
-		reply(w, append([]string{}, p.done()...))
+		reply(w, append([]string{}, p.intProvDone()...))
 	})
 	mux.HandleFunc("/stop", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"ok": true})

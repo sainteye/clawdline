@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -20,7 +20,7 @@ import (
 // The temporary directory is a scratch root the places never offer, so the
 // test's own tree is moved out from under it; otherwise every directory here
 // would be refused for being temporary and none of the cases would be tested.
-func placesHome(t *testing.T) string {
+func intProvPlacesHome(t *testing.T) string {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -32,12 +32,13 @@ func placesHome(t *testing.T) string {
 	t.Setenv("TMPDIR", filepath.Join(base, "scratch"))
 	home := filepath.Join(base, "home")
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	return home
 }
 
 // recordPlace makes dir and a Claude Code transcript folder that names it, the
 // way `claude` leaves one behind after running there.
-func recordPlace(t *testing.T, home, dir string) {
+func intProvRecordPlace(t *testing.T, home, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func recordPlace(t *testing.T, home, dir string) {
 }
 
 func TestBoardCatalogResolvesTheSelectedPersonalProject(t *testing.T) {
-	home := placesHome(t)
+	home := intProvPlacesHome(t)
 	state := filepath.Join(home, ".config", "clawdline-next")
 	path := filepath.Join(home, "Documents", "selected-project")
 	admin := filepath.Join(path, ".git")
@@ -73,8 +74,8 @@ func TestBoardCatalogResolvesTheSelectedPersonalProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	path = rows[0].Path
-	s := &Server{cfg: config.Config{Dir: state}}
-	bindFixtureProjects(s, nil)
+	s := intProvNew(t, config.Config{Dir: state})
+
 	// The Project catalog also keeps a saved selection visible without walking
 	// every saved cwd. Resolving that exact choice is a separate explicit read.
 	catalog := s.workV2Projects(context.Background())

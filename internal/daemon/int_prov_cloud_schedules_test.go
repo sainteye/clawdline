@@ -1,4 +1,4 @@
-package http
+package daemon
 
 import (
 	"context"
@@ -8,15 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/icon"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -31,7 +25,7 @@ import (
 // the places are a recorded `~/.claude/projects` folder under a made-up home.
 
 // standIn is that whole stack, plus the place the hosted page would name.
-type standIn struct {
+type intProvStandIn struct {
 	bridge  cloudops.Bridge
 	handler http.Handler
 	server  *Server
@@ -39,33 +33,15 @@ type standIn struct {
 	place   string
 }
 
-func cloudStandIn(t *testing.T) *standIn {
+func intProvCloudStandIn(t *testing.T) *intProvStandIn {
 	t.Helper()
-	home := placesHome(t)
+	home := intProvPlacesHome(t)
 	project := filepath.Join(home, "code", "clawdline-go")
-	recordPlace(t, home, project)
-	recordConversation(t, home, project, "c6000003-0000-4000-8000-000000000003", "look at the overnight runs")
+	intProvRecordPlace(t, home, project)
+	intProvSetFixtureProjectPlaces(t, project)
+	intProvRecordConversation(t, home, project, "c6000003-0000-4000-8000-000000000003", "look at the overnight runs")
 	state := filepath.Join(home, ".config", "clawdline-next")
-	if err := os.MkdirAll(state, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	st, err := store.Open(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	s := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st,
-		broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Git: git.New(), Dir: state,
-			Launcher: oneTmuxPane{pane: "%99"},
-			Live: func(context.Context) []session.Session {
-				return []session.Session{{ID: "%99", Assistant: session.AssistantClaude}}
-			},
-			TerminalIO: &orchestrator.TerminalPortFuncs{
-				OnType: func(context.Context, string, string) error { return nil },
-			}}}
-	bindFixtureProjects(s, &icon.Registry{})
-
+	s := intProvNew(t, config.Config{Dir: state})
 	place := ""
 	for _, p := range s.listProjectPlaces(nil, 40) {
 		if p.Path == project {
@@ -80,7 +56,7 @@ func cloudStandIn(t *testing.T) *standIn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &standIn{
+	return &intProvStandIn{
 		bridge: cloudops.Bridge{MachineID: "mac-01",
 			Router:        cloud.Router{Handler: handler, Authorize: cloud.LocalAuthorizer(local, machineToken)},
 			AllowCommands: func() bool { return true }},
@@ -94,7 +70,7 @@ func cloudStandIn(t *testing.T) *standIn {
 // recordConversation is one transcript somebody had in dir: a user turn with
 // words in it, which is what makes a `.jsonl` a conversation the resume list
 // offers rather than a file it steps over.
-func recordConversation(t *testing.T, home, dir, id, said string) {
+func intProvRecordConversation(t *testing.T, home, dir, id, said string) {
 	t.Helper()
 	slug, _ := transcript.ClaudeProjectSlugs(dir)
 	folder := filepath.Join(home, ".claude", "projects", slug)
@@ -113,7 +89,7 @@ func recordConversation(t *testing.T, home, dir, id, said string) {
 
 // ask seals nothing and decrypts nothing: it hands the bridge the plaintext a
 // viewer's envelope would have carried.
-func (s *standIn) ask(t *testing.T, seq uint64, body map[string]any) (cloudops.Answer, map[string]any) {
+func (s *intProvStandIn) intProvAsk(t *testing.T, seq uint64, body map[string]any) (cloudops.Answer, map[string]any) {
 	t.Helper()
 	plaintext, err := json.Marshal(body)
 	if err != nil {
@@ -131,7 +107,7 @@ func (s *standIn) ask(t *testing.T, seq uint64, body map[string]any) (cloudops.A
 	return answer, payload
 }
 
-func bodyOf(t *testing.T, payload map[string]any) map[string]any {
+func intProvBodyOf(t *testing.T, payload map[string]any) map[string]any {
 	t.Helper()
 	out, ok := payload["body"].(map[string]any)
 	if !ok {
@@ -142,24 +118,20 @@ func bodyOf(t *testing.T, payload map[string]any) map[string]any {
 
 // dailySchedule is the form's own fields for one that runs every day, which is
 // the case this whole exercise is about.
-func dailySchedule(place, title, at string) map[string]any {
-	return map[string]any{"title": title, "at": at, "days": []any{"mon", "tue", "wed", "thu", "fri"},
-		"place_id": place, "assistant": "claude", "instructions": "read the overnight runs"}
-}
 
 // TestACloudViewerCanListTheEarlierSessionsOfAPlace: the resume list the
 // hosted console draws, answered by this Mac instead of refused as a word it
 // does not know.
 func TestACloudViewerCanListTheEarlierSessionsOfAPlace(t *testing.T) {
-	s := cloudStandIn(t)
+	s := intProvCloudStandIn(t)
 
-	answer, payload := s.ask(t, 1, map[string]any{"type": "past-sessions",
+	answer, payload := s.intProvAsk(t, 1, map[string]any{"type": "past-sessions",
 		"session": cloudops.MachineReplySession, "request": "req-past",
 		"place": s.place, "assistant": ""})
 	if !answer.OK() {
 		t.Fatalf("the resume list was refused: %d/%q %s", answer.Status, answer.Code, answer.Payload)
 	}
-	body := bodyOf(t, payload)
+	body := intProvBodyOf(t, payload)
 	if body["place"] != s.place {
 		t.Fatalf("the answer is about %v, not the place that was asked for", body["place"])
 	}
@@ -170,7 +142,7 @@ func TestACloudViewerCanListTheEarlierSessionsOfAPlace(t *testing.T) {
 
 	// And a place this machine does not have is the route's own refusal,
 	// carried with its own code — not silence, and not a shrug.
-	answer, payload = s.ask(t, 2, map[string]any{"type": "past-sessions",
+	answer, payload = s.intProvAsk(t, 2, map[string]any{"type": "past-sessions",
 		"session": cloudops.MachineReplySession, "request": "req-nowhere",
 		"place": "place-nobody-has", "assistant": ""})
 	if answer.Status != http.StatusNotFound || answer.Code != "not_found" {

@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package http
+package daemon
 
 import (
 	"bufio"
@@ -23,13 +23,18 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/daemon/observability"
+	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func TestOwnedHTTPPeer(t *testing.T) {
@@ -200,16 +205,16 @@ func TestOwnedHTTPPeer(t *testing.T) {
 	os.Exit(0)
 }
 
-func RunOwnedPermissionUsesExistingHTTPKeyAuthorizationAndMenuWire(t *testing.T, mount MountSessions) {
-	ownedPermissionHTTPTest(t, mount, session.AssistantAntigravity)
+func TestOwnedPermissionUsesExistingHTTPKeyAuthorizationAndMenuWire(t *testing.T) {
+	intProvOwnedPermissionHTTPTest(t, session.AssistantAntigravity)
 }
-func RunGrokPermissionUsesExistingAuthorizationAndNativeOffers(t *testing.T, mount MountSessions) {
-	ownedPermissionHTTPTest(t, mount, session.AssistantGrok)
+func TestGrokPermissionUsesExistingAuthorizationAndNativeOffers(t *testing.T) {
+	intProvOwnedPermissionHTTPTest(t, session.AssistantGrok)
 }
-func ownedPermissionHTTPTest(t *testing.T, mount MountSessions, assistant session.Assistant) {
+func intProvOwnedPermissionHTTPTest(t *testing.T, assistant session.Assistant) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
 	t.Setenv("CLW_HTTP_PERMISSION", "yes")
-	s := capacityServer(t)
+	s := intProvNew(t, config.Config{})
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "antigravity-acp"), 0700); err != nil {
 		t.Fatal(err)
@@ -231,13 +236,12 @@ func ownedPermissionHTTPTest(t *testing.T, mount MountSessions, assistant sessio
 		}
 	}()
 	if assistant == session.AssistantGrok {
-		s.setOwnedFixtureHost(session.AssistantGrok, h)
+		intProvSetOwnedFixtureHost(s, session.AssistantGrok, h)
 	} else {
-		s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+		intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
 	}
-	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
-	s.inventory = app.Inventory{Terminals: s.terminals}
-	mount(t, s)
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{intProvMountAntigravityFixture(s).Terminal()}})
+	s.Handler()
 	row, err := h.Open(context.Background(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +252,7 @@ func ownedPermissionHTTPTest(t *testing.T, mount MountSessions, assistant sessio
 	wait := func(previous string) session.Session {
 		deadline := time.Now().Add(3 * time.Second)
 		for time.Now().Before(deadline) {
-			inv := s.inventory.Read(context.Background())
+			inv := s.Inventory().Read(context.Background())
 			for _, r := range inv.Sessions {
 				if r.Menu != nil && r.Menu.Revision != previous {
 					return r
@@ -260,18 +264,36 @@ func ownedPermissionHTTPTest(t *testing.T, mount MountSessions, assistant sessio
 		return session.Session{}
 	}
 	first := wait("")
-	wire, _ := json.Marshal(wireMenu(first))
+	wire, _ := json.Marshal(intProvSnapshotRow(t, s, first).Menu)
 	var menu contract.SessionMenu
 	if json.Unmarshal(wire, &menu) != nil || menu.Revision != first.Menu.Revision || menu.Options[1].Label != "Reject once" {
 		t.Fatalf("wire menu=%s", wire)
 	}
+	local, machine, err := s.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := cloudtransport.Router{Handler: s.Handler(), Authorize: cloudtransport.LocalAuthorizer(local, machine)}
 	key := func(ctx context.Context, caps auth.Caps, digit, expect string) int {
+		t.Helper()
 		body, _ := json.Marshal(contract.KeyRequest{Key: digit, Expect: expect})
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+row.ID+"/key", bytes.NewReader(body))
-		req = req.WithContext(context.WithValue(ctx, accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: caps}}))
-		response := httptest.NewRecorder()
-		s.sessionAction(response, req)
-		return response.Code
+		path := "/v1/sessions/" + url.PathEscape(row.ID) + "/key"
+		if !caps.Has(auth.Send) {
+			req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body)).WithContext(ctx)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+intProvDevice(t, s, caps))
+			rec := httptest.NewRecorder()
+			intProvServe(t, s, rec, req)
+			return rec.Code
+		}
+		result, err := router.Do(ctx, cloudops.LocalRequest{
+			Method: http.MethodPost, Path: path, Viewer: "permission-fixture", Body: body,
+			Header: map[string]string{"Idempotency-Key": httptransport.RequestID()},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Status
 	}
 	expect := session.MenuFingerprint(*first.Menu)
 	if code := key(context.Background(), auth.NewCaps(auth.Read), "1", expect); code != 403 {
@@ -315,13 +337,12 @@ func ownedPermissionHTTPTest(t *testing.T, mount MountSessions, assistant sessio
 	}
 }
 func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
-	s := capacityServer(t)
-	bindFixtureProjects(s, &icon.Registry{})
-	host := mountAntigravityFixture(s).Terminal()
-	s.terminals = []ports.TerminalHost{host}
-	s.inventory = app.Inventory{Terminals: s.terminals}
-	s.broker = newBroker(s)
-	stop, err := s.startAntigravityFixture(context.Background())
+	s := intProvNew(t, config.Config{})
+
+	host := intProvMountAntigravityFixture(s).Terminal()
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{host}})
+
+	stop, err := intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +367,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.cfg.Dir, "antigravity-acp-pilot.json"), cfg, 0600); err != nil {
 		t.Fatal(err)
 	}
-	stop, err = s.startAntigravityFixture(context.Background())
+	stop, err = intProvStartAntigravityFixture(s, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,18 +385,19 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/places/fixture/start/antigravity", nil)
-	s.startPlace(rec, req, list[0].ID, "antigravity", "", "")
+	intProvPlaceRequest(t, s, rec, req, list[0].ID, "start/antigravity", "", "")
 	var answer contract.PlaceStarted
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &answer) != nil || !answer.OK || answer.Backend != contract.BackendOwned {
 		t.Fatalf("existing start=%d %s", rec.Code, rec.Body.String())
 	}
-	inv := s.inventory.Read(context.Background())
+	inv := s.Inventory().Read(context.Background())
 	if len(inv.Sessions) != 1 || inv.Sessions[0].ID != answer.ID || inv.Sessions[0].Binding != session.BindingProtocol || inv.Sessions[0].State != session.StateIdle {
 		t.Fatalf("inventory overwrote owned protocol: %+v", inv)
 	}
 	assertContextPercent := func(want int64) {
 		t.Helper()
-		payload, err := json.Marshal(s.sessionsPayload(context.Background()))
+		ctx := t.Context()
+		payload, err := json.Marshal(s.sessionsPayloadFrom(ctx, s.freshReading(ctx)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -402,7 +424,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	checks := 0
 	ctx := app.WithOperationCheck(context.Background(), func() error { checks++; return nil })
 	initial := httptest.NewRecorder()
-	s.sessionInfoRoute(initial, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
+	intProvSessionInfo(t, s, initial, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
 	var initialInfo contract.SessionInfoReply
 	if initial.Code != 200 || json.Unmarshal(initial.Body.Bytes(), &initialInfo) != nil || initialInfo.Info.Session.Model != "synthetic-flash" || initialInfo.Info.Session.Effort != "high" || !reflect.DeepEqual(initialInfo.Info.Efforts, []string{"low", "medium", "high"}) || len(initialInfo.Info.Models) != 2 || initialInfo.Info.Models[0].Name != "Synthetic Flash" {
 		t.Fatalf("initial native config=%s", initial.Body.String())
@@ -434,7 +456,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	var page contract.TranscriptPage
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		page = s.transcriptPage(answer.ID, inv.Sessions[0], 20)
+		page = intProvTranscriptPage(t, s, answer.ID, 20)
 		if len(page.Entries) == 2 {
 			break
 		}
@@ -444,7 +466,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatalf("existing transcript=%+v", page)
 	}
 	summaryResponse := httptest.NewRecorder()
-	s.sessionInfoRoute(summaryResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
+	intProvSessionInfo(t, s, summaryResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
 	var summary contract.SessionInfoReply
 	if summaryResponse.Code != 200 || json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || len(summary.Info.Models) != 2 || summary.Info.Limits == nil {
 		t.Fatalf("summary=%s", summaryResponse.Body.String())
@@ -458,7 +480,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	// The provider has emitted text, but its prompt response is still held.
 	// Reading full info reads the shared account quota without borrowing the busy conversation.
 	busyResponse := httptest.NewRecorder()
-	s.sessionInfoRoute(busyResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info", nil), answer.ID)
+	intProvSessionInfo(t, s, busyResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info", nil), answer.ID)
 	var busyInfo contract.SessionInfoReply
 	if busyResponse.Code != 200 || json.Unmarshal(busyResponse.Body.Bytes(), &busyInfo) != nil ||
 		busyInfo.Info.Limits == nil || busyInfo.Info.Protocol == nil || busyInfo.Info.Protocol.Phase != "prompt_pending" {
@@ -478,7 +500,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		infoResponse = httptest.NewRecorder()
-		s.sessionInfoRoute(infoResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info", nil), answer.ID)
+		intProvSessionInfo(t, s, infoResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info", nil), answer.ID)
 		if infoResponse.Code != 200 || json.Unmarshal(infoResponse.Body.Bytes(), &info) != nil {
 			t.Fatalf("native info=%d %s", infoResponse.Code, infoResponse.Body.String())
 		}
@@ -495,13 +517,13 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	// bound path, which must reach the same live native process.
 	var idle session.Session
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		if rows := s.inventory.Read(context.Background()).Sessions; len(rows) == 1 && rows[0].State == session.StateIdle {
+		if rows := s.Inventory().Read(context.Background()).Sessions; len(rows) == 1 && rows[0].State == session.StateIdle {
 			idle = rows[0]
 			break
 		}
 	}
 	if idle.ID == "" {
-		rows := s.inventory.Read(context.Background()).Sessions
+		rows := s.Inventory().Read(context.Background()).Sessions
 		t.Fatalf("owned Session did not return to idle: %+v", rows)
 	}
 	if err := s.actions().SendBoundWork(ctx, idle, "synthetic bound input", func(context.Context, session.Session) error { return nil }); err != nil {
@@ -513,33 +535,32 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	readings := map[string]capacity.Reading{}
-	for name, measure := range mountAntigravityFixture(s).CapacityMeasures() {
+	for name, measure := range intProvMountAntigravityFixture(s).CapacityMeasures() {
 		if strings.HasPrefix(name, "antigravity.acp_trace_") {
 			readings[name] = measure()
 		}
 	}
-	WithCapacityArea("antigravity", func() map[string]func() capacity.Reading {
-		measures := mountAntigravityFixture(s).CapacityMeasures()
+	s.ext.observability.WithCapacityArea("antigravity", func() map[string]func() capacity.Reading {
+		measures := intProvMountAntigravityFixture(s).CapacityMeasures()
 		for name, reading := range readings {
 			measures[name] = func() capacity.Reading { return reading }
 		}
 		return measures
-	})(s)
-	startCapacityFixture(t, s)
-	waitForCapacity(t, s, func(contract.CapacityDiagnostics) bool { return true })
+	})
+	intProvStartCapacity(t, s)
 	capacityResponse := httptest.NewRecorder()
-	s.capacityRoute(capacityResponse, httptest.NewRequest(http.MethodGet, "/v1/capacity", nil))
+	intProvServe(t, s, capacityResponse, httptest.NewRequest(http.MethodGet, "/v1/capacity", nil))
 	var panel contract.CapacityPanel
 	if capacityResponse.Code != 200 || json.Unmarshal(capacityResponse.Body.Bytes(), &panel) != nil {
 		t.Fatalf("trace capacity panel=%s", capacityResponse.Body.String())
 	}
 	for name, reading := range readings {
-		row := entry(t, panel.Capacity, name)
+		row := intProvCapacityEntry(t, panel.Capacity, name)
 		if !reading.Known || row.Used == nil || *row.Used != reading.Used || row.State == contract.CapacityStateUnknown {
 			t.Fatalf("unmeasured trace capacity %s: %+v", name, row)
 		}
 	}
-	if *entry(t, panel.Capacity, "antigravity.acp_trace_bytes").Used == 0 || *entry(t, panel.Capacity, "antigravity.acp_trace_records").Used == 0 || *entry(t, panel.Capacity, "antigravity.acp_trace_connections").Used != 1 {
+	if *intProvCapacityEntry(t, panel.Capacity, "antigravity.acp_trace_bytes").Used == 0 || *intProvCapacityEntry(t, panel.Capacity, "antigravity.acp_trace_records").Used == 0 || *intProvCapacityEntry(t, panel.Capacity, "antigravity.acp_trace_connections").Used != 1 {
 		t.Fatal("active recorder reported empty capacity")
 	}
 	if strings.Contains(capacityResponse.Body.String(), "synthetic HTTP input") || strings.Contains(summaryResponse.Body.String(), "synthetic HTTP input") {
@@ -547,12 +568,12 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	}
 	observedAt := info.Info.Limits.At
 	summaryResponse = httptest.NewRecorder()
-	s.sessionInfoRoute(summaryResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
+	intProvSessionInfo(t, s, summaryResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
 	if json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || summary.Info.Limits.At != observedAt || len(summary.Info.Limits.Windows) != 2 || summary.Info.Limits.Windows[0].UsedPercent != 38 {
 		t.Fatalf("summary diverged from full info: %s", summaryResponse.Body.String())
 	}
 	footerResponse := httptest.NewRecorder()
-	s.providerQuotas(footerResponse, httptest.NewRequest(http.MethodGet, "/v1/provider-quotas", nil))
+	intProvServe(t, s, footerResponse, httptest.NewRequest(http.MethodGet, "/v1/provider-quotas", nil))
 	var footerSnap contract.ProviderQuotaSnapshot
 	if footerResponse.Code != 200 || json.Unmarshal(footerResponse.Body.Bytes(), &footerSnap) != nil {
 		t.Fatalf("footer quota=%d %s", footerResponse.Code, footerResponse.Body.String())
@@ -570,7 +591,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if string(usage) != "usage\n" {
 		t.Fatalf("shared account quota ran /usage more than once: %q", usage)
 	}
-	page = s.transcriptPage(answer.ID, inv.Sessions[0], 20)
+	page = intProvTranscriptPage(t, s, answer.ID, 20)
 	if len(page.Entries) != 4 || page.Entries[1].Text != "synthetic HTTP reply" || page.Entries[2].Text != "synthetic bound input" {
 		t.Fatal("quota entered transcript, or the bound send is missing", page)
 	}
@@ -583,7 +604,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop()
-	inv = s.inventory.Read(context.Background())
+	inv = s.Inventory().Read(context.Background())
 	if len(inv.Sessions) != 0 {
 		t.Fatal("shutdown retained live Session")
 	}
@@ -591,9 +612,8 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 
 func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
-	s := capacityServer(t)
-	bindFixtureProjects(s, &icon.Registry{})
-	s.broker = newBroker(s)
+	s := intProvNew(t, config.Config{})
+
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -611,15 +631,14 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = h.Shutdown() }()
-	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
-	s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
-	s.inventory = app.Inventory{Terminals: s.terminals}
+	intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{intProvMountAntigravityFixture(s).Terminal()}})
 	row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	runs := 0
-	mountTestSessionFeatures(s, TestSessionFeatureOptions{NameSession: func(_ context.Context, text, _ string) (string, error) {
+	intProvMountSessionFeatures(t, s, sessionfeatures.Options{NameSession: func(_ context.Context, text, _ string) (string, error) {
 		runs++
 		for _, want := range []string{"<opening_request>\nBuild a calendar", "<later_requests>\nAdd reminders", "<latest_reply>\nsynthetic HTTP reply"} {
 			if !strings.Contains(text, want) {
@@ -628,7 +647,7 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 		}
 		return "Calendar reminders", nil
 	}})
-	if rec := act(t, s, "smart-title", row.ID, "empty-owned", `{}`); rec.Code != 409 || codeOf(t, rec) != "conversation_empty" {
+	if rec := intProvAct(t, s, "smart-title", row.ID, "empty-owned", `{}`); rec.Code != 409 || intProvCodeOf(t, rec) != "conversation_empty" {
 		t.Fatalf("empty: %d %s", rec.Code, rec.Body)
 	}
 	if runs != 0 {
@@ -671,9 +690,9 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
-	rec := act(t, s, "smart-title", row.ID, "name-owned", `{}`)
-	replay := act(t, s, "smart-title", row.ID, "name-owned", `{}`)
+	intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
+	rec := intProvAct(t, s, "smart-title", row.ID, "name-owned", `{}`)
+	replay := intProvAct(t, s, "smart-title", row.ID, "name-owned", `{}`)
 	if rec.Code != 200 || replay.Code != 200 || runs != 1 {
 		t.Fatalf("naming: %d %s / %d %s, runs=%d", rec.Code, rec.Body, replay.Code, replay.Body, runs)
 	}
@@ -709,14 +728,14 @@ func TestNativeGeminiAccountQuotaReachesFooterWithoutAUserConversation(t *testin
 			t.Error(err)
 		}
 	})
-	s := &Server{}
+	s := intProvNew(t, config.Config{})
 	// Initialize the quota service before the native host attaches to guard
 	// against startup-order drift back to retired Gemini CLI credentials.
-	_ = s.providerQuotaReader().Inspect(time.Now())
-	s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+	_ = s.ext.observability.(*observability.Service).ProviderQuotas().Inspect(time.Now())
+	intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
 	read := func() contract.ProviderQuotaSnapshot {
 		rec := httptest.NewRecorder()
-		s.providerQuotas(rec, httptest.NewRequest("GET", "/v1/provider-quotas", nil))
+		intProvServe(t, s, rec, httptest.NewRequest("GET", "/v1/provider-quotas", nil))
 		if rec.Code != 200 {
 			t.Fatalf("quota endpoint: %d", rec.Code)
 		}
@@ -749,10 +768,10 @@ func TestNativeGeminiAccountQuotaReachesFooterWithoutAUserConversation(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	var prompt []struct {
+	var intProvPrompt []struct {
 		Text string `json:"text"`
 	}
-	if json.Unmarshal(rawPrompt, &prompt) != nil || len(prompt) != 1 || prompt[0].Text != "/usage" {
+	if json.Unmarshal(rawPrompt, &intProvPrompt) != nil || len(intProvPrompt) != 1 || intProvPrompt[0].Text != "/usage" {
 		t.Fatal("quota sent a model turn instead of the fixed metadata command")
 	}
 	usage, err := os.ReadFile(filepath.Join(root, "usage"))
@@ -798,9 +817,8 @@ func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
 			}
 			h := openHost()
 			defer func() { _ = h.Shutdown() }()
-			s := capacityServer(t)
-			s.terminals = []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}
-			s.inventory = app.Inventory{Terminals: s.terminals}
+			s := intProvNew(t, config.Config{})
+			intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{intProvMountAntigravityFixture(s).Terminal()}})
 			row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
 			if err != nil {
 				t.Fatal(err)
@@ -810,13 +828,13 @@ func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
 			}
 			check := func() {
 				t.Helper()
-				s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+				intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
 				stored, err := h.TranscriptPage(t.Context(), row, 200, 0, "")
 				if err != nil || len(stored.Entries) == 0 || stored.Entries[0].Text != tc.input || stored.Entries[0].Role != "user" {
 					t.Fatalf("original input unavailable: %+v, %v", stored.Entries, err)
 				}
 				w := httptest.NewRecorder()
-				s.transcriptRoute(w, httptest.NewRequest(http.MethodGet, "/v1/transcript?session="+row.ID, nil))
+				intProvServe(t, s, w, httptest.NewRequest(http.MethodGet, "/v1/transcript?session="+row.ID, nil))
 				var page contract.TranscriptPage
 				if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Entries) == 0 {
 					t.Fatalf("transcript = %d %s", w.Code, w.Body)
@@ -844,13 +862,13 @@ func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
 	}
 }
 
-func RunOwnedPromptSuggestionsUseCompletedTurnsAndHideCodexQuota(t *testing.T, mount MountSessions) {
+func TestOwnedPromptSuggestionsUseCompletedTurnsAndHideCodexQuota(t *testing.T) {
 	for _, assistant := range []session.Assistant{session.AssistantAntigravity, session.AssistantGrok} {
-		t.Run(string(assistant), func(t *testing.T) { testOwnedPromptSuggestions(t, mount, assistant) })
+		t.Run(string(assistant), func(t *testing.T) { intProvTestOwnedPromptSuggestions(t, assistant) })
 	}
 }
 
-func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant session.Assistant) {
+func intProvTestOwnedPromptSuggestions(t *testing.T, assistant session.Assistant) {
 	t.Helper()
 	dir := t.TempDir()
 	gate := filepath.Join(dir, "turn-ready")
@@ -876,26 +894,27 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Shutdown() })
-	s := &Server{cfg: config.Config{Dir: filepath.Join(dir, "machine")}, screenBus: newScreenBus()}
+	s := intProvNew(t, config.Config{Dir: filepath.Join(dir, "machine")})
 	if assistant == session.AssistantAntigravity {
-		s.setOwnedFixtureHost(session.AssistantAntigravity, h)
+		intProvSetOwnedFixtureHost(s, session.AssistantAntigravity, h)
 	} else {
-		s.setOwnedFixtureHost(session.AssistantGrok, h)
+		intProvSetOwnedFixtureHost(s, session.AssistantGrok, h)
 	}
-	s.inventory = app.Inventory{Terminals: []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}}
+	intProvConfigureInventory(s, app.Inventory{Terminals: []ports.TerminalHost{intProvMountAntigravityFixture(s).Terminal()}})
 	type modelCall struct{ user, reply string }
 	calls := make(chan modelCall, 8)
-	mountTestSessionFeatures(s, TestSessionFeatureOptions{SuggestPrompt: func(_ context.Context, user, reply string, _ time.Duration) (string, error) {
+	intProvMountSessionFeatures(t, s, sessionfeatures.Options{SuggestPrompt: func(_ context.Context, user, reply string, _ time.Duration) (string, error) {
 		calls <- modelCall{user, reply}
 		if user == "Check the fixture build." {
 			return "Run the fixture tests.", nil
 		}
 		return "A reply accompanied by a refusal must be withheld.", planner.ErrOutOfQuota
 	}})
-	if _, err := s.settingsFile().Set(map[string]any{PromptSuggestionSetting: true}); err != nil {
+	if _, err := s.settingsFile().Set(map[string]any{daemonports.PromptSuggestionSetting: true}); err != nil {
 		t.Fatal(err)
 	}
-	handler := mount(t, s)
+	s.sessionFeaturesHooks().ReloadPromptSuggestions()
+	handler := s.Handler()
 	local, _, err := s.CloudCredentials()
 	if err != nil {
 		t.Fatal(err)
@@ -908,13 +927,14 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 	}
 	read := func(requested string) *contract.PromptSuggestion {
 		t.Helper()
+		s.freshReading(t.Context())
 		r := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+url.PathEscape(row.ID)+"/screen?suggestion="+requested, nil)
 		r.Header.Set("X-Clawdline-Session-Composer", "1")
 		r.Host = "127.0.0.1"
 		r.Header.Set("Authorization", "Bearer "+local)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		var body testScreenAnswer
+		var body intProvTestScreenAnswer
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK || bytes.Contains(w.Body.Bytes(), []byte("quota")) {
 			t.Fatalf("suggestion read returned an error: %d %s (%v)", w.Code, w.Body.String(), err)
 		}
@@ -932,7 +952,7 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 			t.Fatal(err)
 		}
 		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
-			inv := s.inventory.Read(t.Context())
+			inv := s.Inventory().Read(t.Context())
 			for _, item := range inv.Sessions {
 				if item.ID == row.ID && !item.Activity.PromptCompletedAt.IsZero() {
 					item.ExpectedStart = ownrecords.ProcessStart(item.PID)
@@ -957,7 +977,7 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 	}
 	candidate := func(item session.Session) string {
 		t.Helper()
-		row := s.sessionRow(rowInput{item: item, live: liveOf(item)})
+		row := intProvSnapshotRow(t, s, item)
 		if row.PromptSuggestion == nil || row.PromptSuggestion.ID == "" {
 			t.Fatal("completed turn did not publish a demand identity")
 		}
@@ -999,7 +1019,7 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 	read(secondID)
 	awaitCall("Review the result.")
 	for deadline := time.Now().Add(time.Second); ; {
-		if _, running := testPromptSuggestionUsage(s); running == 0 {
+		if _, running := intProvPromptSuggestionUsage(s); running == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -1012,10 +1032,16 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 			t.Fatalf("quota refusal was visible: %+v", got)
 		}
 	}
-	if turns, running := testPromptSuggestionUsage(s); turns != 2 || running != 0 {
+	if turns, running := intProvPromptSuggestionUsage(s); turns != 2 || running != 0 {
 		t.Fatalf("quota refusal retried: turns=%d running=%d", turns, running)
 	}
 	if len(calls) != 0 || len(changes) != 0 {
 		t.Fatal("quota refusal generated another call or publication")
 	}
+}
+
+type intProvTestScreenAnswer struct {
+	Screen struct {
+		PromptSuggestion *contract.PromptSuggestion `json:"prompt_suggestion"`
+	} `json:"screen"`
 }
