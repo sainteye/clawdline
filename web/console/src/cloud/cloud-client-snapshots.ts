@@ -48,10 +48,7 @@ export const cloudClientPart2 = {
               if (previousSessionSequence === undefined || envelope.seq >= previousSessionSequence) {
                   this.sessionSnapshots.delete(transcriptKey);
                   this.sessionSequenceByKey.set(transcriptKey, envelope.seq);
-                  var healed = this._sessionResponse(envelope.ts);
-                  if (this.handlers && this.handlers.sessions) {
-                      this.handlers.sessions(healed.sessions, healed.at, healed.scan);
-                  }
+                  const healed = this._publishSessions(envelope.ts);
                   this._emit({ type: "sessions", data: healed, identity: transcriptIdentity,
                       envelope: envelope, realign: realign, selfHealed: true });
               }
@@ -112,8 +109,7 @@ export const cloudClientPart2 = {
           // the same authenticated rows when the descriptor arrives so the visible label does
           // not wait for unrelated terminal activity.
           if (this.sessionSnapshots.size && this.handlers && this.handlers.sessions) {
-              var sessions = this._sessionResponse(envelope.ts);
-              this.handlers.sessions(sessions.sessions, sessions.at, sessions.scan);
+              this._publishSessions(envelope.ts);
           }
           var tasks = this._allOrchestratorRows("tasks");
           if (this.handlers && this.handlers.tasks) this.handlers.tasks(tasks);
@@ -160,11 +156,7 @@ export const cloudClientPart2 = {
           this.inventoriesHeard.add(identity.machine);
           this._learnFeatures(identity.machine, payload.features, envelope.seq);
           this._settleSessionRecovery(identity.machine);
-          var inventorySessions = this._sessionResponse(envelope.ts);
-          if (this.handlers && this.handlers.sessions) {
-              this.handlers.sessions(inventorySessions.sessions, inventorySessions.at,
-                  inventorySessions.scan);
-          }
+          const inventorySessions = this._publishSessions(envelope.ts);
           this._emit({ type: "sessions", data: inventorySessions, identity: identity,
               envelope: envelope, realign: realign, authoritative: true });
           return;
@@ -190,8 +182,7 @@ export const cloudClientPart2 = {
       } else throw cloudError("bad_payload", "a session snapshot must be an object");
       this.sessionKeysHeard.add(key);
       this._settleSessionRecovery(identity.machine);
-      var sessions = this._sessionResponse(envelope.ts);
-      if (this.handlers && this.handlers.sessions) this.handlers.sessions(sessions.sessions, sessions.at, sessions.scan);
+      const sessions = this._publishSessions(envelope.ts);
       this._emit({ type: "sessions", data: sessions, identity: identity,
           envelope: envelope, realign: realign });
       return;
@@ -221,6 +212,12 @@ export const cloudClientPart2 = {
   },
 
 
+  _publishSessions(this: CloudClient, timestamp: number) {
+      const result = this._sessionResponse(timestamp)
+      if (this.handlers?.sessions) this.handlers.sessions(result.sessions, result.at, result.scan)
+      return result
+  },
+
   sessions(this: CloudClient) { return Promise.resolve(this._sessionResponse(0)); },
 
 
@@ -231,8 +228,7 @@ export const cloudClientPart2 = {
    */
   _announceSessions(this: CloudClient) {
       if (!this.envelopeOpened || !this.handlers || !this.handlers.sessions) return;
-      var sessions = this._sessionResponse(this.sessionsAtMs);
-      this.handlers.sessions(sessions.sessions, sessions.at, sessions.scan);
+      this._publishSessions(this.sessionsAtMs);
   },
 
 
@@ -455,22 +451,16 @@ export const cloudClientPart2 = {
    * is a failed one once the machine's inventory has every row. Quiet — the caller announces.
    */
   _settleSessionRecovery(this: CloudClient, machine?: any) {
-      var entry = this.sessionRecovery.get(machine);
-      if (!entry) return;
-      if (entry.passive && entry.state === "pending") {
-          if (!this._sessionsHeardWhole(machine)) return;
-          if (entry.timer !== null) this.clearTimeout(entry.timer);
-          this.sessionRecovery.delete(machine);
-          return;
-      }
-      var keys = entry.expected;
-      if (entry.state === "failed") {
-          var inventory = this.sessionInventoryByMachine.get(machine);
-          keys = inventory ? Array.from(inventory.ids) : null;
-      }
-      if (!keys || this._missingSessionKeys(keys).length) return;
-      if (entry.timer !== null) this.clearTimeout(entry.timer);
-      this.sessionRecovery.delete(machine);
+      const entry = this.sessionRecovery.get(machine)
+      if (!entry) return
+      const inventory = entry.state === "failed" ? this.sessionInventoryByMachine.get(machine) : null
+      const keys = inventory ? Array.from(inventory.ids) : entry.state === "failed" ? null : entry.expected
+      const settled = entry.passive && entry.state === "pending"
+          ? this._sessionsHeardWhole(machine)
+          : keys && this._missingSessionKeys(keys).length === 0
+      if (!settled) return
+      if (entry.timer !== null) this.clearTimeout(entry.timer)
+      this.sessionRecovery.delete(machine)
   },
 
 

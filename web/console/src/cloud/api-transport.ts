@@ -70,7 +70,8 @@ export class CloudRelayTransport implements ApiTransport {
   }
 
   async forMachine(machineID: string): Promise<ApiTransport> {
-    let owner = this.connection()
+    const initial = this.connection()
+    let owner = initial?.deviceID ? initial : null
     const connected = () => {
       const client = this.connection()
       if (!client?.deviceID || (owner && (owner.deviceID !== client.deviceID || owner.account !== client.account))) return null

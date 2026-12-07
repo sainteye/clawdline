@@ -2,13 +2,20 @@
 import type { CloudClient } from "./cloud-runtime.ts"
 import { decodedChannelSegment, sessionIdentity, sessionIdentityKey, base64Bytes, openEnvelope, parseEnvelopeChannel, validRekeyControl, MachineKeyRing, viewerHealthBegin, viewerHealthFailed, cloudFailure, failureFromRelay, closeCodeName, isFailureCode, pageContext, envelopeMetadata, errorFields, textDecoder, textEncoder, MACHINE_PAIRING_REQUIRED_MESSAGE, cloudError, bytesToBase64 } from "./cloud-client-shared.ts"
 
+function settleDisconnected(client: CloudClient, failure: unknown, settleRecovery: boolean, acknowledgementFailure?: unknown): void {
+  client._disarmViewerEvents()
+  client._closeTabChannel()
+  client._settleReady(failure)
+  if (settleRecovery) client._endSessionRecovery()
+  client._failAllReads(failure, acknowledgementFailure)
+}
+
 export const cloudClientPart1 = {
 
   events(this: CloudClient, listener?: any) {
       if (typeof listener !== "function") throw new TypeError("events() needs a listener");
       this.listeners.add(listener);
-      var self = this;
-      return function () { self.listeners.delete(listener); };
+      return () => { this.listeners.delete(listener) };
   },
 
 
@@ -80,13 +87,7 @@ export const cloudClientPart1 = {
               self.trail.closed(closeCode);
               self.trail.connectionState("offline");
           }
-          self._disarmViewerEvents();
-          self._closeTabChannel();
-          self._settleReady(dropped);
-          if (ours) self._endSessionRecovery();
-          // Every read still waiting was waiting on this socket. Left alone they would sit out
-          // their whole timeout behind a skeleton for a connection that is already gone.
-          self._failAllReads(dropped);
+          settleDisconnected(self, dropped, ours);
           if (self.connectionAnnounced && self.handlers && self.handlers.conn) {
               self.handlers.conn("offline");
           }
@@ -129,11 +130,7 @@ export const cloudClientPart1 = {
       this._forgetSocketSubscriptions();
       this.ready = false;
       this.closedFailure = failure;
-      this._disarmViewerEvents();
-      this._closeTabChannel();
-      this._settleReady(failure);
-      this._endSessionRecovery();
-      this._failAllReads(failure, acknowledgementFailure);
+      settleDisconnected(this, failure, true, acknowledgementFailure);
       if (ws) ws.close(1000, "viewer stopped");
   },
 
@@ -146,19 +143,15 @@ export const cloudClientPart1 = {
       if (!this.socket) {
           return Promise.reject(cloudError("offline", "the cloud socket is not open"));
       }
-      var self = this;
-      return new Promise(function (resolve?: any, reject?: any) {
-          self.readyWaiters.push({ resolve: resolve, reject: reject });
-      });
+      return new Promise((resolve, reject) => this.readyWaiters.push({ resolve, reject }));
   },
 
 
   _settleReady(this: CloudClient, error?: any) {
-      var waiters = this.readyWaiters.splice(0);
-      var self = this;
-      waiters.forEach(function (waiter?: any) {
-          if (error) waiter.reject(error); else waiter.resolve(self);
-      });
+      for (const waiter of this.readyWaiters.splice(0)) {
+          if (error) waiter.reject(error);
+          else waiter.resolve(this);
+      }
   },
 
 
@@ -373,33 +366,32 @@ export const cloudClientPart1 = {
    * retired client has always given. A hidden page is no different: its connection is kept.
    */
   _viaSuccessor(this: CloudClient, run?: any) {
-      var next = this.successor;
-      while (next && next.retired && next.successor) next = next.successor;
-      if (next && next.ready) return Promise.resolve().then(function () { return run(next); });
-      var self = this;
-      var coming = false;
-      if (typeof self.lifecycle === "function") {
-          try { coming = self.lifecycle("demand"); } catch (e: any) { coming = false; }
+      const runOn = (client: CloudClient) => Promise.resolve().then(() => run(client))
+      let next = this.successor
+      while (next && next.retired && next.successor) next = next.successor
+      if (next?.ready) return runOn(next)
+      let coming = false
+      if (typeof this.lifecycle === "function") {
+          try { coming = this.lifecycle("demand") } catch { coming = false }
       }
-      var refusal = this.closedFailure || cloudError("cloud_reconnecting", "the cloud connection is being renewed");
-      if (coming !== true) return Promise.reject(refusal);
-      return new Promise(function (resolve?: any, reject?: any) {
-          var timer: any = null;
-          var waiter = function (client?: any) {
-              if (timer === null) return;
-              self.clearTimeout(timer);
-              timer = null;
-              Promise.resolve().then(function () { return run(client); }).then(resolve, reject);
-          };
-          var giveUp = function () {
-              timer = null;
-              var index = self.successorWaiters.indexOf(waiter);
-              if (index >= 0) self.successorWaiters.splice(index, 1);
-              reject(refusal);
-          };
-          timer = self.setTimeout(giveUp, self.readTimeoutMs);
-          self.successorWaiters.push(waiter);
-      });
+      const refusal = this.closedFailure || cloudError("cloud_reconnecting", "the cloud connection is being renewed")
+      if (coming !== true) return Promise.reject(refusal)
+      return new Promise((resolve, reject) => {
+          let timer: ReturnType<typeof setTimeout> | null = null
+          const waiter = (client: CloudClient) => {
+              if (timer === null) return
+              this.clearTimeout(timer)
+              timer = null
+              runOn(client).then(resolve, reject)
+          }
+          timer = this.setTimeout(() => {
+              timer = null
+              const index = this.successorWaiters.indexOf(waiter)
+              if (index >= 0) this.successorWaiters.splice(index, 1)
+              reject(refusal)
+          }, this.readTimeoutMs)
+          this.successorWaiters.push(waiter)
+      })
   },
 
 
@@ -835,9 +827,8 @@ export const cloudClientPart1 = {
           id: row.id, machine: identity.machine, session: identity.session, identity: identity
       }));
       this.sessionKeysHeard.add(key);
-      var sessions = this._sessionResponse(this.sessionsAtMs);
-      if (this.handlers && this.handlers.sessions) this.handlers.sessions(sessions.sessions, sessions.at, sessions.scan);
-      this._emit({ type: "sessions", data: sessions, identity: identity, answered: true });
+      const sessions = this._publishSessions(this.sessionsAtMs);
+      this._emit({ type: "sessions", data: sessions, identity, answered: true });
       return true;
   },
 }
