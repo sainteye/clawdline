@@ -19,15 +19,15 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // releaseUpdateServer is a daemon running from release v0.10.0 of a test
 // layout, with a release host that publishes `published` (signed by a test
 // key) and a hosted BUILD.json that counts how often it is asked.
-func releaseUpdateServer(t testing.TB, dir, published string) (*Server, *atomic.Int64, func()) {
+func releaseUpdateServer(t testing.TB, dir, published string) (*Service, *atomic.Int64, func()) {
 	t.Helper()
 	commit := strings.Repeat("a", 40)
 	base := t.TempDir()
@@ -70,9 +70,8 @@ func releaseUpdateServer(t testing.TB, dir, published string) (*Server, *atomic.
 	t.Cleanup(hosted.Close)
 	env := updater.Env{Layout: layout, StateDir: dir, GOOS: "linux", GOARCH: "amd64",
 		Keys: []ed25519.PublicKey{pub}, Client: host.Client(), Now: time.Now, ReleaseURL: host.URL + "/latest"}
-	s := &Server{cfg: config.Config{Dir: dir, Port: 7757},
-		update:        &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: commit} }},
-		releaseUpdate: updater.NewDaemon(env, filepath.Join(layout.Current, "clawdline"))}
+	s := testService(dir, "", &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: commit} }})
+	s.releaseUpdate = updater.NewDaemon(env, filepath.Join(layout.Current, "clawdline"))
 	return s, &hostedHits, func() { withdrawn.Store(true) }
 }
 
@@ -151,12 +150,9 @@ func TestFreshUpdateReadDoesNotShowAWithdrawnRelease(t *testing.T) {
 // POST /v1/update/apply restarts this daemon. Paired devices reach validation,
 // and every refusal after that carries a code.
 func TestApplyingAnUpdateNeedsPairingAndAReleaseInstall(t *testing.T) {
-	f, _ := newGateFixture(t)
-	s, _, _ := releaseUpdateServer(t, f.g.dir, "v0.11.0")
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/update/apply", s.updateApplyRoute)
-	mux.HandleFunc("/v1/update", s.updateRoute)
-	h := f.g.wrap(mux)
+	f := newGateFixture(t)
+	s, _, _ := releaseUpdateServer(t, f.dir, "v0.11.0")
+	h := f.use(s)
 	bearer := func(tok string) map[string]string {
 		return map[string]string{"Authorization": "Bearer " + tok, "Content-Type": "application/json"}
 	}
@@ -191,9 +187,9 @@ func TestApplyingAnUpdateNeedsPairingAndAReleaseInstall(t *testing.T) {
 		t.Fatalf("no service: %d %s", rec.Code, rec.Body)
 	}
 	// A pending update refuses a second one.
-	install.WriteServiceFile(f.g.dir, install.ServiceFile{Supervisor: "systemd", Name: "x.service", Port: 1})
-	os.MkdirAll(filepath.Join(f.g.dir, "update"), 0o700)
-	os.WriteFile(filepath.Join(f.g.dir, "update", "pending.json"), []byte(`{"from":"v0.10.0","to":"v0.11.0"}`), 0o600)
+	install.WriteServiceFile(f.dir, install.ServiceFile{Supervisor: "systemd", Name: "x.service", Port: 1})
+	os.MkdirAll(filepath.Join(f.dir, "update"), 0o700)
+	os.WriteFile(filepath.Join(f.dir, "update", "pending.json"), []byte(`{"from":"v0.10.0","to":"v0.11.0"}`), 0o600)
 	rec = (call{path: "/v1/update/apply", headers: map[string]string{"X-Clawdline-Orchestrator": f.machine, "Content-Type": "application/json"}}).do(h)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), updater.CodeUpdateInProgress) {
 		t.Fatalf("in progress: %d %s", rec.Code, rec.Body)
@@ -205,23 +201,20 @@ func TestApplyingAnUpdateNeedsPairingAndAReleaseInstall(t *testing.T) {
 		t.Fatalf("the machine reading its update: %d %s", rec.Code, rec.Body)
 	}
 	// And a daemon that is not a release install says so.
-	plain := &Server{cfg: config.Config{Dir: t.TempDir()}, update: &updatecheck.Checker{Disabled: true}}
+	plain := testService(f.dir, "", &updatecheck.Checker{Disabled: true})
 	plain.releaseUpdateOnce.Set(nil)
-	rec = httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/v1/update/apply", nil)
-	r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{machine: true}))
-	plain.updateApplyRoute(rec, r)
+	rec = (call{path: "/v1/update/apply", headers: bearer(f.send)}).do(f.use(plain))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), updater.CodeNotAReleaseInstall) {
 		t.Fatalf("not a release install: %d %s", rec.Code, rec.Body)
 	}
 }
 
 func TestSourceUpdateStatusIncludesRunningDevVersion(t *testing.T) {
-	s := &Server{version: "v0.0.0-dev.abcdef1", update: updatecheck.New("")}
+	s := testService("", "v0.0.0-dev.abcdef1", updatecheck.New(""))
 	s.releaseUpdateOnce.Set(nil)
 	st := s.updateStatus()
-	if st.Running.Version != s.version {
-		t.Fatalf("running version = %q, want %q", st.Running.Version, s.version)
+	if st.Running.Version != s.version() {
+		t.Fatalf("running version = %q, want %q", st.Running.Version, s.version())
 	}
 }
 
@@ -255,7 +248,7 @@ func TestUpdateCheckerRetriesAfterTransientExecutableFailure(t *testing.T) {
 		return updater.Env{Layout: layout, StateDir: cfgDir}, nil
 	}
 
-	s := &Server{cfg: config.Config{Dir: dir}, update: &updatecheck.Checker{Disabled: true}}
+	s := testService(dir, "", &updatecheck.Checker{Disabled: true})
 	if rel := s.releaseUpdater(); rel != nil {
 		t.Fatalf("first probe after transient os.Executable error = %v, want nil", rel)
 	}
@@ -344,16 +337,11 @@ func TestRunUpdateCheckStartsReleaseRunnerAfterTransientProbeFailure(t *testing.
 		}, nil
 	}
 
-	s := &Server{
-		cfg:    config.Config{Dir: dir},
-		update: &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: commit} }},
-	}
+	s := testService(dir, "", &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: commit} }})
 
 	// While probes fail transiently, update/apply returns 503 (retryable) rather than 409 not_a_release_install.
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/update/apply", nil)
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
-	s.updateApplyRoute(rec, req)
+	sf := newGateFixture(t)
+	rec := (call{path: "/v1/update/apply", headers: map[string]string{"Authorization": "Bearer " + sf.send, "Content-Type": "application/json"}}).do(sf.use(s))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("apply during transient probe failure = %d %s, want 503", rec.Code, rec.Body)
 	}
@@ -396,11 +384,7 @@ func TestUpdateProbeTransientErrorNeverQueriesHostedAndDevReleaseReturns503(t *t
 	})
 	updateExecutablePath = func() (string, error) { return "", os.ErrPermission }
 
-	s := &Server{
-		cfg:     config.Config{Dir: dir},
-		version: "v0.10.0-dev.abcdef1",
-		update:  &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: strings.Repeat("a", 40)} }},
-	}
+	s := testService(dir, "v0.10.0-dev.abcdef1", &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: strings.Repeat("a", 40)} }})
 
 	st := s.updateStatus()
 	if st.State != contract.UpdateStateUnknown || st.Error == "" {
@@ -414,10 +398,8 @@ func TestUpdateProbeTransientErrorNeverQueriesHostedAndDevReleaseReturns503(t *t
 		t.Fatalf("hosted BUILD.json was queried %d times during transient probe failure", hostedHits.Load())
 	}
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/update/dev-release", nil)
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
-	s.updateDevReleaseRoute(rec, req)
+	gf := newGateFixture(t)
+	rec := (call{path: "/v1/update/dev-release", headers: map[string]string{"Authorization": "Bearer " + gf.send, "Content-Type": "application/json"}}).do(gf.use(s))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("dev-release during transient probe failure = %d %s, want 503", rec.Code, rec.Body)
 	}
@@ -444,10 +426,7 @@ func TestUpdateProbePermanentMissingHomeFallsBackToHostedAnd409(t *testing.T) {
 		return updater.Env{}, install.ErrNoHomeDir
 	}
 
-	s := &Server{
-		cfg:    config.Config{Dir: dir},
-		update: &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: strings.Repeat("a", 40)} }},
-	}
+	s := testService(dir, "", &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: strings.Repeat("a", 40)} }})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -469,10 +448,8 @@ func TestUpdateProbePermanentMissingHomeFallsBackToHostedAnd409(t *testing.T) {
 		t.Fatalf("DefaultEnv calls = %d, want 1 (latched permanent missing HOME)", envCalls.Load())
 	}
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/update/apply", nil)
-	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
-	s.updateApplyRoute(rec, req)
+	gf := newGateFixture(t)
+	rec := (call{path: "/v1/update/apply", headers: map[string]string{"Authorization": "Bearer " + gf.send, "Content-Type": "application/json"}}).do(gf.use(s))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("apply with missing HOME = %d %s, want 409 not_a_release_install", rec.Code, rec.Body)
 	}
@@ -491,14 +468,14 @@ func (rt deadlineInspectRoundTripper) RoundTrip(r *http.Request) (*http.Response
 }
 
 func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *testing.T) {
-	origOverrides := capacityOverrides
-	capacityOverrides = func() ([]capacity.Resolved, []string) {
-		return capacity.Resolve(capacity.Register(), capacity.UpdateFetchTimeoutSeconds+"=1")
+	origLimit := capacityLimit
+	capacityLimit = func(name string) int64 {
+		if name == capacity.UpdateFetchTimeoutSeconds {
+			return 1
+		}
+		return origLimit(name)
 	}
-	t.Cleanup(func() { capacityOverrides = origOverrides })
-	if got := CapacityLimit(capacity.UpdateFetchTimeoutSeconds); got != 1 {
-		t.Fatalf("CapacityLimit(%s) = %d, want 1", capacity.UpdateFetchTimeoutSeconds, got)
-	}
+	t.Cleanup(func() { capacityLimit = origLimit })
 
 	s, hostedHits, _ := releaseUpdateServer(t, t.TempDir(), "v0.10.0")
 	var observed atomic.Int64
@@ -526,4 +503,13 @@ func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *
 	if time.Duration(observed.Load()) < 5*time.Second {
 		t.Fatalf("signed release manifest deadline = %v, want fixed default budget (~10s), not hosted 1s override", time.Duration(observed.Load()))
 	}
+}
+
+// testService is a Service on dir that reports version and checks the hosted
+// BUILD.json with update.
+func testService(dir, version string, update httptransport.UpdateCheckerPort) *Service {
+	s := New(dir)
+	s.BindRuntime(Runtime{Version: func() string { return version }})
+	s.update = update
+	return s
 }

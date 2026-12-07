@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // TestSendToMacWritesTheReportAReadOnlyPhoneSent: the console's "Send to Mac"
 // posts to this route, and a read-only phone is exactly who presses it.
 func TestSendToMacWritesTheReportAReadOnlyPhoneSent(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newGateFixture(t)
 	_, token := f.device("phone", false)
 	first := f.do(http.MethodPost, diagnosticReportRoute, token, `{"completeness":{"whole":true},"current":{"page":"one"}}`)
 	if first.Code != http.StatusOK {
@@ -50,13 +51,13 @@ func TestSendToMacWritesTheReportAReadOnlyPhoneSent(t *testing.T) {
 }
 
 func TestSendToMacRefusesWhatItCannotKeepWhole(t *testing.T) {
-	f := newTermFixture(t, newFakeTerms())
+	f := newGateFixture(t)
 	_, token := f.device("phone", false)
 	for _, c := range []struct{ body, code string }{
 		{"", "empty_report"},
 		{"[1]", "report_not_json"},
 		{"not json", "report_not_json"},
-		{`{"x":"` + strings.Repeat("a", int(CapacityLimit(capacity.DiagnosticsReportBytes))) + `"}`, "report_too_large"},
+		{`{"x":"` + strings.Repeat("a", int(httptransport.CapacityLimit(capacity.DiagnosticsReportBytes))) + `"}`, "report_too_large"},
 	} {
 		if got := f.do(http.MethodPost, diagnosticReportRoute, token, c.body); refusalCode(got) != c.code {
 			t.Fatalf("%.20q: %d %s", c.body, got.Code, got.Body)

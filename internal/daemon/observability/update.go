@@ -80,7 +80,7 @@ func (s *Service) freshUpdateStatus(request context.Context) contract.UpdateStat
 		}
 		return s.withDevStanding(status)
 	}
-	ctx, cancel := context.WithTimeout(request, time.Duration(httptransport.CapacityLimit(capacity.UpdateFetchTimeoutSeconds))*time.Second)
+	ctx, cancel := context.WithTimeout(request, time.Duration(capacityLimit(capacity.UpdateFetchTimeoutSeconds))*time.Second)
 	defer cancel()
 	s.update.Refresh(ctx)
 	status := s.hostedUpdateStatus()
@@ -231,6 +231,8 @@ func (s *Service) runUpdateCheck(ctx context.Context) {
 }
 
 var (
+	// capacityLimit reads a resolved capacity bound; tests replace it.
+	capacityLimit            = httptransport.CapacityLimit
 	updateExecutablePath     = os.Executable
 	updateDefaultEnv         = updater.DefaultEnv
 	updateProbeRetryInterval = 5 * time.Second

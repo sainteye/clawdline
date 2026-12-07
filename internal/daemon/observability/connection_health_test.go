@@ -12,19 +12,16 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/healthjournal"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 func connectionHealthFixture(t *testing.T, rt *connectionhealth.Runtime) (*gateFixture, http.Handler) {
 	t.Helper()
-	f, _ := newGateFixture(t)
-	s := &Server{cfg: config.Config{Dir: t.TempDir(), Port: 7757}}
+	f := newGateFixture(t)
+	s := New(t.TempDir())
 	s.SetConnectionHealth(rt)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/connection-health/", s.connectionHealthRoute)
-	return f, f.g.wrap(mux)
+	return f, f.use(s)
 }
 
 func refusalError(t *testing.T, body string) string {
@@ -177,7 +174,7 @@ func TestConnectionHealthShowsAStuckHandlerWithItsLocation(t *testing.T) {
 // With a runtime the capacity rows are measured from it; without one they
 // are a known zero whose note says monitoring is off.
 func TestConnectionHealthCapacityRowsAreMeasured(t *testing.T) {
-	off := (&Server{}).connectionHealthCapacityMeasures()
+	off := New("").connectionHealthCapacityMeasures()
 	if r := off["cloud.health_active_slots"](); !r.Known || r.Used != 0 || !strings.Contains(r.Note, "off") {
 		t.Fatalf("monitoring off: %+v", r)
 	}
@@ -185,7 +182,7 @@ func TestConnectionHealthCapacityRowsAreMeasured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{}
+	s := New("")
 	s.SetConnectionHealth(rt)
 	m := s.connectionHealthCapacityMeasures()
 	loop := rt.Tracker.Start(connectionhealth.LoopSpec(connectionhealth.LocReadLoop))
@@ -253,12 +250,10 @@ func TestConnectionHealthHistoryOutlivesARestart(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || refusalError(t, rec.Body.String()) != "unsupported" {
 		t.Fatalf("history before the store is set: %d %s", rec.Code, rec.Body)
 	}
-	srv := &Server{}
+	srv := New("")
 	srv.SetConnectionHealth(second)
 	srv.SetConnectionHealthStore(nil, nil, true)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/connection-health/", srv.connectionHealthRoute)
-	h = f.g.wrap(mux)
+	h = f.use(srv)
 	rec = call{method: http.MethodGet, path: "/v1/connection-health/history", headers: auth}.do(h)
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "opening") {
 		t.Fatalf("history while opening: %d %s", rec.Code, rec.Body)
