@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type TextareaHTMLAttributes } from "react"
 import * as L from "../../legacy/bridge.js"
-import * as V from "../../legacy/voice-bridge.js"
+import * as V from "../../realtime/voice-runtime.js"
 import { toast } from "../../overlays/toast.js"
 
 /**

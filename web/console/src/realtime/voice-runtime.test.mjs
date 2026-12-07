@@ -6,10 +6,14 @@ import { runInNewContext } from "node:vm"
 import ts from "typescript"
 
 const english = JSON.parse(readFileSync(new URL("../../public/catalogs/en.json", import.meta.url)))
-const source = process.env.VOICE_TEST_REV
-  ? execFileSync("git", ["show", `${process.env.VOICE_TEST_REV}:web/console/src/legacy/voice-bridge.ts`], { encoding: "utf8" })
-  : readFileSync(new URL("./voice-bridge.ts", import.meta.url), "utf8")
-const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+// The runtime and its stateless half are loaded together, each from source,
+// so every harness gets fresh module state in both (the meter keeps its own).
+const sourceOf = name => process.env.VOICE_TEST_REV
+  ? execFileSync("git", ["show", `${process.env.VOICE_TEST_REV}:web/console/src/realtime/${name}`], { encoding: "utf8" })
+  : readFileSync(new URL(`./${name}`, import.meta.url), "utf8")
+const commonJS = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const code = commonJS(sourceOf("voice-runtime.ts"))
+const dictationCode = commonJS(sourceOf("voice-dictation.ts"))
 const traditionalCode = readFileSync(new URL("../session/traditional-dictation.generated.ts", import.meta.url), "utf8")
 const script = { exports: {} }
 runInNewContext(ts.transpileModule(traditionalCode, {
@@ -89,6 +93,7 @@ function harness(options = {}) {
     clearTimeout: id => timers.delete(id), setInterval: callback => { const id = ++timerID; intervals.set(id, callback); return id },
     clearInterval: id => intervals.delete(id), btoa: text => Buffer.from(text, "binary").toString("base64"),
     require(path) {
+      if (path.endsWith("/voice-dictation.js")) return dictation
       if (path.endsWith("next-strings.js")) return { nextWord: key => english[`next.${key}`] }
       if (path.endsWith("cloud/install.js")) return { captureMachineFetch: () => ({ current: () => true }) }
       if (path.endsWith("traditional-dictation.generated.js")) return script.exports
@@ -116,6 +121,7 @@ function harness(options = {}) {
       throw Error(path)
     },
   }
+  const dictation = runInNewContext(`(() => { const exports = {}; ${dictationCode}; return exports })()`, sandbox)
   runInNewContext(code, sandbox)
   const voice = sandbox.exports, box = new Element()
   const sent = [], toasts = [], states = []

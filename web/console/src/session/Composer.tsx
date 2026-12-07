@@ -17,7 +17,7 @@ import { showModalWithoutChoice } from "../modal-focus.js"
 import * as L from "../legacy/bridge.js"
 import { createShots, carriesFiles, carriesPicture } from "./media/shots.js"
 import { composerDraftKey, composerDrafts } from "./composer-drafts.js"
-import * as V from "../legacy/voice-bridge.js"
+import * as V from "../realtime/voice-runtime.js"
 import { dictatedFrom, dictationPictures, polishWord, swapDictation, type Dictated } from "./voice-polish.js"
 import { interventionTarget, sameInterventionTarget, type InterventionTarget } from "./intervention-composer.js"
 import {
@@ -82,7 +82,7 @@ import { ControlIcon } from "../ui/ControlIcon.js"
  *   as a `data:` URL. The listeners that file binds at its foot are bound
  *   below, on the same elements.
  * - `.voice` and `button.mic`: dictation, through `POST /v1/voice`. The row is
- *   built by `legacy/voice-bridge.ts` exactly as `input/voice.js` builds it —
+ *   built by `realtime/voice-runtime.ts` exactly as `input/voice.js` builds it —
  *   once per state, so a tick does not take the buttons out from under a thumb
  *   — and this component owns only the microphone's three attributes, the
  *   element the row is drawn into, and where the words land.
@@ -799,7 +799,7 @@ export function Composer({
         }}
         dangerouslySetInnerHTML={{ __html: shotsHTML() }}
       ></div>
-      {/* Empty here and built in `voice-bridge.ts`, as the original builds it
+      {/* Empty here and built in `voice-runtime.ts`, as the original builds it
           in `voice.js`: React renders no children into this row, so it never
           diffs away the meter, the count or the two ways out. `opening` is the
           browser's own permission sheet, which is on top of the page and says

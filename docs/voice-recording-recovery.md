@@ -60,12 +60,13 @@ messages are not included. This is diagnostic delivery, not audio backup.
 
 ## Verification
 
-`web/console/src/legacy/voice-bridge.test.mjs` executes the actual module against
+`web/console/src/realtime/voice-runtime.test.mjs` executes the actual modules against
 controlled browser events, timers, decoding and host results. It covers delayed
 or missing stop events, checkpoints, zero bytes, late final data, host failure,
 repeated retry, cancellation, stalled operations, stale events from a discarded
 recording, empty recognition, byte overflow, backgrounding and decoder cleanup.
-`VOICE_TEST_REV=<revision>` runs the same test against a specified Git revision.
+`VOICE_TEST_REV=<revision>` runs the same test against a specified Git revision
+that already has the two `realtime/` modules.
 
 The browser fixture at `web/console/tools/fixtures/voice-recovery.html` uses the
 real Composer, transcript, voice module and production styles. Fault modes replace

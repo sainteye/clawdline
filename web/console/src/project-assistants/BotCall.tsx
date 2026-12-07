@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { busy as dictating } from "../legacy/voice-bridge"
+import { busy as dictating } from "../realtime/voice-runtime"
 import { callRingback } from "../realtime/copilot-meter"
 import { BotCall, type CallPorts, type CallState } from "./bot-call"
 import { botCallAudioAvailable, browserCallAudio, browserCallAudioReady } from "./bot-call-audio"

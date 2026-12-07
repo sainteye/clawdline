@@ -44,7 +44,7 @@ import { TranscriptEntries } from "../../src/session/Transcript.js"
 import { StatusLine } from "../../src/session/StatusLine.js"
 import { activateCatalog } from "../../src/catalog.js"
 import { loadStrings, publish } from "../../src/legacy/bridge.js"
-import * as Voice from "../../src/legacy/voice-bridge.js"
+import * as Voice from "../../src/realtime/voice-runtime.js"
 
 const q = new URLSearchParams(location.search)
 const lang = q.get("lang") === "en" ? "en" : "zh-Hant"
