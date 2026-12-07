@@ -1,3 +1,8 @@
+/**
+ * How long a machine the relay called `machine_offline` is not asked again:
+ * five seconds, doubling while it stays offline, never more than five minutes.
+ * A live envelope from it ends the wait.
+ */
 export const MACHINE_OFFLINE_FIRST_MS = 5 * 1000
 export const MACHINE_OFFLINE_MAX_MS = 5 * 60 * 1000
 export const MACHINE_OFFLINE_MAX_STRIKES = 16
@@ -26,9 +31,10 @@ export interface MachineOfflineRecord {
   until: number
 }
 
-export type PendingSequenceMapLike = Map<number, PendingRequestEntry> | PendingRequestTable
-export type MachineOfflineMapLike = Map<string, MachineOfflineRecord> | MachineOfflineBackoff
-
+/**
+ * Verifies that a relay frame naming channel `frameCh` targets the same
+ * machine channel the pending entry was sealed for.
+ */
 export function pendingMatchesChannel(
   entry: PendingRequestEntry,
   frameCh: unknown,
@@ -51,8 +57,9 @@ export function ctlChannelMachine(
   }
 }
 
+/** Removes and returns the pending entry for `sequence` if present. */
 export function takePendingSequence(
-  table: PendingSequenceMapLike,
+  table: Map<number, PendingRequestEntry>,
   sequence: number,
 ): PendingRequestEntry | null {
   const entry = table.get(sequence)
@@ -61,7 +68,11 @@ export function takePendingSequence(
   return entry
 }
 
-export function pendingAckSequences(table: PendingSequenceMapLike): number[] {
+/**
+ * Snapshots sequence numbers of all pending ACK-only entries so callers may
+ * settle and delete entries without mutating the Map mid-iteration.
+ */
+export function pendingAckSequences(table: ReadonlyMap<number, PendingRequestEntry>): number[] {
   const out: number[] = []
   for (const [seq, entry] of table.entries()) {
     if (entry.ack) out.push(seq)
@@ -69,29 +80,40 @@ export function pendingAckSequences(table: PendingSequenceMapLike): number[] {
   return out
 }
 
+/**
+ * Copies per-machine offline backoff records into an independent native Map
+ * when renewing a CloudClient for the same viewer.
+ */
+export function cloneMachineOfflineMap(
+  prior: ReadonlyMap<string, MachineOfflineRecord> | null | undefined,
+): Map<string, MachineOfflineRecord> {
+  const out = new Map<string, MachineOfflineRecord>()
+  if (!(prior instanceof Map)) return out
+  for (const [machine, rec] of prior.entries()) {
+    out.set(machine, { strikes: rec.strikes, until: rec.until })
+  }
+  return out
+}
+
+/**
+ * Records another `machine_offline` observation for `machine`, doubling the
+ * quiet window up to `MACHINE_OFFLINE_MAX_MS` and bounding stored machines to
+ * `MACHINE_OFFLINE_MAX_ENTRIES` in LRU order.
+ */
 export function rememberMachineOffline(
-  store: MachineOfflineMapLike,
+  store: Map<string, MachineOfflineRecord>,
   machine: string,
   at: number,
-  options: {
-    firstMs?: number
-    maxMs?: number
-    maxStrikes?: number
-    maxEntries?: number
-  } = {},
 ): MachineOfflineRecord {
-  const firstMs = options.firstMs ?? MACHINE_OFFLINE_FIRST_MS
-  const maxMs = options.maxMs ?? MACHINE_OFFLINE_MAX_MS
-  const maxStrikes = options.maxStrikes ?? MACHINE_OFFLINE_MAX_STRIKES
-  const maxEntries = options.maxEntries ?? MACHINE_OFFLINE_MAX_ENTRIES
   const seen = store.get(machine)
-  const strikes = seen && Number.isFinite(seen.strikes) ? Math.min(seen.strikes + 1, maxStrikes) : 1
-  const windowMs = Math.min(maxMs, firstMs * Math.pow(2, strikes - 1))
+  const strikes = seen && Number.isFinite(seen.strikes)
+    ? Math.min(seen.strikes + 1, MACHINE_OFFLINE_MAX_STRIKES) : 1
+  const windowMs = Math.min(MACHINE_OFFLINE_MAX_MS, MACHINE_OFFLINE_FIRST_MS * Math.pow(2, strikes - 1))
   const next: MachineOfflineRecord = { strikes, until: at + windowMs }
   // Preserve LRU insertion order matching cloud-client's boundedSet semantics.
   store.delete(machine)
   store.set(machine, next)
-  while (store.size > maxEntries) {
+  while (store.size > MACHINE_OFFLINE_MAX_ENTRIES) {
     const oldest = store.keys().next()
     if (oldest.done) break
     store.delete(oldest.value)
@@ -99,186 +121,13 @@ export function rememberMachineOffline(
   return next
 }
 
+/** Reports whether `machine` is still within its active offline backoff window. */
 export function isMachineOffline(
-  store: MachineOfflineMapLike | null | undefined,
+  store: ReadonlyMap<string, MachineOfflineRecord> | null | undefined,
   machine: unknown,
   at: number,
 ): boolean {
   if (!store || typeof machine !== "string") return false
   const seen = store.get(machine)
   return !!seen && at < seen.until
-}
-
-/**
- * Tracks in-flight outbound Cloud control envelopes keyed by their monotonic
- * viewer sequence number. Exposes a Map-compatible surface so existing
- * direct-carrier and status-client collaborators keep working unchanged.
- */
-export class PendingRequestTable {
-  private readonly map = new Map<number, PendingRequestEntry>()
-  private readonly encodeChannel: (machine: string) => string
-
-  constructor(encodeChannel: (machine: string) => string = encodeURIComponent) {
-    this.encodeChannel = encodeChannel
-  }
-
-  get size(): number {
-    return this.map.size
-  }
-
-  register(sequence: number, entry: PendingRequestEntry): void {
-    this.map.set(sequence, entry)
-  }
-
-  set(sequence: number, entry: PendingRequestEntry): this {
-    this.map.set(sequence, entry)
-    return this
-  }
-
-  get(sequence: number): PendingRequestEntry | undefined {
-    return this.map.get(sequence)
-  }
-
-  has(sequence: number): boolean {
-    return this.map.has(sequence)
-  }
-
-  delete(sequence: number): boolean {
-    return this.map.delete(sequence)
-  }
-
-  clear(): void {
-    this.map.clear()
-  }
-
-  entries(): IterableIterator<[number, PendingRequestEntry]> {
-    return this.map.entries()
-  }
-
-  keys(): IterableIterator<number> {
-    return this.map.keys()
-  }
-
-  values(): IterableIterator<PendingRequestEntry> {
-    return this.map.values()
-  }
-
-  [Symbol.iterator](): IterableIterator<[number, PendingRequestEntry]> {
-    return this.map[Symbol.iterator]()
-  }
-
-  take(sequence: number): PendingRequestEntry | null {
-    return takePendingSequence(this.map, sequence)
-  }
-
-  matchesChannel(entry: PendingRequestEntry, frameCh: unknown): boolean {
-    return pendingMatchesChannel(entry, frameCh, this.encodeChannel)
-  }
-
-  ackSequences(): number[] {
-    return pendingAckSequences(this.map)
-  }
-}
-
-/**
- * Per-machine exponential backoff window recorded after the relay reports
- * `machine_offline`. Exposes a Map-compatible surface so status readers can
- * inspect active backoff windows without coupling to internal mutation rules.
- */
-export class MachineOfflineBackoff {
-  private readonly records = new Map<string, MachineOfflineRecord>()
-  private readonly now: () => number
-  private readonly firstMs: number
-  private readonly maxMs: number
-  private readonly maxStrikes: number
-  private readonly maxEntries: number
-
-  constructor(options: {
-    now?: () => number
-    firstMs?: number
-    maxMs?: number
-    maxStrikes?: number
-    maxEntries?: number
-    initial?: MachineOfflineBackoff | ReadonlyMap<string, MachineOfflineRecord> | null
-  } = {}) {
-    this.now = options.now ?? (() => Date.now())
-    this.firstMs = options.firstMs ?? MACHINE_OFFLINE_FIRST_MS
-    this.maxMs = options.maxMs ?? MACHINE_OFFLINE_MAX_MS
-    this.maxStrikes = options.maxStrikes ?? MACHINE_OFFLINE_MAX_STRIKES
-    this.maxEntries = options.maxEntries ?? MACHINE_OFFLINE_MAX_ENTRIES
-    if (options.initial instanceof MachineOfflineBackoff) {
-      for (const [k, v] of options.initial.records.entries()) {
-        this.records.set(k, { strikes: v.strikes, until: v.until })
-      }
-    } else if (options.initial instanceof Map) {
-      for (const [k, v] of options.initial.entries()) {
-        this.records.set(k, { strikes: v.strikes, until: v.until })
-      }
-    }
-  }
-
-  get size(): number {
-    return this.records.size
-  }
-
-  get(machine: string): MachineOfflineRecord | undefined {
-    return this.records.get(machine)
-  }
-
-  has(machine: string): boolean {
-    return this.records.has(machine)
-  }
-
-  set(machine: string, record: MachineOfflineRecord): this {
-    this.records.set(machine, record)
-    return this
-  }
-
-  delete(machine: string): boolean {
-    return this.records.delete(machine)
-  }
-
-  entries(): IterableIterator<[string, MachineOfflineRecord]> {
-    return this.records.entries()
-  }
-
-  keys(): IterableIterator<string> {
-    return this.records.keys()
-  }
-
-  values(): IterableIterator<MachineOfflineRecord> {
-    return this.records.values()
-  }
-
-  [Symbol.iterator](): IterableIterator<[string, MachineOfflineRecord]> {
-    return this.records[Symbol.iterator]()
-  }
-
-  remember(machine: string): MachineOfflineRecord {
-    return rememberMachineOffline(this.records, machine, this.now(), {
-      firstMs: this.firstMs,
-      maxMs: this.maxMs,
-      maxStrikes: this.maxStrikes,
-      maxEntries: this.maxEntries,
-    })
-  }
-
-  isOffline(machine: unknown): boolean {
-    return isMachineOffline(this.records, machine, this.now())
-  }
-
-  clear(machine: string): void {
-    this.records.delete(machine)
-  }
-
-  clone(now?: () => number): MachineOfflineBackoff {
-    return new MachineOfflineBackoff({
-      now: now ?? this.now,
-      firstMs: this.firstMs,
-      maxMs: this.maxMs,
-      maxStrikes: this.maxStrikes,
-      maxEntries: this.maxEntries,
-      initial: this,
-    })
-  }
 }

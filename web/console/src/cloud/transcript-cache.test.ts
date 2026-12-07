@@ -113,7 +113,7 @@ describe("TranscriptReadCache", () => {
     assert.equal(fetches, 2)
   })
 
-  it("coalesces concurrent non-fresh reads and aborts underlying fetch only when all callers abort", async () => {
+  it("coalesces concurrent non-fresh reads, aborts only when all callers abort, marks stale, and ignores late resolves", async () => {
     const cache = new TranscriptReadCache(() => 1_000)
     const gate = deferred<TranscriptPage>()
     let underlyingAborted = false
@@ -148,13 +148,16 @@ describe("TranscriptReadCache", () => {
     assert.equal(r2.page.signature, "shared-sig")
     assert.equal(fetches, 1)
 
-    // When the sole caller aborts, the underlying signal aborts and marks cache stale.
+    // Sole caller aborts a fresh read against a warm cache: underlying signal
+    // aborts, any late resolve is discarded (not cached), and the warm cache is
+    // marked stale so the next read with the same rowKey refetches.
     const gate2 = deferred<TranscriptPage>()
     let secondAborted = false
     const c3 = new AbortController()
     const p3 = cache.read({
-      session: "s1", rowKey: "k2", line: "", fresh: false, signal: c3.signal,
+      session: "s1", rowKey: "k1", line: "", fresh: true, signal: c3.signal,
       fetch: async (_held, sig) => {
+        fetches++
         sig.addEventListener("abort", () => { secondAborted = true })
         return gate2.promise
       },
@@ -162,14 +165,30 @@ describe("TranscriptReadCache", () => {
     c3.abort()
     await assert.rejects(p3, AbandonedRead)
     assert.equal(secondAborted, true)
-    gate2.reject(new AbandonedRead("transcript"))
-    await new Promise((r) => setTimeout(r, 0))
+
+    // Late resolution of an aborted flight must not overwrite cache or clear stale.
+    gate2.resolve(pageOf("late-aborted-sig"))
+    await gate2.promise
+    await Promise.resolve()
+
+    const afterAbort = await cache.read({
+      session: "s1", rowKey: "k1", line: "", fresh: false,
+      fetch: async (held) => {
+        fetches++
+        assert.equal(held?.signature, "shared-sig")
+        return pageOf("refetched-after-abort")
+      },
+    })
+    assert.equal(afterAbort.reused, false)
+    assert.equal(afterAbort.page.signature, "refetched-after-abort")
+    assert.equal(fetches, 3)
   })
 
-  it("forces fresh callers to wait out an earlier in-flight read and then refetch", async () => {
-    let clock = 20_000
+  it("forces fresh callers to wait out an earlier in-flight read and share a newer flight started after them", async () => {
+    const clock = 20_000
     const cache = new TranscriptReadCache(() => clock)
     const gate1 = deferred<TranscriptPage>()
+    const gate2 = deferred<TranscriptPage>()
     let fetches = 0
 
     const p1 = cache.read({
@@ -179,24 +198,36 @@ describe("TranscriptReadCache", () => {
         return gate1.promise
       },
     })
-    const pFresh = cache.read({
+    const pFresh1 = cache.read({
       session: "s1", rowKey: "k1", line: "", fresh: true,
       fetch: async (held) => {
         fetches++
         assert.equal(held?.signature, "before-write")
-        return pageOf("after-write")
+        return gate2.promise
+      },
+    })
+    const pFresh2 = cache.read({
+      session: "s1", rowKey: "k1", line: "", fresh: true,
+      fetch: async () => {
+        fetches++
+        return pageOf("should-have-shared-newer-flight")
       },
     })
 
     gate1.resolve(pageOf("before-write"))
-    const [r1, rFresh] = await Promise.all([p1, pFresh])
+    const r1 = await p1
     assert.equal(r1.page.signature, "before-write")
-    assert.equal(rFresh.reused, false)
-    assert.equal(rFresh.page.signature, "after-write")
+
+    gate2.resolve(pageOf("after-write"))
+    const [rFresh1, rFresh2] = await Promise.all([pFresh1, pFresh2])
+    assert.equal(rFresh1.reused, false)
+    assert.equal(rFresh1.page.signature, "after-write")
+    assert.equal(rFresh2.reused, true)
+    assert.equal(rFresh2.page.signature, "after-write")
     assert.equal(fetches, 2)
   })
 
-  it("honors post-write expectation window and clears it once signature changes", async () => {
+  it("honors post-write expectation window and clears it permanently once signature changes", async () => {
     let clock = 30_000
     let fetches = 0
     const cache = new TranscriptReadCache(() => clock)
@@ -249,13 +280,22 @@ describe("TranscriptReadCache", () => {
     assert.equal(movedSig.page.signature, "sig-b")
     assert.equal(fetches, 4)
 
-    // Signature moved -> expectation window cleared -> normal reuse window applies.
-    clock += Math.min(TRANSCRIPT_EXPECT_MS, TRANSCRIPT_EXPECT_REREAD_MS + 5_000)
-    const reusedNormal = await cache.read({
-      session: "s1", rowKey: "k1", line: "", fresh: false,
-      fetch: async () => { fetches++; return pageOf("sig-c") },
+    // Even if a later fresh read returns the original signature "sig-a" while
+    // still inside the old TRANSCRIPT_EXPECT_MS horizon, the cleared expectUntil
+    // ensures normal 30s reuse applies (not the 4s expectation reread window).
+    const backToA = await cache.read({
+      session: "s1", rowKey: "k1", line: "", fresh: true,
+      fetch: async () => { fetches++; return pageOf("sig-a") },
     })
-    assert.equal(reusedNormal.reused, true)
-    assert.equal(fetches, 4)
+    assert.equal(backToA.page.signature, "sig-a")
+    assert.equal(fetches, 5)
+
+    clock += Math.min(TRANSCRIPT_EXPECT_MS - 1_000, TRANSCRIPT_EXPECT_REREAD_MS + 5_000)
+    const reusedAfterClearedExpect = await cache.read({
+      session: "s1", rowKey: "k1", line: "", fresh: false,
+      fetch: async () => { fetches++; return pageOf("sig-should-not-run") },
+    })
+    assert.equal(reusedAfterClearedExpect.reused, true)
+    assert.equal(fetches, 5)
   })
 })
