@@ -730,3 +730,14 @@ func TestCoordinationNoticeValidatesTypedFields(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeBlankPeerOriginStopsWithoutFallingThroughToUserText(t *testing.T) {
+	row := `{"type":"user","timestamp":"2026-12-07T00:00:00Z","origin":{"kind":"peer","body":"   "},"message":{"role":"user","content":"hello"}}`
+	page, err := ReadClaude(writeRecord(t, row), 10)
+	if err != nil {
+		t.Fatalf("ReadClaude: %v", err)
+	}
+	if len(page.Entries) != 0 {
+		t.Fatalf("blank peer origin must yield zero entries without falling through, got %+v", page.Entries)
+	}
+}

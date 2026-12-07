@@ -1105,12 +1105,6 @@ func (l *Link) publicKeyFor(sender string) (ed25519.PublicKey, bool) {
 	return l.accessPolicy().publicKeyFor(sender)
 }
 
-// rosterInvited reports whether the account roster calls sender an invited
-// browser.
-func (l *Link) rosterInvited(sender string) bool {
-	return l.accessPolicy().rosterInvited(sender)
-}
-
 // Pairing is the handover this link drives, for the routes that start one.
 func (l *Link) Pairing() *Pairing { return l.pairing }
 

@@ -18,9 +18,18 @@ func TestIngressSchedulerCommandOverflowAndSerialOrder(t *testing.T) {
 
 	firstStarted := make(chan struct{})
 	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	var closeInputsOnce sync.Once
+	closeInputs := func() {
+		closeInputsOnce.Do(func() {
+			close(requests)
+			close(ingressRefusals)
+		})
+	}
+
 	var mu sync.Mutex
 	var executed []uint64
-	var busyLanes []string
 	var busyLimits []int
 	busyCh := make(chan string, 4)
 
@@ -42,7 +51,6 @@ func TestIngressSchedulerCommandOverflowAndSerialOrder(t *testing.T) {
 		},
 		refuseBusy: func(_ context.Context, _ Service, _ Inbound, lane string, limit int) bool {
 			mu.Lock()
-			busyLanes = append(busyLanes, lane)
 			busyLimits = append(busyLimits, limit)
 			mu.Unlock()
 			busyCh <- lane
@@ -52,6 +60,12 @@ func TestIngressSchedulerCommandOverflowAndSerialOrder(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() { done <- sched.run(ctx) }()
+	defer func() {
+		cancel()
+		release()
+		closeInputs()
+		<-done
+	}()
 
 	cmd := []byte(`{"type":"send","id":"s1","text":"hi"}`)
 	requests <- Inbound{Sender: "v1", Sequence: 1, Plaintext: cmd}
@@ -69,12 +83,13 @@ func TestIngressSchedulerCommandOverflowAndSerialOrder(t *testing.T) {
 		t.Fatal("timed out waiting for command lane busy refusal")
 	}
 
-	close(releaseFirst)
-	close(requests)
-	close(ingressRefusals)
+	release()
+	closeInputs()
 	if err := <-done; err != nil {
 		t.Fatalf("sched.run returned error: %v", err)
 	}
+	// Put nil back so defer's <-done does not block.
+	done <- nil
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -98,6 +113,20 @@ func TestIngressSchedulerReadQueueOverflowAndRefusalDropCounting(t *testing.T) {
 	releaseReads := make(chan struct{})
 	refusalStarted := make(chan struct{}, 1)
 	releaseRefusal := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseAll := func() {
+		releaseOnce.Do(func() {
+			close(releaseReads)
+			close(releaseRefusal)
+		})
+	}
+	var closeInputsOnce sync.Once
+	closeInputs := func() {
+		closeInputsOnce.Do(func() {
+			close(requests)
+			close(ingressRefusals)
+		})
+	}
 	var ingressDropped atomic.Int32
 
 	sched := &ingressScheduler{
@@ -128,21 +157,27 @@ func TestIngressSchedulerReadQueueOverflowAndRefusalDropCounting(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() { done <- sched.run(ctx) }()
+	defer func() {
+		cancel()
+		releaseAll()
+		closeInputs()
+		<-done
+	}()
 
 	readBody := []byte(`{"type":"places"}`)
+	// Occupy workers one by one so a single-core scheduler (GOMAXPROCS=1) cannot
+	// overflow the depth-1 read queue before all 8 workers start running.
 	for i := uint64(1); i <= CloudReadConcurrencyLimit; i++ {
 		requests <- Inbound{Sender: "v1", Sequence: i, Plaintext: readBody}
-	}
-	for i := 0; i < CloudReadConcurrencyLimit; i++ {
 		select {
 		case <-workersBusy:
 		case <-time.After(2 * time.Second):
-			t.Fatalf("timed out waiting for read worker %d to start", i+1)
+			t.Fatalf("timed out waiting for read worker %d to start", i)
 		}
 	}
 
-	// Fill the 1-slot read queue, then overflow the read queue enough times to
-	// fill the 1-slot refusal worker + 1-slot refusal buffer and drop at least one.
+	// Fill the 1-slot read queue, then overflow it once to block the single
+	// refusal worker on releaseRefusal.
 	requests <- Inbound{Sender: "v1", Sequence: 100, Plaintext: readBody}
 	requests <- Inbound{Sender: "v1", Sequence: 101, Plaintext: readBody}
 	select {
@@ -150,19 +185,30 @@ func TestIngressSchedulerReadQueueOverflowAndRefusalDropCounting(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for refusal worker to take first busy reply")
 	}
+
+	// Fill the 1-slot refusal buffer (seq 102) and force one drop (seq 103),
+	// then wait until the dispatcher has definitively recorded that drop before
+	// sending an ingress refusal on the separate ingressRefusals channel.
 	requests <- Inbound{Sender: "v1", Sequence: 102, Plaintext: readBody}
 	requests <- Inbound{Sender: "v1", Sequence: 103, Plaintext: readBody}
-	// Also send an ingress refusal while the refusal queue is saturated.
-	ingressRefusals <- Inbound{Sender: "v1", Sequence: 200, Plaintext: readBody}
-
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		_, waiting := limiter.readings()
-		ref := limiter.refusalReading()
-		if waiting.Counters.Refused >= 3 && ref.Counters.Dropped >= 1 && ingressDropped.Load() >= 1 {
+		if limiter.refusalReading().Counters.Dropped >= 1 {
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	if limiter.refusalReading().Counters.Dropped < 1 {
+		t.Fatal("timed out waiting for refusal queue to saturate before ingress refusal")
+	}
+
+	ingressRefusals <- Inbound{Sender: "v1", Sequence: 200, Plaintext: readBody}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if ingressDropped.Load() >= 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
 	}
 
 	_, waiting := limiter.readings()
@@ -170,20 +216,19 @@ func TestIngressSchedulerReadQueueOverflowAndRefusalDropCounting(t *testing.T) {
 	if waiting.Counters.Refused < 3 {
 		t.Fatalf("read queue refused = %d, want >= 3", waiting.Counters.Refused)
 	}
-	if ref.Counters.Dropped < 1 {
-		t.Fatalf("refusal dropped = %d, want >= 1", ref.Counters.Dropped)
+	if ref.Counters.Dropped < 2 {
+		t.Fatalf("refusal dropped = %d, want >= 2", ref.Counters.Dropped)
 	}
 	if ingressDropped.Load() < 1 {
 		t.Fatalf("ingress unanswered = %d, want >= 1", ingressDropped.Load())
 	}
 
-	close(releaseReads)
-	close(releaseRefusal)
-	close(requests)
-	close(ingressRefusals)
+	releaseAll()
+	closeInputs()
 	if err := <-done; err != nil {
 		t.Fatalf("sched.run returned error: %v", err)
 	}
+	done <- nil
 }
 
 func TestIngressSchedulerCancellationSkipsQueuedCommands(t *testing.T) {
@@ -194,7 +239,10 @@ func TestIngressSchedulerCancellationSkipsQueuedCommands(t *testing.T) {
 	var limiter readLaneLimiter
 
 	firstStarted := make(chan struct{})
+	syncReadStarted := make(chan struct{})
 	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
 	var ranSecond atomic.Bool
 
 	sched := &ingressScheduler{
@@ -204,11 +252,14 @@ func TestIngressSchedulerCancellationSkipsQueuedCommands(t *testing.T) {
 		ingressRefusals: ingressRefusals,
 		currentService:  func() Service { return Service{} },
 		answer: func(_ context.Context, _ Service, req Inbound) bool {
-			if req.Sequence == 1 {
+			switch req.Sequence {
+			case 1:
 				close(firstStarted)
 				<-releaseFirst
-			} else if req.Sequence == 2 {
+			case 2:
 				ranSecond.Store(true)
+			case 3:
+				close(syncReadStarted)
 			}
 			return true
 		},
@@ -217,21 +268,35 @@ func TestIngressSchedulerCancellationSkipsQueuedCommands(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() { done <- sched.run(ctx) }()
+	defer func() {
+		cancel()
+		release()
+		<-done
+	}()
 
 	cmd := []byte(`{"type":"send","id":"s1","text":"hi"}`)
+	readBody := []byte(`{"type":"places"}`)
 	requests <- Inbound{Sender: "v1", Sequence: 1, Plaintext: cmd}
 	<-firstStarted
+	// Enqueue sequence 2 on the command lane followed by an independent read
+	// (sequence 3) on the same requests channel. Once sequence 3 reaches its
+	// read worker, the single-goroutine dispatcher has already placed sequence 2
+	// into the commands channel.
 	requests <- Inbound{Sender: "v1", Sequence: 2, Plaintext: cmd}
+	requests <- Inbound{Sender: "v1", Sequence: 3, Plaintext: readBody}
+	select {
+	case <-syncReadStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for barrier read after queued command")
+	}
 
-	// Give the dispatcher a moment to place sequence 2 into the commands queue
-	// before cancelling ctx, then release sequence 1.
-	time.Sleep(20 * time.Millisecond)
 	cancel()
-	close(releaseFirst)
+	release()
 
 	if err := <-done; err != context.Canceled {
 		t.Fatalf("sched.run err = %v, want context.Canceled", err)
 	}
+	done <- nil
 	if ranSecond.Load() {
 		t.Fatal("queued command ran after context cancellation")
 	}
