@@ -7,12 +7,11 @@ import { useCallback, useMemo, useRef, useState } from "react"
 import { nextWord } from "../next-strings.js"
 import { toast } from "../overlays/toast.js"
 import {
-  decodePairingInvitation,
   type CloudClientHandle,
   type CloudMachine,
-  type PairingInvitation,
   type RecoverableCloudSession,
 } from "./copied.js"
+import { decodePairingInvitation, type PairingInvitation } from "./pairing.ts"
 import { nativePairingAvailable } from "./native-pairing.js"
 import { readPairAgentComparison, type PairAgentProgress, type PairAgentReply } from "./pair-agent.js"
 import {

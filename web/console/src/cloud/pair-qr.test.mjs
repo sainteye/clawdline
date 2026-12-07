@@ -4,7 +4,7 @@ import { test } from "node:test"
 import { runInNewContext } from "node:vm"
 import { encodeQr } from "../pages/settings/window/qr.ts"
 import { pairingFragmentFromScan } from "../legacy/js/net/cloud-onboarding.js"
-import { decodePairingInvitation } from "../legacy/js/net/cloud-pairing.js"
+import { decodePairingInvitation } from "./pairing.ts"
 
 const decoderModule = { exports: {} }
 runInNewContext(readFileSync(new URL("../../public/vendor/jsqr-1.4.0/jsQR.js", import.meta.url), "utf8"), {

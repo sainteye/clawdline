@@ -1,7 +1,7 @@
 /*
  * This viewer's half of identity pairing over Cloud's strict routes
  * (`/v1/pairing/identity/phases/:phase`, `/poll`). The crypto is
- * `legacy/js/net/cloud-pairing.js`; this file only carries it and decides when
+ * `cloud/pairing.ts`; this file only carries it and decides when
  * the result may be kept.
  *
  * Nothing is kept until the Mac's `confirm` names this viewer's exact
@@ -12,7 +12,8 @@
  */
 import {
   canonicalJSON, createIdentityOffer, decodeIdentityPairingQR, checkIdentityPairingQR, openIdentityGrant, openIdentityConfirm,
-} from "../../legacy/js/net/cloud-pairing.js"
+  type IdentityPairingQR,
+} from "../pairing.ts"
 
 export const IDENTITY_POLL_INTERVAL_MS = 1_000
 export const IDENTITY_POLL_MAX_ATTEMPTS = 600
@@ -77,7 +78,7 @@ function guard(deps: IdentityViewerDeps): void {
   if (!deps.isCurrent()) throw new IdentityPairingError("stale", "the account changed while pairing ran")
 }
 
-async function poll(deps: IdentityViewerDeps, qr: any, phase: string): Promise<any> {
+async function poll(deps: IdentityViewerDeps, qr: IdentityPairingQR, phase: "grant" | "confirm"): Promise<unknown> {
   for (let attempt = 0; attempt < IDENTITY_POLL_MAX_ATTEMPTS; attempt++) {
     const { status, json } = await call(deps, "/v1/pairing/identity/poll",
       { pairing_id: qr.pairing_id, phase, claim_nonce: qr.claim_nonce })

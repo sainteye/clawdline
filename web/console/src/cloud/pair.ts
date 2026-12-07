@@ -4,7 +4,7 @@
  * The cryptography is the copied console's and none of it is here:
  * `pairViewer` (`legacy/js/net/cloud-boot.js`) asks the control plane for a
  * pairing id and a one-time claim nonce, builds this browser's offer
- * (`createPairingOffer`, `cloud-pairing.js`) and then claims the one sealed
+ * (`pairing.ts`) and then claims the one sealed
  * handover the machine leaves; `pairViewerFromInvitation` does the same after
  * answering the link a machine printed. What this file owns is the *order a
  * person sees*, and the words each ending gets.

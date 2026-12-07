@@ -15,6 +15,9 @@
    Nothing in this file touches the DOM, so the node suites can hold it directly.
    -------------------------------------------------------------------------- */
 
+import { isFailureCode } from "../../../cloud/failure-code.ts";
+export { isFailureCode };
+
 /** §1's seven layers plus `mac`, which exists only for a Mac too old to say which of its five. */
 export const FAILURE_LAYERS = Object.freeze([
     "browser", "relay", "mac_transport", "mac_preflight", "mac_ledger", "mac_route", "mac_reply", "mac"
@@ -74,9 +77,6 @@ const CLOSE_CODES = Object.freeze({
 export const RELAY_CTL_MAX_BYTES = 16 * 1024 * 1024;
 export const DIAGNOSTIC_REPORT_MAX_BYTES = 2 * 1024 * 1024;
 
-const SNAKE = /^[a-z][a-z0-9_]{0,63}$/;
-
-export function isFailureCode(value) { return typeof value === "string" && SNAKE.test(value); }
 export function isRetryableCode(code) { return RETRYABLE_CODES.has(code); }
 export function closeCodeName(code) { return CLOSE_CODES[code] || null; }
 

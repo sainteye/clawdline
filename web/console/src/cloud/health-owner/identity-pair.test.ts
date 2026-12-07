@@ -10,7 +10,7 @@ async function fragment(): Promise<string> {
   const machine = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]) as CryptoKeyPair
   const signing = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", signing.publicKey))
-  const { ed25519Fingerprint, canonicalJSON } = await import("../../legacy/js/net/cloud-pairing.js")
+  const { ed25519Fingerprint, canonicalJSON } = await import("../pairing.ts")
   return b64url(canonicalJSON({
     v: 1, type: "pairing_qr", pairing_id: "pai_test", claim_nonce: b64(32, 1), expires_at: Date.now() + 60_000,
     account_id: "usr_test", machine_id: "mac_test", machine_signing_key: Buffer.from(raw).toString("base64"),
@@ -65,7 +65,7 @@ test("a Cloud refusal keeps its code", async () => {
 })
 
 test("a confirmed later-epoch identity grant opens ordinary envelopes with the full durable ID", async () => {
-  const { canonicalJSON, ed25519Fingerprint, derivePhaseKey, identityPhaseDigest } = await import("../../legacy/js/net/cloud-pairing.js")
+  const { canonicalJSON, ed25519Fingerprint, derivePhaseKey, identityPhaseDigest } = await import("../pairing.ts")
   const { sealEnvelope, openEnvelope } = await import("../../legacy/js/net/cloud-crypto.js")
   const machine = await crypto.subtle.generateKey("X25519", true, ["deriveBits"]) as CryptoKeyPair
   const signer = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair

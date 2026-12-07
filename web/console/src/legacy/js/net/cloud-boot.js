@@ -18,7 +18,7 @@
    -------------------------------------------------------------------------- */
 
 import { CloudClient } from "./cloud-client.js";
-import { viewerEventLogFor } from "./cloud-viewer-events.js";
+import { viewerEventLogFor } from "../../../cloud/viewer-events.ts";
 import { classifyViewerError, viewerHealthBegin } from "./viewer-health-hook.js";
 import {
     importSenderPublicKey, loadCryptoKey, loadCryptoKeyID, loadPairingBinding,
@@ -28,7 +28,7 @@ import {
 import {
     createPairingOffer, ed25519Fingerprint, encryptPairingOfferForInvitation,
     openPairingHandover, pairingError
-} from "./cloud-pairing.js";
+} from "../../../cloud/pairing.ts";
 
 /** Capabilities this console asks for. The four-way split is PROTOCOL §12's, unmerged. */
 export const VIEWER_CAPABILITIES = [
@@ -877,7 +877,7 @@ export class CloudViewerSession {
             // The Mac chosen under Devices to transcribe dictation, remembered per browser.
             voiceHostStorage: this.storage,
             // Receive failures and the door, kept on this device and delivered to the paired Mac
-            // with nobody pressing anything (`cloud-viewer-events.js`, `docs/diagnostics.md`).
+            // with nobody pressing anything (`cloud/viewer-events.ts`, `docs/diagnostics.md`).
             // With Web Locks only one tab of this device writes the stored rows.
             viewerEvents: viewerEventLogFor(this.storage, this.account, this.deviceID, {
                 locks: globalThis.navigator && globalThis.navigator.locks || null }),

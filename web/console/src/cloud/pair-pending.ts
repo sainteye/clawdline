@@ -1,5 +1,5 @@
-import { unwrapPairingOfferKey } from "../legacy/js/net/cloud-pairing.js"
-import type { CloudSession, PairingInvitation, PendingPairing, WrappedPairingKey } from "./copied.js"
+import { unwrapPairingOfferKey, type PairingInvitation, type WrappedPairingKey } from "./pairing.ts"
+import type { CloudSession, PendingPairing } from "./copied.js"
 import type { OpenedPairing, PairStart } from "./pair.js"
 
 const DATABASE = "clawdline-viewer-state"

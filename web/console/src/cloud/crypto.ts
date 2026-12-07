@@ -277,7 +277,7 @@ async function verificationKey(
 
 /**
  * `probe`, when given, is written and never read: `cause` keeps the exception a `false` answer
- * stands for, so a receive-failure row can name it (`cloud-viewer-events.js`).
+ * stands for, so a receive-failure row can name it (`viewer-events.ts`).
  */
 export async function verifyEnvelope(
   envelope: CloudEnvelope,
