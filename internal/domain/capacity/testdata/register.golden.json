@@ -1210,7 +1210,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.(*localAssistantSource).attach:chan(pa.MaxNetworkCloudFrames)"
+      "internal/daemon/projectassistants.(*localAssistantSource).attach:chan(pa.MaxNetworkCloudFrames)"
     ]
   },
   {
@@ -2464,7 +2464,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxDecisionTraceBodyBytes"
+      "internal/daemon/projectassistants.maxDecisionTraceBodyBytes"
     ]
   },
   {
@@ -6885,7 +6885,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.reclaimSummaryLimit"
+      "internal/daemon/observability.reclaimSummaryLimit"
     ]
   },
   {
@@ -6922,7 +6922,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.ExecutionMemoLimit"
+      "internal/daemon/daemonports.ExecutionMemoLimit"
     ]
   },
   {
@@ -7287,7 +7287,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxBrowserInviteBody"
+      "internal/daemon/cloudhttp.maxBrowserInviteBody"
     ]
   },
   {
@@ -8453,7 +8453,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxIdentityDecisionBody"
+      "internal/daemon/cloudhttp.maxIdentityDecisionBody"
     ]
   },
   {
@@ -16670,7 +16670,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaxSignInCheckAgeSeconds"
+      "internal/daemon/daemonports.MaxSignInCheckAgeSeconds"
     ]
   },
   {
@@ -18847,7 +18847,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.StorageBreakdownDebounceSecondsLimit"
+      "internal/daemon/observability.StorageBreakdownDebounceSecondsLimit"
     ]
   },
   {
@@ -18866,7 +18866,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.StorageBreakdownRefreshSecondsLimit"
+      "internal/daemon/observability.StorageBreakdownRefreshSecondsLimit"
     ]
   },
   {
@@ -19020,7 +19020,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxScheduledCloses"
+      "internal/daemon/daemonports.maxScheduledCloses"
     ]
   },
   {
@@ -19040,7 +19040,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxScheduledClosesPerTerminal"
+      "internal/daemon/daemonports.maxScheduledClosesPerTerminal"
     ]
   },
   {
@@ -19060,7 +19060,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxScheduledCloseWait"
+      "internal/daemon/daemonports.maxScheduledCloseWait"
     ]
   },
   {
@@ -19100,7 +19100,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.sessionDeliveryRequestBodyBytesLimit"
+      "internal/daemon/daemonports.sessionDeliveryRequestBodyBytesLimit"
     ]
   },
   {
@@ -20463,7 +20463,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaxLaunchHoldRows"
+      "internal/daemon/daemonports.MaxLaunchHoldRows"
     ]
   },
   {
@@ -20483,7 +20483,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.LaunchHoldSecondsLimit"
+      "internal/daemon/daemonports.LaunchHoldSecondsLimit"
     ]
   },
   {
@@ -20521,7 +20521,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.LiveContextRefreshSecondsLimit"
+      "internal/daemon/daemonports.LiveContextRefreshSecondsLimit"
     ]
   },
   {
@@ -20540,7 +20540,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaxLiveContextRows"
+      "internal/daemon/daemonports.MaxLiveContextRows"
     ]
   },
   {
@@ -20733,7 +20733,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.settingsRequestBodyLimit",
+      "internal/daemon/configops.settingsRequestBodyLimit",
+      "internal/daemon/daemonports.SettingsRequestBodyLimit",
       "internal/app/cloudops.defaultModelsCloudBodyLimit"
     ]
   },
@@ -20876,7 +20877,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxSquadEventBodyBytes"
+      "internal/daemon/squadhttp.maxSquadEventBodyBytes"
     ]
   },
   {
@@ -21096,7 +21097,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxSkillSourceSummaryRunes"
+      "internal/daemon/squadhttp.maxSkillSourceSummaryRunes"
     ]
   },
   {
@@ -22020,7 +22021,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.updateApplyBodyLimit"
+      "internal/daemon/observability.updateApplyBodyLimit"
     ]
   },
   {
@@ -23855,7 +23856,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.workV2BodyLimit",
+      "internal/daemon/daemonports.workV2BodyLimit",
       "internal/app/cloudops.workV2CloudBodyLimit",
       "cmd/clawdline.todoInputLimit"
     ]

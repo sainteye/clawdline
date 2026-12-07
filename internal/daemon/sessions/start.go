@@ -145,7 +145,7 @@ func (s *sessionCore) writing(w http.ResponseWriter, r *http.Request, body func(
 	// The answer is filed in the store's receipts, not in this process: a
 	// retry after a restart must not open a second tab (G15).
 	k := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
-	httptransport.Receipted(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r))),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r))),
 		// A full queue is a fact about this moment, not about the request,
 		// and filing it would refuse the same key's retry.
 		func(status int) bool { return status != http.StatusTooManyRequests },

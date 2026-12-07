@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"mime"
@@ -16,13 +17,10 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/sainteye/clawdline/internal/adapters/devices"
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
@@ -117,7 +115,7 @@ func notThisMachine(v auth.Verdict) auth.Verdict {
 // because the authority behind it is the only writer of that directory's
 // device file.
 type gate struct {
-	files *devices.Files
+	files DeviceFiles
 	auth  *auth.Authority
 	// err is why the gate could not open. Every route behind it is then
 	// refused; an unreadable device file is never an empty one.
@@ -141,9 +139,9 @@ var (
 	gateMu sync.Mutex
 )
 
-func (s *Server) gate() *gate { return gateForConfig(s.cfg) }
+func (s *Server) gate() *gate { return gateForConfig(s.cfg, s.gateOptions) }
 
-func gateForConfig(cfg config.Config) *gate {
+func gateForConfig(cfg config.Config, opts GateOptions) *gate {
 	if g, ok := gates.Load(cfg.Dir); ok {
 		return g.(*gate)
 	}
@@ -152,8 +150,11 @@ func gateForConfig(cfg config.Config) *gate {
 	if g, ok := gates.Load(cfg.Dir); ok {
 		return g.(*gate)
 	}
-	g := openGate(cfg)
-	gates.Store(cfg.Dir, g)
+	g := openGate(cfg, opts)
+	// A transport without an opener cannot initialize the shared gate.
+	if opts.OpenDeviceFiles != nil {
+		gates.Store(cfg.Dir, g)
+	}
 	return g
 }
 
@@ -172,19 +173,19 @@ func swiftDirs() []string {
 	return []string{filepath.Join(home, ".config", "clawdline")}
 }
 
-func openGate(cfg config.Config) *gate {
+func openGate(cfg config.Config, opts GateOptions) *gate {
 	g := &gate{port: cfg.Port, dir: cfg.Dir}
-	files, err := devices.Open(cfg.Dir, swiftDirs()...)
+	if opts.OpenDeviceFiles == nil {
+		g.err = errors.New("the device store opener is not configured")
+		return g
+	}
+	files, err := opts.OpenDeviceFiles(cfg.Dir)
 	if err != nil {
 		g.err = fmt.Errorf("the device store at %s could not be opened: %w", cfg.Dir, err)
 		log.Printf("auth: %v", g.err)
 		return g
 	}
 	g.files = files
-	// The audit rotates at the capacity register's `audit.security` size, and
-	// the device list refuses an addition at its `devices.list` limit.
-	files.SetAuditLimit(CapacityLimit(capacity.AuditSecurity))
-	files.SetDeviceLimit(CapacityLimit(capacity.DevicesList))
 	a, err := auth.New(files, auth.Options{})
 	if err != nil {
 		g.err = fmt.Errorf("the device store at %s could not be read: %w", cfg.Dir, err)
@@ -204,8 +205,10 @@ func openGate(cfg config.Config) *gate {
 			log.Printf("auth: orchestrator token unusable, machine authentication is refused: %v", err)
 		})
 	}
-	if v, err := nextconfig.Open(cfg.Dir).Read(); err == nil {
-		g.setTailscale(v)
+	if opts.ReadTailscale != nil {
+		if remote, host, ok := opts.ReadTailscale(cfg.Dir); ok {
+			g.setTailscaleHost(remote, host)
+		}
 	}
 	// Paths only. Neither token is ever written to the log.
 	log.Printf("auth: local token at %s, orchestrator token at %s, audit at %s",
@@ -213,16 +216,11 @@ func openGate(cfg config.Config) *gate {
 	return g
 }
 
-// setTailscale takes `tailscale_hostname` and `remote` from one reading of
-// the settings. The name admits requests only while remote access is on, and
-// a value that is not a Tailscale name admits nothing.
-func (g *gate) setTailscale(v nextconfig.Values) {
-	h, _ := v.String("tailscale_hostname")
-	remote, _ := v.Bool("remote")
-	if !remote || !nextconfig.ValidTailscaleHostname(h) {
-		h = ""
+func (g *gate) setTailscaleHost(remote bool, host string) {
+	if !remote {
+		host = ""
 	}
-	g.tailscale.Store(&h)
+	g.tailscale.Store(&host)
 }
 
 // tailscaleHostname is the Tailscale name the Host check accepts now, or "".
@@ -776,8 +774,11 @@ func (s *Server) CloudCredentials() (local string, machine string, err error) {
 	return local, machine, nil
 }
 
-// UpdateTailscale refreshes the gate's policy after a committed settings write.
-func (s *Server) UpdateTailscale(v nextconfig.Values) { s.gate().setTailscale(v) }
+// UpdateTailscaleHost refreshes the gate with a validated hostname (or empty)
+// and the remote switch from one committed settings write.
+func (s *Server) UpdateTailscaleHost(remote bool, host string) {
+	s.gate().setTailscaleHost(remote, host)
+}
 
 // AuditSecurity records an event in the gate's security journal.
 func (s *Server) AuditSecurity(event string, fields map[string]string) {

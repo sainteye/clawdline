@@ -97,7 +97,8 @@ func legacyDaemonBounds() []Entry {
 			Limit: DefaultModelsBodyBytes, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.settingsRequestBodyLimit",
+			Sources: []string{"internal/daemon/configops.settingsRequestBodyLimit",
+				"internal/daemon/daemonports.SettingsRequestBodyLimit",
 				"internal/app/cloudops.defaultModelsCloudBodyLimit"},
 		},
 		{

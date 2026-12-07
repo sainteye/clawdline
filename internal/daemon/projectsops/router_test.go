@@ -59,7 +59,7 @@ func newTestService(t *testing.T, opts Options) *Service {
 
 func newRouterFixture(t *testing.T, svc *Service, modules ...httptransport.RouteModule) routerFixture {
 	t.Helper()
-	h, gate, err := httptransport.NewRouter(config.Config{Dir: svc.stateDir, Port: 7757}, append([]httptransport.RouteModule{svc}, modules...)...)
+	h, gate, err := daemonports.NewRouter(config.Config{Dir: svc.stateDir, Port: 7757}, append([]httptransport.RouteModule{svc}, modules...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

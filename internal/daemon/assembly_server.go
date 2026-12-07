@@ -16,11 +16,58 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+type brokerProgress struct{ broker *orchestrator.Broker }
+
+func (p brokerProgress) SubscribeProgress() (<-chan contract.BrokerProgressEvent, func()) {
+	notes, unsubscribe := p.broker.SubscribeProgress()
+	events := make(chan contract.BrokerProgressEvent)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		defer close(events)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case note, ok := <-notes:
+				if !ok {
+					return
+				}
+				select {
+				case events <- progressEvent(note):
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return events, func() {
+		cancel()
+		unsubscribe()
+	}
+}
+
+func (p brokerProgress) RecentProgress(ctx context.Context) ([]contract.BrokerProgressEvent, error) {
+	notes, err := p.broker.RecentProgress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	events := make([]contract.BrokerProgressEvent, 0, len(notes))
+	for _, note := range notes {
+		events = append(events, progressEvent(note))
+	}
+	return events, nil
+}
+
+func progressEvent(note store.BrokerNote) contract.BrokerProgressEvent {
+	return contract.BrokerProgressEvent{Seq: note.Seq, TaskID: note.TaskID, Note: note.Note, At: note.At.Unix()}
+}
 
 // Server owns the daemon runtime and its HTTP transport.
 type Server struct {

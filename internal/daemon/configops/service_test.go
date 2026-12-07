@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -29,7 +30,7 @@ func newFixture(t *testing.T, dir string) *fixture {
 func newServiceFixture(t *testing.T, s *Service, extra ...httptransport.RouteModule) *fixture {
 	t.Helper()
 	modules := append([]httptransport.RouteModule{s}, extra...)
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: s.stateDir, Port: 7757}, modules...)
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: s.stateDir, Port: 7757}, modules...)
 	if err != nil {
 		t.Fatal(err)
 	}

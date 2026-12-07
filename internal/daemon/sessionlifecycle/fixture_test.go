@@ -31,7 +31,7 @@ func (r testRoute) Routes() []httptransport.RouteSpec {
 func mountRoute(t *testing.T, path string, policy httptransport.RoutePolicy, serve http.HandlerFunc) (http.Handler, *httptransport.GateHandle) {
 	t.Helper()
 	cfg := config.Config{Dir: t.TempDir(), Host: "127.0.0.1", Port: 7757}
-	handler, gate, err := httptransport.NewRouter(cfg, testRoute{
+	handler, gate, err := daemonports.NewRouter(cfg, testRoute{
 		Route: httptransport.Route{Method: "*", Pattern: path}, Policy: policy, Handle: serve,
 	})
 	if err != nil {

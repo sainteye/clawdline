@@ -12,9 +12,9 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const (
@@ -29,7 +29,7 @@ type browserFixture struct {
 
 func newBrowserFixture(t *testing.T, s *Service) *browserFixture {
 	t.Helper()
-	h, gate, err := httptransport.NewRouter(s.cfg, s)
+	h, gate, err := daemonports.NewRouter(s.cfg, s)
 	if err != nil {
 		t.Fatal(err)
 	}

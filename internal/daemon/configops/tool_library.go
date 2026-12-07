@@ -59,7 +59,7 @@ func (s *Service) toolLibraryRoute(w http.ResponseWriter, r *http.Request) {
 	if httptransport.MachineAuthed(r) {
 		principal = "orchestrator"
 	}
-	httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "tool-library", Actor: principal, Key: key}, httptransport.RequestDigest([]byte(httptransport.RoutePath(r)), raw), func(status int) bool { return status < 500 && status != 429 }, func(out http.ResponseWriter) {
+	daemonports.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: "tool-library", Actor: principal, Key: key}, httptransport.RequestDigest([]byte(httptransport.RoutePath(r)), raw), func(status int) bool { return status < 500 && status != 429 }, func(out http.ResponseWriter) {
 		ctx := context.WithoutCancel(r.Context())
 		if httptransport.RoutePath(r) == "/v1/tool-library/prepare" {
 			s.toolLibraryPrepare(ctx, out, r, raw)

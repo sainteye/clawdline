@@ -106,7 +106,7 @@ func (s *botHTTP) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.
 	raw, _ := json.Marshal(q)
 	previous, proceed := daemonports.ClaimReceipt(s.store, w, r, k, httptransport.RequestDigest([]byte(key.BotID), raw), store.ReceiptPolicy{}, "idempotency_key_reused")
 	if previous != nil {
-		httptransport.WriteReceiptReplay(w, previous)
+		daemonports.WriteReceiptReplay(w, previous)
 	}
 	if !proceed {
 		return

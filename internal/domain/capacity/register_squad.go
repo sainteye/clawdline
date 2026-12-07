@@ -71,7 +71,7 @@ func squadBounds() []Entry {
 			Limit: 4 << 10, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.maxSquadEventBodyBytes"},
+			Sources:   []string{"internal/daemon/squadhttp.maxSquadEventBodyBytes"},
 		},
 		{
 			// A durable skill-event cursor page; more events remain for
@@ -154,7 +154,7 @@ func squadBounds() []Entry {
 			Name: SkillSourceSummaryRunes, Class: Observation, Unit: Characters,
 			Limit: 240, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxSkillSourceSummaryRunes"},
+			Sources: []string{"internal/daemon/squadhttp.maxSkillSourceSummaryRunes"},
 		},
 		{
 			Name: SquadLaunchSkillWhenRunes, Class: Observation, Unit: Characters,

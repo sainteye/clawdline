@@ -332,7 +332,7 @@ func sessionBounds() []Entry {
 			Name: SessionCloseScheduled, Class: Buffer, Unit: Rows,
 			Limit: 16, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxScheduledCloses"},
+			Sources: []string{"internal/daemon/daemonports.maxScheduledCloses"},
 		},
 		{
 			// A repeat for the same terminal is the same request: it answers
@@ -340,7 +340,7 @@ func sessionBounds() []Entry {
 			Name: SessionCloseScheduledPerTerminal, Class: Buffer, Unit: Rows,
 			Limit: 1, AtLimit: Coalesce,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxScheduledClosesPerTerminal"},
+			Sources: []string{"internal/daemon/daemonports.maxScheduledClosesPerTerminal"},
 		},
 		{
 			// A terminal still working this long after its close was asked
@@ -349,7 +349,7 @@ func sessionBounds() []Entry {
 			Name: SessionCloseScheduledSeconds, Class: Cache, Unit: Seconds,
 			Limit: 900, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxScheduledCloseWait"},
+			Sources: []string{"internal/daemon/daemonports.maxScheduledCloseWait"},
 		},
 		{
 			Name: SessionRootReminderStuckSeconds, Class: Cache, Unit: Seconds, Limit: 900,
@@ -389,7 +389,7 @@ func sessionBounds() []Entry {
 		{
 			Name: SessionDeliveryRequestBodyBytes, Class: Buffer, Unit: Bytes, Limit: 1 << 20,
 			AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.sessionDeliveryRequestBodyBytesLimit"},
+			Sources: []string{"internal/daemon/daemonports.sessionDeliveryRequestBodyBytesLimit"},
 		},
 		{
 			Name: SessionWorkAutoCloseIdleSeconds, Class: Cache, Unit: Seconds, Limit: 120,

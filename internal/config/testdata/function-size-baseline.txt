@@ -7,7 +7,6 @@ cmd/clawdline/dispatch.go	dispatchTask	121	42
 cmd/clawdline/item.go	itemCommand	177	46
 cmd/clawdline/item.go	sessionItem	303	101
 cmd/clawdline/main.go	main	140	65
-cmd/clawdline/main.go	serve	101	22
 cmd/clawdline/main.go	startCloudLine	110	27
 cmd/clawdline/memory.go	runMemory	292	95
 cmd/clawdline/opsdocs.go	runOps	196	61
@@ -56,13 +55,3 @@ internal/transport/cloud/pairing.go	IdentityPairing.Begin	101	27
 internal/transport/cloud/peer_control.go	Link.ControlPeer	129	46
 internal/transport/cloud/session_status.go	ProjectSessionStatus	105	33
 internal/transport/cloud/session_status.go	Publisher.publishStatuses	106	23
-internal/transport/http/actions.go	Server.sessionAction	113	30
-internal/transport/http/cloud_onboarding.go	Server.cloudLoginRoute	108	30
-internal/transport/http/copilot_work.go	Server.beginVoiceWork	178	55
-internal/transport/http/copilot_work.go	Server.copilotWorkRoute	139	48
-internal/transport/http/project_assistants_roster.go	projectAssistantHTTP.rosterEvents	130	34
-internal/transport/http/projects.go	Server.projectsRoute	124	38
-internal/transport/http/sessions.go	Server.sessionsPayloadRead	132	37
-internal/transport/http/squad.go	Server.squadEntityWrite	101	26
-internal/transport/http/task_resources.go	Server.taskResourcesRoute	134	39
-internal/transport/http/terminals.go	Server.terminalRoute	101	33

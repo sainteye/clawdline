@@ -55,7 +55,7 @@ func cacheBounds() []Entry {
 			Name: CacheSessionExecutionMemo, Class: Cache, Unit: Rows,
 			Limit: 4096, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.ExecutionMemoLimit"},
+			Sources: []string{"internal/daemon/daemonports.ExecutionMemoLimit"},
 		},
 		{
 			// Each working directory's Project key as the claim decides it
@@ -194,7 +194,7 @@ func cacheBounds() []Entry {
 			Limit: 30, AtLimit: Expire,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.reclaimSummaryLimit"},
+			Sources:   []string{"internal/daemon/observability.reclaimSummaryLimit"},
 		},
 		{
 			// The screens held between those captures, one per session the

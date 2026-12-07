@@ -22,5 +22,4 @@ internal/app/projectassistant	Service	40	105
 internal/transport/cloud	Link	44	182
 internal/transport/cloud	Publisher	63	100
 internal/transport/cloud	terminalConnection	53	100
-internal/transport/http	Server	110	1068
 internal/transport/http/workv2	ItemWire	43	100

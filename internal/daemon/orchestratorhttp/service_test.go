@@ -13,8 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func serve(t *testing.T, h http.Handler, method, path, token, body string, machine bool) *httptest.ResponseRecorder {
@@ -40,7 +40,7 @@ func serve(t *testing.T, h http.Handler, method, path, token, body string, machi
 func TestCoordinationRoutesNeedTheMachineTokenAndABoundBroker(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
-	h, g, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, New(Runtime{}))
+	h, g, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, New(Runtime{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestDashboardReadsCoordinatorAndObligationsWithTheLocalToken(t *testing.T) 
 
 func moduleRouter(t *testing.T, dir string, svc *Service) (http.Handler, string, string) {
 	t.Helper()
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, svc)
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, svc)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,5 +29,3 @@ internal/domain/work/proposals.go	1200
 internal/transport/cloud/link.go	1542
 internal/transport/cloud/pairing.go	1023
 internal/transport/cloud/peer.go	1062
-internal/transport/http/orchestrator.go	1362
-internal/transport/http/sessions.go	1369

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -32,7 +33,7 @@ func newGateFixture(t *testing.T) *gateFixture {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "next")
 	f := &gateFixture{t: t, dir: dir, svc: New(dir)}
-	h, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, fixtureModule{f})
+	h, gate, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, fixtureModule{f})
 	if err != nil {
 		t.Fatal(err)
 	}

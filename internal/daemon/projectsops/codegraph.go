@@ -135,7 +135,7 @@ func (s *Service) codegraphResponse(w http.ResponseWriter, r *http.Request, root
 	// Durable HTTP acceptance receipts prevent a lost answer or daemon restart
 	// from running the same command again. Current progress is always a GET.
 	key := httptransport.RequestDigest([]byte(httptransport.RoutePath(r)), []byte(r.Header.Get("Idempotency-Key")))
-	httptransport.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), []byte("{}")),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), []byte("{}")),
 		func(status int) bool { return status != 429 && status != 503 }, func(w http.ResponseWriter) {
 			out, err := cg.Start(root, key)
 			if err != nil {

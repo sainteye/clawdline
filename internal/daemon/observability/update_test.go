@@ -468,14 +468,14 @@ func (rt deadlineInspectRoundTripper) RoundTrip(r *http.Request) (*http.Response
 }
 
 func TestFreshUpdateStatusSignedReleaseKeepsDefaultBudgetUnderHostedOverride(t *testing.T) {
-	origLimit := capacityLimit
-	capacityLimit = func(name string) int64 {
+	origLimit := readUpdateCapacity
+	readUpdateCapacity = func(name string) int64 {
 		if name == capacity.UpdateFetchTimeoutSeconds {
 			return 1
 		}
 		return origLimit(name)
 	}
-	t.Cleanup(func() { capacityLimit = origLimit })
+	t.Cleanup(func() { readUpdateCapacity = origLimit })
 
 	s, hostedHits, _ := releaseUpdateServer(t, t.TempDir(), "v0.10.0")
 	var observed atomic.Int64

@@ -171,8 +171,8 @@
           "symbol": "RenderIndex"
         },
         {
-          "path": "internal/transport/http/projects_ops.go",
-          "symbol": "Server.memoryLaunchText"
+          "path": "internal/daemon/assembly_projects_ops.go",
+          "symbol": "productAssembly.memoryLaunchText"
         }
       ],
       "original": [
@@ -2079,11 +2079,11 @@
       ],
       "sources": [
         {
-          "path": "internal/transport/http/coordinator.go",
+          "path": "internal/daemon/orchestratorhttp/coordinator.go",
           "symbol": "machineStartBlock"
         },
         {
-          "path": "internal/transport/http/coordinator.go",
+          "path": "internal/daemon/orchestratorhttp/coordinator.go",
           "symbol": "ensureMachineWorkspace"
         }
       ],
@@ -2362,7 +2362,7 @@
           "symbol": "Set up a Project's Clawdline display"
         },
         {
-          "path": "internal/transport/http/agent_session_close.go"
+          "path": "internal/daemon/sessionlifecycle/agent_session_close.go"
         }
       ],
       "original": [],
@@ -2671,8 +2671,8 @@
       ],
       "sources": [
         {
-          "path": "internal/transport/http/integration_settings.go",
-          "symbol": "Server.integrationSettingsRoute"
+          "path": "internal/daemon/configops/integration_settings.go",
+          "symbol": "Service.integrationSettingsRoute"
         },
         {
           "path": "internal/app/start.go",
@@ -2706,7 +2706,7 @@
           "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/workflow_launch.go"
+          "path": "internal/daemon/orchestratorhttp/workflow_launch.go"
         },
         {
           "path": "internal/adapters/nextconfig/workflow.go"
@@ -2809,8 +2809,8 @@
       ],
       "sources": [
         {
-          "path": "internal/transport/http/integration_settings.go",
-          "symbol": "Server.integrationSettingsRoute"
+          "path": "internal/daemon/configops/integration_settings.go",
+          "symbol": "Service.integrationSettingsRoute"
         },
         {
           "path": "internal/app/start.go",
@@ -2840,7 +2840,7 @@
           "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/workflow_launch.go"
+          "path": "internal/daemon/orchestratorhttp/workflow_launch.go"
         },
         {
           "path": "internal/adapters/codegraph/build.go"
@@ -3072,7 +3072,7 @@
       ],
       "sources": [
         {
-          "path": "internal/transport/http/voice_live.go"
+          "path": "internal/daemon/voicecopilot/voice_live.go"
         },
         {
           "path": "web/console/src/session/live-dictation.ts"
@@ -3114,7 +3114,7 @@
           "symbol": "polishPrompt"
         },
         {
-          "path": "internal/transport/http/voice_polish.go"
+          "path": "internal/daemon/voicecopilot/voice_polish.go"
         }
       ],
       "original": [
@@ -3288,7 +3288,7 @@
           "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/integration_settings.go"
+          "path": "internal/daemon/configops/integration_settings.go"
         }
       ],
       "original": [
@@ -3522,8 +3522,8 @@
           "symbol": "voiceWorkPrompt"
         },
         {
-          "path": "internal/transport/http/copilot_work.go",
-          "symbol": "Server.copilotWorkRoute"
+          "path": "internal/daemon/voicecopilot/copilot_work.go",
+          "symbol": "Service.copilotWorkRoute"
         },
         {
           "path": "web/console/src/voice-work/runtime.ts"
@@ -3663,7 +3663,7 @@
           "path": "internal/adapters/projectassistantacp/installation_isolation.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_host.go"
+          "path": "internal/daemon/projectassistants/project_assistants_host.go"
         },
         {
           "path": "cmd/clawdline/project_assistants.go"
@@ -3681,7 +3681,7 @@
           "path": "internal/app/projectassistant/memory_view.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_memory_settings.go"
+          "path": "internal/daemon/projectassistants/project_assistants_memory_settings.go"
         },
         {
           "path": "internal/adapters/botloginprofiles/registry.go"
@@ -3702,7 +3702,7 @@
           "path": "internal/app/projectassistant/extensions.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_login_profiles.go"
+          "path": "internal/daemon/projectassistants/project_assistants_login_profiles.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/trace.go"
@@ -4046,7 +4046,7 @@
           "path": "internal/adapters/projectassistantstore/outputs.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_artifacts.go"
+          "path": "internal/daemon/projectassistants/project_assistants_artifacts.go"
         },
         {
           "path": "web/console/src/project-assistants/OutputCard.tsx"
@@ -4173,7 +4173,7 @@
           "path": "internal/adapters/projectassistantacp/client.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_uploads.go"
+          "path": "internal/daemon/projectassistants/project_assistants_uploads.go"
         },
         {
           "path": "web/console/src/project-assistants/inputs.ts"
@@ -4258,10 +4258,10 @@
           "path": "internal/app/projectassistant/service_routines.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_routine_hooks.go"
+          "path": "internal/daemon/projectassistants/project_assistants_routine_hooks.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_cloud_hooks.go"
+          "path": "internal/daemon/projectassistants/project_assistants_cloud_hooks.go"
         },
         {
           "path": "internal/domain/projectassistant/routine_events.go"
@@ -4485,7 +4485,7 @@
           "symbol": "Store.CommitManaged"
         },
         {
-          "path": "internal/transport/http/project_assistants_host.go",
+          "path": "internal/daemon/projectassistants/project_assistants_host.go",
           "symbol": "projectAssistantProjects"
         },
         {
@@ -4531,8 +4531,8 @@
           "symbol": "toolScope.bindLeadTools"
         },
         {
-          "path": "internal/transport/http/project_assistants_lead_control.go",
-          "symbol": "Server.manageBots"
+          "path": "internal/daemon/projectassistants/project_assistants_lead_control.go",
+          "symbol": "hostRuntime.manageBots"
         },
         {
           "path": "internal/adapters/projectassistanthost/project_memory_lead.go",
@@ -4571,7 +4571,7 @@
           "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/integration_settings.go"
+          "path": "internal/daemon/configops/integration_settings.go"
         }
       ],
       "original": [
@@ -4806,7 +4806,7 @@
           "symbol": "LIVE_BACKEND_FLOW"
         },
         {
-          "path": "internal/transport/http/copilot_question.go"
+          "path": "internal/daemon/voicecopilot/copilot_question.go"
         },
         {
           "path": "web/console/src/realtime/copilot-cost.ts",
@@ -4847,8 +4847,8 @@
           "symbol": "liveBackendUpdate"
         },
         {
-          "path": "internal/transport/http/copilot_github_changes.go",
-          "symbol": "Server.copilotGitHubChangesRoute"
+          "path": "internal/daemon/voicecopilot/copilot_github_changes.go",
+          "symbol": "Service.copilotGitHubChangesRoute"
         },
         {
           "path": "internal/adapters/githubissues/changes.go",
@@ -4935,7 +4935,7 @@
           "path": "internal/adapters/projectassistantacp/login_profiles.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_login_profiles.go"
+          "path": "internal/daemon/projectassistants/project_assistants_login_profiles.go"
         }
       ],
       "original": [
@@ -4983,7 +4983,7 @@
           "path": "internal/adapters/botconnectorvault/registry.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_connector_credentials.go"
+          "path": "internal/daemon/projectassistants/project_assistants_connector_credentials.go"
         }
       ],
       "original": [
@@ -5063,10 +5063,10 @@
           "path": "internal/adapters/botnetwork/cloud_rail.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_network_cloud.go"
+          "path": "internal/daemon/projectassistants/project_assistants_network_cloud.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_assistant_cloud.go"
+          "path": "internal/daemon/projectassistants/project_assistants_assistant_cloud.go"
         },
         {
           "path": "internal/adapters/botnetwork/assistant_sealed.go"
@@ -5078,7 +5078,7 @@
           "path": "internal/adapters/cloud/assistant_socket.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_network_consent.go"
+          "path": "internal/daemon/projectassistants/project_assistants_network_consent.go"
         }
       ],
       "original": [
@@ -5112,8 +5112,8 @@
           "symbol": "RealtimeCopilotClient"
         },
         {
-          "path": "internal/transport/http/session_boards.go",
-          "symbol": "Server.sessionBoardsRoute"
+          "path": "internal/daemon/sessionfeatures/session_boards.go",
+          "symbol": "Service.sessionBoardsRoute"
         }
       ],
       "original": [
@@ -5194,7 +5194,7 @@
           "path": "internal/adapters/projectassistantacp/session_configuration.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_host.go"
+          "path": "internal/daemon/projectassistants/project_assistants_host.go"
         }
       ],
       "original": [
@@ -5820,6 +5820,48 @@
     "internal/app/start.go": "f2fe5abcf0992aebf61298a96c3b0c9ef636108442a95f33fee2ec9e06be51c6",
     "internal/app/work_v2_todos.go": "14d9e57a1c55db25b7e4737168523a310615e0ee06403ec208600f8f22303a86",
     "internal/config/config.go": "25f547d482792bb8bc1cfef1ad6b9d8355d289104bf1f0842efe5002c7f6ab6c",
+    "internal/daemon/antigravity/antigravity_history.go": "aa27acde1092234a324048af010f3abaa55ee2889f991d48dd3adb298fa5ab55",
+    "internal/daemon/antigravity/antigravity_launch_store.go": "319151bb3f53a8ea0d145bd0222b66d822a96b00ae34ac0c11a6c36ba3d1b23d",
+    "internal/daemon/antigravity/antigravity_managed_hooks.go": "09ee4349f3132962773ff0f0e44b923b038a98eb1d271f2a92608a4e2c751698",
+    "internal/daemon/antigravity/antigravity_owned.go": "efeadb91ae9f8a026bb40881727fd39ad2db7e0c73ef0715e71d40b49dfd9de9",
+    "internal/daemon/antigravity/antigravity_policy.go": "ed646015b98fa641123d74c344225a5ba12db02787ba2d4107d7bd8c2bf67474",
+    "internal/daemon/antigravity/antigravity_project_owner.go": "65a2d049ab3ace5fd2f07525a79cb75967b7436f3769784ee5b3480cf863f4bb",
+    "internal/daemon/antigravity/antigravity_runtime.go": "fe7ba75bd09022b78ab6183ddefacf54a115cf04efc0417957629da447a88caf",
+    "internal/daemon/antigravity/grok_owned.go": "68ec3e2ae22e2f548188084d470690287c09dfd2f38dd6972acbdeb3be20cbc3",
+    "internal/daemon/configops/integration_settings.go": "39cd9213de52243300696d2d75afaa658ea326e28a10b45b239caad3c1b9b7a4",
+    "internal/daemon/orchestratorhttp/coordinator.go": "21ae3a467eb3601187e6773ceef73c6edc6f80ba96dd537864782018ae31b7a6",
+    "internal/daemon/orchestratorhttp/workflow_launch.go": "f6dc924a3d838802e5d1a8966ca6cebdcc596ab675f426de228870f7d49b61f5",
+    "internal/daemon/projectassistants/project_assistants_artifacts.go": "f4c03c31dd5899e69cf6ecc043792265d8cc7c5c61b0043b48ccf9d411a3baa6",
+    "internal/daemon/projectassistants/project_assistants_assistant_cloud.go": "fac5fc5a9774d186b6318a2616568f8229331a0f4cd8effea692fdc0df41a635",
+    "internal/daemon/projectassistants/project_assistants_cloud_hooks.go": "0b3d3e05276e67e3ad4ad1644c00c268be0b784374853a9199e1dcc58bdf8193",
+    "internal/daemon/projectassistants/project_assistants_connector_credentials.go": "d5734c4e6ebff636c46b24c87a044df390b26d226f95dff6308b4d7f70caf89f",
+    "internal/daemon/projectassistants/project_assistants_host.go": "88d215629a3ac2b6274b781b5adbe2654b04f5d3b56368e8a56c4e81769a0179",
+    "internal/daemon/projectassistants/project_assistants_lead_control.go": "7fbf0aaee8f82a34c0ad726e63333e5d662acf75e7111058c124161df005f1aa",
+    "internal/daemon/projectassistants/project_assistants_login_profiles.go": "10a43acbb279c6455d8d7adf226ffdb36da32b18e124b37d23849da0aec73ad2",
+    "internal/daemon/projectassistants/project_assistants_memory_settings.go": "e38bc87ca019942b520a7027f87d85039d6ae623a4e7858f77f4a0bfe4fbd0c1",
+    "internal/daemon/projectassistants/project_assistants_network_cloud.go": "55d93501083f7a3eda76fe5104ba74bf2a6c3d83b335723b399965f1de4d28ad",
+    "internal/daemon/projectassistants/project_assistants_network_consent.go": "df1363a130bd4b8cf8e254b95c408d963b9964cf44d44acfd75c1eeb06e237b4",
+    "internal/daemon/projectassistants/project_assistants_routine_hooks.go": "4b672a40ac313aea4a08451f2e2a5961085a0dbd0a24cfbb9437f494b538af10",
+    "internal/daemon/projectassistants/project_assistants_uploads.go": "5490227bb9b911f212f6de8a4e069b89fdb4e502319fe0b64c0fca13d6b6a1c3",
+    "internal/daemon/projectsops/codegraph.go": "5d5c303eba12e138bd3402c2a0ebee93ab437e7ed17f819bdf50ee096dc54a0c",
+    "internal/daemon/projectsops/codegraph_guidance.go": "8a8270387e51712efeb14d484514bb96f3935f9be3193734702495f2812b9c0b",
+    "internal/daemon/projectsops/project_memory.go": "f46e2741c8b1b75e915b4ed10db58dd490d40b7b869228863bba5fc352fd3919",
+    "internal/daemon/projectsops/project_memory_mind.go": "a16872b6734c3351f8942b5d737ee5e6696e80be1a1f44a8d199260858dc3ec9",
+    "internal/daemon/sessionfeatures/session_auto_title.go": "962c3be7c6291d8fe458c3ead7154cfaa49e446b61bd80980b0b46c4ad3f8723",
+    "internal/daemon/sessionfeatures/session_boards.go": "89f1cadd288897aab18f593fd7f1dca38aaf507055afa171aa289c2862a888d0",
+    "internal/daemon/sessionfeatures/session_handoff_title.go": "b7e73b436265c3ed427bc950e40d29b2cd494ee2590acb71b6722fcd59c641af",
+    "internal/daemon/sessionfeatures/session_naming_context.go": "73738b817bbb5addd5b241a6770194b3d04dc8d8fb966f5e129e641bff0ef8ef",
+    "internal/daemon/sessionfeatures/session_recaps.go": "6e1ced414517112d6503e2647c06bfc7a81b6a1ee4c6bbf685be6392fe46b5bf",
+    "internal/daemon/sessionfeatures/session_rotation.go": "f2bf1a2bf22ab8dfcccf89e39112d519fe8bb3f8c864e070ae7db6bf495dfa4c",
+    "internal/daemon/sessionlifecycle/agent_session_close.go": "20fc1961f06ade6497e872fe494d479bda0fe809a4593fa4a976a675448b0bf4",
+    "internal/daemon/sessions/start.go": "1d00f29e971673279256b0976b04f5392011c03a045a191cf5f9e13ecca7b752",
+    "internal/daemon/voicecopilot/copilot_github_changes.go": "885e340764943c255ddf2df23d2f514ba7e73c801d04821d8e86461346965d3c",
+    "internal/daemon/voicecopilot/copilot_question.go": "80adeb36f6844305bb57ebfe638721d3b95b9e2dff4dd3a57669ded957f30714",
+    "internal/daemon/voicecopilot/copilot_work.go": "41ee101b71e06a8901a56d1eb2095791435976d854c63954a35e3d12bb76a9c8",
+    "internal/daemon/voicecopilot/voice_live.go": "3aa560225c74eb0ad4438ef718794d3e7e02ad4a7376ef49e8c670cd6bdb6bb9",
+    "internal/daemon/voicecopilot/voice_polish.go": "b8c10d3898ee1d04ed815468011fb43d57efbc1f7488143982a8bc6f02f753cd",
+    "internal/daemon/workv2/work_v2.go": "12bfc46581e19fc7d6c852b72b200aa7533070dcff85fb3e96e2928340a32603",
+    "internal/daemon/workv2/work_v2_brief.go": "ab481af29e112709ac7ec9fd8d5c9ed5d809bf4f9c3dd22090e01d363f5b8aed",
     "internal/domain/agenthandoff/bot_assistant.go": "d6598c29f1384edc5575329fa40a7bf5908b1f2f851b8ad1620d487a66462ab3",
     "internal/domain/agenthandoff/bot_wire.go": "bddd27e286f534321125bb4a175cedf3df19388bb2055c2d3e9ef420b84ad862",
     "internal/domain/codegraphguidance/guidance.go": "51134ce9715502fb770248bc426ed8e819b9a1e67a3f55620a58ace6869526f4",
@@ -5849,48 +5891,6 @@
     "internal/productcopy/board.go": "710c175d79d8f607a2081dd6c444f3c7d64609535336cbc580f681174970527d",
     "internal/productcopy/board/en.json": "97e9677e336e7748becf4d8cf4c2e8e3cbd091c37629204b120e5150fa2dd24f",
     "internal/productcopy/board/zh-Hant.json": "69bba03a9196edaa7e6865cfe4a1d3fc3c6c89d798a8736d6f46f65a90993987",
-    "internal/transport/http/agent_session_close.go": "20fc1961f06ade6497e872fe494d479bda0fe809a4593fa4a976a675448b0bf4",
-    "internal/transport/http/antigravity_history.go": "aa27acde1092234a324048af010f3abaa55ee2889f991d48dd3adb298fa5ab55",
-    "internal/transport/http/antigravity_launch_store.go": "319151bb3f53a8ea0d145bd0222b66d822a96b00ae34ac0c11a6c36ba3d1b23d",
-    "internal/transport/http/antigravity_managed_hooks.go": "09ee4349f3132962773ff0f0e44b923b038a98eb1d271f2a92608a4e2c751698",
-    "internal/transport/http/antigravity_owned.go": "efeadb91ae9f8a026bb40881727fd39ad2db7e0c73ef0715e71d40b49dfd9de9",
-    "internal/transport/http/antigravity_policy.go": "ed646015b98fa641123d74c344225a5ba12db02787ba2d4107d7bd8c2bf67474",
-    "internal/transport/http/antigravity_project_owner.go": "65a2d049ab3ace5fd2f07525a79cb75967b7436f3769784ee5b3480cf863f4bb",
-    "internal/transport/http/antigravity_runtime.go": "fe7ba75bd09022b78ab6183ddefacf54a115cf04efc0417957629da447a88caf",
-    "internal/transport/http/codegraph.go": "5d5c303eba12e138bd3402c2a0ebee93ab437e7ed17f819bdf50ee096dc54a0c",
-    "internal/transport/http/codegraph_guidance.go": "8a8270387e51712efeb14d484514bb96f3935f9be3193734702495f2812b9c0b",
-    "internal/transport/http/coordinator.go": "21ae3a467eb3601187e6773ceef73c6edc6f80ba96dd537864782018ae31b7a6",
-    "internal/transport/http/copilot_github_changes.go": "885e340764943c255ddf2df23d2f514ba7e73c801d04821d8e86461346965d3c",
-    "internal/transport/http/copilot_question.go": "80adeb36f6844305bb57ebfe638721d3b95b9e2dff4dd3a57669ded957f30714",
-    "internal/transport/http/copilot_work.go": "41ee101b71e06a8901a56d1eb2095791435976d854c63954a35e3d12bb76a9c8",
-    "internal/transport/http/grok_owned.go": "68ec3e2ae22e2f548188084d470690287c09dfd2f38dd6972acbdeb3be20cbc3",
-    "internal/transport/http/integration_settings.go": "39cd9213de52243300696d2d75afaa658ea326e28a10b45b239caad3c1b9b7a4",
-    "internal/transport/http/project_assistants_artifacts.go": "f4c03c31dd5899e69cf6ecc043792265d8cc7c5c61b0043b48ccf9d411a3baa6",
-    "internal/transport/http/project_assistants_assistant_cloud.go": "fac5fc5a9774d186b6318a2616568f8229331a0f4cd8effea692fdc0df41a635",
-    "internal/transport/http/project_assistants_cloud_hooks.go": "0b3d3e05276e67e3ad4ad1644c00c268be0b784374853a9199e1dcc58bdf8193",
-    "internal/transport/http/project_assistants_connector_credentials.go": "d5734c4e6ebff636c46b24c87a044df390b26d226f95dff6308b4d7f70caf89f",
-    "internal/transport/http/project_assistants_host.go": "88d215629a3ac2b6274b781b5adbe2654b04f5d3b56368e8a56c4e81769a0179",
-    "internal/transport/http/project_assistants_lead_control.go": "7fbf0aaee8f82a34c0ad726e63333e5d662acf75e7111058c124161df005f1aa",
-    "internal/transport/http/project_assistants_login_profiles.go": "10a43acbb279c6455d8d7adf226ffdb36da32b18e124b37d23849da0aec73ad2",
-    "internal/transport/http/project_assistants_memory_settings.go": "e38bc87ca019942b520a7027f87d85039d6ae623a4e7858f77f4a0bfe4fbd0c1",
-    "internal/transport/http/project_assistants_network_cloud.go": "55d93501083f7a3eda76fe5104ba74bf2a6c3d83b335723b399965f1de4d28ad",
-    "internal/transport/http/project_assistants_network_consent.go": "df1363a130bd4b8cf8e254b95c408d963b9964cf44d44acfd75c1eeb06e237b4",
-    "internal/transport/http/project_assistants_routine_hooks.go": "4b672a40ac313aea4a08451f2e2a5961085a0dbd0a24cfbb9437f494b538af10",
-    "internal/transport/http/project_assistants_uploads.go": "5490227bb9b911f212f6de8a4e069b89fdb4e502319fe0b64c0fca13d6b6a1c3",
-    "internal/transport/http/project_memory.go": "f46e2741c8b1b75e915b4ed10db58dd490d40b7b869228863bba5fc352fd3919",
-    "internal/transport/http/project_memory_mind.go": "a16872b6734c3351f8942b5d737ee5e6696e80be1a1f44a8d199260858dc3ec9",
-    "internal/transport/http/session_auto_title.go": "962c3be7c6291d8fe458c3ead7154cfaa49e446b61bd80980b0b46c4ad3f8723",
-    "internal/transport/http/session_boards.go": "89f1cadd288897aab18f593fd7f1dca38aaf507055afa171aa289c2862a888d0",
-    "internal/transport/http/session_handoff_title.go": "b7e73b436265c3ed427bc950e40d29b2cd494ee2590acb71b6722fcd59c641af",
-    "internal/transport/http/session_naming_context.go": "73738b817bbb5addd5b241a6770194b3d04dc8d8fb966f5e129e641bff0ef8ef",
-    "internal/transport/http/session_recaps.go": "6e1ced414517112d6503e2647c06bfc7a81b6a1ee4c6bbf685be6392fe46b5bf",
-    "internal/transport/http/session_rotation.go": "f2bf1a2bf22ab8dfcccf89e39112d519fe8bb3f8c864e070ae7db6bf495dfa4c",
-    "internal/transport/http/start.go": "1d00f29e971673279256b0976b04f5392011c03a045a191cf5f9e13ecca7b752",
-    "internal/transport/http/voice_live.go": "3aa560225c74eb0ad4438ef718794d3e7e02ad4a7376ef49e8c670cd6bdb6bb9",
-    "internal/transport/http/voice_polish.go": "b8c10d3898ee1d04ed815468011fb43d57efbc1f7488143982a8bc6f02f753cd",
-    "internal/transport/http/work_v2.go": "12bfc46581e19fc7d6c852b72b200aa7533070dcff85fb3e96e2928340a32603",
-    "internal/transport/http/work_v2_brief.go": "ab481af29e112709ac7ec9fd8d5c9ed5d809bf4f9c3dd22090e01d363f5b8aed",
-    "internal/transport/http/workflow_launch.go": "f6dc924a3d838802e5d1a8966ca6cebdcc596ab675f426de228870f7d49b61f5",
     "skills/LICENSE.pstack": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e",
     "skills/clawdline/SKILL.md": "4b905ba030072c282385192555de1c6be163c4a6409b6c68fde0b6d7d8110eed",
     "skills/clawdline/guide.md": "9806ba9274f747c44a8de89d07d082a3baf69797284de98a115dbd4c0f61a54b",
@@ -5908,7 +5908,6 @@
     "web/console/src/cloud/project-assistants.ts": "f24a3a2af2c91d0092a2c483a0b434ee31d821ff35d2ed69fcd8b835d8bd28ce",
     "web/console/src/cloud/relay-writer.ts": "f74ad500d8f17721fb02b9724fb882b8a6c0761845c1f5cd2690a0ab8c7e5ae1",
     "web/console/src/codegraph/session-guidance.ts": "88db5cc28b248e12c57cee05a637009652e23e1b3085bc42857d51b5160175fd",
-    "web/console/src/realtime/voice-runtime.ts": "707920d600061924dc7f7ad62a63da66529499765d12bcb3d7163369f66cbf4b",
     "web/console/src/next-strings.ts": "ca871a74f12cd231c424161e59fa7265b90ffad15c9274e8909945cf43b11bdc",
     "web/console/src/overlays/info.ts": "b32786b586995dc2ab2b7819e1229dc382e7d1c3368f8fd3bbd52bf57e7571de",
     "web/console/src/pages/settings/window/CopilotSettingsCard.tsx": "37bc0c9dd0bba97f4bd3870bc7f47a37f66a0188d50a9d3de2a640cbd6c0ae3c",
@@ -5963,6 +5962,7 @@
     "web/console/src/realtime/copilot-speech.ts": "8b8eb91730f934c0081bbce5dc176f400cd279653b1a18e543ac71e6688fa502",
     "web/console/src/realtime/copilot-tool-defs.ts": "88c10249c3ec15c41c39385a2390951be964685f4d8f1f4aa3d98b8ea6333e52",
     "web/console/src/realtime/realtime-copilot.ts": "bc76ff9417dd0cd9bdc254ac0626437b7591a884ea43a79ba1a2e7d6cfe9c208",
+    "web/console/src/realtime/voice-runtime.ts": "707920d600061924dc7f7ad62a63da66529499765d12bcb3d7163369f66cbf4b",
     "web/console/src/session/Composer.tsx": "a2e9840e625edebd4c599686071d8ef92aaf1f97a25c6a658325d4c3f64935d7",
     "web/console/src/session/RotationNotice.tsx": "2a5d87ade804894bc409279d44ae2df642d71d113a2baa6f9b54d6e5dbeab714",
     "web/console/src/session/Start.tsx": "b153470f7f3276da616d2c206673fcd8d223456aaa5f9ddbc115ab684b67ef50",

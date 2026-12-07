@@ -11,7 +11,7 @@ func sessionsBounds() []Entry {
 			Limit: 15, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.LiveContextRefreshSecondsLimit"},
+			Sources:   []string{"internal/daemon/daemonports.LiveContextRefreshSecondsLimit"},
 		},
 		{
 			// Sessions whose context-window reading is held. Past it the reading
@@ -20,7 +20,7 @@ func sessionsBounds() []Entry {
 			Limit: 256, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.MaxLiveContextRows"},
+			Sources:   []string{"internal/daemon/daemonports.MaxLiveContextRows"},
 		},
 		{
 			// The end of one record read for that reading. Only the newest turn
@@ -39,7 +39,7 @@ func sessionsBounds() []Entry {
 			Limit: 20, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.LaunchHoldSecondsLimit"},
+			Sources:   []string{"internal/daemon/daemonports.LaunchHoldSecondsLimit"},
 		},
 		{
 			// Launched panes remembered for that wait. Past it the launch
@@ -49,7 +49,7 @@ func sessionsBounds() []Entry {
 			Limit: 64, AtLimit: EvictOldest,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.MaxLaunchHoldRows"},
+			Sources:   []string{"internal/daemon/daemonports.MaxLaunchHoldRows"},
 		},
 		{Name: "sessions.rc_permission_bytes", Class: Buffer, Unit: Bytes, Limit: 16 << 10, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/adapters/clauderemote.PermissionBytesLimit"}},
 		{Name: "sessions.rc_close_poll_ms", Class: Observation, Unit: Milliseconds, Limit: 100, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/adapters/clauderemote.ClosePollMillisLimit"}},

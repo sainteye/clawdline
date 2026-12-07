@@ -21,6 +21,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -109,7 +110,7 @@ func (s *Service) voiceWriting(w http.ResponseWriter, r *http.Request, body func
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	k := store.ReceiptKey{Scope: "voice", Actor: httptransport.RequestActor(r), Key: key}
-	httptransport.WriteReceipted(s.runtime.Store, w, r, k, httptransport.RequestDigest(raw),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, k, httptransport.RequestDigest(raw),
 		func(status int) bool {
 			return status != http.StatusTooManyRequests && status != http.StatusServiceUnavailable
 		},

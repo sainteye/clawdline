@@ -121,7 +121,7 @@ func healthSealedBounds() []Entry {
 			Name: "cloud.identity_pairing_decision_bytes", Class: Buffer, Unit: Bytes,
 			Limit: 1 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxIdentityDecisionBody"},
+			Sources: []string{"internal/daemon/cloudhttp.maxIdentityDecisionBody"},
 		},
 		{
 			// One identity-pairing run on this machine; past it the run is
@@ -158,7 +158,7 @@ func healthSealedBounds() []Entry {
 			Name: "cloud.browser_invite_request_bytes", Class: Buffer, Unit: Bytes,
 			Limit: 1 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.maxBrowserInviteBody"},
+			Sources: []string{"internal/daemon/cloudhttp.maxBrowserInviteBody"},
 		},
 		{
 			// Frames of the stalled goroutine in one /2 owner snapshot; the

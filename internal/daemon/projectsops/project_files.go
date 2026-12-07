@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
@@ -88,7 +89,7 @@ func (s *Service) projectFilesRoute(w http.ResponseWriter, r *http.Request, plac
 	// Include the body in the receipt digest. A reused key with different text
 	// must not replay a successful write of the previous text.
 	receipt := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
-	httptransport.WriteReceipted(s.runtime.Store, w, r, receipt, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, receipt, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), body),
 		func(status int) bool { return status != http.StatusTooManyRequests },
 		func(w http.ResponseWriter) {
 			content, err := projectfiles.Save(project.Path, home, fileID, input.ExpectedVersion, input.Content)

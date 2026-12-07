@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -20,7 +21,7 @@ type routeHarness struct {
 func newRouteHarness(t *testing.T, service *Service) *routeHarness {
 	t.Helper()
 	cfg := config.Config{Dir: service.stateDir, Host: "127.0.0.1", Port: 7757}
-	handler, gate, err := httptransport.NewRouter(cfg, service)
+	handler, gate, err := daemonports.NewRouter(cfg, service)
 	if err != nil {
 		t.Fatal(err)
 	}

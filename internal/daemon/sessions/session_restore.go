@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"log"
@@ -142,7 +143,7 @@ func (s *Service) restoreWriting(w http.ResponseWriter, r *http.Request, body fu
 		return
 	}
 	k := store.ReceiptKey{Scope: httptransport.ScopePlaces, Actor: httptransport.ActorOf(r), Key: key}
-	httptransport.Receipted(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
+	daemonports.WriteReceipted(s.runtime.Store, w, r, k, httptransport.RequestDigest([]byte(r.Method), []byte(httptransport.RoutePath(r)), raw),
 		// A full store is a fact about this moment, not about the request.
 		func(status int) bool { return status != http.StatusServiceUnavailable },
 		func(w http.ResponseWriter) { body(w, raw) })

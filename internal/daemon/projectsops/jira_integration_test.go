@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/issuesync"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 type fakeJira struct {
@@ -58,7 +57,7 @@ func (f *fakeJira) Tracker() issuesync.Tracker { return nil }
 func jiraRouter(t *testing.T, jira daemonports.JiraPort) (http.Handler, string, string) {
 	t.Helper()
 	dir := t.TempDir()
-	handler, gate, err := httptransport.NewRouter(config.Config{Dir: dir, Port: 7757}, newTestService(t, Options{StateDir: dir, Jira: jira}))
+	handler, gate, err := daemonports.NewRouter(config.Config{Dir: dir, Port: 7757}, newTestService(t, Options{StateDir: dir, Jira: jira}))
 	if err != nil {
 		t.Fatal(err)
 	}

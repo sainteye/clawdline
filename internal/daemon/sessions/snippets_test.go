@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -37,7 +38,7 @@ func newSnippetHarness(t *testing.T, items ...session.Session) *snippetHarness {
 	}
 	t.Cleanup(func() { st.Close() })
 	s.runtime.Store = st
-	s.runtime.Media.Receipted = httptransport.ReceiptedOver(st)
+	s.runtime.Media.Receipted = daemonports.ReceiptedOver(st)
 	handler, gate := newSessionRouter(t, config.Config{Dir: s.dir}, s, s.runtime)
 	_, read, err := gate.Authority().AddDeviceWithPermission("reader", true)
 	if err != nil {

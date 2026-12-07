@@ -34,7 +34,7 @@ func updateBounds() []Entry {
 			Name: UpdateApplyBodyBytes, Class: Buffer, Unit: Bytes,
 			Limit: 4096, AtLimit: Refuse,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.updateApplyBodyLimit"},
+			Sources: []string{"internal/daemon/observability.updateApplyBodyLimit"},
 		},
 	}
 }

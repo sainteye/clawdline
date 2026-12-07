@@ -143,7 +143,7 @@ func StaticRoutes() []httptransport.Route {
 func (s *Service) Close() error { return s.StopProjectAssistants(context.Background()) }
 
 func (s *runtimeState) settingsFile() *nextconfig.File             { return daemonports.SettingsFile(s.cfg.Dir) }
-func (s *runtimeState) gate() *httptransport.GateHandle            { return httptransport.GateForConfig(s.cfg) }
+func (s *runtimeState) gate() *httptransport.GateHandle            { return daemonports.GateForConfig(s.cfg) }
 func (s *runtimeState) browserService() daemonports.BrowserService { return s.Browser }
 func (s *runtimeState) memoryStore() *memory.Store                 { return s.Memory }
 func (s *runtimeState) projectRegistry() *projects.PlaceRegistry {
