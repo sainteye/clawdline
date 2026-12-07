@@ -134,6 +134,45 @@ test("modern console files cannot add new direct code imports into legacy/ (incl
   assert.deepEqual(tightened, ["web/console/src/a.ts\tweb/console/src/legacy/js/core/state.js"])
 })
 
+test("legacy import guard matches Vite resolution order, root/directory imports, JSON modules, and dynamic glob/template patterns", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "clawdline-legacy-res-"))
+  try {
+    const legacyDir = join(tmp, "console", "src", "legacy")
+    mkdirSync(join(legacyDir, "named.json"), { recursive: true })
+    mkdirSync(join(legacyDir, "dual"), { recursive: true })
+    writeFileSync(join(legacyDir, "index.ts"), "export const root = 1\n")
+    writeFileSync(join(legacyDir, "named.json", "index.ts"), "export const tricked = 1\n")
+    writeFileSync(join(legacyDir, "dual", "index.mjs"), "export const m = 1\n")
+    writeFileSync(join(legacyDir, "dual", "index.ts"), "export const t = 1\n")
+    writeFileSync(join(legacyDir, "widget.jsx"), "export const W = () => null\n")
+    writeFileSync(join(legacyDir, "data.json"), "{\"a\":1}\n")
+    writeFileSync(join(legacyDir, "theme.css"), "body{}\n")
+
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy", tmp), "web/console/src/legacy/index.ts")
+    assert.equal(legacyImportTarget("console/src/pages/x.tsx", "/src/legacy", tmp), "web/console/src/legacy/index.ts")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/named.json", tmp), "web/console/src/legacy/named.json/index.ts")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/dual", tmp), "web/console/src/legacy/dual/index.mjs")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/widget", tmp), "web/console/src/legacy/widget.jsx")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/data", tmp), "web/console/src/legacy/data.json")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/data.json", tmp), "web/console/src/legacy/data.json")
+    assert.equal(legacyImportTarget("console/src/App.tsx", "./legacy/theme.css", tmp), "")
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+
+  const { legacyImports } = scan("console/src/pages/ops.tsx", [
+    `const a = import.meta.glob("../legacy/*.ts")`,
+    `const b = import.meta.glob(["/src/legacy/**/*.js", "!../legacy/ignored.ts", "../legacy/*.css"])`,
+    `const c = (name: string) => import(\`../legacy/\${name}.js\`)`,
+    `const ok = import.meta.glob("../docs/*.md")`,
+  ].join("\n"))
+  assert.deepEqual([...legacyImports].sort(), [
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/**/*.js",
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/*.js",
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/*.ts",
+  ])
+})
+
 test("pageCatalogProblems passes on the real tree and catches missing or drifted page metadata", () => {
   const realWeb = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
   assert.deepEqual(pageCatalogProblems(ts, realWeb), [])

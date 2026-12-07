@@ -7,11 +7,17 @@ import {botToolIDs,botToolSelection,botToolsSupported,botToolWords} from "./bot-
  *  draft, as when the latest settings are loaded after a conflict. */
 export function useBotToolsDraft(original:W.ProjectAssistantBot) {
   const savedList=botToolSelection(original),saved=JSON.stringify(savedList)
-  const [draft,setDraft]=useState<{saved:string;tools:string[]}>(()=>({saved,tools:savedList}))
-  const tools=draft.saved===saved?draft.tools:savedList
-  const changed=botToolsSupported(original)&&JSON.stringify(tools)!==saved
-  return {supported:botToolsSupported(original),tools,changed,patch:changed?{tools}:{},
-    set:(id:string,on:boolean)=>setDraft({saved,tools:botToolIDs.filter(tool=>tool===id?on:tools.includes(tool))})}
+  const [prevSaved,setPrevSaved]=useState(saved)
+  const [tools,setTools]=useState(savedList)
+  let currentTools=tools
+  if(prevSaved!==saved) {
+    setPrevSaved(saved)
+    setTools(savedList)
+    currentTools=savedList
+  }
+  const changed=botToolsSupported(original)&&JSON.stringify(currentTools)!==saved
+  return {supported:botToolsSupported(original),tools:currentTools,changed,patch:changed?{tools:currentTools}:{},
+    set:(id:string,on:boolean)=>setTools(botToolIDs.filter(tool=>tool===id?on:currentTools.includes(tool)))}
 }
 
 /** One switch per Bot tool, in the same rows as the other Bot settings. */

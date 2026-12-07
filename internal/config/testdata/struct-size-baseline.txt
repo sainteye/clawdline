@@ -1,24 +1,26 @@
 # Production Go types exceeding 40 struct fields or 100 distinct receiver
 # methods on 2026-12-07.
-# Format: pkg<TAB>type<TAB>fields<TAB>methods
-# A listed type may not grow past either count; a new type may not pass either
-# limit. Lower or remove entries with CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 go test ./internal/config
-internal/adapters/antigravitysession	conversation	59	44
-internal/adapters/ownrecords	Task	44	1
-internal/adapters/projectassistantacp	Client	59	61
-internal/adapters/projectassistanthost	Host	25	105
-internal/adapters/projectassistanthost	NativeWork	61	66
-internal/adapters/projectassistanthost	Options	44	0
-internal/adapters/projectassistantstore	Store	7	154
-internal/adapters/store	Store	7	375
-internal/adapters/store	WorkV2Tx	7	118
-internal/adapters/transcript	LedgerState	49	31
+# Format: pkg<TAB>type<TAB>fields_ceiling<TAB>methods_ceiling
+# Each dimension's ceiling is max(measured, global limit), so an under-limit
+# dimension may grow up to the global limit (40 fields / 100 methods) while
+# over-limit dimensions stay strictly ratcheted.
+# Lower or remove entries with CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 go test ./internal/config
+internal/adapters/antigravitysession	conversation	59	100
+internal/adapters/ownrecords	Task	44	100
+internal/adapters/projectassistantacp	Client	59	100
+internal/adapters/projectassistanthost	Host	40	105
+internal/adapters/projectassistanthost	NativeWork	61	100
+internal/adapters/projectassistanthost	Options	44	100
+internal/adapters/projectassistantstore	Store	40	154
+internal/adapters/store	Store	40	375
+internal/adapters/store	WorkV2Tx	40	118
+internal/adapters/transcript	LedgerState	49	100
 internal/app/orchestrator	Broker	77	577
-internal/app/orchestrator	Record	71	25
-internal/app/projectassistant	Engine	13	224
-internal/app/projectassistant	Service	4	105
+internal/app/orchestrator	Record	71	100
+internal/app/projectassistant	Engine	40	224
+internal/app/projectassistant	Service	40	105
 internal/transport/cloud	Link	44	182
-internal/transport/cloud	Publisher	63	56
-internal/transport/cloud	terminalConnection	53	0
+internal/transport/cloud	Publisher	63	100
+internal/transport/cloud	terminalConnection	53	100
 internal/transport/http	Server	110	1083
-internal/transport/http/workv2	ItemWire	43	0
+internal/transport/http/workv2	ItemWire	43	100

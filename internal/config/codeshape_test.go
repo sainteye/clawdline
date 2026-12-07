@@ -50,9 +50,9 @@ import (
 // must have its line removed.
 //
 // After a refactor shrinks something, run the guard with
-// CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 to rewrite both lists. That mode only
-// removes entries and lowers numbers; it never adds or raises one, so growing
-// past the baseline is a hand edit that a reviewer sees in the diff.
+// CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 to rewrite the shape baselines. That mode
+// only removes entries and lowers numbers; it never adds or raises one, so
+// growing past the baseline is a hand edit that a reviewer sees in the diff.
 
 const (
 	maxFunctionStatements = 100
@@ -138,6 +138,9 @@ func measureFunction(body *ast.BlockStmt) functionSize {
 func receiverTypeName(t ast.Expr) string {
 	for {
 		switch x := t.(type) {
+		case *ast.ParenExpr:
+			t = x.X
+			continue
 		case *ast.StarExpr:
 			t = x.X
 			continue
@@ -166,11 +169,12 @@ func functionName(fd *ast.FuncDecl) string {
 	return fd.Name.Name
 }
 
-// measureTypes records struct field counts and distinct receiver method names
-// for every top-level type declared in one file, keyed by "pkg<TAB>type".
-// Across GOOS files, field counts keep the maximum declaration and method names
-// are deduplicated so platform-split files do not double-count one method.
-func measureTypes(pkg string, f *ast.File, fields map[string]int, methods map[string]map[string]bool) {
+// measureTypes records struct field counts, same-package type aliases, and
+// distinct receiver method names for every top-level type declared in one file,
+// keyed by "pkg<TAB>type". Across GOOS files, field counts keep the maximum
+// declaration and method names are deduplicated (after resolving local type
+// aliases) so platform-split files and alias receivers are counted accurately.
+func measureTypes(pkg string, f *ast.File, fields map[string]int, methods map[string]map[string]bool, aliases map[string]map[string]string) {
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
 		case *ast.GenDecl:
@@ -180,6 +184,15 @@ func measureTypes(pkg string, f *ast.File, fields map[string]int, methods map[st
 			for _, spec := range d.Specs {
 				ts, ok := spec.(*ast.TypeSpec)
 				if !ok {
+					continue
+				}
+				if ts.Assign.IsValid() {
+					if target := receiverTypeName(ts.Type); target != "" && target != ts.Name.Name {
+						if aliases[pkg] == nil {
+							aliases[pkg] = map[string]string{}
+						}
+						aliases[pkg][ts.Name.Name] = target
+					}
 					continue
 				}
 				st, ok := ts.Type.(*ast.StructType)
@@ -214,6 +227,50 @@ func measureTypes(pkg string, f *ast.File, fields map[string]int, methods map[st
 			methods[key][d.Name.Name] = true
 		}
 	}
+}
+
+func resolveTypeAlias(pkg, name string, aliases map[string]map[string]string) string {
+	pkgAliases := aliases[pkg]
+	if len(pkgAliases) == 0 {
+		return name
+	}
+	seen := map[string]bool{name: true}
+	cur := name
+	for {
+		next, ok := pkgAliases[cur]
+		if !ok || seen[next] {
+			return cur
+		}
+		seen[next] = true
+		cur = next
+	}
+}
+
+func collectStructSizes(fields map[string]int, methods map[string]map[string]bool, aliases map[string]map[string]string) map[string]structSize {
+	mergedMethods := map[string]map[string]bool{}
+	for key, ms := range methods {
+		parts := strings.SplitN(key, "\t", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		canonical := parts[0] + "\t" + resolveTypeAlias(parts[0], parts[1], aliases)
+		if mergedMethods[canonical] == nil {
+			mergedMethods[canonical] = map[string]bool{}
+		}
+		for m := range ms {
+			mergedMethods[canonical][m] = true
+		}
+	}
+	out := map[string]structSize{}
+	for k, n := range fields {
+		out[k] = structSize{fields: n, methods: len(mergedMethods[k])}
+	}
+	for k, ms := range mergedMethods {
+		if _, seen := out[k]; !seen {
+			out[k] = structSize{methods: len(ms)}
+		}
+	}
+	return out
 }
 
 // measureFile returns every function in one parsed file keyed by
@@ -255,6 +312,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 	}
 	structFields := map[string]int{}
 	typeMethods := map[string]map[string]bool{}
+	typeAliases := map[string]map[string]string{}
 	fset := token.NewFileSet()
 	for _, top := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d os.DirEntry, err error) error {
@@ -268,7 +326,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 				}
 				return nil
 			}
-			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 				return nil
 			}
 			f, err := parser.ParseFile(fset, path, nil, parser.ParseComments|parser.SkipObjectResolution)
@@ -303,21 +361,14 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 				}
 			}
 			measureFile(rel, f, shape.functions)
-			measureTypes(pkg, f, structFields, typeMethods)
+			measureTypes(pkg, f, structFields, typeMethods, typeAliases)
 			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	for k, n := range structFields {
-		shape.structs[k] = structSize{fields: n, methods: len(typeMethods[k])}
-	}
-	for k, ms := range typeMethods {
-		if _, seen := shape.structs[k]; !seen {
-			shape.structs[k] = structSize{methods: len(ms)}
-		}
-	}
+	shape.structs = collectStructSizes(structFields, typeMethods, typeAliases)
 	return shape
 }
 
@@ -575,26 +626,37 @@ func TestFunctionsDoNotGrowPastTheirSize(t *testing.T) {
 }
 
 // structProblems compares measured struct fields and distinct receiver methods
-// against the baseline. tightened drops entries that vanished or now fit the
-// limits and lowers every count to its current value (never raises).
-func structProblems(found map[string]structSize, baseline []string) (problems, tightened []string) {
+// against the baseline. Each dimension uses max(baseline, limit) as its ceiling
+// so a type listed only for excess methods (such as store.Store) can still add
+// fields up to maxStructFields, and a type listed only for excess fields can
+// still add methods up to maxTypeMethods. tightened drops entries that vanished
+// or now fit both limits and lowers each over-limit dimension to max(limit, now).
+// unfixed holds growth, fresh violations, and malformed lines that tighten must
+// still fail on.
+func structProblems(found map[string]structSize, baseline []string) (problems, unfixed, tightened []string) {
 	listed := map[string]bool{}
 	for _, line := range baseline {
 		f := strings.Split(line, "\t")
 		if len(f) != 4 {
-			problems = append(problems, "a struct baseline line is not pkg<TAB>type<TAB>fields<TAB>methods: "+line)
+			msg := "a struct baseline line is not pkg<TAB>type<TAB>fields<TAB>methods: " + line
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
 			continue
 		}
 		fields, err1 := strconv.Atoi(f[2])
 		methods, err2 := strconv.Atoi(f[3])
 		if err1 != nil || err2 != nil {
-			problems = append(problems, "a struct baseline line has a non-number: "+line)
+			msg := "a struct baseline line has a non-number: " + line
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
 			continue
 		}
 		key := f[0] + "\t" + f[1]
 		where := f[0] + "." + f[1]
 		if listed[key] {
-			problems = append(problems, "listed twice in the struct baseline: "+where)
+			msg := "listed twice in the struct baseline: " + where
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
 			continue
 		}
 		listed[key] = true
@@ -607,14 +669,20 @@ func structProblems(found map[string]structSize, baseline []string) (problems, t
 			problems = append(problems, fmt.Sprintf("%s now fits the limits (%d fields, %d methods), take its line out", where, now.fields, now.methods))
 			continue
 		}
-		if now.fields > fields || now.methods > methods {
-			problems = append(problems, fmt.Sprintf("%s grew to %d fields and %d methods; its baseline is %d and %d. Extract a cohesive collaborator or feature module instead of growing this type",
-				where, now.fields, now.methods, fields, methods))
-		} else if now.fields < fields || now.methods < methods {
-			problems = append(problems, fmt.Sprintf("%s shrank to %d fields and %d methods; lower its baseline from %d and %d",
-				where, now.fields, now.methods, fields, methods))
+		effFields := max(fields, maxStructFields)
+		effMethods := max(methods, maxTypeMethods)
+		nextFields := max(maxStructFields, min(effFields, now.fields))
+		nextMethods := max(maxTypeMethods, min(effMethods, now.methods))
+		if now.fields > effFields || now.methods > effMethods {
+			msg := fmt.Sprintf("%s grew to %d fields and %d methods; its baseline ceilings are %d and %d. Extract a cohesive collaborator or feature module instead of growing this type",
+				where, now.fields, now.methods, effFields, effMethods)
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
+		} else if nextFields < effFields || nextMethods < effMethods {
+			problems = append(problems, fmt.Sprintf("%s shrank to %d fields and %d methods; lower its baseline ceilings from %d and %d to %d and %d",
+				where, now.fields, now.methods, effFields, effMethods, nextFields, nextMethods))
 		}
-		tightened = append(tightened, fmt.Sprintf("%s\t%s\t%d\t%d", f[0], f[1], min(fields, now.fields), min(methods, now.methods)))
+		tightened = append(tightened, fmt.Sprintf("%s\t%s\t%d\t%d", f[0], f[1], nextFields, nextMethods))
 	}
 	var fresh []string
 	for key, s := range found {
@@ -624,27 +692,34 @@ func structProblems(found map[string]structSize, baseline []string) (problems, t
 		}
 	}
 	sort.Strings(fresh)
-	return append(problems, fresh...), tightened
+	return append(problems, fresh...), append(unfixed, fresh...), tightened
 }
 
 // packageFileProblems compares production Go file counts per package against
 // the baseline. tightened drops entries that vanished or now fit the limit and
-// lowers every count to its current value (never raises).
-func packageFileProblems(found map[string]int, baseline []string) (problems, tightened []string) {
+// lowers every count to its current value (never raises). unfixed holds growth,
+// fresh violations, and malformed lines that tighten must still fail on.
+func packageFileProblems(found map[string]int, baseline []string) (problems, unfixed, tightened []string) {
 	listed := map[string]bool{}
 	for _, line := range baseline {
 		f := strings.Split(line, "\t")
 		if len(f) != 2 {
-			problems = append(problems, "a package-file baseline line is not pkg<TAB>files: "+line)
+			msg := "a package-file baseline line is not pkg<TAB>files: " + line
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
 			continue
 		}
 		limit, err := strconv.Atoi(f[1])
 		if err != nil {
-			problems = append(problems, "a package-file baseline line has a non-number: "+line)
+			msg := "a package-file baseline line has a non-number: " + line
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
 			continue
 		}
 		if listed[f[0]] {
-			problems = append(problems, "listed twice in the package-file baseline: "+f[0])
+			msg := "listed twice in the package-file baseline: " + f[0]
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
 			continue
 		}
 		listed[f[0]] = true
@@ -657,8 +732,10 @@ func packageFileProblems(found map[string]int, baseline []string) (problems, tig
 			problems = append(problems, fmt.Sprintf("%s now has %d production files, within the limit of %d; take its line out of the package-file baseline", f[0], now, maxPackageFiles))
 			continue
 		case now > limit:
-			problems = append(problems, fmt.Sprintf("%s grew to %d production files; its baseline is %d. Move the new responsibility into a dedicated subpackage or feature module instead of adding files here",
-				f[0], now, limit))
+			msg := fmt.Sprintf("%s grew to %d production files; its baseline is %d. Move the new responsibility into a dedicated subpackage or feature module instead of adding files here",
+				f[0], now, limit)
+			problems = append(problems, msg)
+			unfixed = append(unfixed, msg)
 		case now < limit:
 			problems = append(problems, fmt.Sprintf("%s shrank to %d production files; lower its baseline from %d", f[0], now, limit))
 		}
@@ -672,7 +749,7 @@ func packageFileProblems(found map[string]int, baseline []string) (problems, tig
 		}
 	}
 	sort.Strings(fresh)
-	return append(problems, fresh...), tightened
+	return append(problems, fresh...), append(unfixed, fresh...), tightened
 }
 
 func TestStructsDoNotGrowPastTheirSize(t *testing.T) {
@@ -683,10 +760,13 @@ func TestStructsDoNotGrowPastTheirSize(t *testing.T) {
 	}
 	path := filepath.Join(root, "internal", "config", "testdata", "struct-size-baseline.txt")
 	header, baseline := baselineLines(t, path)
-	problems, tightened := structProblems(shape.structs, baseline)
+	problems, unfixed, tightened := structProblems(shape.structs, baseline)
 	if os.Getenv(tightenShapeBaselines) == "1" {
 		writeBaseline(t, path, header, tightened)
 		t.Logf("rewrote %s with %d types", path, len(tightened))
+		for _, p := range unfixed {
+			t.Error(p)
+		}
 		return
 	}
 	for _, p := range problems {
@@ -702,10 +782,13 @@ func TestPackagesDoNotGrowPastTheirFileCount(t *testing.T) {
 	}
 	path := filepath.Join(root, "internal", "config", "testdata", "package-file-count-baseline.txt")
 	header, baseline := baselineLines(t, path)
-	problems, tightened := packageFileProblems(shape.pkgFiles, baseline)
+	problems, unfixed, tightened := packageFileProblems(shape.pkgFiles, baseline)
 	if os.Getenv(tightenShapeBaselines) == "1" {
 		writeBaseline(t, path, header, tightened)
 		t.Logf("rewrote %s with %d packages", path, len(tightened))
+		for _, p := range unfixed {
+			t.Error(p)
+		}
 		return
 	}
 	for _, p := range problems {
@@ -793,10 +876,11 @@ func TestTheFunctionGuardDoesNotCountADataTable(t *testing.T) {
 }
 
 func TestAStructGuardRefusesGrowthNewGodStructAndShrinkage(t *testing.T) {
-	// Embedded fields count as 1, grouped names count individually, and
-	// platform-split duplicate method names count once.
-	src1 := "package p\ntype Embed struct{}\ntype Big struct {\n\tEmbed\n\ta, b int\n}\nfunc (b *Big) One() {}\nfunc (b *Big) Platform() {}\n"
-	src2 := "package p\nfunc (b *Big) Platform() {}\nfunc (b Big) Two() {}\n"
+	// Embedded fields count as 1, grouped names count individually,
+	// parenthesized and local type-alias receivers fold onto the canonical
+	// type, and platform-split duplicate method names count once.
+	src1 := "package p\ntype Embed struct{}\ntype Big struct {\n\tEmbed\n\ta, b int\n}\ntype BigAlias = Big\ntype DeepAlias = BigAlias\nfunc (b *Big) One() {}\nfunc (b *Big) Platform() {}\n"
+	src2 := "package p\nfunc (b *Big) Platform() {}\nfunc (b *((Big))) Two() {}\nfunc (b *BigAlias) Three() {}\nfunc (b DeepAlias) Four() {}\n"
 	fset := token.NewFileSet()
 	f1, err := parser.ParseFile(fset, "p_darwin.go", src1, 0)
 	if err != nil {
@@ -808,37 +892,49 @@ func TestAStructGuardRefusesGrowthNewGodStructAndShrinkage(t *testing.T) {
 	}
 	fields := map[string]int{}
 	methods := map[string]map[string]bool{}
-	measureTypes("internal/app/p", f1, fields, methods)
-	measureTypes("internal/app/p", f2, fields, methods)
-	if fields["internal/app/p\tBig"] != 3 {
-		t.Fatalf("Big fields = %d, want 3 (1 embedded + 2 grouped)", fields["internal/app/p\tBig"])
+	aliases := map[string]map[string]string{}
+	measureTypes("internal/app/p", f1, fields, methods, aliases)
+	measureTypes("internal/app/p", f2, fields, methods, aliases)
+	sizes := collectStructSizes(fields, methods, aliases)
+	if got := sizes["internal/app/p\tBig"]; got != (structSize{fields: 3, methods: 5}) {
+		t.Fatalf("Big measured %+v, want {fields:3 methods:5}", got)
 	}
-	if len(methods["internal/app/p\tBig"]) != 3 {
-		t.Fatalf("Big distinct methods = %d, want 3", len(methods["internal/app/p\tBig"]))
+	if _, leaked := sizes["internal/app/p\tBigAlias"]; leaked {
+		t.Fatalf("alias BigAlias must fold into Big, got separate entry %+v", sizes["internal/app/p\tBigAlias"])
 	}
 
+	// Under-limit dimensions (Store's 8 fields <= 40, Options' 1 method <= 100)
+	// may grow up to the global limit without failing, while over-limit
+	// dimensions remain strictly ratcheted.
 	found := map[string]structSize{
 		"internal/transport/http\tServer": {fields: 110, methods: 500},
-		"internal/adapters/store\tStore":  {fields: 7, methods: 375},
+		"internal/adapters/store\tStore":  {fields: 8, methods: 375},
+		"internal/adapters/opts\tOptions": {fields: 44, methods: 1},
 		"internal/app/new\tBag":           {fields: maxStructFields + 1, methods: 0},
 		"internal/app/fit\tSmall":         {fields: 10, methods: 5},
 	}
-	problems, tightened := structProblems(found, []string{
+	problems, unfixed, tightened := structProblems(found, []string{
 		"internal/transport/http\tServer\t109\t500",
-		"internal/adapters/store\tStore\t7\t380",
-		"internal/app/fit\tSmall\t50\t10",
-		"internal/app/gone\tOld\t50\t10",
+		"internal/adapters/store\tStore\t40\t380",
+		"internal/adapters/opts\tOptions\t44\t100",
+		"internal/app/fit\tSmall\t50\t100",
+		"internal/app/gone\tOld\t50\t100",
 	})
 	assertProblems(t, problems, []string{
-		"internal/transport/http.Server grew to 110 fields and 500 methods; its baseline is 109 and 500",
-		"internal/adapters/store.Store shrank to 7 fields and 375 methods; lower its baseline from 7 and 380",
+		"internal/transport/http.Server grew to 110 fields and 500 methods; its baseline ceilings are 109 and 500",
+		"internal/adapters/store.Store shrank to 8 fields and 375 methods; lower its baseline ceilings from 40 and 380 to 40 and 375",
 		"internal/app/fit.Small now fits the limits",
 		"names a type that is gone",
 		"internal/app/new.Bag has 41 fields and 0 methods",
 	})
+	assertProblems(t, unfixed, []string{
+		"internal/transport/http.Server grew to 110 fields and 500 methods",
+		"internal/app/new.Bag has 41 fields and 0 methods",
+	})
 	want := []string{
 		"internal/transport/http\tServer\t109\t500",
-		"internal/adapters/store\tStore\t7\t375",
+		"internal/adapters/store\tStore\t40\t375",
+		"internal/adapters/opts\tOptions\t44\t100",
 	}
 	if strings.Join(tightened, ",") != strings.Join(want, ",") {
 		t.Errorf("tightened = %q, want %q", tightened, want)
@@ -852,7 +948,7 @@ func TestAPackageFileGuardRefusesGrowthNewLargePackageAndShrinkage(t *testing.T)
 		"internal/app/newmonolith":  maxPackageFiles + 1,
 		"internal/app/slim":         maxPackageFiles,
 	}
-	problems, tightened := packageFileProblems(found, []string{
+	problems, unfixed, tightened := packageFileProblems(found, []string{
 		"internal/transport/http\t312",
 		"internal/app/orchestrator\t115",
 		"internal/app/slim\t90",
@@ -865,12 +961,45 @@ func TestAPackageFileGuardRefusesGrowthNewLargePackageAndShrinkage(t *testing.T)
 		"names a package that is gone",
 		"internal/app/newmonolith has 81 production files",
 	})
+	assertProblems(t, unfixed, []string{
+		"internal/transport/http grew to 313 production files",
+		"internal/app/newmonolith has 81 production files",
+	})
 	want := []string{
 		"internal/transport/http\t312",
 		"internal/app/orchestrator\t110",
 	}
 	if strings.Join(tightened, ",") != strings.Join(want, ",") {
 		t.Errorf("tightened = %q, want %q", tightened, want)
+	}
+}
+
+func TestScanCodeShapeSkipsGoIgnoredDotAndUnderscoreFiles(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgDir := filepath.Join(root, "internal", "app", "sample")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"real.go":      "package sample\n",
+		"_ignored.go":  "package sample\n",
+		".hidden.go":   "package sample\n",
+		"real_test.go": "package sample\n",
+		"zz_gen.go":    "// Code generated by test. DO NOT EDIT.\npackage sample\n",
+	} {
+		if err := os.WriteFile(filepath.Join(pkgDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shape := scanCodeShape(t, root)
+	if got := shape.pkgFiles["internal/app/sample"]; got != 1 {
+		t.Fatalf("pkgFiles = %d, want 1 (only real.go)", got)
 	}
 }
 

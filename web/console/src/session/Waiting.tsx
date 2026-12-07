@@ -83,14 +83,20 @@ const PRESS_SHOWN_MS = 150
  * cut the top off; the card told the person to answer "on the Mac", and there
  * was nothing on the phone that could move it.
  */
-function usePermissionTarget(row: SessionRow | null) {
+export function usePermissionTarget(row: SessionRow | null) {
   const rowKey = `${row?.id ?? ""}\0${row?.execution_generation ?? ""}`
-  const [state, setState] = useState<{ key: string; target: ReturnType<typeof captureMachineFetch> } | null>(null)
-  useEffect(() => onMachineChanged(() => setState(null)), [])
-  const target = state && state.key === rowKey ? state.target : null
-  const open = (currentRow: SessionRow) => setState({ key: `${currentRow.id}\0${currentRow.execution_generation ?? ""}`, target: captureMachineFetch() })
-  const close = () => setState(null)
-  return { target, open, close }
+  const [prevRowKey, setPrevRowKey] = useState(rowKey)
+  const [target, setTarget] = useState<ReturnType<typeof captureMachineFetch> | null>(null)
+  useEffect(() => onMachineChanged(() => setTarget(null)), [])
+  let currentTarget = target
+  if (prevRowKey !== rowKey) {
+    setPrevRowKey(rowKey)
+    if (target !== null) setTarget(null)
+    currentTarget = null
+  }
+  const open = () => setTarget(captureMachineFetch())
+  const close = () => setTarget(null)
+  return { target: currentTarget, open, close }
 }
 
 export function Waiting({ row, write, onScreen, assistantFacts }: { row: SessionRow | null; write: boolean; assistantFacts?: AssistantFacts; onScreen?: () => void }) {
@@ -361,7 +367,7 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
 
       if (target.closest("[data-codex-permissions]")) {
         if (open?.state === "waiting" && open.assistant === "codex" && open.menu?.command_approval && current.current.write) {
-          openPermissionTarget(open)
+          openPermissionTarget()
         }
         return
       }

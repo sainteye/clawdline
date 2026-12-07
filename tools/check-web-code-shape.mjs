@@ -43,7 +43,7 @@
 // Production files only: *.test.*, *.e2e.* and generated files are skipped.
 //
 // Exit: 0 clean, 1 a violation, 2 could not check.
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join, posix, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -130,52 +130,130 @@ export function isGenerated(text) {
   return /^\/\/ Code generated .* DO NOT EDIT\./m.test(text.slice(0, 500))
 }
 
-const LEGACY_NON_CODE = /\.(?:css|scss|less|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|md|txt|json)$/i
+const LEGACY_STATIC_ASSET = /\.(?:css|scss|less|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|md|txt)$/i
 const CODE_EXT = /\.[cm]?[jt]sx?$/i
+// Matches Vite's default resolve.extensions order so disk resolution agrees with
+// what Vite actually bundles when multiple index/file extensions coexist.
+const VITE_RESOLVE_EXTS = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"]
+const TS_ESM_EXT_MAP = {
+  ".js": [".ts", ".tsx", ".mts"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+}
+
+function statKind(absPath) {
+  try {
+    const st = statSync(absPath)
+    if (st.isFile()) return "file"
+    if (st.isDirectory()) return "dir"
+  } catch {}
+  return ""
+}
+
+function isLegacyPath(target) {
+  return target === "console/src/legacy" || target.startsWith("console/src/legacy/")
+}
+
+function normalizeSpecifierPath(fromWebRelative, rawPath) {
+  const clean = rawPath.split(/[?#]/, 1)[0]
+  if (clean.startsWith(".")) {
+    return posix.normalize(posix.join(dirname(fromWebRelative).split(sep).join("/"), clean))
+  }
+  if (clean.startsWith("/src/")) {
+    return posix.normalize("console" + clean)
+  }
+  return ""
+}
+
+function resolveLegacyOnDisk(webDir, target) {
+  const kind = statKind(join(webDir, target))
+  if (kind === "file") return target
+  if (kind === "dir") {
+    for (const ext of VITE_RESOLVE_EXTS) {
+      const idx = target + "/index" + ext
+      if (statKind(join(webDir, idx)) === "file") return idx
+    }
+  }
+  // Extensionless or dot-named specifier (e.g. `foo` -> `foo.jsx` / `foo.json`).
+  for (const ext of VITE_RESOLVE_EXTS) {
+    if (statKind(join(webDir, target + ext)) === "file") return target + ext
+  }
+  // TS-ESM virtual extension mapping (e.g. `bridge.js` -> `bridge.ts`).
+  const extMatch = CODE_EXT.exec(target)
+  if (extMatch) {
+    const stem = target.slice(0, -extMatch[0].length)
+    for (const mapped of TS_ESM_EXT_MAP[extMatch[0].toLowerCase()] ?? []) {
+      if (statKind(join(webDir, stem + mapped)) === "file") return stem + mapped
+    }
+  }
+  return ""
+}
 
 /**
  * Returns the repo-relative target path (e.g. "web/console/src/legacy/...")
- * if a modern console production file directly imports a code module under
- * web/console/src/legacy/ (including legacy/js/ and legacy/*-bridge.ts), else "".
- * Static stylesheets/assets are ignored. Handles relative and Vite root-relative
- * `/src/...` paths and normalises extensionless or TS-ESM `.js` specifiers to
- * the underlying file on disk so equivalent rewrites neither bypass the guard
- * nor create duplicate edges.
+ * if a modern console production file directly imports a code/data module under
+ * web/console/src/legacy/ (including legacy/index.*, legacy/js/, legacy/*-bridge.ts,
+ * and JSON modules), else "". Static stylesheets/media assets are ignored after
+ * resolving the real target on disk (so a directory like `named.json/index.ts`
+ * cannot disguise itself behind an extension). Handles relative and Vite
+ * root-relative `/src/...` paths and aligns extension/directory resolution with
+ * Vite + TS-ESM rules.
  */
 export function legacyImportTarget(fromWebRelative, specifier, webDir = null) {
   if (!fromWebRelative.startsWith("console/src/") || fromWebRelative.startsWith("console/src/legacy/")) return ""
-  const clean = specifier.split(/[?#]/, 1)[0]
-  let target = ""
-  if (clean.startsWith(".")) {
-    target = posix.normalize(posix.join(dirname(fromWebRelative).split(sep).join("/"), clean))
-  } else if (clean.startsWith("/src/")) {
-    target = posix.normalize("console" + clean)
-  } else {
-    return ""
+  const raw = normalizeSpecifierPath(fromWebRelative, specifier)
+  if (!raw || !isLegacyPath(raw)) return ""
+  let resolved = ""
+  if (webDir) {
+    resolved = resolveLegacyOnDisk(webDir, raw)
   }
-  if (!target.startsWith("console/src/legacy/")) return ""
-  if (LEGACY_NON_CODE.test(target)) return ""
-  if (CODE_EXT.test(target)) {
-    if (webDir && !existsSync(join(webDir, target))) {
-      const stem = target.replace(CODE_EXT, "")
-      for (const ext of [".ts", ".tsx", ".mts", ".js", ".mjs"]) {
-        if (existsSync(join(webDir, stem + ext))) { target = stem + ext; break }
-      }
+  let target = resolved
+  if (!target) {
+    if (raw === "console/src/legacy") {
+      target = "console/src/legacy/index.js"
+    } else if (LEGACY_STATIC_ASSET.test(raw)) {
+      return ""
+    } else if (CODE_EXT.test(raw) || /\.json$/i.test(raw)) {
+      target = raw
+    } else {
+      target = raw + ".js"
     }
-  } else {
-    let resolved = ""
-    if (webDir) {
-      for (const suffix of [".ts", ".tsx", ".mts", ".js", ".mjs", "/index.ts", "/index.tsx", "/index.js", "/index.mjs"]) {
-        if (existsSync(join(webDir, target + suffix))) { resolved = target + suffix; break }
-      }
-    }
-    target = resolved || (target + ".js")
   }
+  if (!isLegacyPath(target) || LEGACY_STATIC_ASSET.test(target)) return ""
   return "web/" + target
 }
 
 /**
- * Reads one source text. Returns the import problems, legacy/js import edges,
+ * Returns a repo-relative pattern label if a Vite `import.meta.glob(...)` or
+ * dynamic template `import(\`...\`)` pattern from a modern console file can
+ * target `web/console/src/legacy/`, else "".
+ */
+export function legacyDynamicPatternTarget(fromWebRelative, pattern) {
+  if (!fromWebRelative.startsWith("console/src/") || fromWebRelative.startsWith("console/src/legacy/")) return ""
+  if (!pattern || pattern.startsWith("!")) return ""
+  const clean = pattern.split(/[?#]/, 1)[0]
+  if (!clean.startsWith(".") && !clean.startsWith("/src/")) return ""
+  // Split at the first glob metacharacter to check both static prefix and glob segments.
+  const metaAt = clean.search(/[*?[{]/)
+  const staticPrefix = metaAt >= 0 ? clean.slice(0, metaAt) : clean
+  if (staticPrefix && staticPrefix !== "." && staticPrefix !== "./") {
+    const normalized = normalizeSpecifierPath(fromWebRelative, staticPrefix.replace(/\/+$/, ""))
+    if (normalized && isLegacyPath(normalized)) {
+      if (LEGACY_STATIC_ASSET.test(clean)) return ""
+      return "web/" + normalizeSpecifierPath(fromWebRelative, clean)
+    }
+  }
+  // Catch broad globs anchored above or inside console/src/ that match legacy/ (e.g. `./**/legacy/**` or `../**`).
+  const full = normalizeSpecifierPath(fromWebRelative, clean)
+  if (full && !LEGACY_STATIC_ASSET.test(clean) && (isLegacyPath(full) || /(?:^|\/)legacy(?:\/|$)/.test(full))) {
+    return "web/" + full
+  }
+  return ""
+}
+
+/**
+ * Reads one source text. Returns the import problems, legacy/ import edges,
  * and every outermost function keyed by "path<TAB>name"; a repeated name gets
  * "#2", "#3".
  */
@@ -194,6 +272,37 @@ export function scanSource(ts, repoRelative, webRelative, text, webDir = null) {
     const legacyTarget = legacyImportTarget(webRelative, lit.text, webDir)
     if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
   }
+  const checkDynamicArg = (arg) => {
+    if (!arg) return
+    const unwrapped = unwrapExpr(ts, arg)
+    if (!unwrapped) return
+    if (ts.isStringLiteralLike(unwrapped)) {
+      checkSpecifier(arg, unwrapped)
+      return
+    }
+    if (ts.isTemplateExpression(unwrapped)) {
+      const head = unwrapped.head.text
+      const tail = unwrapped.templateSpans.map((s) => s.literal.text).join("*")
+      const legacyTarget = legacyDynamicPatternTarget(webRelative, `${head}*${tail}`)
+      if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
+    }
+  }
+  const checkGlobArg = (arg) => {
+    if (!arg) return
+    const unwrapped = unwrapExpr(ts, arg)
+    if (!unwrapped) return
+    if (ts.isStringLiteralLike(unwrapped)) {
+      const legacyTarget = legacyDynamicPatternTarget(webRelative, unwrapped.text)
+      if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
+    } else if (ts.isArrayLiteralExpression(unwrapped)) {
+      for (const el of unwrapped.elements) checkGlobArg(el)
+    }
+  }
+  const isImportMetaGlob = (expr) =>
+    ts.isPropertyAccessExpression(expr) &&
+    expr.name.text === "glob" &&
+    ts.isMetaProperty(expr.expression) &&
+    expr.expression.keywordToken === ts.SyntaxKind.ImportKeyword
   const ws = workspaceOf(webRelative)
   // inside is true below an outermost function: nested functions are counted
   // as part of it, and the walk continues only to read imports.
@@ -201,7 +310,8 @@ export function scanSource(ts, repoRelative, webRelative, text, webDir = null) {
     if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) checkSpecifier(n, n.moduleSpecifier)
     else if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) checkSpecifier(n, n.argument.literal)
     else if (ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(n.expression) && n.expression.text === "require"))) checkSpecifier(n, n.arguments[0])
+      (ts.isIdentifier(n.expression) && n.expression.text === "require"))) checkDynamicArg(n.arguments[0])
+    else if (ts.isCallExpression(n) && isImportMetaGlob(n.expression)) checkGlobArg(n.arguments[0])
     else if (ts.isMetaProperty(n) && n.keywordToken === ts.SyntaxKind.ImportKeyword && (ws === "core" || ws === "contract")) {
       imports.push(`${where(n)} uses import.meta, which is bundler and host specific`)
     }
