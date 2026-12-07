@@ -19,6 +19,13 @@ web/console/src/cloud/FleetSessionList.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/JoinPage.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/PairPanel.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/PendingRemoteTurn.tsx	web/console/src/legacy/bridge.ts
+web/console/src/cloud/cloud-client-shared.ts	web/console/src/legacy/js/core/i18n.js
+web/console/src/cloud/cloud-client-shared.ts	web/console/src/legacy/js/net/client.js
+web/console/src/cloud/cloud-client-shared.ts	web/console/src/legacy/js/net/cloud-crypto.js
+web/console/src/cloud/cloud-client-shared.ts	web/console/src/legacy/js/net/cloud-failure.js
+web/console/src/cloud/cloud-client-shared.ts	web/console/src/legacy/js/net/cloud-places.js
+web/console/src/cloud/cloud-client-shared.ts	web/console/src/legacy/js/net/viewer-health-hook.js
+web/console/src/cloud/cloud-client-shared.ts	web/console/src/legacy/js/session/selection.js
 web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/bridge.ts
 web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/js/session/selection.js
 web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-boot.js
@@ -26,9 +33,7 @@ web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-onboarding.j
 web/console/src/cloud/direct-carrier.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/cloud/project-assistants.ts	web/console/src/legacy/js/net/cloud-failure.js
 web/console/src/cloud/read-efficiency.bench.ts	web/console/src/legacy/js/net/cloud-failure.js
-web/console/src/cloud/refusal-client.js	web/console/src/legacy/js/net/cloud-client.js
 web/console/src/cloud/relay-writer.ts	web/console/src/legacy/js/net/video.js
-web/console/src/cloud/session-row-read.js	web/console/src/legacy/js/net/cloud-client.js
 web/console/src/cloud/terminal-transport.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/codegraph/CodeGraphViewer.tsx	web/console/src/legacy/bridge.ts
 web/console/src/codegraph/session-guidance.ts	web/console/src/legacy/js/session/selection.js

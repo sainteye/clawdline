@@ -1,7 +1,7 @@
 // The copied client normalizes an authenticated machine reply into CloudFailure,
 // discarding detail_key. Carry only that reply's signed key across its synchronous
 // settle and event callbacks; never infer a key from the code or English words.
-import { CloudClient, imageAnswerBytes } from "../legacy/js/net/cloud-client.js"
+import { CloudClient, imageAnswerBytes } from "./cloud-runtime.ts"
 
 export { imageAnswerBytes }
 

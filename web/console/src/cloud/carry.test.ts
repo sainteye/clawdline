@@ -481,7 +481,7 @@ test("the Cloud coordination panel reads current leases, waits and pauses from i
 })
 
 test("a first Session recovery extends the wire only when the machine advertises the new word", () => {
-  const source = readFileSync(resolve(console_, "src/legacy/js/net/cloud-client.js"), "utf8")
+  const source = readFileSync(resolve(console_, "src/cloud/cloud-client-shared.ts"), "utf8")
   assert.match(source, /SESSION_SNAPSHOT_INITIAL_COMMAND = "sessions\.snapshot\.initial"/)
 })
 

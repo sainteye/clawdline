@@ -16,7 +16,7 @@
 // not about keys — and everything between is the client's own code.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { CloudClient } from "../legacy/js/net/cloud-client.js"
+import { CloudClient } from "./cloud-runtime.ts"
 import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
 import { RelayReader } from "./relay-reader.ts"
 

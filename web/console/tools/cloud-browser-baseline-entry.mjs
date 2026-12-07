@@ -1,5 +1,5 @@
 // Production modules bundled unchanged; this file orchestrates synthetic measurements only.
-import { CloudClient } from '../src/legacy/js/net/cloud-client.js';
+import { CloudClient } from '../src/cloud/cloud-runtime.ts';
 import { importMasterSecret, importSenderPublicKey, bytesBase64 } from '../src/legacy/js/net/cloud-crypto.js';
 import { TerminalChannelTransport } from '../src/cloud/terminal-transport.ts';
 import { CloudTerminalSession } from '../src/cloud/terminal-session.ts';

@@ -17,7 +17,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { canonicalPersonaCatalog } from "./persona-cache.ts"
-import { CloudClient } from "../legacy/js/net/cloud-client.js"
+import { CloudClient } from "./cloud-runtime.ts"
 import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
 import { RelayReader, type CloudReadClient } from "./relay-reader.ts"
 

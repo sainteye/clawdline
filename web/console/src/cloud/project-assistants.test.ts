@@ -6,7 +6,7 @@ import { ProjectAssistantSourceClient, ProjectAssistantRegistry, assistantRelayR
 import { command, errorCode } from "../project-assistants/client.ts"
 import * as clientModule from "../project-assistants/client.ts"
 import {validLoginIntent} from "../project-assistants/login-profile-intent.ts"
-import { CloudClient } from "../legacy/js/net/cloud-client.js"
+import { CloudClient } from "./cloud-runtime.ts"
 import { CARRIED } from "./carry-generated.ts"
 import { libraryRelayRequest } from "./library-relay.ts"
 import { BOT_BASE_PENDING_WORDS } from "./project-assistants-view-policy.ts"

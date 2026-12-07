@@ -17,7 +17,7 @@
    origin refuses to act as that origin's console rather than half-working.
    -------------------------------------------------------------------------- */
 
-import { CloudClient } from "./cloud-client.js";
+import { CloudClient } from "../../../cloud/cloud-runtime.ts";
 import { viewerEventLogFor } from "../../../cloud/viewer-events.ts";
 import { classifyViewerError, viewerHealthBegin } from "./viewer-health-hook.js";
 import {
