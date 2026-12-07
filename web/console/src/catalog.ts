@@ -2,6 +2,8 @@ import english from "../public/catalogs/en.json" with { type: "json" }
 import baseline from "../public/catalogs/baseline-keys.json" with { type: "json" }
 import { T, applyStrings } from "./legacy/js/core/i18n.js"
 
+export const catalogStrings: Readonly<Record<string, string>> = T
+
 export const CATALOG_TAGS = ["en", "zh-Hant", "ja", "zh-Hans", "ko", "es", "pt-BR", "fr", "de"] as const
 export type CatalogTag = typeof CATALOG_TAGS[number]
 export const LANGUAGE_NAMES: Record<CatalogTag, string> = {

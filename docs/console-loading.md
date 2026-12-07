@@ -26,7 +26,7 @@ Person-triggered asynchronous writes and submissions have a separate [action wai
 | SK-14 | Project setup and readiness | 專案設定與準備狀態 | Implemented | P1 | `web/console/src/pages/projects/ProjectSetup.tsx:251` |
 | SK-15 | Project file explorer | 專案檔案瀏覽器 | Implemented | P1 | `web/console/src/pages/projects/ProjectExplorer.tsx:117`; `web/console/src/pages/projects/ProjectExplorer.tsx:128` |
 | SK-16 | Project instruction files | 專案指引檔案 | Implemented | P2 | `web/console/src/pages/projects/ProjectFiles.tsx:181` |
-| SK-17 | Project worktree list | 專案工作樹清單 | Implemented | P2 | `web/console/src/legacy/js/view/worktrees.js:329` |
+| SK-17 | Project worktree list | 專案工作樹清單 | Implemented | P2 | `web/console/src/pages/projects/worktrees.ts:394` |
 | SK-18 | Add-project folder picker | 新增專案的資料夾選擇器 | Conditional | P3 | `web/console/src/pages/projects/ProjectFolderPicker.tsx:76` |
 | SK-19 | Local and project terminal lists | 本機與專案終端清單 | Implemented | P1 | `web/console/src/session/TerminalList.tsx:107`; `web/console/src/pages/terminal/TerminalProjectList.tsx:127` |
 | SK-20 | Work item gate detail | 工作卡的關卡詳情 | Conditional | P2 | `web/console/src/pages/work/WorkGate.tsx:177` |

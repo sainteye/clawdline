@@ -1,4 +1,4 @@
-import type { ScheduleBody, ScheduleRecord } from "../legacy/schedules-bridge.js"
+import type { ScheduleBody, ScheduleRecord } from "../pages/schedules/schedules-model.js"
 
 export type ScheduleClockRule = {
   time_zone: string

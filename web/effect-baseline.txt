@@ -53,7 +53,6 @@ web/console/src/computer/machine.ts	1	0	0
 web/console/src/doctor/DoctorBlock.tsx	2	0	0
 web/console/src/door/Door.tsx	9	1	3
 web/console/src/legacy/js/core/visibility.js	0	1	0
-web/console/src/legacy/projects-bridge.ts	0	1	0
 web/console/src/legacy/voice-bridge.ts	0	1	0
 web/console/src/machine/LocalAPIPerformance.tsx	1	0	1
 web/console/src/machine/MachineDashboard.tsx	2	0	1
@@ -80,7 +79,7 @@ web/console/src/pages/ops.tsx	13	0	2
 web/console/src/pages/plan.tsx	1	0	1
 web/console/src/pages/playbook.tsx	10	0	2
 web/console/src/pages/project-assistants.tsx	11	0	3
-web/console/src/pages/projects.tsx	13	0	0
+web/console/src/pages/projects.tsx	12	0	0
 web/console/src/pages/projects/ProjectExplorer.tsx	1	0	1
 web/console/src/pages/projects/ProjectFiles.tsx	2	0	1
 web/console/src/pages/projects/ProjectFolderPicker.tsx	4	0	1
@@ -88,6 +87,7 @@ web/console/src/pages/projects/ProjectMemory.tsx	2	0	0
 web/console/src/pages/projects/ProjectSetup.tsx	1	0	1
 web/console/src/pages/projects/ProjectSync.tsx	1	0	1
 web/console/src/pages/projects/ProjectUnify.tsx	2	0	0
+web/console/src/pages/projects/projects-model.ts	0	1	0
 web/console/src/pages/schedules.tsx	3	2	0
 web/console/src/pages/settings.tsx	4	0	0
 web/console/src/pages/settings/BoardBlock.tsx	1	0	1

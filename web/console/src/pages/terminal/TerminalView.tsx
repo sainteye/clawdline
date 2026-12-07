@@ -4,7 +4,7 @@ import type { Terminal as TerminalRow, TerminalControl, TerminalFrame, TerminalH
 import type { Terminal as XTerm } from "@xterm/xterm"
 import type { FitAddon } from "@xterm/addon-fit"
 import { quietFleetStream } from "../../client.js"
-import { localMachines } from "../../legacy/devices-bridge.js"
+import { localMachines } from "../devices/devices-model.js"
 import { useRead } from "../../reads/hooks.js"
 import { byteWords, nextWord } from "../../next-strings.js"
 import {

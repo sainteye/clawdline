@@ -36,7 +36,7 @@ import {
   sessionSelectionIdentity as sessionSelectionIdentityTS,
   sessionSelectionKey as sessionSelectionKeyTS,
   type SessionIdentityRow,
-} from "./session-identity.ts"
+} from "../session/session-identity.ts"
 
 export type StartIcon = { cells?: unknown[]; accent?: string; svg?: string } | null | undefined
 
@@ -53,6 +53,7 @@ export type StartAssistantRow = Pick<StartAssistant, "id"> & Partial<StartAssist
 export interface StartPlacesAnswer {
   places?: StartPlaceRow[]
   assistants?: StartAssistantRow[]
+  unanswered?: { label?: string; machine?: string }[]
   project_catalog?: { places: StartPlaceRow[]; unavailable?: boolean }
 }
 export interface PastRow {

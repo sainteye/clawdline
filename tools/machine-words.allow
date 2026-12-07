@@ -18,11 +18,11 @@ internal/transport/cloud/name_test.go	"a nameless Mac publishes %q"
 
 # The local card is called a Mac only where /v1/diagnostics says darwin, and
 # these are the two tests that hold it to that — one for each answer.
-web/console/src/legacy/devices-bridge.test.ts	"Mac · Studio"
-web/console/src/legacy/devices-bridge.test.ts	"Mac · This Mac"
-web/console/src/legacy/devices-bridge.test.ts	"Mac"
-web/console/src/legacy/devices-bridge.test.ts	"a Linux daemon's own machine is not called a Mac"
-web/console/src/legacy/devices-bridge.test.ts	"a Mac is still called one, and the daemon is asked once"
+web/console/src/pages/devices/devices-model.test.ts	"Mac · Studio"
+web/console/src/pages/devices/devices-model.test.ts	"Mac · This Mac"
+web/console/src/pages/devices/devices-model.test.ts	"Mac"
+web/console/src/pages/devices/devices-model.test.ts	"a Linux daemon's own machine is not called a Mac"
+web/console/src/pages/devices/devices-model.test.ts	"a Mac is still called one, and the daemon is asked once"
 
 # The retired Swift app ran on macOS and nowhere else, so a case about it names
 # a Mac correctly.

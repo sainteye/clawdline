@@ -4,12 +4,10 @@ import { catalogWord } from "../catalog.js"
 import { nextWord } from "../next-strings.js"
 import {
   ScheduleWebhookClient,
-  scheduleApi,
-  type ScheduleBody,
-  type ScheduleRecord,
   type ScheduleWebhookClientAPI,
   type ScheduleWebhookHook,
-} from "../legacy/schedules-bridge.js"
+} from "../pages/schedules/schedule-webhooks.js"
+import { scheduleApi, type ScheduleBody, type ScheduleRecord } from "../pages/schedules/schedules-model.js"
 import { scheduleOwner } from "./schedule-machines.js"
 import { hookMoveRequest } from "./schedule-move.js"
 

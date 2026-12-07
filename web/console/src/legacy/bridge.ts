@@ -15,7 +15,7 @@
 // original, and the copied stylesheet then styles it identically.
 import type { Icon, SessionRow, TaskRow } from "@clawdline/contract"
 import { retrying } from "../strings-retry.js"
-import { adaptLegacyCatalog } from "./machine-copy.js"
+import { adaptLegacyCatalog } from "../lib/machine-copy.js"
 import { currentCloseability, currentCloseabilityBadge, currentCloseabilityShape } from "./current-closeability.js"
 
 /* The imports below are the copied modules. They are plain JavaScript with no
@@ -48,12 +48,12 @@ import {
   escapeHTML as escapeHTMLTS,
   fillTemplate as fillTemplateTS,
   shortPath as shortPathTS,
-} from "./format-helpers.ts"
+} from "../lib/format-helpers.ts"
 import {
   LOCAL_SESSION_MACHINE,
   machinePresentationForFleet,
   sessionSelectionKey,
-} from "./session-identity.ts"
+} from "../session/session-identity.ts"
 import {
   featureRootChip as featureRootChipTS,
   projectSessionWorkState,
@@ -376,13 +376,6 @@ export * from "./overlay-bridge.js"
 
 /* The settings page's part of the bridge. */
 export * from "./settings-bridge.js"
-
-/* The projects page's part of the bridge. */
-export * from "./projects-bridge.js"
-
-/* The devices and plan pages' parts of the bridge. */
-export * from "./devices-bridge.js"
-export * from "./plan-bridge.js"
 
 /* The start sheet's part of the bridge. */
 export * from "./start-bridge.js"

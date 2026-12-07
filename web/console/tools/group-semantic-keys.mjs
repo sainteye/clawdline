@@ -21,7 +21,7 @@ const namedSources = {
   codegraphView: "src/codegraph/CodeGraphViewer.tsx",
   transparency: "src/pages/transparency/catalog.json",
   promo: "src/pages/plan/promo.ts",
-  planSimulation: "src/legacy/js/net/billing.js",
+  planSimulation: "src/pages/plan/billing.ts",
   builtinPersona: "src/builtin-display-source.json", builtinSkill: "src/builtin-display-source.json",
   admin: "src/cloud/admin/words.ts", playbook: "src/playbook-words.ts", ops: "src/pages/ops/words.ts",
   notifications: "src/pages/notifications.tsx", dispatchPolicy: "src/pages/settings/window/DispatchPolicyPane.tsx",

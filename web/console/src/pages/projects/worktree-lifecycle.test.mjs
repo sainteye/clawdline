@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindWorktreeLifecycle } from "../../legacy/js/view/worktrees.js";
-import { lifecyclePlace } from "../../legacy/lifecycle-place.ts";
+import { bindWorktreeLifecycle, lifecyclePlace } from "./worktrees.ts";
 
 function element() {
     return { textContent: "", dataset: {}, disabled: false, hidden: false,

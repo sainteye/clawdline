@@ -1,25 +1,11 @@
-import { loadingSkeletonHTML } from "../loading-skeleton.js"
-// The Git panel's part of the bridge.
-//
-// `input/git-panel.js` is not copied: it reaches `els["git-body"]` through
-// `core/dom.js`, which looks every id up once at import — before React has
-// drawn any of them — and it drives the menu, the shell panel and the terminal
-// through the original's composition root, none of which exists here. So its
-// four markup builders (`shortened`, `mark`, `row` and the body of `render`,
-// lines 26–74) are restated here line for line, with the same escaping and the
-// same catalog words, and `session/GitPanel.tsx` owns the state and the
-// clicks. If `input/git-panel.js` is ever copied, these go and its exports are
-// used instead.
 import type { GitDiffReply, GitFile, GitFileDiff, GitSnapshot } from "@clawdline/contract"
-import { T } from "./js/core/i18n.js"
-import { esc } from "./js/core/esc.js"
-import { phone } from "./js/core/env.js"
-import { failureSentence as failureSentenceOriginal } from "./js/core/failure-text.js"
-import { nextWord } from "../next-strings.js"
+import { catalogStrings as S } from "../catalog.ts"
+import { failureSentence } from "../lib/failure-text.ts"
+import { escapeHTML as e } from "../lib/format-helpers.ts"
+import { loadingSkeletonHTML } from "../loading-skeleton.js"
+import { nextWord } from "../next-strings.ts"
 
-const S = T as Record<string, string>
-const e = esc as (s: unknown) => string
-const narrow = phone as () => boolean
+const narrow = () => window.matchMedia("(max-width: 899px)").matches
 
 /** `shortened`: a path too long for the row keeps its head and its tail. */
 export function shortened(path: string): string {
@@ -144,12 +130,6 @@ export function bodyHTML(state: {
 
 /** A refusal as `net/fetch.js` hands it on: the code, with the sentence as the message. */
 export type GitFailure = Error & { code?: string }
-
-/** `core/failure-text.js`'s `failureSentence`, typed for this module's callers. */
-const failureSentence = failureSentenceOriginal as (
-  error: unknown,
-  fallback?: string | { sentence?: string; fallback?: string },
-) => string
 
 /**
  * What the panel says about a failed read, decided by the code and never by

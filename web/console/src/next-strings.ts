@@ -1875,7 +1875,7 @@ const words = {
     // The Devices page's own sentence about the list under it. The copied
     // catalog has one (`webDevicesLede`) and it describes an account; only one
     // of the two consoles here has an account's list to show, so the other
-    // says what it does have (`legacy/devices-bridge.ts`).
+    // says what it does have (`pages/devices/devices-model.ts`).
     devicesLedeAccount:
       "The machines on this account, their status, and whether this browser can read them.",
     devicesRosterLoading: "Checking which machines are registered on this account…",

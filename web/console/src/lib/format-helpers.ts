@@ -86,3 +86,11 @@ export function clockOf(
   const m = d.getMinutes()
   return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m
 }
+
+export function uuid(): string {
+  if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID()
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (digit) => {
+    const random = Math.random() * 16 | 0
+    return (digit === "x" ? random : (random & 0x3 | 0x8)).toString(16)
+  })
+}

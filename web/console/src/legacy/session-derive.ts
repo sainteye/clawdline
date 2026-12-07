@@ -2,7 +2,7 @@
 // legacy/js/view/derive.js. Every function takes sessions, tasks, and copy
 // explicitly and never reads the mutable global singleton S.
 
-import { escapeAttr, fillTemplate } from "./format-helpers.ts"
+import { escapeAttr, fillTemplate } from "../lib/format-helpers.ts"
 
 const SESSION_WORK_STATES: Readonly<Record<string, true>> = {
   ready: true,

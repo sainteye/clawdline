@@ -1,11 +1,8 @@
 /**
- * Deliberate corrections around the byte-locked Swift web copy.
+ * Deliberate corrections to behavior inherited from the Swift web console.
  *
- * The copied files remain the evidence of what the former app shipped. Each
- * entry names the exact source line this console compensates for, why the
- * copied behaviour is false in this console, and the truthful replacement.
- * `refusals/scan.test.ts` keeps every source anchor live: once the locked copy
- * no longer contains it, the test fails and the obsolete correction must go.
+ * Each entry names the source line this console compensates for and the
+ * replacement. `refusals/scan.test.ts` keeps each source anchor current.
  */
 export interface LegacyCorrection {
   id:
@@ -45,8 +42,8 @@ export const LEGACY_CORRECTIONS: readonly LegacyCorrection[] = [
     id: "device-session-count-unknown",
     sources: [
       {
-        file: "web/console/src/legacy/js/view/devices.js",
-        line: 46,
+        file: "web/console/src/pages/devices/devices-model.ts",
+        line: 453,
         contains: "sessions: Number.isSafeInteger(machine.sessions)",
       },
     ],

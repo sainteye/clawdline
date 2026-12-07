@@ -27,11 +27,6 @@ import { ScheduleRecovery, retainScheduleRows } from "./schedules-recovery.js"
 import "../schedule-errors.css"
 import {
   createPlacesCache,
-  drawIcon,
-  esc,
-  failureSentence,
-  fill,
-  generateAndBindScheduleWebhook,
   loadScheduleProjects,
   scheduleApi,
   scheduleRunConfirmation,
@@ -39,19 +34,6 @@ import {
   scheduleRunMessage,
   scheduleRunPlace,
   scheduleRunsHTML,
-  scheduleWebhookCanGenerate,
-  scheduleWebhookCopy,
-  scheduleWebhookCurlExample,
-  scheduleWebhookHelpHTML,
-  scheduleWebhookManagementWarning,
-  scheduleWebhookReceiptHeads,
-  scheduleWebhookTimelineHTML,
-  shouldObserveScheduleWebhook,
-  shortPath,
-  strings,
-  tint,
-  unansweredSentence,
-  uuid,
   type ScheduleAssistant,
   type ScheduleBody,
   type ScheduleFailure,
@@ -61,7 +43,22 @@ import {
   type SchedulePlaces,
   type ScheduleRecord,
   type ScheduleRun,
-} from "../legacy/schedules-bridge.js"
+} from "./schedules/schedules-model.js"
+import {
+  generateAndBindScheduleWebhook,
+  scheduleWebhookCanGenerate,
+  scheduleWebhookCopy,
+  scheduleWebhookCurlExample,
+  scheduleWebhookHelpHTML,
+  scheduleWebhookManagementWarning,
+  scheduleWebhookReceiptHeads,
+  scheduleWebhookTimelineHTML,
+  shouldObserveScheduleWebhook,
+} from "./schedules/schedule-webhooks.js"
+import { catalogStrings as strings } from "../catalog.ts"
+import { drawIcon } from "../lib/project-icon.ts"
+import { failureSentence, unansweredSentence } from "../lib/failure-text.ts"
+import { accentTint as tint, escapeHTML as esc, fillTemplate as fill, shortPath, uuid } from "../lib/format-helpers.ts"
 import { clockScheduleRecord, type ScheduleClock } from "../cloud/schedule-clock.js"
 import { saveTimedCloudSchedule, scheduleClockSaveError, scheduleWebhookManagement } from "../cloud/schedule-webhooks.js"
 import {
@@ -2697,12 +2694,7 @@ const ScheduleHistory = (() => {
         if (scheduleId !== id) return
         runningNow = false
         if (error && error.code === "write_disabled") write = false
-        // `scheduleRunMessage` is the Swift app's (`js/input/schedule-run.js`,
-        // copied from it): it names five
-        // codes and answers every other one with "無法啟動這個排程。" That was
-        // the sentence a `machine_offline` or a `rate_limited` press got. The
-        // five keep their words — they are better than the catalog's — and the
-        // rest now reach the catalog, which names them and tags them.
+        // Known Run now refusals use schedule-specific copy. Other codes use the shared refusal catalog.
         el("schedule-history-said").textContent = runSentence(error)
         draw()
       })

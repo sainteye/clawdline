@@ -4,7 +4,7 @@
 // acts through — the connected client, the account roster the gate keeps, the
 // forget path that also leaves a console reading the forgotten machine — is
 // the gate's. So the gate installs this while it holds a client and removes it
-// when it lets go, as it does the machine source in `legacy/devices-bridge.ts`.
+// when it lets go, as it does the machine source in `pages/devices/devices-model.ts`.
 import type { CarrierReading } from "./carrier-state.js"
 import type { CloudMachine } from "./copied.js"
 import type { DirectTry } from "./direct-carrier.js"

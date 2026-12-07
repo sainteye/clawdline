@@ -1,20 +1,10 @@
-// The Devices page against a fake account and a fake daemon:
-// `node --test web/console/src/legacy/devices-bridge.test.ts`.
-//
-// Nothing here touches a real account or a real daemon. The page under test is
-// the copied module (`js/view/devices.js`), bound exactly as the console binds
-// it, so what is being checked is the binding: which list the cards come from,
-// and whether the sentence under the heading is true of that list.
-//
-// The document is a small stand-in rather than a DOM library — the console has
-// none, and `bindDevicesPage` touches seven element fields. A stand-in that
-// answered more than the page asks would be testing something else.
+// The Devices page against a fake account, daemon and document.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { DEVICES_ELEMENT_IDS, bindDevices, devicesLede, forgetLocalPlatform, localMachineKind, localMachines, offerForgetting, offerLastSeen, offerPairing, openMachinePairing, type DevicesPage, type MachineAnswer, setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "./devices-bridge.ts"
-import { nextWord } from "../next-strings.ts"
+import { DEVICES_ELEMENT_IDS, bindDevices, devicesLede, forgetLocalPlatform, localMachineKind, localMachines, offerForgetting, offerLastSeen, offerPairing, openMachinePairing, type DevicesPage, type MachineAnswer, setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "./devices-model.ts"
+import { nextWord } from "../../next-strings.ts"
 
-/** One element, with the fields `view/devices.js` reads and writes. */
+/** One element, with the fields the card renderer reads and writes. */
 class Node {
   textContent = ""
   hidden = false

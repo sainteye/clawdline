@@ -12,7 +12,7 @@ import { createVisibleInterval } from "./visibility.js";
 function dpr() { return Math.max(1, Math.min(3, window.devicePixelRatio || 1)); }
 
 // Project images share one bounded renderer across legacy and React views.
-export { drawIcon, drawIconOnce } from "./project-icon.js";
+export { drawIcon, drawIconOnce } from "../../../lib/project-icon.ts";
 
 export { ASSISTANT_LOGOS, assistantLogo, assistantName } from "./assistant-logos.js";
 
