@@ -66,6 +66,15 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithRouteModule(observe),
 		httptransport.WithRouteModule(orch),
+		httptransport.WithOrchestratorHooks(httptransport.OrchestratorHooks{
+			OwnCrown: orchestratorhttp.OwnCrown, StartCoordinator: orch.StartCoordinator,
+			PrepareWorkflow:  orch.PrepareWorkflowForAudience,
+			FillWorkflowInfo: orch.FillWorkflowInfo,
+			WorkflowRetired:  orch.WorkflowRetired,
+			LowDiskSources:   orch.LowDiskSources,
+		}),
+		httptransport.WithCapacityArea("broker", orch.BrokerCapacityMeasures),
+		httptransport.WithCapacityArea("resources", orch.ResourcesCapacityMeasures),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -131,8 +140,18 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		OwnerBot:  srv.BrowserOwnerBot,
 	})
 	orch.BindRuntime(orchestratorhttp.Runtime{
-		Broker:  srv.OrchestratorBroker(),
-		TaskRow: srv.BrokerTaskRow,
+		Broker:             srv.OrchestratorBroker(),
+		Store:              srv.Store(),
+		StateDir:           cfg.Dir,
+		StartedAt:          httptransport.OrchestratorStartedAt(),
+		Runs:               srv.OrchestratorRuns(),
+		TaskRow:            srv.BrokerTaskRow,
+		Reading:            srv.Reading,
+		FreshReading:       srv.OrchestratorFreshReading,
+		SessionSubroute:    srv.ServeOrchestratorSessionSubroute,
+		NameHandoff:        srv.NameOrchestratorHandoff,
+		OpenMachineSession: srv.OpenMachineSession,
+		TreeBytes:          srv.OrchestratorTreeBytes(),
 	})
 	observe.BindRuntime(observability.Runtime{
 		Performance: srv.APIPerformanceRuntime,

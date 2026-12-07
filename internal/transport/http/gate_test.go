@@ -90,7 +90,9 @@ func newGateFixture(t *testing.T) (*gateFixture, http.Handler) {
 	reached := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "reached")
 	})
-	return f, g.wrap(reached)
+	s := &Server{}
+	mountOrchestratorTest(s)
+	return f, g.wrapWithPolicies(buildRoutePolicyTable(s.routeTable()), reached)
 }
 
 type call struct {

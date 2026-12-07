@@ -197,6 +197,7 @@ func TestCodegraphGuidanceCanDisableLaunchContextBeforeFirstHumanSend(t *testing
 	if err = s.store.BindWorkflowConversation(ctx, launch.ID, p.s.ID, p.s.ConversationID); err != nil {
 		t.Fatal(err)
 	}
+	mountOrchestratorTest(s)
 	rec := act(t, s, "codegraph-guidance", p.s.ID, "initial-off", `{"conversation":"native-one","revision":0,"enabled":false,"again":false,"language":"en"}`)
 	if rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body)

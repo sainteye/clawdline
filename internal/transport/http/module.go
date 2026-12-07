@@ -105,6 +105,7 @@ type serverExtensions struct {
 	startVoiceWork   func(context.Context)
 	capacityMeasures func() map[string]func() capacity.Reading
 	jira             JiraPort
+	orchestrator     OrchestratorHooks
 }
 
 func (s *Server) ensureExt() *serverExtensions {

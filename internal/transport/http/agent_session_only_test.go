@@ -76,6 +76,7 @@ func wholeServer(t *testing.T, host ports.TerminalHost, screen ports.ScreenHost)
 		broker:  &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir},
 		screens: app.NewScreens(hosts, nil, nil)}
 	t.Cleanup(s.screens.Stop)
+	mountOrchestratorTest(s)
 	handler := s.Handler()
 	local, machine, err := s.CloudCredentials()
 	if err != nil {

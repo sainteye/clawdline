@@ -203,11 +203,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/terminals"}, s.terminalsRoute, policyReadOnlyWrite},
 		{Route{"*", "/v1/terminals/"}, s.terminalRoute, policyReadOnlyWrite},
 		{Route{"*", "/v1/events"}, s.events, policyDeviceDefault},
-		// Two `/v1/next/` names are still the only spelling of what they serve,
-		// and the Dashboard reads both: what is owed (obligations.go, now the
-		// broker's own records, D01) and the machine coordinator.
-		{Route{"*", "/v1/next/obligations"}, s.obligations, policyDeviceDefault},
-		{Route{"*", "/v1/next/coordinator"}, s.coordinatorRoute, policyMachineOnly("Moving the machine coordinator needs the orchestrator token.")},
 		{Route{"*", "/v1/board"}, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost {
 				s.boardWrite(w, r)
@@ -215,7 +210,6 @@ func (s *Server) routeTable() []route {
 			}
 			s.boardRead(w, r)
 		}, policyMachineBoard},
-		{Route{"*", "/v1/board/tracks"}, s.boardTracks, policyDeviceDefault},
 		// The v2 work board; participation routes under the same prefix are
 		// registered separately.
 		{Route{"*", "/v1/work/"}, s.workRoute, policyMachineBoard},
@@ -247,28 +241,16 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/orchestrator/whoami"}, s.brokerWhoAmI, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/codegraph/query"}, s.codegraphQueryRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/sessions"}, s.brokerAddressBook, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/sessions/"}, s.brokerSessionRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/assistants"}, s.brokerAssistants, policyOrchestrator},
 		{Route{"*", "/v1/provider-quotas"}, s.providerQuotas, policyDeviceDefault},
 		{Route{"*", "/v1/provider-quotas/refresh"}, s.providerQuotasRefresh, policyDeviceDefault},
 		{Route{"*", "/v1/doctor"}, s.doctorReport, policyMachine},
 		{Route{"*", "/v1/orchestrator/landings"}, s.brokerLandings, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/notify"}, s.brokerMachineNotify, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/coordinator"}, s.orchestratorCoordinatorRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/coordinator/"}, s.orchestratorCoordinatorRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/leases"}, s.leasesRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/leases/"}, s.leasesRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/pauses"}, s.sessionPausesRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/pauses/"}, s.sessionPausesRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/callbacks"}, s.brokerCallback, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/handoffs"}, s.handoffsRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/handoffs/"}, s.handoffsRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/root-assignments"}, s.rootAssignmentsRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/root-assignments/"}, s.rootAssignmentsRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/graphs"}, s.graphsRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/reclaim"}, s.reclaimRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/resources"}, s.taskResourcesRoute, policyOrchestrator},
-		{Route{"*", "/v1/orchestrator/resources/"}, s.taskResourcesRoute, policyOrchestrator},
 		{Route{"*", "/v1/strings"}, s.strings, policyOpen},
 		{Route{"*", "/v1/settings"}, s.settingsRoute, policyLocalOnly("Only this machine's own token may change its settings.")},
 		{Route{"*", "/v1/settings/browser"}, s.settingsRoute, policyLocalOrSend("This device may read, and not change machine settings.")},

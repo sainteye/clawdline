@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The hand-over plane's routes (docs/design-decisions.md §6 W6): handoffs,
@@ -17,36 +18,36 @@ import (
 // another session's conversation, and a sweep names every checkout on the
 // machine — as the Swift app's are (RemoteServer.swift:2653-2679).
 
-func (s *Server) machineOnly(w http.ResponseWriter, r *http.Request) bool {
-	if machineAuthed(r) {
+func machineOnly(w http.ResponseWriter, r *http.Request) bool {
+	if httptransport.MachineAuthed(r) {
 		return true
 	}
-	writeAuthRefusal(w, http.StatusForbidden, "forbidden", "That needs the orchestrator token.")
+	httptransport.WriteAuthRefusal(w, http.StatusForbidden, "forbidden", "That needs the orchestrator token.")
 	return false
 }
 
 // handoffsRoute is /v1/orchestrator/handoffs and /v1/orchestrator/handoffs/<id>.
-func (s *Server) handoffsRoute(w http.ResponseWriter, r *http.Request) {
-	if !s.machineOnly(w, r) {
+func (s *Service) handoffsRoute(w http.ResponseWriter, r *http.Request) {
+	if !machineOnly(w, r) {
 		return
 	}
-	id := strings.Trim(strings.TrimPrefix(routePath(r), "/v1/orchestrator/handoffs"), "/")
+	id := strings.Trim(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/handoffs"), "/")
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		list, err := s.broker.Handoffs(r.Context())
+		list, err := s.broker().Handoffs(r.Context())
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
-		out := contract.BrokerHandoffList{Handoffs: []contract.BrokerHandoff{}, PackageRoot: s.broker.HandoffRoot(),
+		out := contract.BrokerHandoffList{Handoffs: []contract.BrokerHandoff{}, PackageRoot: s.broker().HandoffRoot(),
 			At: time.Now().Unix()}
 		for _, h := range list {
 			out.Handoffs = append(out.Handoffs, wireHandoff(h))
 		}
-		writeJSON(w, out)
+		httptransport.WriteJSON(w, out)
 	case id == "" && r.Method == http.MethodPost:
 		var body orchestrator.HandoffRequest
-		if !decodeClosed(w, r, &body, "handoff_id", "project_dir", "assistant", "model", "title",
+		if !httptransport.DecodeClosed(w, r, &body, "handoff_id", "project_dir", "assistant", "model", "title",
 			"from_session", "coordinator_plain_handoff", "milestone", "summary") {
 			return
 		}
@@ -54,88 +55,90 @@ func (s *Server) handoffsRoute(w http.ResponseWriter, r *http.Request) {
 		// caller; a handoff stopped halfway is a tab nobody recorded.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 4*time.Minute)
 		defer cancel()
-		h, replayed, err := s.broker.OpenHandoff(ctx, body)
+		h, replayed, err := s.broker().OpenHandoff(ctx, body)
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
-		writeJSON(w, contract.BrokerHandoffResult{OK: true, Replayed: replayed, Handoff: wireHandoff(h)})
+		httptransport.WriteJSON(w, contract.BrokerHandoffResult{OK: true, Replayed: replayed, Handoff: wireHandoff(h)})
 		if !replayed {
-			go s.nameUntitledHandoff(h)
+			if name := s.snapshot().NameHandoff; name != nil {
+				go name(h)
+			}
 		}
 	case id != "" && r.Method == http.MethodGet:
-		h, err := s.broker.HandoffByID(r.Context(), decodeSegment(id))
+		h, err := s.broker().HandoffByID(r.Context(), httptransport.DecodeSegment(id))
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
-		writeJSON(w, contract.BrokerHandoffEnvelope{Handoff: wireHandoff(h)})
+		httptransport.WriteJSON(w, contract.BrokerHandoffEnvelope{Handoff: wireHandoff(h)})
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Handoffs are read with GET and opened with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Handoffs are read with GET and opened with POST.")
 	}
 }
 
 // rootAssignmentsRoute is /v1/orchestrator/root-assignments[/<id>].
-func (s *Server) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
-	if !s.machineOnly(w, r) {
+func (s *Service) rootAssignmentsRoute(w http.ResponseWriter, r *http.Request) {
+	if !machineOnly(w, r) {
 		return
 	}
-	id := strings.Trim(strings.TrimPrefix(routePath(r), "/v1/orchestrator/root-assignments"), "/")
+	id := strings.Trim(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/orchestrator/root-assignments"), "/")
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		list, err := s.broker.RootAssignments(r.Context())
+		list, err := s.broker().RootAssignments(r.Context())
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
-		s.broker.ProjectRootCleanup(r.Context(), list)
+		s.broker().ProjectRootCleanup(r.Context(), list)
 		out := contract.BrokerRootAssignmentList{RootAssignments: []contract.BrokerRootAssignment{}, At: time.Now().Unix()}
 		for _, a := range list {
 			out.RootAssignments = append(out.RootAssignments, wireAssignment(a))
 		}
-		writeJSON(w, out)
+		httptransport.WriteJSON(w, out)
 	case id == "" && r.Method == http.MethodPost:
 		var body orchestrator.RootAssignmentRequest
-		if !decodeClosed(w, r, &body, "request_id", "assistant", "model", "project_dir", "label", "assignment", "persona") {
+		if !httptransport.DecodeClosed(w, r, &body, "request_id", "assistant", "model", "project_dir", "label", "assignment", "persona") {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 4*time.Minute)
 		defer cancel()
-		a, replayed, err := s.broker.OpenRootAssignment(ctx, r.Header.Get("Idempotency-Key"), body)
+		a, replayed, err := s.broker().OpenRootAssignment(ctx, r.Header.Get("Idempotency-Key"), body)
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
-		writeJSON(w, contract.BrokerRootAssignmentResult{OK: true, Replayed: replayed, RootAssignment: wireAssignment(a)})
+		httptransport.WriteJSON(w, contract.BrokerRootAssignmentResult{OK: true, Replayed: replayed, RootAssignment: wireAssignment(a)})
 	case id != "" && r.Method == http.MethodGet:
-		a, err := s.broker.RootAssignmentByID(r.Context(), decodeSegment(id))
+		a, err := s.broker().RootAssignmentByID(r.Context(), httptransport.DecodeSegment(id))
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
 		projected := []orchestrator.RootAssignment{a}
-		s.broker.ProjectRootCleanup(r.Context(), projected)
+		s.broker().ProjectRootCleanup(r.Context(), projected)
 		a = projected[0]
-		writeJSON(w, contract.BrokerRootAssignmentEnvelope{RootAssignment: wireAssignment(a)})
+		httptransport.WriteJSON(w, contract.BrokerRootAssignmentEnvelope{RootAssignment: wireAssignment(a)})
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed",
 			"Root Assignments are read with GET and opened with POST.")
 	}
 }
 
 // graphsRoute is GET /v1/orchestrator/graphs: every graph this broker's tasks
 // name, with each node's state as its tasks say it is now.
-func (s *Server) graphsRoute(w http.ResponseWriter, r *http.Request) {
-	if !s.machineOnly(w, r) {
+func (s *Service) graphsRoute(w http.ResponseWriter, r *http.Request) {
+	if !machineOnly(w, r) {
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Graphs are read with GET.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Graphs are read with GET.")
 		return
 	}
-	graphs, err := s.broker.Graphs(r.Context())
+	graphs, err := s.broker().Graphs(r.Context())
 	if err != nil {
-		writeBrokerError(w, err)
+		httptransport.WriteBrokerError(w, err)
 		return
 	}
 	out := contract.BrokerGraphList{Graphs: []contract.BrokerGraph{}, At: time.Now().Unix()}
@@ -144,27 +147,27 @@ func (s *Server) graphsRoute(w http.ResponseWriter, r *http.Request) {
 		recast(g, &wire)
 		out.Graphs = append(out.Graphs, wire)
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 // reclaimRoute is /v1/orchestrator/reclaim: GET is the last sweep and every
 // standing decision; POST runs one sweep — a dry run unless the body says
 // `"dry_run": false`, because the request that removes files is the one that
 // has to say so.
-func (s *Server) reclaimRoute(w http.ResponseWriter, r *http.Request) {
-	if !s.machineOnly(w, r) {
+func (s *Service) reclaimRoute(w http.ResponseWriter, r *http.Request) {
+	if !machineOnly(w, r) {
 		return
 	}
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := s.broker.Reclaims(r.Context())
+		rows, err := s.broker().Reclaims(r.Context())
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
 		out := contract.BrokerReclaimState{Decisions: []contract.BrokerReclaimStanding{},
-			WorktreeRoot: s.broker.WorktreeRoot(), ReclaimedRoot: s.broker.ReclaimedDir(), At: time.Now().Unix()}
-		if last := s.broker.LastReclaim(); last != nil {
+			WorktreeRoot: s.broker().WorktreeRoot(), ReclaimedRoot: s.broker().ReclaimedDir(), At: time.Now().Unix()}
+		if last := s.broker().LastReclaim(); last != nil {
 			rep := wireReclaim(*last)
 			out.Last = &rep
 		}
@@ -177,25 +180,25 @@ func (s *Server) reclaimRoute(w http.ResponseWriter, r *http.Request) {
 				Since: row.FirstAt.Unix(), LastSeen: row.LastAt.Unix(), Evidence: wireEvidence(evidence),
 			})
 		}
-		writeJSON(w, out)
+		httptransport.WriteJSON(w, out)
 	case http.MethodPost:
 		body := struct {
 			DryRun *bool `json:"dry_run"`
 		}{}
-		if r.ContentLength != 0 && !decodeClosed(w, r, &body, "dry_run") {
+		if r.ContentLength != 0 && !httptransport.DecodeClosed(w, r, &body, "dry_run") {
 			return
 		}
 		dry := body.DryRun == nil || *body.DryRun
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)
 		defer cancel()
-		rep, err := s.broker.Reclaim(ctx, dry)
+		rep, err := s.broker().Reclaim(ctx, dry)
 		if err != nil {
-			writeBrokerError(w, err)
+			httptransport.WriteBrokerError(w, err)
 			return
 		}
-		writeJSON(w, wireReclaim(rep))
+		httptransport.WriteJSON(w, wireReclaim(rep))
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The sweep is read with GET and run with POST.")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The sweep is read with GET and run with POST.")
 	}
 }
 
@@ -279,23 +282,4 @@ func wireEvidence(ev map[string]any) *contract.BrokerReclaimEvidence {
 	var out contract.BrokerReclaimEvidence
 	recast(flat, &out)
 	return &out
-}
-
-// WriteBrokerError writes a broker error in the typed refusal envelope.
-func WriteBrokerError(w http.ResponseWriter, err error) { writeBrokerError(w, err) }
-
-// DecodeClosed reads a closed JSON body whose keys must all be in allowed.
-func DecodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...string) bool {
-	return decodeClosed(w, r, into, allowed...)
-}
-
-// BrokerWarnings converts broker warnings to their wire form.
-func BrokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning { return brokerWarnings(in) }
-
-// OrchestratorBroker is the broker the coordination route modules bind to.
-func (s *Server) OrchestratorBroker() *orchestrator.Broker { return s.broker }
-
-// BrokerTaskRow projects a broker record to the task row the API returns.
-func (s *Server) BrokerTaskRow(ctx context.Context, r orchestrator.Record) contract.BrokerTask {
-	return s.brokerTaskRow(ctx, r)
 }

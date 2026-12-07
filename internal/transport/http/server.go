@@ -68,7 +68,7 @@ type Server struct {
 	modelCatalogService *modelcatalog.Service
 	modelCatalogNative  func(string) []mc.Model
 	modelCatalogProbe   func(context.Context, string) (pa.ConfigurationCatalog, error)
-	codegraphMu sync.Mutex
+	codegraphMu         sync.Mutex
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext                 *serverExtensions
 	codegraphFactory    func(enabled func() bool) CodeGraphPort
@@ -238,9 +238,6 @@ type Server struct {
 	reclaimSummaryAt time.Time
 	reclaimSummary   contract.MachineReclaimSummary
 	storageBreakdown storageBreakdownState
-	// retired counts the calls the retired workflow route still gets
-	// (workflow.go), for /v1/diagnostics.
-	retired retiredWorkflow
 	intentState
 	// pairAgent is the dispatch seam behind /v1/cloud/pairing/agent: nil is
 	// the broker's own DispatchPairingAgent. Tests replace it so that they read

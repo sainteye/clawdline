@@ -649,26 +649,11 @@ func (s *Server) brokerWhoAmI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// brokerSessionRoute is POST /v1/orchestrator/sessions/<terminal>/complete.
-func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(routePath(r), "/v1/orchestrator/sessions/")
-	terminal, action := rest, ""
-	if i := strings.Index(rest, "/"); i >= 0 {
-		terminal, action = rest[:i], rest[i+1:]
-	}
+// ServeOrchestratorSessionSubroute handles core Session actions on the orchestrator prefix.
+func (s *Server) ServeOrchestratorSessionSubroute(w http.ResponseWriter, r *http.Request, id, action string) {
 	// The to-do list is named by conversation id, not by terminal (todos.go).
 	if action == "todos" && r.Method == http.MethodGet {
-		s.sessionTodos(w, r, decodeSegment(terminal))
-		return
-	}
-	// The run a session relays its person's newest message under (runs.go).
-	if action == "run" {
-		s.sessionRun(w, r, decodeSegment(terminal))
-		return
-	}
-	// The retired per-message workflow step (workflow.go).
-	if action == "workflow" && decodeSegment(terminal) != "" {
-		s.brokerSessionWorkflow(w, r)
+		s.sessionTodos(w, r, id)
 		return
 	}
 	// Smart naming for the Session that asks (`clawdline session smart-title`):
@@ -687,7 +672,7 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		s.smartSessionTitle(w, r, decodeSegment(terminal), ctx)
+		s.smartSessionTitle(w, r, id, ctx)
 		return
 	}
 	if action != "complete" || r.Method != http.MethodPost {
@@ -735,13 +720,13 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	if key := r.Header.Get("Idempotency-Key"); key != "" {
 		payload, _ := json.Marshal(body)
-		s.receipted(w, r, store.ReceiptKey{Scope: "session-delivery", Actor: decodeSegment(terminal), Key: key}, requestDigest(payload),
+		s.receipted(w, r, store.ReceiptKey{Scope: "session-delivery", Actor: id, Key: key}, requestDigest(payload),
 			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
-				s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
+				s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
 			})
 		return
 	}
-	s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
+	s.recordSessionDelivery(w, r, id, body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
 }
 
 // brokerAssistants is GET /v1/orchestrator/assistants: what this Mac can say

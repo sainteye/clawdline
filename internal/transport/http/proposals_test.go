@@ -30,7 +30,7 @@ func TestTheProposalRoutesAndTheDiagnosticsCounts(t *testing.T) {
 	s := &Server{store: st}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/work/", s.workRoute)
-	mux.HandleFunc("/v1/orchestrator/sessions/", s.brokerSessionRoute)
+	mux.HandleFunc("/v1/orchestrator/sessions/", orchestratorTestHandler(t, s, "/v1/orchestrator/sessions/"))
 	for _, rt := range s.participationRoutes() {
 		mux.HandleFunc(rt.Pattern, rt.handle)
 	}

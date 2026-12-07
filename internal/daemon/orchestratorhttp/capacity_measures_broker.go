@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -6,9 +6,9 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-// brokerCapacityMeasures measures every row of the register's "broker" area
+// BrokerCapacityMeasures measures every row of the register's "broker" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) brokerCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) BrokerCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"orchestrator.delivery_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-delivery evidence admission guard"}
@@ -23,10 +23,11 @@ func (s *Server) brokerCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-push hold ceiling, read from the outbox row's created time"}
 		},
 		"orchestrator.bot_viewing_chats": func() capacity.Reading {
-			if s.broker == nil {
+			b := s.broker()
+			if b == nil {
 				return capacity.Unmeasured("no broker")
 			}
-			return capacity.Reading{Known: true, Used: int64(s.broker.BotPresence.Count())}
+			return capacity.Reading{Known: true, Used: int64(b.BotPresence.Count())}
 		},
 		"orchestrator.result_carries": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-result admission guard"}
@@ -58,7 +59,11 @@ func (s *Server) brokerCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		// W5's three rows, read from the store the broker writes them to.
 		capacity.LeasesQueue: func() capacity.Reading {
-			leases, err := s.store.Leases(context.Background())
+			st := s.snapshot().Store
+			if st == nil {
+				return capacity.Unmeasured("no store")
+			}
+			leases, err := st.Leases(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -71,7 +76,11 @@ func (s *Server) brokerCapacityMeasures() map[string]func() capacity.Reading {
 			return r
 		},
 		capacity.CoordinatorAliases: func() capacity.Reading {
-			rec, _, err := s.store.Coordinator(context.Background())
+			st := s.snapshot().Store
+			if st == nil {
+				return capacity.Unmeasured("no store")
+			}
+			rec, _, err := st.Coordinator(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -87,7 +96,11 @@ func (s *Server) brokerCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "CLI-local attempts; none retained by the daemon"}
 		},
 		capacity.WaitsOpen: func() capacity.Reading {
-			n, err := s.store.OpenWaitCount(context.Background())
+			st := s.snapshot().Store
+			if st == nil {
+				return capacity.Unmeasured("no store")
+			}
+			n, err := st.OpenWaitCount(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

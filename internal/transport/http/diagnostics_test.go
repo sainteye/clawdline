@@ -63,6 +63,7 @@ func capacityServer(t *testing.T) *Server {
 	if _, err := srv.broker.Resources.Measure(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	mountOrchestratorTest(srv)
 	return srv
 }
 

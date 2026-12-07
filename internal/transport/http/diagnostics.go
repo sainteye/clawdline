@@ -174,7 +174,7 @@ func (s *Server) capacity() *capacityBeat {
 		poke:        make(chan struct{}, 1),
 		loc:         time.Local,
 		language:    s.productLanguage,
-		diskSources: s.lowDiskSources,
+		diskSources: s.orchestratorHooks().LowDiskSources,
 		latest: func(ctx context.Context) ([]store.Effect, error) {
 			return s.store.LatestEffects(ctx, orchestrator.EffectCapacityPush)
 		},

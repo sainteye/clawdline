@@ -1,4 +1,4 @@
-package http
+package orchestratorhttp
 
 import (
 	"context"
@@ -15,9 +15,8 @@ import (
 	"testing"
 	"time"
 
-	boardstore "github.com/sainteye/clawdline/internal/adapters/board"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -25,7 +24,8 @@ import (
 // Swift board of 251 cards and their logs, where that app kept them and where
 // its override pointed. The route must read none of it (docs/cutover.md §7).
 type tracksFixture struct {
-	s       *Server
+	handler http.Handler
+	token   string
 	st      *store.Store
 	root    string
 	next    string
@@ -69,22 +69,17 @@ func newTracksFixture(t *testing.T) *tracksFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	s := &Server{cfg: config.Config{Dir: next}, store: st}
-	boardByServer.Store(s, &boardDeps{settings: boardstore.OpenSettings(next)})
-	tracksByServer.Store(s, &tracksDeps{
-		presence: func(context.Context) (work.Presence, work.PresenceSource) {
-			return work.Presence{}, work.PresenceSource{From: "inventory"}
-		},
-		now: func() time.Time { return time.Unix(1_790_000_000, 0) },
+	svc := New(Runtime{
+		Reading: func(context.Context) session.Inventory { return session.Inventory{} },
+		Now:     func() time.Time { return time.Unix(1_790_000_000, 0) },
 	})
-	t.Cleanup(func() { boardByServer.Delete(s); tracksByServer.Delete(s) })
-	return &tracksFixture{s: s, st: st, root: root, next: next, history: history}
+	handler, local, _ := moduleRouter(t, next, svc)
+	return &tracksFixture{handler: handler, token: local, st: st, root: root, next: next, history: history}
 }
 
 func (f *tracksFixture) get(t *testing.T, method, target string) (*httptest.ResponseRecorder, work.Tracks) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	f.s.boardTracks(rec, httptest.NewRequest(method, target, nil))
+	rec := serve(t, f.handler, method, target, f.token, "", false)
 	var body struct {
 		Tracks work.Tracks `json:"tracks"`
 	}
