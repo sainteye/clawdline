@@ -53,7 +53,6 @@ type Server struct {
 
 	transcriptBaselines   transcriptBaselines
 	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
-	turnReports           TurnReportPort
 	apiPerfStore          apiperformance.StoreOpener
 	refusalMetricsStore   refusalmetrics.StoreOpener
 	cfg                   config.Config

@@ -20,11 +20,14 @@ type Runtime = httptransport.SessionRuntime
 type Options struct {
 	StateDir     string
 	TerminalHost ports.OwnedTerminals
+	// TurnReports reads the turn status reports that `clawdline report` stores.
+	TurnReports httptransport.TurnReportPort
 }
 
 type Service struct {
 	dir     string
 	host    ports.OwnedTerminals
+	reports httptransport.TurnReportPort
 	runtime Runtime
 	term    terminalState
 	done    context.Context
@@ -36,7 +39,7 @@ type Service struct {
 
 func New(opts Options) *Service {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Service{dir: opts.StateDir, host: opts.TerminalHost, done: ctx, stop: stop}
+	return &Service{dir: opts.StateDir, host: opts.TerminalHost, reports: opts.TurnReports, done: ctx, stop: stop}
 }
 
 // BindRuntime supplies the daemon's shared dependencies before serving requests.

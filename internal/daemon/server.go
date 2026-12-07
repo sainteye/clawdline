@@ -48,7 +48,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	quotas := NewQuotaReader(home)
 	comp := computerhttp.New(computerhttp.Options{StateDir: cfg.Dir})
 	sched := scheduleshttp.New(scheduleshttp.Options{StateDir: cfg.Dir})
-	sess := sessions.New(sessions.Options{StateDir: cfg.Dir})
+	reports := NewTurnReportAdapter()
+	sess := sessions.New(sessions.Options{StateDir: cfg.Dir, TurnReports: reports})
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
@@ -77,7 +78,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	orch := orchestratorhttp.New(orchestratorhttp.Runtime{})
 	cloud := cloudhttp.New(cloudhttp.Options{StateDir: cfg.Dir})
 	bots := projectassistants.New(cfg)
-	reports := NewTurnReportAdapter()
 	work := workv2.New(cfg.Dir)
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(bots),
@@ -152,7 +152,6 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		httptransport.WithRouteModule(configs),
 		httptransport.WithCapacityArea("toollibrary", configs.ToolLibraryCapacityMeasures),
 		httptransport.WithConfigOps(configs.Hooks()),
-		httptransport.WithTurnReports(reports),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
@@ -168,7 +167,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	projects.BindRuntime(srv.ProjectsOpsRuntime())
 	bots.BindRuntime(projectassistants.Runtime{
 		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: srv.ProjectIcons(), Thumbs: srv.ArtifactThumbnails(),
-		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: srv.TurnReports(),
+		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,
 		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: srv.SquadCatalog,
 		OwnedAgent: srv.OwnedAgent, ModelOffered: srv.ModelOffered, ReleaseStatus: srv.ReleaseStatus,
 		CountCloudHook: srv.CountCloudRoutineHook,

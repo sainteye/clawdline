@@ -3,7 +3,9 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -273,4 +275,30 @@ const UnauthorizedMessage = unauthorizedMessage
 // SessionVerbIs matches one method and verb without decoding a path separator.
 func SessionVerbIs(r *http.Request, verb string, methods ...string) (string, bool) {
 	return sessionVerbIs(r, verb, methods...)
+}
+
+// loopbackHost is a Host header naming this machine by a loopback name, with
+// any port. The Tailscale name is not one.
+func loopbackHost(header string) bool {
+	host := strings.ToLower(strings.TrimSpace(header))
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	switch host {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
+// loopbackPeer is a connection from this machine. An in-process request has
+// no peer at all, and is not one.
+func loopbackPeer(remote string) bool {
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
