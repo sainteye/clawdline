@@ -237,3 +237,21 @@ type IssueSyncRequest struct {
 	JiraProject   string `json:"jira_project"`
 	JiraIssueType string `json:"jira_issue_type"`
 }
+
+type DirectTodoWire struct {
+	ID          string `json:"id"`
+	Text        string `json:"text"`
+	CreatedAt   int64  `json:"created_at"`
+	SentAt      *int64 `json:"sent_at"`
+	ReadAt      *int64 `json:"read_at"`
+	CompletedAt *int64 `json:"completed_at"`
+	CompletedBy string `json:"completed_by,omitempty"`
+	// CreatedBy is who wrote the row: the person's actor, or the Session's own
+	// conversation id when the Session added it on the person's request.
+	CreatedBy string `json:"created_by"`
+	// TakenAt is when the Session took this row at its own turn boundary,
+	// under the session_todo_auto_take setting; absent when it never did.
+	TakenAt *int64      `json:"taken_at,omitempty"`
+	Version int64       `json:"version"`
+	Images  []ImageWire `json:"images,omitempty"`
+}

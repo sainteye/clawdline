@@ -46,7 +46,6 @@ import (
 )
 
 type Server struct {
-	workClose workAutoClose
 	// recaps keeps each Session's forked recap (session_recaps.go).
 	recaps *recapBook
 	// The daemon's one model catalog (model_catalog.go). The two func fields
@@ -82,10 +81,7 @@ type Server struct {
 	store          *store.Store
 	secretHandoffs *app.SecretHandoffs
 
-	// replaceMachineItemReceipt is a test seam for a failed post-create
-	// receipt refinement. Nil uses the durable store implementation.
-	replaceMachineItemReceipt func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error
-	terminals                 []ports.TerminalHost
+	terminals []ports.TerminalHost
 	// closes is the Sessions' own closes waiting for their turn to end
 	// (agent_close_schedule.go).
 	closes closeSchedule
@@ -335,7 +331,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
 	srv.reloadPromptSuggestions()
 	srv.projectSync = srv.newProjectSync(mirror)
-	srv.workClose.reviewSettled = srv.workReviewSettled
 	return srv, nil
 }
 

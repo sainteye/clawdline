@@ -20,7 +20,7 @@ var capacityMeasureAreas = []struct {
 	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the browser module.
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
-	{"cloud", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by cloudhttp and observability modules.
+	{"cloud", func(*Server) map[string]func() capacity.Reading { return nil }},    // Provided by cloudhttp and observability modules.
 	{"computer", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the computer module.
 	{"console", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ConsoleMeasures() }},
 	{"daemon", (*Server).daemonCapacityMeasures},
@@ -38,8 +38,8 @@ var capacityMeasureAreas = []struct {
 	{"toollibrary", (*Server).toolLibraryCapacityMeasures},
 	{"terminal", (*Server).terminalCapacityMeasures},
 	{"update", func(*Server) map[string]func() capacity.Reading { return capacityprobe.UpdateMeasures() }},
-	{"work", (*Server).workCapacityMeasures},
-	{"work_gate", (*Server).workGateCapacityMeasures},
+	{"work", func(*Server) map[string]func() capacity.Reading { return nil }},
+	{"work_gate", func(*Server) map[string]func() capacity.Reading { return nil }},
 }
 
 func (s *Server) capacityRegistry() *capacityprobe.Registry {

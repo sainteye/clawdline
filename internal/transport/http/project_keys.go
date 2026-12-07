@@ -6,6 +6,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // ProjectKeyCacheLimit is how many working directories' Project keys the
@@ -91,4 +93,11 @@ func (c *projectKeyCache) Reading() capacity.Reading {
 	defer c.mu.Unlock()
 	return capacity.Reading{Known: true, Used: int64(len(c.entries)),
 		Counters: capacity.Counters{Evicted: c.evicted, LastActionAt: c.lastAt}}
+}
+
+// SessionInWorkProject is whether a Session works in an item's Project, the check
+// a person's "existing Session" assignment and a Session's claim both make.
+func SessionInWorkProject(sess session.Session, item work.ItemV2) bool {
+	canonical, ok := sessionProjectKey(sess.CWD)
+	return ok && canonical == item.ProjectPath
 }

@@ -54,7 +54,7 @@ func (s *Server) personSubmitSecretHandoff(w http.ResponseWriter, r *http.Reques
 	// the value or its length. Retrying that operation acknowledges its first
 	// submission; it cannot compare or replace the secret. The version marker
 	// also makes legacy, body-derived receipts fail closed on retry.
-	k, ok := s.beginWorkV2Write(w, r, actor, []byte("secret-handoff-operation-v2"))
+	k, ok := beginWorkV2Write(s.store, w, r, actor, []byte("secret-handoff-operation-v2"))
 	if !ok {
 		return
 	}

@@ -60,7 +60,7 @@ func (s *Server) sessionScreenRoute(w http.ResponseWriter, r *http.Request, id s
 		writeActionRefusal(w, err)
 		return
 	}
-	s.workClose.view(item.ID, time.Now())
+	s.viewWorkSession(item.ID, time.Now())
 	item.ExpectedStart = ownrecords.ProcessStart(item.PID)
 	now := time.Now()
 	if turn := r.URL.Query().Get("suggestion"); turn != "" {

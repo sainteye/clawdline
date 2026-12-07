@@ -59,7 +59,7 @@ func TestTheSessionListsProjectKeyIsTheClaimsAnswer(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no key", c.cwd)
 		}
-		claim := sessionInProject(session.Session{CWD: c.cwd}, item)
+		claim := SessionInWorkProject(session.Session{CWD: c.cwd}, item)
 		if (key == want) != claim || claim != c.inside {
 			t.Errorf("%s: list key %q (project %q), claim accepts %v, want %v", c.cwd, key, want, claim, c.inside)
 		}

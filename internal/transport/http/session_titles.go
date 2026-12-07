@@ -203,3 +203,9 @@ func (s *Server) publishedSessionLabel(item session.Session) string {
 	}
 	return ""
 }
+
+// NormalizedSessionTitle applies the Session label normalization.
+func NormalizedSessionTitle(title string) string { return normalizedSessionTitle(title) }
+
+// SessionTitleWithinLimit reports whether the label fits the Session title limit.
+func SessionTitleWithinLimit(title string) bool { return titleWithinLimit(title) }

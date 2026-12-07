@@ -128,16 +128,16 @@ func proposalOf(p work.Proposal) proposalWire {
 	for i, v := range p.Effects {
 		effects[i] = string(v)
 	}
-	return proposalWire{ID: p.ID, WorkID: p.WorkID, TaskID: httptransport.OptionalString(p.TaskID), SessionID: p.Session,
+	return proposalWire{ID: p.ID, WorkID: p.WorkID, TaskID: optionalString(p.TaskID), SessionID: p.Session,
 		Source: p.Source, Project: p.Project, Title: p.Title, Signals: signals, Effects: effects, Ask: p.Ask,
 		SubjectStatus: string(p.SubjectStatus),
-		Reason:        p.AskReason, Channel: string(p.Channel), Question: httptransport.OptionalString(p.Question), State: string(p.State),
-		Answer: httptransport.OptionalString(string(p.Answer)), AnsweredBy: httptransport.OptionalString(p.AnsweredBy),
-		AnsweredAt: httptransport.OptionalUnix(p.AnsweredAt), CreatedAt: p.CreatedAt.Unix(), ExpiresAt: p.ExpiresAt.Unix(),
-		AskedInlineAt: httptransport.OptionalUnix(p.AskedInlineAt), Unprompted: p.Unprompted(),
-		WithdrawnReason: httptransport.OptionalString(p.WithdrawnReason), WithdrawnAt: httptransport.OptionalUnix(p.WithdrawnAt),
-		Resolution: httptransport.OptionalString(p.Resolution), ResolutionEvidence: httptransport.OptionalString(p.ResolutionEvidence),
-		ResolvedBy: httptransport.OptionalString(p.ResolvedBy), ResolvedAt: httptransport.OptionalUnix(p.ResolvedAt),
+		Reason:        p.AskReason, Channel: string(p.Channel), Question: optionalString(p.Question), State: string(p.State),
+		Answer: optionalString(string(p.Answer)), AnsweredBy: optionalString(p.AnsweredBy),
+		AnsweredAt: optionalUnix(p.AnsweredAt), CreatedAt: p.CreatedAt.Unix(), ExpiresAt: p.ExpiresAt.Unix(),
+		AskedInlineAt: optionalUnix(p.AskedInlineAt), Unprompted: p.Unprompted(),
+		WithdrawnReason: optionalString(p.WithdrawnReason), WithdrawnAt: optionalUnix(p.WithdrawnAt),
+		Resolution: optionalString(p.Resolution), ResolutionEvidence: optionalString(p.ResolutionEvidence),
+		ResolvedBy: optionalString(p.ResolvedBy), ResolvedAt: optionalUnix(p.ResolvedAt),
 		Version: p.Version}
 }
 
@@ -162,17 +162,17 @@ const (
 )
 
 type proposalOneWire struct {
-	OK           bool                    `json:"ok"`
-	Proposal     proposalWire            `json:"proposal"`
-	Ignored      []work.Ignored          `json:"ignored,omitempty"`
-	Item         *httptransport.WorkItem `json:"item,omitempty"`
-	Instructions string                  `json:"instructions,omitempty"`
+	OK           bool           `json:"ok"`
+	Proposal     proposalWire   `json:"proposal"`
+	Ignored      []work.Ignored `json:"ignored,omitempty"`
+	Item         *workItemWire  `json:"item,omitempty"`
+	Instructions string         `json:"instructions,omitempty"`
 }
 
 func proposalAnswerOf(v app.ProposalView, withInstructions bool) proposalOneWire {
 	out := proposalOneWire{OK: true, Proposal: proposalOf(v.Proposal), Ignored: v.Ignored}
 	if v.Item != nil {
-		item := httptransport.WorkItemOf(*v.Item, false)
+		item := workItemOf(*v.Item, false)
 		out.Item = &item
 	}
 	if withInstructions {
@@ -338,18 +338,18 @@ func (s *Service) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) 
 		s.proposalRead(w, r, id)
 	case rest == "asked" && r.Method == http.MethodPost:
 		var body askedWire
-		if _, ok := httptransport.ReadWorkBody(w, r, &body); !ok {
+		if _, ok := readWorkBody(w, r, &body); !ok {
 			return
 		}
 		v, err := s.participation.ReportAsked(r.Context(), id, strings.TrimSpace(body.SessionID))
 		if err != nil {
-			httptransport.WriteWorkError(w, err)
+			writeWorkError(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, proposalAnswerOf(v, false))
 	case rest == "resolve" && r.Method == http.MethodPost:
 		var body resolveProposalWire
-		raw, ok := httptransport.ReadWorkBody(w, r, &body)
+		raw, ok := readWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
@@ -382,7 +382,7 @@ func (s *Service) sessionProposalsRoute(w http.ResponseWriter, r *http.Request) 
 // proposes is its root's.
 func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 	var body proposeWire
-	raw, ok := httptransport.ReadWorkBody(w, r, &body)
+	raw, ok := readWorkBody(w, r, &body)
 	if !ok {
 		return
 	}
@@ -451,12 +451,12 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) proposalRead(w http.ResponseWriter, r *http.Request, id string) {
-	if _, ok := httptransport.WorkQuery(w, r); !ok {
+	if _, ok := workQuery(w, r); !ok {
 		return
 	}
 	p, err := s.participation.Proposal(r.Context(), id)
 	if err != nil {
-		httptransport.WriteWorkError(w, err)
+		writeWorkError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, proposalAnswerOf(app.ProposalView{Proposal: p}, false))
@@ -475,7 +475,7 @@ func (s *Service) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		var body openDecisionWire
-		raw, ok := httptransport.ReadWorkBody(w, r, &body)
+		raw, ok := readWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
@@ -505,12 +505,12 @@ func (s *Service) sessionDecisionsRoute(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) decisionRead(w http.ResponseWriter, r *http.Request, id string) {
-	if _, ok := httptransport.WorkQuery(w, r); !ok {
+	if _, ok := workQuery(w, r); !ok {
 		return
 	}
 	d, err := s.participation.Decision(r.Context(), id)
 	if err != nil {
-		httptransport.WriteWorkError(w, err)
+		writeWorkError(w, err)
 		return
 	}
 	httptransport.WriteJSON(w, decisionOneWire{OK: true, Decision: httptransport.DecisionOf(d)})
@@ -548,7 +548,7 @@ func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k s
 	})
 	if err != nil {
 		_ = s.runtime.Store.ReleaseReceipt(context.WithoutCancel(r.Context()), k)
-		httptransport.WriteWorkError(w, err)
+		writeWorkError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -559,14 +559,14 @@ func (s *Service) participationWrite(w http.ResponseWriter, r *http.Request, k s
 // ——— A person's side ———
 
 type answerWire struct {
-	Answer string                 `json:"answer"`
-	Via    *httptransport.WorkVia `json:"via"`
+	Answer string       `json:"answer"`
+	Via    *workViaWire `json:"via"`
 }
 
 func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 	p := httptransport.RoutePath(r)
 	if p == "/v1/work/proposals" {
-		q, ok := httptransport.WorkQuery(w, r, "state", "project", "cursor")
+		q, ok := workQuery(w, r, "state", "project", "cursor")
 		if !ok {
 			return
 		}
@@ -584,11 +584,11 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		page, err := s.participation.ProposalList(r.Context(), state, q["project"], q["cursor"])
 		if err != nil {
-			httptransport.WriteWorkError(w, err)
+			writeWorkError(w, err)
 			return
 		}
-		out := proposalListWire{OK: true, State: httptransport.OptionalString(string(state)), Project: httptransport.OptionalString(q["project"]),
-			Counts: map[string]int64{}, Rows: []proposalWire{}, NextCursor: httptransport.OptionalString(page.Next),
+		out := proposalListWire{OK: true, State: optionalString(string(state)), Project: optionalString(q["project"]),
+			Counts: map[string]int64{}, Rows: []proposalWire{}, NextCursor: optionalString(page.Next),
 			PageSize: app.WorkPageSize, Source: s.participationSource()}
 		for _, st := range work.ProposalStates {
 			out.Counts[string(st)] = page.Counts[st]
@@ -611,11 +611,11 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body personResolveProposalWire
-		raw, ok := httptransport.ReadWorkBody(w, r, &body)
+		raw, ok := readWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
-		actor, principal, _, ok := httptransport.WorkActor(w, r, nil)
+		actor, principal, _, ok := workActor(w, r, nil)
 		if !ok {
 			return
 		}
@@ -638,7 +638,7 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 		s.proposalRead(w, r, id)
 	case http.MethodPost:
 		var body answerWire
-		raw, ok := httptransport.ReadWorkBody(w, r, &body)
+		raw, ok := readWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
@@ -648,7 +648,7 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 			httptransport.WriteRawRefusal(w, refused.Status, refused.Code, refused.Message)
 			return
 		}
-		actor, principal, relay, ok := httptransport.WorkActor(w, r, body.Via)
+		actor, principal, relay, ok := workActor(w, r, body.Via)
 		if !ok {
 			return
 		}
@@ -676,7 +676,7 @@ func (s *Service) workProposalsRoute(w http.ResponseWriter, r *http.Request) {
 func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 	p := httptransport.RoutePath(r)
 	if p == "/v1/work/decisions" {
-		q, ok := httptransport.WorkQuery(w, r, "state", "session_id", "cursor")
+		q, ok := workQuery(w, r, "state", "session_id", "cursor")
 		if !ok {
 			return
 		}
@@ -693,11 +693,11 @@ func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		page, err := s.participation.DecisionList(r.Context(), state, q["session_id"], q["cursor"])
 		if err != nil {
-			httptransport.WriteWorkError(w, err)
+			writeWorkError(w, err)
 			return
 		}
-		out := decisionListWire{OK: true, State: httptransport.OptionalString(string(state)), Counts: map[string]int64{},
-			Rows: []httptransport.DecisionWire{}, NextCursor: httptransport.OptionalString(page.Next), PageSize: app.WorkPageSize,
+		out := decisionListWire{OK: true, State: optionalString(string(state)), Counts: map[string]int64{},
+			Rows: []httptransport.DecisionWire{}, NextCursor: optionalString(page.Next), PageSize: app.WorkPageSize,
 			Source: s.participationSource()}
 		for _, st := range []work.DecisionState{work.DecisionOpen, work.DecisionAnswered, work.DecisionDefaulted,
 			work.DecisionWithdrawn} {
@@ -723,11 +723,11 @@ func (s *Service) workDecisionsRoute(w http.ResponseWriter, r *http.Request) {
 		s.decisionRead(w, r, id)
 	case http.MethodPost:
 		var body answerWire
-		raw, ok := httptransport.ReadWorkBody(w, r, &body)
+		raw, ok := readWorkBody(w, r, &body)
 		if !ok {
 			return
 		}
-		actor, principal, relay, ok := httptransport.WorkActor(w, r, body.Via)
+		actor, principal, relay, ok := workActor(w, r, body.Via)
 		if !ok {
 			return
 		}
@@ -762,7 +762,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 	}
 	// The Cloud bridge sends a dismissal with no body at all; it means the
 	// same as an empty object.
-	peek, err := io.ReadAll(io.LimitReader(r.Body, httptransport.WorkBodyLimit()+1))
+	peek, err := io.ReadAll(io.LimitReader(r.Body, workBodyLimit+1))
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
 		return
@@ -772,7 +772,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 	}
 	r.Body = io.NopCloser(bytes.NewReader(peek))
 	var body answerWire
-	raw, ok := httptransport.ReadWorkBody(w, r, &body)
+	raw, ok := readWorkBody(w, r, &body)
 	if !ok {
 		return
 	}
@@ -780,7 +780,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_body", "A dismissal carries no answer.")
 		return
 	}
-	actor, principal, relay, ok := httptransport.WorkActor(w, r, body.Via)
+	actor, principal, relay, ok := workActor(w, r, body.Via)
 	if !ok {
 		return
 	}
@@ -803,7 +803,7 @@ func (s *Service) decisionDismiss(w http.ResponseWriter, r *http.Request, id str
 }
 
 func (s *Service) workDigestsRoute(w http.ResponseWriter, r *http.Request) {
-	q, ok := httptransport.WorkQuery(w, r, "kind", "cursor")
+	q, ok := workQuery(w, r, "kind", "cursor")
 	if !ok {
 		return
 	}
@@ -814,11 +814,11 @@ func (s *Service) workDigestsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := s.participation.DigestList(r.Context(), kind, q["cursor"])
 	if err != nil {
-		httptransport.WriteWorkError(w, err)
+		writeWorkError(w, err)
 		return
 	}
-	out := digestListWire{OK: true, Kind: httptransport.OptionalString(string(kind)), Rows: []digestWire{},
-		NextCursor: httptransport.OptionalString(page.Next), PageSize: app.WorkPageSize}
+	out := digestListWire{OK: true, Kind: optionalString(string(kind)), Rows: []digestWire{},
+		NextCursor: optionalString(page.Next), PageSize: app.WorkPageSize}
 	for _, d := range page.Rows {
 		out.Rows = append(out.Rows, digestWire{Key: d.Key, Kind: string(d.Kind), From: d.From.Unix(), To: d.To.Unix(),
 			CreatedAt: d.CreatedAt.Unix(), Body: d.Body})

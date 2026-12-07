@@ -23,6 +23,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
 // The Projects page's routes: the start places, the Project catalog, and one
@@ -642,4 +643,52 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, struct {
 		Snapshot *projects.Snapshot `json:"projectWorktreeLifecycle"`
 	}{snap})
+}
+
+// projectCatalogFrom builds the Project catalog from an already-read session
+// inventory so a Board page scans terminals once instead of twice.
+func (s *Server) projectCatalogFrom(inv session.Inventory) map[string]workv2.ProjectWire {
+	cwds := make([]string, 0, len(inv.Sessions))
+	for _, l := range inv.Sessions {
+		cwds = append(cwds, l.CWD)
+	}
+	out := map[string]workv2.ProjectWire{}
+	for _, p := range s.projectReaders().places.List(cwds, 40) {
+		canonical := filepath.Clean(p.Path)
+		if p.ProjectKey != "" {
+			canonical = p.ProjectKey
+		}
+		if projects.MayInspectInBackground(p.Path) {
+			var ok bool
+			canonical, ok = projects.CanonicalProjectKey(p.Path)
+			if !ok {
+				continue
+			}
+		}
+		label := p.Label
+		if label == "" {
+			label = filepath.Base(canonical)
+		}
+		mark := icon.Generated(canonical)
+		if s.icons != nil {
+			mark = s.icons.For(canonical)
+		}
+		out[p.ID] = workv2.ProjectWire{ID: p.ID, Label: label, Path: canonical,
+			Icon: wireIcon(mark), Available: true}
+	}
+	return out
+}
+
+func (s *Server) workV2Project(ctx context.Context, id string) (workv2.ProjectWire, bool) {
+	p, ok := s.workV2Projects(ctx)[id]
+	if ok && !projects.MayInspectInBackground(p.Path) {
+		// This route names one selected Project. Resolve it now, while the
+		// catalog above remains safe to build for every saved Project.
+		p.Path, ok = projects.CanonicalProjectKey(p.Path)
+	}
+	return p, ok
+}
+
+func (s *Server) workV2Projects(ctx context.Context) map[string]workv2.ProjectWire {
+	return s.projectCatalogFrom(s.liveProjectSessions(ctx))
 }

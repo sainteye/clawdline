@@ -157,9 +157,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/next/obligations"}, s.obligations, policyDeviceDefault},
 		{Route{"*", "/v1/next/coordinator"}, s.coordinatorRoute, policyMachineOnly("Moving the machine coordinator needs the orchestrator token.")},
 		{Route{"*", "/v1/board/tracks"}, s.boardTracks, policyDeviceDefault},
-		// The v2 work board; participation routes under the same prefix are
-		// registered separately.
-		{Route{"*", "/v1/work/"}, s.workRoute, policyMachineBoard},
 	}
 	if s.ext != nil {
 		for _, m := range s.ext.modules {
@@ -215,8 +212,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/settings/notifications"}, s.notificationSettingsRoute, policyLocalOrSend("This device may read, and not change notification preferences.")},
 		{Route{"*", "/v1/settings/default-models"}, s.defaultModelsRoute, policyLocalOrSend("This device may read, and not change default models.")},
 		{Route{"*", "/v1/model-catalog"}, s.modelCatalogRoute, policyDeviceDefault},
-		{Route{"*", "/v1/settings/work-gates"}, s.workGateSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
-		{Route{"*", "/v1/settings/workflow"}, s.workflowSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/places"}, s.placesRoute, policyMachine},
 		{Route{"*", "/v1/project-folders"}, s.projectFoldersRoute, policyDeviceDefault},
 		{Route{"*", "/v1/places/"}, s.placeRoute, policyDeviceDefault},

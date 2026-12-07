@@ -54,8 +54,8 @@ func (s *Server) sessionBoardActor(ctx context.Context, inv session.Inventory, i
 	if !ok {
 		return sb.Actor{}, "", false
 	}
-	_, ok = s.workV2Projects(ctx).resolve(scope.Key, "")
-	return actor, scope.ID, ok
+	hook := s.workHooks().HasProject
+	return actor, scope.ID, hook != nil && hook(ctx, scope.Key)
 }
 
 func (s *Server) sessionBoardsRoute(w http.ResponseWriter, r *http.Request) {

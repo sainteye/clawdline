@@ -899,10 +899,10 @@ func (s *Server) itemLandings(w http.ResponseWriter, r *http.Request, id string)
 	}
 	rows, err := s.workV2().ItemLandings(r.Context(), id)
 	if err != nil {
-		s.writeWorkV2Error(w, err)
+		writeWorkV2Error(w, err)
 		return
 	}
-	out := contract.ItemLandingList{WorkID: id, Landings: recordedLandingsWire(rows), At: time.Now().Unix()}
+	out := contract.ItemLandingList{WorkID: id, Landings: RecordedLandingsWire(rows), At: time.Now().Unix()}
 	if out.Landings == nil {
 		out.Landings = []contract.RecordedLanding{}
 	}

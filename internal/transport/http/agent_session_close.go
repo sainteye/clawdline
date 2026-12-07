@@ -29,7 +29,7 @@ type agentCloseRequest struct {
 }
 
 // agentCloseAudit is everything the close looked at, as the agent reads it.
-type agentCloseAudit struct {
+type WorkCloseAudit struct {
 	TerminalID string                 `json:"terminal_id"`
 	State      string                 `json:"state"`
 	Version    string                 `json:"version"`
@@ -244,7 +244,7 @@ func (s *Server) unacknowledgedCloseReasons(ctx context.Context, conversation st
 			Mover: contract.CloseMover{Kind: "broker"}}}
 	}
 	out := []contract.CloseReason{}
-	list, _ := answer["unacknowledged_completions"].([]unacknowledgedCompletionWire)
+	list, _ := answer["unacknowledged_completions"].([]UnacknowledgedCompletionWire)
 	for _, c := range list {
 		out = append(out, contract.CloseReason{Code: "completion_unacknowledged", Kind: "obligation",
 			SubjectKind: "task", SubjectID: c.TaskID, Mover: contract.CloseMover{Kind: "session", Self: true}})
@@ -329,3 +329,5 @@ func agentCloseState(listed contract.CloseabilityState, reasons []contract.Close
 	}
 	return listed
 }
+
+type agentCloseAudit = WorkCloseAudit
