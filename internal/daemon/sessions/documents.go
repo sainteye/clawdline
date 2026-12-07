@@ -45,7 +45,7 @@ func (s *Service) HandleRawPath(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if s.runtime.RefuseShell == nil || !s.runtime.RefuseShell(w, r) {
-		s.documentsRoute(w, r)
+		s.artifactRoutes.documentsRoute(w, r)
 	}
 	return true
 }
@@ -61,7 +61,7 @@ func isDocumentsReading(path string) bool {
 }
 
 // documentsRoute answers both halves of it.
-func (s *Service) documentsRoute(w http.ResponseWriter, r *http.Request) {
+func (s *artifactRoutes) documentsRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		httptransport.WriteAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Documents are read with GET.")
 		return
@@ -129,7 +129,7 @@ func (s *Service) documentsRoute(w http.ResponseWriter, r *http.Request) {
 // daemon's setting and not the console's: the wire carries no such field in
 // the app being replicated, and a switch over what a paired device may read
 // should not be reachable from a paired device.
-func (s *Service) containsProjectRoot() bool {
+func (s *artifactRoutes) containsProjectRoot() bool {
 	v, err := nextconfig.Open(s.dir).Read()
 	if err != nil {
 		return false
@@ -176,7 +176,7 @@ func documentRefusal(w http.ResponseWriter, err error) {
 // app gives: the list goes out on the event stream every time anything moves,
 // and walking two directory trees per session per beat is a filesystem walk a
 // second for a menu nobody has opened.
-func (s *Service) documentsPayload(ctx context.Context, cwd, sessionID string) ([]contract.DocumentRow, documents.Cut) {
+func (s *artifactRoutes) documentsPayload(ctx context.Context, cwd, sessionID string) ([]contract.DocumentRow, documents.Cut) {
 	out := []contract.DocumentRow{}
 	var cut documents.Cut
 	rows := func(found []documents.Document, walk documents.Cut, address, source string, task *contract.DocumentTask) {
@@ -236,14 +236,14 @@ type taskRecord struct {
 // one that no registry here dispatched gets the same refusal as a caller naming
 // a file that does not exist. The registry is this daemon's own; the retired
 // Swift app's tasks are no longer read (docs/cutover.md §7).
-func (s *Service) documentTaskRecords(ctx context.Context, cwd string) []taskRecord {
+func (s *artifactRoutes) documentTaskRecords(ctx context.Context, cwd string) []taskRecord {
 	records, _ := s.documentTaskRecordsCut(ctx, cwd)
 	return records
 }
 
 // documentTaskRecordsCut is documentTaskRecords and how many older tasks were
 // left off it.
-func (s *Service) documentTaskRecordsCut(ctx context.Context, cwd string) ([]taskRecord, int) {
+func (s *artifactRoutes) documentTaskRecordsCut(ctx context.Context, cwd string) ([]taskRecord, int) {
 	type dated struct {
 		taskRecord
 		created int64
@@ -308,7 +308,7 @@ func isTaskID(id string) bool {
 
 // taskDocumentDirectory is one task's directory, once a registry agrees it is
 // this project's task.
-func (s *Service) taskDocumentDirectory(ctx context.Context, id, cwd string) string {
+func (s *artifactRoutes) taskDocumentDirectory(ctx context.Context, id, cwd string) string {
 	if !isTaskID(id) {
 		return ""
 	}

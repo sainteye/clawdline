@@ -510,3 +510,19 @@ func (s *Server) settleAwaitedAssignments(ctx context.Context) {
 		hook(ctx)
 	}
 }
+
+// ResolveSquadLaunch reads the versioned snapshot for one Session start.
+func (s *Server) ResolveSquadLaunch(ctx context.Context, personaID, projectPath string) (squad.LaunchSnapshot, error) {
+	if squad := s.squadRuntime(); squad != nil {
+		return squad.ResolveLaunch(ctx, personaID, projectPath)
+	}
+	return squad.LaunchSnapshot{}, errSquadUnavailable
+}
+
+func (s *Server) requireSquadWorkActor(w http.ResponseWriter, r *http.Request, conversationID string) bool {
+	if squad := s.squadRuntime(); squad != nil {
+		return squad.RequireWorkActor(w, r, conversationID)
+	}
+	writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
+	return false
+}

@@ -158,8 +158,12 @@ func writeSnippetFailure(w http.ResponseWriter, err error) {
 	}
 }
 
+type snippetRoutes struct {
+	runtime *Runtime
+}
+
 // snippetsRoute is the list and the create.
-func (s *Service) snippetsRoute(w http.ResponseWriter, r *http.Request) {
+func (s *snippetRoutes) snippetsRoute(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		s.snippetListRoute(w, r)
@@ -179,7 +183,7 @@ func (s *Service) snippetsRoute(w http.ResponseWriter, r *http.Request) {
 // this project's snippets first, then the ones that belong to every project —
 // and the project this machine resolved beside them, so the browser never has
 // to derive a second answer to that question.
-func (s *Service) snippetListRoute(w http.ResponseWriter, r *http.Request) {
+func (s *snippetRoutes) snippetListRoute(w http.ResponseWriter, r *http.Request) {
 	records, err := s.runtime.Store.Snippets(r.Context())
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusInternalServerError, "store_unreadable",
@@ -218,7 +222,7 @@ func (s *Service) snippetListRoute(w http.ResponseWriter, r *http.Request) {
 // so `/v1/snippets/order` arrives here and not at the list's own pattern — and
 // `order` is therefore a name no snippet id may be. Every id this daemon mints
 // is hyphenated hex, so none is.
-func (s *Service) snippetRoute(w http.ResponseWriter, r *http.Request) {
+func (s *snippetRoutes) snippetRoute(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(httptransport.RoutePath(r), "/v1/snippets/")
 	if rest == "order" {
 		s.snippetOrderRoute(w, r)
@@ -243,7 +247,7 @@ func (s *Service) snippetRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // snippetOrderRoute writes one group's complete order.
-func (s *Service) snippetOrderRoute(w http.ResponseWriter, r *http.Request) {
+func (s *snippetRoutes) snippetOrderRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "bad_request", "No such route")
 		return
@@ -258,7 +262,7 @@ func (s *Service) snippetOrderRoute(w http.ResponseWriter, r *http.Request) {
 // `429` and anything from five hundred up are not filed: they are facts about
 // this moment rather than about the request, and filing one would refuse the
 // retry it is asking for.
-func (s *Service) snippetWrite(w http.ResponseWriter, r *http.Request,
+func (s *snippetRoutes) snippetWrite(w http.ResponseWriter, r *http.Request,
 	answer func(ctx context.Context, out http.ResponseWriter, body map[string]any)) {
 	if !httptransport.MachineAuthed(r) && !httptransport.MaySend(r) {
 		httptransport.WriteRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
@@ -319,7 +323,7 @@ func snippetBody(w http.ResponseWriter, r *http.Request) ([]byte, map[string]any
 	return raw, body, true
 }
 
-func (s *Service) snippetCreate(ctx context.Context, w http.ResponseWriter, body map[string]any) {
+func (s *snippetRoutes) snippetCreate(ctx context.Context, w http.ResponseWriter, body map[string]any) {
 	fields, ref := s.snippetFields(body)
 	if ref != nil {
 		s.auditSnippet("snippet.created", "", false, ref.Code)
@@ -341,7 +345,7 @@ func (s *Service) snippetCreate(ctx context.Context, w http.ResponseWriter, body
 	httptransport.WriteJSON(w, snippetOf(made))
 }
 
-func (s *Service) snippetUpdate(ctx context.Context, w http.ResponseWriter, id string, body map[string]any) {
+func (s *snippetRoutes) snippetUpdate(ctx context.Context, w http.ResponseWriter, id string, body map[string]any) {
 	if id == "" {
 		writeSnippetRefusal(w, snippet.NotFound())
 		return
@@ -367,7 +371,7 @@ func (s *Service) snippetUpdate(ctx context.Context, w http.ResponseWriter, id s
 	httptransport.WriteJSON(w, snippetOf(saved))
 }
 
-func (s *Service) snippetDelete(ctx context.Context, w http.ResponseWriter, id string) {
+func (s *snippetRoutes) snippetDelete(ctx context.Context, w http.ResponseWriter, id string) {
 	if id == "" {
 		writeSnippetRefusal(w, snippet.NotFound())
 		return
@@ -393,7 +397,7 @@ func (s *Service) snippetDelete(ctx context.Context, w http.ResponseWriter, id s
 // project, exactly as a create does, so a group cannot mean two things. The
 // order itself may reorder that group's members and may never add or remove
 // one, which the store checks against what is actually in it.
-func (s *Service) snippetOrder(ctx context.Context, w http.ResponseWriter, body map[string]any) {
+func (s *snippetRoutes) snippetOrder(ctx context.Context, w http.ResponseWriter, body map[string]any) {
 	malformed := func(detail string) {
 		s.auditSnippet("snippet.ordered", "", false, snippet.CodeMalformed)
 		writeSnippetRefusal(w, &snippet.Refusal{Status: http.StatusBadRequest,
@@ -453,7 +457,7 @@ func (s *Service) snippetOrder(ctx context.Context, w http.ResponseWriter, body 
 // snippetFields reads a write's fields and puts the project path it names into
 // one spelling. Every byte bound is taken inside ParseFields, on the values as
 // they arrived, before that spelling is applied to any of them.
-func (s *Service) snippetFields(body map[string]any) (snippet.Fields, *snippet.Refusal) {
+func (s *snippetRoutes) snippetFields(body map[string]any) (snippet.Fields, *snippet.Refusal) {
 	fields, ref := snippet.ParseFields(body)
 	if ref != nil {
 		return fields, ref
@@ -482,7 +486,7 @@ type snippetScope struct {
 // is not a comparison: a cwd whose symbolic links have been resolved can never
 // match a registered path whose have not, and a session in a registered project
 // that is not a repository then silently saw an empty list.
-func (s *Service) snippetProject(ctx context.Context, cwd string) snippetScope {
+func (s *snippetRoutes) snippetProject(ctx context.Context, cwd string) snippetScope {
 	here := snippetPathSpelling(cwd)
 	if scope, ok := s.snippetRegistryScope(here); ok {
 		return scope
@@ -508,7 +512,7 @@ func (s *Service) snippetProject(ctx context.Context, cwd string) snippetScope {
 // cwd — and on a Mac a project under a linked directory is the common case.
 // The registry's longest-match rule is asked for rather than restated: a second
 // almost-identical project matcher here is the thing that drifts.
-func (s *Service) snippetRegistryScope(cwd string) (snippetScope, bool) {
+func (s *snippetRoutes) snippetRegistryScope(cwd string) (snippetScope, bool) {
 	if s.runtime.Media.ProjectScope == nil {
 		return snippetScope{}, false
 	}
@@ -557,7 +561,7 @@ func snippetWhy(err error) string {
 // auditSnippet records one write, as the Swift store's `snippet.*` audit lines
 // do. A snippet's text is never in it: what is recorded is which snippet and
 // whether it was written, never what it says.
-func (s *Service) auditSnippet(event, id string, ok bool, why string) {
+func (s *snippetRoutes) auditSnippet(event, id string, ok bool, why string) {
 	fields := map[string]string{"ok": "0"}
 	if ok {
 		fields["ok"] = "1"

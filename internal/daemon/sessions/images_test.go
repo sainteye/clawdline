@@ -21,7 +21,7 @@ import (
 
 func picturesFixture(t *testing.T) (*Service, string) {
 	t.Helper()
-	s := &Service{pictures: pictures{store: artifacts.NewStore(t.TempDir())}}
+	s := New(Options{StateDir: t.TempDir()})
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 3, 2)))
 	src := filepath.Join(t.TempDir(), "a.png")
@@ -37,7 +37,7 @@ func TestImageRouteReadsOwnStore(t *testing.T) {
 	s, own := picturesFixture(t)
 	get := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		s.imageRoute(w, httptest.NewRequest(http.MethodGet, path, nil))
+		s.artifactRoutes.imageRoute(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w
 	}
 	if w := get("/v1/artifacts/images/" + own); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" ||
@@ -66,13 +66,13 @@ func TestPinnedImageCannotBypassSessionAdmission(t *testing.T) {
 	request.Header.Set("X-Clawdline-Target-Machine", "machine-a")
 	request.Header.Set("X-Clawdline-Execution-Generation", strings.Repeat("a", 32))
 	recorder := httptest.NewRecorder()
-	s.imageRoute(recorder, request)
+	s.artifactRoutes.imageRoute(recorder, request)
 	if recorder.Code == http.StatusOK || bytes.HasPrefix(recorder.Body.Bytes(), []byte("\x89PNG")) {
 		t.Fatalf("unverified Session received image bytes: %d %s", recorder.Code, recorder.Body.String())
 	}
 	request.URL.RawQuery = ""
 	recorder = httptest.NewRecorder()
-	s.imageRoute(recorder, request)
+	s.artifactRoutes.imageRoute(recorder, request)
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "execution_target_required") {
 		t.Fatalf("pinned image without Session: %d %s", recorder.Code, recorder.Body.String())
 	}
@@ -82,7 +82,7 @@ func TestPinnedImageCannotBypassSessionAdmission(t *testing.T) {
 func TestImagesRouteRefusesADevice(t *testing.T) {
 	s, _ := picturesFixture(t)
 	w := httptest.NewRecorder()
-	s.imagesRoute(w, httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", strings.NewReader(`{"images":[{"path":"/tmp/a.png"}]}`)))
+	s.artifactRoutes.imagesRoute(w, httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", strings.NewReader(`{"images":[{"path":"/tmp/a.png"}]}`)))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
@@ -124,9 +124,9 @@ func TestTheRetiredAppsPicturesAreNotRead(t *testing.T) {
 	id := "1a000000-0000-4000-8000-000000000004"
 	_ = os.WriteFile(filepath.Join(dir, id+".json"), []byte(`{"artifact":{"byteCount":3,"height":1,"expiresAt":4102444800,"id":"`+id+`","mediaType":"image\/png","width":1},"createdAt":1}`), 0o600)
 	_ = os.WriteFile(filepath.Join(dir, id+".png"), []byte("png"), 0o600)
-	s := &Service{pictures: newPictures(t.TempDir())}
+	s := New(Options{StateDir: t.TempDir()})
 	w := httptest.NewRecorder()
-	s.imageRoute(w, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+id, nil))
+	s.artifactRoutes.imageRoute(w, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+id, nil))
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "artifact_not_found") {
 		t.Fatalf("route: %d %s", w.Code, w.Body.String())
 	}
@@ -139,7 +139,7 @@ func TestTranscriptImageThumbnailKeepsTheOriginalAndExpiresWithIt(t *testing.T) 
 	s, id := picturesFixture(t)
 	get := func(query string) *httptest.ResponseRecorder {
 		out := httptest.NewRecorder()
-		s.imageRoute(out, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+id+query, nil))
+		s.artifactRoutes.imageRoute(out, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+id+query, nil))
 		return out
 	}
 	original := get("")
@@ -178,7 +178,7 @@ func TestAnEvictedPictureSaysItWasLetGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+own, nil))
+	s.artifactRoutes.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+own, nil))
 	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "artifact_expired") ||
 		!strings.Contains(rec.Body.String(), "let go to make room") {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
@@ -245,7 +245,7 @@ func TestAStoredPhotographIsServedAsAJPEG(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+stored[0].Artifact.ID, nil))
+	s.artifactRoutes.imageRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/artifacts/images/"+stored[0].Artifact.ID, nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" ||
 		!bytes.HasPrefix(rec.Body.Bytes(), []byte{0xFF, 0xD8, 0xFF}) {
 		t.Fatalf("session image: %d %v", rec.Code, rec.Header())

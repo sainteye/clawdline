@@ -31,6 +31,8 @@ type Options struct {
 
 type Service struct {
 	sessionCore
+	artifactRoutes      artifactRoutes
+	snippetRoutes       snippetRoutes
 	host                ports.OwnedTerminals
 	reports             httptransport.TurnReportPort
 	term                terminalState
@@ -38,6 +40,12 @@ type Service struct {
 	facts               *transcript.RecordFacts
 	pictures            pictures
 	thumbs              *artifacts.ThumbnailCache
+}
+
+type artifactRoutes struct {
+	*sessionCore
+	pictures *pictures
+	thumbs   *artifacts.ThumbnailCache
 }
 
 // sessionCore owns the shared live inventory, list products and launch state.
@@ -68,6 +76,8 @@ func New(opts Options) *Service {
 		facts: transcript.NewRecordFacts(), pictures: newPictures(opts.StateDir),
 		thumbs: artifacts.NewThumbnailCache(int(httptransport.CapacityLimit(capacity.CacheImageThumbs))),
 	}
+	svc.artifactRoutes = artifactRoutes{sessionCore: &svc.sessionCore, pictures: &svc.pictures, thumbs: svc.thumbs}
+	svc.snippetRoutes = snippetRoutes{runtime: &svc.runtime}
 	svc.warmShells = svc.newWarmShells()
 	return svc
 }

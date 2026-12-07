@@ -51,7 +51,7 @@ func newSquadFixture(t *testing.T) *squadFixture {
 		}
 		paths[name] = path
 	}
-	core := &httptransport.SquadCore{Store: st}
+	core := &Core{Store: st}
 	core.PlaceLookup = func(_ context.Context, id string) (projects.Scope, bool) {
 		path, ok := paths[id]
 		if !ok {

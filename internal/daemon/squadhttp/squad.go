@@ -459,7 +459,7 @@ func (s *Service) squadSettingsWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	version, err := s.core().Store.PatchSquadSetting(context.WithoutCancel(r.Context()), scope.ID, id,
-		req.ExpectedVersion, patch, key, httptransport.SquadLimits())
+		req.ExpectedVersion, patch, key, squadLimits())
 	if err != nil {
 		httptransport.WriteSquadFailure(w, err, false)
 		return
@@ -498,12 +498,12 @@ func (s *Service) squadMotionWrite(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteSquadFailure(w, err, false)
 		return
 	}
-	row, err := httptransport.SquadSettingRows(rows)
+	row, err := squadRows(rows)
 	if err != nil {
 		httptransport.WriteSquadFailure(w, err, false)
 		return
 	}
-	override, err := httptransport.SquadMotionRow(row[""])
+	override, err := squadMotionRow(row[""])
 	if err != nil {
 		httptransport.WriteSquadFailure(w, err, false)
 		return
@@ -524,7 +524,7 @@ func (s *Service) squadMotionWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, _ := json.Marshal(override)
 	version, err := s.core().Store.SaveSquadSetting(context.WithoutCancel(r.Context()),
-		scope.ID, "", req.ExpectedVersion, payload, key, httptransport.SquadLimits())
+		scope.ID, "", req.ExpectedVersion, payload, key, squadLimits())
 	if err != nil {
 		httptransport.WriteSquadFailure(w, err, false)
 		return
@@ -733,7 +733,7 @@ func (s *Service) squadEntityWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	version, err := s.core().Store.SaveSquadEntity(context.WithoutCancel(r.Context()), row,
-		req.ExpectedVersion, key, httptransport.SquadLimits())
+		req.ExpectedVersion, key, squadLimits())
 	if err != nil {
 		httptransport.WriteSquadFailure(w, err, false)
 		return

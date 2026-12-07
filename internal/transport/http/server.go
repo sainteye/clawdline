@@ -146,7 +146,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 			log.Printf("squad launch reconciliation: %v", err)
 		}
 	})
-	srv.SquadCore()
 	srv.inventory.Held.SetLimits(CapacityLimit(capacity.ScreensCaptureSlots),
 		CapacityLimit(capacity.CacheTerminalScreens))
 	srv.setSubagentLimit(CapacityLimit(capacity.CacheBackgroundAgents))

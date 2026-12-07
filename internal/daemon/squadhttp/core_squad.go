@@ -1,4 +1,4 @@
-package http
+package squadhttp
 
 import (
 	"context"
@@ -10,22 +10,14 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-// SquadSessionCapabilityHeader carries a launched Session's squad capability.
-const SquadSessionCapabilityHeader = "X-Clawdline-Session-Capability"
-
-const squadSessionCapabilityHeader = SquadSessionCapabilityHeader
-
-// SquadCore is the store-backed squad catalog, settings and launch resolution
-// shared by the squad HTTP module (internal/daemon/squadhttp) and the
-// transport features that read the catalog or start a role. It does not
-// depend on *Server.
-type SquadCore struct {
+// Core reads the store-backed squad catalog, settings and launch snapshots.
+type Core struct {
 	Store *store.Store
 	// PlaceLookup resolves a known place ID; nil searches PlaceList.
 	PlaceLookup func(context.Context, string) (projects.Scope, bool)
@@ -33,39 +25,15 @@ type SquadCore struct {
 	PlaceList func(context.Context) []projects.Place
 }
 
-func SquadLimits() store.SquadLimits {
+func squadLimits() store.SquadLimits {
 	return store.SquadLimits{
-		Entities:     CapacityLimit(capacity.SquadEntities),
-		SettingsRows: CapacityLimit(capacity.SquadSettingsRows),
-		Receipts:     CapacityLimit(capacity.SquadReceipts),
+		Entities:     httptransport.CapacityLimit(capacity.SquadEntities),
+		SettingsRows: httptransport.CapacityLimit(capacity.SquadSettingsRows),
+		Receipts:     httptransport.CapacityLimit(capacity.SquadReceipts),
 	}
 }
 
-func WriteSquadFailure(w http.ResponseWriter, err error, read bool) {
-	var conflict store.SquadVersionConflict
-	switch {
-	case errors.As(err, &conflict):
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(contract.SquadRefusal{
-			Error: "version_conflict", Detail: "The settings changed; reload the current version.",
-			CurrentVersion: conflict.Current})
-	case errors.Is(err, store.ErrSquadReceiptConflict):
-		writeRefusal(w, http.StatusConflict, "idempotency_conflict", "That retry key already names a different write.")
-	case errors.Is(err, store.ErrSquadVersionContent):
-		writeRefusal(w, http.StatusConflict, "definition_version_conflict", "That immutable version already has different content.")
-	case errors.Is(err, store.ErrSquadCapacityFull):
-		writeRefusal(w, http.StatusInsufficientStorage, "capacity_full", "The squad store is full.")
-	case errors.Is(err, store.ErrBusy):
-		writeRefusal(w, http.StatusTooManyRequests, "busy", "Another writer held the store; retry.")
-	case read:
-		writeRefusal(w, http.StatusInternalServerError, "store_unreadable", "The squad store could not be read.")
-	default:
-		writeRefusal(w, http.StatusInternalServerError, "write_failed", "The squad change could not be saved.")
-	}
-}
-
-func (c *SquadCore) KnownPlace(ctx context.Context, placeID string) (projects.Scope, bool) {
+func (c *Core) KnownPlace(ctx context.Context, placeID string) (projects.Scope, bool) {
 	if c.PlaceLookup != nil {
 		return c.PlaceLookup(ctx, placeID)
 	}
@@ -77,14 +45,14 @@ func (c *SquadCore) KnownPlace(ctx context.Context, placeID string) (projects.Sc
 	return projects.Scope{}, false
 }
 
-func (c *SquadCore) Places(ctx context.Context) []projects.Place {
+func (c *Core) Places(ctx context.Context) []projects.Place {
 	if c.PlaceList != nil {
 		return c.PlaceList(ctx)
 	}
 	return nil
 }
 
-func (c *SquadCore) Catalog(ctx context.Context) (squad.Catalog, error) {
+func (c *Core) Catalog(ctx context.Context) (squad.Catalog, error) {
 	version, rows, err := c.Store.SquadCatalogRows(ctx, false)
 	if err != nil {
 		return squad.Catalog{}, err
@@ -150,7 +118,7 @@ func squadMotionRow(row store.SquadSettingRow) (squad.MotionOverride, error) {
 	return v, err
 }
 
-func (c *SquadCore) AutoDispatchEnabled(ctx context.Context) (bool, error) {
+func (c *Core) AutoDispatchEnabled(ctx context.Context) (bool, error) {
 	rows, err := c.Store.SquadSettings(ctx, "global")
 	if err != nil {
 		return false, err
@@ -174,7 +142,7 @@ func squadDefaultChoices(d squad.Definition) []squad.Choice {
 	return out
 }
 
-func (c *SquadCore) Effective(ctx context.Context, scope projects.Scope, placeID string) (squad.Effective, error) {
+func (c *Core) Effective(ctx context.Context, scope projects.Scope, placeID string) (squad.Effective, error) {
 	catalog, err := c.Catalog(ctx)
 	if err != nil {
 		return squad.Effective{}, err
@@ -244,17 +212,7 @@ func (c *SquadCore) Effective(ctx context.Context, scope projects.Scope, placeID
 	return out, nil
 }
 
-// squadAgentPath is the explicit local Agent contract. It does not grant AI
-// drafting, package imports, Session telemetry, or paired-device permissions.
-func squadAgentPath(path string) bool {
-	switch path {
-	case "/v1/squad/catalog", "/v1/squad/settings", "/v1/squad/scopes":
-		return true
-	}
-	return strings.HasPrefix(path, "/v1/squad/definitions/")
-}
-
-func (c *SquadCore) Scope(ctx context.Context, placeID, scopeID string) (projects.Scope, error) {
+func (c *Core) Scope(ctx context.Context, placeID, scopeID string) (projects.Scope, error) {
 	if placeID != "" && scopeID != "" {
 		return projects.Scope{}, errors.New("scope_mismatch")
 	}
@@ -289,11 +247,9 @@ func (c *SquadCore) Scope(ctx context.Context, placeID, scopeID string) (project
 	return projects.Scope{}, errors.New("unknown_project")
 }
 
-var ErrSquadLaunchProject = errors.New("unknown_project")
-var ErrSquadLaunchDefinition = errors.New("unknown_definition")
-var ErrSquadLaunchSkill = errors.New("unknown_skill_version")
+var errSquadLaunchSkill = errors.New("unknown_skill_version")
 
-func (c *SquadCore) ResolveSnapshot(ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
+func (c *Core) ResolveSnapshot(ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
 	snapshot, err := c.ResolveLaunch(ctx, personaID, projectPath)
 	if err != nil {
 		return nil, err
@@ -301,16 +257,16 @@ func (c *SquadCore) ResolveSnapshot(ctx context.Context, personaID, projectPath 
 	return json.Marshal(snapshot)
 }
 
-// ResolveSquadLaunch reads the complete, versioned value for one session start.
+// ResolveLaunch reads the complete, versioned value for one session start.
 // Its caller owns publication and persistence of the returned snapshot. An
 // empty projectPath selects global settings; a nonempty path must resolve to
 // an absolute Project path.
-func (c *SquadCore) ResolveLaunch(ctx context.Context, personaID, projectPath string) (squad.LaunchSnapshot, error) {
+func (c *Core) ResolveLaunch(ctx context.Context, personaID, projectPath string) (squad.LaunchSnapshot, error) {
 	scope := projects.Scope{Kind: "global", ID: "global"}
 	if projectPath != "" {
 		resolved, ok := projects.ResolveScope(projectPath)
 		if !ok {
-			return squad.LaunchSnapshot{}, ErrSquadLaunchProject
+			return squad.LaunchSnapshot{}, httptransport.ErrSquadLaunchProject
 		}
 		scope = resolved
 	}
@@ -327,7 +283,7 @@ func (c *SquadCore) ResolveLaunch(ctx context.Context, personaID, projectPath st
 		}
 	}
 	if definition == nil {
-		return squad.LaunchSnapshot{}, ErrSquadLaunchDefinition
+		return squad.LaunchSnapshot{}, httptransport.ErrSquadLaunchDefinition
 	}
 	effective, err := c.Effective(ctx, scope, "")
 	if err != nil {
@@ -341,7 +297,7 @@ func (c *SquadCore) ResolveLaunch(ctx context.Context, personaID, projectPath st
 		}
 	}
 	if choice == nil {
-		return squad.LaunchSnapshot{}, ErrSquadLaunchDefinition
+		return squad.LaunchSnapshot{}, httptransport.ErrSquadLaunchDefinition
 	}
 	out := squad.LaunchSnapshot{
 		DefinitionID: id, ScopeID: scope.ID, ScopeKind: scope.Kind,
@@ -372,13 +328,13 @@ func (c *SquadCore) ResolveLaunch(ctx context.Context, personaID, projectPath st
 				return squad.LaunchSnapshot{}, err
 			}
 			if !ok {
-				return squad.LaunchSnapshot{}, ErrSquadLaunchSkill
+				return squad.LaunchSnapshot{}, errSquadLaunchSkill
 			}
 			var historical squad.Skill
 			if err := json.Unmarshal(row.Payload, &historical); err != nil ||
 				historical.SkillID != ref.ID || historical.Version != ref.Version ||
 				historical.Digest != row.Digest {
-				return squad.LaunchSnapshot{}, ErrSquadLaunchSkill
+				return squad.LaunchSnapshot{}, errSquadLaunchSkill
 			}
 			selected = &historical
 		}
@@ -389,9 +345,9 @@ func (c *SquadCore) ResolveLaunch(ctx context.Context, personaID, projectPath st
 	return out, nil
 }
 
-// sessionSquadRole keeps the presentation tied to the current provider process,
+// SessionRole keeps the presentation tied to the current provider process,
 // including launches that predate this daemon. It never uses a task title.
-func (c *SquadCore) SessionRole(ctx context.Context, row session.Session) string {
+func (c *Core) SessionRole(ctx context.Context, row session.Session) string {
 	id, err := c.Store.SquadRoleForLaunch(ctx, row.SquadLaunchID, row.ID)
 	if err != nil {
 		log.Printf("squad role reading: %v", err)
@@ -401,90 +357,29 @@ func (c *SquadCore) SessionRole(ctx context.Context, row session.Session) string
 	return strings.TrimPrefix(id, "clawdline.persona.")
 }
 
-// requireSquadWorkActor makes a Board agent mutation prove the active root
+// RequireWorkActor makes a Board agent mutation prove the active root
 // Session that owns the Epic. Legacy sessions without a snapshot retain their
 // prior machine-token path; a bound launch never gets that fallback.
-func (s *Server) requireSquadWorkActor(w http.ResponseWriter, r *http.Request, conversationID string) bool {
-	capability := r.Header.Get(squadSessionCapabilityHeader)
-	actor, bound, err := s.store.AuthenticateSquadActor(r.Context(), capability)
+func (c *Core) RequireWorkActor(w http.ResponseWriter, r *http.Request, conversationID string) bool {
+	capability := r.Header.Get(httptransport.SquadSessionCapabilityHeader)
+	actor, bound, err := c.Store.AuthenticateSquadActor(r.Context(), capability)
 	if err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
 		return false
 	}
 	if bound && actor.ConversationID == conversationID {
 		return true
 	}
 	if !bound && capability == "" {
-		_, _, hasSnapshot, err := s.store.SquadSnapshotForConversation(r.Context(), conversationID)
+		_, _, hasSnapshot, err := c.Store.SquadSnapshotForConversation(r.Context(), conversationID)
 		if err != nil {
-			writeRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
+			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
 			return false
 		}
 		if !hasSnapshot {
 			return true
 		}
 	}
-	writeRefusal(w, http.StatusForbidden, "session_actor_required", "The current owner Session's squad capability is required.")
+	httptransport.WriteRefusal(w, http.StatusForbidden, "session_actor_required", "The current owner Session's squad capability is required.")
 	return false
 }
-
-// SquadCore returns this Server's squad core. New installs it; a literal
-// Server used by a test gets one over its own store on first use.
-func (s *Server) SquadCore() *SquadCore {
-	ext := s.ensureExt()
-	if ext.squad == nil {
-		ext.squad = &SquadCore{Store: s.store, PlaceList: s.knownPlaces}
-	}
-	return ext.squad
-}
-
-// knownPlaces lists the Projects this machine knows, bounded by the squad
-// place lookup.
-func (s *Server) knownPlaces(ctx context.Context) []projects.Place {
-	return s.listProjectPlaces(s.liveDirectories(ctx),
-		int(CapacityLimit(capacity.SquadPlaceLookup)))
-}
-
-func (s *Server) squadCatalog(ctx context.Context) (squad.Catalog, error) {
-	return s.SquadCore().Catalog(ctx)
-}
-
-func (s *Server) squadListedPlaces(ctx context.Context) []projects.Place {
-	return s.SquadCore().Places(ctx)
-}
-
-func (s *Server) squadAutoDispatchEnabled(ctx context.Context) (bool, error) {
-	return s.SquadCore().AutoDispatchEnabled(ctx)
-}
-
-func (s *Server) resolveSquadSnapshot(ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
-	return s.SquadCore().ResolveSnapshot(ctx, personaID, projectPath)
-}
-
-// ResolveSquadLaunch reads the complete, versioned value for one session start.
-func (s *Server) ResolveSquadLaunch(ctx context.Context, personaID, projectPath string) (squad.LaunchSnapshot, error) {
-	return s.SquadCore().ResolveLaunch(ctx, personaID, projectPath)
-}
-
-func (s *Server) sessionSquadRole(ctx context.Context, row session.Session) string {
-	return s.SquadCore().SessionRole(ctx, row)
-}
-
-func squadFailure(w http.ResponseWriter, err error, read bool) { WriteSquadFailure(w, err, read) }
-
-// SquadAgentPath reports whether path is one of the squad routes a local Agent
-// may write with the machine credential.
-func SquadAgentPath(path string) bool { return squadAgentPath(path) }
-
-// SquadSettingRows indexes stored settings rows by definition ID.
-func SquadSettingRows(rows []store.SquadSettingRow) (map[string]store.SquadSettingRow, error) {
-	return squadRows(rows)
-}
-
-// SquadMotionRow decodes a stored motion settings row.
-func SquadMotionRow(row store.SquadSettingRow) (squad.MotionOverride, error) {
-	return squadMotionRow(row)
-}
-
-// Reading is this machine's current session reading.
-func (s *Server) Reading(ctx context.Context) session.Inventory { return s.reading(ctx) }

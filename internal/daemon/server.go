@@ -189,6 +189,8 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	if err != nil {
 		return nil, nil, err
 	}
+	squadCore := &squadhttp.Core{Store: srv.Store(), PlaceList: srv.ListedPlaces}
+	srv.BindSquadRuntime(squadCore)
 	broker := orch.NewBroker(srv.Store(), cfg.Dir, cfg.Port, srv.BindOrchestratorPorts)
 	srv.SetOrchestratorBroker(broker)
 	lifecycle.BindRuntime(srv.SessionLifecycleRuntime())
@@ -208,7 +210,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	bots.BindRuntime(projectassistants.Runtime{
 		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: projects.Icons(), Thumbs: sess.ArtifactThumbnails(),
 		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: reports,
-		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: srv.SquadCatalog,
+		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: squadCore.Catalog,
 		OwnedAgent: srv.OwnedAgent, ModelOffered: srv.ModelOffered, ReleaseStatus: srv.ReleaseStatus,
 		CountCloudHook: srv.CountCloudRoutineHook,
 	})
@@ -224,7 +226,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		CloudPushClient:         srv.CloudPushClient,
 		Audit:                   srv.Audit,
 		DiscoverModels:          srv.DiscoverModels,
-		SquadCatalog:            srv.SquadCore().Catalog,
+		SquadCatalog:            squadCore.Catalog,
 		CheckPlatformSettings:   srv.CheckPlatformSettings,
 		SetMachineSettings:      srv.SetMachineSettings,
 		ReloadPromptSuggestions: srv.ReloadPromptSuggestions,
@@ -238,7 +240,7 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 	work.BindRuntime(workRT)
 	comp.BindRuntime(srv.LiveSession, bots.CloudAccountID, bots.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
-		Core:      srv.SquadCore(),
+		Core:      squadCore,
 		Reading:   srv.Reading,
 		Receipted: srv.Receipted,
 		RunIntent: sessFeat.RunIntent,

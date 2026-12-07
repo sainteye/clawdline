@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -206,4 +207,29 @@ func (s *Server) agentNotifyEnabled() bool {
 	}
 	on, ok := values.Bool("orchestrator_agent_notify")
 	return !ok || on
+}
+
+// WriteSquadFailure maps catalog and settings errors to their shared HTTP response.
+func WriteSquadFailure(w http.ResponseWriter, err error, read bool) {
+	var conflict store.SquadVersionConflict
+	switch {
+	case errors.As(err, &conflict):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(contract.SquadRefusal{
+			Error: "version_conflict", Detail: "The settings changed; reload the current version.",
+			CurrentVersion: conflict.Current})
+	case errors.Is(err, store.ErrSquadReceiptConflict):
+		writeRefusal(w, http.StatusConflict, "idempotency_conflict", "That retry key already names a different write.")
+	case errors.Is(err, store.ErrSquadVersionContent):
+		writeRefusal(w, http.StatusConflict, "definition_version_conflict", "That immutable version already has different content.")
+	case errors.Is(err, store.ErrSquadCapacityFull):
+		writeRefusal(w, http.StatusInsufficientStorage, "capacity_full", "The squad store is full.")
+	case errors.Is(err, store.ErrBusy):
+		writeRefusal(w, http.StatusTooManyRequests, "busy", "Another writer held the store; retry.")
+	case read:
+		writeRefusal(w, http.StatusInternalServerError, "store_unreadable", "The squad store could not be read.")
+	default:
+		writeRefusal(w, http.StatusInternalServerError, "write_failed", "The squad change could not be saved.")
+	}
 }

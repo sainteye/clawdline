@@ -9,8 +9,8 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"net/http"
 )
 
@@ -31,7 +31,7 @@ func newStoreFixture(t *testing.T) *fixture {
 		}
 		paths[name] = path
 	}
-	core := &httptransport.SquadCore{Store: st}
+	core := &squadhttp.Core{Store: st}
 	core.PlaceLookup = func(_ context.Context, id string) (projects.Scope, bool) {
 		path, ok := paths[id]
 		if !ok {
