@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
-	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -33,7 +32,7 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		"cache.transcript_delta_pages": func() capacity.Reading { return s.transcriptBaselines.reading(true) },
 		"cache.transcript_delta_bytes": func() capacity.Reading { return s.transcriptBaselines.reading(false) },
-		"cache.provider_quota":         func() capacity.Reading { return s.providerQuotaReader().Reading() },
+		"cache.provider_quota":         s.providerQuotaReading,
 		"cache.provider_quota_response_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read ceiling on credential and provider response bytes; oversized data is refused"}
 		},
@@ -109,19 +108,7 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		capacity.CacheGitNotRepo:     func() capacity.Reading { return gitNotRepos().AgeReading() },
 		capacity.CacheGitNotRepoRows: func() capacity.Reading { return gitNotRepos().RowsReading() },
-		capacity.CacheReclaimSummary: func() capacity.Reading {
-			s.reclaimSummaryMu.Lock()
-			defer s.reclaimSummaryMu.Unlock()
-			if s.reclaimSummaryAt.IsZero() {
-				return capacity.Reading{Known: true, Note: "no grouped reclaim reading yet"}
-			}
-			if time.Since(s.reclaimSummaryAt) >= reclaimSummaryAge() {
-				s.reclaimSummaryAt = time.Time{}
-				s.reclaimSummary = contract.MachineReclaimSummary{}
-				return capacity.Reading{Known: true, Note: "expired grouped reclaim reading"}
-			}
-			return capacity.Reading{Known: true, Used: int64(time.Since(s.reclaimSummaryAt) / time.Second)}
-		},
+		capacity.CacheReclaimSummary: s.reclaimSummaryReading,
 		// The plan-window readings held. Measuring counts the map; it takes no
 		// reading, which would be this row measuring itself into existence.
 		capacity.CacheAssistantQuota: func() capacity.Reading { return s.quotaReader().Reading() },

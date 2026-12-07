@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"encoding/json"
@@ -8,14 +8,13 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
 func TestDoctorReadsRunningVersionWithoutProviderRequests(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir}, version: "dev-123abc", doctor: testDoctorPort(dir), providerQuotaService: providerquota.New(t.TempDir(), limits.NewReader(t.TempDir(), nil))}
+	s := doctorService(dir, "dev-123abc")
 	w := httptest.NewRecorder()
 	s.doctorReport(w, httptest.NewRequest("GET", "/v1/doctor", nil))
 	var got contract.DoctorReport
@@ -42,10 +41,9 @@ func TestDoctorReadsRunningVersionWithoutProviderRequests(t *testing.T) {
 
 func TestDoctorGateAcceptsCLIAndPairedReadersButRefusesAnonymousReads(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	f, _ := newGateFixture(t)
+	f := newGateFixture(t)
 	dir := t.TempDir()
-	s := &Server{cfg: config.Config{Dir: dir}, version: "devel+123abcd", doctor: testDoctorPort(dir), providerQuotaService: providerquota.New(t.TempDir(), limits.NewReader(t.TempDir(), nil))}
-	h := f.g.wrap(http.HandlerFunc(s.doctorReport))
+	h := f.use(doctorService(dir, "devel+123abcd"))
 	for _, headers := range []map[string]string{{machineHeader: f.machine}, {"Authorization": "Bearer " + f.read}} {
 		w := (call{method: http.MethodGet, path: "/v1/doctor", headers: headers}).do(h)
 		if w.Code != 200 {
@@ -55,4 +53,14 @@ func TestDoctorGateAcceptsCLIAndPairedReadersButRefusesAnonymousReads(t *testing
 	if w := (call{method: http.MethodGet, path: "/v1/doctor"}).do(h); w.Code != 401 {
 		t.Fatalf("anonymous read: %d", w.Code)
 	}
+}
+
+// doctorService is a Service that reports version and reads quotas from an
+// empty home, so a Doctor check asks no provider.
+func doctorService(dir, version string) *Service {
+	s := New(dir, WithDoctor(testDoctorPort(dir)))
+	s.providerQuotaService = providerquota.New(dir, limits.NewReader(dir, nil))
+	s.providerQuotaOnce.Do(func() {})
+	s.BindRuntime(Runtime{Version: func() string { return version }})
+	return s
 }

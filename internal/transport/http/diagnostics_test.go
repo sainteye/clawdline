@@ -42,7 +42,6 @@ func capacityServer(t *testing.T) *Server {
 	SetDaemonLog(dir, w)
 	srv := &Server{cfg: config.Config{Dir: dir}, store: st, agents: subagents.New(t.TempDir()),
 		desktopCapabilities: testDesktopCapabilities,
-		doctor:              testDoctorPort(dir),
 		treeBytes:           testTreeBytes,
 		projectAssistants:   projectAssistantServer{acpPort: testBotACPAdapter{}},
 		inventory:           app.Inventory{Identity: transcript.NewHost()},

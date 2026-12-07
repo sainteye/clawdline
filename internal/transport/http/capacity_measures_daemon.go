@@ -31,13 +31,7 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.BotShellProbeMilliseconds: func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: s.botShellObservation().Milliseconds, Note: "duration of the latest shell probe"}
 		},
-		"diagnostics.doctor_checks": func() capacity.Reading {
-			var used int64
-			if s.doctorBusy.Load() {
-				used = 1
-			}
-			return capacity.Reading{Known: true, Used: used, Note: "active Doctor check"}
-		},
+		"diagnostics.doctor_checks": s.doctorChecksReading,
 		"diagnostics.doctor_history_rows": func() capacity.Reading {
 			return s.doctorReading(false)
 		},

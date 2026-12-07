@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"encoding/json"
@@ -33,7 +33,7 @@ func TestWorkMetricsUsageGateAndUnavailableStore(t *testing.T) {
 	if err := json.Unmarshal(body, &refused); err != nil || status != http.StatusServiceUnavailable || refused.Error != "work_metrics_unavailable" {
 		t.Fatalf("missing source: %d %s", status, body)
 	}
-	if err := (projectassistantstore.Installer{}).Install(t.Context(), u.s.store.ProjectAssistantDatabase()); err != nil {
+	if err := (projectassistantstore.Installer{}).Install(t.Context(), u.st.ProjectAssistantDatabase()); err != nil {
 		t.Fatal(err)
 	}
 	status, body = u.get(path, nil)

@@ -546,21 +546,6 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || summary.Info.Limits.At != observedAt || len(summary.Info.Limits.Windows) != 2 || summary.Info.Limits.Windows[0].UsedPercent != 38 {
 		t.Fatalf("summary diverged from full info: %s", summaryResponse.Body.String())
 	}
-	footerResponse := httptest.NewRecorder()
-	s.providerQuotas(footerResponse, httptest.NewRequest(http.MethodGet, "/v1/provider-quotas", nil))
-	var footerSnap contract.ProviderQuotaSnapshot
-	if footerResponse.Code != 200 || json.Unmarshal(footerResponse.Body.Bytes(), &footerSnap) != nil {
-		t.Fatalf("footer quota=%d %s", footerResponse.Code, footerResponse.Body.String())
-	}
-	var geminiFooter *contract.ProviderQuotaRow
-	for i := range footerSnap.Providers {
-		if footerSnap.Providers[i].ID == "gemini" {
-			geminiFooter = &footerSnap.Providers[i]
-		}
-	}
-	if geminiFooter == nil || geminiFooter.ObservedAt == 0 || geminiFooter.ObservedAt != observedAt || len(geminiFooter.Windows) != 2 || geminiFooter.Windows[0].UsedPercent != 38 {
-		t.Fatalf("footer diverged from session info: %+v", geminiFooter)
-	}
 	usage, _ := os.ReadFile(filepath.Join(dir, "usage"))
 	if string(usage) != "usage\n" {
 		t.Fatalf("shared account quota ran /usage more than once: %q", usage)
@@ -685,81 +670,6 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	}
 	if runs != 1 {
 		t.Fatal("unavailable history spent a naming turn")
-	}
-}
-
-func TestNativeGeminiAccountQuotaReachesFooterWithoutAUserConversation(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("HOME", root)
-	t.Setenv("CLW_HTTP_PEER", "yes")
-	if err := os.MkdirAll(filepath.Join(root, "antigravity-acp"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "antigravity-acp", "settings.json"), []byte(`{"useG1Credits":false,"auth":{"type":"oauth-personal"}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := antigravitysession.New(context.Background(), antigravitysession.Options{Executable: exe, AccountDir: root, Args: []string{"-test.run=^TestOwnedHTTPPeer$"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := h.Shutdown(); err != nil {
-			t.Error(err)
-		}
-	})
-	s := &Server{}
-	// Initialize the quota service before the native host attaches to guard
-	// against startup-order drift back to retired Gemini CLI credentials.
-	_ = s.providerQuotaReader().Inspect(time.Now())
-	s.antigravitySessions.Store(h)
-	read := func() contract.ProviderQuotaSnapshot {
-		rec := httptest.NewRecorder()
-		s.providerQuotas(rec, httptest.NewRequest("GET", "/v1/provider-quotas", nil))
-		if rec.Code != 200 {
-			t.Fatalf("quota endpoint: %d", rec.Code)
-		}
-		var out contract.ProviderQuotaSnapshot
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	out := read()
-	deadline := time.Now().Add(3 * time.Second)
-	for out.Updating && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-		out = read()
-	}
-	var gemini *contract.ProviderQuotaRow
-	for i := range out.Providers {
-		if out.Providers[i].ID == "gemini" {
-			gemini = &out.Providers[i]
-		}
-	}
-	if gemini == nil || gemini.Source != "provider_cli" || len(gemini.Windows) != 2 || gemini.Windows[0].UsedPercent != 38 || gemini.Windows[1].Name != "Argon 7d" || gemini.Windows[1].UsedPercent != 100 || gemini.Windows[1].ResetsAt != time.Date(2026, 11, 6, 2, 0, 0, 0, time.UTC).Unix() || gemini.Stale {
-		t.Fatalf("Gemini footer=%+v", gemini)
-	}
-	inv, err := h.Inventory(context.Background())
-	if err != nil || len(inv.Sessions) != 0 {
-		t.Fatalf("quota created a visible Session: %+v %v", inv, err)
-	}
-	rawPrompt, err := os.ReadFile(filepath.Join(root, "last-prompt.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var prompt []struct {
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(rawPrompt, &prompt) != nil || len(prompt) != 1 || prompt[0].Text != "/usage" {
-		t.Fatal("quota sent a model turn instead of the fixed metadata command")
-	}
-	usage, err := os.ReadFile(filepath.Join(root, "usage"))
-	if err != nil || string(usage) != "usage\n" {
-		t.Fatalf("metadata read was replayed: %q %v", usage, err)
 	}
 }
 

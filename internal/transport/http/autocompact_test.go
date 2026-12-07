@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/contract"
 )
 
 // `claude_auto_compact_window` (orchestrator compact.go) through the daemon:
@@ -62,57 +61,6 @@ func TestTheWindowSettingRoundTrips(t *testing.T) {
 	}
 	if got := brokerAutoCompactWindow(s); got != 0 {
 		t.Fatalf("off, the broker reads %d", got)
-	}
-}
-
-// Each session's usage says the window Clawdline launched it with, from the
-// record of its task or Root Assignment; a session Clawdline did not launch
-// says null, not 0.
-func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
-	u := newUsageFixture(t)
-	u.seed()
-	st := u.s.store
-	u.s.broker = &orchestrator.Broker{Store: st, Dir: u.s.cfg.Dir}
-	ctx := context.Background()
-	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})
-	if err := st.SaveBrokerTask(ctx, store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",
-		CreatedAt: u.at, UpdatedAt: u.at, SecretHash: "h", Record: record}, nil); err != nil {
-		t.Fatal(err)
-	}
-	assignment, _ := json.Marshal(map[string]any{"id": "ra-1", "assistant": "claude",
-		"executor": map[string]any{"terminal_id": "%5", "backend": "tmux", "opened_at": 1, "auto_compact_window": 0}})
-	if err := st.CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: "ra-1", State: "briefed",
-		Record: assignment, CreatedAt: u.at, UpdatedAt: u.at}, nil); err != nil {
-		t.Fatal(err)
-	}
-	u.row(store.UsageRow{Assistant: "claude", Conversation: "sess-root", RootAssignment: "ra-1", ReadAt: u.at, OpeningRead: true},
-		map[string]float64{"impl": 1}, `{"calls":2,"peak_context":1000}`)
-
-	window := func(path string) *int64 {
-		t.Helper()
-		code, body := u.get(path, nil)
-		var s contract.UsageSession
-		if code != http.StatusOK || json.Unmarshal(body, &s) != nil {
-			t.Fatalf("%s: %d %s", path, code, body)
-		}
-		return s.AutoCompactWindow
-	}
-	if w := window("/v1/usage/sessions/sess-read"); w == nil || *w != 60000 {
-		t.Fatalf("a child launched at 60000 answers %v", w)
-	}
-	if w := window("/v1/usage/sessions/sess-root"); w == nil || *w != 0 {
-		t.Fatalf("a Root Assignment launched with none answers %v, want 0", w)
-	}
-	if w := window("/v1/usage/sessions/sess-gone"); w != nil {
-		t.Fatalf("a session Clawdline did not launch answers %d, want null", *w)
-	}
-	code, body := u.get("/v1/usage/tasks/task-1", nil)
-	var task contract.UsageTask
-	if code != http.StatusOK || json.Unmarshal(body, &task) != nil || len(task.Sessions) != 1 {
-		t.Fatalf("task-1: %d %s", code, body)
-	}
-	if w := task.Sessions[0].AutoCompactWindow; w == nil || *w != 60000 {
-		t.Fatalf("the task's session answers %v", w)
 	}
 }
 

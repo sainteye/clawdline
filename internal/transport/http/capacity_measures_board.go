@@ -36,7 +36,7 @@ func (s *Server) boardCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: n}
 		},
 		capacity.UsageWorkCursorQueue: func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.workUnits().Waiting())}
+			return capacity.Reading{Known: true, Used: int64(s.workUnitsWaiting())}
 		},
 		capacity.UsageWorkUnitsInAnswer: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-read bound; the answer says truncated"}

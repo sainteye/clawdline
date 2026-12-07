@@ -55,7 +55,12 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		OpsDocs:   NewOpsDocsFactory(),
 		Links:     newProjectLinksAdapter(),
 	})
-	observe := observability.New(cfg.Dir)
+	observe := observability.New(cfg.Dir,
+		observability.WithMachineUsage(NewMachineUsageAdapter()),
+		observability.WithBotWorkMetrics(workmetrics.NewReader),
+		observability.WithDoctor(NewDoctorAdapter(cfg.Dir)),
+		observability.WithQuotaReader(quotas),
+	)
 	configs := configops.New(configops.Options{StateDir: cfg.Dir})
 	orch := orchestratorhttp.New(orchestratorhttp.Runtime{})
 	cloud := cloudhttp.New(cloudhttp.Options{StateDir: cfg.Dir})
@@ -100,16 +105,12 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		}),
 		httptransport.WithTreeBytes(gocache.TreeBytes),
 		httptransport.WithSubagents(subagents.New(home)),
-		httptransport.WithMachineUsage(NewMachineUsageAdapter()),
-		httptransport.WithBotWorkMetrics(workmetrics.NewReader),
-		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithRouteModule(projects),
 		httptransport.WithProjectsOpsService(projects),
 		httptransport.WithRouteModule(configs),
 		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
 		httptransport.WithTurnReports(NewTurnReportAdapter()),
 		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
-		httptransport.WithQuotaReader(quotas),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
 		httptransport.WithRoutineWebhook(newRoutineWebhookAdapter()),
@@ -167,6 +168,11 @@ func NewWithCloud(cfg config.Config, opts ...httptransport.Option) (*httptranspo
 		ListedPlaces:  srv.ListedPlaces,
 		OpenRoot:      srv.OpenRootAssignment,
 		UpdateChecker: srv.UpdateCheckerFactory(),
+		Store:         srv.Store,
+		Broker:        srv.OrchestratorBroker,
+		DiskSummary:   srv.MachineDiskSummary,
+		BotShell:      srv.BotShellState,
+		GeminiQuota:   srv.AntigravityAccountQuota,
 	})
 	cloud.BindRuntime(cloudhttp.Runtime{
 		Store:              srv.Store(),

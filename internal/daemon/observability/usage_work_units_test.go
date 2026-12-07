@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -17,7 +17,6 @@ import (
 // presented as whole: it says cursor_missing and has no cost.
 func TestUsageWorkUnitsAnswersTheUnitsAndTheirCursors(t *testing.T) {
 	u := newUsageFixture(t)
-	t.Cleanup(func() { workUnitsByServer.Delete(u.s) })
 	u.seed()
 	if err := u.s.workUnits().Record(context.Background(), app.WorkUnitEvent{Kind: app.WorkUnitTask, ID: "task-1",
 		Edge: "end", Outcome: "failure", At: u.at}); err != nil {

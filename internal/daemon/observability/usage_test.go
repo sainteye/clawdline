@@ -1,4 +1,4 @@
-package http
+package observability
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
-	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -22,7 +22,8 @@ import (
 // real gate, and a home directory the ledger looks for transcripts in.
 type usageFixture struct {
 	t    *testing.T
-	s    *Server
+	s    *Service
+	st   *store.Store
 	f    *gateFixture
 	h    http.Handler
 	home string
@@ -31,20 +32,23 @@ type usageFixture struct {
 
 func newUsageFixture(t *testing.T) *usageFixture {
 	t.Helper()
-	f, _ := newGateFixture(t)
+	f := newGateFixture(t)
 	st, err := store.Open(filepath.Join(t.TempDir(), "state"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	s := &Server{cfg: config.Config{Dir: t.TempDir(), Port: 7757}, store: st}
+	s := New(t.TempDir())
+	s.BindRuntime(Runtime{Store: func() *store.Store { return st }})
 	home := t.TempDir()
-	usageByServer.Store(s, app.NewUsageLedger(st, home))
-	t.Cleanup(func() { usageByServer.Delete(s) })
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/usage/", s.usageRoute)
-	mux.HandleFunc("/v1/diagnostics", s.diagnostics)
-	return &usageFixture{t: t, s: s, f: f, h: f.g.wrap(mux), home: home, at: time.Unix(1_790_000_000, 0)}
+	useLedger(s, app.NewUsageLedger(st, home))
+	return &usageFixture{t: t, s: s, st: st, f: f, h: f.use(s), home: home, at: time.Unix(1_790_000_000, 0)}
+}
+
+// useLedger puts ledger behind s's usage routes in place of the one it would make.
+func useLedger(s *Service, ledger *app.UsageLedger) {
+	s.usageOnce.Do(func() {})
+	s.usage = ledger
 }
 
 // row stores one transcript's reading: spent is cost by category (every
@@ -66,7 +70,7 @@ func (u *usageFixture) row(r store.UsageRow, spent map[string]float64, state str
 	if r.Path == "" {
 		r.Path = "/nowhere/" + r.Conversation + ".jsonl"
 	}
-	if err := u.s.store.SaveUsageRow(context.Background(), r); err != nil {
+	if err := u.st.SaveUsageRow(context.Background(), r); err != nil {
 		u.t.Fatal(err)
 	}
 }
@@ -95,7 +99,7 @@ func (u *usageFixture) seed() {
 		map[string]float64{"talk": 4}, `{"calls":5,"peak_context":20000}`)
 	task := store.BrokerRow{ID: "task-2", Project: "/p", Assistant: "claude", State: "running", CreatedAt: u.at,
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"id":"task-2","root":{"session_id":"sess-read"}}`)}
-	if err := u.s.store.SaveBrokerTask(context.Background(), task, nil); err != nil {
+	if err := u.st.SaveBrokerTask(context.Background(), task, nil); err != nil {
 		u.t.Fatal(err)
 	}
 	dir := filepath.Join(u.home, ".claude", "projects", "-p")
@@ -109,7 +113,7 @@ func (u *usageFixture) seed() {
 		Kind: work.KindIssue, Title: "Fix it", Description: "Fix it", Phase: work.PhaseImplementing,
 		DeploymentPolicy: work.DeployAgentDecides, OwnerSession: "sess-read", CreatedBy: "local",
 		CreatedAt: u.at.Add(-time.Hour), UpdatedAt: u.at, Cycle: 1, Version: 1}
-	if err := u.s.store.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
+	if err := u.st.WriteWorkV2(context.Background(), func(tx *store.WorkV2Tx) error {
 		return tx.CreateItem(item, "local", `{}`)
 	}); err != nil {
 		u.t.Fatal(err)
@@ -299,20 +303,18 @@ func TestDiagnosticsSayWhetherTheLedgerIsStalled(t *testing.T) {
 	u := newUsageFixture(t)
 	var now atomic.Int64
 	now.Store(u.at.UnixNano())
-	ledger := app.NewUsageLedger(u.s.store, u.home)
+	ledger := app.NewUsageLedger(u.st, u.home)
 	ledger.Now = func() time.Time { return time.Unix(0, now.Load()) }
 	ledger.Log = func(string, ...any) {}
-	usageByServer.Store(u.s, ledger)
+	useLedger(u.s, ledger)
 
 	read := func() contract.UsageDiagnostics {
 		t.Helper()
-		rec := call{method: http.MethodGet, path: "/v1/diagnostics",
-			headers: map[string]string{"Authorization": "Bearer " + u.f.local}}.do(u.h)
-		var d contract.Diagnostics
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &d) != nil || d.Usage == nil {
-			t.Fatalf("diagnostics: %d %s", rec.Code, rec.Body)
+		d := u.s.UsageDiagnostics()
+		if d == nil {
+			t.Fatal("no usage diagnostics")
 		}
-		return *d.Usage
+		return *d
 	}
 	if d := read(); d.Running || d.Stalled || d.At != 0 {
 		t.Fatalf("before Run: %+v", d)
@@ -348,7 +350,7 @@ func TestUsageCompareCompactionAnswersTheGroups(t *testing.T) {
 	task := store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "success", CreatedAt: u.at,
 		UpdatedAt: u.at, SecretHash: "h", Record: json.RawMessage(`{"task_id":"task-1","assistant":"claude","state":"success",` +
 			`"auto_compact_window":300000,"spawned_at":"2026-09-21T00:00:00Z"}`)}
-	if err := u.s.store.SaveBrokerTask(context.Background(), task, nil); err != nil {
+	if err := u.st.SaveBrokerTask(context.Background(), task, nil); err != nil {
 		t.Fatal(err)
 	}
 	code, body := u.get("/v1/usage/compare-compaction?since=1789000000", nil)
@@ -397,3 +399,57 @@ func TestUsageCompareCompactionAnswersTheGroups(t *testing.T) {
 		t.Fatalf("a paired device: %d %s", code, body)
 	}
 }
+
+// Each session's usage says the window Clawdline launched it with, from the
+// record of its task or Root Assignment; a session Clawdline did not launch
+// says null, not 0.
+func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
+	u := newUsageFixture(t)
+	u.seed()
+	st := u.st
+	broker := &orchestrator.Broker{Store: st, Dir: u.s.dir}
+	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
+	ctx := context.Background()
+	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})
+	if err := st.SaveBrokerTask(ctx, store.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",
+		CreatedAt: u.at, UpdatedAt: u.at, SecretHash: "h", Record: record}, nil); err != nil {
+		t.Fatal(err)
+	}
+	assignment, _ := json.Marshal(map[string]any{"id": "ra-1", "assistant": "claude",
+		"executor": map[string]any{"terminal_id": "%5", "backend": "tmux", "opened_at": 1, "auto_compact_window": 0}})
+	if err := st.CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: "ra-1", State: "briefed",
+		Record: assignment, CreatedAt: u.at, UpdatedAt: u.at}, nil); err != nil {
+		t.Fatal(err)
+	}
+	u.row(store.UsageRow{Assistant: "claude", Conversation: "sess-root", RootAssignment: "ra-1", ReadAt: u.at, OpeningRead: true},
+		map[string]float64{"impl": 1}, `{"calls":2,"peak_context":1000}`)
+
+	window := func(path string) *int64 {
+		t.Helper()
+		code, body := u.get(path, nil)
+		var s contract.UsageSession
+		if code != http.StatusOK || json.Unmarshal(body, &s) != nil {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+		return s.AutoCompactWindow
+	}
+	if w := window("/v1/usage/sessions/sess-read"); w == nil || *w != 60000 {
+		t.Fatalf("a child launched at 60000 answers %v", w)
+	}
+	if w := window("/v1/usage/sessions/sess-root"); w == nil || *w != 0 {
+		t.Fatalf("a Root Assignment launched with none answers %v, want 0", w)
+	}
+	if w := window("/v1/usage/sessions/sess-gone"); w != nil {
+		t.Fatalf("a session Clawdline did not launch answers %d, want null", *w)
+	}
+	code, body := u.get("/v1/usage/tasks/task-1", nil)
+	var task contract.UsageTask
+	if code != http.StatusOK || json.Unmarshal(body, &task) != nil || len(task.Sessions) != 1 {
+		t.Fatalf("task-1: %d %s", code, body)
+	}
+	if w := task.Sessions[0].AutoCompactWindow; w == nil || *w != 60000 {
+		t.Fatalf("the task's session answers %v", w)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
