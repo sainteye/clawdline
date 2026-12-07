@@ -215,9 +215,7 @@ func SessionRuntimeFor(s *Server) SessionRuntime {
 	if s.screenBus != nil {
 		rt.PublishScreen = s.screenBus.publish
 	}
-	if s.promptSuggestions != nil {
-		rt.PromptSuggestion = s.promptSuggestions.observe
-	}
+	rt.PromptSuggestion = s.promptSuggestion
 	if icons := s.ProjectIcons(); icons != nil {
 		rt.PlaceLabel = icons.Label
 		rt.PlaceIcon = func(cwd string) *contract.Icon { return wireIcon(icons.For(cwd)) }
@@ -239,7 +237,9 @@ func (s *Server) sessionMediaRuntime() SessionMediaRuntime {
 		},
 		WireMenu: func(item session.Session) any { return wireMenu(item) },
 		DescribeSession: func(ctx context.Context, item session.Session, info *contract.SessionInfo) {
-			info.Rotation = s.rotationInfo(ctx, item)
+			if rotation := s.sessionFeaturesHooks().Rotation; rotation != nil {
+				info.Rotation = rotation(ctx, item)
+			}
 			s.fillWorkflowInfo(ctx, item, info)
 			s.fillCodegraphGuidance(ctx, item, info)
 		},
@@ -247,9 +247,14 @@ func (s *Server) sessionMediaRuntime() SessionMediaRuntime {
 			s.fillSessionLinks(ctx, cwd, info)
 			info.DevStack = s.sessionDevStackSetup(cwd)
 		},
-		NamingAssistant: s.namingAssistantFor,
-		Screen:          s.inventory.Screen,
-		SessionLimits:   s.sessionLimits,
+		NamingAssistant: func(item session.Session) (string, error) {
+			if assistant := s.sessionFeaturesHooks().NamingAssistant; assistant != nil {
+				return assistant(item)
+			}
+			return "", nil
+		},
+		Screen:        s.inventory.Screen,
+		SessionLimits: s.sessionLimits,
 		SpecialLimits: func(assistant session.Assistant, at time.Time) *contract.SessionLimits {
 			if assistant == session.AssistantGrok {
 				return s.grokSessionLimits(at)

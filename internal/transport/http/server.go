@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
-	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -31,15 +30,12 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-	"github.com/sainteye/clawdline/internal/domain/copilot"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 type Server struct {
-	// recaps keeps each Session's forked recap (session_recaps.go).
-	recaps *recapBook
 	// ext holds registered vertical feature modules and lifecycle hooks.
 	ext *serverExtensions
 
@@ -94,12 +90,10 @@ type Server struct {
 	// so `working_since` is a change only when a new turn starts (sessions.go).
 	turns workingClock
 	// screenBus carries a moved screen's revision to every open event stream.
-	screenBus         *screenBus
-	promptSuggestions *promptSuggestions
+	screenBus *screenBus
 	// broker is bound by the daemon. Session and Board callers still share
 	// the same broker as the orchestrator route module.
 	broker *orchestrator.Broker
-	intentState
 }
 
 // servedBy names which implementation answered. It is how a reader tells this
@@ -156,24 +150,9 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		return err == nil && v.SessionAutoDiscovery()
 	}
 	// Background agents resolver is wired when WithSubagents provides a reader.
-	localPlanner := planner.New()
-	localPlanner.Timeout = time.Duration(CapacityLimit(capacity.IntentPlannerSeconds)) * time.Second
-	srv.planIntent = localPlanner.Draft
-	srv.nameSession = localPlanner.Name
-	srv.draftRole = localPlanner.DraftRole
 	// One producer in front of it, so three loops are one scan.
 	srv.readings = app.NewInventoryReading(func(ctx context.Context) session.Inventory { return srv.inventory.Read(ctx) }, 0)
 	srv.readings.SetRetentionAge(CapacityLimit(capacity.CacheSessionInventory))
-	recapPlanner := planner.New()
-	recapPlanner.Timeout = maxSessionRecapDuration
-	srv.recaps = newRecapBook(cfg.Dir, recapPlanner.Recap, func() string {
-		if srv.ext != nil && srv.ext.sessionRecapMode != nil {
-			return srv.ext.sessionRecapMode()
-		}
-		return copilot.RecapOff
-	}, srv.recordPath)
-	srv.recaps.language = srv.productLanguage
-	srv.readings.Observe(srv.recaps.Observe)
 	srv.readings.SetAnswerAge(CapacityLimit(capacity.CacheSourceAnswer))
 	inventoryBackoffMax := time.Duration(CapacityLimit(capacity.CacheSessionInventory)) * time.Second
 	inventoryBackoffFirst := min(app.ScreenBackoffFirst, inventoryBackoffMax)
@@ -219,8 +198,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		h.Movements().SetLimit(CapacityLimit(capacity.CacheSessionActivity))
 	}
 	srv.screenBus = newScreenBus()
-	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
-	srv.reloadPromptSuggestions()
 	return srv, nil
 }
 
@@ -362,11 +339,9 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 // internal/daemon/schedules). It is started by the daemon rather than by the
 // first request, because a schedule nobody happens to visit is still due.
 func (s *Server) StartScheduler(ctx context.Context) {
-	tick := schedulerTick()
 	// Reference-image files no row names: swept at Open, then on this clock.
 	// Events past their retention: pruned now, then on the same clock.
 	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
-	go s.maintainSessionBoardActivity(ctx, tick)
 	// One daemon.log line an hour counting the osascript runs behind it, so
 	// a week with iTerm2 scanning off can be compared with one with it on.
 	go runOsascriptReport(ctx, osascriptReportPeriod)

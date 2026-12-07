@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -103,7 +104,7 @@ func TestSessionInfoReportsTheWholeProviderFileSize(t *testing.T) {
 				if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
 					t.Fatal(err)
 				}
-				if rec.Code != 200 || reply.Info.Record == nil || reply.Info.Record.Bytes != int64(len(data)) || reply.Info.Rotation == nil || reply.Info.Rotation.RecordBytesLimit != RotationRecordBytesLimit {
+				if rec.Code != 200 || reply.Info.Record == nil || reply.Info.Record.Bytes != int64(len(data)) || reply.Info.Rotation == nil || reply.Info.Rotation.RecordBytesLimit != capacity.Default("session.rotation_bytes") {
 					t.Fatalf("%s: %d %s", parts, rec.Code, rec.Body.String())
 				}
 			}

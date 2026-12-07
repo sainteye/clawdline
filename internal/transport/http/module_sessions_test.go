@@ -65,9 +65,6 @@ func TestOwnedPermissionUsesExistingHTTPKeyAuthorizationAndMenuWire(t *testing.T
 func TestGrokPermissionUsesExistingAuthorizationAndNativeOffers(t *testing.T) {
 	httptransport.RunGrokPermissionUsesExistingAuthorizationAndNativeOffers(t, mountSessions)
 }
-func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
-	httptransport.RunCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t, mountSessions)
-}
 func TestOwnedPromptSuggestionsUseCompletedTurnsAndHideCodexQuota(t *testing.T) {
 	httptransport.RunOwnedPromptSuggestionsUseCompletedTurnsAndHideCodexQuota(t, mountSessions)
 }

@@ -16,7 +16,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
@@ -128,53 +127,12 @@ func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
 		})
 	case "key":
 		s.sessionKeyWrite(app.WithRemoteControlUserSubmission(ctx), w, r, id)
-	case "title":
-		s.sessionWrite(w, r, CapacityLimit(capacity.SessionTitleRequestBytes), func(size string, limit int64) string {
-			return fmt.Sprintf("That title request was %s bytes and the limit is %d.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body contract.SessionTitleRequest
-			if err := json.Unmarshal(raw, &body); err != nil {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "title must be a string")
-				return
-			}
-			title := normalizedSessionTitle(body.Title)
-			if !titleWithinLimit(title) {
-				writeRawRefusal(w, http.StatusBadRequest, "bad_request",
-					fmt.Sprintf("title must be at most %d characters", CapacityLimit(capacity.SessionTitleCharacters)))
-				return
-			}
-			item, err := s.actions().Find(ctx, id)
-			if err != nil {
-				writeActionRefusal(w, err)
-				return
-			}
-			title, err = s.saveSessionTitle(item, body.Title, time.Now())
-			if err != nil {
-				writeRefusal(w, http.StatusInternalServerError, "title_not_saved", "the session title could not be saved")
-				return
-			}
-			writeJSON(w, contract.SessionTitleReply{
-				OK: true, Title: title, DisplayTitle: s.sessionDisplayLabel(ctx, item),
-				LocalApplied: true, Downstream: "local_only",
-				DownstreamSynced: false,
-			})
-		})
-	case "smart-title":
-		if strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
-			writeRefusal(w, http.StatusBadRequest, "bad_request",
-				"smart naming needs an Idempotency-Key so one confirmation can spend at most one model turn")
-			return
+	case "title", "smart-title":
+		if title := s.sessionFeaturesHooks().TitleRoute; title != nil {
+			title(ctx, w, r, id, verb)
+		} else {
+			writeNoSuchRoute(w, r)
 		}
-		s.sessionWrite(w, r, closeBodyLimit, func(size string, limit int64) string {
-			return fmt.Sprintf("That smart-title request was %s bytes and the limit is %d.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body map[string]any
-			if len(raw) > 0 && (json.Unmarshal(raw, &body) != nil || len(body) != 0) {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "smart naming takes no options")
-				return
-			}
-			s.smartSessionTitle(w, r, id, ctx)
-		})
 	case "close":
 		s.sessionWrite(w, r, closeBodyLimit, func(size string, limit int64) string {
 			return fmt.Sprintf("That was %s bytes and a close's options are at most %d.", size, limit)
@@ -398,6 +356,9 @@ func recoverableProcessOnly(c contract.Closeability) bool {
 // closeability version a Cloud viewer carries, with room to spare.
 const closeBodyLimit = 16 << 10
 
+// SessionCloseBodyBytes returns the shared ceiling for small Session action bodies.
+func SessionCloseBodyBytes() int64 { return closeBodyLimit }
+
 // closeBudget is the whole of a close: looking for the session, typing the
 // assistant's quit word and watching for it to be read, the polite wait and
 // the two signal rungs after it, one last look, and the terminal's own close
@@ -434,10 +395,21 @@ const sessionReceiptWindow = 2 * time.Hour
 // The body is read here, once, because it is part of what the key names.
 func (s *Server) sessionWrite(w http.ResponseWriter, r *http.Request, limit int64,
 	tooLargeWords func(size string, limit int64) string, act func(http.ResponseWriter, []byte)) {
-	s.sessionWriteTimed(w, r, limit, tooLargeWords, nil, act)
+	WriteSessionAction(s.store, w, r, limit, tooLargeWords, act)
+}
+
+// WriteSessionAction applies the shared Session body and durable receipt policy.
+func WriteSessionAction(st *store.Store, w http.ResponseWriter, r *http.Request, limit int64,
+	tooLargeWords func(size string, limit int64) string, act func(http.ResponseWriter, []byte)) {
+	writeSessionActionTimed(st, w, r, limit, tooLargeWords, nil, act)
 }
 
 func (s *Server) sessionWriteTimed(w http.ResponseWriter, r *http.Request, limit int64,
+	tooLargeWords func(size string, limit int64) string, wt *writeStageTiming, act func(http.ResponseWriter, []byte)) {
+	writeSessionActionTimed(s.store, w, r, limit, tooLargeWords, wt, act)
+}
+
+func writeSessionActionTimed(st *store.Store, w http.ResponseWriter, r *http.Request, limit int64,
 	tooLargeWords func(size string, limit int64) string, wt *writeStageTiming, act func(http.ResponseWriter, []byte)) {
 	bodyStart := time.Now()
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
@@ -458,12 +430,12 @@ func (s *Server) sessionWriteTimed(w http.ResponseWriter, r *http.Request, limit
 		return
 	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key == "" || s.store == nil {
+	if key == "" || st == nil {
 		act(w, raw)
 		return
 	}
 	k := store.ReceiptKey{Scope: scopeSessions, Actor: actorOf(r), Key: key}
-	s.receiptedForTimed(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
+	receiptedOn(st, w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
 		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled, wt,
 		func(w http.ResponseWriter) { act(w, raw) })
 }

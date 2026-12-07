@@ -24,7 +24,7 @@ var capacityMeasureAreas = []struct {
 	{"computer", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the computer module.
 	{"console", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ConsoleMeasures() }},
 	{"daemon", (*Server).daemonCapacityMeasures},
-	{"intent", (*Server).intentCapacityMeasures},
+	{"intent", func(*Server) map[string]func() capacity.Reading { return nil }},       // Provided by the sessionfeatures module.
 	{"iterm", func(*Server) map[string]func() capacity.Reading { return nil }},        // Provided by the sessions module.
 	{"memory", func(*Server) map[string]func() capacity.Reading { return nil }},       // Provided by the projectsops module.
 	{"places", func(*Server) map[string]func() capacity.Reading { return nil }},       // Provided by the projectsops module.

@@ -121,7 +121,7 @@ func rootReminderFixture(t *testing.T, s *Server, p *pane, repo string) (orchest
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s.sessionTailRead = func(session.Session) (transcript.Page, error) {
+	s.ensureExt().sessionFeatures.SessionTail = func(session.Session) (transcript.Page, error) {
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: strings.Repeat("輸", rootUnreportedTailLimit) + " last output"}}}, nil
 	}
 	var got []orchestrator.RootReminder

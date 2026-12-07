@@ -2,6 +2,7 @@ package workv2
 
 import (
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"io"
 	"net/http"
@@ -39,8 +40,8 @@ func (s *workCore) agentNameItemSession(w http.ResponseWriter, r *http.Request, 
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_request", "A naming request contains one JSON object.")
 		return
 	}
-	title := httptransport.NormalizedSessionTitle(body.Title)
-	if title == "" || !httptransport.SessionTitleWithinLimit(title) || len(title) > orchestrator.AssignmentLabelLimit() {
+	title := sessionfeatures.NormalizedSessionTitle(body.Title)
+	if title == "" || !sessionfeatures.SessionTitleWithinLimit(title) || len(title) > orchestrator.AssignmentLabelLimit() {
 		httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, "invalid_title", "The Session name must be one nonempty line of at most 200 characters and 200 UTF-8 bytes.")
 		return
 	}

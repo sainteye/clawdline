@@ -10,7 +10,7 @@ func intentBounds() []Entry {
 			Limit: 4 << 10, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.intentLimit",
+			Sources: []string{"internal/daemon/sessionfeatures.intentLimit",
 				"internal/app/cloudops.intentTextLimit"},
 		},
 		{
@@ -20,7 +20,7 @@ func intentBounds() []Entry {
 			Limit: 2, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.intentQueueLimit"},
+			Sources:   []string{"internal/daemon/sessionfeatures.intentQueueLimit"},
 		},
 		{
 			// A CLI turn past this deadline is stopped and gives its queue
@@ -29,7 +29,7 @@ func intentBounds() []Entry {
 			Limit: 30, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.intentTimeLimit"},
+			Sources:   []string{"internal/daemon/sessionfeatures.intentTimeLimit"},
 		},
 		{
 			// The hosted console may be the one admitted waiter: 60 seconds
@@ -39,7 +39,7 @@ func intentBounds() []Entry {
 			Limit: 130, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/transport/http.intentCloudWaitLimit"},
+			Sources:   []string{"internal/daemon/sessionfeatures.intentCloudWaitLimit"},
 		},
 		{
 			// The end of a failed planner or naming turn's stderr, kept so a

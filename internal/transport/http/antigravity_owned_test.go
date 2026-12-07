@@ -611,7 +611,7 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := 0
-	s.nameSession = func(_ context.Context, text, _ string) (string, error) {
+	mountTestSessionFeatures(s, TestSessionFeatureOptions{NameSession: func(_ context.Context, text, _ string) (string, error) {
 		runs++
 		for _, want := range []string{"<opening_request>\nBuild a calendar", "<later_requests>\nAdd reminders", "<latest_reply>\nsynthetic HTTP reply"} {
 			if !strings.Contains(text, want) {
@@ -619,7 +619,7 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 			}
 		}
 		return "Calendar reminders", nil
-	}
+	}})
 	if rec := act(t, s, "smart-title", row.ID, "empty-owned", `{}`); rec.Code != 409 || codeOf(t, rec) != "conversation_empty" {
 		t.Fatalf("empty: %d %s", rec.Code, rec.Body)
 	}
@@ -675,13 +675,6 @@ func TestOwnedSmartTitleReadsStructuredHistory(t *testing.T) {
 	}
 	if processes, _ := h.Stats(); processes != 0 {
 		t.Fatal("naming resumed the provider")
-	}
-	s.setOwnedFixtureHost(session.AssistantAntigravity, nil)
-	if _, err := s.firstRequest(row); err == nil {
-		t.Fatal("missing host was treated as empty history")
-	}
-	if runs != 1 {
-		t.Fatal("unavailable history spent a naming turn")
 	}
 }
 
@@ -882,17 +875,16 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 		s.setOwnedFixtureHost(session.AssistantGrok, h)
 	}
 	s.inventory = app.Inventory{Terminals: []ports.TerminalHost{mountAntigravityFixture(s).Terminal()}}
-	s.promptSuggestions = s.newPromptSuggestions(planner.Planner{})
 	type modelCall struct{ user, reply string }
 	calls := make(chan modelCall, 8)
-	s.promptSuggestions.model = func(_ context.Context, user, reply string, _ time.Duration) (string, error) {
+	mountTestSessionFeatures(s, TestSessionFeatureOptions{SuggestPrompt: func(_ context.Context, user, reply string, _ time.Duration) (string, error) {
 		calls <- modelCall{user, reply}
 		if user == "Check the fixture build." {
 			return "Run the fixture tests.", nil
 		}
 		return "A reply accompanied by a refusal must be withheld.", planner.ErrOutOfQuota
-	}
-	if _, err := s.settingsFile().Set(map[string]any{promptSuggestionSetting: true}); err != nil {
+	}})
+	if _, err := s.settingsFile().Set(map[string]any{PromptSuggestionSetting: true}); err != nil {
 		t.Fatal(err)
 	}
 	handler := mount(t, s)
@@ -999,7 +991,7 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 	read(secondID)
 	awaitCall("Review the result.")
 	for deadline := time.Now().Add(time.Second); ; {
-		if _, running := s.promptSuggestions.usage(); running == 0 {
+		if _, running := testPromptSuggestionUsage(s); running == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -1012,7 +1004,7 @@ func testOwnedPromptSuggestions(t *testing.T, mount MountSessions, assistant ses
 			t.Fatalf("quota refusal was visible: %+v", got)
 		}
 	}
-	if turns, running := s.promptSuggestions.usage(); turns != 2 || running != 0 {
+	if turns, running := testPromptSuggestionUsage(s); turns != 2 || running != 0 {
 		t.Fatalf("quota refusal retried: turns=%d running=%d", turns, running)
 	}
 	if len(calls) != 0 || len(changes) != 0 {

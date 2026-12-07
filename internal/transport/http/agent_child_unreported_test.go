@@ -44,7 +44,7 @@ func TestChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestarts(t *t
 			return nil
 		},
 	}
-	s.sessionTailRead = func(session.Session) (transcript.Page, error) {
+	s.ensureExt().sessionFeatures.SessionTail = func(session.Session) (transcript.Page, error) {
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: "Finished round 1."}}}, nil
 	}
 
@@ -183,7 +183,7 @@ func TestChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 			return nil
 		},
 	}
-	s.sessionTailRead = func(session.Session) (transcript.Page, error) {
+	s.ensureExt().sessionFeatures.SessionTail = func(session.Session) (transcript.Page, error) {
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: "Still waiting."}}}, nil
 	}
 

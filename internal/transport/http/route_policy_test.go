@@ -86,6 +86,7 @@ func TestRoutePolicyTableComplete(t *testing.T) {
 func RunRoutePolicyMatrix(t *testing.T, mount MountBrowser) {
 	s := capacityServer(t)
 	mount(s, s.cfg)
+	mountTestSessionFeatures(s, TestSessionFeatureOptions{})
 	table := buildRoutePolicyTable(s.routeTable())
 	readOnly := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}
 	sender := auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}

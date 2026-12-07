@@ -10,7 +10,7 @@ import (
 // sessionCapacityMeasures measures every row of the register's "session" area
 // (capacity.AreaOf), one reading per row.
 func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
-	return map[string]func() capacity.Reading{
+	measures := map[string]func() capacity.Reading{
 		"session.message_board_boards":          func() capacity.Reading { return s.sessionBoardOccupancy("boards") },
 		"session.message_board_members":         func() capacity.Reading { return s.sessionBoardOccupancy("members") },
 		"session.message_board_posts":           func() capacity.Reading { return s.sessionBoardOccupancy("posts") },
@@ -20,50 +20,6 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		"session.message_board_key_bytes":       sessionBoardPolicy,
 		"session.message_board_archive_seconds": sessionBoardPolicy,
 
-		"session.prompt_suggestion_turns": func() capacity.Reading {
-			turns, _ := s.promptSuggestions.usage()
-			return capacity.Reading{Known: true, Used: int64(turns)}
-		},
-		"session.prompt_suggestion_runs": func() capacity.Reading {
-			_, runs := s.promptSuggestions.usage()
-			return capacity.Reading{Known: true, Used: int64(runs)}
-		},
-		"session.prompt_suggestion_context_bytes": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "maximum text from one completed turn"}
-		},
-		"session.prompt_suggestion_text_runes": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "maximum length of one suggestion"}
-		},
-		"session.prompt_suggestion_age_seconds": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "maximum age of an eligible completed turn"}
-		},
-		"session.prompt_suggestion_run_seconds": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "deadline for one model invocation"}
-		},
-		"session.recap_rows": func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.recaps.Rows())}
-		},
-		"session.recap_detail_characters": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-recap cut of the copilot's fuller account"}
-		},
-		"session.recap_characters": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-recap cut of the fork's answer"}
-		},
-		"session.recap_fork_milliseconds": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-fork deadline; a slower fork is tried again later"}
-		},
-		"session.recap_on_demand_forks": func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.recaps.Running())}
-		},
-		"session.recap_wait_milliseconds": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-request wait; the fork goes on and is kept"}
-		},
-		"session.rotation_bytes": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-conversation reminder threshold; provider files are never changed"}
-		},
-		"session.rotation_idle_seconds": func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-delivery inactivity reminder; no retained timer or automatic handoff"}
-		},
 		"session.transcript_delta_rows": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-baseline comparison ceiling; larger provider expansions return a full page"}
 		},
@@ -111,7 +67,6 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.ScheduleRunTranscriptHead: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-file read guard; no retained buffer"}
 		},
-		capacity.SessionWaitingFor:     waitTargetsReading,
 		capacity.SessionCloseScheduled: s.scheduledClosesReading,
 		capacity.SessionRootReminderStuckSeconds: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "known inactivity while a Bot Root is working"}
@@ -150,33 +105,6 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		// hundred rows.
 		capacity.SnippetsTotal: func() capacity.Reading { return s.snippetsReading(false) },
 		capacity.SnippetsScope: func() capacity.Reading { return s.snippetsReading(true) },
-		capacity.SessionTitleRequestBytes: func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-request guard; no retained buffer"}
-		},
-		capacity.SessionTitleCharacters: func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-write guard; no retained buffer"}
-		},
-		capacity.SessionTitleRows: func() capacity.Reading {
-			v, err := s.settingsFile().Read()
-			if err != nil {
-				return capacity.Unmeasured(err.Error())
-			}
-			return capacity.Reading{Known: true, Used: int64(len(ownSessionTitles(v, time.Now())))}
-		},
-		capacity.SessionTitleAge: func() capacity.Reading {
-			v, err := s.settingsFile().Read()
-			if err != nil {
-				return capacity.Unmeasured(err.Error())
-			}
-			now := time.Now()
-			rows := ownSessionTitles(v, now)
-			reading := capacity.Reading{Known: true}
-			if len(rows) > 0 {
-				reading.Used = max(0, int64(now.Sub(rows[0].UpdatedAt.Time()).Seconds()))
-				reading.OldestAt = rows[0].UpdatedAt.Time()
-			}
-			return reading
-		},
 		capacity.SessionExecutions: func() capacity.Reading {
 			used, err := s.store.ExecutionCount(context.Background(), s.executionMachine())
 			if err != nil {
@@ -227,13 +155,13 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.ReportOpenTodoCharacters: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-row preview in one answer; no retained buffer"}
 		},
-		capacity.NamingContextBytes: func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-turn naming input; built and released with the turn"}
-		},
-		capacity.NamingTailEntries: func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "per-turn transcript rows read for naming; released with the turn"}
-		},
 	}
+	if read := s.sessionFeaturesHooks().CapacityMeasures; read != nil {
+		for name, measure := range read() {
+			measures[name] = measure
+		}
+	}
+	return measures
 }
 
 func sessionBoardPolicy() capacity.Reading {

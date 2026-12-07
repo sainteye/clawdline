@@ -26,7 +26,6 @@ import (
 const (
 	ScopePlaces = "places"
 	scopePlaces = ScopePlaces
-	scopeIntent = "intent"
 )
 
 // cloudActorPrefix namespaces a Cloud viewer's device id as an actor, so that

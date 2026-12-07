@@ -14,6 +14,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/sessionfeatures"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -402,7 +403,7 @@ func (s *Service) copilotForkRecap(w http.ResponseWriter, r *http.Request, id st
 		httptransport.WriteRefusal(w, http.StatusConflict, "session_recap_unavailable",
 			"This Session's assistant cannot be asked for a recap: only Claude Code and Codex conversations with a known id can.")
 		return
-	case errors.Is(err, httptransport.ErrRecapBusy):
+	case errors.Is(err, sessionfeatures.ErrRecapBusy):
 		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "session_recaps_busy",
 			"Three recaps are already being written. Ask again in a few seconds.")
 		return

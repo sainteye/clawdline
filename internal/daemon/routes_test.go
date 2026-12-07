@@ -165,7 +165,7 @@ func TestDaemonVoiceRoutesShareSettingsAndRecapMode(t *testing.T) {
 		{"off", false},
 	} {
 		call(http.MethodPost, "/v1/settings/copilot", `{"session_recaps":"`+tc.mode+`"}`)
-		if on := srv.SessionRecaps().On(); on != tc.on {
+		if on := srv.SessionRecapsOn(); on != tc.on {
 			t.Fatalf("the recap book after setting %q: enabled = %v", tc.mode, on)
 		}
 	}

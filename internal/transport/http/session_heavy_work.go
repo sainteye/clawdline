@@ -14,7 +14,7 @@ import (
 // The same one lease reading also answers, for every heavy callback that is in
 // the compile slot or in line for it, what it runs and where it stands, which
 // is how a Session waiting on one says what it waits for.
-func (s *Server) runningHeavyCallback(ctx context.Context) (string, *contract.SessionHeavyWork, map[string]heavySlotPlace) {
+func (s *Server) runningHeavyCallback(ctx context.Context) (string, *contract.SessionHeavyWork, map[string]HeavySlotPlace) {
 	if s.broker == nil {
 		return "", nil, nil
 	}
@@ -41,26 +41,26 @@ func (s *Server) runningHeavyCallback(ctx context.Context) (string, *contract.Se
 	return "", nil, nil
 }
 
-// heavySlotPlace is a callback's place at the compile slot: holding it, or in
+// HeavySlotPlace is a callback's place at the compile slot: holding it, or in
 // line for it, with the reason its heavy command declared.
-type heavySlotPlace struct {
-	reason string
-	phase  string
+type HeavySlotPlace struct {
+	Reason string
+	Phase  string
 }
 
-func heavySlotPlaces(lease orchestrator.LeaseView) map[string]heavySlotPlace {
-	places := map[string]heavySlotPlace{}
+func heavySlotPlaces(lease orchestrator.LeaseView) map[string]HeavySlotPlace {
+	places := map[string]HeavySlotPlace{}
 	if h := lease.Holder; h != nil && h.CallbackTaskID != "" {
 		// A holder still waiting for memory has not started its command.
 		phase := "queued"
 		if h.Phase == "running" {
 			phase = "running"
 		}
-		places[h.CallbackTaskID] = heavySlotPlace{reason: h.Reason, phase: phase}
+		places[h.CallbackTaskID] = HeavySlotPlace{Reason: h.Reason, Phase: phase}
 	}
 	for _, w := range lease.Queue {
 		if w.CallbackTaskID != "" {
-			places[w.CallbackTaskID] = heavySlotPlace{reason: w.Reason, phase: "queued"}
+			places[w.CallbackTaskID] = HeavySlotPlace{Reason: w.Reason, Phase: "queued"}
 		}
 	}
 	return places

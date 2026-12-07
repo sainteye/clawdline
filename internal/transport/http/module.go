@@ -4,9 +4,11 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/process"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
@@ -174,6 +176,41 @@ type AntigravityService interface {
 	RenewGrokSignIn(context.Context) error
 }
 
+// SessionFeaturesHooks connects the feature module to shared Session actions,
+// list projections and lifecycle events.
+type SessionFeaturesHooks struct {
+	SessionTail             func(session.Session) (transcript.Page, error)
+	NamingAssistant         func(session.Session) (string, error)
+	TitleRoute              func(context.Context, http.ResponseWriter, *http.Request, string, string)
+	MachineTitleRoute       func(http.ResponseWriter, *http.Request, string)
+	AutomaticTitle          func(context.Context, session.Session)
+	NameHandoff             func(orchestrator.Handoff)
+	WithOwnTitles           func(ownrecords.Snapshot, time.Time) ownrecords.Snapshot
+	DisplayLabel            func(context.Context, session.Session) string
+	PublishedLabel          func(session.Session) string
+	RecapsOn                func() bool
+	RecapFor                func(session.Session) *contract.SessionRecap
+	PromptSuggestion        func(session.Session, string, time.Time) *contract.PromptSuggestion
+	ReloadPromptSuggestions func()
+	WaitTargets             func(context.Context, []*ownrecords.Task, map[string]string, map[string]HeavySlotPlace) ([]contract.SessionWaitTarget, int64)
+	Rotation                func(context.Context, session.Session) *contract.SessionRotation
+	RunIntent               func(func()) bool
+	StartWaiting            func(context.Context)
+	CapacityMeasures        func() map[string]func() capacity.Reading
+}
+
+// WithSessionFeaturesHooks attaches the operations consumed by shared routes.
+func WithSessionFeaturesHooks(hooks SessionFeaturesHooks) Option {
+	return func(s *Server) { s.ensureExt().sessionFeatures = hooks }
+}
+
+func (s *Server) sessionFeaturesHooks() *SessionFeaturesHooks {
+	if s.ext == nil {
+		return &SessionFeaturesHooks{}
+	}
+	return &s.ext.sessionFeatures
+}
+
 // serverExtensions holds modular route registrations and lifecycle hooks in a
 // single struct pointer so Server does not grow fields as features are wired in.
 type serverExtensions struct {
@@ -189,7 +226,6 @@ type serverExtensions struct {
 	antigravity       AntigravityService
 	schedules         ScheduleService
 	squad             *SquadCore
-	sessionRecapMode  func() string
 	startVoiceWork    func(context.Context)
 	projectsOps       ProjectsOpsService
 	observability     ObservabilityService
@@ -200,6 +236,7 @@ type serverExtensions struct {
 	configOps            ConfigOpsHooks
 	orchestrator         OrchestratorHooks
 	sessions             SessionService
+	sessionFeatures      SessionFeaturesHooks
 }
 
 // WithWorkV2Hooks connects work callbacks to the transport's shared endpoints.
@@ -300,11 +337,6 @@ func WithComputerService(svc ComputerService) Option {
 			s.ensureExt().computer = svc
 		}
 	}
-}
-
-// WithSessionRecapMode supplies the mode used by the shared Session recap book.
-func WithSessionRecapMode(mode func() string) Option {
-	return func(s *Server) { s.ensureExt().sessionRecapMode = mode }
 }
 
 // WithVoiceWorkStart attaches the voice worker to the daemon shutdown context.

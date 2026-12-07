@@ -27,7 +27,7 @@ type fixedInventory = todoProcesses
 // boardTitleFixture stores one Board item whose Root Assignment opened a
 // conversation with mode `mode`, and a live row holding that conversation (or
 // another one) in a terminal the assignment never opened.
-func boardTitleFixture(t *testing.T, mode string) (*Server, context.Context) {
+func boardTitleFixture(t *testing.T, mode string) (*Server, context.Context, TestSessionFeatures) {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(dir)
@@ -69,7 +69,7 @@ func boardTitleFixture(t *testing.T, mode string) (*Server, context.Context) {
 	s := &Server{cfg: cfg, store: st, broker: &orchestrator.Broker{Store: st, Dir: dir}}
 	bindFixtureProjects(s, &icon.Registry{})
 	bindTestWorkModule(s)
-	return s, ctx
+	return s, ctx, mountTestSessionFeatures(s, TestSessionFeatureOptions{})
 }
 
 // liveRowLabels builds the session list over these rows, all on screen at
@@ -110,7 +110,7 @@ func resumedRow(conversation string) session.Session {
 // keeps the Board's title in the live list: its terminal id, pid and start
 // are all new, so only the conversation still names it.
 func TestAResumedBoardSessionKeepsItsTitleInTheLiveList(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, _ := boardTitleFixture(t, "new_session")
 	if got := liveRowLabel(t, s, ctx, resumedRow("resumed-conversation")); got != "Board item title" {
 		t.Fatalf("the resumed row is named %q; its Root Assignment says %q", got, "Board item title")
 	}
@@ -120,7 +120,7 @@ func TestAResumedBoardSessionKeepsItsTitleInTheLiveList(t *testing.T) {
 // the conversation the assignment opened is on screen in another tab: the
 // label follows the conversation, not the assistant or the terminal.
 func TestAnotherConversationInTheTerminalDoesNotBorrowTheBoardTitle(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, _ := boardTitleFixture(t, "new_session")
 	reused := resumedRow("another-conversation")
 	reused.ID, reused.TTY = "OLD-TERMINAL", "ttys032"
 	unknown := resumedRow("")
@@ -141,7 +141,7 @@ func TestAnotherConversationInTheTerminalDoesNotBorrowTheBoardTitle(t *testing.T
 // Work handed to a session that already had its own identity does not rename
 // it, as in the resume picker.
 func TestAnExistingSessionAssignmentDoesNotRenameTheLiveRow(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "existing_session")
+	s, ctx, _ := boardTitleFixture(t, "existing_session")
 	if got := liveRowLabel(t, s, ctx, resumedRow("resumed-conversation")); got != "Root assignment 905fbc68" {
 		t.Fatalf("an existing_session assignment renamed the row to %q", got)
 	}
@@ -149,9 +149,9 @@ func TestAnExistingSessionAssignmentDoesNotRenameTheLiveRow(t *testing.T) {
 
 // A name the person typed still outranks the Board's.
 func TestAManualTitleOutranksTheBoardTitle(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, features := boardTitleFixture(t, "new_session")
 	row := resumedRow("resumed-conversation")
-	if _, err := s.saveSessionTitle(row, "Typed by the person", time.Now()); err != nil {
+	if _, err := features.SaveTitle(row, "Typed by the person", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got := liveRowLabel(t, s, ctx, row); got != "Typed by the person" {
@@ -160,7 +160,7 @@ func TestAManualTitleOutranksTheBoardTitle(t *testing.T) {
 }
 
 func TestOwningRootNamesItsSessionAndKeepsTheNameAfterResume(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, _ := boardTitleFixture(t, "new_session")
 	path := "/v1/work/v2/agent/items/10000000-0000-4000-8000-0000000000b1/session-name"
 	rec := httptest.NewRecorder()
 	s.workV2Route(rec, agentWorkV2Request(http.MethodPost, path,
@@ -182,7 +182,7 @@ func nameBoardRoot(s *Server, title, key string) *httptest.ResponseRecorder {
 }
 
 func TestRootNamingIsFirstWriteOnlyAndChecksCurrentOwnershipOnEveryRequest(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, _ := boardTitleFixture(t, "new_session")
 	if rec := nameBoardRoot(s, "Repair naming", "first"); rec.Code != http.StatusOK {
 		t.Fatalf("first: %d %s", rec.Code, rec.Body)
 	}
@@ -222,7 +222,7 @@ func TestRootNamingIsFirstWriteOnlyAndChecksCurrentOwnershipOnEveryRequest(t *te
 // Any Session may name the Session an item's assignment opened; the name
 // lands on that Root, not on the Session that sent it (2026-11-29).
 func TestAnotherSessionNamesTheRootAnItemOpened(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, _ := boardTitleFixture(t, "new_session")
 	rec := httptest.NewRecorder()
 	s.workV2Route(rec, agentWorkV2Request(http.MethodPost,
 		"/v1/work/v2/agent/items/10000000-0000-4000-8000-0000000000b1/session-name",
@@ -236,7 +236,7 @@ func TestAnotherSessionNamesTheRootAnItemOpened(t *testing.T) {
 }
 
 func TestRootNamingRejectsInvalidNamesAndExistingSessionAssignments(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, _ := boardTitleFixture(t, "new_session")
 	for _, tc := range []struct{ title, code string }{
 		{"   ", "invalid_title"},
 		{strings.Repeat("界", 67), "invalid_title"},
@@ -258,14 +258,14 @@ func TestRootNamingRejectsInvalidNamesAndExistingSessionAssignments(t *testing.T
 	if got := liveRowLabel(t, s, ctx, resumedRow("resumed-conversation")); got != "Board item title" {
 		t.Fatalf("invalid names changed the row: %q", got)
 	}
-	other, _ := boardTitleFixture(t, "existing_session")
+	other, _, _ := boardTitleFixture(t, "existing_session")
 	if rec := nameBoardRoot(other, "Should not apply", "existing"); rec.Code != http.StatusConflict || codeOf(t, rec) != "item_unassigned" {
 		t.Fatalf("existing Session: %d %s", rec.Code, rec.Body)
 	}
 }
 
 func TestRootNamingRejectsAMismatchedRootRecord(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, _ := boardTitleFixture(t, "new_session")
 	_, err := s.store.UpdateOpened(ctx, store.TableRootAssignments, "root-a", func(o store.Opened) (*store.Opened, []store.Event, error) {
 		var root orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &root); err != nil {
@@ -299,7 +299,7 @@ func TestRootNamingRejectsAMismatchedRootRecord(t *testing.T) {
 }
 
 func TestExplicitRenameAndManualTitleOutrankAnAgentNamedBoardRoot(t *testing.T) {
-	s, ctx := boardTitleFixture(t, "new_session")
+	s, ctx, features := boardTitleFixture(t, "new_session")
 	if rec := nameBoardRoot(s, "Repair naming", "first"); rec.Code != http.StatusOK {
 		t.Fatalf("name: %d %s", rec.Code, rec.Body)
 	}
@@ -308,7 +308,7 @@ func TestExplicitRenameAndManualTitleOutrankAnAgentNamedBoardRoot(t *testing.T) 
 	if got := liveRowLabel(t, s, ctx, row); got != "Person's /rename" {
 		t.Fatalf("/rename was covered by %q", got)
 	}
-	if _, err := s.saveSessionTitle(row, "Person's Clawdline title", time.Now()); err != nil {
+	if _, err := features.SaveTitle(row, "Person's Clawdline title", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got := liveRowLabel(t, s, ctx, row); got != "Person's Clawdline title" {
