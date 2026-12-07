@@ -12,7 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func scanAssignmentV2(sc ledger.Scanner) (work.AssignmentV2, error) {
+func scanAssignmentV2(sc scanner) (work.AssignmentV2, error) {
 	var a work.AssignmentV2
 	var created, updated int64
 	var released sql.NullInt64

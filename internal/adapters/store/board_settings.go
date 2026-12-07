@@ -46,7 +46,7 @@ type BoardSettings struct {
 // not the same as a read that failed.
 var ErrNoBoardSettings = errors.New("no board settings stored")
 
-func scanBoardSettings(sc ledger.Scanner) (BoardSettings, error) {
+func scanBoardSettings(sc scanner) (BoardSettings, error) {
 	var b BoardSettings
 	var enabled int
 	var consent sql.NullString

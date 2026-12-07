@@ -81,7 +81,7 @@ var ErrNoNotice = errors.New("no completion notice")
 const noticeColumns = `notice_id, task_id, state, attempts, created_at, last_attempt_at, next_retry_at,
   delivered_at, observed_at, acknowledged_at, dead_letter_at, recipient, error_code, error_message, error_at`
 
-func scanNotice(sc ledger.Scanner) (BrokerNotice, error) {
+func scanNotice(sc scanner) (BrokerNotice, error) {
 	var n BrokerNotice
 	var created, last, next, delivered, observed, acked, dead, errAt int64
 	err := sc.Scan(&n.ID, &n.TaskID, &n.State, &n.Attempts, &created, &last, &next,

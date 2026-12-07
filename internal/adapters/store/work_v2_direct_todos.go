@@ -11,7 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func scanDirectTodoV2(sc ledger.Scanner) (work.DirectTodoV2, error) {
+func scanDirectTodoV2(sc scanner) (work.DirectTodoV2, error) {
 	var td work.DirectTodoV2
 	var created int64
 	var sent, read, completed, taken sql.NullInt64
@@ -108,7 +108,7 @@ func (t *WorkV2Tx) AddDirectTodoImage(i work.DirectTodoImageV2, data []byte) err
 	return err
 }
 
-func scanDirectTodoImageV2(sc ledger.Scanner) (work.DirectTodoImageV2, error) {
+func scanDirectTodoImageV2(sc scanner) (work.DirectTodoImageV2, error) {
 	var i work.DirectTodoImageV2
 	var created int64
 	err := sc.Scan(&i.ID, &i.TodoID, &i.Title, &i.MediaType, &i.ByteCount, &i.Width, &i.Height,

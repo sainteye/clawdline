@@ -330,7 +330,7 @@ const leaseColumns = `resource, key, request_id, lease_id, holder, reason, sessi
 const waiterColumns = `resource, key, request_id, holder, reason, session, callback_task_id, pid, process_start,
   requested_at, asked_at`
 
-func scanHolder(sc ledger.Scanner) (LeaseRow, error) {
+func scanHolder(sc scanner) (LeaseRow, error) {
 	var r LeaseRow
 	var start, requested, acquired, renewed int64
 	err := sc.Scan(&r.Resource, &r.Key, &r.RequestID, &r.LeaseID, &r.Holder, &r.Reason, &r.Session, &r.CallbackTaskID, &r.PID,
@@ -340,7 +340,7 @@ func scanHolder(sc ledger.Scanner) (LeaseRow, error) {
 	return r, err
 }
 
-func scanWaiter(sc ledger.Scanner) (LeaseRow, error) {
+func scanWaiter(sc scanner) (LeaseRow, error) {
 	var r LeaseRow
 	var start, requested, asked int64
 	err := sc.Scan(&r.Resource, &r.Key, &r.RequestID, &r.Holder, &r.Reason, &r.Session, &r.CallbackTaskID, &r.PID,

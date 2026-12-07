@@ -25,7 +25,7 @@ const workV2ItemColumns = `i.id, i.project_id, i.project_path, i.kind, i.title, 
   i.gate_snapshot_cycle, i.gate_snapshot_at, i.planning_gate, i.verify_gate, i.cycle_base_commit, i.version, i.created_via, i.parent_id,
   i.review_required, i.decision_id`
 
-func scanWorkV2(sc ledger.Scanner) (work.ItemV2, error) {
+func scanWorkV2(sc scanner) (work.ItemV2, error) {
 	var i work.ItemV2
 	var created, updated, gateAt int64
 	var closed sql.NullInt64

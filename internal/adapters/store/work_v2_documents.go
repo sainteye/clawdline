@@ -239,7 +239,7 @@ func (t *WorkV2Tx) addImageFile(r imageRef, data []byte) (string, error) {
 	return sum, nil
 }
 
-func scanWorkV2Image(sc ledger.Scanner) (work.ImageV2, error) {
+func scanWorkV2Image(sc scanner) (work.ImageV2, error) {
 	var i work.ImageV2
 	var created int64
 	err := sc.Scan(&i.ID, &i.WorkID, &i.Title, &i.MediaType, &i.ByteCount, &i.Width, &i.Height,
@@ -335,7 +335,7 @@ func (t *WorkV2Tx) Step(id string) (work.StepV2, error) {
     FROM work_v2_steps WHERE id=?`, id))
 }
 
-func scanWorkV2Step(row ledger.Scanner) (work.StepV2, error) {
+func scanWorkV2Step(row scanner) (work.StepV2, error) {
 	var st work.StepV2
 	var created int64
 	var completed, cancelled sql.NullInt64
