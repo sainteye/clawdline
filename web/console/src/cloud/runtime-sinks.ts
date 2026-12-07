@@ -1,4 +1,4 @@
-import { setAccountMachines, setAccountRosterStatus } from "../legacy/devices-bridge.js"
+import { setAccountMachines, setAccountRosterStatus } from "../pages/devices/devices-model.js"
 import { installCloudPush } from "./cloud-push.js"
 import { ownerDiagnostics } from "./health-owner/client.js"
 import { setOwnerDiagnosticsSource } from "./health-owner/source.js"

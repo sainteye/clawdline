@@ -9,7 +9,7 @@ import (
 
 // A missing or refused directory has codes of its own, additive beside
 // not_a_repo: the console names not_a_repo and shows any other code through
-// its general refusal sentence (web/console/src/legacy/git-bridge.ts).
+// its general refusal sentence (web/console/src/session/git.ts).
 func TestAGoneOrRefusedDirectoryIsNotReportedAsNotARepo(t *testing.T) {
 	for err, want := range map[error]string{
 		git.ErrNotRepository: "not_a_repo",

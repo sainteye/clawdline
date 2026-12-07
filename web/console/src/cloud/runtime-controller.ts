@@ -1,4 +1,4 @@
-import type { AccountRosterStatus, MachineSource } from "../legacy/devices-bridge.ts"
+import type { AccountRosterStatus, MachineSource } from "../pages/devices/devices-model.ts"
 import type { CloudPushClient } from "./cloud-push.ts"
 import type { CloudClientHandle } from "./copied.ts"
 import type { ownerDiagnostics } from "./health-owner/client.ts"

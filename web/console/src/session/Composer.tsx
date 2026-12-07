@@ -31,7 +31,7 @@ import {
 } from "../legacy/skills-bridge.js"
 import { toast } from "../overlays/toast.js"
 import { nextWord } from "../next-strings.js"
-import { canOpenMachinePairing, openMachinePairing } from "../legacy/devices-bridge.js"
+import { canOpenMachinePairing, openMachinePairing } from "../pages/devices/devices-model.js"
 import { watchMachinePaired } from "../cloud/pairing-completion.js"
 import { writeIsOff } from "./outcome.js"
 import { deliverUntilSeen, pendingSends, nextMessages, queueSessionInputInBrowser } from "./send.js"

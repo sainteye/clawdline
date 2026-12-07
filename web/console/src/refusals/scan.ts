@@ -777,7 +777,7 @@ export function panel(setState: (s: unknown) => void) {
 
 /** The same panel once the refusal reached `gitSentence`, which must stay green. */
 export const KNOWN_NEGATIVE = `
-import { gitSentence } from "../legacy/git-bridge.js"
+import { gitSentence } from "../session/git.js"
 import { T } from "../legacy/bridge.js"
 export function panel(setState: (s: unknown) => void) {
   readGit(id).then(

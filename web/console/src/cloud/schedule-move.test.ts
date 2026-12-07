@@ -486,13 +486,13 @@ test("the Cloud move is POST /v1/schedule-webhooks/:id/move with exactly machine
     body: { machine_id: "mac_target", expected_revision: 3 },
   })
   // Sent through the copied client's own seam, which adds the session and an Idempotency-Key.
-  const { ScheduleWebhookClient } = await import("../legacy/js/net/schedule-webhooks.js")
+  const { ScheduleWebhookClient } = await import("../pages/schedules/schedule-webhooks.ts")
   const sent: { url: string; method: string; headers: Record<string, string>; body: unknown }[] = []
   const client = new ScheduleWebhookClient({
     origin: "https://api.example.test/",
     idempotencyKey: () => "intent-1",
-    fetch: async (url: string, init: { method: string; headers: Record<string, string>; body: string }) => {
-      sent.push({ url, method: init.method, headers: init.headers, body: JSON.parse(init.body) })
+    fetch: async (url, init) => {
+      sent.push({ url: String(url), method: init?.method ?? "", headers: init?.headers as Record<string, string>, body: JSON.parse(String(init?.body)) })
       return new Response(JSON.stringify({ hook: { hook_id: "swh_1", state: "pending_binding", revision: 4 } }), { status: 200 })
     },
   })
@@ -504,7 +504,8 @@ test("the Cloud move is POST /v1/schedule-webhooks/:id/move with exactly machine
     headers: { Accept: "application/json", "Content-Type": "application/json", "Idempotency-Key": "intent-1" },
     body: { machine_id: "mac_target", expected_revision: 3 },
   }])
-  assert.equal(answer.hook.state, "pending_binding")
+  assert.ok("hook" in answer)
+  assert.equal(answer.hook?.state, "pending_binding")
 })
 
 // A save asks again before it calls a machine offline: the fleet row and the

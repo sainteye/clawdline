@@ -1,7 +1,7 @@
 // What remains of the retired Project Board: the board-level enabled setting
 // Settings reads and writes, and the workflow record folded out of user turns.
 import { T } from "../legacy/js/core/i18n.js"
-import { machineWording } from "../legacy/machine-copy.js"
+import { machineWording } from "../lib/machine-copy.js"
 import { makeJSONFetch } from "@clawdline/core/refusal"
 import { catalogWord } from "../catalog.ts"
 

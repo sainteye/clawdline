@@ -1678,7 +1678,7 @@ test("a registration with the line down is refused, not left to a transport erro
 })
 
 // Making, saving, removing and running a schedule from a phone. The form's
-// own requests, unchanged — `schedules-bridge.ts` spells them against a
+// own requests, unchanged — `schedules-model.ts` spells them against a
 // daemon on this machine's own network — reaching the copied client's four
 // schedule methods, which route each one to the machine that owns it.
 test("the schedule form's four writes reach the machine as its own four words", async () => {

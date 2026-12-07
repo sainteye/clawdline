@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { drawIcon, drawIconOnce } from "./legacy/js/core/project-icon.js"
+import { drawIcon, drawIconOnce } from "./lib/project-icon.ts"
 
 globalThis.window = { devicePixelRatio: 2 }
 function canvas() {

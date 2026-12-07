@@ -12,7 +12,7 @@ import { holderWords, terminalRefusalWords, terminalShortID, terminalStatusWords
 import { collectCloudTerminals, readCloudTerminalList, terminalListNotices, withTerminalListRetries, CLOUD_TERMINAL_LIST_RETRY_DELAYS_MS,
   type CloudTerminalRow, type CloudTerminalError } from "./cloud-terminal-all.js"
 import { recentTerminalCloseStates, terminalCloseRevision, terminalCloseState, watchTerminalClose } from "../cloud/terminal-close-state.js"
-import { openMachinePairing } from "../legacy/devices-bridge.js"
+import { openMachinePairing } from "../pages/devices/devices-model.js"
 import { TerminalMarks } from "./TerminalGlyph.js"
 
 async function readMachine(host: TerminalHost, machine: string): Promise<import("@clawdline/contract").Terminal[]> {

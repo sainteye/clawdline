@@ -9,8 +9,7 @@ import { localizePinnedProjectStatus, projectOpenLabel } from "./projects/projec
 import { decoratePinnedWorktree } from "./projects/pinned-worktree-copy.js"
 import { useLayoutEffect, useRef, useState } from "react"
 import type { PageModule } from "./types.js"
-import { bindProjects, latestProjectReadRefusal, latestWorktreeReadRefusal, removeWorktree, worktreeSourceRow, type ProjectsPage } from "../legacy/projects-bridge.js"
-import { machineWording } from "../legacy/machine-copy.js"
+import { bindProjects, latestProjectReadRefusal, latestWorktreeReadRefusal, removeWorktree, worktreeSourceRow, type ProjectsPage, type ProjectPlace } from "./projects/projects-model.js"
 import { ActionConfirm, Info, requestPage, shown as overlayShown } from "../overlays/index.js"
 import sectionMarkup from "./projects/section.html?raw"
 import { nextWord, type NextWord } from "../next-strings.js"
@@ -29,43 +28,14 @@ const PROJECTS_ADDRESS = {
   leave: () => leaveDetail("projects"),
 }
 
-type ProjectTarget = {
-  id: string
-  projectId?: string
-  label?: string
-  path?: string
-  activeItemCount?: number
-}
-type BoundProjects = ProjectsPage & {
-  state: ProjectsPage["state"] & { places?: ProjectTarget[] | null; place?: ProjectTarget | null }
-  openLifecycle(project: ProjectTarget): Promise<void>
-}
-
 /**
- * The Projects page: `section#projects` in the Swift app's `index.html`,
- * drawn by its `view/projects.js` and `view/worktrees.js`.
- *
- * The fragment beside this file is that section's markup between its own
- * tags, whitespace included, and the copied modules fill it — the rows, the
- * Project's identity, the worktree lifecycle cards, the delivered block and
- * its groups are the original's own DOM. React owns the section element and
- * nothing inside it, and never re-renders inside it.
- *
- * What the original's `main.js` does for this page is done here: bind once,
- * `enter` on arrival (the list, every time), `leave` on departure, the
- * keyboard lands on the heading (`focus: "projects-title"`), and the app's
- * static words are painted for the chosen language.
- *
- * Escape: in the original, `input/keys.js` gives this page its turn after the
- * drawer and the keyboard card, and a Project open inside the page is given
- * back before the page is left. App's key handler leaves the page directly, so
- * the page's turn is taken here, ahead of it, and only when nothing App would
- * close first is open.
+ * The controller draws the project list and worktree detail inside the section.
+ * React owns the route, project settings and removal dialogs.
  */
 function ProjectsPageView({ shown }: { shown: boolean }) {
   const [toolsHost, setToolsHost] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => { setToolsHost(document.getElementById("project-tools-host")) }, [])
-  // The copied renderer says it is reading in a status line; the rows it is
+  // The controller says it is reading in a status line; the rows it is
   // about to draw are shown in its place, beside its list, without touching it.
   const [skeletonHost, setSkeletonHost] = useState<HTMLElement | null>(null)
   const [listReading, setListReading] = useState(false)
@@ -82,16 +52,16 @@ function ProjectsPageView({ shown }: { shown: boolean }) {
     if (listReading) view?.setAttribute("data-reading", "")
     else view?.removeAttribute("data-reading")
   }, [listReading])
-  const page = useRef<BoundProjects | null>(null)
+  const page = useRef<ProjectsPage | null>(null)
   const setup = useRef<ProjectSetupHandle>(null)
   const was = useRef(false)
   const painted = useRef(false)
-  const [removeTarget, setRemoveTarget] = useState<ProjectTarget | null>(null)
+  const [removeTarget, setRemoveTarget] = useState<ProjectPlace | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState("")
   const removeDialog = useRef<HTMLDialogElement>(null)
-  const [worktreeTarget, setWorktreeTarget] = useState<{ id: string; path: string; project: ProjectTarget; atRisk: boolean } | null>(null)
+  const [worktreeTarget, setWorktreeTarget] = useState<{ id: string; path: string; project: ProjectPlace; atRisk: boolean } | null>(null)
   // Ids being deleted. Closing the dialog stops the wait, not the deletion, so
   // a press outlives the dialog that made it.
   const [worktreeRemoving, setWorktreeRemoving] = useState<readonly string[]>([])
@@ -163,27 +133,9 @@ function ProjectsPageView({ shown }: { shown: boolean }) {
   }
 
   useLayoutEffect(() => {
-    const root = document.getElementById("project-worktree-lifecycle")
-    if (!root) return
-    const adapt = () => {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const value = node.textContent ?? ""
-        if (!/The Mac reports|until the Mac|Refreshing the Mac observation|Mac 回報|Mac 取得|重新觀測 Mac/.test(value)) continue
-        const wording = machineWording(value, document.documentElement.lang)
-        if (wording !== value) node.textContent = wording
-      }
-    }
-    adapt()
-    const observer = new MutationObserver(adapt)
-    observer.observe(root, { childList: true, characterData: true, subtree: true })
-    return () => observer.disconnect()
-  }, [])
-
-  useLayoutEffect(() => {
-    const bound = page.current ?? (bindProjects(document, navigate, PROJECTS_ADDRESS) as BoundProjects)
+    const bound = page.current ?? bindProjects(document, navigate, PROJECTS_ADDRESS)
     page.current = bound
-    const openWork = (project: ProjectTarget) => {
+    const openWork = (project: ProjectPlace) => {
       const path = typeof project.path === "string" ? project.path.trim() : ""
       if (!path) return
       const address = workPageHash(path, "projects")
@@ -194,7 +146,7 @@ function ProjectsPageView({ shown }: { shown: boolean }) {
       }
       requestPage({ page: "work", hash: false })
     }
-    // The copied renderer owns its click listener; capture the row so its
+    // The controller owns its click listener; capture the row so its
     // primary action opens the same settings dialog as the gear.
     const rows = document.getElementById("projects-rows")
     const onProject = (ev: Event) => {
@@ -229,7 +181,7 @@ function ProjectsPageView({ shown }: { shown: boolean }) {
         const existing = card.querySelector(".worktree-remove")
         const id = card.dataset.worktreeId || ""
         const row = worktreeSourceRow(id)
-        if (!row?.path || row.cleanup?.blockers?.some((blocker) => blocker.code === "main_worktree")) {
+        if (!row?.path || row.cleanup?.blockers?.some((blocker) => blocker?.code === "main_worktree")) {
           existing?.remove()
           continue
         }

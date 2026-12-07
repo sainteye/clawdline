@@ -36,15 +36,3 @@ export function adaptLegacyCatalog(catalog: Record<string, string>, language: st
     catalog.webShowOnMac = "Show on this machine"
   }
 }
-
-export function adaptedWords<T extends object>(source: T, language: string): T {
-  const result: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(source)) {
-    result[key] = typeof value === "string"
-      ? machineWording(value, language)
-      : value && typeof value === "object"
-        ? adaptedWords(value, language)
-        : value
-  }
-  return result as T
-}

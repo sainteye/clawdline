@@ -77,7 +77,7 @@ const RULES: Rule[] = [
     family: U,
     title: "The local machine card hard-codes current and paired",
     cause: "literal_certainty",
-    probes: [{ file: "web/console/src/legacy/devices-bridge.ts", all: ["freshness: \"current\"", "pairing: \"local\""] }],
+    probes: [{ file: "web/console/src/pages/devices/devices-model.ts", all: ["freshness: \"current\"", "pairing: \"local\""] }],
   },
   {
     id: "U06",
@@ -237,10 +237,10 @@ const RULES: Rule[] = [
   {
     id: "L02",
     family: U,
-    title: "The byte-locked device view still draws an unknown list as zero",
+    title: "The Devices page draws an unknown list as zero",
     cause: "locked_copy",
     probes: [
-      { file: "web/console/src/legacy/js/view/devices.js", all: ["machine.sessions + \" \" + copy.webSessions"] },
+      { file: "web/console/src/pages/devices/devices-model.ts", all: ["machine.sessions + \" \" + T.webSessions"] },
       { file: "web/console/src/cloud/copied.ts", all: ["sessions: number"] },
     ],
   },

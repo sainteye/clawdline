@@ -3,7 +3,7 @@ import { useLocalOwner } from "../machine/use-local-owner.js"
 import { useRead } from "../reads/hooks.js"
 import { createPortal } from "react-dom"
 import type { PageModule } from "./types.js"
-import { accountMachinesInstalled, bindDevices, devicesLede, offerForgetting, offerLastSeen, offerPairing, watchAccountMachines, watchMachineActions, type DevicesPage } from "../legacy/devices-bridge.js"
+import { accountMachinesInstalled, bindDevices, devicesLede, offerForgetting, offerLastSeen, offerPairing, watchAccountMachines, watchMachineActions, type DevicesPage } from "./devices/devices-model.js"
 import { AccountMachines } from "./devices/AccountMachines.js"
 import { nextWord } from "../next-strings.js"
 import { machineSeenWord } from "../cloud/machine-seen.js"
@@ -29,7 +29,7 @@ import "./devices-actions.css"
  * The sentence under the heading is whichever of those two is true — the
  * copied module paints the catalog's, which describes an account, and only one
  * of the two consoles has an account's list to put under it. See
- * legacy/devices-bridge.ts.
+ * pages/devices/devices-model.ts.
  *
  * What the original's `main.js` and page registry do for this page is done
  * here: bind once, `enter` on arrival, `leave` on departure, the keyboard lands

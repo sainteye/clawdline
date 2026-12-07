@@ -22,10 +22,7 @@ web/console/src/legacy/js/net/cloud-client.js	CloudClient._applySnapshot	107	28
 web/console/src/legacy/js/net/cloud-client.js	CloudClient.constructor	118	32
 web/console/src/legacy/js/net/video-stream-player.js	mountStreamingVideo	104	13
 web/console/src/legacy/js/net/video-stream.js	openVideoStream	118	23
-web/console/src/legacy/js/view/devices.js	bindDevicesPage	141	28
 web/console/src/legacy/js/view/documents.js	bindDocumentsPage	287	61
-web/console/src/legacy/js/view/plan.js	bindPlanPage	304	55
-web/console/src/legacy/js/view/projects.js	bindProjectsPage	169	45
 web/console/src/machine/MachineDashboard.tsx	MachineDashboard	66	41
 web/console/src/machine/UpdateBanner.tsx	MachineUpdateBanner	96	53
 web/console/src/machine/UpdatePanel.tsx	UpdatePanel	99	44
@@ -40,7 +37,7 @@ web/console/src/pages/ops.tsx	OpsPage	159	34
 web/console/src/pages/ops.tsx	OpsReader	125	24
 web/console/src/pages/playbook.tsx	PlaybookPage	380	110
 web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	163	33
-web/console/src/pages/projects.tsx	ProjectsPageView	326	64
+web/console/src/pages/projects.tsx	ProjectsPageView	309	60
 web/console/src/pages/projects/ProjectFiles.tsx	ProjectFiles	128	24
 web/console/src/pages/projects/ProjectFolderPicker.tsx	ProjectFolderPicker	142	39
 web/console/src/pages/projects/ProjectMemory.tsx	ProjectMemory	110	35

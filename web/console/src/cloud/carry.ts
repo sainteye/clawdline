@@ -34,7 +34,7 @@
 //
 // **A sentence in `DEFERRED` is a decision, and a decision expires.** `git`
 // sat there saying the working tree was not read over Cloud yet, months after
-// this machine began answering the word and after `legacy/git-bridge.ts` had
+// this machine began answering the word and after `session/git.ts` had
 // been copied in and was asking for the route on every press of 「Git 變更」;
 // the page refused its own request and the person was told "無法讀取 Git 變更".
 // `schedules` sat there the same way and for the same length of time. Neither
@@ -81,7 +81,7 @@ export function usageOverviewQuery(params: URLSearchParams): { days: "7" | "28";
  * path this console spells and asks `uncarriedWordOf` what each one stands
  * for: a deferred word some screen asks for and this list does not name fails,
  * and so does a name here that no screen asks for any more. That is the guard
- * `git` needed and did not have — the day `git-bridge.ts` landed, the entry
+ * `git` needed and did not have — the day `session/git.ts` landed, the entry
  * had to say so.
  */
 export const DEFERRED_ASKED: readonly (keyof typeof DEFERRED)[] = []

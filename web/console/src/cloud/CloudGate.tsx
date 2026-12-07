@@ -37,7 +37,7 @@ import {
 import { keepConnectedRecovering, type RecoveringCloudConnection } from "./recovery-line.js"
 import { afterForget, forgetMachine, type ForgetOutcome } from "./forget.js"
 import { renameMachine, type RenameOutcome } from "./rename.js"
-import { setMachineForgetting, setMachinePairing } from "../legacy/devices-bridge.js"
+import { setMachineForgetting, setMachinePairing } from "../pages/devices/devices-model.js"
 import { consoleScopeKey, isBoardHash, leaveMachineScope, prepareAllMachinesScope, publishBoardMachineSwitch } from "./board-machine-switch.js"
 import { ownerDiagnostics } from "./health-owner/client.js"
 import { watchIdentityPairing, type HandoverSession } from "./health-owner/handover.js"

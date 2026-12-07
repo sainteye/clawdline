@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useRead, type ReadState } from "../reads/hooks.js"
 import type { GitFileDiff, GitSnapshot, SessionRow } from "@clawdline/contract"
 import * as L from "../legacy/bridge.js"
-import { bodyHTML, gitSentence, readGit, readGitDiff } from "../legacy/git-bridge.js"
+import { bodyHTML, gitSentence, readGit, readGitDiff } from "./git.js"
 
 /**
  * `section#git-panel`: a read-only view of the open session's repository,
@@ -15,7 +15,7 @@ import { bodyHTML, gitSentence, readGit, readGitDiff } from "../legacy/git-bridg
  * is a reading of a repository nobody is looking at any more.
  *
  * The body is written as markup rather than as elements, by the original's own
- * builders (`legacy/git-bridge.ts`), so the copied stylesheet has the DOM it
+ * builders (`session/git.ts`), so the copied stylesheet has the DOM it
  * was written for. React renders the section once and never its children.
  */
 export function GitPanel({ row, open, onClose }: { row: SessionRow | null; open: boolean; onClose: (restore: boolean) => void }) {

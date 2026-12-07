@@ -60,14 +60,7 @@ export function tint(hex) {
     return "rgb(" + rgb.join(",") + ")";
 }
 
-export function uuid() {
-    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
-    // Enough of a UUID for an Idempotency-Key: it only has to be unrepeated.
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
-        var r = Math.random() * 16 | 0;
-        return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
-    });
-}
+export { uuid } from "../../../lib/format-helpers.ts";
 
 var toastTimer = null;
 export function toast(text, bad, onPress) {

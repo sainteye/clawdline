@@ -1,11 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { activateCatalog, CATALOG_TAGS, resetCatalogForTest } from "../catalog.ts"
-import { catalogWord } from "../catalog.ts"
-import { planSimulationWords } from "./js/net/billing.js"
-import { planSimulationRows } from "./js/view/plan.js"
-import { bindPlan, PLAN_ELEMENT_IDS } from "./plan-bridge.ts"
+import { activateCatalog, CATALOG_TAGS, resetCatalogForTest } from "../../catalog.ts"
+import { catalogWord } from "../../catalog.ts"
+import { planSimulationWords } from "./billing.ts"
+import { bindPlan, PLAN_ELEMENT_IDS, planSimulationRows } from "./plan-model.ts"
 
 function page() {
   const nodes = new Map<string, {
@@ -65,7 +64,7 @@ test("plan simulation furniture uses the validated active catalog in all nine la
   Object.defineProperty(globalThis, "document", { configurable: true, value: { documentElement: { lang: "en", setAttribute() {} } } })
   try {
     for (const tag of CATALOG_TAGS) {
-      const catalog = JSON.parse(readFileSync(new URL(`../../public/catalogs/${tag}.json`, import.meta.url), "utf8"))
+      const catalog = JSON.parse(readFileSync(new URL(`../../../public/catalogs/${tag}.json`, import.meta.url), "utf8"))
       assert.equal(activateCatalog(catalog, tag), tag)
       const { doc, nodes } = page()
       await bindPlan(doc).enter()

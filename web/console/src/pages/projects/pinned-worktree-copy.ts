@@ -1,5 +1,5 @@
 import { catalogWord, catalogWordLanguage } from "../../catalog.ts"
-import type { WorktreeSourceRow } from "../../legacy/projects-bridge.js"
+import type { WorktreeSourceRow } from "./worktrees.ts"
 import sources from "./pinned-worktree-copy.json" with { type: "json" }
 
 type Pair = readonly string[]

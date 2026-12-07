@@ -1,62 +1,18 @@
-import { isLocalOwner, readMachineHealth } from "../health-feed.ts"
-// The Devices page's way into its copied module.
-//
-// `js/view/devices.js` began as the Swift app's. It is bound here as
-// that app's `main.js` binds it: one table of the page's elements by id, and an
-// environment whose answers are the ones the page's transport gives.
-//
-// **Which transport that is decides what this page is allowed to claim.** The
-// heading the copied module paints is the catalog's `webDevicesLede`,
-// "Machines connected to this account, their status, and whether this browser
-// can read them", and there are two consoles here with two different rights to
-// that sentence:
-//
-// - Served by Clawdline Cloud, the browser holds the account itself. Its
-//   client lists the account's machines out of what it has decrypted — the
-//   same list the machine picker is chosen from — and `setAccountMachines`
-//   installs it. There the sentence is true, and it is the one shown.
-// - Served by the daemon on this machine, there is no such list. The local
-//   page can reach exactly one machine: the one serving it. `/v1/cloud/status`
-//   does carry `devices`, and they are the **viewers** enrolled on the account
-//   — browsers and phones — not its machines, so nothing there answers this
-//   page's question. The account's own `GET /v1/machines` would (it takes this
-//   machine's credential as well as a browser cookie, `requireAccount`), but
-//   no local route asks it today, and what it answers is the control plane's
-//   rows: names and a last-seen stamp, with no freshness against the relay, no
-//   session counts and no "can this browser read it" — three of the four
-//   things the sentence promises. So the local page keeps its one card and
-//   says *that*, rather than half-answering a question about an account.
-//
-// The rest of what this environment does and does not give:
-//
-// - `voiceHost` and `setVoiceHost` are absent: the original's `main.js` asks the
-//   transport for them and neither transport here has them, so both answer
-//   null and no card is marked for voice.
-// - `events` is absent. The original reloads the page on every Session and
-//   orchestrator frame and redraws only when the cards would say something
-//   different. The local list is a constant and never would; the account list
-//   is already reloaded by the gate for the picker, and a second event stream
-//   would only take one more of the browser's six connections.
-// - `start` goes back to the Session list. The original then opens the Start
-//   sheet for the machine; this console has no Start sheet yet.
-import type { NextWord } from "../next-strings.js"
-import { nextWord } from "../next-strings.ts"
-import { sessionsFact } from "../cloud/unpaired-rows.ts"
-import { T } from "./js/core/i18n.js"
-import { LOCAL_SESSION_MACHINE } from "./js/session/selection.js"
-import { bindDevicesPage as bindDevicesPageOriginal } from "./js/view/devices.js"
+import type { NextWord } from "../../next-strings.ts"
+import { nextWord } from "../../next-strings.ts"
+import { sessionsFact } from "../../cloud/unpaired-rows.ts"
+import { catalogStrings as T } from "../../catalog.ts"
+import { LOCAL_SESSION_MACHINE, machineShortID } from "../../session/session-identity.ts"
+import { isLocalOwner, readMachineHealth } from "../../health-feed.ts"
 
-/** What `bindDevicesPage` hands back. */
 export interface DevicesPage {
   enter(): void
   leave(): void
   load(quiet?: boolean): Promise<void>
 }
 
-/** One machine, as the copied module reads one (`deviceViewModel`). */
 export type MachineRow = Record<string, unknown>
 
-/** What a machine source answers, as `net/live.js`'s `machines()` answers. */
 export interface MachineAnswer {
   machines: MachineRow[]
   syncing?: boolean
@@ -82,7 +38,6 @@ export interface DevicesWords {
   lede(): string
 }
 
-/** `main.js`'s element table for `bindDevicesPage`, in its order. */
 export const DEVICES_ELEMENT_IDS = [
   "devices",
   "devices-title",
@@ -325,7 +280,7 @@ export interface ForgetWords {
   forgetOne(machine: string): string
 }
 
-/** The one fact the copied page does not draw: when this browser last saw the row. */
+/** The one fact the card renderer omits: when this browser last saw the row. */
 export interface SeenWords {
   seen(at: number | null): string
 }
@@ -347,16 +302,15 @@ function childWith(node: Drawn, className: string): Drawn | null {
 }
 
 /**
- * Put a Pair button on every card the copied module drew for a machine this
+ * Put a Pair button on every card the page drew for a machine this
  * browser is not paired with, and say what it does in place of the sentence
  * that sends the person to a control that may not exist. Answers how many
  * cards it changed.
  *
- * It runs after the copied module has drawn — `pages/devices.tsx` watches the
- * list — because `js/view/devices.js` rebuilds its cards
+ * It runs after the cards have drawn — `pages/devices.tsx` watches the
+ * list — because the renderer rebuilds its cards
  * whenever what they say changes. So it is idempotent: a card that already
- * carries the button is left alone. The machine's id is the one the copied
- * card itself carries, in the title of the short id under its name.
+ * carries the button is left alone. The card stores the full id in the short id's title.
  */
 export function offerPairing(list: Drawn | null, words: PairWords, open: ((machine: string) => void) | null = pairing): number {
   if (!list || !open) return 0
@@ -481,66 +435,161 @@ export function offerSessionKnowledge(
   return changed
 }
 
-/**
- * Bind the page once its markup is in the document. `start` is what a card's
- * "New session" does with the machine it names.
- *
- * `enter` is the copied module's, plus the one sentence it cannot write for
- * itself: `labels()` paints the catalog's lede on every arrival, and only this
- * side knows whether the list under it is an account's or one machine's.
- */
-export function bindDevices(
-  doc: Document,
-  start: (machine: string) => void,
-  words: DevicesWords,
-): DevicesPage {
-  const elements: Record<string, HTMLElement | null> = {}
-  for (const id of DEVICES_ELEMENT_IDS) elements[id] = doc.getElementById(id)
-  const page = (bindDevicesPageOriginal as (elements: Record<string, HTMLElement | null>, environment: Record<string, unknown>) => DevicesPage)(
-    elements,
-    {
-      machines: async () => {
-        const answer = account ? await account() : await localMachines(words.thisMachine())
-        accountRows = account
-          ? new Map(answer.machines.flatMap((row) => typeof row.id === "string" && row.id ? [[row.id, row] as const] : []))
-          : new Map()
-        return answer
-      },
-      start,
-    },
-  )
-  const rosterStatus = doc.getElementById("devices-roster-status")
-  const rosterRetry = doc.getElementById("devices-roster-retry") as HTMLButtonElement | null
-  let entered = false
-  const renderRosterStatus = () => {
-    if (rosterStatus) rosterStatus.textContent = !account ? ""
+function deviceViewModel(machine: MachineRow) {
+  const id = String(machine.id || "")
+  const suppliedLabel = String(machine.label || machine.name || "")
+  const label = suppliedLabel && suppliedLabel !== id ? suppliedLabel
+    : (T.webStartMachine || "Machine") + " · " + machineShortID(id)
+  const pairing = machine.pairing === "paired" || machine.pairing === "local"
+    ? T.webDevicePaired : machine.pairing === "not_paired" ? T.webDeviceNotPaired : T.webDevicePairingUnknown
+  return {
+    id, label, identifier: machineShortID(id),
+    connection: machine.freshness === "current" ? T.webDeviceOnline
+      : machine.freshness === "stale" ? T.webStartMachineStale : T.webCoordUnknown,
+    connectionState: String(machine.freshness || "unknown"),
+    pairing,
+    pairingState: String(machine.pairing || "unknown"),
+    pairHelp: machine.pairing === "not_paired" ? T.webDevicePairHelp : "",
+    sessions: Number.isSafeInteger(machine.sessions) ? machine.sessions + " " + T.webSessions : "",
+    canStart: machine.selectable === true,
+  }
+}
+
+function deviceCard(doc: Document, row: ReturnType<typeof deviceViewModel>, start: (id: string) => void): HTMLElement {
+  const card = doc.createElement("article")
+  card.className = "device-card"
+  card.dataset.connection = row.connectionState
+  card.dataset.pairing = row.pairingState
+  card.dataset.voice = ""
+
+  const heading = doc.createElement("div")
+  heading.className = "device-card-heading"
+  const title = doc.createElement("h2")
+  title.textContent = row.label
+  const identifier = doc.createElement("code")
+  identifier.textContent = row.identifier
+  identifier.title = row.id
+  heading.appendChild(title)
+  heading.appendChild(identifier)
+  card.appendChild(heading)
+
+  const facts = doc.createElement("div")
+  facts.className = "device-facts"
+  for (const value of [row.connection, row.pairing, row.sessions].filter(Boolean)) {
+    const fact = doc.createElement("span")
+    fact.textContent = value
+    facts.appendChild(fact)
+  }
+  card.appendChild(facts)
+  if (row.pairHelp) {
+    const help = doc.createElement("p")
+    help.className = "device-help"
+    help.textContent = row.pairHelp
+    card.appendChild(help)
+  }
+  if (row.canStart) {
+    const button = doc.createElement("button")
+    button.type = "button"
+    button.className = "device-start"
+    button.textContent = T.webDeviceNewSession
+    button.onclick = () => start(row.id)
+    card.appendChild(button)
+  }
+  return card
+}
+
+function watchRoster(doc: Document) {
+  const status = doc.getElementById("devices-roster-status")
+  const retry = doc.getElementById("devices-roster-retry") as HTMLButtonElement | null
+  return () => {
+    if (status) status.textContent = !account ? ""
       : nextWord(accountRosterStatus === "ready" ? "devicesRosterReady"
         : accountRosterStatus === "failed" ? "devicesRosterFailed" : "devicesRosterLoading")
-    if (rosterRetry) {
-      rosterRetry.hidden = !account || accountRosterStatus !== "failed" || !retryAccountRoster
-      rosterRetry.textContent = nextWord("devicesRosterRetry")
-      rosterRetry.onclick = () => retryAccountRoster?.()
+    if (retry) {
+      retry.hidden = !account || accountRosterStatus !== "failed" || !retryAccountRoster
+      retry.textContent = nextWord("devicesRosterRetry")
+      retry.onclick = () => retryAccountRoster?.()
     }
   }
+}
+
+/** Only the hosted account can list other machines. Locally, show the serving machine. */
+export function bindDevices(doc: Document, start: (machine: string) => void, words: DevicesWords): DevicesPage {
+  const elements = new Map(DEVICES_ELEMENT_IDS.map((id) => [id, doc.getElementById(id)]))
+  const renderRosterStatus = watchRoster(doc)
+  let generation = 0
+  let signature: string | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  function text(id: typeof DEVICES_ELEMENT_IDS[number], value: string) {
+    const node = elements.get(id)
+    if (node && node.textContent !== (value || "")) node.textContent = value || ""
+  }
+
+  function draw(machines: MachineRow[]) {
+    const list = elements.get("devices-rows")
+    if (!list?.ownerDocument) return
+    const rows = machines.map(deviceViewModel)
+    const nextSignature = JSON.stringify(rows)
+    if (nextSignature === signature) return
+    signature = nextSignature
+    while (list.firstChild) list.removeChild(list.firstChild)
+    const empty = elements.get("devices-empty")
+    if (empty) empty.hidden = machines.length !== 0
+    text("devices-empty", machines.length ? "" : T.webStartMachineNone)
+    for (const row of rows) list.appendChild(deviceCard(list.ownerDocument, row, start))
+  }
+
+  function clearRetry() {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  }
+
+  async function load(quiet?: boolean) {
+    const own = ++generation
+    clearRetry()
+    if (quiet !== true || signature === null) text("devices-status", T.webLoading)
+    try {
+      const answer = await Promise.resolve().then(() => account ? account() : localMachines(words.thisMachine()))
+      accountRows = account
+        ? new Map(answer.machines.flatMap((row) => typeof row.id === "string" && row.id ? [[row.id, row] as const] : []))
+        : new Map()
+      if (own !== generation) return
+      text("devices-status", answer.syncing ? T.webLoading : "")
+      draw(Array.isArray(answer.machines) ? answer.machines : [])
+      const delay = answer.retryAfterMs
+      if (answer.syncing && delay !== undefined && Number.isFinite(delay) && delay > 0) {
+        timer = setTimeout(() => { timer = null; void load() }, Math.max(1, Math.min(delay, 60 * 1000)))
+        if (timer && typeof timer.unref === "function") timer.unref()
+      }
+    } catch { // refusal-ok: The fallback card renderer has no rows; the hosted roster owns retry and refusal status.
+      if (own !== generation) return
+      text("devices-status", T.webStartMachineNone)
+      draw([])
+    }
+  }
+
   const changed = () => {
-    if (!entered) return
     renderRosterStatus()
-    void page.load(true)
+    void load(true)
   }
   return {
     enter() {
-      entered = true
       accountChanges.add(changed)
-      page.enter()
+      text("devices-title", T.webDevices)
+      text("devices-lede", T.webDevicesLede)
+      text("devices-close", T.webClose)
+      void load()
       renderRosterStatus()
-      const lede = elements["devices-lede"]
+      const lede = elements.get("devices-lede")
       if (lede) lede.textContent = words.lede()
     },
     leave() {
-      entered = false
       accountChanges.delete(changed)
-      page.leave()
+      generation += 1
+      signature = null
+      clearRetry()
     },
-    load: (quiet?: boolean) => page.load(quiet),
+    load,
   }
 }

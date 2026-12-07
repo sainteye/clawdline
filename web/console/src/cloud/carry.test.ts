@@ -602,7 +602,7 @@ function consolePaths(): { path: string; where: string }[] {
 test("a deferred word a screen in this console already asks for says so", () => {
   // **The guard `git` did not have.** `DEFERRED` says these are words "this
   // console does not ask for yet", and for `git` that had been false since
-  // `legacy/git-bridge.ts` was copied in: 「Git 變更」 asked on every press,
+  // `session/git.ts` was copied in: 「Git 變更」 asked on every press,
   // the seam refused its own page, and nothing anywhere compared the sentence
   // with the tree it was written about. Classification was checked; the claim
   // was not.
@@ -708,7 +708,7 @@ test("the Git panel's read reaches the machine, and its refusals keep their name
   assert.equal(row.answer, "relay")
 
   // A refusal from the machine's own route crosses as its code, because that is
-  // what the panel branches on (`legacy/git-bridge.ts`, `gitSentence`).
+  // what the panel branches on (`session/git.ts`, `gitSentence`).
   mac.git = () => Promise.reject(Object.assign(new Error("not a repository"), { code: "not_a_repo", status: 404 }))
   const refused = await reader.fetch("/v1/sessions/s1/git")
   assert.equal(refused.status, 404)

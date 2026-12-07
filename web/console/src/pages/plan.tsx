@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type MouseEvent } from "react"
 import type { PageModule } from "./types.js"
-import { bindPlan, type PlanPage } from "../legacy/plan-bridge.js"
+import { bindPlan, type PlanPage } from "./plan/plan-model.js"
 import { useCloudAccount } from "../cloud/account-context.js"
 import sectionMarkup from "./plan/section.html?raw"
 import "./plan/offers.css"
@@ -8,24 +8,8 @@ import { bindPromoForm } from "./plan/promo.js"
 import "./plan/promo.css"
 
 /**
- * The Plan page: `section#plan` in the Swift app's `index.html`, drawn by its
- * `view/plan.js`.
- *
- * The fragment beside this file is that section's markup between its own tags
- * (index.html lines 960–1001), whitespace included, and the copied module
- * fills it. React owns the section element and nothing inside it.
- *
- * A hosted browser uses its signed-in Cloud account to read its real plan;
- * the local console keeps the copied module's `not_here` state.
- *
- * What the original's `main.js` and page registry do for this page is done
- * here: bind once, `enter` on arrival, `leave` on departure, the keyboard lands
- * on the heading (`focus: "plan-title"`), and the close button's
- * `data-page-to` goes where it says. Escape is App's, as for every page but the
- * list.
- *
- * The hosted checkout returns to `/billing/done`. This page recognizes that
- * arrival and lets the copied module wait for the entitlement webhook.
+ * React owns the section and its route. The Plan controller owns the
+ * markup inside it, including the entitlement wait after checkout returns.
  */
 function PlanPageView({ shown }: { shown: boolean }) {
   const account = useCloudAccount()
@@ -35,7 +19,7 @@ function PlanPageView({ shown }: { shown: boolean }) {
   const checkoutReturn = useRef(location.pathname === "/billing/done")
   const unbindPromo = useRef<(() => void) | null>(null)
 
-  // effect-exception(other): Binds and enters the copied legacy Plan module that owns the section's DOM, waiting for boot; not a read into React state.
+  // effect-exception(other): Enters the Plan controller after catalog boot. The controller owns the section's DOM.
   useLayoutEffect(() => {
     const origin = account?.apiOrigin ?? null
     if (!page.current || boundOrigin.current !== origin) {
@@ -53,9 +37,7 @@ function PlanPageView({ shown }: { shown: boolean }) {
     const returning = !!account && checkoutReturn.current
     if (returning) history.replaceState(history.state, "", "/#page=plan")
     if (entered.current) return
-    // `enter` paints the page's furniture from the catalog, so on a cold start
-    // at `#page=plan` it waits for the words, as the original's `paintLabels`
-    // is written to.
+    // On a cold start the controller paints after the catalog is ready.
     const arrive = () => {
       if (!shown || entered.current) return
       unbindPromo.current?.()

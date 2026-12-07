@@ -1986,7 +1986,7 @@ test("a machine that did not answer is not a machine with no schedules", async (
 })
 
 // A copied client older than the word: refused by name, in the spelling
-// `schedules-bridge.ts`'s `jsonFetch` reads, rather than thrown inside the
+// `schedules-model.ts`'s `jsonFetch` reads, rather than thrown inside the
 // one-minute lane where nothing is catching by type.
 test("a client that cannot ask for schedules is refused by name", async () => {
   const older = new FakeClient()

@@ -15,7 +15,7 @@ import {
   suggestedReplyButtonHTML as suggestedReplyButtonHTMLOriginal,
 } from "./js/view/derive.js"
 import type { SessionRow, TaskRow } from "@clawdline/contract"
-import { findSessionById, type SessionIdentityRow } from "./session-identity.ts"
+import { findSessionById, type SessionIdentityRow } from "../session/session-identity.ts"
 import {
   projectSessionWorkState as projectSessionWorkStateTS,
   selfReportedPeerWaitCopy as selfReportedPeerWaitCopyTS,
