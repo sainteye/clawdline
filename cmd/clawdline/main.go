@@ -164,8 +164,8 @@ func main() {
 		coordinatorCommand(os.Args[2:])
 	case "coordination":
 		coordinationCommand(os.Args[2:])
-	case "usage":
-		usageCommand(os.Args[2:])
+	case "usage", "metrics":
+		usageOrMetricsCommand(os.Args[1:])
 	case "go-cache":
 		// Keep the shared Go build cache under its registered budget
 		// (gocache.go); tools/heavy.sh runs it after a native build.
@@ -721,6 +721,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_coordination_resources", "  coordination <status|pause|observed|safe|wake|resumed|retry|run>   coordinate Session resources and safe pauses"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_usage_session_c_task_id_item", "  usage [--session c | --task id | --item id] [--json]   what it spent, by category; this session's own by default"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_update_release_help", "  update [--apply [--version vX.Y.Z] [--force]] [--json] [--port n]   check or install a release; exit 0 current, 10 newer, 3 unknown"))
+	fmt.Fprintln(os.Stderr, cliCopy("entry", "metrics.main_help", "  metrics work [--days N | --since RFC3339] [--json]   observed Bot handoffs, time to launch, and interruptions"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_setup_help", "  setup [--headless] [--no-app] [--no-autostart] [--port n] [--uninstall [--purge]]   install this release as the per-user service; --help says more"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_tmux_args_which", "  tmux <args…> | tmux which    the tmux this daemon runs, on its own server: this machine's, or the one this release carries"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_heavy_reason_r_command_run_a", "  heavy [--reason r] -- <command…>   run a build or test suite after the machine's compile slot and enough memory"))

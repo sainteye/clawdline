@@ -41,6 +41,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/schedules"
+	"github.com/sainteye/clawdline/internal/app/workmetrics"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
@@ -59,6 +60,7 @@ import (
 )
 
 type Server struct {
+	botWorkReader    workmetrics.Reader
 	workClose        workAutoClose
 	questionAnalysis copilotQuestionBook
 	// recaps keeps each Session's forked recap (session_recaps.go).
