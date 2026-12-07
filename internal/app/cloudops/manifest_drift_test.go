@@ -8,6 +8,9 @@ import (
 )
 
 func TestOperationManifestMatchesCloudCatalog(t *testing.T) {
+	if err := VerifyCatalog(); err != nil {
+		t.Fatal(err)
+	}
 	routed := make(map[string]bool)
 	shapes := 0
 	if err := VerifyManifest(func(op manifest.CloudOperation, _ LocalRequest) error {

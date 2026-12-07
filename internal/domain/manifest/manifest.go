@@ -143,16 +143,22 @@ type Manifest struct {
 	cloud     []CloudOperation
 }
 
-var loadEmbedded = sync.OnceValues(func() (*Manifest, error) {
+var loadEmbedded = sync.OnceValues(func() (*Manifest, error) { return Parse(operationsJSON) })
+
+// Load validates the embedded manifest and joins it to the embedded vocabulary.
+func Load() (*Manifest, error) { return loadEmbedded() }
+
+// Parse validates operation manifest bytes against the embedded Cloud vocabulary.
+func Parse(raw []byte) (*Manifest, error) {
 	vocabulary, err := cloudvocab.Operations()
 	if err != nil {
 		return nil, err
 	}
-	return parse(operationsJSON, vocabulary)
-})
+	return parse(raw, vocabulary)
+}
 
-// Load validates the embedded manifest and joins it to the embedded vocabulary.
-func Load() (*Manifest, error) { return loadEmbedded() }
+// MatchesEmbedded reports whether raw is the manifest used by this build.
+func MatchesEmbedded(raw []byte) bool { return bytes.Equal(raw, operationsJSON) }
 
 func mustLoad() *Manifest {
 	m, err := Load()
@@ -262,6 +268,9 @@ func (m *Manifest) joinCloud(links []cloudLink, vocabulary []cloudvocab.Operatio
 
 	m.cloud = make([]CloudOperation, 0, len(vocabulary))
 	for _, word := range vocabulary {
+		if word.Kind == cloudvocab.Read && word.WriteGate {
+			return fmt.Errorf("operation manifest: Cloud read %s cannot require the write gate", word.Op)
+		}
 		pattern, linked := byOp[word.Op]
 		if (word.Local != nil) != linked {
 			return fmt.Errorf("operation manifest: Cloud operation %s has an incorrect HTTP linkage", word.Op)

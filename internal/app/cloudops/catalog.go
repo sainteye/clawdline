@@ -9,9 +9,15 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/manifest"
 )
 
-// Build on first use so contract-gen can regenerate decoders when a new
-// manifest operation is present but its generated Go code is still stale.
+// Daemon startup checks the catalog. Keeping construction out of package init
+// lets contract-gen regenerate decoders when the compiled ones are stale.
 var loadCatalog = sync.OnceValues(buildCatalog)
+
+// VerifyCatalog builds and validates the relay dispatcher before serving requests.
+func VerifyCatalog() error {
+	_, err := loadCatalog()
+	return err
+}
 
 func catalog() map[string]op {
 	ops, err := loadCatalog()

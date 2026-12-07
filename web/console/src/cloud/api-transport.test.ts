@@ -22,27 +22,60 @@ test("the Cloud API transport keeps reads, keyed writes and renewal on the pinne
     _machineRequest: async (...args) => { calls.push(args.slice(0, 4)); return { ok: true } },
     _machineRequestAs: async (...args) => { calls.push(args.slice(0, 5)); return { ok: true } },
   } as CloudWriteClient
-  let connection: CloudWriteClient | null = client
+  const initial = Proxy.revocable(client, {})
+  let connection: CloudWriteClient | null = initial.proxy
   const reader = relayWithWrites("selected", { carry: CARRY_TABLE })
-  reader.attach(client)
+  reader.attach(initial.proxy)
   const active = new CloudRelayTransport(reader, () => connection)
   const pinned = await active.forMachine("pinned")
   const write = { method: "POST", headers: { "Idempotency-Key": "receipt" }, body: "{}" }
 
   assert.equal((await active.fetch(settings)).status, 200)
+  assert.equal(pinned.capabilities().mayWrite(), true)
   assert.equal((await pinned.fetch(settings)).status, 200)
   assert.equal((await pinned.fetch(stop, write)).status, 200)
   assert.equal((await pinned.fetch("/v1/orchestrator/schedules?machine=selected")).status, 501)
-  connection = { ...client }
+  initial.revoke()
+  connection = { ...client, allowWrites: false, _machineRequest: async (...args) => {
+    calls.push(["renewed", ...args.slice(0, 4)])
+    return { ok: true }
+  } }
+  assert.equal(pinned.capabilities().mayWrite(), false)
   assert.equal((await pinned.fetch(settings)).status, 200)
-  connection = { ...client, account: "different" }
-  assert.equal((await pinned.fetch(stop, write)).status, 503)
+  for (const changed of [{ account: "different" }, { deviceID: "different" }]) {
+    connection = { ...client, ...changed }
+    assert.equal(pinned.captureTarget().current(), false)
+    assert.equal(pinned.capabilities().mayWrite(), false)
+    assert.equal((await pinned.fetch(stop, write)).status, 503)
+  }
   assert.deepEqual(calls, [
     ["selected", "computer-settings-read", {}, "read"],
     ["pinned", "computer-settings-read", {}, "read"],
     ["receipt", "pinned", "computer-stop", { item: {} }, "action"],
-    ["pinned", "computer-settings-read", {}, "read"],
+    ["renewed", "pinned", "computer-settings-read", {}, "read"],
   ])
+})
+
+test("a machine pinned without an authenticated identity cannot adopt a later connection", async () => {
+  let requests = 0
+  const client = {
+    account: "account", deviceID: "viewer", ready: true, allowWrites: true,
+    _machineRequest: async () => { requests++; return { ok: true } },
+  } as unknown as CloudWriteClient
+  let connection: CloudWriteClient | null = null
+  const active = new CloudRelayTransport(relayWithWrites("selected", { carry: CARRY_TABLE }), () => connection)
+  for (const unauthenticated of [null, { ...client, deviceID: null }, { ...client, account: null }]) {
+    connection = unauthenticated
+    const pinned = await active.forMachine("pinned")
+    connection = client
+    assert.equal(pinned.captureTarget().current(), false)
+    assert.equal(pinned.capabilities().mayWrite(), false)
+    assert.equal((await pinned.fetch(settings)).status, 503)
+  }
+  assert.equal(requests, 0)
+  const authenticated = await active.forMachine("pinned")
+  assert.equal((await authenticated.fetch(settings)).status, 200)
+  assert.equal(requests, 1)
 })
 
 test("the Cloud API transport refuses offline, reconnecting, and uncarried requests without fallback", async () => {

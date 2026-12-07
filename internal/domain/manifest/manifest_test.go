@@ -54,10 +54,6 @@ func TestOperationManifestIntegrity(t *testing.T) {
 }
 
 func TestOperationManifestRejectsInvalidDeclarations(t *testing.T) {
-	vocabulary, err := cloudvocab.Operations()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name   string
 		mutate func(*document)
@@ -87,16 +83,35 @@ func TestOperationManifestRejectsInvalidDeclarations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := parse(raw, vocabulary); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := Parse(raw); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v; want %q", err, tc.want)
 			}
 		})
 	}
 	unknown := bytes.Replace(operationsJSON, []byte(`"http_routes"`), []byte(`"unexpected": true, "http_routes"`), 1)
-	if _, err := parse(unknown, vocabulary); err == nil || !strings.Contains(err.Error(), "unknown field") {
+	if _, err := Parse(unknown); err == nil || !strings.Contains(err.Error(), "unknown field") {
 		t.Fatalf("unexpected manifest fields were accepted: %v", err)
 	}
-	if _, err := parse(append(bytes.Clone(operationsJSON), []byte("{}")...), vocabulary); err == nil || !strings.Contains(err.Error(), "trailing data") {
+	if _, err := Parse(append(bytes.Clone(operationsJSON), []byte("{}")...)); err == nil || !strings.Contains(err.Error(), "trailing data") {
 		t.Fatalf("trailing manifest values were accepted: %v", err)
 	}
+}
+
+func TestOperationManifestRejectsCloudReadWithWriteGate(t *testing.T) {
+	vocabulary, err := cloudvocab.Operations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vocabulary = slices.Clone(vocabulary)
+	for i, word := range vocabulary {
+		if word.Kind == cloudvocab.Read {
+			vocabulary[i].WriteGate = true
+			want := "Cloud read " + word.Op + " cannot require the write gate"
+			if _, err := parse(operationsJSON, vocabulary); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v; want %q", err, want)
+			}
+			return
+		}
+	}
+	t.Fatal("Cloud vocabulary has no read operation to test")
 }

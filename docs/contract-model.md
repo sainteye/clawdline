@@ -40,7 +40,9 @@ A later state never follows automatically from an earlier one. In particular, **
 
 | Fact | Authority | How drift is detected |
 | --- | --- | --- |
-| Registered HTTP patterns and API level | `internal/transport/http/routes.go` | `tools/contract-gen -check` compares `api/v1/routes.json` and the build's route table. |
+| Registered HTTP patterns and API level | `internal/daemon/routes.go` assembles the route inventory. `internal/transport/http/routes.go` declares the API level. | `go run ./tools/contract-gen -check` compares `api/v1/routes.json` with the build's route table and API level. |
+| HTTP gate policies, authorization scopes, refusal messages, and namespace fallbacks | `internal/domain/manifest/operations.json` | `go run ./tools/contract-gen -check` validates the target checkout's manifest, confirms it matches the embedded bytes, and checks its declarations against the build's route inventory. The daemon tests compare the effective gate policies with the checked-in snapshot. |
+| Cloud reads and commands, their write gate and request shapes, and their HTTP route linkage | `internal/domain/cloudvocab/vocabulary.json` defines the vocabulary. `internal/domain/manifest/operations.json` links each locally routed operation to its registered HTTP pattern. | `go run ./tools/contract-gen -check` verifies that the Cloud catalog and decoder examples agree with the vocabulary, manifest, and HTTP gate. It also checks generated Go decoders and the TypeScript carry table. |
 | Request and response field shapes | `api/v1/*.schema.json` | `tools/contract-gen -check` compares generated Go and TypeScript types. |
 | Capacity bounds | `internal/domain/capacity` | The capacity guard requires every new bound to be registered; `tools/contract-gen -check` compares the generated build-bound Agent capacity reference. |
 | Agent route navigation and relevant guide part | `api/v1/agent-routes.json` | Contract generation refuses an unmapped or removed route and checks the generated build-bound catalog. |
