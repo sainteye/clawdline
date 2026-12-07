@@ -107,10 +107,7 @@ func TestSessionTodoSummaryIgnoresStalledProjectHistory(t *testing.T) {
 	}
 	blocked := make(chan struct{})
 	t.Cleanup(func() { close(blocked) })
-	s.projectReaders().places.Registered = func() ([]projects.RegisteredPlace, error) {
-		<-blocked
-		return nil, nil
-	}
+	WithProjectsOpsService(stalledProjectPlaces{ProjectsOpsService: s.projectsOps(), release: blocked})(s)
 	answer := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		rec := httptest.NewRecorder()
@@ -219,4 +216,14 @@ func TestANegativeExpectedVersionIsRefused(t *testing.T) {
 	if err != nil || read.Item.Phase == "implementing" {
 		t.Fatalf("the refused write moved the item: %v %v", read.Item.Phase, err)
 	}
+}
+
+type stalledProjectPlaces struct {
+	ProjectsOpsService
+	release <-chan struct{}
+}
+
+func (s stalledProjectPlaces) ListProjectPlaces([]string, int) []projects.Place {
+	<-s.release
+	return nil
 }

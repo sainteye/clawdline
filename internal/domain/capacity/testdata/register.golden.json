@@ -6978,7 +6978,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.ProjectKeyCacheLimit"
+      "internal/daemon/projectsops.ProjectKeyCacheLimit"
     ]
   },
   {
@@ -16593,7 +16593,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaxProjectSetupAgeSeconds"
+      "internal/daemon/projectsops.MaxProjectSetupAgeSeconds"
     ]
   },
   {
@@ -16612,7 +16612,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaxProjectSetupLookups"
+      "internal/daemon/projectsops.MaxProjectSetupLookups"
     ]
   },
   {
@@ -16631,8 +16631,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaxProjectSetupReaders",
-      "internal/transport/http.newSetupLookup:chan(MaxProjectSetupReaders)"
+      "internal/daemon/projectsops.MaxProjectSetupReaders",
+      "internal/daemon/projectsops.newSetupLookup:chan(MaxProjectSetupReaders)"
     ]
   },
   {
@@ -16651,7 +16651,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.MaxProjectSetupWaitSeconds"
+      "internal/daemon/projectsops.MaxProjectSetupWaitSeconds"
     ]
   },
   {
@@ -17326,7 +17326,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxProjectFolderQueryRunes"
+      "internal/daemon/projectsops.maxProjectFolderQueryRunes"
     ]
   },
   {
@@ -17346,7 +17346,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxProjectFolderRows"
+      "internal/daemon/projectsops.maxProjectFolderRows"
     ]
   },
   {
@@ -17366,7 +17366,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxProjectFolderSearchReads"
+      "internal/daemon/projectsops.maxProjectFolderSearchReads"
     ]
   },
   {
@@ -17386,7 +17386,7 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/transport/http.maxProjectFolderSearchRows"
+      "internal/daemon/projectsops.maxProjectFolderSearchRows"
     ]
   },
   {

@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -83,14 +84,14 @@ func (s *botHTTP) projectAssistantMachineAuthority(ctx context.Context, machine 
 	return authority, nil
 }
 
-func (s *botHTTP) paTargetsRegistry() (httptransport.ProjectRegistrySnapshot, error) {
-	registry, err := httptransport.ReadProjectRegistry(s.projectRegistry(), s.icons.Label)
+func (s *botHTTP) paTargetsRegistry() (projectsops.ProjectRegistrySnapshot, error) {
+	registry, err := projectsops.ReadProjectRegistry(s.projectRegistry(), s.icons.Label)
 	switch {
 	case errors.Is(err, projects.ErrPlaceRegistryFull):
 		return registry, paHTTPFailure(pa.CapacityFull, "project_registry")
-	case errors.Is(err, httptransport.ErrAmbiguousRegisteredProject):
+	case errors.Is(err, projectsops.ErrAmbiguousRegisteredProject):
 		return registry, paHTTPFailure(pa.ScopeDenied, "ambiguous_project")
-	case errors.Is(err, httptransport.ErrInvalidRegisteredLabel):
+	case errors.Is(err, projectsops.ErrInvalidRegisteredLabel):
 		return registry, paHTTPFailure(pa.StaleVersion, "project_label")
 	case err != nil:
 		return registry, paHTTPFailure(pa.StaleVersion, "project_registry")
@@ -219,10 +220,10 @@ func (s *botHTTP) projectAssistantTargetsReply(r *http.Request) ([]byte, error) 
 		// project filesystem probes or canonical scope checks of its own.
 		recent = s.RecentPlaces(r.Context())
 	}
-	choices := httptransport.ProjectCatalogChoices(registry, recent)
+	choices := projectsops.ProjectCatalogChoices(registry, recent)
 	sort.Slice(choices, func(i, j int) bool { return choices[i].ID < choices[j].ID })
 	metadata, err := json.Marshal(struct {
-		Registry httptransport.ProjectRegistrySnapshot
+		Registry projectsops.ProjectRegistrySnapshot
 		Choices  []contract.RegisteredProjectChoice
 	}{registry, choices})
 	if err != nil {

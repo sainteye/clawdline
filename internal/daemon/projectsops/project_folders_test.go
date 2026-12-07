@@ -1,7 +1,6 @@
-package http
+package projectsops
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,9 +11,6 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
-	"github.com/sainteye/clawdline/internal/config"
-	"github.com/sainteye/clawdline/internal/domain/auth"
-	"github.com/sainteye/clawdline/internal/domain/icon"
 )
 
 func TestProjectFolderPickerListsDirectoriesOnly(t *testing.T) {
@@ -30,9 +26,8 @@ func TestProjectFolderPickerListsDirectoriesOnly(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "project"), filepath.Join(dir, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/v1/project-folders?path="+url.QueryEscape(dir), nil)
-	out := httptest.NewRecorder()
-	(&Server{}).projectFoldersRoute(out, req)
+	f := newProjectFixture(t, Options{})
+	out := f.request(http.MethodGet, "/v1/project-folders?path="+url.QueryEscape(dir), "", "", f.local)
 	var page struct {
 		Path    string          `json:"path"`
 		Folders []projectFolder `json:"folders"`
@@ -44,8 +39,7 @@ func TestProjectFolderPickerListsDirectoriesOnly(t *testing.T) {
 		t.Fatalf("folders = %#v", page)
 	}
 
-	bad := httptest.NewRecorder()
-	(&Server{}).projectFoldersRoute(bad, httptest.NewRequest(http.MethodGet, "/v1/project-folders?path=relative", nil))
+	bad := f.request(http.MethodGet, "/v1/project-folders?path=relative", "", "", f.local)
 	if bad.Code != 400 {
 		t.Fatalf("relative path = %d %s", bad.Code, bad.Body.String())
 	}
@@ -58,23 +52,18 @@ func TestPairedSenderCanAddProjectWithoutRemovingItsSettings(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.Config{Dir: state}, icons: &icon.Registry{}}
-	request := func(method string, allowed bool) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "/v1/places", strings.NewReader(`{"paths":["`+dir+`"]}`))
-		if allowed {
-			req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}}))
-		}
-		out := httptest.NewRecorder()
-		s.placesRoute(out, req)
-		return out
+	f := newRouterFixture(t, newTestService(t, Options{StateDir: state}))
+	request := func(method, token string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string][]string{"paths": {dir}})
+		return f.request(method, "/v1/places", string(body), "", token)
 	}
-	if got := request(http.MethodPost, false); got.Code != 403 {
+	if got := request(http.MethodPost, f.reader); got.Code != 403 {
 		t.Fatalf("unpaired add = %d", got.Code)
 	}
-	if got := request(http.MethodPost, true); got.Code != 200 {
+	if got := request(http.MethodPost, f.sender); got.Code != 200 {
 		t.Fatalf("paired add = %d %s", got.Code, got.Body.String())
 	}
-	if got := request(http.MethodDelete, true); got.Code != 200 {
+	if got := request(http.MethodDelete, f.sender); got.Code != 200 {
 		t.Fatalf("paired remove = %d %s", got.Code, got.Body.String())
 	}
 	if _, err := os.Stat(dir); err != nil {
@@ -83,18 +72,18 @@ func TestPairedSenderCanAddProjectWithoutRemovingItsSettings(t *testing.T) {
 }
 
 func TestCloudProjectFolderChoiceAndAddUseTheSelectedMachine(t *testing.T) {
-	s := projectCloudStandIn(t)
-	dir := filepath.Join(filepath.Dir(s.server.cfg.Dir), "new-project")
+	s := newCloudProjectFixture(newProjectFixture(t, Options{}))
+	dir := filepath.Join(filepath.Dir(s.service.stateDir), "new-project")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	machine := cloudops.MachineReplySession
-	read, _ := s.ask(t, 1, map[string]any{"type": "project-folders", "session": machine, "request": "folders", "path": filepath.Dir(dir)})
+	read := s.ask(t, 1, map[string]any{"type": "project-folders", "session": machine, "request": "folders", "path": filepath.Dir(dir)})
 	if !read.OK() || !strings.Contains(string(read.Payload), "new-project") {
 		t.Fatalf("folder read: %d %s", read.Status, read.Payload)
 	}
 	add := func(seq uint64) cloudops.Answer {
-		answer, _ := s.ask(t, seq, map[string]any{"type": "project-add", "session": machine, "request": "add", "path": dir})
+		answer := s.ask(t, seq, map[string]any{"type": "project-add", "session": machine, "request": "add", "path": dir})
 		return answer
 	}
 	s.bridge.AllowCommands = func() bool { return false }
@@ -105,23 +94,18 @@ func TestCloudProjectFolderChoiceAndAddUseTheSelectedMachine(t *testing.T) {
 	if result := add(3); !result.OK() {
 		t.Fatalf("Cloud add: %d %s", result.Status, result.Payload)
 	}
-	rows, err := s.server.projectReaders().registry.List()
+	rows, err := s.service.ProjectRegistry().List()
 	if err != nil || len(rows) != 1 || rows[0].Path != dir {
 		t.Fatalf("registered = %#v, %v", rows, err)
 	}
 }
 
 func TestProjectFolderCreationConfirmsOneChildAndReplaysReceipt(t *testing.T) {
-	s := projectCloudStandIn(t)
-	parent := filepath.Dir(s.server.cfg.Dir)
+	s := newProjectFixture(t, Options{})
+	parent := filepath.Dir(s.service.stateDir)
 	create := func(key, name string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"parent": parent, "name": name})
-		req := httptest.NewRequest(http.MethodPost, "/v1/project-folders", strings.NewReader(string(body)))
-		req.Header.Set("Idempotency-Key", key)
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Device: "sender", Caps: auth.NewCaps(auth.Read, auth.Send)}}))
-		out := httptest.NewRecorder()
-		s.server.projectFolderCreateRoute(out, req)
-		return out
+		return s.request(http.MethodPost, "/v1/project-folders", string(body), key, s.sender)
 	}
 	first := create("create-one", "new project")
 	if first.Code != 200 {
@@ -147,24 +131,21 @@ func TestProjectFolderCreationConfirmsOneChildAndReplaysReceipt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(parent, "another")); !os.IsNotExist(err) {
 		t.Fatal("reused key created another folder")
 	}
-	rows, err := s.server.projectReaders().registry.List()
+	rows, err := s.service.ProjectRegistry().List()
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("creation registered a Project: %v %v", rows, err)
 	}
 }
 
 func TestProjectFolderCreationRejectsEscapesAndExistingFiles(t *testing.T) {
-	s := projectCloudStandIn(t)
-	parent := filepath.Dir(s.server.cfg.Dir)
+	s := newProjectFixture(t, Options{})
+	parent := filepath.Dir(s.service.stateDir)
 	create := func(body string, sender bool, key string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/v1/project-folders", strings.NewReader(body))
+		token := s.reader
 		if sender {
-			req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}}))
+			token = s.sender
 		}
-		req.Header.Set("Idempotency-Key", key)
-		out := httptest.NewRecorder()
-		s.server.projectFolderCreateRoute(out, req)
-		return out
+		return s.request(http.MethodPost, "/v1/project-folders", body, key, token)
 	}
 	body := func(parent, name string) string {
 		data, _ := json.Marshal(map[string]string{"parent": parent, "name": name})
@@ -203,26 +184,26 @@ func TestProjectFolderCreationRejectsEscapesAndExistingFiles(t *testing.T) {
 }
 
 func TestCloudProjectFolderCreationUsesCommandGateAndReceipt(t *testing.T) {
-	s := projectCloudStandIn(t)
-	parent := filepath.Dir(s.server.cfg.Dir)
+	s := newCloudProjectFixture(newProjectFixture(t, Options{}))
+	parent := filepath.Dir(s.service.stateDir)
 	request := map[string]any{"type": "project-folder-create", "session": cloudops.MachineReplySession, "request": "folder-create", "parent": parent, "name": "cloud-project"}
 	s.bridge.AllowCommands = func() bool { return false }
-	if result, _ := s.ask(t, 1, request); result.OK() {
+	if result := s.ask(t, 1, request); result.OK() {
 		t.Fatal("folder creation passed disabled commands")
 	}
 	if _, err := os.Stat(filepath.Join(parent, "cloud-project")); !os.IsNotExist(err) {
 		t.Fatal("disabled command wrote to disk")
 	}
 	s.bridge.AllowCommands = func() bool { return true }
-	first, _ := s.ask(t, 2, request)
+	first := s.ask(t, 2, request)
 	if !first.OK() || !strings.Contains(string(first.Payload), "cloud-project") {
 		t.Fatalf("create = %d %s", first.Status, first.Payload)
 	}
-	replay, _ := s.ask(t, 3, request)
+	replay := s.ask(t, 3, request)
 	if !replay.OK() || string(replay.Payload) != string(first.Payload) {
 		t.Fatalf("replay = %d %s", replay.Status, replay.Payload)
 	}
-	read, _ := s.ask(t, 4, map[string]any{"type": "project-folders", "session": cloudops.MachineReplySession, "request": "read-created", "path": filepath.Join(parent, "cloud-project")})
+	read := s.ask(t, 4, map[string]any{"type": "project-folders", "session": cloudops.MachineReplySession, "request": "read-created", "path": filepath.Join(parent, "cloud-project")})
 	if !read.OK() {
 		t.Fatalf("read created = %d %s", read.Status, read.Payload)
 	}
@@ -239,13 +220,13 @@ func TestProjectFolderSearchFindsNamesTwoLevelsUnderHome(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "alpha.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	f := newRouterFixture(t, newTestService(t, Options{StateDir: filepath.Join(home, "state")}))
 	search := func(skip bool, q string) (int, []string, bool) {
 		t.Helper()
 		was := projectFolderSearchSkipsProtected
 		projectFolderSearchSkipsProtected = skip
 		defer func() { projectFolderSearchSkipsProtected = was }()
-		out := httptest.NewRecorder()
-		(&Server{}).projectFoldersRoute(out, httptest.NewRequest(http.MethodGet, "/v1/project-folders?q="+url.QueryEscape(q), nil))
+		out := f.request(http.MethodGet, "/v1/project-folders?q="+url.QueryEscape(q), "", "", f.local)
 		var answer struct {
 			Folders          []projectFolder `json:"folders"`
 			ProtectedSkipped bool            `json:"protected_skipped"`
@@ -273,8 +254,7 @@ func TestProjectFolderSearchFindsNamesTwoLevelsUnderHome(t *testing.T) {
 			t.Fatalf("query %q = %d", bad, code)
 		}
 	}
-	both := httptest.NewRecorder()
-	(&Server{}).projectFoldersRoute(both, httptest.NewRequest(http.MethodGet, "/v1/project-folders?q=a&path="+url.QueryEscape(home), nil))
+	both := f.request(http.MethodGet, "/v1/project-folders?q=a&path="+url.QueryEscape(home), "", "", f.local)
 	if both.Code != 400 {
 		t.Fatalf("q with path = %d", both.Code)
 	}
@@ -288,8 +268,8 @@ func TestProjectFolderSearchStopsAtItsAnswerBound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out := httptest.NewRecorder()
-	(&Server{}).projectFoldersRoute(out, httptest.NewRequest(http.MethodGet, "/v1/project-folders?q=match", nil))
+	f := newRouterFixture(t, newTestService(t, Options{StateDir: filepath.Join(home, "state")}))
+	out := f.request(http.MethodGet, "/v1/project-folders?q=match", "", "", f.local)
 	var answer struct {
 		Folders   []projectFolder `json:"folders"`
 		Truncated bool            `json:"truncated"`

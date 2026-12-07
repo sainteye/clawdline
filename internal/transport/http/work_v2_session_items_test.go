@@ -43,9 +43,9 @@ func sessionItemServer(t *testing.T) (*Server, *pane, string) {
 	p := &pane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
 		CWD: canonical, ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
 	s := paneServer(t, p)
-	s.icons = icon.NewRegistry()
+	bindFixtureProjects(s, icon.NewRegistry())
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
-	for _, place := range s.projectReaders().places.List(s.liveDirectories(context.Background()), 40) {
+	for _, place := range s.listProjectPlaces(s.liveDirectories(context.Background()), 40) {
 		if got, _ := projects.CanonicalProjectKey(place.Path); got == canonical {
 			return s, p, place.ID
 		}

@@ -194,11 +194,6 @@ func (s *Server) coreRouteTable() []route {
 		{Route{"*", "/v1/settings/default-models"}, s.defaultModelsRoute, policyLocalOrSend("This device may read, and not change default models.")},
 		{Route{"*", "/v1/settings/work-gates"}, s.workGateSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
 		{Route{"*", "/v1/settings/workflow"}, s.workflowSettingsRoute, policyLocalOrSend("This device may read, and not change work gates.")},
-		{Route{"*", "/v1/places"}, s.placesRoute, policyMachine},
-		{Route{"*", "/v1/project-folders"}, s.projectFoldersRoute, policyDeviceDefault},
-		{Route{"*", "/v1/places/"}, s.placeRoute, policyDeviceDefault},
-		{Route{"*", "/v1/projects"}, s.projectCatalogRoute, policyDeviceDefault},
-		{Route{"*", "/v1/projects/"}, s.projectsRoute, policyProjects},
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute, policyDeviceDefault},
 		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute, policyMachine},
 		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute, policyDeviceDefault},
@@ -241,18 +236,6 @@ func (s *Server) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, ok := sessionVerbIs(r, "native-terminal", http.MethodGet); ok {
 		s.nativeTerminalScreen(w, r, id)
-		return
-	}
-	// A file patch is the nested Git read and must be recognised before the
-	// repository summary beside it.
-	if id, ok := gitDiffPath(r); ok {
-		s.sessionGitDiffRoute(w, r, id)
-		return
-	}
-	// A read as well (git.go): what the session's repository has changed,
-	// asked for when its panel opens.
-	if id, ok := gitPath(r); ok {
-		s.sessionGitRoute(w, r, id)
 		return
 	}
 	// A read: the session detail's to-do panel.

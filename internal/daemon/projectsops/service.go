@@ -3,15 +3,18 @@ package projectsops
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 
+	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/projectsync"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -19,6 +22,7 @@ import (
 // Options supplies the module's machine-scoped dependencies.
 type Options struct {
 	StateDir    string
+	Icons       *icon.Registry
 	Jira        httptransport.JiraPort
 	CodeGraph   func(enabled func() bool) CodeGraphPort
 	OpsDocs     func(token func(context.Context) string) OpsDocsPort
@@ -31,6 +35,12 @@ type Service struct {
 	stateDir string
 	runtime  httptransport.ProjectsOpsRuntime
 	jira     httptransport.JiraPort
+
+	icons       *icon.Registry
+	readersOnce sync.Once
+	readers     *projectReaders
+	projectKeys projectKeyCache
+	gitNotRepos func() *git.NotRepos
 
 	codegraphMu      sync.Mutex
 	codegraphFactory func(enabled func() bool) CodeGraphPort
@@ -59,7 +69,16 @@ func New(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	icons := opts.Icons
+	if icons == nil {
+		icons, err = icon.NewRegistryWithOverrides(opts.StateDir)
+		if err != nil {
+			return nil, fmt.Errorf("could not open project icons: %w", err)
+		}
+	}
 	s := &Service{
+		icons:              icons,
+		gitNotRepos:        sync.OnceValue(newGitNotRepos),
 		stateDir:           opts.StateDir,
 		jira:               opts.Jira,
 		codegraphFactory:   opts.CodeGraph,
@@ -80,6 +99,9 @@ func (s *Service) BindRuntime(runtime httptransport.ProjectsOpsRuntime) {
 	s.runtime = runtime
 	s.bindProjectSync()
 }
+
+// Icons returns the registry shared with Session and Bot metadata.
+func (s *Service) Icons() *icon.Registry { return s.icons }
 
 // ProjectMemoryStore returns the store shared by HTTP routes and Session launches.
 func (s *Service) ProjectMemoryStore() *memory.Store { return s.memory }
@@ -102,6 +124,11 @@ func StaticRoutes() []httptransport.Route {
 func (s *Service) Routes() []httptransport.RouteSpec {
 	trackerPolicy := httptransport.PolicyLocalOrSend("This device may read, and not change the issue tracker connections.")
 	return []httptransport.RouteSpec{
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/places"}, Handle: s.placesRoute, Policy: httptransport.PolicyMachine},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/places/"}, Handle: s.placeRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/project-folders"}, Handle: s.projectFoldersRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/projects"}, Handle: s.projectCatalogRoute, Policy: httptransport.PolicyDeviceDefault},
+		{Route: httptransport.Route{Method: "*", Pattern: "/v1/projects/"}, Handle: s.projectsRoute, Policy: httptransport.PolicyProjects},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira"}, Handle: s.jiraIntegrationRoute, Policy: trackerPolicy},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/integrations/jira/projects"}, Handle: s.jiraProjectsRoute, Policy: httptransport.PolicyDeviceDefault},
 		{Route: httptransport.Route{Method: "*", Pattern: "/v1/orchestrator/codegraph/query"}, Handle: s.codegraphQueryRoute, Policy: httptransport.PolicyOrchestrator},
@@ -115,8 +142,7 @@ func (s *Service) Routes() []httptransport.RouteSpec {
 	}
 }
 
-// HandleProjectRoute handles the module's subresources within the shared Project prefix.
-func (s *Service) HandleProjectRoute(w http.ResponseWriter, r *http.Request, parts []string) bool {
+func (s *Service) handleProjectSubroute(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	if len(parts) < 2 || parts[0] == "" {
 		return false
 	}
@@ -155,6 +181,10 @@ func (s *Service) HandleSessionRoute(w http.ResponseWriter, r *http.Request) boo
 	switch {
 	case name == "codegraph":
 		s.sessionCodeGraphRoute(w, r, httptransport.DecodeSegment(encodedID))
+	case name == "git/diff" && r.Method == http.MethodGet:
+		s.sessionGitDiffRoute(w, r, httptransport.DecodeSegment(encodedID))
+	case name == "git" && r.Method == http.MethodGet:
+		s.sessionGitRoute(w, r, httptransport.DecodeSegment(encodedID))
 	case name == "links" && r.Method == http.MethodGet:
 		s.sessionLinksRoute(w, r, httptransport.DecodeSegment(encodedID))
 	default:

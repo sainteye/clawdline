@@ -64,7 +64,7 @@ func geminiLiveConfiguration(t *testing.T) []byte {
 func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 	raw := geminiLiveConfiguration(t)
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
@@ -79,7 +79,7 @@ func TestGeminiFreeNativeHistorySurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	places := s.projectReaders().places.List(nil, 40)
+	places := s.listProjectPlaces(nil, 40)
 	if len(places) != 1 {
 		t.Fatal("isolated workspace unavailable")
 	}
@@ -191,7 +191,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 		t.Fatal("invalid native target receipt")
 	}
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
@@ -205,7 +205,7 @@ func TestGeminiPersonalNativeImportSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	places := s.projectReaders().places.List(nil, 40)
+	places := s.listProjectPlaces(nil, 40)
 	if len(places) != 1 {
 		t.Fatal("exact import workspace unavailable")
 	}

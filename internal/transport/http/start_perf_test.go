@@ -153,7 +153,7 @@ func TestOwnedStartWakesSessionListImmediately(t *testing.T) {
 	if err := os.MkdirAll(registered, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.projectReaders().registry.Add([]string{registered}, time.Now()); err != nil {
+	if _, err := s.ProjectRegistry().Add([]string{registered}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s.readings = app.NewInventoryReading(func(ctx context.Context) session.Inventory {
@@ -197,7 +197,7 @@ func TestResumeRegisteredProjectDoesNotWaitForSessionDiscovery(t *testing.T) {
 	if err := os.MkdirAll(registered, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.projectReaders().registry.Add([]string{registered}, time.Now()); err != nil {
+	if _, err := s.ProjectRegistry().Add([]string{registered}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	var scans atomic.Int32

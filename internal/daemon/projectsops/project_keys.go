@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"sync"
@@ -21,7 +21,7 @@ const ProjectKeyCacheLimit = 256
 const projectKeyFresh = 30 * time.Second
 
 // projectKeyCache answers which Project a Session's working directory belongs
-// to with the very function the claim path uses (sessionProjectKey), held per
+// to with the same canonical Project identity used to admit a claim, held per
 // directory so a list built every two seconds does not walk the filesystem for
 // every row each time.
 type projectKeyCache struct {
@@ -38,13 +38,7 @@ type projectKeyEntry struct {
 	read time.Time
 }
 
-// sessionProjectKey is the Project a working directory belongs to, as both the
-// claim (sessionInProject) and the session list's `project_key` decide it.
-func sessionProjectKey(cwd string) (string, bool) {
-	return projects.CanonicalProjectKey(cwd)
-}
-
-// key is sessionProjectKey(cwd), remembered for projectKeyFresh.
+// key remembers the canonical Project identity for projectKeyFresh.
 func (c *projectKeyCache) key(cwd string) (string, bool) {
 	// This optional list decoration must not inspect an unrelated process's
 	// personal directory just because that process is visible in inventory.
@@ -63,7 +57,7 @@ func (c *projectKeyCache) key(cwd string) (string, bool) {
 	}
 	c.mu.Unlock()
 	// Read outside the lock: a slow filesystem holds up only this row.
-	key, ok := sessionProjectKey(cwd)
+	key, ok := projects.CanonicalProjectKey(cwd)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
@@ -92,3 +86,6 @@ func (c *projectKeyCache) Reading() capacity.Reading {
 	return capacity.Reading{Known: true, Used: int64(len(c.entries)),
 		Counters: capacity.Counters{Evicted: c.evicted, LastActionAt: c.lastAt}}
 }
+
+// SessionProjectKey returns the Project-key reading cached for Session list rows.
+func (s *Service) SessionProjectKey(cwd string) (string, bool) { return s.projectKeys.key(cwd) }

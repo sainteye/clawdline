@@ -256,9 +256,8 @@ func (s *Server) startReadingFrom(inv session.Inventory) startReading {
 }
 
 func (s *Server) starter(reading startReading) app.Starter {
-	readers := s.projectReaders()
 	return app.Starter{
-		Places: func(ctx context.Context) []projects.Place { return readers.places.List(reading.live, 40) },
+		Places: func(ctx context.Context) []projects.Place { return s.listProjectPlaces(reading.live, 40) },
 		Terminal: func() projects.TerminalChoice {
 			values, err := nextconfig.Open(s.cfg.Dir).Read()
 			if err != nil {
@@ -444,7 +443,7 @@ func (s *Server) startPlace(w http.ResponseWriter, r *http.Request, id, assistan
 	defer release()
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	place, ok := s.projectReaders().places.RegisteredForStart(id)
+	place, ok := s.registeredPlaceForStart(id)
 	var reading startReading
 	if !ok {
 		reading = s.readForStart(ctx)
@@ -531,7 +530,7 @@ func (s *Server) resumePlace(w http.ResponseWriter, r *http.Request, id, assista
 	defer release()
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	place, ok := s.projectReaders().places.RegisteredForStart(id)
+	place, ok := s.registeredPlaceForStart(id)
 	var reading startReading
 	if !ok {
 		reading = s.readForStart(ctx)

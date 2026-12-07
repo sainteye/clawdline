@@ -2,6 +2,7 @@ package projectsops
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,33 +12,21 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"github.com/sainteye/clawdline/internal/transport/http/workv2"
 )
 
-// The production Server owns these shared prefixes and forwards the module's
-// subresources after Session admission.
-type subroutes struct{ service *Service }
+// sessionSubroutes represents the transport's shared Session prefix.
+type sessionSubroutes struct{ service *Service }
 
-func (m subroutes) Routes() []httptransport.RouteSpec {
+func (m sessionSubroutes) Routes() []httptransport.RouteSpec {
 	return []httptransport.RouteSpec{
-		{
-			Route:  httptransport.Route{Method: "*", Pattern: "/v1/projects/"},
-			Policy: httptransport.PolicyProjects,
-			Handle: func(w http.ResponseWriter, r *http.Request) {
-				parts := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/projects/"), "/")
-				for i := range parts {
-					parts[i] = httptransport.DecodeSegment(parts[i])
-				}
-				if !m.service.HandleProjectRoute(w, r, parts) {
-					httptransport.WriteNoSuchRoute(w, r)
-				}
-			},
-		},
 		{
 			Route:  httptransport.Route{Method: "*", Pattern: "/v1/sessions/"},
 			Policy: httptransport.PolicySessions,
@@ -111,10 +100,6 @@ func newProjectFixture(t *testing.T, opts Options) routerFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	icons, err := icon.NewRegistryWithOverrides(opts.StateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	const place = "project-fixture"
 	project := workv2.ProjectWire{ID: place, Path: root}
 	runtime := httptransport.ProjectsOpsRuntime{
@@ -124,17 +109,13 @@ func newProjectFixture(t *testing.T, opts Options) routerFixture {
 			return map[string]workv2.ProjectWire{place: project}
 		},
 		AdmitPinnedTarget: func(http.ResponseWriter, *http.Request, string) bool { return true },
-		LiveDirectories:   func(context.Context) []string { return nil },
-		ProjectPlacePaths: func(context.Context, int) []string { return []string{root} },
-		ProjectIconGrid:   icons.For,
-		ProjectLabel:      icons.Label,
-		SetProjectMirror:  icons.SetMirror,
 	}
 	svc := newTestService(t, opts)
 	svc.BindRuntime(runtime)
-	f := newRouterFixture(t, svc, subroutes{svc})
+	svc.projectReaders().places.Fixture = []string{root}
+	f := newRouterFixture(t, svc, sessionSubroutes{svc})
 	f.place, f.root = place, root
-	f.icons = icons
+	f.icons = svc.Icons()
 	return f
 }
 
@@ -171,4 +152,31 @@ func (f routerFixture) bindSessions(items ...session.Session) {
 		item, err := find(ctx, id)
 		return item.ConversationID, err
 	}
+}
+
+type cloudProjectFixture struct {
+	routerFixture
+	bridge cloudops.Bridge
+}
+
+func newCloudProjectFixture(f routerFixture) cloudProjectFixture {
+	return cloudProjectFixture{routerFixture: f, bridge: cloudops.Bridge{
+		MachineID: "mac-01",
+		Router: cloudtransport.Router{
+			Handler: f.handler, Authorize: cloudtransport.LocalAuthorizer(f.local, f.machine),
+		},
+		AllowCommands: func() bool { return true },
+	}}
+}
+
+// ask gives the Bridge the plaintext of a viewer's command.
+func (f cloudProjectFixture) ask(t *testing.T, seq uint64, body map[string]any) cloudops.Answer {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.bridge.Handle(t.Context(), cloudops.Command{
+		Channel: "ctl/mac-01", Class: cloudops.ClassCtl, Sender: "web_viewer-01", Sequence: seq, Plaintext: raw,
+	})
 }

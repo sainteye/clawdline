@@ -107,7 +107,7 @@ func TestSmartTitleNamesFromTheWholeSession(t *testing.T) {
 		ConversationID: "conversation-44", State: session.StateIdle}
 	s := paneServer(t, &pane{s: item})
 	s.cfg = config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")}
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"auto_name_assistant": "claude"}); err != nil {
 		t.Fatal(err)
 	}

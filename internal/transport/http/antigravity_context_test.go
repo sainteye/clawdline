@@ -23,7 +23,7 @@ import (
 
 func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testing.T) {
 	s := capacityServer(t)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	host := mountAntigravityFixture(s).Terminal()
 	s.terminals = []ports.TerminalHost{host}
 	s.inventory = app.Inventory{Terminals: s.terminals}
@@ -52,7 +52,7 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 		t.Fatal(err)
 	}
 	t.Setenv(projects.FixtureEnv, fixture)
-	places := s.projectReaders().places.List(nil, 40)
+	places := s.listProjectPlaces(nil, 40)
 	if len(places) != 1 {
 		t.Fatal("isolated Project missing")
 	}

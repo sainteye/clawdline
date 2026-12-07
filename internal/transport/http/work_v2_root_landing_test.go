@@ -99,15 +99,12 @@ func newLandingBoard(t *testing.T) *landingBoard {
 	p := &pane{s: session.Session{ID: "%4", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
 		CWD: project, ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle}}
 	s := paneServer(t, p)
-	s.icons = icon.NewRegistry()
+	bindFixtureProjects(s, icon.NewRegistry())
 	s.broker.Git = gitadapter.New()
 	s.workV2().GateSettings = func(context.Context) (app.WorkV2GateSettings, error) {
 		return app.WorkV2GateSettings{}, nil
 	}
-	// The Project readers are kept per state directory; paneServer leaves it
-	// empty, the key every other pane test shares, so this fixture gets its own.
-	s.cfg.Dir = s.broker.Dir
-	s.projectReaders().places.Fixture = []string{project, nested}
+	setFixtureProjectPlaces(t, project, nested)
 	b := &landingBoard{s: s, p: p, project: project, nested: nested}
 	projectID := ""
 	for id, place := range s.workV2Projects(context.Background()) {

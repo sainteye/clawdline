@@ -25,7 +25,7 @@ func archivePane(conversation string) *pane {
 func archiveServer(t *testing.T, p *pane) *Server {
 	t.Helper()
 	s := paneServer(t, p)
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	return s
 }
 

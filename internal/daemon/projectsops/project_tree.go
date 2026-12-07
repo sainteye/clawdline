@@ -1,20 +1,21 @@
-package http
+package projectsops
 
 import (
 	"net/http"
 	"net/url"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // projectTreeRoute reads one directory or UTF-8 file beneath a registered Project.
-func (s *Server) projectTreeRoute(w http.ResponseWriter, r *http.Request, placeID string, file bool) {
+func (s *Service) projectTreeRoute(w http.ResponseWriter, r *http.Request, placeID string, file bool) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, 405, "method_not_allowed", "The Project tree is read-only.")
+		httptransport.WriteRefusal(w, 405, "method_not_allowed", "The Project tree is read-only.")
 		return
 	}
 	if r.ContentLength > 0 {
-		writeRefusal(w, 400, "bad_request", "A Project tree read takes no body.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "A Project tree read takes no body.")
 		return
 	}
 	query, err := url.ParseQuery(r.URL.RawQuery)
@@ -24,17 +25,17 @@ func (s *Server) projectTreeRoute(w http.ResponseWriter, r *http.Request, placeI
 	}
 	if err != nil || len(query) > 1 || len(query[field]) > 1 ||
 		(len(query) == 1 && query[field] == nil) || file && len(query[field]) != 1 {
-		writeRefusal(w, 400, "bad_request", "Supply one Project-relative directory or file path.")
+		httptransport.WriteRefusal(w, 400, "bad_request", "Supply one Project-relative directory or file path.")
 		return
 	}
 	value := query.Get(field)
 	if _, err := projectfiles.TreePath(value, file); err != nil {
-		writeRefusal(w, 400, "bad_tree_path", "Choose a file or folder within this Project.")
+		httptransport.WriteRefusal(w, 400, "bad_tree_path", "Choose a file or folder within this Project.")
 		return
 	}
-	project, found := s.workV2Project(r.Context(), placeID)
+	project, found := s.runtime.Project(r.Context(), placeID)
 	if !found {
-		writeRefusal(w, 404, "project_not_found", "Choose a Project that this machine currently lists.")
+		httptransport.WriteRefusal(w, 404, "project_not_found", "Choose a Project that this machine currently lists.")
 		return
 	}
 	if file {
@@ -43,7 +44,7 @@ func (s *Server) projectTreeRoute(w http.ResponseWriter, r *http.Request, placeI
 			writeProjectFileRefusal(w, err)
 			return
 		}
-		writeJSON(w, content)
+		httptransport.WriteJSON(w, content)
 		return
 	}
 	listing, err := projectfiles.ListTree(project.Path, value)
@@ -51,5 +52,5 @@ func (s *Server) projectTreeRoute(w http.ResponseWriter, r *http.Request, placeI
 		writeProjectFileRefusal(w, err)
 		return
 	}
-	writeJSON(w, listing)
+	httptransport.WriteJSON(w, listing)
 }

@@ -106,8 +106,6 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 			}
 			return s.readings.PinnedReading(time.Duration(CapacityLimit(capacity.CachePinnedRead)) * time.Second)
 		},
-		capacity.CacheGitNotRepo:     func() capacity.Reading { return gitNotRepos().AgeReading() },
-		capacity.CacheGitNotRepoRows: func() capacity.Reading { return gitNotRepos().RowsReading() },
 		capacity.CacheReclaimSummary: s.reclaimSummaryReading,
 		// The plan-window readings held. Measuring counts the map; it takes no
 		// reading, which would be this row measuring itself into existence.
@@ -117,7 +115,6 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: int64(held),
 				Note: strconv.FormatInt(skipped, 10) + " unchanged scan(s) answered without a write"}
 		},
-		capacity.CacheSessionProjectKeys: func() capacity.Reading { return s.projectKeys.Reading() },
 		capacity.CacheImageThumbs: func() capacity.Reading {
 			held, entries, evicted, lastAt := s.thumbs.Reading()
 			return capacity.Reading{Known: true, Used: held,

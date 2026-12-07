@@ -6,6 +6,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -43,7 +44,7 @@ func (s *botHTTP) registeredProjectLabels(ids []string) map[string]string {
 		if strings.TrimSpace(label) == "" {
 			label = filepath.Base(row.Path)
 		}
-		if !httptransport.ValidProjectLabel(label) {
+		if !projectsops.ValidProjectLabel(label) {
 			return nil
 		}
 		labels[id] = label

@@ -23,7 +23,7 @@ func (s *Server) workV2ProjectsFrom(inv session.Inventory) workV2ProjectCatalog 
 		cwds = append(cwds, l.CWD)
 	}
 	out := workV2ProjectCatalog{}
-	for _, p := range s.projectReaders().places.List(cwds, 40) {
+	for _, p := range s.listProjectPlaces(cwds, 40) {
 		canonical := filepath.Clean(p.Path)
 		if p.ProjectKey != "" {
 			canonical = p.ProjectKey
@@ -40,8 +40,8 @@ func (s *Server) workV2ProjectsFrom(inv session.Inventory) workV2ProjectCatalog 
 			label = filepath.Base(canonical)
 		}
 		mark := icon.Generated(canonical)
-		if s.icons != nil {
-			mark = s.icons.For(canonical)
+		if icons := s.ProjectIcons(); icons != nil {
+			mark = icons.For(canonical)
 		}
 		out[p.ID] = workV2ProjectWire{ID: p.ID, Label: label, Path: canonical,
 			Icon: wireIcon(mark), Available: true}

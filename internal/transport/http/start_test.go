@@ -31,7 +31,7 @@ func TestStartRegisteredProjectDoesNotWaitForSessionDiscovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	registry := s.projectReaders().registry
+	registry := s.ProjectRegistry()
 	if _, err := registry.Add([]string{registered}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

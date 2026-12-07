@@ -508,10 +508,11 @@ func (s *Server) snippetProject(ctx context.Context, cwd string) snippetScope {
 // The registry's longest-match rule is asked for rather than restated: a second
 // almost-identical project matcher here is the thing that drifts.
 func (s *Server) snippetRegistryScope(cwd string) (snippetScope, bool) {
-	if s.icons == nil {
+	icons := s.ProjectIcons()
+	if icons == nil {
 		return snippetScope{}, false
 	}
-	path, label, ok := s.icons.MatchSpelled(cwd, snippetPathSpelling)
+	path, label, ok := icons.MatchSpelled(cwd, snippetPathSpelling)
 	if !ok {
 		return snippetScope{}, false
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
+	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -96,7 +97,13 @@ func (s *testService) Handler() http.Handler {
 // provisioning on their own router. All Bot routes go through NewRouter.
 func (s *testService) coreHandler() http.Handler {
 	s.coreOnce.Do(func() {
+		projects, err := projectsops.New(projectsops.Options{StateDir: s.cfg.Dir, Icons: s.icons})
+		if err != nil {
+			s.t.Fatal(err)
+		}
 		options := []httptransport.Option{
+			httptransport.WithRouteModule(projects),
+			httptransport.WithProjectsOpsService(projects),
 			httptransport.WithProjectAssistantRuntime(s.Service),
 			httptransport.WithCapacityArea("projectassistant", s.CapacityMeasures),
 			httptransport.WithBrowserService(s.Browser),
@@ -113,6 +120,7 @@ func (s *testService) coreHandler() http.Handler {
 			_ = core.CloseTaskResources()
 			_ = core.Store().Close()
 		})
+		projects.BindRuntime(core.ProjectsOpsRuntime())
 		s.RecentPlaces = core.RecentProjectPlaces
 		s.startCapacity = core.StartCapacity
 		s.coreBroker = core.BrowserBroker()

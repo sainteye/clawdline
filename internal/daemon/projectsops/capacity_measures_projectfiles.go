@@ -1,13 +1,14 @@
-package http
+package projectsops
 
 import (
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"maps"
+
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-// projectFilesCapacityMeasures measures every row of the register's "projectfiles" area
+// ProjectFilesCapacityMeasures measures every row of the register's "projectfiles" area
 // (capacity.AreaOf), one reading per row.
-func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Reading {
+func (s *Service) ProjectFilesCapacityMeasures() map[string]func() capacity.Reading {
 	measures := map[string]func() capacity.Reading{
 		"projects.codegraph_service_idle_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "bounded local CodeGraph service; no query queue or paid backend"}
@@ -126,14 +127,6 @@ func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Readi
 		},
 		"projectfiles.write_bytes": func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-request save body guard"} },
 	}
-	if svc := s.projectsOps(); svc != nil {
-		maps.Copy(measures, svc.ProjectFilesCapacityMeasures())
-	} else {
-		unconfiguredGraph := func() capacity.Reading { return capacity.Unmeasured("codegraph port is not configured") }
-		measures["projects.codegraph_service_roots"] = unconfiguredGraph
-		measures["projects.codegraph_build_jobs"] = unconfiguredGraph
-		measures["projects.codegraph_build_workers"] = unconfiguredGraph
-		measures["projects.ops_github_cache"] = func() capacity.Reading { return capacity.Unmeasured("ops docs port is not configured") }
-	}
+	maps.Copy(measures, s.projectFilesLiveMeasures())
 	return measures
 }

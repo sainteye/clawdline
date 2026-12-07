@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"context"
@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -22,12 +21,8 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
-
-// The Projects page's routes: the start places, the Project catalog, and one
-// Project's worktree lifecycle. Every rule is the Swift app's and lives in
-// internal/adapters/projects; this file only wires the readers to this
-// daemon's inventory and its own task records, and encodes.
 
 // projectReaders are built on first use and kept, because each one caches: the
 // places remember which folder stands for which directory, and the
@@ -38,35 +33,27 @@ type projectReaders struct {
 	setups    *setupLookup
 	registry  *projects.PlaceRegistry
 	lifecycle *projects.Lifecycle
-	// busy bounds queued plus running lifecycle work, ProjectWorktreeHTTP.depth.
+	// busy bounds queued and running worktree lifecycle requests.
 	busy chan struct{}
 }
 
-// projectReaderSets holds one set of readers per state directory, as
-// scheduleBooks does: what they leave off the list depends on where this
-// daemon's broker keeps its checkouts, and that is under its state directory.
-var (
-	projectMu         sync.Mutex
-	projectReaderSets = map[string]*projectReaders{}
-)
+func (s *Service) projectReaders() *projectReaders {
+	s.readersOnce.Do(func() { s.readers = s.newProjectReaders() })
+	return s.readers
+}
 
-func (s *Server) projectReaders() *projectReaders {
-	projectMu.Lock()
-	defer projectMu.Unlock()
-	if r, ok := projectReaderSets[s.cfg.Dir]; ok {
-		return r
-	}
+func (s *Service) newProjectReaders() *projectReaders {
 	own := ""
-	if s.broker != nil {
-		own = s.broker.WorktreeRoot()
+	if s.runtime.ManagedWorktreeRoot != nil {
+		own = s.runtime.ManagedWorktreeRoot()
 	}
 	managed := projects.ManagedWorktreeRoots(own)
-	registry := projects.OpenPlaceRegistry(s.cfg.Dir, swiftDirs()...)
-	registry.SetLimit(CapacityLimit(capacity.PlacesRegistered))
+	registry := projects.OpenPlaceRegistry(s.stateDir, httptransport.LegacyStateDirs()...)
+	registry.SetLimit(httptransport.CapacityLimit(capacity.PlacesRegistered))
 	places := projects.NewPlaces(s.icons.Label, managed)
-	places.MachineStateDir = s.cfg.Dir
+	places.MachineStateDir = s.stateDir
 	places.Registered = registry.List
-	if s.cfg.Dir != "" {
+	if s.stateDir != "" {
 		places.Hidden = registry.Hidden
 	}
 	r := &projectReaders{
@@ -91,22 +78,28 @@ func (s *Server) projectReaders() *projectReaders {
 					dirs = append(dirs, place.ProjectKey)
 				}
 			}
-			return append(dirs, s.taskProjectDirs()...)
+			if s.runtime.TaskProjectDirs != nil {
+				dirs = append(dirs, s.runtime.TaskProjectDirs()...)
+			}
+			return dirs
 		},
-		Tasks: func() projects.TaskEvidence { return s.lifecycleEvidence() },
+		Tasks: s.runtime.TaskEvidence,
 		Live:  func() projects.LiveEvidence { return s.liveEvidence(context.Background()) },
 	})
-	projectReaderSets[s.cfg.Dir] = r
 	return r
 }
 
-func (s *Server) liveProjectSessions(ctx context.Context) session.Inventory {
+// LiveProjectSessions returns current assistant sessions outside the machine workspace.
+func (s *Service) LiveProjectSessions(ctx context.Context) session.Inventory {
+	if s.runtime.ReadInventory == nil {
+		return session.Inventory{}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	inv := s.reading(ctx)
+	inv := s.runtime.ReadInventory(ctx)
 	var rows []session.Session
 	for _, item := range inv.Sessions {
-		if item.IsAssistant() && item.CWD != "" && !projects.IsMachineWorkspace(s.cfg.Dir, item.CWD) {
+		if item.IsAssistant() && item.CWD != "" && !projects.IsMachineWorkspace(s.stateDir, item.CWD) {
 			rows = append(rows, item)
 		}
 	}
@@ -116,8 +109,8 @@ func (s *Server) liveProjectSessions(ctx context.Context) session.Inventory {
 
 // liveEvidence is the lifecycle's Live port: every assistant session's
 // directory, and whether the reading was complete.
-func (s *Server) liveEvidence(ctx context.Context) projects.LiveEvidence {
-	inv := s.liveProjectSessions(ctx)
+func (s *Service) liveEvidence(ctx context.Context) projects.LiveEvidence {
+	inv := s.LiveProjectSessions(ctx)
 	out := projects.LiveEvidence{Complete: inv.Complete, ObservedAt: inv.ObservedAt}
 	for _, item := range inv.Sessions {
 		out.Sessions = append(out.Sessions, projects.LiveSession{TerminalID: item.ID,
@@ -126,17 +119,16 @@ func (s *Server) liveEvidence(ctx context.Context) projects.LiveEvidence {
 	return out
 }
 
-func (s *Server) liveDirectories(ctx context.Context) []string {
+func (s *Service) liveDirectories(ctx context.Context) []string {
 	var cwds []string
-	for _, l := range s.liveProjectSessions(ctx).Sessions {
+	for _, l := range s.LiveProjectSessions(ctx).Sessions {
 		cwds = append(cwds, l.CWD)
 	}
 	return cwds
 }
 
-// installedAssistants is Assistant.available, approximated by where the two
-// commands are found. Availability is quota, which this daemon does not read.
-func (s *Server) availableAssistants() []contract.StartAssistant {
+// AvailableAssistants lists installed launch providers, with availability left to each provider.
+func (s *Service) AvailableAssistants() []contract.StartAssistant {
 	found := func(name string) bool {
 		if _, err := exec.LookPath(name); err == nil {
 			return true
@@ -158,8 +150,8 @@ func (s *Server) availableAssistants() []contract.StartAssistant {
 				ScheduleArchive: a.id == projects.AssistantCodex})
 		}
 	}
-	if ag := s.antigravityService(); ag != nil {
-		out = append(out, ag.AvailableAssistants()...)
+	if s.runtime.OtherStartAssistants != nil {
+		out = append(out, s.runtime.OtherStartAssistants()...)
 	}
 	return out
 }
@@ -170,59 +162,63 @@ type registeredProjectChoice struct {
 	Label string
 }
 
-type projectRegistrySnapshot struct {
+// ProjectRegistrySnapshot contains registered Projects and their hidden directories.
+type ProjectRegistrySnapshot struct {
 	Choices []registeredProjectChoice
 	Hidden  []string
 }
 
 var (
-	errAmbiguousRegisteredProject = errors.New("registered Projects share a launch id")
-	errInvalidRegisteredLabel     = errors.New("invalid registered Project label")
+	// ErrAmbiguousRegisteredProject identifies a collision between saved launch IDs.
+	ErrAmbiguousRegisteredProject = errors.New("registered Projects share a launch id")
+	// ErrInvalidRegisteredLabel identifies a saved label the catalog cannot serve.
+	ErrInvalidRegisteredLabel = errors.New("invalid registered Project label")
 )
 
-func validProjectLabel(label string) bool {
+// ValidProjectLabel reports whether a label can be returned in the Project catalog.
+func ValidProjectLabel(label string) bool {
 	return utf8.ValidString(label) && strings.TrimSpace(label) != "" && !strings.ContainsFunc(label, unicode.IsControl)
 }
 
-func (s *Server) readProjectRegistry() (projectRegistrySnapshot, error) {
+func (s *Service) readProjectRegistry() (ProjectRegistrySnapshot, error) {
 	return ReadProjectRegistry(s.projectReaders().registry, s.icons.Label)
 }
 
 // ReadProjectRegistry returns the same registered Project snapshot for other daemon modules.
-func ReadProjectRegistry(registry *projects.PlaceRegistry, labelOf func(string) string) (projectRegistrySnapshot, error) {
+func ReadProjectRegistry(registry *projects.PlaceRegistry, labelOf func(string) string) (ProjectRegistrySnapshot, error) {
 	rows, hidden, err := registry.Snapshot()
 	if err != nil {
-		return projectRegistrySnapshot{}, err
+		return ProjectRegistrySnapshot{}, err
 	}
-	if int64(len(rows)) > CapacityLimit(capacity.PlacesRegistered) {
-		return projectRegistrySnapshot{}, projects.ErrPlaceRegistryFull
+	if int64(len(rows)) > httptransport.CapacityLimit(capacity.PlacesRegistered) {
+		return ProjectRegistrySnapshot{}, projects.ErrPlaceRegistryFull
 	}
 	choices := make([]registeredProjectChoice, 0, len(rows))
 	ids := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		id := projects.PlaceID(row.Path)
 		if ids[id] {
-			return projectRegistrySnapshot{}, errAmbiguousRegisteredProject
+			return ProjectRegistrySnapshot{}, ErrAmbiguousRegisteredProject
 		}
 		ids[id] = true
 		label := labelOf(row.Path)
 		if strings.TrimSpace(label) == "" {
 			label = filepath.Base(row.Path)
 		}
-		if !validProjectLabel(label) {
-			return projectRegistrySnapshot{}, errInvalidRegisteredLabel
+		if !ValidProjectLabel(label) {
+			return ProjectRegistrySnapshot{}, ErrInvalidRegisteredLabel
 		}
 		choices = append(choices, registeredProjectChoice{RegisteredPlace: row, ID: id, Label: label})
 	}
 	sort.Slice(choices, func(i, j int) bool { return choices[i].ID < choices[j].ID })
 	sort.Strings(hidden)
-	return projectRegistrySnapshot{Choices: choices, Hidden: hidden}, nil
+	return ProjectRegistrySnapshot{Choices: choices, Hidden: hidden}, nil
 }
 
-// Registered Projects keep their launch ID and label. Recent directories that
+// ProjectCatalogChoices keeps the launch IDs and labels of registered Projects. Recent directories that
 // the places reader already admitted can be launched as Sessions and require
 // explicit registration before they can be selected as Bot targets.
-func projectCatalogChoices(registry projectRegistrySnapshot, recent []projects.Place) []contract.RegisteredProjectChoice {
+func ProjectCatalogChoices(registry ProjectRegistrySnapshot, recent []projects.Place) []contract.RegisteredProjectChoice {
 	registered := append([]registeredProjectChoice(nil), registry.Choices...)
 	sort.Slice(registered, func(i, j int) bool {
 		if registered[i].AddedAt != registered[j].AddedAt {
@@ -251,10 +247,10 @@ func projectCatalogChoices(registry projectRegistrySnapshot, recent []projects.P
 			continue
 		}
 		label := place.Label
-		if !validProjectLabel(label) {
+		if !ValidProjectLabel(label) {
 			label = filepath.Base(place.Path)
 		}
-		if !validProjectLabel(label) {
+		if !ValidProjectLabel(label) {
 			continue
 		}
 		out = append(out, contract.RegisteredProjectChoice{ID: place.ID, Label: label, Path: place.Path,
@@ -265,16 +261,16 @@ func projectCatalogChoices(registry projectRegistrySnapshot, recent []projects.P
 	return out
 }
 
-func (s *Server) sessionProjectCatalog(list, history []projects.Place, live []session.Session) *contract.RegisteredProjectCatalog {
+func (s *Service) sessionProjectCatalog(list, history []projects.Place, live []session.Session) *contract.RegisteredProjectCatalog {
 	if s.projectReaders().places.Fixture != nil {
-		return &contract.RegisteredProjectCatalog{Places: projectCatalogChoices(projectRegistrySnapshot{}, list)}
+		return &contract.RegisteredProjectCatalog{Places: ProjectCatalogChoices(ProjectRegistrySnapshot{}, list)}
 	}
 	registry, err := s.readProjectRegistry()
 	if err != nil {
 		return &contract.RegisteredProjectCatalog{Places: []contract.RegisteredProjectChoice{}, Unavailable: true}
 	}
 
-	choices := projectCatalogChoices(registry, list)
+	choices := ProjectCatalogChoices(registry, list)
 	latest := make(map[string]time.Time, len(choices))
 	paths := make([]string, 0, len(choices))
 	for _, choice := range choices {
@@ -290,10 +286,8 @@ func (s *Server) sessionProjectCatalog(list, history []projects.Place, live []se
 	for _, place := range history {
 		note(place.Path, place.At)
 	}
-	for _, host := range s.ownedHosts() {
-		for path, at := range host.ProjectActivity(paths) {
-			note(path, at)
-		}
+	if s.runtime.VisitProjectActivity != nil {
+		s.runtime.VisitProjectActivity(paths, note)
 	}
 	for _, row := range live {
 		if _, ok := latest[projects.PlaceDirectoryKey(row.CWD)]; !ok {
@@ -318,25 +312,44 @@ func (s *Server) sessionProjectCatalog(list, history []projects.Place, live []se
 	return &contract.RegisteredProjectCatalog{Places: choices}
 }
 
-func (s *Server) recentProjectPlaces(ctx context.Context) []projects.Place {
-	return s.projectReaders().places.List(s.liveDirectories(ctx), 40)
+// ListProjectPlaces lists the same catalog used by the Session picker.
+func (s *Service) ListProjectPlaces(live []string, limit int) []projects.Place {
+	return s.projectReaders().places.List(live, limit)
 }
 
-func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
+// RegisteredPlaceForStart resolves a selected saved place without rescanning history.
+func (s *Service) RegisteredPlaceForStart(id string) (projects.Place, bool) {
+	return s.projectReaders().places.RegisteredForStart(id)
+}
+
+// ProjectRegistry returns the machine's saved places shared by Session and Bot pickers.
+func (s *Service) ProjectRegistry() *projects.PlaceRegistry {
+	return s.projectReaders().registry
+}
+
+func (s *Service) placeRoute(w http.ResponseWriter, r *http.Request) {
+	if s.runtime.PlaceRoute != nil {
+		s.runtime.PlaceRoute(w, r)
+		return
+	}
+	httptransport.WriteNoSuchRoute(w, r)
+}
+
+func (s *Service) placesRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost || r.Method == http.MethodDelete || r.URL.Query().Get("registered") == "1" {
 		s.registeredPlacesRoute(w, r)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
 	if err := s.icons.Refresh(); err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "icon_store_unavailable", "Project icons could not be read.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "icon_store_unavailable", "Project icons could not be read.")
 		return
 	}
 	readers := s.projectReaders()
-	live := s.liveProjectSessions(r.Context()).Sessions
+	live := s.LiveProjectSessions(r.Context()).Sessions
 	cwds := make([]string, 0, len(live))
 	for _, row := range live {
 		cwds = append(cwds, row.CWD)
@@ -366,7 +379,7 @@ func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setups := readers.setups.Resolve(keys)
-	out := contract.StartPlaceList{At: time.Now().Unix(), Assistants: s.availableAssistants(),
+	out := contract.StartPlaceList{At: time.Now().Unix(), Assistants: s.AvailableAssistants(),
 		Places: make([]contract.StartPlace, 0, len(list)), ProjectCatalog: s.sessionProjectCatalog(list, history, live)}
 	for _, p := range list {
 		// `repo` is what a schedule moving here from another machine finds its
@@ -383,18 +396,18 @@ func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.Places = append(out.Places, contract.StartPlace{ID: p.ID, Label: p.Label, Path: p.Path,
-			At: p.At.Unix(), Icon: wireIcon(grid), Repo: repo, ProjectID: projectID,
+			At: p.At.Unix(), Icon: httptransport.WireIcon(grid), Repo: repo, ProjectID: projectID,
 			Setup: setups[setupLookupKey{path: p.Path, repo: repo, icon: sources[p.Path]}]})
 	}
-	writeJSON(w, out)
+	httptransport.WriteJSON(w, out)
 }
 
 // registeredPlacesRoute keeps the CLI's explicit list in the same daemon
 // whose start sheet reads GET /v1/places. A write never silently falls back to
 // a second state directory when the daemon cannot be reached.
-func (s *Server) registeredPlacesRoute(w http.ResponseWriter, r *http.Request) {
-	if !machineAuthed(r) && !((r.Method == http.MethodDelete || r.Method == http.MethodPost) && maySend(r)) {
-		writeRefusal(w, http.StatusForbidden, "machine_required", "Only this machine may change its registered Projects.")
+func (s *Service) registeredPlacesRoute(w http.ResponseWriter, r *http.Request) {
+	if !httptransport.MachineAuthed(r) && !((r.Method == http.MethodDelete || r.Method == http.MethodPost) && httptransport.MaySend(r)) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "machine_required", "Only this machine may change its registered Projects.")
 		return
 	}
 	registry := s.projectReaders().registry
@@ -410,7 +423,7 @@ func (s *Server) registeredPlacesRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		dec := json.NewDecoder(r.Body)
 		if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || len(body.Paths) == 0 {
-			writeRefusal(w, http.StatusBadRequest, "invalid_project_paths", "Supply one JSON object with paths to existing directories.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_project_paths", "Supply one JSON object with paths to existing directories.")
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -419,30 +432,30 @@ func (s *Server) registeredPlacesRoute(w http.ResponseWriter, r *http.Request) {
 			rows, err = registry.Remove(body.Paths)
 		}
 	default:
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET, POST or DELETE only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET, POST or DELETE only")
 		return
 	}
 	if err != nil {
-		writeRefusal(w, http.StatusUnprocessableEntity, "project_registry_failed", err.Error())
+		httptransport.WriteRefusal(w, http.StatusUnprocessableEntity, "project_registry_failed", err.Error())
 		return
 	}
 	places := make([]contract.RegisteredPlaceRecord, 0, len(rows))
 	for _, row := range rows {
 		places = append(places, contract.RegisteredPlaceRecord{Path: row.Path, AddedAt: row.AddedAt, ProjectKey: row.ProjectKey})
 	}
-	writeJSON(w, contract.PlaceRegistryAnswer{Registered: true, Places: places, AddedPlaceIds: addedIDs})
+	httptransport.WriteJSON(w, contract.PlaceRegistryAnswer{Registered: true, Places: places, AddedPlaceIds: addedIDs})
 }
 
 // projectCatalogRoute is the catalog half of ProjectBoardIntegration's
 // materializeReadModel: the store's Projects, each joined to the start place
 // that resolves to it, start places first in their own order.
-func (s *Server) projectCatalogRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) projectCatalogRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
 	if err := s.icons.Refresh(); err != nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "icon_store_unavailable", "Project icons could not be read.")
+		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "icon_store_unavailable", "Project icons could not be read.")
 		return
 	}
 	// The catalog's projects were the retired Swift app's Board store, which
@@ -457,20 +470,20 @@ func (s *Server) projectCatalogRoute(w http.ResponseWriter, r *http.Request) {
 		Available:     true,
 		Mode:          "standard",
 	}
-	writeJSON(w, contract.ProjectCatalogAnswer{At: time.Now().Unix(), Catalog: catalog})
+	httptransport.WriteJSON(w, contract.ProjectCatalogAnswer{At: time.Now().Unix(), Catalog: catalog})
 }
 
 // projectsRoute reads worktrees, refreshes the observation, and removes one
 // freshly verified landed checkout on a person's explicit request.
-func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
+func (s *Service) projectsRoute(w http.ResponseWriter, r *http.Request) {
 	// The string the mux dispatched by, split before anything is decoded, so
 	// this route and the gate's `machineScoped` read the same shape
 	// (routePath, gate.go).
-	parts := strings.Split(strings.TrimPrefix(routePath(r), "/v1/projects/"), "/")
+	parts := strings.Split(strings.TrimPrefix(httptransport.RoutePath(r), "/v1/projects/"), "/")
 	for i, part := range parts {
-		parts[i] = decodeSegment(part)
+		parts[i] = httptransport.DecodeSegment(part)
 	}
-	if svc := s.projectsOps(); svc != nil && svc.HandleProjectRoute(w, r, parts) {
+	if s.handleProjectSubroute(w, r, parts) {
 		return
 	}
 	if len(parts) >= 2 && parts[0] != "" && parts[1] == "files" && len(parts) <= 3 {
@@ -486,49 +499,17 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 		s.projectTreeRoute(w, r, parts[0], len(parts) == 3)
 		return
 	}
-	if len(parts) == 2 && parts[0] != "" && parts[1] == "antigravity-consent" {
-		s.antigravityProjectConsentRoute(w, r, parts[0])
+	if len(parts) == 2 && parts[0] != "" && parts[1] == "antigravity-consent" && s.runtime.AntigravityConsent != nil {
+		s.runtime.AntigravityConsent(w, r, parts[0])
 		return
 	}
 	if len(parts) == 3 && parts[0] != "" && parts[1] == "worktrees" && strings.HasPrefix(parts[2], "wt-") {
-		if r.Method != http.MethodDelete {
-			writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "DELETE only")
-			return
-		}
-		if !maySend(r) {
-			writeRefusal(w, http.StatusForbidden, "send_required", "Deleting a worktree requires send access to this machine.")
-			return
-		}
-		if r.URL.RawQuery != "" || r.ContentLength > 0 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "Worktree removal takes no query or body.")
-			return
-		}
-		readers := s.projectReaders()
-		select {
-		case readers.busy <- struct{}{}:
-		default:
-			writeRefusal(w, http.StatusTooManyRequests, "worktree_lifecycle_busy", "Worktree lifecycle work is already queued on this machine; try again shortly.")
-			return
-		}
-		snap, err := readers.lifecycle.Remove(parts[0], parts[2])
-		<-readers.busy
-		var refusal *projects.Refusal
-		if errors.As(err, &refusal) {
-			writeRefusal(w, refusal.Status, refusal.Code, refusal.Message)
-			return
-		}
-		if err != nil {
-			writeRawRefusal(w, http.StatusInternalServerError, "worktree_remove_failed", err.Error())
-			return
-		}
-		writeJSON(w, struct {
-			Snapshot *projects.Snapshot `json:"projectWorktreeLifecycle"`
-		}{snap})
+		s.removeWorktreeRoute(w, r, parts[0], parts[2])
 		return
 	}
 	if len(parts) < 2 || parts[0] == "" || parts[1] != "worktrees" || len(parts) > 3 ||
 		(len(parts) == 3 && parts[2] != "refresh") {
-		writeNoSuchRoute(w, r)
+		httptransport.WriteNoSuchRoute(w, r)
 		return
 	}
 	refresh := len(parts) == 3
@@ -537,34 +518,34 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 		want = http.MethodPost
 	}
 	if r.Method != want {
-		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", want+" only")
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", want+" only")
 		return
 	}
 	if r.URL.RawQuery != "" {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "Worktree lifecycle routes take no query fields.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Worktree lifecycle routes take no query fields.")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16*1024+1))
 	if err != nil {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body could not be read.")
 		return
 	}
 	if len(body) > 16*1024 {
-		writeRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "A worktree lifecycle body is at most 16 KiB.")
+		httptransport.WriteRefusal(w, http.StatusRequestEntityTooLarge, "body_too_large", "A worktree lifecycle body is at most 16 KiB.")
 		return
 	}
 	if !refresh && len(body) > 0 {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "This route takes no body.")
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "This route takes no body.")
 		return
 	}
 	if refresh && len(body) > 0 {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(body, &fields) != nil {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "The body must be one JSON object.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "The body must be one JSON object.")
 			return
 		}
 		if len(fields) > 0 {
-			writeRefusal(w, http.StatusBadRequest, "bad_request", "A refresh takes an empty body.")
+			httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "A refresh takes an empty body.")
 			return
 		}
 	}
@@ -574,7 +555,7 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 		select {
 		case readers.busy <- struct{}{}:
 		default:
-			writeRefusal(w, http.StatusTooManyRequests, "worktree_lifecycle_busy",
+			httptransport.WriteRefusal(w, http.StatusTooManyRequests, "worktree_lifecycle_busy",
 				"Worktree lifecycle work is already queued on this machine; try again shortly.")
 			return
 		}
@@ -585,14 +566,50 @@ func (s *Server) projectsRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	var refusal *projects.Refusal
 	if errors.As(err, &refusal) {
-		writeRefusal(w, refusal.Status, refusal.Code, refusal.Message)
+		httptransport.WriteRefusal(w, refusal.Status, refusal.Code, refusal.Message)
 		return
 	}
 	if err != nil {
-		writeRawRefusal(w, http.StatusInternalServerError, "worktree_lifecycle_failed", err.Error())
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "worktree_lifecycle_failed", err.Error())
 		return
 	}
-	writeJSON(w, struct {
+	httptransport.WriteJSON(w, struct {
+		Snapshot *projects.Snapshot `json:"projectWorktreeLifecycle"`
+	}{snap})
+}
+
+func (s *Service) removeWorktreeRoute(w http.ResponseWriter, r *http.Request, projectID, worktreeID string) {
+	if r.Method != http.MethodDelete {
+		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "DELETE only")
+		return
+	}
+	if !httptransport.MaySend(r) {
+		httptransport.WriteRefusal(w, http.StatusForbidden, "send_required", "Deleting a worktree requires send access to this machine.")
+		return
+	}
+	if r.URL.RawQuery != "" || r.ContentLength > 0 {
+		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Worktree removal takes no query or body.")
+		return
+	}
+	readers := s.projectReaders()
+	select {
+	case readers.busy <- struct{}{}:
+	default:
+		httptransport.WriteRefusal(w, http.StatusTooManyRequests, "worktree_lifecycle_busy", "Worktree lifecycle work is already queued on this machine; try again shortly.")
+		return
+	}
+	snap, err := readers.lifecycle.Remove(projectID, worktreeID)
+	<-readers.busy
+	var refusal *projects.Refusal
+	if errors.As(err, &refusal) {
+		httptransport.WriteRefusal(w, refusal.Status, refusal.Code, refusal.Message)
+		return
+	}
+	if err != nil {
+		httptransport.WriteRawRefusal(w, http.StatusInternalServerError, "worktree_remove_failed", err.Error())
+		return
+	}
+	httptransport.WriteJSON(w, struct {
 		Snapshot *projects.Snapshot `json:"projectWorktreeLifecycle"`
 	}{snap})
 }

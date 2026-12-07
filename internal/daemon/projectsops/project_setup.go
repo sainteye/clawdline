@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"os"
@@ -16,7 +16,7 @@ import (
 // deliberately cheaper and safer than the Links sheet: no git subprocess, no
 // port probe, no repository command and no network request are made while the
 // Start sheet reads its places.
-func (s *Server) projectSetup(cwd, repo string, iconSource icon.Source) *contract.ProjectSetup {
+func (s *Service) projectSetup(cwd, repo string, iconSource icon.Source) *contract.ProjectSetup {
 	home, _ := os.UserHomeDir()
 	statusDir := filepath.Join(home, ".claude", "statusline-cache")
 
@@ -34,10 +34,10 @@ func (s *Server) projectSetup(cwd, repo string, iconSource icon.Source) *contrac
 		if repo != "" {
 			out.Deploy = contract.ProjectDeploySetupNotApplicable
 		}
-	} else if s != nil && s.projectsOps() != nil {
+	} else {
 		key := strings.TrimPrefix(repo, "github.com/")
 		key = strings.Replace(key, "/", "-", 1)
-		out.Deploy, out.DeployActivity = s.projectsOps().ReadDeploySetup(statusDir, cwd, key, float64(time.Now().UnixNano())/1e9)
+		out.Deploy, out.DeployActivity = s.ReadDeploySetup(statusDir, cwd, key, float64(time.Now().UnixNano())/1e9)
 	}
 
 	out.Servers, out.ServerCount = serverSetup(cwd, home)
@@ -62,10 +62,10 @@ func serverSetup(cwd, home string) (contract.ProjectServerSetup, int64) {
 	return contract.ProjectServerSetupMissing, 0
 }
 
-// devStackSetup is serverSetup for a Session's info card, which offers to
+// SessionDevStackSetup is serverSetup for a Session's info card, which offers to
 // start a declared stack or to set one up. The card's button asks the
 // Session's own assistant; this daemon still runs none of the file's commands.
-func devStackSetup(cwd string) contract.ProjectServerSetup {
+func (s *Service) SessionDevStackSetup(cwd string) contract.ProjectServerSetup {
 	home, _ := os.UserHomeDir()
 	state, _ := serverSetup(cwd, home)
 	return state

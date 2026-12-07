@@ -55,7 +55,7 @@ func cloudStandIn(t *testing.T) *standIn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	s := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st, icons: &icon.Registry{},
+	s := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st,
 		broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Git: git.New(), Dir: state,
 			Launcher: oneTmuxPane{pane: "%99"},
 			Live: func(context.Context) []session.Session {
@@ -64,9 +64,10 @@ func cloudStandIn(t *testing.T) *standIn {
 			TerminalIO: &orchestrator.TerminalPortFuncs{
 				OnType: func(context.Context, string, string) error { return nil },
 			}}}
+	bindFixtureProjects(s, &icon.Registry{})
 
 	place := ""
-	for _, p := range s.projectReaders().places.List(nil, 40) {
+	for _, p := range s.listProjectPlaces(nil, 40) {
 		if p.Path == project {
 			place = p.ID
 		}

@@ -64,11 +64,7 @@ func (s *Server) SessionRecaps() interface {
 
 // ProjectPaths lists paths from the same place catalog as the project picker.
 func (s *Server) ProjectPaths(limit int) []string {
-	readers := s.projectReaders()
-	if readers == nil || readers.places == nil {
-		return nil
-	}
-	places := readers.places.List(nil, limit)
+	places := s.listProjectPlaces(nil, limit)
 	paths := make([]string, 0, len(places))
 	for _, place := range places {
 		paths = append(paths, place.Path)
@@ -131,26 +127,13 @@ func (s *Server) forgetClosedBrowser(conversation string) {
 	}
 }
 
-// ProjectRegistrySnapshot is the registered Project list and its hidden directories.
-type ProjectRegistrySnapshot = projectRegistrySnapshot
-
-var (
-	// ErrAmbiguousRegisteredProject indicates colliding registered launch IDs.
-	ErrAmbiguousRegisteredProject = errAmbiguousRegisteredProject
-	// ErrInvalidRegisteredLabel indicates a registered Project with an unreadable label.
-	ErrInvalidRegisteredLabel = errInvalidRegisteredLabel
-)
-
-// ProjectCatalogChoices projects the shared Session and Bot project picker contract.
-func ProjectCatalogChoices(registry ProjectRegistrySnapshot, recent []projects.Place) []contract.RegisteredProjectChoice {
-	return projectCatalogChoices(registry, recent)
-}
-
-// ValidProjectLabel reports whether a label can be returned in the project catalogue.
-func ValidProjectLabel(label string) bool { return validProjectLabel(label) }
-
 // ProjectIcons returns the shared project icon registry.
-func (s *Server) ProjectIcons() *icon.Registry { return s.icons }
+func (s *Server) ProjectIcons() *icon.Registry {
+	if svc := s.projectsOps(); svc != nil {
+		return svc.Icons()
+	}
+	return nil
+}
 
 // ArtifactThumbnails returns the shared artifact thumbnail cache.
 func (s *Server) ArtifactThumbnails() *artifacts.ThumbnailCache { return s.thumbs }
@@ -163,7 +146,7 @@ func (s *Server) FreshReading(ctx context.Context) session.Inventory { return s.
 
 // RecentProjectPlaces returns the same known directories as the Session picker.
 func (s *Server) RecentProjectPlaces(ctx context.Context) []projects.Place {
-	return s.recentProjectPlaces(ctx)
+	return s.listProjectPlaces(s.liveDirectories(ctx), 40)
 }
 
 // SquadCatalog returns the shared skill and role inventory.
@@ -210,4 +193,9 @@ func (s *Server) QuotaReader() *limits.Reader { return s.quotaReader() }
 func (s *Server) TurnReports() TurnReportPort { return s.turnReports }
 
 // ProjectRegistry returns the shared registry used by the Session picker.
-func (s *Server) ProjectRegistry() *projects.PlaceRegistry { return s.projectReaders().registry }
+func (s *Server) ProjectRegistry() *projects.PlaceRegistry {
+	if svc := s.projectsOps(); svc != nil {
+		return svc.ProjectRegistry()
+	}
+	return nil
+}

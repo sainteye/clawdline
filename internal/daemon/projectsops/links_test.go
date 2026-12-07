@@ -38,7 +38,7 @@ func TestTheLinksSheetIsReadPerSession(t *testing.T) {
 
 	t.Setenv("USERPROFILE", home)
 	svc := newTestService(t, Options{StateDir: t.TempDir(), Links: newTestProjectLinksPort()})
-	f := newRouterFixture(t, svc, subroutes{svc})
+	f := newRouterFixture(t, svc, sessionSubroutes{svc})
 	f.bindSessions(
 		session.Session{ID: "%81", Assistant: session.AssistantClaude, CWD: work},
 		session.Session{ID: "%82", Assistant: session.AssistantClaude},

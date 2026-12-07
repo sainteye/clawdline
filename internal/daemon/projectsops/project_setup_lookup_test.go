@@ -1,9 +1,8 @@
-package http
+package projectsops
 
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 )
@@ -90,14 +88,14 @@ func TestPlacesRouteReturnsAPlaceWhileItsSetupReadStalls(t *testing.T) {
 	}
 	blocked := make(chan struct{})
 	t.Cleanup(func() { close(blocked) })
-	s := &Server{cfg: config.Config{Dir: state}, icons: &icon.Registry{}}
+	s := newTestService(t, Options{StateDir: state})
 	s.projectReaders().setups.read = func(string, string, icon.Source) *contract.ProjectSetup {
 		<-blocked
 		return &contract.ProjectSetup{}
 	}
 	start := time.Now()
-	rec := httptest.NewRecorder()
-	s.placesRoute(rec, httptest.NewRequest(http.MethodGet, "/v1/places", nil))
+	f := newRouterFixture(t, s)
+	rec := f.request(http.MethodGet, "/v1/places", "", "", f.local)
 	if time.Since(start) > 2*time.Second || rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), dir) {
 		t.Fatalf("blocked setup stopped place list: %d %s", rec.Code, rec.Body.String())
 	}

@@ -15,8 +15,8 @@ var capacityMeasureAreas = []struct {
 }{
 	{"antigravity", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the antigravity module.
 	{"artifacts", (*Server).artifactsCapacityMeasures},
-	{"board", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the workv2 module.
-	{"broker", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the orchestrator module.
+	{"board", func(*Server) map[string]func() capacity.Reading { return nil }},   // Provided by the workv2 module.
+	{"broker", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the orchestrator module.
 	{"browser", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the browser module.
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", func(*Server) map[string]func() capacity.Reading { return capacityprobe.CallbackMeasures() }},
@@ -25,11 +25,11 @@ var capacityMeasureAreas = []struct {
 	{"console", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ConsoleMeasures() }},
 	{"daemon", (*Server).daemonCapacityMeasures},
 	{"intent", (*Server).intentCapacityMeasures},
-	{"iterm", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the sessions module.
-	{"memory", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the projectsops module.
-	{"places", (*Server).placesCapacityMeasures},
-	{"projectfiles", (*Server).projectFilesCapacityMeasures},
-	{"projectsync", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the projectsops module.
+	{"iterm", func(*Server) map[string]func() capacity.Reading { return nil }},        // Provided by the sessions module.
+	{"memory", func(*Server) map[string]func() capacity.Reading { return nil }},       // Provided by the projectsops module.
+	{"places", func(*Server) map[string]func() capacity.Reading { return nil }},       // Provided by the projectsops module.
+	{"projectfiles", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the projectsops module.
+	{"projectsync", func(*Server) map[string]func() capacity.Reading { return nil }},  // Provided by the projectsops module.
 	{"release", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ReleaseMeasures() }},
 	{"resources", func(*Server) map[string]func() capacity.Reading { return nil }}, // Provided by the orchestrator module.
 	{"session", (*Server).sessionCapacityMeasures},

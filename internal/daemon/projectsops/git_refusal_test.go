@@ -1,10 +1,11 @@
-package http
+package projectsops
 
 import (
 	"net/http/httptest"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // A missing or refused directory has codes of its own, additive beside
@@ -18,7 +19,7 @@ func TestAGoneOrRefusedDirectoryIsNotReportedAsNotARepo(t *testing.T) {
 	} {
 		rec := httptest.NewRecorder()
 		writeGitRefusal(rec, err)
-		if got := codeOf(t, rec); got != want {
+		if got := httptransport.ExtractRefusalCode(rec.Body.Bytes()); got != want {
 			t.Errorf("%v: code %q, want %q", err, got, want)
 		}
 	}

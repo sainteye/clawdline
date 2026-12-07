@@ -80,10 +80,10 @@ func TestBothSessionListsShowTheBotDispatcher(t *testing.T) {
 				Rungs: session.LabelRungs{Conversation: sessionTitle}}
 			s := paneServer(t, &pane{s: item})
 			s.cfg = config.Config{Dir: root}
-			s.icons = &icon.Registry{}
+			bindFixtureProjects(s, &icon.Registry{})
 			const projectName, accent = "Draft Editor", "#225588"
 			cell := accent
-			s.icons.SetMirror(func(dir string) (icon.Grid, string, bool) {
+			s.ProjectIcons().SetMirror(func(dir string) (icon.Grid, string, bool) {
 				return icon.Grid{Accent: accent, Cells: [][]*string{{&cell}}}, projectName, dir == target
 			})
 			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
@@ -161,10 +161,10 @@ func TestBothSessionListsShowTheBotDispatcherForOpenedRoots(t *testing.T) {
 				Rungs: session.LabelRungs{Conversation: sessionTitle}}
 			s := paneServer(t, &pane{s: item})
 			s.cfg = config.Config{Dir: root}
-			s.icons = &icon.Registry{}
+			bindFixtureProjects(s, &icon.Registry{})
 			const projectName, accent = "Draft Editor", "#225588"
 			cell := accent
-			s.icons.SetMirror(func(dir string) (icon.Grid, string, bool) {
+			s.ProjectIcons().SetMirror(func(dir string) (icon.Grid, string, bool) {
 				return icon.Grid{Accent: accent, Cells: [][]*string{{&cell}}}, projectName, dir == target
 			})
 			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
@@ -368,7 +368,7 @@ func TestASessionTitleIsSavedShownAndCleared(t *testing.T) {
 	p := &pane{s: item}
 	s := paneServer(t, p)
 	s.cfg = config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")}
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 
 	rec := act(t, s, "title", item.ID, "title-1", `{"title":"  Release\n  helper  "}`)
 	if rec.Code != http.StatusOK {
@@ -421,7 +421,7 @@ func TestSmartTitleUsesOneReceiptedTurnAndSavesItsAnswer(t *testing.T) {
 		Label: "Before", Rungs: session.LabelRungs{Conversation: "Before"}}
 	s := paneServer(t, &pane{s: item})
 	s.cfg = config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")}
-	s.icons = &icon.Registry{}
+	bindFixtureProjects(s, &icon.Registry{})
 	if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"auto_name_assistant": "claude"}); err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +583,7 @@ func TestAutoNamingTriesTheOtherAssistantAfterAnUnusableAnswer(t *testing.T) {
 				ConversationID: fmt.Sprintf("conversation-%d", 60+i), State: session.StateIdle}
 			s := paneServer(t, &pane{s: item})
 			s.cfg = config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")}
-			s.icons = &icon.Registry{}
+			bindFixtureProjects(s, &icon.Registry{})
 			if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"auto_name_assistant": "auto"}); err != nil {
 				t.Fatal(err)
 			}
@@ -623,7 +623,7 @@ func TestAutoNamingRetriesAnInvalidTitleButAChosenAssistantDoesNot(t *testing.T)
 				ConversationID: "conversation-71", State: session.StateIdle}
 			s := paneServer(t, &pane{s: item})
 			s.cfg = config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")}
-			s.icons = &icon.Registry{}
+			bindFixtureProjects(s, &icon.Registry{})
 			if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"auto_name_assistant": choice}); err != nil {
 				t.Fatal(err)
 			}
@@ -762,7 +762,7 @@ func TestSmartTitleUsesSessionAssistant(t *testing.T) {
 				ConversationID: "conversation-99", State: session.StateIdle}
 			s := paneServer(t, &pane{s: item})
 			s.cfg = config.Config{Dir: filepath.Join(t.TempDir(), "clawdline-next")}
-			s.icons = &icon.Registry{}
+			bindFixtureProjects(s, &icon.Registry{})
 			if tc.config != "" {
 				if _, err := nextconfig.Open(s.cfg.Dir).Set(map[string]any{"auto_name_assistant": tc.config}); err != nil {
 					t.Fatal(err)

@@ -178,8 +178,8 @@ func (s *Server) sessionDisplayLabel(ctx context.Context, item session.Session) 
 	}
 	view = s.withOwnSessionTitles(view, time.Now())
 	project := ""
-	if s.icons != nil {
-		project = s.icons.Label(item.CWD)
+	if icons := s.ProjectIcons(); icons != nil {
+		project = icons.Label(item.CWD)
 	}
 	if project == "" && item.CWD != "" {
 		project = filepath.Base(item.CWD)

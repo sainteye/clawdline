@@ -42,8 +42,10 @@ func gapServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return &Server{store: st, broker: &orchestrator.Broker{Store: st, Dir: dir},
-		icons: &icon.Registry{}, inventory: app.Inventory{}}
+	s := &Server{store: st, broker: &orchestrator.Broker{Store: st, Dir: dir},
+		inventory: app.Inventory{}}
+	bindFixtureProjects(s, &icon.Registry{})
+	return s
 }
 
 // One window iTerm2 will not describe must not put every row on the machine

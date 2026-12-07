@@ -151,9 +151,9 @@ func SessionRuntimeFor(s *Server) SessionRuntime {
 	if s.promptSuggestions != nil {
 		rt.PromptSuggestion = s.promptSuggestions.observe
 	}
-	if s.icons != nil {
-		rt.PlaceLabel = s.icons.Label
-		rt.PlaceIcon = func(cwd string) *contract.Icon { return wireIcon(s.icons.For(cwd)) }
+	if icons := s.ProjectIcons(); icons != nil {
+		rt.PlaceLabel = icons.Label
+		rt.PlaceIcon = func(cwd string) *contract.Icon { return wireIcon(icons.For(cwd)) }
 	}
 	return rt
 }

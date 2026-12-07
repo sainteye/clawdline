@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/domain/icon"
@@ -87,24 +88,27 @@ func (s *Service) bindProjectSync() {
 	if s.projectSyncFactory == nil {
 		return
 	}
-	s.runtime.SetProjectMirror(mirrorLookup(s.projectMirror))
+	s.icons.SetMirror(mirrorLookup(s.projectMirror))
 	s.projectSync = s.projectSyncFactory(ProjectSyncDeps{
 		Mirror:    s.projectMirror,
 		Checkouts: s.syncCheckouts,
-		Icon:      s.runtime.ProjectIconGrid,
+		Icon:      s.icons.For,
 		CloneRoot: s.cloneRoot,
-		Register:  s.runtime.RegisterProject,
+		Register: func(path string) error {
+			_, err := s.ProjectRegistry().Add([]string{path}, time.Now())
+			return err
+		},
 	})
 }
 
 // syncCheckouts are this machine's project roots: every place, folded onto
 // the repository it belongs to, so a worktree is not a second project.
 func (s *Service) syncCheckouts(ctx context.Context) []ProjectSyncCheckout {
-	paths := s.runtime.ProjectPlacePaths(ctx, syncPlaces)
+	paths := s.ListProjectPlaces(s.liveDirectories(ctx), syncPlaces)
 	seen := map[string]bool{}
 	var out []ProjectSyncCheckout
-	for _, path := range paths {
-		root, ok := projects.CanonicalProjectKey(path)
+	for _, place := range paths {
+		root, ok := projects.CanonicalProjectKey(place.Path)
 		if !ok || seen[root] {
 			continue
 		}
@@ -112,7 +116,7 @@ func (s *Service) syncCheckouts(ctx context.Context) []ProjectSyncCheckout {
 			continue
 		}
 		seen[root] = true
-		label := s.runtime.ProjectLabel(root)
+		label := s.icons.Label(root)
 		if label == "" {
 			label = filepath.Base(root)
 		}

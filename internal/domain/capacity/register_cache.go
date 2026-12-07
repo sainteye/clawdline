@@ -66,7 +66,7 @@ func cacheBounds() []Entry {
 			Name: CacheSessionProjectKeys, Class: Cache, Unit: Rows,
 			Limit: 256, AtLimit: EvictOldest,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
-			Sources: []string{"internal/transport/http.ProjectKeyCacheLimit"},
+			Sources: []string{"internal/daemon/projectsops.ProjectKeyCacheLimit"},
 		},
 		{
 			// Each conversation's title as last read, keyed on the file's size

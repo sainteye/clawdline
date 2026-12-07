@@ -1,4 +1,4 @@
-package http
+package projectsops
 
 import (
 	"encoding/json"
@@ -13,36 +13,21 @@ import (
 )
 
 func TestProjectTreeRouteListsAndReadsOnlyWithinChosenProject(t *testing.T) {
-	s := projectCloudStandIn(t)
-	project, ok := s.server.workV2Project(t.Context(), s.place)
-	if !ok {
-		t.Fatal("fixture place")
-	}
-	if err := os.Mkdir(filepath.Join(project.Path, "src"), 0700); err != nil {
+	s := newProjectFixture(t, Options{})
+	if err := os.Mkdir(filepath.Join(s.root, "src"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(project.Path, "src", "page.ts"), []byte("export {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	local, _, err := s.server.CloudCredentials()
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(s.root, "src", "page.ts"), []byte("export {}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	request := func(method, target, token string) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+target, nil)
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		out := httptest.NewRecorder()
-		s.handler.ServeHTTP(out, req)
-		return out
+		return s.request(method, target, "", "", token)
 	}
 	base := "/v1/projects/" + s.place + "/tree"
 	if out := request("GET", base, ""); out.Code == 200 {
 		t.Fatal("unauthorized tree read accepted")
 	}
-	root := request("GET", base, local)
+	root := request("GET", base, s.local)
 	var listing projectfiles.TreeListing
 	if root.Code != 200 || json.Unmarshal(root.Body.Bytes(), &listing) != nil {
 		t.Fatalf("root: %d %s", root.Code, root.Body.String())
@@ -54,12 +39,12 @@ func TestProjectTreeRouteListsAndReadsOnlyWithinChosenProject(t *testing.T) {
 	if !found {
 		t.Fatalf("src missing: %+v", listing.Entries)
 	}
-	nested := request("GET", base+"?directory=src", local)
+	nested := request("GET", base+"?directory=src", s.local)
 	if nested.Code != 200 || json.Unmarshal(nested.Body.Bytes(), &listing) != nil ||
 		len(listing.Entries) != 1 || listing.Entries[0].Path != "src/page.ts" {
 		t.Fatalf("nested: %d %s", nested.Code, nested.Body.String())
 	}
-	read := request("GET", base+"/file?path=src%2Fpage.ts", local)
+	read := request("GET", base+"/file?path=src%2Fpage.ts", s.local)
 	var content projectfiles.TreeContent
 	if read.Code != 200 || json.Unmarshal(read.Body.Bytes(), &content) != nil || content.Text != "export {}\n" {
 		t.Fatalf("read: %d %s", read.Code, read.Body.String())
@@ -70,21 +55,21 @@ func TestProjectTreeRouteListsAndReadsOnlyWithinChosenProject(t *testing.T) {
 		base + "/file?path=src%2Fpage.ts&path=src%2Fpage.ts",
 		base + "?directory=src&unexpected=x",
 	} {
-		if out := request("GET", target, local); out.Code != 400 {
+		if out := request("GET", target, s.local); out.Code != 400 {
 			t.Errorf("bad path %q: %d %s", target, out.Code, out.Body.String())
 		}
 	}
-	if err := os.WriteFile(filepath.Join(project.Path, ".env"), []byte("API_KEY=sk-fake\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.root, ".env"), []byte("API_KEY=sk-fake\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if out := request("GET", base+"/file?path=.env", local); out.Code != 403 ||
+	if out := request("GET", base+"/file?path=.env", s.local); out.Code != 403 ||
 		!strings.Contains(out.Body.String(), "sensitive_file") || strings.Contains(out.Body.String(), "sk-fake") {
 		t.Fatalf("credential file: %d %s", out.Code, out.Body.String())
 	}
-	if out := request("PUT", base+"/file?path=src%2Fpage.ts", local); out.Code != 405 {
+	if out := request("PUT", base+"/file?path=src%2Fpage.ts", s.local); out.Code != 405 {
 		t.Fatalf("read-only route: %d %s", out.Code, out.Body.String())
 	}
-	if got, _ := os.ReadFile(filepath.Join(project.Path, "src", "page.ts")); strings.TrimSpace(string(got)) != "export {}" {
+	if got, _ := os.ReadFile(filepath.Join(s.root, "src", "page.ts")); strings.TrimSpace(string(got)) != "export {}" {
 		t.Fatalf("file changed: %q", got)
 	}
 }

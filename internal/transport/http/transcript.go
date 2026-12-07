@@ -721,7 +721,7 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 	// chip under the conversation rather than only inside an opened card.
 	if cwd := strings.TrimSpace(item.CWD); cwd != "" {
 		s.fillSessionLinks(ctx, cwd, &info)
-		info.DevStack = devStackSetup(cwd)
+		info.DevStack = s.sessionDevStackSetup(cwd)
 	}
 	if !s.admitPinnedTarget(w, r, id) {
 		return

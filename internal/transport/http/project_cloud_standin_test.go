@@ -36,10 +36,11 @@ func projectCloudStandIn(t *testing.T) *standIn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st, icons: icons,
+	server := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st,
 		broker: &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Dir: state}}
-	server.projectReaders().places.Fixture = []string{project}
-	places := server.projectReaders().places.List(nil, 40)
+	bindFixtureProjects(server, icons)
+	setFixtureProjectPlaces(t, project)
+	places := server.listProjectPlaces(nil, 40)
 	if len(places) != 1 {
 		t.Fatalf("fixture places: %v", places)
 	}

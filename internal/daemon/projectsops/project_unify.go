@@ -40,7 +40,7 @@ func (s *Service) projectUnifyRoute(w http.ResponseWriter, r *http.Request, plac
 		}
 		plan, err := projectfiles.Plan(project.Path)
 		if err != nil {
-			httptransport.WriteProjectFileRefusal(w, err)
+			writeProjectFileRefusal(w, err)
 			return
 		}
 		httptransport.WriteJSON(w, plan)
