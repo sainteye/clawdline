@@ -80,7 +80,7 @@ func workTurns(t *testing.T, n *nativeFixture) (wakes, results int) {
 
 func reportBotWorkRound(t *testing.T, b *orchestrator.Broker, taskID, summary string, round int) {
 	t.Helper()
-	dir := b.Tasks.Path(taskID)
+	dir := b.Resources.Tasks.Path(taskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 	})
 	ctx, b := t.Context(), n.f.o.Broker
 	link := dispatchUnrequested(t, n, "round-reports")
-	dir := b.Tasks.Path(link.TaskID)
+	dir := b.Resources.Tasks.Path(link.TaskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +213,7 @@ func TestWorkReviewOffPublishesOnlyUnlessRequested(t *testing.T) {
 	b := n.f.o.Broker
 	for _, task := range []string{quiet.TaskID, requested.TaskID} {
 		waitHostChildOpening(t, b, task)
-		_, secret, err := taskdir.LoadCredential(b.Tasks.Path(task))
+		_, secret, err := taskdir.LoadCredential(b.Resources.Tasks.Path(task))
 		if err != nil {
 			t.Fatal(err)
 		}

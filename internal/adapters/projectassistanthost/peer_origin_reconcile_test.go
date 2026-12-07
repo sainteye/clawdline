@@ -20,7 +20,7 @@ import (
 func submitHostRoundReport(t *testing.T, broker *orchestrator.Broker, taskID, summary string, round int) {
 	t.Helper()
 	ctx := context.Background()
-	dir := broker.Tasks.Path(taskID)
+	dir := broker.Resources.Tasks.Path(taskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)

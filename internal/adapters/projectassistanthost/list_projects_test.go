@@ -125,7 +125,7 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 	})
 
 	waitHostChildOpening(t, n.f.o.Broker, link2.TaskID)
-	_, secret, err := taskdir.LoadCredential(n.f.o.Broker.Tasks.Path(link2.TaskID))
+	_, secret, err := taskdir.LoadCredential(n.f.o.Broker.Resources.Tasks.Path(link2.TaskID))
 	if err != nil {
 		t.Fatal(err)
 	}

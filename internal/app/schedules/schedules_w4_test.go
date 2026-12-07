@@ -128,9 +128,8 @@ func newW4(t *testing.T) *w4Fixture {
 	f := &w4Fixture{dir: dir, st: st, term: &w4Terminal{},
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
 	f.b = &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
-		Tasks:      taskdir.New(dir),
-		Git:        git.New(),
+		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: git.New()},
+
 		Dir:        dir,
 		Launcher:   f.term,
 		Live:       func(context.Context) []session.Session { return f.term.sessions() },
@@ -177,7 +176,7 @@ func (f *w4Fixture) dispatch(t *testing.T, id string, claims []string) (orchestr
 		"title": "owned", "instructions": "do the owned thing", "claims": claims,
 		"root": map[string]any{"session_id": w4Root, "assistant": "claude", "label": "the root"},
 	})
-	dir := f.b.Tasks.Path(id)
+	dir := f.b.Resources.Tasks.Path(id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +284,7 @@ func TestAScheduledRunHasItsOwnSecretBriefingAndClock(t *testing.T) {
 	}
 
 	line := f.term.lineFor(record.ChildTerminalID)
-	_, secret, err := taskdir.LoadCredential(f.b.Tasks.Path(taskID))
+	_, secret, err := taskdir.LoadCredential(f.b.Resources.Tasks.Path(taskID))
 	if err != nil || secret == "" || !strings.Contains(line, taskID) || strings.Contains(line, secret) {
 		t.Fatal("the dispatch did not keep the credential separate from the first input")
 	}
@@ -296,7 +295,7 @@ func TestAScheduledRunHasItsOwnSecretBriefingAndClock(t *testing.T) {
 		t.Fatal("any secret authenticates the run") // the control: the check can say no
 	}
 
-	brief, err := os.ReadFile(filepath.Join(f.b.Tasks.Path(taskID), "CHILD.md"))
+	brief, err := os.ReadFile(filepath.Join(f.b.Resources.Tasks.Path(taskID), "CHILD.md"))
 	if err != nil {
 		t.Fatalf("no CHILD.md: %v", err)
 	}
@@ -418,7 +417,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 	f := newW4(t)
 	_ = f.st.Close()
 	f.dir, f.st = dir, st
-	f.b.Store, f.b.Tasks, f.b.Dir = store.NewBrokerStore(st), taskdir.New(dir), dir
+	f.b.Store, f.b.Resources.Tasks, f.b.Dir = store.NewBrokerStore(st), taskdir.New(dir), dir
 	f.book.Store = schedulestore.New(st.DB())
 	t.Cleanup(func() { _ = st.Close() })
 	id := f.schedule(t, "5c000005-0000-4000-8000-000000000005", "old store", map[string]any{"timeout_minutes": 1})

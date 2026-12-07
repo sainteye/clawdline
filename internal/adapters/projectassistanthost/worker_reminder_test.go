@@ -39,7 +39,7 @@ func TestHostWorkerReminderWakesBotAndWorkStatusObservesLiveSession(t *testing.T
 	})
 	ctx, b := t.Context(), n.f.o.Broker
 	link := dispatchUnrequested(t, n, "worker-reminder-dispatch")
-	dir := b.Tasks.Path(link.TaskID)
+	dir := b.Resources.Tasks.Path(link.TaskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)

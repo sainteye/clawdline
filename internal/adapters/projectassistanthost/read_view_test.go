@@ -178,7 +178,7 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 	old := f.o.Broker
 	f.o.Database = f.st.ProjectAssistantDatabase()
 	f.o.Reader = f.st.ProjectAssistantReader()
-	f.o.Broker = &orchestrator.Broker{Store: hoststore.NewBrokerStore(f.st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: old.Tasks, Git: old.Git, Dir: old.Dir, Launcher: old.Launcher, ScreenReadEvery: old.ScreenReadEvery, Settings: old.Settings, Live: old.Live, TerminalIO: old.TerminalIO}
+	f.o.Broker = &orchestrator.Broker{Store: hoststore.NewBrokerStore(f.st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: old.Resources.Tasks, Git: old.Resources.Git}, Dir: old.Dir, Launcher: old.Launcher, ScreenReadEvery: old.ScreenReadEvery, Settings: old.Settings, Live: old.Live, TerminalIO: old.TerminalIO}
 	f.start(t)
 	s, err = f.h.Service()
 	if err != nil {

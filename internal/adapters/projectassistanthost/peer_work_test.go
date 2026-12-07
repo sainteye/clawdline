@@ -73,7 +73,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitHostChildOpening(t, f.o.Broker, link.TaskID)
-	_, secret, err := taskdir.LoadCredential(f.o.Broker.Tasks.Path(link.TaskID))
+	_, secret, err := taskdir.LoadCredential(f.o.Broker.Resources.Tasks.Path(link.TaskID))
 	if err != nil || secret == "" {
 		t.Fatal("the worker cannot load its credential", err)
 	}

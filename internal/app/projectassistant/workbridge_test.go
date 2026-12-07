@@ -180,7 +180,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, AssistantAuthority: authority, Launcher: launcher, ScreenReadEvery: time.Millisecond,
+	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()}, Dir: dir, Bots: orchestrator.BotService{AssistantAuthority: authority}, Launcher: launcher, ScreenReadEvery: time.Millisecond,
 		Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
 			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 		}, TerminalIO: &orchestrator.TerminalPortFuncs{
@@ -192,7 +192,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{OnWorkChanged: bridge.Sync}
+	broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{OnWorkChanged: bridge.Sync}
 	actor, err := authority.Issue(ctx, fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -360,7 +360,7 @@ func TestWorkBridgeRejectsUnauthenticatedInputBeforeAnyReceipt(t *testing.T) {
 	if len(repo.receipts) != 0 || launcher.calls.Load() != 0 {
 		t.Fatal("forged actor wrote a receipt or launched")
 	}
-	broker.AssistantAuthority = nil
+	broker.Bots.AssistantAuthority = nil
 	if _, err := NewWorkBridge(WorkBridgeOptions{Repository: repo, Broker: broker, Clock: time.Now}); err == nil {
 		t.Fatal("nil verifier passed constructor")
 	}

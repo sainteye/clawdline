@@ -61,7 +61,7 @@ func installUUIDProvider(f *hostFixture) chan string {
 }
 
 func bindHostBotAgent(f *hostFixture) {
-	f.o.Broker.BotHost = &orchestrator.BotLifecycleHostFuncs{
+	f.o.Broker.Bots.BotHost = &orchestrator.BotLifecycleHostFuncs{
 		OnBotAgent: func(_ context.Context, conversationID string) (orchestrator.BotCaller, bool) {
 			bot, ok := f.h.AgentCaller(conversationID)
 			if !ok {
@@ -422,7 +422,7 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	f.o.Database = st1.ProjectAssistantDatabase()
 	taskDir := t.TempDir()
 	b1 := f.broker(t, taskDir)
-	b1.CallbackDaemonEnv = func() map[string]string {
+	b1.Bots.CallbackDaemonEnv = func() map[string]string {
 		return map[string]string{
 			"CLAWDLINE_NEXT_DIR":          stateDir,
 			"CLAWDLINE_NEXT_INSTALL_ROOT": "/custom/install-root",

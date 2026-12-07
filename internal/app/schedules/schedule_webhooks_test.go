@@ -323,10 +323,10 @@ func TestInvestigationLeaseExpiryAndEvidenceDiskFailureNeverLaunch(t *testing.T)
 						if err != nil {
 							t.Fatal(err)
 						}
-						if err := os.MkdirAll(filepath.Dir(f.b.Tasks.Path(row.TaskID)), 0o700); err != nil {
+						if err := os.MkdirAll(filepath.Dir(f.b.Resources.Tasks.Path(row.TaskID)), 0o700); err != nil {
 							t.Fatal(err)
 						}
-						if err := os.WriteFile(f.b.Tasks.Path(row.TaskID), []byte("injected filesystem obstruction"), 0o600); err != nil {
+						if err := os.WriteFile(f.b.Resources.Tasks.Path(row.TaskID), []byte("injected filesystem obstruction"), 0o600); err != nil {
 							t.Fatal(err)
 						}
 					}

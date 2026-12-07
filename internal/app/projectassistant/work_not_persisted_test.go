@@ -206,16 +206,15 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		State:          session.StateIdle,
 	}
 	broker := &orchestrator.Broker{
-		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
-		Tasks:              taskdir.New(dir),
-		Git:                gitadapter.New(),
-		Dir:                dir,
-		AssistantAuthority: authority,
-		Launcher:           launcher,
-		ScreenReadEvery:    time.Millisecond,
-		Settings:           orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
-		Live:               func(context.Context) []session.Session { return []session.Session{workerSession} },
-		Sessions:           orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }},
+		Store: store.NewBrokerStore(st), Resources: orchestrator.ResourceService{Projects: projects.BrokerProjects{}, FS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Git: gitadapter.New()},
+
+		Dir:             dir,
+		Bots:            orchestrator.BotService{AssistantAuthority: authority},
+		Launcher:        launcher,
+		ScreenReadEvery: time.Millisecond,
+		Settings:        orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }},
+		Live:            func(context.Context) []session.Session { return []session.Session{workerSession} },
+		Sessions:        orchestrator.SessionObserverPortFuncs{OnWorkSessionTail: func(session.Session) string { return observedTail }},
 		TerminalIO: &orchestrator.TerminalPortFuncs{
 			OnScreen: func(context.Context, string) (string, bool) { return string(screenBytes), true },
 			OnType:   func(context.Context, string, string) error { return nil },
@@ -292,7 +291,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		launcher:    launcher,
 		lastScreen:  observedTail,
 	}
-	broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+	broker.Bots.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
 		OnWorkChanged: bridge.Sync,
 		OnWorkCompleted: func(ctx context.Context, completion orchestrator.AssistantWorkSnapshot) error {
 			f.deliveries.Add(1)
@@ -327,7 +326,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 func submitRoundReport(t *testing.T, broker *orchestrator.Broker, taskID, summary string, round int) {
 	t.Helper()
 	ctx := context.Background()
-	dir := broker.Tasks.Path(taskID)
+	dir := broker.Resources.Tasks.Path(taskID)
 	_, secret, err := taskdir.LoadCredential(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -408,7 +407,7 @@ func TestWorkBridgeAutoCloseFalseCrossProjectSyncStatusAndReminder(t *testing.T)
 	}
 
 	// Worker reminder on executing auto_close=false task must succeed, not fail work_snapshot.
-	_, secret, err := taskdir.LoadCredential(f.broker.Tasks.Path(link.TaskID))
+	_, secret, err := taskdir.LoadCredential(f.broker.Resources.Tasks.Path(link.TaskID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +504,7 @@ func TestWorkNotPersistedMidDispatchReconcilesScopeSnapshotAndExactOnceReview(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.broker.AssistantBridge.WorkCompleted(ctx, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
+	if err := f.broker.Bots.AssistantBridge.WorkCompleted(ctx, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
 		t.Fatalf("replayed AssistantWorkCompleted failed: %v", err)
 	}
 	x, _ = f.repo.Export(ctx, f.request.Command.Key)
@@ -561,7 +560,7 @@ func TestWorkNotPersistedMidDispatchReconcilesScopeSnapshotAndExactOnceReview(t 
 	savedCurrent := *f.current
 	f.current.Fence = foreignFence
 	f.current.Project.Scope = foreignFence.Project
-	foreignActor, err := f.broker.AssistantAuthority.Issue(ctx, foreignFence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+	foreignActor, err := f.broker.Bots.AssistantAuthority.Issue(ctx, foreignFence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -588,7 +587,7 @@ func TestWorkNotPersistedMidDispatchReconcilesBeforeWorkerReminder(t *testing.T)
 	}
 	waitBridgeSpawn(t, f.broker, wantID)
 
-	_, secret, err := taskdir.LoadCredential(f.broker.Tasks.Path(wantID))
+	_, secret, err := taskdir.LoadCredential(f.broker.Resources.Tasks.Path(wantID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -649,7 +648,7 @@ func TestStatusMatchesReceiptWhenOwnerMovedConversation(t *testing.T) {
 	f.repo.runtimeStore.c.ID = "chat-2"
 	f.repo.runtimeStore.work = nil
 	f.repo.runtimeStore.mu.Unlock()
-	movedActor, err := f.broker.AssistantAuthority.Issue(ctx, movedFence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+	movedActor, err := f.broker.Bots.AssistantAuthority.Issue(ctx, movedFence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -682,7 +681,7 @@ func TestWorkNotPersistedStatusBeforeDeliveryStillDeliversReviewOnce(t *testing.
 
 	var heldMu sync.Mutex
 	var held []orchestrator.AssistantWorkSnapshot
-	f.broker.AssistantBridge.(*orchestrator.AssistantBridgeFuncs).OnWorkCompleted = func(_ context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+	f.broker.Bots.AssistantBridge.(*orchestrator.AssistantBridgeFuncs).OnWorkCompleted = func(_ context.Context, completion orchestrator.AssistantWorkSnapshot) error {
 		heldMu.Lock()
 		held = append(held, completion)
 		heldMu.Unlock()
