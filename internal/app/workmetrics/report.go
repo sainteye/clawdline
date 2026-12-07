@@ -185,7 +185,7 @@ func (g *Graph) Report(ctx context.Context, window Window, now time.Time, resolv
 	}
 	out.Handoffs, out.Interruptions = len(handoffs), len(interruptions)
 	out.Main, out.Dev = summarize(main), summarize(dev)
-	return out, nil
+	return out, ctx.Err()
 }
 
 // Some receipts store whole Unix seconds. Two events in the same second

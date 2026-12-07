@@ -474,9 +474,11 @@ type Record struct {
 	// gone (docs/schedules.md "Runs are conversations too"); finished task
 	// titles also require it. Empty until a reading bound one, and on every
 	// record from before it existed.
-	ChildConversationID string    `json:"child_conversation_id,omitempty"`
-	RootTerminalID      string    `json:"root_terminal_id,omitempty"`
-	SpawnedAt           time.Time `json:"spawned_at,omitempty"`
+	ChildConversationID string `json:"child_conversation_id,omitempty"`
+	RootTerminalID      string `json:"root_terminal_id,omitempty"`
+	// ParentRootAssignmentID records a proved Bot-opened Root at child admission.
+	ParentRootAssignmentID string    `json:"parent_root_assignment_id,omitempty"`
+	SpawnedAt              time.Time `json:"spawned_at,omitempty"`
 	// AcceptedAt is when the child signed for its briefing (D10): the first
 	// rung of the receipt chain, and the only thing that proves the briefing
 	// was read rather than typed.

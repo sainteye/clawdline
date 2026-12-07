@@ -756,7 +756,8 @@ func TestTheAppBundleIsSwappedOnlyWhenItIsNotRunning(t *testing.T) {
 	if err := f.env.Finish(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.apply(); got.State != contract.UpdateApplyStateHealthy || got.StagedApp != p.StagedApp {
+	healthy := f.apply()
+	if got := healthy; got.State != contract.UpdateApplyStateHealthy || got.StagedApp != p.StagedApp {
 		t.Fatalf("running app: %+v", got)
 	}
 	if _, err := os.Stat(filepath.Join(installed, "Contents", "old")); err != nil {
@@ -769,10 +770,12 @@ func TestTheAppBundleIsSwappedOnlyWhenItIsNotRunning(t *testing.T) {
 	// Quit: the poll swaps it in, keeps the replaced bundle with its
 	// release, and the status no longer names a staged app.
 	f.env.Run = runFake
+	later := f.env.now().Add(time.Hour)
+	f.env.Now = func() time.Time { return later }
 	if swapped, err := f.env.SettleApp(context.Background()); err != nil || !swapped {
 		t.Fatalf("settle after quit: %v %v", swapped, err)
 	}
-	if got := f.apply(); got.State != contract.UpdateApplyStateHealthy || got.StagedApp != "" {
+	if got := f.apply(); got.State != contract.UpdateApplyStateHealthy || got.StagedApp != "" || got.At != healthy.At {
 		t.Fatalf("after the swap: %+v", got)
 	}
 	if _, err := os.Stat(filepath.Join(installed, "Contents", "new")); err != nil {

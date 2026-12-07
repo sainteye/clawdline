@@ -8,45 +8,66 @@ import (
 )
 
 func (b graphBuilder) addInterruptions(s snapshot) {
-	for _, id := range sortedRefs(b.messages) {
-		m := b.messages[id]
-		turn := b.turn(keyOf(id), m.TurnID)
+	for id, m := range b.messages {
 		if m.DecisionReply != nil {
-			b.Link(scoped("offer", keyOf(id), m.DecisionReply.OfferID), turn)
+			b.Link(scoped("offer", keyOf(id), m.DecisionReply.OfferID), turnRef(keyOf(id), m.TurnID))
 		}
+	}
+	turnsByBot := make(map[pa.BotKey][]ref)
+	for id := range b.turns {
+		turnsByBot[keyOf(id)] = append(turnsByBot[keyOf(id)], id)
 	}
 	for _, row := range s.permissions {
 		p := row.val
-		// A decision offer with no memory payload is an ask_person question.
-		// Native permission prompts are also presented to the person.
-		if p.Kind == pa.DecisionOfferKind && (p.Decision == nil || p.Decision.Memory != "") {
-			continue
-		}
 		id := scoped("offer", row.key, p.ID)
-		b.Link(b.turn(row.key, p.TurnID), id)
-		if p.Decision != nil {
-			b.Link(workmetrics.Exchange(row.key.MachineID, p.Decision.ExchangeID), id)
+		at := s.offeredAt[id]
+		if p.Kind == pa.DecisionOfferKind {
+			if p.Decision == nil || p.Decision.Memory != "" {
+				continue
+			}
+			b.linkDecision(id, p, turnsByBot[row.key])
+			if at.IsZero() && !p.ExpiresAt.IsZero() {
+				at = p.ExpiresAt.Add(-pa.DecisionOfferTTL)
+			}
+		} else {
+			b.Link(turnRef(row.key, p.TurnID), id)
 		}
-		b.AddAttention(id, id, s.offeredAt[id])
+		b.AddAttention(id, id, at)
 	}
 	for _, d := range s.decisions {
 		id := workmetrics.Named("decision", d.id)
 		at := timestamp(d.at)
-		b.AddAttention(task(d.task), id, at)
-		b.AddAttention(board(d.work), id, at)
-		for _, ref := range b.sessions[d.session] {
-			b.AddAttention(ref, id, at)
+		if d.task != "" {
+			b.AddAttention(task(d.task), id, at)
+		} else {
+			b.AddAttention(b.sessionOwner(d.session), id, at)
 		}
 	}
 	for _, n := range s.notes {
 		id := workmetrics.Named("note", n.id)
 		at := timestamp(n.at)
-		owners := b.sessions[n.source]
-		if len(owners) == 0 && n.source != "" && n.source == n.target {
-			owners = b.terminals[n.terminal]
-		}
-		for _, ref := range owners {
-			b.AddAttention(ref, id, at)
+		b.AddAttention(b.sessionOwner(n.source), id, at)
+	}
+}
+
+func (b graphBuilder) linkDecision(id ref, p pa.PermissionOffer, candidates []ref) {
+	d := p.Decision
+	key := keyOf(id)
+	switch {
+	case d.ExchangeID != "":
+		b.Link(workmetrics.Exchange(key.MachineID, d.ExchangeID), id)
+	case d.RequestTurnID != "":
+		b.Link(turnRef(key, d.RequestTurnID), id)
+	case p.TurnID != "":
+		b.Link(turnRef(key, p.TurnID), id)
+	default:
+		// Legacy direct offers did not store the requester turn. The old
+		// deterministic ID can prove the link without guessing from order.
+		for _, candidate := range candidates {
+			if pa.DecisionOfferID(candidate.ID, d.Question, d.Memory) == p.ID {
+				b.Link(candidate, id)
+				return
+			}
 		}
 	}
 }

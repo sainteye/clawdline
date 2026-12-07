@@ -66,7 +66,7 @@ func runWorkMetrics(args []string, stdout, stderr io.Writer, connect func(int) (
 	if err != nil {
 		return metricsUnavailable(stderr, err)
 	}
-	if a.Status == http.StatusNotFound {
+	if a.Status == http.StatusNotFound || a.Status == http.StatusNotImplemented {
 		return metricsUnavailable(stderr, errors.New(cliCopy("entry", "metrics.upgrade", "The running daemon does not expose Bot work metrics.")))
 	}
 	if !a.ok() {

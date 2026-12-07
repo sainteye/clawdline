@@ -19,7 +19,8 @@ func TestWorkMetricsCLI(t *testing.T) {
 	}{
 		{"text", []string{"work"}, 200, metricFixture, "Observed handoffs: 2", 0},
 		{"json", []string{"work", "--json", "--since", "2026-02-01T00:00:00+08:00"}, 200, metricFixture, `"observed_handoffs": 2`, 0},
-		{"unknown daemon", []string{"work", "--json"}, 404, "not found", "work_metrics_unavailable", 1},
+		{"old daemon", []string{"work", "--json"}, 501, `{"error":"not_implemented","detail":"this daemon does not own that route yet"}`, "work_metrics_unavailable", 1},
+		{"unknown route", []string{"work", "--json"}, 404, "not found", "work_metrics_unavailable", 1},
 		{"unavailable", []string{"work", "--json"}, 503, `{"error":"work_metrics_unavailable","detail":"read failed"}`, "work_metrics_unavailable", 1},
 		{"invalid body", []string{"work"}, 200, "{}", "work_metrics_unavailable", 1},
 		{"bad window", []string{"work", "--until", "2026-02-01T00:00:00Z"}, 0, "", "bad_work_metrics_window", 2},

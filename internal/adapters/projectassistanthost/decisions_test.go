@@ -6,14 +6,42 @@ import (
 	"testing"
 	"time"
 
+	metrics "github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/app/workmetrics"
+	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 type askingTools interface {
 	MessageBot(context.Context, pa.BotMessageRequest) (pa.Exchange, error)
 	AskPerson(context.Context, pa.AskPersonRequest) (pa.PermissionOffer, error)
+}
+
+func TestWorkMetricsCountsARealDirectAskPersonOffer(t *testing.T) {
+	f := newHostFixture(t)
+	f.start(t)
+	f.enable(t)
+	bot := f.create(t, "reporter")
+	since := time.Now()
+	if _, err := f.send(t, bot, "Prepare the rollout."); err != nil {
+		t.Fatal(err)
+	}
+	session := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	offer, err := session.q.Tools.(askingTools).AskPerson(t.Context(), pa.AskPersonRequest{
+		Question: "May I proceed with the rollout?", SuggestedReplies: []string{"Proceed", "Wait"},
+	})
+	if err != nil || offer.Decision == nil || offer.Decision.RequestTurnID != prompt.Turn.ID {
+		t.Fatalf("decision provenance: %+v, %v", offer, err)
+	}
+	session.reply <- app.PromptResult{FinalText: "Waiting for the answer."}
+	now := time.Now()
+	got, err := metrics.NewReader(f.st.ProjectAssistantReader())(t.Context(), workmetrics.Window{Since: since, Until: now}, now, contract.UpdateStatus{})
+	if err != nil || got.Requests != 1 || got.Handoffs != 0 || got.Interruptions != 1 {
+		t.Fatalf("direct ask_person report: %+v, %v", got, err)
+	}
 }
 
 func decisionOffers(t *testing.T, f *hostFixture, key pa.BotKey) []pa.PermissionOffer {
