@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app"
@@ -43,7 +44,7 @@ func (s *Service) FillCodegraphGuidance(ctx context.Context, item session.Sessio
 	if s.runtime.Store == nil || guidanceConversation(item) == "" {
 		return
 	}
-	g, found, err := s.runtime.Store.CodegraphGuidance(ctx, guidanceConversation(item))
+	g, found, err := sessionstore.New(s.runtime.Store.DB()).CodegraphGuidance(ctx, guidanceConversation(item))
 	if err != nil {
 		info.CodegraphGuidance = &contract.CodegraphGuidance{Conversation: item.ConversationID, State: "unavailable"}
 		return
@@ -98,7 +99,7 @@ func (s *Service) ConfigureCodegraphGuidance(ctx context.Context, w http.Respons
 			return
 		}
 	}
-	g, err := s.runtime.Store.ConfigureCodegraphGuidance(ctx, guidanceConversation(item), body.Revision, body.Enabled, body.Again || previous.Enabled, codegraphguidance.Version(), body.Language, false)
+	g, err := sessionstore.New(s.runtime.Store.DB()).ConfigureCodegraphGuidance(ctx, guidanceConversation(item), body.Revision, body.Enabled, body.Again || previous.Enabled, codegraphguidance.Version(), body.Language, false)
 	if errors.Is(err, store.ErrCodegraphGuidanceChanged) {
 		httptransport.WriteRefusal(w, 409, "codegraph_guidance_changed", "Another browser changed this preference; refresh before choosing again.")
 		return
@@ -128,7 +129,7 @@ func (s *Service) PrepareCodegraphSend(ctx context.Context, id, expected, text s
 	if conversation == "" || strings.HasPrefix(strings.TrimSpace(text), "/") {
 		return "", noop, nil
 	}
-	g, found, err := s.runtime.Store.CodegraphGuidance(ctx, conversation)
+	g, found, err := sessionstore.New(s.runtime.Store.DB()).CodegraphGuidance(ctx, conversation)
 	if err != nil {
 		return "", noop, app.Refusal{Code: "store_unavailable", Detail: "The conversation preference could not be read; nothing was typed."}
 	}
@@ -138,7 +139,7 @@ func (s *Service) PrepareCodegraphSend(ctx context.Context, id, expected, text s
 			return "", noop, app.Refusal{Code: "store_unavailable", Detail: "The original launch context could not be verified; nothing was typed."}
 		}
 		if g.Enabled {
-			_, err = s.runtime.Store.ConfigureCodegraphGuidance(ctx, conversation, 0, true, false, g.Version, "en", true)
+			_, err = sessionstore.New(s.runtime.Store.DB()).ConfigureCodegraphGuidance(ctx, conversation, 0, true, false, g.Version, "en", true)
 			if err != nil {
 				return "", noop, err
 			}
@@ -149,7 +150,7 @@ func (s *Service) PrepareCodegraphSend(ctx context.Context, id, expected, text s
 	if g.Enabled && !s.codegraphEnabled() {
 		return "", noop, nil
 	}
-	g, claimed, err := s.runtime.Store.ClaimCodegraphGuidance(ctx, conversation)
+	g, claimed, err := sessionstore.New(s.runtime.Store.DB()).ClaimCodegraphGuidance(ctx, conversation)
 	if err != nil {
 		return "", noop, app.Refusal{Code: "store_unavailable", Detail: "The conversation preference could not be claimed; nothing was typed."}
 	}
@@ -170,7 +171,7 @@ func (s *Service) PrepareCodegraphSend(ctx context.Context, id, expected, text s
 		}
 		// A lost client/deadline cannot discard the result of an already typed send.
 		final := context.WithoutCancel(ctx)
-		if err := s.runtime.Store.FinishCodegraphGuidance(final, conversation, g.Revision, state); err != nil {
+		if err := sessionstore.New(s.runtime.Store.DB()).FinishCodegraphGuidance(final, conversation, g.Revision, state); err != nil {
 			log.Printf("codegraph guidance receipt: %v", err)
 		}
 	}

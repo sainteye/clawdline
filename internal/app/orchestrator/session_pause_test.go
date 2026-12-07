@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -82,7 +83,7 @@ func TestFailedPauseDeliveryStaysAcceptedAndCanBeRetriedAfterRestart(t *testing.
 		t.Fatalf("unseen request acknowledged: %v", err)
 	}
 	// A fresh broker instance uses the same durable store, as a restarted daemon does.
-	next := &Broker{Store: b.Store, Live: b.Live}
+	next := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Live: b.Live}
 	termIO(next).OnType = func(_ context.Context, terminal, line string) error { *lines = append(*lines, line); return nil }
 	p, err = next.RetryPauseDelivery(ctx, req.ID)
 	if err != nil || pauseState(p) != "delivered" || len(*lines) != 1 {
@@ -161,7 +162,7 @@ func TestConcurrentPauseRequestsLeaveOneActiveReceipt(t *testing.T) {
 	if accepted != 1 || conflict != 1 {
 		t.Fatalf("accepted %d, conflict %d", accepted, conflict)
 	}
-	rows, err := b.Store.Pauses(ctx)
+	rows, err := sessionstore.New(b.Store.DB()).Pauses(ctx)
 	if err != nil || len(rows) != 1 || rows[0].SafeAt != (store.PauseRow{}).SafeAt {
 		t.Fatalf("rows = %+v, %v", rows, err)
 	}
@@ -235,7 +236,7 @@ func TestUnstartedPauseNotificationRecoversWithoutAnotherModelTurn(t *testing.T)
 	started := time.Now().UTC()
 	b.Clock = func() time.Time { return started }
 	req := pauseRequest()
-	_, ids, err := b.Store.DecidePause(ctx, req.Target, func(*store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	_, ids, err := sessionstore.New(b.Store.DB()).DecidePause(ctx, req.Target, func(*store.PauseRow) (*store.PauseRow, []store.Effect, error) {
 		p := store.PauseRow{Target: req.Target, ID: req.ID, Requester: req.Requester,
 			Reason: req.Reason, WakeCondition: req.WakeCondition, AcceptedAt: started}
 		return &p, []store.Effect{pauseDelivery(p, "pause")}, nil
@@ -250,7 +251,7 @@ func TestUnstartedPauseNotificationRecoversWithoutAnotherModelTurn(t *testing.T)
 	if n := b.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovered %d effects", n)
 	}
-	p, err := b.Store.Pause(ctx, req.ID)
+	p, err := sessionstore.New(b.Store.DB()).Pause(ctx, req.ID)
 	if err != nil || pauseState(p) != "delivered" || len(*lines) != 1 {
 		t.Fatalf("recovered row %+v, %v, lines %v", p, err, *lines)
 	}

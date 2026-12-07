@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -169,7 +170,7 @@ func (t *WorkV2Tx) PlanReviewDocument(workID, reference string) (work.DocumentV2
 // BrokerTask reads one broker task inside a work transaction: the store has
 // one connection, so a read beside the transaction would wait on it forever.
 func (t *WorkV2Tx) BrokerTask(id string) (BrokerRow, error) {
-	return scanBroker(t.tx.QueryRowContext(t.ctx, `SELECT `+brokerColumns+` FROM broker_tasks WHERE id = ?`, id))
+	return ledger.ScanBroker(t.tx.QueryRowContext(t.ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks WHERE id = ?`, id))
 }
 
 func (s *Store) WorkV2Documents(ctx context.Context, workID string) ([]work.DocumentV2, error) {
@@ -322,7 +323,7 @@ func (t *WorkV2Tx) AddStep(s work.StepV2) error {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_steps
     (id,work_id,title,done,position,created_by,completed_by,created_at,completed_at,version,cancelled_at,cancelled_by,cancel_reason)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.ID, s.WorkID, s.Title, s.Done, s.Position, s.CreatedBy, s.CompletedBy,
-		s.CreatedAt.Unix(), zeroOrUnix(s.CompletedAt), s.Version, zeroOrUnix(s.CancelledAt), s.CancelledBy, s.CancelReason)
+		s.CreatedAt.Unix(), ledger.ZeroOrUnix(s.CompletedAt), s.Version, ledger.ZeroOrUnix(s.CancelledAt), s.CancelledBy, s.CancelReason)
 	if err == nil {
 		t.wrote++
 	}
@@ -360,7 +361,7 @@ func (t *WorkV2Tx) Steps(workID string) ([]work.StepV2, error) {
 
 func (t *WorkV2Tx) PutStep(prev, next work.StepV2) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_steps SET title=?,done=?,position=?,completed_by=?,completed_at=?,cancelled_at=?,cancelled_by=?,cancel_reason=?,version=version+1
-    WHERE id=? AND version=?`, next.Title, next.Done, next.Position, next.CompletedBy, zeroOrUnix(next.CompletedAt), zeroOrUnix(next.CancelledAt), next.CancelledBy, next.CancelReason, prev.ID, prev.Version)
+    WHERE id=? AND version=?`, next.Title, next.Done, next.Position, next.CompletedBy, ledger.ZeroOrUnix(next.CompletedAt), ledger.ZeroOrUnix(next.CancelledAt), next.CancelledBy, next.CancelReason, prev.ID, prev.Version)
 	if err != nil {
 		return err
 	}

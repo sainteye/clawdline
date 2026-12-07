@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -54,7 +55,7 @@ func (c *Core) Places(ctx context.Context) []projects.Place {
 }
 
 func (c *Core) Catalog(ctx context.Context) (squad.Catalog, error) {
-	version, rows, err := c.Store.SquadCatalogRows(ctx, false)
+	version, rows, err := squadstore.New(c.Store.DB()).SquadCatalogRows(ctx, false)
 	if err != nil {
 		return squad.Catalog{}, err
 	}
@@ -120,7 +121,7 @@ func squadMotionRow(row store.SquadSettingRow) (squad.MotionOverride, error) {
 }
 
 func (c *Core) AutoDispatchEnabled(ctx context.Context) (bool, error) {
-	rows, err := c.Store.SquadSettings(ctx, "global")
+	rows, err := squadstore.New(c.Store.DB()).SquadSettings(ctx, "global")
 	if err != nil {
 		return false, err
 	}
@@ -148,7 +149,7 @@ func (c *Core) Effective(ctx context.Context, scope projects.Scope, placeID stri
 	if err != nil {
 		return squad.Effective{}, err
 	}
-	globalRows, err := c.Store.SquadSettings(ctx, "global")
+	globalRows, err := squadstore.New(c.Store.DB()).SquadSettings(ctx, "global")
 	if err != nil {
 		return squad.Effective{}, err
 	}
@@ -158,7 +159,7 @@ func (c *Core) Effective(ctx context.Context, scope projects.Scope, placeID stri
 	}
 	project := map[string]store.SquadSettingRow{}
 	if scope.ID != "global" {
-		rows, err := c.Store.SquadSettings(ctx, scope.ID)
+		rows, err := squadstore.New(c.Store.DB()).SquadSettings(ctx, scope.ID)
 		if err != nil {
 			return squad.Effective{}, err
 		}
@@ -227,7 +228,7 @@ func (c *Core) Scope(ctx context.Context, placeID, scopeID string) (projects.Sco
 		}
 		return scope, nil
 	}
-	ids, err := c.Store.SquadScopes(ctx)
+	ids, err := squadstore.New(c.Store.DB()).SquadScopes(ctx)
 	if err != nil {
 		return projects.Scope{}, err
 	}
@@ -324,7 +325,7 @@ func (c *Core) ResolveLaunch(ctx context.Context, personaID, projectPath string)
 			}
 		}
 		if selected == nil {
-			row, ok, err := c.Store.SquadEntityVersion(ctx, "skill", ref.ID, ref.Version)
+			row, ok, err := squadstore.New(c.Store.DB()).SquadEntityVersion(ctx, "skill", ref.ID, ref.Version)
 			if err != nil {
 				return squad.LaunchSnapshot{}, err
 			}
@@ -349,7 +350,7 @@ func (c *Core) ResolveLaunch(ctx context.Context, personaID, projectPath string)
 // SessionRole keeps the presentation tied to the current provider process,
 // including launches that predate this daemon. It never uses a task title.
 func (c *Core) SessionRole(ctx context.Context, row session.Session) string {
-	id, err := c.Store.SquadRoleForLaunch(ctx, row.SquadLaunchID, row.ID)
+	id, err := squadstore.NewLaunch(c.Store.DB()).SquadRoleForLaunch(ctx, row.SquadLaunchID, row.ID)
 	if err != nil {
 		log.Printf("squad role reading: %v", err)
 		return ""
@@ -363,7 +364,7 @@ func (c *Core) SessionRole(ctx context.Context, row session.Session) string {
 // prior machine-token path; a bound launch never gets that fallback.
 func (c *Core) RequireWorkActor(w http.ResponseWriter, r *http.Request, conversationID string) bool {
 	capability := r.Header.Get(httptransport.SquadSessionCapabilityHeader)
-	actor, bound, err := c.Store.AuthenticateSquadActor(r.Context(), capability)
+	actor, bound, err := squadstore.NewLaunch(c.Store.DB()).AuthenticateSquadActor(r.Context(), capability)
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
 		return false
@@ -372,7 +373,7 @@ func (c *Core) RequireWorkActor(w http.ResponseWriter, r *http.Request, conversa
 		return true
 	}
 	if !bound && capability == "" {
-		_, _, hasSnapshot, err := c.Store.SquadSnapshotForConversation(r.Context(), conversationID)
+		_, _, hasSnapshot, err := squadstore.NewLaunch(c.Store.DB()).SquadSnapshotForConversation(r.Context(), conversationID)
 		if err != nil {
 			httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The Session actor could not be checked.")
 			return false

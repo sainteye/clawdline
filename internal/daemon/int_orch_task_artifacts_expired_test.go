@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -53,7 +54,7 @@ func TestTaskDetailSaysExpiredArtifactsAndKeepsTheSummary(t *testing.T) {
 		t.Fatalf("before expiry: %+v", got)
 	}
 	removedAt := ended.Add(31 * 24 * time.Hour)
-	if _, err := s.store.MarkReclaim(ctx, store.Reclaim{Task: id, Subject: orchestrator.ReclaimTaskArtifacts,
+	if _, err := proposalstore.NewHandover(s.store.DB()).MarkReclaim(ctx, store.Reclaim{Task: id, Subject: orchestrator.ReclaimTaskArtifacts,
 		Outcome: orchestrator.ReclaimRemoved, Reason: orchestrator.WhyArtifactRetention, Bytes: 4096, LastAt: removedAt}, nil); err != nil {
 		t.Fatal(err)
 	}

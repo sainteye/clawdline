@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
@@ -33,17 +34,17 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launch, err := st.PrepareSquadLaunch(ctx, document)
+	launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
 		t.Fatal(err)
 	}
-	b := &Broker{Store: st, SquadActorRequired: true,
+	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, SquadActorRequired: true,
 		Squad: &SquadPortFuncs{
 			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
@@ -86,11 +87,11 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 		t.Fatalf("new Session on reused bound terminal: %v", err)
 	}
 	check(launch.ActorCapability, "terminal-a", "new-conversation", "session_actor_required")
-	pending, err := st.PrepareSquadLaunch(ctx, document)
+	pending, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordSquadTerminal(ctx, pending.ID, "pending-terminal"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).RecordSquadTerminal(ctx, pending.ID, "pending-terminal"); err != nil {
 		t.Fatal(err)
 	}
 	check("", "pending-terminal", "conversation-a", "session_actor_required")
@@ -113,18 +114,18 @@ func TestSquadDispatchAllowsCrossProjectRoles(t *testing.T) {
 	}
 	scope, _ := projects.ResolveScope(project)
 	document, _ := json.Marshal(map[string]string{"definition_id": "clawdline.persona.product-manager", "scope_id": scope.ID})
-	launch, err := st.PrepareSquadLaunch(ctx, document)
+	launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
 		t.Fatal(err)
 	}
 	var checkedProject string
-	b := &Broker{Store: st, SquadActorRequired: true,
+	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, SquadActorRequired: true,
 		Squad: &SquadPortFuncs{
 			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {

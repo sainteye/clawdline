@@ -24,7 +24,7 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
 	s := New(Runtime{Broker: broker})
 	const screen = "Bash command\nclawdline task accept\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEnter to confirm · Esc to cancel\n"
 	pane := session.Session{ID: "%71", Backend: session.BackendTmux, Assistant: session.AssistantClaude, State: session.StateWorking}

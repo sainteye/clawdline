@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
@@ -184,7 +185,7 @@ func (s *snippetRoutes) snippetsRoute(w http.ResponseWriter, r *http.Request) {
 // and the project this machine resolved beside them, so the browser never has
 // to derive a second answer to that question.
 func (s *snippetRoutes) snippetListRoute(w http.ResponseWriter, r *http.Request) {
-	records, err := s.runtime.Store.Snippets(r.Context())
+	records, err := usagestore.NewLibrary(s.runtime.Store.DB()).Snippets(r.Context())
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusInternalServerError, "store_unreadable",
 			"The snippets could not be read.")
@@ -330,7 +331,7 @@ func (s *snippetRoutes) snippetCreate(ctx context.Context, w http.ResponseWriter
 		writeSnippetRefusal(w, ref)
 		return
 	}
-	made, ref, err := s.runtime.Store.CreateSnippet(ctx, orchestrator.NewUUID(), fields, snippetLimits(), time.Now())
+	made, ref, err := usagestore.NewLibrary(s.runtime.Store.DB()).CreateSnippet(ctx, orchestrator.NewUUID(), fields, snippetLimits(), time.Now())
 	if err != nil {
 		s.auditSnippet("snippet.created", "", false, snippetWhy(err))
 		writeSnippetFailure(w, err)
@@ -356,7 +357,7 @@ func (s *snippetRoutes) snippetUpdate(ctx context.Context, w http.ResponseWriter
 		writeSnippetRefusal(w, ref)
 		return
 	}
-	saved, ref, err := s.runtime.Store.UpdateSnippet(ctx, id, fields, snippetLimits(), time.Now())
+	saved, ref, err := usagestore.NewLibrary(s.runtime.Store.DB()).UpdateSnippet(ctx, id, fields, snippetLimits(), time.Now())
 	if err != nil {
 		s.auditSnippet("snippet.updated", id, false, snippetWhy(err))
 		writeSnippetFailure(w, err)
@@ -376,7 +377,7 @@ func (s *snippetRoutes) snippetDelete(ctx context.Context, w http.ResponseWriter
 		writeSnippetRefusal(w, snippet.NotFound())
 		return
 	}
-	ref, err := s.runtime.Store.DeleteSnippet(ctx, id, time.Now())
+	ref, err := usagestore.NewLibrary(s.runtime.Store.DB()).DeleteSnippet(ctx, id, time.Now())
 	if err != nil {
 		s.auditSnippet("snippet.deleted", id, false, snippetWhy(err))
 		writeSnippetFailure(w, err)
@@ -438,7 +439,7 @@ func (s *snippetRoutes) snippetOrder(ctx context.Context, w http.ResponseWriter,
 			Message: "Project snippets need one project path; global snippets cannot carry one."})
 		return
 	}
-	ordered, ref, err := s.runtime.Store.OrderSnippets(ctx, fields.Scope, fields.Project, ids, time.Now())
+	ordered, ref, err := usagestore.NewLibrary(s.runtime.Store.DB()).OrderSnippets(ctx, fields.Scope, fields.Project, ids, time.Now())
 	if err != nil {
 		s.auditSnippet("snippet.ordered", "", false, snippetWhy(err))
 		writeSnippetFailure(w, err)
@@ -580,7 +581,7 @@ func (s *snippetRoutes) auditSnippet(event, id string, ok bool, why string) {
 // SnippetsReading is what the capacity beat measures: how many snippets this
 // machine holds, and the fullest single group of them, named.
 func (s *Service) SnippetsReading(fullest bool) capacity.Reading {
-	total, group, name, err := s.runtime.Store.SnippetCounts(context.Background())
+	total, group, name, err := usagestore.NewLibrary(s.runtime.Store.DB()).SnippetCounts(context.Background())
 	if err != nil {
 		return capacity.Unmeasured(err.Error())
 	}

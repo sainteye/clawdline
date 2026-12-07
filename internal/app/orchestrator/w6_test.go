@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -455,14 +456,14 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	if _, err := b.Settle(ctx, id, StateSuccess, "done", nil); err != nil {
 		t.Fatal(err)
 	}
-	if rows, _ := b.Store.Lingers(ctx); len(rows) != 1 || !rows[0].Deadline.Equal(now.Add(3*time.Minute)) {
+	if rows, _ := proposalstore.NewHandover(b.Store.DB()).Lingers(ctx); len(rows) != 1 || !rows[0].Deadline.Equal(now.Add(3*time.Minute)) {
 		t.Fatalf("lingers after the settlement: %+v", rows)
 	}
 
 	// A new broker on the same store, an hour later.
 	later := now.Add(time.Hour)
 	launcher := &fakeLauncher{}
-	b2 := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
+	b2 := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
 		Clock: func() time.Time { return later }}
 	full := reading{sessions: map[string]session.Session{"%41": {ID: "%41", Assistant: session.AssistantClaude, State: session.StateIdle}},
 		sources: map[string]bool{"tmux": true}, complete: true}
@@ -481,7 +482,7 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	if n := b2.closeLingers(ctx, full); n != 1 || len(launcher.closed) != 1 || launcher.closed[0][0] != "%41" {
 		t.Fatalf("closed %d, launcher %v", n, launcher.closed)
 	}
-	if rows, _ := b.Store.Lingers(ctx); len(rows) != 0 {
+	if rows, _ := proposalstore.NewHandover(b.Store.DB()).Lingers(ctx); len(rows) != 0 {
 		t.Fatalf("the linger is still owed: %+v", rows)
 	}
 	// A -1 setting owes no close at all.
@@ -490,7 +491,7 @@ func TestALingerSurvivesARestart(t *testing.T) {
 	r.ID, r.State = id2, StateBriefed
 	_ = b.save(ctx, r, HashSecret("s"), "task.queued")
 	_, _ = b.Settle(ctx, id2, StateSuccess, "done", nil)
-	if rows, _ := b.Store.Lingers(ctx); len(rows) != 0 {
+	if rows, _ := proposalstore.NewHandover(b.Store.DB()).Lingers(ctx); len(rows) != 0 {
 		t.Fatalf("a kept-open child owes a close: %+v", rows)
 	}
 }

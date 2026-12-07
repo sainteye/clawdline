@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -125,7 +126,7 @@ func TestArchivedInventoryKeepsCleanupAndLandingEvidence(t *testing.T) {
 			b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
 			b.testProcesses().OnCWDs = func(context.Context) ([]string, error) { return []string{"/"}, nil }
 			if tc.receipt != "" {
-				if _, err := b.Store.MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
+				if _, err := proposalstore.NewHandover(b.Store.DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: tc.receipt, LastAt: time.Now()}, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -164,7 +165,7 @@ func TestInventoryReadsProcessOccupancyOncePerRequest(t *testing.T) {
 		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Store.MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(b.Store.DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -314,7 +315,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := b.Store.MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(b.Store.DB()).MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -342,7 +343,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := b.Store.MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(b.Store.DB()).MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}

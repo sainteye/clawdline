@@ -233,7 +233,7 @@ func TestGateResultRecoversAfterPersistenceAndIgnoresOrdinaryResult(t *testing.T
 	if before.State != StateBriefed {
 		t.Fatalf("settled despite injected boundary: %s", before.State)
 	}
-	restarted := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live}
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live}
 	receipt, err := restarted.SubmitGateResult(ctx, id, w1Secret, "result-key", body)
 	if err != nil || !receipt.Replayed {
 		t.Fatalf("replay after response loss: %+v, %v", receipt, err)

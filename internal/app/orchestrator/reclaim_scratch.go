@@ -52,7 +52,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	}
 	gateCacheRegistered := false
 	if r.Gate != nil {
-		registered, err := b.Store.GoCachesByOwner(ctx, "task", r.ID)
+		registered, err := b.ResourceStore.GoCachesByOwner(ctx, "task", r.ID)
 		if err != nil {
 			return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, map[string]any{"owner": owner})
 		}
@@ -96,7 +96,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 		return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)
 	}
 	if gateCacheRegistered {
-		if err := b.Store.MarkGoCacheCleanup(ctx, b.gateScratch(r.ID).Cache, "task", r.ID,
+		if err := b.ResourceStore.MarkGoCacheCleanup(ctx, b.gateScratch(r.ID).Cache, "task", r.ID,
 			reclaimRemoving, WhyWorkScratch, b.now()); err != nil {
 			d.Evidence["intent"] = err.Error()
 			return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)

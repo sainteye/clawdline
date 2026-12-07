@@ -12,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -126,7 +128,7 @@ func (h *usageHarness) open() {
 		h.t.Fatal(err)
 	}
 	h.store = st
-	h.u = NewUsageLedger(st, h.home)
+	h.u = NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), h.home)
 	h.u.Log = func(format string, args ...any) { h.lines = append(h.lines, fmt.Sprintf(format, args...)) }
 }
 
@@ -232,7 +234,7 @@ func categorySum(c map[transcript.Category]transcript.Tokens) transcript.Tokens 
 
 func (h *usageHarness) row(conversation string) store.UsageRow {
 	h.t.Helper()
-	r, ok, err := h.store.UsageRow(context.Background(), "claude", conversation)
+	r, ok, err := usagestore.NewUsage(h.store.DB()).UsageRow(context.Background(), "claude", conversation)
 	if err != nil || !ok {
 		h.t.Fatalf("no row for %s: %v", conversation, err)
 	}
@@ -412,7 +414,7 @@ func TestALookBackWindowLeavesOlderTranscriptsAlone(t *testing.T) {
 	if p := h.pass(); p.Due != 1 || p.Fed != 1 {
 		t.Fatalf("pass: %+v", p)
 	}
-	if _, ok, _ := h.store.UsageRow(context.Background(), "claude", "old"); ok {
+	if _, ok, _ := usagestore.NewUsage(h.store.DB()).UsageRow(context.Background(), "claude", "old"); ok {
 		t.Fatal("a transcript older than the window was read")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -77,7 +78,7 @@ func (part *sessionAssembly) closeActionsAs(actor string) app.Actions {
 // goes on from where the first stopped.
 func (part *sessionAssembly) releaseAwaitingDeploy(ctx context.Context, conversation, actor string) error {
 	s := part.server
-	items, err := s.store.DeployingAwaitingPersonItems(ctx, conversation)
+	items, err := sessionstore.New(s.store.DB()).DeployingAwaitingPersonItems(ctx, conversation)
 	if err != nil {
 		return err
 	}
@@ -101,7 +102,7 @@ func (part *sessionAssembly) releaseAwaitingDeploy(ctx context.Context, conversa
 // on from where the first stopped.
 func (part *sessionAssembly) releaseUnstarted(ctx context.Context, conversation, actor string) error {
 	s := part.server
-	items, err := s.store.UnstartedBoardItems(ctx, conversation)
+	items, err := sessionstore.New(s.store.DB()).UnstartedBoardItems(ctx, conversation)
 	if err != nil {
 		return err
 	}

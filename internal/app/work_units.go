@@ -402,7 +402,7 @@ func readingState(r WorkCursorReading) string {
 // taskSessions is the sessions whose first message names the task, as
 // ForTask counts them.
 func (u *UsageLedger) taskSessions(ctx context.Context, taskID string) ([]string, error) {
-	rows, err := u.Store.UsageRowsForTask(ctx, taskID)
+	rows, err := u.Usage.UsageRowsForTask(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -435,11 +435,11 @@ func (u *UsageLedger) cursorReadings(ctx context.Context, sessions []string) (ma
 	if len(sessions) == 0 {
 		return out, nil
 	}
-	rows, err := u.Store.UsageRowsForConversations(ctx, sessions)
+	rows, err := u.Usage.UsageRowsForConversations(ctx, sessions)
 	if err != nil {
 		return nil, err
 	}
-	subs, err := u.Store.UsageRowsWithParents(ctx, sessions)
+	subs, err := u.Usage.UsageRowsWithParents(ctx, sessions)
 	if err != nil {
 		return nil, err
 	}

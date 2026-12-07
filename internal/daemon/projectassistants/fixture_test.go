@@ -65,7 +65,7 @@ func newTestService(t *testing.T, cfg config.Config) (*testService, error) {
 	}
 	s := New(cfg)
 	broker := &orchestrator.Broker{
-		Store: st, Tasks: taskdir.New(cfg.Dir), Git: git.New(),
+		BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(cfg.Dir), Git: git.New(),
 	}
 	s.BindRuntime(Runtime{
 		Store: st, Broker: broker, Icons: icons, Memory: memory.New(cfg.Dir),

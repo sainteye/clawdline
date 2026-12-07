@@ -9,10 +9,8 @@ import (
 )
 
 // ProposalRepository is the consumer-owned persistence boundary for
-// Participation (proposals, decisions, sweeps, and digests). *store.Store
-// satisfies it implicitly while preserving the single SQLite file and shared
-// atomic WriteWork transaction model. Read paths can be driven by in-memory
-// fakes; transactional writes still take *store.WorkTx.
+// Participation (proposals, decisions, sweeps, and digests). The daemon
+// supplies the query repository and the shared Work transaction writer.
 type ProposalRepository interface {
 	WriteWork(ctx context.Context, fn func(*store.WorkTx) error) error
 	Proposals(ctx context.Context, q store.ProposalQuery) ([]work.Proposal, error)
@@ -38,8 +36,6 @@ type ProposalRepository interface {
 	WorkTasks(ctx context.Context, ids []string) (map[string][]store.BrokerRow, error)
 }
 
-var _ ProposalRepository = (*store.Store)(nil)
-
 // NewParticipationWithRepository constructs Participation against a
 // consumer-owned ProposalRepository. Read paths can be tested with pure
 // in-memory fakes; transactional writes remain bound to *store.WorkTx.
@@ -59,11 +55,5 @@ func NewParticipationWithRepository(b *WorkBoard, repo ProposalRepository) *Part
 }
 
 func (p *Participation) store() ProposalRepository {
-	if p.Store != nil {
-		return p.Store
-	}
-	if p.Board != nil && p.Board.Store != nil {
-		return p.Board.Store
-	}
-	return nil
+	return p.Store
 }

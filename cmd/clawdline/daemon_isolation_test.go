@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
 )
@@ -66,7 +68,7 @@ func TestDaemonHistoryScanUsesOnlyTheIsolatedHome(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			ledger := app.NewUsageLedger(st, historyHome)
+			ledger := app.NewUsageLedger(st, usagestore.NewUsage(st.DB()), proposalstore.NewHandover(st.DB()), historyHome)
 			ledger.Now = func() time.Time { return now }
 			pass, err := ledger.Pass(context.Background())
 			if err != nil {

@@ -60,7 +60,7 @@ func (s *Service) BindRuntime(rt Runtime) {
 	s.system = app.NewWorkSystemV2(rt.Store)
 	s.system.GateSettings = s.readGateSettings
 	s.workClose.reviewSettled = rt.Close.ReviewSettled
-	p := app.NewParticipation(board)
+	p := app.NewParticipationWithRepository(board, daemonports.NewProposalRepository(rt.Store))
 	p.ProductLanguage = rt.ProductLanguage
 	p.PushEnabled = rt.PushEnabled
 	p.Push = rt.PushDecision

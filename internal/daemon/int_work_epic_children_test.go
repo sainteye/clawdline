@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -78,14 +79,14 @@ func intWorkAgentPost(t *testing.T, s *intWorkFixture, path, key string, body ma
 func TestBoundEpicOwnerMustProveItsOwnSquadCapability(t *testing.T) {
 	s, _, epic := intWorkEpicChildrenServer(t, work.PhaseImplementing)
 	ctx := context.Background()
-	launch, err := s.store.PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.product-manager","scope_id":"project-test"}`))
+	launch, err := squadstore.NewLaunch(s.store.DB()).PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.product-manager","scope_id":"project-test"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.RecordSquadTerminal(ctx, launch.ID, "owner-terminal"); err != nil {
+	if err := squadstore.NewLaunch(s.store.DB()).RecordSquadTerminal(ctx, launch.ID, "owner-terminal"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.BindSquadConversation(ctx, launch.ID, intWorkEpicOwnerConversation); err != nil {
+	if err := squadstore.NewLaunch(s.store.DB()).BindSquadConversation(ctx, launch.ID, intWorkEpicOwnerConversation); err != nil {
 		t.Fatal(err)
 	}
 	path := "/v1/work/v2/agent/items/" + epic.Item.ID + "/children"

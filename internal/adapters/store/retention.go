@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 )
 
@@ -64,7 +65,7 @@ func (s *Store) PruneDoneEffects(ctx context.Context, now time.Time, keepLatest 
 	keep := "0"
 	args := []any{cutoff}
 	if len(keepLatest) > 0 {
-		keep = `SELECT MAX(id) FROM outbox WHERE kind IN (` + placeholders(len(keepLatest)) + `) GROUP BY kind, subject`
+		keep = `SELECT MAX(id) FROM outbox WHERE kind IN (` + sessionstore.Placeholders(len(keepLatest)) + `) GROUP BY kind, subject`
 		for _, k := range keepLatest {
 			args = append(args, k)
 		}

@@ -48,7 +48,7 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	b := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	b := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: b})
 	fixture := newWorkFixture(t, dir, s)

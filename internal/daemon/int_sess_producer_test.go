@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -265,7 +266,7 @@ func TestIntSessAnUnchangedExecutionScanIsNotWritten(t *testing.T) {
 	if _, skipped := s.executionMemoReading(); skipped != skippedBefore || fourth["%20"] == "" {
 		t.Errorf("a changed scan was answered from the memo: %v", fourth)
 	}
-	if n, err := s.store.ExecutionCount(ctx, "mac_a"); err != nil || n != 1 {
+	if n, err := sessionstore.New(s.store.DB()).ExecutionCount(ctx, "mac_a"); err != nil || n != 1 {
 		t.Errorf("the store holds %d execution(s) (%v); the proven-absent one should be gone", n, err)
 	}
 }

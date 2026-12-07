@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -148,7 +149,7 @@ func TestSessionBoardRosterDistinguishesMembershipFromTheSessionList(t *testing.
 	left := sb.Actor{ID: "claude:left", Label: "Left"}
 	change := func(actor sb.Actor, cmd sb.Command) sb.Result {
 		t.Helper()
-		result, err := s.runtime.Store.ChangeSessionBoard(ctx, project, actor, sb.Actor{}, cmd, "setup", time.Now())
+		result, err := sessionstore.NewBoard(s.runtime.Store.DB()).ChangeSessionBoard(ctx, project, actor, sb.Actor{}, cmd, "setup", time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +221,7 @@ func TestSessionBoardArchivesOnlyAfterTwoCompleteReadingsWithoutListedMembers(t 
 	project := scope.ID
 	lead := sb.Actor{ID: "claude:lead", Label: "Lead"}
 	now := time.Now()
-	created, err := s.runtime.Store.ChangeSessionBoard(ctx, project, lead, sb.Actor{},
+	created, err := sessionstore.NewBoard(s.runtime.Store.DB()).ChangeSessionBoard(ctx, project, lead, sb.Actor{},
 		sb.Command{Action: "create", Name: "Review", Text: "Historical work"}, "setup", now)
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +229,7 @@ func TestSessionBoardArchivesOnlyAfterTwoCompleteReadingsWithoutListedMembers(t 
 	var previous map[string]sb.Board
 	check := func(wire daemonports.SessionFeatureList, wantArchived bool) {
 		t.Helper()
-		boards, err := s.runtime.Store.SessionBoards(ctx, "", "")
+		boards, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoards(ctx, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -236,7 +237,7 @@ func TestSessionBoardArchivesOnlyAfterTwoCompleteReadingsWithoutListedMembers(t 
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := s.runtime.Store.SessionBoardPage(ctx, "", "", created.ID, 0, 0)
+		page, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoardPage(ctx, "", "", created.ID, 0, 0)
 		if err != nil || (page.Board.ArchivedAt != 0) != wantArchived {
 			t.Fatalf("archived_at = %d, want archived %t, error %v", page.Board.ArchivedAt, wantArchived, err)
 		}

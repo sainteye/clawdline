@@ -107,7 +107,7 @@ func (b *Broker) attachSharedGoCache(ctx context.Context, r Record, beforeStart 
 // Their output publication is relevant only to their individual resources.
 func (b *Broker) sharedGoOwner(ctx context.Context, id string) (taskresources.OwnerState, error) {
 	out := taskresources.OwnerState{Presence: "unknown", UsePresence: "unknown"}
-	resources, next, err := b.Store.TaskResourcesByOwnerPage(ctx, "shared_go", id, "")
+	resources, next, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "shared_go", id, "")
 	if err != nil || next != "" || len(resources) != 1 {
 		return out, errors.New("resource_shared_cache_unknown")
 	}
@@ -121,7 +121,7 @@ func (b *Broker) sharedGoOwner(ctx context.Context, id string) (taskresources.Ow
 	consumers := 0
 	after := ""
 	for {
-		rows, next, err := b.Store.TaskResourceSourcePage(ctx, after)
+		rows, next, err := b.ResourceStore.TaskResourceSourcePage(ctx, after)
 		if err != nil {
 			return out, err
 		}
@@ -212,7 +212,7 @@ func (b *Broker) UseCallbackGoCache(ctx context.Context, id string) (taskresourc
 			return taskresources.Allocation{}, err
 		}
 	}
-	resource, err := b.Store.TaskResource(ctx, r.Callback.GoCacheID)
+	resource, err := b.ResourceStore.TaskResource(ctx, r.Callback.GoCacheID)
 	if err != nil {
 		return taskresources.Allocation{}, err
 	}

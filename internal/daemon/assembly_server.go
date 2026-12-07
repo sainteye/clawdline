@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/process"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -193,7 +194,7 @@ func (srv *Server) configureInventory() {
 		if err := app.ReconcileWorkflowLaunches(ctx, srv.store, inv); err != nil {
 			log.Printf("workflow launch reconciliation: %v", err)
 		}
-		if err := app.ReconcileSquadLaunches(ctx, srv.store, srv.cfg.Dir, inv); err != nil {
+		if err := app.ReconcileSquadLaunches(ctx, squadstore.NewLaunch(srv.store.DB()), srv.cfg.Dir, inv); err != nil {
 			log.Printf("squad launch reconciliation: %v", err)
 		}
 	})

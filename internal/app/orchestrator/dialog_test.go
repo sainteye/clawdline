@@ -136,7 +136,7 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	restarted := &Broker{Store: reopened, Tasks: x.b.Tasks, Dir: x.b.Dir, Git: x.b.Git}
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: x.b.Tasks, Dir: x.b.Dir, Git: x.b.Git}
 	x.wire(restarted)
 	x.b = restarted
 	x.show(stalledScreen)

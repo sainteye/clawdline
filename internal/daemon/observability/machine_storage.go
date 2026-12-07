@@ -2,14 +2,15 @@ package observability
 
 import (
 	"context"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"sort"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const reclaimSummaryLimit = 30 * time.Second
@@ -74,7 +75,7 @@ func (s *Service) machineReclaimSummary(ctx context.Context) contract.MachineRec
 		s.reclaimSummaryAt = now
 		s.reclaimSummary = contract.MachineReclaimSummary{At: now.Unix(), Reasons: []contract.MachineReclaimReason{}}
 		if st := s.store(); st != nil {
-			if rows, err := st.ReclaimCounts(ctx); err == nil {
+			if rows, err := proposalstore.NewHandover(st.DB()).ReclaimCounts(ctx); err == nil {
 				s.reclaimSummary = machineReclaimCounts(rows, now.Unix())
 			}
 		}

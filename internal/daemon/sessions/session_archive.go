@@ -4,16 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // The Sessions a person archived (docs/session-archive.md): closed through
@@ -40,7 +41,7 @@ func (s *Service) newSessionArchive() *app.SessionArchive {
 		return nil
 	}
 	return &app.SessionArchive{
-		Store:      s.runtime.Store,
+		Store:      sessionstore.New(s.runtime.Store.DB()),
 		Title:      s.runtime.ArchiveTitle,
 		RowsLimit:  int(httptransport.CapacityLimit(capacity.SessionsArchiveRows)),
 		BatchLimit: int(httptransport.CapacityLimit(capacity.SessionsArchiveBatch)),

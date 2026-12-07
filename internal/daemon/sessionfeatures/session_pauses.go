@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -21,7 +22,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if p == "/v1/orchestrator/pauses" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-		rows, err := s.runtime.Store.Pauses(ctx)
+		rows, err := sessionstore.New(s.runtime.Store.DB()).Pauses(ctx)
 		if err != nil {
 			daemonports.WriteBrokerError(w, err)
 			return
@@ -111,7 +112,7 @@ func (s *Service) sessionPausesRoute(w http.ResponseWriter, r *http.Request) {
 			daemonports.WriteBrokerError(w, err)
 			return
 		}
-		pause, readErr := s.runtime.Store.Pause(ctx, id)
+		pause, readErr := sessionstore.New(s.runtime.Store.DB()).Pause(ctx, id)
 		if readErr != nil {
 			if errors.Is(readErr, sql.ErrNoRows) {
 				httptransport.WriteBrokerRefusal(w, orchestrator.Refusal{Status: http.StatusNotFound, Code: "pause_not_found", Message: "No current pause has that id."})

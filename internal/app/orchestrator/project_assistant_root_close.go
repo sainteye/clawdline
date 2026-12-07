@@ -6,7 +6,6 @@ import (
 	"errors"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -105,7 +104,7 @@ func (b *Broker) ClearBotRootClose(ctx context.Context, id, reportID string) err
 }
 
 func (b *Broker) changeBotRootCloseRequest(ctx context.Context, id, reportID string, inputRevision *int64) error {
-	_, err := b.Store.UpdateOpened(ctx, store.TableRootAssignments, id, func(row store.Opened) (*store.Opened, []store.Event, error) {
+	_, err := b.Handover.UpdateOpened(ctx, store.TableRootAssignments, id, func(row store.Opened) (*store.Opened, []store.Event, error) {
 		var a RootAssignment
 		if err := json.Unmarshal(row.Record, &a); err != nil {
 			return nil, nil, err

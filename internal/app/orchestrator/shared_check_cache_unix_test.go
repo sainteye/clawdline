@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -80,7 +81,7 @@ func TestCompletionNotifiesManagedReclaimerWithoutWaitingForLegacyInterval(t *te
 	r := settledWithin(t, b, ctx, req.TaskID, 5*time.Second)
 	end := time.Now().Add(5 * time.Second)
 	for {
-		row, err := b.Store.TaskResource(ctx, filepath.Base(r.Callback.CachePath))
+		row, err := usagestore.NewResource(b.Store.DB()).TaskResource(ctx, filepath.Base(r.Callback.CachePath))
 		if err != nil {
 			t.Fatal(err)
 		}

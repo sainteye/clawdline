@@ -36,7 +36,7 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 		t.Fatal(err)
 	}
 	b := &Broker{
-		Store: st,
+		BrokerRepositories: testBrokerRepositories(st), Store: st,
 		Tasks: taskdir.New(dir),
 		Git:   git.New(),
 		Dir:   dir,

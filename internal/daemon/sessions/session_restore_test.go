@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/config"
@@ -36,7 +37,7 @@ func restoreServer(t *testing.T, boot func(context.Context) (string, error)) *re
 		{ConversationID: "conv-a", Assistant: "claude", CWD: "/nowhere/a", Place: "place-a", Title: "first", Backend: "tmux"},
 		{ConversationID: "conv-b", Assistant: "codex", CWD: "/nowhere/b", Place: "place-b", Backend: "iterm"},
 	}
-	if _, err := st.RecordBoot(context.Background(), store.BootReading{Boot: "boot-before", Rows: rows, At: then,
+	if _, err := sessionstore.New(st.DB()).RecordBoot(context.Background(), store.BootReading{Boot: "boot-before", Rows: rows, At: then,
 		KeepBoots: 2, KeepRows: 200}); err != nil {
 		t.Fatal(err)
 	}

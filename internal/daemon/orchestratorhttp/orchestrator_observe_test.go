@@ -28,7 +28,7 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 	}
 	defer st.Close()
 	entered, release := make(chan struct{}), make(chan struct{})
-	b := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir,
+	b := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir,
 		Fault: func(pass int64) {
 			if pass == 2 {
 				close(entered)

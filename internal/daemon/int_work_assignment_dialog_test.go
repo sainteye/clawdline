@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -56,7 +57,7 @@ func intWorkDialogServer(t *testing.T) (*intWorkFixture, *intWorkPane, app.WorkV
 	var mu sync.Mutex
 	shown := intWorkOrchestratorScreen(t, "codex-update")
 	dir := s.broker.Dir
-	*s.broker = orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
+	*s.broker = orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(s.store), Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
 		Settings:        orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir},
 		Processes:       orchestratorhttp.ProcessPort{},
 		ScreenReadEvery: 10 * time.Millisecond,

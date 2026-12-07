@@ -15,8 +15,13 @@ import (
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	hoststore "github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
@@ -293,7 +298,7 @@ func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 	if e != nil {
 		t.Fatal(e)
 	}
-	broker := &orchestrator.Broker{Store: f.st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, Launcher: f.launcher, ScreenReadEvery: time.Millisecond, Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
+	broker := &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(f.st.DB()), ResourceStore: usagestore.NewResource(f.st.DB()), SquadLaunches: squadstore.NewLaunch(f.st.DB()), SessionBoards: sessionstore.NewBoard(f.st.DB()), SessionPauses: sessionstore.New(f.st.DB())}, Store: f.st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, Launcher: f.launcher, ScreenReadEvery: time.Millisecond, Settings: orchestrator.SettingsPolicyPortFuncs{OnTerminal: func() projects.TerminalChoice { return projects.TerminalTmux }}, Live: func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 	}, TerminalIO: &orchestrator.TerminalPortFuncs{
 		OnType:   func(context.Context, string, string) error { return nil },
@@ -488,11 +493,11 @@ func TestHostLazySendDisablePreservesUnknownAndExistingHostWork(t *testing.T) {
 	b := f.create(t, "bot")
 	now := time.Now()
 	seen := []hoststore.ExecutionSeen{{ID: "existing-session", Source: "fixture", Fingerprint: "same-execution"}}
-	beforeSession, err := f.st.ObserveExecutions(context.Background(), "source", seen, func(string, string) bool { return false })
+	beforeSession, err := sessionstore.New(f.st.DB()).ObserveExecutions(context.Background(), "source", seen, func(string, string) bool { return false })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := f.st.CreateScheduleFile(context.Background(), "existing", []byte("schedule"), now, now); e != nil {
+	if e := schedulestore.New(f.st.DB()).CreateScheduleFile(context.Background(), "existing", []byte("schedule"), now, now); e != nil {
 		t.Fatal(e)
 	}
 	first, e := f.send(t, b, "one")
@@ -521,17 +526,17 @@ func TestHostLazySendDisablePreservesUnknownAndExistingHostWork(t *testing.T) {
 	if states[first.ResourceID] != pa.TurnUnknown || states[second.ResourceID] != pa.TurnCancelled {
 		t.Fatal(states)
 	}
-	if e = f.st.CreateScheduleFile(context.Background(), "continued", []byte("schedule"), now, now); e != nil {
+	if e = schedulestore.New(f.st.DB()).CreateScheduleFile(context.Background(), "continued", []byte("schedule"), now, now); e != nil {
 		t.Fatal(e)
 	}
-	afterSession, err := f.st.ObserveExecutions(context.Background(), "source", seen, func(string, string) bool { return false })
+	afterSession, err := sessionstore.New(f.st.DB()).ObserveExecutions(context.Background(), "source", seen, func(string, string) bool { return false })
 	if err != nil || afterSession["existing-session"] != beforeSession["existing-session"] {
 		t.Fatal("existing Session generation changed", afterSession, err)
 	}
-	if err = f.st.AdmitExecution(context.Background(), "source", "existing-session", beforeSession["existing-session"]); err != nil {
+	if err = sessionstore.New(f.st.DB()).AdmitExecution(context.Background(), "source", "existing-session", beforeSession["existing-session"]); err != nil {
 		t.Fatal("existing Session stopped admitting", err)
 	}
-	schedules, e := f.st.ScheduleFiles(context.Background())
+	schedules, e := schedulestore.New(f.st.DB()).ScheduleFiles(context.Background())
 	if e != nil || len(schedules) != 2 {
 		t.Fatal(schedules, e)
 	}
@@ -863,7 +868,7 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	}
 	oldBroker := f.o.Broker
 	f.o.Database = f.st.ProjectAssistantDatabase()
-	f.o.Broker = &orchestrator.Broker{Store: f.st, Tasks: oldBroker.Tasks, Git: oldBroker.Git, Dir: oldBroker.Dir, Launcher: oldBroker.Launcher, ScreenReadEvery: oldBroker.ScreenReadEvery, Settings: oldBroker.Settings, Live: oldBroker.Live, TerminalIO: oldBroker.TerminalIO}
+	f.o.Broker = &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(f.st.DB()), ResourceStore: usagestore.NewResource(f.st.DB()), SquadLaunches: squadstore.NewLaunch(f.st.DB()), SessionBoards: sessionstore.NewBoard(f.st.DB()), SessionPauses: sessionstore.New(f.st.DB())}, Store: f.st, Tasks: oldBroker.Tasks, Git: oldBroker.Git, Dir: oldBroker.Dir, Launcher: oldBroker.Launcher, ScreenReadEvery: oldBroker.ScreenReadEvery, Settings: oldBroker.Settings, Live: oldBroker.Live, TerminalIO: oldBroker.TerminalIO}
 	f.start(t)
 	f.enable(t)
 	s, err = f.h.Service()

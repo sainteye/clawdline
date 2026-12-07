@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -109,9 +110,6 @@ CREATE INDEX IF NOT EXISTS broker_tasks_also_work ON broker_tasks(created_at, id
 // go, because every one of them is a person's plan (board-redesign §5.3).
 const WorkOpenLimit = 2_000
 
-// ErrNoWork is "no work item has that id", distinct from a read that failed.
-var ErrNoWork = errors.New("no such work item")
-
 // ErrWorkFull is a new item refused at WorkOpenLimit.
 var ErrWorkFull = errors.New("work items full")
 
@@ -191,19 +189,6 @@ func migrateClosedReasons(db *sql.DB) error {
 	return err
 }
 
-// WorkMove is one row of `moves`.
-type WorkMove struct {
-	Seq      int64
-	WorkID   string
-	From     work.Place
-	To       work.Place
-	State    work.ItemState
-	Trigger  string
-	Actor    string
-	Evidence json.RawMessage
-	At       time.Time
-}
-
 // MoveOf is the row a change writes.
 func MoveOf(id string, c work.Change, at time.Time) WorkMove {
 	evidence := c.Evidence
@@ -213,56 +198,6 @@ func MoveOf(id string, c work.Change, at time.Time) WorkMove {
 	body, _ := json.Marshal(evidence)
 	return WorkMove{WorkID: id, From: c.From, To: c.To, State: c.State, Trigger: c.Trigger, Actor: c.Actor,
 		Evidence: body, At: at}
-}
-
-const workColumns = `w.id, w.project_id, w.title, COALESCE(w.acceptance, ''), w.created_at, w.created_by,
-  w.placed_at, w.version,
-  b.state, b.owner, b.commitment, b.cycle_since, b.evidence_at, b.asked_at, b.closed_reason, b.closed_at, b.start_on,
-  k.state, k.rank, k.start_on, k.reviewed_at, k.dropped_at,
-  (SELECT MIN(d.created_at) FROM decisions d WHERE d.work_id = w.id AND d.state = 'open')`
-
-const workFrom = ` FROM work w LEFT JOIN board_items b ON b.work_id = w.id LEFT JOIN backlog k ON k.work_id = w.id`
-
-func scanWork(sc scanner) (work.Item, error) {
-	var it work.Item
-	var created, placed int64
-	var bState, bOwner, bCommit, bReason, bStart, kState, kStart sql.NullString
-	var bSince, bEvidence, bAsked, bClosed, kRank, kReviewed, kDropped, decided sql.NullInt64
-	err := sc.Scan(&it.ID, &it.Project, &it.Title, &it.Acceptance, &created, &it.CreatedBy, &placed, &it.Version,
-		&bState, &bOwner, &bCommit, &bSince, &bEvidence, &bAsked, &bReason, &bClosed, &bStart,
-		&kState, &kRank, &kStart, &kReviewed, &kDropped, &decided)
-	if err == sql.ErrNoRows {
-		return work.Item{}, ErrNoWork
-	}
-	if err != nil {
-		return work.Item{}, err
-	}
-	it.CreatedAt, it.PlacedAt = time.Unix(created, 0), time.Unix(placed, 0)
-	at := func(v sql.NullInt64) time.Time {
-		if !v.Valid || v.Int64 == 0 {
-			return time.Time{}
-		}
-		return time.Unix(v.Int64, 0)
-	}
-	// The oldest decision waiting for a person on this item (T4): read with
-	// the item, never stored on it.
-	it.DecisionSince = at(decided)
-	switch {
-	case bState.Valid:
-		it.Place, it.State = work.PlaceBoard, work.ItemState(bState.String)
-		it.Owner, it.Commitment = bOwner.String, work.Commitment(bCommit.String)
-		it.Since, it.EvidenceAt, it.AskedAt = at(bSince), at(bEvidence), at(bAsked)
-		it.ClosedReason, it.ClosedAt, it.StartOn = bReason.String, at(bClosed), bStart.String
-	case kState.Valid:
-		it.Place, it.State = work.PlaceBacklog, work.ItemState(kState.String)
-		it.Rank, it.StartOn, it.ReviewedAt = kRank.Int64, kStart.String, at(kReviewed)
-		if it.State == work.ItemDropped {
-			it.ClosedReason, it.ClosedAt = work.ClosedDropped, at(kDropped)
-		}
-	default:
-		it.Place = work.PlaceTodo
-	}
-	return it, nil
 }
 
 // WorkTx is what a change to the board may do while it holds the write
@@ -276,7 +211,7 @@ type WorkTx struct {
 
 // Item reads one work item as the transaction sees it.
 func (t *WorkTx) Item(id string) (work.Item, error) {
-	return scanWork(t.tx.QueryRowContext(t.ctx, `SELECT `+workColumns+workFrom+` WHERE w.id = ?`, id))
+	return ledger.ScanWork(t.tx.QueryRowContext(t.ctx, `SELECT `+ledger.WorkColumns+ledger.WorkFrom+` WHERE w.id = ?`, id))
 }
 
 // WorkV2Item reads the current Board item a participation write names. The
@@ -299,7 +234,7 @@ func (t *WorkTx) WorkV2(fn func(*WorkV2Tx) error) error {
 // Tasks reads every broker task bound to a work item, as the transaction
 // sees them: the facts a change is decided from.
 func (t *WorkTx) Tasks(id string) ([]BrokerRow, error) {
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT `+brokerColumns+` FROM broker_tasks
+	rows, err := t.tx.QueryContext(t.ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 		WHERE json_valid(record) AND json_extract(record, '$.work_id') = ? ORDER BY created_at, id`, id)
 	if err != nil {
 		return nil, err
@@ -307,7 +242,7 @@ func (t *WorkTx) Tasks(id string) ([]BrokerRow, error) {
 	defer rows.Close()
 	out := []BrokerRow{}
 	for rows.Next() {
-		r, err := scanBroker(rows)
+		r, err := ledger.ScanBroker(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -339,7 +274,7 @@ func (t *WorkTx) Create(it work.Item, m WorkMove, limit int64) error {
 	if _, err := t.tx.ExecContext(t.ctx,
 		`INSERT INTO work (id, project_id, title, acceptance, created_at, created_by, placed_at, version)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
-		it.ID, it.Project, it.Title, emptyOrNull(it.Acceptance), it.CreatedAt.Unix(), it.CreatedBy,
+		it.ID, it.Project, it.Title, ledger.EmptyOrNull(it.Acceptance), it.CreatedAt.Unix(), it.CreatedBy,
 		it.PlacedAt.Unix()); err != nil {
 		return err
 	}
@@ -384,7 +319,7 @@ func (t *WorkTx) place(it work.Item) error {
 			`INSERT INTO board_items (work_id, state, owner, commitment, cycle_since, evidence_at, asked_at,
 			   closed_reason, closed_at, start_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.ID, string(it.State), it.Owner, string(it.Commitment), it.Since.Unix(), it.EvidenceAt.Unix(),
-			zeroOrUnix(it.AskedAt), emptyOrNull(it.ClosedReason), zeroOrUnix(it.ClosedAt), emptyOrNull(it.StartOn))
+			ledger.ZeroOrUnix(it.AskedAt), ledger.EmptyOrNull(it.ClosedReason), ledger.ZeroOrUnix(it.ClosedAt), ledger.EmptyOrNull(it.StartOn))
 	case work.PlaceBacklog:
 		var rank any
 		if it.Rank > 0 {
@@ -396,7 +331,7 @@ func (t *WorkTx) place(it work.Item) error {
 		}
 		_, err = t.tx.ExecContext(t.ctx,
 			`INSERT INTO backlog (work_id, state, rank, start_on, reviewed_at, dropped_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			it.ID, string(it.State), rank, emptyOrNull(it.StartOn), zeroOrUnix(it.ReviewedAt), dropped)
+			it.ID, string(it.State), rank, ledger.EmptyOrNull(it.StartOn), ledger.ZeroOrUnix(it.ReviewedAt), dropped)
 	case work.PlaceTodo:
 	default:
 		return errors.New("a work item is placed on the board, in the Backlog or with its to-dos")
@@ -421,7 +356,7 @@ func (t *WorkTx) appendMove(m WorkMove) error {
 // CompleteReceipt files a command's answer in the transaction that made the
 // change it answers (D03): the change and its receipt are one fact.
 func (t *WorkTx) CompleteReceipt(k ReceiptKey, a ReceiptAnswer) error {
-	if err := t.s.completeReceipt(t.ctx, t.tx, k, a); err != nil {
+	if err := ledger.CompleteReceipt(t.ctx, t.tx, t.s.Owner(), k, a); err != nil {
 		return err
 	}
 	t.wrote++
@@ -445,7 +380,7 @@ func (s *Store) WorkItem(ctx context.Context, id string) (work.Item, error) {
 	if err := reading(); err != nil {
 		return work.Item{}, err
 	}
-	return scanWork(s.base.Reader().QueryRowContext(ctx, `SELECT `+workColumns+workFrom+` WHERE w.id = ?`, id))
+	return ledger.ScanWork(s.base.Reader().QueryRowContext(ctx, `SELECT `+ledger.WorkColumns+ledger.WorkFrom+` WHERE w.id = ?`, id))
 }
 
 // WorkBoard reads the board's items for a project (every project when it is
@@ -457,7 +392,7 @@ func (s *Store) WorkBoard(ctx context.Context, project string, since time.Time, 
 	if err := reading(); err != nil {
 		return nil, false, err
 	}
-	q := `SELECT ` + workColumns + workFrom + ` WHERE b.work_id IS NOT NULL
+	q := `SELECT ` + ledger.WorkColumns + ledger.WorkFrom + ` WHERE b.work_id IS NOT NULL
 	  AND (b.state IN ('active','awaiting_closure') OR b.closed_at >= ?)`
 	args := []any{since.Unix()}
 	if project != "" {
@@ -466,7 +401,7 @@ func (s *Store) WorkBoard(ctx context.Context, project string, since time.Time, 
 	}
 	q += ` ORDER BY w.placed_at DESC, w.id DESC LIMIT ?`
 	args = append(args, limit+1)
-	items, err := s.queryWork(ctx, q, args...)
+	items, err := ledger.QueryWork(ctx, s.base.Reader(), q, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -496,7 +431,7 @@ func (s *Store) WorkBacklog(ctx context.Context, q BacklogQuery) ([]work.Item, e
 	if err := reading(); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + workColumns + workFrom + ` WHERE k.state = 'planned'`
+	query := `SELECT ` + ledger.WorkColumns + ledger.WorkFrom + ` WHERE k.state = 'planned'`
 	args := []any{}
 	if q.Project != "" {
 		query += ` AND w.project_id = ?`
@@ -508,7 +443,7 @@ func (s *Store) WorkBacklog(ctx context.Context, q BacklogQuery) ([]work.Item, e
 	}
 	query += ` ORDER BY ` + backlogOrderKey + `, w.created_at, w.id LIMIT ?`
 	args = append(args, q.Limit)
-	return s.queryWork(ctx, query, args...)
+	return ledger.QueryWork(ctx, s.base.Reader(), query, args...)
 }
 
 // BacklogCounts is how many Backlog items there are in each state.
@@ -583,7 +518,7 @@ func (s *Store) WorkTasks(ctx context.Context, ids []string) (map[string][]Broke
 		for i, v := range batch {
 			args[i] = v
 		}
-		rows, err := s.queryBroker(ctx, `SELECT `+brokerColumns+` FROM broker_tasks
+		rows, err := s.queryBroker(ctx, `SELECT `+ledger.BrokerColumns+` FROM broker_tasks
 			WHERE json_valid(record) AND json_extract(record, '$.work_id') IN (`+marks+`)
 			ORDER BY created_at, id`, args...)
 		if err != nil {
@@ -643,21 +578,4 @@ func (s *Store) WorkOpenCount(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.base.Reader().QueryRowContext(ctx, openCountQuery).Scan(&n)
 	return n, err
-}
-
-func (s *Store) queryWork(ctx context.Context, query string, args ...any) ([]work.Item, error) {
-	rows, err := s.base.Reader().QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []work.Item{}
-	for rows.Next() {
-		it, err := scanWork(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, it)
-	}
-	return out, rows.Err()
 }

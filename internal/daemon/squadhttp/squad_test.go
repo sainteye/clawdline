@@ -16,6 +16,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -460,7 +461,7 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 		rows = append(rows, store.SquadEntityRow{Kind: "skill", ID: skill.SkillID,
 			Version: skill.Version, Digest: skill.Digest, Payload: payload})
 	}
-	if v, err := f.st.SaveSquadEntities(context.Background(), rows, 0, "skills", store.DefaultSquadLimits()); err != nil || v != 1 {
+	if v, err := squadstore.New(f.st.DB()).SaveSquadEntities(context.Background(), rows, 0, "skills", squadstore.DefaultSquadLimits()); err != nil || v != 1 {
 		t.Fatalf("skills = %d, %v", v, err)
 	}
 	write := `{"place_id":"a","definition_id":"backend","expected_version":0,"overrides":{"handbook":{"present":true,"value":"team rules"},"skills":{"present":true,"value":[{"id":"example.skill.two","version":"1","enabled":false},{"id":"example.skill.one","version":"1","enabled":true}]}}}`
@@ -507,9 +508,9 @@ func TestSquadLaunchSnapshotCarriesOrderedVersionedSkills(t *testing.T) {
 	updated.Version, updated.Content, updated.Digest = "2", "new body", ""
 	updated.Digest = squad.Digest(updated)
 	updatedPayload, _ := json.Marshal(updated)
-	if _, err := f.st.SaveSquadEntity(context.Background(), store.SquadEntityRow{
+	if _, err := squadstore.New(f.st.DB()).SaveSquadEntity(context.Background(), store.SquadEntityRow{
 		Kind: "skill", ID: updated.SkillID, Version: updated.Version,
-		Digest: updated.Digest, Payload: updatedPayload}, 1, "skill-update", store.DefaultSquadLimits()); err != nil {
+		Digest: updated.Digest, Payload: updatedPayload}, 1, "skill-update", squadstore.DefaultSquadLimits()); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err = f.s.ResolveSquadLaunch(context.Background(), "backend", f.paths["a"])

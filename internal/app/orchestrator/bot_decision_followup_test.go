@@ -24,7 +24,7 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	t.Cleanup(func() { s.Close() })
 	now := time.Now()
 	var sent []quietPush
-	b := &Broker{Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now }, BotPresence: &BotPresence{},
+	b := &Broker{BrokerRepositories: testBrokerRepositories(s), Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now }, BotPresence: &BotPresence{},
 		Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 			sent = append(sent, quietPush{sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag}, dest.Quiet})
 			return 1, 0, nil

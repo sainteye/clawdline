@@ -288,12 +288,12 @@ type workBill struct {
 }
 
 func (u *UsageLedger) workBill(ctx context.Context, taskID string) (workBill, error) {
-	rows, err := u.Store.UsageRowsForTask(ctx, taskID)
+	rows, err := u.Usage.UsageRowsForTask(ctx, taskID)
 	if err != nil {
 		return workBill{}, err
 	}
 	rows = ownRows(rows)
-	subs, err := u.Store.UsageRowsWithParents(ctx, conversationsOf(rows))
+	subs, err := u.Usage.UsageRowsWithParents(ctx, conversationsOf(rows))
 	if err != nil {
 		return workBill{}, err
 	}

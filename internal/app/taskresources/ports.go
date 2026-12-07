@@ -9,10 +9,15 @@ import (
 )
 
 // Store is the narrow persistence seam for task resources and cleanup
-// idempotency receipts, satisfied implicitly by *store.Store.
+// idempotency receipts.
 type Store interface {
 	receipt.Claimer
 	LookupReceipt(ctx context.Context, k receipt.Key) (receipt.Claim, error)
+	ResourceRepository
+}
+
+// ResourceRepository persists managed resources and their cleanup state.
+type ResourceRepository interface {
 	RegisterTaskResource(ctx context.Context, r taskresource.Resource) error
 	TaskResource(ctx context.Context, id string) (taskresource.Resource, error)
 	TaskResourcePage(ctx context.Context, after string, limit int, activeOnly bool) ([]taskresource.Resource, string, error)

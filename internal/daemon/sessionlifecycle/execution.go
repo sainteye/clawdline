@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -50,7 +51,7 @@ func (s *Service) ObserveExecutions(ctx context.Context, inv session.Inventory,
 			return generations
 		}
 	}
-	generations, err := s.runtime.Store.ObserveExecutions(ctx, s.ExecutionMachine(), seen, func(id, source string) bool {
+	generations, err := sessionstore.New(s.runtime.Store.DB()).ObserveExecutions(ctx, s.ExecutionMachine(), seen, func(id, source string) bool {
 		if present[id] {
 			return false
 		}
@@ -128,7 +129,7 @@ func (s *Service) admitExecution(ctx context.Context, machine, id, expected stri
 	if seen[id] != expected {
 		return inv, &ExecutionRefusal{Code: "execution_generation_changed"}
 	}
-	if err := s.runtime.Store.AdmitExecution(readCtx, machine, id, expected); err != nil {
+	if err := sessionstore.New(s.runtime.Store.DB()).AdmitExecution(readCtx, machine, id, expected); err != nil {
 		for _, known := range []error{store.ErrExecutionTargetMissing, store.ErrExecutionGenerationChanged, store.ErrExecutionTargetRequired} {
 			if errors.Is(err, known) {
 				return inv, &ExecutionRefusal{Code: known.Error()}

@@ -48,6 +48,7 @@ func (s *Service) NewBroker(st *store.Store, dir string, port int, bind func(*or
 	b := &orchestrator.Broker{
 		EffectFault:        outboxFault(),
 		Store:              st,
+		BrokerRepositories: daemonports.NewBrokerRepositories(st),
 		SquadActorRequired: true,
 		Tasks:              taskdir.New(dir),
 		Git:                git.New(),

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 // Board and Session to-do reference images keep their bytes in files, and
@@ -316,7 +318,7 @@ func (s *Store) MaintainEvery(ctx context.Context, every time.Duration) {
 		log.Printf("store: the events prune failed: %v", err)
 	}
 	s.maintainHistoryRetention(ctx, time.Now())
-	s.maintainBotProcessBacklog()
+	usagestore.NewResource(s.base).MaintainBotProcessBacklog()
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -590,7 +592,7 @@ func openReferenceImages(db *sql.DB, files *imageFiles) error {
 }
 
 func (s *Store) maintainSessionBoards(ctx context.Context, now time.Time) {
-	if err := s.pruneSessionBoards(ctx, now); err != nil && ctx.Err() == nil {
+	if err := sessionstore.NewBoard(s.base).PruneSessionBoards(ctx, now); err != nil && ctx.Err() == nil {
 		log.Printf("store: the session board prune failed: %v", err)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -134,7 +135,7 @@ func TestQuestionUsesTheOwningReviewReceiptAndFallsBackToItsExactSource(t *testi
 	}
 	defer st.Close()
 	dir := t.TempDir()
-	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
 	receipt := func(id, owner, summary string) contract.TranscriptEntry {
 		t.Helper()
 		r := orchestrator.Record{ID: id, Kind: "review", Title: "Independent interface review",

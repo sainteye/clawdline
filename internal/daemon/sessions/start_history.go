@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/terminal/owned"
 	"github.com/sainteye/clawdline/internal/app"
@@ -63,6 +64,10 @@ func (s *sessionCore) startReadingFrom(inv session.Inventory) startReading {
 }
 
 func (s *sessionCore) starter(reading startReading) app.Starter {
+	var squadRepo app.StarterSquadRepository
+	if st := s.runtime.Store; st != nil {
+		squadRepo = squadstore.NewLaunch(st.DB())
+	}
 	return app.Starter{
 		Places: func(ctx context.Context) []projects.Place { return s.runtime.Core.ListProjectPlaces(reading.live, 40) },
 		Terminal: func() projects.TerminalChoice {
@@ -98,7 +103,7 @@ func (s *sessionCore) starter(reading startReading) app.Starter {
 		},
 		Recorded:             projects.Recorded,
 		PersonaDir:           personas.Dir(s.dir),
-		Squad:                s.runtime.Store,
+		Squad:                squadRepo,
 		SquadDir:             s.dir,
 		ResolveSquadSnapshot: s.runtime.Core.ResolveSquadSnapshot,
 		Memory:               s.runtime.Core.MemoryLaunchText,

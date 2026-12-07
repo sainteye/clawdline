@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -65,7 +66,7 @@ func (t *WorkV2Tx) CreateDirectTodos(tds []work.DirectTodoV2) error {
 		}
 		if _, err := t.tx.ExecContext(t.ctx, `INSERT INTO session_direct_todos
     (id,session_id,text,created_by,created_at,read_at,version) VALUES (?,?,?,?,?,?,1)`,
-			td.ID, td.SessionID, td.Text, td.CreatedBy, td.CreatedAt.Unix(), zeroOrUnix(td.ReadAt)); err != nil {
+			td.ID, td.SessionID, td.Text, td.CreatedBy, td.CreatedAt.Unix(), ledger.ZeroOrUnix(td.ReadAt)); err != nil {
 			return err
 		}
 		t.wrote++
@@ -234,8 +235,8 @@ func (t *WorkV2Tx) OpenDirectTodoTexts(session string) ([]string, error) {
 func (t *WorkV2Tx) PutDirectTodo(prev, next work.DirectTodoV2) error {
 	res, err := t.tx.ExecContext(t.ctx, `UPDATE session_direct_todos SET text=?,created_by=?,sent_at=?,read_at=?,completed_at=?,
     completed_by=?,taken_at=?,version=version+1 WHERE id=? AND version=?`, next.Text, next.CreatedBy,
-		zeroOrUnix(next.SentAt), zeroOrUnix(next.ReadAt), zeroOrUnix(next.CompletedAt), next.CompletedBy,
-		zeroOrUnix(next.TakenAt), prev.ID, prev.Version)
+		ledger.ZeroOrUnix(next.SentAt), ledger.ZeroOrUnix(next.ReadAt), ledger.ZeroOrUnix(next.CompletedAt), next.CompletedBy,
+		ledger.ZeroOrUnix(next.TakenAt), prev.ID, prev.Version)
 	if err != nil {
 		return err
 	}

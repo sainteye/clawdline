@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -55,7 +56,7 @@ func setup(t *testing.T, class taskresource.Class) fixture {
 	}
 	now := time.Unix(1_790_000_000, 0)
 	owner := &OwnerState{Owner: taskresource.Owner{Kind: "task", ID: "30000000-0000-4000-8000-000000000001", Project: base}, Presence: "present", UsePresence: "present", OutputRoot: output, EvidenceDigest: "synthetic-durable-result"}
-	s := &Service{Store: st, FS: root, Clock: func() time.Time { return now.Add(-26 * time.Hour) }, FreeSpace: func() (int64, error) { return 1 << 40, nil }, Owner: func(_ context.Context, kind, id string) (OwnerState, error) {
+	s := &Service{Store: testResourceRepository{st, usagestore.NewResource(st.DB())}, FS: root, Clock: func() time.Time { return now.Add(-26 * time.Hour) }, FreeSpace: func() (int64, error) { return 1 << 40, nil }, Owner: func(_ context.Context, kind, id string) (OwnerState, error) {
 		if kind != owner.Owner.Kind || id != owner.Owner.ID {
 			return OwnerState{}, fail("owner_unknown")
 		}
@@ -544,7 +545,7 @@ func TestPendingResourceIntentSurvivesActualStoreRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.s.Store = st
+			f.s.Store = testResourceRepository{st, usagestore.NewResource(st.DB())}
 			root, err := resourcefs.Open(f.fs)
 			if err != nil {
 				t.Fatal(err)
@@ -553,7 +554,7 @@ func TestPendingResourceIntentSurvivesActualStoreRestart(t *testing.T) {
 			if err := f.s.recoverPage(ctx, ""); err != nil {
 				t.Fatal(err)
 			}
-			current, err := st.TaskResource(ctx, r.ID)
+			current, err := usagestore.NewResource(st.DB()).TaskResource(ctx, r.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -896,4 +897,9 @@ func TestCancelledAdmissionDoesNotWaitForUnrelatedMaintenance(t *testing.T) {
 		<-result
 		t.Fatal("cancelled admission waited for unrelated maintenance")
 	}
+}
+
+type testResourceRepository struct {
+	*store.Store
+	*usagestore.ResourceStore
 }

@@ -3,7 +3,6 @@ package squadhttp
 import (
 	"encoding/json"
 	"errors"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"io"
 	"net/http"
 	"strconv"
@@ -11,7 +10,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 const maxSquadEventBodyBytes = 4 << 10
@@ -43,7 +44,7 @@ func (s *Service) squadSessionBindings(w http.ResponseWriter, r *http.Request) {
 		if item.ConversationID == "" {
 			row.State = "identity_unavailable"
 		} else {
-			binding, found, err := s.core().Store.SquadBindingForSession(r.Context(), item.ID, item.ConversationID)
+			binding, found, err := squadstore.NewLaunch(s.core().Store.DB()).SquadBindingForSession(r.Context(), item.ID, item.ConversationID)
 			if err != nil {
 				httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "Session bindings could not be read.")
 				return
@@ -67,7 +68,7 @@ func (s *Service) squadEventHead(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "The event head is read with GET.")
 		return
 	}
-	head, err := s.core().Store.SquadEventHead(r.Context())
+	head, err := squadstore.New(s.core().Store.DB()).SquadEventHead(r.Context())
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "The event head could not be read.")
 		return
@@ -103,7 +104,7 @@ func (s *Service) squadEvents(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Name at most "+strconv.Itoa(store.MaxSquadEventConversations)+" conversations, each non-empty and printable.")
 		return
 	}
-	events, more, err := s.core().Store.SquadEventsAfterFor(r.Context(), conversations, after, pageRows)
+	events, more, err := squadstore.New(s.core().Store.DB()).SquadEventsAfterFor(r.Context(), conversations, after, pageRows)
 	if err != nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "store_unavailable", "Skill events could not be read.")
 		return
@@ -190,7 +191,7 @@ func (s *Service) squadSessionEvents(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "invalid_event", "The skill event body has trailing content.")
 		return
 	}
-	receipt, err := s.core().Store.RecordSquadSkillEvent(r.Context(), capability, event)
+	receipt, err := squadstore.New(s.core().Store.DB()).RecordSquadSkillEvent(r.Context(), capability, event)
 	switch {
 	case errors.Is(err, store.ErrSquadActorUnauthorized):
 		httptransport.WriteRefusal(w, http.StatusForbidden, "session_actor_required", "The session capability is missing or not bound.")

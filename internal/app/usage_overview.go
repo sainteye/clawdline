@@ -41,22 +41,22 @@ func (u *UsageLedger) Overview(ctx context.Context, days int, project string) (c
 	previous := since.AddDate(0, 0, -days)
 	out := contract.UsageOverview{At: now.Unix(), Days: int64(days), Timezone: time.Local.String(), Since: since.Unix(), Until: until.Unix(), PreviousSince: previous.Unix(), PreviousUntil: since.Unix(), Project: project,
 		Daily: []contract.UsageOverviewDay{}, PreviousDaily: []contract.UsageOverviewDay{}, Projects: []contract.UsageOverviewProject{}, ProjectOptions: []contract.UsageOverviewProjectOption{}}
-	rows, err := u.Store.UsageDaily(ctx, previous.Format("2006-01-02"), until.Format("2006-01-02"))
+	rows, err := u.Usage.UsageDaily(ctx, previous.Format("2006-01-02"), until.Format("2006-01-02"))
 	if err != nil {
 		return out, err
 	}
-	tasks, err := u.Store.UsageOverviewTasks(ctx, previous, until)
+	tasks, err := u.Usage.UsageOverviewTasks(ctx, previous, until)
 	if err != nil {
 		return out, err
 	}
 	var lifetimeEvicted int64
-	out.Coverage.SessionsRead, out.Coverage.SessionsTotal, lifetimeEvicted, err = u.Store.UsageDailyCoverage(ctx)
+	out.Coverage.SessionsRead, out.Coverage.SessionsTotal, lifetimeEvicted, err = u.Usage.UsageDailyCoverage(ctx)
 	if err != nil {
 		return out, err
 	}
 	out.Coverage.State = contract.UsageOverviewCoverageStateMissing
 	_ = lifetimeEvicted
-	evicted, err := u.Store.UsageDailyEvictedInRange(ctx, previous.Format("2006-01-02"), until.Format("2006-01-02"))
+	evicted, err := u.Usage.UsageDailyEvictedInRange(ctx, previous.Format("2006-01-02"), until.Format("2006-01-02"))
 	if err != nil {
 		return out, err
 	}

@@ -100,7 +100,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	opened()
 	if owned.Row.ID == "" {
 		if prepared.launch.ID != "" {
-			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		if openErr == nil {
 			openErr = errors.New("owned_child_binding_invalid")
@@ -132,7 +132,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	}
 	if openErr != nil {
 		if prepared.launch.ID != "" {
-			_ = b.Store.FailSquadLaunch(rec, prepared.launch.ID)
+			_ = b.SquadLaunches.FailSquadLaunch(rec, prepared.launch.ID)
 		}
 		return fail(openErr)
 	}
@@ -143,7 +143,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 		if err := b.recordSquadTerminal(rec, prepared, r.ChildTerminalID); err != nil {
 			return fail(err)
 		}
-		if err := b.Store.BindSquadConversation(rec, prepared.launch.ID, r.ChildConversationID); err != nil {
+		if err := b.SquadLaunches.BindSquadConversation(rec, prepared.launch.ID, r.ChildConversationID); err != nil {
 			return fail(err)
 		}
 	}

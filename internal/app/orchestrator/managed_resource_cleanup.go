@@ -93,7 +93,7 @@ func (b *Broker) runManagedResourceCleanup(ctx context.Context) {
 func (b *Broker) sweepManagedResourceBatches(ctx context.Context, after string, budget time.Duration) (string, error) {
 	for ctx.Err() == nil {
 		page, stop := context.WithTimeout(ctx, budget)
-		rows, next, err := b.Store.TaskResourcePage(page, after, capacity.ResourceCleanupBatchRowsLimit, true)
+		rows, next, err := b.ResourceStore.TaskResourcePage(page, after, capacity.ResourceCleanupBatchRowsLimit, true)
 		stop()
 		if err != nil {
 			return after, err

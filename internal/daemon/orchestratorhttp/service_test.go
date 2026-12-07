@@ -137,5 +137,5 @@ func moduleBroker(t *testing.T) *orchestrator.Broker {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	return &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
 }

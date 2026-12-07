@@ -217,7 +217,7 @@ func (b *Broker) LastReclaim() *ReclaimReport {
 
 // Reclaims is every standing decision, the longest-standing first.
 func (b *Broker) Reclaims(ctx context.Context) ([]store.Reclaim, error) {
-	rows, err := b.Store.Reclaims(ctx)
+	rows, err := b.Handover.Reclaims(ctx)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -472,7 +472,7 @@ func (b *Broker) decide(ctx context.Context, rep *ReclaimReport, d ReclaimDecisi
 func (b *Broker) markReclaim(ctx context.Context, d ReclaimDecision, at time.Time) error {
 	detail, _ := json.Marshal(d.Evidence)
 	payload, _ := json.Marshal(d)
-	_, err := b.Store.MarkReclaim(ctx, store.Reclaim{
+	_, err := b.Handover.MarkReclaim(ctx, store.Reclaim{
 		Task: d.Task, Subject: d.Subject, Outcome: d.Outcome, Reason: d.Reason, Bytes: d.Bytes,
 		Detail: detail, LastAt: at,
 	}, &store.Event{Kind: "reclaim." + d.Subject + "." + d.Outcome, Subject: d.Task, Payload: payload})
@@ -1244,7 +1244,7 @@ func shortRandom() string {
 // second answer is false when the sweep has no record of taking it — a
 // checkout gone some other way is unknown, as it always was.
 func (b *Broker) reclaimedDirty(ctx context.Context, taskID string) (dirty bool, kept string, known bool) {
-	row, err := b.Store.ReclaimOf(ctx, taskID, ReclaimWorktree)
+	row, err := b.Handover.ReclaimOf(ctx, taskID, ReclaimWorktree)
 	if err != nil {
 		return false, "", false
 	}

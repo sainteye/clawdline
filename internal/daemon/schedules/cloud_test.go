@@ -59,7 +59,7 @@ func cloudStandIn(t *testing.T) *standIn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Git: git.New(), Dir: state,
+	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(state), Git: git.New(), Dir: state,
 		Launcher: oneTmuxPane{pane: "%99"},
 		Live: func(context.Context) []session.Session {
 			return []session.Session{{ID: "%99", Assistant: session.AssistantClaude}}

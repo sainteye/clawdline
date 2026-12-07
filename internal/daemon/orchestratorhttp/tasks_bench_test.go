@@ -3,13 +3,12 @@ package orchestratorhttp
 import (
 	"context"
 	"fmt"
-
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
-
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // BenchmarkTaskListWithHistory is the list producer's two-second build — the
@@ -22,7 +21,7 @@ func BenchmarkTaskListWithHistory(bm *testing.B) {
 		bm.Fatal(err)
 	}
 	bm.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{Store: st}
+	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st}
 	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
 	start := time.Now().Add(-30 * 24 * time.Hour)

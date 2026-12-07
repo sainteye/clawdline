@@ -2,6 +2,8 @@ package configops
 
 import (
 	"context"
+
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -11,7 +13,7 @@ func (s *Service) ToolLibraryCapacityMeasures() map[string]func() capacity.Readi
 			if s.runtime.Store == nil {
 				return capacity.Reading{Known: true, Note: "no store attached"}
 			}
-			state, err := s.runtime.Store.ToolLibrary(context.Background())
+			state, err := usagestore.NewLibrary(s.runtime.Store.DB()).ToolLibrary(context.Background())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}

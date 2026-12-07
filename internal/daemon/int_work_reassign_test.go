@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"strings"
 	"testing"
 
@@ -11,6 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
+	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -39,7 +40,7 @@ func intWorkReassignServer(t *testing.T) (*intWorkFixture, *intWorkTwoPanes, app
 	hosts := []ports.TerminalHost{two}
 	dir := s.broker.Dir
 	s.ConfigureInventory(app.Inventory{Terminals: hosts, Screen: two})
-	*s.broker = orchestrator.Broker{Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
+	*s.broker = orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(s.store), Store: s.store, Tasks: taskdir.New(dir), Dir: dir,
 		Settings: orchestratorhttp.SettingsPort{StateDir: s.cfg.Dir}, Processes: orchestratorhttp.ProcessPort{}}
 	return s, two, v
 }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 )
 
 func seedEffect(t *testing.T, s *Store, kind, subject, state string, finished time.Time) int64 {
@@ -79,7 +81,7 @@ func TestPruneDoneEffectsKeepsWhatIsStillRead(t *testing.T) {
 			t.Errorf("effect %d kept=%v, want %v", id, left[id], want)
 		}
 	}
-	latest, err := s.LatestEffects(ctx, push)
+	latest, err := usagestore.NewResource(s.DB()).LatestEffects(ctx, push)
 	if err != nil || len(latest) != 2 {
 		t.Fatalf("latest capacity pushes after a prune: %v %v", latest, err)
 	}

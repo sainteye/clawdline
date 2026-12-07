@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -27,7 +28,7 @@ func (dw *decisionWait) deploying(v WorkV2View) WorkV2View {
 
 func responsibilityCodes(t *testing.T, st *store.Store) map[string]string {
 	t.Helper()
-	got, err := st.OpenSessionResponsibilities(context.Background())
+	got, err := sessionstore.New(st.DB()).OpenSessionResponsibilities(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestAClosingSessionLeavesTheDeployQuestionWithThePerson(t *testing.T) {
 	if code, ok := codes[asked.Item.ID]; ok {
 		t.Fatalf("an item awaiting the person to deploy blocks as %q", code)
 	}
-	list, err := dw.st.DeployingAwaitingPersonItems(ctx, theRoot)
+	list, err := sessionstore.New(dw.st.DB()).DeployingAwaitingPersonItems(ctx, theRoot)
 	if err != nil || len(list) != 1 || list[0].ID != asked.Item.ID || list[0].Version != asked.Item.Version {
 		t.Fatalf("release list = %+v %v", list, err)
 	}
@@ -86,7 +87,7 @@ func TestAClosingSessionLeavesTheDeployQuestionWithThePerson(t *testing.T) {
 	if _, err := dw.v2.ReleaseAtClose(ctx, asked.Item.ID, got.Item.Version, "user"); codeOf(err) != "item_unassigned" {
 		t.Fatalf("a repeated release: %v", err)
 	}
-	if list, err := dw.st.DeployingAwaitingPersonItems(ctx, theRoot); err != nil || len(list) != 0 {
+	if list, err := sessionstore.New(dw.st.DB()).DeployingAwaitingPersonItems(ctx, theRoot); err != nil || len(list) != 0 {
 		t.Fatalf("after release: %+v %v", list, err)
 	}
 

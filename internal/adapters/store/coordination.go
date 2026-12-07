@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/domain/coordinator"
 )
 
@@ -63,23 +65,7 @@ CREATE TABLE IF NOT EXISTS lease_waiters (
   asked_at      INTEGER NOT NULL,
   PRIMARY KEY (resource, key, request_id)
 );
-CREATE TABLE IF NOT EXISTS session_pauses (
-  target_session TEXT PRIMARY KEY,
-  request_id TEXT NOT NULL UNIQUE,
-  requester_session TEXT NOT NULL,
-  reason TEXT NOT NULL,
-  wake_condition TEXT NOT NULL,
-  accepted_at INTEGER NOT NULL,
-  delivered_at INTEGER NOT NULL DEFAULT 0,
-  observed_at INTEGER NOT NULL DEFAULT 0,
-  safe_at INTEGER NOT NULL DEFAULT 0,
-  wake_requested_at INTEGER NOT NULL DEFAULT 0,
-  wake_delivered_at INTEGER NOT NULL DEFAULT 0,
-  resumed_at INTEGER NOT NULL DEFAULT 0,
-  delivery_error TEXT NOT NULL DEFAULT '',
-  wake_error TEXT NOT NULL DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS waits (
+` + sessionstore.PauseSchema + `CREATE TABLE IF NOT EXISTS waits (
   id                TEXT    PRIMARY KEY,
   repository        TEXT    NOT NULL,
   paths             TEXT    NOT NULL,
@@ -204,9 +190,9 @@ func scanCoordinator(row *sql.Row) (*coordinator.Record, CoordinatorStatus, erro
 	if err != nil {
 		return nil, "", classify(err)
 	}
-	r.RegisteredAt = timeOrZero(registered)
-	r.ReboundAt = timeOrZero(rebound)
-	r.ProcessStart = timeOrZero(start)
+	r.RegisteredAt = ledger.TimeOrZero(registered)
+	r.ReboundAt = ledger.TimeOrZero(rebound)
+	r.ProcessStart = ledger.TimeOrZero(start)
 	if err := json.Unmarshal([]byte(aliases), &r.Aliases); err != nil {
 		return nil, CoordinatorCorrupt, nil
 	}
@@ -242,8 +228,8 @@ func (s *Store) CommitCoordinator(ctx context.Context, expect *CoordinatorExpect
 	var outcome error
 	err = s.write(ctx, func(tx *sql.Tx) (int64, error) {
 		args := []any{next.ID, coordinator.Label, next.TerminalID, next.ConversationID, next.Assistant, next.PID,
-			unixOrZeroTime(next.RegisteredAt), unixOrZeroTime(next.ReboundAt), next.Generation,
-			next.TTY, unixOrZeroTime(next.ProcessStart), next.CWD, next.SessionLabel, string(aliases)}
+			ledger.UnixOrZeroTime(next.RegisteredAt), ledger.UnixOrZeroTime(next.ReboundAt), next.Generation,
+			next.TTY, ledger.UnixOrZeroTime(next.ProcessStart), next.CWD, next.SessionLabel, string(aliases)}
 		var res sql.Result
 		var err error
 		if expect == nil {
@@ -273,7 +259,7 @@ func (s *Store) CommitCoordinator(ctx context.Context, expect *CoordinatorExpect
 			}
 			return 0, nil
 		}
-		if err := insertEvents(ctx, tx, events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}
 		return n + int64(len(events)), nil
@@ -350,7 +336,7 @@ func scanHolder(sc scanner) (LeaseRow, error) {
 	err := sc.Scan(&r.Resource, &r.Key, &r.RequestID, &r.LeaseID, &r.Holder, &r.Reason, &r.Session, &r.CallbackTaskID, &r.PID,
 		&start, &requested, &acquired, &renewed, &r.Phase)
 	r.ProcessStart, r.RequestedAt, r.AcquiredAt, r.RenewedAt =
-		timeOrZero(start), timeOrZero(requested), timeOrZero(acquired), timeOrZero(renewed)
+		ledger.TimeOrZero(start), ledger.TimeOrZero(requested), ledger.TimeOrZero(acquired), ledger.TimeOrZero(renewed)
 	return r, err
 }
 
@@ -359,7 +345,7 @@ func scanWaiter(sc scanner) (LeaseRow, error) {
 	var start, requested, asked int64
 	err := sc.Scan(&r.Resource, &r.Key, &r.RequestID, &r.Holder, &r.Reason, &r.Session, &r.CallbackTaskID, &r.PID,
 		&start, &requested, &asked)
-	r.ProcessStart, r.RequestedAt, r.AskedAt = timeOrZero(start), timeOrZero(requested), timeOrZero(asked)
+	r.ProcessStart, r.RequestedAt, r.AskedAt = ledger.TimeOrZero(start), ledger.TimeOrZero(requested), ledger.TimeOrZero(asked)
 	return r, err
 }
 
@@ -493,8 +479,8 @@ func (s *Store) DecideLease(ctx context.Context, resource, key string, decide fu
 			if _, err := tx.ExecContext(ctx, `INSERT INTO leases (`+leaseColumns+`)
 			   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				resource, key, h.RequestID, h.LeaseID, h.Holder, h.Reason, h.Session, h.CallbackTaskID, h.PID,
-				unixOrZeroTime(h.ProcessStart), unixOrZeroTime(h.RequestedAt), unixOrZeroTime(h.AcquiredAt),
-				unixOrZeroTime(h.RenewedAt), h.Phase); err != nil {
+				ledger.UnixOrZeroTime(h.ProcessStart), ledger.UnixOrZeroTime(h.RequestedAt), ledger.UnixOrZeroTime(h.AcquiredAt),
+				ledger.UnixOrZeroTime(h.RenewedAt), h.Phase); err != nil {
 				return 0, err
 			}
 			n++
@@ -510,12 +496,12 @@ func (s *Store) DecideLease(ctx context.Context, resource, key string, decide fu
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO lease_waiters (`+waiterColumns+`)
 			   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				resource, key, w.RequestID, w.Holder, w.Reason, w.Session, w.CallbackTaskID, w.PID,
-				unixOrZeroTime(w.ProcessStart), unixOrZeroTime(w.RequestedAt), unixOrZeroTime(w.AskedAt)); err != nil {
+				ledger.UnixOrZeroTime(w.ProcessStart), ledger.UnixOrZeroTime(w.RequestedAt), ledger.UnixOrZeroTime(w.AskedAt)); err != nil {
 				return 0, err
 			}
 			n++
 		}
-		if err := insertEvents(ctx, tx, change.Events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, change.Events); err != nil {
 			return 0, err
 		}
 		return n + int64(len(change.Events)), nil
@@ -588,7 +574,7 @@ func (s *Store) WaitByID(ctx context.Context, id string) (WaitRow, error) {
 		return WaitRow{}, classify(err)
 	}
 	_ = json.Unmarshal([]byte(paths), &w.Paths)
-	w.CreatedAt, w.ReleasedAt = timeOrZero(created), timeOrZero(released)
+	w.CreatedAt, w.ReleasedAt = ledger.TimeOrZero(created), ledger.TimeOrZero(released)
 	w.Waiters, err = waitersOf(ctx, s.base.Reader(), id)
 	return w, classify(err)
 }
@@ -610,7 +596,7 @@ func openWaits(ctx context.Context, q querier) ([]WaitRow, error) {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(paths), &w.Paths)
-		w.CreatedAt, w.ReleasedAt = timeOrZero(created), timeOrZero(released)
+		w.CreatedAt, w.ReleasedAt = ledger.TimeOrZero(created), ledger.TimeOrZero(released)
 		out = append(out, w)
 	}
 	rows.Close()
@@ -641,8 +627,8 @@ func waitersOf(ctx context.Context, q querier, id string) ([]WaiterRow, error) {
 		if err := rows.Scan(&w.Waiter, &w.Reason, &created, &req, &rel, &cancelled); err != nil {
 			return nil, err
 		}
-		w.CreatedAt, w.RequestDeliveredAt = timeOrZero(created), timeOrZero(req)
-		w.ReleaseDeliveredAt, w.CancelledAt = timeOrZero(rel), timeOrZero(cancelled)
+		w.CreatedAt, w.RequestDeliveredAt = ledger.TimeOrZero(created), ledger.TimeOrZero(req)
+		w.ReleaseDeliveredAt, w.CancelledAt = ledger.TimeOrZero(rel), ledger.TimeOrZero(cancelled)
 		out = append(out, w)
 	}
 	return out, rows.Err()
@@ -681,8 +667,8 @@ func (s *Store) DecideWaits(ctx context.Context, decide func(open []WaitRow) (Wa
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO waits
 			   (id, repository, paths, owner, release_condition, created_at, released_at, release_commit, release_note)
 			   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				w.ID, w.Repository, string(paths), w.Owner, w.ReleaseCondition, unixOrZeroTime(w.CreatedAt),
-				unixOrZeroTime(w.ReleasedAt), w.ReleaseCommit, w.ReleaseNote); err != nil {
+				w.ID, w.Repository, string(paths), w.Owner, w.ReleaseCondition, ledger.UnixOrZeroTime(w.CreatedAt),
+				ledger.UnixOrZeroTime(w.ReleasedAt), w.ReleaseCommit, w.ReleaseNote); err != nil {
 				return 0, err
 			}
 			n++
@@ -691,17 +677,17 @@ func (s *Store) DecideWaits(ctx context.Context, decide func(open []WaitRow) (Wa
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO wait_waiters
 			   (wait_id, waiter, reason, created_at, request_delivered_at, release_delivered_at, cancelled_at)
 			   VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				change.WaitID, w.Waiter, w.Reason, unixOrZeroTime(w.CreatedAt), unixOrZeroTime(w.RequestDeliveredAt),
-				unixOrZeroTime(w.ReleaseDeliveredAt), unixOrZeroTime(w.CancelledAt)); err != nil {
+				change.WaitID, w.Waiter, w.Reason, ledger.UnixOrZeroTime(w.CreatedAt), ledger.UnixOrZeroTime(w.RequestDeliveredAt),
+				ledger.UnixOrZeroTime(w.ReleaseDeliveredAt), ledger.UnixOrZeroTime(w.CancelledAt)); err != nil {
 				return 0, err
 			}
 			n++
 		}
-		if err := insertEvents(ctx, tx, change.Events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, change.Events); err != nil {
 			return 0, err
 		}
 		for _, e := range change.Effects {
-			id, err := s.insertEffect(ctx, tx, e)
+			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), e)
 			if err != nil {
 				return 0, err
 			}
@@ -739,7 +725,7 @@ func (s *Store) CompletionNotices(ctx context.Context, since time.Time, all bool
 	args := []any{limit}
 	if all {
 		q = `SELECT ` + noticeColumns + ` FROM broker_notices WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`
-		args = []any{unixOrZeroTime(since), limit}
+		args = []any{ledger.UnixOrZeroTime(since), limit}
 	}
 	rows, err := s.base.Reader().QueryContext(ctx, q, args...)
 	if err != nil {
@@ -778,11 +764,11 @@ func (s *Store) UpdateBrokerNoticeWith(ctx context.Context, expect NoticeExpect,
 		if err != nil || n != 1 {
 			return 0, err
 		}
-		if err := insertEvents(ctx, tx, events); err != nil {
+		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}
 		for _, e := range effects {
-			id, err := s.insertEffect(ctx, tx, e)
+			id, err := ledger.InsertEffect(ctx, tx, s.Owner(), e)
 			if err != nil {
 				return 0, err
 			}

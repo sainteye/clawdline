@@ -13,7 +13,6 @@ internal/adapters/projectassistanthost/host.go	1091
 internal/adapters/projectassistantstore/repository.go	1593
 internal/adapters/projectfiles/unify.go	1062
 internal/adapters/projects/lifecycle.go	1413
-internal/adapters/store/proposals.go	1102
 internal/adapters/store/work_v2_gates.go	1278
 internal/adapters/transcript/ledger.go	1431
 internal/app/actions.go	1072

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -16,11 +17,11 @@ func TestSquadSessionRoleMatchesThePresentationCatalog(t *testing.T) {
 		{"personal.persona.editor", "personal.persona.editor"},
 	} {
 		document, _ := json.Marshal(map[string]string{"definition_id": tc.definition, "scope_id": "global"})
-		launch, err := f.st.PrepareSquadLaunch(ctx, document)
+		launch, err := squadstore.NewLaunch(f.st.DB()).PrepareSquadLaunch(ctx, document)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := f.st.RecordSquadTerminal(ctx, launch.ID, "%1"); err != nil {
+		if err := squadstore.NewLaunch(f.st.DB()).RecordSquadTerminal(ctx, launch.ID, "%1"); err != nil {
 			t.Fatal(err)
 		}
 		row := session.Session{ID: "%1", SquadLaunchID: launch.ID}

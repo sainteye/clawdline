@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -102,7 +103,7 @@ func (s *Service) TaskPage(ctx context.Context, cursor, limit int) (contract.Tas
 	}
 	own := s.ownTaskRows(window.Unreadable, append(window.Live, window.Finished...), screen)
 	rows, page := ownrecords.TaskPage(own, cursor, limit)
-	lingers, err := s.broker().Store.Lingers(ctx)
+	lingers, err := proposalstore.NewHandover(s.broker().Store.DB()).Lingers(ctx)
 	if err != nil {
 		return contract.TaskList{}, err
 	}

@@ -55,7 +55,9 @@ const usageChildOpening = "You are a Clawdline CHILD agent for task "
 // UsageLedger reads transcripts into the store and answers what a session, a
 // child task and a Board item spent.
 type UsageLedger struct {
-	Store *store.Store
+	Store    *store.Store
+	Usage    UsageRepository
+	Handover UsageHandoverRepository
 	// Home is the directory whose .claude and .codex are read.
 	Home string
 	// PassLimit and Window are usagePassLimit and usageWindowLimit unless a
@@ -84,8 +86,8 @@ type UsageLedger struct {
 }
 
 // NewUsageLedger is a ledger over st, reading the transcripts under home.
-func NewUsageLedger(st *store.Store, home string) *UsageLedger {
-	return &UsageLedger{Store: st, Home: home}
+func NewUsageLedger(st *store.Store, usage UsageRepository, handover UsageHandoverRepository, home string) *UsageLedger {
+	return &UsageLedger{Store: st, Usage: usage, Handover: handover, Home: home}
 }
 
 func (u *UsageLedger) now() time.Time {
@@ -230,7 +232,7 @@ func (u *UsageLedger) Pass(ctx context.Context) (UsagePass, error) {
 	for _, f := range found {
 		convs = append(convs, f.conversation)
 	}
-	rows, err := u.Store.UsageRowsForConversations(ctx, convs)
+	rows, err := u.Usage.UsageRowsForConversations(ctx, convs)
 	if err != nil {
 		return out, err
 	}
@@ -240,7 +242,7 @@ func (u *UsageLedger) Pass(ctx context.Context) (UsagePass, error) {
 	// A transcript read within the window and not found now: it is gone, or
 	// it is a Codex rollout still being written under a day the window no
 	// longer covers, or it simply has not been written since.
-	recent, err := u.Store.UsageRowsReadSince(ctx, since)
+	recent, err := u.Usage.UsageRowsReadSince(ctx, since)
 	if err != nil {
 		return out, err
 	}
@@ -294,7 +296,7 @@ func (u *UsageLedger) Pass(ctx context.Context) (UsagePass, error) {
 		u.mu.Unlock()
 		prev, had := stored[f.key()]
 		row, reason, err := u.read(f, prev, had, now)
-		if err := u.Store.SaveUsageRow(ctx, row); err != nil {
+		if err := u.Usage.SaveUsageRow(ctx, row); err != nil {
 			return out, err
 		}
 		switch reason {
@@ -307,7 +309,7 @@ func (u *UsageLedger) Pass(ctx context.Context) (UsagePass, error) {
 		}
 		u.sayAbout(f, reason, err)
 	}
-	return out, u.Store.PruneUsageDaily(ctx, now)
+	return out, u.Usage.PruneUsageDaily(ctx, now)
 }
 
 // usageDue says a transcript has something a pass should read: it is new, it
@@ -755,11 +757,11 @@ func foldSessions(order []string, rows, subagents []store.UsageRow) []SessionUsa
 
 // ForSession is one session's ledger.
 func (u *UsageLedger) ForSession(ctx context.Context, conversation string) (SessionUsage, error) {
-	rows, err := u.Store.UsageRowsForConversations(ctx, []string{conversation})
+	rows, err := u.Usage.UsageRowsForConversations(ctx, []string{conversation})
 	if err != nil {
 		return SessionUsage{}, err
 	}
-	subs, err := u.Store.UsageRowsWithParents(ctx, []string{conversation})
+	subs, err := u.Usage.UsageRowsWithParents(ctx, []string{conversation})
 	if err != nil {
 		return SessionUsage{}, err
 	}
@@ -780,13 +782,13 @@ func ownRows(rows []store.UsageRow) []store.UsageRow {
 // ForTask is a child task's session or sessions: those whose first message
 // names it.
 func (u *UsageLedger) ForTask(ctx context.Context, taskID string) (TaskUsage, error) {
-	rows, err := u.Store.UsageRowsForTask(ctx, taskID)
+	rows, err := u.Usage.UsageRowsForTask(ctx, taskID)
 	if err != nil {
 		return TaskUsage{}, err
 	}
 	rows = ownRows(rows)
 	convs := conversationsOf(rows)
-	subs, err := u.Store.UsageRowsWithParents(ctx, convs)
+	subs, err := u.Usage.UsageRowsWithParents(ctx, convs)
 	if err != nil {
 		return TaskUsage{}, err
 	}
@@ -865,7 +867,7 @@ func (u *UsageLedger) ForItem(ctx context.Context, itemID string) (ItemUsage, er
 			assignmentIDs = append(assignmentIDs, o.RootAssignment)
 		}
 	}
-	opened, err := u.Store.UsageRowsForRootAssignments(ctx, assignmentIDs)
+	opened, err := u.Usage.UsageRowsForRootAssignments(ctx, assignmentIDs)
 	if err != nil {
 		return ItemUsage{}, err
 	}
@@ -888,7 +890,7 @@ func (u *UsageLedger) ForItem(ctx context.Context, itemID string) (ItemUsage, er
 			continue
 		}
 		sessions = append(sessions, o.Session)
-		refs, err := u.Store.BrokerTasksDispatchedBy(ctx, o.Session, o.From, o.To)
+		refs, err := u.Usage.BrokerTasksDispatchedBy(ctx, o.Session, o.From, o.To)
 		if err != nil {
 			return ItemUsage{}, err
 		}
@@ -900,19 +902,19 @@ func (u *UsageLedger) ForItem(ctx context.Context, itemID string) (ItemUsage, er
 			taskIDs = append(taskIDs, r.ID)
 		}
 	}
-	own, err := u.Store.UsageRowsForConversations(ctx, sessions)
+	own, err := u.Usage.UsageRowsForConversations(ctx, sessions)
 	if err != nil {
 		return ItemUsage{}, err
 	}
 	facts.Rows = ownRows(own)
 	for _, id := range dedupe(taskIDs) {
-		rows, err := u.Store.UsageRowsForTask(ctx, id)
+		rows, err := u.Usage.UsageRowsForTask(ctx, id)
 		if err != nil {
 			return ItemUsage{}, err
 		}
 		facts.Rows = append(facts.Rows, ownRows(rows)...)
 	}
-	facts.Subagents, err = u.Store.UsageRowsWithParents(ctx, conversationsOf(facts.Rows))
+	facts.Subagents, err = u.Usage.UsageRowsWithParents(ctx, conversationsOf(facts.Rows))
 	if err != nil {
 		return ItemUsage{}, err
 	}

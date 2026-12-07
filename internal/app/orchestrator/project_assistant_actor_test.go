@@ -340,7 +340,7 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 	if err != nil || held.State != StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
-	restarted := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, AssistantBridge: b.AssistantBridge}
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, AssistantBridge: b.AssistantBridge}
 	restarted.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)

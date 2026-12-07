@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
@@ -26,7 +27,7 @@ func TestSquadStartAndResumeUseOriginalImmutablePrompt(t *testing.T) {
 	conversation := "0f1e2d3c-0000-4000-8000-000000000099"
 	roleBody := "Original role text"
 	resolveCalls := 0
-	starter := Starter{Squad: st, SquadDir: dir,
+	starter := Starter{Squad: squadstore.NewLaunch(st.DB()), SquadDir: dir,
 		ResolveSquadSnapshot: func(context.Context, string, string) (json.RawMessage, error) {
 			resolveCalls++
 			return json.Marshal(map[string]any{
@@ -56,11 +57,11 @@ func TestSquadStartAndResumeUseOriginalImmutablePrompt(t *testing.T) {
 	if err != nil || !strings.Contains(string(firstPrompt), roleBody) || !strings.Contains(string(firstPrompt), "One convention") {
 		t.Fatalf("first prompt = %q, %v", firstPrompt, err)
 	}
-	pending, err := st.PendingSquadLaunches(ctx)
+	pending, err := squadstore.NewLaunch(st.DB()).PendingSquadLaunches(ctx)
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
-	if err := st.BindSquadConversation(ctx, pending[0].ID, conversation); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, pending[0].ID, conversation); err != nil {
 		t.Fatal(err)
 	}
 	roleBody = "Changed role text"

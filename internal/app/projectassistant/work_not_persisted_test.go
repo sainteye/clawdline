@@ -15,8 +15,12 @@ import (
 
 	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -204,7 +208,7 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		State:          session.StateIdle,
 	}
 	broker := &orchestrator.Broker{
-		Store:              st,
+		BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st,
 		Tasks:              taskdir.New(dir),
 		Git:                gitadapter.New(),
 		Dir:                dir,
@@ -858,7 +862,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.broker.Store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+	if err := proposalstore.NewHandover(f.broker.Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{
 		ID: rootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawRoot,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -910,7 +914,7 @@ func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *test
 			"delivery_id":  "rep-legacy",
 		},
 	})
-	if err := f.broker.Store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+	if err := proposalstore.NewHandover(f.broker.Store.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{
 		ID: legacyRootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawLegacy,
 	}, nil); err != nil {
 		t.Fatal(err)

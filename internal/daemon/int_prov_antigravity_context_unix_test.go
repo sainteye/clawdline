@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
@@ -74,7 +75,7 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 		t.Fatal("missing owned conversation", err)
 	}
 	row := inv.Sessions[0]
-	binding, found, err := s.store.SquadBindingForSession(context.Background(), row.ID, row.ConversationID)
+	binding, found, err := squadstore.NewLaunch(s.store.DB()).SquadBindingForSession(context.Background(), row.ID, row.ConversationID)
 	if err != nil || !found || binding.DefinitionID != "clawdline.persona.backend" {
 		t.Fatal("role actor not bound to owned and native identities", err)
 	}
@@ -118,7 +119,7 @@ func TestGeminiRoleStartBindsTheExistingActorAndKeepsOriginalResumeRole(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	actor, bound, err := s.store.AuthenticateSquadActor(context.Background(), strings.TrimSpace(string(capability)))
+	actor, bound, err := squadstore.NewLaunch(s.store.DB()).AuthenticateSquadActor(context.Background(), strings.TrimSpace(string(capability)))
 	if err != nil || !bound || actor.TerminalID != row.ID || actor.ConversationID != row.ConversationID {
 		t.Fatal("wrong capability owner", err)
 	}

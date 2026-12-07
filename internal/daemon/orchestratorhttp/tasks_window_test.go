@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 )
 
 // The list's page is cut from a window of the ledger, not from the whole
@@ -24,7 +25,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{Store: st}
+	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st}
 	s := New(Runtime{Broker: broker})
 	ctx := context.Background()
 	base := time.Now().Add(-90 * 24 * time.Hour).Truncate(time.Second)
@@ -75,7 +76,7 @@ func TestTheTaskListPageIsTheOneTheWholeHistoryGave(t *testing.T) {
 		t.Helper()
 		// A broker of its own, so nothing this one holds stands in for
 		// reading the table.
-		fresh := &orchestrator.Broker{Store: st, Tasks: broker.Tasks, Dir: broker.Dir}
+		fresh := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: broker.Tasks, Dir: broker.Dir}
 		records, unreadable, err := fresh.Records(ctx)
 		if err != nil {
 			t.Fatal(err)

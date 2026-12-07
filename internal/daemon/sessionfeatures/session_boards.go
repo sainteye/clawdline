@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -153,7 +154,7 @@ func (s *Service) sessionBoardsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		project = targetProject
 	}
-	out, err := s.runtime.Store.ChangeSessionBoard(ctx, project, actor, target, cmd, key, time.Now(), members...)
+	out, err := sessionstore.NewBoard(s.runtime.Store.DB()).ChangeSessionBoard(ctx, project, actor, target, cmd, key, time.Now(), members...)
 	if err != nil {
 		writeSessionBoardError(w, err)
 		return
@@ -263,7 +264,7 @@ func (s *Service) sessionBoardInbox(w http.ResponseWriter, r *http.Request) {
 		writeSessionBoardError(w, sb.ErrDenied)
 		return
 	}
-	inbox, err := s.runtime.Store.SessionBoardInbox(ctx, project, member, id, after, before)
+	inbox, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoardInbox(ctx, project, member, id, after, before)
 	if err != nil {
 		writeSessionBoardError(w, err)
 		return
@@ -291,7 +292,7 @@ func (s *Service) readSessionBoards(w http.ResponseWriter, r *http.Request, proj
 			writeSessionBoardError(w, sb.ErrInvalid)
 			return
 		}
-		page, err := s.runtime.Store.SessionBoardThreads(ctx, project, actor, id, sb.ThreadCursor{Root: root, Before: before, From: from, Seen: seen})
+		page, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoardThreads(ctx, project, actor, id, sb.ThreadCursor{Root: root, Before: before, From: from, Seen: seen})
 		if err != nil {
 			writeSessionBoardError(w, err)
 			return
@@ -307,7 +308,7 @@ func (s *Service) readSessionBoards(w http.ResponseWriter, r *http.Request, proj
 		return
 	}
 	if id != "" {
-		page, err := s.runtime.Store.SessionBoardPage(ctx, project, actor, id, after, before)
+		page, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoardPage(ctx, project, actor, id, after, before)
 		if err != nil {
 			writeSessionBoardError(w, err)
 			return
@@ -318,7 +319,7 @@ func (s *Service) readSessionBoards(w http.ResponseWriter, r *http.Request, proj
 		httptransport.WriteJSON(w, page)
 		return
 	}
-	boards, err := s.runtime.Store.SessionBoards(ctx, project, actor)
+	boards, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoards(ctx, project, actor)
 	if err != nil {
 		writeSessionBoardError(w, err)
 		return
@@ -430,7 +431,7 @@ func (s *Service) MaintainSessionBoardActivity(ctx context.Context) {
 }
 
 func (s *Service) checkInactiveSessionBoards(ctx context.Context, previous map[string]sb.Board, now time.Time) (map[string]sb.Board, error) {
-	boards, err := s.runtime.Store.SessionBoards(ctx, "", "")
+	boards, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoards(ctx, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -460,7 +461,7 @@ func (s *Service) archiveInactiveSessionBoards(ctx context.Context, previous map
 		}
 		absent[board.ID] = board
 		if before, ok := previous[board.ID]; ok && before.Latest == board.Latest && sb.SameMembers(before.Members, board.Members) {
-			failures = errors.Join(failures, s.runtime.Store.ArchiveInactiveSessionBoard(ctx, board, now))
+			failures = errors.Join(failures, sessionstore.NewBoard(s.runtime.Store.DB()).ArchiveInactiveSessionBoard(ctx, board, now))
 		}
 	}
 	return absent, failures

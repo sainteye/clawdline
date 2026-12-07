@@ -181,7 +181,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 	}
 	var gotDest PushDestination
 	b := &Broker{
-		OutboxStore: fake,
+		BrokerRepositories: BrokerRepositories{OutboxStore: fake},
 		Notifications: NotificationPortFuncs{
 			OnSend: func(_ context.Context, _, _, _, _ string, dest PushDestination) (int, int, error) {
 				gotDest = dest
@@ -290,7 +290,7 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 		rows:    map[string]store.BrokerRow{rec.ID: row},
 		notices: map[string]store.BrokerNotice{rec.ID: {ID: "notice-1", TaskID: rec.ID, State: string(NoticeDelivered)}},
 	}
-	b := &Broker{LedgerStore: fake}
+	b := &Broker{BrokerRepositories: BrokerRepositories{LedgerStore: fake}}
 
 	got, _, err := b.Record(ctx, rec.ID)
 	if err != nil || got.Title != "In-memory task" || got.Notice == nil || got.Notice.ID != "notice-1" || got.Notice.State != NoticeDelivered {

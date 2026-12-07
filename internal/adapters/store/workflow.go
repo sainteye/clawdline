@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/domain/workflow"
 )
 
@@ -87,7 +88,7 @@ func (s *Store) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Sna
 	if err := s.ensureWorkflowSchema(ctx); err != nil {
 		return WorkflowLaunch{}, err
 	}
-	id, err := randomSquadValue(16)
+	id, err := squadstore.RandomLaunchValue(16)
 	if err != nil {
 		return WorkflowLaunch{}, err
 	}

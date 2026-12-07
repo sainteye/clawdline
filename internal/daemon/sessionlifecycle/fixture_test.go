@@ -67,7 +67,7 @@ func fixtureStore(t *testing.T) (*store.Store, *orchestrator.Broker) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
 	return st, broker
 }
 

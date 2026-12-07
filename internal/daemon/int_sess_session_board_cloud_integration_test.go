@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
@@ -18,7 +19,7 @@ func TestIntSessSessionBoardCloudOperationsCrossTheRealDeviceGate(t *testing.T) 
 	f := intSessCloudFixture(t)
 	now := time.Now()
 	lead := sb.Actor{ID: "codex:lead", Label: "Lead"}
-	result, err := f.server.store.ChangeSessionBoard(t.Context(), f.place, lead, sb.Actor{},
+	result, err := sessionstore.NewBoard(f.server.store.DB()).ChangeSessionBoard(t.Context(), f.place, lead, sb.Actor{},
 		sb.Command{Action: "create", Name: "Cloud acceptance", Text: "See one board"}, "create", now)
 	if err != nil {
 		t.Fatal(err)
@@ -45,12 +46,12 @@ func TestIntSessSessionBoardCloudOperationsCrossTheRealDeviceGate(t *testing.T) 
 		t.Fatalf("duplicated or missing comments: %v", p)
 	}
 	for seq := 2; seq <= sb.MaxPosts+1; seq++ {
-		if _, err := f.server.store.ChangeSessionBoard(t.Context(), f.place, lead, sb.Actor{},
+		if _, err := sessionstore.NewBoard(f.server.store.DB()).ChangeSessionBoard(t.Context(), f.place, lead, sb.Actor{},
 			sb.Command{Action: "post", Board: result.ID, Text: "Earlier discussion"}, fmt.Sprintf("earlier-%d", seq), now); err != nil {
 			t.Fatalf("seed post %d: %v", seq, err)
 		}
 	}
-	original, err := f.server.store.ChangeSessionBoard(t.Context(), f.place, lead, sb.Actor{},
+	original, err := sessionstore.NewBoard(f.server.store.DB()).ChangeSessionBoard(t.Context(), f.place, lead, sb.Actor{},
 		sb.Command{Action: "post", Board: result.ID, Text: "From the Session"}, "lead-post", now)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestIntSessSessionBoardRosterMoveCrossesTheDeviceWriteGate(t *testing.T) {
 	receiver := sb.Actor{ID: "claude:next", Label: "Next Lead"}
 	create := func(actor sb.Actor, project, key string) string {
 		t.Helper()
-		out, err := f.server.store.ChangeSessionBoard(t.Context(), project, actor, sb.Actor{},
+		out, err := sessionstore.NewBoard(f.server.store.DB()).ChangeSessionBoard(t.Context(), project, actor, sb.Actor{},
 			sb.Command{Action: "create", Name: "Review", Text: "Purpose"}, key, now)
 		if err != nil {
 			t.Fatal(err)
@@ -153,7 +154,7 @@ func TestIntSessSessionBoardRosterMoveCrossesTheDeviceWriteGate(t *testing.T) {
 	if status := move(12, old); status != http.StatusOK {
 		t.Fatalf("paired device move: status %d", status)
 	}
-	page, err := f.server.store.SessionBoardPage(t.Context(), f.place, lead.ID, next, 0, 0)
+	page, err := sessionstore.NewBoard(f.server.store.DB()).SessionBoardPage(t.Context(), f.place, lead.ID, next, 0, 0)
 	if err != nil || page.Board.Lead != receiver.ID || len(page.Board.Members) != 2 {
 		t.Fatalf("destination after paired move: %+v, %v", page.Board, err)
 	}

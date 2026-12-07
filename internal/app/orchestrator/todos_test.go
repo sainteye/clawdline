@@ -502,7 +502,7 @@ func TestARestartNeitherMissesNorDuplicates(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	start := func() *Broker {
-		nb := &Broker{Store: st, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir, Clock: clock.now}
+		nb := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Git: git.New(), Dir: dir, Clock: clock.now}
 		seen(nb, true, rootConversation)
 		stopped, cancel := context.WithCancel(ctx)
 		cancel()

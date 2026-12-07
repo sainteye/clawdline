@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/persona"
@@ -167,9 +168,9 @@ func TestCreatedRoleAppearsInCustomPicker(t *testing.T) {
 	}
 	definition.Digest = squad.Digest(definition)
 	payload, _ := json.Marshal(definition)
-	if _, err := f.runtime.Store.SaveSquadEntity(context.Background(), store.SquadEntityRow{
+	if _, err := squadstore.New(f.runtime.Store.DB()).SaveSquadEntity(context.Background(), store.SquadEntityRow{
 		Kind: "definition", ID: definition.DefinitionID, Version: definition.Version,
-		Digest: definition.Digest, Payload: payload}, 0, "create-release-editor", store.DefaultSquadLimits()); err != nil {
+		Digest: definition.Digest, Payload: payload}, 0, "create-release-editor", squadstore.DefaultSquadLimits()); err != nil {
 		t.Fatal(err)
 	}
 	if status, raw := f.ask("GET", "/v1/personas", f.readOnly, "", ""); status != 200 || strings.Contains(raw, "Clawdline persona") {

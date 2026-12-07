@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -20,7 +21,7 @@ func TestSquadObservationRecoversOpenedTerminalWithoutGuessingIdentity(t *testin
 	}
 	defer st.Close()
 	document := json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test","definition":{"version":"1","body":"Architect role"}}`)
-	launch, err := st.PrepareSquadLaunch(ctx, document)
+	launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,18 +34,18 @@ func TestSquadObservationRecoversOpenedTerminalWithoutGuessingIdentity(t *testin
 	}
 	wrong := session.Inventory{Sessions: []session.Session{{ID: "terminal-a", Assistant: session.AssistantCodex,
 		ConversationID: "conversation-a", SquadLaunchID: "some-other-launch-id"}}}
-	if err := ReconcileSquadLaunches(ctx, st, dir, wrong); err != nil {
+	if err := ReconcileSquadLaunches(ctx, squadstore.NewLaunch(st.DB()), dir, wrong); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := st.AuthenticateSquadActor(ctx, launch.ActorCapability); err != nil || ok {
+	if _, ok, err := squadstore.NewLaunch(st.DB()).AuthenticateSquadActor(ctx, launch.ActorCapability); err != nil || ok {
 		t.Fatalf("wrong process bound actor: %t, %v", ok, err)
 	}
 	good := session.Inventory{Sessions: []session.Session{{ID: "terminal-a", Assistant: session.AssistantCodex,
 		ConversationID: "conversation-a", SquadLaunchID: launch.ID}}}
-	if err := ReconcileSquadLaunches(ctx, st, dir, good); err != nil {
+	if err := ReconcileSquadLaunches(ctx, squadstore.NewLaunch(st.DB()), dir, good); err != nil {
 		t.Fatal(err)
 	}
-	if actor, ok, err := st.AuthenticateSquadActor(ctx, launch.ActorCapability); err != nil || !ok ||
+	if actor, ok, err := squadstore.NewLaunch(st.DB()).AuthenticateSquadActor(ctx, launch.ActorCapability); err != nil || !ok ||
 		actor.ConversationID != "conversation-a" || actor.TerminalID != "terminal-a" {
 		t.Fatalf("recovered actor = %+v, %t, %v", actor, ok, err)
 	}
@@ -59,16 +60,16 @@ func TestSquadObservationRecoversFromUniqueProcessWithoutTerminalReceipt(t *test
 	}
 	defer st.Close()
 	document := json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test"}`)
-	launch, err := st.PrepareSquadLaunch(ctx, document)
+	launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatal(err)
 	}
 	inv := session.Inventory{Sessions: []session.Session{{ID: "terminal-a", Assistant: session.AssistantCodex,
 		ConversationID: "conversation-a", SquadLaunchID: launch.ID}}}
-	if err := ReconcileSquadLaunches(ctx, st, dir, inv); err != nil {
+	if err := ReconcileSquadLaunches(ctx, squadstore.NewLaunch(st.DB()), dir, inv); err != nil {
 		t.Fatal(err)
 	}
-	if actor, ok, err := st.AuthenticateSquadActor(ctx, launch.ActorCapability); err != nil || !ok || actor.TerminalID != "terminal-a" {
+	if actor, ok, err := squadstore.NewLaunch(st.DB()).AuthenticateSquadActor(ctx, launch.ActorCapability); err != nil || !ok || actor.TerminalID != "terminal-a" {
 		t.Fatalf("unrecovered actor = %+v, %t, %v", actor, ok, err)
 	}
 }
@@ -84,23 +85,23 @@ func TestSquadObservationReachesLaunchAfterFullRecoveryPage(t *testing.T) {
 	document := json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test"}`)
 	var last store.SquadLaunch
 	for i := 0; i < store.MaxSquadRecoveryRows; i++ {
-		last, err = st.PrepareSquadLaunch(ctx, document)
+		last, err = squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 		if err != nil {
 			t.Fatalf("launch %d: %v", i, err)
 		}
 	}
 	time.Sleep(time.Until(time.Unix(time.Now().Unix()+1, 0)))
-	last, err = st.PrepareSquadLaunch(ctx, document)
+	last, err = squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatalf("later launch: %v", err)
 	}
 	// The first page remains pending. Its rows must not hide a later live Session.
 	inv := session.Inventory{Sessions: []session.Session{{ID: "terminal-later", Assistant: session.AssistantCodex,
 		ConversationID: "conversation-later", SquadLaunchID: last.ID}}}
-	if err := ReconcileSquadLaunches(ctx, st, dir, inv); err != nil {
+	if err := ReconcileSquadLaunches(ctx, squadstore.NewLaunch(st.DB()), dir, inv); err != nil {
 		t.Fatal(err)
 	}
-	if actor, ok, err := st.AuthenticateSquadActor(ctx, last.ActorCapability); err != nil || !ok ||
+	if actor, ok, err := squadstore.NewLaunch(st.DB()).AuthenticateSquadActor(ctx, last.ActorCapability); err != nil || !ok ||
 		actor.TerminalID != "terminal-later" || actor.ConversationID != "conversation-later" {
 		t.Fatalf("later actor = %+v, %t, %v", actor, ok, err)
 	}
@@ -114,24 +115,24 @@ func TestSquadObservationFollowsConversationChangeInSameLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	launch, err := st.PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test"}`))
+	launch, err := squadstore.NewLaunch(st.DB()).PrepareSquadLaunch(ctx, json.RawMessage(`{"definition_id":"clawdline.persona.architect","scope_id":"project-test"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
+	if err := squadstore.NewLaunch(st.DB()).RecordSquadTerminal(ctx, launch.ID, "terminal-a"); err != nil {
 		t.Fatal(err)
 	}
 	observe := func(conversation string) {
 		t.Helper()
 		inv := session.Inventory{Sessions: []session.Session{{ID: "terminal-a", Assistant: session.AssistantCodex,
 			ConversationID: conversation, SquadLaunchID: launch.ID}}}
-		if err := ReconcileSquadLaunches(ctx, st, dir, inv); err != nil {
+		if err := ReconcileSquadLaunches(ctx, squadstore.NewLaunch(st.DB()), dir, inv); err != nil {
 			t.Fatal(err)
 		}
 	}
 	observe("startup-conversation")
 	observe("assigned-conversation")
-	actor, ok, err := st.AuthenticateSquadActor(ctx, launch.ActorCapability)
+	actor, ok, err := squadstore.NewLaunch(st.DB()).AuthenticateSquadActor(ctx, launch.ActorCapability)
 	if err != nil || !ok || actor.ConversationID != "assigned-conversation" {
 		t.Fatalf("actor after provider identity changed = %+v, %t, %v", actor, ok, err)
 	}

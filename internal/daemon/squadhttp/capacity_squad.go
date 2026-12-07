@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/persona"
@@ -15,7 +16,7 @@ import (
 func (s *Service) squadCapacityMeasures() map[string]func() capacity.Reading {
 	// The three squad rows are one query's three counts.
 	squadUsage := sync.OnceValues(func() (store.SquadCounts, error) {
-		return s.core().Store.SquadUsage(context.Background())
+		return squadstore.New(s.core().Store.DB()).SquadUsage(context.Background())
 	})
 	workflowUsage := sync.OnceValues(func() (store.WorkflowCounts, error) {
 		return s.core().Store.WorkflowUsage(context.Background())
@@ -45,7 +46,7 @@ func (s *Service) squadCapacityMeasures() map[string]func() capacity.Reading {
 			if s.core().Store == nil {
 				return capacity.Reading{Known: true, Note: "no store attached"}
 			}
-			used, err := s.core().Store.SquadLargestSnapshotBytes(context.Background())
+			used, err := squadstore.NewLaunch(s.core().Store.DB()).SquadLargestSnapshotBytes(context.Background())
 			if err != nil {
 				return capacity.Reading{Err: err.Error()}
 			}

@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +15,9 @@ import (
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
@@ -59,11 +60,11 @@ func investigationRuntimeFixture(t *testing.T, bound bool) (*w4Fixture, *investi
 	claim = webhookClaim(runtime.Identity, f.at(), claim.HookID)
 	claim.Investigation = &b.InvestigationRef
 	if bound {
-		id, _, err := f.st.ScheduleForWebhook(context.Background(), claim.HookID)
+		id, _, err := schedulestore.New(f.st.DB()).ScheduleForWebhook(context.Background(), claim.HookID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		file, _, err := f.st.ScheduleFileByID(context.Background(), id)
+		file, _, err := schedulestore.New(f.st.DB()).ScheduleFileByID(context.Background(), id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +72,7 @@ func investigationRuntimeFixture(t *testing.T, bound bool) (*w4Fixture, *investi
 		_ = json.Unmarshal(file.Body, &obj)
 		obj["task"].(map[string]any)["kind"] = schedulewebhook.InvestigationKind
 		body, _ := json.Marshal(obj)
-		if _, err := f.st.ReplaceScheduleFile(context.Background(), id, body); err != nil {
+		if _, err := schedulestore.New(f.st.DB()).ReplaceScheduleFile(context.Background(), id, body); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -85,7 +86,7 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	ctx := context.Background()
 	cloud.refuse = func(receipt schedulewebhook.Receipt) error {
 		if receipt.Kind == webhookDurable {
-			row, err := f.st.ScheduleWebhookDelivery(ctx, claim.DeliveryID)
+			row, err := schedulestore.New(f.st.DB()).ScheduleWebhookDelivery(ctx, claim.DeliveryID)
 			if err != nil || row.Investigation == nil || schedulewebhook.ValidateInvestigationBundle(row.InvestigationBundle, *claim.Investigation, runtime.Identity) != nil {
 				t.Fatal("acceptance preceded durable valid evidence")
 			}
@@ -96,7 +97,7 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	if _, err := runtime.PollOnce(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	row, err := f.st.ScheduleWebhookDelivery(ctx, claim.DeliveryID)
+	row, err := schedulestore.New(f.st.DB()).ScheduleWebhookDelivery(ctx, claim.DeliveryID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +160,7 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	if _, err := runtime.PollOnce(ctx, 0); err == nil {
 		t.Fatal("missing injected send failure")
 	}
-	pending, err := f.st.ScheduleWebhookDelivery(ctx, claim.DeliveryID)
+	pending, err := schedulestore.New(f.st.DB()).ScheduleWebhookDelivery(ctx, claim.DeliveryID)
 	if err != nil || pending.InvestigationReport == nil || !bytes.Equal(pending.PendingReceipt, sent) {
 		t.Fatal("report/receipt was not durable before send")
 	}
@@ -173,8 +174,8 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 		t.Fatal(err)
 	}
 	defer st.Close()
-	runtime.Store = st
-	runtime.Book.Store = st
+	runtime.Store = schedulestore.New(st.DB())
+	runtime.Book.Store = schedulestore.New(st.DB())
 	_ = os.WriteFile(resultPath, []byte(`{}`), 0o600)
 	cloud.refuse = func(receipt schedulewebhook.Receipt) error {
 		if receipt.Kind == webhookTerminal {
@@ -272,11 +273,11 @@ func TestInvestigationAmbiguousAdmissionResumesTheSameTask(t *testing.T) {
 		t.Fatal("an ambiguous dispatch sent a false refusal")
 	}
 
-	row, err := f.st.ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
+	row, err := schedulestore.New(f.st.DB()).ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, _, err := f.st.ScheduleFileByID(context.Background(), row.ScheduleID)
+	file, _, err := schedulestore.New(f.st.DB()).ScheduleFileByID(context.Background(), row.ScheduleID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +287,7 @@ func TestInvestigationAmbiguousAdmissionResumesTheSameTask(t *testing.T) {
 	changed["when"] = map[string]any{"at": "10:00", "days": "daily"}
 	changed["task"].(map[string]any)["kind"] = "custom"
 	body, _ := json.Marshal(changed)
-	if _, err := f.st.ReplaceScheduleFile(context.Background(), row.ScheduleID, body); err != nil {
+	if _, err := schedulestore.New(f.st.DB()).ReplaceScheduleFile(context.Background(), row.ScheduleID, body); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runtime.PollOnce(context.Background(), 0); err != nil {
@@ -318,7 +319,7 @@ func TestInvestigationLeaseExpiryAndEvidenceDiskFailureNeverLaunch(t *testing.T)
 			if mode == "disk" {
 				cloud.refuse = func(receipt schedulewebhook.Receipt) error {
 					if receipt.Kind == webhookDurable {
-						row, err := f.st.ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
+						row, err := schedulestore.New(f.st.DB()).ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -390,14 +391,14 @@ func TestWebhookDeliveryDispatchesExactlyOnceAndReceiptsAdmission(t *testing.T) 
 	f := newW4(t)
 	id := f.schedule(t, "5c000020-0000-4000-8000-000000000020", "webhook repair", map[string]any{"claims": []string{}})
 	hook := "swh_" + strings.Repeat("a", 26)
-	if err := f.st.BindScheduleWebhook(context.Background(), hook, id, "", f.at()); err != nil {
+	if err := schedulestore.New(f.st.DB()).BindScheduleWebhook(context.Background(), hook, id, "", f.at()); err != nil {
 		t.Fatal(err)
 	}
 	identity := schedulewebhook.Identity{AccountID: "acct_test", MachineID: "mac_test"}
 	cloud := &webhookCloudFake{}
 	claim := webhookClaim(identity, f.at(), hook)
 	cloud.claim = &claim
-	runtime := &ScheduleWebhookRuntime{Cloud: cloud, Identity: identity, Store: f.st, Book: f.book,
+	runtime := &ScheduleWebhookRuntime{Cloud: cloud, Identity: identity, Store: schedulestore.New(f.st.DB()), Book: f.book,
 		Build: "test+1", Now: f.at}
 	if _, err := runtime.PollOnce(context.Background(), 0); err != nil {
 		t.Fatal(err)
@@ -410,7 +411,7 @@ func TestWebhookDeliveryDispatchesExactlyOnceAndReceiptsAdmission(t *testing.T) 
 		cloud.receipts[1].TaskID == nil {
 		t.Fatalf("receipts: %+v", cloud.receipts)
 	}
-	row, err := f.st.ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
+	row, err := schedulestore.New(f.st.DB()).ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,11 +451,11 @@ func webhookFixture(t *testing.T, when map[string]any, enabled bool) (*w4Fixture
 		"task": map[string]any{"assistant": "claude", "project_dir": f.dir, "title": "deploy",
 			"instructions": "deploy it", "claims": []string{}},
 	})
-	if err := f.st.CreateScheduleFile(context.Background(), id, body, f.at().Add(-72*time.Hour), time.Time{}); err != nil {
+	if err := schedulestore.New(f.st.DB()).CreateScheduleFile(context.Background(), id, body, f.at().Add(-72*time.Hour), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	hook := "swh_" + strings.Repeat("b", 26)
-	if err := f.st.BindScheduleWebhook(context.Background(), hook, id, "", f.at()); err != nil {
+	if err := schedulestore.New(f.st.DB()).BindScheduleWebhook(context.Background(), hook, id, "", f.at()); err != nil {
 		t.Fatal(err)
 	}
 	counting := &countingBroker{inner: f.b}
@@ -462,7 +463,7 @@ func webhookFixture(t *testing.T, when map[string]any, enabled bool) (*w4Fixture
 	identity := schedulewebhook.Identity{AccountID: "acct_test", MachineID: "mac_test"}
 	cloud := &webhookCloudFake{}
 	claim := webhookClaim(identity, f.at(), hook)
-	runtime := &ScheduleWebhookRuntime{Cloud: cloud, Identity: identity, Store: f.st, Book: f.book,
+	runtime := &ScheduleWebhookRuntime{Cloud: cloud, Identity: identity, Store: schedulestore.New(f.st.DB()), Book: f.book,
 		Build: "test+1", Now: f.at, Log: func(string, ...any) {}}
 	return f, cloud, counting, runtime, claim
 }
@@ -482,7 +483,7 @@ func TestAnExpiredDeliveryNeverReachesTheBroker(t *testing.T) {
 	if _, err := runtime.PollOnce(context.Background(), 0); err != nil {
 		t.Fatalf("an expired delivery is an outcome, not an error: %v", err)
 	}
-	row, err := f.st.ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
+	row, err := schedulestore.New(f.st.DB()).ScheduleWebhookDelivery(context.Background(), claim.DeliveryID)
 	if err != nil {
 		t.Fatal(err)
 	}

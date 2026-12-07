@@ -11,10 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -41,7 +44,7 @@ func newUsageFixture(t *testing.T) *usageFixture {
 	s := New(t.TempDir())
 	s.BindRuntime(Runtime{Store: func() *store.Store { return st }})
 	home := t.TempDir()
-	useLedger(s, app.NewUsageLedger(st, home))
+	useLedger(s, newUsageLedger(st, home))
 	return &usageFixture{t: t, s: s, st: st, f: f, h: f.use(s), home: home, at: time.Unix(1_790_000_000, 0)}
 }
 
@@ -70,7 +73,7 @@ func (u *usageFixture) row(r store.UsageRow, spent map[string]float64, state str
 	if r.Path == "" {
 		r.Path = "/nowhere/" + r.Conversation + ".jsonl"
 	}
-	if err := u.st.SaveUsageRow(context.Background(), r); err != nil {
+	if err := usagestore.NewUsage(u.st.DB()).SaveUsageRow(context.Background(), r); err != nil {
 		u.t.Fatal(err)
 	}
 }
@@ -303,7 +306,7 @@ func TestDiagnosticsSayWhetherTheLedgerIsStalled(t *testing.T) {
 	u := newUsageFixture(t)
 	var now atomic.Int64
 	now.Store(u.at.UnixNano())
-	ledger := app.NewUsageLedger(u.st, u.home)
+	ledger := newUsageLedger(u.st, u.home)
 	ledger.Now = func() time.Time { return time.Unix(0, now.Load()) }
 	ledger.Log = func(string, ...any) {}
 	useLedger(u.s, ledger)
@@ -407,7 +410,7 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 	u := newUsageFixture(t)
 	u.seed()
 	st := u.st
-	broker := &orchestrator.Broker{Store: st, Dir: u.s.dir}
+	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: u.s.dir}
 	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
 	ctx := context.Background()
 	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})
@@ -417,7 +420,7 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 	}
 	assignment, _ := json.Marshal(map[string]any{"id": "ra-1", "assistant": "claude",
 		"executor": map[string]any{"terminal_id": "%5", "backend": "tmux", "opened_at": 1, "auto_compact_window": 0}})
-	if err := st.CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: "ra-1", State: "briefed",
+	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: "ra-1", State: "briefed",
 		Record: assignment, CreatedAt: u.at, UpdatedAt: u.at}, nil); err != nil {
 		t.Fatal(err)
 	}

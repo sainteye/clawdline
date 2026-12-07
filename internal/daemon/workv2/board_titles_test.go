@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -31,7 +33,7 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 	_ = json.Unmarshal(body, &rec)
 	rec["executor"] = map[string]any{"terminal_id": "OLD-TERMINAL", "backend": "iterm", "opened_at": at.Unix()}
 	body, _ = json.Marshal(rec)
-	if err := st.CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID, State: a.State,
+	if err := proposalstore.NewHandover(st.DB()).CreateOpened(ctx, store.TableRootAssignments, store.Opened{ID: a.ID, State: a.State,
 		Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +52,7 @@ func boardTitleFixture(t *testing.T, mode string) (*Service, context.Context) {
 		t.Fatal(err)
 	}
 	svc := New(dir)
-	svc.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{Store: st, Dir: dir}})
+	svc.BindRuntime(Runtime{Store: st, Broker: &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: dir}})
 	return svc, ctx
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -85,7 +86,7 @@ func (s *Service) squadSessionSnapshotRead(w http.ResponseWriter, r *http.Reques
 		httptransport.WriteRefusal(w, http.StatusNotFound, "snapshot_not_found", "No role snapshot belongs to that conversation.")
 		return
 	}
-	document, id, found, err := s.core().Store.SquadSnapshotForConversation(r.Context(), conversation)
+	document, id, found, err := squadstore.NewLaunch(s.core().Store.DB()).SquadSnapshotForConversation(r.Context(), conversation)
 	if err != nil {
 		daemonports.WriteSquadFailure(w, err, true)
 		return
@@ -135,7 +136,7 @@ func (s *Service) squadSessionSnapshotsRead(w http.ResponseWriter, r *http.Reque
 	}
 	out := make([]squadRowSnapshot, 0, len(conversations))
 	for _, conversation := range conversations {
-		document, id, found, err := s.core().Store.SquadSnapshotForConversation(r.Context(), conversation)
+		document, id, found, err := squadstore.NewLaunch(s.core().Store.DB()).SquadSnapshotForConversation(r.Context(), conversation)
 		if err != nil {
 			daemonports.WriteSquadFailure(w, err, true)
 			return
@@ -249,7 +250,7 @@ func squadBody(w http.ResponseWriter, r *http.Request, out any) bool {
 }
 
 func (s *Service) squadScopesRead(w http.ResponseWriter, r *http.Request) {
-	saved, err := s.core().Store.SquadScopes(r.Context())
+	saved, err := squadstore.New(s.core().Store.DB()).SquadScopes(r.Context())
 	if err != nil {
 		daemonports.WriteSquadFailure(w, err, true)
 		return
@@ -323,7 +324,7 @@ func (s *Service) squadDefinitionRead(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if version != "" {
-		row, ok, err := s.core().Store.SquadEntityVersion(r.Context(), "definition", resolved, version)
+		row, ok, err := squadstore.New(s.core().Store.DB()).SquadEntityVersion(r.Context(), "definition", resolved, version)
 		if err != nil {
 			daemonports.WriteSquadFailure(w, err, true)
 			return
@@ -437,7 +438,7 @@ func (s *Service) squadSettingsWrite(w http.ResponseWriter, r *http.Request) {
 				_, valid = squad.HistoricalBuiltinSkill(ref.ID, ref.Version)
 			}
 			if !valid {
-				_, exists, err := s.core().Store.SquadEntityVersion(r.Context(), "skill", ref.ID, ref.Version)
+				_, exists, err := squadstore.New(s.core().Store.DB()).SquadEntityVersion(r.Context(), "skill", ref.ID, ref.Version)
 				if err != nil {
 					daemonports.WriteSquadFailure(w, err, true)
 					return
@@ -459,7 +460,7 @@ func (s *Service) squadSettingsWrite(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Name at least one setting to change.")
 		return
 	}
-	version, err := s.core().Store.PatchSquadSetting(context.WithoutCancel(r.Context()), scope.ID, id,
+	version, err := squadstore.New(s.core().Store.DB()).PatchSquadSetting(context.WithoutCancel(r.Context()), scope.ID, id,
 		req.ExpectedVersion, patch, key, squadLimits())
 	if err != nil {
 		daemonports.WriteSquadFailure(w, err, false)
@@ -494,7 +495,7 @@ func (s *Service) squadMotionWrite(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteRefusal(w, http.StatusBadRequest, "bad_request", "Machine role dispatch is a global setting.")
 		return
 	}
-	rows, err := s.core().Store.SquadSettings(r.Context(), scope.ID)
+	rows, err := squadstore.New(s.core().Store.DB()).SquadSettings(r.Context(), scope.ID)
 	if err != nil {
 		daemonports.WriteSquadFailure(w, err, false)
 		return
@@ -524,7 +525,7 @@ func (s *Service) squadMotionWrite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	payload, _ := json.Marshal(override)
-	version, err := s.core().Store.SaveSquadSetting(context.WithoutCancel(r.Context()),
+	version, err := squadstore.New(s.core().Store.DB()).SaveSquadSetting(context.WithoutCancel(r.Context()),
 		scope.ID, "", req.ExpectedVersion, payload, key, squadLimits())
 	if err != nil {
 		daemonports.WriteSquadFailure(w, err, false)
@@ -733,7 +734,7 @@ func (s *Service) squadEntityWrite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	version, err := s.core().Store.SaveSquadEntity(context.WithoutCancel(r.Context()), row,
+	version, err := squadstore.New(s.core().Store.DB()).SaveSquadEntity(context.WithoutCancel(r.Context()), row,
 		req.ExpectedVersion, key, squadLimits())
 	if err != nil {
 		daemonports.WriteSquadFailure(w, err, false)

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 )
 
 // How many times a schedule runs is the person's to decide. `fired_at` keeps
@@ -27,7 +29,7 @@ func TestAOneTimeScheduleThatRanCanRunAgain(t *testing.T) {
 		"enabled": true, "catch_up_hours": 6,
 		"created_at": f.at().Add(-72 * time.Hour).Unix(),
 	})
-	if err := f.st.CreateScheduleFile(ctx, id, body, f.at().Add(-72*time.Hour), time.Time{}); err != nil {
+	if err := schedulestore.New(f.st.DB()).CreateScheduleFile(ctx, id, body, f.at().Add(-72*time.Hour), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	// Each run ends on its own clock, so the next is refused for nothing but

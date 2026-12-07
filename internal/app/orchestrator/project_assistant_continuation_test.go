@@ -363,7 +363,7 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	}
 	defer reopened.Close()
 	var latest pa.WorkLink
-	restarted := &Broker{Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Live: b.Live,
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Live: b.Live,
 		AssistantBridge: &AssistantBridgeFuncs{
 			OnWorkCompleted: testBridge(b).OnWorkCompleted,
 			OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
@@ -394,7 +394,7 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	}
 	defer reopened.Close()
 	var reviews int
-	restarted := &Broker{Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Launcher: b.Launcher, Live: b.Live,
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Launcher: b.Launcher, Live: b.Live,
 		AssistantAuthority: b.AssistantAuthority,
 		AssistantBridge: &AssistantBridgeFuncs{
 			OnWorkChanged: testBridge(b).OnWorkChanged,

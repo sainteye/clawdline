@@ -105,13 +105,6 @@ func (p *Participation) tellClosed(ctx context.Context, c *DecisionClosure) {
 	}
 }
 
-// NewParticipation is the participation points on a board, with the default
-// clocks. Store is left nil so store() dynamically follows b.Store without
-// boxing a typed-nil *store.Store into ProposalRepository.
-func NewParticipation(b *WorkBoard) *Participation {
-	return NewParticipationWithRepository(b, nil)
-}
-
 // Bounds of what a session sends, and of what one digest lists.
 const (
 	// decisionPushHourLimit is how many decisions this machine pushes in an

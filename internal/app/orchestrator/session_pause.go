@@ -46,7 +46,7 @@ func (b *Broker) RequestPause(ctx context.Context, req PauseRequest) (store.Paus
 		return store.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "Name one request id, requester and target conversation id, reason and wake condition.")
 	}
 	now := b.now()
-	row, ids, err := b.Store.DecidePause(ctx, req.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, ids, err := b.SessionPauses.DecidePause(ctx, req.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
 		if old != nil {
 			if old.ID == req.ID {
 				if old.Requester != req.Requester || old.Reason != req.Reason || old.WakeCondition != req.WakeCondition {
@@ -70,14 +70,14 @@ func (b *Broker) RequestPause(ctx context.Context, req PauseRequest) (store.Paus
 			break
 		}
 	}
-	return b.Store.Pause(ctx, row.ID)
+	return b.SessionPauses.Pause(ctx, row.ID)
 }
 
 func (b *Broker) PauseReceipt(ctx context.Context, id, target, stage string) (store.PauseRow, error) {
 	if !isLowercaseUUID(id) || !isLowercaseUUID(target) {
 		return store.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "A pause receipt names its request and receiver conversation ids.")
 	}
-	row, _, err := b.Store.DecidePause(ctx, target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, _, err := b.SessionPauses.DecidePause(ctx, target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
 		if old == nil || old.ID != id {
 			return nil, nil, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id for this Session.")
 		}
@@ -122,7 +122,7 @@ func (b *Broker) WakePause(ctx context.Context, id, requester string) (store.Pau
 	if !isLowercaseUUID(id) || !isLowercaseUUID(requester) {
 		return store.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "A wake names its request and requester conversation ids.")
 	}
-	old, err := b.Store.Pause(ctx, id)
+	old, err := b.SessionPauses.Pause(ctx, id)
 	if err != nil {
 		return store.PauseRow{}, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
@@ -132,7 +132,7 @@ func (b *Broker) WakePause(ctx context.Context, id, requester string) (store.Pau
 	if err := b.wakeReady(ctx, old); err != nil {
 		return store.PauseRow{}, err
 	}
-	row, ids, err := b.Store.DecidePause(ctx, old.Target, func(current *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, ids, err := b.SessionPauses.DecidePause(ctx, old.Target, func(current *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
 		if current == nil || current.ID != id {
 			return nil, nil, refuse(http.StatusConflict, "pause_changed", "The pause changed before the wake request.")
 		}
@@ -152,7 +152,7 @@ func (b *Broker) WakePause(ctx context.Context, id, requester string) (store.Pau
 		return store.PauseRow{}, leaseStoreError(err)
 	}
 	b.runRecorded(ctx, ids)
-	return b.Store.Pause(ctx, row.ID)
+	return b.SessionPauses.Pause(ctx, row.ID)
 }
 
 // wakeReady checks a typed wait or lease condition before sending a wake.
@@ -220,11 +220,11 @@ func (b *Broker) wakeReady(ctx context.Context, p store.PauseRow) error {
 }
 
 func (b *Broker) RetryPauseDelivery(ctx context.Context, id string) (store.PauseRow, error) {
-	old, err := b.Store.Pause(ctx, id)
+	old, err := b.SessionPauses.Pause(ctx, id)
 	if err != nil {
 		return store.PauseRow{}, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
-	row, ids, err := b.Store.DecidePause(ctx, old.Target, func(current *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, ids, err := b.SessionPauses.DecidePause(ctx, old.Target, func(current *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
 		if current == nil || current.ID != id {
 			return nil, nil, refuse(http.StatusConflict, "pause_changed", "The pause changed before retry.")
 		}
@@ -248,7 +248,7 @@ func (b *Broker) RetryPauseDelivery(ctx context.Context, id string) (store.Pause
 		return store.PauseRow{}, leaseStoreError(err)
 	}
 	b.runRecorded(ctx, ids)
-	return b.Store.Pause(ctx, row.ID)
+	return b.SessionPauses.Pause(ctx, row.ID)
 }
 
 func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResult {
@@ -256,7 +256,7 @@ func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResu
 	if json.Unmarshal(e.Payload, &d) != nil {
 		return effectResult{state: store.EffectFailed, outcome: "bad_pause_effect"}
 	}
-	p, err := b.Store.Pause(ctx, d.ID)
+	p, err := b.SessionPauses.Pause(ctx, d.ID)
 	if err != nil || p.Target != d.Target {
 		return effectResult{state: store.EffectFailed, outcome: "pause_not_found"}
 	}
@@ -278,7 +278,7 @@ func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResu
 		}
 	}
 	if outcome != "" {
-		_, _, _ = b.Store.DecidePause(ctx, p.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+		_, _, _ = b.SessionPauses.DecidePause(ctx, p.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
 			if old == nil || old.ID != p.ID {
 				return nil, nil, nil
 			}
@@ -292,7 +292,7 @@ func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResu
 		})
 		return effectResult{state: store.EffectFailed, outcome: outcome}
 	}
-	_, _, err = b.Store.DecidePause(ctx, p.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	_, _, err = b.SessionPauses.DecidePause(ctx, p.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
 		if old == nil || old.ID != p.ID {
 			return nil, nil, nil
 		}

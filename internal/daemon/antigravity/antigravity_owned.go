@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -107,7 +108,7 @@ func (s *Service) OpenOwnedAssistant(ctx context.Context, starter app.Starter, p
 	if h == nil {
 		prepared.Workflow.Fail(ctx)
 		if prepared.LaunchID != "" {
-			_ = s.runtime.Store.FailSquadLaunch(ctx, prepared.LaunchID)
+			_ = squadstore.NewLaunch(s.runtime.Store.DB()).FailSquadLaunch(ctx, prepared.LaunchID)
 		}
 		return session.Session{}, ownedAntigravityUnavailable()
 	}
@@ -129,7 +130,7 @@ func (s *Service) OpenOwnedAssistant(ctx context.Context, starter app.Starter, p
 	if err != nil {
 		prepared.Workflow.Fail(ctx)
 		if prepared.LaunchID != "" {
-			_ = s.runtime.Store.FailSquadLaunch(ctx, prepared.LaunchID)
+			_ = squadstore.NewLaunch(s.runtime.Store.DB()).FailSquadLaunch(ctx, prepared.LaunchID)
 		}
 		return session.Session{}, err
 	}
@@ -139,9 +140,9 @@ func (s *Service) OpenOwnedAssistant(ctx context.Context, starter app.Starter, p
 		if err := squadfiles.RecordTerminal(prepared.Files, row.ID); err != nil {
 			log.Print(ownedLabel(assistant) + ": squad terminal receipt pending")
 		}
-		if err := s.runtime.Store.RecordSquadTerminal(ctx, prepared.LaunchID, row.ID); err != nil {
+		if err := squadstore.NewLaunch(s.runtime.Store.DB()).RecordSquadTerminal(ctx, prepared.LaunchID, row.ID); err != nil {
 			log.Print(ownedLabel(assistant) + ": squad terminal binding pending")
-		} else if err := s.runtime.Store.BindSquadConversation(ctx, prepared.LaunchID, row.ConversationID); err != nil {
+		} else if err := squadstore.NewLaunch(s.runtime.Store.DB()).BindSquadConversation(ctx, prepared.LaunchID, row.ConversationID); err != nil {
 			log.Print(ownedLabel(assistant) + ": squad conversation binding pending")
 		}
 	}

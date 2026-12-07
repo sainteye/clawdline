@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -214,7 +215,7 @@ func TestAReadOnlyDeviceIsRefusedEveryWrite(t *testing.T) {
 			t.Errorf("%s %s: %s", c.method, c.target, rec.Body)
 		}
 	}
-	if rows, _ := h.store.Snippets(context.Background()); len(rows) != 3 || rows[0].ID != snippet.DefaultZeroReviewID {
+	if rows, _ := usagestore.NewLibrary(h.store.DB()).Snippets(context.Background()); len(rows) != 3 || rows[0].ID != snippet.DefaultZeroReviewID {
 		t.Fatalf("a refused device changed the seeded rows: %+v", rows)
 	}
 }
@@ -243,7 +244,7 @@ func TestAWriteNeedsAKeyAndARetryUnderItIsAnsweredOnce(t *testing.T) {
 	if again.Header().Get("Idempotent-Replayed") != "true" {
 		t.Errorf("the retry was not marked a replay: %v", again.Header())
 	}
-	rows, _ := h.store.Snippets(context.Background())
+	rows, _ := usagestore.NewLibrary(h.store.DB()).Snippets(context.Background())
 	if len(rows) != 4 {
 		t.Fatalf("%d snippet(s) from one decision sent twice", len(rows))
 	}

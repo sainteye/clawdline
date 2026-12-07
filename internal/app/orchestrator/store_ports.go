@@ -2,10 +2,12 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/taskresources"
 )
 
 var (
@@ -62,4 +64,62 @@ func (b *Broker) ledgerReadStore() LedgerReadStorePort {
 		return b.Store
 	}
 	return nil
+}
+
+type HandoverRepository interface {
+	CreateOpened(ctx context.Context, table string, o store.Opened, events []store.Event) error
+	CreateOpenedWithReceipt(ctx context.Context, table string, o store.Opened, events []store.Event, key store.ReceiptKey, answer store.ReceiptAnswer) error
+	LatestRootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]store.Opened, error)
+	Lingers(ctx context.Context) ([]store.Linger, error)
+	ListOpened(ctx context.Context, table string, limit int) ([]store.Opened, error)
+	ListOpenedIn(ctx context.Context, table, state string, limit int) ([]store.Opened, error)
+	MarkReclaim(ctx context.Context, r store.Reclaim, event *store.Event) (fresh bool, err error)
+	PendingBoardHandoffs(ctx context.Context, limit int) ([]store.Opened, error)
+	PendingBotRootClosures(ctx context.Context, after string, limit int) ([]json.RawMessage, string, error)
+	ReadOpened(ctx context.Context, table, id string) (store.Opened, error)
+	ReclaimOf(ctx context.Context, task, subject string) (store.Reclaim, error)
+	Reclaims(ctx context.Context) ([]store.Reclaim, error)
+	TakeLinger(ctx context.Context, task string, events []store.Event, effects []store.Effect) ([]int64, error)
+	UpdateOpened(ctx context.Context, table, id string, change func(store.Opened) (*store.Opened, []store.Event, error)) (store.Opened, error)
+	UpdateOpenedWithEffects(ctx context.Context, table, id string, change func(store.Opened) (*store.Opened, []store.Event, []store.Effect, error)) (store.Opened, []int64, error)
+	UpdateRootWithEffectState(ctx context.Context, id, kind string, change func(store.Opened, string) (*store.Opened, []store.Event, []store.Effect, error)) (store.Opened, []int64, error)
+}
+
+type ResourceRepository interface {
+	taskresources.ResourceRepository
+	GoCachesByOwner(ctx context.Context, kind, id string) ([]store.GoCache, error)
+	MarkGoCacheCleanup(ctx context.Context, path, kind, id, outcome, reason string, at time.Time) error
+	RegisterGoCache(ctx context.Context, c store.GoCache) error
+	TaskResourceSourcePage(ctx context.Context, after string) ([]store.BrokerRow, string, error)
+}
+
+type SessionBoardRepository interface {
+	ActiveSessionBoardIDs(ctx context.Context, project, actor string) ([]string, error)
+}
+
+type SessionPauseRepository interface {
+	DecidePause(ctx context.Context, target string,
+		decide func(*store.PauseRow) (*store.PauseRow, []store.Effect, error)) (store.PauseRow, []int64, error)
+	Pause(ctx context.Context, id string) (store.PauseRow, error)
+}
+
+type SquadLaunchRepository interface {
+	AuthenticateSquadActor(ctx context.Context, capability string) (store.SquadActor, bool, error)
+	BindSquadConversation(ctx context.Context, launchID, conversationID string) error
+	FailSquadLaunch(ctx context.Context, launchID string) error
+	PrepareSquadLaunch(ctx context.Context, document json.RawMessage) (store.SquadLaunch, error)
+	RecordSquadTerminal(ctx context.Context, launchID, terminalID string) error
+	SquadHasLaunchForSession(ctx context.Context, terminalID, conversationID string) (bool, error)
+	SquadSnapshotForConversation(ctx context.Context, conversationID string) (json.RawMessage, string, bool, error)
+}
+
+// BrokerRepositories binds domain persistence and optional outbox and ledger overrides.
+type BrokerRepositories struct {
+	OutboxStore   OutboxStorePort
+	LedgerStore   LedgerReadStorePort
+	Handover      HandoverRepository
+	ResourceStore ResourceRepository
+	SquadLaunches SquadLaunchRepository
+	SessionBoards SessionBoardRepository
+	SessionPauses SessionPauseRepository
 }

@@ -121,7 +121,7 @@ func (b *Broker) SweepHandoffPackages(ctx context.Context) (HandoffSweepReport, 
 			rep.Unknown++
 			continue
 		}
-		row, err := b.Store.ReadOpened(ctx, store.TableHandoffs, name)
+		row, err := b.Handover.ReadOpened(ctx, store.TableHandoffs, name)
 		if err != nil {
 			rep.Unknown++
 			continue

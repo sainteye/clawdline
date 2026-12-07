@@ -52,7 +52,7 @@ func (b *Broker) failStuckAssignments(ctx context.Context) int {
 }
 
 func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason string) int {
-	rows, err := b.Store.ListOpenedIn(ctx, store.TableRootAssignments, state, assignmentListLimit)
+	rows, err := b.Handover.ListOpenedIn(ctx, store.TableRootAssignments, state, assignmentListLimit)
 	if err != nil {
 		return 0
 	}
@@ -63,7 +63,7 @@ func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason strin
 		}
 		var out RootAssignment
 		changed := false
-		_, err := b.Store.UpdateOpened(ctx, store.TableRootAssignments, o.ID, func(cur store.Opened) (*store.Opened, []store.Event, error) {
+		_, err := b.Handover.UpdateOpened(ctx, store.TableRootAssignments, o.ID, func(cur store.Opened) (*store.Opened, []store.Event, error) {
 			var a RootAssignment
 			if cur.State != state || !b.stuckOpening(cur.UpdatedAt) ||
 				json.Unmarshal(cur.Record, &a) != nil || a.State != state {
@@ -94,7 +94,7 @@ func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason strin
 }
 
 func (b *Broker) failStuckHandoffs(ctx context.Context) int {
-	rows, err := b.Store.ListOpenedIn(ctx, store.TableHandoffs, HandoffOpening, handoffListLimit)
+	rows, err := b.Handover.ListOpenedIn(ctx, store.TableHandoffs, HandoffOpening, handoffListLimit)
 	if err != nil {
 		return 0
 	}
@@ -105,7 +105,7 @@ func (b *Broker) failStuckHandoffs(ctx context.Context) int {
 		}
 		var out Handoff
 		changed := false
-		_, err := b.Store.UpdateOpened(ctx, store.TableHandoffs, o.ID, func(cur store.Opened) (*store.Opened, []store.Event, error) {
+		_, err := b.Handover.UpdateOpened(ctx, store.TableHandoffs, o.ID, func(cur store.Opened) (*store.Opened, []store.Event, error) {
 			h, derr := decodeHandoff(cur)
 			if cur.State != HandoffOpening || !b.stuckOpening(cur.UpdatedAt) || derr != nil || h.State != HandoffOpening {
 				return nil, nil, nil

@@ -61,7 +61,7 @@ func TestTheLandingListNamesEveryPendingLanding(t *testing.T) {
 	// shorter list. Read by a broker that has not decoded it before — a
 	// restarted daemon — because this one keeps the rows it has decoded.
 	corrupt(t, b.Dir, newer)
-	restarted := &Broker{Store: b.Store, Tasks: b.Tasks, Dir: b.Dir}
+	restarted := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Dir: b.Dir}
 	if _, err := restarted.PendingLandings(ctx, rd); refusalCode(err) != "landings_incomplete" {
 		t.Fatalf("an unreadable record: %v, want landings_incomplete", err)
 	}

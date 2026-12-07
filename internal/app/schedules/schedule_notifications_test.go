@@ -7,13 +7,24 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 )
 
 func TestScheduleNotificationLanguageIsProductPreferenceOnly(t *testing.T) {
 	dir := t.TempDir()
-	book := ScheduleBook{Broker: &orchestrator.Broker{Dir: dir}}
+	settings := nextconfig.Open(dir)
+	broker := &orchestrator.Broker{Dir: dir, Settings: orchestrator.SettingsPolicyPortFuncs{
+		OnProductLanguage: func() string {
+			values, err := settings.Read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return nextconfig.ProductLanguage(values)
+		},
+	}}
+	book := ScheduleBook{Broker: broker}
 	if got := book.notificationLanguage(); got != "en" {
 		t.Fatalf("unset product language = %q", got)
 	}
@@ -137,11 +148,11 @@ func TestLoadingAnInvalidSchedulePushesOnlyCataloguedCopy(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	const id = "5c000005-0000-4000-8000-000000000005"
-	if err := st.CreateScheduleFile(context.Background(), id, []byte(`{"unfinished":`), time.Now(), time.Time{}); err != nil {
+	if err := schedulestore.New(st.DB()).CreateScheduleFile(context.Background(), id, []byte(`{"unfinished":`), time.Now(), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	var body string
-	book := ScheduleBook{Store: st, Notify: func(_ context.Context, _, notice, _ string) { body = notice }}
+	book := ScheduleBook{Store: schedulestore.New(st.DB()), Notify: func(_ context.Context, _, notice, _ string) { body = notice }}
 	if _, err := book.List(context.Background()); err != nil {
 		t.Fatal(err)
 	}

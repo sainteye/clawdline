@@ -179,7 +179,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 				State: session.StateWorking, Evidence: session.EvidenceRegistry,
 				Observation: session.Observation{ObservedAt: at.Add(time.Second), Freshness: session.FreshnessCurrent}}
 			pushes := 0
-			b := &Broker{Store: later, Live: func(context.Context) []session.Session { return []session.Session{row} },
+			b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Live: func(context.Context) []session.Session { return []session.Session{row} },
 				Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}
 			b.RecoverEffects(ctx)
 			if pushes != 0 {

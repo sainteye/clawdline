@@ -66,7 +66,7 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	defer later.Close()
 	type sent struct{ terminal, tag string }
 	var pushes []sent
-	b := &Broker{Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		pushes = append(pushes, sent{terminal, tag})
 		return 1, 0, nil
 	}}}

@@ -26,7 +26,7 @@ func (b *Broker) legacyResourceUsage(ctx context.Context) (taskresource.Usage, e
 		return nil
 	}
 	for {
-		rows, next, err := b.Store.TaskResourceSourcePage(ctx, after)
+		rows, next, err := b.ResourceStore.TaskResourceSourcePage(ctx, after)
 		if err != nil {
 			return u, err
 		}
@@ -53,7 +53,7 @@ func (b *Broker) legacyResourceUsage(ctx context.Context) (taskresource.Usage, e
 			}
 			var cacheSize int64
 			if r.Gate != nil && workSize > 0 {
-				caches, err := b.Store.GoCachesByOwner(ctx, "task", r.ID)
+				caches, err := b.ResourceStore.GoCachesByOwner(ctx, "task", r.ID)
 				if err != nil {
 					return u, err
 				}

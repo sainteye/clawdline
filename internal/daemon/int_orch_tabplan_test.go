@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -90,7 +91,7 @@ func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
 	}
 	readDetail(deadline.Unix())
 	readRow(deadline.Unix())
-	if _, err := s.broker.Store.TakeLinger(ctx, id, nil, nil); err != nil {
+	if _, err := proposalstore.NewHandover(s.broker.Store.DB()).TakeLinger(ctx, id, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	readDetail(0)

@@ -28,7 +28,7 @@ func (b *Broker) checkSquadDispatchActor(ctx context.Context, req DispatchReques
 			return refuse(http.StatusConflict, "squad_auto_dispatch_disabled", "Automatic role selection is off on this machine.")
 		}
 	}
-	actor, bound, err := b.Store.AuthenticateSquadActor(ctx, req.ActorCapability)
+	actor, bound, err := b.SquadLaunches.AuthenticateSquadActor(ctx, req.ActorCapability)
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func (b *Broker) checkSquadDispatchActor(ctx context.Context, req DispatchReques
 		// A Session opened before squad snapshots, or without a role, has no
 		// capability. Preserve its existing dispatch route. A pending squad
 		// launch cannot use this compatibility path.
-		hasLaunch, err := b.Store.SquadHasLaunchForSession(ctx, rootTerminal, record.Root.SessionID)
+		hasLaunch, err := b.SquadLaunches.SquadHasLaunchForSession(ctx, rootTerminal, record.Root.SessionID)
 		if err != nil {
 			return err
 		}
@@ -78,14 +78,14 @@ func (b *Broker) prepareSquadLaunch(ctx context.Context, personaID, projectPath 
 	if err != nil {
 		return brokerSquadLaunch{}, err
 	}
-	launch, err := b.Store.PrepareSquadLaunch(ctx, document)
+	launch, err := b.SquadLaunches.PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		return brokerSquadLaunch{}, err
 	}
 	files, err := squadfiles.PublishFor(b.Dir, launch.ID, launch.SnapshotID, launch.ActorCapability, document,
 		squadfiles.Task{Claims: claims})
 	if err != nil {
-		_ = b.Store.FailSquadLaunch(ctx, launch.ID)
+		_ = b.SquadLaunches.FailSquadLaunch(ctx, launch.ID)
 		return brokerSquadLaunch{}, err
 	}
 	return brokerSquadLaunch{launch: launch, files: files}, nil
@@ -101,7 +101,7 @@ func (b *Broker) recordSquadTerminal(ctx context.Context, prepared brokerSquadLa
 	if err := squadfiles.RecordTerminal(prepared.files, terminalID); err != nil {
 		log.Printf("squad launch %s: terminal receipt could not be written: %v", prepared.launch.ID, err)
 	}
-	if err := b.Store.RecordSquadTerminal(ctx, prepared.launch.ID, terminalID); err != nil {
+	if err := b.SquadLaunches.RecordSquadTerminal(ctx, prepared.launch.ID, terminalID); err != nil {
 		log.Printf("squad launch %s: terminal binding pending recovery: %v", prepared.launch.ID, err)
 		return err
 	}

@@ -13,13 +13,17 @@ import (
 	"testing"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
+	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	_ "modernc.org/sqlite"
 )
 
 // W4 (docs/design-decisions.md §6): one dispatch path. A schedule's run goes
@@ -125,7 +129,7 @@ func newW4(t *testing.T) *w4Fixture {
 	f := &w4Fixture{dir: dir, st: st, term: &w4Terminal{},
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
 	f.b = &orchestrator.Broker{
-		Store:      st,
+		BrokerRepositories: orchestrator.BrokerRepositories{Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st,
 		Tasks:      taskdir.New(dir),
 		Git:        git.New(),
 		Dir:        dir,
@@ -135,7 +139,7 @@ func newW4(t *testing.T) *w4Fixture {
 		Clock:      f.at,
 	}
 	f.book = &ScheduleBook{
-		Store: st, Broker: f.b, Now: f.at, Location: time.UTC,
+		Store: schedulestore.New(st.DB()), Broker: f.b, Now: f.at, Location: time.UTC,
 		IsDirectory: func(p string) bool {
 			info, err := os.Stat(p)
 			return err == nil && info.IsDir()
@@ -159,7 +163,7 @@ func (f *w4Fixture) schedule(t *testing.T, id, title string, task map[string]any
 		"task": tmpl, "enabled": true, "catch_up_hours": 6,
 		"created_at": f.at().Add(-72 * time.Hour).Unix(),
 	})
-	if err := f.st.CreateScheduleFile(context.Background(), id, body,
+	if err := schedulestore.New(f.st.DB()).CreateScheduleFile(context.Background(), id, body,
 		f.at().Add(-72*time.Hour), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +191,7 @@ func (f *w4Fixture) dispatch(t *testing.T, id string, claims []string) (orchestr
 
 func (f *w4Fixture) runs(t *testing.T, schedule string) []store.ScheduleRun {
 	t.Helper()
-	runs, err := f.st.ScheduleRuns(context.Background(), schedule)
+	runs, err := schedulestore.New(f.st.DB()).ScheduleRuns(context.Background(), schedule)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +420,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 	_ = f.st.Close()
 	f.dir, f.st = dir, st
 	f.b.Store, f.b.Tasks, f.b.Dir = st, taskdir.New(dir), dir
-	f.book.Store = st
+	f.book.Store = schedulestore.New(st.DB())
 	t.Cleanup(func() { _ = st.Close() })
 	id := f.schedule(t, "5c000005-0000-4000-8000-000000000005", "old store", map[string]any{"timeout_minutes": 1})
 	if reply := f.book.Run(context.Background(), id); !reply.OK() {

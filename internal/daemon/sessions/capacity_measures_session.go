@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
@@ -107,7 +108,7 @@ func (s *Service) SessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SnippetsTotal: func() capacity.Reading { return s.SnippetsReading(false) },
 		capacity.SnippetsScope: func() capacity.Reading { return s.SnippetsReading(true) },
 		capacity.SessionExecutions: func() capacity.Reading {
-			used, err := s.runtime.Store.ExecutionCount(context.Background(), s.runtime.Core.ExecutionMachine())
+			used, err := sessionstore.New(s.runtime.Store.DB()).ExecutionCount(context.Background(), s.runtime.Core.ExecutionMachine())
 			if err != nil {
 				return capacity.Unmeasured(err.Error())
 			}
@@ -169,6 +170,6 @@ func (s *Service) sessionBoardOccupancy(kind string) capacity.Reading {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	n, err := s.runtime.Store.SessionBoardOccupancy(ctx, kind)
+	n, err := sessionstore.NewBoard(s.runtime.Store.DB()).SessionBoardOccupancy(ctx, kind)
 	return daemonports.CountedCapacityReading(n, err, "machine total for boards, highest occupancy of one board for members and posts")
 }

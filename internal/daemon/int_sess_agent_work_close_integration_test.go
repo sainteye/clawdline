@@ -16,6 +16,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -305,7 +306,7 @@ func TestIntSessWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 	intSessAutoCloseGit(t, repo, "branch", "-m", "master")
 	a := intSessBotRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000009")
 	now := time.Now()
-	if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 		var r orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &r); err != nil {
 			return nil, nil, err
@@ -342,7 +343,7 @@ func TestIntSessWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 	if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 		var assignment orchestrator.RootAssignment
 		if err := json.Unmarshal(o.Record, &assignment); err != nil {
 			return nil, nil, err
@@ -497,7 +498,7 @@ func TestIntSessWorkAutoCloseReadOnlyRootClosesWithoutLandedCommit(t *testing.T)
 				p.s.CWD = repo
 			}
 			a := intSessBotRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000011")
-			if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 				var r orchestrator.RootAssignment
 				if err := json.Unmarshal(o.Record, &r); err != nil {
 					return nil, nil, err
@@ -520,7 +521,7 @@ func TestIntSessWorkAutoCloseReadOnlyRootClosesWithoutLandedCommit(t *testing.T)
 			if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+			if _, err := proposalstore.NewHandover(s.store.DB()).UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
 				var assignment orchestrator.RootAssignment
 				if err := json.Unmarshal(o.Record, &assignment); err != nil {
 					return nil, nil, err
