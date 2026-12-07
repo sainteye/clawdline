@@ -7,18 +7,12 @@ import { parseExecutionMode } from "../session/execution-mode-parse.ts"
 import type { MachineSessionProjection, SessionContent, SessionDestination, MachineListPresentation, SessionOlderPage,
   SessionProjectionSource } from "./all-machine-sessions.js"
 import { destinationAvailable, destinationKey } from "./all-machine-sessions.ts"
-import { descriptorChildCloseDeadlines, descriptorParents, record, STATUS_FRESH_MS, statusGapTarget, statusInventoryIDs, statusPassTransition, statusProjection } from "./status-projection.ts"
+import { descriptorChildCloseDeadlines, descriptorParents, record, STATUS_FRESH_MS, statusGapTarget, statusInventoryIDs, statusPassTransition, statusProjection, statusAssistants, statusBackends, statusStates } from "./status-projection.ts"
 import { errorCodeOf, refused, SESSION_GENERATION } from "./status-client-protocol.ts"
 import type { CloudWriteClient } from "./cloud-client-contract.ts"
 import type { CloudClientHandle } from "./copied.js"
 
-const listAssistants = new Set(["claude", "codex", "antigravity", "grok"] as const)
-const listStates = new Set(["working", "waiting", "idle", "unknown"])
-const listBackends = new Set(["tmux", "iterm", "ps", "owned", "claude_remote"] as const)
-
-function listedValue<T extends string>(value: unknown, values: ReadonlySet<T>): T | undefined {
-  return typeof value === "string" && values.has(value as T) ? value as T : undefined
-}
+import { wireEnum, wireText } from "./cloud-wire-shared.ts"
 
 function listDestination(machineID: string, row: Record<string, unknown> | null): SessionDestination | null {
   const generation = row?.execution_generation
@@ -165,7 +159,7 @@ function directList(client: StatusClient, machineID: string, reply: unknown, now
     const row = record(value)
     const destination = listDestination(machineID, row)
     const status = record(row?.status)
-    if (!row || !destination?.sessionID || !status || !listStates.has(String(status.state))) return null
+    if (!row || !destination?.sessionID || !status || !wireEnum(String(status.state), statusStates)) return null
     sessions.push({ row, destination, status })
   }
   const ids = sessions.map(({ destination }) => destination.sessionID)
@@ -199,8 +193,8 @@ function directList(client: StatusClient, machineID: string, reply: unknown, now
         (status.screen_reading === "read" && !menu?.source ||
           status.screen_reading === "unavailable" && menu?.source === "transcript")
       return { destination, state: String(status.state),
-      assistant: listedValue(row.assistant, listAssistants) ?? before?.assistant,
-      backend: listedValue(row.backend, listBackends) ?? before?.backend,
+      assistant: wireEnum(row.assistant, statusAssistants) ?? before?.assistant,
+      backend: wireEnum(row.backend, statusBackends) ?? before?.backend,
       executionMode: parseExecutionMode(status.execution_mode) ?? before?.executionMode,
       parentSessionID: parentSessionID && parentSessionID !== destination.sessionID ? parentSessionID : before?.parentSessionID,
       machineScope: status.machine_scope === true || before?.machineScope === true,
@@ -503,11 +497,11 @@ export function statusSource(current: () => StatusClient | null,
           result.push({ destination, projection: currentRows.get(key), title: (session.title as string).trim(),
             botDispatch: listBotDispatch(session.bot_dispatch),
             observedAt: trustworthyListTime ? listObservedAt : undefined,
-            assistant: listedValue(session.assistant, listAssistants),
-            cwd: typeof session.cwd === "string" ? session.cwd : undefined,
-            projectKey: typeof session.project_key === "string" ? session.project_key : undefined,
+            assistant: wireEnum(session.assistant, statusAssistants),
+            cwd: wireText(session.cwd),
+            projectKey: wireText(session.project_key),
             status: status && typeof status.work_state === "string" &&
-              typeof state === "string" && listStates.has(state)
+              typeof state === "string" && wireEnum(state, statusStates)
               ? status as Partial<SessionRow> : undefined,
             icon: listIcon(session.icon) })
         }
@@ -666,9 +660,9 @@ export function statusSource(current: () => StatusClient | null,
         const session = record(record(infoReply.info)?.session)
         outcome = "ready"
         return { kind: "ready", destination, observedAt: Date.now(),
-          info: { title: typeof session?.title === "string" ? session.title : undefined,
-            assistant: typeof session?.assistant === "string" ? session.assistant : undefined,
-            model: typeof session?.model === "string" ? session.model : undefined },
+          info: { title: wireText(session?.title),
+            assistant: wireText(session?.assistant),
+            model: wireText(session?.model) },
           ...page,
           question: pinnedQuestion(client, destination) }
       } catch (error) {

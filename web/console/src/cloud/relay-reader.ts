@@ -1,117 +1,38 @@
 // Same-origin console requests over the paired relay; each reader is scoped to one machine.
 import type { CarriedWord, CarryTable } from "./carry.js"
-import { resolveProjectedExecutionMode } from "../session/execution-mode-parse.ts"
+import { coherentRelaySession } from "./relay-session-target.ts"
+import { reportRelayReadFailure, tryRelayDiagnostic } from "./relay-read-diagnostics.ts"
+import { projectedSessionRows, retainedSessionRows, type RelaySessionRows } from "./relay-session-rows.ts"
 import { dispatchGetRead } from "./relay-read-dispatch.ts"
-import type { SessionRow, SessionsSnapshot, TaskList, TaskRow, TranscriptPage } from "@clawdline/contract"
+import type { SessionsSnapshot, TranscriptPage } from "@clawdline/contract"
 import type { StreamHandle, StreamHandlers, StreamTransport } from "@clawdline/core"
 import type { CloudWriteClient, WriteHost, WriteRoute } from "./relay-writer.js"
 import type { MachineListPresentation, MachineSessionProjection, SessionDestination, SessionListPresentation } from "./all-machine-sessions.js"
 import { authenticatedRefusalKey } from "./refusal-client.js"
-import { squadEventIDValid } from "../session/skill-event-bounds.ts"
-import { withPromptSuggestion } from "./prompt-suggestions.ts"
-import { SESSION_INVENTORY_ID, channelSegment } from "./client-identity.ts"
-import type {
-  CloudEvent,
-  CloudIdentity,
-  CloudReadClient,
-  CloudRow,
-  CloudSchedule,
-  CloudSchedules,
-  CloudSessions,
-  CloudSnippet,
-  CloudSnippets,
-  CloudTask,
-  CloudTasks,
-} from "./cloud-client-contract.js"
+import { enrichRelaySession } from "./relay-rich-session.ts"
+import { SESSION_INVENTORY_ID } from "./client-identity.ts"
+import type { CloudReadClient, CloudRow } from "./cloud-client-contract.ts"
 import { TranscriptReadCache } from "./transcript-cache.ts"
 import {
-  AbandonedRead,
-  CLOUD_AGENT_LIMIT,
-  CLOUD_SHELL_BYTES,
-  CLOUD_TRANSCRIPT_LIMIT,
-  FEATURE_WAIT_MS,
-  FRESHNESS_ONLY,
-  HEADER_CODES,
-  MACHINE_LACKS_WORD,
-  NotConnected,
-  PASS_SETTLE_MS,
-  QUESTION_RESTATE_MS,
-  RECONNECT_WAIT_MS,
-  REMEMBERED_COMMANDS_CUT,
-  RICH_MENU_FRESH_MS,
-  ROW_RESTATE_MS,
-  STATUS_MARKER_FRESH_S,
-  TRANSCRIPT_EXPECT_MS,
-  TRANSCRIPT_EXPECT_REREAD_MS,
-  TRANSCRIPT_LINE_REREAD_MS,
-  TRANSCRIPT_MAX_REUSE_MS,
-  UNANSWERED,
-  abandonable,
-  consoleRow,
-  connectionState,
-  descriptorObject,
-  failureCode,
-  headerReadDiagnostics,
-  inventoryRowKeys,
-  json,
-  keyOf,
-  machineApp,
-  machineDescribed,
-  machineWordPending,
-  presentsEvery,
-  readFailureRoute,
-  relayRequestURL,
-  waitForRelay,
-  recordHeaderRead,
-  squadEventConversations,
-  statusActivity,
-  transcriptPage,
-  type HeaderReadDiagnostic,
-  type PresentationWant,
-  type SeamRow,
-  viewerEvents,
-  sameExecution,
-  statusEnvelope,
+  AbandonedRead, FEATURE_WAIT_MS, HEADER_CODES, MACHINE_LACKS_WORD, NotConnected,
+  QUESTION_RESTATE_MS, RECONNECT_WAIT_MS, ROW_RESTATE_MS, STATUS_MARKER_FRESH_S, UNANSWERED,
+  abandonable, consoleRow, connectionState, descriptorObject, failureCode, json, keyOf,
+  machineApp, machineWordPending, presentsEvery, readFailureRoute, relayRequestURL, waitForRelay,
+  recordHeaderRead, transcriptPage, viewerEvents, statusEnvelope,
+  type HeaderReadDiagnostic, type PresentationWant, type SeamRow,
 } from "./relay-read-helpers.ts"
 
 export type {
-  CloudEvent,
-  CloudIdentity,
-  CloudReadClient,
-  CloudRow,
-  CloudSchedule,
-  CloudSchedules,
-  CloudSessions,
-  CloudSnippet,
-  CloudSnippets,
-  CloudTask,
-  CloudTasks,
-  HeaderReadDiagnostic,
-  PresentationWant,
-  SeamRow,
-}
+  CloudEvent, CloudIdentity, CloudReadClient, CloudRow, CloudSchedule, CloudSchedules,
+  CloudSessions, CloudSnippet, CloudSnippets, CloudTask, CloudTasks,
+} from "./cloud-client-contract.ts"
 export {
-  AbandonedRead,
-  CLOUD_AGENT_LIMIT,
-  CLOUD_SHELL_BYTES,
-  CLOUD_TRANSCRIPT_LIMIT,
-  FEATURE_WAIT_MS,
-  PASS_SETTLE_MS,
-  RECONNECT_WAIT_MS,
-  REMEMBERED_COMMANDS_CUT,
-  ROW_RESTATE_MS,
-  TRANSCRIPT_EXPECT_MS,
-  TRANSCRIPT_EXPECT_REREAD_MS,
-  TRANSCRIPT_LINE_REREAD_MS,
-  TRANSCRIPT_MAX_REUSE_MS,
-  headerReadDiagnostics,
-  machineApp,
-  machineDescribed,
-  machineWordPending,
-  presentsEvery,
-  squadEventConversations,
-  statusActivity,
-}
+  AbandonedRead, CLOUD_AGENT_LIMIT, CLOUD_SHELL_BYTES, CLOUD_TRANSCRIPT_LIMIT, FEATURE_WAIT_MS,
+  PASS_SETTLE_MS, RECONNECT_WAIT_MS, REMEMBERED_COMMANDS_CUT, ROW_RESTATE_MS, TRANSCRIPT_EXPECT_MS,
+  TRANSCRIPT_EXPECT_REREAD_MS, TRANSCRIPT_LINE_REREAD_MS, TRANSCRIPT_MAX_REUSE_MS, headerReadDiagnostics,
+  machineApp, machineDescribed, machineWordPending, presentsEvery, squadEventConversations, statusActivity,
+  type HeaderReadDiagnostic, type PresentationWant, type SeamRow,
+} from "./relay-read-helpers.ts"
 
 export interface RelayReaderOptions {
   onExecutionChanged?: (machineID: string, sessionID: string) => void
@@ -240,26 +161,18 @@ export class RelayReader {
 
   /** Deliver typed voice-stage metadata through the existing paired viewer log. */
   reportVoiceDiagnostic(row: { stage: string; code: string; bytes: number; complete: boolean; elapsedMs?: number }): void {
-    try {
-      const log = viewerEvents(this.client)
-      log?.record?.("voice.recording.recovery", {
-        machine: this.machine, stage: row.stage, code: row.code, bytes: row.bytes, complete: row.complete,
-        ...(row.elapsedMs === undefined ? {} : { elapsed_ms: row.elapsedMs }),
-      }, ["voice.recording.recovery", this.machine, row.stage, row.code].join("|"))
-    } catch { /* recording recovery cannot depend on diagnostics */ }
+    tryRelayDiagnostic(this.client, "voice.recording.recovery", {
+      machine: this.machine, stage: row.stage, code: row.code, bytes: row.bytes, complete: row.complete,
+      ...(row.elapsedMs === undefined ? {} : { elapsed_ms: row.elapsedMs }),
+    }, ["voice.recording.recovery", this.machine, row.stage, row.code].join("|"))
   }
 
   /** Report the Board's read failure using only routing metadata. */
   reportSessionListFailure(failure: { code: string; elapsedMs: number }): boolean {
-    try {
-      const log = viewerEvents(this.client)
-      if (typeof log?.record !== "function") return false
-      log.record("work.sessions.read_failed", {
-        word: "sessions.snapshot", machine: this.machine, code: failure.code, elapsed_ms: Math.round(failure.elapsedMs),
-        connection: connectionState(this.client),
-      }, ["work.sessions.read_failed", this.machine, failure.code].join("|"))
-      return true
-    } catch { return false }
+    return tryRelayDiagnostic(this.client, "work.sessions.read_failed", {
+      word: "sessions.snapshot", machine: this.machine, code: failure.code, elapsed_ms: Math.round(failure.elapsedMs),
+      connection: connectionState(this.client),
+    }, ["work.sessions.read_failed", this.machine, failure.code].join("|"))
   }
 
   get writeHost(): WriteHost {
@@ -278,14 +191,9 @@ export class RelayReader {
       wrote: this.wrote.bind(this),
       closed: this.closed.bind(this),
       note: (row) => this.note(row.method, row.path, row.answer, row.code, row),
-      reportWriteFailure: (row) => {
-        try {
-          const log = viewerEvents(this.client)
-          log?.record?.("cloud.write.failed", { ...row, machine: this.machine,
-            connection: connectionState(this.client) },
-          ["cloud.write.failed", row.word, row.stage, row.code].join("|"))
-        } catch { /* diagnostics cannot fail the person's action */ }
-      },
+      reportWriteFailure: (row) => tryRelayDiagnostic(this.client, "cloud.write.failed", {
+        ...row, machine: this.machine, connection: connectionState(this.client),
+      }, ["cloud.write.failed", row.word, row.stage, row.code].join("|")),
     }
   }
 
@@ -371,6 +279,7 @@ export class RelayReader {
       only: this.only.bind(this),
       window: this.window.bind(this),
       refuse: this.refuse.bind(this),
+      reconnecting: this.reconnecting.bind(this),
       note: this.note.bind(this),
       notCarried: this.notCarried.bind(this),
       connected: this.connected.bind(this),
@@ -379,7 +288,6 @@ export class RelayReader {
       machineRead: this.machineRead.bind(this),
       sessionRead: this.sessionRead.bind(this),
       coherentSession: this.coherentSession.bind(this),
-      scheduleList: this.scheduleList.bind(this),
       initialSnapshot: this.initialSnapshot.bind(this),
       askRow: this.askRow.bind(this),
       transcript: this.transcript.bind(this),
@@ -402,36 +310,6 @@ export class RelayReader {
     const status = typeof failure?.status === "number" && failure.status >= 400 && failure.status < 600 ? failure.status : 502
     const version = MACHINE_LACKS_WORD.has(code) && this.client ? machineApp(this.client, this.machine).version : undefined
     return this.refuse(method, path, status, code, message, authenticatedRefusalKey(error), version)
-  }
-
-  private async scheduleList(method: string, path: string, url: URL, signal?: AbortSignal): Promise<Response> {
-    // Each schedule retains its owning machine so its controls target that machine.
-    const query = this.only(url, path, "machine")
-    // Wait for the renewing viewer connection so its state does not appear as fleet-wide offline.
-    const client = await this.connectedFor(signal)
-    if (signal?.aborted) throw new AbandonedRead("schedules")
-    if (!client) {
-      return this.reconnecting(method, path)
-    }
-    if (typeof client.schedules !== "function") {
-      return this.refuse(method, path, 501, "cloud_not_carried",
-        "This console cannot read this machine's schedules.")
-    }
-    const options = { fresh: true, ...(query.machine ? { machine: query.machine } : {}), ...(signal ? { signal } : {}) }
-    const answer = await abandonable(client.schedules(options), signal, "schedules")
-    // A partial fan-out preserves which machines could not be read and their typed codes.
-    const unanswered = [
-      ...(answer.unanswered ?? []).flatMap((row) => typeof row?.machine === "string" && row.machine
-        ? [{ machine: row.machine, label: row.label ?? row.machine, code: failureCode(row.error) }]
-        : []),
-      ...(answer.unconfirmed ?? []).map((machine) => ({ machine, label: machine, code: "cloud_read_unavailable" })),
-    ]
-    const schedules = (answer.schedules ?? []).filter((row) => typeof row?.machine === "string" && row.machine &&
-      (!query.machine || row.machine === query.machine))
-    // Typed against the table, as `transcript` below is: dropping it
-    // from `CARRIED` is a compile error here rather than a silent
-    // disagreement.
-    return this.relayAnswer(method, path, "schedules", { schedules, at: answer.at || Math.floor(this.now() / 1000), unanswered })
   }
 
   /** The stream `FleetStore` follows: a `sessions` frame whenever this machine's rows change. */
@@ -579,85 +457,6 @@ export class RelayReader {
     return promise
   }
 
-  private async projectedReading(client: CloudReadClient, fresh = false): Promise<{ snapshot: SessionsSnapshot; settled: boolean } | null> {
-    if (!this.options.classicStatus || !this.options.machineProjection) return null
-    let projection: MachineSessionProjection
-    try { projection = await this.options.machineProjection(this.machine, fresh) } catch { return null }
-    if (projection.kind !== "ready" && !projection.rows?.length) return null
-    const projectedRows = projection.rows ?? []
-    const pass = String(projection.snapshotGeneration ?? "") + ":" +
-      String(projection.kind === "ready" ? projection.presentationGeneration ?? "" : "")
-    const presentations = projectedRows.length && this.options.listPresentations
-      ? await this.presentationsForPass(pass, projectedRows.length,
-        projectedRows.map((row) => ({ sessionID: row.destination.sessionID, executionGeneration: row.destination.executionGeneration })))
-      : null
-    const byExecution = new Map((presentations ?? []).map((row) =>
-      [this.machine + "\u0000" + row.destination.sessionID + "\u0000" + row.destination.executionGeneration, row]))
-    const missingTitles = projectedRows.some((row) => !byExecution.has(this.machine + "\u0000" +
-      row.destination.sessionID + "\u0000" + row.destination.executionGeneration))
-    const machineRows: CloudRow[] = projectedRows.map((row) => {
-      const presentation = byExecution.get(this.machine + "\u0000" + row.destination.sessionID + "\u0000" +
-        row.destination.executionGeneration)
-      const status = presentation?.status?.state === row.state ? presentation.status : undefined
-      const { identity: _displayIdentity, ...displayStatus } = status ?? {}
-      return { ...displayStatus, sessionBinding: presentation?.status?.identity,
-        id: row.destination.sessionID, session: row.destination.sessionID,
-        // Keep the conversation ID across activity changes within the same execution.
-        ...(presentation?.status?.sessionId ? { sessionId: presentation.status.sessionId } : {}),
-        machine: this.machine, identity: { machine: this.machine, session: row.destination.sessionID }, execution_generation: row.destination.executionGeneration,
-        running_agent_count: row.runningAgentCount, agent_count_unknown: row.agentCountUnknown,
-        context_percent: row.contextPercent ?? displayStatus.context_percent,
-        parent_session_id: row.parentSessionID,
-        machine_scope: row.machineScope === true, coordinator_bound: row.coordinatorBound === true,
-        label: presentation?.title ?? row.destination.sessionID, cwd: presentation?.cwd, project_key: presentation?.projectKey,
-        bot_dispatch: presentation?.botDispatch,
-        icon: presentation?.icon, assistant: row.assistant ?? presentation?.assistant, backend: row.backend ?? (presentation?.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined), execution_mode: row.executionMode ?? displayStatus.execution_mode, state: row.state,
-        source: { freshness: row.freshness === "current" ? "current" : "unverified",
-          observed_at: row.observedAt / 1000 } }
-    })
-    const whole = projection.kind === "ready" && projection.complete && !missingTitles
-    const absence = this.absence(client)
-    const sessions = machineRows.filter((row) => {
-      const id = String(row.session ?? row.id ?? "")
-      const source = row.source as { freshness: string; observed_at: number }
-      // The held fleet pass can be up to `STATUS_FRESH_MS` older than the
-      // marker this page holds, and a Session closed since is still in it.
-      if (absence.leftOut(id, source.observed_at)) return false
-      const closedAt = this.closedAt.get(id)
-      if (closedAt === undefined) return true
-      if (source.freshness === "current" && source.observed_at > closedAt) {
-        this.closedAt.delete(id)
-        return true
-      }
-      absence.closed.push(id)
-      return false
-    }).map((row) => consoleRow(this.withOpenedMenu(client, this.withProviderWork(client, row))))
-    if (whole) {
-      const present = new Set(machineRows.map((row) => String(row.session ?? row.id ?? "")))
-      for (const id of this.closedAt.keys()) if (!present.has(id)) this.closedAt.delete(id)
-    }
-    this.generation += 1
-    const snapshot: SessionsSnapshot = {
-      at: Math.floor((projection.observedAt ?? this.now()) / 1000),
-      scan: { complete: whole, completed: { complete: whole, sequence: this.generation },
-        emptyAuthoritative: whole, epoch: this.epoch, generation: this.generation, provenance: "cloud" },
-      sessions,
-      ...absence.claims(),
-    }
-    if (whole) {
-      if (this.listRetryTimer) clearTimeout(this.listRetryTimer)
-      this.listRetryTimer = null
-      this.listRetryMs = 5_000
-    } else if (!this.listRetryTimer && this.streams.size) {
-      this.listRetryTimer = setTimeout(() => {
-        this.listRetryTimer = null
-        this.listRetryMs = Math.min(this.listRetryMs * 2, 60_000)
-        for (const stream of this.streams) this.queueFrame(stream)
-      }, this.listRetryMs)
-    }
-    return { snapshot, settled: sessions.length > 0 || whole }
-  }
-
   /** Fresh complete inventory and confirmed closes are the two authorities for removing held rows. */
   private absence(client: CloudReadClient): {
     leftOut(id: string, observedAt: unknown): boolean
@@ -702,195 +501,61 @@ export class RelayReader {
       }
     }
     const client = this.connected()
-    const projected = await this.projectedReading(client, fresh)
-    if (projected) return projected
+    const present = this.presentationsForPass.bind(this)
+    const projected = await projectedSessionRows(this.machine, this.options, this.now, present, fresh)
+    if (projected) return this.finalizeSnapshot(client, projected)
     const all = await client.sessions()
     this.sayDrift()
-    const recovering = (all.scan.recovering ?? []).includes(this.machine)
-    const failed = (all.scan.failures ?? []).some((f) => f.machine === this.machine)
-    const statusMarker = statusEnvelope(client, this.machine, SESSION_INVENTORY_ID)
-    const statusIDs = statusMarker?.payload?.complete === true && statusMarker.payload.inventory?.version === 1 &&
-      Array.isArray(statusMarker.payload.inventory.sessions)
-      ? statusMarker.payload.inventory.sessions.filter((id): id is string => typeof id === "string" && !!id) : null
-    const inventory = client.sessionInventoryByMachine?.get(this.machine)
-    const inventoryKeys = inventoryRowKeys(inventory)
-    let expected: Set<string> | null = this.options.classicStatus
-      ? statusIDs === null ? null : new Set(statusIDs.map((id) => this.machine + "\u0000" + id))
-      : inventoryKeys ? new Set(inventoryKeys) : null
-    const hasInventory = this.options.classicStatus ? expected !== null : inventory !== undefined
-    let newerFleetRows = false
-    const newerFleetExecutions = new Map<string, string>()
-    if (this.options.classicStatus && expected && typeof statusMarker?.payload?.at === "number" &&
-      Number.isFinite(statusMarker.payload.at)) {
-      const markerAt = Number(statusMarker!.payload!.at) * 1000
-      for (const row of this.options.fleetPresentations?.(this.machine) ?? []) {
-        const projection = row.projection
-        if (projection?.freshness !== "current" || projection.observedAt <= markerAt ||
-          projection.destination.machineID !== this.machine ||
-          projection.destination.sessionID !== row.destination.sessionID ||
-          projection.destination.executionGeneration !== row.destination.executionGeneration) continue
-        const key = this.machine + "\u0000" + row.destination.sessionID
-        newerFleetExecutions.set(row.destination.sessionID, row.destination.executionGeneration)
-        if (!expected.has(key)) {
-          expected.add(key)
-          newerFleetRows = true
-        }
-      }
-    }
-    const machineRows = all.sessions.filter((row) => {
-      if (row.machine !== this.machine) return false
-      if (!this.options.classicStatus) return true
-      const id = typeof row.session === "string" ? row.session : row.id
-      if (typeof id !== "string" || !expected?.has(this.machine + "\u0000" + id)) return false
-      const status = statusEnvelope(client, this.machine, id)
-      return typeof status?.payload?.execution_generation === "string" &&
-        row.execution_generation === status.payload.execution_generation
-    })
-    for (let index = machineRows.length - 1; index >= 0; index--) {
-      const row = machineRows[index]
-      const id = typeof row.session === "string" ? row.session : row.id
-      const newer = typeof id === "string" ? newerFleetExecutions.get(id) : undefined
-      if (newer && row.execution_generation !== newer) {
-        machineRows.splice(index, 1)
-        newerFleetRows = true
-      }
-    }
-    let recoveredFromList = false
-    if (this.options.classicStatus && this.options.listPresentations &&
-      (!expected || machineRows.length < expected.size)) {
-      const pass = String(statusMarker?.payload?.snapshot_generation ?? "") + ":" +
-        String((statusMarker?.payload as { presentation_generation?: unknown } | undefined)?.presentation_generation ?? "")
-      const presentations = await this.presentationsForPass(pass, expected?.size ?? null,
-        expected ? [...expected].map((key) => ({ sessionID: key.slice(this.machine.length + 1) })) : null)
-      if (!expected && presentations?.length) {
-        expected = new Set(presentations.map((row) => this.machine + "\u0000" + row.destination.sessionID))
-      }
-      recoveredFromList = !!presentations?.length
-      const held = new Set(machineRows.map((row) => this.machine + "\u0000" + (row.session ?? row.id)))
-      for (const presentation of presentations ?? []) {
-        const target = presentation.destination
-        const key = this.machine + "\u0000" + target.sessionID
-        if (target.machineID !== this.machine || !expected?.has(key) || held.has(key)) continue
-        const status = statusEnvelope(client, this.machine, target.sessionID)
-        const data = status?.payload
-        const signedRow = data?.machine_id === this.machine && data.session_id === target.sessionID &&
-          data.execution_generation === target.executionGeneration &&
-          data.snapshot_generation === statusMarker?.payload?.snapshot_generation &&
-          ["current", "unverified", "missing"].includes(String(data.source?.freshness))
-        const pinnedRow = presentation.projection?.freshness === "current" &&
-          presentation.projection.destination.machineID === this.machine &&
-          presentation.projection.destination.sessionID === target.sessionID &&
-          presentation.projection.destination.executionGeneration === target.executionGeneration &&
-          presentation.projection.state === presentation.status?.state &&
-          (presentation.projection.snapshotGeneration?.startsWith("direct:") &&
-            (typeof statusMarker?.payload?.at !== "number" ||
-              presentation.projection.observedAt >= statusMarker.payload.at * 1000) ||
-            presentation.projection.snapshotGeneration === statusMarker?.payload?.snapshot_generation)
-        if (hasInventory && !signedRow && !pinnedRow) continue
-        const { identity: _displayIdentity, ...displayStatus } = presentation.status ?? {}
-        machineRows.push({ ...displayStatus, sessionBinding: presentation.status?.identity, id: target.sessionID, session: target.sessionID,
-          machine: this.machine, identity: { machine: this.machine, session: target.sessionID }, execution_generation: target.executionGeneration, label: presentation.title,
-          parent_session_id: signedRow && typeof data?.parent_session_id === "string"
-            ? data.parent_session_id : presentation.projection?.parentSessionID,
-          cwd: presentation.cwd, project_key: presentation.projectKey, icon: presentation.icon, bot_dispatch: presentation.botDispatch,
-          assistant: signedRow ? data?.assistant ?? presentation.assistant : presentation.projection?.assistant ?? presentation.assistant,
-          backend: (signedRow ? data?.backend : presentation.projection?.backend) ??
-            (presentation.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined),
-          state: signedRow ? data?.state : presentation.status?.state ?? "unknown", execution_mode: resolveProjectedExecutionMode(signedRow, data?.execution_mode, presentation.projection?.executionMode, displayStatus.execution_mode),
-          ...(signedRow ? statusActivity(data) : {}),
-          source: signedRow ? data?.source : { freshness: presentation.projection?.freshness === "current" ? "current" : "unverified",
-            observed_at: (presentation.projection?.observedAt ?? this.now()) / 1000 } })
-        held.add(key)
-      }
-    }
-    const target = this.options.classicStatus ? this.options.fleetTarget?.() : null
-    if (target?.machineID === this.machine && expected?.has(this.machine + "\u0000" + target.sessionID) &&
-      !machineRows.some((row) => (row.session ?? row.id) === target.sessionID &&
-        row.execution_generation === target.executionGeneration)) {
-      const presentation = this.options.fleetPresentation?.(target)
-      const status = statusEnvelope(client, this.machine, target.sessionID)
-      const data = status?.payload
-      if (presentation?.title && data?.machine_id === this.machine && data.session_id === target.sessionID &&
-        data.execution_generation === target.executionGeneration &&
-        data.snapshot_generation === statusMarker?.payload?.snapshot_generation &&
-        data.source?.freshness === "current") {
-        // The fleet has already paid for an authorized display read and a
-        // signed ss/ pass. The old Session pane still needs a row to open its
-        // transcript; a missing rich s/ replay must not hide that answer.
-        const { identity: _displayIdentity, ...displayStatus } = presentation.status ?? {}
-        machineRows.push({ ...displayStatus, sessionBinding: presentation.status?.identity, id: target.sessionID, session: target.sessionID,
-          machine: this.machine, identity: { machine: this.machine, session: target.sessionID }, execution_generation: target.executionGeneration,
-          parent_session_id: typeof data.parent_session_id === "string" ? data.parent_session_id : undefined,
-          label: presentation.title, cwd: presentation.cwd, project_key: presentation.projectKey, icon: presentation.icon, bot_dispatch: presentation.botDispatch,
-          assistant: data.assistant ?? presentation.assistant, backend: data.backend ??
-            (presentation.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined), execution_mode: data.execution_mode ?? displayStatus.execution_mode, state: data.state, source: data.source,
-          ...statusActivity(data) })
-      }
-    }
-    this.askForOpenedRow(client, machineRows)
-    // The marker can arrive before another retained channel. Its id set is the
-    // receipt: a marker alone is not yet the whole list it describes.
-    const heldKeys = new Set(machineRows.map((row) => {
-      const id = typeof row.session === "string" ? row.session : typeof row.id === "string" ? row.id : ""
-      return this.machine + "\u0000" + id
-    }))
-    const hasEveryRow = expected === null ? !this.options.classicStatus : [...expected].every((key) => heldKeys.has(key))
-    const whole = hasInventory && hasEveryRow && !newerFleetRows && !recovering && !failed
+    const retained = await retainedSessionRows(client, all, this.machine, this.options, this.now, present)
+    this.askForOpenedRow(client, retained.rows)
+    return this.finalizeSnapshot(client, retained)
+  }
+
+  private finalizeSnapshot(client: CloudReadClient, reading: RelaySessionRows) {
+    const { rows, whole, at } = reading
     const absence = this.absence(client)
-    const sessions = machineRows.filter((row) => {
+    const sessions = rows.filter((row) => {
       const id = typeof row.session === "string" ? row.session : typeof row.id === "string" ? row.id : ""
+      const source = descriptorObject(row.source)
+      // Only the projected pass can lag the newer marker held by this page.
+      if (reading.kind === "projected" && absence.leftOut(id, source?.observed_at)) return false
       const closedAt = this.closedAt.get(id)
       if (closedAt === undefined) return true
-      const source = row.source && typeof row.source === "object" && !Array.isArray(row.source)
-        ? row.source as { freshness?: unknown; observed_at?: unknown }
-        : null
-      // Only the terminal source may reverse the earlier terminal answer. A
-      // carried/unverified row is display history, never existence evidence.
       if (source?.freshness === "current" && typeof source.observed_at === "number" && source.observed_at > closedAt) {
         this.closedAt.delete(id)
         return true
       }
       absence.closed.push(id)
       return false
-    }).map((row) => consoleRow(this.withOpenedMenu(client, this.withProviderWork(client, row))))
+    }).map((row) => consoleRow(enrichRelaySession(client, row, this.machine, this.now(),
+      this.options.fleetTarget?.(), () => this.machineImplements("sessions.row"), (target) => this.askForOpenedQuestion(target))))
     if (whole) {
-      const present = new Set(machineRows.map((row) => typeof row.session === "string" ? row.session : row.id))
-      for (const id of this.closedAt.keys()) {
-        if (!present.has(id)) this.closedAt.delete(id)
-      }
+      const present = new Set(rows.map((row) => typeof row.session === "string" ? row.session : row.id))
+      for (const id of this.closedAt.keys()) if (!present.has(id)) this.closedAt.delete(id)
     }
     this.generation += 1
     const snapshot: SessionsSnapshot = {
-      at: all.at || Math.floor(this.now() / 1000),
-      scan: {
-        complete: whole,
-        completed: { complete: whole, sequence: this.generation },
-        emptyAuthoritative: whole,
-        epoch: this.epoch,
-        generation: this.generation,
-        provenance: "cloud",
-      },
-      sessions,
-      ...absence.claims(),
+      at, scan: { complete: whole, completed: { complete: whole, sequence: this.generation },
+        emptyAuthoritative: whole, epoch: this.epoch, generation: this.generation, provenance: "cloud" },
+      sessions, ...absence.claims(),
     }
-    // The original page can show verified rich rows as they arrive. The ss/
-    // marker remains the deletion barrier; a gap never claims an empty list.
-    const settled = whole || failed || (this.options.classicStatus === true &&
-      (hasInventory || recoveredFromList) && machineRows.length > 0)
-    if (whole) {
+    this.retryIncompleteList(whole)
+    return { snapshot, settled: reading.kind === "retained" ? reading.settled : sessions.length > 0 || whole }
+  }
+
+  private retryIncompleteList(complete: boolean): void {
+    if (complete) {
       if (this.listRetryTimer) clearTimeout(this.listRetryTimer)
       this.listRetryTimer = null
       this.listRetryMs = 5_000
     } else if (this.options.classicStatus && !this.listRetryTimer && this.streams.size) {
-      // A missing ss/ marker emits no event. Retry the still-open page with
-      // backoff so a failed carrier does not leave it waiting forever.
+      // A missing marker emits no event. Give the open page a bounded retry.
       this.listRetryTimer = setTimeout(() => {
         this.listRetryTimer = null
         this.listRetryMs = Math.min(this.listRetryMs * 2, 60_000)
         for (const stream of this.streams) this.queueFrame(stream)
       }, this.listRetryMs)
     }
-    return { snapshot, settled }
   }
 
   /** Share in-flight transcript reads and reuse pages until activity, writes or age invalidate them. */
@@ -1092,42 +757,12 @@ export class RelayReader {
     return this.client
   }
 
-  /** When a row precedes its marker, wait for that marker and recheck the execution. */
-  private async coherentSession(session: string, signal?: AbortSignal | null, word = "transcript"): Promise<{ machineID: string; sessionID: string; executionGeneration: string }> {
-    try {
-      return this.pinnedSession(session)
-    } catch (error) {
-      const condition = (error as { condition?: unknown })?.condition
-      // An authorized display may back a pinned read unless a held status row contradicts its execution.
-      if (["no_marker", "no_row", "marker_stale", "row_stale", "observed_stale"].includes(String(condition))) {
-        const target = this.options.fleetTarget?.()
-        const displayed = target?.machineID === this.machine && target.sessionID === session
-          ? this.options.fleetPresentation?.(target) : null
-        const status = statusEnvelope(this.client, this.machine, session)
-        const known = status?.payload?.execution_generation
-        if (displayed && (!known || known === target!.executionGeneration) && !signal?.aborted) return target!
-      }
-      // The marker names a missing retained row, so recover that row before resolving an execution.
-      if (condition === "no_row") {
-        if (await this.askForStatusRow(session, signal)) return this.pinnedSession(session)
-      }
-      if (condition !== "pass_mismatch") return this.resolveCoherentSession(session, signal, error)
-    }
-    const client = this.connected()
-    await waitForRelay(PASS_SETTLE_MS, signal, (done) => client.events((event) => {
-      if (event.type === "session_status" && event.identity?.machine === this.machine &&
-        event.identity?.session === SESSION_INVENTORY_ID) done()
-    }) ?? (() => {}))
-    if (signal?.aborted) throw new AbandonedRead(word)
-    try { return this.pinnedSession(session) }
-    catch (error) { return this.resolveCoherentSession(session, signal, error) }
-  }
-
-  private async resolveCoherentSession(session: string, signal: AbortSignal | null | undefined, error: unknown): Promise<SessionDestination> {
-    const resolved = await this.options.resolveSession?.(this.machine, session)
-    const intended = this.options.fleetTarget?.()
-    if (resolved && !signal?.aborted && (!intended || sameExecution(intended, resolved))) return resolved
-    throw error
+  private coherentSession(session: string, signal?: AbortSignal | null, word = "transcript") {
+    return coherentRelaySession({
+      machine: this.machine, now: this.now, options: this.options,
+      connected: () => this.connected(), current: () => this.client,
+      disagrees: (condition, pass) => this.listDisagrees(session, condition, pass),
+    }, session, signal, word)
   }
 
   /** An incomplete descriptor may catch up before a read. Only a live descriptor can refuse it. */
@@ -1153,141 +788,12 @@ export class RelayReader {
     })
   }
 
-  /** Recover the row under the pass named by the retained marker. */
-  private async askForStatusRow(session: string, signal?: AbortSignal | null): Promise<boolean> {
-    if (signal?.aborted) return false
-    const client = this.connected()
-    if (typeof client.recoverStatusRow !== "function") return false
-    const marker = statusEnvelope(client, this.machine, SESSION_INVENTORY_ID)
-    const pass = marker?.payload?.snapshot_generation
-    if (typeof pass !== "string" || !/^[0-9a-f]{32}$/u.test(pass)) return false
-    return await client.recoverStatusRow(this.machine, session, pass).catch(() => false)
-  }
-
-  private pinnedSession(session: string): { machineID: string; sessionID: string; executionGeneration: string } {
-    const held = this.connected()
-    const marker = statusEnvelope(held, this.machine, SESSION_INVENTORY_ID)
-    const row = statusEnvelope(held, this.machine, session)
-    const meta = marker?.payload
-    const data = row?.payload
-    const now = this.now() / 1000
-    const fresh = (value: unknown) => typeof value === "number" && Math.abs(now - value) <= 300
-    // The first condition that fails names the refusal, so a page's report can
-    // say which one it was (`reportReadFailure`). The refusal is unchanged.
-    const condition = !marker ? "no_marker"
-      : meta?.complete !== true || !Array.isArray(meta.inventory?.sessions) ? "marker_incomplete"
-      : !meta.inventory.sessions.includes(session) ? "not_listed"
-      : !data ? "no_row"
-      : data.snapshot_generation !== meta.snapshot_generation ? "pass_mismatch"
-      : typeof data.execution_generation !== "string" || !/^[0-9a-f]{32}$/u.test(data.execution_generation) ? "no_execution"
-      : data.source?.freshness !== "current" ? "not_current"
-      : !fresh(meta.at) ? "marker_stale"
-      : !fresh(data.projected_at) ? "row_stale"
-      : !fresh(data.source?.observed_at) ? "observed_stale"
-      : null
-    if (condition === "not_listed") this.listDisagrees(session, condition, meta?.snapshot_generation)
-    if (condition !== null || !data) throw Object.assign(new Error("The Session execution is no longer current"), {
-      code: "execution_generation_changed", status: 409, condition: condition ?? "no_row",
-    })
-    const target = { machineID: this.machine, sessionID: session, executionGeneration: data.execution_generation as string }
-    const intended = this.options.fleetTarget?.()
-    if (intended && !sameExecution(intended, target)) {
-      this.listDisagrees(session, "target_changed", meta?.snapshot_generation)
-      throw Object.assign(new Error("The opened Session execution has changed"), {
-        code: "execution_generation_changed", status: 409, condition: "target_changed",
-      })
-    }
-    return target
-  }
-
   /** Refresh the list once per target, refusal and pass when its opened execution is contradicted. */
   private listDisagrees(session: string, condition: string, pass: unknown): void {
     const key = session + "\u0000" + condition + "\u0000" + String(pass ?? "")
     if (this.listDisagreement === key) return
     this.listDisagreement = key
     for (const stream of this.streams) this.queueFrame(stream)
-  }
-
-  /** Reuse the exact signed status already held by both list reconstruction paths. */
-  private withProviderCount(client: CloudReadClient, row: CloudRow): CloudRow {
-    const id = typeof row.session === "string" ? row.session : row.id
-    const data = statusEnvelope(client, this.machine, id)?.payload
-    const marker = statusEnvelope(client, this.machine, SESSION_INVENTORY_ID)?.payload
-    const source = data?.source
-    if (!data || data.machine_id !== this.machine || data.session_id !== id ||
-      !row.execution_generation || data.execution_generation !== row.execution_generation ||
-      marker?.complete !== true || data.snapshot_generation !== marker.snapshot_generation ||
-      source?.freshness !== "current" || !Number.isFinite(source.observed_at) ||
-      Math.abs(this.now() - Number(source.observed_at) * 1000) > RICH_MENU_FRESH_MS ||
-      !Number.isFinite(marker.at) || Math.abs(this.now() - Number(marker.at) * 1000) > RICH_MENU_FRESH_MS) return row
-    return { ...row,
-      running_agent_count: Number.isSafeInteger(data.running_agent_count) && Number(data.running_agent_count) >= 0
-        ? Number(data.running_agent_count) : undefined,
-      agent_count_unknown: data.agent_count_unknown === true }
-  }
-
-  private heldRichSession(client: CloudReadClient, row: CloudRow, id: string) {
-    const target = this.options.fleetTarget?.()
-    const opened = target?.machineID === this.machine && target.sessionID === id &&
-      target.executionGeneration === row.execution_generation ? target : null
-    const key = this.machine + "\u0000" + id
-    const rich = ((opened ? client.detailSnapshots?.get(key) : undefined) ?? client.sessionSnapshots?.get(key)) as
-      | { machine?: unknown; session?: unknown; execution_generation?: unknown; state?: unknown;
-        agents?: unknown; agents_reading?: { state?: unknown }; source?: { freshness?: unknown; observed_at?: unknown };
-        menu?: { options?: unknown }; screen_reading?: unknown; activity?: { at?: unknown } } | undefined
-    const observedAt = Number(rich?.source?.observed_at) * 1000
-    const current = rich && rich.machine === this.machine && rich.session === id &&
-      rich.execution_generation === row.execution_generation && rich.source?.freshness === "current" &&
-      Number.isFinite(observedAt) && Math.abs(this.now() - observedAt) <= RICH_MENU_FRESH_MS ? rich : undefined
-    return { opened, rich, observedAt, current }
-  }
-
-  /** Provider work comes from the exact current rich row, including complete zero and unknown. */
-  private withProviderWork(client: CloudReadClient, row: CloudRow): CloudRow {
-    row = withPromptSuggestion(client, row, this.machine, this.options.fleetTarget?.(), this.now(), RICH_MENU_FRESH_MS)
-    row = this.withProviderCount(client, row)
-    if (row.assistant !== "claude" && row.assistant !== "codex") return row
-    const id = typeof row.session === "string" ? row.session : row.id
-    const source = row.source as { freshness?: unknown } | undefined
-    if (typeof id !== "string" || !id || typeof row.execution_generation !== "string" ||
-      source?.freshness !== "current") return row
-    const { opened, current } = this.heldRichSession(client, row, id)
-    if (!current || !["complete", "unknown"].includes(String(current.agents_reading?.state))) {
-      // A waiting row already requests its missing question below. Share that
-      // request and its throttle rather than issue a second read for work.
-      if (opened && row.state !== "waiting" && this.machineImplements("sessions.row")) this.askForOpenedQuestion(opened)
-      return row
-    }
-    return { ...row, agents: Array.isArray(current.agents) ? current.agents : [], agents_reading: current.agents_reading }
-  }
-
-  /** A content-free status row can display its menu only with matching current rich data. */
-  private withOpenedMenu(client: CloudReadClient, row: CloudRow): CloudRow {
-    const id = typeof row.session === "string" ? row.session : row.id
-    if (typeof id !== "string" || !id || row.state !== "waiting" ||
-      typeof row.execution_generation !== "string") return row
-    // Every waiting row can reuse its held question. Restatement and diagnostics
-    // require an opened destination because only that execution can receive its detail row.
-    const { opened, rich, observedAt, current } = this.heldRichSession(client, row, id)
-    if (!current || current.state !== "waiting" ||
-      this.movedSince(client, id, row.execution_generation, current.activity?.at) ||
-      !Array.isArray(current.menu?.options) || !current.menu.options.length) {
-      if (!opened) return row
-      if (this.askForOpenedQuestion(opened)) this.reportMissingQuestion(client, opened, rich, observedAt)
-      // Asked for and on its way: the card says so rather than that the
-      // machine could not read a question it has not been asked to send yet.
-      return { ...row, menu_arriving: true }
-    }
-    return { ...row, menu: current.menu, ...(typeof current.screen_reading === "string" ? { screen_reading: current.screen_reading } : {}) }
-  }
-
-  /** Activity after the rich row may mean the displayed question has already changed. */
-  private movedSince(client: CloudReadClient, id: string, execution: unknown, richAt: unknown): boolean {
-    const status = statusEnvelope(client, this.machine, id)
-    const moved = Number(status?.payload?.last_movement_at)
-    const read = Number(richAt)
-    return status?.payload?.execution_generation === execution &&
-      Number.isFinite(moved) && Number.isFinite(read) && moved > read
   }
 
   /** Whether this page's machine, or `machine`, lists `word` among the reads it answers. */
@@ -1333,38 +839,6 @@ export class RelayReader {
       }
     } catch { /* an answer without a readable row leaves the row to its channel */ }
     return res
-  }
-
-  /** Report channel state, execution and counts without sending question content. */
-  private reportMissingQuestion(client: CloudReadClient, target: SessionDestination,
-    rich: { execution_generation?: unknown; state?: unknown; menu?: { options?: unknown };
-      source?: { freshness?: unknown } } | undefined, observedAt: number): void {
-    try {
-      const log = viewerEvents(client)
-      if (typeof log?.record !== "function") return
-      const inner = client as unknown as { openedDetails?: Set<string>; socketSubscriptions?: Map<string, unknown>;
-        subscriptionHolds?: Map<string, unknown>; sessionSnapshots?: Map<string, unknown>; carrierMachines?: Set<string> }
-      const channel = "s/" + channelSegment(this.machine) + "/" + channelSegment(target.sessionID)
-      const held = inner.sessionSnapshots?.get(this.machine + "\u0000" + target.sessionID) as
-        | { execution_generation?: unknown; state?: unknown; menu?: { options?: unknown } } | undefined
-      log.record("cloud.opened_question.missing", {
-        machine: this.machine, session: target.sessionID,
-        opened: inner.openedDetails ? inner.openedDetails.has(channel) : null,
-        subscribed: inner.socketSubscriptions ? inner.socketSubscriptions.has(channel) : null,
-        held: inner.subscriptionHolds ? inner.subscriptionHolds.has(channel) : null,
-        carrier: inner.carrierMachines ? inner.carrierMachines.has(this.machine) : null,
-        rich: !!rich,
-        rich_same_execution: rich ? rich.execution_generation === target.executionGeneration : null,
-        rich_state: rich && typeof rich.state === "string" ? rich.state : null,
-        rich_freshness: rich && typeof rich.source?.freshness === "string" ? rich.source.freshness : null,
-        rich_age_s: rich && Number.isFinite(observedAt) ? Math.round((this.now() - observedAt) / 1000) : null,
-        rich_options: rich ? Array.isArray(rich.menu?.options) ? rich.menu.options.length : 0 : null,
-        snapshot: !!held,
-        snapshot_same_execution: held ? held.execution_generation === target.executionGeneration : null,
-        snapshot_state: held && typeof held.state === "string" ? held.state : null,
-        snapshot_options: held ? Array.isArray(held.menu?.options) ? held.menu.options.length : 0 : null,
-      }, "cloud.opened_question.missing|" + target.sessionID + "|" + target.executionGeneration)
-    } catch { /* diagnostics cannot fail a Session read */ }
   }
 
   /** Restate the opened row only when its signed status still confirms the exact execution. */
@@ -1452,40 +926,7 @@ export class RelayReader {
     if ((error as { code?: unknown } | null)?.code === "execution_generation_changed" && read.session) {
       this.options.onExecutionChanged?.(read.machine ?? this.machine, read.session)
     }
-    try {
-      const log = viewerEvents(this.client)
-      if (typeof log?.record !== "function") return
-      const failure = (error ?? null) as { code?: unknown; layer?: unknown; status?: unknown; condition?: unknown;
-        ref?: { seq?: unknown } | null; name?: unknown } | null
-      if (error instanceof AbandonedRead || failure?.code === "cloud_read_abandoned" || failure?.name === "AbortError") return
-      const code = typeof failure?.code === "string" ? failure.code : error instanceof NotConnected ? "offline"
-        : answer ? "http_" + answer.status : "cloud_failed"
-      const layer = typeof failure?.layer === "string" ? failure.layer : null
-      const sent = Number.isSafeInteger(failure?.ref?.seq)
-      const stage = code === "cloud_read_timeout" ? "timeout"
-        : !sent ? "viewer_refused"
-        : layer === "relay" ? "relay_refused"
-        : "answered"
-      const client = this.client
-      const marker = statusEnvelope(client, this.machine, SESSION_INVENTORY_ID)
-      const row = read.session ? statusEnvelope(client, this.machine, read.session) : undefined
-      const nowS = this.now() / 1000
-      const age = (at: unknown) => typeof at === "number" && Number.isFinite(at) ? Math.round(nowS - at) : null
-      const offline = (client as { machineOffline?: ReadonlyMap<string, { until?: unknown }> } | null)?.machineOffline?.get(this.machine)
-      const data: Record<string, unknown> = {
-        word: read.word, stage, code,
-        cond: typeof failure?.condition === "string" ? failure.condition : null,
-        status: answer?.status ?? (typeof failure?.status === "number" ? failure.status : null),
-        layer, ms: Math.max(0, Math.round(this.now() - started)),
-        connection: connectionState(client),
-        marker_age_s: age(marker?.payload?.at), row_age_s: age(row?.payload?.projected_at),
-        offline_hold_ms: offline && typeof offline.until === "number" ? Math.max(0, Math.round(offline.until - this.now())) : null,
-        machine: read.machine ?? this.machine, session: read.session,
-      }
-      log.record("cloud.read.failed", data, ["cloud.read.failed", read.word, stage, code].join("|"))
-    } catch {
-      // A recorder cannot fail the read it is recording.
-    }
+    reportRelayReadFailure(this.client, this.machine, this.now, read, started, error, answer)
   }
 
   private note(method: string, path: string, answer: SeamRow["answer"], code?: string, extra?: Partial<SeamRow>): void {

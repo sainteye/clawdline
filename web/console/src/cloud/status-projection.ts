@@ -1,6 +1,12 @@
 import type { MachineSessionProjection, ProjectedSession } from "./all-machine-sessions.js"
 import { SESSION_INVENTORY_ID as INVENTORY } from "./client-identity.ts"
 import { parseExecutionMode } from "../session/execution-mode-parse.ts"
+import { wireCount, wireEnum, wireRecord as record, wireText, wireTimeSeconds } from "./cloud-wire-shared.ts"
+
+export { wireRecord as record } from "./cloud-wire-shared.ts"
+export const statusAssistants = new Set(["claude", "codex", "antigravity", "grok"] as const)
+export const statusBackends = new Set(["tmux", "iterm", "ps", "owned", "claude_remote"] as const)
+export const statusStates = new Set(["working", "waiting", "idle", "unknown"] as const)
 
 // The machine restates its Cloud status every 240 seconds; the existing viewer
 // freshness policy gives that heartbeat 300 seconds before it is stale.
@@ -11,16 +17,16 @@ export interface StatusProjectionClient {
   orchestratorSnapshots?: ReadonlyMap<string, unknown>
 }
 
-export function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
+function liveDescriptorTasks(client: StatusProjectionClient | null, machine: string, nowMs: number): unknown[] {
+  const snapshot = record(client?.orchestratorSnapshots?.get(machine))
+  const observedAt = wireTimeSeconds(snapshot?.at)
+  return observedAt !== undefined && Math.abs(nowMs - observedAt) <= STATUS_FRESH_MS && Array.isArray(snapshot?.tasks)
+    ? snapshot.tasks : []
 }
 
 export function descriptorChildCloseDeadlines(client: StatusProjectionClient | null, machine: string, nowMs = Date.now()): ReadonlyMap<string, number | undefined> {
   const deadlines = new Map<string, number | undefined>()
-  const snapshot = record(client?.orchestratorSnapshots?.get(machine))
-  if (!snapshot || !Number.isFinite(snapshot.at) || Math.abs(nowMs - Number(snapshot.at) * 1000) > STATUS_FRESH_MS ||
-    !Array.isArray(snapshot.tasks)) return deadlines
-  for (const value of snapshot.tasks) {
+  for (const value of liveDescriptorTasks(client, machine, nowMs)) {
     const task = record(value)
     if (task?.childHistory !== true || (task.state !== "success" && task.state !== "failure") ||
       typeof task.id !== "string" || typeof task.title !== "string" || typeof task.finishedAt !== "number" ||
@@ -35,12 +41,9 @@ export function descriptorChildCloseDeadlines(client: StatusProjectionClient | n
 
 /** The same signed machine descriptor already supplies task roots to the single-machine list. */
 export function descriptorParents(client: StatusProjectionClient, machine: string, ids: readonly string[], nowMs: number): Map<string, string> {
-  const snapshot = record(client.orchestratorSnapshots?.get(machine))
-  if (!snapshot || !Number.isFinite(snapshot.at) || Math.abs(nowMs - Number(snapshot.at) * 1000) > STATUS_FRESH_MS ||
-    !Array.isArray(snapshot.tasks)) return new Map()
   const visible = new Set(ids)
   const parents = new Map<string, string>()
-  for (const value of snapshot.tasks) {
+  for (const value of liveDescriptorTasks(client, machine, nowMs)) {
     const task = record(value)
     const child = record(task?.child)?.terminalId
     const root = record(task?.root)?.terminalId
@@ -58,15 +61,20 @@ function held(client: StatusProjectionClient, machine: string, session: string):
   return value as unknown as Held
 }
 
+function signedInventoryIDs(inventory: Record<string, unknown>): string[] | null {
+  const ids = inventory.sessions
+  return inventory.version === 1 && Array.isArray(ids) && new Set(ids).size === ids.length &&
+    ids.every((id): id is string => typeof id === "string" && !!id && id !== INVENTORY) ? ids : null
+}
+
 /** The ss/ marker, not absence from a retained map, says which rows are complete. */
 export function statusProjection(client: StatusProjectionClient | null, machine: string, nowMs = Date.now()): MachineSessionProjection {
   if (!client?.statusSnapshots) return { kind: "unavailable", reason: "old_version" }
   const marker = record(held(client, machine, INVENTORY)?.payload)
   const inventory = record(marker?.inventory)
   if (!marker || !inventory) return { kind: "unavailable", reason: "unknown" }
-  const ids = inventory.sessions
-  if (inventory.version !== 1 || !Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !id || id === INVENTORY) ||
-    new Set(ids).size !== ids.length || !Number.isFinite(marker.at) ||
+  const ids = signedInventoryIDs(inventory)
+  if (!ids || !Number.isFinite(marker.at) ||
     typeof marker.snapshot_generation !== "string" || !/^[0-9a-f]{32}$/u.test(marker.snapshot_generation)) {
     return { kind: "unavailable", reason: "bad_projection" }
   }
@@ -77,13 +85,13 @@ export function statusProjection(client: StatusProjectionClient | null, machine:
   const stale = outsideFreshWindow(Number(marker.at) * 1000, nowMs)
   const rows: ProjectedSession[] = []
   let allRowsAged = ids.length > 0
-  const taskParents = descriptorParents(client, machine, ids as string[], nowMs)
+  const taskParents = descriptorParents(client, machine, ids, nowMs)
   let unknownTargets = 0
   // A gap makes the set uncertain, not each row: the rows that did arrive are
   // still the newest word on their own Session. They go back as `latest`, so a
   // list holding its previous set can redraw each of its Sessions from them.
   let gap = false
-  for (const session of ids as string[]) {
+  for (const session of ids) {
     const entry = held(client, machine, session)
     if (!entry) {
       gap = true
@@ -92,7 +100,7 @@ export function statusProjection(client: StatusProjectionClient | null, machine:
     const data = record(entry.payload)
     const source = record(data?.source)
     if (!data || data.machine_id !== machine || data.session_id !== session || data.inventory_complete !== complete ||
-      !["working", "waiting", "idle", "unknown"].includes(String(data.state)) ||
+      !wireEnum(String(data.state), statusStates) ||
       !Number.isFinite(data.projected_at) || !Number.isFinite(source?.observed_at) ||
       !["current", "unverified", "missing"].includes(String(source?.freshness))) {
       if (gap) continue
@@ -108,8 +116,8 @@ export function statusProjection(client: StatusProjectionClient | null, machine:
     }
     rows.push({
       destination: { machineID: machine, sessionID: session, executionGeneration: data.execution_generation },
-      assistant: data.assistant === "claude" || data.assistant === "codex" || data.assistant === "antigravity" || data.assistant === "grok" ? data.assistant : undefined,
-      backend: data.backend === "tmux" || data.backend === "iterm" || data.backend === "ps" || data.backend === "owned" || data.backend === "claude_remote" ? data.backend : undefined,
+      assistant: wireEnum(data.assistant, statusAssistants),
+      backend: wireEnum(data.backend, statusBackends),
       executionMode: parseExecutionMode(data.execution_mode),
       parentSessionID: typeof data.parent_session_id === "string" && data.parent_session_id !== session
         ? data.parent_session_id : taskParents.get(session),
@@ -122,22 +130,19 @@ export function statusProjection(client: StatusProjectionClient | null, machine:
       providerBlock: data.provider_block === "model_capacity" ? "model_capacity" : undefined,
       waitingForReply: data.waiting_for_reply === true ? true : undefined,
       observedAt: Number(source!.observed_at) * 1000,
-      lastMovementAt: Number.isFinite(data.last_movement_at) ? Number(data.last_movement_at) * 1000 : undefined,
+      lastMovementAt: wireTimeSeconds(data.last_movement_at),
       completedUnconfirmed: typeof data.completed_unconfirmed === "boolean" ? data.completed_unconfirmed : undefined,
-      snapshotGeneration: typeof data.snapshot_generation === "string" ? data.snapshot_generation : undefined,
-      sourceProvenance: typeof source!.provenance === "string" ? source!.provenance : undefined,
+      snapshotGeneration: wireText(data.snapshot_generation),
+      sourceProvenance: wireText(source!.provenance),
       inventoryComplete: data.inventory_complete === true,
       noProgressAfterMs: Number.isFinite(data.no_progress_after_ms) ? Number(data.no_progress_after_ms) : undefined,
       noMovement: typeof data.no_movement === "boolean" ? data.no_movement : undefined,
       closeBlocked: typeof data.close_blocked === "boolean" ? data.close_blocked : undefined,
-      runningAgentCount: Number.isSafeInteger(data.running_agent_count) && Number(data.running_agent_count) >= 0
-        ? Number(data.running_agent_count) : undefined,
+      runningAgentCount: wireCount(data.running_agent_count),
       agentCountUnknown: data.agent_count_unknown === true,
-      contextPercent: Number.isSafeInteger(data.context_percent) && Number(data.context_percent) >= 0 && Number(data.context_percent) <= 100
-        ? Number(data.context_percent) : undefined,
-      shellCount: Number.isSafeInteger(data.shell_count) && Number(data.shell_count) >= 0 ? Number(data.shell_count) : undefined,
-      failedAgentCount: Number.isSafeInteger(data.failed_agent_count) && Number(data.failed_agent_count) >= 0
-        ? Number(data.failed_agent_count) : undefined,
+      contextPercent: wireCount(data.context_percent, 100),
+      shellCount: wireCount(data.shell_count),
+      failedAgentCount: wireCount(data.failed_agent_count),
     })
   }
   if (gap) return { kind: "unavailable", reason: "event_gap", observedAt: Number(marker.at) * 1000,
@@ -156,13 +161,10 @@ export function statusProjection(client: StatusProjectionClient | null, machine:
 export function statusInventoryIDs(client: StatusProjectionClient, machine: string, nowMs = Date.now()): readonly string[] | null {
   const marker = record(held(client, machine, INVENTORY)?.payload)
   const inventory = record(marker?.inventory)
-  const ids = inventory?.sessions
-  if (!marker || !inventory || inventory.version !== 1 || marker.complete !== true ||
+  if (!marker || !inventory || marker.complete !== true ||
     !Number.isFinite(marker.at) || outsideFreshWindow(Number(marker.at) * 1000, nowMs) ||
-    typeof marker.snapshot_generation !== "string" || !/^[0-9a-f]{32}$/u.test(marker.snapshot_generation) ||
-    !Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !id || id === INVENTORY) ||
-    new Set(ids).size !== ids.length) return null
-  return ids as string[]
+    typeof marker.snapshot_generation !== "string" || !/^[0-9a-f]{32}$/u.test(marker.snapshot_generation)) return null
+  return signedInventoryIDs(inventory)
 }
 
 /** One exact retained row whose absence prevents this marker from settling. */

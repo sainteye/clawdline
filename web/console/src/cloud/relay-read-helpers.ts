@@ -1,3 +1,4 @@
+import { wireRecord as descriptorObject } from "./cloud-wire-shared.ts"
 import type { SessionRow, TaskList, TaskRow, TranscriptPage } from "@clawdline/contract"
 import type { SessionDestination } from "./all-machine-sessions.js"
 import type { CloudReadClient, CloudRow, CloudTasks } from "./cloud-client-contract.js"
@@ -132,9 +133,7 @@ export function machineDescribed(client: CloudReadClient, machine: string): bool
   return !(received instanceof Set) || received.has(machine)
 }
 
-export function descriptorObject(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null
-}
+export { wireRecord as descriptorObject } from "./cloud-wire-shared.ts"
 
 export function machineWordPending(client: CloudReadClient, machine: string, word: string): boolean {
   if (!machine || !word) return false

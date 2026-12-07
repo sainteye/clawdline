@@ -1,5 +1,5 @@
 import type { CloudClient } from "./cloud-runtime.ts"
-import { boardReportSelection, placeInventory, DIAGNOSTIC_REPORT_MAX_BYTES, RELAY_CTL_MAX_BYTES, asCloudFailure, cloudFailure, VIEWER_EVENTS_COMMAND, ViewerEventLog, textEncoder, MACHINE_DESCRIPTOR_CACHE, VOICE_HOST_CHOICE, UNIVERSAL_COMMANDS, readSubject, missingSubject, BOARD_ITEMS_READ, MACHINE_REPLY_SESSION, requestID, cloudPlaceID, cloudError, actionNotSent, descriptorCommands } from "./cloud-client-shared.ts"
+import { boardReportSelection, placeInventory, DIAGNOSTIC_REPORT_MAX_BYTES, RELAY_CTL_MAX_BYTES, asCloudFailure, cloudFailure, VIEWER_EVENTS_COMMAND, ViewerEventLog, textEncoder, MACHINE_DESCRIPTOR_CACHE, VOICE_HOST_CHOICE, UNIVERSAL_COMMANDS, readSubject, missingSubject, MACHINE_REPLY_SESSION, requestID, cloudPlaceID, cloudError, actionNotSent, descriptorCommands } from "./cloud-client-shared.ts"
 
 function descriptorScalars(descriptor: Record<string, unknown>): Record<string, unknown> {
   const kept: Record<string, unknown> = {}
@@ -478,48 +478,10 @@ export const cloudClientPart3 = {
       return route;
   },
 
-  async projectWorktrees(this: CloudClient, project?: any) {
-      const route = this._place(project);
-      return this._machineRequest(route.machine, "project-worktrees", { project: (typeof project === "object" && project?.path) || route.path }, "read");
-  },
-
-  // Tag the answer with its authenticated route; refresh is command-authorized because it updates the daemon
-  // cache.
-  projectWorktreeLifecycle(this: CloudClient, project?: any, machine?: any) {
-      return this._worktreeLifecycle("project-worktree-lifecycle", project, machine);
-  },
-
-  projectWorktreeLifecycleRefresh(this: CloudClient, project?: any, machine?: any) {
-      return this._worktreeLifecycle("project-worktree-lifecycle-refresh", project, machine);
-  },
-
-  async _worktreeLifecycle(this: CloudClient, type?: any, project?: any, machine?: any) {
-      project = String(project || "");
-      if (!project || project.length > 200) throw cloudError("malformed_read", "a Project worktree read needs a bounded Project id");
-      const route = requestMachine(this, machine, type, "Project worktrees");
-      const timeout = type === "project-worktree-lifecycle-refresh" ? 130000 : undefined;
-      const answer = await this._machineRequest(route, type, { project }, "read", timeout);
-      return Object.assign({}, answer, { machine: route });
-  },
-
   async board(this: CloudClient, project?: any, item?: any, report?: any, machine?: any) {
       if (report) item = boardReportSelection(item, report);
       const route = requestMachine(this, machine, "board", "Project Board");
       return Promise.resolve(this._machineRequest(route, "board", { project: project || "", item: item || "" }, "read"))
-          .then((answer) => withReadMachine(answer, route));
-  },
-
-  // Paged Board reads use a distinct word because older decoders enforce exact request fields.
-  async boardItems(this: CloudClient, project?: any, audience?: any, cursor?: any, limit?: any, machine?: any) {
-      const route = requestMachine(this, machine, "board", "Project Board");
-      if (!this._machineHasFeature(route, BOARD_ITEMS_READ)) return this.board(project, null, null, machine);
-      const body = {
-          project: project || "",
-          audience: audience || "human",
-          cursor: Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 0,
-          limit: Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 200) : 200
-      };
-      return Promise.resolve(this._machineRequest(route, BOARD_ITEMS_READ, body, "read"))
           .then((answer) => withReadMachine(answer, route));
   },
 
@@ -534,11 +496,6 @@ export const cloudClientPart3 = {
           environment: environment || "production", category: category || "",
           upcoming: !!includeUpcoming
       }, "read");
-  },
-
-  async timelineCommand(this: CloudClient, body?: any, machine?: any) {
-      return this._machineRequest(requestMachine(this, machine, "timeline-command", "Project Timeline"),
-          "timeline-command", { command: body }, "action");
   },
 
   async pastSessions(this: CloudClient, place?: any, assistant?: any, cursor?: any) {

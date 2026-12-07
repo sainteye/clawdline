@@ -3,6 +3,7 @@ import type { CarriedWord } from "./carry.ts"
 import { failure } from "../project-assistants/client.ts"
 import { readViewRequest } from "../project-assistants/read-views.ts"
 import { discoveryQueryFields, discoveryRoute } from "./discovery-relay.ts"
+import { wireRecord } from "./cloud-wire-shared.ts"
 const base = "/v1/project-assistants"
 export const chartersPath = "/v1/project-assistant-charters"
 
@@ -25,7 +26,7 @@ type QuerySchema = {
 }
 
 const nonempty = (value: unknown): value is string => typeof value === "string" && !!value
-const object = (value: unknown): value is Fields => value !== null && typeof value === "object" && !Array.isArray(value)
+const object = (value: unknown): value is Fields => wireRecord(value) !== null
 const whole = (value: unknown, min = 0): boolean => typeof value === "number" && Number.isSafeInteger(value) && value >= min
 const pick = (fields: Query, keys: readonly string[]) => Object.fromEntries(keys.map((key) => [key, fields[key] ?? ""]))
 const read = (word: CarriedWord, fields: Fields = {}): AssistantRelayDescriptor => ({ word, kind: "read", fields, id: "" })
@@ -62,10 +63,18 @@ function checkedBody(url: URL, init?: RequestInit): Fields {
   try { return commandBody(url, init) } catch { throw failure("pa_invalid") }
 }
 
+function relayIdempotencyHeader(init?: RequestInit): string | null {
+  return new Headers(init?.headers).get("Idempotency-Key")
+}
+
 function idempotency(value: unknown, init: RequestInit | undefined, allowEmpty = false): string {
   if (typeof value !== "string" || (!allowEmpty && !value) ||
-    new Headers(init?.headers).get("Idempotency-Key") !== value) throw failure("pa_invalid")
+    relayIdempotencyHeader(init) !== value) throw failure("pa_invalid")
   return value
+}
+
+function bodyAction(word: CarriedWord, fields: Fields, init?: RequestInit) {
+  return actionDescriptor(word, fields, idempotency(fields.idempotency_key, init))
 }
 
 const botKey = (machine_id: string, bot_id: string): W.ProjectAssistantBotKey => ({ machine_id, bot_id })
@@ -87,8 +96,8 @@ export function commandRelayRequest(url: URL, method: string, init?: RequestInit
     : read("project-assistants.commands", { key })
 }
 
-export function libraryRelayRequest(input: string, init?: RequestInit) {
-  const url = new URL(input, "http://source.invalid"), method = init?.method ?? "GET"
+export function libraryRelayRequest(input: string | URL, init?: RequestInit) {
+  const url = assistantRelayURL(input), method = init?.method ?? "GET"
   const match = /^\/v1\/project-assistants\/([^/]+)\/library\/(usage|prune)$/.exec(url.pathname)
   if (!match) return null
   const bot_id = decodeURIComponent(match[1])
@@ -102,8 +111,8 @@ export function libraryRelayRequest(input: string, init?: RequestInit) {
   return actionDescriptor("project-assistants.library-prune", fields, idempotency(command.idempotency_key, init))
 }
 
-export function modelCatalogRelayRequest(input: string, init?: RequestInit) {
-  const url = new URL(input, "http://source.invalid")
+export function modelCatalogRelayRequest(input: string | URL, init?: RequestInit) {
+  const url = assistantRelayURL(input)
   if (url.pathname !== "/v1/model-catalog") return null
   if ((init?.method ?? "GET") !== "GET") throw failure("pa_invalid")
   const fields = queryFields(url, init, { keys: [], optional: ["agent"] })
@@ -219,7 +228,7 @@ export function charterRelayRequest(url: URL, method: string, init?: RequestInit
   const fields = checkedBody(url, init)
   if (!exactFields(fields, route.body!, route.optional) ||
     Object.entries(CHARTER_CHECKS).some(([key, check]) => key in fields && !check(fields[key]))) throw failure("pa_invalid")
-  return actionDescriptor(route.word, fields, idempotency(fields.idempotency_key, init))
+  return bodyAction(route.word, fields, init)
 }
 
 const BROWSER_ROUTES: Record<string, { method: string; word: CarriedWord; fields: string[]; required: string[] }> = {
@@ -249,12 +258,6 @@ export function browserRelayRequest(url: URL, method: string, body?: Record<stri
     }
   }
   return method === "GET" ? read(route.word, fields) : actionDescriptor(route.word, fields, id)
-}
-
-function prefixedRelayRequest(url: URL, method: string, init?: RequestInit): AssistantRelayDescriptor {
-  if (commandRoute.test(url.pathname)) return commandRelayRequest(url, method, init)
-  if (!url.pathname.startsWith("/v1/browser/")) return charterRelayRequest(url, method, init)
-  return browserRelayRequest(url, method, init?.body ? JSON.parse(String(init.body)) : undefined, new Headers(init?.headers).get("Idempotency-Key") ?? "")
 }
 
 // A picture-only room line has a text-less shape; the relay cannot carry an empty text.
@@ -301,7 +304,7 @@ function machineSettingsRelayRequest(
   const fields = checkedBody(url, init)
   if (!exactFields(fields, ["machine_id", "idempotency_key", "expected_version", ...route.fields]) ||
     !nonempty(fields.machine_id) || !whole(fields.expected_version) || !route.accepts(fields)) throw failure("pa_invalid")
-  return actionDescriptor(route.write, fields, idempotency(fields.idempotency_key, init))
+  return bodyAction(route.write, fields, init)
 }
 
 const GROUP_WRITES = {
@@ -343,7 +346,7 @@ function devServerRelayRequest(bot: string, server: RegExpExecArray, url: URL, m
     !exactFields(fields.key, ["machine_id", "bot_id"]) || !nonempty(fields.key.machine_id) || fields.key.bot_id !== bot ||
     fields.id !== id || typeof fields.fingerprint !== "string" || !/^[0-9a-fA-F]{64}$/.test(fields.fingerprint) ||
     typeof fields.attempt !== "string" || !whole(fields.revision)) throw failure("pa_invalid")
-  return actionDescriptor(`project-assistants.dev-server-${operation}`, fields, idempotency(fields.idempotency_key, init))
+  return bodyAction(`project-assistants.dev-server-${operation}`, fields, init)
 }
 
 const BOT_SETTINGS = {
@@ -522,10 +525,23 @@ function botWriteRelayRequest(bot: string, tail: string, url: URL, method: strin
   return { word: `project-assistants.${wordSuffix}`, kind: "action", fields, id: attempt ?? id }
 }
 
-export function assistantRelayRequest(input: string, init?: RequestInit): AssistantRelayDescriptor {
-  const url = new URL(input, "http://source.invalid"), method = init?.method ?? "GET"
-  if (commandRoute.test(url.pathname) || url.pathname.startsWith("/v1/browser/") || url.pathname === chartersPath || url.pathname.startsWith(chartersPath + "/")) {
-    return prefixedRelayRequest(url, method, init)
+function assistantRelayURL(input: string | URL): URL {
+  return typeof input === "string" ? new URL(input, "http://source.invalid") : input
+}
+
+export function capturedAssistantRequest(input: string, init?: RequestInit): AssistantRelayDescriptor {
+  const url = assistantRelayURL(input)
+  return modelCatalogRelayRequest(url, init) ?? libraryRelayRequest(url, init) ?? assistantRelayRequest(url, init)
+}
+
+export function assistantRelayRequest(input: string | URL, init?: RequestInit): AssistantRelayDescriptor {
+  const url = assistantRelayURL(input), method = init?.method ?? "GET"
+  if (commandRoute.test(url.pathname)) return commandRelayRequest(url, method, init)
+  if (url.pathname === chartersPath || url.pathname.startsWith(chartersPath + "/"))
+    return charterRelayRequest(url, method, init)
+  if (url.pathname.startsWith("/v1/browser/")) {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined
+    return browserRelayRequest(url, method, body, relayIdempotencyHeader(init) ?? "")
   }
   if (url.pathname === base + "/roster-events") throw failure("pa_unsupported")
   if (url.pathname === "/v1/projects" && method === "GET") return { word: "projects", kind: "read", fields: {}, id: "" }
