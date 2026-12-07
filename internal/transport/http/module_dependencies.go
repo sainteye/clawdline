@@ -2,14 +2,24 @@ package http
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
+	"github.com/sainteye/clawdline/internal/adapters/limits"
+	"github.com/sainteye/clawdline/internal/adapters/memory"
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/computer"
+	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
 // Store returns the shared store so modules can use the same durable state and receipts.
@@ -69,3 +79,120 @@ func (s *Server) ProjectPaths(limit int) []string {
 
 // GitHubConnection returns this machine's shared GitHub authorization.
 func (s *Server) GitHubConnection() *githubissues.Connection { return s.githubIntegration() }
+
+func (s *Server) LiveSession(ctx context.Context, conversation string) (session.Session, error) {
+	if s.broker == nil {
+		return session.Session{}, errors.New("session registry unavailable")
+	}
+	return s.broker.LiveSession(ctx, conversation)
+}
+
+func (s *Server) computerBridge() *computerbridge.Bridge {
+	if s.ext != nil && s.ext.computer != nil {
+		return s.ext.computer.Bridge()
+	}
+	return nil
+}
+
+func (s *Server) computerDriver() computer.Driver {
+	if s.ext != nil && s.ext.computer != nil {
+		return s.ext.computer.Driver()
+	}
+	return nil
+}
+
+func (s *Server) BrowserBroker() *orchestrator.Broker { return s.broker }
+
+func (s *Server) setBrowserAwareSettings(f *nextconfig.File, changes map[string]any) (nextconfig.Values, error) {
+	if svc := s.browserService(); svc != nil {
+		return svc.SetSettings(f, changes)
+	}
+	return f.Set(changes)
+}
+
+func (s *Server) forgetClosedBrowser(conversation string) {
+	if svc := s.browserService(); svc != nil {
+		svc.ForgetClosedSession(conversation)
+	}
+}
+
+// ProjectRegistrySnapshot is the registered Project list and its hidden directories.
+type ProjectRegistrySnapshot = projectRegistrySnapshot
+
+var (
+	// ErrAmbiguousRegisteredProject indicates colliding registered launch IDs.
+	ErrAmbiguousRegisteredProject = errAmbiguousRegisteredProject
+	// ErrInvalidRegisteredLabel indicates a registered Project with an unreadable label.
+	ErrInvalidRegisteredLabel = errInvalidRegisteredLabel
+)
+
+// ProjectCatalogChoices projects the shared Session and Bot project picker contract.
+func ProjectCatalogChoices(registry ProjectRegistrySnapshot, recent []projects.Place) []contract.RegisteredProjectChoice {
+	return projectCatalogChoices(registry, recent)
+}
+
+// ValidProjectLabel reports whether a label can be returned in the project catalogue.
+func ValidProjectLabel(label string) bool { return validProjectLabel(label) }
+
+// ProjectIcons returns the shared project icon registry.
+func (s *Server) ProjectIcons() *icon.Registry { return s.icons }
+
+// ArtifactThumbnails returns the shared artifact thumbnail cache.
+func (s *Server) ArtifactThumbnails() *artifacts.ThumbnailCache { return s.thumbs }
+
+// ProjectMemory returns the shared project memory store.
+func (s *Server) ProjectMemory() *memory.Store { return s.memoryStore() }
+
+// FreshReading takes a current reading for a caller making a Session admission decision.
+func (s *Server) FreshReading(ctx context.Context) session.Inventory { return s.freshReading(ctx) }
+
+// RecentProjectPlaces returns the same known directories as the Session picker.
+func (s *Server) RecentProjectPlaces(ctx context.Context) []projects.Place {
+	return s.recentProjectPlaces(ctx)
+}
+
+// SquadCatalog returns the shared skill and role inventory.
+func (s *Server) SquadCatalog(ctx context.Context) (squad.Catalog, error) { return s.squadCatalog(ctx) }
+
+// OwnedAgent reports whether the daemon has a live host for assistant.
+func (s *Server) OwnedAgent(assistant session.Assistant) bool { return s.ownedHost(assistant) != nil }
+
+// ModelOffered checks the machine's current model catalogue.
+func (s *Server) ModelOffered(agent, model string) (bool, []string) {
+	return s.modelOffered(agent, model)
+}
+
+// ReleaseStatus returns the local release updater's current observation.
+func (s *Server) ReleaseStatus() contract.UpdateStatus {
+	if updater := s.releaseUpdater(); updater != nil {
+		return updater.Status()
+	}
+	return contract.UpdateStatus{}
+}
+
+// CountCloudRoutineHook attributes a verified Cloud delivery to the same
+// diagnostic route row as a directly received webhook.
+func (s *Server) CountCloudRoutineHook(w http.ResponseWriter, r *http.Request, handle http.Handler) {
+	key := routeKey(r.Method, "/hooks/routines/", r.URL.EscapedPath())
+	s.routeStatsTable().countRoute(key, callerCloud, w, r, handle)
+}
+
+// BrowserRuntime returns the browser service connected to this daemon.
+func (s *Server) BrowserRuntime() BrowserService { return s.browserService() }
+
+// ComputerRuntime returns the computer service connected to this daemon.
+func (s *Server) ComputerRuntime() ComputerService {
+	if s.ext != nil {
+		return s.ext.computer
+	}
+	return nil
+}
+
+// QuotaReader returns the daemon's configured provider quota reader.
+func (s *Server) QuotaReader() *limits.Reader { return s.quotaReader() }
+
+// TurnReports returns the configured reader and maintenance port.
+func (s *Server) TurnReports() TurnReportPort { return s.turnReports }
+
+// ProjectRegistry returns the shared registry used by the Session picker.
+func (s *Server) ProjectRegistry() *projects.PlaceRegistry { return s.projectReaders().registry }

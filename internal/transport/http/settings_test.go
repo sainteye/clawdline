@@ -325,8 +325,9 @@ func TestSettingsRouteCarriesWorkGateDefaultsAndUpdates(t *testing.T) {
 }
 
 func RunGeneralBrowserSettingsUseTheLiveProfile(t *testing.T, mount MountBrowser) {
-	f := newPAServerFixture(t, true)
-	f.mountBrowser(mount)
+	f := newBotCoreFixture(t)
+	mount(f.s, f.s.cfg)
+	f.h = f.s.Handler()
 	const native = `{"browser_policy":{"order":["native","isolated","user_chrome"],"automatic":{"native":true,"isolated":false,"user_chrome":false}}}`
 	const isolated = `{"browser_policy":{"order":["isolated","native","user_chrome"],"automatic":{"native":true,"isolated":true,"user_chrome":false}}}`
 	set := func(path, token, body string) *httptest.ResponseRecorder {
@@ -389,8 +390,9 @@ func RunGeneralBrowserSettingsUseTheLiveProfile(t *testing.T, mount MountBrowser
 // key that reaches the file but comes back missing is a control that silently
 // does nothing, which is the failure this walks the whole table to rule out.
 func RunSettingsEveryWindowRow(t *testing.T, mount MountBrowser) {
-	fixture := newPAServerFixture(t, true)
-	fixture.mountBrowser(mount)
+	fixture := newBotCoreFixture(t)
+	mount(fixture.s, fixture.s.cfg)
+	fixture.h = fixture.s.Handler()
 	s, dir := fixture.s, fixture.s.cfg.Dir
 
 	// Enabling a Chrome row also requires its transport to be ready. This

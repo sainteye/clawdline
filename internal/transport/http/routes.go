@@ -312,7 +312,7 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/intents"}, s.intentRoute, policyDeviceDefault},
 		{Route{"*", "/v1/push/"}, s.pushRoute, policyPush},
 	}...)
-	return append(table, s.projectAssistantRoutes()...)
+	return table
 }
 
 func (s *Server) sessionSubroute(w http.ResponseWriter, r *http.Request) {

@@ -221,3 +221,17 @@ func WriteFailure(w http.ResponseWriter, err error, markRefusal func(http.Respon
 		Error:           WireFailure(failure),
 	})
 }
+
+func WireBotKey(value pa.BotKey) contract.ProjectAssistantBotKey {
+	var out contract.ProjectAssistantBotKey
+	out.MachineID = value.MachineID
+	out.BotID = value.BotID
+	return out
+}
+
+func WireAppearance(value pa.Appearance) contract.ProjectAssistantAppearance {
+	var out contract.ProjectAssistantAppearance
+	out.Shape = contract.ProjectAssistantShape(value.Shape)
+	out.Color = value.Color
+	return out
+}

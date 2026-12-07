@@ -27,8 +27,13 @@ type gateFixture struct {
 	machine string
 }
 
-func TestBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t *testing.T) {
-	f, h := newGateFixture(t)
+func RunBotMetadataExceptionCrossesOnlyItsExactGateRoutes(t *testing.T, mount MountBrowser) {
+	f, _ := newGateFixture(t)
+	s := capacityServer(t)
+	mount(s, s.cfg)
+	h := f.g.wrapWithPolicies(buildRoutePolicyTable(s.routeTable()), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "reached")
+	}))
 	_, read, err := f.g.auth.AddDeviceWithPermission("metadata reader", true)
 	if err != nil {
 		t.Fatal(err)

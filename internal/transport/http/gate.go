@@ -25,6 +25,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/productcopy"
+	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // The gate is in front of every route, and it is the Swift app's
@@ -140,17 +141,19 @@ var (
 	gateMu sync.Mutex
 )
 
-func (s *Server) gate() *gate {
-	if g, ok := gates.Load(s.cfg.Dir); ok {
+func (s *Server) gate() *gate { return gateForConfig(s.cfg) }
+
+func gateForConfig(cfg config.Config) *gate {
+	if g, ok := gates.Load(cfg.Dir); ok {
 		return g.(*gate)
 	}
 	gateMu.Lock()
 	defer gateMu.Unlock()
-	if g, ok := gates.Load(s.cfg.Dir); ok {
+	if g, ok := gates.Load(cfg.Dir); ok {
 		return g.(*gate)
 	}
-	g := openGate(s.cfg)
-	gates.Store(s.cfg.Dir, g)
+	g := openGate(cfg)
+	gates.Store(cfg.Dir, g)
 	return g
 }
 
@@ -297,7 +300,7 @@ func (g *gate) wrapWithPolicies(policies *routePolicyTable, next http.Handler) h
 		}
 		// This capability has its own constant-time bearer/HMAC verification.
 		// Never convert it to a device grant or let a device cookie bypass it.
-		if routineHookDeliveryRoute(r) {
+		if pahttp.IsRoutineHookDelivery(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -412,7 +415,7 @@ func projectAssistantMetadataWrite(method, p string) bool {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(p, "/v1/project-assistants/"), "/")
-	return len(parts) == 2 && paHTTPSafeBotID(decodeSegment(parts[0])) &&
+	return len(parts) == 2 && pahttp.SafeBotID(decodeSegment(parts[0])) &&
 		(parts[1] == "read" || parts[1] == "observed" || parts[1] == "viewing")
 }
 

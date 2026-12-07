@@ -47,19 +47,11 @@ func nativeModels(agent string) []mc.Model {
 // person's own login. A Host that is not running or not enabled means no
 // agent tier, never a Bots setup started by a model read.
 func (s *Server) discoverModels(ctx context.Context, agent string) (pa.ConfigurationCatalog, error) {
-	p := &s.projectAssistants
-	p.mu.RLock()
-	h, allowed, machine := p.host, p.allowed, p.machine
-	p.mu.RUnlock()
-	if h == nil || !allowed {
-		return pa.ConfigurationCatalog{}, paHTTPFailure(pa.Disabled, "model_catalog_bots")
+	if bots := s.projectAssistantRuntime(); bots != nil {
+		return bots.DiscoverModels(ctx, agent)
 	}
-	bot := pa.ModelCatalogBot(machine, pa.Agent(agent))
-	workspace, err := projectAssistantProjects{s}.personalWorkspace(pa.ProjectSelection{MachineID: machine, ProjectID: bot.Project.ProjectID}, true)
-	if err != nil {
-		return pa.ConfigurationCatalog{}, err
-	}
-	return h.DiscoverModels(ctx, pa.Agent(agent), workspace.Directory)
+	return pa.ConfigurationCatalog{}, &pa.Failure{Code: pa.Disabled, Field: "model_catalog_bots"}
+
 }
 
 // modelCatalogRoute answers GET /v1/model-catalog: every agent, or the one

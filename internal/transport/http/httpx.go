@@ -7,8 +7,12 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // WriteJSON encodes one JSON contract payload with application/json Content-Type.
@@ -176,3 +180,73 @@ func ReceiptedOver(st *store.Store) func(w http.ResponseWriter, r *http.Request,
 
 // SchedulerTick is the daemon clock's period: a minute, or CLAWDLINE_NEXT_TICK.
 func SchedulerTick() time.Duration { return schedulerTick() }
+
+// WithoutRequestAccess clears the human verdict before a trusted in-process operation.
+func WithoutRequestAccess(ctx context.Context) context.Context {
+	return context.WithValue(ctx, accessKey{}, struct{}{})
+}
+
+// FromGate reports whether this request was authenticated by the supplied live gate.
+func (a RequestAccess) FromGate(g *GateHandle) bool {
+	return a.HasGate() && g != nil && a.inner.gate == g.gate
+}
+
+// GateForConfig returns the shared gate used by the core and standalone routers.
+func GateForConfig(cfg config.Config) *GateHandle { return &GateHandle{gate: gateForConfig(cfg)} }
+
+// ReadLocalToken reads an existing token without provisioning one.
+func (g *GateHandle) ReadLocalToken() (string, error) {
+	if g.gate.err != nil {
+		return "", g.gate.err
+	}
+	return g.gate.files.ReadLocalToken()
+}
+
+const (
+	// CommandBodyLimit is the default limit used by the command router.
+	CommandBodyLimit = commandBodyLimit
+	// SettingsRequestBodyLimit is the common body limit for daemon settings.
+	SettingsRequestBodyLimit = settingsRequestBodyLimit
+)
+
+// LoopbackHost reports whether the request addressed a loopback host.
+func LoopbackHost(header string) bool { return loopbackHost(header) }
+
+// LoopbackPeer reports whether the request came from a loopback address.
+func LoopbackPeer(remote string) bool { return loopbackPeer(remote) }
+
+// LegacyStateDirs returns the retired app's configured locations for portable readers.
+func LegacyStateDirs() []string { return swiftDirs() }
+
+// WorkKey reads and validates a request's work receipt key.
+func WorkKey(w http.ResponseWriter, r *http.Request, principal string) (store.ReceiptKey, bool) {
+	return workKey(w, r, principal)
+}
+
+// ClaimReceipt claims a durable request, or returns its existing answer.
+func ClaimReceipt(st *store.Store, w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	p store.ReceiptPolicy, mismatch string) (*store.ReceiptAnswer, bool) {
+	return claimOnce(st, w, r, k, digest, p, mismatch)
+}
+
+// WriteReceiptReplay writes a previously filed durable answer.
+func WriteReceiptReplay(w http.ResponseWriter, a *store.ReceiptAnswer) { writeReceiptReplay(w, a) }
+
+// NoteReading returns a capacity reading for a bound with no retained occupancy.
+func NoteReading(note string) func() capacity.Reading { return noteReading(note) }
+
+// CurrentExecution reports whether the inventory proved the execution current.
+func CurrentExecution(item session.Session, inv session.Inventory) bool {
+	return currentExecution(item, inv)
+}
+
+// ExecutionFingerprint pins a Session to the execution observed in its row.
+func ExecutionFingerprint(item session.Session) string {
+	return executionFingerprint(item, liveOf(item))
+}
+
+// WireIcon projects a project icon into the shared HTTP contract.
+func WireIcon(grid icon.Grid) *contract.Icon { return wireIcon(grid) }
+
+// UnauthorizedMessage explains which local credentials are recognized.
+const UnauthorizedMessage = unauthorizedMessage

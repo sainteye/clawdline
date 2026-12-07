@@ -14,11 +14,11 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
-	"github.com/sainteye/clawdline/internal/adapters/workmetrics"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
+	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/voicecopilot"
@@ -35,7 +35,14 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	squads := squadhttp.New(squadhttp.Options{})
 	voice := voicecopilot.New(voicecopilot.Options{StateDir: cfg.Dir})
 	browser := browserhttp.New(cfg)
+	bots := projectassistants.New(cfg)
+	reports := NewTurnReportAdapter()
 	base := []httptransport.Option{
+		httptransport.WithRouteModule(bots),
+		httptransport.WithProjectAssistantRuntime(bots),
+		httptransport.WithCapacityArea("projectassistant", bots.CapacityMeasures),
+		httptransport.WithBackgroundHook(bots.MaintainRuntime),
+		httptransport.WithCloseHook(bots.Close),
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
 		httptransport.WithBackgroundHook(sched.RunScheduler),
@@ -62,22 +69,16 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithTreeBytes(gocache.TreeBytes),
 		httptransport.WithSubagents(subagents.New(home)),
 		httptransport.WithMachineUsage(NewMachineUsageAdapter()),
-		httptransport.WithBotWorkMetrics(workmetrics.NewReader),
 		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
 		httptransport.WithJira(NewJiraAdapter(cfg.Dir)),
 		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
 		httptransport.WithOpsDocs(NewOpsDocsFactory()),
 		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
-		httptransport.WithTurnReports(NewTurnReportAdapter()),
+		httptransport.WithTurnReports(reports),
 		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
 		httptransport.WithQuotaReader(quotas),
 		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
 		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
-		httptransport.WithRoutineWebhook(newRoutineWebhookAdapter()),
-		httptransport.WithBotExtensions(newBotExtensionsAdapter()),
-		httptransport.WithBotLoginProfiles(newBotLoginProfilesFactory()),
-		httptransport.WithBotNetwork(newBotNetworkAdapter()),
-		httptransport.WithBotACP(newBotACPAdapter()),
 		httptransport.WithProjectSync(newProjectSyncFactory()),
 		httptransport.WithProjectLinks(newProjectLinksAdapter()),
 		httptransport.WithUpdateChecker(func(webRoot string) httptransport.UpdateCheckerPort {
@@ -89,8 +90,15 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	if err != nil {
 		return nil, err
 	}
+	bots.BindRuntime(projectassistants.Runtime{
+		Store: srv.Store(), Broker: srv.BrowserBroker(), Icons: srv.ProjectIcons(), Thumbs: srv.ArtifactThumbnails(),
+		Memory: srv.ProjectMemory(), Quotas: srv.QuotaReader(), Browser: srv.BrowserRuntime(), Computer: srv.ComputerRuntime(), TurnReports: srv.TurnReports(),
+		FreshReading: srv.FreshReading, RecentPlaces: srv.RecentProjectPlaces, ProjectRegistry: srv.ProjectRegistry, SquadCatalog: srv.SquadCatalog,
+		OwnedAgent: srv.OwnedAgent, ModelOffered: srv.ModelOffered, ReleaseStatus: srv.ReleaseStatus,
+		CountCloudHook: srv.CountCloudRoutineHook,
+	})
 	sched.BindRuntime(srv.ScheduleRuntime())
-	comp.BindRuntime(srv.LiveSession, srv.CloudAccountID, srv.ComputerBotPolicy)
+	comp.BindRuntime(srv.LiveSession, bots.CloudAccountID, bots.ComputerBotPolicy)
 	squads.BindRuntime(squadhttp.Options{
 		Core:      srv.SquadCore(),
 		Reading:   srv.Reading,
@@ -113,8 +121,8 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	})
 	browser.BindRuntime(browserhttp.Runtime{
 		Broker:    srv.BrowserBroker(),
-		BotTarget: srv.ResolveBrowserBotTarget,
-		OwnerBot:  srv.BrowserOwnerBot,
+		BotTarget: bots.ResolveBrowserBotTarget,
+		OwnerBot:  bots.BrowserOwnerBot,
 	})
 	return srv, nil
 }

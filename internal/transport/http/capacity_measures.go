@@ -28,7 +28,6 @@ var capacityMeasureAreas = []struct {
 	{"iterm", (*Server).itermCapacityMeasures},
 	{"memory", (*Server).memoryCapacityMeasures},
 	{"places", (*Server).placesCapacityMeasures},
-	{"projectassistant", (*Server).projectAssistantCapacityMeasures},
 	{"projectfiles", (*Server).projectFilesCapacityMeasures},
 	{"projectsync", (*Server).projectSyncCapacityMeasures},
 	{"release", func(*Server) map[string]func() capacity.Reading { return capacityprobe.ReleaseMeasures() }},
@@ -58,4 +57,8 @@ func (s *Server) capacityRegistry() *capacityprobe.Registry {
 		}
 	}
 	return reg
+}
+
+func noteReading(note string) func() capacity.Reading {
+	return func() capacity.Reading { return capacity.Reading{Known: true, Note: note} }
 }

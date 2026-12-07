@@ -91,19 +91,20 @@ type BrowserService interface {
 // serverExtensions holds modular route registrations and lifecycle hooks in a
 // single struct pointer so Server does not grow fields as features are wired in.
 type serverExtensions struct {
-	modules          []RouteModule
-	extraRoutes      []route
-	healthHooks      []func(*contract.Health)
-	diagnosticsHooks []func(context.Context, *contract.Diagnostics)
-	backgroundHooks  []func(context.Context)
-	closeHooks       []func() error
-	computer         ComputerService
-	browser          BrowserService
-	schedules        ScheduleService
-	squad            *SquadCore
-	sessionRecapMode func() string
-	startVoiceWork   func(context.Context)
-	capacityMeasures func() map[string]func() capacity.Reading
+	modules           []RouteModule
+	projectAssistants ProjectAssistantRuntime
+	extraRoutes       []route
+	healthHooks       []func(*contract.Health)
+	diagnosticsHooks  []func(context.Context, *contract.Diagnostics)
+	backgroundHooks   []func(context.Context)
+	closeHooks        []func() error
+	computer          ComputerService
+	browser           BrowserService
+	schedules         ScheduleService
+	squad             *SquadCore
+	sessionRecapMode  func() string
+	startVoiceWork    func(context.Context)
+	capacityMeasures  func() map[string]func() capacity.Reading
 }
 
 func (s *Server) ensureExt() *serverExtensions {
@@ -301,11 +302,10 @@ func (g *GateHandle) Close() {
 // route policy table, and body-size middleware for the supplied RouteModules,
 // without opening SQLite stores, terminals, or *Server.
 func NewRouter(cfg config.Config, modules ...RouteModule) (http.Handler, *GateHandle, error) {
-	g := openGate(cfg)
+	g := gateForConfig(cfg)
 	if g.err != nil {
 		return nil, nil, g.err
 	}
-	gates.Store(cfg.Dir, g)
 	var routes []route
 	for _, m := range modules {
 		if m == nil {

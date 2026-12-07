@@ -204,7 +204,12 @@ func validProjectLabel(label string) bool {
 }
 
 func (s *Server) readProjectRegistry() (projectRegistrySnapshot, error) {
-	rows, hidden, err := s.projectReaders().registry.Snapshot()
+	return ReadProjectRegistry(s.projectReaders().registry, s.icons.Label)
+}
+
+// ReadProjectRegistry returns the same registered Project snapshot for other daemon modules.
+func ReadProjectRegistry(registry *projects.PlaceRegistry, labelOf func(string) string) (projectRegistrySnapshot, error) {
+	rows, hidden, err := registry.Snapshot()
 	if err != nil {
 		return projectRegistrySnapshot{}, err
 	}
@@ -219,7 +224,7 @@ func (s *Server) readProjectRegistry() (projectRegistrySnapshot, error) {
 			return projectRegistrySnapshot{}, errAmbiguousRegisteredProject
 		}
 		ids[id] = true
-		label := s.icons.Label(row.Path)
+		label := labelOf(row.Path)
 		if strings.TrimSpace(label) == "" {
 			label = filepath.Base(row.Path)
 		}

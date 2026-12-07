@@ -6,8 +6,10 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // Every request body this daemon reads itself has a size it is refused past
@@ -83,8 +85,8 @@ func bodyLimitFor(pattern string, r *http.Request) (int64, bool) {
 // by the same parse the Bot handler dispatches by. Every other Bot route keeps
 // commandBodyLimit.
 func botPictureRoute(r *http.Request) bool {
-	route, err := paRoute(r)
-	return err == nil && r.Method == http.MethodPost && (route.action == "send" || route.action == "queue-edit")
+	route, err := pahttp.ParseBotRoute(r, transcript.ValidShellID)
+	return err == nil && r.Method == http.MethodPost && (route.Action == "send" || route.Action == "queue-edit")
 }
 
 // boundBodies reads each request's body to its route's bound before the mux
@@ -138,5 +140,5 @@ func writeBodyTooLarge(w http.ResponseWriter, limit int64) {
 func writeBotBodyTooLarge(w http.ResponseWriter, _ int64) {
 	w.Header().Set("Connection", "close")
 	w.Header().Set("Cache-Control", "no-store")
-	paWriteHTTPFailure(w, paHTTPFailure(pa.CapacityFull, paBodyTooLargeField))
+	paWriteHTTPFailure(w, pahttp.Failure(pa.CapacityFull, pahttp.BodyTooLargeField))
 }

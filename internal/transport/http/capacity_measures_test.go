@@ -1,7 +1,9 @@
 package http
 
 import (
+	"maps"
 	"slices"
+	"sort"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -10,32 +12,42 @@ import (
 // Each capacity_measures_<area>.go measures only rows its register area
 // declares, so a measure cannot drift away from the bound it reads, and no
 // row is measured by two files, where the merge would keep only one.
-func TestEveryMeasureIsInItsBoundsArea(t *testing.T) {
-	var areas []string
+func RunEveryMeasureIsInItsBoundsArea(t *testing.T, mount MountBrowser) {
+	s := capacityServer(t)
+	mount(s, s.cfg)
+	measureAreas := maps.Clone(s.capacityAreaOverrides)
 	for _, a := range capacityMeasureAreas {
-		areas = append(areas, a.area)
+		if _, mounted := measureAreas[a.area]; !mounted {
+			measureAreas[a.area] = func() map[string]func() capacity.Reading { return a.measures(s) }
+		}
 	}
-	if want := capacity.Areas(); !slices.Equal(areas, want) {
+	var areas []string
+	for name := range measureAreas {
+		areas = append(areas, name)
+	}
+	sort.Strings(areas)
+	want := slices.Clone(capacity.Areas())
+	sort.Strings(want)
+	if !slices.Equal(areas, want) {
 		t.Errorf("measure areas %v, register areas %v", areas, want)
 	}
 	registered := map[string]bool{}
 	for _, e := range capacity.Register() {
 		registered[e.Name] = true
 	}
-	s := capacityServer(t)
 	measuredIn := map[string]string{}
-	for _, a := range capacityMeasureAreas {
-		for name := range a.measures(s) {
+	for area, measures := range measureAreas {
+		for name := range measures() {
 			if !registered[name] {
-				t.Errorf("capacity_measures_%s.go measures %s, which is not a registered row", a.area, name)
+				t.Errorf("capacity_measures_%s.go measures %s, which is not a registered row", area, name)
 			}
-			if got := capacity.AreaOf(name); got != a.area {
-				t.Errorf("%s is measured in capacity_measures_%s.go; its bound is in area %q", name, a.area, got)
+			if got := capacity.AreaOf(name); got != area {
+				t.Errorf("%s is measured in capacity_measures_%s.go; its bound is in area %q", name, area, got)
 			}
 			if other, dup := measuredIn[name]; dup {
-				t.Errorf("%s is measured in both %s and %s", name, other, a.area)
+				t.Errorf("%s is measured in both %s and %s", name, other, area)
 			}
-			measuredIn[name] = a.area
+			measuredIn[name] = area
 		}
 	}
 }

@@ -12,12 +12,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
+	pahttp "github.com/sainteye/clawdline/internal/transport/http/projectassistants"
 )
 
 // Every API call this daemon answers, counted by route and by who asked
@@ -151,27 +153,27 @@ func projectAssistantRouteShape(method, path string) string {
 	decoded, _ := url.PathUnescape(path) // readablePath verified every segment.
 	r := &http.Request{Method: method, URL: &url.URL{Path: decoded}}
 	parts := strings.Split(strings.TrimPrefix(decoded, prefix), "/")
-	route, group := paGroupRoute(r)
+	route, group := pahttp.ParseGroupRoute(r)
 	if group && parts[0] == "rooms" && parts[1] == "groups" {
-		if route.action == "group-invalid" {
+		if route.Action == "group-invalid" {
 			return prefix + "rooms/groups/(unmatched)"
 		}
-		if route.bot != "" {
+		if route.Bot != "" {
 			parts[2] = ":id"
 		}
 		return prefix + strings.Join(parts, "/")
 	}
 	if !group {
 		var err error
-		route, err = paRoute(r)
+		route, err = pahttp.ParseBotRoute(r, transcript.ValidShellID)
 		if err != nil {
 			return prefix + "(unmatched)"
 		}
 	}
-	if route.bot != "" {
+	if route.Bot != "" {
 		parts[0] = ":id"
 	}
-	if route.offer != "" && route.action != "routine-preview" {
+	if route.Offer != "" && route.Action != "routine-preview" {
 		parts[2] = ":id"
 	}
 	return prefix + strings.Join(parts, "/")

@@ -19,12 +19,15 @@ import (
 
 func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	dir := t.TempDir()
-	srv, err := New(config.Config{Dir: dir, Port: 7727}, WithRefusalMetricsStore(refusalmetricsstore.Open), WithBotACP(testBotACPAdapter{}))
+	srv, err := New(config.Config{Dir: dir, Port: 7727}, WithRefusalMetricsStore(refusalmetricsstore.Open))
 	if err != nil {
 		t.Fatalf("New server failed: %v", err)
 	}
 	if err := srv.AuthReady(); err != nil {
 		t.Fatalf("AuthReady failed: %v", err)
+	}
+	fixtureBots(srv).observer = func(record func(string, string, string, string)) func() {
+		return projectassistantacp.RegisterToolRefusalObserver(record)
 	}
 	stop := srv.StartRefusalMetrics(context.Background())
 	defer stop()
@@ -251,11 +254,5 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		}
 	}
 
-	// Verify cancelled roster read maps to 503 pa_offline instead of 500 pa_outcome_unknown
-	cancelRec := httptest.NewRecorder()
-	paWriteHTTPFailure(cancelRec, paReadViewFailure(context.Canceled, "roster_query"))
-	if cancelRec.Code != http.StatusServiceUnavailable || !strings.Contains(cancelRec.Body.String(), `"pa_offline"`) {
-		t.Fatalf("expected 503 pa_offline for cancelled roster query, got %d: %s", cancelRec.Code, cancelRec.Body.String())
-	}
 	_ = auth.Read
 }

@@ -36,17 +36,14 @@ func (s *Server) decisionAuthority(ctx context.Context, conversation, offerID st
 	if f, ok := decisionAuthorityByServer.Load(s); ok {
 		return f.(decisionAuthorityFunc)(ctx, conversation, offerID)
 	}
-	p := &s.projectAssistants
-	p.mu.RLock()
-	h := p.host
-	p.mu.RUnlock()
-	if h == nil {
+	bots := s.projectAssistantRuntime()
+	if bots == nil {
 		// The Bot host has not started, or has stopped: whether the card
 		// exists is unknown, which is a retry (store_unavailable), not a
 		// refusal telling the Bot to ask the person again.
 		return pa.DecisionAuthority{}, errBotHostUnavailable
 	}
-	return h.DecisionAuthority(ctx, conversation, offerID, decisionAnswerAgeLimit)
+	return bots.DecisionAuthority(ctx, conversation, offerID, decisionAnswerAgeLimit)
 }
 
 var errBotHostUnavailable = errors.New("the Bot host is not running")

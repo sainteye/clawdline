@@ -23,6 +23,7 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon"
+	"github.com/sainteye/clawdline/internal/daemon/projectassistants"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -59,13 +60,13 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 		_ = srv.CloseComputer()
 		srv.StopGitHub()
 	})
-	if projectassistantwebhook.FailureFieldBodyTooLarge != httptransport.RoutineWebhookBodyField {
+	if projectassistantwebhook.FailureFieldBodyTooLarge != projectassistants.RoutineWebhookBodyField {
 		t.Fatalf("routine webhook body field drift: adapter=%q transport=%q",
-			projectassistantwebhook.FailureFieldBodyTooLarge, httptransport.RoutineWebhookBodyField)
+			projectassistantwebhook.FailureFieldBodyTooLarge, projectassistants.RoutineWebhookBodyField)
 	}
-	if projectassistantwebhook.FailureFieldLimitsInvalid != httptransport.RoutineWebhookLimitsField {
+	if projectassistantwebhook.FailureFieldLimitsInvalid != projectassistants.RoutineWebhookLimitsField {
 		t.Fatalf("routine webhook limits field drift: adapter=%q transport=%q",
-			projectassistantwebhook.FailureFieldLimitsInvalid, httptransport.RoutineWebhookLimitsField)
+			projectassistantwebhook.FailureFieldLimitsInvalid, projectassistants.RoutineWebhookLimitsField)
 	}
 	srv.SetVersion("dev-test")
 
@@ -389,7 +390,7 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 		return rec
 	}
 
-	// 1. Default daemon.New wires WithUpdateChecker and WithBotNetwork.
+	// 1. Default daemon.New wires the update checker and Bot network.
 	srv, token := makeServer(t, "wired")
 	h := srv.Handler()
 
@@ -411,10 +412,10 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 	}
 	rec = do(h, token, http.MethodPost, "/v1/bot-network/consents/auth-test-1/sync", "")
 	if strings.Contains(rec.Body.String(), "bot_cloud_unconfigured") {
-		t.Fatalf("WithBotNetwork not wired: got bot_cloud_unconfigured (%d %s)", rec.Code, rec.Body.String())
+		t.Fatalf("Bot network not wired: got bot_cloud_unconfigured (%d %s)", rec.Code, rec.Body.String())
 	}
 
-	// 2. Removing WithUpdateChecker or WithBotNetwork degrades visibly so the test catches regressions.
+	// 2. Removing the update checker degrades visibly so the test catches regressions.
 	beforeHits := updateHits.Load()
 	unwiredUpdate, unwiredUpdateToken := makeServer(t, "no-update", httptransport.WithUpdateChecker(nil))
 	rec = do(unwiredUpdate.Handler(), unwiredUpdateToken, http.MethodGet, "/v1/update/fresh", "")
@@ -429,18 +430,7 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 		t.Fatalf("expected nil UpdateChecker to skip fetch: hits delta=%d latest=%q", updateHits.Load()-beforeHits, unwiredSt.Latest.Stamp)
 	}
 
-	unwiredNet, unwiredNetToken := makeServer(t, "no-bot-net", httptransport.WithBotNetwork(nil))
-	rec = do(unwiredNet.Handler(), unwiredNetToken, http.MethodPost, "/v1/settings/project-assistants", `{"enabled":true}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("enable project assistants (unwired net): %d %s", rec.Code, rec.Body.String())
-	}
-	rec = do(unwiredNet.Handler(), unwiredNetToken, http.MethodPost, "/v1/bot-network/consents/auth-test-1/sync", "")
-	if !strings.Contains(rec.Body.String(), "bot_cloud_unconfigured") {
-		t.Fatalf("expected nil BotNetworkPort to report bot_cloud_unconfigured, got %d %s", rec.Code, rec.Body.String())
-	}
-
-	// 3. Default daemon.New wires WithBotACP (bots.server_probe_readers is Known=true),
-	//    while overriding WithBotACP(nil) degrades it to Known=false.
+	// 3. The daemon exposes its native ACP probe readers in the capacity panel.
 	probeKnown := func(s *httptransport.Server, tok string) bool {
 		t.Helper()
 		capCtx, cancelCap := context.WithCancel(context.Background())
@@ -469,10 +459,6 @@ func TestDaemonNewWiresBotNetworkAndUpdateChecker(t *testing.T) {
 		}
 	}
 	if !probeKnown(srv, token) {
-		t.Fatal("WithBotACP not wired by daemon.New: bots.server_probe_readers reported Known=false")
-	}
-	unwiredACP, unwiredACPToken := makeServer(t, "no-bot-acp", httptransport.WithBotACP(nil))
-	if probeKnown(unwiredACP, unwiredACPToken) {
-		t.Fatal("expected nil BotACPPort to report bots.server_probe_readers Known=false")
+		t.Fatal("Native ACP is not wired by daemon.New: bots.server_probe_readers reported Known=false")
 	}
 }
