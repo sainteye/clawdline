@@ -280,3 +280,22 @@ func wireEvidence(ev map[string]any) *contract.BrokerReclaimEvidence {
 	recast(flat, &out)
 	return &out
 }
+
+// WriteBrokerError writes a broker error in the typed refusal envelope.
+func WriteBrokerError(w http.ResponseWriter, err error) { writeBrokerError(w, err) }
+
+// DecodeClosed reads a closed JSON body whose keys must all be in allowed.
+func DecodeClosed(w http.ResponseWriter, r *http.Request, into any, allowed ...string) bool {
+	return decodeClosed(w, r, into, allowed...)
+}
+
+// BrokerWarnings converts broker warnings to their wire form.
+func BrokerWarnings(in []orchestrator.Warning) []contract.BrokerWarning { return brokerWarnings(in) }
+
+// OrchestratorBroker is the broker the coordination route modules bind to.
+func (s *Server) OrchestratorBroker() *orchestrator.Broker { return s.broker }
+
+// BrokerTaskRow projects a broker record to the task row the API returns.
+func (s *Server) BrokerTaskRow(ctx context.Context, r orchestrator.Record) contract.BrokerTask {
+	return s.brokerTaskRow(ctx, r)
+}

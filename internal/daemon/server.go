@@ -20,6 +20,7 @@ import (
 	browserhttp "github.com/sainteye/clawdline/internal/daemon/browser"
 	computerhttp "github.com/sainteye/clawdline/internal/daemon/computer"
 	"github.com/sainteye/clawdline/internal/daemon/observability"
+	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	scheduleshttp "github.com/sainteye/clawdline/internal/daemon/schedules"
 	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
@@ -40,6 +41,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 	jira := NewJiraAdapter(cfg.Dir)
 	projects := projectsops.New(projectsops.Options{Jira: jira})
 	observe := observability.New(cfg.Dir)
+	orch := orchestratorhttp.New(orchestratorhttp.Runtime{})
 	base := []httptransport.Option{
 		httptransport.WithRouteModule(sched),
 		httptransport.WithScheduleService(sched),
@@ -60,6 +62,7 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithCapacityArea("browser", browser.CapacityMeasures),
 		httptransport.WithBackgroundHook(browser.StartBrowserUpkeep),
 		httptransport.WithRouteModule(observe),
+		httptransport.WithRouteModule(orch),
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
 		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
@@ -122,6 +125,10 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		Broker:    srv.BrowserBroker(),
 		BotTarget: srv.ResolveBrowserBotTarget,
 		OwnerBot:  srv.BrowserOwnerBot,
+	})
+	orch.BindRuntime(orchestratorhttp.Runtime{
+		Broker:  srv.OrchestratorBroker(),
+		TaskRow: srv.BrokerTaskRow,
 	})
 	observe.BindRuntime(observability.Runtime{
 		Performance: srv.APIPerformanceRuntime,
