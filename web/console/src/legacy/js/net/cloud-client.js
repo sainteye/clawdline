@@ -14,7 +14,7 @@ import {
     sealEnvelope
 } from "./cloud-crypto.js";
 import { T } from "../core/i18n.js";
-import { placeInventory } from "./cloud-places.js";
+import { placeInventory } from "../../../cloud/cloud-places.ts";
 import { ViewerRekey, validRekeyControl } from "../../../cloud/viewer-rekey.ts";
 import { MachineKeyRing } from "../../../cloud/machine-key-ring.ts";
 import { cloneMachineOfflineMap, ctlChannelMachine, isMachineOffline, pendingAckSequences, pendingMatchesChannel, rememberMachineOffline, takePendingSequence } from "../../../cloud/pending-requests.ts";
@@ -29,7 +29,7 @@ import { machinePresentation, machinePresentationForFleet } from "../session/sel
 import {
     CloudTrail, DIAGNOSTIC_REPORT_MAX_BYTES, RELAY_CTL_MAX_BYTES, asCloudFailure, cloudFailure,
     failureFromMac, failureFromRelay, closeCodeName, isFailureCode
-} from "./cloud-failure.js";
+} from "../../../cloud/cloud-failure.ts";
 import {
     documentAnswer, documentListing, normalizeDocumentIdentity, normalizeDocumentLocator
 } from "../../../pages/documents/document-links.ts";

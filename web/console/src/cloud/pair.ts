@@ -2,7 +2,7 @@
  * Pairing a machine with this browser, from the machine list.
  *
  * The cryptography is the copied console's and none of it is here:
- * `pairViewer` (`legacy/js/net/cloud-boot.js`) asks the control plane for a
+ * `CloudViewerSession.startPairing` asks the control plane for a
  * pairing id and a one-time claim nonce, builds this browser's offer
  * (`pairing.ts`) and then claims the one sealed
  * handover the machine leaves; `pairViewerFromInvitation` does the same after
@@ -39,7 +39,7 @@
 /** Where the copied console kept a machine's link across the sign-in round trip (`input/cloud-pairing.js`). */
 export const INVITATION_KEY = "clawdline.pairing.invitation.v1"
 
-/** What `startPairing` hands `onOffer` (`cloud-boot.js`). */
+/** What `startPairing` hands `onOffer`. */
 export interface PendingOffer {
   pairingID: string
   expiresAt: number

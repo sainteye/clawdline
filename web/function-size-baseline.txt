@@ -16,8 +16,6 @@ web/console/src/cloud/terminal-session.ts	CloudTerminalSession.event	89	46
 web/console/src/codegraph/SigmaGraph.tsx	SigmaGraph	108	34
 web/console/src/doctor/DoctorBlock.tsx	DoctorCheck	114	33
 web/console/src/door/Door.tsx	bindDoor	173	34
-web/console/src/legacy/js/core/layout-diagnostics.js	debugUI	110	18
-web/console/src/legacy/js/net/cloud-boot.js	keepConnected	283	78
 web/console/src/legacy/js/net/cloud-client.js	CloudClient._applySnapshot	107	28
 web/console/src/legacy/js/net/cloud-client.js	CloudClient.constructor	118	32
 web/console/src/legacy/js/net/video-stream-player.js	mountStreamingVideo	104	13

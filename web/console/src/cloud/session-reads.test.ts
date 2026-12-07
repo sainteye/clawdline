@@ -203,7 +203,7 @@ test("a Cloud action distinguishes refusal before publish from a missing machine
 })
 
 import { newCloudSession } from "./copied.ts"
-import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
+import { CloudViewerSession } from "./cloud-boot.ts"
 
 test("the hosted factory connects an active rekey receiver while library boot stays opt-in", async () => {
  const config={apiOrigin:"https://api.example.test",appOrigin:"https://app.example.test",relayURL:"wss://relay.example.test",build:"synthetic",strings:{}}

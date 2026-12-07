@@ -1,4 +1,4 @@
-// The hosted console's reconnect loop (`keepConnected`, copied `cloud-boot.js`)
+// The hosted console's reconnect loop (`keepConnected`)
 // and a page put in the background:
 // `node --test --experimental-strip-types web/console/src/cloud/keep-connected.test.ts`.
 //
@@ -12,7 +12,7 @@
 // have frozen it meanwhile.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { CloudViewerSession, keepConnected } from "../legacy/js/net/cloud-boot.js"
+import { CloudViewerSession, keepConnected } from "./cloud-boot.ts"
 
 /** Timers and a clock the test moves by hand. */
 function fakeClock() {
@@ -115,7 +115,7 @@ function fakeSession() {
       const previous = this.client
       clients.push(client)
       this.client = client
-      return { state: "connected", client, previous, renewInMs: null, expiresAt: NaN }
+      return { state: "connected" as const, client, previous, renewInMs: null, expiresAt: NaN }
     },
   }
 }
@@ -200,6 +200,47 @@ test("a short hide changes nothing", async () => {
   line.stop()
 })
 
+test("a failed token renewal leaves the old client serving until its successor connects", async () => {
+  const clock = fakeClock()
+  const session = fakeSession()
+  const states: string[] = []
+  let attempts = 0
+  let finishHandshake = () => {}
+  const line = keepConnected({
+    get client() { return session.client },
+    async connect() {
+      attempts++
+      if (attempts === 1) return { ...await session.connect(), renewInMs: 100_000 }
+      if (attempts === 2) throw Object.assign(new Error("relay unavailable"), { code: "offline" })
+      await new Promise<void>((resolve) => { finishHandshake = resolve })
+      return session.connect()
+    },
+  }, {
+    ...clock, jitter: () => 0.5, onState: (update) => states.push(update.state),
+  })
+  try {
+    await clock.advance(0)
+    const first = session.clients[0]
+    await clock.advance(69_999)
+    assert.equal(attempts, 1)
+    await clock.advance(1)
+    assert.equal(attempts, 2)
+    await clock.advance(250)
+    assert.equal(attempts, 3)
+    assert.equal(first.ready, true)
+    assert.deepEqual(states, ["connected"])
+    finishHandshake()
+    await clock.advance(0)
+    assert.equal(first.retired, true)
+    assert.equal(session.clients[1].ready, true)
+    assert.deepEqual(states, ["connected", "connected"])
+  } finally {
+    finishHandshake()
+    line.stop()
+    await line.done
+  }
+})
+
 test("a failed startup session check retries and restores the same device without showing sign-in", async () => {
   for (const fault of ["network", "proxy_401", "proxy_403", "busy", "bad_body"]) {
     const clock = fakeClock()
@@ -222,11 +263,13 @@ test("a failed startup session check retries and restores the same device withou
     })
     viewer.restoreDeviceKey = async () => true
     viewer.readCapabilities = async () => ["read_sessions"]
-    viewer.connect = async () => {
-      const ensured = await viewer.ensureSession()
-      return ensured.state === "ready" ? connected.connect() : ensured
-    }
-    const line = keepConnected(viewer, {
+    const line = keepConnected({
+      get client() { return connected.client },
+      async connect() {
+        const ensured = await viewer.ensureSession()
+        return ensured.state === "ready" ? connected.connect() : ensured
+      },
+    }, {
       now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
       jitter: () => 0.5, document: page.document, window: page.window, navigator: page.navigator,
       onState: (update: { state: string }) => states.push(update.state),
@@ -269,14 +312,16 @@ test("returning to the sign-in card rechecks the cookie and restores the existin
     viewer.readCapabilities = async () => ["read_sessions"]
     // Refused registration needs no native key generation; keep the fake clock deterministic.
     viewer.crypto = { subtle: {
-      generateKey: async () => ({ publicKey: {} }),
+      generateKey: async () => ({ publicKey: {} as CryptoKey, privateKey: {} as CryptoKey }),
       exportKey: async () => new Uint8Array(32).buffer,
     } }
-    viewer.connect = async () => {
-      const ensured = await viewer.ensureSession()
-      return ensured.state === "ready" ? connected.connect() : ensured
-    }
-    const line = keepConnected(viewer, {
+    const line = keepConnected({
+      get client() { return connected.client },
+      async connect() {
+        const ensured = await viewer.ensureSession()
+        return ensured.state === "ready" ? connected.connect() : ensured
+      },
+    }, {
       now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
       document: page.document, window: page.window, navigator: page.navigator,
       onState: (update: { state: string }) => states.push(update.state),
@@ -333,8 +378,8 @@ test("a foreground return during an in-flight auth check is revalidated before s
   const page = fakePage()
   const connected = fakeSession()
   const states: string[] = []
-  let answer!: (value: { state: string; url: string }) => void
-  const pending = new Promise<{ state: string; url: string }>((resolve) => { answer = resolve })
+  let answer!: (value: { state: "sign_in"; url: string }) => void
+  const pending = new Promise<{ state: "sign_in"; url: string }>((resolve) => { answer = resolve })
   let attempts = 0
   const line = keepConnected({ async connect() {
     attempts++

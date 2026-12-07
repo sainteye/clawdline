@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
+import { CloudViewerSession } from "./cloud-boot.ts"
 
 // A browser a machine admitted by invitation (docs/browser-invite.md) boots as invited: it
 // never registers an account device and never asks for GitHub sign-in.
@@ -12,7 +12,7 @@ function storage(initial: Record<string, string> = {}) {
 }
 
 function viewer(store: ReturnType<typeof storage>, asked: string[]) {
-  const v = new CloudViewerSession({ config: CONFIG, storage: store, indexedDB: {},
+  const v = new CloudViewerSession({ config: CONFIG, storage: store, indexedDB: {} as IDBFactory,
     fetch: async (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname
       asked.push((init?.method ?? "GET") + " " + path)
@@ -39,7 +39,7 @@ test("a browser that adopted an invitation boots invited, bound to its machine",
 test("an account browser that never adopted one makes no invitation request", async () => {
   const asked: string[] = []
   const v = viewer(storage(), asked)
-  v.crypto = { subtle: { generateKey: async () => ({ publicKey: {} }), exportKey: async () => new Uint8Array(32).buffer } }
+  v.crypto = { subtle: { generateKey: async () => ({ publicKey: {} as CryptoKey, privateKey: {} as CryptoKey }), exportKey: async () => new Uint8Array(32).buffer } }
   const answer = await v.ensureSession()
   assert.equal(answer.state, "sign_in")
   assert.ok(!asked.some((a) => a.includes("browser-invites")), asked.join(", "))

@@ -14,7 +14,7 @@ import { RelayReader, TRANSCRIPT_EXPECT_MS, TRANSCRIPT_EXPECT_REREAD_MS, type Cl
 import { CARRIED_READS, RelayWriter, writeRoute, type CloudWriteClient } from "./relay-writer.ts"
 import { runCopilotTool, toolTrace } from "../realtime/copilot-tools.ts"
 // The copied client's own failure constructor: what the machine's refusal really becomes.
-import { failureFromMac } from "../legacy/js/net/cloud-failure.js"
+import { failureFromMac } from "./cloud-failure.ts"
 import { CatalogCloudClient } from "./refusal-client.js"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import japanese from "../../public/catalogs/ja.json" with { type: "json" }
@@ -1587,7 +1587,7 @@ test("F6: a blocked close, through the copied client's real failure path", async
   assert.equal(res.status, 409)
   const body = await json(res)
   assert.equal(body.error, "close_blocked")
-  // What the page is really handed today. `cloud-failure.js` keeps only the
+  // What the page is really handed today. `cloud-failure.ts` keeps only the
   // §11.6 detail fields and `close_blocked` has none there, so the reasons
   // stop at the copied client. The close sheet reads them back from the row
   // it was refused against (`overlays/close-release.ts` `refusedReasons`);
@@ -1597,7 +1597,7 @@ test("F6: a blocked close, through the copied client's real failure path", async
 })
 
 test("F6: a blocked close keeps its reasons across Clawdline Cloud",
-  { todo: "cloud-failure.js (copied from the Swift app) drops them; fix it there" },
+  { todo: "cloud-failure.ts drops reasons outside the allowed detail fields" },
   async () => {
     const client = new FakeClient()
     client.rows = [row("s1")]

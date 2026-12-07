@@ -14,7 +14,7 @@ import { startViewerHealth, stopViewerHealth } from "./install.ts"
 import { FakeCloud, parseViewerBody, refused } from "./fake-cloud.ts"
 import { VIEWER_ERRORS, VIEWER_STAGES } from "./record.ts"
 import { installViewerHealthObserver, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
-import { keepConnected } from "../legacy/js/net/cloud-boot.js"
+import { keepConnected } from "../cloud/cloud-boot.ts"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
 

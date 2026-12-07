@@ -33,7 +33,7 @@
  * this listens above it, in the capture phase, because the sheets that carry
  * links stop their clicks from bubbling.
  */
-import { isStandaloneWebApp } from "./legacy/js/net/cloud-onboarding.js"
+import { isStandaloneWebApp, type OnboardingScope } from "./cloud/cloud-onboarding.ts"
 
 interface Place {
   href: string
@@ -74,10 +74,8 @@ interface Press {
   preventDefault(): void
 }
 
-interface Scope {
+interface Scope extends OnboardingScope {
   location: Place & { assign(url: string): void }
-  navigator?: unknown
-  matchMedia?: unknown
 }
 
 /** The link a press landed in, if it is one that would open another window. */

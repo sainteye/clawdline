@@ -83,9 +83,8 @@ bindModalEscape(window)
 // reads a machine across the relay instead, and the Cloud gate stands there
 // (cloud/CloudGate.tsx). The discriminator is the build's declaration, never a
 // guess from the hostname — the daemon's own page is also served from hosts
-// that are not localhost, through a tunnel — which is the Swift console's rule
-// (`legacy/js/net/cloud-boot.js`). The declaration is the object that console's
-// build wrote into `window.__clawdlineCloud`, given here at build time:
+// that are not localhost, through a tunnel. The declaration, checked by
+// `cloud/cloud-config.ts`, is built into `window.__clawdlineCloud`:
 //
 //   VITE_HOSTED_CONSOLE='{"v":1,"app_origin":"https://…","api_origin":"https://…","relay_url":"wss://…"}' npm run build
 //

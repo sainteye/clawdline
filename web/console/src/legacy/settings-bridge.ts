@@ -7,7 +7,7 @@
 // way in. Root re-exports this from bridge.ts; until then the page imports it
 // directly.
 import { S, storeBool } from "./js/core/state.js"
-import { Diagnostics } from "./js/core/layout-diagnostics.js"
+import { Diagnostics } from "../lib/layout-diagnostics.ts"
 
 type SettingsState = { assistantIcons: boolean; newestFirst: boolean; version: string }
 const state = S as unknown as SettingsState
@@ -80,28 +80,5 @@ export function settingsBuildVersion(macVersion: string, cloud?: { build?: strin
   return String(macVersion || (cloud && cloud.build) || "")
 }
 
-/**
- * `Diagnostics.reveal` (`core/layout-diagnostics.js`): the recorder's panel,
- * behind five presses on the version line.
- */
-export const revealSettingsDiagnostics = (): void => {
-  ;(Diagnostics as { reveal: () => void }).reveal()
-  const panel = document.getElementById("layout-debug")
-  if (!panel || panel.dataset.machineCopyAdapted) return
-  panel.dataset.machineCopyAdapted = "true"
-  const adapt = () => {
-    const button = [...panel.querySelectorAll("button")].find((node) => /^Send to Mac$/.test(node.textContent ?? ""))
-    if (button) button.textContent = "Send to machine"
-    const said = panel.querySelector(".layout-debug-said")
-    if (!said?.textContent) return
-    const value = said.textContent
-    const wording = value
-      .replace(/Sending to the Mac over Cloud/g, "Sending to the machine over Cloud")
-      .replace(/the Mac answered without a path/g, "the machine answered without a path")
-      .replace(/Sending to this Mac/g, "Sending to this machine")
-      .replace(/Could not reach this Mac/g, "Could not reach this machine")
-    if (wording !== value) said.textContent = wording
-  }
-  adapt()
-  new MutationObserver(adapt).observe(panel, { childList: true, characterData: true, subtree: true })
-}
+/** Open the diagnostics panel after five presses on the version line. */
+export const revealSettingsDiagnostics = Diagnostics.reveal

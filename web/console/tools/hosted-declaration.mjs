@@ -1,4 +1,4 @@
-import { readCloudConfig } from "../src/legacy/js/net/cloud-boot.js"
+import { readCloudConfig } from "../src/cloud/cloud-config.ts"
 
 // A production build command owns these public endpoints. Callers do not
 // assemble a declaration or inherit an ambient boolean build switch.

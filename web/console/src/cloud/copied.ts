@@ -1,37 +1,27 @@
 import type { BotReadObservation } from "../project-assistants/read-observation"
-// The Swift app's hosted-console transport, given types and one way in.
-//
-// `legacy/js/net/cloud-*.js` are that console's Cloud modules, copied from it
-// and maintained here since it retired (`legacy/README.md`). They are the code
-// app.clawdline.com runs today against the relay that is deployed today, and
-// the places they look over-careful are the places they were taught something
-// (docs/cloud-wire.md). So they are used as they are, and what this console
-// adds sits outside them: this file types the little of them it calls, the
-// way `legacy/bridge.ts` does for the rest of the copied page.
-import {
-  CloudViewerSession as CloudViewerSessionOriginal,
-  chooseTransport as chooseTransportOriginal,
-  keepConnected as keepConnectedOriginal,
-  pairViewer as pairViewerOriginal,
-  pairViewerFromInvitation as pairViewerFromInvitationOriginal,
-  readCloudConfig as readCloudConfigOriginal,
-} from "../legacy/js/net/cloud-boot.js"
-import type { PairingInvitation, WrappedPairingKey } from "./pairing.ts"
-import {
-  cloudOnboardingMode as cloudOnboardingModeOriginal,
-  cloudViewerDeviceMetadata as cloudViewerDeviceMetadataOriginal,
-  pairingFragmentFromScan as pairingFragmentFromScanOriginal,
-} from "../legacy/js/net/cloud-onboarding.js"
+import { keepConnected as keepViewerConnected, type ConnectionClient, type ConnectionOptions,
+  type ConnectionUpdate, type ConnectSession } from "./cloud-boot.ts"
+import type { CloudConfig } from "./cloud-config.ts"
+import { CloudViewerSession, type InvitedBrowser, type PendingPairing, type ViewerClient } from "./cloud-viewer-session.ts"
+import type { PairingInvitation } from "./pairing.ts"
 import type { CloudReadClient } from "./relay-reader.js"
-import type { OpenedPairing, PendingOffer } from "./pair.js"
+import type { OpenedPairing } from "./pair.js"
 import type { RecoverySession } from "./device-limit.js"
 import { StatusCloudClient } from "./status-client.ts"
 import { directCarriers, type CarrierClient, type DirectTry } from "./direct-carrier.ts"
 
-// The archived bootstrap derives allowWrites from a device capability that
-// older Cloud tokens can omit. The current contract makes every signed-in
-// viewer writable; the target machine still checks its own pairing and switch.
+export { chooseTransport, readCloudConfig, type CloudConfig } from "./cloud-config.ts"
+export { pairViewer, pairViewerFromInvitation, type CloudConnection } from "./cloud-boot.ts"
+export { cloudOnboardingMode, cloudViewerDeviceMetadata, pairingFragmentFromScan } from "./cloud-onboarding.ts"
+export type { EnsuredSession, InvitedBrowser, PendingPairing } from "./cloud-viewer-session.ts"
+
+// The target machine checks its own pairing and write permission. Older
+// tokens can omit the capability the viewer bootstrap reads.
 class PairedCloudClient extends StatusCloudClient {
+  // These methods come through the JavaScript client mixin.
+  declare start: ViewerClient["start"]
+  declare whenReady: ViewerClient["whenReady"]
+
   constructor(options: Record<string, unknown>) {
     super({ ...options, allowWrites: true })
     // The one direct channel this page may have to each machine. The reader above knows nothing
@@ -40,15 +30,6 @@ class PairedCloudClient extends StatusCloudClient {
     // Bind the direct-carrier facade onto the strict TypeScript StatusCloudClient.
     this.useDirectCarriers(directCarriers(this as unknown as CarrierClient))
   }
-}
-
-/** A build's Cloud declaration, checked (`readCloudConfig`). */
-export interface CloudConfig {
-  appOrigin: string
-  apiOrigin: string
-  relayURL: string
-  build: string
-  strings: Record<string, string>
 }
 
 /** One machine as `CloudClient.machines()` lists it (`_machineRows`). */
@@ -123,26 +104,16 @@ export interface CloudClientHandle extends CloudReadClient {
   ): Promise<unknown>
 }
 
-/** A typed failure from the copied modules (`cloud-failure.js`, `bootError`). */
-export interface CloudFailure extends Error {
-  code?: string
-  status?: number | null
-  terminal?: boolean
+type ConnectedCloudClient = CloudClientHandle & ConnectionClient
+export type CloudUpdate = ConnectionUpdate<ConnectedCloudClient>
+export type CloudConnectionSession = ConnectSession<ConnectedCloudClient>
+
+export function keepConnected(
+  session: CloudConnectionSession,
+  options: ConnectionOptions<ConnectedCloudClient> & { onState: (update: CloudUpdate) => void },
+) {
+  return keepViewerConnected(session, options)
 }
-
-/** What `keepConnected` reports, one state at a time (`cloud-boot.js`). */
-export type CloudUpdate =
-  | { state: "connected"; client: CloudClientHandle }
-  | { state: "sign_in"; url: string }
-  | { state: "device_limit_reached"; tier: string; limit: number | null; message: string }
-  | { state: "pairing_required"; accountID: string }
-  | { state: "retrying"; error?: CloudFailure; afterMs: number }
-  | { state: "terminal_error"; error?: CloudFailure; reason?: string; attempts?: number }
-  | { state: "revoked"; error?: CloudFailure }
-  | { state: "reconnecting" }
-
-/** A browser a machine admitted by invitation (docs/browser-invite.md): its one machine. */
-export interface InvitedBrowser { machineID: string; machineName: string; expiresAt: string | null }
 
 export interface CloudSession {
   readonly account: string | null
@@ -158,98 +129,15 @@ export interface CloudSession {
   claimPairing(pending: PendingPairing): Promise<OpenedPairing>
 }
 
-export interface CloudConnection {
-  stop(): void
-  done: Promise<void>
-}
+export type RecoverableCloudSession = CloudSession & RecoverySession & CloudConnectionSession
 
-/** The build's declaration, checked, or a throw that says what is wrong with it. */
-export const readCloudConfig = readCloudConfigOriginal as (scope: { __clawdlineCloud?: unknown }) => CloudConfig | null
-
-/** `cloud` when this page is served from the origin the build was made for, else `blocked`. */
-export const chooseTransport = chooseTransportOriginal as (input: {
-  mock?: boolean
-  origin: string
-  config: CloudConfig | null
-}) => "mock" | "local" | "cloud" | "blocked"
-
-/** `install` on an iPhone or iPad not yet running from the Home Screen; `pwa` or `browser` otherwise. */
-export const cloudOnboardingMode = cloudOnboardingModeOriginal as (scope: Window) => "install" | "pwa" | "browser"
-
-/** A camera result from this site's own pairing QR; throws a typed origin/shape error. */
-export const pairingFragmentFromScan = pairingFragmentFromScanOriginal as (value: unknown) => string
-
-/** The coarse name and kind this browser registers itself under; never a user-agent string. */
-export const cloudViewerDeviceMetadata = cloudViewerDeviceMetadataOriginal as (scope: Window) => {
-  kind: "browser" | "ios" | "android"
-  name: string
-}
-
-/**
- * The session this console makes. Its recovery calls (`recoveryDevices`,
- * `revokeRecoveryDevice`) answer only under the fresh login ticket, while the
- * account is at its viewer-device limit (`device-limit.ts`).
- */
-export type RecoverableCloudSession = CloudSession & RecoverySession
-
-/** What `ensureSession` comes to when it does not throw (`cloud-boot.js`). */
-export type EnsuredSession =
-  | { state: "ready"; accountID: string; deviceID: string; invited?: InvitedBrowser }
-  | { state: "sign_in"; url: string }
-  | { state: "device_limit_reached"; tier: string; limit: number | null; message: string }
-
-/**
- * `returnTo` is where the GitHub sign-in comes back to; the copied session
- * defaults it to the console's root, which a page of its own (`/admin`) overrides.
- */
+/** A page of its own, such as /admin, may override the sign-in return URL. */
 export function newCloudSession(options: {
   config: CloudConfig
   deviceKind: string
   deviceName: string
   returnTo?: string
   onOperationsAccess?: (allowed: boolean) => void
-}): RecoverableCloudSession & { ensureSession(): Promise<EnsuredSession> } {
-  // `handlers` is the Swift page's render seam (`net/handlers.js`, not copied):
-  // this console draws from the client's events instead, so none is given.
-  return new CloudViewerSessionOriginal({ ...options, Client: PairedCloudClient, handlers: null, enableViewerRekey: true }) as unknown as RecoverableCloudSession & {
-    ensureSession(): Promise<EnsuredSession>
-  }
+}) {
+  return new CloudViewerSession({ ...options, Client: PairedCloudClient, enableViewerRekey: true })
 }
-
-export const keepConnected = keepConnectedOriginal as (
-  session: CloudSession,
-  options: {
-    onState: (update: CloudUpdate) => void
-    initialBackoffMs?: number
-    maximumBackoffMs?: number
-    maximumConnectFailures?: number
-  },
-) => CloudConnection
-
-/** The browser half needed to claim a handover. */
-export interface PendingPairing extends PendingOffer {
-  claimNonce: string
-  offer: Record<string, unknown>
-  ephemeralPrivateKey: CryptoKey
-  wrappedPrivateKey?: WrappedPairingKey
-}
-
-interface PairingHooks {
-  onOffer?: (pending: PendingOffer) => void
-  sleep?: (ms: number) => Promise<void>
-  intervalMs?: number
-}
-
-/**
- * Show this browser's offer and claim what the machine seals for it
- * (`pairViewer`). The session must be past `ensureSession`: signed in, with a
- * device key — which `connected` and `pairing_required` both are.
- */
-export const pairViewer = pairViewerOriginal as (session: CloudSession, options: PairingHooks) => Promise<OpenedPairing>
-
-/** The same, answering the link a machine printed (`pairViewerFromInvitation`). */
-export const pairViewerFromInvitation = pairViewerFromInvitationOriginal as (
-  session: CloudSession,
-  invitation: PairingInvitation,
-  options: PairingHooks,
-) => Promise<OpenedPairing>

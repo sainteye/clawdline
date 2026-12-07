@@ -21,11 +21,8 @@ web/console/src/cloud/PairPanel.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/PendingRemoteTurn.tsx	web/console/src/legacy/bridge.ts
 web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/bridge.ts
 web/console/src/cloud/cloud-gate-helpers.ts	web/console/src/legacy/js/session/selection.js
-web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-boot.js
-web/console/src/cloud/copied.ts	web/console/src/legacy/js/net/cloud-onboarding.js
+web/console/src/cloud/cloud-viewer-session.ts	web/console/src/legacy/js/net/cloud-client.js
 web/console/src/cloud/direct-carrier.ts	web/console/src/legacy/js/net/viewer-health-hook.js
-web/console/src/cloud/project-assistants.ts	web/console/src/legacy/js/net/cloud-failure.js
-web/console/src/cloud/read-efficiency.bench.ts	web/console/src/legacy/js/net/cloud-failure.js
 web/console/src/cloud/refusal-client.js	web/console/src/legacy/js/net/cloud-client.js
 web/console/src/cloud/relay-writer.ts	web/console/src/legacy/js/net/video.js
 web/console/src/cloud/session-row-read.js	web/console/src/legacy/js/net/cloud-client.js
@@ -37,7 +34,6 @@ web/console/src/door/api.ts	web/console/src/legacy/bridge.ts
 web/console/src/door/failure.ts	web/console/src/legacy/bridge.ts
 web/console/src/health-viewer/install.ts	web/console/src/legacy/js/net/viewer-health-hook.js
 web/console/src/lib/failure-text.ts	web/console/src/legacy/js/core/i18n.js
-web/console/src/lib/failure-text.ts	web/console/src/legacy/js/net/cloud-failure.js
 web/console/src/lib/markdown.ts	web/console/src/legacy/js/core/esc.js
 web/console/src/lib/markdown.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/lib/markdown.ts	web/console/src/legacy/js/core/util.js
@@ -81,20 +77,17 @@ web/console/src/pages/work/WorkV2.tsx	web/console/src/legacy/bridge.ts
 web/console/src/pages/work/shared.ts	web/console/src/legacy/bridge.ts
 web/console/src/project-assistants/AgentMark.tsx	web/console/src/legacy/js/core/assistant-logos.js
 web/console/src/project-assistants/BotCommands.tsx	web/console/src/legacy/bridge.ts
-web/console/src/project-assistants/BotMessageMarkdown.tsx	web/console/src/legacy/js/net/cloud-onboarding.js
 web/console/src/project-assistants/BotRoster.tsx	web/console/src/legacy/bridge.ts
 web/console/src/project-assistants/Composer.tsx	web/console/src/legacy/bridge.ts
 web/console/src/project-assistants/room-pictures.ts	web/console/src/legacy/bridge.ts
 web/console/src/provider-quota/QuotaBar.tsx	web/console/src/legacy/bridge.ts
 web/console/src/push/push.ts	web/console/src/legacy/bridge.ts
-web/console/src/push/push.ts	web/console/src/legacy/js/core/layout-diagnostics.js
 web/console/src/realtime/voice-dictation.ts	web/console/src/legacy/js/core/buzz.js
 web/console/src/realtime/voice-dictation.ts	web/console/src/legacy/js/core/compose-text.js
 web/console/src/realtime/voice-dictation.ts	web/console/src/legacy/js/core/env.js
 web/console/src/realtime/voice-dictation.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/realtime/voice-dictation.ts	web/console/src/legacy/js/core/pixels.js
 web/console/src/realtime/voice-dictation.ts	web/console/src/legacy/js/core/util.js
-web/console/src/same-page-links.ts	web/console/src/legacy/js/net/cloud-onboarding.js
 web/console/src/session/AsyncQuestion.tsx	web/console/src/legacy/bridge.ts
 web/console/src/session/AsyncQuestion.tsx	web/console/src/legacy/js/core/state.js
 web/console/src/session/BackgroundStrip.tsx	web/console/src/legacy/bridge.ts
@@ -156,4 +149,3 @@ web/console/src/session/video-preview.ts	web/console/src/legacy/js/net/video.js
 web/console/src/session/waiting-model.ts	web/console/src/legacy/js/core/esc.js
 web/console/src/session/waiting-model.ts	web/console/src/legacy/js/core/i18n.js
 web/console/src/session/workflow-profile.ts	web/console/src/legacy/bridge.ts
-web/console/src/setup/progress.ts	web/console/src/legacy/js/net/cloud-onboarding.js
