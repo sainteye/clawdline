@@ -128,7 +128,7 @@ const RULES: Rule[] = [
         all: ["Complete:   inv.Complete,", "Provenance: inv.Provenance", "Sources: scanSources(inv.Sources, inv.Gaps, inv.DisabledSources)"],
         none: ["Notes:      append([]string(nil), inv.Notes...),"],
       },
-      { file: "internal/contract/zz_generated.go", all: ["type Scan struct {", "Sources []ScanSource" ] },
+      { file: "internal/contract/zz_generated_sessions.go", all: ["type Scan struct {", "Sources []ScanSource" ] },
     ],
   },
   {

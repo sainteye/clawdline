@@ -19,6 +19,8 @@ SKIP_PREFIX = (
     "web/console/public/strings/",
     # The macOS shell: a file that exists because the platform does.
     "shell/darwin/",
+    # Generated from api/v1 by tools/contract-gen: fix the schema.
+    "web/contract/src/generated/",
 )
 SKIP_EXACT = {
     # A list of catalog keys, not sentences displayed to a person.
@@ -30,7 +32,6 @@ SKIP_EXACT = {
     "web/console/src/pages/settings/shell.ts",
     # Generated from api/v1 by tools/contract-gen: fix the schema, not this.
     "web/contract/src/generated.ts",
-    "internal/contract/zz_generated.go",
     # This scan and its allow list name the word they are looking for.
     "tools/machine-words.py",
 }
@@ -49,6 +50,8 @@ CATALOG_KEY = re.compile(r'^\s*("(?:\\.|[^"\\])*")\s*:')
 
 def skipped(path):
     if path in SKIP_EXACT or any(path.startswith(p) for p in SKIP_PREFIX):
+        return True
+    if os.path.dirname(path) == "internal/contract" and os.path.basename(path).startswith("zz_generated_") and path.endswith(".go"):
         return True
     # CLI baseline manifests contain key names, not copy shown to a person.
     if path.startswith("cmd/clawdline/cli_catalogs/") and path.endswith("/baseline-keys.json"):

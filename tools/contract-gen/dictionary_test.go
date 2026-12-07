@@ -20,7 +20,7 @@ func TestDictionarySchemaGeneratesGoAndTypeScript(t *testing.T) {
 			if got := goType(&value, true); got != row.goWant {
 				t.Errorf("Go type = %q; want %q", got, row.goWant)
 			}
-			if got := tsType(&value); got != row.tsWant {
+			if got := tsType(&value, map[string]struct{}{}); got != row.tsWant {
 				t.Errorf("TypeScript type = %q; want %q", got, row.tsWant)
 			}
 		})
