@@ -277,13 +277,13 @@ func TestProjectAssistantServerSettingsRejectBeforeEffects(t *testing.T) {
 		}
 		for _, raw := range []string{"null", `"true"`, "1", "{}"} {
 			w := f.request(t, "POST", path, f.local, fmt.Sprintf(`{"%s":%s}`, key, raw))
-			if w.Code < 400 {
-				t.Fatalf("accepted %s %s", path, raw)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("invalid setting %s %s: %d %s", path, raw, w.Code, w.Body)
 			}
 		}
 		for _, body := range []string{fmt.Sprintf(`{"%s":true} {}`, key), fmt.Sprintf(`{"%s":false,"%s":true}`, key, key), fmt.Sprintf(`{"%s":true,"unknown":true}`, key)} {
-			if w := f.request(t, "POST", path, f.local, body); w.Code < 400 {
-				t.Fatalf("accepted %s", body)
+			if w := f.request(t, "POST", path, f.local, body); w.Code != http.StatusBadRequest {
+				t.Fatalf("invalid setting %s %s: %d %s", path, body, w.Code, w.Body)
 			}
 		}
 		for _, token := range []string{f.readonly, f.lan} {

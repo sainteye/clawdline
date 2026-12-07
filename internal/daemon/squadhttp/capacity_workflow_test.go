@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -16,7 +15,7 @@ func TestWorkflowCapacityMeasuresStoredUsageAndReadFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := &httptransport.SquadCore{Store: st}
+	core := &Core{Store: st}
 	s := New(Options{Core: core})
 	for _, name := range []string{capacity.WorkflowSnapshotBytes} {
 		if r := s.squadCapacityMeasures()[name](); !r.Known || r.Used != 0 {

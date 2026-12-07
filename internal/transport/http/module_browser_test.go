@@ -63,7 +63,7 @@ func mountCapacityModules(s *httptransport.Server, cfg config.Config) {
 	httptransport.WithComputerService(comp)(s)
 	httptransport.WithCapacityArea("computer", comp.CapacityMeasures)(s)
 	httptransport.WithRouteModule(comp)(s)
-	squad := squadhttp.New(squadhttp.Options{Core: s.SquadCore()})
+	squad := squadhttp.New(squadhttp.Options{Core: &squadhttp.Core{Store: s.Store(), PlaceList: s.ListedPlaces}})
 	httptransport.WithRouteModule(squad)(s)
 	httptransport.WithCapacityArea("squad", squad.CapacityMeasures)(s)
 	httptransport.WithCapacityArea("squadpackage", squad.PackageCapacityMeasures)(s)

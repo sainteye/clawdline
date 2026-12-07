@@ -82,7 +82,7 @@ func (s *Service) ThumbnailReading() capacity.Reading {
 // imageRoute is GET /v1/artifacts/images/{id}: same-origin bytes for a
 // reference a transcript already published. The URL carries an opaque id and
 // nothing else; no path or file name crosses this route.
-func (s *Service) imageRoute(w http.ResponseWriter, r *http.Request) {
+func (s *artifactRoutes) imageRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "an image is read with GET")
 		return
@@ -160,7 +160,7 @@ func (s *Service) imageRoute(w http.ResponseWriter, r *http.Request) {
 // where the pictures were shown, and the transcript route shows them under
 // that Session's next reply (images_shown.go); without it, a picture appears
 // only where a reply carries its marker, which a model may summarise away.
-func (s *Service) imagesRoute(w http.ResponseWriter, r *http.Request) {
+func (s *artifactRoutes) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		httptransport.WriteRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "pictures are stored with POST")
 		return
@@ -300,7 +300,7 @@ func (s *Service) imagesRoute(w http.ResponseWriter, r *http.Request) {
 
 // sendBotImages uses the running turn's send_file to publish cards in its
 // conversation. It returns each card's output ID.
-func (s *Service) sendBotImages(w http.ResponseWriter, r *http.Request, outputs projectassistant.OutputTools, paths []string) {
+func (s *artifactRoutes) sendBotImages(w http.ResponseWriter, r *http.Request, outputs projectassistant.OutputTools, paths []string) {
 	out := contract.ImageStoreResult{OK: true, At: time.Now().Unix(), Artifacts: []contract.StoredImage{}}
 	for _, path := range paths {
 		key := make([]byte, 16)
@@ -326,7 +326,7 @@ const unshownNote = "Stored, and shown nowhere yet: no terminal was named, so th
 	"carries their marker, and a model may keep that prose only as a summary without it. Run `clawdline image send <picture>` " +
 	"from the Session instead, or send `terminal` with its terminal id; they then appear under its reply with no marker."
 
-func (s *Service) recordPictures(ctx context.Context, n int) {
+func (s *artifactRoutes) recordPictures(ctx context.Context, n int) {
 	raw, _ := json.Marshal(map[string]any{"images": n})
 	if s.runtime.Store != nil {
 		_ = s.runtime.Store.Append(ctx, store.Event{Kind: "artifact.images", Payload: raw})

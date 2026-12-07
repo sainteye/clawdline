@@ -27,7 +27,7 @@ type RoleDrafter func(ctx context.Context, description, provider string) (planne
 // Options configures the squad HTTP module. Every hook may be bound later with
 // BindRuntime; a missing one fails closed.
 type Options struct {
-	Core      *httptransport.SquadCore
+	Core      *Core
 	Reading   func(context.Context) session.Inventory
 	Receipted Receipter
 	RunIntent func(func()) bool
@@ -74,11 +74,11 @@ func (s *Service) snapshot() Options {
 	return s.opts
 }
 
-func (s *Service) core() *httptransport.SquadCore {
+func (s *Service) core() *Core {
 	if c := s.snapshot().Core; c != nil {
 		return c
 	}
-	return &httptransport.SquadCore{}
+	return &Core{}
 }
 
 func (s *Service) reading(ctx context.Context) session.Inventory {

@@ -56,7 +56,7 @@ func packageArchive(encoded string) ([]byte, error) {
 
 func (s *Service) packageService() squadpackages.Service {
 	return squadpackages.Service{Catalog: store.PackageCatalog{Store: s.core().Store,
-		Limits: httptransport.SquadLimits(), PreviewRows: httptransport.CapacityLimit(capacity.SquadPackagePreviewRows)}}
+		Limits: squadLimits(), PreviewRows: httptransport.CapacityLimit(capacity.SquadPackagePreviewRows)}}
 }
 
 func (s *Service) packageScopeKnown(ctx context.Context, id string) (bool, error) {

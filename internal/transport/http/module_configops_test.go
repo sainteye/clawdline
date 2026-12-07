@@ -24,7 +24,7 @@ func mountConfigOps(s *httptransport.Server, cfg config.Config) {
 		CloudPushClient:    s.CloudPushClient,
 		Audit:              s.Audit,
 		DiscoverModels:     s.DiscoverModels,
-		SquadCatalog:       s.SquadCore().Catalog,
+		SquadCatalog:       (&squadhttp.Core{Store: s.Store()}).Catalog,
 	})
 	httptransport.WithRouteModule(service)(s)
 	httptransport.WithConfigOps(service.Hooks())(s)

@@ -19,6 +19,8 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/browser"
+	"github.com/sainteye/clawdline/internal/daemon/configops"
+	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 	"github.com/sainteye/clawdline/internal/daemon/projectsops"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
@@ -101,8 +103,12 @@ func (s *testService) coreHandler() http.Handler {
 		if err != nil {
 			s.t.Fatal(err)
 		}
+		settings := configops.New(configops.Options{StateDir: s.cfg.Dir})
+		coordination := orchestratorhttp.New(orchestratorhttp.Runtime{})
 		options := []httptransport.Option{
 			httptransport.WithRouteModule(projects),
+			httptransport.WithRouteModule(settings),
+			httptransport.WithRouteModule(coordination),
 			httptransport.WithProjectsOpsService(projects),
 			httptransport.WithProjectAssistantRuntime(s.Service),
 			httptransport.WithCapacityArea("projectassistant", s.CapacityMeasures),
@@ -120,10 +126,17 @@ func (s *testService) coreHandler() http.Handler {
 			_ = core.CloseTaskResources()
 			_ = core.Store().Close()
 		})
+		s.coreBroker = coordination.NewBroker(core.Store(), s.cfg.Dir, s.cfg.Port, core.BindOrchestratorPorts)
+		core.SetOrchestratorBroker(s.coreBroker)
+		coordination.BindRuntime(orchestratorhttp.Runtime{
+			Broker: s.coreBroker, Store: core.Store(), StateDir: s.cfg.Dir, Reading: core.Reading,
+		})
+		settings.BindRuntime(configops.Runtime{
+			Store: core.Store(), CheckPlatformSettings: core.CheckPlatformSettings, SetMachineSettings: core.SetMachineSettings,
+		})
 		projects.BindRuntime(core.ProjectsOpsRuntime())
 		s.RecentPlaces = core.RecentProjectPlaces
 		s.startCapacity = core.StartCapacity
-		s.coreBroker = core.BrowserBroker()
 		s.CountCloudHook = core.CountCloudRoutineHook
 		s.core = core.Handler()
 	})

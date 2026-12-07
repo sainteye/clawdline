@@ -2,8 +2,11 @@ package http
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
@@ -27,6 +30,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
 // RoutePolicy declares a route's gate admission and write-authorization contract.
@@ -225,7 +229,7 @@ type serverExtensions struct {
 	browser           BrowserService
 	antigravity       AntigravityService
 	schedules         ScheduleService
-	squad             *SquadCore
+	squad             SquadRuntime
 	startVoiceWork    func(context.Context)
 	projectsOps       ProjectsOpsService
 	observability     ObservabilityService
@@ -474,4 +478,75 @@ func NewRouter(cfg config.Config, modules ...RouteModule) (http.Handler, *GateHa
 	policies := buildRoutePolicyTable(routes)
 	h := g.wrapWithPolicies(policies, noteCaller(withRawModulePaths(boundBodies(mux), modules)))
 	return h, &GateHandle{gate: g, dir: cfg.Dir}, nil
+}
+
+// SquadSessionCapabilityHeader carries a launched Session's squad capability.
+const SquadSessionCapabilityHeader = "X-Clawdline-Session-Capability"
+
+const squadSessionCapabilityHeader = SquadSessionCapabilityHeader
+
+// squadAgentPath is the explicit local Agent contract. It does not grant AI
+// drafting, package imports, Session telemetry, or paired-device permissions.
+func squadAgentPath(path string) bool {
+	switch path {
+	case "/v1/squad/catalog", "/v1/squad/settings", "/v1/squad/scopes":
+		return true
+	}
+	return strings.HasPrefix(path, "/v1/squad/definitions/")
+}
+
+// SquadAgentPath reports whether path is one of the squad routes a local Agent
+// may write with the machine credential.
+func SquadAgentPath(path string) bool { return squadAgentPath(path) }
+
+var ErrSquadLaunchProject = errors.New("unknown_project")
+var ErrSquadLaunchDefinition = errors.New("unknown_definition")
+
+// SquadRuntime provides the squad operations shared by transport entry points.
+type SquadRuntime interface {
+	Catalog(context.Context) (squad.Catalog, error)
+	AutoDispatchEnabled(context.Context) (bool, error)
+	ResolveLaunch(context.Context, string, string) (squad.LaunchSnapshot, error)
+	ResolveSnapshot(context.Context, string, string) (json.RawMessage, error)
+	SessionRole(context.Context, session.Session) string
+	RequireWorkActor(http.ResponseWriter, *http.Request, string) bool
+}
+
+var errSquadUnavailable = errors.New("squad runtime is not attached")
+
+// BindSquadRuntime attaches the daemon's squad callbacks before serving requests.
+func (s *Server) BindSquadRuntime(runtime SquadRuntime) {
+	s.ensureExt().squad = runtime
+}
+
+func (s *Server) squadRuntime() SquadRuntime {
+	if s.ext == nil {
+		return nil
+	}
+	return s.ext.squad
+}
+
+func (s *Server) squadCatalog(ctx context.Context) (squad.Catalog, error) {
+	if squad := s.squadRuntime(); squad != nil {
+		return squad.Catalog(ctx)
+	}
+	return squad.Catalog{}, errSquadUnavailable
+}
+
+func (s *Server) squadListedPlaces(ctx context.Context) []projects.Place {
+	return s.listProjectPlaces(s.liveDirectories(ctx), int(CapacityLimit(capacity.SquadPlaceLookup)))
+}
+
+func (s *Server) squadAutoDispatchEnabled(ctx context.Context) (bool, error) {
+	if squad := s.squadRuntime(); squad != nil {
+		return squad.AutoDispatchEnabled(ctx)
+	}
+	return false, errSquadUnavailable
+}
+
+func (s *Server) sessionSquadRole(ctx context.Context, row session.Session) string {
+	if squad := s.squadRuntime(); squad != nil {
+		return squad.SessionRole(ctx, row)
+	}
+	return ""
 }

@@ -7,11 +7,13 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
+	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 func init() {
 	httptransport.MakeOrchestratorTestBroker = func(s *httptransport.Server, cfg config.Config) *orchestrator.Broker {
+		s.BindSquadRuntime(&squadhttp.Core{Store: s.Store(), PlaceList: s.ListedPlaces})
 		svc := orchestratorhttp.New(orchestratorhttp.Runtime{OrchestratorHostPorts: s.OrchestratorHostPorts()})
 		return svc.NewBroker(s.Store(), cfg.Dir, cfg.Port, s.BindOrchestratorPorts)
 	}

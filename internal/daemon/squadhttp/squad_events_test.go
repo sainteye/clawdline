@@ -31,7 +31,7 @@ func TestSquadEventHTTPRequiresBoundLocalActorAndReadsCursor(t *testing.T) {
 	if err := st.BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
 		t.Fatal(err)
 	}
-	s := New(Options{Core: &httptransport.SquadCore{Store: st}})
+	s := New(Options{Core: &Core{Store: st}})
 	dir := t.TempDir()
 	h, g := newRouter(t, dir, s)
 	localToken, err := g.LocalToken()
@@ -145,7 +145,7 @@ func TestSquadEventsHTTPFiltersByConversationWithinTheBound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(Options{Core: &httptransport.SquadCore{Store: st}})
+	s := New(Options{Core: &Core{Store: st}})
 	read := func(query string) (int, string, []store.SquadSkillReceipt) {
 		w := httptest.NewRecorder()
 		s.squadEvents(w, httptest.NewRequest(http.MethodGet, "/v1/squad/events?"+query, nil))
@@ -218,7 +218,7 @@ func TestSquadSessionSnapshotsAnswerSeveralRowsInOneRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h, g := newRouter(t, t.TempDir(), New(Options{Core: &httptransport.SquadCore{Store: st}}))
+	h, g := newRouter(t, t.TempDir(), New(Options{Core: &Core{Store: st}}))
 	_, sendToken, err := g.Authority().AddDevice("sender", auth.NewCaps(auth.Read, auth.Send), false)
 	if err != nil {
 		t.Fatal(err)

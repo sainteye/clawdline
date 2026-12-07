@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/daemon/squadhttp"
 	"github.com/sainteye/clawdline/internal/daemon/workv2"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 	workwire "github.com/sainteye/clawdline/internal/transport/http/workv2"
@@ -14,6 +15,7 @@ func init() {
 }
 
 func configureWorkModule(server *httptransport.Server, dir string, runtime workv2.Runtime) (httptransport.RouteModule, httptransport.TestWorkCallbacks) {
+	server.BindSquadRuntime(&squadhttp.Core{Store: server.Store(), PlaceList: server.ListedPlaces})
 	service := workv2.New(dir)
 	service.BindRuntime(runtime)
 	httptransport.WithWorkV2Hooks(service.TransportHooks())(server)

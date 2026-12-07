@@ -298,3 +298,13 @@ func (s *Server) coreSessionSubroute(w http.ResponseWriter, r *http.Request) {
 		writeNoSuchRoute(w, r)
 	}
 }
+
+// Reading is this machine's current session reading.
+func (s *Server) Reading(ctx context.Context) session.Inventory { return s.reading(ctx) }
+
+func (s *Server) resolveSquadSnapshot(ctx context.Context, personaID, projectPath string) (json.RawMessage, error) {
+	if squad := s.squadRuntime(); squad != nil {
+		return squad.ResolveSnapshot(ctx, personaID, projectPath)
+	}
+	return nil, errSquadUnavailable
+}
