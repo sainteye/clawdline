@@ -10,7 +10,7 @@
 import type { SessionRow, TaskRow } from "@clawdline/contract"
 import { S } from "./js/core/state.js"
 import { callSessionUI } from "./js/session/ui.js"
-import { taskShaping } from "./js/view/derive.js"
+import { taskShaping as taskShapingTS } from "./session-derive.ts"
 import { arrangeSessions, waitingKey, type OrderHold } from "../session/order.js"
 
 let hold: OrderHold | null = null
@@ -35,7 +35,7 @@ export function orderedRows(): SessionRow[] {
     sessions: now.sessions,
     filter: now.filter,
     tasks: now.tasks,
-    shaping: taskShaping as (task: TaskRow) => boolean,
+    shaping: (task: TaskRow) => taskShapingTS(task, now.sessions),
     hold,
   })
 }

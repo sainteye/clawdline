@@ -145,3 +145,14 @@ test("terminal channels pass validation and forgetSocket preserves holds and pen
   assert.equal(mgr.pendingSubscriptions.size, 2)
   assert.equal(mgr.subscriptionHolds.get(termReply), 1)
 })
+
+test("trim with non-positive limit sends one unsubscribe frame without looping", () => {
+  const { mgr, sent } = makeManager({ limit: 0 })
+  mgr.socketSubscriptions.set(ch(1), 100)
+  mgr.socketSubscriptions.set(ch(2), 200)
+  const dropped = mgr.trim(1, [])
+  assert.deepEqual(dropped, [ch(1), ch(2)])
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].type, "unsubscribe")
+  assert.deepEqual(sent[0].channels, [ch(1), ch(2)])
+})

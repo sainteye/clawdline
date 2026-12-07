@@ -252,8 +252,8 @@ export function SessionsPage({
   const readingSaid = offlineAt === "line" ? nextWord("sessionsMachineOfflineLine", {
     machine: machineOffline?.machine ?? "", seen: offlineSeen })
     : sourceFailure ?? (briefRefresh ? null : batchReadingWords(readingSource))
-  const depths = visualDepths(drawn, tasks ?? [], L.taskShaping)
-  const parents = visualParents(drawn, tasks ?? [], L.taskShaping)
+  const depths = visualDepths(drawn, tasks ?? [], (t) => L.taskShaping(t, rows))
+  const parents = visualParents(drawn, tasks ?? [], (t) => L.taskShaping(t, rows))
   const branches = visualBranches(drawn, depths)
 
   // Every spinner in the list, handed to the one clock that drives them all.

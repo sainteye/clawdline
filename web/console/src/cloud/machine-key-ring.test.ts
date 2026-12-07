@@ -310,3 +310,23 @@ test("diagnosticSummary merges live pairings, lookup history, and sender keys, a
   assert.deepEqual(summary.senderKeysFound, ["s-a"])
   assert.deepEqual(summary.senderKeysMissing, ["s-missing"])
 })
+
+test("forgetMachinePairing during resolveSender never caches stale null or CryptoKey", async () => {
+  let resolveLookup!: (value: CryptoKey | null) => void
+  const ring = new MachineKeyRing({
+    keyID: () => "ms-1",
+    machineKeyScoping: true,
+    resolveSenderKey: () => new Promise((resolve) => { resolveLookup = resolve }),
+    now: () => 11000,
+    createError: makeError,
+    createFailure: makeFailure,
+    machinePairingRequiredMessage: "pairing required",
+  })
+
+  const pending = ring.resolveSender("sender-race", {})
+  ring.forgetMachinePairing("m-race")
+  resolveLookup(null)
+  assert.equal(await pending, null)
+  assert.equal(ring.senderKeyAbsent.has("sender-race"), false, "stale negative result must not be cached")
+  assert.equal(ring.storeSenderKeys.has("sender-race"), false)
+})

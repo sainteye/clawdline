@@ -74,7 +74,7 @@ func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 	}
 
 	var proc ProcessPortFuncs
-	if proc.SupportsStart() || proc.SupportsCWDs() || proc.SupportsUses() || proc.SupportsStopGroup() {
+	if proc.SupportsStart() || proc.SupportsCWDs() || proc.SupportsUses() {
 		t.Fatal("empty ProcessPortFuncs reported supported ops")
 	}
 	if !proc.Start(1).IsZero() {
@@ -82,9 +82,6 @@ func TestExtraPortsFailClosedAndDefaults(t *testing.T) {
 	}
 	if _, err := proc.CWDs(ctx); !errors.Is(err, errProcessPortUnavailable) {
 		t.Fatalf("empty CWDs err = %v", err)
-	}
-	if err := proc.StopGroup(1, time.Millisecond); !errors.Is(err, errProcessPortUnavailable) {
-		t.Fatalf("empty StopGroup err = %v", err)
 	}
 }
 
@@ -310,5 +307,33 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 	sess, bad, err := b.SessionTasks(ctx, nil)
 	if err != nil || len(bad) != 0 || len(sess) != 1 || sess[0].Notice == nil {
 		t.Fatalf("Broker.SessionTasks via LedgerStore = (%+v, %+v, %v)", sess, bad, err)
+	}
+}
+
+func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
+	ctx := context.Background()
+	b := &Broker{
+		Notifications: NotificationPortFuncs{
+			OnSend: func(_ context.Context, _, _, _, _ string, _ PushDestination) (int, int, error) {
+				return 1, 0, nil
+			},
+		},
+	}
+	if _, err := b.MachineNotify(ctx, "Notice", "Ready", ""); err == nil {
+		t.Fatal("MachineNotify with nil outboxStore succeeded, want error")
+	}
+	if _, err := b.MachineNotifyBot(ctx, "Notice", "Ready", "bot-1", "conv-1"); err == nil {
+		t.Fatal("MachineNotifyBot with nil outboxStore succeeded, want error")
+	}
+	if _, err := b.sendNotify(ctx, "", "Clawdline: Notice", "Notice", "Ready", "", "agent-root", PushDestination{}); err == nil {
+		t.Fatal("sendNotify with nil outboxStore succeeded, want error")
+	}
+	payload, _ := json.Marshal(completionPush{Terminal: "%1", After: time.Unix(1, 0), Tag: "done"})
+	n := b.settleDeliveryPush(ctx, store.Effect{ID: 7, Kind: EffectSessionDeliveryPush, Payload: payload}, reading{
+		at:      time.Unix(10, 0),
+		sources: map[string]bool{"tmux": true},
+	})
+	if n != 0 {
+		t.Fatalf("settleDeliveryPush with nil outboxStore = %d, want 0", n)
 	}
 }

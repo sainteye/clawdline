@@ -167,8 +167,9 @@ export class SubscriptionLeaseManager {
       this.socketSubscriptions.delete(channel)
       this.pendingSubscriptions.delete(channel)
     }
-    for (let start = 0; start < drop.length; start += this.limit) {
-      this.dispatchFrame("unsubscribe", drop.slice(start, start + this.limit))
+    const chunkSize = this.limit > 0 ? this.limit : drop.length
+    for (let start = 0; start < drop.length; start += chunkSize) {
+      this.dispatchFrame("unsubscribe", drop.slice(start, start + chunkSize))
     }
     return drop
   }

@@ -182,13 +182,14 @@ export class MachineKeyRing {
     } else if (value === undefined && this.resolveSenderKey) {
       source = "store"
       if (probe) probe.senderKeySource = source
+      const generation = this.pairingGeneration
       const asked = Date.now()
       try {
         value = await this.resolveSenderKey.call(this.resolverContext, sender, envelope)
       } finally {
         if (probe) probe.senderKeyLookupMs = Math.max(0, Date.now() - asked)
       }
-      if (typeof sender === "string" && sender) {
+      if (typeof sender === "string" && sender && generation === this.pairingGeneration) {
         if (isCryptoKeyObject(value)) boundedSet(this.storeSenderKeys, sender, value, MAX_STORE_CACHE)
         else if (!value) boundedAdd(this.senderKeyAbsent, sender, MAX_STORE_CACHE)
       }

@@ -829,7 +829,7 @@ func (l *Link) sendDirectProbe(c *terminalConnection) {
 	if l.relay == nil {
 		return
 	}
-	l.terminals.sendDirectProbeLocked(c, l.opts.Now, func(n uint64) (uint64, error) {
+	l.terminals.sendDirectProbe(c, l.opts.Now, func(n uint64) (uint64, error) {
 		data, err := json.Marshal(map[string]any{"v": 1, "type": "terminal_carrier_probe", "connection": c.id, "n": n})
 		if err != nil {
 			return 0, err

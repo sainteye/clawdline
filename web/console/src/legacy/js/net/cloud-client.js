@@ -832,7 +832,7 @@ export class CloudClient {
         if (!this.ready || this.retired) return;
         // Re-request retained state, including on read-only sockets. No claim that the discarded
         // first envelope was delivered: only the newly verified copy can advance replay state.
-        var channels = this.subscriptionLeases.channelsForMachine(machine, decodedChannelSegment);
+        var channels = this._leases().channelsForMachine(machine, decodedChannelSegment);
         if (channels.length) {
             this._sendSubscriptionFrame("unsubscribe", channels);
             this._sendSubscriptionFrame("subscribe", channels);
@@ -908,7 +908,7 @@ export class CloudClient {
         if (this.handlers && this.handlers.hello) this.handlers.hello({ write: this.allowWrites });
         if (this.handlers && this.handlers.conn) this.handlers.conn("live");
         this._emit({ type: "connection", state: "live", account: this.account, device: this.deviceID });
-        this.subscriptionLeases.replayOnReady();
+        this._leases().replayOnReady();
         // Any connection that did not take over from a live socket — a first one, a return from a
         // page the browser froze, a reconnect after a drop — may follow a relay eviction, whose replay holds
         // no rows. Every machine that says it can answer is asked for its rows; a renewal already
@@ -3456,7 +3456,7 @@ export class CloudClient {
                 if (!full) {
                     self.subscribe([channel]);
                     waiters.channel = channel;
-                    self.subscriptionLeases.hold(channel);
+                    self._leases().hold(channel);
                 }
             } catch (error) {
                 self._settleRead(key, null, cloudError("malformed_read", error.message));

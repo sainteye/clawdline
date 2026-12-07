@@ -345,7 +345,10 @@ func (l *Link) sweepTerminalConnections() {
 	connections := l.terminals.listSnapshot()
 	svc, err := l.terminalService()
 	for _, c := range connections {
-		dropped, denied := l.terminals.dropIfExpired(c, l.opts.Now)
+		present, dropped, denied := l.terminals.dropIfExpired(c, l.opts.Now)
+		if !present {
+			continue
+		}
 		if dropped {
 			l.retireTerminalConnection(c)
 			l.directOwnerRetired(c)

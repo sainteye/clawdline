@@ -35,9 +35,9 @@ import (
 // exactly that reason.
 type Broker struct {
 	Store *store.Store
-	// Narrow Store Ports allow isolated tests and extracted coordinators to
-	// depend on minimal storage interfaces instead of the full *store.Store.
-	// Nil falls back to Store.
+	// OutboxStore and LedgerStore are narrow test-only storage seams allowing
+	// isolated unit tests to stub outbox or read-only ledger paths without SQLite.
+	// Production leaves both nil so every read and write shares Store.
 	OutboxStore OutboxStorePort
 	LedgerStore LedgerReadStorePort
 	// Resources owns only newly allocated disposable directories. Legacy paths are never adopted.
@@ -122,7 +122,9 @@ type Broker struct {
 	// again after the document was written but before the effect was settled.
 	RecordPlanReview func(ctx context.Context, taskID string) error
 	// Settings encapsulates live-read machine settings, dispatch policy,
-	// language preferences, and model/linger defaults.
+	// language preferences, and model/linger defaults. Production always wires
+	// this via orchestrator_wiring.go; nil uses permissive defaults for isolated
+	// unit tests only.
 	Settings SettingsPolicyPort
 	// TerminalCapabilities is what this machine's terminals can do —
 	// read_screen and send_keys — asked before a dispatch is admitted
@@ -147,7 +149,9 @@ type Broker struct {
 	// MaxChildren is the per-root ceiling; the machine's is four times it.
 	MaxChildren int
 	// Processes encapsulates OS process start-time lookup, working directory
-	// inspection, resource usage checks, and process-group termination.
+	// inspection, and resource usage checks. Production always wires this via
+	// orchestrator_wiring.go; nil conservatively returns zero start times and
+	// disables process-start matching and CWD inspection.
 	Processes ProcessPort
 	// Notifications encapsulates push delivery, notification preference
 	// toggles, Bot reply language, and live Bot permission inspection.

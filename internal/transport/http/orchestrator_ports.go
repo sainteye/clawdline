@@ -61,9 +61,9 @@ func applyPushDestination(ctx context.Context, dest orchestrator.PushDestination
 		if dest.Permission != "" {
 			target = adapterpush.WithBotDecision(target, dest.Permission)
 		}
-		if dest.Quiet {
-			target = adapterpush.WithQuiet(target)
-		}
+	}
+	if dest.Quiet {
+		target = adapterpush.WithQuiet(target)
 	}
 	return target
 }
@@ -228,8 +228,4 @@ func (serverProcessPort) CWDs(context.Context) ([]string, error) {
 func (serverProcessPort) SupportsUses() bool { return false }
 func (serverProcessPort) Uses(context.Context, string) string {
 	return ""
-}
-func (serverProcessPort) SupportsStopGroup() bool { return false }
-func (serverProcessPort) StopGroup(int, time.Duration) error {
-	return nil
 }

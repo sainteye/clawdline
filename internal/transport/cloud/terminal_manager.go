@@ -344,21 +344,22 @@ func (m *terminalManager) drop(c *terminalConnection) bool {
 // dropIfExpired atomically checks key, unconfirmed, watch-receipt, and
 // revocation-tombstone deadlines under one lock acquisition and removes c if
 // any has elapsed, preventing a race where a receipt settles between checking
-// the deadline and removing the connection.
-func (m *terminalManager) dropIfExpired(c *terminalConnection, now func() time.Time) (dropped, denied bool) {
+// the deadline and removing the connection. present is false if c was already
+// removed from the active table before this check.
+func (m *terminalManager) dropIfExpired(c *terminalConnection, now func() time.Time) (present, dropped, denied bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.connections[terminalConnectionID(c.viewer, c.id)] != c {
-		return false, false
+		return false, false, false
 	}
 	t := sampleNow(now)
 	if !c.expires.After(t) ||
 		(!c.unconfirmedDeadline.IsZero() && !c.unconfirmedDeadline.After(t)) ||
 		(!c.watchReceiptDeadline.IsZero() && !c.watchReceiptDeadline.After(t)) ||
 		(c.denied && !c.deniedAt.Add(CloudTerminalRevocationRetireSecondsLimit*time.Second).After(t)) {
-		return m.dropLocked(c), false
+		return true, m.dropLocked(c), false
 	}
-	return false, c.denied
+	return true, false, c.denied
 }
 
 func (m *terminalManager) markDeniedForRefusal(c *terminalConnection, now func() time.Time) bool {
@@ -678,7 +679,7 @@ func (m *terminalManager) directSweepCheck(c *terminalConnection, now func() tim
 	return ackLate, probeLate, probeDue
 }
 
-func (m *terminalManager) sendDirectProbeLocked(c *terminalConnection, now func() time.Time, publish func(n uint64) (uint64, error)) {
+func (m *terminalManager) sendDirectProbe(c *terminalConnection, now func() time.Time, publish func(n uint64) (uint64, error)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c.probeN++

@@ -30,12 +30,13 @@ import {
   startSpin as startSpinOriginal,
 } from "./js/core/pixels.js"
 import { uuid as uuidOriginal } from "./js/core/util.js"
-import { bySessionId as bySessionIdOriginal } from "./js/view/derive.js"
 import {
+  findSessionByConversationId,
   LOCAL_SESSION_MACHINE,
-  sessionSelectionIdentity as sessionSelectionIdentityOriginal,
-  sessionSelectionKey as sessionSelectionKeyOriginal,
-} from "./js/session/selection.js"
+  sessionSelectionIdentity as sessionSelectionIdentityTS,
+  sessionSelectionKey as sessionSelectionKeyTS,
+  type SessionIdentityRow,
+} from "./session-identity.ts"
 
 export type StartIcon = { cells?: unknown[]; accent?: string; svg?: string } | null | undefined
 
@@ -131,15 +132,17 @@ export const spinClock = {
   start: () => startSpinOriginal as HTMLCanvasElement | null,
 }
 export function bySessionId(id: string, assistant?: string | null, machine?: string): { id: string } | null {
-  if (!assistant && !machine) return bySessionIdOriginal(id)
   const rows = (S as unknown as { sessions: SessionRow[] }).sessions
+  if (!assistant && !machine) {
+    return findSessionByConversationId(id, rows as unknown as readonly SessionIdentityRow[]) as { id: string } | null
+  }
   return rows.find(row => row.sessionId === id && (!assistant || row.assistant === assistant) &&
-    (!machine || sessionSelectionIdentityOriginal(row)?.machine === machine)) ?? null
+    (!machine || sessionSelectionIdentityTS(row)?.machine === machine)) ?? null
 }
 export const localSessionMachine = LOCAL_SESSION_MACHINE as string
 export type SelectionIdentity = { key: string; rowId: string; machine: string; session: string }
-export const sessionSelectionIdentity = sessionSelectionIdentityOriginal as (
+export const sessionSelectionIdentity = (
   row: unknown,
   fallbackMachine?: string,
-) => SelectionIdentity | null
-export const sessionSelectionKeyOf = sessionSelectionKeyOriginal as (row: unknown) => string | null
+): SelectionIdentity | null => sessionSelectionIdentityTS(row, fallbackMachine) as SelectionIdentity | null
+export const sessionSelectionKeyOf = (row: unknown): string | null => sessionSelectionKeyTS(row)

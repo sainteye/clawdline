@@ -336,7 +336,7 @@ func (f SettingsPolicyPortFuncs) BotWorkContinuationEnabled() bool {
 }
 
 // ProcessPort encapsulates OS process start-time lookup, working directory
-// inspection, resource usage checks, and process-group termination.
+// inspection, and resource usage checks.
 type ProcessPort interface {
 	SupportsStart() bool
 	Start(pid int) time.Time
@@ -344,16 +344,13 @@ type ProcessPort interface {
 	CWDs(ctx context.Context) ([]string, error)
 	SupportsUses() bool
 	Uses(ctx context.Context, path string) string
-	SupportsStopGroup() bool
-	StopGroup(pgid int, grace time.Duration) error
 }
 
 // ProcessPortFuncs adapts function callbacks to ProcessPort for tests.
 type ProcessPortFuncs struct {
-	OnStart     func(pid int) time.Time
-	OnCWDs      func(ctx context.Context) ([]string, error)
-	OnUses      func(ctx context.Context, path string) string
-	OnStopGroup func(pgid int, grace time.Duration) error
+	OnStart func(pid int) time.Time
+	OnCWDs  func(ctx context.Context) ([]string, error)
+	OnUses  func(ctx context.Context, path string) string
 }
 
 func (f ProcessPortFuncs) SupportsStart() bool { return f.OnStart != nil }
@@ -378,14 +375,6 @@ func (f ProcessPortFuncs) Uses(ctx context.Context, path string) string {
 		return ""
 	}
 	return f.OnUses(ctx, path)
-}
-
-func (f ProcessPortFuncs) SupportsStopGroup() bool { return f.OnStopGroup != nil }
-func (f ProcessPortFuncs) StopGroup(pgid int, grace time.Duration) error {
-	if f.OnStopGroup == nil {
-		return errProcessPortUnavailable
-	}
-	return f.OnStopGroup(pgid, grace)
 }
 
 // Nil-safe broker accessors for Squad, Notifications, Sessions, Settings, and Processes.
