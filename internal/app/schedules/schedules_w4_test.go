@@ -13,16 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/schedulestore"
-	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/session"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -129,7 +128,7 @@ func newW4(t *testing.T) *w4Fixture {
 	f := &w4Fixture{dir: dir, st: st, term: &w4Terminal{},
 		now: time.Date(2026, 9, 18, 9, 0, 30, 0, time.UTC)}
 	f.b = &orchestrator.Broker{
-		BrokerRepositories: orchestrator.BrokerRepositories{WorkItems: &st.Work.Items, WorkBoard: &st.Work.Board, WorkTodos: &st.Work.Workflow, WorkflowLaunches: &st.Work.Workflow, Handover: proposalstore.NewHandover(st.DB()), ResourceStore: usagestore.NewResource(st.DB()), SquadLaunches: squadstore.NewLaunch(st.DB()), SessionBoards: sessionstore.NewBoard(st.DB()), SessionPauses: sessionstore.New(st.DB())}, Store: st,
+		Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{},
 		Tasks:      taskdir.New(dir),
 		Git:        git.New(),
 		Dir:        dir,
@@ -419,7 +418,7 @@ func TestTheRetiredTablesAreNotWritten(t *testing.T) {
 	f := newW4(t)
 	_ = f.st.Close()
 	f.dir, f.st = dir, st
-	f.b.Store, f.b.Tasks, f.b.Dir = st, taskdir.New(dir), dir
+	f.b.Store, f.b.Tasks, f.b.Dir = store.NewBrokerStore(st), taskdir.New(dir), dir
 	f.book.Store = schedulestore.New(st.DB())
 	t.Cleanup(func() { _ = st.Close() })
 	id := f.schedule(t, "5c000005-0000-4000-8000-000000000005", "old store", map[string]any{"timeout_minutes": 1})

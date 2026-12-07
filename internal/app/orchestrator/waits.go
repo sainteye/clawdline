@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // File waits: one session holds paths in a repository, others wait for it to
@@ -54,7 +54,7 @@ type WaitRequest struct {
 
 // WaitOutcome is a registration's answer.
 type WaitOutcome struct {
-	Wait         store.WaitRow
+	Wait         ledger.WaitRow
 	Deduplicated bool
 }
 
@@ -173,9 +173,9 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 	}
 	now := b.now()
 	var out WaitOutcome
-	ids, err := b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
-		var change store.WaitChange
-		var found *store.WaitRow
+	ids, err := b.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+		var change ledger.WaitChange
+		var found *ledger.WaitRow
 		for i := range open {
 			w := open[i]
 			if w.Repository == req.Repository && w.Owner == req.Owner &&
@@ -190,13 +190,13 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 					fmt.Sprintf("%d file waits are already open on this machine; nothing was recorded.", ceiling),
 					map[string]any{"retry_after": 60, "limit": ceiling})
 			}
-			w := store.WaitRow{ID: uuidLike(), Repository: req.Repository, Paths: req.Paths, Owner: req.Owner,
+			w := ledger.WaitRow{ID: uuidLike(), Repository: req.Repository, Paths: req.Paths, Owner: req.Owner,
 				ReleaseCondition: req.ReleaseCondition, CreatedAt: now}
 			change.Put = &w
 			found = &w
 		}
 		change.WaitID = found.ID
-		var mine *store.WaiterRow
+		var mine *ledger.WaiterRow
 		for i := range found.Waiters {
 			if found.Waiters[i].Waiter == req.Waiter && found.Waiters[i].Open() {
 				mine = &found.Waiters[i]
@@ -205,12 +205,12 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 		if mine != nil {
 			out.Deduplicated = true
 		} else {
-			row := store.WaiterRow{Waiter: req.Waiter, Reason: req.Reason, CreatedAt: now}
-			change.PutWaiters = []store.WaiterRow{row}
+			row := ledger.WaiterRow{Waiter: req.Waiter, Reason: req.Reason, CreatedAt: now}
+			change.PutWaiters = []ledger.WaiterRow{row}
 			found.Waiters = append(found.Waiters, row)
 			mine = &row
 			payload, _ := json.Marshal(map[string]any{"wait": found.ID, "owner": req.Owner, "waiter": req.Waiter})
-			change.Events = append(change.Events, store.Event{Kind: "wait.joined", Subject: found.ID, Payload: payload})
+			change.Events = append(change.Events, ledger.Event{Kind: "wait.joined", Subject: found.ID, Payload: payload})
 		}
 		out.Wait = *found
 		// The owner is told once per waiter; a resend of a delivered request
@@ -222,7 +222,7 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 			}
 			body, _ := json.Marshal(waitDelivery{Wait: found.ID, Audience: "owner", Session: req.Owner,
 				Waiter: req.Waiter, Wire: wire})
-			change.Effects = append(change.Effects, store.Effect{Kind: EffectWaitDelivery, Subject: found.ID, Payload: body})
+			change.Effects = append(change.Effects, ledger.Effect{Kind: EffectWaitDelivery, Subject: found.ID, Payload: body})
 		}
 		return change, nil
 	})
@@ -230,7 +230,7 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 		return WaitOutcome{}, storeError(err)
 	}
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state == store.EffectDone {
+		if res.state == ledger.EffectDone {
 			continue
 		}
 		out.Wait = b.reloadWait(ctx, out.Wait)
@@ -247,8 +247,8 @@ func (b *Broker) RegisterWait(ctx context.Context, raw WaitRequest) (WaitOutcome
 	return out, nil
 }
 
-func (b *Broker) reloadWait(ctx context.Context, w store.WaitRow) store.WaitRow {
-	open, err := b.Store.Tasks.Coord.OpenWaits(ctx)
+func (b *Broker) reloadWait(ctx context.Context, w ledger.WaitRow) ledger.WaitRow {
+	open, err := b.Store.OpenWaits(ctx)
 	if err != nil {
 		return w
 	}
@@ -271,8 +271,8 @@ func (b *Broker) ReleaseWait(ctx context.Context, id, owner, commit, note string
 		return 0, badWait("commit is at most 200 bytes and note at most 1000.")
 	}
 	total := 0
-	ids, err := b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
-		var change store.WaitChange
+	ids, err := b.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+		var change ledger.WaitChange
 		for _, w := range open {
 			if w.ID != id {
 				continue
@@ -297,13 +297,13 @@ func (b *Broker) ReleaseWait(ctx context.Context, id, owner, commit, note string
 				}
 				body, _ := json.Marshal(waitDelivery{Wait: w.ID, Audience: "waiter", Session: x.Waiter,
 					Waiter: x.Waiter, Wire: wire})
-				change.Effects = append(change.Effects, store.Effect{Kind: EffectWaitDelivery, Subject: w.ID, Payload: body})
+				change.Effects = append(change.Effects, ledger.Effect{Kind: EffectWaitDelivery, Subject: w.ID, Payload: body})
 			}
 			if pending == 0 {
 				next.ReleasedAt = b.now()
 			}
 			payload, _ := json.Marshal(map[string]any{"wait": w.ID, "commit": commit, "pending": pending})
-			change.Events = []store.Event{{Kind: "wait.release", Subject: w.ID, Payload: payload}}
+			change.Events = []ledger.Event{{Kind: "wait.release", Subject: w.ID, Payload: payload}}
 			return change, nil
 		}
 		return change, refuse(http.StatusNotFound, "not_found", "No open wait has that id.")
@@ -313,7 +313,7 @@ func (b *Broker) ReleaseWait(ctx context.Context, id, owner, commit, note string
 	}
 	sent, pending := 0, 0
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state == store.EffectDone {
+		if res.state == ledger.EffectDone {
 			sent++
 		} else {
 			pending++
@@ -333,14 +333,14 @@ func (b *Broker) CancelWait(ctx context.Context, id, waiter string) error {
 	if !isLowercaseUUID(waiter) {
 		return sessionIsTerminal(waiter)
 	}
-	_, err := b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
-		var change store.WaitChange
+	_, err := b.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+		var change ledger.WaitChange
 		for _, w := range open {
 			if w.ID != id {
 				continue
 			}
 			left := 0
-			var mine *store.WaiterRow
+			var mine *ledger.WaiterRow
 			for i := range w.Waiters {
 				x := w.Waiters[i]
 				if x.Waiter == waiter && x.Open() {
@@ -356,14 +356,14 @@ func (b *Broker) CancelWait(ctx context.Context, id, waiter string) error {
 			}
 			mine.CancelledAt = b.now()
 			change.WaitID = w.ID
-			change.PutWaiters = []store.WaiterRow{*mine}
+			change.PutWaiters = []ledger.WaiterRow{*mine}
 			if left == 0 {
 				closed := w
 				closed.ReleasedAt = b.now()
 				change.Put = &closed
 			}
 			payload, _ := json.Marshal(map[string]any{"wait": w.ID, "waiter": waiter})
-			change.Events = []store.Event{{Kind: "wait.cancelled", Subject: w.ID, Payload: payload}}
+			change.Events = []ledger.Event{{Kind: "wait.cancelled", Subject: w.ID, Payload: payload}}
 			return change, nil
 		}
 		return change, refuse(http.StatusNotFound, "not_found", "No open wait has that id.")
@@ -375,8 +375,8 @@ func (b *Broker) CancelWait(ctx context.Context, id, waiter string) error {
 }
 
 // Waits is every open wait.
-func (b *Broker) Waits(ctx context.Context) ([]store.WaitRow, error) {
-	out, err := b.Store.Tasks.Coord.OpenWaits(ctx)
+func (b *Broker) Waits(ctx context.Context) ([]ledger.WaitRow, error) {
+	out, err := b.Store.OpenWaits(ctx)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -384,7 +384,7 @@ func (b *Broker) Waits(ctx context.Context) ([]store.WaitRow, error) {
 }
 
 // waitRequestWire is the `file_wait_request` notice, one line.
-func (b *Broker) waitRequestWire(w store.WaitRow, waiter, reason string) (string, error) {
+func (b *Broker) waitRequestWire(w ledger.WaitRow, waiter, reason string) (string, error) {
 	body := "[Clawdline file-wait] Repo: " + w.Repository + ". Exact paths: " + strings.Join(w.Paths, ", ") + ". " +
 		"Waiter Clawdline session id: " + waiter + ". Reason: " + reason + ". " +
 		"Release condition: " + w.ReleaseCondition + ". After the condition is met, release this " +
@@ -397,7 +397,7 @@ func (b *Broker) waitRequestWire(w store.WaitRow, waiter, reason string) (string
 }
 
 // waitReleaseWire is the `file_wait_release` notice, one line.
-func (b *Broker) waitReleaseWire(w store.WaitRow, commit, note string) (string, error) {
+func (b *Broker) waitReleaseWire(w ledger.WaitRow, commit, note string) (string, error) {
 	body := "[Clawdline file-wait release] Repo: " + w.Repository + ". Exact paths: " + strings.Join(w.Paths, ", ") + ". "
 	if commit != "" {
 		body += "Landed/released in commit " + commit + ". "
@@ -434,32 +434,32 @@ func noticeLine(obj map[string]any) (string, error) {
 
 // runWaitDelivery types one wait line into the session it is for, and stamps
 // the waiter row it answers. It never types into a session showing a menu.
-func runWaitDelivery(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runWaitDelivery(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var d waitDelivery
 	if err := json.Unmarshal(e.Payload, &d); err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "unreadable effect: " + err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: "unreadable effect: " + err.Error()}
 	}
 	target, err := b.terminalFor(ctx, d.Session, "")
 	if err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "session_not_found"}
+		return effectResult{state: ledger.EffectFailed, outcome: "session_not_found"}
 	}
 	if b.isChoosing(ctx, target.ID) {
 		outcome := "waiter_busy"
 		if d.Audience == "owner" {
 			outcome = "owner_busy"
 		}
-		return effectResult{state: store.EffectFailed, outcome: outcome}
+		return effectResult{state: ledger.EffectFailed, outcome: outcome}
 	}
 	if err := b.typeLine(ctx, target.ID, d.Wire); err != nil {
 		var busy lane.Busy
 		if errors.As(err, &busy) {
-			return effectResult{state: store.EffectFailed, outcome: "terminal_busy"}
+			return effectResult{state: ledger.EffectFailed, outcome: "terminal_busy"}
 		}
-		return effectResult{state: store.EffectFailed, outcome: err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error()}
 	}
 	at := b.now()
-	_, err = b.Store.Tasks.Coord.DecideWaits(ctx, func(open []store.WaitRow) (store.WaitChange, error) {
-		var change store.WaitChange
+	_, err = b.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
+		var change ledger.WaitChange
 		for _, w := range open {
 			if w.ID != d.Wait {
 				continue
@@ -492,8 +492,8 @@ func runWaitDelivery(ctx context.Context, b *Broker, e store.Effect) effectResul
 		return change, nil
 	})
 	payload, _ := json.Marshal(map[string]any{"wait": d.Wait, "audience": d.Audience, "terminal": target.ID})
-	res := effectResult{state: store.EffectDone, outcome: "typed",
-		events: []store.Event{{Kind: "wait.delivered", Subject: d.Wait, Payload: payload}}}
+	res := effectResult{state: ledger.EffectDone, outcome: "typed",
+		events: []ledger.Event{{Kind: "wait.delivered", Subject: d.Wait, Payload: payload}}}
 	if err != nil {
 		res.outcome = "typed; the delivery could not be stamped: " + err.Error()
 	}

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -26,10 +26,10 @@ func (b *Broker) ownedChildAvailable(ctx context.Context) bool {
 }
 
 func (b *Broker) ownedChildAvailableFor(ctx context.Context, assistant string) bool {
-	if assistant == projects.AssistantAntigravity {
+	if assistant == project.AssistantAntigravity {
 		return b.ownedChildAvailable(ctx)
 	}
-	return assistant == projects.AssistantGrok && b.canOpenOwnedChild() && b.OwnedChildren.ProviderAvailable(ctx, assistant)
+	return assistant == project.AssistantGrok && b.canOpenOwnedChild() && b.OwnedChildren.ProviderAvailable(ctx, assistant)
 }
 
 func childCWD(r Record) string {
@@ -44,13 +44,13 @@ func childCWD(r Record) string {
 }
 
 func ownedChildMatches(s session.Session, id, native, cwd string) bool {
-	return ownedChildMatchesFor(s, id, native, cwd, projects.AssistantAntigravity)
+	return ownedChildMatchesFor(s, id, native, cwd, project.AssistantAntigravity)
 }
 func ownedChildMatchesFor(s session.Session, id, native, cwd, assistant string) bool {
 	return id != "" && native != "" && filepath.IsAbs(cwd) &&
 		strings.HasPrefix(id, "owned:acp:") && s.ID == id &&
 		s.Backend == session.BackendOwned && s.Binding == session.BindingProtocol &&
-		projects.OwnedAssistant(assistant) && string(s.Assistant) == assistant && s.ConversationID == native &&
+		project.OwnedAssistant(assistant) && string(s.Assistant) == assistant && s.ConversationID == native &&
 		filepath.Clean(s.CWD) == filepath.Clean(cwd)
 }
 
@@ -70,7 +70,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	if r.Model != "" && !modelName(r.Model) {
 		return fail(errors.New("invalid owned child model"))
 	}
-	if r.ReasoningEffort != "" && !projects.KnownAntigravityEffort(r.ReasoningEffort) {
+	if r.ReasoningEffort != "" && !project.KnownAntigravityEffort(r.ReasoningEffort) {
 		return fail(errors.New("invalid owned child reasoning effort"))
 	}
 	parent := ""
@@ -100,7 +100,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	opened()
 	if owned.Row.ID == "" {
 		if prepared.launch.ID != "" {
-			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		if openErr == nil {
 			openErr = errors.New("owned_child_binding_invalid")
@@ -132,7 +132,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	}
 	if openErr != nil {
 		if prepared.launch.ID != "" {
-			_ = b.SquadLaunches.FailSquadLaunch(rec, prepared.launch.ID)
+			_ = b.Store.FailSquadLaunch(rec, prepared.launch.ID)
 		}
 		return fail(openErr)
 	}
@@ -143,7 +143,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 		if err := b.recordSquadTerminal(rec, prepared, r.ChildTerminalID); err != nil {
 			return fail(err)
 		}
-		if err := b.SquadLaunches.BindSquadConversation(rec, prepared.launch.ID, r.ChildConversationID); err != nil {
+		if err := b.Store.BindSquadConversation(rec, prepared.launch.ID, r.ChildConversationID); err != nil {
 			return fail(err)
 		}
 	}
@@ -179,9 +179,9 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	return r
 }
 
-func (b *Broker) runCloseOwnedChild(ctx context.Context, e store.Effect, c closeChildEffect) effectResult {
+func (b *Broker) runCloseOwnedChild(ctx context.Context, e ledger.Effect, c closeChildEffect) effectResult {
 	fail := func(code string, err error) effectResult {
-		return effectResult{state: store.EffectFailed, outcome: code, err: err}
+		return effectResult{state: ledger.EffectFailed, outcome: code, err: err}
 	}
 	if !b.canCloseOwnedChild() {
 		return fail("owned_child_close_unavailable", nil)
@@ -198,6 +198,6 @@ func (b *Broker) runCloseOwnedChild(ctx context.Context, e store.Effect, c close
 		return effectResult{deferErr: err}
 	}
 	payload, _ := json.Marshal(map[string]any{"task": e.Subject, "backend": "owned", "pane": c.Pane, "closed": true})
-	return effectResult{state: store.EffectDone, outcome: "closed",
-		events: []store.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}}
+	return effectResult{state: ledger.EffectDone, outcome: "closed",
+		events: []ledger.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}}
 }

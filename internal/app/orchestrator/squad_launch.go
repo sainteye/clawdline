@@ -5,8 +5,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/squad"
 )
 
 // checkSquadDispatchActor ties an automatic assignment to the bound root
@@ -28,7 +28,7 @@ func (b *Broker) checkSquadDispatchActor(ctx context.Context, req DispatchReques
 			return refuse(http.StatusConflict, "squad_auto_dispatch_disabled", "Automatic role selection is off on this machine.")
 		}
 	}
-	actor, bound, err := b.SquadLaunches.AuthenticateSquadActor(ctx, req.ActorCapability)
+	actor, bound, err := b.Store.AuthenticateSquadActor(ctx, req.ActorCapability)
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func (b *Broker) checkSquadDispatchActor(ctx context.Context, req DispatchReques
 		// A Session opened before squad snapshots, or without a role, has no
 		// capability. Preserve its existing dispatch route. A pending squad
 		// launch cannot use this compatibility path.
-		hasLaunch, err := b.SquadLaunches.SquadHasLaunchForSession(ctx, rootTerminal, record.Root.SessionID)
+		hasLaunch, err := b.Store.SquadHasLaunchForSession(ctx, rootTerminal, record.Root.SessionID)
 		if err != nil {
 			return err
 		}
@@ -63,13 +63,13 @@ func (b *Broker) checkSquadDispatchActor(ctx context.Context, req DispatchReques
 }
 
 type brokerSquadLaunch struct {
-	launch store.SquadLaunch
-	files  squadfiles.Files
+	launch ledger.SquadLaunch
+	files  squad.LaunchFiles
 }
 
 // prepareSquadLaunch publishes a persona's launch files. claims are the
 // task's declared writes, nil when there is no task (a handoff), and decide
-// which role skills the prompt lists (squadfiles.PublishFor).
+// which role skills the prompt lists (squad.PublishFor).
 func (b *Broker) prepareSquadLaunch(ctx context.Context, personaID, projectPath string, claims []string) (brokerSquadLaunch, error) {
 	if personaID == "" || b.Squad == nil || !b.Squad.SupportsResolveSnapshot() || b.Store == nil {
 		return brokerSquadLaunch{}, nil
@@ -78,14 +78,14 @@ func (b *Broker) prepareSquadLaunch(ctx context.Context, personaID, projectPath 
 	if err != nil {
 		return brokerSquadLaunch{}, err
 	}
-	launch, err := b.SquadLaunches.PrepareSquadLaunch(ctx, document)
+	launch, err := b.Store.PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		return brokerSquadLaunch{}, err
 	}
-	files, err := squadfiles.PublishFor(b.Dir, launch.ID, launch.SnapshotID, launch.ActorCapability, document,
-		squadfiles.Task{Claims: claims})
+	files, err := b.Squad.PublishFor(b.Dir, launch.ID, launch.SnapshotID, launch.ActorCapability, document,
+		squad.LaunchTask{Claims: claims})
 	if err != nil {
-		_ = b.SquadLaunches.FailSquadLaunch(ctx, launch.ID)
+		_ = b.Store.FailSquadLaunch(ctx, launch.ID)
 		return brokerSquadLaunch{}, err
 	}
 	return brokerSquadLaunch{launch: launch, files: files}, nil
@@ -98,10 +98,10 @@ func (b *Broker) recordSquadTerminal(ctx context.Context, prepared brokerSquadLa
 	// The provider already opened. Both records are retried by the inventory
 	// observer; an error here must not turn a running child into an unowned
 	// second launch on retry.
-	if err := squadfiles.RecordTerminal(prepared.files, terminalID); err != nil {
+	if err := b.Squad.RecordTerminal(prepared.files, terminalID); err != nil {
 		log.Printf("squad launch %s: terminal receipt could not be written: %v", prepared.launch.ID, err)
 	}
-	if err := b.SquadLaunches.RecordSquadTerminal(ctx, prepared.launch.ID, terminalID); err != nil {
+	if err := b.Store.RecordSquadTerminal(ctx, prepared.launch.ID, terminalID); err != nil {
 		log.Printf("squad launch %s: terminal binding pending recovery: %v", prepared.launch.ID, err)
 		return err
 	}

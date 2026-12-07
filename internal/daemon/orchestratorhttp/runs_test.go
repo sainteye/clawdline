@@ -7,14 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestSessionRunReadsOnlyTheRunOfTheNamedSession(t *testing.T) {
 	broker := moduleBroker(t)
-	runs := &app.Runs{Store: broker.Store}
-	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Store: broker.Store, Runs: runs}))
+	runs := &app.Runs{Store: broker.Store.(*store.BrokerStore).Store}
+	handler, local, machine := moduleRouter(t, broker.Dir, New(Runtime{Store: broker.Store.(*store.BrokerStore).Store, Runs: runs}))
 	const path = "/v1/orchestrator/sessions/conversation/run"
 	if rec := serve(t, handler, http.MethodGet, path, local, "", false); rec.Code != http.StatusForbidden {
 		t.Fatalf("local request: %d %s", rec.Code, rec.Body)

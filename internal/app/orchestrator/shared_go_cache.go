@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -39,11 +39,11 @@ func (b *Broker) prepareChildGoCache(ctx context.Context, r Record, cwd string) 
 		return r, nil
 	}
 	switch r.Assistant {
-	case projects.AssistantCodex:
+	case project.AssistantCodex:
 		if (r.PermissionMode != "edits" && r.PermissionMode != "full") || len(codexGitWritePaths(r, cwd)) == 0 {
 			return r, nil
 		}
-	case projects.AssistantClaude:
+	case project.AssistantClaude:
 		if r.PermissionMode != "full" {
 			return r, nil
 		}
@@ -73,7 +73,7 @@ func (b *Broker) attachSharedGoCache(ctx context.Context, r Record, beforeStart 
 	if project == "" {
 		project = r.ProjectDir
 	}
-	project, ok := projects.CanonicalProjectKey(project)
+	project, ok := b.Projects.CanonicalProjectKey(project)
 	if !ok {
 		return r, errors.New("resource_project_unknown")
 	}
@@ -107,7 +107,7 @@ func (b *Broker) attachSharedGoCache(ctx context.Context, r Record, beforeStart 
 // Their output publication is relevant only to their individual resources.
 func (b *Broker) sharedGoOwner(ctx context.Context, id string) (taskresources.OwnerState, error) {
 	out := taskresources.OwnerState{Presence: "unknown", UsePresence: "unknown"}
-	resources, next, err := b.ResourceStore.TaskResourcesByOwnerPage(ctx, "shared_go", id, "")
+	resources, next, err := b.Store.TaskResourcesByOwnerPage(ctx, "shared_go", id, "")
 	if err != nil || next != "" || len(resources) != 1 {
 		return out, errors.New("resource_shared_cache_unknown")
 	}
@@ -121,7 +121,7 @@ func (b *Broker) sharedGoOwner(ctx context.Context, id string) (taskresources.Ow
 	consumers := 0
 	after := ""
 	for {
-		rows, next, err := b.ResourceStore.TaskResourceSourcePage(ctx, after)
+		rows, next, err := b.Store.TaskResourceSourcePage(ctx, after)
 		if err != nil {
 			return out, err
 		}
@@ -147,7 +147,7 @@ func (b *Broker) sharedGoOwner(ctx context.Context, id string) (taskresources.Ow
 			if !r.State.Terminal() || r.FinishedAt.IsZero() {
 				return out, nil
 			}
-			if !ownedPath(b.Tasks.Dir, r.Dir, r.ID) {
+			if !ownedPath(taskRoot(b.Tasks), r.Dir, r.ID) {
 				return out, errors.New("resource_shared_use_unverified")
 			}
 			presence, err := b.sharedGoConsumerPresence(r, read, occupied)
@@ -212,7 +212,7 @@ func (b *Broker) UseCallbackGoCache(ctx context.Context, id string) (taskresourc
 			return taskresources.Allocation{}, err
 		}
 	}
-	resource, err := b.ResourceStore.TaskResource(ctx, r.Callback.GoCacheID)
+	resource, err := b.Store.TaskResource(ctx, r.Callback.GoCacheID)
 	if err != nil {
 		return taskresources.Allocation{}, err
 	}
@@ -224,7 +224,7 @@ func (b *Broker) UseCallbackGoCache(ctx context.Context, id string) (taskresourc
 	if sourceProject == "" {
 		sourceProject = r.ProjectDir
 	}
-	project, ok := projects.CanonicalProjectKey(sourceProject)
+	project, ok := b.Projects.CanonicalProjectKey(sourceProject)
 	if !ok || resource.Owner.Kind != "shared_go" || resource.Owner.Project != project || r.Callback.GoCacheProject != project || r.Callback.GoCachePath != path || (resource.LastOutcome != "" && resource.LastOutcome != "kept") {
 		return taskresources.Allocation{}, errors.New("resource_shared_use_unverified")
 	}

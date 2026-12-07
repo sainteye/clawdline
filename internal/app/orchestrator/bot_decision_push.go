@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -70,7 +70,7 @@ func (b *Broker) BotDecisionIntent(ctx context.Context, tx *sql.Tx, bot pa.Bot, 
 	if err != nil {
 		return err
 	}
-	return b.Store.Tasks.Outbox.AppendEffectTx(ctx, tx, store.Effect{Kind: kind, Subject: p.Tag, Payload: payload})
+	return b.Store.AppendEffectTx(ctx, tx, ledger.Effect{Kind: kind, Subject: p.Tag, Payload: payload})
 }
 
 var (
@@ -100,27 +100,27 @@ func botPushPreview(line string) string {
 	return line
 }
 
-func runBotDecisionPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runBotDecisionPush(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var p botDecisionPush
 	if json.Unmarshal(e.Payload, &p) != nil || p.Bot == "" || p.Conversation == "" || p.Permission == "" || p.Tag == "" || p.Name == "" {
-		return effectResult{state: store.EffectFailed, outcome: "the effect carries no waiting Bot decision"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the effect carries no waiting Bot decision"}
 	}
 	if !b.pushEnabled("push_on_waiting", true) {
-		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
+		return effectResult{state: ledger.EffectDone, outcome: "disabled_by_user"}
 	}
 	// The question may have been answered, withdrawn or expired between the
 	// commit and this run; a push about a closed question is noise.
 	if b.canCheckBotPermission() {
 		offer, err := b.botPermission(ctx, pa.BotKey{MachineID: p.Machine, BotID: p.Bot}, p.Permission)
 		if err == nil && offer.Decision != nil && offer.Decision.Memory != "" {
-			return effectResult{state: store.EffectDone, outcome: "memory_panel"}
+			return effectResult{state: ledger.EffectDone, outcome: "memory_panel"}
 		}
 		if err == nil && (offer.State != pa.PermissionPending || !offer.ExpiresAt.IsZero() && !b.now().Before(offer.ExpiresAt)) {
-			return effectResult{state: store.EffectDone, outcome: "already_closed"}
+			return effectResult{state: ledger.EffectDone, outcome: "already_closed"}
 		}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	language := b.botNotificationLanguage()
 	title := productcopy.Format(language, "bot.decision.title", map[string]string{"name": p.Name})
@@ -131,16 +131,16 @@ func runBotDecisionPush(ctx context.Context, b *Broker, e store.Effect) effectRe
 	dest := PushDestination{Bot: p.Bot, Conversation: p.Conversation, Permission: p.Permission}
 	sent, failed, err := b.sendPush(ctx, title, body, "", p.Tag, dest)
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "bot": p.Bot, "permission": p.Permission, "sent": sent, "failed": failed})
-	events := []store.Event{{Kind: "bot.decision.pushed", Subject: e.Subject, Payload: result}}
+	events := []ledger.Event{{Kind: "bot.decision.pushed", Subject: e.Subject, Payload: result}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	default:
-		return effectResult{state: store.EffectDone, outcome: "pushed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "pushed", events: events}
 	}
 }
 
@@ -148,8 +148,8 @@ func runBotDecisionPush(ctx context.Context, b *Broker, e store.Effect) effectRe
 // next beat because a console reports its chat on screen. A wrong "on screen"
 // (a tab left open on a desk) delays the push by at most
 // MaxBotViewingHoldSeconds; it never drops it.
-func (b *Broker) holdBotDecisionPush(e store.Effect) bool {
-	if e.Kind != EffectBotDecisionPush || e.State != store.EffectPending || b.BotPresence == nil {
+func (b *Broker) holdBotDecisionPush(e ledger.Effect) bool {
+	if e.Kind != EffectBotDecisionPush || e.State != ledger.EffectPending || b.BotPresence == nil {
 		return false
 	}
 	var p botDecisionPush
@@ -163,30 +163,30 @@ func (b *Broker) holdBotDecisionPush(e store.Effect) bool {
 	return b.BotPresence.Viewing(p.Bot, p.Conversation, now)
 }
 
-func runBotDecisionRetract(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runBotDecisionRetract(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var p botDecisionPush
 	if json.Unmarshal(e.Payload, &p) != nil || p.Bot == "" || p.Conversation == "" || p.Permission == "" || p.Tag == "" || p.Name == "" {
-		return effectResult{state: store.EffectFailed, outcome: "the effect carries no closed Bot decision"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the effect carries no closed Bot decision"}
 	}
 	// Only a notification that reached a push service has anything to
 	// replace; a held, muted or unsubscribed push showed nothing.
-	outbox := b.outboxStore()
+	outbox := b.Store
 	if outbox == nil {
-		return effectResult{state: store.EffectFailed, outcome: errOutboxStoreUnavailable.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: errOutboxStoreUnavailable.Error()}
 	}
 	pushes, err := outbox.Effects(ctx, EffectBotDecisionPush, p.Tag)
 	if err != nil {
-		return effectResult{state: store.EffectFailed, outcome: err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error()}
 	}
 	shown := false
 	for _, push := range pushes {
-		shown = shown || push.Outcome == "pushed" || push.State == store.EffectStarted || push.State == store.EffectUnknown
+		shown = shown || push.Outcome == "pushed" || push.State == ledger.EffectStarted || push.State == ledger.EffectUnknown
 	}
 	if !shown {
-		return effectResult{state: store.EffectDone, outcome: "never_pushed"}
+		return effectResult{state: ledger.EffectDone, outcome: "never_pushed"}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	language := b.botNotificationLanguage()
 	title := productcopy.Format(language, "bot.decision.closed.title", map[string]string{"name": p.Name})
@@ -194,15 +194,15 @@ func runBotDecisionRetract(ctx context.Context, b *Broker, e store.Effect) effec
 	dest := PushDestination{Bot: p.Bot, Conversation: p.Conversation, Quiet: true}
 	sent, failed, err := b.sendPush(ctx, title, body, "", p.Tag, dest)
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "bot": p.Bot, "permission": p.Permission, "sent": sent, "failed": failed})
-	events := []store.Event{{Kind: "bot.decision.retracted", Subject: e.Subject, Payload: result}}
+	events := []ledger.Event{{Kind: "bot.decision.retracted", Subject: e.Subject, Payload: result}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	default:
-		return effectResult{state: store.EffectDone, outcome: "retracted", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "retracted", events: events}
 	}
 }

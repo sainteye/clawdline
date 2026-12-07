@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -179,7 +180,7 @@ func TestTheLaunchLineIsSpelledForItsOwnCLI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		line := shellCommand(launch, Record{Assistant: c.assistant, PermissionMode: c.mode}, tasks, cwd)
+		line := shellCommand(project.Launch(launch), Record{Assistant: c.assistant, PermissionMode: c.mode}, tasks, cwd)
 		if want := projects.ClawdlinePathEnv(); !strings.Contains(line, want) {
 			t.Errorf("%s/%s: the launch line does not put Clawdline on PATH:\n%s", c.assistant, c.mode, line)
 		}

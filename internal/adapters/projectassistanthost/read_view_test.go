@@ -5,11 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
-	"github.com/sainteye/clawdline/internal/adapters/sessionstore"
-	"github.com/sainteye/clawdline/internal/adapters/squadstore"
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	hoststore "github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -180,7 +178,7 @@ func TestHostReadViewBorrowsReaderAndRebuildExpiresEpoch(t *testing.T) {
 	old := f.o.Broker
 	f.o.Database = f.st.ProjectAssistantDatabase()
 	f.o.Reader = f.st.ProjectAssistantReader()
-	f.o.Broker = &orchestrator.Broker{BrokerRepositories: orchestrator.BrokerRepositories{WorkItems: &f.st.Work.Items, WorkBoard: &f.st.Work.Board, WorkTodos: &f.st.Work.Workflow, WorkflowLaunches: &f.st.Work.Workflow, Handover: proposalstore.NewHandover(f.st.DB()), ResourceStore: usagestore.NewResource(f.st.DB()), SquadLaunches: squadstore.NewLaunch(f.st.DB()), SessionBoards: sessionstore.NewBoard(f.st.DB()), SessionPauses: sessionstore.New(f.st.DB())}, Store: f.st, Tasks: old.Tasks, Git: old.Git, Dir: old.Dir, Launcher: old.Launcher, ScreenReadEvery: old.ScreenReadEvery, Settings: old.Settings, Live: old.Live, TerminalIO: old.TerminalIO}
+	f.o.Broker = &orchestrator.Broker{Store: hoststore.NewBrokerStore(f.st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: old.Tasks, Git: old.Git, Dir: old.Dir, Launcher: old.Launcher, ScreenReadEvery: old.ScreenReadEvery, Settings: old.Settings, Live: old.Live, TerminalIO: old.TerminalIO}
 	f.start(t)
 	s, err = f.h.Service()
 	if err != nil {

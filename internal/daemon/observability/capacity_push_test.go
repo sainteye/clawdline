@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -63,7 +64,7 @@ func pushBeat(t *testing.T, s *capacityState, readings map[string]capacity.Readi
 			return capacity.Reading{Known: true}
 		}
 	}
-	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(s.store()), Store: s.store(), Notifications: orchestrator.NotificationPortFuncs{OnPush: p.push}}
+	broker := &orchestrator.Broker{Store: store.NewBrokerStore(s.store()), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Notifications: orchestrator.NotificationPortFuncs{OnPush: p.push}}
 	b := &capacityBeat{resolved: resolved, tracker: capacity.NewTracker(),
 		measure: func() map[string]func() capacity.Reading { return measures },
 		record:  s.store().Append, since: time.Now(), started: time.Now(), tick: time.Minute,

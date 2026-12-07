@@ -10,10 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+
+	"github.com/google/uuid"
 )
 
 func TestStoragePreparationOutlivesTheShortLeaseRequest(t *testing.T) {
@@ -230,7 +233,7 @@ func TestStoppingResourceWorkersPreservesTheWaiterWithoutGranting(t *testing.T) 
 	if err := b.StopResourceWorkers(stop); err != nil {
 		t.Fatal(err)
 	}
-	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
+	st, err := testSQLite(b.Store).Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) != 1 {
 		t.Fatal(st, err)
 	}
@@ -250,7 +253,7 @@ func TestCancelledPreparationCannotLaterGrantOrReuseItsReadyResult(t *testing.T)
 	if a, err := b.Acquire(ctx, req); refusalCode(err) != "lease_cancelled" || a.State == "granted" {
 		t.Fatal("cancelled request reused a ready proof", a, err)
 	}
-	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
+	st, err := testSQLite(b.Store).Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) != 0 {
 		t.Fatal(st, err)
 	}
@@ -265,7 +268,7 @@ func TestPreparationRestartRequiresAFreshServiceProof(t *testing.T) {
 	}
 	waitPreparationIdle(t, b)
 	old := b.Resources
-	next := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, AsyncResourceAdmission: true, Resources: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}}
+	next := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, ResourceAdmission: ResourceAdmission{AsyncResourceAdmission: true}, Resources: &taskresources.Service{Store: old.Store, FS: old.FS, Owner: old.Owner, FreeSpace: old.FreeSpace, OtherUsage: old.OtherUsage}}
 	var calls atomic.Int32
 	next.Resources.OtherUsage = func(context.Context) (taskresource.Usage, error) {
 		calls.Add(1)
@@ -338,7 +341,7 @@ func TestPreparationReturnsDurableHardCapacityRefusalWithoutHoldingLease(t *test
 	if err != nil || len(events) != 1 {
 		t.Fatal(events, err)
 	}
-	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
+	st, err := testSQLite(b.Store).Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) != 0 {
 		t.Fatal(st, err)
 	}

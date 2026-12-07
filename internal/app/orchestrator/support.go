@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // The answering workspace is an operator installation, not a member checkout.
@@ -46,7 +46,7 @@ func supportPermissionArgs(r Record, cwd, executable string) []string {
 	}
 	args := []string{"--strict-config", "--no-daemon"}
 	for _, value := range config {
-		args = append(args, "--config", projects.ShellQuoted(value))
+		args = append(args, "--config", project.ShellQuoted(value))
 	}
 	return append(args, "--ask-for-approval", "never")
 }

@@ -7,11 +7,11 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
+	"github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -35,7 +35,7 @@ const AcceptSecretEnv = "CLAWDLINE_TASK_SECRET"
 
 func (b *Broker) taskCommand(verb, dir string, port int) string {
 	exe := b.taskExecutable()
-	return fmt.Sprintf("%s task %s --port %d %s", projects.ShellQuoted(exe), verb, port, projects.ShellQuoted(dir))
+	return fmt.Sprintf("%s task %s --port %d %s", project.ShellQuoted(exe), verb, port, project.ShellQuoted(dir))
 }
 
 func (b *Broker) taskExecutable() string {
@@ -59,7 +59,7 @@ func (b *Broker) taskExecutable() string {
 // The prefix and verbatim announcement identify the child and its task.
 func FirstLine(r Record, language string) string {
 	return fmt.Sprintf(
-		projects.ChildFirstLinePrefix+"%s. Say this line first, verbatim: %s Then read %s and follow it exactly.",
+		project.ChildFirstLinePrefix+"%s. Say this line first, verbatim: %s Then read %s and follow it exactly.",
 		r.ID, announce(r.Title, language), filepath.ToSlash(filepath.Join(r.Dir, "CHILD.md")))
 }
 
@@ -198,7 +198,7 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	w("")
 	w("```bash")
 	w("%s task notify --port %d --title '<at most 80 characters>' --body '<at most 500 characters>' %s",
-		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
+		project.ShellQuoted(b.taskExecutable()), port, project.ShellQuoted(dir))
 	w("```")
 	w("")
 	w("One note only when the write set, approach, dependency, risk or blocker materially differs")
@@ -206,7 +206,7 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	w("")
 	w("```bash")
 	w("%s task progress --port %d --note '<one sentence, at most 300 characters>' %s",
-		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
+		project.ShellQuoted(b.taskExecutable()), port, project.ShellQuoted(dir))
 	w("```")
 	w("")
 
@@ -248,7 +248,7 @@ func (b *Broker) writeChildReport(w func(string, ...any), r Record, dir string, 
 	w(` "finished_at": "<ISO8601 UTC>"}`)
 	w("```")
 	w("")
-	w(`- "status" is "failure" when you could not do it. `+"`last` is `pass`, `fail` or `skipped`; `scope` is one line of at most %d characters.", taskdir.VerificationScopeLimit)
+	w(`- "status" is "failure" when you could not do it. `+"`last` is `pass`, `fail` or `skipped`; `scope` is one line of at most %d characters.", task.VerificationScopeLimit)
 	if r.botWorker() {
 		w(`- Use "close":{"decision":"ready"} when your side is done. The dispatcher merges and the daemon checks safety.`)
 		w(`- Keep open with "close":{"decision":"keep","reason":"<plain language>"}. Add "until":"landing" only if landing is the sole condition. Omission means keep (not stated).`)
@@ -289,7 +289,7 @@ func worktreeCommitInstruction(r Record) string {
 	if canCommitWorktree(r) {
 		return "**Commit early and often, on this branch only.** The branch is the delivery."
 	}
-	if !r.Worktree.Detached && r.Assistant == projects.AssistantCodex && r.PermissionMode == "ask" {
+	if !r.Worktree.Detached && r.Assistant == project.AssistantCodex && r.PermissionMode == "ask" {
 		return "Commit on this branch only if your native Git permissions allow it. Otherwise the root commits."
 	}
 	return "**Do not commit**: this launch has no verified worktree Git write capability. The root commits."
@@ -300,11 +300,11 @@ func canCommitWorktree(r Record) bool {
 		return false
 	}
 	switch r.Assistant {
-	case projects.AssistantClaude:
+	case project.AssistantClaude:
 		return true
-	case projects.AssistantGrok:
+	case project.AssistantGrok:
 		return r.PermissionMode == "full"
-	case projects.AssistantCodex:
+	case project.AssistantCodex:
 		return (r.PermissionMode == "edits" || r.PermissionMode == "full") && len(codexGitWritePaths(r, r.Worktree.Path)) > 0
 	default:
 		return false
@@ -390,7 +390,7 @@ func (b *Broker) writeGateCheckerBrief(w func(string, ...any), r Record, cwd, di
 	w("")
 	w("```bash")
 	w("%s task gate-evidence --port %d --artifact <stable-id> --media-type <media/type> %s <file>",
-		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
+		project.ShellQuoted(b.taskExecutable()), port, project.ShellQuoted(dir))
 	w("```")
 	w("")
 	w("At most %d artifacts, %d bytes each and %d bytes total are accepted. Keep each returned artifact id;")
@@ -416,7 +416,7 @@ func (b *Broker) writeGateCheckerBrief(w func(string, ...any), r Record, cwd, di
 	w("")
 	w("```bash")
 	w("%s task gate-result --port %d %s <json-file>",
-		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
+		project.ShellQuoted(b.taskExecutable()), port, project.ShellQuoted(dir))
 	w("```")
 	w("")
 	w("The daemon validates the exact result bytes, frozen identity, referenced durable artifacts, and the")

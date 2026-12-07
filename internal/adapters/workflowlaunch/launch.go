@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
 	"github.com/sainteye/clawdline/internal/adapters/codegraph"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/workflow"
-	"os"
-	"path/filepath"
-	"strings"
 )
 
 type Service struct {
@@ -20,10 +21,7 @@ type Service struct {
 	Dir     string
 	Resolve func(string, bool) (workflow.Snapshot, error)
 }
-type Prepared struct {
-	ID, Text string
-	store    *store.Store
-}
+type Prepared = workflow.Prepared
 
 // Prepare preserves workflow inheritance for interactive Root launches.
 // Image-review consent is sampled for each new execution and never for a resume.
@@ -147,39 +145,7 @@ func (s Service) PrepareForAudience(ctx context.Context, root, resume, parent st
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{ID: launch.ID, Text: text, store: s.Store}, nil
-}
-
-// Wrap keeps the provider's argv, environment and prompt intact. The waiting
-// parent carries only a launch ID so process observation can recover after a crash.
-func (p Prepared) Wrap(command string) string {
-	if p.ID == "" {
-		return command
-	}
-	return "sh -c " + projects.ShellQuoted(command+"; clawdline_workflow_status=$?; exit \"$clawdline_workflow_status\"") + " " + projects.ShellQuoted("clawdline-workflow:"+p.ID)
-}
-func (p Prepared) Record(ctx context.Context, terminal string) error {
-	if p.ID == "" {
-		return nil
-	}
-	return p.store.Work.Workflow.RecordWorkflowTerminal(ctx, p.ID, terminal)
-}
-
-// Bind records a daemon-owned provider's exact native conversation before its first input.
-// The same persisted launch ID is retained in its private context for recovery.
-func (p Prepared) Bind(ctx context.Context, terminal, conversation string) error {
-	if p.ID == "" {
-		return nil
-	}
-	if err := p.Record(ctx, terminal); err != nil {
-		return err
-	}
-	return p.store.Work.Workflow.BindWorkflowConversation(ctx, p.ID, terminal, conversation)
-}
-func (p Prepared) Fail(ctx context.Context) {
-	if p.ID != "" {
-		_ = p.store.Work.Workflow.FailWorkflowLaunch(ctx, p.ID)
-	}
+	return workflow.NewPrepared(launch.ID, text, &s.Store.Work.Workflow), nil
 }
 
 // computerEnabled reads the computer bridge's saved grant. Unreadable or

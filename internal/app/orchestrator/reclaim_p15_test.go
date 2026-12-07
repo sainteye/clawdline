@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 )
@@ -126,7 +128,7 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 		{ID: idCheckedOut, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idCheckedOut}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
 	}
 
-	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Git: g, Clock: func() time.Time { return now }}
+	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Git: g, Clock: func() time.Time { return now }}
 	rep := ReclaimReport{At: now}
 	b.reclaimMergedBranches(ctx, records, &rep, false)
 

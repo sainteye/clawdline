@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -107,7 +109,7 @@ func TestSessionDeliveryWaitsForFreshIdleAfterReport(t *testing.T) {
 	if pushes != 1 {
 		t.Fatalf("finished answer pushed %d times, want once", pushes)
 	}
-	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 	if err != nil || len(effects) != 1 || effects[0].Attempts != 1 || effects[0].State != store.EffectDone {
 		t.Fatalf("outbox = %+v, %v", effects, err)
 	}
@@ -179,7 +181,7 @@ func TestDeliveryPushRecoveryKeepsTheTurnBoundary(t *testing.T) {
 				State: session.StateWorking, Evidence: session.EvidenceRegistry,
 				Observation: session.Observation{ObservedAt: at.Add(time.Second), Freshness: session.FreshnessCurrent}}
 			pushes := 0
-			b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Live: func(context.Context) []session.Session { return []session.Session{row} },
+			b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Live: func(context.Context) []session.Session { return []session.Session{row} },
 				Notifications: &NotificationPortFuncs{OnPush: func(context.Context, string, string, string, string) (int, int, error) { pushes++; return 1, 0, nil }}}
 			b.RecoverEffects(ctx)
 			if pushes != 0 {
@@ -233,7 +235,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			case "legacy":
 				inv.Sessions[0].ConversationID = ""
 				payload := []byte(`{"terminal":"%1","tag":"legacy"}`)
-				if _, err := b.Store.Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
+				if _, err := testSQLite(b.Store).Tasks.Outbox.RecordIntent(ctx, nil, []store.Effect{{Kind: EffectSessionDeliveryPush, Subject: "legacy", Payload: payload}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -241,7 +243,7 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			if scenario == "missing" {
 				// Incomplete absence held it. A complete reading of the owning source
 				// proves it is gone, even if another source is unavailable.
-				effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+				effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 				if len(effects) != 1 || effects[0].State != store.EffectPending {
 					t.Fatalf("incomplete absence = %+v", effects)
 				}
@@ -252,12 +254,12 @@ func TestDeliveryPushDoesNotFollowAReplacedOrMissingSession(t *testing.T) {
 			if pushes != 0 {
 				t.Fatal("pushed to a replacement, absent or unbound Session")
 			}
-			effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+			effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 			if outcome != "" && (len(effects) != 1 || effects[0].Outcome != outcome) {
 				t.Fatalf("outbox=%+v, want %s", effects, outcome)
 			}
 			if scenario == "legacy" {
-				effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "legacy")
+				effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "legacy")
 				if len(effects) != 1 || effects[0].Outcome != "session_binding_missing" {
 					t.Fatalf("legacy=%+v", effects)
 				}
@@ -278,7 +280,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation,
 			State: session.StateIdle, Evidence: session.EvidenceRegistry, Observation: session.Observation{ObservedAt: at, Freshness: session.FreshnessCurrent}}}
 	}
-	rows, err := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	rows, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("outbox=%+v, %v", rows, err)
 	}
@@ -294,7 +296,7 @@ func TestDeliveryPushConcurrentRecoverySendsOnce(t *testing.T) {
 	// first claimed it. It must neither resend nor clear the first hold.
 	b.settleDeliveryPush(ctx, rows[0], b.read(ctx))
 	b.RecoverEffects(ctx)
-	effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
+	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectSessionDeliveryPush, "%1")
 	close(release)
 	<-done
 	if len(effects) != 1 || effects[0].Attempts != 1 {

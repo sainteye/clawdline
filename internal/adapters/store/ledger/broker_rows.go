@@ -4,40 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
-// BrokerRow is one task as this store holds it.
-type BrokerRow struct {
-	ID         string
-	Project    string
-	Repository string
-	Assistant  string
-	State      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	SecretHash string
-	Record     json.RawMessage
-	// Version is the row's compare-and-set counter: what a writer read, and
-	// what its write must still find (D08). A new row is 0.
-	Version int64
-	// Texts is the task's long prose — its instructions, its summary — which
-	// lives in its own table (D25, D26) so that nothing on the hot path reads
-	// or decodes it. Nil on a row read without it (the beat's, the list's);
-	// on a write, each field present is stored and an empty one removed.
-	Texts map[string]string
-	// GateRespawnFamily is set only while creating a verification-gate
-	// descendant. Its separate unique ledger makes the one-descendant rule
-	// survive concurrent requests and daemon restarts.
-	GateRespawnFamily string
-}
+type BrokerRow = domainledger.BrokerRow
 
-// ErrNoTask is "this store has never heard of that id". It is distinct from a
-// read failure, which proves nothing about whether the task exists.
-var ErrNoTask = errors.New("no such task")
+var ErrNoTask = domainledger.ErrNoTask
 
 const BrokerColumns = `id, project, repository, assistant, state, created_at, updated_at, secret_hash, record, version`
 

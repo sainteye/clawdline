@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -138,7 +138,7 @@ func rootBotSection(owner RootBotOwner) string {
 // RootAssignmentsForTerminals returns the latest launch recorded for each
 // requested terminal. Callers still need to match the live process.
 func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]RootAssignment, error) {
-	rows, err := b.Handover.LatestRootAssignmentsForTerminals(ctx, terminals)
+	rows, err := b.Store.LatestRootAssignmentsForTerminals(ctx, terminals)
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -155,7 +155,7 @@ func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []st
 
 // A Bot Root's report and disappearance compete for the same assignment
 // transaction. A report that wins records its delivery intent before replying.
-func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session, delivery rootDeliveryPayload, reportFiles []session.ReportFile, event store.Event, push store.Effect) error {
+func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session, delivery rootDeliveryPayload, reportFiles []session.ReportFile, event ledger.Event, push ledger.Effect) error {
 	rows, err := b.RootAssignmentsForTerminals(ctx, []string{row.ID})
 	if err != nil {
 		return err
@@ -175,7 +175,7 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 		if err != nil {
 			return err
 		}
-		_, ids, err := b.Handover.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+		_, ids, err := b.Store.UpdateOpenedWithEffects(ctx, ledger.TableRootAssignments, a.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
 			var current RootAssignment
 			if err := json.Unmarshal(o.Record, &current); err != nil {
 				return nil, nil, nil, err
@@ -190,11 +190,11 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 			report["work_input_revision"], _ = json.Marshal(a.BotOwner.WorkInputRevision)
 			report["root_assignment_id"], _ = json.Marshal(a.ID)
 			event.Payload, _ = json.Marshal(report)
-			effects := []store.Effect{push}
+			effects := []ledger.Effect{push}
 			if current.BotOwner.DeliveredAt == 0 || delivery.ID != "" {
-				effects = append(effects, store.Effect{Kind: EffectAssistantRootDelivered, Subject: current.ID, Payload: payload})
+				effects = append(effects, ledger.Effect{Kind: EffectAssistantRootDelivered, Subject: current.ID, Payload: payload})
 			}
-			return &o, []store.Event{event}, effects, nil
+			return &o, []ledger.Event{event}, effects, nil
 		})
 		if err == nil && len(ids) > 1 {
 			// Run EffectAssistantRootDelivered immediately so the Bot receives

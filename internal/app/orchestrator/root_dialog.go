@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A Feature Root whose first screen is a dialog is left for a person to
@@ -82,7 +82,7 @@ func (b *Broker) waitComposerOrDialog(ctx context.Context, terminalID, assistant
 // tendRootDialogs is the beat's look at every Feature Root left at a dialog.
 // It answers how many it settled.
 func (b *Broker) tendRootDialogs(ctx context.Context, rd reading) int {
-	rows, err := b.Handover.ListOpenedIn(ctx, store.TableRootAssignments, AssignmentAwaitingDialog, assignmentListLimit)
+	rows, err := b.Store.ListOpenedIn(ctx, ledger.TableRootAssignments, AssignmentAwaitingDialog, assignmentListLimit)
 	if err != nil {
 		return 0
 	}

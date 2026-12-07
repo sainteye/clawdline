@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -26,7 +25,7 @@ func (b *Broker) legacyResourceUsage(ctx context.Context) (taskresource.Usage, e
 		return nil
 	}
 	for {
-		rows, next, err := b.ResourceStore.TaskResourceSourcePage(ctx, after)
+		rows, next, err := b.Store.TaskResourceSourcePage(ctx, after)
 		if err != nil {
 			return u, err
 		}
@@ -41,11 +40,11 @@ func (b *Broker) legacyResourceUsage(ctx context.Context) (taskresource.Usage, e
 			} else if err != nil {
 				return u, err
 			}
-			if !ownedPath(b.Tasks.Dir, r.Dir, r.ID) || filepath.Clean(r.Dir) != filepath.Clean(dir) {
+			if !ownedPath(taskRoot(b.Tasks), r.Dir, r.ID) || filepath.Clean(r.Dir) != filepath.Clean(dir) {
 				return u, errors.New("resource_source_path_unverified")
 			}
 			work := filepath.Join(dir, "work")
-			workSize, err := resourcefs.LegacySize(ctx, work)
+			workSize, err := b.ResourceFS.LegacySize(ctx, work)
 			if os.IsNotExist(err) {
 				workSize = 0
 			} else if err != nil {
@@ -53,7 +52,7 @@ func (b *Broker) legacyResourceUsage(ctx context.Context) (taskresource.Usage, e
 			}
 			var cacheSize int64
 			if r.Gate != nil && workSize > 0 {
-				caches, err := b.ResourceStore.GoCachesByOwner(ctx, "task", r.ID)
+				caches, err := b.Store.GoCachesByOwner(ctx, "task", r.ID)
 				if err != nil {
 					return u, err
 				}
@@ -61,7 +60,7 @@ func (b *Broker) legacyResourceUsage(ctx context.Context) (taskresource.Usage, e
 					if cache.Path != b.gateScratch(r.ID).Cache || !cache.Rebuildable {
 						return u, errors.New("resource_source_cache_unverified")
 					}
-					n, err := resourcefs.LegacySize(ctx, cache.Path)
+					n, err := b.ResourceFS.LegacySize(ctx, cache.Path)
 					if os.IsNotExist(err) {
 						continue
 					} else if err != nil {
@@ -83,7 +82,7 @@ func (b *Broker) legacyResourceUsage(ctx context.Context) (taskresource.Usage, e
 				return u, err
 			}
 			if r.Callback != nil {
-				n, err := resourcefs.LegacySize(ctx, (callbackFiles{dir}).log())
+				n, err := b.ResourceFS.LegacySize(ctx, (callbackFiles{dir}).log())
 				if os.IsNotExist(err) {
 					continue
 				} else if err != nil {
@@ -106,7 +105,7 @@ func (b *Broker) taskPreservationDigest(ctx context.Context, id string) (string,
 	if err != nil || !o.Complete || !o.OutputsSaved {
 		return "", errors.New("outputs_unverified")
 	}
-	files, err := resourcefs.Manifest(ctx, o.OutputRoot)
+	files, err := b.ResourceFS.Manifest(ctx, o.OutputRoot)
 	if err != nil {
 		return "", err
 	}

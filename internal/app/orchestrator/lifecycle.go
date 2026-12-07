@@ -9,9 +9,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
 // What a running task says about itself, and what settles it afterwards.
@@ -38,11 +39,11 @@ func (b *Broker) Progress(ctx context.Context, id, secret, note string) (Record,
 			"note must be a non-empty sentence of at most "+strconv.Itoa(progressLimit)+" characters.")
 	}
 	var (
-		stored store.BrokerNote
+		stored ledger.BrokerNote
 		added  bool
 	)
 	at := b.now()
-	record, _, err := b.mutateTx(ctx, id, "task.briefed", func(tx *store.Tx, r *Record) ([]store.Effect, error) {
+	record, _, err := b.mutateTx(ctx, id, "task.briefed", func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
 		if r.State.Terminal() {
 			return nil, refuse(http.StatusConflict, "not_live",
 				"This task is over; what it did belongs in its summary.")
@@ -74,8 +75,8 @@ func (b *Broker) Progress(ctx context.Context, id, secret, note string) (Record,
 }
 
 // Notes reads what a task has said.
-func (b *Broker) Notes(ctx context.Context, id string) ([]store.BrokerNote, error) {
-	return b.Store.Tasks.Broker.BrokerNotes(ctx, id, progressKept)
+func (b *Broker) Notes(ctx context.Context, id string) ([]ledger.BrokerNote, error) {
+	return b.Store.BrokerNotes(ctx, id, progressKept)
 }
 
 // Accept is the child signing for its briefing (docs/design-decisions.md D10).
@@ -179,7 +180,7 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 		// The beat may have collected the same file a moment ago; either way
 		// the file this caller wrote is what the record now says.
 		return nil
-	case errors.Is(err, taskdir.ErrNoResult):
+	case errors.Is(err, task.ErrNoResult):
 		if round > 0 {
 			return refuse(http.StatusConflict, "work_report_missing", "No report for this active round was collected. / 未收取本輪回報。")
 		}
@@ -555,7 +556,7 @@ func (b *Broker) land(ctx context.Context, id string, req LandingRequest) (Recor
 		extra["previous_commit"] = prev.Commit
 	}
 
-	record, _, err := b.mutateEvent(ctx, id, kind, extra, func(_ *store.Tx, now *Record) ([]store.Effect, error) {
+	record, _, err := b.mutateEvent(ctx, id, kind, extra, func(_ ports.BrokerTaskTx, now *Record) ([]ledger.Effect, error) {
 		if now.State != readState || landingKey(now.Landing) != readLanding {
 			// Another caller wrote this landing while the proof ran. If what
 			// it wrote is what this one says, this is a replay of it;
@@ -572,7 +573,7 @@ func (b *Broker) land(ctx context.Context, id string, req LandingRequest) (Recor
 			now.Worktree.Head = head.commit
 		}
 		if now.AssistantOwner != nil && pa.SettledLanding(string(next.State)) {
-			return []store.Effect{{Kind: EffectAssistantWorkLanding, Subject: id}}, nil
+			return []ledger.Effect{{Kind: EffectAssistantWorkLanding, Subject: id}}, nil
 		}
 		return nil, nil
 	})
@@ -673,7 +674,7 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 		return NotifyResult{}, refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	outbox := b.outboxStore()
+	outbox := b.Store
 	if outbox == nil {
 		return NotifyResult{}, storeError(errOutboxStoreUnavailable)
 	}
@@ -723,7 +724,7 @@ func (b *Broker) machineNotify(ctx context.Context, title, body, session string,
 		return NotifyResult{}, refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	outbox := b.outboxStore()
+	outbox := b.Store
 	if outbox == nil {
 		return NotifyResult{}, storeError(errOutboxStoreUnavailable)
 	}
@@ -789,7 +790,7 @@ func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, t
 		return NotifyResult{}, refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
-	outbox := b.outboxStore()
+	outbox := b.Store
 	if outbox == nil {
 		return NotifyResult{}, storeError(errOutboxStoreUnavailable)
 	}

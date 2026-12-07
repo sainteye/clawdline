@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -44,7 +45,7 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 	if err := squadstore.NewLaunch(st.DB()).BindSquadConversation(ctx, launch.ID, "conversation-a"); err != nil {
 		t.Fatal(err)
 	}
-	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, SquadActorRequired: true,
+	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, SquadActorRequired: true,
 		Squad: &SquadPortFuncs{
 			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {
@@ -125,7 +126,7 @@ func TestSquadDispatchAllowsCrossProjectRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var checkedProject string
-	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, SquadActorRequired: true,
+	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, SquadActorRequired: true,
 		Squad: &SquadPortFuncs{
 			OnAutoDispatchEnabled: func(context.Context) (bool, error) { return true, nil },
 			OnAutoAssignable: func(_ context.Context, persona, path string) (bool, error) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // EffectWorkItemCompletedPush is the one notification a Board item owes when
@@ -24,28 +24,28 @@ type WorkItemCompletedPush struct {
 	Tag      string `json:"tag"`
 }
 
-func runWorkItemCompletedPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runWorkItemCompletedPush(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var p WorkItemCompletedPush
 	if err := json.Unmarshal(e.Payload, &p); err != nil || p.WorkID == "" || p.WorkID != e.Subject || p.Title == "" || p.Body == "" {
-		return effectResult{state: store.EffectFailed, outcome: "the effect carries no completed work item"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the effect carries no completed work item"}
 	}
 	if !b.pushEnabled("push_on_board_done", true) {
-		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
+		return effectResult{state: ledger.EffectDone, outcome: "disabled_by_user"}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	sent, failed, err := b.sendPush(ctx, p.Title, p.Body, p.Terminal, p.Tag, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"effect": e.ID, "terminal": p.Terminal, "sent": sent, "failed": failed})
-	events := []store.Event{{Kind: "work.item.completed.pushed", Subject: p.WorkID, Payload: body}}
+	events := []ledger.Event{{Kind: "work.item.completed.pushed", Subject: p.WorkID, Payload: body}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	default:
-		return effectResult{state: store.EffectDone, outcome: "pushed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "pushed", events: events}
 	}
 }

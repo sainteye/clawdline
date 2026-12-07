@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -24,7 +26,7 @@ func followupBroker(t *testing.T) (*Broker, *[]quietPush, *time.Time) {
 	t.Cleanup(func() { s.Close() })
 	now := time.Now()
 	var sent []quietPush
-	b := &Broker{BrokerRepositories: testBrokerRepositories(s), Store: s, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now }, BotPresence: &BotPresence{},
+	b := &Broker{Store: store.NewBrokerStore(s), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Settings: testSettingsFromDir(dir), Clock: func() time.Time { return now }, BotPresence: &BotPresence{},
 		Notifications: &NotificationPortFuncs{OnSend: func(_ context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
 			sent = append(sent, quietPush{sentPush{dest.Bot, dest.Conversation, dest.Permission, title, body, terminal, tag}, dest.Quiet})
 			return 1, 0, nil
@@ -42,7 +44,7 @@ func beat(b *Broker, now *time.Time) {
 func commitDecision(t *testing.T, b *Broker, offer pa.PermissionOffer) {
 	t.Helper()
 	ctx := context.Background()
-	tx, err := b.Store.ProjectAssistantDatabase().BeginTx(ctx, nil)
+	tx, err := testSQLite(b.Store).ProjectAssistantDatabase().BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestADecisionThatWasNeverPushedIsNotRetracted(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Fatalf("a never-shown notification was replaced: %+v", *sent)
 	}
-	effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectBotDecisionRetract, BotDecisionTag("m", "xavia", "decision-1"))
+	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectBotDecisionRetract, BotDecisionTag("m", "xavia", "decision-1"))
 	if len(effects) != 1 || effects[0].Outcome != "never_pushed" {
 		t.Fatalf("retraction effect %+v", effects)
 	}

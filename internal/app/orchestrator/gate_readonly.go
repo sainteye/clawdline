@@ -27,7 +27,7 @@ func (b *Broker) prepareGateReadonly(r Record) error {
 		return fmt.Errorf("the checker checkout is not detached")
 	}
 	if filepath.Clean(r.Dir) != filepath.Clean(b.Tasks.Path(r.ID)) ||
-		!ownedPath(b.Tasks.Dir, r.Dir, r.ID) {
+		!ownedPath(taskRoot(b.Tasks), r.Dir, r.ID) {
 		return fmt.Errorf("the checker task directory is not broker-owned")
 	}
 	scratch := b.gateScratch(r.ID)

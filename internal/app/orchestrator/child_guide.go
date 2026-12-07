@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/project"
+	"github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -16,7 +16,7 @@ const ChildGuideTopic = "child"
 // own path for the same reason the finishing line is: a child's PATH may not
 // have `clawdline` on it.
 func (b *Broker) childGuideCommand() string {
-	return projects.ShellQuoted(b.taskExecutable()) + " guide " + ChildGuideTopic
+	return project.ShellQuoted(b.taskExecutable()) + " guide " + ChildGuideTopic
 }
 
 // ChildGuide is the protocol every child follows, and the reason behind each
@@ -104,7 +104,7 @@ func ChildGuide() string {
 	w(`  To keep the Session open, use {"decision":"keep","reason":"<plain language>"}; add "until":"landing" only when landing is the sole remaining condition. Omission means keep (not stated).`)
 	w("  Bot 派工回報請填關閉決策。工作端做完就填 ready，由派工者合併。若須保留，填 keep 和原因；只有在等落地時才加 until: landing。省略代表保留（未說明）。")
 	w("- `verification.last` is `pass`, `fail` or `skipped`. `scope` names what you ran in one line of at")
-	w("  most %d characters; the check refuses a longer one.", taskdir.VerificationScopeLimit)
+	w("  most %d characters; the check refuses a longer one.", task.VerificationScopeLimit)
 	w("- **`symbols` is how your work is told apart from everybody else's.** List what you introduced:")
 	w("  new functions and types, new fields, new string keys, the names of test groups you added.")
 	w("  Names, not descriptions.")

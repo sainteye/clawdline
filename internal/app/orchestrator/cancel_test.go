@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -68,7 +69,7 @@ func TestARootCancelsAChildItDispatchedByMistake(t *testing.T) {
 	}
 
 	// The tab: one close effect, recorded with the settlement and run.
-	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, id)
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, id)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone {
 		t.Fatalf("close effects %+v, %v; want one, done", effects, err)
 	}
@@ -215,14 +216,14 @@ func boundCapability(t *testing.T, b *Broker, ctx context.Context, conversation,
 		t.Fatal("project scope unavailable")
 	}
 	document, _ := json.Marshal(map[string]string{"definition_id": "clawdline.persona.backend", "scope_id": scope.ID})
-	launch, err := squadstore.NewLaunch(b.Store.DB()).PrepareSquadLaunch(ctx, document)
+	launch, err := squadstore.NewLaunch(testSQLite(b.Store).DB()).PrepareSquadLaunch(ctx, document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := squadstore.NewLaunch(b.Store.DB()).RecordSquadTerminal(ctx, launch.ID, terminal); err != nil {
+	if err := squadstore.NewLaunch(testSQLite(b.Store).DB()).RecordSquadTerminal(ctx, launch.ID, terminal); err != nil {
 		t.Fatal(err)
 	}
-	if err := squadstore.NewLaunch(b.Store.DB()).BindSquadConversation(ctx, launch.ID, conversation); err != nil {
+	if err := squadstore.NewLaunch(testSQLite(b.Store).DB()).BindSquadConversation(ctx, launch.ID, conversation); err != nil {
 		t.Fatal(err)
 	}
 	return launch.ActorCapability
@@ -246,7 +247,7 @@ func TestACancelSentTwiceIsOneAndAnEndedTaskIsAConflict(t *testing.T) {
 		!again.Record.FinishedAt.Equal(first.Record.FinishedAt) {
 		t.Fatalf("the resend: %+v, %v", again, err)
 	}
-	if effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, id); len(effects) != 1 {
+	if effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, id); len(effects) != 1 {
 		t.Fatalf("%d close effects after a resend, want 1", len(effects))
 	}
 
@@ -378,7 +379,7 @@ func TestARestartBetweenTheCancelAndTheCloseStillClosesTheTabOnce(t *testing.T) 
 
 	// The next broker, on the same store, past the age at which an unheld
 	// effect is unattended.
-	next := &Broker{BrokerRepositories: testBrokerRepositories(b.Store), Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
+	next := &Broker{Store: b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Launcher: launcher,
 		Clock: func() time.Time { return time.Now().Add(time.Hour) }}
 	if n := next.RecoverEffects(ctx); n != 1 {
 		t.Fatalf("recovery settled %d effect(s), want 1", n)

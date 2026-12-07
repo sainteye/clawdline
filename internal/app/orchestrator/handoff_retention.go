@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A handoff package under <state dir>/handoffs/<id> is kept while its
@@ -121,7 +121,7 @@ func (b *Broker) SweepHandoffPackages(ctx context.Context) (HandoffSweepReport, 
 			rep.Unknown++
 			continue
 		}
-		row, err := b.Handover.ReadOpened(ctx, store.TableHandoffs, name)
+		row, err := b.Store.ReadOpened(ctx, ledger.TableHandoffs, name)
 		if err != nil {
 			rep.Unknown++
 			continue

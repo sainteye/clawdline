@@ -132,6 +132,7 @@ func TestBrokerNotificationDefaultsAndBotPermissionAttachmentRace(t *testing.T) 
 }
 
 type fakeOutboxStore struct {
+	BrokerStorePort
 	effects      []store.Effect
 	started      map[int64]store.Effect
 	finishedID   int64
@@ -181,7 +182,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 	}
 	var gotDest PushDestination
 	b := &Broker{
-		BrokerRepositories: BrokerRepositories{OutboxStore: fake},
+		Store: fake,
 		Notifications: NotificationPortFuncs{
 			OnSend: func(_ context.Context, _, _, _, _ string, dest PushDestination) (int, int, error) {
 				gotDest = dest
@@ -210,6 +211,7 @@ func TestOutboxStorePortWorksWithoutSQLite(t *testing.T) {
 }
 
 type fakeLedgerReadStore struct {
+	BrokerStorePort
 	rows    map[string]store.BrokerRow
 	notices map[string]store.BrokerNotice
 }
@@ -290,7 +292,7 @@ func TestLedgerReadStorePortWorksWithoutSQLite(t *testing.T) {
 		rows:    map[string]store.BrokerRow{rec.ID: row},
 		notices: map[string]store.BrokerNotice{rec.ID: {ID: "notice-1", TaskID: rec.ID, State: string(NoticeDelivered)}},
 	}
-	b := &Broker{BrokerRepositories: BrokerRepositories{LedgerStore: fake}}
+	b := &Broker{Store: fake}
 
 	got, _, err := b.Record(ctx, rec.ID)
 	if err != nil || got.Title != "In-memory task" || got.Notice == nil || got.Notice.ID != "notice-1" || got.Notice.State != NoticeDelivered {
@@ -337,3 +339,5 @@ func TestOutboxStoreNilGuardsNeverPanic(t *testing.T) {
 		t.Fatalf("settleDeliveryPush with nil outboxStore = %d, want 0", n)
 	}
 }
+
+func (*fakeOutboxStore) InsideWrite() bool { return false }

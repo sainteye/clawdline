@@ -28,7 +28,7 @@ func (s *Service) browserReminderRoute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.broker == nil {
+	if s.broker == nil || s.store == nil {
 		httptransport.WriteRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
 		return
 	}
@@ -40,5 +40,5 @@ func (s *Service) browserReminderRoute(w http.ResponseWriter, r *http.Request) {
 	lang := daemonports.ProductLanguage(s.cfg.Dir)
 	note := app.CreateHumanIntervention{SourceConversation: body.Conversation, SourceLabel: "Clawdline", TargetConversation: body.Conversation, TargetSession: live.ID,
 		Kind: "browser", Title: productcopy.Format(lang, "browser.reminder.title", nil), Summary: productcopy.Format(lang, "browser.reminder.summary", nil), Action: productcopy.Format(lang, "browser.reminder.action", nil), Reason: productcopy.Format(lang, "browser.reminder.reason", nil), RequestedByPerson: true}
-	workv2.WritePersonSessionNote(w, r, s.broker.Store, actor, raw, note)
+	workv2.WritePersonSessionNote(w, r, s.store, actor, raw, note)
 }

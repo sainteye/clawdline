@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -352,12 +352,12 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 	// brief, and `queued` would let the orphan sweep mistake it for a
 	// dispatch whose caller went away.
 	record.State = StateBriefed
-	record.Dispatcher = b.Store.Tasks.Outbox.Owner()
+	record.Dispatcher = b.Store.Owner()
 	if err := os.MkdirAll(record.Dir, 0o700); err != nil {
 		return Dispatched{}, refuseRaw(http.StatusInternalServerError, "callback_dir_unavailable",
 			"Could not make the callback's task directory: "+err.Error())
 	}
-	ids, err := b.create(ctx, record, "", store.Effect{Kind: EffectCallbackStart, Subject: record.ID})
+	ids, err := b.create(ctx, record, "", ledger.Effect{Kind: EffectCallbackStart, Subject: record.ID})
 	if err != nil {
 		return Dispatched{}, err
 	}
@@ -423,22 +423,22 @@ func init() {
 }
 
 // runCallbackStart is EffectCallbackStart.
-func runCallbackStart(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runCallbackStart(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	r, _, err := b.Record(ctx, e.Subject)
 	if err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "the callback could not be read: " + err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: "the callback could not be read: " + err.Error()}
 	}
 	if r.Callback == nil {
-		return effectResult{state: store.EffectFailed, outcome: "task " + r.ID + " is not a callback"}
+		return effectResult{state: ledger.EffectFailed, outcome: "task " + r.ID + " is not a callback"}
 	}
 	if r.State.Terminal() {
-		return effectResult{state: store.EffectDone, outcome: "the callback had already ended"}
+		return effectResult{state: ledger.EffectDone, outcome: "the callback had already ended"}
 	}
 	files := callbackFiles{r.Dir}
 	// Already ran, or running: this is a recovery's second attempt, and the
 	// first one got as far as the command.
 	if _, err := os.Stat(files.exit()); err == nil {
-		return effectResult{state: store.EffectDone, outcome: "the command had already run; its exit status is on disk"}
+		return effectResult{state: ledger.EffectDone, outcome: "the command had already run; its exit status is on disk"}
 	}
 	if held, err := lockHeld(files.lock()); err == nil && held {
 		// The wrapper writes its pid first thing; a start caught between
@@ -449,7 +449,7 @@ func runCallbackStart(ctx context.Context, b *Broker, e store.Effect) effectResu
 			pid, _ = readPID(files.pid())
 		}
 		if pid == 0 {
-			return effectResult{state: store.EffectFailed, outcome: "its lock is held but no pid was written; " +
+			return effectResult{state: ledger.EffectFailed, outcome: "its lock is held but no pid was written; " +
 				"not adopted, and nothing was started"}
 		}
 		if r.Callback.PID == 0 {
@@ -461,14 +461,14 @@ func runCallbackStart(ctx context.Context, b *Broker, e store.Effect) effectResu
 				return nil
 			})
 		}
-		return effectResult{state: store.EffectDone, outcome: "the command was already running; adopted"}
+		return effectResult{state: ledger.EffectDone, outcome: "the command was already running; adopted"}
 	}
 	// Attempted before, and neither finished nor running: whatever happened
 	// to it — the machine went down with it, it was killed — it is not run a
 	// second time.
 	if _, err := os.Stat(files.attempt()); err == nil {
 		b.settleCallbackExit(ctx, r.ID, nil, "", 0)
-		return effectResult{state: store.EffectDone, outcome: "started before and ended with no exit status; not run again"}
+		return effectResult{state: ledger.EffectDone, outcome: "started before and ended with no exit status; not run again"}
 	}
 	prepared, resourceErr := b.prepareCallbackResources(ctx, r)
 	if resourceErr != nil {
@@ -484,32 +484,32 @@ func runCallbackStart(ctx context.Context, b *Broker, e store.Effect) effectResu
 			x.Callback.NotStarted = e.Attempts == 0 && x.Callback.PID == 0 && x.Callback.StartedAt.IsZero()
 		})
 		if errors.Is(err, errAlreadyTerminal) {
-			return effectResult{state: store.EffectDone, outcome: "the callback had already ended"}
+			return effectResult{state: ledger.EffectDone, outcome: "the callback had already ended"}
 		}
 		if err == nil {
 			b.runRecorded(rec, ids)
 		}
 		if err != nil {
-			return effectResult{state: store.EffectFailed, outcome: cause + "; resource admission could not be recorded: " + err.Error()}
+			return effectResult{state: ledger.EffectFailed, outcome: cause + "; resource admission could not be recorded: " + err.Error()}
 		}
-		return effectResult{state: store.EffectDone, outcome: cause}
+		return effectResult{state: ledger.EffectDone, outcome: cause}
 	}
 	r = prepared
 	proc, err := startCallbackProcess(r, files, b.callbackLive(ctx, r.ID))
 	if errors.Is(err, errCallbackSettled) {
-		return effectResult{state: store.EffectDone, outcome: "the callback was settled before its command started; not started"}
+		return effectResult{state: ledger.EffectDone, outcome: "the callback was settled before its command started; not started"}
 	}
 	if errors.Is(err, errCallbackUnread) {
 		// Not started and not settled: the beat settles it "never started"
 		// once nothing is left to start it, and no command ran.
-		return effectResult{state: store.EffectFailed, outcome: "not started: " + err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: "not started: " + err.Error()}
 	}
 	if err != nil {
 		if _, serr := b.Settle(ctx, r.ID, StateFailure, "The command could not be started: "+err.Error(), nil); serr != nil &&
 			!errors.Is(serr, errAlreadyTerminal) {
-			return effectResult{state: store.EffectFailed, outcome: "start failed and could not be recorded: " + serr.Error()}
+			return effectResult{state: ledger.EffectFailed, outcome: "start failed and could not be recorded: " + serr.Error()}
 		}
-		return effectResult{state: store.EffectDone, outcome: "the command could not be started: " + err.Error()}
+		return effectResult{state: ledger.EffectDone, outcome: "the command could not be started: " + err.Error()}
 	}
 	b.callbacks.put(r.ID, proc.pgid)
 	start := b.leaderStart(proc.pid)
@@ -521,7 +521,7 @@ func runCallbackStart(ctx context.Context, b *Broker, e store.Effect) effectResu
 		return nil
 	})
 	go b.awaitCallback(r.ID, proc, began)
-	return effectResult{state: store.EffectDone, outcome: fmt.Sprintf("started pid %d", proc.pid)}
+	return effectResult{state: ledger.EffectDone, outcome: fmt.Sprintf("started pid %d", proc.pid)}
 }
 
 // awaitCallback reaps a callback this process started and settles it on how
@@ -592,7 +592,7 @@ func (b *Broker) tendCallback(ctx context.Context, r Record) bool {
 	// Not this process's to wait on. Only a callback this process recorded,
 	// or one whose recorder is gone, is this process's to settle: two
 	// daemons on one store must not both decide one.
-	if r.Dispatcher != "" && r.Dispatcher != b.Store.Tasks.Outbox.Owner() && !b.Store.Tasks.Outbox.OwnerGone(r.Dispatcher) {
+	if r.Dispatcher != "" && r.Dispatcher != b.Store.Owner() && !b.Store.OwnerGone(r.Dispatcher) {
 		return false
 	}
 	if r.Callback.PID == 0 && !attempted(files) {
@@ -630,12 +630,12 @@ func (b *Broker) tendCallback(ctx context.Context, r Record) bool {
 
 // startOpen reports whether r's start effect is still to run, or running.
 func (b *Broker) startOpen(ctx context.Context, id string) bool {
-	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
+	effects, err := b.Store.Effects(ctx, EffectCallbackStart, id)
 	if err != nil {
 		return true
 	}
 	for _, e := range effects {
-		if e.State == store.EffectPending || e.State == store.EffectStarted {
+		if e.State == ledger.EffectPending || e.State == ledger.EffectStarted {
 			return true
 		}
 	}
@@ -677,19 +677,19 @@ func callbackBegan(r Record) time.Time {
 }
 
 // callbackStopEffect is the stop a settlement of r owes, as an outbox row.
-func callbackStopEffect(r Record) store.Effect {
-	return store.Effect{Kind: EffectCallbackStop, Subject: r.ID}
+func callbackStopEffect(r Record) ledger.Effect {
+	return ledger.Effect{Kind: EffectCallbackStop, Subject: r.ID}
 }
 
 // runCallbackStop is EffectCallbackStop.
-func runCallbackStop(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runCallbackStop(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	r, _, err := b.Record(ctx, e.Subject)
 	if err != nil || r.Callback == nil {
-		return effectResult{state: store.EffectFailed, outcome: "the callback could not be read"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the callback could not be read"}
 	}
 	files := callbackFiles{r.Dir}
 	if held, err := lockHeld(files.lock()); err == nil && !held {
-		return effectResult{state: store.EffectDone, outcome: "the command had already ended"}
+		return effectResult{state: ledger.EffectDone, outcome: "the command had already ended"}
 	}
 	// The lock is held. A start may be between its exec and recording the
 	// pid; give it a moment rather than calling a running command unstarted.
@@ -697,7 +697,7 @@ func runCallbackStop(ctx context.Context, b *Broker, e store.Effect) effectResul
 	for wait := 0; pid == 0 && wait < 50 && ctx.Err() == nil; wait++ {
 		time.Sleep(200 * time.Millisecond)
 		if held, err := lockHeld(files.lock()); err == nil && !held {
-			return effectResult{state: store.EffectDone, outcome: "the command ended, or its start found the task settled"}
+			return effectResult{state: ledger.EffectDone, outcome: "the command ended, or its start found the task settled"}
 		}
 		if now, _, err := b.Record(ctx, r.ID); err == nil && now.Callback != nil {
 			pid, pgid, recorded = now.Callback.PID, now.Callback.PGID, now.Callback.LeaderStart
@@ -705,7 +705,7 @@ func runCallbackStop(ctx context.Context, b *Broker, e store.Effect) effectResul
 	}
 	if pid == 0 {
 		// Final: a failed effect is not tried again.
-		return effectResult{state: store.EffectFailed, outcome: "not signalled, and not tried again: its lock is held but " +
+		return effectResult{state: ledger.EffectFailed, outcome: "not signalled, and not tried again: its lock is held but " +
 			"no started pid was recorded, so nothing could be proven to be its own"}
 	}
 	ours := b.callbacks.waiting(r.ID) && sameGroup(pid, pgid)
@@ -717,13 +717,13 @@ func runCallbackStop(ctx context.Context, b *Broker, e store.Effect) effectResul
 		}
 	}
 	if !ours {
-		return effectResult{state: store.EffectDone, outcome: "not signalled: the command's leader is gone, " +
+		return effectResult{state: ledger.EffectDone, outcome: "not signalled: the command's leader is gone, " +
 			"so the processes still holding its lock cannot be proven to be its own"}
 	}
 	if err := b.stopProcessGroup(pid, callbackStopGrace); err != nil {
-		return effectResult{state: store.EffectFailed, outcome: "could not stop the command: " + err.Error()}
+		return effectResult{state: ledger.EffectFailed, outcome: "could not stop the command: " + err.Error()}
 	}
-	return effectResult{state: store.EffectDone, outcome: fmt.Sprintf("stopped process group %d", pid)}
+	return effectResult{state: ledger.EffectDone, outcome: fmt.Sprintf("stopped process group %d", pid)}
 }
 
 // callbackVerdict is head and the last lines of the command's output, cut so
@@ -880,8 +880,8 @@ func (b *Broker) reclaimCallback(ctx context.Context, r Record, now time.Time, d
 	if len(present) == 0 {
 		return ReclaimDecision{}
 	}
-	if !ownedPath(b.Tasks.Dir, r.Dir, r.ID) {
-		return kept(r, ReclaimCallbackFiles, r.Dir, WhyPathNotOwned, map[string]any{"root": b.Tasks.Dir})
+	if !ownedPath(taskRoot(b.Tasks), r.Dir, r.ID) {
+		return kept(r, ReclaimCallbackFiles, r.Dir, WhyPathNotOwned, map[string]any{"root": taskRoot(b.Tasks)})
 	}
 	// Existing callbacks with recorded process identity must also prove no
 	// descendants remain before raw logs or metadata are unlinked.

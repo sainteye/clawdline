@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // Retrying a tab that never opened, without making the root write the task
@@ -114,7 +114,7 @@ func (b *Broker) Respawn(ctx context.Context, id, supplied string) (Respawned, e
 	payload, _ := json.Marshal(map[string]any{
 		"task": fresh, "from": id, "original": original, "generation": origin.RespawnGeneration + 1,
 	})
-	_ = b.Store.Append(ctx, store.Event{Kind: "task.respawn", Subject: fresh, Payload: payload})
+	_ = b.Store.Append(ctx, ledger.Event{Kind: "task.respawn", Subject: fresh, Payload: payload})
 	return Respawned{Dispatched: out, Secret: secret, From: id, Original: original}, nil
 }
 

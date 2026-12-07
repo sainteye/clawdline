@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -35,7 +36,7 @@ func TestRoleChildCommandKeepsItsOwnCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := shellCommandWithExecutable(launch, Record{}, "/tasks", "/project", "",
+	command := shellCommandWithExecutable(project.Launch(launch), Record{}, "/tasks", "/project", "",
 		"CLAWDLINE_SQUAD_CAPABILITY_FILE='/own'")
 	clear := strings.Index(command, "-u CLAWDLINE_SQUAD_CAPABILITY_FILE")
 	set := strings.Index(command, "CLAWDLINE_SQUAD_CAPABILITY_FILE='/own'")
@@ -167,7 +168,7 @@ func TestCodexIsNeverGivenTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	forced := int64(90_000)
-	if got := shellCommand(launch, Record{Assistant: "codex", AutoCompactWindow: &forced}, "/tmp/tasks", "/work/app"); strings.Contains(got, AutoCompactEnv) {
+	if got := shellCommand(project.Launch(launch), Record{Assistant: "codex", AutoCompactWindow: &forced}, "/tmp/tasks", "/work/app"); strings.Contains(got, AutoCompactEnv) {
 		t.Fatalf("a Codex line built from a record with a window carries it:\n%s", got)
 	}
 

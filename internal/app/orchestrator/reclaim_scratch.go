@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -31,8 +30,8 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	if !dirExists(scratch) {
 		return ReclaimDecision{}
 	}
-	if !ownedPath(b.Tasks.Dir, r.Dir, r.ID) || !ownedPath(r.Dir, scratch, "work") {
-		return kept(r, ReclaimTaskDir, scratch, WhyPathNotOwned, map[string]any{"root": b.Tasks.Dir})
+	if !ownedPath(taskRoot(b.Tasks), r.Dir, r.ID) || !ownedPath(r.Dir, scratch, "work") {
+		return kept(r, ReclaimTaskDir, scratch, WhyPathNotOwned, map[string]any{"root": taskRoot(b.Tasks)})
 	}
 	if r.FinishedAt.IsZero() {
 		return kept(r, ReclaimTaskDir, scratch, WhyEndUnknown, nil)
@@ -52,7 +51,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	}
 	gateCacheRegistered := false
 	if r.Gate != nil {
-		registered, err := b.ResourceStore.GoCachesByOwner(ctx, "task", r.ID)
+		registered, err := b.Store.GoCachesByOwner(ctx, "task", r.ID)
 		if err != nil {
 			return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, map[string]any{"owner": owner})
 		}
@@ -67,7 +66,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	if err != nil {
 		return kept(r, ReclaimTaskDir, scratch, WhyOutputsUnverified, map[string]any{"owner": owner})
 	}
-	snapshot, err := resourcefs.InspectLegacyScratch(ctx, scratch)
+	snapshot, err := b.ResourceFS.InspectLegacyScratch(ctx, scratch)
 	if err != nil {
 		return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, map[string]any{"owner": owner, "tree": "unverified"})
 	}
@@ -96,7 +95,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 		return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)
 	}
 	if gateCacheRegistered {
-		if err := b.ResourceStore.MarkGoCacheCleanup(ctx, b.gateScratch(r.ID).Cache, "task", r.ID,
+		if err := b.Store.MarkGoCacheCleanup(ctx, b.gateScratch(r.ID).Cache, "task", r.ID,
 			reclaimRemoving, WhyWorkScratch, b.now()); err != nil {
 			d.Evidence["intent"] = err.Error()
 			return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)
@@ -113,7 +112,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 		return kept(r, ReclaimTaskDir, scratch, why, d.Evidence)
 	}
 	currentPreservation, e := b.taskPreservationDigest(ctx, r.ID)
-	currentTree, te := resourcefs.InspectLegacyScratch(ctx, scratch)
+	currentTree, te := b.ResourceFS.InspectLegacyScratch(ctx, scratch)
 	if e != nil || te != nil || currentPreservation != preservation || currentTree.Digest != snapshot.Digest {
 		return kept(r, ReclaimTaskDir, scratch, WhyChanged, d.Evidence)
 	}
@@ -122,7 +121,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	}
 	remove := b.removeTaskScratch
 	if remove == nil {
-		remove = removeOwned
+		remove = func(root, path, name string) error { return removeOwned(b.ResourceFS, root, path, name) }
 	}
 	if err := remove(r.Dir, scratch, "work"); err != nil {
 		d.Evidence["remove"] = err.Error()

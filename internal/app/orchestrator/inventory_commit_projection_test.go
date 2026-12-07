@@ -27,7 +27,7 @@ func TestInventoryDoesNotCountHiddenSettledCommits(t *testing.T) {
 		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proposalstore.NewHandover(b.Store.DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+		if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,7 +84,7 @@ func TestInventoryRetainsCommitBasedAdvice(t *testing.T) {
 			}
 			r.ChildTerminalID = "%77"
 			r.ChildBackend = "tmux"
-			if _, err := proposalstore.NewHandover(b.Store.DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+			if _, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).MarkReclaim(ctx, store.Reclaim{Task: r.ID, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
 				t.Fatal(err)
 			}
 			b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, complete: true, sources: map[string]bool{"tmux": true}})

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
@@ -84,7 +85,7 @@ func intWorkNewFixture(t *testing.T, dir string, pane *intWorkPane) *intWorkFixt
 	}
 	srv.BindSquadRuntime(&squadhttp.Core{Store: srv.Store(), PlaceList: srv.ListedPlaces})
 	broker := &orchestrator.Broker{
-		BrokerRepositories: daemonports.NewBrokerRepositories(srv.Store()), Store: srv.Store(), Tasks: taskdir.New(dir), Dir: dir,
+		Store: store.NewBrokerStore(srv.Store()), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir,
 		Settings: orchestratorhttp.SettingsPort{StateDir: dir}, Processes: orchestratorhttp.ProcessPort{},
 	}
 	srv.SetOrchestratorBroker(broker)

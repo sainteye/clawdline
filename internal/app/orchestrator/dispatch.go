@@ -14,15 +14,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
-	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/project"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/task"
+	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 // DispatchRequest is the whole HTTP body: three fields.
@@ -245,10 +247,10 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	// launch before preparing a child: inventory observers run after readers
 	// and may not yet have saved this conversation. No extra scan is needed.
 	if b.Store != nil && rootSession.WorkflowLaunchID != "" {
-		if err := b.WorkflowLaunches.RecordWorkflowTerminal(ctx, rootSession.WorkflowLaunchID, rootTerminal); err != nil {
+		if err := b.Store.RecordWorkflowTerminal(ctx, rootSession.WorkflowLaunchID, rootTerminal); err != nil {
 			return Dispatched{}, err
 		}
-		if err := b.WorkflowLaunches.BindWorkflowConversation(ctx, rootSession.WorkflowLaunchID, rootTerminal, rootSession.ConversationID); err != nil {
+		if err := b.Store.BindWorkflowConversation(ctx, rootSession.WorkflowLaunchID, rootTerminal, rootSession.ConversationID); err != nil {
 			return Dispatched{}, err
 		}
 	}
@@ -403,7 +405,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	record.CreatedAt = b.now()
 	record.Dir = b.Tasks.Path(record.ID)
 	record.State = StateQueued
-	record.Dispatcher = b.Store.Tasks.Outbox.Owner()
+	record.Dispatcher = b.Store.Owner()
 
 	// Written before anything is opened or made. From here on the task exists
 	// whatever happens to this process. A create, not a save: see create.
@@ -447,7 +449,7 @@ func (b *Broker) finishChildDispatch(ctx context.Context, record Record, cwd, se
 
 	// The checkout, now that the task that owes it is durable.
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state != store.EffectDone {
+		if res.state != ledger.EffectDone {
 			settled, _ := b.settleChildOpeningFailure(ctx, record.ID, "Could not make the isolated checkout: "+res.outcome)
 			return Dispatched{Record: settled, Warnings: warnings}, nil
 		}
@@ -796,10 +798,10 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	if r.Model == "" {
 		r.Model = b.defaultModel(r.Assistant)
 	}
-	if (r.Assistant == projects.AssistantCodex || r.Assistant == projects.AssistantAntigravity) && r.ReasoningEffort == "" {
+	if (r.Assistant == project.AssistantCodex || r.Assistant == project.AssistantAntigravity) && r.ReasoningEffort == "" {
 		r.ReasoningEffort = b.defaultReasoningEffort(r.Assistant)
 	}
-	if projects.OwnedAssistant(r.Assistant) {
+	if project.OwnedAssistant(r.Assistant) {
 		return b.spawnOwnedChild(ctx, r, cwd, opened)
 	}
 	preflightPersona := r.Persona
@@ -835,7 +837,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		return r
 	}
 	taskRoot, claudeTaskDir := b.childLaunchDirectories(r)
-	request := projects.LaunchRequest{
+	request := project.LaunchRequest{
 		Audience:    RecordAudience(r),
 		ProjectRoot: cwd,
 		Assistant:   r.Assistant,
@@ -852,7 +854,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		Memory:                  memory,
 		IntegrationInstructions: integrations,
 	}
-	launch, err := projects.Admit(request)
+	launch, err := b.Projects.Admit(request)
 	if err != nil {
 		r.State = StateSpawnFailed
 		r.SpawnError = err.Error()
@@ -870,9 +872,9 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		request.Persona = r.Persona
 		request.PersonaDir = ""
 		request.SquadPromptPath = prepared.files.PromptPath
-		launch, err = projects.Admit(request)
+		launch, err = b.Projects.Admit(request)
 		if err != nil {
-			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 			r.State = StateSpawnFailed
 			r.SpawnError = err.Error()
 			r.FinishedAt = b.now()
@@ -890,7 +892,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	// scheduled run, and never a disposable worktree; a task a session
 	// dispatched is not the person's answer. A folder that could not be
 	// recorded still opens, and the briefing reports the dialog as before.
-	if launch.Assistant == projects.AssistantClaude && r.ScheduleID != "" && r.Worktree == nil {
+	if launch.Assistant == project.AssistantClaude && r.ScheduleID != "" && r.Worktree == nil {
 		if err := b.trustClaudeProject(cwd); err != nil {
 			log.Printf("broker: %s was not recorded as a folder Claude Code trusts: %v", cwd, err)
 		}
@@ -901,7 +903,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		launchEnv = append(launchEnv, prepared.files.PrivateEnv())
 	}
 	command := preparedWorkflow.Wrap(shellCommandWithExecutable(launch, r, taskRoot, cwd, b.taskExecutable(), launchEnv...))
-	line := "cd " + projects.ShellQuoted(cwd) + " && " + command
+	line := "cd " + project.ShellQuoted(cwd) + " && " + command
 
 	// The same decision the dispatch was admitted on (capability.go), read
 	// again: the facts may have moved since.
@@ -913,7 +915,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	)
 	if err := outside(); err != nil {
 		if prepared.launch.ID != "" {
-			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		opened()
 		r.State = StateSpawnFailed
@@ -922,10 +924,10 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		return r
 	}
 	switch plan.kind {
-	case projects.PlanITerm:
+	case project.PlanITerm:
 		terminalID, openErr = b.Launcher.NewITermTab(ctx, line)
 		backend = "iterm"
-	case projects.PlanTmux, projects.PlanTmuxDetached:
+	case project.PlanTmux, project.PlanTmuxDetached:
 		// A **new detached session per child**, never a window on whichever
 		// session tmux happens to have used last. `new-window` with no target
 		// lands in the most recently used session, which on this machine is one
@@ -935,7 +937,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		// task, easy to find and easy to close.
 		terminalID, openErr = b.Launcher.NewTmuxSession(ctx, cwd, ChildSessionName(r.ID), command)
 		backend = "tmux"
-	case projects.PlanITermTmux:
+	case project.PlanITermTmux:
 		// The same session as above, and an iTerm2 tab that shows it. The
 		// child is the pane: its screen is read, its briefing typed and its
 		// close made through tmux, never through the tab.
@@ -949,7 +951,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	opened()
 	if openErr != nil {
 		if prepared.launch.ID != "" {
-			_ = b.SquadLaunches.FailSquadLaunch(ctx, prepared.launch.ID)
+			_ = b.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		r.State = StateSpawnFailed
 		r.SpawnError = openErr.Error()
@@ -1043,31 +1045,31 @@ func ChildSessionName(taskID string) string {
 }
 
 // shellCommand is the one line the child's shell runs.
-func shellCommand(l projects.Launch, r Record, taskRoot, cwd string) string {
+func shellCommand(l project.Launch, r Record, taskRoot, cwd string) string {
 	return shellCommandWithExecutable(l, r, taskRoot, cwd, "")
 }
 
-func shellCommandWithExecutable(l projects.Launch, r Record, taskRoot, cwd, taskExecutable string, launchEnv ...string) string {
+func shellCommandWithExecutable(l project.Launch, r Record, taskRoot, cwd, taskExecutable string, launchEnv ...string) string {
 	args := append([]string{}, l.Arguments...)
-	if taskRoot != "" && r.Gate == nil && r.Kind != TaskKindSupportAnswer && l.Assistant != projects.AssistantAntigravity {
-		args = append(args, "--add-dir", projects.ShellQuoted(taskRoot))
+	if taskRoot != "" && r.Gate == nil && r.Kind != TaskKindSupportAnswer && l.Assistant != project.AssistantAntigravity {
+		args = append(args, "--add-dir", project.ShellQuoted(taskRoot))
 	}
 	args = append(args, permissionArgs(r, taskRoot, cwd, taskExecutable)...)
 	args = append(args, trustArgs(r.Assistant, cwd)...)
-	args = append(args, projects.UpdateCheckArgs(r.Assistant)...)
+	args = append(args, project.UpdateCheckArgs(r.Assistant)...)
 	// The window was decided for this record at spawn; a Codex record never
 	// has one, and the assistant is checked here again because this line is
 	// the gate between a record and what a machine executes.
 	var set []string
 	if r.Kind == TaskKindSupportAnswer {
-		set = append(set, "CODEX_HOME="+projects.ShellQuoted(filepath.Join(cwd, ".codex-runtime")))
+		set = append(set, "CODEX_HOME="+project.ShellQuoted(filepath.Join(cwd, ".codex-runtime")))
 	}
-	if l.Assistant == projects.AssistantClaude {
+	if l.Assistant == project.AssistantClaude {
 		set = autoCompactEnv(r.AutoCompactWindow)
 	}
 	if r.Gate != nil {
 		root := filepath.Join(r.Dir, "work")
-		q := func(name, value string) string { return name + "=" + projects.ShellQuoted(value) }
+		q := func(name, value string) string { return name + "=" + project.ShellQuoted(value) }
 		set = append(set,
 			q("CLAWDLINE_GATE_BUILD_DIR", filepath.Join(root, "build")),
 			q("CLAWDLINE_GATE_CACHE_DIR", filepath.Join(root, "cache")),
@@ -1080,41 +1082,20 @@ func shellCommandWithExecutable(l projects.Launch, r Record, taskRoot, cwd, task
 			q("CARGO_TARGET_DIR", filepath.Join(root, "build")))
 	} else if r.SharedGoCache != nil {
 		build := r.SharedGoCache.BuildPath
-		set = append(set, "GOCACHE="+projects.ShellQuoted(build),
-			"GOMODCACHE="+projects.ShellQuoted(filepath.Join(filepath.Dir(build), "go-mod")))
+		set = append(set, "GOCACHE="+project.ShellQuoted(build),
+			"GOMODCACHE="+project.ShellQuoted(filepath.Join(filepath.Dir(build), "go-mod")))
 	}
 	set = append(set, launchEnv...)
-	if l.Assistant == projects.AssistantAntigravity {
+	if l.Assistant == project.AssistantAntigravity {
 		l.Arguments = args
-		return l.ShellCommandWithEnv(set)
+		return l.ShellCommandWithEnv(set, filepath.Join(config.Dir(), "bin"))
 	}
 	return envPrefix(l.Assistant, set) + strings.Join(append([]string{l.Assistant}, args...), " ")
 }
 
-// Claude Code 2.1.326 and later ask for workspace trust on --add-dir, which
-// can also load configuration from that directory. This task's directory only
-// supplies files, so pass it as a per-launch additionalDirectories setting.
-// Leave other or redirected directories to Claude Code's trust dialog.
-func (b *Broker) claudeTaskDirectory(id string) string {
-	if !filepath.IsAbs(b.Dir) || b.Tasks.Dir != taskdir.New(b.Dir).Dir {
-		return ""
-	}
-	state, err := filepath.EvalSymlinks(b.Dir)
-	if err != nil {
-		return ""
-	}
-	root := taskdir.New(state)
-	for _, dir := range []string{root.Dir, root.Path(id)} {
-		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-			return ""
-		}
-	}
-	return root.Path(id)
-}
-
 func (b *Broker) childLaunchDirectories(r Record) (addDir, settingsDir string) {
-	if r.Assistant != projects.AssistantClaude || r.Gate != nil || r.Kind == TaskKindSupportAnswer {
-		return b.Tasks.Dir, ""
+	if r.Assistant != project.AssistantClaude || r.Gate != nil || r.Kind == TaskKindSupportAnswer {
+		return taskRoot(b.Tasks), ""
 	}
 	if dir := b.claudeTaskDirectory(r.ID); dir != "" {
 		return "", dir
@@ -1157,7 +1138,7 @@ func permissionArgs(r Record, taskRoot, cwd, taskExecutable string) []string {
 			// request itself, so the reviewer cannot authorize even a launch
 			// the person explicitly asked this task to perform.
 			approval := []string{"--ask-for-approval", "on-request", "-c",
-				projects.ShellQuoted(`approvals_reviewer="auto_review"`)}
+				project.ShellQuoted(`approvals_reviewer="auto_review"`)}
 			if profile := workspaceProfileArgs(r, taskRoot, cwd, true); profile != nil {
 				return append(profile, approval...)
 			}
@@ -1226,7 +1207,7 @@ func workspaceProfileArgs(r Record, taskRoot, cwd string, network bool) []string
 	}
 	args := make([]string, 0, 2*len(config))
 	for _, value := range config {
-		args = append(args, "-c", projects.ShellQuoted(value))
+		args = append(args, "-c", project.ShellQuoted(value))
 	}
 	return args
 }
@@ -1374,7 +1355,7 @@ func gatePermissionArgs(r Record, cwd, taskExecutable string) []string {
 	}
 	args := []string{"--strict-config"}
 	for _, value := range config {
-		args = append(args, "--config", projects.ShellQuoted(value))
+		args = append(args, "--config", project.ShellQuoted(value))
 	}
 	return append(args, "--ask-for-approval", "never")
 }
@@ -1405,14 +1386,14 @@ func gatePermissionArgs(r Record, cwd, taskExecutable string) []string {
 // for ever, and a broker that dispatches fifty children would fill it with
 // worktrees that no longer exist. The whole `projects` table is replaced rather
 // than one key added, because a dotted path cannot hold a directory: `-c
-// projects."/a/b".trust_level=trusted` is read as four keys and leaves the
+// project."/a/b".trust_level=trusted` is read as four keys and leaves the
 // dialog up (measured against codex-cli 0.155.1, 2026-09-20).
 func trustArgs(assistant, cwd string) []string {
 	if assistant != "codex" || cwd == "" {
 		return nil
 	}
 	table := fmt.Sprintf("projects={%q={trust_level=%q}}", cwd, "trusted")
-	return []string{"-c", projects.ShellQuoted(table)}
+	return []string{"-c", project.ShellQuoted(table)}
 }
 
 // brief types the one line that identifies the task.
@@ -1543,7 +1524,7 @@ func (b *Broker) composerReady(ctx context.Context, terminalID, assistant string
 		}
 	}
 	if !b.canReadScreen() {
-		if projects.OwnedAssistant(assistant) {
+		if project.OwnedAssistant(assistant) {
 			return false, errors.New("provider_state_unknown")
 		}
 		return true, nil
@@ -1571,9 +1552,9 @@ func assistantName(assistant string) string {
 		return "Claude Code"
 	case "codex":
 		return "Codex"
-	case projects.AssistantAntigravity:
+	case project.AssistantAntigravity:
 		return "Antigravity CLI"
-	case projects.AssistantGrok:
+	case project.AssistantGrok:
 		return "Grok"
 	}
 	return "an assistant"
@@ -1606,7 +1587,7 @@ func childrenOf(live []Record) []Record {
 // broker's own sentence and is kept as that (Record.Verdict); the first version
 // of this function wrapped it in a Result, which is how a `/complete` body
 // came to stand in for the file (D15).
-func (b *Broker) Settle(ctx context.Context, id string, state State, why string, result *taskdir.Result) (Record, error) {
+func (b *Broker) Settle(ctx context.Context, id string, state State, why string, result *task.Result) (Record, error) {
 	r, ids, err := b.settle(ctx, id, state, why, result)
 	if err == nil {
 		b.runRecorded(ctx, ids)
@@ -1617,15 +1598,15 @@ func (b *Broker) Settle(ctx context.Context, id string, state State, why string,
 // settle is Settle that also records the effects the settlement owes — a
 // spawn_failed child's session to close — in the same transaction, and
 // answers their ids for the caller to run after the commit.
-func (b *Broker) settle(ctx context.Context, id string, state State, why string, result *taskdir.Result, effects ...store.Effect) (Record, []int64, error) {
+func (b *Broker) settle(ctx context.Context, id string, state State, why string, result *task.Result, effects ...ledger.Effect) (Record, []int64, error) {
 	return b.settleWith(ctx, id, state, why, result, nil, effects...)
 }
 
 // settleWith is settle with one more change to the record, made in the same
 // transaction after the settlement's own — the cancellation's caller and key
 // (cancel.go), which must not be written by a settlement that lost the race.
-func (b *Broker) settleWith(ctx context.Context, id string, state State, why string, result *taskdir.Result,
-	also func(*Record), effects ...store.Effect) (Record, []int64, error) {
+func (b *Broker) settleWith(ctx context.Context, id string, state State, why string, result *task.Result,
+	also func(*Record), effects ...ledger.Effect) (Record, []int64, error) {
 	before := func(r *Record) error {
 		if also != nil {
 			also(r)
@@ -1635,8 +1616,8 @@ func (b *Broker) settleWith(ctx context.Context, id string, state State, why str
 	return b.settleGuarded(ctx, id, state, why, result, before, effects...)
 }
 
-func (b *Broker) settleGuarded(ctx context.Context, id string, state State, why string, result *taskdir.Result,
-	before func(*Record) error, effects ...store.Effect) (Record, []int64, error) {
+func (b *Broker) settleGuarded(ctx context.Context, id string, state State, why string, result *task.Result,
+	before func(*Record) error, effects ...ledger.Effect) (Record, []int64, error) {
 	r, ids, err := b.settleOnce(ctx, id, state, why, result, before, effects...)
 	// A callback has no session for the usage ledger to read, so it is given
 	// no end marker that could never be settled.
@@ -1649,8 +1630,8 @@ func (b *Broker) settleGuarded(ctx context.Context, id string, state State, why 
 	return r, ids, err
 }
 
-func (b *Broker) settleOnce(ctx context.Context, id string, state State, why string, result *taskdir.Result,
-	before func(*Record) error, effects ...store.Effect) (Record, []int64, error) {
+func (b *Broker) settleOnce(ctx context.Context, id string, state State, why string, result *task.Result,
+	before func(*Record) error, effects ...ledger.Effect) (Record, []int64, error) {
 	now := b.now()
 	original, _, err := b.Record(ctx, id)
 	if err != nil {
@@ -1661,7 +1642,7 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 	}
 	var saved *WorkPreservation
 	if original.botWorker() && original.Worktree != nil {
-		// Preflight the same guard the settlement checks again in the store.
+		// Preflight the same guard the settlement checks again in the ledger.
 		// No Git operation runs under the store's write transaction.
 		if err := before(&original); err != nil {
 			return original, nil, err
@@ -1690,7 +1671,7 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 	// which rule (tabPolicy), so "why is this tab still open" has an answer
 	// in the store rather than only in this code.
 	extra := map[string]any{}
-	return b.mutateEvent(ctx, id, "task."+string(state), extra, func(tx *store.Tx, r *Record) ([]store.Effect, error) {
+	return b.mutateEvent(ctx, id, "task."+string(state), extra, func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
 		if r.State.Terminal() {
 			return nil, errAlreadyTerminal
 		}
@@ -1698,7 +1679,7 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 			return nil, err
 		}
 		if state == StateSuccess && r.Kind == "plan_review" && r.WorkID != "" {
-			effects = append(effects, store.Effect{Kind: EffectPlanReviewDocument, Subject: r.ID})
+			effects = append(effects, ledger.Effect{Kind: EffectPlanReviewDocument, Subject: r.ID})
 		}
 		r.State = state
 		r.FinishedAt = now

@@ -51,7 +51,7 @@ func botRootFor(t *testing.T, s *closeFixture, terminal, id string) orchestrator
 	record["executor"] = map[string]any{"terminal_id": terminal, "backend": string(s.row.Backend), "opened_at": start.Unix() - 5}
 	raw, _ = json.Marshal(record)
 	now := time.Now()
-	if err := proposalstore.NewHandover(s.broker.Store.DB()).CreateOpened(t.Context(), store.TableRootAssignments,
+	if err := proposalstore.NewHandover(s.broker.Store.(*store.BrokerStore).Store.DB()).CreateOpened(t.Context(), store.TableRootAssignments,
 		store.Opened{ID: id, State: a.State, Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func newBotCloseFixture(t *testing.T) (*closeFixture, *workv2.Service, orchestra
 			RecordAuditedRootClosure: f.runtime.RecordAuditedRootClosure, RecordCloseEvent: f.RecordCloseEvent,
 			ExternalViewerRefusal:      func(context.Context, session.Session, time.Duration) string { return "" },
 			RefreshWorkAutoCloseViewer: func(context.Context, session.Session, time.Duration) {},
-			Git:                        func() *git.Git { return f.broker.Git },
+			Git:                        func() daemonports.WorkCloseGit { return f.broker.Git },
 		},
 	})
 	f.runtime.RootCloseReport = work.RootCloseReport

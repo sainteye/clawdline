@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -71,7 +70,7 @@ func (b *Broker) botCallbackOwner(ctx context.Context, bot BotCaller, req Callba
 	if err := checkBotCallbackTurnBinding(bot, c); err != nil {
 		return nil, "", err
 	}
-	verifiedDir, err := checkBotCallbackAuthority(ctx, c, req.Dir)
+	verifiedDir, err := checkBotCallbackAuthority(b.Projects, ctx, c, req.Dir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -114,7 +113,7 @@ func checkBotCallbackTurnBinding(bot BotCaller, c AssistantCurrent) error {
 
 // checkBotCallbackAuthority enforces turn provenance, Project grant, and
 // same-Project canonical workspace membership before a Bot starts a callback.
-func checkBotCallbackAuthority(ctx context.Context, c AssistantCurrent, dir string) (string, error) {
+func checkBotCallbackAuthority(p ProjectsPort, ctx context.Context, c AssistantCurrent, dir string) (string, error) {
 	if !c.CallbackPersonChain {
 		switch c.CallbackOriginRefusal {
 		case "callback_peer_request":
@@ -139,7 +138,7 @@ func checkBotCallbackAuthority(ctx context.Context, c AssistantCurrent, dir stri
 		return "", refuse(http.StatusForbidden, "bot_callback_not_granted",
 			"This Bot is not granted to start Project callbacks; it requires an enabled repository Project with execution permission.")
 	}
-	verifiedDir, ok := verifyBotCallbackDir(ctx, c, dir)
+	verifiedDir, ok := verifyBotCallbackDir(p, ctx, c, dir)
 	if !ok {
 		return "", refuse(http.StatusForbidden, "bot_callback_cross_project_refused",
 			"A Bot callback's working directory must stay inside this Bot's own Project repository (or one of its linked worktrees); use dispatch_work with project for another Project.")
@@ -148,9 +147,9 @@ func checkBotCallbackAuthority(ctx context.Context, c AssistantCurrent, dir stri
 }
 
 // verifyBotCallbackDir resolves both directories to canonical paths and
-// delegates repository/worktree membership to projects.VerifyProjectWorkspace,
+// delegates repository/worktree membership to project.VerifyProjectWorkspace,
 // rejecting nested foreign repositories and unregistered worktrees.
-func verifyBotCallbackDir(ctx context.Context, c AssistantCurrent, dir string) (string, bool) {
+func verifyBotCallbackDir(p ProjectsPort, ctx context.Context, c AssistantCurrent, dir string) (string, bool) {
 	projectDir := strings.TrimSpace(c.Project.Directory)
 	if projectDir == "" || strings.TrimSpace(dir) == "" {
 		return "", false
@@ -165,7 +164,7 @@ func verifyBotCallbackDir(ctx context.Context, c AssistantCurrent, dir string) (
 	}
 	projectRoot = filepath.Clean(projectRoot)
 	targetDir = filepath.Clean(targetDir)
-	if err := projects.VerifyProjectWorkspace(ctx, projectRoot, targetDir); err != nil {
+	if err := p.VerifyProjectWorkspace(ctx, projectRoot, targetDir); err != nil {
 		return "", false
 	}
 	return targetDir, true

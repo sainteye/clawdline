@@ -2,10 +2,12 @@ package orchestrator
 
 import (
 	"context"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 )
 
@@ -54,6 +56,7 @@ func testSettingsFromDir(dir string) *SettingsPolicyPortFuncs {
 
 func testProcessPort() *ProcessPortFuncs {
 	return &ProcessPortFuncs{
+		OnGone:  store.ProcessGone,
 		OnStart: func(pid int) time.Time { return ownrecords.ProcessStart(pid) },
 	}
 }
@@ -62,7 +65,7 @@ func (b *Broker) testSquad() *SquadPortFuncs {
 	if f, ok := b.Squad.(*SquadPortFuncs); ok && f != nil {
 		return f
 	}
-	f := &SquadPortFuncs{}
+	f := &SquadPortFuncs{squadLaunchFiles: squadfiles.Publisher{}}
 	b.Squad = f
 	return f
 }

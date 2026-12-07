@@ -22,6 +22,7 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	domaintask "github.com/sainteye/clawdline/internal/domain/task"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -575,10 +576,6 @@ func onlyKeys(obj map[string]any, keys ...string) bool {
 	return true
 }
 
-// VerificationScopeLimit is the longest `verification.scope` a result may
-// carry, in UTF-16 units — the old validator's limit, kept.
-const VerificationScopeLimit = 300
-
 // verificationReasons names each independent field that is wrong and, for the
 // scope, how long it was. The single sentence it replaced listed every rule at once
 // and called a 410-character scope "non-empty"; four of eight children
@@ -603,8 +600,8 @@ func verificationReasons(row any) []string {
 	s, ok := v["scope"].(string)
 	if !ok || strings.TrimSpace(s) == "" {
 		reasons = append(reasons, "verification.scope must be a non-empty string")
-	} else if n := jsLength(s); n > VerificationScopeLimit {
-		reasons = append(reasons, fmt.Sprintf("verification.scope is %d characters; at most %d are allowed — shorten it", n, VerificationScopeLimit))
+	} else if n := jsLength(s); n > domaintask.VerificationScopeLimit {
+		reasons = append(reasons, fmt.Sprintf("verification.scope is %d characters; at most %d are allowed — shorten it", n, domaintask.VerificationScopeLimit))
 	}
 	return reasons
 }

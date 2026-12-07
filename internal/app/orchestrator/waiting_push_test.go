@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -66,7 +68,7 @@ func TestAWaitingPushLeftByADeadDaemonIsSettledExactlyOnce(t *testing.T) {
 	defer later.Close()
 	type sent struct{ terminal, tag string }
 	var pushes []sent
-	b := &Broker{BrokerRepositories: testBrokerRepositories(later), Store: later, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
+	b := &Broker{Store: store.NewBrokerStore(later), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Notifications: &NotificationPortFuncs{OnPush: func(_ context.Context, title, body, terminal, tag string) (int, int, error) {
 		pushes = append(pushes, sent{terminal, tag})
 		return 1, 0, nil
 	}}}

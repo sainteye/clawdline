@@ -227,6 +227,7 @@ func NewWithCloud(cfg config.Config, opts ...Option) (*Server, *cloudhttp.Servic
 		GitHubConnection:   projects.GitHubConnection,
 	})
 	browser.BindRuntime(browserhttp.Runtime{
+		Store:     srv.Store(),
 		Broker:    srv.BrowserBroker(),
 		BotTarget: bots.ResolveBrowserBotTarget,
 		OwnerBot:  bots.BrowserOwnerBot,

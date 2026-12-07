@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
-	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -42,7 +43,7 @@ func TestNamingReadsTheAssignmentNotItsLaunchLine(t *testing.T) {
 		Record: body, CreatedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{dir: dir, runtime: Runtime{Store: st, Broker: &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: dir}}}
+	s := &Service{dir: dir, runtime: Runtime{Store: st, Broker: &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir}}}
 
 	for _, language := range []string{"en", "zh-Hant", "ja"} {
 		line := orchestrator.AssignmentLine(id, filepath.Join(dir, "root-assignments", id, "ASSIGNMENT.md"), language)

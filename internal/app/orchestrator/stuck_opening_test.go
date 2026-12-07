@@ -53,7 +53,7 @@ func assignmentState(t *testing.T, b *Broker, ctx context.Context, id string) Ro
 
 func handoffState(t *testing.T, b *Broker, ctx context.Context, id string) Handoff {
 	t.Helper()
-	o, err := proposalstore.NewHandover(b.Store.DB()).ReadOpened(ctx, store.TableHandoffs, id)
+	o, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).ReadOpened(ctx, store.TableHandoffs, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func handoffState(t *testing.T, b *Broker, ctx context.Context, id string) Hando
 
 func events(t *testing.T, b *Broker, ctx context.Context, kind string) int {
 	t.Helper()
-	n, err := b.Store.EventCount(ctx, kind)
+	n, err := testSQLite(b.Store).EventCount(ctx, kind)
 	if err != nil {
 		t.Fatal(err)
 	}

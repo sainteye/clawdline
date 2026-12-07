@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -65,7 +65,7 @@ func (b *Broker) dropRefusedResourceWaiter(ctx context.Context, req LeaseRequest
 	}
 }
 
-func preparationIdentity(w store.LeaseRow) string {
+func preparationIdentity(w ledger.LeaseRow) string {
 	return evidenceDigest(struct {
 		Session, Callback string
 		PID               int
@@ -73,14 +73,14 @@ func preparationIdentity(w store.LeaseRow) string {
 	}{w.Session, w.CallbackTaskID, w.PID, w.ProcessStart.Unix()})
 }
 
-func samePreparationWaiter(current, original store.LeaseRow) bool {
+func samePreparationWaiter(current, original ledger.LeaseRow) bool {
 	// Lease rows round-trip through SQLite as Unix seconds.
 	return current.RequestID == original.RequestID &&
 		current.RequestedAt.Unix() == original.RequestedAt.Unix() &&
 		preparationIdentity(current) == preparationIdentity(original)
 }
 
-func (b *Broker) preparedResourceLease(ctx context.Context, req LeaseRequest, w store.LeaseRow) (bool, error) {
+func (b *Broker) preparedResourceLease(ctx context.Context, req LeaseRequest, w ledger.LeaseRow) (bool, error) {
 	b.resourcePreparation.mu.Lock()
 	seen := b.resourcePreparation.receipts
 	b.resourcePreparation.mu.Unlock()
@@ -137,7 +137,7 @@ func (b *Broker) preparedResourceLease(ctx context.Context, req LeaseRequest, w 
 
 // pollResourcePreparation consumes any temporary failure for w or starts the
 // one worker if the poll can still act on the receipt state it observed.
-func (b *Broker) pollResourcePreparation(ctx context.Context, w store.LeaseRow, seen uint64) error {
+func (b *Broker) pollResourcePreparation(ctx context.Context, w ledger.LeaseRow, seen uint64) error {
 	state := &b.resourcePreparation
 	state.mu.Lock()
 	if retry := state.retry; retry != nil && retry.requestID == w.RequestID {
@@ -181,7 +181,7 @@ func (b *Broker) pollResourcePreparation(ctx context.Context, w store.LeaseRow, 
 		rec, done := recordContext(run)
 		defer done()
 		// A cancelled or replaced waiter must not receive a late ready result.
-		st, err := b.Store.Tasks.Coord.Lease(rec, ResourceCompile, compileKey)
+		st, err := b.Store.Lease(rec, ResourceCompile, compileKey)
 		if err != nil {
 			return
 		}
@@ -204,7 +204,7 @@ func (b *Broker) pollResourcePreparation(ctx context.Context, w store.LeaseRow, 
 			return
 		}
 		body, _ := json.Marshal(result)
-		if err := b.Store.Append(rec, store.Event{Kind: "resource.preparation.finished", Subject: w.RequestID, Payload: body}); err != nil {
+		if err := b.Store.Append(rec, ledger.Event{Kind: "resource.preparation.finished", Subject: w.RequestID, Payload: body}); err != nil {
 			log.Printf("resource preparation receipt unavailable: %v", err)
 			return
 		}
@@ -220,7 +220,7 @@ func (b *Broker) pollResourcePreparation(ctx context.Context, w store.LeaseRow, 
 // An abandoned poll must not occupy the one preparation worker for the whole
 // reclamation deadline. Silence uses the existing lease-waiter liveness rule;
 // it is cancellation of preparation, never evidence permitting deletion.
-func (b *Broker) watchResourcePreparation(ctx context.Context, cancel context.CancelFunc, w store.LeaseRow, done <-chan struct{}) {
+func (b *Broker) watchResourcePreparation(ctx context.Context, cancel context.CancelFunc, w ledger.LeaseRow, done <-chan struct{}) {
 	tick := time.NewTicker(time.Duration(leaseRetry) * time.Second)
 	defer tick.Stop()
 	for {
@@ -230,7 +230,7 @@ func (b *Broker) watchResourcePreparation(ctx context.Context, cancel context.Ca
 		case <-done:
 			return
 		case <-tick.C:
-			st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
+			st, err := b.Store.Lease(ctx, ResourceCompile, compileKey)
 			present := false
 			for _, current := range st.Waiters {
 				if samePreparationWaiter(current, w) && b.now().Sub(current.AskedAt) <= waiterSilence {

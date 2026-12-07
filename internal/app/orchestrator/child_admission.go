@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // ModelAdmission is the Broker's view of what each assistant offers.
@@ -25,7 +25,7 @@ type ModelAdmission struct {
 // child this machine cannot open (capability.go, broker-design #43) or a
 // model its assistant does not offer, naming the values it does.
 func (b *Broker) checkChildLaunch(ctx context.Context, record Record) error {
-	if projects.OwnedAssistant(record.Assistant) {
+	if project.OwnedAssistant(record.Assistant) {
 		if !b.ownedChildAvailableFor(ctx, record.Assistant) {
 			return refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported",
 				"Antigravity owned dispatch is unavailable.")
@@ -96,10 +96,10 @@ func (b *Broker) refundDispatch() {
 	}
 }
 
-func (b *Broker) planChildCheckout(ctx context.Context, record Record) (Record, string, []store.Effect, []Warning, error) {
+func (b *Broker) planChildCheckout(ctx context.Context, record Record) (Record, string, []ledger.Effect, []Warning, error) {
 	var warnings []Warning
 	cwd := record.ProjectDir
-	var effects []store.Effect
+	var effects []ledger.Effect
 	if record.Isolation == IsolationWorktree {
 		var (
 			w    *Worktree
@@ -117,7 +117,7 @@ func (b *Broker) planChildCheckout(ctx context.Context, record Record) (Record, 
 		// Made after the task is recorded, never before (G14): the checkout is
 		// an effect the task's creation owes, recorded with it as intent.
 		payload, _ := json.Marshal(worktreeEffect{Repository: w.Repository, Path: w.Path, Branch: w.Branch, Base: w.Base, Detached: w.Detached})
-		effects = append(effects, store.Effect{Kind: EffectWorktree, Subject: record.ID, Payload: payload})
+		effects = append(effects, ledger.Effect{Kind: EffectWorktree, Subject: record.ID, Payload: payload})
 		warnings = append(warnings, more...)
 		record.Worktree = w
 		record.Repository = w.Repository

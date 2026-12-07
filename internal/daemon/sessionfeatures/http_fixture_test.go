@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -27,7 +29,7 @@ func testService(t *testing.T) (*Service, *orchestrator.Broker) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	broker := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	broker := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir}
 	svc := New(Options{StateDir: dir})
 	svc.BindRuntime(Runtime{Store: st, Broker: broker})
 	return svc, broker

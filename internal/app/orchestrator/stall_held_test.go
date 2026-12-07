@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
+	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -178,10 +180,10 @@ func TestTheBriefingStagesFollowWhatTheSendAnswered(t *testing.T) {
 	if b := briefingStages(nil, now); b == nil || !b.ShownAt.Equal(now) || !b.EnteredAt.Equal(now) || !b.HeldSince.IsZero() {
 		t.Errorf("a submitted briefing: %+v", b)
 	}
-	if b := briefingStages(terminal.HeldAfterEnter{Enters: 4}, now); b == nil || !b.EnteredAt.Equal(now) || !b.HeldSince.Equal(now) {
+	if b := briefingStages(termadapter.HeldAfterEnter{Enters: 4}, now); b == nil || !b.EnteredAt.Equal(now) || !b.HeldSince.Equal(now) {
 		t.Errorf("a briefing held after Enter: %+v", b)
 	}
-	if b := briefingStages(terminal.Unsubmitted{Why: "not shown"}, now); b != nil {
+	if b := briefingStages(termadapter.Unsubmitted{Why: "not shown"}, now); b != nil {
 		t.Errorf("a briefing never seen arriving is recorded as shown: %+v", b)
 	}
 }
@@ -239,8 +241,8 @@ func TestABriefingHeldAcrossADaemonRestartIsPressedAfterIt(t *testing.T) {
 	x.mu.Lock()
 	x.now = x.now.Add(3 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(x.b.Store), Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
-		TerminalIO: &TerminalPortFuncs{OnSubmitHeld: presses.press}}
+	restarted := &Broker{Store: x.b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
+		TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: presses.press}}
 	x.wire(restarted)
 	x.b = restarted
 	presses.after = func(int) { x.show(readingScreen) }
@@ -292,8 +294,8 @@ func TestTheHeldVerdictSaysWhatHappened(t *testing.T) {
 	x.mu.Lock()
 	x.now = x.now.Add(4 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(x.b.Store), Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
-		TerminalIO: &TerminalPortFuncs{OnSubmitHeld: termIO(x.b).OnSubmitHeld}}
+	restarted := &Broker{Store: x.b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
+		TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnSubmitHeld: termIO(x.b).OnSubmitHeld}}
 	x.wire(restarted)
 	x.b = restarted
 	x.run(5 * time.Minute)
@@ -318,7 +320,7 @@ func TestAHeldSendIsNotASpawnError(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.Clock = steppingClock(time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	b.Launcher = &openingLauncher{pane: "%75"}
-	termIO(b).OnType = func(context.Context, string, string) error { return terminal.HeldAfterEnter{Enters: 4} }
+	termIO(b).OnType = func(context.Context, string, string) error { return termadapter.HeldAfterEnter{Enters: 4} }
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
 // GateDispatch is the closed daemon-authored request for an independent
@@ -47,7 +47,7 @@ func (b *Broker) DispatchGate(ctx context.Context, in GateDispatch) (Dispatched,
 			return Dispatched{}, err
 		}
 		existingBody, readErr := os.ReadFile(filepath.Join(b.Tasks.Path(in.TaskID), "task.json"))
-		var existing taskdir.Brief
+		var existing task.Brief
 		if readErr != nil || json.Unmarshal(existingBody, &existing) != nil {
 			return Dispatched{}, refuse(409, "gate_replay_mismatch", "The existing checker brief cannot prove the requested replay identity.")
 		}

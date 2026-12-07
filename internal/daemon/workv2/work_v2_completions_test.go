@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
@@ -48,7 +50,7 @@ func TestSessionTodosListAnUnacknowledgedCompletionUntilItIsAcked(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	b := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Tasks: taskdir.New(dir), Dir: dir}
+	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(dir), Dir: dir}
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: b})
 	fixture := newWorkFixture(t, dir, s)

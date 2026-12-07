@@ -13,11 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+
+	"github.com/google/uuid"
 )
 
 // A callback is a command the daemon runs for a root and reports on when it
@@ -345,11 +348,11 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				t.Fatal(err)
 			}
 			if phase == "recovered refusal" {
-				if _, err := b.Store.Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
+				if _, err := testSQLite(b.Store).Tasks.Outbox.StartEffect(ctx, ids[0]); err != nil {
 					t.Fatal(err)
 				}
 			}
-			e, err := b.Store.Tasks.Outbox.StartEffect(ctx, ids[0])
+			e, err := testSQLite(b.Store).Tasks.Outbox.StartEffect(ctx, ids[0])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -385,7 +388,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 					if !seeded {
 						seeded = true // admission has passed; inject before cache attachment
 						resourceID := uuid.NewString()
-						if err := usagestore.NewResource(b.Store.DB()).RegisterTaskResource(ctx, taskresource.Resource{
+						if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterTaskResource(ctx, taskresource.Resource{
 							ID: resourceID, RelativePath: resourceID, Generation: uuid.NewString(), Owner: owner,
 							Identity: "injected-conflict", Class: taskresource.Cache, CreatedAt: time.Now().Unix(),
 						}); err != nil {
@@ -416,7 +419,7 @@ func TestCallbackResourceRefusalKeepsItsDurableCause(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer reopened.Close()
-			restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: b.Tasks, Dir: b.Dir}
+			restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Dir: b.Dir}
 			got, _, err := restarted.Record(ctx, id)
 			if err != nil {
 				t.Fatal(err)
@@ -474,7 +477,7 @@ func TestCallbackResourceRefusalPreservesConcurrentCancellation(t *testing.T) {
 	if out.Record.State != StateCancelled || out.Record.Verdict != "cancelled during resource preparation" || out.Record.Callback.NotStarted {
 		t.Fatalf("cancellation was replaced by resource failure: %+v", out.Record)
 	}
-	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCallbackStart, id)
 	if err != nil || len(effects) != 1 || effects[0].State != store.EffectDone {
 		t.Fatalf("settled cancellation left a failed start effect: %+v, %v", effects, err)
 	}

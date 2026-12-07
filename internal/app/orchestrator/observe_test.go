@@ -11,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -62,7 +65,7 @@ func TestAPanickingBeatIsRecoveredCountedAndRecorded(t *testing.T) {
 	if report.InPass && report.Overlaps > 0 {
 		t.Errorf("the abandoned pass was counted as an overlap: %+v", report)
 	}
-	n, err := b.Store.EventCount(ctx, "broker.beat.panicked")
+	n, err := testSQLite(b.Store).EventCount(ctx, "broker.beat.panicked")
 	if err != nil || n != 1 {
 		t.Fatalf("broker.beat.panicked events = %d (err %v), want exactly 1", n, err)
 	}
@@ -123,10 +126,10 @@ func TestABeatThatExitsIsRestarted(t *testing.T) {
 		r := b.Beat()
 		return r.Restarts == 1 && r.Passes >= 3
 	})
-	if n, _ := b.Store.EventCount(ctx, "broker.beat.exited"); n != 1 {
+	if n, _ := testSQLite(b.Store).EventCount(ctx, "broker.beat.exited"); n != 1 {
 		t.Errorf("broker.beat.exited events = %d, want 1", n)
 	}
-	if n, _ := b.Store.EventCount(ctx, "broker.beat.panicked"); n != 0 {
+	if n, _ := testSQLite(b.Store).EventCount(ctx, "broker.beat.panicked"); n != 0 {
 		t.Errorf("an exit was recorded as %d panic(s)", n)
 	}
 	if len(b.Beat().Panics) != 0 {
@@ -198,9 +201,9 @@ func TestObservationsAreNotWritten(t *testing.T) {
 	if first.Notes != 1 {
 		t.Fatalf("the first pass took %d notes, want the one progress.json", first.Notes)
 	}
-	writes := b.Store.Stats().Writes
-	changes := b.Store.Health(ctx).Changes
-	events, _ := b.Store.EventCount(ctx, "")
+	writes := testSQLite(b.Store).Stats().Writes
+	changes := testSQLite(b.Store).Health(ctx).Changes
+	events, _ := testSQLite(b.Store).EventCount(ctx, "")
 	generation := b.Observed().Generation
 
 	for i := 0; i < 100; i++ {
@@ -209,13 +212,13 @@ func TestObservationsAreNotWritten(t *testing.T) {
 		b.Pass(ctx)
 	}
 
-	if got := b.Store.Stats().Writes; got != writes {
+	if got := testSQLite(b.Store).Stats().Writes; got != writes {
 		t.Errorf("observation-only passes committed %d write(s)", got-writes)
 	}
-	if got := b.Store.Health(ctx).Changes; got != changes {
+	if got := testSQLite(b.Store).Health(ctx).Changes; got != changes {
 		t.Errorf("observation-only passes changed %d row(s)", got-changes)
 	}
-	if got, _ := b.Store.EventCount(ctx, ""); got != events {
+	if got, _ := testSQLite(b.Store).EventCount(ctx, ""); got != events {
 		t.Errorf("observation-only passes appended %d event(s)", got-events)
 	}
 	seen := b.Observed()
@@ -265,7 +268,7 @@ func TestAMissingExecutorIsOneEventAndNoRecordWrite(t *testing.T) {
 	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != ExecutorNotSeen {
 		t.Fatalf("one complete reading without it gave %q, want not_seen", e.Status)
 	}
-	writes := b.Store.Stats().Writes
+	writes := testSQLite(b.Store).Stats().Writes
 	now = now.Add(61 * time.Second)
 	b.Pass(ctx)
 	if e, _ := b.ExecutorOf(tasks[0].ID); e.Status != ExecutorMissing {
@@ -275,10 +278,10 @@ func TestAMissingExecutorIsOneEventAndNoRecordWrite(t *testing.T) {
 		now = now.Add(5 * time.Second)
 		b.Pass(ctx)
 	}
-	if n, _ := b.Store.EventCount(ctx, "task.executor."+ExecutorMissing); n != 1 {
+	if n, _ := testSQLite(b.Store).EventCount(ctx, "task.executor."+ExecutorMissing); n != 1 {
 		t.Errorf("executor_missing events = %d, want 1", n)
 	}
-	if got := b.Store.Stats().Writes - writes; got != 1 {
+	if got := testSQLite(b.Store).Stats().Writes - writes; got != 1 {
 		t.Errorf("reaching and holding executor_missing cost %d writes, want the one event", got)
 	}
 	after, _, _ := b.Record(ctx, tasks[0].ID)
@@ -309,7 +312,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	}
 	typed := map[string]int{}
 	typer := func(_ context.Context, terminal, _ string) error { typed[terminal]++; return nil }
-	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnType: typer}}
+	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
 	id := "b1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: now, Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
@@ -341,7 +344,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	b = &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnType: typer}}
+	b = &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnHoldsTyped: termadapter.HoldsTyped, OnType: typer}}
 
 	rootHere, rootTab = true, "%7"
 	now = now.Add(5 * time.Minute)
@@ -456,7 +459,7 @@ func TestANoticeInsideAnOldRecordMovesToTheLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	b := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: newTestBrokerTasks(dir), Dir: dir}
+	b := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: newTestBrokerTasks(dir), Dir: dir}
 	ctx := context.Background()
 	r, _, err := b.Record(ctx, id)
 	if err != nil {

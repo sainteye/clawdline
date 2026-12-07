@@ -33,10 +33,10 @@ type rootWorktreeOwnerRecord struct {
 // unlocked checkout, HEAD on main, idle (no open process inside), and at least
 // RootWorktreeRetentionSecondsLimit old. Uses non-force git worktree remove.
 func (b *Broker) reclaimRootWorktrees(ctx context.Context, rep *ReclaimReport, dryRun bool) {
-	if b.Git == nil || b.Tasks.Dir == "" {
+	if b.Git == nil || taskRoot(b.Tasks) == "" {
 		return
 	}
-	rootDir := filepath.Join(filepath.Dir(b.Tasks.Dir), "root-worktrees")
+	rootDir := filepath.Join(filepath.Dir(taskRoot(b.Tasks)), "root-worktrees")
 	st, err := os.Lstat(rootDir)
 	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
 		return

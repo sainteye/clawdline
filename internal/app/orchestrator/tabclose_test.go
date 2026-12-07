@@ -88,7 +88,7 @@ func idleClaude(id string) session.Session {
 
 func lingerOwed(t *testing.T, b *Broker, ctx context.Context, id string) (store.Linger, bool) {
 	t.Helper()
-	rows, err := proposalstore.NewHandover(b.Store.DB()).Lingers(ctx)
+	rows, err := proposalstore.NewHandover(testSQLite(b.Store).DB()).Lingers(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +558,7 @@ func TestAnUnansweredITermCloseIsUnknownAndQuietsTheNext(t *testing.T) {
 	}
 	asked := launcher.closes()[0].id
 	subject := map[string]string{"GUID-A": first, "GUID-B": second}[asked]
-	effects, _ := b.Store.Tasks.Outbox.Effects(ctx, EffectCloseChild, subject)
+	effects, _ := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectCloseChild, subject)
 	if len(effects) != 1 || effects[0].State != store.EffectUnknown {
 		t.Fatalf("the unanswered close was recorded as %+v", effects)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
@@ -145,7 +146,7 @@ func newRouteFixture(t *testing.T, state session.State) (*routeFixture, *workPan
 		return inv
 	}
 	hosts := []ports.TerminalHost{p}
-	b := &orchestrator.Broker{BrokerRepositories: daemonports.NewBrokerRepositories(st), Store: st, Dir: dir, Tasks: taskdir.New(dir), Language: "en",
+	b := &orchestrator.Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Dir: dir, Tasks: taskdir.New(dir), Language: "en",
 		Live: func(ctx context.Context) []session.Session { return reading(ctx).Sessions }}
 	s := New(dir)
 	s.BindRuntime(Runtime{Store: st, Broker: b, Reading: reading, FreshReading: reading, LiveProjectSessions: reading,

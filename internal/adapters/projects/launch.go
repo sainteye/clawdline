@@ -3,14 +3,13 @@ package projects
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	"github.com/sainteye/clawdline/internal/domain/persona"
-	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // The rules for starting an assistant in a place, from StartPoints.swift and
@@ -26,40 +25,24 @@ import (
 
 // Assistants a place can be started with, by the path segment that names them.
 const (
-	AssistantClaude      = string(session.AssistantClaude)
-	AssistantCodex       = string(session.AssistantCodex)
-	AssistantAntigravity = string(session.AssistantAntigravity)
-	AssistantGrok        = string(session.AssistantGrok)
+	AssistantClaude      = project.AssistantClaude
+	AssistantCodex       = project.AssistantCodex
+	AssistantAntigravity = project.AssistantAntigravity
+	AssistantGrok        = project.AssistantGrok
 )
 
-// KnownAssistant admits exact public provider ids, never executable aliases.
-func KnownAssistant(name string) bool {
-	return session.KnownAssistant(name)
-}
+func KnownAssistant(name string) bool { return project.KnownAssistant(name) }
 
-// OwnedAssistant names providers whose launches use daemon-owned protocol pipes.
-func OwnedAssistant(name string) bool { return name == AssistantAntigravity || name == AssistantGrok }
+func OwnedAssistant(name string) bool { return project.OwnedAssistant(name) }
 
 // ModelName is SessionLaunchPolicy.modelName: `[a-z0-9._-]`, 1…64, never
 // opening with `-`. The rule itself is modelcatalog.ModelName, which every
 // launcher and saved model choice shares.
 func ModelName(raw string) (string, bool) { return modelcatalog.ModelName(raw) }
 
-// ReasoningEfforts is `ReasoningEffort.allCases`: the only two names Codex's
-// `model_reasoning_effort` is set to from here, and the order the refusal
-// lists them in.
-//
-// Two rather than Codex's own five. The value travels from a brief a person
-// wrote to a command line, so it is a closed list like the assistant and the
-// permission — a name that is not on it is refused, never passed through — and
-// the two on it are the two that mean something to somebody writing a task
-// down: the default is already what an unset field gets.
-var ReasoningEfforts = modelcatalog.Efforts(modelcatalog.Codex)
+var ReasoningEfforts = project.ReasoningEfforts
 
-// KnownReasoningEffort is `ReasoningEffort(rawValue:)`: exact, and two cases.
-func KnownReasoningEffort(name string) bool {
-	return modelcatalog.KnownEffort(modelcatalog.Codex, name)
-}
+func KnownReasoningEffort(name string) bool { return project.KnownReasoningEffort(name) }
 
 // SessionName is SessionLaunchPolicy.sessionID: a UUID as the CLIs write it,
 // lowercase, and nothing else. `--resume` takes an optional value, so anything
@@ -86,123 +69,23 @@ func SessionName(raw string) (string, bool) {
 	return raw, true
 }
 
-// ShellQuoted is SessionLaunchPolicy.shellQuoted.
-func ShellQuoted(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
-}
+func ShellQuoted(value string) string { return project.ShellQuoted(value) }
 
-// InheritedIdentityKeys is SessionLaunchPolicy.inheritedIdentityKeys: what a
-// terminal may have inherited from whatever launched it, and a new session must
-// not be handed.
 func InheritedIdentityKeys(assistant string) []string {
-	const squadCapability = "CLAWDLINE_SQUAD_CAPABILITY_FILE"
-	const nativeCapability = "CLAWDLINE_ANTIGRAVITY_CAPABILITY_FILE"
-	switch assistant {
-	case AssistantClaude:
-		return []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
-			"CLAUDE_PID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-			"CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_EFFORT", "AI_AGENT", squadCapability, nativeCapability}
-	case AssistantCodex:
-		return []string{"CODEX_THREAD_ID", "CODEX_SESSION_ID",
-			"CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", squadCapability, nativeCapability}
-	case AssistantAntigravity:
-		return []string{squadCapability, nativeCapability}
-	}
-	return nil
+	return project.InheritedIdentityKeys(assistant)
 }
 
-// LaunchAudience identifies who a launched Session serves so interactive
-// human-facing guidance (Notes, toolbox suggestions, Board authoring language,
-// step-by-step chat narration) is omitted for bounded children and gate checkers.
-type LaunchAudience string
+type LaunchAudience = project.LaunchAudience
 
 const (
-	// AudienceRoot is an interactive or independently assigned Root Session
-	// talking directly with the person (default when empty).
-	AudienceRoot LaunchAudience = ""
-	// AudienceChild is a bounded child worker dispatched by a Root or Bot.
-	AudienceChild LaunchAudience = "child"
-	// AudienceGateChecker is an automated planning or verification gate checker.
-	AudienceGateChecker LaunchAudience = "gate_checker"
+	AudienceRoot        = project.AudienceRoot
+	AudienceChild       = project.AudienceChild
+	AudienceGateChecker = project.AudienceGateChecker
 )
 
-// Valid reports whether a is one of the known launch audiences.
-func (a LaunchAudience) Valid() bool {
-	return a == AudienceRoot || a == AudienceChild || a == AudienceGateChecker
-}
+type LaunchRequest = project.LaunchRequest
 
-// IsAutomatedWorker reports whether a is a bounded child or gate checker rather
-// than a human-facing Root Session.
-func (a LaunchAudience) IsAutomatedWorker() bool {
-	return a == AudienceChild || a == AudienceGateChecker
-}
-
-// LaunchRequest is the pure start/resume plan input. Existing browser launches
-// retain their ask policy. Antigravity requires an explicit measured native
-// permission mode and daemon-validated executable; neither is a browser input.
-type LaunchRequest struct {
-	// Audience scopes interactive instructions (Notes, Board language,
-	// step-explanation narration). Only daemon launch code sets it.
-	Audience LaunchAudience
-	// AntigravityContext is daemon-prepared, persisted immutable context.
-	AntigravityContext *AntigravityContext
-	// Executable is the absolute standalone executable validated by the
-	// Antigravity adapter. Browser inputs must never populate it.
-	Executable string
-	// PermissionMode is an explicitly selected native Antigravity mode.
-	// No existing permission policy has a measured mapping yet; empty and
-	// generic ask/edits modes are refused instead of inheriting vendor settings.
-	PermissionMode string
-	ProjectRoot    string
-	Assistant      string
-	Model          string
-	Resume         string
-	// ReasoningEffort is Codex's model_reasoning_effort or Antigravity's
-	// --effort, validated against separate closed vocabularies. Empty keeps
-	// the provider default. Claude has no equivalent and refuses the field.
-	ReasoningEffort string
-	// Language is Claude Code's `language` setting, or the BCP 47 tag used in
-	// Codex's Board-item instruction. Empty leaves the assistant as it starts.
-	// Each is admitted from its own closed language mapper in
-	// claude_language.go.
-	Language string
-	// ClaudeAdditionalDirectory is the daemon-owned directory of this task,
-	// for file access in this launch. It is never populated from a client request.
-	ClaudeAdditionalDirectory string
-	// Persona is a built-in persona id (internal/domain/persona), empty for
-	// none. It is a closed list like the model and the language, and a name
-	// that is not on it is refused, never passed through.
-	Persona string
-	// PersonaDir is the directory the daemon wrote the persona texts to
-	// (persona.Dir). It is needed exactly when Persona is set.
-	PersonaDir string
-	// SquadPromptPath is a private, immutable prompt assembled from one
-	// persisted launch snapshot. When set it replaces the mutable built-in
-	// persona file. Only daemon launch code may fill this field.
-	SquadPromptPath string
-	// Memory is the Project's shared memory index with the instruction that
-	// introduces it (memory.LaunchText), "" for a Project with none — and ""
-	// launches exactly as a launch did before shared memory existed. Only
-	// daemon launch code fills it, from the store, never from a request.
-	Memory string
-	// IntegrationInstructions is generated from explicit machine opt-ins,
-	// never accepted from a launch request. Only new Claude/Codex Sessions
-	// receive it; resuming cannot introduce a newly enabled integration.
-	IntegrationInstructions string
-}
-
-// MemoryLaunchLimit is the longest Memory a launch carries: the 8 KiB index
-// and the sentence before it (memory.LaunchTextLimit, which a test there
-// holds below this).
-const MemoryLaunchLimit = 9 << 10
-
-// Launch is ProviderLaunchPlan: the one command a new terminal is given.
-type Launch struct {
-	Executable  string
-	ProjectRoot string
-	Assistant   string
-	Arguments   []string
-}
+type Launch project.Launch
 
 // ErrInvalidLaunch is SessionLaunchRefusal.invalid.
 var ErrInvalidLaunch = errors.New("invalid_launch")
@@ -259,15 +142,8 @@ func codexDeveloperArgs(instructions ...string) []string {
 	return []string{"-c", ShellQuoted("developer_instructions=" + TOMLString(strings.Join(instructions, "\n\n")))}
 }
 
-const (
-	noteInstructionPrefix = "When you need the person to choose between concrete options in a Clawdline Session, read `clawdline guide note` and create one answer Note with the question and complete suggested replies before asking in chat. Wait for the person's sent message before acting on the choice. "
-	noteInstructionSuffix = " Never act on a suggested or preselected option before the person sends an answer."
-
-	codexNoteInstruction       = noteInstructionPrefix + "For Codex's non-blocking request_user_input_async, also create one answer Note with the same question and complete replies so the person can return to it later. A blocking question prompt already waits for an answer and needs no duplicate Note." + noteInstructionSuffix
-	antigravityNoteInstruction = noteInstructionPrefix + "For Gemini (Antigravity), when asking multiple-choice questions or offering concrete options, create one answer Note with the question and complete suggested replies (with label and draft for each option) using `clawdline note create` so the person can choose from the Note buttons. Do not rely on plain chat text or the native ask_question tool alone." + noteInstructionSuffix
-
-	crossAssistantDispatchInstruction = "When the person asks another assistant (Codex, Claude, or Gemini/Antigravity) to review, test, or handle a bounded task, load the clawdline skill (`clawdline guide dispatch`) and dispatch an owned child via `clawdline dispatch` (use `--persona code-reviewer` for code reviews) so it belongs to this root Session. Do not run `codex review`, `codex exec`, or `claude -p` directly in a shell as a substitute."
-)
+const codexNoteInstruction = project.CodexNoteInstruction
+const crossAssistantDispatchInstruction = project.CrossAssistantDispatchInstruction
 
 // TOMLString is value as a TOML basic string: quoted, with the backslash, the
 // double quote and every control character escaped.
@@ -383,7 +259,7 @@ func Admit(req LaunchRequest) (Launch, error) {
 		(req.Assistant != AssistantClaude || !filepath.IsAbs(dir) || !usable(dir)) {
 		return Launch{}, errors.Join(ErrInvalidLaunch, errors.New("the Claude file access directory is not a safe absolute path"))
 	}
-	if len(req.Memory) > MemoryLaunchLimit {
+	if len(req.Memory) > project.MemoryLaunchLimit {
 		return Launch{}, errors.Join(ErrInvalidLaunch, errors.New("the Project memory is longer than a launch carries"))
 	}
 	var personaArgs []string
@@ -479,10 +355,7 @@ func Admit(req LaunchRequest) (Launch, error) {
 	return Launch{ProjectRoot: req.ProjectRoot, Assistant: req.Assistant, Executable: req.Executable, Arguments: args}, nil
 }
 
-// KnownAntigravityEffort is the standalone CLI's closed --effort vocabulary.
-func KnownAntigravityEffort(value string) bool {
-	return modelcatalog.KnownEffort(modelcatalog.Antigravity, value)
-}
+func KnownAntigravityEffort(value string) bool { return project.KnownAntigravityEffort(value) }
 
 const (
 	CodexSessionPermissionFull       = "full"
@@ -504,54 +377,7 @@ func CodexSessionPermissionArgs(mode string) []string {
 	}
 }
 
-// UpdateCheckArgs keeps Codex from asking, on its first screen, whether to
-// update itself.
-//
-// Measured on 2026-09-27: codex-cli 0.154.0 found 0.157.1 published and opened
-// with
-//
-//	✨ Update available! 0.154.0 -> 0.157.1
-//	› 1. Update now (runs `sh -c 'curl -fsSL … | CODEX_NON_INTERACTIVE=1 sh'`)
-//	  2. Skip
-//	  3. Skip until next version
-//
-// before it drew a composer. Two Board items assigned to a new Codex Session
-// that morning both ended "the child is showing a dialog", and every Claude
-// assignment beside them was briefed. A session opened to do somebody's work
-// is not the place to decide whether to reinstall the CLI; the person still
-// sees the offer in any Codex they start in a terminal themselves. Like the
-// broker's trustArgs, `-c` holds for this one run and writes nothing; the
-// same launch with it drew the composer straight away.
-//
-// A session started from the console needs it as much: on 2026-09-28 one
-// opened on the same menu, read as not yet started, and a line sent to it
-// from the console was pasted into the menu and came back send_unsubmitted.
-// Every Codex launch this daemon types carries it (Starter.Start and the
-// broker's shellCommand and openSession).
-func UpdateCheckArgs(assistant string) []string {
-	if assistant != AssistantCodex {
-		return nil
-	}
-	return []string{"-c", "check_for_update_on_startup=false"}
-}
-
-// ClawdlinePathEnv makes the daemon's stable CLI available to an assistant.
-func ClawdlinePathEnv() string {
-	return "PATH=" + ShellQuoted(filepath.Join(config.Dir(), "bin")) +
-		string(os.PathListSeparator) + `"$PATH"`
-}
-
-// assistantPathEnv keeps the Node next to an npm-installed Codex ahead of a
-// project's Node. The interactive shell may have prepended a project runtime
-// after Codex was installed; npm's shim then selects the wrong architecture.
-func assistantPathEnv(assistant string) string {
-	if assistant == AssistantCodex {
-		return "PATH=" + ShellQuoted(filepath.Join(config.Dir(), "bin")) +
-			string(os.PathListSeparator) + `"$(dirname "$(command -v codex)")"` +
-			string(os.PathListSeparator) + `"$PATH"`
-	}
-	return ClawdlinePathEnv()
-}
+func UpdateCheckArgs(assistant string) []string { return project.UpdateCheckArgs(assistant) }
 
 // ShellCommand is ProviderLaunchPlan.shellCommand: `env -u …` first, so the
 // program runs as its own process with nothing in front of it in `ps`.
@@ -559,21 +385,8 @@ func (l Launch) ShellCommand() string {
 	return l.ShellCommandWithEnv(nil)
 }
 
-// ShellCommandWithEnv applies launch-owned values after inherited identity is cleared.
 func (l Launch) ShellCommandWithEnv(set []string) string {
-	prefix := ""
-	if keys := InheritedIdentityKeys(l.Assistant); len(keys) > 0 {
-		parts := make([]string, len(keys))
-		for i, k := range keys {
-			parts[i] = "-u " + k
-		}
-		prefix = "env " + strings.Join(append(parts, set...), " ") + " "
-	}
-	if l.Assistant == AssistantAntigravity {
-		// Do not resolve agy in an interactive shell's possibly different PATH.
-		return prefix + strings.Join(append([]string{ShellQuoted(l.Executable)}, l.Arguments...), " ")
-	}
-	return prefix + assistantPathEnv(l.Assistant) + " " + strings.Join(append([]string{l.Assistant}, l.Arguments...), " ")
+	return project.Launch(l).ShellCommandWithEnv(set, filepath.Join(config.Dir(), "bin"))
 }
 
 // ShellLine is ProviderLaunchPlan.shellLine: what an iTerm2 tab is typed.
@@ -581,17 +394,13 @@ func (l Launch) ShellLine() string {
 	return "cd " + ShellQuoted(l.ProjectRoot) + " && " + l.ShellCommand()
 }
 
-// TerminalChoice is StartPoints.TerminalChoice, spelled as config.json spells it.
-type TerminalChoice string
+type TerminalChoice = project.TerminalChoice
 
 const (
-	TerminalAuto  TerminalChoice = "auto"
-	TerminalITerm TerminalChoice = "iterm"
-	TerminalTmux  TerminalChoice = "tmux"
-	// TerminalITermNative is the escape hatch to how `iterm` opened a session
-	// before 2026-10-02: the program runs in the iTerm2 tab itself, and every
-	// read, send and key goes through iTerm2's Apple Events.
-	TerminalITermNative TerminalChoice = "iterm_native"
+	TerminalAuto        = project.TerminalAuto
+	TerminalITerm       = project.TerminalITerm
+	TerminalTmux        = project.TerminalTmux
+	TerminalITermNative = project.TerminalITermNative
 )
 
 // TerminalChoices is every value the `terminal` key takes, in the order
@@ -609,89 +418,30 @@ func ParseTerminalChoice(raw string) TerminalChoice {
 	return TerminalAuto
 }
 
-// NamesITerm is whether the setting asks for iTerm2 by name, as a viewer or
-// natively: either way a closed iTerm2 is a refusal, never a fallback.
-func (c TerminalChoice) NamesITerm() bool {
-	return c == TerminalITerm || c == TerminalITermNative
-}
-
-// TmuxReach is StartPoints.TmuxReach.
-type TmuxReach int
+type TmuxReach = project.TmuxReach
 
 const (
-	TmuxAbsent TmuxReach = iota
-	TmuxInstalled
-	TmuxRunning
+	TmuxAbsent    = project.TmuxAbsent
+	TmuxInstalled = project.TmuxInstalled
+	TmuxRunning   = project.TmuxRunning
 )
 
-// PlanKind is StartPoints.Plan's case.
-type PlanKind int
+type PlanKind = project.PlanKind
 
 const (
-	PlanITerm PlanKind = iota
-	PlanTmux
-	PlanTmuxDetached
-	PlanNotRunning
-	PlanNoTmux
-	// PlanITermTmux runs the program in a new detached tmux session and shows
-	// it in a new iTerm2 tab that only attaches to it. The session is the tmux
-	// pane: reading, typing, keys and closing all go through tmux, and the one
-	// Apple Event is the one that opens the tab
-	// (docs/interface.md, "An iTerm2 tab that only shows a tmux session").
-	PlanITermTmux
+	PlanITerm        = project.PlanITerm
+	PlanTmux         = project.PlanTmux
+	PlanTmuxDetached = project.PlanTmuxDetached
+	PlanNotRunning   = project.PlanNotRunning
+	PlanNoTmux       = project.PlanNoTmux
+	PlanITermTmux    = project.PlanITermTmux
 )
 
 // ITermBundleID is StartPoints.itermBundleID.
 const ITermBundleID = "com.googlecode.iterm2"
 
-// ChoosePlan is StartPoints.plan(terminal:running:tmux:), and like it reads
-// nothing: every fact it decides from is an argument.
-//
-// Where the Swift app opened a native iTerm2 tab, a machine with tmux installed
-// now opens a tmux session with an iTerm2 tab as its viewer: iTerm2's Apple
-// Events stall for minutes at a time, and a session read and typed into through
-// them is a session nobody can reach while they do. Only `iterm_native`, or a
-// machine without tmux, still opens the native tab.
 func ChoosePlan(choice TerminalChoice, itermOpen bool, tmux TmuxReach) PlanKind {
-	switch choice {
-	case TerminalITermNative:
-		if itermOpen {
-			return PlanITerm
-		}
-		return PlanNotRunning
-	case TerminalITerm:
-		if itermOpen {
-			return itermPlan(tmux)
-		}
-		return PlanNotRunning
-	case TerminalTmux:
-		switch tmux {
-		case TmuxRunning:
-			return PlanTmux
-		case TmuxInstalled:
-			return PlanTmuxDetached
-		}
-		return PlanNoTmux
-	}
-	if itermOpen {
-		return itermPlan(tmux)
-	}
-	switch tmux {
-	case TmuxRunning:
-		return PlanTmux
-	case TmuxInstalled:
-		return PlanTmuxDetached
-	}
-	return PlanNotRunning
-}
-
-// itermPlan is the plan for an open iTerm2: a viewer tab on a tmux session when
-// tmux is installed, running or not, and the native tab when it is not.
-func itermPlan(tmux TmuxReach) PlanKind {
-	if tmux == TmuxAbsent {
-		return PlanITerm
-	}
-	return PlanITermTmux
+	return project.ChoosePlan(choice, itermOpen, tmux)
 }
 
 // TmuxStartedSessionName is Tmux.startedSessionName: the session a server this

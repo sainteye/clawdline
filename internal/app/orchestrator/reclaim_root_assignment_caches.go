@@ -43,10 +43,10 @@ type verifiedGoCachePlan struct {
 // RootAssignmentCacheRetentionSecondsLimit. Unrecognized files abort removal
 // rather than calling RemoveAll, and artifacts/ / ASSIGNMENT.md are never touched.
 func (b *Broker) reclaimRootAssignmentCaches(ctx context.Context, rep *ReclaimReport, dryRun bool) {
-	if b.Tasks.Dir == "" {
+	if taskRoot(b.Tasks) == "" {
 		return
 	}
-	raDir := filepath.Join(filepath.Dir(b.Tasks.Dir), "root-assignments")
+	raDir := filepath.Join(filepath.Dir(taskRoot(b.Tasks)), "root-assignments")
 	st, err := os.Lstat(raDir)
 	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
 		return

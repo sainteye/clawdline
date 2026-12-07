@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -37,10 +37,10 @@ type WaitingPush struct {
 // runWaitingPush sends one stopped session's push to every device that asked
 // for notifications. Sent is what the push services accepted; whether a phone
 // showed it is nothing a push service answers.
-func runWaitingPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runWaitingPush(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var p WaitingPush
 	if err := json.Unmarshal(e.Payload, &p); err != nil || p.Key == "" || p.Title == "" {
-		return effectResult{state: store.EffectFailed, outcome: "the effect carries no stop"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the effect carries no stop"}
 	}
 	preference := "push_on_waiting"
 	switch p.Reason {
@@ -48,26 +48,26 @@ func runWaitingPush(ctx context.Context, b *Broker, e store.Effect) effectResult
 	case session.ProviderBlockModelCapacity:
 		preference = "push_on_model_capacity"
 	default:
-		return effectResult{state: store.EffectFailed, outcome: "unknown provider block"}
+		return effectResult{state: ledger.EffectFailed, outcome: "unknown provider block"}
 	}
 	if (!p.Custom || p.Reason != "") && !b.pushEnabled(preference, true) {
-		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
+		return effectResult{state: ledger.EffectDone, outcome: "disabled_by_user"}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	sent, failed, err := b.sendPush(ctx, p.Title, p.Body, p.Terminal, p.Tag, PushDestination{})
 	body, _ := json.Marshal(map[string]any{"effect": e.ID, "terminal": p.Terminal, "sent": sent, "failed": failed})
-	events := []store.Event{{Kind: "session.waiting.pushed", Subject: p.Key, Payload: body}}
+	events := []ledger.Event{{Kind: "session.waiting.pushed", Subject: p.Key, Payload: body}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
 		// Nobody asked to be notified. The session is still drawn waiting on
 		// every list, and there is nothing to retry.
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	}
-	return effectResult{state: store.EffectDone, outcome: "pushed", events: events}
+	return effectResult{state: ledger.EffectDone, outcome: "pushed", events: events}
 }

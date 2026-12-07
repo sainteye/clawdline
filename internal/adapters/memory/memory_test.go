@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // Every entry here is invented: the store holds a person's lessons, and
@@ -366,8 +366,8 @@ func TestLaunchTextIsTheInstructionAndTheIndexOrNothing(t *testing.T) {
 		!strings.Contains(got, "- a-lesson — an invented lesson about a-lesson") {
 		t.Fatalf("launch text %q %v", got, err)
 	}
-	if LaunchTextLimit > projects.MemoryLaunchLimit {
-		t.Fatalf("a full index (%d bytes) is past what a launch carries (%d)", LaunchTextLimit, projects.MemoryLaunchLimit)
+	if LaunchTextLimit > project.MemoryLaunchLimit {
+		t.Fatalf("a full index (%d bytes) is past what a launch carries (%d)", LaunchTextLimit, project.MemoryLaunchLimit)
 	}
 }
 

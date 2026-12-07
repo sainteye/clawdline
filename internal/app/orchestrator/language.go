@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
 // DisplayLanguage follows the same answers as dictation: Clawdline's setting,
@@ -70,13 +70,13 @@ func displayLanguage(setting string, machine []string, catalog string) string {
 // Board-item instruction. Read at every launch, so changing it restarts nothing.
 func (b *Broker) SessionLanguage(assistant string) string {
 	switch assistant {
-	case projects.AssistantClaude:
+	case project.AssistantClaude:
 		if b.claudeSetsLanguage() {
 			return ""
 		}
-		return projects.ClaudeLanguage(b.DisplayLanguage())
-	case projects.AssistantCodex, projects.AssistantAntigravity, projects.AssistantGrok:
-		return projects.CodexBoardLanguage(b.DisplayLanguage())
+		return project.ClaudeLanguage(b.DisplayLanguage())
+	case project.AssistantCodex, project.AssistantAntigravity, project.AssistantGrok:
+		return project.CodexBoardLanguage(b.DisplayLanguage())
 	}
 	return ""
 }

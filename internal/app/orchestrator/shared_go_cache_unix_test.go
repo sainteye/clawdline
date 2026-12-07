@@ -17,13 +17,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 	"github.com/sainteye/clawdline/internal/productcopy"
+
+	"github.com/google/uuid"
 )
 
 func TestEditingChildrenShareGoCachesWithoutWritingTaskWork(t *testing.T) {
@@ -306,7 +307,7 @@ func TestSharedGoTrimBoundsFinalProcessTableRead(t *testing.T) {
 				t.Fatalf("unexpected cleanup result: %+v, %v", got.result, got.err)
 			}
 			if tc.stalled {
-				row, err := usagestore.NewResource(b.Store.DB()).TaskResource(ctx, cache.ID)
+				row, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, cache.ID)
 				if err != nil || row.LastReason != taskresource.ProcessTableTimeout || row.LastOutcome != "kept" {
 					t.Fatalf("standing cleanup decision lost the timeout: %+v, %v", row, err)
 				}
@@ -516,7 +517,7 @@ func TestSharedGoOwnerReadsConsumerPresenceOnce(t *testing.T) {
 		t.Fatal("no shared cache was attached")
 	}
 	cache := last.SharedGoCache
-	resource, err := usagestore.NewResource(b.Store.DB()).TaskResource(ctx, cache.ID)
+	resource, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, cache.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +701,7 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	if first.Callback.GoCacheID == "" || first.Callback.GoCacheID != second.Callback.GoCacheID || first.Callback.CachePath == second.Callback.CachePath || first.Callback.ScratchPath == second.Callback.ScratchPath {
 		t.Fatal("cache sharing crossed scratch boundaries", first.Callback, second.Callback)
 	}
-	resource, err := usagestore.NewResource(b.Store.DB()).TaskResource(ctx, first.Callback.GoCacheID)
+	resource, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, first.Callback.GoCacheID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +769,7 @@ func TestHeavyCallbacksShareOnlyGoCacheAndReleasePerCommand(t *testing.T) {
 	}
 	settledWithin(t, b, ctx, req.TaskID, 10*time.Second)
 	// The original scratch floor remains independent of cache eviction.
-	rows, _, _ := usagestore.NewResource(b.Store.DB()).TaskResourcesByOwnerPage(ctx, "task", first.ID, "")
+	rows, _, _ := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResourcesByOwnerPage(ctx, "task", first.ID, "")
 	for _, row := range rows {
 		if row.Class != taskresource.Cache {
 			continue

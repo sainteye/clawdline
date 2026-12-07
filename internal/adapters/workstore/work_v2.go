@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -191,7 +192,7 @@ CREATE INDEX IF NOT EXISTS work_v2_proposals_state ON work_v2_proposals(state, c
 `
 
 var (
-	ErrNoWorkV2                 = errors.New("no such v2 work item")
+	ErrNoWorkV2                 = domainledger.ErrNoWorkV2
 	ErrWorkV2Full               = errors.New("v2 work items full")
 	ErrPlanningV2Full           = errors.New("v2 planning items full")
 	ErrDirectTodoFull           = errors.New("direct session todos full")

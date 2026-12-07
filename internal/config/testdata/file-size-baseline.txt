@@ -16,10 +16,10 @@ internal/adapters/projects/lifecycle.go	1413
 internal/adapters/transcript/ledger.go	1431
 internal/app/actions.go	1072
 internal/app/browserbridge/bridge.go	1304
-internal/app/orchestrator/dispatch.go	1820
+internal/app/orchestrator/dispatch.go	1801
 internal/app/orchestrator/handoffs.go	1452
 internal/app/orchestrator/notice.go	1104
-internal/app/orchestrator/reclaim.go	1289
+internal/app/orchestrator/reclaim.go	1288
 internal/app/taskresources/service.go	1098
 internal/domain/session/menu.go	1044
 internal/domain/work/board.go	1017

@@ -2,21 +2,15 @@ package ledger
 
 import (
 	"database/sql"
-	"errors"
 	"time"
 
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-// TodoRow is a to-do as stored: the rules' own value, and the compare-and-set
-// counter a write must still find.
-type TodoRow struct {
-	work.Todo
-	Version int64
-}
+type TodoRow = domainledger.TodoRow
 
-// ErrNoTodo is "no to-do has that id". It is distinct from a read that failed.
-var ErrNoTodo = errors.New("no such to-do")
+var ErrNoTodo = domainledger.ErrNoTodo
 
 const TodoColumns = `id, COALESCE(work_id, ''), owner_session, owner_assistant, origin, COALESCE(task_id, ''),
   project, title, state, reason, COALESCE(handed_to, ''), created_at, updated_at,

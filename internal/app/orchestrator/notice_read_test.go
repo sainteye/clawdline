@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -106,7 +108,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	b.testSessions().OnNoticeRead = func(_ context.Context, _ session.Session, id string) (bool, error) { return id == seen.Notice.ID, nil }
 	now = start.Add(ackWaitBase)
 	b.PumpNotices(ctx)
-	if err := b.Store.Close(); err != nil {
+	if err := testSQLite(b.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,7 +118,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	typedFor := map[string]int{}
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(st), Store: st, Tasks: taskdir.New(b.Dir), Git: b.Git, Dir: b.Dir, Live: b.Live,
+	restarted := &Broker{Store: store.NewBrokerStore(st), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: taskdir.New(b.Dir), Git: b.Git, Dir: b.Dir, Live: b.Live,
 		Clock: func() time.Time { return now },
 		Sessions: &SessionObserverPortFuncs{
 			OnNoticeRead: func(context.Context, session.Session, string) (bool, error) {

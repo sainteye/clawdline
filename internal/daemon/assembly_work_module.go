@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	gitadapter "github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -103,7 +102,7 @@ func (part *coordinationAssembly) WorkRuntime() daemonports.WorkRuntime {
 
 			ExternalViewerRefusal: s.externalWorkViewerRefusal,
 
-			Git: func() *gitadapter.Git {
+			Git: func() daemonports.WorkCloseGit {
 				if s.broker == nil {
 					return nil
 				}

@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/sainteye/clawdline/internal/domain/session"
+	domainterminal "github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
 var ErrAntigravityMenuChanged = errors.New("antigravity_menu_changed")
@@ -777,13 +778,4 @@ func bufferName() string {
 	return "clawdline-send-" + hex.EncodeToString(b[:])
 }
 
-// HeldAfterEnter is a send whose text was seen arriving, was pressed Enter on,
-// and was still held in the assistant's composer after every bounded press.
-type HeldAfterEnter struct{ Enters int }
-
-func (h HeldAfterEnter) Error() string {
-	return fmt.Sprintf("the text arrived in the composer and Enter was pressed %d times, but the composer still holds it", h.Enters)
-}
-
-// Unwrap makes it Unsubmitted as well: the words are in the input line.
-func (h HeldAfterEnter) Unwrap() error { return Unsubmitted{Why: h.Error()} }
+type HeldAfterEnter = domainterminal.HeldAfterEnter

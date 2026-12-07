@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
@@ -354,7 +356,7 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Store.Close(); err != nil {
+	if err := testSQLite(b.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := store.Open(b.Dir)
@@ -363,7 +365,7 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	}
 	defer reopened.Close()
 	var latest pa.WorkLink
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Live: b.Live,
+	restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Live: b.Live,
 		AssistantBridge: &AssistantBridgeFuncs{
 			OnWorkCompleted: testBridge(b).OnWorkCompleted,
 			OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
@@ -385,7 +387,7 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	}
 	r, secret, worker := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	if err := b.Store.Close(); err != nil {
+	if err := testSQLite(b.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := store.Open(b.Dir)
@@ -394,7 +396,7 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	}
 	defer reopened.Close()
 	var reviews int
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(reopened), Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Launcher: b.Launcher, Live: b.Live,
+	restarted := &Broker{Store: store.NewBrokerStore(reopened), Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Launcher: b.Launcher, Live: b.Live,
 		AssistantAuthority: b.AssistantAuthority,
 		AssistantBridge: &AssistantBridgeFuncs{
 			OnWorkChanged: testBridge(b).OnWorkChanged,

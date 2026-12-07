@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+
+	"github.com/google/uuid"
 )
 
 func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T) {
@@ -56,7 +57,7 @@ func TestOrdinaryCallbacksCanAttachProjectCacheWithoutACompileLease(t *testing.T
 	if err != nil || first.Resource.ID != second.Resource.ID || first.Path != second.Path {
 		t.Fatal("checks did not share their Project cache", first, second, err)
 	}
-	st, err := b.Store.Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
+	st, err := testSQLite(b.Store).Tasks.Coord.Lease(ctx, ResourceCompile, compileKey)
 	if err != nil || st.Holder != nil || len(st.Waiters) > 0 {
 		t.Fatal("ordinary checks reserved native compilation", st, err)
 	}
@@ -81,7 +82,7 @@ func TestCompletionNotifiesManagedReclaimerWithoutWaitingForLegacyInterval(t *te
 	r := settledWithin(t, b, ctx, req.TaskID, 5*time.Second)
 	end := time.Now().Add(5 * time.Second)
 	for {
-		row, err := usagestore.NewResource(b.Store.DB()).TaskResource(ctx, filepath.Base(r.Callback.CachePath))
+		row, err := usagestore.NewResource(testSQLite(b.Store).DB()).TaskResource(ctx, filepath.Base(r.Callback.CachePath))
 		if err != nil {
 			t.Fatal(err)
 		}

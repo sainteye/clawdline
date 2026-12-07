@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+
+	"github.com/google/uuid"
 )
 
 // artifactTask is a finished child whose artifacts/ holds one file.
@@ -106,7 +107,7 @@ func TestTaskArtifactsStayWhenAnyAnswerIsMissing(t *testing.T) {
 		"timeout":          {change: func(r *Record) { r.State = StateTimeout }, why: WhyLive},
 		"pinned": {setup: func(t *testing.T, b *Broker, r Record) {
 			id := uuid.NewString()
-			if err := usagestore.NewResource(b.Store.DB()).RegisterTaskResource(t.Context(), taskresource.Resource{ID: id, Generation: uuid.NewString(),
+			if err := usagestore.NewResource(testSQLite(b.Store).DB()).RegisterTaskResource(t.Context(), taskresource.Resource{ID: id, Generation: uuid.NewString(),
 				Owner: taskresource.Owner{Kind: "task", ID: r.ID, Project: t.TempDir()}, Class: taskresource.Artifact,
 				RelativePath: id, Identity: "synthetic:pinned", CreatedAt: time.Now().Unix(), Pinned: true}); err != nil {
 				t.Fatal(err)

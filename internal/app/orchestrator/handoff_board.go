@@ -7,8 +7,8 @@ import (
 	"log"
 	"path/filepath"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -26,16 +26,16 @@ type handoffSessionBoards struct {
 }
 
 func (b *Broker) captureHandoffSessionBoards(ctx context.Context, sender session.Session, project string) (*handoffSessionBoards, error) {
-	source, ok := projects.ResolveScope(sender.CWD)
+	source, ok := b.Projects.ResolveScope(sender.CWD)
 	if !ok {
 		return nil, nil
 	}
-	destination, ok := projects.ResolveScope(project)
+	destination, ok := b.Projects.ResolveScope(project)
 	if !ok || destination.ID != source.ID {
 		return nil, nil
 	}
 	from := string(sender.Assistant) + ":" + sender.ConversationID
-	boards, err := b.SessionBoards.ActiveSessionBoardIDs(ctx, source.ID, from)
+	boards, err := b.Store.ActiveSessionBoardIDs(ctx, source.ID, from)
 	if err != nil || len(boards) == 0 {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (b *Broker) captureHandoffSessionBoards(ctx context.Context, sender session
 }
 
 func (b *Broker) pinHandoffSessionBoardReceiver(transfer *handoffSessionBoards, row session.Session, assistant string) bool {
-	if string(row.Assistant) != assistant || !handoffSessionBoardScopeMatches(transfer, row) {
+	if string(row.Assistant) != assistant || !handoffSessionBoardScopeMatches(b.Projects, transfer, row) {
 		return false
 	}
 	transfer.Conversation = row.ConversationID
@@ -61,18 +61,18 @@ func (b *Broker) pinHandoffSessionBoardReceiver(transfer *handoffSessionBoards, 
 	return true
 }
 
-func handoffSessionBoardScopeMatches(transfer *handoffSessionBoards, row session.Session) bool {
+func handoffSessionBoardScopeMatches(p ProjectsPort, transfer *handoffSessionBoards, row session.Session) bool {
 	if row.Observation.Freshness != "" && row.Observation.Freshness != session.FreshnessCurrent {
 		return false
 	}
-	scope, ok := projects.ResolveScope(row.CWD)
+	scope, ok := p.ResolveScope(row.CWD)
 	return ok && scope.ID == transfer.Project
 }
 
 func (b *Broker) isHandoffSessionBoardReceiver(h Handoff, row session.Session, rd reading) bool {
 	transfer := h.SessionBoards
 	if string(row.Assistant) != h.Assistant || row.ConversationID == h.FromSession || h.TypeAttemptedAt == 0 ||
-		row.Activity.At.Unix() < h.TypeAttemptedAt || !handoffSessionBoardScopeMatches(transfer, row) ||
+		row.Activity.At.Unix() < h.TypeAttemptedAt || !handoffSessionBoardScopeMatches(b.Projects, transfer, row) ||
 		(transfer.Conversation != "" && row.ConversationID != transfer.Conversation) {
 		return false
 	}
@@ -96,7 +96,7 @@ func (b *Broker) isHandoffSessionBoardReceiver(h Handoff, row session.Session, r
 // handoff marker and every Board ownership change commit in one transaction;
 // a later pass can therefore retry without transferring an item twice.
 func (b *Broker) tendHandoffBoards(ctx context.Context, rd reading) int {
-	rows, err := b.Handover.PendingBoardHandoffs(ctx, handoffListLimit)
+	rows, err := b.Store.PendingBoardHandoffs(ctx, handoffListLimit)
 	if err != nil {
 		log.Printf("broker: read delivered handoffs for Board transfer: %v", err)
 		return 0
@@ -141,15 +141,15 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 		return errors.New("handoff receiver is not a distinct bound Session")
 	}
 	now := b.now()
-	return b.WorkItems.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
-		_, err := tx.UpdateOpened(store.TableHandoffs, h.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+	return b.Store.WriteWorkV2(ctx, func(tx ports.BrokerWorkV2Tx) error {
+		_, err := tx.UpdateOpened(ledger.TableHandoffs, h.ID, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			current, err := decodeHandoff(o)
 			if err != nil || current.State != HandoffDelivered || current.BoardTransferredAt != 0 {
 				return nil, nil, err
 			}
 			for _, id := range current.BoardItems {
-				item, err := tx.Items().Item(id)
-				if errors.Is(err, store.ErrNoWorkV2) {
+				item, err := tx.Item(id)
+				if errors.Is(err, ledger.ErrNoWorkV2) {
 					continue
 				}
 				if err != nil {
@@ -159,14 +159,14 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 					filepath.Clean(item.ProjectPath) != filepath.Clean(current.ProjectDir) {
 					continue
 				}
-				old, err := tx.Assignments().ActiveAssignment(id)
+				old, err := tx.ActiveAssignment(id)
 				if err != nil {
 					return nil, nil, err
 				}
 				if old.ID == "" || old.SessionID != current.FromSession {
 					continue
 				}
-				pending, err := tx.Assignments().PendingAssignment(id)
+				pending, err := tx.PendingAssignment(id)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -176,7 +176,7 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 					continue
 				}
 				old.State, old.ReleasedAt, old.UpdatedAt = "released", now, now
-				if err := tx.Assignments().UpdateAssignment(old); err != nil {
+				if err := tx.UpdateAssignment(old); err != nil {
 					return nil, nil, err
 				}
 				nextAssignment := work.AssignmentV2{
@@ -186,21 +186,21 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 					GatePreviewed: old.GatePreviewed, PlanningGate: old.PlanningGate,
 					VerifyGate: old.VerifyGate, CycleBaseCommit: old.CycleBaseCommit,
 				}
-				if err := tx.Assignments().CreateAssignment(nextAssignment); err != nil {
+				if err := tx.CreateAssignment(nextAssignment); err != nil {
 					return nil, nil, err
 				}
 				next := item
 				next.OwnerSession, next.UpdatedAt = receiver, now
 				if next.VerifyGate && (next.Phase == work.PhaseVerifying || next.Phase == work.PhaseMerging) {
 					next.Phase = work.PhaseImplementing
-					if err := tx.Gates().InvalidateWorkV2VerificationAuthorization(item, next, "handoff"); err != nil {
+					if err := tx.InvalidateWorkV2VerificationAuthorization(item, next, "handoff"); err != nil {
 						return nil, nil, err
 					}
 				}
 				payload, _ := json.Marshal(map[string]string{"handoff_id": current.ID,
 					"from_session": current.FromSession, "to_session": receiver,
 					"assignment_id": nextAssignment.ID})
-				if err := tx.Items().HandOverItem(item, next, "assignment.handed_off", "handoff:"+current.ID, string(payload)); err != nil {
+				if err := tx.HandOverItem(item, next, "assignment.handed_off", "handoff:"+current.ID, string(payload)); err != nil {
 					return nil, nil, err
 				}
 			}
@@ -221,8 +221,8 @@ func (b *Broker) transferHandoffBoard(ctx context.Context, h Handoff, row sessio
 				return nil, nil, err
 			}
 			payload, _ := json.Marshal(map[string]string{"handoff": current.ID, "receiver": receiver})
-			return &store.Opened{ID: o.ID, State: o.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: now},
-				[]store.Event{{Kind: "handoff.board_transferred", Subject: o.ID, Payload: payload}}, nil
+			return &ledger.Opened{ID: o.ID, State: o.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: now},
+				[]ledger.Event{{Kind: "handoff.board_transferred", Subject: o.ID, Payload: payload}}, nil
 		})
 		return err
 	})

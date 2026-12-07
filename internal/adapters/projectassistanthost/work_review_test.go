@@ -313,7 +313,7 @@ func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	item := work.ItemV2{ID: "b2222222-2222-4222-8222-222222222222", ProjectID: n.bot.Project.ProjectID, ProjectPath: initialRecord.ProjectDir,
 		Kind: work.KindIssue, Title: "Keep the review evidence", Phase: work.PhaseImplementing, OwnerSession: "board-owner",
 		DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "person", CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-	if err = n.f.o.Broker.Store.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(item, "person", "{}") }); err != nil {
+	if err = n.f.st.Work.Items.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.Items().CreateItem(item, "person", "{}") }); err != nil {
 		t.Fatal(err)
 	}
 	if link, err := tools.DispatchWithBoard(ctx, "board-real", "Inspect the result", "Read only.", []string{}, "", "", item.ID); err != nil || link.BoardItemID != item.ID {

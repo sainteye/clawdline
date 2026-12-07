@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A pause is a request to stop at a safe turn boundary. Only the addressed
@@ -23,7 +23,7 @@ type pauseEffect struct {
 	ID, Target, Kind string
 }
 
-func pauseWire(p store.PauseRow, kind string) string {
+func pauseWire(p ledger.PauseRow, kind string) string {
 	text := "Pause request " + p.ID + " from Session " + p.Requester + ": " + p.Reason + ". Finish any important command, then run `clawdline coordination observed " + p.ID + "` and `clawdline coordination safe " + p.ID + "`; end this model turn. Wake condition: " + p.WakeCondition + ". Do not run resource work until the lease is granted or the named wait is released."
 	if kind == "wake" {
 		text = "Resume request " + p.ID + ": the wake condition is ready. Run `clawdline coordination resumed " + p.ID + "`, then acquire the required lease or confirm the wait is released before work."
@@ -34,19 +34,19 @@ func pauseWire(p store.PauseRow, kind string) string {
 	return "<clawdline-notice>" + string(encoded) + "</clawdline-notice>"
 }
 
-func pauseDelivery(p store.PauseRow, kind string) store.Effect {
+func pauseDelivery(p ledger.PauseRow, kind string) ledger.Effect {
 	body, _ := json.Marshal(pauseEffect{ID: p.ID, Target: p.Target, Kind: kind})
-	return store.Effect{Kind: EffectPauseDelivery, Subject: p.ID, Payload: body}
+	return ledger.Effect{Kind: EffectPauseDelivery, Subject: p.ID, Payload: body}
 }
 
-func (b *Broker) RequestPause(ctx context.Context, req PauseRequest) (store.PauseRow, error) {
+func (b *Broker) RequestPause(ctx context.Context, req PauseRequest) (ledger.PauseRow, error) {
 	if !isLowercaseUUID(req.ID) || !isLowercaseUUID(req.Requester) || !isLowercaseUUID(req.Target) ||
 		req.Requester == req.Target || strings.TrimSpace(req.Reason) == "" || len(req.Reason) > leaseReasonLabel ||
 		strings.TrimSpace(req.WakeCondition) == "" || len(req.WakeCondition) > leaseReasonLabel {
-		return store.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "Name one request id, requester and target conversation id, reason and wake condition.")
+		return ledger.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "Name one request id, requester and target conversation id, reason and wake condition.")
 	}
 	now := b.now()
-	row, ids, err := b.SessionPauses.DecidePause(ctx, req.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, ids, err := b.Store.DecidePause(ctx, req.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old != nil {
 			if old.ID == req.ID {
 				if old.Requester != req.Requester || old.Reason != req.Reason || old.WakeCondition != req.WakeCondition {
@@ -58,26 +58,26 @@ func (b *Broker) RequestPause(ctx context.Context, req PauseRequest) (store.Paus
 				return nil, nil, refuse(http.StatusConflict, "session_pause_active", "That Session already has a pause request; inspect it before requesting another.")
 			}
 		}
-		p := store.PauseRow{Target: req.Target, ID: req.ID, Requester: req.Requester,
+		p := ledger.PauseRow{Target: req.Target, ID: req.ID, Requester: req.Requester,
 			Reason: req.Reason, WakeCondition: req.WakeCondition, AcceptedAt: now}
-		return &p, []store.Effect{pauseDelivery(p, "pause")}, nil
+		return &p, []ledger.Effect{pauseDelivery(p, "pause")}, nil
 	})
 	if err != nil {
-		return store.PauseRow{}, leaseStoreError(err)
+		return ledger.PauseRow{}, leaseStoreError(err)
 	}
 	for _, res := range b.runRecorded(ctx, ids) {
-		if res.state != store.EffectDone {
+		if res.state != ledger.EffectDone {
 			break
 		}
 	}
-	return b.SessionPauses.Pause(ctx, row.ID)
+	return b.Store.Pause(ctx, row.ID)
 }
 
-func (b *Broker) PauseReceipt(ctx context.Context, id, target, stage string) (store.PauseRow, error) {
+func (b *Broker) PauseReceipt(ctx context.Context, id, target, stage string) (ledger.PauseRow, error) {
 	if !isLowercaseUUID(id) || !isLowercaseUUID(target) {
-		return store.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "A pause receipt names its request and receiver conversation ids.")
+		return ledger.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "A pause receipt names its request and receiver conversation ids.")
 	}
-	row, _, err := b.SessionPauses.DecidePause(ctx, target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, _, err := b.Store.DecidePause(ctx, target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old == nil || old.ID != id {
 			return nil, nil, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id for this Session.")
 		}
@@ -113,26 +113,26 @@ func (b *Broker) PauseReceipt(ctx context.Context, id, target, stage string) (st
 		return &p, nil, nil
 	})
 	if err != nil {
-		return store.PauseRow{}, leaseStoreError(err)
+		return ledger.PauseRow{}, leaseStoreError(err)
 	}
 	return row, nil
 }
 
-func (b *Broker) WakePause(ctx context.Context, id, requester string) (store.PauseRow, error) {
+func (b *Broker) WakePause(ctx context.Context, id, requester string) (ledger.PauseRow, error) {
 	if !isLowercaseUUID(id) || !isLowercaseUUID(requester) {
-		return store.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "A wake names its request and requester conversation ids.")
+		return ledger.PauseRow{}, refuse(http.StatusBadRequest, "bad_pause", "A wake names its request and requester conversation ids.")
 	}
-	old, err := b.SessionPauses.Pause(ctx, id)
+	old, err := b.Store.Pause(ctx, id)
 	if err != nil {
-		return store.PauseRow{}, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
+		return ledger.PauseRow{}, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
 	if !old.WakeRequestedAt.IsZero() || !old.ResumedAt.IsZero() {
 		return old, nil
 	}
 	if err := b.wakeReady(ctx, old); err != nil {
-		return store.PauseRow{}, err
+		return ledger.PauseRow{}, err
 	}
-	row, ids, err := b.SessionPauses.DecidePause(ctx, old.Target, func(current *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, ids, err := b.Store.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if current == nil || current.ID != id {
 			return nil, nil, refuse(http.StatusConflict, "pause_changed", "The pause changed before the wake request.")
 		}
@@ -146,26 +146,26 @@ func (b *Broker) WakePause(ctx context.Context, id, requester string) (store.Pau
 		}
 		p := *current
 		p.WakeRequestedAt = b.now()
-		return &p, []store.Effect{pauseDelivery(p, "wake")}, nil
+		return &p, []ledger.Effect{pauseDelivery(p, "wake")}, nil
 	})
 	if err != nil {
-		return store.PauseRow{}, leaseStoreError(err)
+		return ledger.PauseRow{}, leaseStoreError(err)
 	}
 	b.runRecorded(ctx, ids)
-	return b.SessionPauses.Pause(ctx, row.ID)
+	return b.Store.Pause(ctx, row.ID)
 }
 
 // wakeReady checks a typed wait or lease condition before sending a wake.
 // Availability is only a hint: the receiver still acquires the lease before
 // doing work, since another asker can race this read.
-func (b *Broker) wakeReady(ctx context.Context, p store.PauseRow) error {
+func (b *Broker) wakeReady(ctx context.Context, p ledger.PauseRow) error {
 	condition := strings.TrimSpace(p.WakeCondition)
 	if strings.HasPrefix(condition, "wait:") {
 		id := strings.TrimSpace(strings.TrimPrefix(condition, "wait:"))
 		if !isLowercaseUUID(id) {
 			return refuse(http.StatusBadRequest, "bad_wake_condition", "A wait condition is wait:<wait id>.")
 		}
-		w, err := b.Store.Tasks.Coord.WaitByID(ctx, id)
+		w, err := b.Store.WaitByID(ctx, id)
 		if err != nil {
 			return refuse(http.StatusConflict, "wait_unconfirmed", "The named wait cannot be confirmed released.")
 		}
@@ -219,12 +219,12 @@ func (b *Broker) wakeReady(ctx context.Context, p store.PauseRow) error {
 	return nil
 }
 
-func (b *Broker) RetryPauseDelivery(ctx context.Context, id string) (store.PauseRow, error) {
-	old, err := b.SessionPauses.Pause(ctx, id)
+func (b *Broker) RetryPauseDelivery(ctx context.Context, id string) (ledger.PauseRow, error) {
+	old, err := b.Store.Pause(ctx, id)
 	if err != nil {
-		return store.PauseRow{}, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
+		return ledger.PauseRow{}, refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
-	row, ids, err := b.SessionPauses.DecidePause(ctx, old.Target, func(current *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	row, ids, err := b.Store.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if current == nil || current.ID != id {
 			return nil, nil, refuse(http.StatusConflict, "pause_changed", "The pause changed before retry.")
 		}
@@ -242,26 +242,26 @@ func (b *Broker) RetryPauseDelivery(ctx context.Context, id string) (store.Pause
 			}
 			p.DeliveryError = ""
 		}
-		return &p, []store.Effect{pauseDelivery(p, kind)}, nil
+		return &p, []ledger.Effect{pauseDelivery(p, kind)}, nil
 	})
 	if err != nil {
-		return store.PauseRow{}, leaseStoreError(err)
+		return ledger.PauseRow{}, leaseStoreError(err)
 	}
 	b.runRecorded(ctx, ids)
-	return b.SessionPauses.Pause(ctx, row.ID)
+	return b.Store.Pause(ctx, row.ID)
 }
 
-func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runPauseDelivery(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var d pauseEffect
 	if json.Unmarshal(e.Payload, &d) != nil {
-		return effectResult{state: store.EffectFailed, outcome: "bad_pause_effect"}
+		return effectResult{state: ledger.EffectFailed, outcome: "bad_pause_effect"}
 	}
-	p, err := b.SessionPauses.Pause(ctx, d.ID)
+	p, err := b.Store.Pause(ctx, d.ID)
 	if err != nil || p.Target != d.Target {
-		return effectResult{state: store.EffectFailed, outcome: "pause_not_found"}
+		return effectResult{state: ledger.EffectFailed, outcome: "pause_not_found"}
 	}
 	if d.Kind == "pause" && !p.DeliveredAt.IsZero() || d.Kind == "wake" && !p.WakeDeliveredAt.IsZero() {
-		return effectResult{state: store.EffectDone, outcome: "already_delivered", stage: StageDelivered}
+		return effectResult{state: ledger.EffectDone, outcome: "already_delivered", stage: StageDelivered}
 	}
 	outcome := ""
 	target, err := b.terminalFor(ctx, p.Target, "")
@@ -278,7 +278,7 @@ func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResu
 		}
 	}
 	if outcome != "" {
-		_, _, _ = b.SessionPauses.DecidePause(ctx, p.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+		_, _, _ = b.Store.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 			if old == nil || old.ID != p.ID {
 				return nil, nil, nil
 			}
@@ -290,9 +290,9 @@ func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResu
 			}
 			return &next, nil, nil
 		})
-		return effectResult{state: store.EffectFailed, outcome: outcome}
+		return effectResult{state: ledger.EffectFailed, outcome: outcome}
 	}
-	_, _, err = b.SessionPauses.DecidePause(ctx, p.Target, func(old *store.PauseRow) (*store.PauseRow, []store.Effect, error) {
+	_, _, err = b.Store.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old == nil || old.ID != p.ID {
 			return nil, nil, nil
 		}
@@ -307,12 +307,12 @@ func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResu
 		return &next, nil, nil
 	})
 	if err != nil {
-		return effectResult{state: store.EffectUnknown, outcome: "typed_but_receipt_unavailable"}
+		return effectResult{state: ledger.EffectUnknown, outcome: "typed_but_receipt_unavailable"}
 	}
-	return effectResult{state: store.EffectDone, outcome: "typed", stage: StageDelivered}
+	return effectResult{state: ledger.EffectDone, outcome: "typed", stage: StageDelivered}
 }
 
-func pauseState(p store.PauseRow) string {
+func pauseState(p ledger.PauseRow) string {
 	switch {
 	case !p.ResumedAt.IsZero():
 		return "resumed"
@@ -347,7 +347,7 @@ type PauseView struct {
 	WakeError       string `json:"wake_error,omitempty"`
 }
 
-func WirePause(p store.PauseRow) PauseView {
+func WirePause(p ledger.PauseRow) PauseView {
 	toUnix := func(t time.Time) int64 {
 		if t.IsZero() {
 			return 0

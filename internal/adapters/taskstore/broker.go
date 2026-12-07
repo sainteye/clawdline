@@ -3,13 +3,13 @@ package taskstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/sqlitedb"
 	"github.com/sainteye/clawdline/internal/adapters/store/ledger"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // The broker's own durable state.
@@ -64,15 +64,9 @@ CREATE TABLE IF NOT EXISTS broker_notifications (
 CREATE INDEX IF NOT EXISTS broker_notifications_task ON broker_notifications(task_id, id);
 `
 
-// ErrTaskExists is a create that found a row already holding that id. It says
-// nothing about whether that row is readable, and it changed nothing: a
-// dispatch that could not read the row it collided with must not be able to
-// write over it (docs/design-decisions.md D05 ②).
-var ErrTaskExists = errors.New("a task with that id is already stored")
+var ErrTaskExists = domainledger.ErrTaskExists
 
-// ErrGateRespawnExists is a verification-gate family whose one persistent
-// descendant has already been admitted.
-var ErrGateRespawnExists = errors.New("a verification gate already has a respawn descendant")
+var ErrGateRespawnExists = domainledger.ErrGateRespawnExists
 
 // EnsureSchema creates the broker's task, notice, and landing tables.
 func EnsureSchema(db *sql.DB) error {
@@ -348,18 +342,7 @@ func (s *TaskStore) BrokerTasksOwingLanding(ctx context.Context) ([]BrokerRow, e
 		 ORDER BY created_at ASC, id ASC`)
 }
 
-// BrokerHead is a task row without its record: the columns lifted beside it,
-// and the version that says whether a copy decoded earlier is still this row.
-type BrokerHead struct {
-	ID         string
-	Project    string
-	Repository string
-	Assistant  string
-	State      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Version    int64
-}
+type BrokerHead = domainledger.BrokerHead
 
 // BrokerTaskHeads reads every row's head, newest first. No record is read and
 // nothing is decoded: a reader that already holds a row at this version has
@@ -376,18 +359,7 @@ func (s *TaskStore) BrokerTaskHeadsSince(ctx context.Context, since time.Time) (
 	return queryHeads(ctx, s.base.Reader(), `SELECT `+headColumns+` FROM broker_tasks WHERE updated_at >= ?`, since.Unix())
 }
 
-// BrokerTally is the task table in three numbers. Rows are never deleted and
-// every write either adds a row or moves one row's version up by one, so two
-// equal tallies mean no write happened between them — whatever the writer's
-// clock said, which the updated_at a write carries cannot promise.
-// TestNoWriteBreaksTheBrokerTally reads every statement that names the table
-// and fails on one that does not keep this.
-type BrokerTally struct {
-	Rows     int64
-	Versions int64
-	// Through is the newest updated_at, in Unix seconds.
-	Through int64
-}
+type BrokerTally = domainledger.BrokerTally
 
 // BrokerTaskTally reads the tally from broker_tasks_updated alone; no row's
 // record is touched.
@@ -541,14 +513,7 @@ func (s *TaskStore) HasBrokerNote(ctx context.Context, taskID, note string) (boo
 	return n > 0, err
 }
 
-// BrokerNote is one note as it is read back.
-type BrokerNote struct {
-	// Seq is the note's row id: increasing, never reused.
-	Seq    int64
-	TaskID string
-	At     time.Time
-	Note   string
-}
+type BrokerNote = domainledger.BrokerNote
 
 // BrokerNotes returns the newest `limit` notes for a task, oldest first.
 func (s *TaskStore) BrokerNotes(ctx context.Context, taskID string, limit int) ([]BrokerNote, error) {

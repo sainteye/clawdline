@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
 // A Root Assignment left at `accepted` or `terminal_opened`, or a handoff left at
@@ -52,7 +52,7 @@ func (b *Broker) failStuckAssignments(ctx context.Context) int {
 }
 
 func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason string) int {
-	rows, err := b.Handover.ListOpenedIn(ctx, store.TableRootAssignments, state, assignmentListLimit)
+	rows, err := b.Store.ListOpenedIn(ctx, ledger.TableRootAssignments, state, assignmentListLimit)
 	if err != nil {
 		return 0
 	}
@@ -63,7 +63,7 @@ func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason strin
 		}
 		var out RootAssignment
 		changed := false
-		_, err := b.Handover.UpdateOpened(ctx, store.TableRootAssignments, o.ID, func(cur store.Opened) (*store.Opened, []store.Event, error) {
+		_, err := b.Store.UpdateOpened(ctx, ledger.TableRootAssignments, o.ID, func(cur ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			var a RootAssignment
 			if cur.State != state || !b.stuckOpening(cur.UpdatedAt) ||
 				json.Unmarshal(cur.Record, &a) != nil || a.State != state {
@@ -74,8 +74,8 @@ func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason strin
 			body, _ := json.Marshal(a)
 			payload, _ := json.Marshal(map[string]any{"root_assignment": a.ID, "state": a.State,
 				"reason": ReasonTerminalOpenTimeout})
-			return &store.Opened{ID: cur.ID, State: a.State, Record: body, CreatedAt: cur.CreatedAt, UpdatedAt: b.now()},
-				[]store.Event{{Kind: "root_assignment." + ReasonTerminalOpenTimeout, Subject: a.ID, Payload: payload}}, nil
+			return &ledger.Opened{ID: cur.ID, State: a.State, Record: body, CreatedAt: cur.CreatedAt, UpdatedAt: b.now()},
+				[]ledger.Event{{Kind: "root_assignment." + ReasonTerminalOpenTimeout, Subject: a.ID, Payload: payload}}, nil
 		})
 		if err != nil || !changed {
 			continue
@@ -94,7 +94,7 @@ func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason strin
 }
 
 func (b *Broker) failStuckHandoffs(ctx context.Context) int {
-	rows, err := b.Handover.ListOpenedIn(ctx, store.TableHandoffs, HandoffOpening, handoffListLimit)
+	rows, err := b.Store.ListOpenedIn(ctx, ledger.TableHandoffs, HandoffOpening, handoffListLimit)
 	if err != nil {
 		return 0
 	}
@@ -105,7 +105,7 @@ func (b *Broker) failStuckHandoffs(ctx context.Context) int {
 		}
 		var out Handoff
 		changed := false
-		_, err := b.Handover.UpdateOpened(ctx, store.TableHandoffs, o.ID, func(cur store.Opened) (*store.Opened, []store.Event, error) {
+		_, err := b.Store.UpdateOpened(ctx, ledger.TableHandoffs, o.ID, func(cur ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
 			h, derr := decodeHandoff(cur)
 			if cur.State != HandoffOpening || !b.stuckOpening(cur.UpdatedAt) || derr != nil || h.State != HandoffOpening {
 				return nil, nil, nil
@@ -117,8 +117,8 @@ func (b *Broker) failStuckHandoffs(ctx context.Context) int {
 			body, _ := json.Marshal(h)
 			payload, _ := json.Marshal(map[string]any{"handoff": h.ID, "state": h.State,
 				"reason": ReasonHandoffOpenTimeout})
-			return &store.Opened{ID: cur.ID, State: h.State, Record: body, CreatedAt: cur.CreatedAt, UpdatedAt: b.now()},
-				[]store.Event{{Kind: "handoff." + ReasonHandoffOpenTimeout, Subject: h.ID, Payload: payload}}, nil
+			return &ledger.Opened{ID: cur.ID, State: h.State, Record: body, CreatedAt: cur.CreatedAt, UpdatedAt: b.now()},
+				[]ledger.Event{{Kind: "handoff." + ReasonHandoffOpenTimeout, Subject: h.ID, Payload: payload}}, nil
 		})
 		if err != nil || !changed {
 			continue

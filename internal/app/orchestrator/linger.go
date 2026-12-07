@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -77,7 +77,7 @@ func (b *Broker) childLinger() time.Duration {
 // where it matters: the task's own answer carries it as `tab`
 // (GET /v1/orchestrator/tasks/{id}) so that reading the child's files is not
 // the only way to know, the settlement's event carries the plan that applied,
-// and a close still owed is a row in the store.
+// and a close still owed is a row in the ledger.
 const (
 	// TabRuleLinger: an unscheduled task that ended in success or failure is
 	// closed `orchestrator_child_linger` after it ended.
@@ -270,7 +270,7 @@ func (r Record) KeepsChildRecord() bool {
 func (b *Broker) TabPolicy(ctx context.Context, r Record) TabPolicy {
 	linger := b.childLinger()
 	if b.Store != nil && r.KeepsChildRecord() {
-		if pending, err := b.Handover.Lingers(ctx); err == nil {
+		if pending, err := b.Store.Lingers(ctx); err == nil {
 			for _, row := range pending {
 				if row.Task == r.ID {
 					p := tabPolicyOf(r, row.Deadline.Sub(row.CreatedAt))
@@ -305,27 +305,27 @@ func TabPlanSentence(p TabPlan) string {
 // tabPolicy asks for, of a tab this broker can prove it opened and can close.
 // A spawn_failed child is closed by the settlement itself (closeChild), and
 // owes no linger.
-func (b *Broker) lingerFor(r Record, now time.Time) (store.Linger, bool) {
+func (b *Broker) lingerFor(r Record, now time.Time) (ledger.Linger, bool) {
 	plan := tabPolicy(r, r.State, b.childLinger())
 	if !plan.Close || plan.Rule == TabRuleAssistantReview || r.State == StateSpawnFailed || r.State == StateCancelled || (r.ChildBackend == "owned" && r.State == StateTimeout) || r.ChildTerminalID == "" || (r.ChildBackend != "owned" && b.Launcher == nil) {
-		return store.Linger{}, false
+		return ledger.Linger{}, false
 	}
-	l := store.Linger{Task: r.ID, Backend: r.ChildBackend, Pane: r.ChildTerminalID,
+	l := ledger.Linger{Task: r.ID, Backend: r.ChildBackend, Pane: r.ChildTerminalID,
 		Deadline: now.Add(plan.After), CreatedAt: now}
 	switch r.ChildBackend {
 	case "owned":
 		if r.ChildConversationID == "" {
-			return store.Linger{}, false
+			return ledger.Linger{}, false
 		}
 		l.Session = r.ChildConversationID
 	case "tmux":
 		l.Session = ChildSessionName(r.ID)
 	case "iterm":
 		if _, ok := b.Launcher.(itermCloser); !ok {
-			return store.Linger{}, false
+			return ledger.Linger{}, false
 		}
 	default:
-		return store.Linger{}, false
+		return ledger.Linger{}, false
 	}
 	return l, true
 }
@@ -376,7 +376,7 @@ type lingerMemory struct {
 
 // observe records what this reading shows of every lingering tab, due or not,
 // and forgets the tabs no longer owed a close.
-func (m *lingerMemory) observe(rows []store.Linger, rd reading) {
+func (m *lingerMemory) observe(rows []ledger.Linger, rd reading) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.watch == nil {
@@ -452,7 +452,7 @@ const (
 //     waiting is a question somebody may be about to answer; unknown is a
 //     screen this daemon could not read — and a close on unknown is the
 //     removal on unknown DG-7 forbids.
-func lingerStepFor(l store.Linger, rd reading, w lingerWatch, assistant string) (lingerStep, string) {
+func lingerStepFor(l ledger.Linger, rd reading, w lingerWatch, assistant string) (lingerStep, string) {
 	s, present := rd.session(l.Pane)
 	if !present {
 		if (l.Backend == "owned" || len(rd.sessions) > 0) && rd.sourceComplete(l.Backend) {
@@ -486,7 +486,7 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 	if b.lingerStarted.IsZero() {
 		b.lingerStarted = now
 	}
-	rows, err := b.Handover.Lingers(ctx)
+	rows, err := b.Store.Lingers(ctx)
 	if err != nil {
 		return 0
 	}
@@ -527,12 +527,12 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 		if why != "" {
 			body["why"] = why
 		}
-		var effects []store.Effect
+		var effects []ledger.Effect
 		var kind string
 		// archive is the effect, beside the close, that archives the run's
 		// conversation; it is left for the beat's recovery (see
 		// conversation_archive.go), so it is not run below.
-		archive, archiving := store.Effect{}, false
+		archive, archiving := ledger.Effect{}, false
 		switch step {
 		case lingerWait:
 			if now.Sub(l.Deadline) < lingerGiveUp {
@@ -561,7 +561,7 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 				}
 			}
 			raw, _ := json.Marshal(c)
-			effects = []store.Effect{{Kind: EffectCloseChild, Subject: l.Task, Payload: raw}}
+			effects = []ledger.Effect{{Kind: EffectCloseChild, Subject: l.Task, Payload: raw}}
 			archive, archiving = archiveEffectFor(r)
 		}
 		run := len(effects)
@@ -569,7 +569,7 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 			effects = append(effects, archive)
 		}
 		payload, _ := json.Marshal(body)
-		ids, err := b.Handover.TakeLinger(ctx, l.Task, []store.Event{{Kind: kind, Subject: l.Task, Payload: payload}}, effects)
+		ids, err := b.Store.TakeLinger(ctx, l.Task, []ledger.Event{{Kind: kind, Subject: l.Task, Payload: payload}}, effects)
 		if err != nil {
 			continue
 		}
@@ -582,10 +582,10 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 			ids = ids[:run]
 		}
 		for _, res := range b.runRecorded(ctx, ids) {
-			if res.state == store.EffectDone && res.outcome == "closed" {
+			if res.state == ledger.EffectDone && res.outcome == "closed" {
 				n++
 			}
-			if iterm && res.state == store.EffectUnknown {
+			if iterm && res.state == ledger.EffectUnknown {
 				b.lingers.quietFor(b.now(), itermCloseQuiet)
 			}
 		}
@@ -610,7 +610,7 @@ func (b *Broker) KeepAfterPersonMessage(ctx context.Context, terminalID string) 
 	if b.Store == nil || terminalID == "" {
 		return 0, nil
 	}
-	rows, err := b.Handover.Lingers(ctx)
+	rows, err := b.Store.Lingers(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -621,8 +621,8 @@ func (b *Broker) KeepAfterPersonMessage(ctx context.Context, terminalID string) 
 		}
 		payload, _ := json.Marshal(map[string]any{"task": l.Task, "backend": l.Backend, "pane": l.Pane,
 			"session": l.Session, "deadline": l.Deadline.Unix(), "present": true, "why": LingerReasonPersonMessage})
-		if _, err := b.Handover.TakeLinger(ctx, l.Task, []store.Event{{Kind: "task.child.linger.left", Subject: l.Task, Payload: payload}}, nil); err != nil {
-			if errors.Is(err, store.ErrNoLinger) {
+		if _, err := b.Store.TakeLinger(ctx, l.Task, []ledger.Event{{Kind: "task.child.linger.left", Subject: l.Task, Payload: payload}}, nil); err != nil {
+			if errors.Is(err, ledger.ErrNoLinger) {
 				continue
 			}
 			return kept, err

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -236,7 +238,7 @@ func (x *stallRig) nudges() []string {
 
 func (x *stallRig) events(kind string) int {
 	x.t.Helper()
-	n, err := x.b.Store.EventCount(x.ctx, kind)
+	n, err := testSQLite(x.b.Store).EventCount(x.ctx, kind)
 	if err != nil {
 		x.t.Fatal(err)
 	}
@@ -379,7 +381,7 @@ func TestANudgeIsNeverRepeatedAcrossARestart(t *testing.T) {
 	if got := x.nudges(); len(got) != 1 {
 		t.Fatalf("typed %d lines, want the nudge", len(got))
 	}
-	restarted := &Broker{BrokerRepositories: testBrokerRepositories(x.b.Store), Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live}
+	restarted := &Broker{Store: x.b.Store, Projects: projects.BrokerProjects{}, ResourceFS: brokerfs.Resources{}, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live}
 	x.wire(restarted)
 	x.b = restarted
 	x.run(stallIdleLimit + time.Minute)

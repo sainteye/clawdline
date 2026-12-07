@@ -11,10 +11,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
 // The beat: what the broker does when nobody asked it anything.
@@ -141,7 +142,7 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 	// are let go in bounded batches (store/retention.go); the two kinds read
 	// by subject keep their newest row.
 	if number%60 == 1 {
-		_, _ = b.Store.Tasks.Receipts.ExpireReceipts(ctx, "", store.ReceiptPolicy{}, b.now())
+		_, _ = b.Store.ExpireReceipts(ctx, "", receipt.Policy{}, b.now())
 		_, _ = b.Store.PruneDoneEffects(ctx, b.now(), []string{EffectCapacityPush, EffectPauseDelivery})
 		_, _ = b.Store.PruneReceiptTombstones(ctx, b.now())
 	}
@@ -290,7 +291,7 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 	switch {
 	case !SecretMatches(hash, note.Secret):
 		reason = "bad_secret"
-	case errors.Is(credential, taskdir.ErrCredentialUnreadable):
+	case errors.Is(credential, task.ErrCredentialUnreadable):
 		// Not settled: the same note is read again on a later pass.
 		return noteNone
 	case credential != nil:
@@ -304,7 +305,7 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 		payload, _ := json.Marshal(map[string]any{
 			"task": r.ID, "reason": reason, "runes": utf8.RuneCountInString(trimmed), "limit": progressLimit,
 		})
-		if err := b.Store.Append(ctx, store.Event{Kind: "task.progress.refused", Subject: r.ID, Payload: payload}); err != nil {
+		if err := b.Store.Append(ctx, ledger.Event{Kind: "task.progress.refused", Subject: r.ID, Payload: payload}); err != nil {
 			// Not settled: the refusal is said on a later pass, when the
 			// store can take it, rather than lost to this one.
 			return noteNone
@@ -312,7 +313,7 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 		b.observed.settleProgress(r.ID, key)
 		return noteRefused
 	}
-	had, err := b.Store.Tasks.Broker.HasBrokerNote(ctx, r.ID, trimmed)
+	had, err := b.Store.HasBrokerNote(ctx, r.ID, trimmed)
 	if err != nil {
 		return noteNone
 	}
@@ -320,7 +321,7 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 		b.observed.settleProgress(r.ID, key)
 		return noteNone
 	}
-	stored, added, err := b.Store.Tasks.Broker.AppendBrokerNote(ctx, r.ID, trimmed)
+	stored, added, err := b.Store.AppendBrokerNote(ctx, r.ID, trimmed)
 	if err != nil {
 		return noteNone
 	}
@@ -372,7 +373,7 @@ func (b *Broker) promote(ctx context.Context, id string) (Record, error) {
 	})
 }
 
-// Why collect did not settle a task. taskdir.ErrNoResult is the ordinary one.
+// Why collect did not settle a task. task.ErrNoResult is the ordinary one.
 var (
 	errResultNotAuthentic = errors.New("result.json is not this task's")
 	errResultUnreadable   = errors.New("result.json is not readable JSON")
@@ -383,7 +384,7 @@ var (
 func (b *Broker) collectResult(ctx context.Context, r Record) bool {
 	settled, err := b.collect(ctx, r)
 	switch {
-	case settled, err == nil, errors.Is(err, taskdir.ErrNoResult), errors.Is(err, errAlreadyTerminal),
+	case settled, err == nil, errors.Is(err, task.ErrNoResult), errors.Is(err, errAlreadyTerminal),
 		errors.Is(err, errResultNotAuthentic):
 	default:
 		log.Printf("orchestrator: task %s: %v", r.ID, err)
@@ -402,23 +403,23 @@ func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
 		return b.collectGate(ctx, r)
 	}
 	result, _, err := b.Tasks.ReadResult(r.ID)
-	if errors.Is(err, taskdir.ErrNoResult) {
+	if errors.Is(err, task.ErrNoResult) {
 		// A validated result its child never renamed is published here, and
 		// only when the marker still binds the exact bytes on disk. Age is not
 		// consent, which is why the marker carries a hash and not a timestamp.
 		ready, body, ok := b.Tasks.ReadReady(r.ID)
 		if !ok || !b.authentic(ctx, r, ready) {
-			return false, taskdir.ErrNoResult
+			return false, task.ErrNoResult
 		}
 		// Create-if-absent (D16): a result.json the child renamed into place
 		// meanwhile is the child's, and adoption stands aside for it.
-		if err := b.Tasks.AdoptReady(r.ID, body); err != nil && !errors.Is(err, taskdir.ErrResultExists) {
+		if err := b.Tasks.AdoptReady(r.ID, body); err != nil && !errors.Is(err, task.ErrResultExists) {
 			return false, err
 		}
 		result, _, err = b.Tasks.ReadResult(r.ID)
 	}
 	if err != nil {
-		if errors.Is(err, taskdir.ErrNoResult) {
+		if errors.Is(err, task.ErrNoResult) {
 			return false, err
 		}
 		return false, fmt.Errorf("%w: %v", errResultUnreadable, err)
@@ -446,7 +447,7 @@ func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
 // carries no secret is not a weaker delivery — it is somebody else's file in
 // this task's directory, and settling on it would close a task whose child is
 // still working.
-func (b *Broker) authentic(ctx context.Context, r Record, result taskdir.Result) bool {
+func (b *Broker) authentic(ctx context.Context, r Record, result task.Result) bool {
 	if len(result.InvestigationReport) != 0 {
 		report, err := schedulewebhook.ParseInvestigationReport(result.InvestigationReport)
 		if err != nil || r.Investigation == nil || r.ScheduleID == "" || report.InvestigationID != r.Investigation.InvestigationID {
@@ -539,7 +540,7 @@ func (b *Broker) runClocks(ctx context.Context, rd reading, r Record, p *Pulse) 
 			if _, ids, err := b.settle(ctx, r.ID, state, why, nil, b.closeChild(r, present)...); err == nil {
 				p.SpawnFail++
 				for _, res := range b.runRecorded(ctx, ids) {
-					if res.state == store.EffectDone && res.outcome == "closed" {
+					if res.state == ledger.EffectDone && res.outcome == "closed" {
 						p.Closed++
 					}
 				}
@@ -579,14 +580,14 @@ func (b *Broker) runClocks(ctx context.Context, rd reading, r Record, p *Pulse) 
 // It is an outbox effect (G14): recorded in the transaction that settles the
 // task, run after it, and — if this process dies in between — run by the next
 // broker, once, rather than never.
-func (b *Broker) closeChild(r Record, present bool) []store.Effect {
+func (b *Broker) closeChild(r Record, present bool) []ledger.Effect {
 	if r.ChildBackend == "owned" {
 		if r.ChildTerminalID == "" || r.ChildConversationID == "" {
 			return nil
 		}
 		payload, _ := json.Marshal(closeChildEffect{Backend: "owned", Pane: r.ChildTerminalID,
 			NativeID: r.ChildConversationID, CWD: childCWD(r)})
-		return []store.Effect{{Kind: EffectCloseChild, Subject: r.ID, Payload: payload}}
+		return []ledger.Effect{{Kind: EffectCloseChild, Subject: r.ID, Payload: payload}}
 	}
 	if !present || r.ChildTerminalID == "" || b.Launcher == nil {
 		return nil
@@ -610,7 +611,7 @@ func (b *Broker) closeChild(r Record, present bool) []store.Effect {
 		c.WorkConversation = r.ChildConversationID
 	}
 	payload, _ := json.Marshal(c)
-	return []store.Effect{{Kind: EffectCloseChild, Subject: r.ID, Payload: payload}}
+	return []ledger.Effect{{Kind: EffectCloseChild, Subject: r.ID, Payload: payload}}
 }
 
 // itermCloser is a launcher that can close a child's iTerm2 session by the id
@@ -629,7 +630,7 @@ type itermCloser interface {
 // the process is not running — an owner this Mac cannot account for is left
 // alone (DG-7).
 func (b *Broker) settleOrphan(ctx context.Context, r Record) bool {
-	if r.State != StateQueued || r.Dispatcher == "" || !b.Store.Tasks.Outbox.OwnerGone(r.Dispatcher) {
+	if r.State != StateQueued || r.Dispatcher == "" || !b.Store.OwnerGone(r.Dispatcher) {
 		return false
 	}
 	_, err := b.Settle(ctx, r.ID, StateSpawnFailed,

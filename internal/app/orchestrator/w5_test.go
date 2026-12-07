@@ -269,7 +269,7 @@ func TestADeadLetterPushesThePersonOnce(t *testing.T) {
 		!strings.Contains(pushes[0].body, r.Title) {
 		t.Fatalf("dead-letter pushes: %+v", pushes)
 	}
-	effects, err := b.Store.Tasks.Outbox.Effects(ctx, EffectDeadLetterPush, r.ID)
+	effects, err := testSQLite(b.Store).Tasks.Outbox.Effects(ctx, EffectDeadLetterPush, r.ID)
 	if err != nil || len(effects) != 1 || effects[0].State != "done" {
 		t.Fatalf("the push is not one finished effect: %v %+v", err, effects)
 	}

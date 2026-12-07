@@ -14,12 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 	"github.com/sainteye/clawdline/internal/productcopy"
+
+	"github.com/google/uuid"
 )
 
 func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *testing.T) {
@@ -133,7 +135,7 @@ func TestResourceAdmissionHTTPAllowsOverTargetStorageDuringCacheMaintenance(t *t
 	}
 	post("/v1/orchestrator/leases/release", `{"resource":"heavy_compile","request_id":"`+id+`"}`)
 
-	resource, err := usagestore.NewResource(s.broker.Store.DB()).TaskResource(ctx, cached.ID)
+	resource, err := usagestore.NewResource(s.broker.Store.(*store.BrokerStore).Store.DB()).TaskResource(ctx, cached.ID)
 	if err != nil || resource.Manifest == "" || resource.LastExecution != "" {
 		t.Fatal("a within-budget cache should be sealed without starting a cleanup intent", resource, err)
 	}

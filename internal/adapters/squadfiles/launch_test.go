@@ -236,3 +236,11 @@ func TestPublishedPromptListsOnlySkillsThatApplyToTheDeclaredWrites(t *testing.T
 		t.Errorf("the pointer is not one line:\n%s", prompt)
 	}
 }
+
+func TestLaunchFilesPrivateEnvQuotesApostrophes(t *testing.T) {
+	files := Files{CapabilityPath: "/work/owner's task/capability"}
+	const want = "CLAWDLINE_SQUAD_CAPABILITY_FILE='/work/owner'\\''s task/capability'"
+	if got := files.PrivateEnv(); got != want {
+		t.Fatalf("PrivateEnv() = %q, want %q", got, want)
+	}
+}

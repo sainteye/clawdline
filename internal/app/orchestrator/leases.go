@@ -10,8 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -162,7 +163,7 @@ type proof struct {
 // alive keeps it; all of them positively gone releases it; anything else is
 // unknown and keeps it. A holder that named no proof at all chose the renewal
 // as its only one, and a lapsed renewal is then its own word that it stopped.
-func (b *Broker) livenessOf(r store.LeaseRow, renewed time.Time, now time.Time) proof {
+func (b *Broker) livenessOf(r ledger.LeaseRow, renewed time.Time, now time.Time) proof {
 	if !renewed.IsZero() && now.Sub(renewed) <= leaseRenewal {
 		return proof{"alive", "proving"}
 	}
@@ -198,7 +199,10 @@ func (b *Broker) livenessOf(r store.LeaseRow, renewed time.Time, now time.Time) 
 // from the recorded one by more than the tolerance is a later process that
 // was given the same pid: the one that asked is gone.
 func (b *Broker) processProof(pid int, start time.Time) string {
-	gone, known := store.ProcessGone(pid)
+	if b.Processes == nil {
+		return "unknown"
+	}
+	gone, known := b.Processes.Gone(pid)
 	if !known {
 		return "unknown"
 	}
@@ -306,7 +310,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 	}
 	var answer LeaseAnswer
 	callbackMoved := false
-	var preparing *store.LeaseRow
+	var preparing *ledger.LeaseRow
 	ownsPreparedGrant := false
 	defer func() {
 		if ownsPreparedGrant {
@@ -318,12 +322,12 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 	for {
 		callbackMoved = false
 		preparing = nil
-		err = b.Store.Tasks.Coord.DecideLease(ctx, req.Resource, key, func(st store.LeaseState) (store.LeaseChange, error) {
-			var change store.LeaseChange
+		err = b.Store.DecideLease(ctx, req.Resource, key, func(st ledger.LeaseState) (ledger.LeaseChange, error) {
+			var change ledger.LeaseChange
 			ev := func(kind string, body map[string]any) {
 				body["resource"], body["key"] = req.Resource, key
 				payload, _ := json.Marshal(body)
-				change.Events = append(change.Events, store.Event{Kind: kind, Subject: req.Resource + ":" + key, Payload: payload})
+				change.Events = append(change.Events, ledger.Event{Kind: kind, Subject: req.Resource + ":" + key, Payload: payload})
 			}
 			// The holder asking again renews.
 			if h := st.Holder; h != nil && h.RequestID == req.RequestID {
@@ -352,7 +356,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 				}
 			}
 			// The line, oldest first, with this asker in it.
-			waiters := make([]store.LeaseRow, 0, len(st.Waiters)+1)
+			waiters := make([]ledger.LeaseRow, 0, len(st.Waiters)+1)
 			mine := -1
 			for _, w := range st.Waiters {
 				if w.RequestID != req.RequestID && proofs[w.RequestID].verdict == "gone" {
@@ -376,7 +380,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 						fmt.Sprintf("%d askers are already waiting for this lease; nothing was queued.", line),
 						map[string]any{"retry_after": 30, "limit": line})
 				}
-				waiters = append(waiters, store.LeaseRow{
+				waiters = append(waiters, ledger.LeaseRow{
 					Resource: req.Resource, Key: key, RequestID: req.RequestID, Holder: req.Holder, Reason: req.Reason,
 					Session: req.Session, CallbackTaskID: req.CallbackTaskID, PID: req.PID, ProcessStart: req.ProcessStart, RequestedAt: now, AskedAt: now,
 				})
@@ -401,12 +405,12 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 						answer = LeaseAnswer{State: "queued", Position: position, HoldReason: "storage_preparing", RetryAfter: leaseRetry}
 						return change, nil
 					}
-					return store.LeaseChange{}, needsStorageAdmission
+					return ledger.LeaseChange{}, needsStorageAdmission
 				}
 				w := waiters[mine]
 				callbackMoved = w.CallbackTaskID != ""
 				lease := uuidLike()
-				change.SetHolder = &store.LeaseRow{
+				change.SetHolder = &ledger.LeaseRow{
 					Resource: req.Resource, Key: key, RequestID: w.RequestID, LeaseID: lease, Holder: w.Holder,
 					Reason: w.Reason, Session: w.Session, CallbackTaskID: w.CallbackTaskID, PID: w.PID, ProcessStart: w.ProcessStart,
 					RequestedAt: w.RequestedAt, AcquiredAt: now, RenewedAt: now, Phase: req.Phase,
@@ -480,7 +484,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 // leaseProofs reads the liveness of everybody holding or waiting for one
 // lease, outside the write right.
 func (b *Broker) leaseProofs(ctx context.Context, resource, key string, now time.Time) (map[string]proof, error) {
-	st, err := b.Store.Tasks.Coord.Lease(ctx, resource, key)
+	st, err := b.Store.Lease(ctx, resource, key)
 	if err != nil {
 		return nil, leaseStoreError(err)
 	}
@@ -540,17 +544,17 @@ func (b *Broker) moveOwnerLease(ctx context.Context, o LeaseOwner, move string) 
 	now := b.now()
 	answer := LeaseAnswer{State: move, Resource: o.Resource, Key: key}
 	callbackMoved := false
-	err = b.Store.Tasks.Coord.DecideLease(ctx, o.Resource, key, func(st store.LeaseState) (store.LeaseChange, error) {
-		var change store.LeaseChange
+	err = b.Store.DecideLease(ctx, o.Resource, key, func(st ledger.LeaseState) (ledger.LeaseChange, error) {
+		var change ledger.LeaseChange
 		ev := func(kind string, body map[string]any) {
 			body["resource"], body["key"], body["request"] = o.Resource, key, o.RequestID
 			payload, _ := json.Marshal(body)
-			change.Events = append(change.Events, store.Event{Kind: kind, Subject: o.Resource + ":" + key, Payload: payload})
+			change.Events = append(change.Events, ledger.Event{Kind: kind, Subject: o.Resource + ":" + key, Payload: payload})
 			if kind == "lease.cancelled" && b.AsyncResourceAdmission && o.Resource == ResourceCompile {
-				change.Events = append(change.Events, store.Event{Kind: "resource.preparation.cancelled", Subject: o.RequestID, Payload: payload})
+				change.Events = append(change.Events, ledger.Event{Kind: "resource.preparation.cancelled", Subject: o.RequestID, Payload: payload})
 			}
 			if kind == "lease.released" && b.AsyncResourceAdmission && o.Resource == ResourceCompile {
-				change.Events = append(change.Events, store.Event{Kind: "resource.preparation.completed", Subject: o.RequestID, Payload: payload})
+				change.Events = append(change.Events, ledger.Event{Kind: "resource.preparation.completed", Subject: o.RequestID, Payload: payload})
 			}
 		}
 		h := st.Holder
@@ -617,7 +621,7 @@ func (b *Broker) moveOwnerLease(ctx context.Context, o LeaseOwner, move string) 
 
 // Leases is every lease with a holder or a waiter, as a reader sees it.
 func (b *Broker) Leases(ctx context.Context) ([]LeaseView, error) {
-	all, err := b.Store.Tasks.Coord.Leases(ctx)
+	all, err := b.Store.Leases(ctx)
 	if err != nil {
 		return nil, leaseStoreError(err)
 	}
@@ -629,14 +633,14 @@ func (b *Broker) Leases(ctx context.Context) ([]LeaseView, error) {
 }
 
 func (b *Broker) leaseView(ctx context.Context, resource, key string) (LeaseView, error) {
-	st, err := b.Store.Tasks.Coord.Lease(ctx, resource, key)
+	st, err := b.Store.Lease(ctx, resource, key)
 	if err != nil {
 		return LeaseView{Resource: resource, Key: key}, err
 	}
 	return b.viewOf(st, b.now()), nil
 }
 
-func (b *Broker) viewOf(st store.LeaseState, now time.Time) LeaseView {
+func (b *Broker) viewOf(st ledger.LeaseState, now time.Time) LeaseView {
 	v := LeaseView{Resource: st.Resource, Key: st.Key, Queue: []LeaseWaiter{}}
 	if h := st.Holder; h != nil {
 		p := b.livenessOf(*h, h.RenewedAt, now)
@@ -672,7 +676,7 @@ func leaseStoreError(err error) error {
 	if errors.As(err, &ref) {
 		return ref
 	}
-	if errors.Is(err, store.ErrBusy) {
+	if errors.Is(err, receipt.ErrBusy) {
 		return refuseWith(http.StatusServiceUnavailable, "orchestrator_store_busy",
 			"Another writer held the broker's store longer than this one waits; nothing was changed. Retry.",
 			map[string]any{"retry_after": 1})

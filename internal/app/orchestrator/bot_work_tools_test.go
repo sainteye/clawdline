@@ -687,7 +687,7 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	}
 	// Simulate a daemon restart by closing the old Store handle and opening a
 	// fresh handle on b.Dir so AdoptEffects takes over both outbox rows.
-	if err := b.Store.Close(); err != nil {
+	if err := testSQLite(b.Store).Close(); err != nil {
 		t.Fatal(err)
 	}
 	restartedStore, err := store.Open(b.Dir)
@@ -695,7 +695,7 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = restartedStore.Close() })
-	b.Store = restartedStore
+	b.Store = store.NewBrokerStore(restartedStore)
 	b.RecoverEffects(ctx)
 	if len(order) != 2 || order[0] != "completed:"+r2.ID || order[1] != "reminder:"+r1.ID {
 		t.Fatalf("post-restart adopted order = %v, want [completed:%s reminder:%s]", order, r2.ID, r1.ID)

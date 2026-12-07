@@ -10,10 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
 // AssistantReview is admitted once, with a new Bot child. The current round
@@ -67,12 +69,12 @@ func (r Record) expectedReportRound() int {
 
 func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, error) {
 	if r.State != StateBriefed || (r.awaitingDispatcher() && r.AssistantReview.Pending == "") || r.assistantReviewExpired(b.now()) {
-		return false, taskdir.ErrNoResult
+		return false, task.ErrNoResult
 	}
 	round := r.expectedReportRound()
 	result, _, err := b.Tasks.ReadReport(r.ID, round)
 	if err != nil {
-		if errors.Is(err, taskdir.ErrNoResult) {
+		if errors.Is(err, task.ErrNoResult) {
 			return false, err
 		}
 		return false, fmt.Errorf("%w: %v", errResultUnreadable, err)
@@ -98,7 +100,7 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 		head = b.deliveryHead(ctx, r.Worktree)
 	}
 	payload, _ := json.Marshal(round)
-	out, ids, err := b.mutateTx(ctx, r.ID, "task.reported", func(_ *store.Tx, current *Record) ([]store.Effect, error) {
+	out, ids, err := b.mutateTx(ctx, r.ID, "task.reported", func(_ ports.BrokerTaskTx, current *Record) ([]ledger.Effect, error) {
 		if current.State.Terminal() {
 			return nil, errAlreadyTerminal
 		}
@@ -119,7 +121,7 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 		if head.asked && current.Worktree != nil && current.Worktree.Branch == head.branch {
 			current.Worktree.Head = head.commit
 		}
-		return []store.Effect{{Kind: EffectAssistantWorkCompleted, Subject: r.ID, Payload: payload}}, nil
+		return []ledger.Effect{{Kind: EffectAssistantWorkCompleted, Subject: r.ID, Payload: payload}}, nil
 	})
 	if err != nil {
 		return false, err
@@ -128,7 +130,7 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 	if out.Result != nil && out.Result.ReportRound == round {
 		return true, nil
 	}
-	return false, taskdir.ErrNoResult
+	return false, task.ErrNoResult
 }
 
 func sameAssistantWorkSession(r Record, s session.Session) bool {
@@ -146,8 +148,8 @@ func (b *Broker) assistantRoundInstruction(r Record, round int) string {
 		round, round, dir, b.finishCommand(dir, port), round, round)
 }
 
-func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected Record, message messageEffect, event store.Event, receipt store.ReceiptKey) ([]int64, error) {
-	_, ids, err := b.mutateTx(ctx, expected.ID, "task.work_message", func(tx *store.Tx, r *Record) ([]store.Effect, error) {
+func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected Record, message messageEffect, event ledger.Event, receipt receipt.Key) ([]int64, error) {
+	_, ids, err := b.mutateTx(ctx, expected.ID, "task.work_message", func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
 		if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
 			return nil, assistantFailure(pa.Expired, "work_finished")
 		}
@@ -169,12 +171,12 @@ func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected Record,
 		}
 		message.WorkTask, message.WorkRound = r.ID, r.expectedReportRound()
 		payload, _ := json.Marshal(message)
-		return []store.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}}, nil
+		return []ledger.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}}, nil
 	})
 	return ids, err
 }
 
-func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m messageEffect, receipt *store.ReceiptKey, target session.Session) *Refusal {
+func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m messageEffect, receipt *receipt.Key, target session.Session) *Refusal {
 	r, _, err := b.Record(ctx, m.WorkTask)
 	if err != nil {
 		ref := refuse(http.StatusServiceUnavailable, "work_state_unavailable", "The work Session's current task state could not be read.")
@@ -200,8 +202,8 @@ func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m messageEffect,
 	return nil
 }
 
-func (b *Broker) finishAssistantContinuation(ctx context.Context, e store.Effect, m messageEffect, res effectResult, answer *store.ReceiptAnswer) error {
-	_, _, err := b.mutateTx(ctx, m.WorkTask, "task.work_message.settled", func(tx *store.Tx, r *Record) ([]store.Effect, error) {
+func (b *Broker) finishAssistantContinuation(ctx context.Context, e ledger.Effect, m messageEffect, res effectResult, answer *receipt.Answer) error {
+	_, _, err := b.mutateTx(ctx, m.WorkTask, "task.work_message.settled", func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error) {
 		if err := tx.FinishEffect(e.ID, res.state, res.outcome, res.events, answer); err != nil {
 			return nil, err
 		}
@@ -371,9 +373,9 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 		who = "Bot " + who
 	}
 	verdict := "Cancelled by " + who + ": " + reason
-	var stop []store.Effect
+	var stop []ledger.Effect
 	if r.Callback != nil {
-		stop = []store.Effect{callbackStopEffect(r)}
+		stop = []ledger.Effect{callbackStopEffect(r)}
 	} else {
 		stopped, stopErr := b.stopChildBeforeCancel(ctx, r)
 		if stopErr != nil {

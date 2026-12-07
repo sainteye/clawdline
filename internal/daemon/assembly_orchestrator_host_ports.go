@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	adapterpush "github.com/sainteye/clawdline/internal/adapters/push"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
+	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -19,6 +20,7 @@ import (
 )
 
 type serverSquadPort struct {
+	squadfiles.Publisher
 	s *Server
 }
 
@@ -305,7 +307,7 @@ func (part *coordinationAssembly) BindOrchestratorPorts(b *orchestrator.Broker) 
 	s := part.server
 	b.WorkUnitEdge = s.workUnitEdge()
 	b.TaskListChanged = s.noteTaskListChanged
-	b.Squad = serverSquadPort{s}
+	b.Squad = serverSquadPort{s: s}
 	b.OwnedChildren = serverOwnedChildPort{s}
 	// The beat needs a fresh reading before it settles work or closes a Session.
 	b.Live = func(ctx context.Context) []session.Session { return s.freshReading(ctx).Sessions }
@@ -325,4 +327,8 @@ func (part *coordinationAssembly) BindOrchestratorPorts(b *orchestrator.Broker) 
 	}
 	b.Notifications = serverNotificationPort{s}
 	b.ModelAdmission = orchestrator.ModelAdmission{ModelOffered: s.modelOffered}
+}
+
+func (serverTerminalPort) HoldsTyped(screen, typed string) bool {
+	return terminal.HoldsTyped(screen, typed)
 }

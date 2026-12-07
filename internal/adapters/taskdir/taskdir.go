@@ -17,3 +17,9 @@ type Root struct{ Dir string }
 func New(stateDir string) Root { return Root{Dir: filepath.Join(stateDir, "tasks")} }
 
 func (r Root) Path(id string) string { return filepath.Join(r.Dir, id) }
+
+func (r Root) Directory() string { return r.Dir }
+
+func (r Root) ReadCredential(id, digest string) (string, error) {
+	return ReadCredential(r.Path(id), id, digest)
+}

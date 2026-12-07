@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -45,7 +46,7 @@ func (b *Broker) botNotificationLanguage() string {
 // final answer takes. Time alone, missing sessions and retained idle rows are
 // never evidence that the reporting turn finished. An unknown attempted push
 // still follows ordinary recovery and is never sent again.
-func (b *Broker) settleDeliveryPush(ctx context.Context, e store.Effect, rd reading) int {
+func (b *Broker) settleDeliveryPush(ctx context.Context, e ledger.Effect, rd reading) int {
 	var p completionPush
 	if err := json.Unmarshal(e.Payload, &p); err != nil || p.Terminal == "" || p.Tag == "" {
 		return b.settleEffect(ctx, e, "") // The normal handler records malformed payloads.
@@ -84,7 +85,7 @@ func (b *Broker) settleDeliveryPush(ctx context.Context, e store.Effect, rd read
 			return 0
 		}
 		defer b.release(e.ID)
-		outbox := b.outboxStore()
+		outbox := b.Store
 		if outbox == nil {
 			return 0
 		}
@@ -92,7 +93,7 @@ func (b *Broker) settleDeliveryPush(ctx context.Context, e store.Effect, rd read
 		if err != nil {
 			return 0
 		}
-		if err := b.finishEffect(ctx, started, effectResult{state: store.EffectDone, outcome: skip}); err != nil {
+		if err := b.finishEffect(ctx, started, effectResult{state: ledger.EffectDone, outcome: skip}); err != nil {
 			log.Printf("orchestrator: delivery push %d could not be skipped: %v", e.ID, err)
 			return 0
 		}
@@ -104,20 +105,20 @@ func (b *Broker) settleDeliveryPush(ctx context.Context, e store.Effect, rd read
 	return 1
 }
 
-func runCompletionPush(ctx context.Context, b *Broker, e store.Effect) effectResult {
+func runCompletionPush(ctx context.Context, b *Broker, e ledger.Effect) effectResult {
 	var p completionPush
 	if err := json.Unmarshal(e.Payload, &p); err != nil || p.Terminal == "" || p.Tag == "" {
-		return effectResult{state: store.EffectFailed, outcome: "the effect carries no completion"}
+		return effectResult{state: ledger.EffectFailed, outcome: "the effect carries no completion"}
 	}
 	key := "push_on_delivery"
 	if e.Kind == EffectFanoutCompletedPush {
 		key = "push_on_fanout"
 	}
 	if !b.pushEnabled(key, true) {
-		return effectResult{state: store.EffectDone, outcome: "disabled_by_user"}
+		return effectResult{state: ledger.EffectDone, outcome: "disabled_by_user"}
 	}
 	if !b.canPush() {
-		return effectResult{state: store.EffectFailed, outcome: "this daemon cannot push"}
+		return effectResult{state: ledger.EffectFailed, outcome: "this daemon cannot push"}
 	}
 	values := map[string]string{"count": strconv.Itoa(p.Count), "failed": strconv.Itoa(p.Failed)}
 	title, body := productcopy.Format(p.Language, "delivery.title", nil), productcopy.Format(p.Language, "delivery.body", nil)
@@ -133,20 +134,20 @@ func runCompletionPush(ctx context.Context, b *Broker, e store.Effect) effectRes
 	}
 	sent, failed, err := b.sendPush(ctx, title, body, p.Terminal, p.Tag, PushDestination{})
 	result, _ := json.Marshal(map[string]any{"effect": e.ID, "terminal": p.Terminal, "sent": sent, "failed": failed})
-	events := []store.Event{{Kind: strings.TrimSuffix(e.Kind, ".push") + ".pushed", Subject: e.Subject, Payload: result}}
+	events := []ledger.Event{{Kind: strings.TrimSuffix(e.Kind, ".push") + ".pushed", Subject: e.Subject, Payload: result}}
 	switch {
 	case err != nil:
-		return effectResult{state: store.EffectFailed, outcome: err.Error(), events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: err.Error(), events: events}
 	case sent == 0 && failed == 0:
-		return effectResult{state: store.EffectDone, outcome: "not_subscribed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "not_subscribed", events: events}
 	case sent == 0:
-		return effectResult{state: store.EffectFailed, outcome: "no push service accepted it", events: events}
+		return effectResult{state: ledger.EffectFailed, outcome: "no push service accepted it", events: events}
 	default:
-		return effectResult{state: store.EffectDone, outcome: "pushed", events: events}
+		return effectResult{state: ledger.EffectDone, outcome: "pushed", events: events}
 	}
 }
 
-func (b *Broker) batchFinishedEffects(tx *store.Tx, finished Record) ([]store.Effect, error) {
+func (b *Broker) batchFinishedEffects(tx ports.BrokerTaskTx, finished Record) ([]ledger.Effect, error) {
 	if finished.BatchID == "" || finished.RootTerminalID == "" {
 		return nil, nil
 	}
@@ -186,5 +187,5 @@ func (b *Broker) batchFinishedEffects(tx *store.Tx, finished Record) ([]store.Ef
 		Tag: "task-batch-" + finished.BatchID, Count: count, Failed: failed,
 		Titles: strings.Join(titles, ", "),
 	})
-	return []store.Effect{{Kind: EffectFanoutCompletedPush, Subject: finished.BatchID, Payload: payload}}, nil
+	return []ledger.Effect{{Kind: EffectFanoutCompletedPush, Subject: finished.BatchID, Payload: payload}}, nil
 }

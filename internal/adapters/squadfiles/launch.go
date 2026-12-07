@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
@@ -43,11 +43,7 @@ type snapshotText struct {
 	} `json:"skills"`
 }
 
-type Files struct {
-	PromptPath     string
-	CapabilityPath string
-	SnapshotPath   string
-}
+type Files = squad.LaunchFiles
 
 // PublishAntigravityContext adds one immutable context document to the private
 // launch directory. Identical retries succeed; different bytes never overwrite.
@@ -78,10 +74,6 @@ func PublishAntigravityContext(files Files, prepared projects.AntigravityContext
 	return path, digest, nil
 }
 
-func (f Files) PrivateEnv() string {
-	return "CLAWDLINE_SQUAD_CAPABILITY_FILE=" + shellQuoted(f.CapabilityPath)
-}
-
 func shellQuoted(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
@@ -102,13 +94,7 @@ func writePrivate(path string, body []byte) error {
 	return f.Close()
 }
 
-// Task is what a launch knows of the work it is started for, so that the
-// prompt lists only the role skills that can apply to it.
-type Task struct {
-	// Claims are the task's declared writes. Nil is unknown — an interactive
-	// Session, or a task that declared none — and every skill is listed.
-	Claims []string
-}
+type Task = squad.LaunchTask
 
 // Publish writes a complete immutable launch directory and then renames it
 // into place. No provider is started until this returns. The capability is
@@ -370,4 +356,14 @@ func ReadTerminal(stateDir, launchID string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSuffix(string(bytes), "\n"), nil
+}
+
+// Publisher writes the immutable launch files owned by a squad launch.
+type Publisher struct{}
+
+func (Publisher) PublishFor(stateDir, launchID, snapshotID, capability string, document json.RawMessage, task Task) (Files, error) {
+	return PublishFor(stateDir, launchID, snapshotID, capability, document, task)
+}
+func (Publisher) RecordTerminal(files Files, terminal string) error {
+	return RecordTerminal(files, terminal)
 }
