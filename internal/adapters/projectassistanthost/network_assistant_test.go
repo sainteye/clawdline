@@ -96,7 +96,7 @@ func testAssistantSignedHTTPNativeACP(t *testing.T, closeFault bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.h.o.Assistants = assistant
+	f.h.o.Network.Assistants = assistant
 	server := httptest.NewServer(transport.AssistantHandler{Service: assistant})
 	defer server.Close()
 	// Whitespace is intentional: the captured native authority must retain exact

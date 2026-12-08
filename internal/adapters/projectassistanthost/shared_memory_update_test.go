@@ -17,7 +17,7 @@ func TestSharedMemoryChangeReachesAResumedSessionOnce(t *testing.T) {
 	var shared atomic.Value
 	shared.Store("- First synthetic fact.\n")
 	f := newHostFixture(t)
-	f.o.SharedMemory = func(context.Context, pa.Bot) string { return shared.Load().(string) }
+	f.o.Lead.SharedMemory = func(context.Context, pa.Bot) string { return shared.Load().(string) }
 	f.start(t)
 	f.enable(t)
 	b := f.create(t, "bot")

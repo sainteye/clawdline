@@ -15,7 +15,7 @@ func TestLeadSharedMemoryReadsPeerTurnsAndRejectsWrites(t *testing.T) {
 	f := newHostFixture(t)
 	f.o.DeferBackgroundStart = true
 	var writes atomic.Int32
-	f.o.ManageSharedMemory = func(_ context.Context, q app.SharedMemoryRequest) (app.SharedMemoryView, error) {
+	f.o.Lead.ManageSharedMemory = func(_ context.Context, q app.SharedMemoryRequest) (app.SharedMemoryView, error) {
 		if q.Action != "read" {
 			writes.Add(1)
 		}

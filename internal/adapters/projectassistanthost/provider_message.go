@@ -145,36 +145,67 @@ func (h *Host) productLanguage() string {
 }
 
 func (w NativeWork) MessageWork(ctx context.Context, taskID, text, key string) (pa.WorkMessageReceipt, error) {
-	if w.messageWork == nil {
+	if !w.caps.workStatus || w.scope == nil {
 		return pa.WorkMessageReceipt{}, failure(pa.Disabled, "native_work")
 	}
-	return w.messageWork(ctx, taskID, text, key)
+	s := w.scope
+	fn := messageWorkTool(s.turn, s.actor, s.b, s.bound, s.journal, func(ctx context.Context) string {
+		return s.h.peerRequester(ctx, s.q.Bot.Key, s.turn)
+	})
+	return fn(ctx, taskID, text, key)
 }
 
 func (w NativeWork) CloseWork(ctx context.Context, taskID string, round int) (pa.WorkLink, error) {
-	if w.closeWork == nil {
+	if !w.caps.workStatus || w.scope == nil {
 		return pa.WorkLink{}, failure(pa.Disabled, "native_work")
 	}
-	return w.closeWork(ctx, taskID, round)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.WorkLink{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "message_work"); e != nil {
+		return pa.WorkLink{}, e
+	}
+	return s.b.CloseWork(ctx, s.actor, taskID, round)
 }
 
 func (w NativeWork) CancelWork(ctx context.Context, taskID, reason, key string) (pa.WorkLink, error) {
-	if w.cancelWork == nil {
+	if !w.caps.workStatus || w.scope == nil {
 		return pa.WorkLink{}, failure(pa.Disabled, "native_work")
 	}
-	return w.cancelWork(ctx, taskID, reason, key)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.WorkLink{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "message_work"); e != nil {
+		return pa.WorkLink{}, e
+	}
+	return s.b.CancelWork(ctx, s.actor, taskID, reason, key)
 }
 
 func (w NativeWork) ListProjects(ctx context.Context) ([]app.ListedProject, error) {
-	if w.listProjects == nil {
+	if !w.caps.dispatch || w.scope == nil {
 		return nil, failure(pa.Disabled, "native_work")
 	}
-	return w.listProjects(ctx)
+	return w.scope.listProjects(ctx)
 }
 
 func (w NativeWork) ReadWorkReportFile(ctx context.Context, taskID, name string) (pa.WorkReportFileContent, error) {
-	if w.readReportFile == nil {
+	if !w.caps.workStatus || w.scope == nil {
 		return pa.WorkReportFileContent{}, failure(pa.Disabled, "native_work")
 	}
-	return w.readReportFile(ctx, taskID, name)
+	s := w.scope
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return pa.WorkReportFileContent{}, e
+	}
+	defer cancel()
+	if e = s.journal(ctx, "status"); e != nil {
+		return pa.WorkReportFileContent{}, e
+	}
+	return s.b.ReadReportFile(ctx, s.actor, taskID, name)
 }

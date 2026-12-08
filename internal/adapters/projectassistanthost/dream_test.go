@@ -16,7 +16,7 @@ import (
 func TestHostDreamsABotOnceADayFromItsOwnChat(t *testing.T) {
 	f := newHostFixture(t)
 	calls := 0
-	f.o.Dream = func(_ context.Context, agent pa.Agent, system, material, schema string) ([]byte, error) {
+	f.o.Lead.Dream = func(_ context.Context, agent pa.Agent, system, material, schema string) ([]byte, error) {
 		calls++
 		return []byte(`{"add":[{"text":"Allergic to peanuts","quote":"I am allergic to peanuts","message":"m1"}],"update":[],"review":[],"append":[],"move_out":[]}`), nil
 	}

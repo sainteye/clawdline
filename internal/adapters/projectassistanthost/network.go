@@ -204,21 +204,21 @@ func SetHostNetworkServices(h *Host, net *network.Service, assistants *network.A
 		return
 	}
 	h.mu.Lock()
-	h.o.Network = net
-	h.o.Assistants = assistants
+	h.o.Network.Service = net
+	h.o.Network.Assistants = assistants
 	h.mu.Unlock()
 }
 
 func hostNetworkService(h *Host) *network.Service {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.o.Network
+	return h.o.Network.Service
 }
 
 func hostAssistantService(h *Host) *network.AssistantService {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.o.Assistants
+	return h.o.Network.Assistants
 }
 
 func (h *Host) checkNetworkHeader(ctx context.Context, header wire.BotHeader) error {
@@ -250,11 +250,44 @@ func (h *Host) checkNetworkTurn(ctx context.Context, t pa.Turn) error {
 	return h.checkNetworkHeader(ctx, t.Network.Header)
 }
 
-func (w NativeWork) NetworkBot(ctx context.Context, q app.NetworkToolRequest) (network.Response, error) {
-	if w.network == nil {
+func (w NativeWork) NetworkBot(ctx context.Context, request app.NetworkToolRequest) (network.Response, error) {
+	if !w.caps.chat || w.scope == nil {
 		return network.Response{}, failure(pa.Unsupported, "network_unconfigured")
 	}
-	return w.network(ctx, q)
+	s := w.scope
+	if pa.IsPeerRequest(s.turn.Origin) || s.turn.Origin == pa.BotReplyOrigin {
+		return network.Response{}, failure(pa.ScopeDenied, "network_peer_tools")
+	}
+	ctx, cancel, e := s.bound(ctx)
+	if e != nil {
+		return network.Response{}, e
+	}
+	defer cancel()
+	net := hostNetworkService(s.h)
+	if net == nil || s.h.o.Network.Transport == nil {
+		return network.Response{}, failure(pa.Unsupported, "network_unconfigured")
+	}
+	if e = s.journal(ctx, "networkBot"); e != nil {
+		return network.Response{}, e
+	}
+	source := wire.BotEndpoint{AccountID: net.AccountID(), MachineID: s.q.Bot.Key.MachineID, ProjectID: s.q.Bot.Project.ProjectID, BotID: s.q.Bot.Key.BotID, ConversationID: s.q.Binding.Fence.ConversationID, Generation: s.q.Binding.Fence.Generation}
+	if request.Kind == "routes" {
+		return net.Routes(ctx, source, s.h.o.Network.Transport)
+	}
+	transport, e := s.h.o.Network.Transport(ctx, request.AuthorityID)
+	if e != nil {
+		return network.Response{}, e
+	}
+	result, e := net.Call(ctx, network.Call{RequestID: request.RequestID, CorrelationID: request.CorrelationID, Kind: request.Kind, AuthorityID: request.AuthorityID, Source: source, Target: request.Target, Text: request.Text}, transport)
+	if e != nil {
+		return network.Response{}, e
+	}
+	if _, finish, e := s.bound(ctx); e != nil {
+		return network.Response{}, e
+	} else {
+		finish()
+	}
+	return result, nil
 }
 
 // networkTurnReply is the bounded reply a network receipt carries for a

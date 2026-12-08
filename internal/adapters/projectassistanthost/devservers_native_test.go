@@ -86,7 +86,7 @@ func TestHostActualOwnedMCPStartsRestartsAndStopsOnlyTheBoundSourceServer(t *tes
 	f.o.Limits.PromptTimeout = 15 * time.Second
 	var launched atomic.Int32
 	started := make(chan *hostServerProcess, 4)
-	f.o.ServerLaunch = func(context.Context, servers.Spec, pa.ProjectResolution) (servers.Process, error) {
+	f.o.Servers.Launch = func(context.Context, servers.Spec, pa.ProjectResolution) (servers.Process, error) {
 		launched.Add(1)
 		p := &hostServerProcess{exit: make(chan struct{})}
 		started <- p

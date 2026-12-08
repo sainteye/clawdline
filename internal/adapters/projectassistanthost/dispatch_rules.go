@@ -113,14 +113,14 @@ func (g *dispatchGrants) approved(key pa.BotKey, turnID string) []string {
 	return out
 }
 
-func (h *Host) dispatchRuleTable(ctx context.Context) error {
+func dispatchRuleTable(h *Host, ctx context.Context) error {
 	_, err := h.o.Database.ExecContext(ctx, dispatchRuleSchema)
 	return err
 }
 
 // dispatchRules returns this Bot's saved destination Project IDs and folders.
-func (h *Host) dispatchRules(ctx context.Context, key pa.BotKey) (map[string]string, error) {
-	if err := h.dispatchRuleTable(ctx); err != nil {
+func dispatchRules(h *Host, ctx context.Context, key pa.BotKey) (map[string]string, error) {
+	if err := dispatchRuleTable(h, ctx); err != nil {
 		return nil, err
 	}
 	rows, err := h.o.Database.QueryContext(ctx, `SELECT project, folder FROM project_assistant_dispatch_rules WHERE machine=? AND bot=? ORDER BY project LIMIT ?`, key.MachineID, key.BotID, capacity.MaximumBotDispatchRules)
@@ -140,11 +140,11 @@ func (h *Host) dispatchRules(ctx context.Context, key pa.BotKey) (map[string]str
 }
 
 // saveDispatchRule commits the exact rule before the dispatch it allows.
-func (h *Host) saveDispatchRule(ctx context.Context, key pa.BotKey, target pa.ProjectResolution) error {
-	if err := h.dispatchRuleTable(ctx); err != nil {
+func saveDispatchRule(h *Host, ctx context.Context, key pa.BotKey, target pa.ProjectResolution) error {
+	if err := dispatchRuleTable(h, ctx); err != nil {
 		return err
 	}
-	rules, err := h.dispatchRules(ctx, key)
+	rules, err := dispatchRules(h, ctx, key)
 	if err != nil {
 		return err
 	}
@@ -156,8 +156,8 @@ func (h *Host) saveDispatchRule(ctx context.Context, key pa.BotKey, target pa.Pr
 	return err
 }
 
-func (h *Host) removeDispatchRule(ctx context.Context, key pa.BotKey, projectID string) error {
-	if err := h.dispatchRuleTable(ctx); err != nil {
+func removeDispatchRule(h *Host, ctx context.Context, key pa.BotKey, projectID string) error {
+	if err := dispatchRuleTable(h, ctx); err != nil {
 		return err
 	}
 	_, err := h.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_dispatch_rules WHERE machine=? AND bot=? AND project=?`, key.MachineID, key.BotID, projectID)
@@ -179,9 +179,9 @@ type dispatchAsk struct {
 // destination: by a saved rule, or by answering this call's card. A resent
 // call with the same key reads that card's stored answer instead of asking
 // again. An unanswered card keeps the turn waiting; expiry never dispatches.
-func (h *Host) askDispatch(ctx context.Context, r *app.Engine, q dispatchAsk) error {
+func askDispatch(h *Host, ctx context.Context, r *app.Engine, q dispatchAsk) error {
 	key := q.Fence.Key
-	rules, err := h.dispatchRules(ctx, key)
+	rules, err := dispatchRules(h, ctx, key)
 	if err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (h *Host) askDispatch(ctx context.Context, r *app.Engine, q dispatchAsk) er
 		case pa.PermissionResolved:
 			for _, option := range stored.Options {
 				if option.ID == stored.SelectedOptionID {
-					return h.dispatchChoice(ctx, key, id, option, q.Target)
+					return dispatchChoice(h, ctx, key, id, option, q.Target)
 				}
 			}
 			return failure(pa.OutcomeUnknown, "dispatch_permission")
@@ -233,14 +233,14 @@ func (h *Host) askDispatch(ctx context.Context, r *app.Engine, q dispatchAsk) er
 	if err != nil {
 		return err
 	}
-	return h.dispatchChoice(ctx, key, id, option, q.Target)
+	return dispatchChoice(h, ctx, key, id, option, q.Target)
 }
 
-func (h *Host) dispatchChoice(ctx context.Context, key pa.BotKey, id string, option pa.PermissionOption, target pa.ProjectResolution) error {
+func dispatchChoice(h *Host, ctx context.Context, key pa.BotKey, id string, option pa.PermissionOption, target pa.ProjectResolution) error {
 	switch option.ID {
 	case dispatchAllowAlways:
 		// The visible, revocable rule is durable before the dispatch it allows.
-		if err := h.saveDispatchRule(ctx, key, target); err != nil {
+		if err := saveDispatchRule(h, ctx, key, target); err != nil {
 			return err
 		}
 		fallthrough

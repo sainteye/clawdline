@@ -360,11 +360,11 @@ func testNetworkOwnedACPRealHTTPStoresAndCorrelatedReply(t *testing.T, reversePa
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.h.o.Network = service
+		f.h.o.Network.Service = service
 	}
-	server := httptest.NewServer(transport.Handler{Service: b.h.o.Network})
+	server := httptest.NewServer(transport.Handler{Service: b.h.o.Network.Service})
 	defer server.Close()
-	a.h.o.NetworkTransport = func(context.Context, string) (network.Transport, error) {
+	a.h.o.Network.Transport = func(context.Context, string) (network.Transport, error) {
 		return transport.HTTPTransport{URL: server.URL, Client: server.Client()}, nil
 	}
 	if _, e = a.send(t, ba, "network-start"); e != nil {
@@ -434,7 +434,7 @@ func testNetworkOwnedACPRealHTTPStoresAndCorrelatedReply(t *testing.T, reversePa
 		t.Logf("reply stayed durable/read; requester unknown; recipient succeeded; native attempts=1+1; lifecycle=%v", phases)
 		return
 	}
-	client := a.h.o.Network
+	client := a.h.o.Network.Service
 	httpTransport := transport.HTTPTransport{URL: server.URL, Client: server.Client()}
 	call := network.Call{RequestID: r.Header.RequestID, Kind: "message", AuthorityID: r.Header.AuthorityID, Source: r.Header.Source, Target: r.Header.Target, Text: "Altered payload"}
 	if _, err := client.Call(ctx, call, httpTransport); pa.Code(err) != pa.IdempotencyConflict {
@@ -463,7 +463,7 @@ func testNetworkOwnedACPRealHTTPStoresAndCorrelatedReply(t *testing.T, reversePa
 	if _, err = b.h.store.SaveNetworkSettings(ctx, settingsWrite, pa.NetworkCapabilities{}); err != nil {
 		t.Fatal(err)
 	}
-	routes, err := client.Routes(ctx, r.Header.Source, a.h.o.NetworkTransport)
+	routes, err := client.Routes(ctx, r.Header.Source, a.h.o.Network.Transport)
 	if err != nil || len(routes.Routes) != 0 {
 		t.Fatalf("disabled recipient advertised %+v %v", routes, err)
 	}

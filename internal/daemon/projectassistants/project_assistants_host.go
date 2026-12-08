@@ -172,20 +172,33 @@ func (s *hostRuntime) ensureProjectAssistantHost(ctx context.Context, allowLocal
 		Discovery:            board.NewDiscoveryService(&s.store.Work.Items, &s.store.Work.Assignments),
 		NativeHistory:        projectassistantstore.NewNativeMaintenanceHistoryReader(s.cfg.Dir),
 		DeferBackgroundStart: true,
-		Network:              netSource.service(), NetworkAccount: s.networkHTTP().botNetworkAccount, NetworkCapabilities: s.networkHTTP().botNetworkCapabilities,
-		Assistants:       netSource.assistantService(),
-		NetworkTransport: s.networkHTTP().botNetworkTransport,
-		Extensions:       extensions, LoginProfiles: profileFactory, Database: s.store.ProjectAssistantDatabase(), Reader: s.store.ProjectAssistantReader(), MachineID: i.MachineID,
-		ReadViewByteLimit: cloudops.ReadPlaintextBytesLimit, ProjectMemoryOptions: projectassistanthost.ProjectMemoryOptions{ProjectMemory: s.projectAssistantProjectMemory, SharedProjectMemory: s.memoryStore()},
-		Projects: projectAssistantProjects{s.runtimeState}, Broker: s.broker, Clock: clock, RoutineWebhookURL: s.networkHTTP().findBotRoutineHookPublicURL,
-		DefaultLeadAgent: defaultLeadAgent, LeadTimeZone: projectAssistantHostTimeZone(), LeadQuotaNear: s.projectAssistantLeadQuotaNear, Dream: projectAssistantDream,
+		Network: projectassistanthost.NetOptions{
+			Service:           netSource.service(),
+			Account:           s.networkHTTP().botNetworkAccount,
+			Capabilities:      s.networkHTTP().botNetworkCapabilities,
+			Assistants:        netSource.assistantService(),
+			Transport:         s.networkHTTP().botNetworkTransport,
+			RoutineWebhookURL: s.networkHTTP().findBotRoutineHookPublicURL,
+		},
+		Lead: projectassistanthost.LeadOptions{
+			DefaultAgent:       defaultLeadAgent,
+			TimeZone:           projectAssistantHostTimeZone(),
+			QuotaNear:          s.projectAssistantLeadQuotaNear,
+			Dream:              projectAssistantDream,
+			SharedMemory:       s.botHTTP().projectAssistantSharedMemory,
+			ManageSharedMemory: s.manageSharedMemory,
+			ManageBots:         s.manageBots,
+		},
+		Extensions: extensions, LoginProfiles: profileFactory, Database: s.store.ProjectAssistantDatabase(), Reader: s.store.ProjectAssistantReader(), MachineID: i.MachineID,
+		ReadViewByteLimit: cloudops.ReadPlaintextBytesLimit, ProjectMemory: projectassistanthost.ProjectMemoryOptions{ProjectMemory: s.projectAssistantProjectMemory, SharedProjectMemory: s.memoryStore()},
+		Projects: projectAssistantProjects{s.runtimeState}, Broker: s.broker, Clock: clock,
 		ID: projectAssistantID, Limits: limits, Authority: s.projectAssistantAuthority,
 		Source: s.projectAssistantSource, Provider: provider, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, Rules: rules,
 		// The provider receives only execution-bound NativeTools from Host.
 		// Dispatch follows CodyNC: a Bot may hand isolated work on any file
 		// of its own repository Project to a Claude worker in Auto mode.
 		// The Broker still owns claims, worktrees, quota and landing.
-		DispatchPolicy: s.projectAssistantDispatchPolicy, SharedMemory: s.botHTTP().projectAssistantSharedMemory, ManageSharedMemory: s.manageSharedMemory, ManageBots: s.manageBots,
+		DispatchPolicy: s.projectAssistantDispatchPolicy,
 		// Browser tools use the same Profiles and Bridge as the CLI, under an
 		// owner Host derives from the Bot conversation; see project_assistants_browser.go.
 		Browser:         s.projectAssistantBrowser(),

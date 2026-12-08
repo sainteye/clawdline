@@ -344,8 +344,8 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 	if lead {
 		resolver.personal = t.TempDir()
 		f.o.Projects = resolver
-		f.o.DefaultLeadAgent = func(time.Time) pa.Agent { return pa.Codex }
-		f.o.LeadTimeZone = "UTC"
+		f.o.Lead.DefaultAgent = func(time.Time) pa.Agent { return pa.Codex }
+		f.o.Lead.TimeZone = "UTC"
 		env = append(env, "CLAWDLINE_TEST_LEAD_DISPATCH=1")
 	}
 	if wantPersona != "" {
@@ -376,7 +376,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 			t.Fatal(err)
 		}
 	}
-	f.o.SharedProjectMemory = shared
+	f.o.ProjectMemory.SharedProjectMemory = shared
 	f.start(t)
 	f.enable(t)
 	var b pa.Bot

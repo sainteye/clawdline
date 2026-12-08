@@ -19,7 +19,7 @@ func (h *Host) StartBackgroundWork() {
 	h.routineStop = stop
 	h.routineDone = make(chan struct{})
 	go h.routineTick(tickCtx, h.routineDone)
-	if h.o.Dream != nil {
+	if h.o.Lead.Dream != nil {
 		go h.dreamTick(tickCtx)
 	}
 	go func() {

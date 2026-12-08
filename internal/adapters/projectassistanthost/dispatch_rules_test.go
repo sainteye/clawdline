@@ -126,7 +126,7 @@ func TestNonLeadProjectDispatchAsksThePersonInsteadOfRefusing(t *testing.T) {
 	// A once answer saves no rule: a new key asks again.
 	second := dispatchToProject(n, "cross-project-2")
 	next := awaitDispatchCard(t, n, 2)
-	rules, err := n.f.h.dispatchRules(context.Background(), n.bot.Key)
+	rules, err := dispatchRules(n.f.h, context.Background(), n.bot.Key)
 	if err != nil || len(rules) != 0 {
 		t.Fatalf("once saved a rule: %v %v", rules, err)
 	}
@@ -206,7 +206,7 @@ func TestAlwaysAllowSavesAVisibleRevocableBotToProjectRule(t *testing.T) {
 	if err = s.RemoveRule(ctx, pa.Command{Key: n.bot.Key, Operation: pa.RuleRemoveOperation, IdempotencyKey: "remove-dispatch-rule"}, saved[0]); err != nil {
 		t.Fatal(err)
 	}
-	if left, err := n.f.h.dispatchRules(ctx, n.bot.Key); err != nil || len(left) != 0 {
+	if left, err := dispatchRules(n.f.h, ctx, n.bot.Key); err != nil || len(left) != 0 {
 		t.Fatalf("revoked rule remains: %v %v", left, err)
 	}
 	revoked := dispatchToProject(n, "after-revoke")

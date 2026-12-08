@@ -8,7 +8,6 @@ internal/adapters/antigravitysession/host.go	1392
 internal/adapters/cloud/spool.go	1188
 internal/adapters/cloud/transport.go	1304
 internal/adapters/limits/limits.go	1461
-internal/adapters/projectassistanthost/host.go	1091
 internal/adapters/projectfiles/unify.go	1062
 internal/adapters/projects/lifecycle.go	1413
 internal/adapters/transcript/ledger.go	1431

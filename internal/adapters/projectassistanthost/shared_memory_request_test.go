@@ -15,7 +15,7 @@ import (
 func TestBotRequestWorkerWithOnlySharedMemoryFinishes(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
-	f.o.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared synthetic fact.\n" }
+	f.o.Lead.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared synthetic fact.\n" }
 	f.start(t)
 	f.enable(t)
 	a, b := f.create(t, "requester"), f.create(t, "recipient")

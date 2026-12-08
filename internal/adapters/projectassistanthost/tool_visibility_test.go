@@ -25,8 +25,8 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 			}
 		}
 		if hasNetwork {
-			h.o.Network = &network.Service{}
-			h.o.NetworkTransport = func(context.Context, string) (network.Transport, error) { return nil, nil }
+			h.o.Network.Service = &network.Service{}
+			h.o.Network.Transport = func(context.Context, string) (network.Transport, error) { return nil, nil }
 		}
 		var actor pa.AssistantExecutionActor
 		if hasDispatch {
@@ -50,13 +50,10 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 		}
 		w := NativeWork{
 			memoryCard: origin == pa.BotRequestOrigin || origin == pa.BotReplyOrigin,
-			routines:   func(context.Context, app.RoutineRequest) (app.RoutineResult, error) { return app.RoutineResult{}, nil },
-			listBots: func(context.Context, pa.BotDirectoryQuery) (pa.BotDirectoryPage, error) {
-				return pa.BotDirectoryPage{}, nil
-			},
-			messageBot: func(context.Context, pa.BotMessageRequest) (pa.Exchange, error) { return pa.Exchange{}, nil },
-			dispatch: func(context.Context, string, string, string, []string, string, string, string, bool) (pa.WorkLink, error) {
-				return pa.WorkLink{}, nil
+			caps: nativeWorkCaps{
+				routines: true,
+				team:     true,
+				dispatch: true,
 			},
 		}
 		s.computeToolVisibility(&w)

@@ -588,13 +588,13 @@ func mainPeerDispatchReviewsOneBrokerResult(t *testing.T, early bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = f.h.completeWork(t.Context(), orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
+	if err = completeWork(f.h, t.Context(), orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
 		t.Fatal(err)
 	}
 	requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
 	reviewer.reply <- app.PromptResult{FinalText: "Broker result reviewed."}
 	finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Broker result reviewed.")
-	if err = f.h.completeWork(t.Context(), orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
+	if err = completeWork(f.h, t.Context(), orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
 		t.Fatal(err)
 	}
 	export, err := f.h.store.Export(t.Context(), target.Key)

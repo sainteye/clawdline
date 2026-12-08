@@ -19,8 +19,8 @@ func TestCharterWorkflowProposalReachesEveryBotOnce(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
 	f.o.Projects = leadDispatchResolver{fixtureResolver: fixtureResolver{f}, personal: t.TempDir()}
-	f.o.DefaultLeadAgent = func(time.Time) pa.Agent { return pa.Codex }
-	f.o.LeadTimeZone = "UTC"
+	f.o.Lead.DefaultAgent = func(time.Time) pa.Agent { return pa.Codex }
+	f.o.Lead.TimeZone = "UTC"
 	f.start(t)
 	f.enable(t)
 	maker, other := f.create(t, "maker"), f.create(t, "other")
