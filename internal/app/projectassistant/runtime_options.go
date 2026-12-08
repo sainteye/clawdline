@@ -48,7 +48,7 @@ func replyLanguage(r *Engine) string {
 
 type backgroundChannelKey struct{}
 
-func backgroundSlotReady(r *Engine, ctx context.Context, key pa.BotKey) bool {
+func backgroundSlotReady(ctx context.Context, r *Engine, key pa.BotKey) bool {
 	repo, ok := r.o.Repository.(interface {
 		BackgroundSlotWaiting(context.Context, pa.BotKey) (bool, error)
 	})
@@ -65,7 +65,7 @@ type backgroundOwnership interface {
 
 // Only conversation operations can resolve a private worker. A worker inherits
 // the owner's current human access, never authority from its identifier.
-func backgroundChannel(s *Service, ctx context.Context, key pa.BotKey) (context.Context, bool, error) {
+func backgroundChannel(ctx context.Context, s *Service, key pa.BotKey) (context.Context, bool, error) {
 	repo, ok := s.opts.Repository.(backgroundOwnership)
 	if !ok {
 		return ctx, false, nil

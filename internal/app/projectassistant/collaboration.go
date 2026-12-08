@@ -30,20 +30,20 @@ func (r *Engine) MessageBot(ctx context.Context, fence pa.Fence, turnID string, 
 	defer r.release(a)
 	for {
 		a.mu.Lock()
-		plan, err := planBotMessageLocked(r, ctx, a, p, fence, turnID, q)
+		plan, err := planBotMessageLocked(ctx, r, a, p, fence, turnID, q)
 		if err != nil {
 			a.mu.Unlock()
 			return pa.Exchange{}, err
 		}
 		if plan.replay != nil {
 			a.mu.Unlock()
-			return replayBotMessage(r, ctx, p, *plan.replay)
+			return replayBotMessage(ctx, r, p, *plan.replay)
 		}
 		if plan.prior.AcceptsSupplement() {
 			// Never hold both actor locks. The append transaction rechecks
 			// the source turn and exchange while admitting the input.
 			a.mu.Unlock()
-			x, err := appendBotMessage(r, ctx, p, plan)
+			x, err := appendBotMessage(ctx, r, p, plan)
 			var refusal *pa.Failure
 			if errors.As(err, &refusal) && refusal.Code == pa.StaleVersion && refusal.Field == ExchangeFinishedField {
 				continue
@@ -63,7 +63,7 @@ func (r *Engine) MessageBot(ctx context.Context, fence pa.Fence, turnID string, 
 			if rec == nil {
 				return pa.Exchange{}, runtimeFailure(pa.OutcomeUnknown, "exchange_supplement_receipt")
 			}
-			return replayBotMessage(r, ctx, p, *rec)
+			return replayBotMessage(ctx, r, p, *rec)
 		}
 		if x.RequestWorkerID == "" {
 			wakeBot(r, x.Target.Key)
@@ -79,7 +79,7 @@ type botMessagePlan struct {
 	replay    *pa.Receipt
 }
 
-func planBotMessageLocked(r *Engine, ctx context.Context, a *runtimeActor, p CollaborationRepository, fence pa.Fence, turnID string, q pa.BotMessageRequest) (botMessagePlan, error) {
+func planBotMessageLocked(ctx context.Context, r *Engine, a *runtimeActor, p CollaborationRepository, fence pa.Fence, turnID string, q pa.BotMessageRequest) (botMessagePlan, error) {
 	var plan botMessagePlan
 	bot, err := r.o.Repository.Bot(ctx, fence.Key)
 	if err != nil {
@@ -125,7 +125,7 @@ func planBotMessageLocked(r *Engine, ctx context.Context, a *runtimeActor, p Col
 	if err != nil {
 		return plan, err
 	}
-	source, err := collaborationContactSource(r, ctx, bot)
+	source, err := collaborationContactSource(ctx, r, bot)
 	if err != nil {
 		return plan, err
 	}
@@ -184,7 +184,7 @@ func planBotMessageLocked(r *Engine, ctx context.Context, a *runtimeActor, p Col
 
 // A private worker contacts the same Bots as its owner. The exchange still
 // belongs to the worker's conversation, where the correlated reply returns.
-func collaborationContactSource(r *Engine, ctx context.Context, bot pa.Bot) (pa.Bot, error) {
+func collaborationContactSource(ctx context.Context, r *Engine, bot pa.Bot) (pa.Bot, error) {
 	repo, ok := r.o.Repository.(backgroundOwnership)
 	if !ok || !bot.Hidden {
 		return bot, nil
@@ -366,7 +366,7 @@ func (r *Engine) WakePeerDispatchReview(ctx context.Context, link pa.WorkLink) (
 // quotedRounds reads the earlier rounds a follow-up names, newest first, from
 // stored exchange records only. It reads as the visible target, which took
 // part in every round of the pair, and never more than the quote bound allows.
-func quotedRounds(r *Engine, ctx context.Context, t pa.Turn, input *pa.Message) ([]pa.Exchange, bool) {
+func quotedRounds(ctx context.Context, r *Engine, t pa.Turn, input *pa.Message) ([]pa.Exchange, bool) {
 	if t.Origin != pa.BotRequestOrigin || input.Exchange == nil || input.Exchange.ReplyTo == "" {
 		return nil, false
 	}
@@ -410,7 +410,7 @@ func quotedRoundsText(recipient pa.BotKey, earlier []pa.Exchange, omitted bool) 
 
 // quotedCollaborationPrompt builds a Bot request's prompt with the earlier
 // rounds its follow-up quotes.
-func quotedCollaborationPrompt(r *Engine, ctx context.Context, t pa.Turn, input *pa.Message) error {
+func quotedCollaborationPrompt(ctx context.Context, r *Engine, t pa.Turn, input *pa.Message) error {
 	if t.ExchangeSupplement {
 		p, err := collaboration(r)
 		if err != nil {
@@ -428,7 +428,7 @@ func quotedCollaborationPrompt(r *Engine, ctx context.Context, t pa.Turn, input 
 		input.Exchange = &x
 		return nil
 	}
-	earlier, omitted := quotedRounds(r, ctx, t, input)
+	earlier, omitted := quotedRounds(ctx, r, t, input)
 	return collaborationPrompt(t, input, earlier, omitted)
 }
 
@@ -492,7 +492,7 @@ func peerRoutineInstructions(x pa.Exchange) string {
 	return instructions
 }
 
-func promoteExchangeReply(r *Engine, ctx context.Context, key pa.BotKey) error {
+func promoteExchangeReply(ctx context.Context, r *Engine, key pa.BotKey) error {
 	p, ok := r.o.Repository.(CollaborationRepository)
 	if !ok {
 		return nil
@@ -520,7 +520,7 @@ const PeerNoteRule = "If you cannot do part of the request, a tool is refused or
 
 // peerPublication handles peer notes and refusals. A valid picture continues
 // through the ordinary output commit in the conversation that owns the turn.
-func peerPublication(r *Engine, ctx context.Context, t pa.Turn, e ProtocolEvent) (handled bool, err error) {
+func peerPublication(ctx context.Context, r *Engine, t pa.Turn, e ProtocolEvent) (handled bool, err error) {
 	if !pa.IsPeerRequest(t.Origin) || e.Message == "" && e.Output == nil {
 		return false, nil
 	}
@@ -528,7 +528,7 @@ func peerPublication(r *Engine, ctx context.Context, t pa.Turn, e ProtocolEvent)
 		return true, runtimeFailure(pa.ScopeDenied, "bot_request_tools")
 	}
 	if e.Output == nil {
-		return true, postPeerNote(r, ctx, t, e)
+		return true, postPeerNote(ctx, r, t, e)
 	}
 	if err := pa.CheckPeerPicture(t, *e.Output); err != nil {
 		return true, err
@@ -541,7 +541,7 @@ func peerPublication(r *Engine, ctx context.Context, t pa.Turn, e ProtocolEvent)
 
 // postPeerNote records send_message in the request thread and notify_person
 // in the receiving Bot's main chat, with the exchange that prompted the note.
-func postPeerNote(r *Engine, ctx context.Context, t pa.Turn, e ProtocolEvent) error {
+func postPeerNote(ctx context.Context, r *Engine, t pa.Turn, e ProtocolEvent) error {
 	if err := pa.ValidateMessage(e.Message); err != nil {
 		return err
 	}

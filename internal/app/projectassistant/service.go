@@ -151,7 +151,7 @@ func (s *Service) authorize(ctx context.Context, key pa.BotKey, write bool) (Aut
 // not a transaction with an external authorization store or a lock held while
 // the port runs. Runtime retains its execution fences, and HTTP still checks
 // authority before publishing a response.
-func authorizeEffect(s *Service, ctx context.Context, key pa.BotKey, write bool, expected Authority) (Authority, error) {
+func authorizeEffect(ctx context.Context, s *Service, key pa.BotKey, write bool, expected Authority) (Authority, error) {
 	current, err := s.authorize(ctx, key, write)
 	if err != nil {
 		return Authority{}, err
@@ -169,8 +169,8 @@ func sameEffectAuthority(expected, current Authority) (Authority, error) {
 	return current, nil
 }
 
-func authorizeObservationEffect(s *Service, ctx context.Context, key pa.BotKey, expected Authority) error {
-	current, err := authorizeObservation(s, ctx, key)
+func authorizeObservationEffect(ctx context.Context, s *Service, key pa.BotKey, expected Authority) error {
+	current, err := authorizeObservation(ctx, s, key)
 	if err != nil {
 		return err
 	}
@@ -233,7 +233,7 @@ func (s *Service) Create(ctx context.Context, c pa.Command, settings pa.CreateBo
 		bot, e := s.opts.Repository.Bot(ctx, c.Key)
 		return bot, *prior, e
 	}
-	resolved, err := resolveCreateWorkspace(s, ctx, c, settings)
+	resolved, err := resolveCreateWorkspace(ctx, s, c, settings)
 	if err != nil {
 		return pa.Bot{}, pa.Receipt{}, err
 	}
@@ -249,7 +249,7 @@ func (s *Service) Create(ctx context.Context, c pa.Command, settings pa.CreateBo
 	conversation := pa.Conversation{Key: c.Key, ID: bot.ConversationID, MemoryRevision: 1, Version: 1}
 	summary := pa.BotSummary{Bot: bot, ActivityAt: now, Source: a.Source, Version: 1}
 	fence := pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID}
-	a, err = authorizeEffect(s, ctx, c.Key, true, a)
+	a, err = authorizeEffect(ctx, s, c.Key, true, a)
 	if err != nil {
 		return pa.Bot{}, pa.Receipt{}, err
 	}
@@ -263,7 +263,7 @@ func (s *Service) Create(ctx context.Context, c pa.Command, settings pa.CreateBo
 		return e
 	}
 	if pa.HasLoginSelection(bot) {
-		if err = validateLoginSelection(s, ctx, bot); err != nil {
+		if err = validateLoginSelection(ctx, s, bot); err != nil {
 			return pa.Bot{}, pa.Receipt{}, err
 		}
 		if s.opts.LoginProfiles == nil {
@@ -281,7 +281,7 @@ func (s *Service) Create(ctx context.Context, c pa.Command, settings pa.CreateBo
 	return bot, r, err
 }
 
-func resolveCreateWorkspace(s *Service, ctx context.Context, c pa.Command, settings pa.CreateBot) (pa.ProjectResolution, error) {
+func resolveCreateWorkspace(ctx context.Context, s *Service, c pa.Command, settings pa.CreateBot) (pa.ProjectResolution, error) {
 	if settings.Target.ProjectID != "" {
 		if pa.IsPersonalWorkspaceID(settings.Target.ProjectID) {
 			return pa.ProjectResolution{}, serviceFailure(pa.ScopeDenied, "personal_workspace")
@@ -316,7 +316,7 @@ func cursorBinding(a Authority, q pa.ListBots) string {
 }
 
 func (s *Service) List(ctx context.Context, q pa.ListBots) (pa.BotPage, error) {
-	page, _, _, err := listWithSecondary(s, ctx, q, false)
+	page, _, _, err := listWithSecondary(ctx, s, q, false)
 	return page, err
 }
 
@@ -324,10 +324,10 @@ func (s *Service) List(ctx context.Context, q pa.ListBots) (pa.BotPage, error) {
 // caller's Authority carries a verified CallerReaderID, projects that caller's
 // unread counts and read cursors in the same read-only snapshot.
 func (s *Service) ListWithCallerPerspective(ctx context.Context, q pa.ListBots) (pa.BotPage, []pa.BotSummary, string, error) {
-	return listWithSecondary(s, ctx, q, true)
+	return listWithSecondary(ctx, s, q, true)
 }
 
-func listWithSecondary(s *Service, ctx context.Context, q pa.ListBots, includeCaller bool) (pa.BotPage, []pa.BotSummary, string, error) {
+func listWithSecondary(ctx context.Context, s *Service, q pa.ListBots, includeCaller bool) (pa.BotPage, []pa.BotSummary, string, error) {
 	a, err := s.authorize(ctx, pa.BotKey{MachineID: q.MachineID}, false)
 	if err != nil {
 		return pa.BotPage{}, nil, "", err
@@ -445,7 +445,7 @@ func (s *Service) SendReceipt(ctx context.Context, key pa.BotKey, conversation, 
 	if !validBrowserSendID(id) || conversation == "" {
 		return pa.Receipt{}, serviceFailure(pa.Invalid, "send_identity")
 	}
-	ctx, _, err := backgroundChannel(s, ctx, key)
+	ctx, _, err := backgroundChannel(ctx, s, key)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -463,7 +463,7 @@ func (s *Service) SendReceipt(ctx context.Context, key pa.BotKey, conversation, 
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	_, err = authorizeEffect(s, ctx, key, false, a)
+	_, err = authorizeEffect(ctx, s, key, false, a)
 	return receipt, err
 }
 
@@ -484,7 +484,7 @@ func validBrowserSendID(id string) bool {
 }
 
 func (s *Service) Send(ctx context.Context, c pa.Command, message pa.SendMessage) (pa.Receipt, error) {
-	ctx, thread, err := backgroundChannel(s, ctx, c.Key)
+	ctx, thread, err := backgroundChannel(ctx, s, c.Key)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -508,14 +508,14 @@ func (s *Service) Send(ctx context.Context, c pa.Command, message pa.SendMessage
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	a, err = authorizeEffect(s, ctx, c.Key, true, a)
+	a, err = authorizeEffect(ctx, s, c.Key, true, a)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
 	var inputCheck func(context.Context) error
 	if len(message.UploadIDs) > 0 {
 		inputCheck = func(ctx context.Context) error {
-			current, e := authorizeEffect(s, ctx, c.Key, true, a)
+			current, e := authorizeEffect(ctx, s, c.Key, true, a)
 			if e != nil {
 				return e
 			}
@@ -526,7 +526,7 @@ func (s *Service) Send(ctx context.Context, c pa.Command, message pa.SendMessage
 		}
 	}
 	authorityCheck := func(ctx context.Context) error {
-		_, e := authorizeEffect(s, ctx, c.Key, true, a)
+		_, e := authorizeEffect(ctx, s, c.Key, true, a)
 		return e
 	}
 	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: message, CallerReaderID: a.ReaderID, InputOwner: InputOwner{Authority: readViewBinding(a)}, InputCheck: inputCheck, AuthorityCheck: authorityCheck, Feature: a.Feature, Source: a.Source})
@@ -562,7 +562,7 @@ func (s *Service) SendCharterEdit(ctx context.Context, c pa.Command, fence pa.Fe
 		return pa.Receipt{}, err
 	}
 	check := func(ctx context.Context) error {
-		_, err := authorizeEffect(s, ctx, c.Key, true, a)
+		_, err := authorizeEffect(ctx, s, c.Key, true, a)
 		return err
 	}
 	if err = check(ctx); err != nil {
@@ -597,7 +597,7 @@ func (s *Service) SendCharterFix(ctx context.Context, c pa.Command, fence pa.Fen
 		return pa.Receipt{}, err
 	}
 	check := func(ctx context.Context) error {
-		_, err := authorizeEffect(s, ctx, c.Key, true, a)
+		_, err := authorizeEffect(ctx, s, c.Key, true, a)
 		return err
 	}
 	if err = check(ctx); err != nil {
@@ -625,7 +625,7 @@ func (s *Service) CompactNow(ctx context.Context, c pa.Command, fence pa.Fence) 
 		return pa.Receipt{}, err
 	}
 	check := func(ctx context.Context) error {
-		_, err := authorizeEffect(s, ctx, c.Key, true, a)
+		_, err := authorizeEffect(ctx, s, c.Key, true, a)
 		return err
 	}
 	if err = check(ctx); err != nil {
@@ -651,7 +651,7 @@ func (s *Service) LeadCallStarted(ctx context.Context, c pa.Command, fence pa.Fe
 		return pa.Receipt{}, err
 	}
 	check := func(ctx context.Context) error {
-		_, err := authorizeEffect(s, ctx, c.Key, true, a)
+		_, err := authorizeEffect(ctx, s, c.Key, true, a)
 		return err
 	}
 	return s.opts.Runtime.Submit(ctx, Submission{Command: c, Message: pa.SendMessage{Fence: fence, Text: pa.LeadCallGreeting},
@@ -659,7 +659,7 @@ func (s *Service) LeadCallStarted(ctx context.Context, c pa.Command, fence pa.Fe
 }
 
 func (s *Service) Stop(ctx context.Context, request StopRequest) (pa.Receipt, error) {
-	ctx, _, err := backgroundChannel(s, ctx, request.Command.Key)
+	ctx, _, err := backgroundChannel(ctx, s, request.Command.Key)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -678,14 +678,14 @@ func (s *Service) Stop(ctx context.Context, request StopRequest) (pa.Receipt, er
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if _, err = authorizeEffect(s, ctx, request.Command.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, request.Command.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	return s.opts.Runtime.Stop(ctx, request)
 }
 
 func (s *Service) SendNow(ctx context.Context, request SendNowRequest) (pa.Receipt, error) {
-	ctx, _, err := backgroundChannel(s, ctx, request.Command.Key)
+	ctx, _, err := backgroundChannel(ctx, s, request.Command.Key)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -703,7 +703,7 @@ func (s *Service) SendNow(ctx context.Context, request SendNowRequest) (pa.Recei
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if _, err = authorizeEffect(s, ctx, request.Command.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, request.Command.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	return s.opts.Runtime.SendNow(ctx, request)
@@ -713,7 +713,7 @@ func (s *Service) Answer(ctx context.Context, c pa.Command, answer pa.Permission
 	// Nothing before the runtime port commits anything, so an untyped
 	// failure here (a cancelled request, a store read) is a refusal the
 	// caller may retry, never an unknown outcome.
-	ctx, _, err := backgroundChannel(s, ctx, c.Key)
+	ctx, _, err := backgroundChannel(ctx, s, c.Key)
 	if err != nil {
 		return pa.Receipt{}, pa.NotSent(err, "answer_channel")
 	}
@@ -728,7 +728,7 @@ func (s *Service) Answer(ctx context.Context, c pa.Command, answer pa.Permission
 	if err != nil {
 		return pa.Receipt{}, pa.NotSent(err, "answer_command")
 	}
-	a, err = authorizeEffect(s, ctx, c.Key, true, a)
+	a, err = authorizeEffect(ctx, s, c.Key, true, a)
 	if err != nil {
 		return pa.Receipt{}, pa.NotSent(err, "answer_authority")
 	}
@@ -737,7 +737,7 @@ func (s *Service) Answer(ctx context.Context, c pa.Command, answer pa.Permission
 	if answer.Text != "" || strings.HasPrefix(answer.OptionID, pa.DecisionOptionPrefix) {
 		offer, e := s.opts.Repository.Permission(ctx, c.Key, answer.OfferID)
 		if e == nil && offer.Kind == pa.DecisionOfferKind {
-			return answerDecision(s, ctx, c, answer, offer, a)
+			return answerDecision(ctx, s, c, answer, offer, a)
 		}
 		// A suggested-reply id belongs to a decision card. When the card
 		// cannot be read, say so instead of trying it as a native answer.
@@ -752,7 +752,7 @@ func (s *Service) Answer(ctx context.Context, c pa.Command, answer pa.Permission
 }
 
 func (s *Service) MarkRead(ctx context.Context, c pa.Command, cursor pa.ReadCursor) (pa.ReadCursor, error) {
-	a, err := authorizeObservation(s, ctx, c.Key)
+	a, err := authorizeObservation(ctx, s, c.Key)
 	if err != nil {
 		return pa.ReadCursor{}, err
 	}
@@ -765,7 +765,7 @@ func (s *Service) MarkRead(ctx context.Context, c pa.Command, cursor pa.ReadCurs
 	if err != nil {
 		return pa.ReadCursor{}, err
 	}
-	if err = authorizeObservationEffect(s, ctx, c.Key, a); err != nil {
+	if err = authorizeObservationEffect(ctx, s, c.Key, a); err != nil {
 		return pa.ReadCursor{}, err
 	}
 	out, err := s.opts.Repository.MarkRead(ctx, c, cursor)
@@ -786,7 +786,7 @@ func (s *Service) MarkRead(ctx context.Context, c pa.Command, cursor pa.ReadCurs
 }
 
 func (s *Service) Observe(ctx context.Context, c pa.Command, receiptID string, seq int64) (pa.Receipt, error) {
-	a, err := authorizeObservation(s, ctx, c.Key)
+	a, err := authorizeObservation(ctx, s, c.Key)
 	if err != nil {
 		return pa.Receipt{}, err
 	}
@@ -797,7 +797,7 @@ func (s *Service) Observe(ctx context.Context, c pa.Command, receiptID string, s
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if err = authorizeObservationEffect(s, ctx, c.Key, a); err != nil {
+	if err = authorizeObservationEffect(ctx, s, c.Key, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	return s.opts.Repository.Observe(ctx, c, receiptID, seq)
@@ -806,7 +806,7 @@ func (s *Service) Observe(ctx context.Context, c pa.Command, receiptID string, s
 // Read/observed metadata belongs to the authenticated reader. It does not edit
 // a Bot, grant a native permission or launch work, including in retained history.
 // A cached/offline source cannot accept a new observation.
-func authorizeObservation(s *Service, ctx context.Context, key pa.BotKey) (Authority, error) {
+func authorizeObservation(ctx context.Context, s *Service, key pa.BotKey) (Authority, error) {
 	a, err := s.authorize(ctx, key, false)
 	if err == nil && (a.Source.State != pa.SourceOnline || !a.Source.Fresh) {
 		err = serviceFailure(pa.Offline, "read_observation")
@@ -839,7 +839,7 @@ func (s *Service) Rules(ctx context.Context, key pa.BotKey) ([]pa.PermissionRule
 		}
 		out = append(out, rules...)
 	}
-	dir, err := ruleDirectory(s, ctx, key)
+	dir, err := ruleDirectory(ctx, s, key)
 	if err != nil {
 		if s.opts.SourceRules != nil && pa.Code(err) == pa.Unsupported {
 			return out, nil
@@ -865,7 +865,7 @@ func (s *Service) RemoveRule(ctx context.Context, c pa.Command, rule pa.Permissi
 	if c, err = canonicalCommand(c, pa.RuleRemoveOperation, a.PrincipalID, rule); err != nil {
 		return err
 	}
-	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return err
 	}
 	if s.opts.SourceRules != nil && s.opts.SourceRules.Handles(rule) {
@@ -875,14 +875,14 @@ func (s *Service) RemoveRule(ctx context.Context, c pa.Command, rule pa.Permissi
 		}
 		return s.opts.SourceRules.Remove(ctx, c.Key, bot.Project, rule)
 	}
-	dir, err := ruleDirectory(s, ctx, c.Key)
+	dir, err := ruleDirectory(ctx, s, c.Key)
 	if err != nil {
 		return err
 	}
 	return s.opts.Rules.Remove(dir, rule)
 }
 
-func ruleDirectory(s *Service, ctx context.Context, key pa.BotKey) (string, error) {
+func ruleDirectory(ctx context.Context, s *Service, key pa.BotKey) (string, error) {
 	if s.opts.Rules == nil {
 		return "", serviceFailure(pa.Unsupported, "rules")
 	}
@@ -936,7 +936,7 @@ func (s *Service) SetHidden(ctx context.Context, c pa.Command, hidden bool) (pa.
 	if err != nil {
 		return pa.Bot{}, pa.Receipt{}, err
 	}
-	if a, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if a, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Bot{}, pa.Receipt{}, err
 	}
 	fence := pa.Fence{Key: c.Key, Project: bot.Project, ConversationID: conversation.ID, BindingID: conversation.BindingID, Generation: conversation.Generation}
@@ -970,7 +970,7 @@ func (s *Service) Delete(ctx context.Context, c pa.Command) error {
 			return serviceFailure(pa.StaleVersion, "delete_busy")
 		}
 	}
-	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return err
 	}
 	return s.opts.Deleter.DeleteBot(ctx, c.Key)

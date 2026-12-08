@@ -109,7 +109,7 @@ func isWorkerReminder(task, message string) bool {
 // WakeWorkerReminder queues a host turn under the reminder's own receipt. The
 // round's real report keeps its independent review receipt.
 func (r *Engine) WakeWorkerReminder(ctx context.Context, link pa.WorkLink, message string, feature pa.FeatureState, source pa.SourceStatus) error {
-	return wakeWorkCompletion(r, ctx, link, message, link.TaskID+"/worker-reminder/"+message, feature, source)
+	return wakeWorkCompletion(ctx, r, link, message, link.TaskID+"/worker-reminder/"+message, feature, source)
 }
 
 // workerReminderReason names the condition a person most needs to know.

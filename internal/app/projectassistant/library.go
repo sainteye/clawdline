@@ -31,7 +31,7 @@ type LibraryPrunePlan struct {
 
 // LibraryAccess authorizes reading the Bot's Library storage.
 func (s *Service) LibraryAccess(ctx context.Context, key pa.BotKey) error {
-	_, err := readViewAuthority(s, ctx, key)
+	_, err := readViewAuthority(ctx, s, key)
 	return err
 }
 
@@ -68,7 +68,7 @@ func (s *Service) PruneLibrary(ctx context.Context, q LibraryPruneRequest) (Libr
 			return plan, e
 		}
 		if prior != nil {
-			if _, e = authorizeEffect(s, ctx, c.Key, true, a); e != nil {
+			if _, e = authorizeEffect(ctx, s, c.Key, true, a); e != nil {
 				return plan, e
 			}
 			fmt.Sscanf(prior.ResourceID, "library:%d:%d", &plan.Selected, &plan.Remaining)
@@ -104,7 +104,7 @@ func (s *Service) PruneLibrary(ctx context.Context, q LibraryPruneRequest) (Libr
 		ids = append(ids, m.ID)
 		events = append(events, pa.Event{Version: pa.ContractVersion, ID: s.opts.ID(), Fence: m.Fence, Kind: pa.FilesDeleted, Message: &shown, At: plan.Started})
 	}
-	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return plan, err
 	}
 	resource := fmt.Sprintf("library:%d:%d", plan.Selected, plan.Remaining)

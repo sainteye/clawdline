@@ -13,7 +13,7 @@ import (
 // stable, including a retry from another device; no model chooses this ID.
 // CreateGroup itself remains the trusted host port used by coordinators.
 func (s *Service) CreatePersonGroup(ctx context.Context, c pa.Command, in CreateGroup) (pa.Group, pa.Receipt, error) {
-	return createGroup(s, ctx, c, in, true)
+	return createGroup(ctx, s, c, in, true)
 }
 
 // The person's group operations. Each is authorized with the existing human
@@ -62,10 +62,10 @@ func person(a Authority, machine string) PersonAuthority {
 }
 
 func (s *Service) CreateGroup(ctx context.Context, c pa.Command, in CreateGroup) (pa.Group, pa.Receipt, error) {
-	return createGroup(s, ctx, c, in, false)
+	return createGroup(ctx, s, c, in, false)
 }
 
-func createGroup(s *Service, ctx context.Context, c pa.Command, in CreateGroup, assignKey bool) (pa.Group, pa.Receipt, error) {
+func createGroup(ctx context.Context, s *Service, c pa.Command, in CreateGroup, assignKey bool) (pa.Group, pa.Receipt, error) {
 	rooms, _, err := s.groups()
 	if err != nil {
 		return pa.Group{}, pa.Receipt{}, err
@@ -101,7 +101,7 @@ func createGroup(s *Service, ctx context.Context, c pa.Command, in CreateGroup, 
 		scope = resolved.Scope
 	}
 	d := pa.GroupDraft{Key: c.Key, Project: scope, ConversationID: s.opts.ID(), Name: in.Name, Description: in.Description, Members: in.Members}
-	if a, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if a, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Group{}, pa.Receipt{}, err
 	}
 	r, err := rooms.Create(ctx, person(a, c.Key.MachineID), c, d)
@@ -122,7 +122,7 @@ func (s *Service) EditGroup(ctx context.Context, c pa.Command, e pa.GroupEdit) (
 	if err != nil {
 		return pa.Group{}, pa.Receipt{}, err
 	}
-	if a, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if a, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Group{}, pa.Receipt{}, err
 	}
 	r, err := rooms.Edit(ctx, person(a, c.Key.MachineID), c, e)
@@ -145,7 +145,7 @@ func (s *Service) DeleteGroup(ctx context.Context, c pa.Command, expectedVersion
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if a, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if a, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	who := person(a, c.Key.MachineID)
@@ -171,7 +171,7 @@ func (s *Service) StopGroup(ctx context.Context, key pa.BotKey) (GroupStop, erro
 	if err != nil {
 		return GroupStop{}, err
 	}
-	if a, err = authorizeEffect(s, ctx, key, true, a); err != nil {
+	if a, err = authorizeEffect(ctx, s, key, true, a); err != nil {
 		return GroupStop{}, err
 	}
 	return driver.Stop(ctx, person(a, key.MachineID), key)
@@ -192,7 +192,7 @@ func (s *Service) SendGroup(ctx context.Context, c pa.Command, text string, atta
 		return pa.RoomEntry{}, RoomStep{}, err
 	}
 	check := func(ctx context.Context) error {
-		_, e := authorizeEffect(s, ctx, c.Key, true, a)
+		_, e := authorizeEffect(ctx, s, c.Key, true, a)
 		return e
 	}
 	e, step, err := driver.Send(ctx, person(a, c.Key.MachineID), c, text, attachments, replyToAuthor, check, quoted...)
@@ -276,7 +276,7 @@ func (s *Service) GroupPublication(ctx context.Context, key pa.BotKey) (func(con
 		return nil, err
 	}
 	return func(ctx context.Context) error {
-		_, err := authorizeEffect(s, ctx, key, false, a)
+		_, err := authorizeEffect(ctx, s, key, false, a)
 		return err
 	}, nil
 }
@@ -348,7 +348,7 @@ func (s *Service) ReactToGroupLine(ctx context.Context, q GroupReactionRequest) 
 		return pa.Receipt{}, nil, serviceFailure(pa.Unsupported, "group_reactions")
 	}
 	check := func(ctx context.Context) error {
-		_, err := authorizeEffect(s, ctx, q.Command.Key, true, a)
+		_, err := authorizeEffect(ctx, s, q.Command.Key, true, a)
 		return err
 	}
 	if err := check(ctx); err != nil {

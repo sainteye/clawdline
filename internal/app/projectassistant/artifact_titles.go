@@ -69,13 +69,13 @@ func (s *Service) RenameArtifact(ctx context.Context, q RenameArtifactRequest) (
 	if err = checkHumanRoutineFence(q.Fence, currentFence(x.Bot, x.Conversation)); err != nil {
 		return pa.Receipt{}, err
 	}
-	if err = routineProject(s, ctx, x.Bot); err != nil {
+	if err = routineProject(ctx, s, x.Bot); err != nil {
 		return pa.Receipt{}, err
 	}
 	if prior, e := s.replay(ctx, c); e != nil {
 		return pa.Receipt{}, e
 	} else if prior != nil {
-		if _, e = authorizeEffect(s, ctx, c.Key, true, a); e != nil {
+		if _, e = authorizeEffect(ctx, s, c.Key, true, a); e != nil {
 			return pa.Receipt{}, e
 		}
 		return *prior, nil
@@ -101,13 +101,13 @@ func (s *Service) RenameArtifact(ctx context.Context, q RenameArtifactRequest) (
 	}
 	title := pa.ArtifactDisplayTitle{ArtifactID: q.ArtifactID, OutputID: q.ExpectedOutputID, Title: q.Title, Version: q.ExpectedVersion + 1}
 	eventMessage := DisplayArtifactMessage(*card, map[string]pa.ArtifactDisplayTitle{q.ArtifactID: title})
-	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
-	if err = routineProject(s, ctx, x.Bot); err != nil {
+	if err = routineProject(ctx, s, x.Bot); err != nil {
 		return pa.Receipt{}, err
 	}
-	if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 		return pa.Receipt{}, err
 	}
 	return s.opts.Repository.Commit(ctx, Mutation{Command: c, ExpectedVersion: x.Bot.Version, ArtifactTitle: &title, Receipt: pa.Receipt{ID: s.opts.ID(), State: pa.EffectDelivered, ResourceID: q.ArtifactID}, Events: []pa.Event{{Version: pa.ContractVersion, ID: s.opts.ID(), Fence: card.Fence, Kind: pa.ArtifactRenamed, Message: &eventMessage, At: s.opts.Clock()}}})

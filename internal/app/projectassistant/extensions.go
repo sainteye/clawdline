@@ -38,11 +38,11 @@ type ConnectorCredentials interface {
 }
 
 func (s *Service) ConnectorCredential(ctx context.Context, q pa.ConnectorCredentialAction, value []byte, secret bool) (pa.ConnectorCredential, func(context.Context) error, error) {
-	b, a, _, epoch, err := memoryOwner(s, ctx, MemoryReadRequest{Key: q.Command.Key, ConversationID: q.Fence.ConversationID})
+	b, a, _, epoch, err := memoryOwner(ctx, s, MemoryReadRequest{Key: q.Command.Key, ConversationID: q.Fence.ConversationID})
 	if err != nil {
 		return pa.ConnectorCredential{}, nil, err
 	}
-	if _, err = authorizeEffect(s, ctx, b.Key, true, a); err != nil {
+	if _, err = authorizeEffect(ctx, s, b.Key, true, a); err != nil {
 		return pa.ConnectorCredential{}, nil, err
 	}
 	store, ok := s.opts.Extensions.(ConnectorCredentials)
@@ -57,14 +57,14 @@ func (s *Service) ConnectorCredential(ctx context.Context, q pa.ConnectorCredent
 		return pa.ConnectorCredential{}, nil, err
 	}
 	check := func(ctx context.Context) error {
-		current, _, _, now, e := memoryOwner(s, ctx, MemoryReadRequest{Key: b.Key, ConversationID: b.ConversationID})
+		current, _, _, now, e := memoryOwner(ctx, s, MemoryReadRequest{Key: b.Key, ConversationID: b.ConversationID})
 		if e != nil {
 			return e
 		}
 		if epoch != now || current.Project != b.Project || current.Agent != b.Agent {
 			return serviceFailure(pa.Revoked, "connector_source")
 		}
-		if _, e = authorizeEffect(s, ctx, b.Key, true, a); e != nil {
+		if _, e = authorizeEffect(ctx, s, b.Key, true, a); e != nil {
 			return e
 		}
 		selected := false
@@ -113,7 +113,7 @@ func (s *Service) ConnectorCredential(ctx context.Context, q pa.ConnectorCredent
 }
 
 func (s *Service) Extensions(ctx context.Context, q MemoryReadRequest) (pa.ExtensionCatalog, func(context.Context) error, error) {
-	b, _, resolved, epoch, e := memoryOwner(s, ctx, q)
+	b, _, resolved, epoch, e := memoryOwner(ctx, s, q)
 	if e != nil {
 		return pa.ExtensionCatalog{}, nil, e
 	}
@@ -122,7 +122,7 @@ func (s *Service) Extensions(ctx context.Context, q MemoryReadRequest) (pa.Exten
 	}
 	catalog, e := s.opts.Extensions.Catalog(ctx, b, resolved.Directory)
 	check := func(ctx context.Context) error {
-		_, _, _, now, e := memoryOwner(s, ctx, q)
+		_, _, _, now, e := memoryOwner(ctx, s, q)
 		if e != nil {
 			return e
 		}
@@ -136,7 +136,7 @@ func (s *Service) Extensions(ctx context.Context, q MemoryReadRequest) (pa.Exten
 	}
 	return catalog, check, e
 }
-func validateExtensions(s *Service, ctx context.Context, b pa.Bot) error {
+func validateExtensions(ctx context.Context, s *Service, b pa.Bot) error {
 	if len(b.Extensions.Skills)+len(b.Extensions.Connectors) == 0 {
 		return nil
 	}

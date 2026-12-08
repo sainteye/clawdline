@@ -7,7 +7,7 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func appendBotMessage(r *Engine, ctx context.Context, p CollaborationRepository, plan botMessagePlan) (pa.Exchange, error) {
+func appendBotMessage(ctx context.Context, r *Engine, p CollaborationRepository, plan botMessagePlan) (pa.Exchange, error) {
 	store, ok := p.(ExchangeSupplementRepository)
 	if !ok {
 		return pa.Exchange{}, runtimeFailure(pa.Unsupported, "exchange_supplement")
@@ -26,14 +26,14 @@ func appendBotMessage(r *Engine, ctx context.Context, p CollaborationRepository,
 	if a != nil && result.Turn.ID != "" {
 		// The send receipt is already durable. Confirm the native effect
 		// within the same budget and settlement path as a person's input.
-		steerBotSupplementLocked(r, ctx, a, plan, result)
+		steerBotSupplementLocked(ctx, r, a, plan, result)
 		if !a.stopped.Load() {
 			kickLocked(r, a)
 		}
 	} else if a == nil && plan.prior.RequestWorkerID == "" {
 		wakeBot(r, key)
 	}
-	return botMessageResult(r, ctx, p, result.Receipt)
+	return botMessageResult(ctx, r, p, result.Receipt)
 }
 
 // Do not acquire a new actor merely to enqueue input. An existing actor
@@ -52,7 +52,7 @@ func borrowRecipientActor(r *Engine, key pa.BotKey) *runtimeActor {
 	return a
 }
 
-func steerBotSupplementLocked(r *Engine, ctx context.Context, a *runtimeActor, plan botMessagePlan, result ExchangeSupplementAdmission) {
+func steerBotSupplementLocked(ctx context.Context, r *Engine, a *runtimeActor, plan botMessagePlan, result ExchangeSupplementAdmission) {
 	if a.turnID == "" || a.sessionState.handle() == nil {
 		return
 	}
@@ -70,10 +70,10 @@ func steerBotSupplementLocked(r *Engine, ctx context.Context, a *runtimeActor, p
 		}
 		return r.authorized(ctx, a.key, bot.Project)
 	}
-	trySteerFollowUpLocked(r, ctx, a, bot, c, result.Turn, result.Message, Submission{Command: plan.admission.Command, AuthorityCheck: check})
+	trySteerFollowUpLocked(ctx, r, a, bot, c, result.Turn, result.Message, Submission{Command: plan.admission.Command, AuthorityCheck: check})
 }
 
-func replayBotMessage(r *Engine, ctx context.Context, p CollaborationRepository, rec pa.Receipt) (pa.Exchange, error) {
+func replayBotMessage(ctx context.Context, r *Engine, p CollaborationRepository, rec pa.Receipt) (pa.Exchange, error) {
 	x, err := p.Exchange(ctx, rec.Command.Key, rec.ResourceID)
 	if err != nil {
 		return pa.Exchange{}, err
@@ -88,10 +88,10 @@ func replayBotMessage(r *Engine, ctx context.Context, p CollaborationRepository,
 			defer a.mu.Unlock()
 		}
 	}
-	return describeBotMessage(r, ctx, p, x, rec)
+	return describeBotMessage(ctx, r, p, x, rec)
 }
 
-func botMessageResult(r *Engine, ctx context.Context, p CollaborationRepository, rec pa.Receipt) (pa.Exchange, error) {
+func botMessageResult(ctx context.Context, r *Engine, p CollaborationRepository, rec pa.Receipt) (pa.Exchange, error) {
 	// Reading the committed result is independent of a disconnected tool
 	// caller, just as settling the native steering receipt is.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.o.Limits.CleanupTimeout)
@@ -100,10 +100,10 @@ func botMessageResult(r *Engine, ctx context.Context, p CollaborationRepository,
 	if err != nil {
 		return pa.Exchange{}, err
 	}
-	return describeBotMessage(r, ctx, p, x, rec)
+	return describeBotMessage(ctx, r, p, x, rec)
 }
 
-func describeBotMessage(r *Engine, ctx context.Context, p CollaborationRepository, x pa.Exchange, rec pa.Receipt) (pa.Exchange, error) {
+func describeBotMessage(ctx context.Context, r *Engine, p CollaborationRepository, x pa.Exchange, rec pa.Receipt) (pa.Exchange, error) {
 	if rec.SupplementTurnID == "" {
 		x.MessageDelivery = pa.BotMessageNewExchange
 		return x, nil

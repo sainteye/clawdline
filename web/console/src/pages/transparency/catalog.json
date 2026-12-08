@@ -3651,7 +3651,7 @@
         },
         {
           "path": "internal/app/projectassistant/submit.go",
-          "symbol": "Engine.submissionTurn"
+          "symbol": "submissionTurn"
         },
         {
           "path": "internal/app/projectassistant/runtime.go"
@@ -3851,7 +3851,7 @@
         },
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "symbol": "Engine.trySteerFollowUpLocked"
+          "symbol": "trySteerFollowUpLocked"
         },
         {
           "path": "internal/app/projectassistant/session_message.go",
@@ -4121,7 +4121,7 @@
       "sources": [
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "symbol": "Engine.trySteerFollowUpLocked"
+          "symbol": "trySteerFollowUpLocked"
         },
         {
           "path": "internal/app/projectassistant/runtime.go",
@@ -5204,7 +5204,7 @@
         },
         {
           "path": "internal/app/projectassistant/attempt.go",
-          "symbol": "Engine.chooseAttemptBindingLocked"
+          "symbol": "chooseAttemptBindingLocked"
         },
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go"
@@ -5286,7 +5286,7 @@
         },
         {
           "path": "internal/adapters/projectassistantstore/charter_lead.go",
-          "symbol": "Store.SaveLeadCharter"
+          "symbol": "CharterStore.SaveLeadCharter"
         }
       ],
       "original": [
@@ -5440,7 +5440,7 @@
         },
         {
           "path": "internal/adapters/projectassistanthost/work_completion.go",
-          "symbol": "Host.completeWork"
+          "symbol": "completeWork"
         },
         {
           "path": "internal/app/projectassistant/work_completion.go",

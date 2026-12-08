@@ -45,7 +45,7 @@ type sourcePermission struct {
 
 // sourcePermissionCurrent holds actor.mu. A memory save alone is harmless;
 // Forget invalidates a request derived from an older captured context.
-func sourcePermissionCurrent(r *Engine, ctx context.Context, a *runtimeActor, q SourcePermissionRequest) (pa.Bot, pa.Turn, error) {
+func sourcePermissionCurrent(ctx context.Context, r *Engine, a *runtimeActor, q SourcePermissionRequest) (pa.Bot, pa.Turn, error) {
 	if err := ctx.Err(); err != nil {
 		return pa.Bot{}, pa.Turn{}, err
 	}
@@ -100,7 +100,7 @@ func sourcePermissionCurrent(r *Engine, ctx context.Context, a *runtimeActor, q 
 // holds no actor, memory or SQLite lock. No provider Answer RPC is issued for
 // this namespace, and no choice is released before its answer commit succeeds.
 func (r *Engine) RequestSourcePermission(ctx context.Context, q SourcePermissionRequest) (pa.PermissionOption, error) {
-	return requestSourcePermission(r, ctx, q, "", nil, false)
+	return requestSourcePermission(ctx, r, q, "", nil, false)
 }
 
 // RequestHumanPermission asks the person on a card that no Bot permission
@@ -109,7 +109,7 @@ func (r *Engine) RequestHumanPermission(ctx context.Context, q SourcePermissionR
 	if !strings.HasPrefix(id, DispatchPermissionPrefix) || len(id) == len(DispatchPermissionPrefix) {
 		return pa.PermissionOption{}, runtimeFailure(pa.Invalid, "source_permission")
 	}
-	return requestSourcePermission(r, ctx, q, id, nil, true)
+	return requestSourcePermission(ctx, r, q, id, nil, true)
 }
 
 // ReviewTeamPlan presents a host-owned, explicitly human team decision on the
@@ -128,11 +128,11 @@ func (r *Engine) ReviewTeamPlan(ctx context.Context, plan TeamPlan, execution Ma
 		Action:  pa.PermissionAction{Title: plan.TargetName, ToolKind: kind, Detail: plan.Detail},
 		Options: []pa.PermissionOption{{ID: teamReviewAllow, Kind: pa.AllowOnce, Allow: true}, {ID: teamReviewDeny, Kind: pa.RejectOnce}},
 	}
-	_, err = requestSourcePermission(r, ctx, q, plan.ID, decide, true)
+	_, err = requestSourcePermission(ctx, r, q, plan.ID, decide, true)
 	return err
 }
 
-func requestSourcePermission(r *Engine, ctx context.Context, q SourcePermissionRequest, id string, teamDecision func(context.Context, bool, pa.SourceStatus) error, human bool) (pa.PermissionOption, error) {
+func requestSourcePermission(ctx context.Context, r *Engine, q SourcePermissionRequest, id string, teamDecision func(context.Context, bool, pa.SourceStatus) error, human bool) (pa.PermissionOption, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok || !r.o.Clock().Before(deadline) || q.Action.Shortened || strings.TrimSpace(q.Action.Title) == "" || strings.TrimSpace(q.Action.ToolKind) == "" || len(q.Options) == 0 {
 		return pa.PermissionOption{}, runtimeFailure(pa.Invalid, "source_permission")
@@ -166,7 +166,7 @@ func requestSourcePermission(r *Engine, ctx context.Context, q SourcePermissionR
 	}
 	defer r.release(a)
 	a.mu.Lock()
-	bot, turn, err := sourcePermissionCurrent(r, ctx, a, q)
+	bot, turn, err := sourcePermissionCurrent(ctx, r, a, q)
 	if err != nil {
 		a.mu.Unlock()
 		return pa.PermissionOption{}, err
@@ -239,7 +239,7 @@ func requestSourcePermission(r *Engine, ctx context.Context, q SourcePermissionR
 	select {
 	case <-entry.ready:
 		a.mu.Lock()
-		_, _, err := sourcePermissionCurrent(r, ctx, a, q)
+		_, _, err := sourcePermissionCurrent(ctx, r, a, q)
 		option := entry.option
 		a.mu.Unlock()
 		if err != nil {
@@ -256,7 +256,7 @@ func requestSourcePermission(r *Engine, ctx context.Context, q SourcePermissionR
 
 // answerSourcePermission holds actor.mu and performs no external IO. A rule
 // choice is returned to its registered handler only after the durable answer.
-func answerSourcePermission(r *Engine, ctx context.Context, a *runtimeActor, bot pa.Bot, offer pa.PermissionOffer, q AnswerRequest) (pa.Receipt, error) {
+func answerSourcePermission(ctx context.Context, r *Engine, a *runtimeActor, bot pa.Bot, offer pa.PermissionOffer, q AnswerRequest) (pa.Receipt, error) {
 	entry := a.sourcePermissions[offer.NativeRequestID]
 	if entry == nil || entry.abandoned || entry.completed || offer.ID != entry.offer.ID || offer.Fence != entry.offer.Fence || offer.TurnID != entry.offer.TurnID || !reflect.DeepEqual(offer.Action, entry.offer.Action) || !reflect.DeepEqual(offer.Options, entry.offer.Options) {
 		return pa.Receipt{}, runtimeFailure(pa.StaleGeneration, "source_permission")
@@ -266,7 +266,7 @@ func answerSourcePermission(r *Engine, ctx context.Context, a *runtimeActor, bot
 		return pa.Receipt{}, runtimeFailure(pa.Revoked, "source_permission_lifetime")
 	default:
 	}
-	_, turn, err := sourcePermissionCurrent(r, ctx, a, entry.request)
+	_, turn, err := sourcePermissionCurrent(ctx, r, a, entry.request)
 	if err != nil {
 		return pa.Receipt{}, err
 	}

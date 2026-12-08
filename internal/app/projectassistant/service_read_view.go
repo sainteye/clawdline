@@ -44,7 +44,7 @@ func readViewBinding(a Authority) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func readViewAuthority(s *Service, ctx context.Context, key pa.BotKey) (Authority, error) {
+func readViewAuthority(ctx context.Context, s *Service, key pa.BotKey) (Authority, error) {
 	a, err := s.authorize(ctx, key, false)
 	if err == nil && (a.Source.State != pa.SourceOnline || !a.Source.Fresh) {
 		err = serviceFailure(pa.Offline, "view_source")
@@ -62,13 +62,13 @@ func (s *Service) View(ctx context.Context, q pa.ReadViewRequest) (ReadViewResul
 		return ReadViewResult{}, err
 	}
 	authorize := botreadtrace.Measure(ctx, "view_authority")
-	workerCtx, _, err := backgroundChannel(s, ctx, q.Key)
+	workerCtx, _, err := backgroundChannel(ctx, s, q.Key)
 	if err != nil {
 		authorize()
 		return ReadViewResult{}, err
 	}
 	ctx = workerCtx
-	a, err := readViewAuthority(s, ctx, q.Key)
+	a, err := readViewAuthority(ctx, s, q.Key)
 	authorize()
 	if err != nil {
 		return ReadViewResult{}, err
@@ -78,11 +78,11 @@ func (s *Service) View(ctx context.Context, q pa.ReadViewRequest) (ReadViewResul
 	}
 	binding := readViewBinding(a)
 	check := func(ctx context.Context) error {
-		currentCtx, _, err := backgroundChannel(s, ctx, q.Key)
+		currentCtx, _, err := backgroundChannel(ctx, s, q.Key)
 		if err != nil {
 			return err
 		}
-		current, err := readViewAuthority(s, currentCtx, q.Key)
+		current, err := readViewAuthority(currentCtx, s, q.Key)
 		if err != nil {
 			return err
 		}

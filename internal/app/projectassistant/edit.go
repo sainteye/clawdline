@@ -30,7 +30,7 @@ func (s *Service) Edit(ctx context.Context, c pa.Command, settings pa.EditBot) (
 		if !ok {
 			return pa.Bot{}, pa.Receipt{}, serviceFailure(pa.Unsupported, "new_session")
 		}
-		if _, err = authorizeEffect(s, ctx, c.Key, true, a); err != nil {
+		if _, err = authorizeEffect(ctx, s, c.Key, true, a); err != nil {
 			return pa.Bot{}, pa.Receipt{}, err
 		}
 		r, err := resetter.NewSession(ctx, c, settings.ExpectedVersion)
@@ -48,7 +48,7 @@ func (s *Service) Edit(ctx context.Context, c pa.Command, settings pa.EditBot) (
 	// accepted, so a retry costs a read and a commit.
 	var validated *pa.Bot
 	for attempt := 1; ; attempt++ {
-		next, r, err := editOnce(s, ctx, c, a, settings, &validated)
+		next, r, err := editOnce(ctx, s, c, a, settings, &validated)
 		if err == nil || settings.Base == nil || attempt >= pa.MaxSettingsRebaseAttempts || pa.Code(err) != pa.StaleVersion || pa.SettingsConflicts(err) != nil {
 			return next, r, err
 		}
@@ -61,7 +61,7 @@ func sameProbedSettings(a, b pa.Bot) bool {
 	return a.Agent == b.Agent && a.LoginProfile == b.LoginProfile && pa.SameRuntimeSettings(a.RuntimeSettings, b.RuntimeSettings) && pa.SameExtensions(a.Extensions, b.Extensions)
 }
 
-func editOnce(s *Service, ctx context.Context, c pa.Command, a Authority, settings pa.EditBot, validated **pa.Bot) (pa.Bot, pa.Receipt, error) {
+func editOnce(ctx context.Context, s *Service, c pa.Command, a Authority, settings pa.EditBot, validated **pa.Bot) (pa.Bot, pa.Receipt, error) {
 	bot, err := s.opts.Repository.Bot(ctx, c.Key)
 	if err != nil {
 		return pa.Bot{}, pa.Receipt{}, err
@@ -78,7 +78,7 @@ func editOnce(s *Service, ctx context.Context, c pa.Command, a Authority, settin
 		return pa.Bot{}, pa.Receipt{}, err
 	}
 	if pa.HasLoginSelection(next) {
-		if err = validateLoginSelection(s, ctx, next); err != nil {
+		if err = validateLoginSelection(ctx, s, next); err != nil {
 			return pa.Bot{}, pa.Receipt{}, err
 		}
 	}
@@ -94,12 +94,12 @@ func editOnce(s *Service, ctx context.Context, c pa.Command, a Authority, settin
 	}
 	probed := *validated != nil && sameProbedSettings(**validated, next)
 	if !probed && settings.RuntimeSettings != nil && !pa.SameRuntimeSettings(next.RuntimeSettings, bot.RuntimeSettings) {
-		if err = validateConfiguration(s, ctx, next); err != nil {
+		if err = validateConfiguration(ctx, s, next); err != nil {
 			return pa.Bot{}, pa.Receipt{}, err
 		}
 	}
 	if !probed && settings.Extensions != nil {
-		if err = validateExtensions(s, ctx, next); err != nil {
+		if err = validateExtensions(ctx, s, next); err != nil {
 			return pa.Bot{}, pa.Receipt{}, err
 		}
 	}
@@ -112,7 +112,7 @@ func editOnce(s *Service, ctx context.Context, c pa.Command, a Authority, settin
 	}
 	fence := pa.Fence{Key: c.Key, Project: bot.Project, ConversationID: conversation.ID, BindingID: conversation.BindingID, Generation: conversation.Generation}
 	summary := pa.BotSummary{Bot: next, Source: a.Source, Version: next.Version}
-	a, err = authorizeEffect(s, ctx, c.Key, true, a)
+	a, err = authorizeEffect(ctx, s, c.Key, true, a)
 	if err != nil {
 		return pa.Bot{}, pa.Receipt{}, err
 	}

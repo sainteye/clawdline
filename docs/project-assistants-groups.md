@@ -264,7 +264,7 @@ Host without a live occupancy measurement reports that gap rather than zero.
 
 ## Team management policy
 
-`internal/app/projectassistant/team_management_policy.go` is a pure guard
+`internal/app/projectassistant/teampolicy/policy.go` is a pure guard
 mirroring Codync's `manage_team`:
 
 - the designated lead can manage its team from API 103. Other Bots use
