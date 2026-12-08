@@ -34,8 +34,8 @@ func ScanDecision(sc ledger.Scanner) (work.Decision, error) {
 		return work.Decision{}, err
 	}
 	d.Blocking, d.State, d.Push = blocking == 1, work.DecisionState(state), work.PushState(push)
-	d.AnsweredAt, d.CreatedAt, d.DueAt, d.PushedAt = ledger.UnixOrZero(answered), time.Unix(created, 0),
-		time.Unix(due, 0), ledger.UnixOrZero(pushed)
+	d.AnsweredAt, d.CreatedAt, d.DueAt, d.PushedAt = ledger.TimeOrZero(answered), time.Unix(created, 0),
+		time.Unix(due, 0), ledger.TimeOrZero(pushed)
 	return d, nil
 }
 

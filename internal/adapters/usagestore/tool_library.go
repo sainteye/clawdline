@@ -83,41 +83,47 @@ func (s *LibraryStore) ChangeToolProject(ctx context.Context, expected int64, id
 			return ToolLibrary{}, err
 		}
 	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return ToolLibrary{}, sqlitedb.Classify(err)
-	}
-	defer tx.Rollback()
-	current, err := toolLibraryRead(ctx, tx)
-	if err != nil {
-		return current, err
-	}
-	if current.Version != expected {
-		return current, ErrToolLibraryVersion
-	}
-	if p != nil {
-		exists := false
-		for _, saved := range current.Saved {
-			if saved.ID == id {
-				exists = true
+	var out ToolLibrary
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		current, err := toolLibraryRead(ctx, tx)
+		out = current
+		if err != nil {
+			return 0, err
+		}
+		if current.Version != expected {
+			return 0, ErrToolLibraryVersion
+		}
+		var res sql.Result
+		if p != nil {
+			exists := false
+			for _, saved := range current.Saved {
+				if saved.ID == id {
+					exists = true
+					break
+				}
 			}
+			if !exists && int64(len(current.Saved)) >= min(limit, int64(toollibrary.MaxSavedProjects)) {
+				return 0, ErrToolLibraryFull
+			}
+			res, err = tx.ExecContext(ctx, `INSERT INTO tool_library_projects(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body`, id, string(raw))
+		} else {
+			res, err = tx.ExecContext(ctx, `DELETE FROM tool_library_projects WHERE id=?`, id)
 		}
-		if !exists && int64(len(current.Saved)) >= min(limit, int64(toollibrary.MaxSavedProjects)) {
-			return current, ErrToolLibraryFull
+		if err != nil {
+			return 0, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO tool_library_projects(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body`, id, string(raw))
-	} else {
-		_, err = tx.ExecContext(ctx, `DELETE FROM tool_library_projects WHERE id=?`, id)
+		changed, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE tool_library_state SET version=version+1 WHERE id=1`); err != nil {
+			return 0, err
+		}
+		out, err = toolLibraryRead(ctx, tx)
+		return changed + 1, err
+	})
+	if err != nil && !errors.Is(err, ErrToolLibraryVersion) && !errors.Is(err, ErrToolLibraryFull) {
+		return ToolLibrary{}, err
 	}
-	if err != nil {
-		return current, sqlitedb.Classify(err)
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE tool_library_state SET version=version+1 WHERE id=1`); err != nil {
-		return current, sqlitedb.Classify(err)
-	}
-	out, err := toolLibraryRead(ctx, tx)
-	if err != nil {
-		return out, err
-	}
-	return out, tx.Commit()
+	return out, err
 }

@@ -178,22 +178,23 @@ func (s *LaunchStore) PrepareSquadLaunch(ctx context.Context, document json.RawM
 		return SquadLaunch{}, err
 	}
 	now := time.Now().Unix()
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
+	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		res, err := tx.ExecContext(ctx, `INSERT INTO squad_snapshots(id,document,created_at)
+			VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`, snapshotID, []byte(document), now)
+		if err != nil {
+			return 0, err
+		}
+		inserted, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO squad_launches
+			(id,snapshot_id,actor_hash,state,created_at,updated_at) VALUES(?,?,?,'pending',?,?)`,
+			launchID, snapshotID, capHash, now, now)
+		return inserted + 1, err
+	})
 	if err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO squad_snapshots(id,document,created_at)
-		VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`, snapshotID, []byte(document), now); err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO squad_launches
-		(id,snapshot_id,actor_hash,state,created_at,updated_at) VALUES(?,?,?,'pending',?,?)`,
-		launchID, snapshotID, capHash, now, now); err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
+		return SquadLaunch{}, err
 	}
 	return SquadLaunch{ID: launchID, SnapshotID: snapshotID, ActorCapability: capability}, nil
 }
@@ -209,28 +210,24 @@ func (s *LaunchStore) PrepareSquadResume(ctx context.Context, conversationID str
 	if err != nil {
 		return SquadLaunch{}, err
 	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
-	}
-	defer tx.Rollback()
 	var snapshotID string
-	err = tx.QueryRowContext(ctx, `SELECT snapshot_id FROM squad_launches
-		WHERE conversation_id=? AND state='bound' ORDER BY created_at,id LIMIT 1`, conversationID).Scan(&snapshotID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return SquadLaunch{}, ErrSquadLaunchUnknown
-	}
+	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		err := tx.QueryRowContext(ctx, `SELECT snapshot_id FROM squad_launches
+			WHERE conversation_id=? AND state='bound' ORDER BY created_at,id LIMIT 1`, conversationID).Scan(&snapshotID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrSquadLaunchUnknown
+		}
+		if err != nil {
+			return 0, err
+		}
+		now := time.Now().Unix()
+		_, err = tx.ExecContext(ctx, `INSERT INTO squad_launches
+			(id,snapshot_id,actor_hash,resume_of,state,created_at,updated_at)
+			VALUES(?,?,?,?,'pending',?,?)`, launchID, snapshotID, capHash, conversationID, now, now)
+		return 1, err
+	})
 	if err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
-	}
-	now := time.Now().Unix()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO squad_launches
-		(id,snapshot_id,actor_hash,resume_of,state,created_at,updated_at)
-		VALUES(?,?,?,?,'pending',?,?)`, launchID, snapshotID, capHash, conversationID, now, now); err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return SquadLaunch{}, sqlitedb.Classify(err)
+		return SquadLaunch{}, err
 	}
 	return SquadLaunch{ID: launchID, SnapshotID: snapshotID, ActorCapability: capability}, nil
 }
@@ -241,26 +238,28 @@ func (s *LaunchStore) RecordSquadTerminal(ctx context.Context, launchID, termina
 	if launchID == "" || terminalID == "" {
 		return ErrSquadLaunchConflict
 	}
-	result, err := s.base.Writer().ExecContext(ctx, `UPDATE squad_launches SET terminal_id=?,updated_at=?
-		WHERE id=? AND state='pending' AND terminal_id=''`, terminalID, time.Now().Unix(), launchID)
-	if err != nil {
-		return sqlitedb.Classify(err)
-	}
-	if n, _ := result.RowsAffected(); n == 1 {
-		return nil
-	}
-	var existing, state string
-	err = s.base.Reader().QueryRowContext(ctx, `SELECT terminal_id,state FROM squad_launches WHERE id=?`, launchID).Scan(&existing, &state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrSquadLaunchUnknown
-	}
-	if err != nil {
-		return sqlitedb.Classify(err)
-	}
-	if existing == terminalID && state != "failed" {
-		return nil
-	}
-	return ErrSquadLaunchConflict
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		result, err := tx.ExecContext(ctx, `UPDATE squad_launches SET terminal_id=?,updated_at=?
+			WHERE id=? AND state='pending' AND terminal_id=''`, terminalID, time.Now().Unix(), launchID)
+		if err != nil {
+			return 0, err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 1 {
+			return n, err
+		}
+		var existing, state string
+		err = tx.QueryRowContext(ctx, `SELECT terminal_id,state FROM squad_launches WHERE id=?`, launchID).Scan(&existing, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrSquadLaunchUnknown
+		}
+		if err != nil {
+			return 0, err
+		}
+		if existing == terminalID && state != "failed" {
+			return 0, nil
+		}
+		return 0, ErrSquadLaunchConflict
+	})
 }
 
 // BindSquadConversation attaches a provider conversation once to a terminal
@@ -269,49 +268,46 @@ func (s *LaunchStore) BindSquadConversation(ctx context.Context, launchID, conve
 	if launchID == "" || conversationID == "" {
 		return ErrSquadLaunchConflict
 	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return sqlitedb.Classify(err)
-	}
-	defer tx.Rollback()
-	var snapshotID, terminalID, resumeOf, state string
-	var existing sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT snapshot_id,terminal_id,resume_of,state,conversation_id
-		FROM squad_launches WHERE id=?`, launchID).Scan(&snapshotID, &terminalID, &resumeOf, &state, &existing)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrSquadLaunchUnknown
-	}
-	if err != nil {
-		return sqlitedb.Classify(err)
-	}
-	if existing.Valid && existing.String == conversationID {
-		return nil
-	}
-	if existing.Valid || state != "pending" || terminalID == "" || (resumeOf != "" && resumeOf != conversationID) {
-		return ErrSquadLaunchConflict
-	}
-	var originalSnapshot string
-	err = tx.QueryRowContext(ctx, `SELECT snapshot_id FROM squad_launches
-		WHERE conversation_id=? AND state='bound' ORDER BY created_at,id LIMIT 1`, conversationID).Scan(&originalSnapshot)
-	if err == nil {
-		if resumeOf == "" {
-			return ErrSquadConversationTaken
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var snapshotID, terminalID, resumeOf, state string
+		var existing sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT snapshot_id,terminal_id,resume_of,state,conversation_id
+			FROM squad_launches WHERE id=?`, launchID).Scan(&snapshotID, &terminalID, &resumeOf, &state, &existing)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrSquadLaunchUnknown
 		}
-		if originalSnapshot != snapshotID {
-			return ErrSquadLaunchConflict
+		if err != nil {
+			return 0, err
 		}
-	} else if errors.Is(err, sql.ErrNoRows) {
-		if resumeOf != "" {
-			return ErrSquadLaunchConflict
+		if existing.Valid && existing.String == conversationID {
+			return 0, nil
 		}
-	} else {
-		return sqlitedb.Classify(err)
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE squad_launches
-		SET conversation_id=?,state='bound',updated_at=? WHERE id=?`, conversationID, time.Now().Unix(), launchID); err != nil {
-		return sqlitedb.Classify(err)
-	}
-	return sqlitedb.Classify(tx.Commit())
+		if existing.Valid || state != "pending" || terminalID == "" || (resumeOf != "" && resumeOf != conversationID) {
+			return 0, ErrSquadLaunchConflict
+		}
+		var originalSnapshot string
+		err = tx.QueryRowContext(ctx, `SELECT snapshot_id FROM squad_launches
+			WHERE conversation_id=? AND state='bound' ORDER BY created_at,id LIMIT 1`, conversationID).Scan(&originalSnapshot)
+		if err == nil {
+			if resumeOf == "" {
+				return 0, ErrSquadConversationTaken
+			}
+			if originalSnapshot != snapshotID {
+				return 0, ErrSquadLaunchConflict
+			}
+		} else if errors.Is(err, sql.ErrNoRows) {
+			if resumeOf != "" {
+				return 0, ErrSquadLaunchConflict
+			}
+		} else {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE squad_launches
+			SET conversation_id=?,state='bound',updated_at=? WHERE id=?`, conversationID, time.Now().Unix(), launchID); err != nil {
+			return 0, err
+		}
+		return 1, nil
+	})
 }
 
 // RebindSquadConversation follows a new provider conversation observed in the
@@ -320,43 +316,44 @@ func (s *LaunchStore) RebindSquadConversation(ctx context.Context, launchID, ter
 	if launchID == "" || terminalID == "" || conversationID == "" {
 		return ErrSquadLaunchConflict
 	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return sqlitedb.Classify(err)
-	}
-	defer tx.Rollback()
-	var heldTerminal, heldConversation, resumeOf, state string
-	err = tx.QueryRowContext(ctx, `SELECT terminal_id,conversation_id,resume_of,state FROM squad_launches WHERE id=?`, launchID).
-		Scan(&heldTerminal, &heldConversation, &resumeOf, &state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrSquadLaunchUnknown
-	}
-	if err != nil {
-		return sqlitedb.Classify(err)
-	}
-	if state != "bound" || heldTerminal != terminalID {
-		return ErrSquadLaunchConflict
-	}
-	if heldConversation == conversationID || resumeOf != "" {
-		return nil
-	}
-	var taken int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM squad_launches WHERE conversation_id=? AND state='bound' AND id<>? LIMIT 1`, conversationID, launchID).Scan(&taken)
-	if err == nil {
-		return ErrSquadConversationTaken
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return sqlitedb.Classify(err)
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE squad_launches SET conversation_id=?,updated_at=? WHERE id=? AND terminal_id=? AND conversation_id=? AND state='bound'`,
-		conversationID, time.Now().Unix(), launchID, terminalID, heldConversation)
-	if err != nil {
-		return sqlitedb.Classify(err)
-	}
-	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
-		return ErrSquadLaunchConflict
-	}
-	return sqlitedb.Classify(tx.Commit())
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var heldTerminal, heldConversation, resumeOf, state string
+		err := tx.QueryRowContext(ctx, `SELECT terminal_id,conversation_id,resume_of,state FROM squad_launches WHERE id=?`, launchID).
+			Scan(&heldTerminal, &heldConversation, &resumeOf, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrSquadLaunchUnknown
+		}
+		if err != nil {
+			return 0, err
+		}
+		if state != "bound" || heldTerminal != terminalID {
+			return 0, ErrSquadLaunchConflict
+		}
+		if heldConversation == conversationID || resumeOf != "" {
+			return 0, nil
+		}
+		var taken int
+		err = tx.QueryRowContext(ctx, `SELECT 1 FROM squad_launches WHERE conversation_id=? AND state='bound' AND id<>? LIMIT 1`, conversationID, launchID).Scan(&taken)
+		if err == nil {
+			return 0, ErrSquadConversationTaken
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE squad_launches SET conversation_id=?,updated_at=? WHERE id=? AND terminal_id=? AND conversation_id=? AND state='bound'`,
+			conversationID, time.Now().Unix(), launchID, terminalID, heldConversation)
+		if err != nil {
+			return 0, err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if changed != 1 {
+			return 0, ErrSquadLaunchConflict
+		}
+		return 1, nil
+	})
 }
 
 // SquadSnapshotForConversation returns the original document, never current
@@ -436,12 +433,12 @@ func (s *LaunchStore) SquadHasLaunchForSession(ctx context.Context, terminalID, 
 // FailSquadLaunch records an opening that never produced a terminal. An
 // intent with a terminal remains pending for recovery instead of being lost.
 func (s *LaunchStore) FailSquadLaunch(ctx context.Context, launchID string) error {
-	result, err := s.base.Writer().ExecContext(ctx, `UPDATE squad_launches SET state='failed',updated_at=?
+	n, err := s.base.WriteStatement(ctx, `UPDATE squad_launches SET state='failed',updated_at=?
 		WHERE id=? AND state='pending' AND terminal_id=''`, time.Now().Unix(), launchID)
 	if err != nil {
-		return sqlitedb.Classify(err)
+		return err
 	}
-	if n, _ := result.RowsAffected(); n == 1 {
+	if n == 1 {
 		return nil
 	}
 	return ErrSquadLaunchConflict

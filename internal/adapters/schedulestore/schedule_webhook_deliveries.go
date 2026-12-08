@@ -24,13 +24,12 @@ func (s *Store) ReserveScheduleWebhookDelivery(ctx context.Context, fresh Schedu
 	if err != nil {
 		return ScheduleWebhookDelivery{}, false, err
 	}
-	res, err := s.base.Writer().ExecContext(ctx, `INSERT OR IGNORE INTO schedule_webhook_deliveries
+	created, err := s.base.WriteStatement(ctx, `INSERT OR IGNORE INTO schedule_webhook_deliveries
 		(delivery_id, delivery_digest, state, updated_at, body) VALUES (?, ?, ?, ?, ?)`,
 		fresh.DeliveryID, fresh.DeliveryDigest, fresh.State, fresh.UpdatedAt, string(body))
 	if err != nil {
 		return ScheduleWebhookDelivery{}, false, err
 	}
-	created, _ := res.RowsAffected()
 	row, err := s.ScheduleWebhookDelivery(ctx, fresh.DeliveryID)
 	if err != nil {
 		return ScheduleWebhookDelivery{}, false, err
@@ -59,13 +58,13 @@ func (s *Store) SaveScheduleWebhookDelivery(ctx context.Context, row ScheduleWeb
 	if err != nil {
 		return err
 	}
-	res, err := s.base.Writer().ExecContext(ctx, `UPDATE schedule_webhook_deliveries
+	n, err := s.base.WriteStatement(ctx, `UPDATE schedule_webhook_deliveries
 		SET state = ?, updated_at = ?, body = ? WHERE delivery_id = ? AND delivery_digest = ?`,
 		row.State, row.UpdatedAt, string(body), row.DeliveryID, row.DeliveryDigest)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
+	if n != 1 {
 		return ErrWebhookDeliveryConflict
 	}
 	return nil
@@ -96,7 +95,7 @@ func (s *Store) ScheduleWebhookDeliveriesToResume(ctx context.Context) ([]Schedu
 }
 
 func (s *Store) CleanupScheduleWebhookDeliveries(ctx context.Context, before time.Time) error {
-	_, err := s.base.Writer().ExecContext(ctx, `DELETE FROM schedule_webhook_deliveries
+	_, err := s.base.WriteStatement(ctx, `DELETE FROM schedule_webhook_deliveries
 		WHERE updated_at < ? AND state IN ('schedule_dispatch_refused','task_execution_terminal','outcome_unknown','expired','canceled')`, before.Unix())
 	return err
 }

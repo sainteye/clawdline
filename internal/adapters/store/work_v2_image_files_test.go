@@ -314,6 +314,63 @@ func TestTheSweepRemovesOnlyItsOwnOldUnnamedFiles(t *testing.T) {
 	}
 }
 
+func TestTheSweepPreservesFilesWhenReadingReferencesFails(t *testing.T) {
+	s, dir, ctx := imageFixture(t)
+	id := "45000000-0000-4000-8000-000000000002"
+	addItemImage(t, s, "45000000-0000-4000-8000-000000000001", id, "image/png", []byte("named"))
+	path := filepath.Join(workstore.ReferenceImagesDir(dir), id+".png")
+	now := time.Now()
+	old := now.Add(-2 * ReferenceImageOrphanAgeLimit)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first row lets the query open. SQLite encounters the overflow
+	// on Next, before returning the live file's reference.
+	if _, err := s.base.Writer().Exec(`ALTER TABLE work_v2_images RENAME TO image_rows;
+		CREATE VIEW work_v2_images AS SELECT 'other' AS id, 'image/png' AS media_type
+		UNION ALL SELECT id, CAST(abs(-9223372036854775808) AS TEXT) FROM image_rows`); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := s.Work.Media.SweepReferenceImages(ctx, now)
+	onDisk, readErr := os.ReadFile(path)
+	if err == nil || removed != 0 || readErr != nil || string(onDisk) != "named" {
+		t.Fatalf("sweep removed=%d err=%v; live file=%q err=%v", removed, err, onDisk, readErr)
+	}
+}
+
+func TestBoardWriteSettlesNestedWorkV2Changes(t *testing.T) {
+	s, dir, ctx := imageFixture(t)
+	item, img := "46000000-0000-4000-8000-000000000001", "46000000-0000-4000-8000-000000000002"
+	addItemImage(t, s, item, img, "image/png", []byte("kept until commit"))
+	prev, err := s.Work.Items.WorkV2Item(ctx, item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := prev
+	next.Title = "Updated title"
+	next.Version++
+	var changes []WorkV2Change
+	s.Work.Items.ObserveWorkV2(func(batch []WorkV2Change) { changes = append(changes, batch...) })
+
+	if err := s.Work.Board.WriteWork(ctx, func(tx *WorkTx) error {
+		if err := tx.WorkV2(func(v *WorkV2Tx) error {
+			return v.Items().PutItem(prev, next, "item.edited", "local", `{}`)
+		}); err != nil {
+			return err
+		}
+		return tx.WorkV2(func(v *WorkV2Tx) error { return v.Documents().DeleteImage(img) })
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].Next.Title != next.Title {
+		t.Fatalf("changes after commit: %+v", changes)
+	}
+	if _, err := os.Stat(filepath.Join(workstore.ReferenceImagesDir(dir), img+".png")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted image kept its file: %v", err)
+	}
+}
+
 // legacyImageStore writes a store as it was before the pictures moved: both
 // tables with a `data` column, n pictures each, alternately PNG and JPEG.
 func legacyImageStore(t *testing.T, n int) (string, map[string][]byte) {

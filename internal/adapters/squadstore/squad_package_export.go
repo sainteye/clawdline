@@ -120,7 +120,7 @@ func (c *PackageStore) ExportData(ctx context.Context, selected []string) (squad
 	if err := sqlitedb.Reading(); err != nil {
 		return squadpack.Manifest{}, nil, err
 	}
-	tx, err := c.base.Writer().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := c.base.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return squadpack.Manifest{}, nil, sqlitedb.Classify(err)
 	}

@@ -144,6 +144,9 @@ func fromUnix(n int64) time.Time {
 // by hand into the database — and those are exactly the rows that fired the
 // instant the clock ticked (docs/plan.md §3.2).
 func (s *Store) ScheduleFiles(ctx context.Context) ([]ScheduleFile, error) {
+	if err := sqlitedb.Reading(); err != nil {
+		return nil, err
+	}
 	rows, err := s.base.Reader().QueryContext(ctx,
 		`SELECT id, body, first_seen, last_fire, last_missed, cloud_clock FROM schedule_files ORDER BY id ASC`)
 	if err != nil {
@@ -172,14 +175,12 @@ func (s *Store) ScheduleFiles(ctx context.Context) ([]ScheduleFile, error) {
 		rows.Close()
 		return nil, err
 	}
-	// Closed before writing: this store holds one connection, and an UPDATE
-	// issued with the cursor open would wait for a reader waiting for it.
 	rows.Close()
 	for _, id := range unseen {
 		// A sighting that could not be recorded does not become "seen": the
 		// value returned already says now, so this read fires nothing, and the
 		// next read tries to stamp it again.
-		_, _ = s.base.Writer().ExecContext(ctx,
+		_, _ = s.base.WriteStatement(ctx,
 			`UPDATE schedule_files SET first_seen = ? WHERE id = ? AND first_seen = 0`, now.Unix(), id)
 	}
 	return out, nil
@@ -207,14 +208,14 @@ var ErrScheduleExists = errors.New("a schedule with that id already exists")
 // already decided, which an import uses so that nothing the previous owner was
 // responsible for is run a second time here.
 func (s *Store) CreateScheduleFile(ctx context.Context, id string, body []byte, firstSeen, handled time.Time) error {
-	res, err := s.base.Writer().ExecContext(ctx,
+	n, err := s.base.WriteStatement(ctx,
 		`INSERT OR IGNORE INTO schedule_files (id, body, first_seen, last_fire, last_missed, updated_at)
 		 VALUES (?, ?, ?, ?, 0, ?)`,
 		id, string(body), unix(ceilSecond(firstSeen)), unix(handled), time.Now().Unix())
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return ErrScheduleExists
 	}
 	return nil
@@ -223,27 +224,19 @@ func (s *Store) CreateScheduleFile(ctx context.Context, id string, body []byte, 
 // ReplaceScheduleFile rewrites a schedule's body and nothing else: its
 // sighting and its decided occurrences belong to the row, not to the save.
 func (s *Store) ReplaceScheduleFile(ctx context.Context, id string, body []byte) (bool, error) {
-	res, err := s.base.Writer().ExecContext(ctx,
+	n, err := s.base.WriteStatement(ctx,
 		`UPDATE schedule_files SET body = ?, updated_at = ? WHERE id = ?`, string(body), time.Now().Unix(), id)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return n > 0, err
 }
 
 // SaveScheduleFile writes the task and its clock ownership together. Keeping ownership
 // outside the file lets an older daemon still read and run the trigger-only executor.
 func (s *Store) SaveScheduleFile(ctx context.Context, previous ScheduleFile, body []byte, cloudClock bool) (bool, error) {
-	res, err := s.base.Writer().ExecContext(ctx,
+	n, err := s.base.WriteStatement(ctx,
 		`UPDATE schedule_files SET body = ?, updated_at = ?, cloud_clock = ?
 		  WHERE id = ? AND body = ? AND cloud_clock = ?`,
 		string(body), time.Now().Unix(), cloudClock, previous.ID, string(previous.Body), previous.CloudClock)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return n > 0, err
 }
 
 // DeleteScheduleFile removes a schedule. Its runs stay: they are tasks with
@@ -252,35 +245,34 @@ func (s *Store) SaveScheduleFile(ctx context.Context, previous ScheduleFile, bod
 // hook is bound to the copy on the other machine, and a row here naming the
 // deleted schedule would refuse that hook if it ever came back.
 func (s *Store) DeleteScheduleFile(ctx context.Context, id string) (bool, error) {
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `DELETE FROM schedule_files WHERE id = ?`, id)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return false, nil
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM schedule_webhook_bindings WHERE schedule_id = ?`, id); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
+	var deleted int64
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		res, err := tx.ExecContext(ctx, `DELETE FROM schedule_files WHERE id = ?`, id)
+		if err != nil {
+			return 0, err
+		}
+		deleted, err = res.RowsAffected()
+		if err != nil || deleted == 0 {
+			return 0, err
+		}
+		res, err = tx.ExecContext(ctx, `DELETE FROM schedule_webhook_bindings WHERE schedule_id = ?`, id)
+		if err != nil {
+			return 0, err
+		}
+		bindings, err := res.RowsAffected()
+		return deleted + bindings, err
+	})
+	return err == nil && deleted > 0, err
 }
 
 // MarkScheduleFire records an occurrence as decided. It only ever moves
 // forward, so a late writer cannot hand an occurrence back to the timer.
 func (s *Store) MarkScheduleFire(ctx context.Context, id string, fire time.Time, missed bool) error {
-	q := `UPDATE schedule_files SET last_fire = MAX(last_fire, ?) WHERE id = ?`
 	if missed {
-		q = `UPDATE schedule_files SET last_fire = MAX(last_fire, ?), last_missed = MAX(last_missed, ?) WHERE id = ?`
-		_, err := s.base.Writer().ExecContext(ctx, q, fire.Unix(), fire.Unix(), id)
+		_, err := s.base.WriteStatement(ctx, `UPDATE schedule_files SET last_fire = MAX(last_fire, ?), last_missed = MAX(last_missed, ?) WHERE id = ?`, fire.Unix(), fire.Unix(), id)
 		return err
 	}
-	_, err := s.base.Writer().ExecContext(ctx, q, fire.Unix(), id)
+	_, err := s.base.WriteStatement(ctx, `UPDATE schedule_files SET last_fire = MAX(last_fire, ?) WHERE id = ?`, fire.Unix(), id)
 	return err
 }
 
@@ -289,19 +281,15 @@ func (s *Store) MarkScheduleFire(ctx context.Context, id string, fire time.Time,
 // compare-and-set the timer takes before dispatching: two daemons pointed at
 // one state directory, or a timer and a manual run, cannot both claim it.
 func (s *Store) ClaimScheduleFire(ctx context.Context, id string, fire time.Time) (bool, error) {
-	res, err := s.base.Writer().ExecContext(ctx,
+	n, err := s.base.WriteStatement(ctx,
 		`UPDATE schedule_files SET last_fire = ? WHERE id = ? AND last_fire < ? AND cloud_clock = 0`, fire.Unix(), id, fire.Unix())
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n == 1, nil
+	return n == 1, err
 }
 
 // RestoreScheduleFire hands an occurrence back to the timer — only if it is
 // still the one recorded, so a later decision is never undone.
 func (s *Store) RestoreScheduleFire(ctx context.Context, id string, fire, before time.Time) error {
-	_, err := s.base.Writer().ExecContext(ctx,
+	_, err := s.base.WriteStatement(ctx,
 		`UPDATE schedule_files SET last_fire = ? WHERE id = ? AND last_fire = ?`, unix(before), id, fire.Unix())
 	return err
 }
@@ -314,7 +302,7 @@ type ScheduleRun = schedule.RunRecord
 // two still leaves the schedule knowing its run; ForgetScheduleRun takes the
 // link back when the broker answers that it recorded nothing.
 func (s *Store) RecordScheduleRun(ctx context.Context, taskID, scheduleID string, created, fire time.Time, how string) error {
-	_, err := s.base.Writer().ExecContext(ctx,
+	_, err := s.base.WriteStatement(ctx,
 		`INSERT OR REPLACE INTO schedule_runs (task_id, schedule_id, created_at, fire_at, how) VALUES (?, ?, ?, ?, ?)`,
 		taskID, scheduleID, created.Unix(), unix(fire), how)
 	return err
@@ -323,7 +311,7 @@ func (s *Store) RecordScheduleRun(ctx context.Context, taskID, scheduleID string
 // ForgetScheduleRun removes a link written ahead of a dispatch that then
 // recorded no task — only on the broker's answer that there is none.
 func (s *Store) ForgetScheduleRun(ctx context.Context, taskID string) error {
-	_, err := s.base.Writer().ExecContext(ctx, `DELETE FROM schedule_runs WHERE task_id = ?`, taskID)
+	_, err := s.base.WriteStatement(ctx, `DELETE FROM schedule_runs WHERE task_id = ?`, taskID)
 	return err
 }
 
@@ -428,52 +416,44 @@ func (s *Store) ScheduleForWebhook(ctx context.Context, hookID string) (string, 
 // again is a no-op, a schedule already bound needs the hook it is replacing
 // named, and a hook belongs to one schedule.
 func (s *Store) BindScheduleWebhook(ctx context.Context, hookID, scheduleID, replaceHookID string, at time.Time) error {
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var current string
-	err = tx.QueryRowContext(ctx,
-		`SELECT hook_id FROM schedule_webhook_bindings WHERE schedule_id = ?`, scheduleID).Scan(&current)
-	if err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	if current == hookID {
-		return nil
-	}
-	if replaceHookID != "" {
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var current string
+		err := tx.QueryRowContext(ctx,
+			`SELECT hook_id FROM schedule_webhook_bindings WHERE schedule_id = ?`, scheduleID).Scan(&current)
+		if err != nil && err != sql.ErrNoRows {
+			return 0, err
+		}
+		if current == hookID {
+			return 0, nil
+		}
 		if current != replaceHookID {
-			return ErrBindingConflict
+			return 0, ErrBindingConflict
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM schedule_webhook_bindings WHERE hook_id = ?`, replaceHookID); err != nil {
-			return err
+		// Older versions left bindings behind when their schedule was deleted.
+		res, err := tx.ExecContext(ctx, `DELETE FROM schedule_webhook_bindings
+			WHERE (hook_id = ? AND hook_id != '') OR
+			      (hook_id = ? AND schedule_id NOT IN (SELECT id FROM schedule_files))`, current, hookID)
+		if err != nil {
+			return 0, err
 		}
-	} else if current != "" {
-		return ErrBindingConflict
-	}
-	// A hook bound to a schedule that no longer exists is not bound: a daemon
-	// older than DeleteScheduleFile's cleanup left such rows behind.
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM schedule_webhook_bindings WHERE hook_id = ?
-		 AND schedule_id NOT IN (SELECT id FROM schedule_files)`, hookID); err != nil {
-		return err
-	}
-	var other string
-	err = tx.QueryRowContext(ctx,
-		`SELECT schedule_id FROM schedule_webhook_bindings WHERE hook_id = ?`, hookID).Scan(&other)
-	if err == nil {
-		return ErrBindingConflict
-	}
-	if err != sql.ErrNoRows {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO schedule_webhook_bindings (hook_id, schedule_id, bound_at) VALUES (?, ?, ?)`,
-		hookID, scheduleID, at.Unix()); err != nil {
-		return err
-	}
-	return tx.Commit()
+		deleted, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		var other string
+		err = tx.QueryRowContext(ctx,
+			`SELECT schedule_id FROM schedule_webhook_bindings WHERE hook_id = ?`, hookID).Scan(&other)
+		if err == nil {
+			return 0, ErrBindingConflict
+		}
+		if err != sql.ErrNoRows {
+			return 0, err
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO schedule_webhook_bindings (hook_id, schedule_id, bound_at) VALUES (?, ?, ?)`,
+			hookID, scheduleID, at.Unix())
+		return deleted + 1, err
+	})
 }
 
 // WebhookBind is what one bind request id has already been answered with.
@@ -489,34 +469,42 @@ func (s *Store) AppendScheduleFired(ctx context.Context, taskID string, payload 
 // with another digest is a conflict, one still in flight is pending, one
 // completed replays its answer, and a new one is recorded before any effect.
 func (s *Store) BeginWebhookBind(ctx context.Context, requestID, digest string, now time.Time) (WebhookBind, error) {
-	var got string
-	var status sql.NullInt64
-	var code sql.NullString
-	var body []byte
-	err := s.base.Reader().QueryRowContext(ctx,
-		`SELECT digest, status, code, body FROM schedule_webhook_binds WHERE request_id = ?`, requestID).
-		Scan(&got, &status, &code, &body)
-	if err == sql.ErrNoRows {
-		_, err := s.base.Writer().ExecContext(ctx,
-			`INSERT INTO schedule_webhook_binds (request_id, digest, created_at) VALUES (?, ?, ?)`,
-			requestID, digest, now.Unix())
-		return WebhookBind{Fresh: true}, err
-	}
+	var out WebhookBind
+	err := s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var got string
+		var status sql.NullInt64
+		var code sql.NullString
+		var body []byte
+		err := tx.QueryRowContext(ctx,
+			`SELECT digest, status, code, body FROM schedule_webhook_binds WHERE request_id = ?`, requestID).
+			Scan(&got, &status, &code, &body)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			_, err := tx.ExecContext(ctx,
+				`INSERT INTO schedule_webhook_binds (request_id, digest, created_at) VALUES (?, ?, ?)`,
+				requestID, digest, now.Unix())
+			out.Fresh = true
+			return 1, err
+		case err != nil:
+			return 0, err
+		case got != digest:
+			out.Conflict = true
+		case !status.Valid:
+			out.Pending = true
+		default:
+			out = WebhookBind{Status: int(status.Int64), Code: code.String, Body: body}
+		}
+		return 0, nil
+	})
 	if err != nil {
 		return WebhookBind{}, err
 	}
-	if got != digest {
-		return WebhookBind{Conflict: true}, nil
-	}
-	if !status.Valid {
-		return WebhookBind{Pending: true}, nil
-	}
-	return WebhookBind{Status: int(status.Int64), Code: code.String, Body: body}, nil
+	return out, nil
 }
 
 // CompleteWebhookBind files the answer a bind request id replays from now on.
 func (s *Store) CompleteWebhookBind(ctx context.Context, requestID, digest string, status int, code string, body []byte, now time.Time) error {
-	_, err := s.base.Writer().ExecContext(ctx,
+	_, err := s.base.WriteStatement(ctx,
 		`UPDATE schedule_webhook_binds SET status = ?, code = ?, body = ?, completed_at = ?
 		 WHERE request_id = ? AND digest = ?`, status, code, body, now.Unix(), requestID, digest)
 	return err

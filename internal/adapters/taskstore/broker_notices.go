@@ -142,41 +142,6 @@ func (s *NoticeStore) DueBrokerNotices(ctx context.Context, now time.Time, limit
 	return out, rows.Err()
 }
 
-// UpdateBrokerNotice moves one envelope, only if it is still in the state and
-// at the attempt count its writer read, with the event that explains the move,
-// in one transaction.
-//
-// `applied` false is not an error. It is the answer "somebody else moved it
-// first", and the caller's decision — made about a notice that no longer
-// exists in that form — is discarded rather than written over theirs.
-func (s *NoticeStore) UpdateBrokerNotice(ctx context.Context, expect NoticeExpect, next BrokerNotice, events []Event) (applied bool, err error) {
-	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
-		args := append(noticeArgs(next), next.ID, next.TaskID, expect.State, expect.Attempts)
-		res, err := tx.ExecContext(ctx,
-			`UPDATE broker_notices SET
-			   state = ?, attempts = ?, created_at = ?, last_attempt_at = ?, next_retry_at = ?,
-			   delivered_at = ?, observed_at = ?, acknowledged_at = ?, dead_letter_at = ?,
-			   recipient = ?, error_code = ?, error_message = ?, error_at = ?
-			 WHERE notice_id = ? AND task_id = ? AND state = ? AND attempts = ?`, args...)
-		if err != nil {
-			return 0, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return 0, err
-		}
-		if n != 1 {
-			return 0, nil
-		}
-		if err := ledger.InsertEvents(ctx, tx, events); err != nil {
-			return 0, err
-		}
-		applied = true
-		return n + int64(len(events)), nil
-	})
-	return applied, err
-}
-
 // NoticeCounts is the ledger's shape at one moment, for /v1/diagnostics.
 type NoticeCounts struct {
 	Pending             int
@@ -274,7 +239,9 @@ func migrateBrokerNotices(db *sql.DB) error {
 		}
 		todo = append(todo, p)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, p := range todo {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(p.record), &fields); err != nil {
@@ -295,37 +262,40 @@ func migrateBrokerNotices(db *sql.DB) error {
 				continue
 			}
 		}
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		if old.ID != "" {
-			n := BrokerNotice{
-				ID: old.ID, TaskID: p.id, State: old.State, Attempts: old.Attempts,
-				CreatedAt: old.CreatedAt, LastAttemptAt: old.LastAttemptAt, NextRetryAt: old.NextRetryAt,
-				DeliveredAt: old.DeliveredAt, ObservedAt: old.ObservedAt,
-				AcknowledgedAt: old.AcknowledgedAt, DeadLetterAt: old.DeadLetterAt,
-				Recipient: old.Recipient,
-			}
-			if old.LastError != nil {
-				n.ErrorCode, n.ErrorMessage, n.ErrorAt = old.LastError.Code, old.LastError.Message, old.LastError.At
-			}
-			args := append([]any{n.ID, n.TaskID}, noticeArgs(n)...)
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO broker_notices (`+noticeColumns+`)
-			   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...); err != nil {
-				_ = tx.Rollback()
-				return err
-			}
-		}
-		if _, err := tx.Exec(`UPDATE broker_tasks SET record = ?, version = version + 1 WHERE id = ?`, string(stripped), p.id); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
+		if err := moveLegacyBrokerNotice(db, p.id, stripped, old); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func moveLegacyBrokerNotice(db *sql.DB, taskID string, stripped []byte, old legacyNotice) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if old.ID != "" {
+		n := BrokerNotice{
+			ID: old.ID, TaskID: taskID, State: old.State, Attempts: old.Attempts,
+			CreatedAt: old.CreatedAt, LastAttemptAt: old.LastAttemptAt, NextRetryAt: old.NextRetryAt,
+			DeliveredAt: old.DeliveredAt, ObservedAt: old.ObservedAt,
+			AcknowledgedAt: old.AcknowledgedAt, DeadLetterAt: old.DeadLetterAt,
+			Recipient: old.Recipient,
+		}
+		if old.LastError != nil {
+			n.ErrorCode, n.ErrorMessage, n.ErrorAt = old.LastError.Code, old.LastError.Message, old.LastError.At
+		}
+		args := append([]any{n.ID, n.TaskID}, noticeArgs(n)...)
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO broker_notices (`+noticeColumns+`)
+		   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE broker_tasks SET record = ?, version = version + 1 WHERE id = ?`, string(stripped), taskID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // BrokerNotice reads one task's completion envelope.

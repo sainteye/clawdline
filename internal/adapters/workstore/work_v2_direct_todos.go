@@ -173,7 +173,7 @@ func (s *MediaStore) DirectTodoV2ImagePayloads(ctx context.Context, todoID strin
 		out = append(out, p)
 		sums = append(sums, sum)
 	}
-	if err := rows.Close(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
 	for i := range out {
@@ -266,7 +266,7 @@ func (t *TodoTx) DeleteDirectTodo(id, session string) (bool, error) {
 		}
 		pictures = append(pictures, r)
 	}
-	if err := rows.Close(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return false, err
 	}
 	res, err := t.tx.ExecContext(t.ctx, `DELETE FROM session_direct_todos WHERE id=? AND session_id=?`, id, session)
@@ -346,24 +346,6 @@ func (s *TodoStore) DirectTodosV2(ctx context.Context, session string, includeCo
 		return nil
 	})
 	return out, truncated, err
-}
-
-func (s *ItemStore) WorkV2Counts(ctx context.Context) (map[string]int64, error) {
-	out := map[string]int64{}
-	for name, q := range map[string]string{
-		"items": `SELECT COUNT(*) FROM work_v2_items`, "assignments": `SELECT COUNT(*) FROM work_v2_assignments`,
-		"documents": `SELECT COUNT(*) FROM work_v2_documents`, "steps": `SELECT COUNT(*) FROM work_v2_steps`,
-		"images": `SELECT COUNT(*) FROM work_v2_images`, "todo_images": `SELECT COUNT(*) FROM session_direct_todo_images`,
-		"events": `SELECT COUNT(*) FROM work_v2_events`, "direct_todos": `SELECT COUNT(*) FROM session_direct_todos`,
-		"proposals": `SELECT COUNT(*) FROM work_v2_proposals`,
-	} {
-		var n int64
-		if err := s.base.Reader().QueryRowContext(ctx, q).Scan(&n); err != nil {
-			return nil, err
-		}
-		out[name] = n
-	}
-	return out, nil
 }
 
 // WorkV2ProjectCount is the complete item count and the same open count the

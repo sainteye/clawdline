@@ -201,21 +201,28 @@ func (c *PackageStore) Snapshot(ctx context.Context) (squadpackages.Snapshot, er
 		return squadpackages.Snapshot{}, err
 	}
 	var version int64
-	writer := c.base.Writer()
-	if err := writer.QueryRowContext(ctx,
+	tx, err := c.base.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return squadpackages.Snapshot{}, sqlitedb.Classify(err)
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx,
 		`SELECT version FROM squad_catalog_state WHERE singleton=1`).Scan(&version); err != nil {
 		return squadpackages.Snapshot{}, sqlitedb.Classify(err)
 	}
-	rows, err := packageActiveRows(ctx, writer)
+	rows, err := packageActiveRows(ctx, tx)
 	if err != nil {
 		return squadpackages.Snapshot{}, sqlitedb.Classify(err)
 	}
-	existing, err := packageExisting(ctx, writer, rows)
+	existing, err := packageExisting(ctx, tx, rows)
 	if err != nil {
 		return squadpackages.Snapshot{}, err
 	}
-	settings, err := packageSettingsDigest(ctx, writer)
+	settings, err := packageSettingsDigest(ctx, tx)
 	if err != nil {
+		return squadpackages.Snapshot{}, sqlitedb.Classify(err)
+	}
+	if err := tx.Commit(); err != nil {
 		return squadpackages.Snapshot{}, sqlitedb.Classify(err)
 	}
 	return squadpackages.Snapshot{Version: version, SettingsDigest: settings, Existing: existing}, nil
@@ -245,7 +252,7 @@ func (c *PackageStore) Replay(ctx context.Context, actor, key, fingerprint strin
 		return squadpackages.Receipt{}, false, err
 	}
 	var savedFingerprint, raw string
-	err := c.base.Writer().QueryRowContext(ctx,
+	err := c.base.Reader().QueryRowContext(ctx,
 		`SELECT fingerprint,receipt FROM squad_package_receipts WHERE actor=? AND request_id=?`, actor, key).
 		Scan(&savedFingerprint, &raw)
 	if errors.Is(err, sql.ErrNoRows) {

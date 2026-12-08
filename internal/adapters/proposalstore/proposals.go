@@ -75,10 +75,10 @@ func ScanProposal(sc ledger.Scanner) (work.Proposal, error) {
 		return work.Proposal{}, err
 	}
 	p.Ask, p.Channel, p.State, p.Answer = ask == 1, work.Channel(channel), work.ProposalState(state), work.Answer(answer)
-	p.AnsweredAt, p.CreatedAt, p.ExpiresAt, p.AskedInlineAt = ledger.UnixOrZero(answered), time.Unix(created, 0),
-		time.Unix(expires, 0), ledger.UnixOrZero(asked)
-	p.WithdrawnAt = ledger.UnixOrZero(withdrawn)
-	p.ResolvedAt = ledger.UnixOrZero(resolved)
+	p.AnsweredAt, p.CreatedAt, p.ExpiresAt, p.AskedInlineAt = ledger.TimeOrZero(answered), time.Unix(created, 0),
+		time.Unix(expires, 0), ledger.TimeOrZero(asked)
+	p.WithdrawnAt = ledger.TimeOrZero(withdrawn)
+	p.ResolvedAt = ledger.TimeOrZero(resolved)
 	return p, nil
 }
 

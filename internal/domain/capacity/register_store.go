@@ -148,7 +148,7 @@ func storeBounds() []Entry {
 			Limit: 4, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics},
 			EvictedBy: Daemon,
-			Sources:   []string{"internal/adapters/store.ReadConnectionsLimit"},
+			Sources:   []string{"internal/adapters/store.ReadConnectionsLimit", "internal/adapters/sqlitedb.ReadConnections"},
 		},
 	}
 }

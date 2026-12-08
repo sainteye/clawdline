@@ -11,24 +11,14 @@ type CoordinatorExpect = taskstore.CoordinatorExpect
 type CoordinatorStatus = taskstore.CoordinatorStatus
 
 var ErrCoordinatorExists = taskstore.ErrCoordinatorExists
-var ErrEffectTaken = taskstore.ErrEffectTaken
-var ErrGateRespawnExists = taskstore.ErrGateRespawnExists
 var ErrNoNotice = taskstore.ErrNoNotice
 var ErrRootLandingsFull = taskstore.ErrRootLandingsFull
-var ErrTaskExists = taskstore.ErrTaskExists
 
-type LeaseChange = taskstore.LeaseChange
 type LeaseRow = taskstore.LeaseRow
-type LeaseState = taskstore.LeaseState
 type NoticeCounts = taskstore.NoticeCounts
-type NoticeExpect = taskstore.NoticeExpect
-type OutboxCounts = taskstore.OutboxCounts
-type ReceiptClaim = taskstore.ReceiptClaim
 type ReceiptOutcome = taskstore.ReceiptOutcome
 type ReceiptPolicy = taskstore.ReceiptPolicy
-type ReceiptUse = taskstore.ReceiptUse
 type Tx = taskstore.Tx
-type WaitChange = taskstore.WaitChange
 type WaitRow = taskstore.WaitRow
 type WaiterRow = taskstore.WaiterRow
 

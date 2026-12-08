@@ -125,76 +125,77 @@ func (s *Store) RecordSquadSkillEvent(ctx context.Context, capability string, ev
 	}
 	payloadSum := sha256.Sum256(payload)
 	digest := hex.EncodeToString(payloadSum[:])
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return SquadSkillReceipt{}, sqlitedb.Classify(err)
-	}
-	defer tx.Rollback()
-	var actor SquadActor
-	var document []byte
-	err = tx.QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,s.document
-		FROM squad_launches l JOIN squad_snapshots s ON s.id=l.snapshot_id
-		WHERE l.actor_hash=? AND l.state='bound'`, hex.EncodeToString(capSum[:])).Scan(
-		&actor.LaunchID, &actor.SnapshotID, &actor.TerminalID, &actor.ConversationID, &document)
-	if errors.Is(err, sql.ErrNoRows) {
-		return SquadSkillReceipt{}, ErrSquadActorUnauthorized
-	}
-	if err != nil {
-		return SquadSkillReceipt{}, sqlitedb.Classify(err)
-	}
-	var snapshot squadSnapshotForEvent
-	if err := json.Unmarshal(document, &snapshot); err != nil || snapshot.DefinitionID == "" || snapshot.ScopeID == "" {
-		return SquadSkillReceipt{}, ErrSquadEventInvalid
-	}
-	allowed := false
-	for _, skill := range snapshot.Skills {
-		if skill.ID == event.SkillID && skill.Version == event.SkillVersion && skill.Enabled {
-			allowed = true
-			break
+	var out SquadSkillReceipt
+	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var actor SquadActor
+		var document []byte
+		err := tx.QueryRowContext(ctx, `SELECT l.id,l.snapshot_id,l.terminal_id,l.conversation_id,s.document
+			FROM squad_launches l JOIN squad_snapshots s ON s.id=l.snapshot_id
+			WHERE l.actor_hash=? AND l.state='bound'`, hex.EncodeToString(capSum[:])).Scan(
+			&actor.LaunchID, &actor.SnapshotID, &actor.TerminalID, &actor.ConversationID, &document)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrSquadActorUnauthorized
 		}
-	}
-	if !allowed {
-		return SquadSkillReceipt{}, ErrSquadEventInvalid
-	}
-	var prior SquadSkillReceipt
-	var priorDigest string
-	err = tx.QueryRowContext(ctx, `SELECT seq,receipt_id,snapshot_id,conversation_id,definition_id,scope_id,
-		skill_id,skill_version,status,failure_code,at,payload_digest FROM squad_skill_events
-		WHERE launch_id=? AND client_event_id=?`, actor.LaunchID, event.ClientEventID).Scan(
-		&prior.Seq, &prior.ReceiptID, &prior.SnapshotID, &prior.ConversationID, &prior.DefinitionID, &prior.ScopeID,
-		&prior.SkillID, &prior.SkillVersion, &prior.Status, &prior.FailureCode, &prior.At, &priorDigest)
-	if err == nil {
-		if priorDigest != digest {
-			return SquadSkillReceipt{}, ErrSquadEventConflict
+		if err != nil {
+			return 0, err
 		}
-		return prior, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return SquadSkillReceipt{}, sqlitedb.Classify(err)
-	}
-	receiptSource := sha256.Sum256([]byte(actor.LaunchID + "\x00" + event.ClientEventID))
-	receiptID := hex.EncodeToString(receiptSource[:])
-	at := time.Now().UnixMilli()
-	result, err := tx.ExecContext(ctx, `INSERT INTO squad_skill_events
-		(receipt_id,launch_id,snapshot_id,conversation_id,definition_id,scope_id,skill_id,skill_version,
-		client_event_id,status,failure_code,payload_digest,at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, receiptID, actor.LaunchID, actor.SnapshotID,
-		actor.ConversationID, snapshot.DefinitionID, snapshot.ScopeID, event.SkillID, event.SkillVersion,
-		event.ClientEventID, event.Status, event.FailureCode, digest, at)
+		var snapshot squadSnapshotForEvent
+		if err := json.Unmarshal(document, &snapshot); err != nil || snapshot.DefinitionID == "" || snapshot.ScopeID == "" {
+			return 0, ErrSquadEventInvalid
+		}
+		allowed := false
+		for _, skill := range snapshot.Skills {
+			if skill.ID == event.SkillID && skill.Version == event.SkillVersion && skill.Enabled {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return 0, ErrSquadEventInvalid
+		}
+		var prior SquadSkillReceipt
+		var priorDigest string
+		err = tx.QueryRowContext(ctx, `SELECT seq,receipt_id,snapshot_id,conversation_id,definition_id,scope_id,
+			skill_id,skill_version,status,failure_code,at,payload_digest FROM squad_skill_events
+			WHERE launch_id=? AND client_event_id=?`, actor.LaunchID, event.ClientEventID).Scan(
+			&prior.Seq, &prior.ReceiptID, &prior.SnapshotID, &prior.ConversationID, &prior.DefinitionID, &prior.ScopeID,
+			&prior.SkillID, &prior.SkillVersion, &prior.Status, &prior.FailureCode, &prior.At, &priorDigest)
+		if err == nil {
+			if priorDigest != digest {
+				return 0, ErrSquadEventConflict
+			}
+			out = prior
+			return 0, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		receiptSource := sha256.Sum256([]byte(actor.LaunchID + "\x00" + event.ClientEventID))
+		receiptID := hex.EncodeToString(receiptSource[:])
+		at := time.Now().UnixMilli()
+		result, err := tx.ExecContext(ctx, `INSERT INTO squad_skill_events
+			(receipt_id,launch_id,snapshot_id,conversation_id,definition_id,scope_id,skill_id,skill_version,
+			client_event_id,status,failure_code,payload_digest,at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, receiptID, actor.LaunchID, actor.SnapshotID,
+			actor.ConversationID, snapshot.DefinitionID, snapshot.ScopeID, event.SkillID, event.SkillVersion,
+			event.ClientEventID, event.Status, event.FailureCode, digest, at)
+		if err != nil {
+			return 0, err
+		}
+		seq, err := result.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
+		out = SquadSkillReceipt{Seq: seq, ReceiptID: receiptID, SnapshotID: actor.SnapshotID,
+			ConversationID: actor.ConversationID, DefinitionID: snapshot.DefinitionID, ScopeID: snapshot.ScopeID,
+			SkillID: event.SkillID, SkillVersion: event.SkillVersion, Status: event.Status,
+			FailureCode: event.FailureCode, At: at}
+		return 1, nil
+	})
 	if err != nil {
-		return SquadSkillReceipt{}, sqlitedb.Classify(err)
+		return SquadSkillReceipt{}, err
 	}
-	seq, err := result.LastInsertId()
-	if err != nil {
-		return SquadSkillReceipt{}, sqlitedb.Classify(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return SquadSkillReceipt{}, sqlitedb.Classify(err)
-	}
-	return SquadSkillReceipt{Seq: seq, ReceiptID: receiptID, SnapshotID: actor.SnapshotID,
-		ConversationID: actor.ConversationID, DefinitionID: snapshot.DefinitionID, ScopeID: snapshot.ScopeID,
-		SkillID: event.SkillID, SkillVersion: event.SkillVersion, Status: event.Status,
-		FailureCode: event.FailureCode, At: at}, nil
+	return out, nil
 }
 
 func (s *Store) SquadEventHead(ctx context.Context) (int64, error) {

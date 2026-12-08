@@ -340,8 +340,13 @@ func (s *Store) SquadCatalogRows(ctx context.Context, history bool) (int64, []Sq
 	if err := sqlitedb.Reading(); err != nil {
 		return 0, nil, err
 	}
+	tx, err := s.base.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, nil, sqlitedb.Classify(err)
+	}
+	defer tx.Rollback()
 	var version int64
-	if err := s.base.Reader().QueryRowContext(ctx, `SELECT version FROM squad_catalog_state WHERE singleton=1`).Scan(&version); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT version FROM squad_catalog_state WHERE singleton=1`).Scan(&version); err != nil {
 		return 0, nil, sqlitedb.Classify(err)
 	}
 	query := `SELECT e.kind,e.id,e.version,e.digest,e.payload FROM squad_entities e
@@ -350,7 +355,7 @@ func (s *Store) SquadCatalogRows(ctx context.Context, history bool) (int64, []Sq
 	if history {
 		query = `SELECT kind,id,version,digest,payload FROM squad_entities ORDER BY kind,id,version`
 	}
-	rows, err := s.base.Reader().QueryContext(ctx, query)
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return 0, nil, sqlitedb.Classify(err)
 	}
@@ -366,6 +371,9 @@ func (s *Store) SquadCatalogRows(ctx context.Context, history bool) (int64, []Sq
 		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {
+		return 0, nil, sqlitedb.Classify(err)
+	}
+	if err := tx.Commit(); err != nil {
 		return 0, nil, sqlitedb.Classify(err)
 	}
 	return version, out, nil

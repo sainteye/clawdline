@@ -50,22 +50,6 @@ type WorkflowLaunch struct {
 	CreatedAt      int64             `json:"created_at"`
 }
 
-// ensureWorkflowSchema permits older stores to adopt workflow storage without
-// an application-wide migration. Existing records are never rewritten.
-func (s *WorkflowStore) ensureWorkflowSchema(ctx context.Context) error {
-	// The last-created table is the completion marker. Normal reads stay on
-	// the read pool instead of queuing schema statements behind all writes.
-	var initialized bool
-	if err := s.base.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workflow_conversations')`).Scan(&initialized); err != nil {
-		return classify(err)
-	}
-	if initialized {
-		return nil
-	}
-	_, err := s.base.Writer().ExecContext(ctx, workflowSchema)
-	return classify(err)
-}
-
 // PrepareWorkflowLaunch atomically stores an immutable snapshot and a unique
 // pending intent before a process is launched. Snapshot identity is its digest.
 func (s *WorkflowStore) PrepareWorkflowLaunch(ctx context.Context, snapshot workflow.Snapshot) (WorkflowLaunch, error) {
@@ -83,34 +67,32 @@ func (s *WorkflowStore) PrepareWorkflowLaunch(ctx context.Context, snapshot work
 	if len(document) > s.policy.WorkflowSnapshotBytes {
 		return WorkflowLaunch{}, ErrWorkflowSnapshotTooLarge
 	}
-	if err := s.ensureWorkflowSchema(ctx); err != nil {
-		return WorkflowLaunch{}, err
-	}
 	id, err := squadstore.RandomLaunchValue(16)
 	if err != nil {
 		return WorkflowLaunch{}, err
 	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return WorkflowLaunch{}, classify(err)
-	}
-	defer tx.Rollback()
 	now := time.Now().Unix()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_snapshots(id,document,created_at) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`, snapshot.Digest, document, now); err != nil {
-		return WorkflowLaunch{}, classify(err)
-	}
-	var existing []byte
-	if err := tx.QueryRowContext(ctx, `SELECT substr(document,1,?) FROM workflow_snapshots WHERE id=?`, s.policy.WorkflowSnapshotBytes+1, snapshot.Digest).Scan(&existing); err != nil {
-		return WorkflowLaunch{}, classify(err)
-	}
-	if !bytes.Equal(document, existing) {
-		return WorkflowLaunch{}, workflow.ErrDigestMismatch
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_launches(id,snapshot_id,state,created_at) VALUES(?,?,'pending',?)`, id, snapshot.Digest, now); err != nil {
-		return WorkflowLaunch{}, classify(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return WorkflowLaunch{}, classify(err)
+	err = s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		res, err := tx.ExecContext(ctx, `INSERT INTO workflow_snapshots(id,document,created_at) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`, snapshot.Digest, document, now)
+		if err != nil {
+			return 0, err
+		}
+		inserted, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		var existing []byte
+		if err := tx.QueryRowContext(ctx, `SELECT substr(document,1,?) FROM workflow_snapshots WHERE id=?`, s.policy.WorkflowSnapshotBytes+1, snapshot.Digest).Scan(&existing); err != nil {
+			return 0, err
+		}
+		if !bytes.Equal(document, existing) {
+			return 0, workflow.ErrDigestMismatch
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO workflow_launches(id,snapshot_id,state,created_at) VALUES(?,?,'pending',?)`, id, snapshot.Digest, now)
+		return inserted + 1, err
+	})
+	if err != nil {
+		return WorkflowLaunch{}, err
 	}
 	// Decode the persisted document so returned slices never alias caller data.
 	var independent workflow.Snapshot
@@ -125,35 +107,27 @@ func (s *WorkflowStore) RecordWorkflowTerminal(ctx context.Context, launchID, te
 	if launchID == "" || terminalID == "" {
 		return ErrWorkflowLaunchConflict
 	}
-	if err := s.ensureWorkflowSchema(ctx); err != nil {
-		return err
-	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return classify(err)
-	}
-	defer tx.Rollback()
-	var existing, state string
-	err = tx.QueryRowContext(ctx, `SELECT terminal_id,state FROM workflow_launches WHERE id=?`, launchID).Scan(&existing, &state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrWorkflowLaunchUnknown
-	}
-	if err != nil {
-		return classify(err)
-	}
-	if state == "failed" || (existing != "" && existing != terminalID) {
-		return ErrWorkflowLaunchConflict
-	}
-	if existing == terminalID {
-		return nil
-	}
-	if state != "pending" {
-		return ErrWorkflowLaunchConflict
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_launches SET terminal_id=? WHERE id=?`, terminalID, launchID); err != nil {
-		return classify(err)
-	}
-	return classify(tx.Commit())
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var existing, state string
+		err := tx.QueryRowContext(ctx, `SELECT terminal_id,state FROM workflow_launches WHERE id=?`, launchID).Scan(&existing, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrWorkflowLaunchUnknown
+		}
+		if err != nil {
+			return 0, err
+		}
+		if state == "failed" || (existing != "" && existing != terminalID) {
+			return 0, ErrWorkflowLaunchConflict
+		}
+		if existing == terminalID {
+			return 0, nil
+		}
+		if state != "pending" {
+			return 0, ErrWorkflowLaunchConflict
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE workflow_launches SET terminal_id=? WHERE id=?`, terminalID, launchID)
+		return 1, err
+	})
 }
 
 // BindWorkflowConversation requires the launch's recorded terminal. A provider
@@ -163,45 +137,42 @@ func (s *WorkflowStore) BindWorkflowConversation(ctx context.Context, launchID, 
 	if launchID == "" || terminalID == "" || conversationID == "" {
 		return ErrWorkflowLaunchConflict
 	}
-	if err := s.ensureWorkflowSchema(ctx); err != nil {
-		return err
-	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return classify(err)
-	}
-	defer tx.Rollback()
-	var terminal, conversation, state, snapshotID string
-	err = tx.QueryRowContext(ctx, `SELECT terminal_id,conversation_id,state,snapshot_id FROM workflow_launches WHERE id=?`, launchID).Scan(&terminal, &conversation, &state, &snapshotID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrWorkflowLaunchUnknown
-	}
-	if err != nil {
-		return classify(err)
-	}
-	if terminal != terminalID || state == "failed" {
-		return ErrWorkflowLaunchConflict
-	}
-	if state == "bound" && conversation == conversationID {
-		return nil
-	}
-	if state != "pending" || conversation != "" {
-		return ErrWorkflowLaunchConflict
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_conversations(conversation_id,snapshot_id) VALUES(?,?) ON CONFLICT(conversation_id) DO NOTHING`, conversationID, snapshotID); err != nil {
-		return classify(err)
-	}
-	var originalSnapshot string
-	if err := tx.QueryRowContext(ctx, `SELECT snapshot_id FROM workflow_conversations WHERE conversation_id=?`, conversationID).Scan(&originalSnapshot); err != nil {
-		return classify(err)
-	}
-	if originalSnapshot != snapshotID {
-		return ErrWorkflowConversationTaken
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_launches SET conversation_id=?,state='bound' WHERE id=?`, conversationID, launchID); err != nil {
-		return classify(err)
-	}
-	return classify(tx.Commit())
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var terminal, conversation, state, snapshotID string
+		err := tx.QueryRowContext(ctx, `SELECT terminal_id,conversation_id,state,snapshot_id FROM workflow_launches WHERE id=?`, launchID).Scan(&terminal, &conversation, &state, &snapshotID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrWorkflowLaunchUnknown
+		}
+		if err != nil {
+			return 0, err
+		}
+		if terminal != terminalID || state == "failed" {
+			return 0, ErrWorkflowLaunchConflict
+		}
+		if state == "bound" && conversation == conversationID {
+			return 0, nil
+		}
+		if state != "pending" || conversation != "" {
+			return 0, ErrWorkflowLaunchConflict
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO workflow_conversations(conversation_id,snapshot_id) VALUES(?,?) ON CONFLICT(conversation_id) DO NOTHING`, conversationID, snapshotID)
+		if err != nil {
+			return 0, err
+		}
+		inserted, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		var originalSnapshot string
+		if err := tx.QueryRowContext(ctx, `SELECT snapshot_id FROM workflow_conversations WHERE conversation_id=?`, conversationID).Scan(&originalSnapshot); err != nil {
+			return 0, err
+		}
+		if originalSnapshot != snapshotID {
+			return 0, ErrWorkflowConversationTaken
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE workflow_launches SET conversation_id=?,state='bound' WHERE id=?`, conversationID, launchID)
+		return inserted + 1, err
+	})
 }
 
 // FailWorkflowLaunch preserves the intent for diagnosis; it cannot invalidate
@@ -210,32 +181,24 @@ func (s *WorkflowStore) FailWorkflowLaunch(ctx context.Context, launchID string)
 	if launchID == "" {
 		return ErrWorkflowLaunchUnknown
 	}
-	if err := s.ensureWorkflowSchema(ctx); err != nil {
-		return err
-	}
-	tx, err := s.base.Writer().BeginTx(ctx, nil)
-	if err != nil {
-		return classify(err)
-	}
-	defer tx.Rollback()
-	var state string
-	err = tx.QueryRowContext(ctx, `SELECT state FROM workflow_launches WHERE id=?`, launchID).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrWorkflowLaunchUnknown
-	}
-	if err != nil {
-		return classify(err)
-	}
-	if state == "bound" {
-		return ErrWorkflowLaunchConflict
-	}
-	if state == "failed" {
-		return nil
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_launches SET state='failed' WHERE id=?`, launchID); err != nil {
-		return classify(err)
-	}
-	return classify(tx.Commit())
+	return s.base.Write(ctx, func(tx *sql.Tx) (int64, error) {
+		var state string
+		err := tx.QueryRowContext(ctx, `SELECT state FROM workflow_launches WHERE id=?`, launchID).Scan(&state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrWorkflowLaunchUnknown
+		}
+		if err != nil {
+			return 0, err
+		}
+		if state == "bound" {
+			return 0, ErrWorkflowLaunchConflict
+		}
+		if state == "failed" {
+			return 0, nil
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE workflow_launches SET state='failed' WHERE id=?`, launchID)
+		return 1, err
+	})
 }
 
 // WorkflowSnapshotForConversation reads the original binding, including after a
@@ -244,7 +207,7 @@ func (s *WorkflowStore) WorkflowSnapshotForConversation(ctx context.Context, con
 	if conversationID == "" {
 		return workflow.Snapshot{}, false, nil
 	}
-	if err := s.ensureWorkflowSchema(ctx); err != nil {
+	if err := reading(); err != nil {
 		return workflow.Snapshot{}, false, err
 	}
 	var document []byte
@@ -265,7 +228,7 @@ func (s *WorkflowStore) WorkflowLaunchByID(ctx context.Context, id string) (Work
 	if id == "" {
 		return WorkflowLaunch{}, false, nil
 	}
-	if err := s.ensureWorkflowSchema(ctx); err != nil {
+	if err := reading(); err != nil {
 		return WorkflowLaunch{}, false, err
 	}
 	var l WorkflowLaunch
@@ -311,7 +274,7 @@ type WorkflowCounts struct {
 
 // WorkflowUsage reads both diagnostics from one consistent SQLite statement.
 func (s *WorkflowStore) WorkflowUsage(ctx context.Context) (WorkflowCounts, error) {
-	if err := s.ensureWorkflowSchema(ctx); err != nil {
+	if err := reading(); err != nil {
 		return WorkflowCounts{}, err
 	}
 	var counts WorkflowCounts
@@ -323,14 +286,6 @@ func (s *WorkflowStore) WorkflowUsage(ctx context.Context) (WorkflowCounts, erro
 // and unreferenced snapshots older than the retention cutoff. Pending/bound launches and bound
 // workflow_conversations are never deleted.
 func (s *WorkflowStore) PruneFailedWorkflows(ctx context.Context, now time.Time, retentionSeconds, batchSize int) (int64, int64, error) {
-	var tables int
-	if err := s.base.Reader().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('workflow_launches','workflow_snapshots','workflow_conversations')`).Scan(&tables); err != nil {
-		return 0, 0, err
-	}
-	if tables != 3 {
-		return 0, 0, nil
-	}
 	cutoff := now.Add(-time.Duration(retentionSeconds) * time.Second).Unix()
 	launches, err := s.deleteWorkflowBatch(ctx, `DELETE FROM workflow_launches WHERE id IN (
 	  SELECT id FROM workflow_launches

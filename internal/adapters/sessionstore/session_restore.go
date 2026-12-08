@@ -267,7 +267,9 @@ func (s *Store) RecordBoot(ctx context.Context, rd BootReading) (int64, error) {
 			}
 			stale = append(stale, id)
 		}
-		old.Close()
+		if err := old.Err(); err != nil {
+			return 0, err
+		}
 		if len(stale) > 0 {
 			in := Placeholders(len(stale))
 			if _, err := tx.ExecContext(ctx, `DELETE FROM restore_sessions WHERE boot_id IN (`+in+`)`, stale...); err != nil {

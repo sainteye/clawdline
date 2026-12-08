@@ -30,15 +30,8 @@ func ScanTodo(sc Scanner) (TodoRow, error) {
 	}
 	r.Origin, r.State = work.TodoOrigin(origin), work.TodoState(state)
 	r.CreatedAt, r.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
-	r.HandedOffAt, r.ClosedAt = UnixOrZero(handed), UnixOrZero(closed)
+	r.HandedOffAt, r.ClosedAt = TimeOrZero(handed), TimeOrZero(closed)
 	return r, nil
-}
-
-func UnixOrZero(v int64) time.Time {
-	if v == 0 {
-		return time.Time{}
-	}
-	return time.Unix(v, 0)
 }
 
 func ZeroOrUnix(t time.Time) any {

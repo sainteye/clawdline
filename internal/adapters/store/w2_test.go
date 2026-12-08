@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -34,6 +35,33 @@ func titleOf(t *testing.T, s *Store, id string) string {
 	}
 	_ = json.Unmarshal(row.Record, &r)
 	return r.Title
+}
+
+func TestBrokerCallbackRecordsSQLiteStorageFailure(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	seedTask(t, s, "task", "seed")
+	writer := s.base.Writer()
+	var pages int
+	if err := writer.QueryRow(`PRAGMA page_count`).Scan(&pages); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Exec(fmt.Sprintf("PRAGMA max_page_count=%d", pages)); err != nil {
+		t.Fatal(err)
+	}
+
+	before := s.Stats()
+	_, _, err = s.Tasks.Broker.UpdateBrokerTask(t.Context(), "task", func(tx *Tx, _ BrokerRow) (*BrokerWrite, error) {
+		return nil, tx.AppendEvent(Event{Kind: "large", Subject: "task", Payload: make([]byte, 1<<20)})
+	})
+	after := s.Stats()
+	if err == nil || !after.Failing || after.StorageFailures != before.StorageFailures+1 ||
+		after.Writes != before.Writes || after.Rows != before.Rows {
+		t.Fatalf("write error=%v stats before=%+v after=%+v", err, before, after)
+	}
 }
 
 // A writer holding a copy it read before somebody else wrote is told

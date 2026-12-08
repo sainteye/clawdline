@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 )
 
 // A notice its root has read carries observed_at and no ACK, with
@@ -64,5 +66,41 @@ func TestAReadNoticeIsNotDueAndAnUnreadOneStillIsAfterAReopen(t *testing.T) {
 	read, err := s.Tasks.Notices.BrokerNotice(ctx, "t-read")
 	if err != nil || !read.ObservedAt.Equal(at.Add(time.Minute)) || !read.AcknowledgedAt.IsZero() {
 		t.Fatalf("the read row as stored: %+v %v", read, err)
+	}
+}
+
+func TestFailedNoticeCommitDoesNotReturnEffects(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	n := BrokerNotice{ID: "notice", TaskID: "task", State: "pending", CreatedAt: time.Now()}
+	if err := s.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, BrokerRow{ID: n.TaskID}, &n, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The update and effect insert succeed, but the deferred foreign key
+	// fails at commit.
+	if _, err := s.base.Writer().Exec(`CREATE TABLE notice_parent(id INTEGER PRIMARY KEY);
+		CREATE TABLE notice_child(id INTEGER REFERENCES notice_parent(id) DEFERRABLE INITIALLY DEFERRED);
+		CREATE TRIGGER reject_notice_commit AFTER UPDATE ON broker_notices BEGIN
+			INSERT INTO notice_child VALUES(1);
+		END`); err != nil {
+		t.Fatal(err)
+	}
+	n.State = "dead_letter"
+	applied, ids, err := s.Tasks.Coord.UpdateBrokerNoticeWith(ctx, taskstore.NoticeExpect{State: "pending"}, n, nil,
+		[]Effect{{Kind: "test", Subject: n.TaskID}})
+	if err == nil || applied || ids != nil {
+		t.Fatalf("failed move returned applied=%v ids=%v err=%v", applied, ids, err)
+	}
+	row, err := s.Tasks.Notices.BrokerNotice(ctx, n.TaskID)
+	if err != nil || row.State != "pending" {
+		t.Fatalf("notice after failed commit: %+v %v", row, err)
+	}
+	effects, err := s.Tasks.Outbox.Effects(ctx, "test", n.TaskID)
+	if err != nil || len(effects) != 0 {
+		t.Fatalf("effects after failed commit: %+v %v", effects, err)
 	}
 }

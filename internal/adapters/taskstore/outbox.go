@@ -276,7 +276,9 @@ func (s *OutboxStore) OutboxCounts(ctx context.Context) (OutboxCounts, error) {
 			out.Unknown = n
 		}
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		return OutboxCounts{}, err
+	}
 	var oldest sql.NullInt64
 	if err := s.base.Reader().QueryRowContext(ctx,
 		`SELECT MIN(created_at) FROM outbox WHERE state IN ('pending', 'started')`).Scan(&oldest); err != nil {
