@@ -68,7 +68,7 @@ func TestCharterWorkflowRoutes(t *testing.T) {
 
 	flow := pa.CharterWorkflow{States: []pa.WorkflowState{{ID: "open", Title: "Open", Kind: pa.WorkflowStart}, {ID: "done", Title: "Done", Kind: pa.WorkflowDone}},
 		Transitions: []pa.WorkflowTransition{{From: "open", To: "done", Kind: pa.WorkflowNormal}}}
-	proposal, err := c.store.ProposeCharter(c.ctx, c.key.MachineID, pa.CharterProposal{ProjectID: project, BaseVersion: text.Version, Kind: pa.CharterProposalWorkflow, Workflow: &flow,
+	proposal, err := c.charters.ProposeCharter(c.ctx, c.key.MachineID, pa.CharterProposal{ProjectID: project, BaseVersion: text.Version, Kind: pa.CharterProposalWorkflow, Workflow: &flow,
 		Summary: "Shorter flow.", BotID: "lead", TurnID: "turn-1", CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)

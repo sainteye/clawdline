@@ -96,10 +96,10 @@ func TestCharterWorkflowProposalReachesEveryBotOnce(t *testing.T) {
 		t.Fatalf("propose: %+v %v", p, err)
 	}
 	finish(session)
-	if current, _ := f.h.store.Charter(ctx, maker.Project.MachineID, maker.Project.ProjectID); current.Version != 1 || current.Workflow != nil {
+	if current, _ := charterStore(f.h).Charter(ctx, maker.Project.MachineID, maker.Project.ProjectID); current.Version != 1 || current.Workflow != nil {
 		t.Fatalf("a proposal changes nothing: %+v", current)
 	}
-	applied, err := f.h.store.ApplyCharterProposal(ctx, maker.Project.MachineID, maker.Project.ProjectID, p.ID, 1, "apply", "", time.Now())
+	applied, err := charterStore(f.h).ApplyCharterProposal(ctx, maker.Project.MachineID, maker.Project.ProjectID, p.ID, 1, "apply", "", time.Now())
 	if err != nil || applied.Version != 2 || applied.Text != "Makers build; reviewers review." {
 		t.Fatalf("apply: %+v %v", applied, err)
 	}

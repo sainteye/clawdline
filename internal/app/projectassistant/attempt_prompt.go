@@ -73,7 +73,11 @@ func (r *Engine) claimAttemptHandoff(ctx context.Context, s *attemptStart, hando
 	if err := s.handoffCheck(ctx); err != nil {
 		return err
 	}
-	text, err := r.o.Repository.(HandoffRepository).ClaimHandoffText(ctx, *s.handoffCard)
+	handoffs, ok := resolveHandoffs(r.o.Handoffs, r.o.Repository)
+	if !ok {
+		return runtimeFailure(pa.Unsupported, "handoff_card")
+	}
+	text, err := handoffs.ClaimHandoffText(ctx, *s.handoffCard)
 	if err != nil {
 		return err
 	}

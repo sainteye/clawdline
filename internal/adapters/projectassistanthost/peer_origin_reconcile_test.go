@@ -337,7 +337,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	// After reconciliation completes, AffectedBotWorkRepairs must return 0 rows
 	// so already-reconciled tasks (including awaiting_dispatcher with historical
 	// failed pa_scope_denied outbox rows) are NOT re-read on every startup.
-	remaining, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	remaining, err := workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_bot_facts SET member='work-result-placeholder', data=json_set(CAST(data AS TEXT),'$.id','work-result-placeholder') WHERE machine=? AND bot=? AND collection='Messages' AND member=?`, bot.Key.MachineID, bot.Key.BotID, endMsgID); err != nil {
 		t.Fatal(err)
 	}
-	missingMsg, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	missingMsg, err := workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
 	if err != nil || len(missingMsg) != 1 || missingMsg[0] != linkA.TaskID {
 		t.Fatalf("expected missing-result-message candidate [%s], got %v %v", linkA.TaskID, missingMsg, err)
 	}
@@ -399,7 +399,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='done', outcome='work_report_superseded' WHERE kind=? AND subject=?`, orchestrator.EffectAssistantWorkCompleted, linkA.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	superseded, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	superseded, err := workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
 	if err != nil || len(superseded) != 1 || superseded[0] != linkA.TaskID {
 		t.Fatalf("expected superseded terminal candidate [%s], got %v %v", linkA.TaskID, superseded, err)
 	}
@@ -414,7 +414,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 		turn, err := f.h.store.Turn(ctx, bot.Key, lateReview.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	if finalRemaining, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, ""); err != nil || len(finalRemaining) != 0 {
+	if finalRemaining, err := workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, ""); err != nil || len(finalRemaining) != 0 {
 		t.Fatalf("expected 0 candidates after terminal review reconciliation, got %v %v", finalRemaining, err)
 	}
 }
@@ -481,7 +481,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 	}
 
 	// Case 1: pa_revoked outbox row must not be selected for review repair.
-	candidates, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	candidates, err := workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +500,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_bots SET data=json_set(CAST(data AS TEXT),'$.Memory.revision',999,'$.Memory.forgotten_through',999) WHERE machine=? AND bot=?`, bot.Key.MachineID, bot.Key.BotID); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err = f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	candidates, err = workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 			t.Fatalf("reconciliation must not emit work_review_held for stale historical task: %+v", m)
 		}
 	}
-	if remaining, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, ""); err != nil || len(remaining) != 0 {
+	if remaining, err := workRepairStore(f.h).AffectedBotWorkRepairs(ctx, bot.Key.MachineID, ""); err != nil || len(remaining) != 0 {
 		t.Fatalf("expected 0 remaining repair candidates after quiet stale reconciliation, got %v %v", remaining, err)
 	}
 }

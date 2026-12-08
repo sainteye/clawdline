@@ -11,6 +11,48 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+// DreamRepository owns dream bookmarks, kept dream runs, and atomic dream
+// memory writes without bundling core Bot repository methods.
+type DreamRepository interface {
+	DreamMemory(context.Context, pa.BotKey) (pa.MemoryRevision, []pa.MemoryEntry, []string, error)
+	DreamState(context.Context, pa.BotKey) (pa.DreamState, error)
+	SaveDreamState(context.Context, pa.BotKey, pa.DreamState) error
+	DreamRun(context.Context, pa.BotKey, string) (pa.DreamRun, error)
+	DreamRuns(context.Context, pa.BotKey) ([]pa.DreamRun, error)
+	ApplyDream(context.Context, DreamWrite) (pa.MemoryRevision, error)
+}
+
+type compositeDreamStore struct {
+	Repository
+	DreamRepository
+}
+
+// CombineDreamStore joins a core Repository with a dedicated DreamRepository to
+// satisfy DreamStore without bundling dream persistence onto Store.
+func CombineDreamStore(repo Repository, dreams DreamRepository) DreamStore {
+	return compositeDreamStore{Repository: repo, DreamRepository: dreams}
+}
+
+func resolveDreamStore(opts ServiceOptions) (DreamStore, bool) {
+	if opts.Dreams != nil {
+		return compositeDreamStore{Repository: opts.Repository, DreamRepository: opts.Dreams}, true
+	}
+	st, ok := opts.Repository.(DreamStore)
+	return st, ok
+}
+
+func resolveDreamRuns(opts ServiceOptions) (interface {
+	DreamRuns(context.Context, pa.BotKey) ([]pa.DreamRun, error)
+}, bool) {
+	if opts.Dreams != nil {
+		return opts.Dreams, true
+	}
+	dreams, ok := opts.Repository.(interface {
+		DreamRuns(context.Context, pa.BotKey) ([]pa.DreamRun, error)
+	})
+	return dreams, ok
+}
+
 // DreamStore is what a dream reads and writes; the Bot store implements it.
 type DreamStore interface {
 	Bot(context.Context, pa.BotKey) (pa.Bot, error)

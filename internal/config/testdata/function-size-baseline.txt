@@ -24,7 +24,6 @@ internal/adapters/memory/import.go	ReadClaude	125	41
 internal/adapters/projectassistanthost/devservers.go	Host.bindServerTools	181	54
 internal/adapters/projectassistantstore/collaboration.go	Store.FinishExchange	107	35
 internal/adapters/projectassistantstore/export.go	Store.Restore	144	64
-internal/adapters/projectassistantstore/repository.go	validateAggregate	234	101
 internal/adapters/projectassistantstore/routines.go	applyRoutines	139	56
 internal/adapters/projectassistantstore/routines_human.go	ViewStore.ReadRoutines	109	34
 internal/adapters/projects/launch.go	Admit	93	42

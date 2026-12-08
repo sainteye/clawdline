@@ -28,7 +28,7 @@ func TestDreamHistoryAndUndoOverHTTP(t *testing.T) {
 	entry := pa.MemoryEntry{ID: "dream-x-1", Key: f.key, Project: bot.Project, Text: "Dreamed fact", Revision: current.Revision,
 		Sources: []pa.MemorySource{{ID: "dream:x", Key: f.key, Project: bot.Project, Kind: pa.DreamSource, Revision: current.Revision}}}
 	run := pa.DreamRun{ID: "x", At: time.Now(), Revision: current.Revision + 1, Added: []string{"Dreamed fact"}, Changed: []string{}, Notes: []string{}, Created: []string{entry.ID}, Before: []pa.MemoryEntry{}}
-	if _, err = db.ApplyDream(t.Context(), app.DreamWrite{Command: pa.Command{Key: f.key, Operation: pa.MemorySaveOperation, IdempotencyKey: "dream-x", ContentHash: strings.Repeat("a", 64)},
+	if _, err = store.NewDreamStore(db).ApplyDream(t.Context(), app.DreamWrite{Command: pa.Command{Key: f.key, Operation: pa.MemorySaveOperation, IdempotencyKey: "dream-x", ContentHash: strings.Repeat("a", 64)},
 		Project: bot.Project, ExpectedRevision: current.Revision, Upserts: []pa.MemoryEntry{entry}, Run: &run}); err != nil {
 		t.Fatal(err)
 	}

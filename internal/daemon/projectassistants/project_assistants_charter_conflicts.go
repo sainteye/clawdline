@@ -23,7 +23,7 @@ func charterConflictLimits() contract.ProjectAssistantCharterConflictLimits {
 }
 
 func (s *charterHTTP) charterConflictsAnswer(ctx context.Context, machine, project string) (contract.ProjectAssistantCharterConflictsResponse, error) {
-	store := s.botHTTP().projectAssistantFloorsStore()
+	store := s.botHTTP().projectAssistantCharterStore()
 	out := contract.ProjectAssistantCharterConflictsResponse{ContractVersion: pa.ContractVersion, MachineID: machine, ProjectID: project, Conflicts: []contract.ProjectAssistantCharterConflict{}, Limits: charterConflictLimits()}
 	current, err := store.Charter(ctx, machine, project)
 	if err != nil {
@@ -119,7 +119,8 @@ func (s *charterHTTP) charterConflictResolve(w http.ResponseWriter, r *http.Requ
 
 func (s *charterHTTP) resolveCharterConflict(ctx context.Context, machine, project, id string, action pa.CharterConflictAction, idem string) error {
 	store := s.botHTTP().projectAssistantFloorsStore()
-	c, err := store.CharterConflict(ctx, machine, project, id)
+	charters := s.botHTTP().projectAssistantCharterStore()
+	c, err := charters.CharterConflict(ctx, machine, project, id)
 	if err != nil {
 		return err
 	}
@@ -136,11 +137,11 @@ func (s *charterHTTP) resolveCharterConflict(ctx context.Context, machine, proje
 		if service, err = host.Service(); err != nil {
 			return err
 		}
-		if plan, err = followCharterPlan(ctx, store, machine, c); err != nil {
+		if plan, err = followCharterPlan(ctx, store, charters, machine, c); err != nil {
 			return err
 		}
 	}
-	res, err := store.BeginConflictResolution(ctx, machine, project, id, action, idem, plan)
+	res, err := charters.BeginConflictResolution(ctx, machine, project, id, action, idem, plan)
 	if err != nil {
 		return err
 	}
@@ -150,18 +151,18 @@ func (s *charterHTTP) resolveCharterConflict(ctx context.Context, machine, proje
 		state = pa.ConflictHandedToCharter
 	case planDismiss:
 	default:
-		if state, err = followCharter(ctx, store, service, machine, res, idem); err != nil {
+		if state, err = followCharter(ctx, store, charters, service, machine, res, idem); err != nil {
 			return err
 		}
 	}
-	return store.FinishConflictResolution(ctx, machine, project, id, state, time.Now())
+	return charters.FinishConflictResolution(ctx, machine, project, id, state, time.Now())
 }
 
 // followCharterPlan decides who changes the Bot's sentence. The daemon itself
 // replaces it in a short memory fact, the instructions or a charter playbook
 // when the sentence appears there exactly once; a topic note, a workspace
 // file, or a sentence that is not there exactly once goes to the Bot.
-func followCharterPlan(ctx context.Context, store *projectassistantstore.Store, machine string, c pa.CharterConflict) (string, error) {
+func followCharterPlan(ctx context.Context, store *projectassistantstore.Store, charters *projectassistantstore.CharterStore, machine string, c pa.CharterConflict) (string, error) {
 	key := pa.BotKey{MachineID: machine, BotID: c.BotID}
 	switch c.Source {
 	case pa.ConflictInInstructions:
@@ -181,7 +182,7 @@ func followCharterPlan(ctx context.Context, store *projectassistantstore.Store, 
 			return planMemory + entry.ID, nil
 		}
 	case pa.ConflictInPlaybook:
-		current, err := store.Charter(ctx, machine, c.ProjectID)
+		current, err := charters.Charter(ctx, machine, c.ProjectID)
 		if err != nil {
 			return "", err
 		}
@@ -222,7 +223,7 @@ func memoryFactHolding(ctx context.Context, store *projectassistantstore.Store, 
 // followCharter runs a follow_charter plan. A daemon write that finds the
 // sentence already gone on a repeated choice has already happened; one that
 // finds it changed since the plan was chosen hands the report to the Bot.
-func followCharter(ctx context.Context, store *projectassistantstore.Store, service *app.Service, machine string, res projectassistantstore.ConflictResolution, idem string) (pa.CharterConflictState, error) {
+func followCharter(ctx context.Context, store *projectassistantstore.Store, charters *projectassistantstore.CharterStore, service *app.Service, machine string, res projectassistantstore.ConflictResolution, idem string) (pa.CharterConflictState, error) {
 	if service == nil {
 		return "", paHTTPFailure(pa.Disabled, "host")
 	}
@@ -257,7 +258,7 @@ func followCharter(ctx context.Context, store *projectassistantstore.Store, serv
 		// The playbook is the person's, so the replacement is a new charter
 		// version written as theirs.
 		for attempt := 0; attempt < 3; attempt++ {
-			current, err := store.Charter(ctx, machine, c.ProjectID)
+			current, err := charters.Charter(ctx, machine, c.ProjectID)
 			if err != nil {
 				return "", err
 			}
@@ -270,7 +271,7 @@ func followCharter(ctx context.Context, store *projectassistantstore.Store, serv
 				break
 			}
 			p.Text = text
-			_, err = store.SaveCharterPlaybook(ctx, projectassistantstore.CharterPlaybookWrite{MachineID: machine, ProjectID: c.ProjectID, ExpectedVersion: current.Version,
+			_, err = charters.SaveCharterPlaybook(ctx, projectassistantstore.CharterPlaybookWrite{MachineID: machine, ProjectID: c.ProjectID, ExpectedVersion: current.Version,
 				Playbook: p, Author: pa.CharterByPerson, IdempotencyKey: "charter-fix-" + idem, At: time.Now()})
 			if err == nil {
 				return pa.ConflictFixed, nil

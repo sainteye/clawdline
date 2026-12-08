@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -61,7 +62,7 @@ func TestHostDreamsABotOnceADayFromItsOwnChat(t *testing.T) {
 	if calls != 1 {
 		t.Fatal("one dream a day", calls)
 	}
-	_, live, _, err := f.h.store.DreamMemory(context.Background(), b.Key)
+	_, live, _, err := featurestore.NewDreamStore(f.h.store).DreamMemory(context.Background(), b.Key)
 	if err != nil || len(live) != 1 || live[0].Text != "Allergic to peanuts" {
 		t.Fatal(live, err)
 	}

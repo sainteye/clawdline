@@ -130,7 +130,7 @@ func (s *charterHTTP) chartersList(r *http.Request) (contract.ProjectAssistantCh
 	if err != nil {
 		return contract.ProjectAssistantChartersResponse{}, err
 	}
-	store := s.botHTTP().projectAssistantFloorsStore()
+	store := s.botHTTP().projectAssistantCharterStore()
 	charters, err := store.Charters(r.Context(), machine)
 	if err != nil {
 		return contract.ProjectAssistantChartersResponse{}, err
@@ -173,7 +173,7 @@ func projectsWithoutCharter(bots []projectassistantstore.CharterBot, has map[str
 }
 
 func (s *charterHTTP) charterAnswer(ctx context.Context, machine, project string, selected int64) (contract.ProjectAssistantCharterResponse, error) {
-	store := s.botHTTP().projectAssistantFloorsStore()
+	store := s.botHTTP().projectAssistantCharterStore()
 	current, err := store.Charter(ctx, machine, project)
 	if err != nil {
 		return contract.ProjectAssistantCharterResponse{}, err
@@ -260,7 +260,7 @@ func (s *charterHTTP) charterSave(w http.ResponseWriter, r *http.Request) (any, 
 		return nil, err
 	}
 	return s.charterWrite(r, body.MachineID, body.ProjectID, body.IdempotencyKey, func(ctx context.Context) error {
-		_, err := s.botHTTP().projectAssistantFloorsStore().SaveCharter(ctx, projectassistantstore.CharterWrite{MachineID: body.MachineID, ProjectID: body.ProjectID,
+		_, err := s.botHTTP().projectAssistantCharterStore().SaveCharter(ctx, projectassistantstore.CharterWrite{MachineID: body.MachineID, ProjectID: body.ProjectID,
 			ExpectedVersion: body.ExpectedVersion, Text: body.Text, Reason: body.Reason, Author: pa.CharterByPerson, IdempotencyKey: body.IdempotencyKey, At: time.Now()})
 		return err
 	}, func(ctx context.Context) (any, error) { return s.charterAnswer(ctx, body.MachineID, body.ProjectID, 0) })
@@ -275,7 +275,7 @@ func (s *charterHTTP) charterRestore(w http.ResponseWriter, r *http.Request) (an
 		return nil, err
 	}
 	return s.charterWrite(r, body.MachineID, body.ProjectID, body.IdempotencyKey, func(ctx context.Context) error {
-		_, err := s.botHTTP().projectAssistantFloorsStore().RestoreCharter(ctx, body.MachineID, body.ProjectID, body.ExpectedVersion, body.Version, body.IdempotencyKey, time.Now())
+		_, err := s.botHTTP().projectAssistantCharterStore().RestoreCharter(ctx, body.MachineID, body.ProjectID, body.ExpectedVersion, body.Version, body.IdempotencyKey, time.Now())
 		return err
 	}, func(ctx context.Context) (any, error) { return s.charterAnswer(ctx, body.MachineID, body.ProjectID, 0) })
 }
@@ -291,7 +291,7 @@ func (s *charterHTTP) charterRemove(w http.ResponseWriter, r *http.Request) (any
 		return nil, err
 	}
 	return s.charterWrite(r, body.MachineID, body.ProjectID, body.IdempotencyKey, func(ctx context.Context) error {
-		_, err := s.botHTTP().projectAssistantFloorsStore().RemoveCharter(ctx, body.MachineID, body.ProjectID, body.ExpectedVersion, body.IdempotencyKey, time.Now())
+		_, err := s.botHTTP().projectAssistantCharterStore().RemoveCharter(ctx, body.MachineID, body.ProjectID, body.ExpectedVersion, body.IdempotencyKey, time.Now())
 		return err
 	}, func(ctx context.Context) (any, error) { return s.charterAnswer(ctx, body.MachineID, body.ProjectID, 0) })
 }
@@ -301,7 +301,7 @@ func (s *charterHTTP) charterReaders(r *http.Request) (contract.ProjectAssistant
 	if err != nil {
 		return contract.ProjectAssistantCharterReadersResponse{}, err
 	}
-	store := s.botHTTP().projectAssistantFloorsStore()
+	store := s.botHTTP().projectAssistantCharterStore()
 	current, err := store.Charter(r.Context(), machine, project)
 	if err != nil {
 		return contract.ProjectAssistantCharterReadersResponse{}, err
@@ -340,7 +340,7 @@ func wireProposedPlaybook(p *pa.CharterPlaybook) *contract.ProjectAssistantChart
 }
 
 func (s *charterHTTP) charterProposalsAnswer(ctx context.Context, machine, project string) (contract.ProjectAssistantCharterProposalsResponse, error) {
-	store := s.botHTTP().projectAssistantFloorsStore()
+	store := s.botHTTP().projectAssistantCharterStore()
 	current, err := store.Charter(ctx, machine, project)
 	if err != nil {
 		return contract.ProjectAssistantCharterProposalsResponse{}, err
@@ -378,7 +378,7 @@ func (s *charterHTTP) charterApply(w http.ResponseWriter, r *http.Request) (any,
 		return nil, err
 	}
 	return s.charterWrite(r, body.MachineID, body.ProjectID, body.IdempotencyKey, func(ctx context.Context) error {
-		_, err := s.botHTTP().projectAssistantFloorsStore().ApplyCharterProposal(ctx, body.MachineID, body.ProjectID, body.ProposalID, body.ExpectedVersion, body.IdempotencyKey, body.PlaybookID, time.Now())
+		_, err := s.botHTTP().projectAssistantCharterStore().ApplyCharterProposal(ctx, body.MachineID, body.ProjectID, body.ProposalID, body.ExpectedVersion, body.IdempotencyKey, body.PlaybookID, time.Now())
 		return err
 	}, func(ctx context.Context) (any, error) { return s.charterAnswer(ctx, body.MachineID, body.ProjectID, 0) })
 }
@@ -392,7 +392,7 @@ func (s *charterHTTP) charterDismiss(w http.ResponseWriter, r *http.Request) (an
 		return nil, err
 	}
 	return s.charterWrite(r, body.MachineID, body.ProjectID, body.IdempotencyKey, func(ctx context.Context) error {
-		return s.botHTTP().projectAssistantFloorsStore().DismissCharterProposal(ctx, body.MachineID, body.ProjectID, body.ProposalID)
+		return s.botHTTP().projectAssistantCharterStore().DismissCharterProposal(ctx, body.MachineID, body.ProjectID, body.ProposalID)
 	}, func(ctx context.Context) (any, error) {
 		return s.charterProposalsAnswer(ctx, body.MachineID, body.ProjectID)
 	})
@@ -429,7 +429,7 @@ func (s *charterHTTP) charterChangeRequest(w http.ResponseWriter, r *http.Reques
 	if _, err = s.botHTTP().projectAssistantMachineAuthority(r.Context(), body.MachineID, true); err != nil {
 		return nil, err
 	}
-	store := s.botHTTP().projectAssistantFloorsStore()
+	store := s.botHTTP().projectAssistantCharterStore()
 	bots, err := store.CharterBots(r.Context(), body.MachineID)
 	if err != nil {
 		return nil, err

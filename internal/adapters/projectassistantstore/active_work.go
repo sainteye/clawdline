@@ -133,7 +133,14 @@ func noteBackgroundOwner(ctx context.Context, tx *sql.Tx, owner pa.BotKey) error
 
 // SettledWorkRepairs finds existing projected links whose owner already
 // settled the broker obligation. Older failed projections carry no retry row.
-func (s *Store) SettledWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
+// WorkRepairStore runs read-side startup reconciliation queries for Bot work links.
+type WorkRepairStore struct {
+	reader *sql.DB
+}
+
+func NewWorkRepairStore(reader *sql.DB) *WorkRepairStore { return &WorkRepairStore{reader: reader} }
+
+func (s *WorkRepairStore) SettledWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT t.id
 FROM project_assistant_bots b `+factJoinSQL(factWorkLinks, "w", "b")+`
@@ -199,7 +206,7 @@ LIMIT ?`, machine, factWorkLinks, workID, after, pa.MaxPageRows)
 //
 // Once projection, result message, and review receipt exist, the task is no
 // longer returned on subsequent startups.
-func (s *Store) AffectedBotWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
+func (s *WorkRepairStore) AffectedBotWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
 	const reviewKeySQL = `CASE WHEN coalesce(json_extract(t.record,'$.result.report_round'),0)>0 ` +
 		`THEN '` + pa.WorkCompletionPrefix + `' || t.id || '/report/' || CAST(json_extract(t.record,'$.result.report_round') AS TEXT) ` +
 		`ELSE '` + pa.WorkCompletionPrefix + `' || t.id END`
@@ -312,7 +319,7 @@ ORDER BY t.id LIMIT ?`, factWorkLinks, machine, after, factMessages, factTurns, 
 // ClosedRootWorkRepairs finds Bot-opened Root Assignments that have already
 // closed, failed, or delivered while any Bot on the same machine still holds
 // an active WorkLink (or an unsettled non-owner completed WorkLink) for them.
-func (s *Store) ClosedRootWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
+func (s *WorkRepairStore) ClosedRootWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT DISTINCT r.id
 FROM project_assistant_bots b `+factJoinSQL(factWorkLinks, "w", "b")+`

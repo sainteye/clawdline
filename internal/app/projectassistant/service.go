@@ -51,6 +51,8 @@ type ServiceOptions struct {
 	ProjectMemory       func(context.Context, pa.ProjectResolution, string, ProjectMemoryPage) (pa.MemoryLayer, string, error)
 	Configuration       func(context.Context, pa.Bot, string, string) (pa.ConfigurationCatalog, error)
 	Repository          Repository
+	Dreams              DreamRepository
+	Handoffs            HandoffRepository
 	ReadViews           ReadViews
 	// ReadViewByteLimit is supplied by trusted composition from the existing
 	// Cloud plaintext ceiling. It is never accepted from a wire request.

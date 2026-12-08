@@ -23,9 +23,10 @@ func (h *Host) ReconcileAffectedWork(parent context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(parent, h.o.Limits.CleanupTimeout*4)
 	defer cancel()
+	repairs := workRepairStore(h)
 	after := ""
 	for {
-		ids, err := st.AffectedBotWorkRepairs(ctx, h.o.MachineID, after)
+		ids, err := repairs.AffectedBotWorkRepairs(ctx, h.o.MachineID, after)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("bots: cannot read affected work for reconciliation: %v", err)

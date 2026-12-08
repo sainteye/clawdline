@@ -31,7 +31,7 @@ func makeHandoff(t *testing.T, s *Store, fence pa.Fence) pa.HandoffCard {
 	t.Helper()
 	card := pa.HandoffCard{Ref: pa.HandoffRef{ID: "card", Revision: 1}, Fence: fence, State: pa.HandoffDraft,
 		MemoryRevision: 1, InstructionRevision: 1, BookmarkMessageID: "old-message", Text: "Synthetic original summary"}
-	view, err := s.WriteHandoff(testContext, app.HandoffWrite{
+	view, err := NewHandoffStore(s).WriteHandoff(testContext, app.HandoffWrite{
 		Request: app.HandoffRequest{Command: command(fence.Key, pa.EditOperation, "prepare"), Action: app.PrepareHandoff, Fence: fence}, Preview: &card,
 	})
 	if err != nil || view.Card == nil || *view.Card != card {
@@ -71,12 +71,12 @@ func TestHandoffCardConcurrentEditKeepAndSend(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-ready
-				edit, editErr = s.WriteHandoff(testContext, app.HandoffWrite{Request: change})
+				edit, editErr = NewHandoffStore(s).WriteHandoff(testContext, app.HandoffWrite{Request: change})
 			}()
 			go func() {
 				defer wg.Done()
 				<-ready
-				answer, sendErr = s.CommitHandoffInput(testContext, mutation, fence, &card.Ref)
+				answer, sendErr = NewHandoffStore(s).CommitHandoffInput(testContext, mutation, fence, &card.Ref)
 			}()
 			close(ready)
 			wg.Wait()
@@ -90,20 +90,20 @@ func TestHandoffCardConcurrentEditKeepAndSend(t *testing.T) {
 					t.Fatalf("failed input changed the archive: %v", err)
 				}
 			case sendErr == nil && pa.Code(editErr) == pa.StaleVersion:
-				kept, err := s.CommitHandoffInput(testContext, mutation, fence, &card.Ref)
+				kept, err := NewHandoffStore(s).CommitHandoffInput(testContext, mutation, fence, &card.Ref)
 				if err != nil || kept != answer {
 					t.Fatalf("lost response replay changed receipt: %+v %v", kept, err)
 				}
-				x, err := s.HandoffForTurn(testContext, bot.Key, answer.ResourceID)
+				x, err := NewHandoffStore(s).HandoffForTurn(testContext, bot.Key, answer.ResourceID)
 				if err != nil || x == nil || x.State != pa.HandoffAdopted || x.Text != card.Text {
 					t.Fatalf("accepted input has no exact draft: %+v %v", x, err)
 				}
 				err = s.WithCurrent(testContext, bot.Key, 1, func(pa.ContextSnapshot) error {
-					text, e := s.ClaimHandoffText(testContext, *x)
+					text, e := NewHandoffStore(s).ClaimHandoffText(testContext, *x)
 					if e != nil || text != card.Text {
 						t.Fatalf("claim: %q %v", text, e)
 					}
-					_, e = s.ClaimHandoffText(testContext, *x)
+					_, e = NewHandoffStore(s).ClaimHandoffText(testContext, *x)
 					requireCode(t, e, pa.ContextStale)
 					return nil
 				})
@@ -135,7 +135,7 @@ func TestHandoffCardRollbackAndOldSourceReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := handoffInput(bot, fence, "failed-adoption")
-	if _, err = s.CommitHandoffInput(testContext, m, fence, &card.Ref); err == nil {
+	if _, err = NewHandoffStore(s).CommitHandoffInput(testContext, m, fence, &card.Ref); err == nil {
 		t.Fatal("injected terminal SQL failure did not roll back admission")
 	}
 	if r, err := s.Receipt(testContext, m.Command); err != nil || r != nil {
@@ -147,7 +147,7 @@ func TestHandoffCardRollbackAndOldSourceReopen(t *testing.T) {
 	}
 	defer fresh.Close()
 	reopened := New(fresh)
-	view, err := reopened.ReadHandoff(testContext, bot.Key, bot.ConversationID)
+	view, err := NewHandoffStore(reopened).ReadHandoff(testContext, bot.Key, bot.ConversationID)
 	if err != nil || view.Card == nil || *view.Card != card {
 		t.Fatalf("reopened draft: %+v %v", view, err)
 	}
@@ -161,7 +161,7 @@ func TestHandoffCardInstructionRevisionAndConversationFence(t *testing.T) {
 	_, s, _ := testDB(t)
 	bot, fence := seedHandoffSource(t, s)
 	card := makeHandoff(t, s, fence)
-	if _, err := s.ReadHandoff(testContext, bot.Key, "other-conversation"); pa.Code(err) != pa.ScopeDenied {
+	if _, err := NewHandoffStore(s).ReadHandoff(testContext, bot.Key, "other-conversation"); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("another conversation could read this card: %v", err)
 	}
 	bot.Instructions.Revision++
@@ -171,12 +171,12 @@ func TestHandoffCardInstructionRevisionAndConversationFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	bot.Version++
-	view, err := s.ReadHandoff(testContext, bot.Key, bot.ConversationID)
+	view, err := NewHandoffStore(s).ReadHandoff(testContext, bot.Key, bot.ConversationID)
 	if err != nil || view.Card == nil || view.Card.State != pa.HandoffWithdrawn || view.Card.Text != "" {
 		t.Fatalf("stale instructions left a draft visible: %+v %v", view, err)
 	}
 	m := handoffInput(bot, fence, "stale-instructions-send")
-	_, err = s.CommitHandoffInput(testContext, m, fence, &card.Ref)
+	_, err = NewHandoffStore(s).CommitHandoffInput(testContext, m, fence, &card.Ref)
 	requireCode(t, err, pa.StaleVersion)
 	if got, err := s.Receipt(testContext, m.Command); err != nil || got != nil {
 		t.Fatalf("stale instruction admission persisted: %+v %v", got, err)

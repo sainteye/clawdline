@@ -13,6 +13,7 @@ type RuntimeOptions struct {
 	NetworkCheck    func(context.Context, pa.Turn) error
 	NativeHistory   NativeMaintenanceHistory
 	Repository      Repository
+	Handoffs        HandoffRepository
 	Memory          Memory
 	WorkBridge      WorkBridge
 	ProjectResolver ProjectResolver

@@ -18,7 +18,7 @@ func TestPlaybookProposalFromATeammateRequestWaitsForThePerson(t *testing.T) {
 	f.enable(t)
 	requester, editor := f.create(t, "requester"), f.create(t, "editor")
 	saveFixtureCharter(t, f, editor.Project, 0, "Ask before deploying.")
-	saved, err := f.h.store.SaveCharterPlaybook(ctx, featurestore.CharterPlaybookWrite{
+	saved, err := charterStore(f.h).SaveCharterPlaybook(ctx, featurestore.CharterPlaybookWrite{
 		MachineID: editor.Project.MachineID, ProjectID: editor.Project.ProjectID, ExpectedVersion: 1,
 		Playbook:       pa.CharterPlaybook{Title: "Review", Text: "Read the diff.", BotIDs: []string{requester.Key.BotID}},
 		IdempotencyKey: "review", At: time.Now(),
@@ -60,7 +60,7 @@ func TestPlaybookProposalFromATeammateRequestWaitsForThePerson(t *testing.T) {
 	if err != nil || again.ID != proposal.ID {
 		t.Fatalf("a retry returns the same proposal: %+v, %v", again, err)
 	}
-	got, err := f.h.store.Charter(ctx, editor.Project.MachineID, editor.Project.ProjectID)
+	got, err := charterStore(f.h).Charter(ctx, editor.Project.MachineID, editor.Project.ProjectID)
 	if err != nil || got.Version != saved.Version || got.Playbooks[0].Text != saved.Playbooks[0].Text {
 		t.Fatalf("a proposal must leave the existing Playbook in effect: %+v, %v", got, err)
 	}
@@ -69,11 +69,11 @@ func TestPlaybookProposalFromATeammateRequestWaitsForThePerson(t *testing.T) {
 	if _, err := tools.ProposePlaybookEdit(ctx, stale); pa.Code(err) != pa.StaleVersion {
 		t.Fatalf("stale proposal accepted: %v", err)
 	}
-	_, err = f.h.store.ApplyCharterProposal(ctx, editor.Project.MachineID, editor.Project.ProjectID, proposal.ID, saved.Version, "old-client-apply", "", time.Now())
+	_, err = charterStore(f.h).ApplyCharterProposal(ctx, editor.Project.MachineID, editor.Project.ProjectID, proposal.ID, saved.Version, "old-client-apply", "", time.Now())
 	if pa.Code(err) != pa.Invalid {
 		t.Fatalf("an older client cannot approve a Playbook proposal without reviewing it: %v", err)
 	}
-	got, err = f.h.store.ApplyCharterProposal(ctx, editor.Project.MachineID, editor.Project.ProjectID, proposal.ID, saved.Version, "person-applies", edit.ID, time.Now())
+	got, err = charterStore(f.h).ApplyCharterProposal(ctx, editor.Project.MachineID, editor.Project.ProjectID, proposal.ID, saved.Version, "person-applies", edit.ID, time.Now())
 	if err != nil || got.Version != saved.Version+1 || got.Text != saved.Text || got.Author != pa.CharterByLeadProposal ||
 		len(got.Playbooks) != 1 || got.Playbooks[0].Title != edit.Title || got.Playbooks[0].Text != edit.Text || !slices.Equal(got.Playbooks[0].BotIDs, saved.Playbooks[0].BotIDs) ||
 		got.Reason != edit.Reason || got.DeliveryVersion(requester.Key.BotID) != got.Version {

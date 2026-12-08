@@ -19,7 +19,15 @@ const handoffReceiptSchema = `CREATE TABLE IF NOT EXISTS project_assistant_hando
  machine TEXT NOT NULL, bot TEXT NOT NULL, command_key TEXT NOT NULL, content_hash TEXT NOT NULL,
  PRIMARY KEY(machine,bot,command_key))`
 
-var _ app.HandoffRepository = (*Store)(nil)
+// HandoffStore persists source-local session handoff cards while sharing the
+// Store Bot lock and commit transaction helpers.
+type HandoffStore struct {
+	core *Store
+}
+
+func NewHandoffStore(core *Store) *HandoffStore { return &HandoffStore{core: core} }
+
+var _ app.HandoffRepository = (*HandoffStore)(nil)
 
 func loadHandoffCard(ctx context.Context, db reader, key pa.BotKey) (*pa.HandoffCard, error) {
 	var raw []byte
@@ -97,8 +105,8 @@ func handoffView(a aggregate, card *pa.HandoffCard) app.HandoffView {
 	return view
 }
 
-func (s *Store) ReadHandoff(ctx context.Context, key pa.BotKey, conversation string) (app.HandoffView, error) {
-	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+func (s *HandoffStore) ReadHandoff(ctx context.Context, key pa.BotKey, conversation string) (app.HandoffView, error) {
+	tx, err := s.core.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return app.HandoffView{}, err
 	}
@@ -133,16 +141,16 @@ func handoffReplay(ctx context.Context, db reader, cmd pa.Command) (bool, error)
 	return true, nil
 }
 
-func (s *Store) HandoffReplay(ctx context.Context, cmd pa.Command) (bool, error) {
-	return handoffReplay(ctx, s.db, cmd)
+func (s *HandoffStore) HandoffReplay(ctx context.Context, cmd pa.Command) (bool, error) {
+	return handoffReplay(ctx, s.core.db, cmd)
 }
 
-func (s *Store) WriteHandoff(ctx context.Context, write app.HandoffWrite) (app.HandoffView, error) {
+func (s *HandoffStore) WriteHandoff(ctx context.Context, write app.HandoffWrite) (app.HandoffView, error) {
 	q := write.Request
 	key := q.Command.Key
-	unlock := s.lock(key)
+	unlock := s.core.lock(key)
 	defer unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.core.db.BeginTx(ctx, nil)
 	if err != nil {
 		return app.HandoffView{}, err
 	}
@@ -208,10 +216,10 @@ func hasHandoffBookmark(a aggregate, id string) bool {
 	return false
 }
 
-func (s *Store) CommitHandoffInput(ctx context.Context, m app.Mutation, fence pa.Fence, ref *pa.HandoffRef) (pa.Receipt, error) {
-	unlock := s.lock(m.Command.Key)
+func (s *HandoffStore) CommitHandoffInput(ctx context.Context, m app.Mutation, fence pa.Fence, ref *pa.HandoffRef) (pa.Receipt, error) {
+	unlock := s.core.lock(m.Command.Key)
 	defer unlock()
-	return s.commitWith(ctx, m, func(ctx context.Context, tx *sql.Tx, a aggregate) error {
+	return s.core.commitWith(ctx, m, func(ctx context.Context, tx *sql.Tx, a aggregate) error {
 		card, err := loadHandoffCard(ctx, tx, m.Command.Key)
 		if err != nil {
 			return err
@@ -232,16 +240,16 @@ func (s *Store) CommitHandoffInput(ctx context.Context, m app.Mutation, fence pa
 	})
 }
 
-func (s *Store) HandoffForTurn(ctx context.Context, key pa.BotKey, turnID string) (*pa.HandoffCard, error) {
-	card, err := loadHandoffCard(ctx, s.db, key)
+func (s *HandoffStore) HandoffForTurn(ctx context.Context, key pa.BotKey, turnID string) (*pa.HandoffCard, error) {
+	card, err := loadHandoffCard(ctx, s.core.db, key)
 	if err != nil || card == nil || card.TurnID != turnID {
 		return nil, err
 	}
 	return card, nil
 }
 
-func (s *Store) ClaimHandoffText(ctx context.Context, expected pa.HandoffCard) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (s *HandoffStore) ClaimHandoffText(ctx context.Context, expected pa.HandoffCard) (string, error) {
+	tx, err := s.core.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}

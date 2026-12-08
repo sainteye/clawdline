@@ -122,7 +122,7 @@ func (s *charterHTTP) charterWorkflowSave(w http.ResponseWriter, r *http.Request
 		return nil, err
 	}
 	write := func(ctx context.Context, machine string) error {
-		_, err := s.botHTTP().projectAssistantFloorsStore().SaveCharterWorkflow(ctx, projectassistantstore.CharterWorkflowWrite{MachineID: machine, ProjectID: body.ProjectID,
+		_, err := s.botHTTP().projectAssistantCharterStore().SaveCharterWorkflow(ctx, projectassistantstore.CharterWorkflowWrite{MachineID: machine, ProjectID: body.ProjectID,
 			ExpectedVersion: body.ExpectedVersion, Workflow: flow, Reason: body.Reason, Author: pa.CharterByPerson, IdempotencyKey: body.IdempotencyKey, At: time.Now()})
 		return err
 	}

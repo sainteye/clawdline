@@ -17,11 +17,11 @@ import (
 func TestCloudHooksRevisionSurvivesReopenAndLostAcknowledgment(t *testing.T) {
 	db, s, path := testDB(t)
 	id := bh.Identity{AccountID: "account", MachineID: "machine"}
-	if set, _, err := s.PrepareCloudHooks(testContext, id, nil); err != nil || set.Revision != 0 {
+	if set, _, err := NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, nil); err != nil || set.Revision != 0 {
 		t.Fatal("new empty source enrolled", set.Revision, err)
 	}
 	hooks := []bh.Hook{{ID: "z", Key: strings.Repeat("b", 64), Enabled: true}, {ID: "a", Key: strings.Repeat("a", 64), Enabled: true}}
-	set, digest, err := s.PrepareCloudHooks(testContext, id, hooks)
+	set, digest, err := NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, hooks)
 	if err != nil || set.Revision != 1 || set.Hooks[0].ID != "a" {
 		t.Fatal(set.Revision, err)
 	}
@@ -38,28 +38,28 @@ func TestCloudHooksRevisionSurvivesReopenAndLostAcknowledgment(t *testing.T) {
 		t.Fatal(err)
 	}
 	hooks[0], hooks[1] = hooks[1], hooks[0]
-	retry, digest2, err := s.PrepareCloudHooks(testContext, id, hooks)
+	retry, digest2, err := NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, hooks)
 	if err != nil || retry.Revision != 1 || digest2 != digest {
 		t.Fatal("lost response minted another revision", retry.Revision, err)
 	}
 	hooks[0].Key = strings.Repeat("c", 64)
-	rotated, _, err := s.PrepareCloudHooks(testContext, id, hooks)
+	rotated, _, err := NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, hooks)
 	if err != nil || rotated.Revision != 2 {
 		t.Fatal("rotation reused revision", err)
 	}
 	hooks[0].Enabled = false
-	paused, _, err := s.PrepareCloudHooks(testContext, id, hooks)
+	paused, _, err := NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, hooks)
 	if err != nil || paused.Revision != 3 {
 		t.Fatal("pause reused revision", err)
 	}
-	withdrawn, _, err := s.PrepareCloudHooks(testContext, id, nil)
+	withdrawn, _, err := NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, nil)
 	if err != nil || withdrawn.Revision != 4 || len(withdrawn.Hooks) != 0 {
 		t.Fatal("withdrawal omitted", err)
 	}
 	if _, err = db.Exec(`UPDATE project_assistant_cloud_hooks SET revision=?`, bh.MaxRevision); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.PrepareCloudHooks(testContext, id, hooks); bh.Code(err) != "webhook_revision_conflict" {
+	if _, _, err = NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, hooks); bh.Code(err) != "webhook_revision_conflict" {
 		t.Fatal("revision overflow did not refuse", err)
 	}
 }
@@ -74,22 +74,22 @@ func TestCloudHookPendingIsDurableAndNeverInExport(t *testing.T) {
 	if _, err = s.Commit(testContext, app.Mutation{Command: command(b.Key, pa.EditOperation, "save"), ExpectedVersion: 1, Routine: &d, Receipt: pa.Receipt{ID: "saved", State: pa.EffectDelivered}}); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err := s.CloudHookCandidates(testContext, b.Key.MachineID)
+	candidates, err := NewCloudHookStore(s.db).CloudHookCandidates(testContext, b.Key.MachineID)
 	if err != nil || len(candidates) != 1 {
 		t.Fatal("candidate read", err)
 	}
 	id := bh.Identity{AccountID: "account", MachineID: b.Key.MachineID}
-	if _, _, err = s.PrepareCloudHooks(testContext, id, []bh.Hook{candidates[0].Hook}); err != nil {
+	if _, _, err = NewCloudHookStore(s.db).PrepareCloudHooks(testContext, id, []bh.Hook{candidates[0].Hook}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.BeginCloudHook(testContext, id, "queue-original"); err != nil {
+	if err = NewCloudHookStore(s.db).BeginCloudHook(testContext, id, "queue-original"); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.BeginCloudHook(testContext, id, "queue-new"); err == nil {
+	if err = NewCloudHookStore(s.db).BeginCloudHook(testContext, id, "queue-new"); err == nil {
 		t.Fatal("second in-flight delivery bypassed barrier")
 	}
 	ack := bh.Ack{Protocol: bh.Protocol, LeaseToken: "private-lease-token", Status: 409, Code: "webhook_outcome_unknown"}
-	if err = s.FinishCloudHook(testContext, id, "queue-original", ack); err != nil {
+	if err = NewCloudHookStore(s.db).FinishCloudHook(testContext, id, "queue-original", ack); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
@@ -101,7 +101,7 @@ func TestCloudHookPendingIsDurableAndNeverInExport(t *testing.T) {
 	}
 	defer db.Close()
 	s = New(db)
-	pending, err := s.CloudHookPending(testContext, id)
+	pending, err := NewCloudHookStore(s.db).CloudHookPending(testContext, id)
 	if err != nil || pending.ID != "queue-original" || pending.Ack == nil || *pending.Ack != ack {
 		t.Fatal("ack did not survive restart", err)
 	}
@@ -115,10 +115,10 @@ func TestCloudHookPendingIsDurableAndNeverInExport(t *testing.T) {
 			t.Fatal("bridge private data entered archive")
 		}
 	}
-	if err = s.ClearCloudHook(testContext, id, "queue-original"); err != nil {
+	if err = NewCloudHookStore(s.db).ClearCloudHook(testContext, id, "queue-original"); err != nil {
 		t.Fatal(err)
 	}
-	if pending, err = s.CloudHookPending(testContext, id); err != nil || pending != nil {
+	if pending, err = NewCloudHookStore(s.db).CloudHookPending(testContext, id); err != nil || pending != nil {
 		t.Fatal("pending not cleared", err)
 	}
 }
@@ -135,7 +135,7 @@ func TestCloudHookSchemaRefusesFutureVersionTransactionally(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name='project_assistant_cloud_hooks'`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("future schema modified", count, err)
 	}
-	if ok, err := s.CloudHooksInstalled(testContext); ok || err == nil {
+	if ok, err := NewCloudHookStore(s.db).CloudHooksInstalled(testContext); ok || err == nil {
 		t.Fatal("future bridge usable")
 	}
 }
@@ -165,7 +165,7 @@ func TestCloudHookCandidatesNeverTruncateTheFullSet(t *testing.T) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.CloudHookCandidates(testContext, b.Key.MachineID); bh.Code(err) != "webhook_hooks_capacity" {
+	if _, err = NewCloudHookStore(s.db).CloudHookCandidates(testContext, b.Key.MachineID); bh.Code(err) != "webhook_hooks_capacity" {
 		t.Fatal("oversize set was silently truncated", err)
 	}
 }

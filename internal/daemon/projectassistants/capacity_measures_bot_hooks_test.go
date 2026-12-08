@@ -18,7 +18,7 @@ func TestBotHookCapacityReadsDurableNamespaceOccupancy(t *testing.T) {
 		}
 	}
 	f.enable(t)
-	repo := store.New(f.s.store.ProjectAssistantDatabase())
+	repo := store.NewCloudHookStore(f.s.store.ProjectAssistantDatabase())
 	ctx := context.Background()
 	id := bh.Identity{AccountID: f.identity.AccountID, MachineID: f.identity.MachineID}
 	hooks := []bh.Hook{{ID: "synthetic-hook", Key: f.local, Enabled: true}}

@@ -934,7 +934,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 		now.Unix(), `{"terminal_id":"`+aStale.Executor.TerminalID+`","method":"close","forced":false,"safe":true,"closed_at":`+strconv.FormatInt(now.Unix(), 10)+`}`, aStale.ID); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := f.h.store.ClosedRootWorkRepairs(ctx, n.bot.Key.MachineID, "")
+	ids, err := workRepairStore(f.h).ClosedRootWorkRepairs(ctx, n.bot.Key.MachineID, "")
 	if err != nil || len(ids) != 1 || ids[0] != aStale.ID {
 		t.Fatalf("ClosedRootWorkRepairs = %v %v, want [%s]", ids, err, aStale.ID)
 	}
@@ -946,7 +946,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	if got := findLink(x.WorkLinks, staleDelLink.ID); got.State != pa.WorkCompleted || got.FinishedAt.IsZero() {
 		t.Fatalf("reconciled delivered root = %+v, want completed with finished_at", got)
 	}
-	if ids, err = f.h.store.ClosedRootWorkRepairs(ctx, n.bot.Key.MachineID, ""); err != nil || len(ids) != 0 {
+	if ids, err = workRepairStore(f.h).ClosedRootWorkRepairs(ctx, n.bot.Key.MachineID, ""); err != nil || len(ids) != 0 {
 		t.Fatalf("ClosedRootWorkRepairs after repair = %v %v, want empty", ids, err)
 	}
 	page, err := f.h.store.List(ctx, pa.ListBots{MachineID: n.bot.Key.MachineID, PageSize: pa.MaxPageRows})

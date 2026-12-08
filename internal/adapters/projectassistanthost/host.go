@@ -281,7 +281,7 @@ func (h *Host) makeService() error {
 			return err
 		}
 	}
-	s, err := app.NewService(app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: h.store, NetworkCapabilities: h.o.NetworkCapabilities, Extensions: h.o.Extensions, LoginProfiles: h.profiles, ProjectMemory: h.o.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: h.store, ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: h.store, Events: h.store, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(), Deleter: hostBotDeleter{h}, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID})
+	s, err := app.NewService(app.ServiceOptions{NetworkAccount: h.networkAccount, NetworkSettings: h.store, NetworkCapabilities: h.o.NetworkCapabilities, Extensions: h.o.Extensions, LoginProfiles: h.profiles, ProjectMemory: h.o.ProjectMemory, Configuration: h.configuration, Groups: groups, Rooms: rooms, Repository: h.store, Dreams: featurestore.NewDreamStore(h.store), Handoffs: featurestore.NewHandoffStore(h.store), ReadViews: views, ReadViewByteLimit: h.o.ReadViewByteLimit, Memory: h.store, Events: h.store, Runtime: runtimeFacade{h}, Projects: h.o.Projects, Rules: h.o.Rules, SourceRules: hostSourceRules{h}, DevServers: hostDevServers{h}, Commands: newTranscriptCommands(), Deleter: hostBotDeleter{h}, Authorize: h.human, Clock: h.o.Clock, ID: h.o.ID})
 	if err == nil {
 		h.service = s
 	}
@@ -634,7 +634,7 @@ func (h *Host) reconcileSettledWork(parent context.Context) {
 	defer cancel()
 	after := ""
 	for {
-		ids, err := st.SettledWorkRepairs(ctx, h.o.MachineID, after)
+		ids, err := workRepairStore(h).SettledWorkRepairs(ctx, h.o.MachineID, after)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("bots: cannot read settled work for reconciliation: %v", err)
@@ -658,10 +658,10 @@ func (h *Host) reconcileSettledWork(parent context.Context) {
 	h.reconcileClosedRoots(ctx, st, bridge)
 }
 
-func (h *Host) reconcileClosedRoots(ctx context.Context, st *featurestore.Store, bridge *app.BrokerWorkBridge) {
+func (h *Host) reconcileClosedRoots(ctx context.Context, _ *featurestore.Store, bridge *app.BrokerWorkBridge) {
 	after := ""
 	for {
-		ids, err := st.ClosedRootWorkRepairs(ctx, h.o.MachineID, after)
+		ids, err := workRepairStore(h).ClosedRootWorkRepairs(ctx, h.o.MachineID, after)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("bots: cannot read closed roots for reconciliation: %v", err)
@@ -832,7 +832,7 @@ func (h *Host) runtime() (*app.Engine, error) {
 		return h.engine, nil
 	}
 	p := &lazyProvider{factory: h.o.Provider}
-	r, err := app.NewRuntime(app.RuntimeOptions{DiscoveryCheck: h.checkDiscoveryHandoff, NetworkCheck: h.checkNetworkTurn, NativeHistory: h.o.NativeHistory, Repository: h.store, Memory: h.store, WorkBridge: h.bridge, ProjectResolver: h.o.Projects, LeadQuotaNear: h.o.LeadQuotaNear, Provider: &ownedProvider{h: h, p: p}, Clock: h.o.Clock, ID: h.o.ID, Limits: h.o.Limits, Rooms: h.rooms, Attachments: h.o.Attachments, Inputs: h.o.Inputs, SharedMemory: h.o.SharedMemory, ReplyLanguage: h.o.ProductLanguage, Charter: hostCharters{h.store, h.o.Clock}, Authorize: func(ctx context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
+	r, err := app.NewRuntime(app.RuntimeOptions{DiscoveryCheck: h.checkDiscoveryHandoff, NetworkCheck: h.checkNetworkTurn, NativeHistory: h.o.NativeHistory, Repository: h.store, Handoffs: featurestore.NewHandoffStore(h.store), Memory: h.store, WorkBridge: h.bridge, ProjectResolver: h.o.Projects, LeadQuotaNear: h.o.LeadQuotaNear, Provider: &ownedProvider{h: h, p: p}, Clock: h.o.Clock, ID: h.o.ID, Limits: h.o.Limits, Rooms: h.rooms, Attachments: h.o.Attachments, Inputs: h.o.Inputs, SharedMemory: h.o.SharedMemory, ReplyLanguage: h.o.ProductLanguage, Charter: hostCharters{store: h.store, charters: charterStore(h), clock: h.o.Clock}, Authorize: func(ctx context.Context, key pa.BotKey) (pa.FeatureState, pa.SourceStatus, error) {
 		f, s, e := h.background(ctx, key, true)
 		if e != nil {
 			return f, s, e

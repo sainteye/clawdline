@@ -108,7 +108,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		markOwnerLinkState(t, f, worker.Key, aClosed.ID, pa.WorkUnknown, now)
 		markRootRowTerminal(t, f, aClosed, 0, true, false)
 
-		ids, err := f.h.store.ClosedRootWorkRepairs(ctx, opener.Key.MachineID, "")
+		ids, err := workRepairStore(f.h).ClosedRootWorkRepairs(ctx, opener.Key.MachineID, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +121,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		assertMirroredRootSettled(t, f, opener.Key, worker.Key, aDelivered.ID, pa.WorkCompleted, pa.WorkCompleted)
 		assertMirroredRootSettled(t, f, opener.Key, worker.Key, aClosed.ID, pa.WorkUnknown, pa.WorkUnknown)
 
-		if ids, err = f.h.store.ClosedRootWorkRepairs(ctx, opener.Key.MachineID, ""); err != nil || len(ids) != 0 {
+		if ids, err = workRepairStore(f.h).ClosedRootWorkRepairs(ctx, opener.Key.MachineID, ""); err != nil || len(ids) != 0 {
 			t.Fatalf("ClosedRootWorkRepairs after repair = %v %v, want empty", ids, err)
 		}
 	})
