@@ -22,7 +22,7 @@ Your Claude Code and Codex Sessions, and the Bots that stay with your Projects, 
 
 ## Install
 
-[![Download Clawdline v3.6.0 for macOS — Apple Silicon, macOS 13+](docs/assets/download-macos-en.svg)](https://github.com/sainteye/clawdline/releases/download/v3.6.0/Clawdline-v3.6.0-macos-arm64.dmg)
+[![Download Clawdline v3.7.0 for macOS — Apple Silicon, macOS 13+](docs/assets/download-macos-en.svg)](https://github.com/sainteye/clawdline/releases/download/v3.7.0/Clawdline-v3.7.0-macos-arm64.dmg)
 
 Apple Silicon · macOS 13+ · [Install guide](https://clawdline.com/docs/install/#mac-dmg)
 

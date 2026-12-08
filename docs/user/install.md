@@ -116,8 +116,8 @@ answers with the version you installed.
 The quick installation above follows a moving official entry point and the latest stable
 release. For a fixed installation, the reviewed verifier commit and release version below
 are separate identities: installer commit `773e04fc70bdb88d864dc2d4e125946e9f0e29a5` can verify
-release `v3.6.0`, whose signed manifest identifies program source commit
-`6e504c69c73fb699ba57507f373d23c0bec94304`. Reading the installer does not amount to auditing
+release `v3.7.0`, whose signed manifest identifies program source commit
+`aa2f3e4f658fd6e3c0a8a3617ae59054a602b181`. Reading the installer does not amount to auditing
 the release's program source or proving the binary reproducible.
 
 To select a reviewed release, use a reviewed installer with pre-execution verification and pass

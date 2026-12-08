@@ -358,6 +358,7 @@ compilation if the selected identity is not Developer ID Application.
 
 ## Recent acceptance records
 
+- [v3.7.0 Chrome approval, signed recovery drill, stable installation and website download](records/release-v3.7.0-acceptance.md).
 - [v3.6.0 Chrome approval, a Linux test fixed before approval, and the website download](records/release-v3.6.0-acceptance.md).
 - [v3.5.0 Chrome approval, signed install, and website download](records/release-v3.5.0-acceptance.md).
 - [v3.4.1 publication, macOS runner retries, and the website download](records/release-v3.4.1-acceptance.md).
