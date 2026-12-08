@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
@@ -132,12 +133,24 @@ func storedGateTask(t *testing.T, b *Broker, repo, id string) (Record, string) {
 		t.Fatal(err)
 	}
 	r := Record{
-		Protocol: Protocol, ID: id, Kind: TaskKindVerificationGate, Assistant: "codex", PermissionMode: "ask",
-		Claims: []string{}, Isolation: IsolationWorktree, LeaseScope: LeaseWorktree,
-		ProjectDir: repo, Repository: repo, Title: "check", Instructions: "verify", TimeoutMinutes: 30,
-		CreatedAt: time.Now(), State: StateBriefed, Gate: g,
-		Worktree: &Worktree{Repository: repo, Path: path, Base: commit, Head: commit, Detached: true},
-		Dir:      b.Resources.Tasks.Path(id),
+		Protocol:        Protocol,
+		ID:              id,
+		Kind:            TaskKindVerificationGate,
+		Assistant:       "codex",
+		PermissionMode:  "ask",
+		Claims:          []string{},
+		Isolation:       IsolationWorktree,
+		LeaseScope:      LeaseWorktree,
+		ProjectDir:      repo,
+		Repository:      repo,
+		Title:           "check",
+		Instructions:    "verify",
+		TimeoutMinutes:  30,
+		CreatedAt:       time.Now(),
+		State:           StateBriefed,
+		Worktree:        &Worktree{Repository: repo, Path: path, Base: commit, Head: commit, Detached: true},
+		Dir:             b.Resources.Tasks.Path(id),
+		RecordOwnership: brokerstate.RecordOwnership{Gate: g},
 	}
 	if err := b.Save(ctxForTest(), r, HashSecret(w1Secret), "task.briefed"); err != nil {
 		t.Fatal(err)
@@ -172,10 +185,23 @@ func TestGateDispatchReplayRefusesADifferentImmutableIdentity(t *testing.T) {
 	repo := gitRepo(t)
 	gate, _, _ := gateFixture(t, repo)
 	id := "a7666666-6666-4666-8666-666666666666"
-	brief := Record{Protocol: Protocol, ID: id, Kind: TaskKindVerificationGate, Assistant: "codex",
-		PermissionMode: "ask", Claims: []string{}, Isolation: IsolationWorktree, ProjectDir: repo,
-		Title: "check", Instructions: "verify", TimeoutMinutes: 30, Persona: "reality-checker",
-		WorkID: "a7777777-7777-4777-8777-777777777777", CreatedAt: time.Now(), Gate: gate}.Brief()
+	brief := Record{
+		Protocol:            Protocol,
+		ID:                  id,
+		Kind:                TaskKindVerificationGate,
+		Assistant:           "codex",
+		PermissionMode:      "ask",
+		Claims:              []string{},
+		Isolation:           IsolationWorktree,
+		ProjectDir:          repo,
+		Title:               "check",
+		Instructions:        "verify",
+		TimeoutMinutes:      30,
+		WorkID:              "a7777777-7777-4777-8777-777777777777",
+		CreatedAt:           time.Now(),
+		RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "reality-checker"},
+		RecordOwnership:     brokerstate.RecordOwnership{Gate: gate},
+	}.Brief()
 	if _, err := b.Resources.Tasks.Write(brief, ""); err != nil {
 		t.Fatal(err)
 	}

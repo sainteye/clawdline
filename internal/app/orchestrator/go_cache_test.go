@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -26,9 +27,19 @@ func cacheTask(t *testing.T, pane string, register bool, states ...State) (*Brok
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := Record{Protocol: Protocol, ID: id, Assistant: "codex", Title: "gate", Dir: b.Resources.Tasks.Path(id),
-		State: StateSuccess, CreatedAt: time.Now().Add(-26 * time.Hour), FinishedAt: time.Now().Add(-25 * time.Hour),
-		ChildBackend: "tmux", ChildTerminalID: pane, Gate: &GateOrigin{}}
+	r := Record{
+		Protocol:        Protocol,
+		ID:              id,
+		Assistant:       "codex",
+		Title:           "gate",
+		Dir:             b.Resources.Tasks.Path(id),
+		State:           StateSuccess,
+		CreatedAt:       time.Now().Add(-26 * time.Hour),
+		FinishedAt:      time.Now().Add(-25 * time.Hour),
+		ChildBackend:    "tmux",
+		ChildTerminalID: pane,
+		RecordOwnership: brokerstate.RecordOwnership{Gate: &GateOrigin{}},
+	}
 	if len(states) > 0 {
 		r.State = states[0]
 	}

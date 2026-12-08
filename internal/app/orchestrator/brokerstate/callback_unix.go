@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 )
 
 // callbackSupported: this platform can stop a command's whole tree.
@@ -36,7 +37,7 @@ type CallbackProcess struct {
 // (tendCallback), so a task settled while this waited to start stays
 // unstarted.
 func StartCallbackProcess(r Record, files CallbackFiles, live func() error) (*CallbackProcess, error) {
-	if err := Outside(); err != nil {
+	if err := outboxsvc.Outside(); err != nil {
 		return nil, err
 	}
 	out, err := os.OpenFile(files.Log(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
@@ -172,7 +173,7 @@ func LockHeld(path string) (bool, error) {
 
 // StopGroup stops the process group led by pgid: TERM, then KILL.
 func StopGroup(pgid int, grace time.Duration) error {
-	if err := Outside(); err != nil {
+	if err := outboxsvc.Outside(); err != nil {
 		return err
 	}
 	if pgid == 0 {

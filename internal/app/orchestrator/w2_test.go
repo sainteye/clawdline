@@ -20,6 +20,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	termadapter "github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -379,8 +380,15 @@ func TestAQueuedTaskWhoseDispatcherDiedIsSettled(t *testing.T) {
 	b, _ := w2Broker(t, dir)
 	ctx := context.Background()
 	id := "f2222222-2222-4222-8222-222222222222"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateQueued, CreatedAt: time.Now(),
-		Claims: []string{"x"}, Dispatcher: "999999:dead"}
+	r := Record{
+		Protocol:            Protocol,
+		ID:                  id,
+		Assistant:           "claude",
+		State:               StateQueued,
+		CreatedAt:           time.Now(),
+		Claims:              []string{"x"},
+		RecordLaunchOptions: brokerstate.RecordLaunchOptions{Dispatcher: "999999:dead"},
+	}
 	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}

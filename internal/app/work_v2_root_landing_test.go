@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskstore"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -145,15 +146,31 @@ func TestNoLandingReasonStandsInOnlyForNoCode(t *testing.T) {
 		t.Fatalf("reason with a landing: %v", err)
 	}
 	at := w.now()
-	putTask(t, workV2Store(t, w), orchestrator.Record{ID: "7a5c0000-0000-4000-8000-0000000000b1", Kind: "custom", Title: "owed",
-		WorkID: v.Item.ID, WorkFrom: work.WorkNamed, State: orchestrator.StateSuccess, CreatedAt: at, FinishedAt: at,
-		Landing: &orchestrator.Landing{State: orchestrator.LandingPending}})
+	putTask(t, workV2Store(t, w), orchestrator.Record{
+		ID:              "7a5c0000-0000-4000-8000-0000000000b1",
+		Kind:            "custom",
+		Title:           "owed",
+		WorkID:          v.Item.ID,
+		State:           orchestrator.StateSuccess,
+		CreatedAt:       at,
+		FinishedAt:      at,
+		Landing:         &orchestrator.Landing{State: orchestrator.LandingPending},
+		RecordOwnership: brokerstate.RecordOwnership{WorkFrom: work.WorkNamed},
+	})
 	if _, err := deploy(t, w, v, nil, "docs only"); err == nil || !strings.Contains(err.Error(), "landing_owed") {
 		t.Fatalf("reason with a pending landing: %v", err)
 	}
-	putTask(t, workV2Store(t, w), orchestrator.Record{ID: "7a5c0000-0000-4000-8000-0000000000b1", Kind: "custom", Title: "owed",
-		WorkID: v.Item.ID, WorkFrom: work.WorkNamed, State: orchestrator.StateSuccess, CreatedAt: at, FinishedAt: at,
-		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: "d"}})
+	putTask(t, workV2Store(t, w), orchestrator.Record{
+		ID:              "7a5c0000-0000-4000-8000-0000000000b1",
+		Kind:            "custom",
+		Title:           "owed",
+		WorkID:          v.Item.ID,
+		State:           orchestrator.StateSuccess,
+		CreatedAt:       at,
+		FinishedAt:      at,
+		Landing:         &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: "d"},
+		RecordOwnership: brokerstate.RecordOwnership{WorkFrom: work.WorkNamed},
+	})
 	if _, err := deploy(t, w, v, nil, "docs only"); err == nil || !strings.Contains(err.Error(), "landing_recorded") {
 		t.Fatalf("reason beside a landed task: %v", err)
 	}

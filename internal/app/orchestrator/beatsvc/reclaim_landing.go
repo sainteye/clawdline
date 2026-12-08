@@ -4,13 +4,14 @@ import (
 	"context"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // landedOnTarget is the landing proof a removal may rest on: the record says
 // landed, it names a target, and git answers that the checkout's commit is on
 // that target now.
 func (b *Maintenance) landedOnTarget(ctx context.Context, r brokerstate.Record, head string, evidence map[string]any) bool {
-	if r.Landing == nil || r.Landing.State != brokerstate.LandingLanded || r.Landing.Target == "" {
+	if r.Landing == nil || r.Landing.State != model.LandingLanded || r.Landing.Target == "" {
 		return false
 	}
 	evidence["landing_state"] = r.Landing.State

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -43,7 +45,7 @@ func (b *Service) spawnOwnedChild(ctx context.Context, r brokerstate.Record, cwd
 		if r.ChildTerminalID != "" {
 			r.Unbriefed = true
 		} else {
-			r.State = brokerstate.StateSpawnFailed
+			r.State = model.StateSpawnFailed
 		}
 		return r
 	}
@@ -74,10 +76,10 @@ func (b *Service) spawnOwnedChild(ctx context.Context, r brokerstate.Record, cwd
 	if err != nil {
 		return fail(err)
 	}
-	if err := brokerstate.Outside(); err != nil {
+	if err := outboxsvc.Outside(); err != nil {
 		return fail(err)
 	}
-	launchCtx, launchCancel := brokerstate.EffectContext(ctx)
+	launchCtx, launchCancel := outboxsvc.EffectContext(ctx)
 	defer launchCancel()
 	owned, openErr := b.host.OwnedChildren.OpenChild(launchCtx, r, cwd, prepared.launch.ID, prepared.files, workflow)
 	opened()
@@ -93,15 +95,15 @@ func (b *Service) spawnOwnedChild(ctx context.Context, r brokerstate.Record, cwd
 	// Retain even a failed configuration's identity. No input is possible until
 	// both the task binding and the squad conversation are durable.
 	r.ChildTerminalID, r.ChildConversationID = owned.Row.ID, owned.Row.ConversationID
-	r.ChildBackend, r.SpawnedAt, r.State = "owned", b.tasks.Now(), brokerstate.StateSpawning
+	r.ChildBackend, r.SpawnedAt, r.State = "owned", b.tasks.Now(), model.StateSpawning
 	r.Model, r.ReasoningEffort = owned.Model, owned.ReasoningEffort
-	rec, cancel := brokerstate.RecordContext(ctx)
+	rec, cancel := outboxsvc.RecordContext(ctx)
 	defer cancel()
 	held, err := b.tasks.Mutate(rec, r.ID, "task.owned_send_intent", func(t *brokerstate.Record) error {
 		t.ChildTerminalID, t.ChildConversationID, t.ChildBackend = r.ChildTerminalID, r.ChildConversationID, r.ChildBackend
 		t.SpawnedAt, t.Model, t.ReasoningEffort = r.SpawnedAt, r.Model, r.ReasoningEffort
-		if t.State == brokerstate.StateQueued {
-			t.State = brokerstate.StateSpawning
+		if t.State == model.StateQueued {
+			t.State = model.StateSpawning
 		}
 		return nil
 	})
@@ -162,9 +164,9 @@ func (b *Service) spawnOwnedChild(ctx context.Context, r brokerstate.Record, cwd
 	return r
 }
 
-func (b *Service) RunCloseOwnedChild(ctx context.Context, e ledger.Effect, c brokerstate.CloseChildEffect) brokerstate.EffectResult {
-	fail := func(code string, err error) brokerstate.EffectResult {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: code, Err: err}
+func (b *Service) RunCloseOwnedChild(ctx context.Context, e ledger.Effect, c brokerstate.CloseChildEffect) outboxsvc.Result {
+	fail := func(code string, err error) outboxsvc.Result {
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: code, Err: err}
 	}
 	if !b.host.CanCloseOwnedChild() {
 		return fail("owned_child_close_unavailable", nil)
@@ -178,9 +180,9 @@ func (b *Service) RunCloseOwnedChild(ctx context.Context, e ledger.Effect, c bro
 		if b.tasks.Now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
 			return fail("owned_child_close_failed", err)
 		}
-		return brokerstate.EffectResult{DeferErr: err}
+		return outboxsvc.Result{DeferErr: err}
 	}
 	payload, _ := json.Marshal(map[string]any{"task": e.Subject, "backend": "owned", "pane": c.Pane, "closed": true})
-	return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "closed",
+	return outboxsvc.Result{State: ledger.EffectDone, Outcome: "closed",
 		Events: []ledger.Event{{Kind: "task.child.closed", Subject: e.Subject, Payload: payload}}}
 }

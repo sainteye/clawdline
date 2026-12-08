@@ -21,6 +21,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/daemon/cloudhttp"
 	"github.com/sainteye/clawdline/internal/daemon/cloudwiring"
@@ -129,14 +130,23 @@ func intSessAutoCloseInsertTask(t *testing.T, s *Server, p *intSessPane, repo, w
 	id := intSessAutoCloseTaskID
 	head := intSessAutoCloseGit(t, w, "rev-parse", "HEAD")
 	now := time.Now()
-	r := orchestrator.Record{ID: id, State: orchestrator.StateSuccess, Assistant: "claude",
-		CreatedAt: now, FinishedAt: now, ProjectDir: repo, Repository: repo,
-		ChildTerminalID: p.s.ID, ChildConversationID: p.s.ConversationID, ChildBackend: "tmux",
-		Result:         &taskdir.Result{Status: "success", Close: &session.ReportClose{Decision: "ready"}},
-		AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{BotID: "fixture-bot"}}},
-		Worktree:       &orchestrator.Worktree{Repository: repo, Path: w, Branch: intSessAutoCloseBranch, Head: head, Base: base},
+	r := orchestrator.Record{
+		ID:                  id,
+		State:               orchestrator.StateSuccess,
+		Assistant:           "claude",
+		CreatedAt:           now,
+		FinishedAt:          now,
+		ProjectDir:          repo,
+		Repository:          repo,
+		ChildTerminalID:     p.s.ID,
+		ChildConversationID: p.s.ConversationID,
+		ChildBackend:        "tmux",
+		Result:              &taskdir.Result{Status: "success", Close: &session.ReportClose{Decision: "ready"}},
+		Worktree:            &orchestrator.Worktree{Repository: repo, Path: w, Branch: intSessAutoCloseBranch, Head: head, Base: base},
 		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: head,
-			DeliveryHead: head, Repo: repo, At: now}}
+			DeliveryHead: head, Repo: repo, At: now},
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{BotID: "fixture-bot"}}}},
+	}
 	if edit != nil {
 		edit(&r)
 	}

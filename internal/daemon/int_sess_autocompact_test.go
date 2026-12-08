@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 // `claude_auto_compact_window` (orchestrator compact.go) through the daemon:
@@ -68,8 +69,14 @@ func intSessPtr[T any](v T) *T { return &v }
 // launched with and what its task.json asked for; a Codex task says null.
 func TestIntSessTheTaskRowCarriesTheWindow(t *testing.T) {
 	s := intSessNew(t)
-	row := intSessTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "claude",
-		AutoCompactWindow: intSessPtr(int64(0)), AutoCompactRequested: intSessPtr(int64(0))})
+	row := intSessTaskRow(context.Background(), s, orchestrator.Record{
+		ID:        "t",
+		Assistant: "claude",
+		RecordLaunchOptions: brokerstate.RecordLaunchOptions{
+			AutoCompactWindow:    intSessPtr(int64(0)),
+			AutoCompactRequested: intSessPtr(int64(0)),
+		},
+	})
 	body, _ := json.Marshal(row)
 	var got map[string]json.RawMessage
 	_ = json.Unmarshal(body, &got)

@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
@@ -50,20 +51,20 @@ type ScheduledDispatch struct {
 // child's composer, once, and never back out. The schedule that asked holds
 // nothing that authenticates the child; only the child does.
 func (b *Service) DispatchScheduled(ctx context.Context, run ScheduledRun) (ScheduledDispatch, error) {
-	if !brokerstate.IsTaskID(run.TaskID) {
-		return ScheduledDispatch{Absent: true}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+	if !model.IsTaskID(run.TaskID) {
+		return ScheduledDispatch{Absent: true}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"task_id must be a lowercase UUID.")
 	}
 	if run.ScheduleID == "" {
-		return ScheduledDispatch{Absent: true}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return ScheduledDispatch{Absent: true}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"A scheduled dispatch names the schedule it runs.")
 	}
 	if held, _, err := b.tasks.Record(ctx, run.TaskID); err == nil {
 		if held.ScheduleID != run.ScheduleID || !sameInvestigationOrigin(held.Investigation, run.Investigation) {
-			return ScheduledDispatch{}, brokerstate.Refuse(409, "delivery_conflict", "The task belongs to another schedule.")
+			return ScheduledDispatch{}, model.Refuse(409, "delivery_conflict", "The task belongs to another schedule.")
 		}
 		return ScheduledDispatch{Dispatched: Dispatched{Record: held, Replayed: true}}, nil
-	} else if !brokerstate.IsNotFound(err) {
+	} else if !model.IsNotFound(err) {
 		return ScheduledDispatch{}, err
 	}
 	brief := make(map[string]any, len(run.Template)+3)
@@ -72,11 +73,11 @@ func (b *Service) DispatchScheduled(ctx context.Context, run ScheduledRun) (Sche
 	}
 	if run.Investigation != nil {
 		if run.Template["kind"] != schedulewebhook.InvestigationKind || run.Investigation.Validate() != nil {
-			return ScheduledDispatch{Absent: true}, brokerstate.Refuse(422, "schedule_invalid", "The schedule is not investigation-bound.")
+			return ScheduledDispatch{Absent: true}, model.Refuse(422, "schedule_invalid", "The schedule is not investigation-bound.")
 		}
 		path, err := b.tasks.Resources.Tasks.WriteInvestigationEvidence(run.TaskID, run.InvestigationBundle)
 		if err != nil {
-			return ScheduledDispatch{Absent: true}, brokerstate.Refuse(500, "investigation_evidence_unavailable", "The investigation evidence could not be saved.")
+			return ScheduledDispatch{Absent: true}, model.Refuse(500, "investigation_evidence_unavailable", "The investigation evidence could not be saved.")
 		}
 		instructions, _ := brief["instructions"].(string)
 		brief["instructions"] = instructions + schedulewebhook.InvestigationInstructions(run.TaskID, run.ScheduleID, path, *run.Investigation)
@@ -88,7 +89,7 @@ func (b *Service) DispatchScheduled(ctx context.Context, run ScheduledRun) (Sche
 		// A capacity refusal or crash may leave the brief before admission.
 		// Only the identical bounded file can be retried under this task id.
 		if !os.IsExist(err) || !b.tasks.Resources.Tasks.MatchesScheduledBrief(run.TaskID, brief) {
-			return ScheduledDispatch{Absent: true}, brokerstate.Refuse(http.StatusInternalServerError, "internal",
+			return ScheduledDispatch{Absent: true}, model.Refuse(http.StatusInternalServerError, "internal",
 				"Could not write the scheduled task file.")
 		}
 	}
@@ -102,7 +103,7 @@ func (b *Service) DispatchScheduled(ctx context.Context, run ScheduledRun) (Sche
 		return ScheduledDispatch{Dispatched: out}, nil
 	}
 	_, _, held := b.tasks.Record(ctx, run.TaskID)
-	return ScheduledDispatch{Dispatched: out, Absent: brokerstate.IsNotFound(held)}, err
+	return ScheduledDispatch{Dispatched: out, Absent: model.IsNotFound(held)}, err
 }
 
 // ScheduleOf is the schedule a task belongs to, for a dispatch that repeats

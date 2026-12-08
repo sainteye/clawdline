@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -60,11 +61,11 @@ func (b *Service) applyTodo(ctx context.Context, taskID string, owner *work.Live
 func (b *Service) ReconcileTodos(ctx context.Context) (int, error) {
 	missing, err := b.tasks.Store.TasksWithoutTodo(ctx, work.OriginDispatch)
 	if err != nil {
-		return 0, brokerstate.StoreError(err)
+		return 0, model.StoreError(err)
 	}
 	owed, err := b.tasks.Store.OutstandingTodos(ctx)
 	if err != nil {
-		return 0, brokerstate.StoreError(err)
+		return 0, model.StoreError(err)
 	}
 	held := map[string]ledger.TodoRow{}
 	ids := append([]string{}, missing...)
@@ -74,7 +75,7 @@ func (b *Service) ReconcileTodos(ctx context.Context) (int, error) {
 	}
 	rows, err := b.tasks.Store.BrokerTaskRecords(ctx, ids)
 	if err != nil {
-		return 0, brokerstate.StoreError(err)
+		return 0, model.StoreError(err)
 	}
 	now := b.tasks.Now()
 	moved, unbound := 0, 0
@@ -161,8 +162,8 @@ func (b *Service) tendTodos(ctx context.Context) int {
 // is refused (409 work_id_mismatch): a task is bound once, and moving it would
 // move every fact it has to a different item.
 func (b *Service) BindWork(ctx context.Context, taskID, workID, from string) error {
-	if !brokerstate.IsTaskID(taskID) || !brokerstate.IsTaskID(workID) {
-		return brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", "task_id and work_id are lowercase UUIDs.")
+	if !model.IsTaskID(taskID) || !model.IsTaskID(workID) {
+		return model.Refuse(http.StatusUnprocessableEntity, "bad_task", "task_id and work_id are lowercase UUIDs.")
 	}
 	_, _, err := b.tasks.MutateEvent(ctx, taskID, "task.bound", map[string]any{"work_id": workID, "work_from": from},
 		func(_ ports.BrokerTaskTx, r *brokerstate.Record) ([]ledger.Effect, error) {
@@ -173,7 +174,7 @@ func (b *Service) BindWork(ctx context.Context, taskID, workID, from string) err
 				r.WorkID, r.WorkFrom = workID, from
 				return nil, nil
 			}
-			return nil, brokerstate.RefuseWith(http.StatusConflict, "work_id_mismatch",
+			return nil, model.RefuseWith(http.StatusConflict, "work_id_mismatch",
 				"That task is already on another line of work; a task is bound once.",
 				map[string]any{"task": taskID, "work_id": r.WorkID})
 		})
@@ -189,11 +190,11 @@ func (b *Service) BindWork(ctx context.Context, taskID, workID, from string) err
 func (b *Service) SessionTodos(ctx context.Context, session string, filter brokerstate.TodoFilter, cursor string) (brokerstate.TodoPage, error) {
 	session = strings.TrimSpace(session)
 	if session == "" || strings.Contains(session, "/") {
-		return brokerstate.TodoPage{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request", "The route must name one session id.")
+		return brokerstate.TodoPage{}, model.Refuse(http.StatusBadRequest, "bad_request", "The route must name one session id.")
 	}
 	states, ok := filter.States()
 	if !ok {
-		return brokerstate.TodoPage{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+		return brokerstate.TodoPage{}, model.Refuse(http.StatusBadRequest, "bad_request",
 			"state must be outstanding, closed or all.")
 	}
 	if filter == "" {
@@ -204,17 +205,17 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 		created, id, ok := strings.Cut(cursor, ":")
 		at, err := strconv.ParseInt(created, 10, 64)
 		if !ok || err != nil || id == "" {
-			return brokerstate.TodoPage{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request", "cursor is not one this route wrote.")
+			return brokerstate.TodoPage{}, model.Refuse(http.StatusBadRequest, "bad_request", "cursor is not one this route wrote.")
 		}
 		q.AfterCreated, q.AfterID = at, id
 	}
 	counts, err := b.tasks.Store.TodoCounts(ctx, session)
 	if err != nil {
-		return brokerstate.TodoPage{}, brokerstate.StoreError(err)
+		return brokerstate.TodoPage{}, model.StoreError(err)
 	}
 	if len(counts) == 0 {
 		if s, ok := b.host.SessionByTerminal(ctx, session); ok && s.ConversationID != session {
-			return brokerstate.TodoPage{}, brokerstate.RefuseWith(http.StatusConflict, "session_id_is_terminal",
+			return brokerstate.TodoPage{}, model.RefuseWith(http.StatusConflict, "session_id_is_terminal",
 				"That is a terminal id. To-dos belong to a conversation — the root.session_id a dispatch sends — "+
 					"because the conversation outlives the tab it is drawn in. Resolve it with "+
 					"GET /v1/orchestrator/whoami and ask again.",
@@ -223,7 +224,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 	}
 	rows, err := b.tasks.Store.Todos(ctx, q)
 	if err != nil {
-		return brokerstate.TodoPage{}, brokerstate.StoreError(err)
+		return brokerstate.TodoPage{}, model.StoreError(err)
 	}
 	page := brokerstate.TodoPage{Session: session, Filter: filter, Counts: counts, Todos: []brokerstate.TodoView{}, PageSize: brokerstate.TodoPageLimit}
 	if len(rows) > brokerstate.TodoPageLimit {
@@ -232,7 +233,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 		page.Next = strconv.FormatInt(last.CreatedAt.Unix(), 10) + ":" + last.ID
 	}
 	facts := map[string]work.TaskFacts{}
-	landings := map[string]brokerstate.LandingState{}
+	landings := map[string]model.LandingState{}
 	ids := []string{}
 	outstanding := map[string]bool{}
 	for _, t := range rows {
@@ -244,7 +245,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 	if len(ids) > 0 {
 		records, err := b.tasks.Store.BrokerTaskRecords(ctx, ids)
 		if err != nil {
-			return brokerstate.TodoPage{}, brokerstate.StoreError(err)
+			return brokerstate.TodoPage{}, model.StoreError(err)
 		}
 		for id, row := range records {
 			if r, err := brokerstate.Decode(row.Record); err == nil {
@@ -270,7 +271,7 @@ func (b *Service) SessionTodos(ctx context.Context, session string, filter broke
 		case errors.Is(err, ledger.ErrNoWork):
 			held[t.WorkID] = false
 		default:
-			return brokerstate.TodoPage{}, brokerstate.StoreError(err)
+			return brokerstate.TodoPage{}, model.StoreError(err)
 		}
 	}
 	for _, t := range rows {

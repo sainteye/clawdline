@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -18,10 +19,23 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 	b.Clock = func() time.Time { return now }
 	b.Launcher = &fakeLauncher{}
 	briefed := func(id, pane, schedule string) {
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateBriefed,
-			CreatedAt: now.Add(-31 * time.Minute), Claims: []string{}, TimeoutMinutes: 30,
-			ChildTerminalID: pane, ChildBackend: "tmux", SpawnedAt: now.Add(-31 * time.Minute),
-			AcceptedAt: now.Add(-30 * time.Minute), ScheduleID: schedule, ScheduleCloseTab: closeTabOnSuccess}
+		r := Record{
+			Protocol:        Protocol,
+			ID:              id,
+			Assistant:       "claude",
+			State:           StateBriefed,
+			CreatedAt:       now.Add(-31 * time.Minute),
+			Claims:          []string{},
+			TimeoutMinutes:  30,
+			ChildTerminalID: pane,
+			ChildBackend:    "tmux",
+			SpawnedAt:       now.Add(-31 * time.Minute),
+			AcceptedAt:      now.Add(-30 * time.Minute),
+			RecordSchedule: brokerstate.RecordSchedule{
+				ScheduleID:       schedule,
+				ScheduleCloseTab: closeTabOnSuccess,
+			},
+		}
 		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}
@@ -84,8 +98,18 @@ func TestAScheduledRunAtWorkIsNotEndedByItsClock(t *testing.T) {
 // The briefing a scheduled child reads does not tell it to stop at the clock.
 func TestAScheduledBriefingSaysTheClockIsNotADeadline(t *testing.T) {
 	b, _ := newTestBroker(t)
-	r := Record{Protocol: Protocol, ID: "e5555555-5555-4555-8555-555555555555", Assistant: "claude",
-		Title: "Research queue", Kind: "custom", TimeoutMinutes: 30, ScheduleID: "sched-a", ScheduleTitle: "Research queue"}
+	r := Record{
+		Protocol:       Protocol,
+		ID:             "e5555555-5555-4555-8555-555555555555",
+		Assistant:      "claude",
+		Title:          "Research queue",
+		Kind:           "custom",
+		TimeoutMinutes: 30,
+		RecordSchedule: brokerstate.RecordSchedule{
+			ScheduleID:    "sched-a",
+			ScheduleTitle: "Research queue",
+		},
+	}
 	brief := b.ChildBrief(r, "/tmp/project")
 	if strings.Contains(brief, "minutes on the wall clock from dispatch") {
 		t.Errorf("a scheduled briefing still gives the clock as a deadline:\n%s", brief)

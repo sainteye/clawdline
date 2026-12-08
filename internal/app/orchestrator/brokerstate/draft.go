@@ -2,12 +2,7 @@ package brokerstate
 
 import (
 	"unicode/utf8"
-
-	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
-
-// IsTaskID reports whether a task identifier has its wire spelling.
-func IsTaskID(v string) bool { return model.IsTaskID(v) }
 
 // Truncate cuts to a rune count, never to a byte count: cutting UTF-8 by bytes
 // produces a replacement character in somebody's title.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // The pack's bounds. At each the pack says what it left out rather than
@@ -128,7 +129,7 @@ func (b *Coordination) writeHandoffPack(ctx context.Context, dir string, in brok
 		}
 		head = strings.TrimSpace(head)
 		md.WriteString("- HEAD: " + head + "\n")
-		if r.Landing == nil || r.Landing.State != brokerstate.LandingLanded {
+		if r.Landing == nil || r.Landing.State != model.LandingLanded {
 			if wt.Base != "" {
 				log, err := handoffGit(ctx, wt.Path, "log", "--format=%H %s", wt.Base+"..HEAD")
 				switch {

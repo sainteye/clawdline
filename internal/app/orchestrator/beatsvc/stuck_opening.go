@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -42,8 +43,8 @@ func (b *Service) FailStuckOpenings(ctx context.Context) int {
 }
 
 func (b *Service) failStuckAssignments(ctx context.Context) int {
-	return b.failStuckAssignmentsIn(ctx, brokerstate.AssignmentAccepted, assignmentLaunchUnknownFailure) +
-		b.failStuckAssignmentsIn(ctx, brokerstate.AssignmentTerminalOpened, terminalOpenTimeoutFailure)
+	return b.failStuckAssignmentsIn(ctx, model.AssignmentAccepted, assignmentLaunchUnknownFailure) +
+		b.failStuckAssignmentsIn(ctx, model.AssignmentTerminalOpened, terminalOpenTimeoutFailure)
 }
 
 func (b *Service) failStuckAssignmentsIn(ctx context.Context, state, reason string) int {
@@ -56,15 +57,15 @@ func (b *Service) failStuckAssignmentsIn(ctx context.Context, state, reason stri
 		if !b.stuckOpening(o.UpdatedAt) {
 			continue
 		}
-		var out brokerstate.RootAssignment
+		var out model.RootAssignment
 		changed := false
 		_, err := b.tasks.Store.UpdateOpened(ctx, ledger.TableRootAssignments, o.ID, func(cur ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-			var a brokerstate.RootAssignment
+			var a model.RootAssignment
 			if cur.State != state || !b.stuckOpening(cur.UpdatedAt) ||
 				json.Unmarshal(cur.Record, &a) != nil || a.State != state {
 				return nil, nil, nil
 			}
-			a.State, a.Failure = brokerstate.AssignmentFailed, reason
+			a.State, a.Failure = model.AssignmentFailed, reason
 			out, changed = a, true
 			body, _ := json.Marshal(a)
 			payload, _ := json.Marshal(map[string]any{"root_assignment": a.ID, "state": a.State,

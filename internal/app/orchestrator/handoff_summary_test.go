@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -23,9 +24,21 @@ func TestUploadedHandoffSummaryIsWrittenAndDeliveredOnce(t *testing.T) {
 		}
 	}
 	// A scheduled Codex caller remains an ordinary live sender for handoff.
-	r := Record{Protocol: Protocol, ID: NewUUID(), Assistant: "codex", Title: "Scheduled export",
-		State: StateBriefed, ScheduleID: NewUUID(), ChildTerminalID: "%1", ChildConversationID: rootConversation,
-		PermissionMode: "full", CreatedAt: time.Now(), Claims: []string{}, ProjectDir: t.TempDir(), TimeoutMinutes: 30}
+	r := Record{
+		Protocol:            Protocol,
+		ID:                  NewUUID(),
+		Assistant:           "codex",
+		Title:               "Scheduled export",
+		State:               StateBriefed,
+		ChildTerminalID:     "%1",
+		ChildConversationID: rootConversation,
+		PermissionMode:      "full",
+		CreatedAt:           time.Now(),
+		Claims:              []string{},
+		ProjectDir:          t.TempDir(),
+		TimeoutMinutes:      30,
+		RecordSchedule:      brokerstate.RecordSchedule{ScheduleID: NewUUID()},
+	}
 	if err := b.Save(ctx, r, HashSecret("test-secret"), "task.briefed"); err != nil {
 		t.Fatal(err)
 	}

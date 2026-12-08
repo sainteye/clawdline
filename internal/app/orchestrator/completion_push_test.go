@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/brokerfs"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -127,10 +128,20 @@ func TestBatchPushWaitsForLastChildAndSendsOnce(t *testing.T) {
 	}
 	b.testNotifications().OnPushEnabled = func(string) bool { return true }
 	for _, id := range []string{"task-one", "task-two"} {
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: id,
-			State: StateBriefed, CreatedAt: time.Now(), Claims: []string{},
-			Root:           &RootRef{SessionID: rootConversation, Assistant: "claude"},
-			RootTerminalID: "%1", BatchID: "batch-one"}
+		r := Record{
+			Protocol:  Protocol,
+			ID:        id,
+			Assistant: "claude",
+			Title:     id,
+			State:     StateBriefed,
+			CreatedAt: time.Now(),
+			Claims:    []string{},
+			Root:      &RootRef{SessionID: rootConversation, Assistant: "claude"},
+			RecordOwnership: brokerstate.RecordOwnership{
+				RootTerminalID: "%1",
+				BatchID:        "batch-one",
+			},
+		}
 		if err := b.Save(ctx, r, HashSecret("secret"), "task.queued"); err != nil {
 			t.Fatal(err)
 		}

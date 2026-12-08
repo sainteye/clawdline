@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -58,14 +59,14 @@ func (b *Coordination) WaitComposerOrDialog(ctx context.Context, terminalID, ass
 // TendRootDialogs is the beat's look at every Feature Root left at a dialog.
 // It answers how many it settled.
 func (b *Coordination) TendRootDialogs(ctx context.Context, rd brokerstate.Reading) int {
-	rows, err := b.tasks.Store.ListOpenedIn(ctx, ledger.TableRootAssignments, brokerstate.AssignmentAwaitingDialog, brokerstate.AssignmentListLimit)
+	rows, err := b.tasks.Store.ListOpenedIn(ctx, ledger.TableRootAssignments, model.AssignmentAwaitingDialog, brokerstate.AssignmentListLimit)
 	if err != nil {
 		return 0
 	}
 	settled := 0
 	for _, o := range rows {
-		var a brokerstate.RootAssignment
-		if json.Unmarshal(o.Record, &a) != nil || a.State != brokerstate.AssignmentAwaitingDialog {
+		var a model.RootAssignment
+		if json.Unmarshal(o.Record, &a) != nil || a.State != model.AssignmentAwaitingDialog {
 			continue
 		}
 		if out, done := b.tendRootDialog(ctx, rd, a); done {
@@ -78,7 +79,7 @@ func (b *Coordination) TendRootDialogs(ctx context.Context, rd brokerstate.Readi
 	return settled
 }
 
-func (b *Coordination) tendRootDialog(ctx context.Context, rd brokerstate.Reading, a brokerstate.RootAssignment) (brokerstate.RootAssignment, bool) {
+func (b *Coordination) tendRootDialog(ctx context.Context, rd brokerstate.Reading, a model.RootAssignment) (model.RootAssignment, bool) {
 	if a.Executor == nil {
 		return b.failAssignment(ctx, a.ID, "brief_failed: the Root Assignment names no terminal to brief"), true
 	}

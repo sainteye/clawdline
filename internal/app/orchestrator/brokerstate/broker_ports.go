@@ -37,7 +37,7 @@ type TerminalPort interface {
 	Type(ctx context.Context, terminalID, text string) error
 	TypeBoundWork(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error
 	SubmitHeld(ctx context.Context, terminalID, typed string) error
-	TypePrepared(ctx context.Context, terminalID, text string, prepare Prepare) error
+	TypePrepared(ctx context.Context, terminalID, text string, prepare outboxsvc.Prepare) error
 	StashRebound() bool
 	Choosing(ctx context.Context, terminalID string) bool
 	Screen(ctx context.Context, terminalID string) (string, bool)
@@ -51,7 +51,7 @@ type TerminalPortFuncs struct {
 	OnType          func(ctx context.Context, terminalID, text string) error
 	OnTypeBoundWork func(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error
 	OnSubmitHeld    func(ctx context.Context, terminalID, typed string) error
-	OnTypePrepared  func(ctx context.Context, terminalID, text string, prepare Prepare) error
+	OnTypePrepared  func(ctx context.Context, terminalID, text string, prepare outboxsvc.Prepare) error
 	OnStashRebound  func() bool
 	OnChoosing      func(ctx context.Context, terminalID string) bool
 	OnScreen        func(ctx context.Context, terminalID string) (string, bool)
@@ -95,7 +95,7 @@ func (f TerminalPortFuncs) SubmitHeld(ctx context.Context, terminalID, typed str
 	return f.OnSubmitHeld(ctx, terminalID, typed)
 }
 
-func (f TerminalPortFuncs) TypePrepared(ctx context.Context, terminalID, text string, prepare Prepare) error {
+func (f TerminalPortFuncs) TypePrepared(ctx context.Context, terminalID, text string, prepare outboxsvc.Prepare) error {
 	if f.OnTypePrepared == nil {
 		return ErrTerminalPortUnavailable
 	}
@@ -318,11 +318,6 @@ func (b *SessionHost) SupportsWorkflow() bool {
 func (f TerminalPortFuncs) HoldsTyped(screen, typed string) bool {
 	return f.OnHoldsTyped != nil && f.OnHoldsTyped(screen, typed)
 }
-
-// Prepare runs inside the send's turn of the terminal's lane, before any of the
-// notice is typed: press writes raw key bytes, look captures the screen. An
-// error means nothing may be typed.
-type Prepare = outboxsvc.Prepare
 
 // TypeLine is TerminalIO.Type behind the effect guard.
 func (b *SessionHost) TypeLine(ctx context.Context, terminalID, text string) error {

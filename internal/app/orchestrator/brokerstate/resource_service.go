@@ -5,68 +5,10 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
-	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
-type ResourceService = resourcesvc.Service
-
-type TaskDirPort = resourcesvc.TaskDirPort
-
-type ProjectsPort = resourcesvc.ProjectsPort
-
-type GitPort = resourcesvc.GitPort
-
-type ResourceFSPort = resourcesvc.ResourceFSPort
-
-type ReclaimDecision = resourcesvc.ReclaimDecision
-
-type ReclaimReport = resourcesvc.ReclaimReport
-
-type childGoCache = resourcesvc.ChildGoCache
-
-type GateScratch = resourcesvc.GateScratch
-
 const (
-	ReclaimWorktree            = resourcesvc.ReclaimWorktree
-	ReclaimTaskDir             = resourcesvc.ReclaimTaskDir
-	ReclaimCallbackFiles       = resourcesvc.ReclaimCallbackFiles
-	ReclaimRemoved             = resourcesvc.ReclaimRemoved
-	ReclaimPreserved           = resourcesvc.ReclaimPreserved
-	ReclaimKept                = resourcesvc.ReclaimKept
-	ReclaimWouldRemove         = resourcesvc.ReclaimWouldRemove
-	ReclaimWouldPreserve       = resourcesvc.ReclaimWouldPreserve
-	WhyLanded                  = resourcesvc.WhyLanded
-	WhyEmpty                   = resourcesvc.WhyEmpty
-	WhyCommittedOnBranch       = resourcesvc.WhyCommittedOnBranch
-	WhyPreserved               = resourcesvc.WhyPreserved
-	WhyWorkScratch             = resourcesvc.WhyWorkScratch
-	WhyCallbackFiles           = resourcesvc.WhyCallbackFiles
-	WhyLive                    = resourcesvc.WhyLive
-	WhyGrace                   = resourcesvc.WhyGrace
-	WhyOwnerPresent            = resourcesvc.WhyOwnerPresent
-	WhyOwnerUnknown            = resourcesvc.WhyOwnerUnknown
-	WhyPathNotOwned            = resourcesvc.WhyPathNotOwned
-	WhyUnreadable              = resourcesvc.WhyUnreadable
-	WhyNested                  = resourcesvc.WhyNested
-	WhyFiltered                = resourcesvc.WhyFiltered
-	WhyPreserveFail            = resourcesvc.WhyPreserveFail
-	WhyChanged                 = resourcesvc.WhyChanged
-	WhyOutputsUnverified       = resourcesvc.WhyOutputsUnverified
-	WhyUnrecorded              = resourcesvc.WhyUnrecorded
-	WhyRemoveFailed            = resourcesvc.WhyRemoveFailed
-	WhyReclaimDeadline         = resourcesvc.WhyReclaimDeadline
-	ReclaimRemoving            = resourcesvc.ReclaimRemoving
-	ReclaimGraceDefault        = resourcesvc.ReclaimGraceDefault
-	ReclaimTaskArtifacts       = resourcesvc.ReclaimTaskArtifacts
-	WhyArtifactRetention       = resourcesvc.WhyArtifactRetention
-	WhyLandingUnsettled        = resourcesvc.WhyLandingUnsettled
-	WhyPinned                  = resourcesvc.WhyPinned
-	WhyEndUnknown              = resourcesvc.WhyEndUnknown
-	ReclaimRootWorktree        = resourcesvc.ReclaimRootWorktree
-	WhyRootWorktreeIdle        = resourcesvc.WhyRootWorktreeIdle
-	ReclaimRootAssignmentCache = resourcesvc.ReclaimRootAssignmentCache
-	WhyRootAssignmentCacheIdle = resourcesvc.WhyRootAssignmentCacheIdle
 
 	// RootWorktreeRetentionSecondsLimit is the idle retention for landed Root checkouts.
 	RootWorktreeRetentionSecondsLimit = 7 * 24 * 60 * 60
@@ -76,30 +18,8 @@ const (
 	StorageBreakdownCategorySecondsLimit = 5
 )
 
-func TaskRoot(tasks TaskDirPort) string { return resourcesvc.TaskRoot(tasks) }
-
-func OwnedPath(root, path, name string) bool { return resourcesvc.OwnedPath(root, path, name) }
-
-func RemoveOwned(fs ResourceFSPort, root, path, name string) error {
-	return resourcesvc.RemoveOwned(fs, root, path, name)
-}
-
-func DirExists(path string) bool { return resourcesvc.DirExists(path) }
-
-func RepoSlug(repo string) string { return resourcesvc.RepoSlug(repo) }
-
-func BranchName(id string) string { return resourcesvc.BranchName(id) }
-
-func ResourceOwnerScope() taskresources.Scope { return resourcesvc.ResourceOwnerScope() }
-
-func StorageBreakdownCategoryCount() int { return resourcesvc.StorageBreakdownCategoryCount() }
-
 func ScanStorageBreakdown(ctx context.Context, dir string, measure func(context.Context, string) (int64, error)) ([]contract.MachineStorageBucket, int64, bool) {
 	return resourcesvc.ScanStorageBreakdown(ctx, dir, time.Duration(StorageBreakdownCategorySecondsLimit)*time.Second, measure)
-}
-
-func ScanStorageBreakdownWithCategoryTimeout(ctx context.Context, dir string, timeout time.Duration, measure func(context.Context, string) (int64, error)) ([]contract.MachineStorageBucket, int64, bool) {
-	return resourcesvc.ScanStorageBreakdown(ctx, dir, timeout, measure)
 }
 
 // A handoff package under <state dir>/handoffs/<id> is kept while its
@@ -119,8 +39,6 @@ const (
 	HandoffPackageSweepEvery = time.Hour
 	HandoffPackageSweepFirst = 5 * time.Minute
 )
-
-type HandoffSweepReport = resourcesvc.HandoffSweepReport
 
 func ResourceTask(r Record) resourcesvc.Task {
 	writes, known := r.DeclaredWrites()
@@ -174,10 +92,6 @@ func ResourceTabs(rd Reading) resourcesvc.TabEvidence {
 	}
 }
 
-func CallbackResourceFailure(ctx context.Context, id string, err error) string {
-	return resourcesvc.CallbackResourceFailure(ctx, id, err)
-}
-
 func (b *TaskLedger) WorktreeRoot() string { return resourcesvc.WorktreeRoot(b.Dir) }
 
 func (b *TaskLedger) WorktreePath(repo, id string) string {
@@ -190,12 +104,6 @@ func (b *TaskLedger) ReclaimGraceFor(r Record) time.Duration {
 	return b.Resources.GraceFor(ResourceTask(r))
 }
 
-func ArtifactRetention() time.Duration { return resourcesvc.ArtifactRetention() }
-
-func ArtifactRetentionState(state State) bool { return resourcesvc.ArtifactRetentionState(state) }
-
-func ValidateGateGoCache(taskDir, path string) error {
-	return resourcesvc.ValidateGateGoCache(taskDir, path)
+func (b *TaskLedger) GateScratch(taskID string) resourcesvc.GateScratch {
+	return b.Resources.GateScratch(taskID)
 }
-
-func (b *TaskLedger) GateScratch(taskID string) GateScratch { return b.Resources.GateScratch(taskID) }

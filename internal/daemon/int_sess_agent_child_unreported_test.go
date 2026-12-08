@@ -9,6 +9,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -74,8 +75,10 @@ func TestIntSessChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestar
 		ChildTerminalID:     p.s.ID,
 		ChildBackend:        string(session.BackendOwned),
 		ChildConversationID: p.s.ConversationID,
-		AssistantOwner:      owner,
-		AssistantReview:     &orchestrator.AssistantReview{Round: 1},
+		RecordOwnership: brokerstate.RecordOwnership{
+			AssistantOwner:  owner,
+			AssistantReview: &orchestrator.AssistantReview{Round: 1},
+		},
 	}
 	intSessSeedBotChildTask(t, s, task)
 
@@ -206,8 +209,10 @@ func TestIntSessChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 			ChildTerminalID:     term,
 			ChildBackend:        string(session.BackendOwned),
 			ChildConversationID: conv,
-			AssistantOwner:      owner,
-			AssistantReview:     &orchestrator.AssistantReview{Round: 1},
+			RecordOwnership: brokerstate.RecordOwnership{
+				AssistantOwner:  owner,
+				AssistantReview: &orchestrator.AssistantReview{Round: 1},
+			},
 		}
 	}
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -71,8 +72,16 @@ func TestAPendingLandingNamesWhoMustMove(t *testing.T) {
 		{Protocol: Protocol, ID: owned, Assistant: "claude", Title: "t", State: StateBriefed,
 			CreatedAt: time.Now(), Claims: []string{"a.go"},
 			Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}},
-		{Protocol: Protocol, ID: scheduled, Assistant: "claude", Title: "t", State: StateBriefed,
-			CreatedAt: time.Now(), Claims: []string{"b.go"}, ScheduleID: "5c000001-0000-4000-8000-000000000001"},
+		{
+			Protocol:       Protocol,
+			ID:             scheduled,
+			Assistant:      "claude",
+			Title:          "t",
+			State:          StateBriefed,
+			CreatedAt:      time.Now(),
+			Claims:         []string{"b.go"},
+			RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000001-0000-4000-8000-000000000001"},
+		},
 	} {
 		if err := b.Save(ctx, r, HashSecret("s"), "task.briefed"); err != nil {
 			t.Fatal(err)

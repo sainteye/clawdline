@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
@@ -29,7 +30,7 @@ func (s *machineEffectStore) StartEffect(ctx context.Context, id int64) (ledger.
 		return ledger.Effect{}, errMachineInterrupted
 	}
 	e, err := s.BrokerStorePort.StartEffect(ctx, id)
-	if err == nil && e.Kind == brokerstate.EffectMessage && ctx.Value(machineRelayFault{}) == opDuringStart {
+	if err == nil && e.Kind == outboxsvc.EffectMessage && ctx.Value(machineRelayFault{}) == opDuringStart {
 		return ledger.Effect{}, errMachineInterrupted
 	}
 	return e, err
@@ -92,16 +93,16 @@ func (m *brokerMachine) relay(op machineOp, slot int) {
 		m.code(err, "request_in_progress")
 		// The store stamps outbox rows with UTC wall time, while the test
 		// advances the broker clock for each operation.
-		effects, err := m.broker.Store.Effects(m.ctx, brokerstate.EffectMessage, w2Target)
+		effects, err := m.broker.Store.Effects(m.ctx, outboxsvc.EffectMessage, w2Target)
 		m.must(err)
 		for _, e := range effects {
 			if e.Receipt == nil || e.Receipt.Key != key {
 				continue
 			}
 			if s.state == ledger.EffectPending {
-				s.unattendedAt = e.CreatedAt.Add(brokerstate.UnattendedPending)
+				s.unattendedAt = e.CreatedAt.Add(outboxsvc.UnattendedPending)
 			} else {
-				s.unattendedAt = e.StartedAt.Add(brokerstate.UnattendedStarted)
+				s.unattendedAt = e.StartedAt.Add(outboxsvc.UnattendedStarted)
 			}
 			return
 		}
@@ -151,7 +152,7 @@ func (m *brokerMachine) checkMessages() {
 	rows, err := m.db.DB().Reader().QueryContext(m.ctx, `SELECT o.receipt_key, o.state, o.attempts, o.finished_at,
 		r.state, r.status, r.body FROM outbox o LEFT JOIN request_receipts r
 		ON r.scope = o.receipt_scope AND r.actor = o.receipt_actor AND r.key = o.receipt_key
-		WHERE o.kind = ?`, brokerstate.EffectMessage)
+		WHERE o.kind = ?`, outboxsvc.EffectMessage)
 	m.must(err)
 	defer rows.Close()
 	seen := make(map[string]bool)
@@ -344,7 +345,7 @@ func (m *brokerMachine) checkNotice(r Record, want *machineTask) {
 	case !want.acked.IsZero():
 		state = NoticeAcknowledged
 	case want.due.IsZero():
-		state = brokerstate.NoticeDeadLetter
+		state = model.NoticeDeadLetter
 	case want.deliveries > 0:
 		state = NoticeDelivered
 	}

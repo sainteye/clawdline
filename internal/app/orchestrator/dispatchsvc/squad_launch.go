@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 )
@@ -19,14 +20,14 @@ func (b *Service) CheckSquadDispatchActor(ctx context.Context, req DispatchReque
 	}
 	if record.Persona != "" {
 		if b.Squad == nil || !b.Squad.SupportsAutoDispatch() {
-			return brokerstate.Refuse(http.StatusServiceUnavailable, "squad_policy_unavailable", "Machine role dispatch setting is unavailable.")
+			return model.Refuse(http.StatusServiceUnavailable, "squad_policy_unavailable", "Machine role dispatch setting is unavailable.")
 		}
 		enabled, err := b.Squad.AutoDispatchEnabled(ctx)
 		if err != nil {
 			return err
 		}
 		if !enabled {
-			return brokerstate.Refuse(http.StatusConflict, "squad_auto_dispatch_disabled", "Automatic role selection is off on this machine.")
+			return model.Refuse(http.StatusConflict, "squad_auto_dispatch_disabled", "Automatic role selection is off on this machine.")
 		}
 	}
 	actor, bound, err := b.tasks.Store.AuthenticateSquadActor(ctx, req.ActorCapability)
@@ -46,18 +47,18 @@ func (b *Service) CheckSquadDispatchActor(ctx context.Context, req DispatchReque
 		}
 	}
 	if !bound || actor.TerminalID != rootTerminal || actor.ConversationID != record.Root.SessionID {
-		return brokerstate.Refuse(http.StatusForbidden, "session_actor_required", "This dispatch needs the current root Session's squad capability.")
+		return model.Refuse(http.StatusForbidden, "session_actor_required", "This dispatch needs the current root Session's squad capability.")
 	}
 	if record.Persona != "" && (actor.DefinitionID == "clawdline.persona.product-manager" || actor.DefinitionID == "clawdline.persona.architect") {
 		if b.Squad == nil || !b.Squad.SupportsAutoAssignable() {
-			return brokerstate.Refuse(http.StatusServiceUnavailable, "squad_policy_unavailable", "Role assignment settings are unavailable.")
+			return model.Refuse(http.StatusServiceUnavailable, "squad_policy_unavailable", "Role assignment settings are unavailable.")
 		}
 		allowed, err := b.Squad.AutoAssignable(ctx, record.Persona, record.ProjectDir)
 		if err != nil {
 			return err
 		}
 		if !allowed {
-			return brokerstate.Refuse(http.StatusConflict, "persona_disabled_for_auto_assignment", "This role is disabled for automatic assignment in the target Project.")
+			return model.Refuse(http.StatusConflict, "persona_disabled_for_auto_assignment", "This role is disabled for automatic assignment in the target Project.")
 		}
 	}
 	return nil

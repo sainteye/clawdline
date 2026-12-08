@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
@@ -79,7 +81,7 @@ func (b *Service) pass(ctx context.Context, number int64) brokerstate.Pulse {
 	// by subject keep their newest row.
 	if number%60 == 1 {
 		_, _ = b.tasks.Store.ExpireReceipts(ctx, "", receipt.Policy{}, b.tasks.Now())
-		_, _ = b.tasks.Store.PruneDoneEffects(ctx, b.tasks.Now(), []string{brokerstate.EffectCapacityPush, brokerstate.EffectPauseDelivery})
+		_, _ = b.tasks.Store.PruneDoneEffects(ctx, b.tasks.Now(), []string{outboxsvc.EffectCapacityPush, brokerstate.EffectPauseDelivery})
 		_, _ = b.tasks.Store.PruneReceiptTombstones(ctx, b.tasks.Now())
 	}
 	// Effects a broker that has since died left unfinished are settled with
@@ -286,7 +288,7 @@ func (b *Service) collectAccepted(ctx context.Context, r *brokerstate.Record) {
 	}
 	now, err := b.runtime.Accept(ctx, r.ID, receipt.Secret)
 	if err != nil {
-		if ref, ok := err.(brokerstate.Refusal); ok && ref.Code != "orchestrator_store_unavailable" && ref.Code != "task_credential_unreadable" {
+		if ref, ok := err.(model.Refusal); ok && ref.Code != "orchestrator_store_unavailable" && ref.Code != "task_credential_unreadable" {
 			b.observed.settleAccepted(r.ID, receipt.Secret)
 		}
 		return
@@ -301,10 +303,10 @@ func (b *Service) collectAccepted(ctx context.Context, r *brokerstate.Record) {
 // a task that finished in the meantime.
 func (b *Service) promote(ctx context.Context, id string) (brokerstate.Record, error) {
 	return b.tasks.Mutate(ctx, id, "task.briefed", func(r *brokerstate.Record) error {
-		if r.State != brokerstate.StateSpawning && r.State != brokerstate.StateQueued {
+		if r.State != model.StateSpawning && r.State != model.StateQueued {
 			return brokerstate.ErrUnchanged
 		}
-		r.State = brokerstate.StateBriefed
+		r.State = model.StateBriefed
 		return nil
 	})
 }
@@ -437,14 +439,14 @@ func (b *Service) Authentic(ctx context.Context, r brokerstate.Record, result ta
 // Measured on a Mac whose iTerm2 listing never completes: an iTerm2 child the
 // broker could not brief fell through every case above but the last, and
 // ended twelve minutes later as `timeout`, saying nothing of why.
-func SpawnVerdict(present, sourceComplete bool, r brokerstate.Record) (brokerstate.State, string, bool) {
+func SpawnVerdict(present, sourceComplete bool, r brokerstate.Record) (model.State, string, bool) {
 	switch {
 	case !present && sourceComplete:
-		return brokerstate.StateSpawnFailed, "The child session did not reach a prompt within 4 minutes, and its terminal " +
+		return model.StateSpawnFailed, "The child session did not reach a prompt within 4 minutes, and its terminal " +
 			"answered completely that the tab is gone. If several sessions were starting at once, they were " +
 			"competing for this machine.", true
 	case r.Unbriefed:
-		return brokerstate.StateSpawnFailed, brokerstate.UnbriefedVerdict(r), true
+		return model.StateSpawnFailed, brokerstate.UnbriefedVerdict(r), true
 	}
 	return "", "", false
 }
@@ -460,7 +462,7 @@ func (b *Service) runClocks(ctx context.Context, rd brokerstate.Reading, r broke
 		if b.dispatch.TendDialog(ctx, rd, r, p) {
 			return true
 		}
-	} else if r.State == brokerstate.StateSpawning && !r.SpawnedAt.IsZero() && now.Sub(r.SpawnedAt) > brokerstate.ReadyLimit {
+	} else if r.State == model.StateSpawning && !r.SpawnedAt.IsZero() && now.Sub(r.SpawnedAt) > brokerstate.ReadyLimit {
 		_, present := rd.Session(r.ChildTerminalID)
 		if r.ChildTerminalID == "" {
 			present = false
@@ -487,7 +489,7 @@ func (b *Service) runClocks(ctx context.Context, rd brokerstate.Reading, r broke
 	// A scheduled run still at work in its tab is not ended by its clock
 	// (scheduled_run.go): only its own result.json ends it then.
 	if deadline := r.Deadline(); r.AssistantReview == nil && !deadline.IsZero() && now.After(deadline) && !brokerstate.ScheduledRunStillWorking(rd, r) {
-		if _, err := b.dispatch.Settle(ctx, r.ID, brokerstate.StateTimeout,
+		if _, err := b.dispatch.Settle(ctx, r.ID, model.StateTimeout,
 			"The task passed its timeout without writing a result.", nil); err == nil {
 			p.TimedOut++
 			return true
@@ -557,10 +559,10 @@ func (b *Service) CloseChild(r brokerstate.Record, present bool) []ledger.Effect
 // the process is not running — an owner this Mac cannot account for is left
 // alone (DG-7).
 func (b *Service) settleOrphan(ctx context.Context, r brokerstate.Record) bool {
-	if r.State != brokerstate.StateQueued || r.Dispatcher == "" || !b.tasks.Store.OwnerGone(r.Dispatcher) {
+	if r.State != model.StateQueued || r.Dispatcher == "" || !b.tasks.Store.OwnerGone(r.Dispatcher) {
 		return false
 	}
-	_, err := b.dispatch.Settle(ctx, r.ID, brokerstate.StateSpawnFailed,
+	_, err := b.dispatch.Settle(ctx, r.ID, model.StateSpawnFailed,
 		"The daemon that admitted this task stopped before it recorded an open child tab. Dispatch it again.", nil)
 	return err == nil
 }

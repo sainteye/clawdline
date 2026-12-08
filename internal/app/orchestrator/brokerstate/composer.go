@@ -103,16 +103,6 @@ func framedComposer(lines []string) (int, bool) {
 	return 0, false
 }
 
-// ComposerState is what a composer holds, once there is one.
-type ComposerState = outboxsvc.ComposerState
-
-const (
-	ComposerNone   = outboxsvc.ComposerNone
-	ComposerEmpty  = outboxsvc.ComposerEmpty
-	ComposerQueued = outboxsvc.ComposerQueued
-	ComposerDraft  = outboxsvc.ComposerDraft
-)
-
 // ReadComposer answers what is in the composer, and exists because of the other
 // way a typed line does damage.
 //
@@ -145,34 +135,34 @@ const (
 // would have answered ComposerNone for every Codex root on the machine — Codex
 // draws no frame — and a notice is not held for a composer that was never
 // looked at.
-func ReadComposer(screen string, assistant session.Assistant) ComposerState {
+func ReadComposer(screen string, assistant session.Assistant) outboxsvc.ComposerState {
 	if assistant == session.AssistantGrok {
-		return ComposerNone
+		return outboxsvc.ComposerNone
 	}
 	if assistant == session.AssistantAntigravity {
 		facts := session.ReadAntigravityScreen(screen, false)
 		switch facts.Kind {
 		case session.AntigravityIdle:
-			return ComposerEmpty
+			return outboxsvc.ComposerEmpty
 		case session.AntigravityDraft:
-			return ComposerDraft
+			return outboxsvc.ComposerDraft
 		}
-		return ComposerNone
+		return outboxsvc.ComposerNone
 	}
 	caret, furnished, line := ReadComposerDetails(screen, assistant)
 	if !caret || !furnished {
-		return ComposerNone
+		return outboxsvc.ComposerNone
 	}
 	text := ComposerText(line)
 	switch {
 	case text == "":
-		return ComposerEmpty
+		return outboxsvc.ComposerEmpty
 	case hasAnyPrefix(text, composerQueuedHints):
-		return ComposerQueued
+		return outboxsvc.ComposerQueued
 	case hasAnyPrefix(text, composerPlaceholders):
-		return ComposerEmpty
+		return outboxsvc.ComposerEmpty
 	}
-	return ComposerDraft
+	return outboxsvc.ComposerDraft
 }
 
 // composerPlaceholders are what each CLI draws in an input line that is empty.

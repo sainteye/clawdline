@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -122,7 +123,7 @@ type TodoView struct {
 	// Landing is the ledger's exact state. The to-do reason deliberately
 	// maps incorporated to landed so the older rule vocabulary still closes
 	// it; this field lets a reader show the distinction without guessing.
-	Landing LandingState `json:"landing_state,omitempty"`
+	Landing model.LandingState `json:"landing_state,omitempty"`
 }
 
 // TodoPage is one read of a session's to-do list.
@@ -160,7 +161,7 @@ func (b *TaskLedger) BindLine(ctx context.Context, r *Record) error {
 		switch {
 		case err == nil:
 			f.RespawnLine = origin.WorkID
-		case !IsNotFound(err):
+		case !model.IsNotFound(err):
 			return err
 		}
 	}
@@ -209,9 +210,9 @@ func TaskFactsOf(r Record) work.TaskFacts {
 // rules' older outcome vocabulary. Incorporated is a proved settlement, so it
 // closes the obligation as landed while the landing record keeps the exact
 // distinction for task and console readers.
-func workLandingState(state LandingState) string {
-	if state == LandingIncorporated {
-		return string(LandingLanded)
+func workLandingState(state model.LandingState) string {
+	if state == model.LandingIncorporated {
+		return string(model.LandingLanded)
 	}
 	return string(state)
 }

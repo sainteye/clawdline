@@ -11,7 +11,6 @@ internal/adapters/ownrecords	Task	44	100
 internal/adapters/projectassistanthost	Host	40	105
 internal/adapters/transcript	LedgerState	49	100
 internal/app/orchestrator	Broker	40	201
-internal/app/orchestrator/brokerstate	Record	71	100
 internal/app/projectassistant	Engine	40	223
 internal/app/projectassistant	Service	40	105
 internal/daemon	Server	40	287

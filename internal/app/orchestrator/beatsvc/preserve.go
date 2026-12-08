@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/repository"
 )
 
@@ -22,7 +24,7 @@ func (b *Service) PreserveBotWork(ctx context.Context, r brokerstate.Record) (*b
 	} else if err != nil {
 		return nil, err
 	}
-	if w.Detached || w.Branch != brokerstate.BranchName(r.ID) || !brokerstate.OwnedPath(b.tasks.WorktreeRoot(), w.Path, r.ID) {
+	if w.Detached || w.Branch != resourcesvc.BranchName(r.ID) || !resourcesvc.OwnedPath(b.tasks.WorktreeRoot(), w.Path, r.ID) {
 		return nil, errors.New("the checkout does not match this task")
 	}
 	entry, err := b.maintenance.listedCheckout(ctx, w.Repository, w.Path)
@@ -136,7 +138,7 @@ func (b *Service) saveWorkerPatches(ctx context.Context, r brokerstate.Record, s
 }
 
 func LogWorkerPreservationFailure(id string, err error) {
-	var refusal brokerstate.Refusal
+	var refusal model.Refusal
 	if errors.As(err, &refusal) && refusal.Code == "work_preservation_unavailable" {
 		log.Printf("orchestrator: task %s: %v", id, err)
 	}

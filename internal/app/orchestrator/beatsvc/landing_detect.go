@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 const (
@@ -113,7 +115,7 @@ func (b *Maintenance) DetectLandings(ctx context.Context) int {
 // detectable is a record the detector may look at: finished, owing a
 // pending landing, on a branch of its own.
 func detectable(r brokerstate.Record) bool {
-	return r.State.Terminal() && r.Landing != nil && r.Landing.State == brokerstate.LandingPending &&
+	return r.State.Terminal() && r.Landing != nil && r.Landing.State == model.LandingPending &&
 		r.Worktree != nil && r.Worktree.Branch != "" && r.Worktree.Repository != "" && r.Worktree.Base != ""
 }
 
@@ -173,10 +175,10 @@ func (b *Maintenance) detectLanding(parent context.Context, r brokerstate.Record
 	// the broker is. Land (the exported one) is not called: a landing the
 	// root recorded closes the root's completion notice as read, and the
 	// broker noticing a merge is not the root reading anything.
-	_, err = b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{State: string(brokerstate.LandingLanded), Target: target, Commit: tip,
+	_, err = b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{State: string(model.LandingLanded), Target: target, Commit: tip,
 		Note: LandingDetectNote, Machine: true})
 	if err != nil {
-		var ref brokerstate.Refusal
+		var ref model.Refusal
 		if errors.As(err, &ref) && ref.Code == "stale_write" {
 			// Somebody wrote this landing while git was asked; the next look
 			// reads what they wrote.
@@ -191,8 +193,8 @@ func (b *Maintenance) detectLanding(parent context.Context, r brokerstate.Record
 // its tab opened, whether it is one and what its own branch and checkout show
 // it wrote — empty when they show nothing (nothingToLandRefusal). Asked
 // before the settling write, as readOnlyEvidence is, since git is slow.
-func (b *Maintenance) UnopenedEvidence(ctx context.Context, id string, state brokerstate.State) (unopened bool, wrote string) {
-	if state != brokerstate.StateSpawnFailed {
+func (b *Maintenance) UnopenedEvidence(ctx context.Context, id string, state model.State) (unopened bool, wrote string) {
+	if state != model.StateSpawnFailed {
 		return false, ""
 	}
 	r, _, err := b.tasks.Record(ctx, id)
@@ -226,24 +228,24 @@ func (b *Maintenance) UnopenedEvidence(ctx context.Context, id string, state bro
 // daemon that admitted them, sat in a Bot's pending-integration count with
 // nothing on their branches.
 func (b *Maintenance) settleEmpty(ctx context.Context, r brokerstate.Record) (bool, error) {
-	if r.Landing == nil || r.Landing.State != brokerstate.LandingPending || r.Landing.Target != "" || r.Worktree == nil {
+	if r.Landing == nil || r.Landing.State != model.LandingPending || r.Landing.Target != "" || r.Worktree == nil {
 		return false, nil
 	}
 	note := brokerstate.LandingEmptyNote
 	switch {
 	case brokerstate.TabNeverOpened(r):
 		note = brokerstate.LandingUnopenedNote
-	case r.State != brokerstate.StateSuccess && r.State != brokerstate.StateFailure:
+	case r.State != model.StateSuccess && r.State != model.StateFailure:
 		return false, nil
 	default:
 		if declared, known := r.DeclaredWrites(); !known || len(declared) > 0 {
 			return false, nil
 		}
 	}
-	_, err := b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{State: string(brokerstate.LandingNothingToLand), Note: note,
+	_, err := b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{State: string(model.LandingNothingToLand), Note: note,
 		Machine: true})
 	if err != nil {
-		var ref brokerstate.Refusal
+		var ref model.Refusal
 		if errors.As(err, &ref) && (ref.Code == "wrote_to_repository" || ref.Code == "stale_write") {
 			// It wrote something, or could not be read, or somebody else
 			// settled it meanwhile: the record says which, for a root.
@@ -280,7 +282,7 @@ func (b *Maintenance) onlyTarget(ctx context.Context, repo, head string) (string
 			busy[strings.TrimPrefix(c.Branch, "refs/heads/")] = true
 		}
 	}
-	tasks := brokerstate.BranchName("")
+	tasks := resourcesvc.BranchName("")
 	named := ""
 	for _, name := range branches {
 		if strings.HasPrefix(name, tasks) || busy[name] {
@@ -317,7 +319,7 @@ func (b *Maintenance) PrimaryLine(ctx context.Context, repo string) (string, err
 		return "", nil
 	}
 	line := strings.TrimPrefix(checkouts[0].Branch, "refs/heads/")
-	if line == "" || strings.HasPrefix(line, brokerstate.BranchName("")) {
+	if line == "" || strings.HasPrefix(line, resourcesvc.BranchName("")) {
 		return "", nil
 	}
 	return line, nil

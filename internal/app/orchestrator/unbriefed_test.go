@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -300,10 +301,22 @@ func TestTheSpawnClockSettlesAnUnbriefedChildWithoutAReading(t *testing.T) {
 				Assistant: session.AssistantClaude}}}
 	}
 	store := func(id string, unbriefed bool) {
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", State: StateSpawning, CreatedAt: now,
-			Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: "4F1C0000-0000-4000-8000-00000000A00" + id[len(id)-1:],
-			ChildBackend: "iterm", SpawnedAt: now.Add(-5 * time.Minute), Unbriefed: unbriefed,
-			SpawnError: "the child session did not reach a prompt"}
+		r := Record{
+			Protocol:        Protocol,
+			ID:              id,
+			Assistant:       "claude",
+			State:           StateSpawning,
+			CreatedAt:       now,
+			Claims:          []string{},
+			TimeoutMinutes:  240,
+			ChildTerminalID: "4F1C0000-0000-4000-8000-00000000A00" + id[len(id)-1:],
+			ChildBackend:    "iterm",
+			SpawnedAt:       now.Add(-5 * time.Minute),
+			RecordBriefingState: brokerstate.RecordBriefingState{
+				Unbriefed:  unbriefed,
+				SpawnError: "the child session did not reach a prompt",
+			},
+		}
 		if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 			t.Fatal(err)
 		}

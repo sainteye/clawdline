@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -12,8 +14,8 @@ import (
 // named by those records.
 type TaskLedger struct {
 	Store     BrokerStorePort
-	Resources ResourceService
-	Outbox    OutboxService
+	Resources resourcesvc.Service
+	Outbox    outboxsvc.Service[Record]
 	Dir       string
 	Clock     func() time.Time
 	runtime   ledgerBroker

@@ -14,6 +14,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -121,7 +122,7 @@ func TestTheTabPolicyIsOneTable(t *testing.T) {
 	linger := 3 * time.Minute
 	plain := Record{}
 	sched := func(closeTab string) Record {
-		return Record{ScheduleID: "5c000000-0000-4000-8000-000000000001", ScheduleCloseTab: closeTab}
+		return Record{RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000000-0000-4000-8000-000000000001", ScheduleCloseTab: closeTab}}
 	}
 	cases := []struct {
 		name   string
@@ -164,7 +165,7 @@ func TestOneTasksTabPolicyNamesTheRuleThatApplied(t *testing.T) {
 		return r
 	}
 	sched := func(closeTab string) Record {
-		return Record{ScheduleID: "5c000000-0000-4000-8000-000000000002", ScheduleCloseTab: closeTab}
+		return Record{RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000000-0000-4000-8000-000000000002", ScheduleCloseTab: closeTab}}
 	}
 	cases := []struct {
 		name    string

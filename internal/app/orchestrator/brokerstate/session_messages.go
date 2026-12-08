@@ -2,11 +2,7 @@ package brokerstate
 
 import (
 	"strings"
-
-	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 )
-
-type Relayed = outboxsvc.Relayed
 
 func IsLowercaseUUID(v string) bool {
 	if len(v) != 36 {

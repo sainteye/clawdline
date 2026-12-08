@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/project"
 )
 
@@ -104,7 +105,7 @@ func TestTheFieldsThisBrokerStillRefusesNameNoRetiredApp(t *testing.T) {
 // them. Pinned here because this string is the only place the three meet, and
 // it is what a person's machine executes.
 func TestTheLineACodexChildIsTypedCarriesTheEffort(t *testing.T) {
-	r := Record{Assistant: "codex", PermissionMode: "full", Model: "gpt-5.6-sol", ReasoningEffort: "xhigh"}
+	r := Record{Assistant: "codex", PermissionMode: "full", RecordLaunchOptions: brokerstate.RecordLaunchOptions{Model: "gpt-5.6-sol", ReasoningEffort: "xhigh"}}
 	launch, err := projects.Admit(projects.LaunchRequest{
 		ProjectRoot: "/work/app", Assistant: r.Assistant, Model: r.Model, ReasoningEffort: r.ReasoningEffort,
 	})

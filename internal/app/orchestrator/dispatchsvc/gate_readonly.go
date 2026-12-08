@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 func (b *Coordination) PrepareGateReadonly(r brokerstate.Record) error {
@@ -14,7 +15,7 @@ func (b *Coordination) PrepareGateReadonly(r brokerstate.Record) error {
 		return fmt.Errorf("the checker checkout is not detached")
 	}
 	if filepath.Clean(r.Dir) != filepath.Clean(b.tasks.Resources.Tasks.Path(r.ID)) ||
-		!brokerstate.OwnedPath(brokerstate.TaskRoot(b.tasks.Resources.Tasks), r.Dir, r.ID) {
+		!resourcesvc.OwnedPath(resourcesvc.TaskRoot(b.tasks.Resources.Tasks), r.Dir, r.ID) {
 		return fmt.Errorf("the checker task directory is not broker-owned")
 	}
 	scratch := b.tasks.GateScratch(r.ID)
@@ -22,14 +23,14 @@ func (b *Coordination) PrepareGateReadonly(r brokerstate.Record) error {
 	if err := os.Mkdir(work, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
-	if !brokerstate.OwnedPath(r.Dir, work, "work") {
+	if !resourcesvc.OwnedPath(r.Dir, work, "work") {
 		return fmt.Errorf("the checker scratch is not broker-owned")
 	}
 	for _, path := range []string{scratch.Build, scratch.Cache, scratch.Temp} {
 		if err := os.Mkdir(path, 0o700); err != nil && !os.IsExist(err) {
 			return err
 		}
-		if !brokerstate.OwnedPath(work, path, filepath.Base(path)) {
+		if !resourcesvc.OwnedPath(work, path, filepath.Base(path)) {
 			return fmt.Errorf("the checker scratch path is not broker-owned: %s", path)
 		}
 		info, err := os.Lstat(path)

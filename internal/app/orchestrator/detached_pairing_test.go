@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 )
 
@@ -134,7 +135,7 @@ func TestAPairingHandOffProgressIsAWordAndNeverTheOffer(t *testing.T) {
 	}{
 		{"queued", Record{State: StateQueued}, PairingAgentProgress{State: PairingAgentStarting}},
 		{"briefed, not signed", Record{State: StateBriefed}, PairingAgentProgress{State: PairingAgentStarting}},
-		{"a dialog", Record{State: StateSpawning, AwaitingDialogSince: at}, PairingAgentProgress{State: PairingAgentDialog}},
+		{"a dialog", Record{State: StateSpawning, RecordBriefingState: brokerstate.RecordBriefingState{AwaitingDialogSince: at}}, PairingAgentProgress{State: PairingAgentDialog}},
 		{"signed", Record{State: StateBriefed, AcceptedAt: at}, PairingAgentProgress{State: PairingAgentWorking}},
 		{"done", Record{State: StateSuccess, Instructions: brief,
 			Result: &taskdir.Result{Summary: "ran clawdline cloud pair -offer '" + testPairingOffer + "'; browser AB"}},
@@ -143,7 +144,7 @@ func TestAPairingHandOffProgressIsAWordAndNeverTheOffer(t *testing.T) {
 			PairingAgentProgress{State: PairingAgentFailed, FailedReason: "ssh: no route"}},
 		{"timed out", Record{State: StateTimeout, Verdict: "no result in 15 minutes"},
 			PairingAgentProgress{State: PairingAgentFailed, FailedReason: "no result in 15 minutes"}},
-		{"tab never opened", Record{State: StateSpawnFailed, SpawnError: "no terminal"},
+		{"tab never opened", Record{State: StateSpawnFailed, RecordBriefingState: brokerstate.RecordBriefingState{SpawnError: "no terminal"}},
 			PairingAgentProgress{State: PairingAgentFailed, FailedReason: "no terminal"}},
 		{"cancelled", Record{State: StateCancelled}, PairingAgentProgress{State: PairingAgentFailed, FailedReason: "cancelled"}},
 	}

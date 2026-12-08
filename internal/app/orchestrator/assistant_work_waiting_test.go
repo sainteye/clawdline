@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -28,9 +29,18 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	id := "b0a10001-0000-4000-8000-000000000001"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "waiting child", State: StateSpawning,
-		CreatedAt: now, Claims: []string{}, TimeoutMinutes: 60, SpawnedAt: now,
-		AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}}
+	r := Record{
+		Protocol:        Protocol,
+		ID:              id,
+		Assistant:       "claude",
+		Title:           "waiting child",
+		State:           StateSpawning,
+		CreatedAt:       now,
+		Claims:          []string{},
+		TimeoutMinutes:  60,
+		SpawnedAt:       now,
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
+	}
 	if err := b.Save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
@@ -72,9 +82,19 @@ func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 	now := b.Now()
 	b.Clock = func() time.Time { return now }
 	id := "b0a10001-0000-4000-8000-000000000002"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "Synthetic result", State: StateSuccess,
-		CreatedAt: now, FinishedAt: now, Claims: []string{}, TimeoutMinutes: 60, Landing: &Landing{State: LandingPending},
-		AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}}
+	r := Record{
+		Protocol:        Protocol,
+		ID:              id,
+		Assistant:       "claude",
+		Title:           "Synthetic result",
+		State:           StateSuccess,
+		CreatedAt:       now,
+		FinishedAt:      now,
+		Claims:          []string{},
+		TimeoutMinutes:  60,
+		Landing:         &Landing{State: LandingPending},
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}},
+	}
 	if err := b.Save(ctx, r, HashSecret("s"), "task.finished"); err != nil {
 		t.Fatal(err)
 	}

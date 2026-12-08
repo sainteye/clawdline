@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
@@ -92,7 +93,7 @@ func (b *TaskLedger) CheckLocalCredential(id, hash string) error {
 
 // CredentialRefusal answers a credential check: gone or substituted is
 // final, a read that failed is asked again.
-func CredentialRefusal(err error) Refusal {
+func CredentialRefusal(err error) model.Refusal {
 	if errors.Is(err, task.ErrCredentialUnreadable) {
 		return credentialUnreadable()
 	}
@@ -101,13 +102,13 @@ func CredentialRefusal(err error) Refusal {
 
 // credentialUnreadable is retryable: nothing is settled and the child or
 // the next beat asks again.
-func credentialUnreadable() Refusal {
-	return Refuse(http.StatusServiceUnavailable, "task_credential_unreadable",
+func credentialUnreadable() model.Refusal {
+	return model.Refuse(http.StatusServiceUnavailable, "task_credential_unreadable",
 		"The local task credential could not be read just now. Nothing was recorded; run the same command again.")
 }
 
-func CredentialUnavailable() Refusal {
-	return Refuse(http.StatusForbidden, "task_credential_unavailable",
+func CredentialUnavailable() model.Refusal {
+	return model.Refuse(http.StatusForbidden, "task_credential_unavailable",
 		"The local task credential is unavailable. Check the original task directory on the dispatching machine. If the credential is missing, changed, or revoked, dispatch a new task.")
 }
 
@@ -115,15 +116,13 @@ func CredentialUnavailable() Refusal {
 // row it could not decode. It is exported for the console's task list, which
 // shows this daemon's own children beside the Swift app's — and which must
 // show a row it cannot read as exactly that, not leave it out.
-func (b *TaskLedger) Records(ctx context.Context) ([]Record, []Unreadable, error) {
+func (b *TaskLedger) Records(ctx context.Context) ([]Record, []outboxsvc.Unreadable, error) {
 	return b.Ledger(ctx)
 }
 
-type Unreadable = outboxsvc.Unreadable
-
 // StateUnreadable is how an Unreadable row is spelled wherever a task state
 // is expected (the task list, the inventory).
-const StateUnreadable State = "unreadable"
+const StateUnreadable model.State = "unreadable"
 
 // Record reads one task, or says this store has never heard of it, or says
 // the row is there and cannot be read — three answers, and the third is a 409
@@ -131,34 +130,34 @@ const StateUnreadable State = "unreadable"
 // until somebody can say what it holds.
 func (b *TaskLedger) Record(ctx context.Context, id string) (Record, string, error) {
 	if b == nil || b.Store == nil {
-		return Record{}, "", StoreError(errLedgerStoreUnavailable)
+		return Record{}, "", model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	st := b.Store
 	row, err := st.BrokerTask(ctx, id)
 	if errors.Is(err, ledger.ErrNoTask) {
-		return Record{}, "", notFoundTask()
+		return Record{}, "", model.NotFoundTask()
 	}
 	if err != nil {
-		return Record{}, "", StoreError(err)
+		return Record{}, "", model.StoreError(err)
 	}
 	r, err := Decode(row.Record)
 	if err != nil {
-		return Record{}, "", taskUnreadable(unreadableRow(row, err))
+		return Record{}, "", taskUnreadable(outboxsvc.UnreadableRow(row, err))
 	}
 	r.applyTexts(row.Texts)
 	n, err := st.BrokerNotice(ctx, id)
 	switch {
 	case err == nil:
-		r.Notice = noticeOf(n)
+		r.Notice = outboxsvc.NoticeOf(n)
 	case !errors.Is(err, ledger.ErrNoNotice):
-		return Record{}, "", StoreError(err)
+		return Record{}, "", model.StoreError(err)
 	}
 	return r, row.SecretHash, nil
 }
 
 // taskUnreadable is the refusal every route gives for an Unreadable row.
-func taskUnreadable(u Unreadable) Refusal {
-	return RefuseWith(http.StatusConflict, "task_unreadable",
+func taskUnreadable(u outboxsvc.Unreadable) model.Refusal {
+	return model.RefuseWith(http.StatusConflict, "task_unreadable",
 		"A task with this id is stored and cannot be read. It is not absent, so nothing was changed "+
 			"and nothing may reuse the id; the row stays as it is for a person to inspect.",
 		map[string]any{"task": u.ID, "stored_state": u.StoredState, "cause": u.Cause})
@@ -166,7 +165,7 @@ func taskUnreadable(u Unreadable) Refusal {
 
 // IsUnreadable reports whether err is the refusal for an Unreadable row.
 func IsUnreadable(err error) bool {
-	ref, ok := err.(Refusal)
+	ref, ok := err.(model.Refusal)
 	return ok && ref.Code == "task_unreadable"
 }
 
@@ -195,21 +194,21 @@ func (b *TaskLedger) Create(ctx context.Context, r Record, secretHash string, ef
 // CommitTaskCreation still checks uniqueness in the write transaction.
 func (b *TaskLedger) CheckTaskCreation(ctx context.Context, id string) error {
 	if b == nil || b.Store == nil {
-		return StoreError(errLedgerStoreUnavailable)
+		return model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	_, err := b.Store.BrokerTask(ctx, id)
 	switch {
 	case errors.Is(err, ledger.ErrNoTask):
 		return nil
 	case err != nil:
-		return StoreError(err)
+		return model.StoreError(err)
 	default:
 		return taskExists(id)
 	}
 }
 
-func taskExists(id string) Refusal {
-	return RefuseWith(http.StatusConflict, "task_exists",
+func taskExists(id string) model.Refusal {
+	return model.RefuseWith(http.StatusConflict, "task_exists",
 		"A task with this id was stored while this dispatch was being admitted; nothing was written over it.",
 		map[string]any{"task": id})
 }
@@ -218,7 +217,7 @@ func taskExists(id string) Refusal {
 // holds its gate across this transaction and publishes afterward.
 func (b *TaskLedger) CommitTaskCreation(ctx context.Context, r Record, secretHash string, effects ...ledger.Effect) ([]int64, error) {
 	if b == nil || b.Store == nil {
-		return nil, StoreError(errLedgerStoreUnavailable)
+		return nil, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
@@ -247,11 +246,11 @@ func (b *TaskLedger) CommitTaskCreation(ctx context.Context, r Record, secretHas
 		return nil, taskExists(r.ID)
 	}
 	if errors.Is(err, ledger.ErrGateRespawnExists) {
-		return nil, Refuse(http.StatusConflict, "gate_respawn_exhausted",
+		return nil, model.Refuse(http.StatusConflict, "gate_respawn_exhausted",
 			"This verification gate family already has its one allowed respawn descendant.")
 	}
 	if err != nil {
-		return nil, StoreError(err)
+		return nil, model.StoreError(err)
 	}
 	return ids, nil
 }
@@ -275,7 +274,7 @@ func (b *TaskLedger) SaveWith(ctx context.Context, r Record, secretHash string, 
 
 func (b *TaskLedger) saveAt(ctx context.Context, r Record, secretHash string, kind string, notice *ledger.BrokerNotice, version int64) error {
 	if b == nil || b.Store == nil {
-		return StoreError(errLedgerStoreUnavailable)
+		return model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
@@ -375,7 +374,7 @@ func (b *TaskLedger) MutateTx(ctx context.Context, id, kind string, change func(
 // to another is that pair, and the pair is what the event keeps (D18).
 func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map[string]any, change func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error)) (Record, []int64, error) {
 	if b == nil || b.Store == nil {
-		return Record{}, nil, StoreError(errLedgerStoreUnavailable)
+		return Record{}, nil, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	var out Record
 	// decided is the error this broker's own code answered from inside the
@@ -390,18 +389,18 @@ func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map
 	_, ids, err := b.Store.UpdateBrokerTask(ctx, id, func(tx ports.BrokerTaskTx, row ledger.BrokerRow) (*ledger.BrokerWrite, error) {
 		r, err := Decode(row.Record)
 		if err != nil {
-			decided = taskUnreadable(unreadableRow(row, err))
+			decided = taskUnreadable(outboxsvc.UnreadableRow(row, err))
 			return nil, decided
 		}
 		r.applyTexts(row.Texts)
 		n, err := tx.Notice(id)
 		switch {
 		case err == nil:
-			r.Notice = noticeOf(n)
+			r.Notice = outboxsvc.NoticeOf(n)
 		case !errors.Is(err, ledger.ErrNoNotice):
 			return nil, err
 		}
-		var before *Notice
+		var before *model.Notice
 		if r.Notice != nil {
 			copied := *r.Notice
 			before = &copied
@@ -427,16 +426,16 @@ func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map
 		var opened *ledger.BrokerNotice
 		switch {
 		case before == nil && r.Notice != nil:
-			nr := noticeRow(r.ID, *r.Notice)
+			nr := outboxsvc.NoticeRow(r.ID, *r.Notice)
 			opened = &nr
-		case before != nil && (r.Notice == nil || !sameNotice(*before, *r.Notice)):
+		case before != nil && (r.Notice == nil || !outboxsvc.SameNotice(*before, *r.Notice)):
 			decided = ErrNoticeOutsideLedger
 			return nil, decided
 		}
 		if !wasTerminal && r.State.Terminal() && r.AssistantOwner != nil {
-			effects = append(effects, ledger.Effect{Kind: EffectAssistantWorkCompleted, Subject: r.ID})
+			effects = append(effects, ledger.Effect{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r.ID})
 		} else if !wasTerminal && !wasWaiting && !r.State.Terminal() && !r.AwaitingDialogSince.IsZero() && r.AssistantOwner != nil {
-			effects = append(effects, ledger.Effect{Kind: EffectAssistantWorkWaiting, Subject: r.ID})
+			effects = append(effects, ledger.Effect{Kind: botsvc.EffectAssistantWorkWaiting, Subject: r.ID})
 		}
 		body := map[string]any{"state": r.State, "task": r.ID}
 		for k, v := range extra {
@@ -456,7 +455,7 @@ func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map
 		if decided != nil && errors.Is(err, decided) {
 			return out, nil, err
 		}
-		return out, nil, StoreError(err)
+		return out, nil, model.StoreError(err)
 	}
 	if wrote {
 		b.TaskListChanged()
@@ -474,7 +473,7 @@ func (b *TaskLedger) Authenticate(ctx context.Context, id, secret string) (Recor
 		return Record{}, "", err
 	}
 	if !SecretMatches(hash, secret) {
-		return Record{}, "", badSecret()
+		return Record{}, "", model.BadSecret()
 	}
 	if err := b.CheckLocalCredential(id, hash); err != nil {
 		return Record{}, "", CredentialRefusal(err)
@@ -494,23 +493,23 @@ func (b *TaskLedger) LiveTasks(ctx context.Context) ([]Record, error) {
 }
 
 // liveStates is every state a task can still move out of.
-var liveStates = []string{string(StateQueued), string(StateSpawning), string(StateBriefed)}
+var liveStates = []string{string(model.StateQueued), string(model.StateSpawning), string(model.StateBriefed)}
 
 // LiveLedger is liveTasks with the live rows it could not decode.
-func (b *TaskLedger) LiveLedger(ctx context.Context) ([]Record, []Unreadable, error) {
+func (b *TaskLedger) LiveLedger(ctx context.Context) ([]Record, []outboxsvc.Unreadable, error) {
 	if b == nil || b.Store == nil {
-		return nil, nil, StoreError(errLedgerStoreUnavailable)
+		return nil, nil, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	rows, err := b.Store.BrokerTasksInState(ctx, liveStates)
 	if err != nil {
-		return nil, nil, StoreError(err)
+		return nil, nil, model.StoreError(err)
 	}
 	out := []Record{}
-	bad := []Unreadable{}
+	bad := []outboxsvc.Unreadable{}
 	for _, row := range rows {
 		r, err := Decode(row.Record)
 		if err != nil {
-			bad = append(bad, unreadableRow(row, err))
+			bad = append(bad, outboxsvc.UnreadableRow(row, err))
 			continue
 		}
 		if !r.State.Terminal() {
@@ -529,7 +528,7 @@ func (b *TaskLedger) LiveLedger(ctx context.Context) ([]Record, []Unreadable, er
 // choosing either would group the work under a session that is not its owner.
 func (b *SessionHost) TerminalFor(ctx context.Context, conversationID, assistant string) (session.Session, error) {
 	if b.Live == nil {
-		return session.Session{}, Refuse(http.StatusConflict, "registry_stale",
+		return session.Session{}, model.Refuse(http.StatusConflict, "registry_stale",
 			"The live session registry is incomplete; retry after the next scan.")
 	}
 	matches := []session.Session{}
@@ -546,10 +545,10 @@ func (b *SessionHost) TerminalFor(ctx context.Context, conversationID, assistant
 	case 1:
 		return matches[0], nil
 	case 0:
-		return session.Session{}, Refuse(http.StatusNotFound, "conversation_not_found",
+		return session.Session{}, model.Refuse(http.StatusNotFound, "conversation_not_found",
 			"No live session is bound to that exact conversation id.")
 	default:
-		return session.Session{}, Refuse(http.StatusConflict, "conversation_ambiguous",
+		return session.Session{}, model.Refuse(http.StatusConflict, "conversation_ambiguous",
 			"More than one live session claims that conversation id; none was chosen.")
 	}
 }
@@ -581,10 +580,6 @@ func SortedUnique(in []string) []string {
 	return out
 }
 
-type BotService = botsvc.Service[Record]
-
-type OutboxService = outboxsvc.Service[Record]
-
 // The broker's record stays with task admission and settlement. These
 // projections let the outbox decode and select rows without depending on them.
 var recordLedgerCodec = outboxsvc.LedgerCodec[Record]{
@@ -592,26 +587,20 @@ var recordLedgerCodec = outboxsvc.LedgerCodec[Record]{
 	ID:              func(r Record) string { return r.ID },
 	Terminal:        func(r Record) bool { return r.State.Terminal() },
 	ChildTerminalID: func(r Record) string { return r.ChildTerminalID },
-	LandingPending:  func(r Record) bool { return r.Landing != nil && r.Landing.State == LandingPending },
-	SetNotice:       func(r *Record, n *Notice) { r.Notice = n },
+	LandingPending:  func(r Record) bool { return r.Landing != nil && r.Landing.State == model.LandingPending },
+	SetNotice:       func(r *Record, n *model.Notice) { r.Notice = n },
 }
 
-type TaskWindow = outboxsvc.TaskWindow[Record]
-
-func (b *TaskLedger) Ledger(ctx context.Context) ([]Record, []Unreadable, error) {
+func (b *TaskLedger) Ledger(ctx context.Context) ([]Record, []outboxsvc.Unreadable, error) {
 	return b.Outbox.Ledger(ctx, b.Store, recordLedgerCodec)
 }
 
-func (b *TaskLedger) TaskWindow(ctx context.Context, finished int) (TaskWindow, error) {
+func (b *TaskLedger) TaskWindow(ctx context.Context, finished int) (outboxsvc.TaskWindow[Record], error) {
 	return b.Outbox.TaskWindow(ctx, b.Store, recordLedgerCodec, finished)
 }
 
-func (b *TaskLedger) SessionTasks(ctx context.Context, terminals []string) ([]Record, []Unreadable, error) {
+func (b *TaskLedger) SessionTasks(ctx context.Context, terminals []string) ([]Record, []outboxsvc.Unreadable, error) {
 	return b.Outbox.SessionTasks(ctx, b.Store, recordLedgerCodec, terminals)
-}
-
-func unreadableRow(row ledger.BrokerRow, err error) Unreadable {
-	return outboxsvc.UnreadableRow(row, err)
 }
 
 // DecodedRecords is ledger for the callers that act on a record's contents — the

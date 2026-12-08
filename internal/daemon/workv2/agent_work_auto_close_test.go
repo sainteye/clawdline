@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
@@ -94,12 +95,20 @@ func seedSweepTask(t *testing.T, f *routeFixture, p *closeSweepTerminal, repo, w
 	t.Helper()
 	head := sweepGit(t, w, "rev-parse", "HEAD")
 	now := time.Now()
-	r := orchestrator.Record{ID: sweepTaskID, State: orchestrator.StateSuccess, Assistant: "claude",
-		CreatedAt: now, FinishedAt: now, ProjectDir: repo, Repository: repo,
-		ChildTerminalID: p.row.ID, ChildConversationID: p.row.ConversationID, ChildBackend: "tmux",
-		Result:         &taskdir.Result{Status: "success", Close: &session.ReportClose{Decision: "ready"}},
-		AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{BotID: "fixture-bot"}}},
-		Worktree:       &orchestrator.Worktree{Repository: repo, Path: w, Branch: orchestrator.BranchName(sweepTaskID), Head: head, Base: base},
+	r := orchestrator.Record{
+		ID:                  sweepTaskID,
+		State:               orchestrator.StateSuccess,
+		Assistant:           "claude",
+		CreatedAt:           now,
+		FinishedAt:          now,
+		ProjectDir:          repo,
+		Repository:          repo,
+		ChildTerminalID:     p.row.ID,
+		ChildConversationID: p.row.ConversationID,
+		ChildBackend:        "tmux",
+		Result:              &taskdir.Result{Status: "success", Close: &session.ReportClose{Decision: "ready"}},
+		Worktree:            &orchestrator.Worktree{Repository: repo, Path: w, Branch: orchestrator.BranchName(sweepTaskID), Head: head, Base: base},
+		RecordOwnership:     brokerstate.RecordOwnership{AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{BotID: "fixture-bot"}}}},
 	}
 	edit(&r)
 	raw, err := json.Marshal(r)

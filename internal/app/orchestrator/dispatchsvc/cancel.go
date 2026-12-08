@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -41,26 +42,26 @@ type Cancelled struct {
 
 // CancelTask settles a live task `cancelled`, stopping its child's tab.
 func (b *Service) CancelTask(ctx context.Context, id, reason, key string, c CancelCaller) (Cancelled, error) {
-	if !brokerstate.IsTaskID(id) {
-		return Cancelled{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", "task_id must be a lowercase UUID.")
+	if !model.IsTaskID(id) {
+		return Cancelled{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task", "task_id must be a lowercase UUID.")
 	}
 	reason = strings.Join(strings.Fields(reason), " ")
 	if reason == "" {
-		return Cancelled{}, brokerstate.Refuse(http.StatusBadRequest, "reason_required",
+		return Cancelled{}, model.Refuse(http.StatusBadRequest, "reason_required",
 			"Say why the task is cancelled: --reason \"wrong brief\", \"wrong scope\", \"duplicate of <id>\".")
 	}
 	if len(reason) > CancelReasonLimit {
-		return Cancelled{}, brokerstate.RefuseRawWith(http.StatusUnprocessableEntity, "reason_too_long",
+		return Cancelled{}, model.RefuseRawWith(http.StatusUnprocessableEntity, "reason_too_long",
 			fmt.Sprintf("The reason is %d bytes; a cancel's reason is at most %d.", len(reason), CancelReasonLimit),
 			map[string]any{"limit": CancelReasonLimit})
 	}
 	key = strings.TrimSpace(key)
 	if len(key) > CancelKeyLimit {
-		return Cancelled{}, brokerstate.Refuse(http.StatusBadRequest, "bad_idempotency_key",
+		return Cancelled{}, model.Refuse(http.StatusBadRequest, "bad_idempotency_key",
 			fmt.Sprintf("An Idempotency-Key is at most %d characters.", CancelKeyLimit))
 	}
 	r, _, err := b.tasks.Record(ctx, id)
-	if brokerstate.IsNotFound(err) {
+	if model.IsNotFound(err) {
 		if a, rootErr := b.coordination.RootAssignmentByID(ctx, id); rootErr == nil {
 			return b.coordination.cancelRootViaCLI(ctx, a, reason, c)
 		}
@@ -76,7 +77,7 @@ func (b *Service) CancelTask(ctx context.Context, id, reason, key string, c Canc
 		return cancelledAlready(r, key)
 	}
 	if r.Gate != nil || r.Kind == brokerstate.TaskKindVerificationGate {
-		return Cancelled{}, brokerstate.RefuseWith(http.StatusConflict, "gate_task_not_cancellable",
+		return Cancelled{}, model.RefuseWith(http.StatusConflict, "gate_task_not_cancellable",
 			"This is a verification gate's task; its round is the Board's to decide, and it is not cancelled from here.",
 			map[string]any{"state": string(r.State)})
 	}
@@ -85,7 +86,7 @@ func (b *Service) CancelTask(ctx context.Context, id, reason, key string, c Canc
 	if r.Callback != nil {
 		stop = []ledger.Effect{CallbackStopEffect(r)}
 	}
-	settled, ids, err := b.SettleWith(ctx, id, brokerstate.StateCancelled, verdict, nil, func(rec *brokerstate.Record) {
+	settled, ids, err := b.SettleWith(ctx, id, model.StateCancelled, verdict, nil, func(rec *brokerstate.Record) {
 		rec.Cancellation = &brokerstate.Cancellation{By: by, Key: key}
 	}, stop...)
 	if errors.Is(err, brokerstate.ErrAlreadyTerminal) {
@@ -108,10 +109,10 @@ func (b *Service) CancelTask(ctx context.Context, id, reason, key string, c Canc
 // same success when it is a resend of the cancel that ended it, a conflict
 // naming the state otherwise.
 func cancelledAlready(r brokerstate.Record, key string) (Cancelled, error) {
-	if r.State == brokerstate.StateCancelled && r.Cancellation != nil && key != "" && r.Cancellation.Key == key {
+	if r.State == model.StateCancelled && r.Cancellation != nil && key != "" && r.Cancellation.Key == key {
 		return Cancelled{Record: r, Replayed: true}, nil
 	}
-	return Cancelled{}, brokerstate.RefuseRawWith(http.StatusConflict, "task_already_terminal",
+	return Cancelled{}, model.RefuseRawWith(http.StatusConflict, "task_already_terminal",
 		fmt.Sprintf("Task %s has already ended (%s); there is nothing to cancel.", r.ID, r.State),
 		map[string]any{"state": string(r.State)})
 }
@@ -130,11 +131,11 @@ func (b *Service) cancelCaller(ctx context.Context, r brokerstate.Record, c Canc
 	if c.Capability != "" {
 		actor, ok, err := b.tasks.Store.AuthenticateSquadActor(ctx, c.Capability)
 		if err != nil {
-			return "", "", brokerstate.Refuse(http.StatusServiceUnavailable, "store_unavailable",
+			return "", "", model.Refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"The calling Session's capability could not be checked.")
 		}
 		if !ok {
-			return "", "", brokerstate.Refuse(http.StatusForbidden, "session_actor_required",
+			return "", "", model.Refuse(http.StatusForbidden, "session_actor_required",
 				"That squad capability is not a current Session's.")
 		}
 		conversation, bound = actor.ConversationID, true
@@ -151,26 +152,26 @@ func (b *Service) cancelCaller(ctx context.Context, r brokerstate.Record, c Canc
 				return brokerstate.BotCancelBy(bot.Key), who, nil
 			}
 		}
-		return "", "", brokerstate.Refuse(http.StatusForbidden, "not_task_root",
+		return "", "", model.Refuse(http.StatusForbidden, "not_task_root",
 			"This task has no root Session; only the person, from the console, or its dispatching Bot may cancel it.")
 	}
 	if conversation == "" {
-		return "", "", brokerstate.Refuse(http.StatusBadRequest, "session_required",
+		return "", "", model.Refuse(http.StatusBadRequest, "session_required",
 			"Name the calling Session: send its squad capability, or its conversation id as session_id.")
 	}
 	if conversation != root {
-		return "", "", brokerstate.RefuseRawWith(http.StatusForbidden, "not_task_root",
+		return "", "", model.RefuseRawWith(http.StatusForbidden, "not_task_root",
 			"Only the root Session that dispatched this task ("+rootName(r)+") or the person, from the console, "+
 				"may cancel it.", map[string]any{"root_session": root})
 	}
 	if !bound {
 		_, _, hasSnapshot, err := b.tasks.Store.SquadSnapshotForConversation(ctx, root)
 		if err != nil {
-			return "", "", brokerstate.Refuse(http.StatusServiceUnavailable, "store_unavailable",
+			return "", "", model.Refuse(http.StatusServiceUnavailable, "store_unavailable",
 				"Whether the root Session carries a squad capability could not be checked.")
 		}
 		if hasSnapshot {
-			return "", "", brokerstate.Refuse(http.StatusForbidden, "session_actor_required",
+			return "", "", model.Refuse(http.StatusForbidden, "session_actor_required",
 				"The root Session that dispatched this task carries a squad capability; a cancel from it must send it.")
 		}
 	}

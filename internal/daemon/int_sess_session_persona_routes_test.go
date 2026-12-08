@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -77,7 +78,7 @@ func TestIntSessASessionRowSaysWhichPersonaItWasLaunchedAs(t *testing.T) {
 // A dispatched task's row names the persona its brief asked for.
 func TestIntSessATaskRowNamesItsPersona(t *testing.T) {
 	s := intSessNew(t)
-	row := intSessTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "codex", Persona: "security"})
+	row := intSessTaskRow(context.Background(), s, orchestrator.Record{ID: "t", Assistant: "codex", RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "security"}})
 	if got := intSessWire(t, row)["persona"]; got != "security" {
 		t.Fatalf("persona = %v", got)
 	}

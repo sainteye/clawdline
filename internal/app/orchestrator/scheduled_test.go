@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -47,8 +48,15 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 		}
 		var trusted []string
 		launchIO(b).OnTrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
-		r := Record{Protocol: Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: c.assistant,
-			Title: "daily", Claims: []string{}, ScheduleID: c.schedule, Worktree: c.worktree}
+		r := Record{
+			Protocol:       Protocol,
+			ID:             "7ab00040-0000-4000-8000-000000000040",
+			Assistant:      c.assistant,
+			Title:          "daily",
+			Claims:         []string{},
+			Worktree:       c.worktree,
+			RecordSchedule: brokerstate.RecordSchedule{ScheduleID: c.schedule},
+		}
 		got := b.Spawn(ctx, r, project, "s", func() {})
 		if got.State == StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.name, got.SpawnError)

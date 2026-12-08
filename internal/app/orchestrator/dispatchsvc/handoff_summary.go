@@ -8,13 +8,14 @@ import (
 	"os"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // WriteHandoffSummary publishes a complete file without replacing an existing
 // package. Retrying after a failed admission may reuse the identical summary.
 func (b *Coordination) WriteHandoffSummary(id string, data []byte) error {
 	unwritable := func(err error) error {
-		return brokerstate.RefuseWith(http.StatusInternalServerError, "handoff_package_unwritable",
+		return model.RefuseWith(http.StatusInternalServerError, "handoff_package_unwritable",
 			"The handoff package could not be written; nothing was opened.", map[string]any{"cause": err.Error()})
 	}
 	if err := os.MkdirAll(b.HandoffRoot(), 0o700); err != nil {
@@ -81,6 +82,6 @@ func (b *Coordination) WriteHandoffSummary(id string, data []byte) error {
 			return nil
 		}
 	}
-	return brokerstate.Refuse(http.StatusConflict, "handoff_package_conflict",
+	return model.Refuse(http.StatusConflict, "handoff_package_conflict",
 		"The handoff package already contains a different summary; nothing was opened.")
 }

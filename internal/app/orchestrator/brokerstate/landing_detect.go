@@ -1,5 +1,9 @@
 package brokerstate
 
+import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+)
+
 // LandingEmptyNote is the note an automatic nothing_to_land carries.
 const LandingEmptyNote = "recorded by the broker: it declared no writes, its branch carries nothing past " +
 	"its base and its checkout holds no change"
@@ -13,5 +17,5 @@ const LandingUnopenedNote = "recorded by the broker: its tab never opened, its b
 // assistant ever ran in its checkout, whatever it declared it would write.
 // The same evidence reclaim.go reads as "never_opened".
 func TabNeverOpened(r Record) bool {
-	return r.State == StateSpawnFailed && r.ChildTerminalID == "" && r.SpawnedAt.IsZero()
+	return r.State == model.StateSpawnFailed && r.ChildTerminalID == "" && r.SpawnedAt.IsZero()
 }

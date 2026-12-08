@@ -19,6 +19,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -68,8 +69,16 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := orchestrator.Record{
-		ID: "ca820000-0000-4000-8000-000000000000", Dir: profile, Assistant: projects.AssistantAntigravity,
-		Title: place.Label, Persona: "backend", Model: "synthetic-pro", ReasoningEffort: "high", PermissionMode: "edits",
+		ID:             "ca820000-0000-4000-8000-000000000000",
+		Dir:            profile,
+		Assistant:      projects.AssistantAntigravity,
+		Title:          place.Label,
+		PermissionMode: "edits",
+		RecordLaunchOptions: brokerstate.RecordLaunchOptions{
+			Persona:         "backend",
+			Model:           "synthetic-pro",
+			ReasoningEffort: "high",
+		},
 	}
 	child, err := s.broker.OwnedChildren.OpenChild(ctx, r, profile, published.LaunchID, published.Files, workflow)
 	if err != nil {

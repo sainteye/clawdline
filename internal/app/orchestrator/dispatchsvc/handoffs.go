@@ -17,6 +17,9 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/project"
@@ -29,35 +32,35 @@ import (
 // setting and what is running choose, exactly as a child's tab is chosen.
 // addDirs are the directories outside cwd the session is told it may read;
 // persona is the built-in persona it is launched as, "" for none.
-func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, model, persona string, addDirs []string) (brokerstate.OpenedSession, error) {
-	if err := brokerstate.Outside(); err != nil {
-		return brokerstate.OpenedSession{}, err
+func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, model, persona string, addDirs []string) (orchmodel.OpenedSession, error) {
+	if err := outboxsvc.Outside(); err != nil {
+		return orchmodel.OpenedSession{}, err
 	}
 	if model == "" {
 		model = b.host.DefaultModel(assistant)
 	}
 	if assistant == project.AssistantGrok {
 		if !b.host.CanOpenOwnedSessionFor() {
-			return brokerstate.OpenedSession{}, errors.New("grok session host unavailable")
+			return orchmodel.OpenedSession{}, errors.New("grok session host unavailable")
 		}
 		row, err := b.host.OwnedChildren.OpenSessionFor(ctx, cwd, name, model, persona, addDirs, assistant)
 		if err != nil {
-			return brokerstate.OpenedSession{}, err
+			return orchmodel.OpenedSession{}, err
 		}
-		return brokerstate.OpenedSession{TerminalID: row.ID, Backend: string(row.Backend), OpenedAt: b.tasks.Now().Unix()}, nil
+		return orchmodel.OpenedSession{TerminalID: row.ID, Backend: string(row.Backend), OpenedAt: b.tasks.Now().Unix()}, nil
 	}
 	if assistant == project.AssistantAntigravity {
 		if !b.host.CanOpenOwnedSession() {
-			return brokerstate.OpenedSession{}, errors.New("antigravity session host unavailable")
+			return orchmodel.OpenedSession{}, errors.New("antigravity session host unavailable")
 		}
 		s, err := b.host.OwnedChildren.OpenSession(ctx, cwd, name, model, persona, addDirs)
 		if err != nil {
-			return brokerstate.OpenedSession{}, err
+			return orchmodel.OpenedSession{}, err
 		}
-		return brokerstate.OpenedSession{TerminalID: s.ID, Backend: string(s.Backend), OpenedAt: b.tasks.Now().Unix()}, nil
+		return orchmodel.OpenedSession{TerminalID: s.ID, Backend: string(s.Backend), OpenedAt: b.tasks.Now().Unix()}, nil
 	}
 	if b.host.Launcher == nil {
-		return brokerstate.OpenedSession{}, errors.New("this daemon cannot open a terminal")
+		return orchmodel.OpenedSession{}, errors.New("this daemon cannot open a terminal")
 	}
 	effort := rootLaunchEffort(ctx)
 	if effort == "" && (assistant == project.AssistantCodex || assistant == project.AssistantAntigravity) {
@@ -70,7 +73,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 	memory := b.MemoryFor(cwd)
 	preparedWorkflow, err := b.dispatch.PrepareWorkflow(ctx, cwd, "")
 	if err != nil {
-		return brokerstate.OpenedSession{}, err
+		return orchmodel.OpenedSession{}, err
 	}
 	workflowOpened := false
 	defer func() {
@@ -85,16 +88,16 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 		integrations, err = b.dispatch.integrationInstructions(ctx, cwd)
 	}
 	if err != nil {
-		return brokerstate.OpenedSession{}, err
+		return orchmodel.OpenedSession{}, err
 	}
 	launch, err := b.tasks.Resources.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
 		Language: b.host.SessionLanguage(assistant), Persona: preflightPersona, PersonaDir: b.PersonaDir(), Memory: memory, IntegrationInstructions: integrations})
 	if err != nil {
-		return brokerstate.OpenedSession{}, err
+		return orchmodel.OpenedSession{}, err
 	}
 	prepared, err := b.dispatch.prepareSquadLaunch(ctx, persona, cwd, nil)
 	if err != nil {
-		return brokerstate.OpenedSession{}, err
+		return orchmodel.OpenedSession{}, err
 	}
 	if prepared.files.PromptPath != "" {
 		launch, err = b.tasks.Resources.Projects.Admit(project.LaunchRequest{ProjectRoot: cwd, Assistant: assistant, Model: model, ReasoningEffort: effort,
@@ -102,7 +105,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 			SquadPromptPath: prepared.files.PromptPath, Memory: memory, IntegrationInstructions: integrations})
 		if err != nil {
 			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
-			return brokerstate.OpenedSession{}, err
+			return orchmodel.OpenedSession{}, err
 		}
 	}
 	args := append([]string{}, launch.Arguments...)
@@ -152,7 +155,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 			if prepared.launch.ID != "" {
 				_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 			}
-			return brokerstate.OpenedSession{}, brokerstate.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
+			return orchmodel.OpenedSession{}, orchmodel.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
 				"This machine already has as many terminal writes in hand as it admits; nothing was opened.",
 				map[string]any{"retry_after": 5})
 		}
@@ -162,7 +165,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 	reach := project.TmuxReach(b.host.Launcher.TmuxReach(ctx))
 	choice := b.host.TerminalChoice()
 	plan := project.ChoosePlan(choice, itermOpen, reach)
-	out := brokerstate.OpenedSession{AutoCompactWindow: window}
+	out := orchmodel.OpenedSession{AutoCompactWindow: window}
 	switch plan {
 	case project.PlanITerm:
 		out.TerminalID, err = b.host.Launcher.NewITermTab(ctx, "cd "+project.ShellQuoted(cwd)+" && "+command)
@@ -181,7 +184,7 @@ func (b *Coordination) OpenSession(ctx context.Context, cwd, name, assistant, mo
 		if prepared.launch.ID != "" {
 			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
-		return brokerstate.OpenedSession{}, err
+		return orchmodel.OpenedSession{}, err
 	}
 	b.dispatch.recordSquadTerminal(ctx, prepared, out.TerminalID)
 	workflowOpened = true
@@ -270,11 +273,11 @@ func HandoffLine(path string) string {
 }
 
 func BadHandoff(message string) error {
-	return brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", message)
+	return orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task", message)
 }
 
 func badHandoffRaw(message string) error {
-	return brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_task", message)
+	return orchmodel.RefuseRaw(http.StatusUnprocessableEntity, "bad_task", message)
 }
 
 // OpenHandoff is the route. The order of the refusals is the Swift app's, so a
@@ -284,21 +287,21 @@ func badHandoffRaw(message string) error {
 // with its dispatch_work tool instead.
 func (b *Coordination) handoffSender(ctx context.Context, from string) (session.Session, error) {
 	sender, err := b.host.TerminalFor(ctx, from, "")
-	var ref brokerstate.Refusal
+	var ref orchmodel.Refusal
 	if err == nil || !errors.As(err, &ref) {
 		return sender, err
 	}
 	switch ref.Code {
 	case "conversation_not_found":
 		if _, bot := b.runtime.BotCaller(ctx, from); bot {
-			return session.Session{}, brokerstate.Refuse(http.StatusConflict, "sender_is_bot",
+			return session.Session{}, orchmodel.Refuse(http.StatusConflict, "sender_is_bot",
 				"That conversation is a Bot's own agent, which has no Session work to hand over. "+
 					"Open the Root with the Bot's dispatch_work tool in Root mode; its delivery arrives in the Bot's chat.")
 		}
-		return session.Session{}, brokerstate.Refuse(http.StatusNotFound, "sender_not_found",
+		return session.Session{}, orchmodel.Refuse(http.StatusNotFound, "sender_not_found",
 			"No live session is bound to that conversation id; a handoff is sent by a session that is here.")
 	case "conversation_ambiguous":
-		return session.Session{}, brokerstate.Refuse(http.StatusConflict, "sender_ambiguous",
+		return session.Session{}, orchmodel.Refuse(http.StatusConflict, "sender_ambiguous",
 			"More than one live session claims that conversation id; none was chosen.")
 	}
 	return session.Session{}, err
@@ -317,16 +320,16 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 		}
 		return h, true, nil
 	} else if !errors.Is(err, ledger.ErrNoOpened) {
-		return brokerstate.Handoff{}, false, brokerstate.StoreError(err)
+		return brokerstate.Handoff{}, false, orchmodel.StoreError(err)
 	}
 
 	from := strings.TrimSpace(req.FromSession)
 	switch {
 	case from == "":
-		return brokerstate.Handoff{}, false, brokerstate.Refuse(http.StatusBadRequest, "from_session_required",
+		return brokerstate.Handoff{}, false, orchmodel.Refuse(http.StatusBadRequest, "from_session_required",
 			"from_session is required: the conversation id of the session handing its work over.")
 	case utf8.RuneCountInString(from) > brokerstate.HandoffFromLimit:
-		return brokerstate.Handoff{}, false, brokerstate.Refuse(http.StatusBadRequest, "from_session_invalid",
+		return brokerstate.Handoff{}, false, orchmodel.Refuse(http.StatusBadRequest, "from_session_invalid",
 			"from_session is at most 200 characters.")
 	}
 	sender, err := b.handoffSender(ctx, from)
@@ -340,14 +343,14 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	rec, status, err := b.tasks.Store.Coordinator(ctx)
 	switch {
 	case err != nil:
-		return brokerstate.Handoff{}, false, brokerstate.RefuseWith(http.StatusConflict, "coordinator_store_unreadable",
+		return brokerstate.Handoff{}, false, orchmodel.RefuseWith(http.StatusConflict, "coordinator_store_unreadable",
 			"Whether the sender holds the machine role could not be read; nothing was opened.",
 			map[string]any{"cause": err.Error()})
 	case status == ledger.CoordinatorCorrupt || status == ledger.CoordinatorUnsupported:
-		return brokerstate.Handoff{}, false, brokerstate.Refuse(http.StatusConflict, "coordinator_store_unreadable",
+		return brokerstate.Handoff{}, false, orchmodel.Refuse(http.StatusConflict, "coordinator_store_unreadable",
 			"The machine role is stored in a form this daemon cannot read; nothing was opened.")
 	case rec != nil && rec.ConversationID == from:
-		return brokerstate.Handoff{}, false, brokerstate.RefuseWith(http.StatusConflict, "succession_required",
+		return brokerstate.Handoff{}, false, orchmodel.RefuseWith(http.StatusConflict, "succession_required",
 			"The sender holds the machine role, and a plain handoff would leave the role behind with nobody "+
 				"under it. Moving the role with the work is not something this daemon can do; the remediation "+
 				"in this refusal says what is missing and what can be done instead.",
@@ -368,7 +371,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 		return brokerstate.Handoff{}, false, BadHandoff("coordinator_plain_handoff must be the JSON value true.")
 	}
 	project := filepath.Clean(strings.TrimSpace(req.ProjectDir))
-	if !filepath.IsAbs(project) || !brokerstate.DirExists(project) {
+	if !filepath.IsAbs(project) || !resourcesvc.DirExists(project) {
 		return brokerstate.Handoff{}, false, BadHandoff("project_dir must be an absolute path to an existing directory.")
 	}
 	assistant := strings.TrimSpace(req.Assistant)
@@ -390,11 +393,11 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	pkg := filepath.Join(dir, "handoff.md")
 	if req.Summary != nil {
 		if req.Milestone == nil || !*req.Milestone {
-			return brokerstate.Handoff{}, false, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_milestone_summary",
+			return brokerstate.Handoff{}, false, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_milestone_summary",
 				"An uploaded summary requires milestone: true; nothing was opened.")
 		}
 		if problems := brokerstate.CheckMilestoneSummary([]byte(*req.Summary)); len(problems) > 0 {
-			return brokerstate.Handoff{}, false, brokerstate.RefuseWith(http.StatusUnprocessableEntity, "bad_milestone_summary",
+			return brokerstate.Handoff{}, false, orchmodel.RefuseWith(http.StatusUnprocessableEntity, "bad_milestone_summary",
 				"The uploaded milestone summary is invalid; nothing was opened.", map[string]any{"problems": problems})
 		}
 		if err := b.WriteHandoffSummary(req.ID, []byte(*req.Summary)); err != nil {
@@ -402,7 +405,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 		}
 	}
 	if info, err := os.Lstat(pkg); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return brokerstate.Handoff{}, false, brokerstate.RefuseRawWith(http.StatusUnprocessableEntity, "bad_task",
+		return brokerstate.Handoff{}, false, orchmodel.RefuseRawWith(http.StatusUnprocessableEntity, "bad_task",
 			"Write the handoff package first: "+pkg+
 				" must be a non-empty regular file (REFERENCES, VERIFICATION, OPEN THREADS). Then send the same request again.",
 			beatsvc.WithRemedy(map[string]any{"package": pkg, "handoff_id": req.ID, "project_dir": project,
@@ -411,12 +414,12 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 
 	milestone := req.Milestone != nil && *req.Milestone
 	if milestone {
-		data, err := brokerstate.ReadBounded(pkg, brokerstate.MilestoneSummaryLimit+1)
+		data, err := outboxsvc.ReadBounded(pkg, brokerstate.MilestoneSummaryLimit+1)
 		if err != nil {
 			return brokerstate.Handoff{}, false, badHandoffRaw("The milestone summary " + pkg + " could not be read: " + err.Error())
 		}
 		if problems := brokerstate.CheckMilestoneSummary(data); len(problems) > 0 {
-			return brokerstate.Handoff{}, false, brokerstate.RefuseRawWith(http.StatusUnprocessableEntity, "bad_milestone_summary",
+			return brokerstate.Handoff{}, false, orchmodel.RefuseRawWith(http.StatusUnprocessableEntity, "bad_milestone_summary",
 				fmt.Sprintf("%s is not a milestone summary (%d problems). It needs the sections %s, at most %d bytes, "+
 					"evidence as links, and no credential or conversation text. Fix it and send the same request again.",
 					pkg, len(problems), strings.Join(brokerstate.MilestoneSections, ", "), brokerstate.MilestoneSummaryLimit),
@@ -431,11 +434,11 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 		Milestone: milestone,
 	}
 	if h.SessionBoards, err = b.captureHandoffSessionBoards(ctx, sender, project); err != nil {
-		return brokerstate.Handoff{}, false, brokerstate.StoreError(err)
+		return brokerstate.Handoff{}, false, orchmodel.StoreError(err)
 	}
 	items, _, err := b.tasks.Store.WorkV2ItemsPage(ctx, "", from, "open", "", 0, "", ledger.WorkV2OpenLimit)
 	if err != nil {
-		return brokerstate.Handoff{}, false, brokerstate.StoreError(err)
+		return brokerstate.Handoff{}, false, orchmodel.StoreError(err)
 	}
 	for _, item := range items {
 		if filepath.Clean(item.ProjectPath) == project {
@@ -444,8 +447,8 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	}
 	if milestone {
 		obligations := b.runtime.GatherMilestoneObligations(ctx, from, h.BoardItems)
-		if err := brokerstate.WriteMilestoneObligations(dir, brokerstate.RenderMilestoneObligations(from, obligations)); err != nil {
-			return brokerstate.Handoff{}, false, brokerstate.Refuse(http.StatusInternalServerError, "handoff_package_unwritable",
+		if err := outboxsvc.WriteMilestoneObligations(dir, outboxsvc.RenderMilestoneObligations(from, obligations)); err != nil {
+			return brokerstate.Handoff{}, false, orchmodel.Refuse(http.StatusInternalServerError, "handoff_package_unwritable",
 				"obligations.md could not be written beside the summary; nothing was opened.")
 		}
 		h.Carried = obligations.Carried()
@@ -458,7 +461,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 				}
 			}
 		}
-		return brokerstate.Handoff{}, false, brokerstate.StoreError(err)
+		return brokerstate.Handoff{}, false, orchmodel.StoreError(err)
 	}
 	refund = false
 
@@ -466,7 +469,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 	// the sender's work, whatever the sender was launched as.
 	opened, openErr := b.OpenSession(ctx, project, SessionName("handoff", h.ID), assistant, model, "", []string{dir})
 	if openErr != nil {
-		var ref brokerstate.Refusal
+		var ref orchmodel.Refusal
 		if errors.As(openErr, &ref) {
 			_, _ = b.UpdateHandoff(ctx, h.ID, "handoff.spawn_failed", func(x *brokerstate.Handoff) {
 				x.State, x.Failure = brokerstate.HandoffSpawnFailed, ref.Message
@@ -483,7 +486,7 @@ func (b *Coordination) OpenHandoff(ctx context.Context, req HandoffRequest) (bro
 
 	line := HandoffLine(pkg)
 	if milestone {
-		line = brokerstate.MilestoneHandoffLine(dir)
+		line = outboxsvc.MilestoneHandoffLine(dir)
 	}
 	typed := b.typeOnce(ctx, opened.TerminalID, assistant, line, func(receiver session.Session) error {
 		if h.SessionBoards != nil && !b.pinHandoffSessionBoardReceiver(h.SessionBoards, receiver, h.Assistant) {
@@ -531,7 +534,7 @@ func (b *Coordination) HandoffReceipt(ctx context.Context, h brokerstate.Handoff
 		state, body = "first_line_failed", "The receiver was not given the handoff line: "+h.Failure
 	}
 	notice := map[string]any{
-		"protocol": brokerstate.NoticeProtocol, "version": brokerstate.NoticeVersion, "kind": "handoff_receipt", "audience": "source",
+		"protocol": orchmodel.NoticeProtocol, "version": orchmodel.NoticeVersion, "kind": "handoff_receipt", "audience": "source",
 		"handoff_id": h.ID, "assistant": h.Assistant, "project_dir": h.ProjectDir, "state": state, "body": body,
 	}
 	if h.Title != "" {
@@ -541,7 +544,7 @@ func (b *Coordination) HandoffReceipt(ctx context.Context, h brokerstate.Handoff
 	if err != nil || strings.ContainsAny(string(encoded), "\n\r") {
 		return
 	}
-	payload, _ := json.Marshal(brokerstate.MessageEffect{Target: h.FromTerm, Source: "clawdline", Accepted: b.tasks.Now().Unix(),
+	payload, _ := json.Marshal(outboxsvc.MessageEffect{Target: h.FromTerm, Source: "clawdline", Accepted: b.tasks.Now().Unix(),
 		Wire: "<clawdline-notice>" + string(encoded) + "</clawdline-notice>"})
 	accepted, _ := json.Marshal(map[string]any{"handoff": h.ID, "state": state})
 	ids, err := b.tasks.Store.RecordIntent(ctx,
@@ -566,7 +569,7 @@ const EffectHandoffReceipt = "handoff.receipt"
 func (b *Coordination) Handoffs(ctx context.Context) ([]brokerstate.Handoff, error) {
 	rows, err := b.tasks.Store.ListOpened(ctx, ledger.TableHandoffs, brokerstate.HandoffListLimit)
 	if err != nil {
-		return nil, brokerstate.StoreError(err)
+		return nil, orchmodel.StoreError(err)
 	}
 	out := make([]brokerstate.Handoff, 0, len(rows))
 	for _, o := range rows {
@@ -581,10 +584,10 @@ func (b *Coordination) Handoffs(ctx context.Context) ([]brokerstate.Handoff, err
 func (b *Coordination) HandoffByID(ctx context.Context, id string) (brokerstate.Handoff, error) {
 	o, err := b.tasks.Store.ReadOpened(ctx, ledger.TableHandoffs, id)
 	if errors.Is(err, ledger.ErrNoOpened) {
-		return brokerstate.Handoff{}, brokerstate.Refuse(http.StatusNotFound, "not_found", "No handoff named that.")
+		return brokerstate.Handoff{}, orchmodel.Refuse(http.StatusNotFound, "not_found", "No handoff named that.")
 	}
 	if err != nil {
-		return brokerstate.Handoff{}, brokerstate.StoreError(err)
+		return brokerstate.Handoff{}, orchmodel.StoreError(err)
 	}
 	return brokerstate.DecodeHandoff(o)
 }

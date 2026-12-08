@@ -16,7 +16,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -66,21 +68,21 @@ type CallbackRequest struct {
 	Env            map[string]string
 	TimeoutMinutes int
 	WorkID         string
-	Root           brokerstate.RootRef
+	Root           model.RootRef
 }
 
 // StartCallback admits a callback and starts its command.
 func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispatched, error) {
 	if b == nil {
-		return Dispatched{}, brokerstate.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
+		return Dispatched{}, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
 	bad := func(msg string) (Dispatched, error) {
-		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
+		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
 	badRaw := func(msg string) (Dispatched, error) {
-		return Dispatched{}, brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_task", msg)
+		return Dispatched{}, model.RefuseRaw(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
-	if !brokerstate.IsTaskID(req.TaskID) {
+	if !model.IsTaskID(req.TaskID) {
 		return bad("task_id must be a lowercase UUID.")
 	}
 	intent := req.Intent
@@ -94,11 +96,11 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 	switch {
 	case err == nil:
 		return b.replayCallback(ctx, held, intent, req)
-	case !brokerstate.IsNotFound(err):
+	case !model.IsNotFound(err):
 		return Dispatched{}, err
 	}
 	if !brokerstate.CallbackSupported {
-		return Dispatched{}, brokerstate.Refuse(http.StatusNotImplemented, "no_callback_capability",
+		return Dispatched{}, model.Refuse(http.StatusNotImplemented, "no_callback_capability",
 			"This platform cannot run a callback yet: it has no way to stop the command's whole process tree.")
 	}
 	title := strings.TrimSpace(req.Title)
@@ -142,17 +144,17 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 		return bad("timeout_minutes must be 1 to 240.")
 	}
 	if req.Root.SessionID == "" {
-		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "root_session_required",
+		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "root_session_required",
 			"A callback wakes the session that asked for it; root.session_id names that conversation.")
 	}
 	if req.Root.Assistant != "claude" && req.Root.Assistant != "codex" && req.Root.Assistant != "antigravity" && req.Root.Assistant != "grok" {
-		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "root_assistant_required",
+		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "root_assistant_required",
 			"root.assistant must be claude, codex, antigravity or grok.")
 	}
-	if req.WorkID != "" && !brokerstate.IsTaskID(req.WorkID) {
+	if req.WorkID != "" && !model.IsTaskID(req.WorkID) {
 		return bad("work_id must be a lowercase UUID naming a work item, or left out.")
 	}
-	root := &brokerstate.RootRef{SessionID: req.Root.SessionID, Assistant: req.Root.Assistant,
+	root := &model.RootRef{SessionID: req.Root.SessionID, Assistant: req.Root.Assistant,
 		ProjectDir: filepath.Clean(req.Dir), Label: req.Root.Label}
 	record := brokerstate.Record{
 		Protocol:       brokerstate.Protocol,
@@ -168,7 +170,7 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 		TimeoutMinutes: timeout,
 		Root:           root,
 		WorkID:         req.WorkID,
-		Callback:       &brokerstate.Callback{Intent: intent, Argv: append([]string(nil), req.Argv...), Dir: filepath.Clean(req.Dir), Env: env, DaemonEnv: b.bots.DaemonEnvironment()},
+		Callback:       &model.Callback{Intent: intent, Argv: append([]string(nil), req.Argv...), Dir: filepath.Clean(req.Dir), Env: env, DaemonEnv: b.bots.DaemonEnvironment()},
 	}
 	if err := b.tasks.BindLine(ctx, &record); err != nil {
 		return Dispatched{}, err
@@ -187,7 +189,7 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 
 	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
 	// The record is live as soon as it commits. There is no tab to brief.
-	record.State = brokerstate.StateBriefed
+	record.State = model.StateBriefed
 	record.Dispatcher = b.tasks.Store.Owner()
 	ids, err := b.createCallback(ctx, &record)
 	if err != nil {
@@ -235,18 +237,18 @@ func (b *Service) createCallback(ctx context.Context, record *brokerstate.Record
 		}
 	}
 	if mine >= brokerstate.MaxCallbacksPerRoot {
-		return nil, brokerstate.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
+		return nil, model.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
 			fmt.Sprintf("This session already has %d callbacks running; retry when one ends.", brokerstate.MaxCallbacksPerRoot),
 			map[string]any{"retry_after": 60})
 	}
 	if all >= brokerstate.MaxCallbacksPerMachine {
-		return nil, brokerstate.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
+		return nil, model.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
 			fmt.Sprintf("This machine already has %d callbacks running; retry when one ends.", brokerstate.MaxCallbacksPerMachine),
 			map[string]any{"retry_after": 60})
 	}
 	record.CreatedAt = b.tasks.Now()
 	if err := os.MkdirAll(record.Dir, 0o700); err != nil {
-		return nil, brokerstate.RefuseRaw(http.StatusInternalServerError, "callback_dir_unavailable",
+		return nil, model.RefuseRaw(http.StatusInternalServerError, "callback_dir_unavailable",
 			"Could not make the callback's task directory: "+err.Error())
 	}
 	return b.tasks.CommitTaskCreation(ctx, *record, "", ledger.Effect{Kind: EffectCallbackStart, Subject: record.ID})
@@ -287,22 +289,22 @@ func sameCallbackCaller(other, record brokerstate.Record) bool {
 }
 
 // RunCallbackStart is EffectCallbackStart.
-func (b *Service) RunCallbackStart(ctx context.Context, e ledger.Effect) brokerstate.EffectResult {
+func (b *Service) RunCallbackStart(ctx context.Context, e ledger.Effect) outboxsvc.Result {
 	r, _, err := b.tasks.Record(ctx, e.Subject)
 	if err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "the callback could not be read: " + err.Error()}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "the callback could not be read: " + err.Error()}
 	}
 	if r.Callback == nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "task " + r.ID + " is not a callback"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "task " + r.ID + " is not a callback"}
 	}
 	if r.State.Terminal() {
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the callback had already ended"}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the callback had already ended"}
 	}
 	files := brokerstate.CallbackFiles{Dir: r.Dir}
 	// Already ran, or running: this is a recovery's second attempt, and the
 	// first one got as far as the command.
 	if _, err := os.Stat(files.Exit()); err == nil {
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the command had already run; its exit status is on disk"}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the command had already run; its exit status is on disk"}
 	}
 	if held, err := brokerstate.LockHeld(files.Lock()); err == nil && held {
 		// The wrapper writes its pid first thing; a start caught between
@@ -313,7 +315,7 @@ func (b *Service) RunCallbackStart(ctx context.Context, e ledger.Effect) brokers
 			pid, _ = readPID(files.Pid())
 		}
 		if pid == 0 {
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "its lock is held but no pid was written; " +
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "its lock is held but no pid was written; " +
 				"not adopted, and nothing was started"}
 		}
 		if r.Callback.PID == 0 {
@@ -325,55 +327,55 @@ func (b *Service) RunCallbackStart(ctx context.Context, e ledger.Effect) brokers
 				return nil
 			})
 		}
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the command was already running; adopted"}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the command was already running; adopted"}
 	}
 	// Attempted before, and neither finished nor running: whatever happened
 	// to it — the machine went down with it, it was killed — it is not run a
 	// second time.
 	if _, err := os.Stat(files.Attempt()); err == nil {
 		b.settleCallbackExit(ctx, r.ID, nil, "", 0)
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "started before and ended with no exit status; not run again"}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "started before and ended with no exit status; not run again"}
 	}
 	prepared, resourceErr := b.runtime.PrepareCallbackResources(ctx, r)
 	if resourceErr != nil {
 		// Preparation can exhaust the attempt's context or return an empty
 		// record. Persist its cause under the original ID and a record context
 		// of its own, just as finishEffect does for the outbox outcome.
-		rec, cancel := brokerstate.RecordContext(ctx)
+		rec, cancel := outboxsvc.RecordContext(ctx)
 		defer cancel()
-		cause := brokerstate.CallbackResourceFailure(ctx, r.ID, resourceErr)
-		_, ids, err := b.SettleWith(rec, r.ID, brokerstate.StateFailure, cause, nil, func(x *brokerstate.Record) {
+		cause := resourcesvc.CallbackResourceFailure(ctx, r.ID, resourceErr)
+		_, ids, err := b.SettleWith(rec, r.ID, model.StateFailure, cause, nil, func(x *brokerstate.Record) {
 			// StartEffect returns the row before incrementing Attempts. Only
 			// its first invocation proves no earlier launch was possible.
 			x.Callback.NotStarted = e.Attempts == 0 && x.Callback.PID == 0 && x.Callback.StartedAt.IsZero()
 		})
 		if errors.Is(err, brokerstate.ErrAlreadyTerminal) {
-			return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the callback had already ended"}
+			return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the callback had already ended"}
 		}
 		if err == nil {
 			b.runtime.RunRecorded(rec, ids)
 		}
 		if err != nil {
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: cause + "; resource admission could not be recorded: " + err.Error()}
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: cause + "; resource admission could not be recorded: " + err.Error()}
 		}
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: cause}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: cause}
 	}
 	r = prepared
 	proc, err := brokerstate.StartCallbackProcess(r, files, b.CallbackLive(ctx, r.ID))
 	if errors.Is(err, ErrCallbackSettled) {
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the callback was settled before its command started; not started"}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the callback was settled before its command started; not started"}
 	}
 	if errors.Is(err, errCallbackUnread) {
 		// Not started and not settled: the beat settles it "never started"
 		// once nothing is left to start it, and no command ran.
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "not started: " + err.Error()}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "not started: " + err.Error()}
 	}
 	if err != nil {
-		if _, serr := b.Settle(ctx, r.ID, brokerstate.StateFailure, "The command could not be started: "+err.Error(), nil); serr != nil &&
+		if _, serr := b.Settle(ctx, r.ID, model.StateFailure, "The command could not be started: "+err.Error(), nil); serr != nil &&
 			!errors.Is(serr, brokerstate.ErrAlreadyTerminal) {
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "start failed and could not be recorded: " + serr.Error()}
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "start failed and could not be recorded: " + serr.Error()}
 		}
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the command could not be started: " + err.Error()}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the command could not be started: " + err.Error()}
 	}
 	b.bots.RememberCallback(r.ID, proc.Pgid)
 	start := b.LeaderStart(proc.Pid)
@@ -385,7 +387,7 @@ func (b *Service) RunCallbackStart(ctx context.Context, e ledger.Effect) brokers
 		return nil
 	})
 	go b.awaitCallback(r.ID, proc, began)
-	return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: fmt.Sprintf("started pid %d", proc.Pid)}
+	return outboxsvc.Result{State: ledger.EffectDone, Outcome: fmt.Sprintf("started pid %d", proc.Pid)}
 }
 
 // awaitCallback reaps a callback this process started and settles it on how
@@ -393,7 +395,7 @@ func (b *Service) RunCallbackStart(ctx context.Context, e ledger.Effect) brokers
 // an error: the task already says why it ended.
 func (b *Service) awaitCallback(id string, proc *brokerstate.CallbackProcess, began time.Time) {
 	exit, signal := proc.Wait()
-	ctx, cancel := context.WithTimeout(context.Background(), brokerstate.EffectLifetime)
+	ctx, cancel := context.WithTimeout(context.Background(), outboxsvc.EffectLifetime)
 	defer cancel()
 	// Settled before it is forgotten, so the beat cannot read the gap as a
 	// command nobody is waiting on and call a signal "unknown".
@@ -407,13 +409,13 @@ func (b *Service) settleCallbackExit(ctx context.Context, id string, exit *int, 
 	if err != nil || r.State.Terminal() {
 		return
 	}
-	state := brokerstate.StateFailure
+	state := model.StateFailure
 	head := ""
 	switch {
 	case exit != nil:
 		head = fmt.Sprintf("exit %d after %s", *exit, roundDuration(took))
 		if *exit == 0 {
-			state = brokerstate.StateSuccess
+			state = model.StateSuccess
 		}
 	case signal != "":
 		head = fmt.Sprintf("killed by %s after %s", signal, roundDuration(took))
@@ -443,7 +445,7 @@ func (b *Service) TendCallback(ctx context.Context, r brokerstate.Record) bool {
 	trimCallbackLog(files)
 	if !r.Deadline().IsZero() && !b.tasks.Now().Before(r.Deadline()) {
 		why := CallbackVerdict(fmt.Sprintf("stopped at its %d-minute timeout", r.TimeoutMinutes), files)
-		_, ids, err := b.SettleResult(ctx, r.ID, brokerstate.StateTimeout, why, nil, CallbackStopEffect(r))
+		_, ids, err := b.SettleResult(ctx, r.ID, model.StateTimeout, why, nil, CallbackStopEffect(r))
 		if err == nil {
 			b.runtime.RunRecorded(ctx, ids)
 			return true
@@ -463,7 +465,7 @@ func (b *Service) TendCallback(ctx context.Context, r brokerstate.Record) bool {
 		// Its start effect has not run yet; RecoverEffects owns that. A
 		// start still open is left to finish — the timeout above is what
 		// ends one that never does.
-		if b.tasks.Now().Sub(r.CreatedAt) < brokerstate.UnattendedStarted || b.StartOpen(ctx, r.ID) {
+		if b.tasks.Now().Sub(r.CreatedAt) < outboxsvc.UnattendedStarted || b.StartOpen(ctx, r.ID) {
 			return false
 		}
 	}
@@ -546,14 +548,14 @@ func CallbackStopEffect(r brokerstate.Record) ledger.Effect {
 }
 
 // RunCallbackStop is EffectCallbackStop.
-func (b *Service) RunCallbackStop(ctx context.Context, e ledger.Effect) brokerstate.EffectResult {
+func (b *Service) RunCallbackStop(ctx context.Context, e ledger.Effect) outboxsvc.Result {
 	r, _, err := b.tasks.Record(ctx, e.Subject)
 	if err != nil || r.Callback == nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "the callback could not be read"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "the callback could not be read"}
 	}
 	files := brokerstate.CallbackFiles{Dir: r.Dir}
 	if held, err := brokerstate.LockHeld(files.Lock()); err == nil && !held {
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the command had already ended"}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the command had already ended"}
 	}
 	// The lock is held. A start may be between its exec and recording the
 	// pid; give it a moment rather than calling a running command unstarted.
@@ -561,7 +563,7 @@ func (b *Service) RunCallbackStop(ctx context.Context, e ledger.Effect) brokerst
 	for wait := 0; pid == 0 && wait < 50 && ctx.Err() == nil; wait++ {
 		time.Sleep(200 * time.Millisecond)
 		if held, err := brokerstate.LockHeld(files.Lock()); err == nil && !held {
-			return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "the command ended, or its start found the task settled"}
+			return outboxsvc.Result{State: ledger.EffectDone, Outcome: "the command ended, or its start found the task settled"}
 		}
 		if now, _, err := b.tasks.Record(ctx, r.ID); err == nil && now.Callback != nil {
 			pid, pgid, recorded = now.Callback.PID, now.Callback.PGID, now.Callback.LeaderStart
@@ -569,7 +571,7 @@ func (b *Service) RunCallbackStop(ctx context.Context, e ledger.Effect) brokerst
 	}
 	if pid == 0 {
 		// Final: a failed effect is not tried again.
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "not signalled, and not tried again: its lock is held but " +
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "not signalled, and not tried again: its lock is held but " +
 			"no started pid was recorded, so nothing could be proven to be its own"}
 	}
 	ours := b.bots.CallbackWaiting(r.ID) && brokerstate.SameGroup(pid, pgid)
@@ -581,13 +583,13 @@ func (b *Service) RunCallbackStop(ctx context.Context, e ledger.Effect) brokerst
 		}
 	}
 	if !ours {
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "not signalled: the command's leader is gone, " +
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "not signalled: the command's leader is gone, " +
 			"so the processes still holding its lock cannot be proven to be its own"}
 	}
 	if err := b.stopProcessGroup(pid, callbackStopGrace); err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "could not stop the command: " + err.Error()}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "could not stop the command: " + err.Error()}
 	}
-	return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: fmt.Sprintf("stopped process group %d", pid)}
+	return outboxsvc.Result{State: ledger.EffectDone, Outcome: fmt.Sprintf("stopped process group %d", pid)}
 }
 
 // CallbackVerdict is head and the last lines of the command's output, cut so
@@ -679,7 +681,7 @@ func (b *Service) LeaderStart(pid int) int64 {
 }
 
 func (b *Service) stopProcessGroup(pgid int, grace time.Duration) error {
-	if err := brokerstate.Outside(); err != nil {
+	if err := outboxsvc.Outside(); err != nil {
 		return err
 	}
 	return brokerstate.StopGroup(pgid, grace)
@@ -722,10 +724,10 @@ func shellWords(argv []string) string {
 // may hold whatever a deploy printed, so it is not kept for ever; and this
 // is the reclaim sweep's, under a reason of its own,
 // because the sweep is the one place the broker deletes files (reclaim.go).
-func (b *Service) ReclaimCallback(ctx context.Context, r brokerstate.Record, now time.Time, dryRun bool) brokerstate.ReclaimDecision {
+func (b *Service) ReclaimCallback(ctx context.Context, r brokerstate.Record, now time.Time, dryRun bool) resourcesvc.ReclaimDecision {
 	if r.Callback == nil || !r.State.Terminal() || r.Dir == "" || r.FinishedAt.IsZero() ||
 		now.Sub(r.FinishedAt) < brokerstate.CallbackRetentionDays*24*time.Hour {
-		return brokerstate.ReclaimDecision{}
+		return resourcesvc.ReclaimDecision{}
 	}
 	files := brokerstate.CallbackFiles{Dir: r.Dir}
 	present := []string{}
@@ -742,49 +744,49 @@ func (b *Service) ReclaimCallback(ctx context.Context, r brokerstate.Record, now
 		}
 	}
 	if len(present) == 0 {
-		return brokerstate.ReclaimDecision{}
+		return resourcesvc.ReclaimDecision{}
 	}
-	if !brokerstate.OwnedPath(brokerstate.TaskRoot(b.tasks.Resources.Tasks), r.Dir, r.ID) {
-		return brokerstate.Kept(r, brokerstate.ReclaimCallbackFiles, r.Dir, brokerstate.WhyPathNotOwned, map[string]any{"root": brokerstate.TaskRoot(b.tasks.Resources.Tasks)})
+	if !resourcesvc.OwnedPath(resourcesvc.TaskRoot(b.tasks.Resources.Tasks), r.Dir, r.ID) {
+		return brokerstate.Kept(r, resourcesvc.ReclaimCallbackFiles, r.Dir, resourcesvc.WhyPathNotOwned, map[string]any{"root": resourcesvc.TaskRoot(b.tasks.Resources.Tasks)})
 	}
 	// Existing callbacks with recorded process identity must also prove no
 	// descendants remain before raw logs or metadata are unlinked.
 	if b.runtime.CallbackResourcePresence(r) != "absent" {
-		return brokerstate.Kept(r, brokerstate.ReclaimCallbackFiles, r.Dir, brokerstate.WhyOwnerUnknown, nil)
+		return brokerstate.Kept(r, resourcesvc.ReclaimCallbackFiles, r.Dir, resourcesvc.WhyOwnerUnknown, nil)
 	}
 	presence := b.runtime.ResourceUsePresence(ctx, r.Dir)
 	if presence != "absent" {
-		why := brokerstate.WhyOwnerUnknown
+		why := resourcesvc.WhyOwnerUnknown
 		if presence == "present" {
-			why = brokerstate.WhyOwnerPresent
+			why = resourcesvc.WhyOwnerPresent
 		}
-		return brokerstate.Kept(r, brokerstate.ReclaimCallbackFiles, r.Dir, why, map[string]any{"open_files": presence})
+		return brokerstate.Kept(r, resourcesvc.ReclaimCallbackFiles, r.Dir, why, map[string]any{"open_files": presence})
 	}
-	d := brokerstate.ReclaimDecision{Task: r.ID, Subject: brokerstate.ReclaimCallbackFiles, Path: r.Dir, Reason: brokerstate.WhyCallbackFiles, Bytes: bytes,
+	d := resourcesvc.ReclaimDecision{Task: r.ID, Subject: resourcesvc.ReclaimCallbackFiles, Path: r.Dir, Reason: resourcesvc.WhyCallbackFiles, Bytes: bytes,
 		Evidence: map[string]any{"ended_at": r.FinishedAt.Unix(), "files": len(present)}}
 	if dryRun {
-		d.Outcome = brokerstate.ReclaimWouldRemove
+		d.Outcome = resourcesvc.ReclaimWouldRemove
 		return d
 	}
 	intent := d
-	intent.Outcome = brokerstate.ReclaimRemoving
+	intent.Outcome = resourcesvc.ReclaimRemoving
 	if err := b.maintenance.MarkReclaim(ctx, intent, b.tasks.Now()); err != nil {
 		d.Evidence["intent"] = err.Error()
-		return brokerstate.Kept(r, brokerstate.ReclaimCallbackFiles, r.Dir, brokerstate.WhyUnrecorded, d.Evidence)
+		return brokerstate.Kept(r, resourcesvc.ReclaimCallbackFiles, r.Dir, resourcesvc.WhyUnrecorded, d.Evidence)
 	}
 	for _, p := range present {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			d.Evidence["remove"] = err.Error()
-			return brokerstate.Kept(r, brokerstate.ReclaimCallbackFiles, r.Dir, brokerstate.WhyRemoveFailed, d.Evidence)
+			return brokerstate.Kept(r, resourcesvc.ReclaimCallbackFiles, r.Dir, resourcesvc.WhyRemoveFailed, d.Evidence)
 		}
 	}
-	d.Outcome = brokerstate.ReclaimRemoved
+	d.Outcome = resourcesvc.ReclaimRemoved
 	return d
 }
 
 func (b *Service) replayCallback(ctx context.Context, held brokerstate.Record, intent string, req CallbackRequest) (Dispatched, error) {
 	if held.Callback == nil {
-		return Dispatched{}, brokerstate.RefuseWith(http.StatusConflict, "task_exists",
+		return Dispatched{}, model.RefuseWith(http.StatusConflict, "task_exists",
 			"A task with this id exists and is not a callback; nothing was started.", map[string]any{"task": held.ID})
 	}
 	priorIntent := held.Callback.Intent
@@ -792,7 +794,7 @@ func (b *Service) replayCallback(ctx context.Context, held brokerstate.Record, i
 		priorIntent = CallbackIntentWait
 	}
 	if priorIntent != intent {
-		return Dispatched{}, brokerstate.RefuseWith(http.StatusConflict, "intent_conflict",
+		return Dispatched{}, model.RefuseWith(http.StatusConflict, "intent_conflict",
 			"This callback id already has a different intent; nothing was started.", map[string]any{"task": held.ID})
 	}
 	if err := b.checkCallbackReplay(ctx, held, req); err != nil {
@@ -809,21 +811,21 @@ func (b *Service) checkCallbackReplay(ctx context.Context, held brokerstate.Reco
 		!slices.Equal(held.Callback.Argv, req.Argv) ||
 		!botsvc.SameCallbackReplayDir(held.Callback.Dir, req.Dir) ||
 		workConflict {
-		return brokerstate.RefuseWith(http.StatusConflict, "callback_conflict",
+		return model.RefuseWith(http.StatusConflict, "callback_conflict",
 			"This callback id already exists with different arguments; use a new task_id for a different command.",
 			map[string]any{"task": held.ID})
 	}
 	if held.AssistantOwner != nil {
 		bot, ok := b.botRoot(ctx, &req.Root)
 		if !ok || bot.Key != held.AssistantOwner.Fence.Key {
-			return brokerstate.RefuseWith(http.StatusConflict, "callback_conflict",
+			return model.RefuseWith(http.StatusConflict, "callback_conflict",
 				"This callback id belongs to a different Bot caller; nothing was started.",
 				map[string]any{"task": held.ID})
 		}
 		return nil
 	}
 	if held.Root != nil && (req.Root.SessionID != held.Root.SessionID || req.Root.Assistant != held.Root.Assistant) {
-		return brokerstate.RefuseWith(http.StatusConflict, "callback_conflict",
+		return model.RefuseWith(http.StatusConflict, "callback_conflict",
 			"This callback id belongs to a different Session caller; nothing was started.",
 			map[string]any{"task": held.ID})
 	}

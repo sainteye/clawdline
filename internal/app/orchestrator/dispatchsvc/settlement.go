@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/task"
@@ -20,7 +22,7 @@ import (
 // broker's own sentence and is kept as that (Record.Verdict); the first version
 // of this function wrapped it in a Result, which is how a `/complete` body
 // came to stand in for the file (D15).
-func (b *Service) Settle(ctx context.Context, id string, state brokerstate.State, why string, result *task.Result) (brokerstate.Record, error) {
+func (b *Service) Settle(ctx context.Context, id string, state model.State, why string, result *task.Result) (brokerstate.Record, error) {
 	r, ids, err := b.SettleResult(ctx, id, state, why, result)
 	if err == nil {
 		b.runtime.RunRecorded(ctx, ids)
@@ -31,14 +33,14 @@ func (b *Service) Settle(ctx context.Context, id string, state brokerstate.State
 // SettleResult is Settle that also records the effects the settlement owes — a
 // spawn_failed child's session to close — in the same transaction, and
 // answers their ids for the caller to run after the commit.
-func (b *Service) SettleResult(ctx context.Context, id string, state brokerstate.State, why string, result *task.Result, effects ...ledger.Effect) (brokerstate.Record, []int64, error) {
+func (b *Service) SettleResult(ctx context.Context, id string, state model.State, why string, result *task.Result, effects ...ledger.Effect) (brokerstate.Record, []int64, error) {
 	return b.SettleWith(ctx, id, state, why, result, nil, effects...)
 }
 
 // SettleWith is settle with one more change to the record, made in the same
 // transaction after the settlement's own — the cancellation's caller and key
 // (cancel.go), which must not be written by a settlement that lost the race.
-func (b *Service) SettleWith(ctx context.Context, id string, state brokerstate.State, why string, result *task.Result,
+func (b *Service) SettleWith(ctx context.Context, id string, state model.State, why string, result *task.Result,
 	also func(*brokerstate.Record), effects ...ledger.Effect) (brokerstate.Record, []int64, error) {
 	before := func(r *brokerstate.Record) error {
 		if also != nil {
@@ -49,7 +51,7 @@ func (b *Service) SettleWith(ctx context.Context, id string, state brokerstate.S
 	return b.SettleGuarded(ctx, id, state, why, result, before, effects...)
 }
 
-func (b *Service) SettleGuarded(ctx context.Context, id string, state brokerstate.State, why string, result *task.Result,
+func (b *Service) SettleGuarded(ctx context.Context, id string, state model.State, why string, result *task.Result,
 	before func(*brokerstate.Record) error, effects ...ledger.Effect) (brokerstate.Record, []int64, error) {
 	r, ids, err := b.settleOnce(ctx, id, state, why, result, before, effects...)
 	// A callback has no session for the usage ledger to read, so it is given
@@ -63,7 +65,7 @@ func (b *Service) SettleGuarded(ctx context.Context, id string, state brokerstat
 	return r, ids, err
 }
 
-func (b *Service) settleOnce(ctx context.Context, id string, state brokerstate.State, why string, result *task.Result,
+func (b *Service) settleOnce(ctx context.Context, id string, state model.State, why string, result *task.Result,
 	before func(*brokerstate.Record) error, effects ...ledger.Effect) (brokerstate.Record, []int64, error) {
 	now := b.tasks.Now()
 	original, _, err := b.tasks.Record(ctx, id)
@@ -80,7 +82,7 @@ func (b *Service) settleOnce(ctx context.Context, id string, state brokerstate.S
 		if err := before(&original); err != nil {
 			return original, nil, err
 		}
-		run, cancel := brokerstate.EffectContext(ctx)
+		run, cancel := outboxsvc.EffectContext(ctx)
 		saved, err = b.beatService.PreserveBotWork(run, original)
 		cancel()
 		if err != nil {
@@ -111,7 +113,7 @@ func (b *Service) settleOnce(ctx context.Context, id string, state brokerstate.S
 		if err := before(r); err != nil {
 			return nil, err
 		}
-		if state == brokerstate.StateSuccess && r.Kind == "plan_review" && r.WorkID != "" {
+		if state == model.StateSuccess && r.Kind == "plan_review" && r.WorkID != "" {
 			effects = append(effects, ledger.Effect{Kind: brokerstate.EffectPlanReviewDocument, Subject: r.ID})
 		}
 		r.State = state
@@ -151,16 +153,16 @@ func (b *Service) settleOnce(ctx context.Context, id string, state brokerstate.S
 		if r.Gate == nil && r.Landing == nil {
 			switch {
 			case readOnly && wrote == "" && known && len(writes) == 0:
-				r.Landing = &brokerstate.Landing{State: brokerstate.LandingNothingToLand, Note: brokerstate.LandingEmptyNote, At: now,
+				r.Landing = &brokerstate.Landing{State: model.LandingNothingToLand, Note: brokerstate.LandingEmptyNote, At: now,
 					Settlement: settlement}
-				extra["landing"] = string(brokerstate.LandingNothingToLand)
+				extra["landing"] = string(model.LandingNothingToLand)
 			case unopened && unopenedWrote == "" && settlement == brokerstate.SettlementEmpty && brokerstate.TabNeverOpened(*r):
-				r.Landing = &brokerstate.Landing{State: brokerstate.LandingNothingToLand, Note: brokerstate.LandingUnopenedNote, At: now,
+				r.Landing = &brokerstate.Landing{State: model.LandingNothingToLand, Note: brokerstate.LandingUnopenedNote, At: now,
 					Settlement: settlement}
-				extra["landing"] = string(brokerstate.LandingNothingToLand)
+				extra["landing"] = string(model.LandingNothingToLand)
 			case readOnly && wrote != "" && known && len(writes) == 0:
 				r.Landing = &brokerstate.Landing{
-					State:      brokerstate.LandingPending,
+					State:      model.LandingPending,
 					Note:       "it declared no writes, but " + wrote,
 					Settlement: settlement,
 				}
@@ -169,20 +171,20 @@ func (b *Service) settleOnce(ctx context.Context, id string, state brokerstate.S
 				// read: a child that timed out or was cancelled may still
 				// be writing, and an unread checkout is not an empty one.
 				note := brokerstate.SettlementNote(settlement)
-				if state == brokerstate.StateCancelled && settlement == brokerstate.SettlementCarried {
+				if state == model.StateCancelled && settlement == brokerstate.SettlementCarried {
 					note = cancelledBranchNote(r.Worktree.Branch, commits)
 				}
 				r.Landing = &brokerstate.Landing{
-					State:      brokerstate.LandingPending,
+					State:      model.LandingPending,
 					Note:       note,
 					Settlement: settlement,
 				}
 			}
 		}
 		if r.Root != nil && r.Notice == nil {
-			r.Notice = &brokerstate.Notice{
+			r.Notice = &model.Notice{
 				ID:          b.AllocateTaskID(),
-				State:       brokerstate.NoticePending,
+				State:       model.NoticePending,
 				CreatedAt:   now,
 				NextRetryAt: now,
 			}
@@ -198,7 +200,7 @@ func (b *Service) settleOnce(ctx context.Context, id string, state brokerstate.S
 				return nil, err
 			}
 		}
-		if r.ChildBackend == "owned" && (state == brokerstate.StateTimeout || state == brokerstate.StateSpawnFailed) {
+		if r.ChildBackend == "owned" && (state == model.StateTimeout || state == model.StateSpawnFailed) {
 			owed := false
 			for _, e := range effects {
 				if e.Kind == brokerstate.EffectCloseChild {

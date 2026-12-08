@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/proposalstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -669,18 +670,26 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 		t.Fatalf("a cycle was admitted: %v", err)
 	}
 	save := func(id, node string, state State) {
-		r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: node, State: state, CreatedAt: time.Now(),
-			Claims: []string{}, Graph: w6Graph(node)}
+		r := Record{
+			Protocol:        Protocol,
+			ID:              id,
+			Assistant:       "claude",
+			Title:           node,
+			State:           state,
+			CreatedAt:       time.Now(),
+			Claims:          []string{},
+			RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph(node)},
+		}
 		if err := b.Save(ctx, r, HashSecret("s"), "task.x"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	join := Record{Graph: w6Graph("join")}
+	join := Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("join")}}
 	if err := b.CheckGraph(ctx, join); refusalCode(err) != "graph_frontier_blocked" {
 		t.Fatalf("join before anything ran: %v", err)
 	}
 	save("c6600001-0000-4000-8000-000000000001", "a", StateBriefed)
-	if err := b.CheckGraph(ctx, Record{Graph: w6Graph("a")}); refusalCode(err) != "graph_node_active" {
+	if err := b.CheckGraph(ctx, Record{RecordOwnership: brokerstate.RecordOwnership{Graph: w6Graph("a")}}); refusalCode(err) != "graph_node_active" {
 		t.Fatalf("a second a: %v", err)
 	}
 	save("c6600002-0000-4000-8000-000000000002", "b", StateFailure)
@@ -694,7 +703,7 @@ func TestAGraphNodeWaitsForItsDependencies(t *testing.T) {
 	}
 	other := w6Graph("b")
 	other.Destination = "something else"
-	if err := b.CheckGraph(ctx, Record{Graph: other}); refusalCode(err) != "graph_definition_conflict" {
+	if err := b.CheckGraph(ctx, Record{RecordOwnership: brokerstate.RecordOwnership{Graph: other}}); refusalCode(err) != "graph_definition_conflict" {
 		t.Fatalf("a second definition: %v", err)
 	}
 }

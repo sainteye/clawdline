@@ -7,7 +7,9 @@ import (
 	"log"
 	"path/filepath"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -34,12 +36,12 @@ func (b *Service) recordRootClosure(ctx context.Context, id string, closed sessi
 	}
 	var effectIDs []int64
 	persist := func() error {
-		_, ids, err := b.tasks.Store.UpdateRootWithEffectState(ctx, id, brokerstate.EffectAssistantRootDelivered, func(o ledger.Opened, deliveryState string) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
-			var a brokerstate.RootAssignment
+		_, ids, err := b.tasks.Store.UpdateRootWithEffectState(ctx, id, botsvc.EffectAssistantRootDelivered, func(o ledger.Opened, deliveryState string) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
+			var a model.RootAssignment
 			if err := json.Unmarshal(o.Record, &a); err != nil {
 				return nil, nil, nil, err
 			}
-			if a.State != brokerstate.AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID != closed.ID ||
+			if a.State != model.AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID != closed.ID ||
 				a.Executor.Backend != string(closed.Backend) || a.Assistant != string(closed.Assistant) {
 				return nil, nil, nil, errors.New("closed Session is not the Root Assignment executor")
 			}
@@ -56,7 +58,7 @@ func (b *Service) recordRootClosure(ctx context.Context, id string, closed sessi
 			if method == "vanished" && rootDeliveryPending(deliveryState) {
 				return nil, nil, nil, ErrRootDeliveryPending
 			}
-			a.Closure = &brokerstate.RootAssignmentClosure{TerminalID: closed.ID, ConversationID: closed.ConversationID,
+			a.Closure = &model.RootAssignmentClosure{TerminalID: closed.ID, ConversationID: closed.ConversationID,
 				Method: method, Forced: forced, Safe: method != "vanished" && !forced, ClosedAt: b.tasks.Now().Unix()}
 			body, err := json.Marshal(a)
 			if err != nil {
@@ -112,7 +114,7 @@ func (b *Service) reconcileVanishedBotRoots(ctx context.Context, rd brokerstate.
 			return
 		}
 		for _, raw := range records {
-			var a brokerstate.RootAssignment
+			var a model.RootAssignment
 			if json.Unmarshal(raw, &a) != nil {
 				continue
 			}
@@ -127,8 +129,8 @@ func (b *Service) reconcileVanishedBotRoots(ctx context.Context, rd brokerstate.
 	}
 }
 
-func (b *Service) RecordVanishedBotRoot(ctx context.Context, rd brokerstate.Reading, a brokerstate.RootAssignment) error {
-	if a.State != brokerstate.AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID == "" ||
+func (b *Service) RecordVanishedBotRoot(ctx context.Context, rd brokerstate.Reading, a model.RootAssignment) error {
+	if a.State != model.AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID == "" ||
 		a.BotOwner == nil || a.Closure != nil || !rd.HasCurrentInventory() {
 		return nil
 	}
@@ -150,7 +152,7 @@ func (b *Service) RecordVanishedBotRoot(ctx context.Context, rd brokerstate.Read
 
 // RootCleanup projects the current evidence without changing the assignment
 // or treating the brief directory, project checkout or shared cache as scratch.
-func (b *Service) RootCleanup(ctx context.Context, rd brokerstate.Reading, a brokerstate.RootAssignment) *brokerstate.RootCleanupEligibility {
+func (b *Service) RootCleanup(ctx context.Context, rd brokerstate.Reading, a model.RootAssignment) *model.RootCleanupEligibility {
 	p := RootCleanupWithOccupancy(rd, a, func(paths ...string) (string, error) {
 		return b.maintenance.Occupied(ctx, paths...)
 	})
@@ -158,8 +160,8 @@ func (b *Service) RootCleanup(ctx context.Context, rd brokerstate.Reading, a bro
 	return p
 }
 
-func RootCleanupWithOccupancy(rd brokerstate.Reading, a brokerstate.RootAssignment, occupied func(...string) (string, error)) *brokerstate.RootCleanupEligibility {
-	p := &brokerstate.RootCleanupEligibility{Owner: "unknown", Scratch: "unregistered", Preservation: "unverified",
+func RootCleanupWithOccupancy(rd brokerstate.Reading, a model.RootAssignment, occupied func(...string) (string, error)) *model.RootCleanupEligibility {
+	p := &model.RootCleanupEligibility{Owner: "unknown", Scratch: "unregistered", Preservation: "unverified",
 		Reason: "completion_missing", NextOwner: "root"}
 	p.Completion = a.Closure != nil && a.Executor != nil && a.Closure.Safe && !a.Closure.Forced &&
 		a.Closure.TerminalID == a.Executor.TerminalID && a.Closure.ClosedAt > 0
@@ -205,7 +207,7 @@ func RootCleanupWithOccupancy(rd brokerstate.Reading, a brokerstate.RootAssignme
 
 // ProjectRootCleanup obtains a fresh terminal reading for the requested
 // assignments. The stored rows never contain this transient conclusion.
-func (b *Service) ProjectRootCleanup(ctx context.Context, assignments []brokerstate.RootAssignment) {
+func (b *Service) ProjectRootCleanup(ctx context.Context, assignments []model.RootAssignment) {
 	rd := b.Read(ctx)
 	occupied := b.maintenance.OccupancySnapshot(ctx)
 	for i := range assignments {
@@ -216,7 +218,7 @@ func (b *Service) ProjectRootCleanup(ctx context.Context, assignments []brokerst
 
 // A Root projection is not an aggregate deletion grant. Registered resource
 // plans independently show retention, output manifests, pins and live readers.
-func (b *Service) projectRegisteredRootResources(ctx context.Context, id string, p *brokerstate.RootCleanupEligibility) {
+func (b *Service) projectRegisteredRootResources(ctx context.Context, id string, p *model.RootCleanupEligibility) {
 	if b.tasks.Resources.Managed == nil {
 		return
 	}

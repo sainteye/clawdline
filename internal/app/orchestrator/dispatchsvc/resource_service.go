@@ -39,7 +39,7 @@ func (b *Coordination) SweepHandoffPackagesDue(ctx context.Context) {
 	}()
 }
 
-func (b *Coordination) SweepHandoffPackages(ctx context.Context) (brokerstate.HandoffSweepReport, error) {
+func (b *Coordination) SweepHandoffPackages(ctx context.Context) (resourcesvc.HandoffSweepReport, error) {
 	return resourcesvc.SweepHandoffPackages(ctx, b.HandoffRoot(), b.tasks.Now,
 		brokerstate.HandoffPackageRetentionSecondsLimit*time.Second, brokerstate.HandoffPackageSweepLimit, handoffPackageSource{b})
 }

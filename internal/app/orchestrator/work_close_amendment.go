@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -56,7 +57,7 @@ func (b *Broker) AmendWorkerClose(ctx context.Context, id, secret string, close 
 func (b *Broker) refuseWorkerSessionReport(ctx context.Context, worker session.Session) error {
 	rows, err := b.Store.BrokerTasksForWorker(ctx, worker.ConversationID)
 	if err != nil {
-		return brokerstate.StoreError(err)
+		return model.StoreError(err)
 	}
 	for _, row := range rows {
 		r, err := brokerstate.Decode(row.Record)
@@ -103,6 +104,6 @@ func (b *Broker) amendWorkClose(ctx context.Context, expected brokerstate.Record
 	})
 }
 
-func closeAmendmentRefusal(field, message string) brokerstate.Refusal {
-	return brokerstate.RefuseWith(http.StatusConflict, "work_close_amendment", message, map[string]any{"field": field})
+func closeAmendmentRefusal(field, message string) model.Refusal {
+	return model.RefuseWith(http.StatusConflict, "work_close_amendment", message, map[string]any{"field": field})
 }

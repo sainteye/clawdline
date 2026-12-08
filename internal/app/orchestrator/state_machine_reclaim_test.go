@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/repository"
 )
@@ -93,11 +94,20 @@ func (m *brokerMachine) openCheckout(c *machineCheckout, slot int) {
 	m.git.checkouts[c.path] = git
 	m.must(os.WriteFile(filepath.Join(c.path, "delivery.txt"), []byte(c.id), 0o600))
 	m.must(m.broker.Save(m.ctx, Record{
-		Protocol: Protocol, ID: c.id, State: StateBriefed, CreatedAt: m.now,
-		Title: "fixture checkout", Assistant: "claude", ProjectDir: git.repo, Repository: git.repo,
-		Isolation: IsolationWorktree, LeaseScope: LeaseWorktree, AssistantOwner: &AssistantOwner{},
-		ChildTerminalID: "%99", ChildBackend: "tmux",
-		Worktree: &Worktree{Path: c.path, Repository: git.repo, Branch: git.branch, Base: strings.Repeat("a", 40), Head: git.head},
+		Protocol:        Protocol,
+		ID:              c.id,
+		State:           StateBriefed,
+		CreatedAt:       m.now,
+		Title:           "fixture checkout",
+		Assistant:       "claude",
+		ProjectDir:      git.repo,
+		Repository:      git.repo,
+		Isolation:       IsolationWorktree,
+		LeaseScope:      LeaseWorktree,
+		ChildTerminalID: "%99",
+		ChildBackend:    "tmux",
+		Worktree:        &Worktree{Path: c.path, Repository: git.repo, Branch: git.branch, Base: strings.Repeat("a", 40), Head: git.head},
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{}},
 	}, HashSecret(w1Secret), "fixture.checkout_opened"))
 }
 

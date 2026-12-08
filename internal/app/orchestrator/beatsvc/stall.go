@@ -8,7 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -83,7 +86,7 @@ func (w *stallWatch) pruneWorkers(live []brokerstate.Record) {
 }
 
 func workerStallCandidate(r brokerstate.Record) bool {
-	return r.BotWorker() && r.State == brokerstate.StateBriefed && r.AwaitingDialogSince.IsZero() &&
+	return r.BotWorker() && r.State == model.StateBriefed && r.AwaitingDialogSince.IsZero() &&
 		(!r.AwaitingDispatcher() || r.AssistantReview.DeliveryUnknown)
 }
 
@@ -130,11 +133,11 @@ func (b *Service) tendWorkerStall(ctx context.Context, rd brokerstate.Reading, r
 	}
 	why := fmt.Sprintf("The worker stalled after %d minutes without observed progress. / 工作 Session 持續 %d 分鐘沒有可觀察到的進展，任務已結束。",
 		int(idle/time.Minute), int(idle/time.Minute))
-	_, ids, err := b.dispatch.SettleGuarded(ctx, r.ID, brokerstate.StateFailure, why, nil, func(current *brokerstate.Record) error {
+	_, ids, err := b.dispatch.SettleGuarded(ctx, r.ID, model.StateFailure, why, nil, func(current *brokerstate.Record) error {
 		if !workerStallCandidate(*current) || current.ChildTerminalID != r.ChildTerminalID ||
 			current.ChildConversationID != r.ChildConversationID || current.AcceptedAt != r.AcceptedAt ||
 			current.AssistantReview != nil && current.ExpectedReportRound() != round {
-			return brokerstate.ErrAssistantReviewChanged
+			return botsvc.ErrReviewChanged
 		}
 		if current.Stall == nil {
 			current.Stall = &brokerstate.Stall{}
@@ -184,7 +187,7 @@ func (w *stallWatch) forget(id string) {
 // StallCandidate is a task whose briefing was typed and which has signed
 // nothing since.
 func StallCandidate(r brokerstate.Record) bool {
-	return r.ChildBackend != "owned" && r.State == brokerstate.StateSpawning && r.AcceptedAt.IsZero() && !r.Unbriefed && r.AwaitingDialogSince.IsZero() &&
+	return r.ChildBackend != "owned" && r.State == model.StateSpawning && r.AcceptedAt.IsZero() && !r.Unbriefed && r.AwaitingDialogSince.IsZero() &&
 		r.ChildTerminalID != "" && !r.SpawnedAt.IsZero()
 }
 
@@ -245,7 +248,7 @@ func (b *Service) markStalled(ctx context.Context, rd brokerstate.Reading, r bro
 		t.Stall.ReportedAt = now
 		return nil
 	})
-	if err != nil || !marked.Stalled() || marked.State != brokerstate.StateSpawning {
+	if err != nil || !marked.Stalled() || marked.State != model.StateSpawning {
 		return false
 	}
 	return b.reportStall(ctx, rd, marked, p)
@@ -265,7 +268,7 @@ func (b *Service) ChildIdle(ctx context.Context, rd brokerstate.Reading, r broke
 	assistant := session.Assistant(r.Assistant)
 	state, _ := session.ReadState(screen, assistant)
 	return state == session.StateIdle && !brokerstate.Choosing(screen, assistant) &&
-		brokerstate.ReadComposer(screen, assistant) == brokerstate.ComposerEmpty
+		brokerstate.ReadComposer(screen, assistant) == outboxsvc.ComposerEmpty
 }
 
 // nudge records the one nudge and then types it, through the same lane every
@@ -310,7 +313,7 @@ func (b *Service) nudgeLine(r brokerstate.Record) string {
 // settlement, and closes the tab it leaves when this pass's reading shows it.
 func (b *Service) reportStall(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, p *brokerstate.Pulse) bool {
 	_, present := rd.Session(r.ChildTerminalID)
-	_, ids, err := b.dispatch.SettleResult(ctx, r.ID, brokerstate.StateSpawnFailed, stalledVerdict(r), nil, b.CloseChild(r, present)...)
+	_, ids, err := b.dispatch.SettleResult(ctx, r.ID, model.StateSpawnFailed, stalledVerdict(r), nil, b.CloseChild(r, present)...)
 	if err != nil {
 		return false
 	}

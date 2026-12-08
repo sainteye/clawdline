@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 func TestAChildUsesTheMachinesDefaultModelUnlessItsBriefOverridesIt(t *testing.T) {
@@ -68,7 +69,7 @@ func TestANativeChildSelectsItsOwnDefaultBeforeFailingClosedWithoutContext(t *te
 			return "medium"
 		}
 		completed := false
-		got := b.Spawn(ctx, Record{Assistant: projects.AssistantAntigravity, ReasoningEffort: explicit}, t.TempDir(), "synthetic", func() { completed = true })
+		got := b.Spawn(ctx, Record{Assistant: projects.AssistantAntigravity, RecordLaunchOptions: brokerstate.RecordLaunchOptions{ReasoningEffort: explicit}}, t.TempDir(), "synthetic", func() { completed = true })
 		want := explicit
 		wantReads := 0
 		if explicit == "" {

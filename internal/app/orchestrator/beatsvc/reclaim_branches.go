@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/repository"
 )
 
@@ -27,7 +29,7 @@ const (
 // SHA is still an ancestor of the recorded target ref, and that are not checked
 // out in any worktree. All non-task branches, squash/incorporated landings, and
 // branches with new commits are preserved untouched.
-func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []brokerstate.Record, rep *brokerstate.ReclaimReport, dryRun bool) {
+func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []brokerstate.Record, rep *resourcesvc.ReclaimReport, dryRun bool) {
 	if b.tasks.Resources.Git == nil {
 		return
 	}
@@ -44,7 +46,7 @@ func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []broke
 		if r.Worktree.Branch != expectedBranch {
 			continue
 		}
-		if r.Landing == nil || r.Landing.State != brokerstate.LandingLanded || r.Landing.Target == "" {
+		if r.Landing == nil || r.Landing.State != model.LandingLanded || r.Landing.Target == "" {
 			continue
 		}
 		landedAt := r.Landing.At
@@ -81,7 +83,7 @@ func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []broke
 			}), dryRun)
 			continue
 		}
-		d := brokerstate.ReclaimDecision{
+		d := resourcesvc.ReclaimDecision{
 			Task:     r.ID,
 			Subject:  ReclaimTaskBranch,
 			Path:     ref,
@@ -89,14 +91,14 @@ func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []broke
 			Evidence: map[string]any{"sha": expectedSHA, "target": r.Landing.Target, "repo": filepath.Clean(repo)},
 		}
 		if dryRun {
-			d.Outcome = brokerstate.ReclaimWouldRemove
+			d.Outcome = resourcesvc.ReclaimWouldRemove
 			b.decide(ctx, rep, d, true)
 			continue
 		}
 		intent := d
-		intent.Outcome = brokerstate.ReclaimRemoving
+		intent.Outcome = resourcesvc.ReclaimRemoving
 		if err := b.MarkReclaim(ctx, intent, b.tasks.Now()); err != nil {
-			b.decide(ctx, rep, brokerstate.Kept(r, ReclaimTaskBranch, ref, brokerstate.WhyUnrecorded, map[string]any{"intent": err.Error()}), false)
+			b.decide(ctx, rep, brokerstate.Kept(r, ReclaimTaskBranch, ref, resourcesvc.WhyUnrecorded, map[string]any{"intent": err.Error()}), false)
 			continue
 		}
 		wts2, err := b.tasks.Resources.Git.Worktrees(ctx, repo)
@@ -110,7 +112,7 @@ func (b *Maintenance) ReclaimMergedBranches(ctx context.Context, records []broke
 			}), false)
 			continue
 		}
-		d.Outcome = brokerstate.ReclaimRemoved
+		d.Outcome = resourcesvc.ReclaimRemoved
 		b.decide(ctx, rep, d, false)
 	}
 }
@@ -129,4 +131,22 @@ func branchCheckedOut(wts []repository.WorktreeEntry, ref string) bool {
 		}
 	}
 	return false
+}
+
+// ReclaimedDirty is what the sweep recorded about a checkout it took: whether
+// the checkout held anything beyond its commit, and where that was kept. The
+// second answer is false when the sweep has no record of taking it — a
+// checkout gone some other way is unknown, as it always was.
+func (b *Maintenance) ReclaimedDirty(ctx context.Context, taskID string) (dirty bool, kept string, known bool) {
+	row, err := b.tasks.Store.ReclaimOf(ctx, taskID, resourcesvc.ReclaimWorktree)
+	if err != nil {
+		return false, "", false
+	}
+	switch row.Outcome {
+	case resourcesvc.ReclaimPreserved:
+		return true, PreservationBranch(taskID), true
+	case resourcesvc.ReclaimRemoved:
+		return false, "", true
+	}
+	return false, "", false
 }

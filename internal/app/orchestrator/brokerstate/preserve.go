@@ -2,6 +2,7 @@ package brokerstate
 
 import (
 	"fmt"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"net/http"
 )
 
@@ -29,6 +30,6 @@ func (p WorkPreservation) Summary() string {
 }
 
 func WorkPreservationRefusal(err error) error {
-	return RefuseRaw(http.StatusConflict, "work_preservation_unavailable",
+	return model.RefuseRaw(http.StatusConflict, "work_preservation_unavailable",
 		fmt.Sprintf("The worker's changes could not be saved (%s). The task is still open. / 工作變更暫時無法保存，任務仍保持開啟。", err))
 }

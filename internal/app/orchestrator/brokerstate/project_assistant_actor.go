@@ -5,8 +5,6 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-type AssistantOwner = model.AssistantOwner
-
 type AssistantAdmission struct {
 	Record             Record
 	Actor              pa.AssistantExecutionActor
@@ -14,7 +12,7 @@ type AssistantAdmission struct {
 	ReturnOnAcceptance bool
 }
 
-func SameAssistantOwner(a, b *AssistantOwner) bool {
+func SameAssistantOwner(a, b *model.AssistantOwner) bool {
 	// The display name and appearance are recorded at first admission and
 	// play no part in deciding whether a retry belongs to the same owner.
 	return a != nil && b != nil && a.Fence == b.Fence && a.TurnID == b.TurnID &&

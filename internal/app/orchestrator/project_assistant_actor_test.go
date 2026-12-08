@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -728,7 +729,7 @@ func TestAssistantBrokerProjectWidePolicyKeepsPathChecks(t *testing.T) {
 // person must answer it, instead of looking like ordinary acceptance.
 func TestAssistantWorkSnapshotShowsAWorkerWaitingForThePerson(t *testing.T) {
 	owner := &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "turn"}
-	r := Record{ID: "task", State: StateSpawning, AssistantOwner: owner}
+	r := Record{ID: "task", State: StateSpawning, RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: owner}}
 	if got := AssistantWorkSnapshotOf(r).Link.State; got != pa.WorkAccepted {
 		t.Fatalf("a spawning worker without a dialog: %s", got)
 	}

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/project"
 )
@@ -28,14 +30,14 @@ type ModelAdmission struct {
 func (b *Service) checkChildLaunch(ctx context.Context, record brokerstate.Record) error {
 	if project.OwnedAssistant(record.Assistant) {
 		if !b.ownedChildAvailableFor(ctx, record.Assistant) {
-			return brokerstate.Refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported",
+			return orchmodel.Refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported",
 				"Antigravity owned dispatch is unavailable.")
 		}
 	} else if err := b.checkChildCapability(ctx); err != nil {
 		return err
 	}
 	if available, refused := b.ModelNotOffered(record.Assistant, record.Model); refused {
-		return brokerstate.RefuseWith(http.StatusUnprocessableEntity, "model_not_offered",
+		return orchmodel.RefuseWith(http.StatusUnprocessableEntity, "model_not_offered",
 			"The model this task would run is not one the assistant offers; nothing was recorded or opened. Name one of available, or change the saved default.",
 			map[string]any{"assistant": record.Assistant, "model": b.effectiveModel(record.Assistant, record.Model), "available": available})
 	}
@@ -80,7 +82,7 @@ func (b *Service) admitDispatch() error {
 		limit = 10
 	}
 	if len(b.dispatches) >= limit {
-		return brokerstate.Refuse(http.StatusTooManyRequests, "rate_limited",
+		return orchmodel.Refuse(http.StatusTooManyRequests, "rate_limited",
 			"Too many dispatches; wait a few minutes.")
 	}
 	b.dispatches = append(b.dispatches, now)
@@ -149,7 +151,7 @@ func (b *Service) planChildCheckout(ctx context.Context, record brokerstate.Reco
 }
 
 func (b *Service) launchAcceptedChild(ctx context.Context, record brokerstate.Record, cwd, secret, hash string, opening func(), ids []int64) {
-	launch, cancel := brokerstate.EffectContext(ctx)
+	launch, cancel := outboxsvc.EffectContext(ctx)
 	go func() {
 		defer cancel()
 		defer opening()

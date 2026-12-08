@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -34,9 +36,9 @@ func (b *Coordination) briefIfLive(ctx context.Context, r brokerstate.Record) er
 	return b.dispatch.brief(ctx, r)
 }
 
-func (b *Coordination) FinishRootAssignment(ctx context.Context, a brokerstate.RootAssignment, req brokerstate.RootAssignmentRequest, dir string) brokerstate.RootAssignment {
+func (b *Coordination) FinishRootAssignment(ctx context.Context, a orchmodel.RootAssignment, req brokerstate.RootAssignmentRequest, dir string) orchmodel.RootAssignment {
 	id := a.ID
-	if cur, err := b.RootAssignmentByID(ctx, id); err == nil && (cur.State == brokerstate.AssignmentFailed || cur.Closure != nil) {
+	if cur, err := b.RootAssignmentByID(ctx, id); err == nil && (cur.State == orchmodel.AssignmentFailed || cur.Closure != nil) {
 		return cur
 	}
 	model := a.Model
@@ -46,21 +48,21 @@ func (b *Coordination) FinishRootAssignment(ctx context.Context, a brokerstate.R
 	launchCtx := withRootLaunchEffort(ctx, a.ReasoningEffort)
 	opened, err := b.OpenSession(launchCtx, a.ProjectDir, SessionName("root", id), a.Assistant, model, req.Persona, []string{dir})
 	if err != nil {
-		out, _ := b.recordAssignmentOutcome(ctx, id, "root_assignment.failed", func(x *brokerstate.RootAssignment) {
-			if x.State == brokerstate.AssignmentFailed || x.Closure != nil {
+		out, _ := b.recordAssignmentOutcome(ctx, id, "root_assignment.failed", func(x *orchmodel.RootAssignment) {
+			if x.State == orchmodel.AssignmentFailed || x.Closure != nil {
 				return
 			}
-			x.State, x.Failure = brokerstate.AssignmentFailed, "terminal_open_failed: "+err.Error()
+			x.State, x.Failure = orchmodel.AssignmentFailed, "terminal_open_failed: "+err.Error()
 		})
 		return out
 	}
 	cancelledDuringLaunch := false
-	a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.terminal_opened", func(x *brokerstate.RootAssignment) {
-		if x.State == brokerstate.AssignmentFailed || x.Closure != nil {
+	a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.terminal_opened", func(x *orchmodel.RootAssignment) {
+		if x.State == orchmodel.AssignmentFailed || x.Closure != nil {
 			cancelledDuringLaunch = true
 			return
 		}
-		x.State, x.Executor = brokerstate.AssignmentTerminalOpened, &opened
+		x.State, x.Executor = orchmodel.AssignmentTerminalOpened, &opened
 	})
 	if cancelledDuringLaunch {
 		b.CloseCancelledRootSession(ctx, a, opened)
@@ -68,25 +70,25 @@ func (b *Coordination) FinishRootAssignment(ctx context.Context, a brokerstate.R
 	}
 	if err := b.WaitComposerOrDialog(ctx, opened.TerminalID, a.Assistant, ComposerWait); err != nil {
 		if errors.Is(err, ErrShowingDialog) {
-			a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.awaiting_dialog", func(x *brokerstate.RootAssignment) {
-				if x.State == brokerstate.AssignmentFailed || x.Closure != nil {
+			a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.awaiting_dialog", func(x *orchmodel.RootAssignment) {
+				if x.State == orchmodel.AssignmentFailed || x.Closure != nil {
 					return
 				}
-				x.State, x.AwaitingDialogSince = brokerstate.AssignmentAwaitingDialog, b.tasks.Now().Unix()
+				x.State, x.AwaitingDialogSince = orchmodel.AssignmentAwaitingDialog, b.tasks.Now().Unix()
 			})
 			return a
 		}
-		if cur, rerr := b.RootAssignmentByID(ctx, id); rerr == nil && (cur.State == brokerstate.AssignmentFailed || cur.Closure != nil) {
+		if cur, rerr := b.RootAssignmentByID(ctx, id); rerr == nil && (cur.State == orchmodel.AssignmentFailed || cur.Closure != nil) {
 			return cur
 		}
 		return b.failAssignment(ctx, id, "brief_failed: "+err.Error())
 	}
-	if cur, rerr := b.RootAssignmentByID(ctx, id); rerr == nil && (cur.State == brokerstate.AssignmentFailed || cur.Closure != nil) {
+	if cur, rerr := b.RootAssignmentByID(ctx, id); rerr == nil && (cur.State == orchmodel.AssignmentFailed || cur.Closure != nil) {
 		b.CloseCancelledRootSession(ctx, cur, opened)
 		return cur
 	}
 	if briefed, err := b.briefAssignment(ctx, a); err != nil {
-		if cur, rerr := b.RootAssignmentByID(ctx, id); rerr == nil && (cur.State == brokerstate.AssignmentFailed || cur.Closure != nil) {
+		if cur, rerr := b.RootAssignmentByID(ctx, id); rerr == nil && (cur.State == orchmodel.AssignmentFailed || cur.Closure != nil) {
 			return cur
 		}
 		a = b.failAssignment(ctx, id, "brief_failed: "+err.Error())
@@ -98,7 +100,7 @@ func (b *Coordination) FinishRootAssignment(ctx context.Context, a brokerstate.R
 
 // CloseCancelledRootSession closes a Session that finishRootAssignment opened
 // after cancellation had already won the durable assignment state.
-func (b *Coordination) CloseCancelledRootSession(ctx context.Context, a brokerstate.RootAssignment, opened brokerstate.OpenedSession) {
+func (b *Coordination) CloseCancelledRootSession(ctx context.Context, a orchmodel.RootAssignment, opened orchmodel.OpenedSession) {
 	if opened.TerminalID == "" {
 		return
 	}
@@ -174,24 +176,24 @@ func (b *Coordination) StopChildBeforeCancel(ctx context.Context, r brokerstate.
 
 // CancelRootAssignment is the shared Root cancellation path used by both MCP
 // message_work(cancel=true) and CLI `clawdline task cancel`.
-func (b *Coordination) CancelRootAssignment(ctx context.Context, a brokerstate.RootAssignment, reason string) (updated brokerstate.RootAssignment, replayed bool, err error) {
-	if a.State == brokerstate.AssignmentFailed && a.Closure != nil && a.Closure.Method == "cancelled" {
+func (b *Coordination) CancelRootAssignment(ctx context.Context, a orchmodel.RootAssignment, reason string) (updated orchmodel.RootAssignment, replayed bool, err error) {
+	if a.State == orchmodel.AssignmentFailed && a.Closure != nil && a.Closure.Method == "cancelled" {
 		return a, true, nil
 	}
-	if a.Closure != nil || a.State == brokerstate.AssignmentFailed || (a.BotOwner != nil && a.BotOwner.DeliveredAt > 0) {
-		return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Expired, "work_finished")
+	if a.Closure != nil || a.State == orchmodel.AssignmentFailed || (a.BotOwner != nil && a.BotOwner.DeliveredAt > 0) {
+		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Expired, "work_finished")
 	}
 	if a.Executor == nil || a.Executor.TerminalID == "" {
-		res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *brokerstate.RootAssignment) {
-			if x.Closure != nil || x.State == brokerstate.AssignmentFailed {
+		res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *orchmodel.RootAssignment) {
+			if x.Closure != nil || x.State == orchmodel.AssignmentFailed {
 				return
 			}
-			x.State = brokerstate.AssignmentFailed
+			x.State = orchmodel.AssignmentFailed
 			x.Failure = "cancelled: " + reason
-			x.Closure = &brokerstate.RootAssignmentClosure{Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
+			x.Closure = &orchmodel.RootAssignmentClosure{Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
 		})
 		if recErr != nil {
-			return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
+			return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
 		}
 		if res.Executor != nil && res.Executor.TerminalID != "" && res.Closure == nil {
 			// Launcher bound Executor concurrently; fall through to stop it.
@@ -202,36 +204,36 @@ func (b *Coordination) CancelRootAssignment(ctx context.Context, a brokerstate.R
 	}
 	cancelBotRoot := b.runtime.CancelBotRootFn()
 	if cancelBotRoot == nil {
-		return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Unsupported, "root_cancel")
+		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Unsupported, "root_cancel")
 	}
 	if err := cancelBotRoot(ctx, a, reason); err != nil {
-		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && closed.State == brokerstate.AssignmentFailed && closed.Closure != nil && closed.Closure.Method == "cancelled" {
+		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && closed.State == orchmodel.AssignmentFailed && closed.Closure != nil && closed.Closure.Method == "cancelled" {
 			return closed, true, nil
 		}
-		var refusal *brokerstate.BotRootCloseRefusal
+		var refusal *botsvc.BotRootCloseRefusal
 		if errors.As(err, &refusal) && refusal.Code == "session_not_found" {
-			res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *brokerstate.RootAssignment) {
+			res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *orchmodel.RootAssignment) {
 				if x.Closure != nil {
 					return
 				}
-				x.State = brokerstate.AssignmentFailed
+				x.State = orchmodel.AssignmentFailed
 				x.Failure = "cancelled: " + reason
-				x.Closure = &brokerstate.RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
+				x.Closure = &orchmodel.RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
 			})
 			if recErr == nil {
 				return res, false, nil
 			}
 		}
-		return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
+		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
 	}
-	res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *brokerstate.RootAssignment) {
-		if x.State == brokerstate.AssignmentFailed && x.Closure != nil && x.Closure.Method == "cancelled" {
+	res, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *orchmodel.RootAssignment) {
+		if x.State == orchmodel.AssignmentFailed && x.Closure != nil && x.Closure.Method == "cancelled" {
 			return
 		}
-		x.State = brokerstate.AssignmentFailed
+		x.State = orchmodel.AssignmentFailed
 		x.Failure = "cancelled: " + reason
 		if x.Closure == nil {
-			x.Closure = &brokerstate.RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
+			x.Closure = &orchmodel.RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.tasks.Now().Unix()}
 		} else {
 			x.Closure.Method = "cancelled"
 			x.Closure.Forced = true
@@ -239,16 +241,16 @@ func (b *Coordination) CancelRootAssignment(ctx context.Context, a brokerstate.R
 		}
 	})
 	if recErr != nil {
-		return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
+		return orchmodel.RootAssignment{}, false, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_cancel")
 	}
 	return res, false, nil
 }
 
 // cancelRootViaCLI lets `clawdline task cancel <root-id> --reason ...` cancel
 // a Bot-opened Root using the same owning-Bot / person authority as child cancel.
-func (b *Coordination) cancelRootViaCLI(ctx context.Context, a brokerstate.RootAssignment, reason string, c CancelCaller) (Cancelled, error) {
+func (b *Coordination) cancelRootViaCLI(ctx context.Context, a orchmodel.RootAssignment, reason string, c CancelCaller) (Cancelled, error) {
 	if a.BotOwner == nil {
-		return Cancelled{}, brokerstate.Refuse(http.StatusNotFound, "task_not_found", "No task named "+a.ID+".")
+		return Cancelled{}, orchmodel.Refuse(http.StatusNotFound, "task_not_found", "No task named "+a.ID+".")
 	}
 	who := ""
 	switch {
@@ -257,12 +259,12 @@ func (b *Coordination) cancelRootViaCLI(ctx context.Context, a brokerstate.RootA
 	default:
 		conversation := strings.TrimSpace(c.SessionID)
 		if c.Capability != "" || conversation == "" {
-			return Cancelled{}, brokerstate.Refuse(http.StatusForbidden, "not_task_root",
+			return Cancelled{}, orchmodel.Refuse(http.StatusForbidden, "not_task_root",
 				"Only the person, from the console, or the Bot that opened this Root may cancel it.")
 		}
 		bot, ok := b.runtime.RunningBot(ctx, conversation)
 		if !ok || bot.Key != a.BotOwner.Fence.Key {
-			return Cancelled{}, brokerstate.Refuse(http.StatusForbidden, "not_task_root",
+			return Cancelled{}, orchmodel.Refuse(http.StatusForbidden, "not_task_root",
 				"Only the person, from the console, or the Bot that opened this Root may cancel it.")
 		}
 		who = strings.TrimSpace(bot.Name)
@@ -275,17 +277,17 @@ func (b *Coordination) cancelRootViaCLI(ctx context.Context, a brokerstate.RootA
 	updated, replayed, err := b.CancelRootAssignment(ctx, a, reason)
 	if err != nil {
 		if pa.Code(err) == pa.Expired {
-			return Cancelled{}, brokerstate.RefuseRawWith(http.StatusConflict, "task_already_terminal",
+			return Cancelled{}, orchmodel.RefuseRawWith(http.StatusConflict, "task_already_terminal",
 				"Root "+a.ID+" has already ended; there is nothing to cancel.", map[string]any{"state": a.State})
 		}
-		return Cancelled{}, brokerstate.Refuse(http.StatusServiceUnavailable, "root_cancel_failed", err.Error())
+		return Cancelled{}, orchmodel.Refuse(http.StatusServiceUnavailable, "root_cancel_failed", err.Error())
 	}
 	return Cancelled{
 		Record: brokerstate.Record{
 			ID:        updated.ID,
 			Title:     updated.Label,
 			Assistant: updated.Assistant,
-			State:     brokerstate.StateCancelled,
+			State:     orchmodel.StateCancelled,
 			Verdict:   "Cancelled by " + who + ": " + reason,
 		},
 		Replayed: replayed,

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -36,10 +37,21 @@ func implementingWorkV2Test(t *testing.T, w *WorkSystemV2) WorkV2View {
 func landedTaskFor(t *testing.T, w *WorkSystemV2, id, workID string, also ...string) {
 	t.Helper()
 	at := w.now()
-	putTask(t, workV2Store(t, w), orchestrator.Record{ID: id, Kind: "custom", Title: "the child", WorkID: workID,
-		AlsoWorkIDs: also, WorkFrom: work.WorkNamed, State: orchestrator.StateSuccess, CreatedAt: at, FinishedAt: at,
-		Root:    &orchestrator.RootRef{SessionID: "session-a", Assistant: "claude"},
-		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: strings.Repeat("d", 40), At: at}})
+	putTask(t, workV2Store(t, w), orchestrator.Record{
+		ID:         id,
+		Kind:       "custom",
+		Title:      "the child",
+		WorkID:     workID,
+		State:      orchestrator.StateSuccess,
+		CreatedAt:  at,
+		FinishedAt: at,
+		Root:       &orchestrator.RootRef{SessionID: "session-a", Assistant: "claude"},
+		Landing:    &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: strings.Repeat("d", 40), At: at},
+		RecordOwnership: brokerstate.RecordOwnership{
+			AlsoWorkIDs: also,
+			WorkFrom:    work.WorkNamed,
+		},
+	})
 }
 
 func phaseEvents(t *testing.T, w *WorkSystemV2, id string) []work.EventV2 {

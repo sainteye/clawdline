@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
@@ -34,36 +36,6 @@ import (
 // Protocol is the version written into every task.json and read back out of
 // every result.json.
 const Protocol = 1
-
-// State is where a dispatched task is. Eight values, five terminal, spelled as
-// the Swift app spells them because a child, a console and a person all read
-// this word (OrchestratorTaskShape.swift).
-type State = model.State
-
-const (
-	StateQueued      = model.StateQueued
-	StateSpawning    = model.StateSpawning
-	StateBriefed     = model.StateBriefed
-	StateSuccess     = model.StateSuccess
-	StateFailure     = model.StateFailure
-	StateTimeout     = model.StateTimeout
-	StateCancelled   = model.StateCancelled
-	StateSpawnFailed = model.StateSpawnFailed
-)
-
-// LandingState is the rung a finished task's work has reached. Delivered is not
-// reviewed and reviewed is not landed: this is the second machine, deliberately
-// apart from State, because a terminal child state is not the completion state
-// of a code-producing graph.
-type LandingState = model.LandingState
-
-const (
-	LandingPending       = model.LandingPending
-	LandingLanded        = model.LandingLanded
-	LandingIncorporated  = model.LandingIncorporated
-	LandingAbandoned     = model.LandingAbandoned
-	LandingNothingToLand = model.LandingNothingToLand
-)
 
 // LandingSettlement is what a task's delivery branch held the moment the task
 // ended, as git answered then.
@@ -152,8 +124,6 @@ type GateOrigin struct {
 	FamilyID string `json:"family_id,omitempty"`
 }
 
-type RootRef = model.RootRef
-
 // Landing is what became of the delivery.
 //
 // It is the one record of whether a task's work reached its target (D01).
@@ -161,7 +131,7 @@ type RootRef = model.RootRef
 // the inventory does (W3); a session's count of open obligations and the board
 // are to (W4, T3).
 type Landing struct {
-	State LandingState `json:"state"`
+	State model.LandingState `json:"state"`
 	// Target is the branch the root named, the first time it named one
 	// (D19). Until then it is empty, and empty is "not decided", which no
 	// reader may fill in with the repository's HEAD.
@@ -215,74 +185,17 @@ func (l Landing) Replaced() *Landing {
 	return &l
 }
 
-// Obligation is what a `pending` landing means now, derived from whether its
-// owner is still here (broker-design #35, O1). It is never stored: it is a
-// reading of the machine, and the next reading may say otherwise (D04).
-//
-// `pending` alone used to be the word for both "somebody is working on it"
-// and "the session that owed it is gone", and a line sat fourteen hours behind
-// one because the two looked alike. Unknown is the third answer and not a
-// kind of either: a machine this broker cannot fully read has not said the
-// owner is gone (DG-7).
-type Obligation = model.Obligation
-
 const (
-	ObligationLive     = model.ObligationLive
-	ObligationOrphaned = model.ObligationOrphaned
-	ObligationUnknown  = model.ObligationUnknown
+	AttemptLimit = 8
+	MaxAckWait   = 30 * time.Minute
 )
-
-// NoticeState is where the completion notice to the root has got to.
-type NoticeState = model.NoticeState
-
-const (
-	NoticePending      = model.NoticePending
-	NoticeDelivered    = model.NoticeDelivered
-	NoticeAcknowledged = model.NoticeAcknowledged
-	NoticeDeadLetter   = model.NoticeDeadLetter
-)
-
-type NoticeError = model.NoticeError
-
-type Notice = model.Notice
-
-const (
-	AttemptLimit            = 8
-	MaxAckWait              = 30 * time.Minute
-	NoticeProtocol          = model.NoticeProtocol
-	NoticeVersion           = model.NoticeVersion
-	CompletionNoticeVersion = model.CompletionNoticeVersion
-	ReminderKind            = model.ReminderKind
-)
-
-func RetryDelay(attempts int) time.Duration { return model.RetryDelay(attempts) }
 
 func AckWaitDelay(attempts int) time.Duration { return model.AckWaitDelay(attempts, MaxAckWait) }
 
-// Record is one task as this broker holds it: the brief it was given, plus
-// everything that has happened to it since.
-//
-// The brief half is spelled exactly as task.json spells it, because that file
-// is the protocol and a second spelling of the same field is how two halves of
-// one system stop agreeing.
-type Record struct {
-	Investigation  *schedulewebhook.InvestigationRef `json:"investigation,omitempty"`
-	Protocol       int                               `json:"clawdline_protocol"`
-	ID             string                            `json:"task_id"`
-	Kind           string                            `json:"kind"`
-	Assistant      string                            `json:"assistant"`
-	PermissionMode string                            `json:"permission_mode"`
-	// Claims is the declared write set, as task.json spells it — D21's
-	// `declared_writes`. It is written once at dispatch and never changed;
-	// Lease is what it reserves, and that depends on LeaseScope.
-	Claims         []string `json:"claims"`
-	Isolation      string   `json:"isolation"`
-	ProjectDir     string   `json:"project_dir"`
-	Title          string   `json:"title"`
-	Instructions   string   `json:"instructions"`
-	Deliverables   []string `json:"deliverables,omitempty"`
-	TimeoutMinutes int      `json:"timeout_minutes"`
-	Model          string   `json:"model,omitempty"`
+// RecordLaunchOptions holds model, persona, compaction, quota, and shared-cache
+// launch parameters fixed when a task is admitted or spawned.
+type RecordLaunchOptions struct {
+	Model string `json:"model,omitempty"`
 	// ReasoningEffort is Codex's `model_reasoning_effort` for this task's
 	// session, `high` or `xhigh`, empty for the model's own default. Recorded
 	// as well as used: what a session was started with is not readable off the
@@ -302,32 +215,37 @@ type Record struct {
 	// which is never given one, and for one not launched yet. Recorded for
 	// the reason ReasoningEffort is: a session's environment cannot be read
 	// off it afterwards, and an experiment has to group by it.
-	AutoCompactWindow *int64    `json:"auto_compact_window,omitempty"`
-	CreatedAt         time.Time `json:"created_at"`
+	AutoCompactWindow *int64 `json:"auto_compact_window,omitempty"`
 	// AssistantQuota is the evidence available when this task was dispatched,
 	// fixed at that moment. It is deliberately not refreshed: its job is to
 	// answer why this dispatch spent this assistant's quota, not what either
 	// account says now.
 	AssistantQuota *AssistantQuotaDecision `json:"assistant_quota,omitempty"`
-	Root           *RootRef                `json:"root,omitempty"`
+	// SharedGoCache records the Project cache borrowed by an editing child.
+	SharedGoCache *resourcesvc.ChildGoCache `json:"shared_go_cache,omitempty"`
+	// Dispatcher is the store handle that admitted this task — its process
+	// and a nonce (ledger.Owner). Only that process ever holds the plaintext
+	// secret, so a task still `queued` after it has provably gone can never be
+	// briefed, and is settled rather than left to its timeout.
+	Dispatcher string `json:"dispatcher,omitempty"`
+}
+
+// RecordOwnership holds Bot provenance, work-line/batch/graph/gate bindings,
+// root-assignment linkage, and close-amendment tracking for a task.
+type RecordOwnership struct {
+	Investigation *schedulewebhook.InvestigationRef `json:"investigation,omitempty"`
 	// AssistantOwner is public Bot provenance, mutually exclusive with Root.
 	// It carries no capability and grants no Session or human Board authority.
-	AssistantOwner        *AssistantOwner  `json:"assistant_owner,omitempty"`
-	AssistantReview       *AssistantReview `json:"assistant_review,omitempty"`
-	CloseAmendedAt        time.Time        `json:"close_amended_at,omitzero"`
-	WorkInputRevision     int64            `json:"work_input_revision,omitempty"`
-	ReportedInputRevision int64            `json:"reported_input_revision,omitempty"`
-	CloseRequestedFor     time.Time        `json:"close_requested_for,omitzero"`
-	CloseAmendmentRound   int              `json:"close_amendment_round,omitempty"`
+	AssistantOwner        *model.AssistantOwner  `json:"assistant_owner,omitempty"`
+	AssistantReview       *model.AssistantReview `json:"assistant_review,omitempty"`
+	CloseAmendedAt        time.Time              `json:"close_amended_at,omitzero"`
+	WorkInputRevision     int64                  `json:"work_input_revision,omitempty"`
+	ReportedInputRevision int64                  `json:"reported_input_revision,omitempty"`
+	CloseRequestedFor     time.Time              `json:"close_requested_for,omitzero"`
+	CloseAmendmentRound   int                    `json:"close_amendment_round,omitempty"`
 	// BatchID groups tasks dispatched under one root while that root still has
 	// unfinished children. A later dispatch starts a new batch.
 	BatchID string `json:"batch_id,omitempty"`
-	// WorkID is the line of work this task is on (D36): the key a task, its
-	// root's to-do and a board item are bound by, in place of guessing from
-	// titles. The dispatch names it, or the broker binds one by its rules
-	// (lines.go in internal/domain/work) when it admits the task. Empty for a
-	// task with no root, and for a step of other work whose line nobody named.
-	WorkID string `json:"work_id,omitempty"`
 	// AlsoWorkIDs are further Board items the same dispatch carries, beside
 	// WorkID: one child doing three items. WorkID stays the task's line
 	// (D36); each of these only finds the task among its own, so the
@@ -338,71 +256,31 @@ type Record struct {
 	WorkFrom string `json:"work_from,omitempty"`
 	// Graph is the task graph this task is a node of, `current_node` naming
 	// which (graphs.go). Nil for a task that is no graph's.
-	Graph *Graph `json:"graph,omitempty"`
+	Graph *outboxsvc.Graph `json:"graph,omitempty"`
 	// Gate is present only on verification_gate tasks and freezes the exact
 	// round, candidate, acceptance digest and base the checker is allowed to
 	// speak for.
-	Gate *GateOrigin `json:"verification_gate,omitempty"`
-	// Callback is present only on a callback: a command this daemon runs
-	// for a root instead of a tab (callback.go). Only the callback route
-	// writes it, and it is what makes a record a callback — Kind is for
-	// display and nothing decides on it.
-	Callback *Callback `json:"callback,omitempty"`
-	// SharedGoCache records the Project cache borrowed by an editing child.
-	SharedGoCache *childGoCache `json:"shared_go_cache,omitempty"`
+	Gate           *GateOrigin `json:"verification_gate,omitempty"`
+	RootTerminalID string      `json:"root_terminal_id,omitempty"`
+	// ParentRootAssignmentID records a proved Bot-opened Root at child admission.
+	ParentRootAssignmentID string `json:"parent_root_assignment_id,omitempty"`
+}
 
-	// LeaseScope is `shared` or `worktree`, fixed at dispatch. Empty on a
-	// record written before it existed; Scope reads those.
-	LeaseScope string `json:"lease_scope,omitempty"`
-
-	// What has happened since.
-	State      State  `json:"state"`
-	Dir        string `json:"dir"`
-	Repository string `json:"repository"`
+// RecordBriefingState holds spawn/briefing progress, dialog waits, stalls,
+// respawn lineage, cancellation, and dirty-worktree preservation evidence.
+type RecordBriefingState struct {
 	// DispatchBase is the repository's HEAD when a task that writes the
 	// shared checkout was admitted (D17): the line between what was there
 	// before it and what it could have made. An isolated task's is its
 	// Worktree.Base. Empty when it could not be read, or on a record stored
 	// before W3 — and a landing cannot be proved against an unknown line.
-	DispatchBase    string    `json:"dispatch_base,omitempty"`
-	Worktree        *Worktree `json:"worktree,omitempty"`
-	ChildTerminalID string    `json:"child_terminal_id,omitempty"`
-	ChildBackend    string    `json:"child_backend,omitempty"`
-	// ChildConversationID is the assistant's own id for the conversation
-	// the child's tab held, as the beat first read it from that tab while the
-	// task was running. A scheduled run is resumed by it after its tab has
-	// gone (docs/schedules.md "Runs are conversations too"); finished task
-	// titles also require it. Empty until a reading bound one, and on every
-	// record from before it existed.
-	ChildConversationID string `json:"child_conversation_id,omitempty"`
-	RootTerminalID      string `json:"root_terminal_id,omitempty"`
-	// ParentRootAssignmentID records a proved Bot-opened Root at child admission.
-	ParentRootAssignmentID string    `json:"parent_root_assignment_id,omitempty"`
-	SpawnedAt              time.Time `json:"spawned_at,omitempty"`
-	// AcceptedAt is when the child signed for its briefing (D10): the first
-	// rung of the receipt chain, and the only thing that proves the briefing
-	// was read rather than typed.
-	AcceptedAt time.Time    `json:"accepted_at,omitempty"`
-	FinishedAt time.Time    `json:"finished_at,omitempty"`
-	Result     *task.Result `json:"result,omitempty"`
-	// Verdict is the broker's own sentence when it ended a task the child did
-	// not — a timeout, a tab that never opened. It is never dressed up as a
-	// Result: a result is what the child wrote, and one this broker wrote in
-	// its name is the second source of completion D15 removed.
-	Verdict string `json:"verdict,omitempty"`
+	DispatchBase string `json:"dispatch_base,omitempty"`
 	// Cancellation is who cancelled the task and under which request key,
 	// present only on a task that ended `cancelled` (cancel.go). The reason
 	// is the Verdict; this is what lets a resent cancel be answered as the
 	// one that already succeeded rather than as a conflict.
 	Cancellation *Cancellation     `json:"cancellation,omitempty"`
-	Landing      *Landing          `json:"landing,omitempty"`
 	Preservation *WorkPreservation `json:"work_preservation,omitempty"`
-	// Notice is the completion envelope, read from its own ledger
-	// (store/broker_notices.go) and never written with the record. It is here
-	// so that a reader holds one task as one value; the only way it changes
-	// is through the ledger's compare-and-set, which is what stops an attempt
-	// that read the task a moment ago from writing over an ACK.
-	Notice *Notice `json:"-"`
 	// SpawnError is the terminal's own sentence when the tab did not open,
 	// or the briefing's when the tab opened and could not be briefed.
 	SpawnError string `json:"spawn_error,omitempty"`
@@ -428,7 +306,7 @@ type Record struct {
 	Stall *Stall `json:"stall,omitempty"`
 	// WorkerReminders records per-round proactive unreported reminders already
 	// sent to the dispatching Bot so each condition fires at most once per round.
-	WorkerReminders *WorkerReminders `json:"worker_reminders,omitempty"`
+	WorkerReminders *model.WorkerReminders `json:"worker_reminders,omitempty"`
 	// Briefing is how far the briefing's typing got, as the child's own
 	// screen showed it: seen arriving, Enter pressed, still held in the
 	// composer afterwards (stall.go). The third stage, signed, is AcceptedAt.
@@ -440,6 +318,11 @@ type Record struct {
 	// respawn.go for why a depth cannot enforce it.
 	RespawnOf         string `json:"respawn_of,omitempty"`
 	RespawnGeneration int    `json:"respawn_generation,omitempty"`
+}
+
+// RecordSchedule holds schedule occurrence metadata and conversation archiving
+// policy for scheduled runs.
+type RecordSchedule struct {
 	// ScheduleID is the schedule whose occurrence this task is, and
 	// ScheduleTitle that schedule's title — the Swift app's `schedule_id` and
 	// the root label it gives a scheduled task. A scheduled task has no root:
@@ -460,11 +343,85 @@ type Record struct {
 	// ChildConversationArchivedAt is when that archive was made. Zero until
 	// it was, and on every run that did not ask for one.
 	ChildConversationArchivedAt time.Time `json:"child_conversation_archived_at,omitempty"`
-	// Dispatcher is the store handle that admitted this task — its process
-	// and a nonce (ledger.Owner). Only that process ever holds the plaintext
-	// secret, so a task still `queued` after it has provably gone can never be
-	// briefed, and is settled rather than left to its timeout.
-	Dispatcher string `json:"dispatcher,omitempty"`
+}
+
+// Record is one task as this broker holds it: the brief it was given, plus
+// everything that has happened to it since.
+//
+// The brief half is spelled exactly as task.json spells it, because that file
+// is the protocol and a second spelling of the same field is how two halves of
+// one system stop agreeing.
+type Record struct {
+	Protocol       int    `json:"clawdline_protocol"`
+	ID             string `json:"task_id"`
+	Kind           string `json:"kind"`
+	Assistant      string `json:"assistant"`
+	PermissionMode string `json:"permission_mode"`
+	// Claims is the declared write set, as task.json spells it — D21's
+	// `declared_writes`. It is written once at dispatch and never changed;
+	// Lease is what it reserves, and that depends on LeaseScope.
+	Claims         []string       `json:"claims"`
+	Isolation      string         `json:"isolation"`
+	ProjectDir     string         `json:"project_dir"`
+	Title          string         `json:"title"`
+	Instructions   string         `json:"instructions"`
+	Deliverables   []string       `json:"deliverables,omitempty"`
+	TimeoutMinutes int            `json:"timeout_minutes"`
+	CreatedAt      time.Time      `json:"created_at"`
+	Root           *model.RootRef `json:"root,omitempty"`
+	// WorkID is the line of work this task is on (D36): the key a task, its
+	// root's to-do and a board item are bound by, in place of guessing from
+	// titles. The dispatch names it, or the broker binds one by its rules
+	// (lines.go in internal/domain/work) when it admits the task. Empty for a
+	// task with no root, and for a step of other work whose line nobody named.
+	WorkID string `json:"work_id,omitempty"`
+	// Callback is present only on a callback: a command this daemon runs
+	// for a root instead of a tab (callback.go). Only the callback route
+	// writes it, and it is what makes a record a callback — Kind is for
+	// display and nothing decides on it.
+	Callback *model.Callback `json:"callback,omitempty"`
+	// LeaseScope is `shared` or `worktree`, fixed at dispatch. Empty on a
+	// record written before it existed; Scope reads those.
+	LeaseScope string `json:"lease_scope,omitempty"`
+
+	// What has happened since.
+	State           model.State `json:"state"`
+	Dir             string      `json:"dir"`
+	Repository      string      `json:"repository"`
+	Worktree        *Worktree   `json:"worktree,omitempty"`
+	ChildTerminalID string      `json:"child_terminal_id,omitempty"`
+	ChildBackend    string      `json:"child_backend,omitempty"`
+	// ChildConversationID is the assistant's own id for the conversation
+	// the child's tab held, as the beat first read it from that tab while the
+	// task was running. A scheduled run is resumed by it after its tab has
+	// gone (docs/schedules.md "Runs are conversations too"); finished task
+	// titles also require it. Empty until a reading bound one, and on every
+	// record from before it existed.
+	ChildConversationID string    `json:"child_conversation_id,omitempty"`
+	SpawnedAt           time.Time `json:"spawned_at,omitempty"`
+	// AcceptedAt is when the child signed for its briefing (D10): the first
+	// rung of the receipt chain, and the only thing that proves the briefing
+	// was read rather than typed.
+	AcceptedAt time.Time    `json:"accepted_at,omitempty"`
+	FinishedAt time.Time    `json:"finished_at,omitempty"`
+	Result     *task.Result `json:"result,omitempty"`
+	// Verdict is the broker's own sentence when it ended a task the child did
+	// not — a timeout, a tab that never opened. It is never dressed up as a
+	// Result: a result is what the child wrote, and one this broker wrote in
+	// its name is the second source of completion D15 removed.
+	Verdict string   `json:"verdict,omitempty"`
+	Landing *Landing `json:"landing,omitempty"`
+	// Notice is the completion envelope, read from its own ledger
+	// (store/broker_notices.go) and never written with the record. It is here
+	// so that a reader holds one task as one value; the only way it changes
+	// is through the ledger's compare-and-set, which is what stops an attempt
+	// that read the task a moment ago from writing over an ACK.
+	Notice *model.Notice `json:"-"`
+
+	RecordLaunchOptions
+	RecordOwnership
+	RecordBriefingState
+	RecordSchedule
 }
 
 // AssistantQuotaDecision is the account evidence one dispatch was made with.
@@ -666,11 +623,11 @@ func Decode(raw json.RawMessage) (Record, error) {
 // An unrecognised word is a failure rather than a success: a result nobody can
 // read is not a delivery, and guessing in the direction of success is how a
 // silent failure becomes a landed one.
-func SettleState(status string) State {
+func SettleState(status string) model.State {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "success", "ok", "done":
-		return StateSuccess
+		return model.StateSuccess
 	default:
-		return StateFailure
+		return model.StateFailure
 	}
 }

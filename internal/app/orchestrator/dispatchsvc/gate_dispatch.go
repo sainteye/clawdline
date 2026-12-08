@@ -10,6 +10,7 @@ import (
 	"reflect"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
 
@@ -21,7 +22,7 @@ type GateDispatch struct {
 	Title        string
 	Instructions string
 	Persona      string
-	Root         brokerstate.RootRef
+	Root         model.RootRef
 	Gate         brokerstate.GateOrigin
 }
 
@@ -29,11 +30,24 @@ type GateDispatch struct {
 // create any terminal. A replay of the same deterministic task id returns the
 // already-held task and never opens a second checker.
 func (b *Coordination) DispatchGate(ctx context.Context, in GateDispatch) (Dispatched, error) {
-	record := brokerstate.Record{Protocol: brokerstate.Protocol, ID: in.TaskID, Kind: brokerstate.TaskKindVerificationGate,
-		Assistant: "codex", PermissionMode: "ask", Claims: []string{}, Isolation: brokerstate.IsolationWorktree,
-		ProjectDir: in.Gate.Candidate.Repository, Title: in.Title, Instructions: in.Instructions,
-		TimeoutMinutes: 30, Persona: in.Persona, Root: &in.Root, WorkID: in.WorkID,
-		CreatedAt: b.tasks.Now().UTC(), Gate: &in.Gate}
+	record := brokerstate.Record{
+		Protocol:            brokerstate.Protocol,
+		ID:                  in.TaskID,
+		Kind:                brokerstate.TaskKindVerificationGate,
+		Assistant:           "codex",
+		PermissionMode:      "ask",
+		Claims:              []string{},
+		Isolation:           brokerstate.IsolationWorktree,
+		ProjectDir:          in.Gate.Candidate.Repository,
+		Title:               in.Title,
+		Instructions:        in.Instructions,
+		TimeoutMinutes:      30,
+		Root:                &in.Root,
+		WorkID:              in.WorkID,
+		CreatedAt:           b.tasks.Now().UTC(),
+		RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: in.Persona},
+		RecordOwnership:     brokerstate.RecordOwnership{Gate: &in.Gate},
+	}
 	brief := record.Brief()
 	body, err := json.Marshal(brief)
 	if err != nil {
@@ -50,14 +64,14 @@ func (b *Coordination) DispatchGate(ctx context.Context, in GateDispatch) (Dispa
 		existingBody, readErr := os.ReadFile(filepath.Join(b.tasks.Resources.Tasks.Path(in.TaskID), "task.json"))
 		var existing task.Brief
 		if readErr != nil || json.Unmarshal(existingBody, &existing) != nil {
-			return Dispatched{}, brokerstate.Refuse(409, "gate_replay_mismatch", "The existing checker brief cannot prove the requested replay identity.")
+			return Dispatched{}, model.Refuse(409, "gate_replay_mismatch", "The existing checker brief cannot prove the requested replay identity.")
 		}
 		var existingGate brokerstate.GateOrigin
 		if json.Unmarshal(existing.VerificationGate, &existingGate) != nil || existing.TaskID != in.TaskID ||
 			existing.Kind != brokerstate.TaskKindVerificationGate || existing.Assistant != "codex" || existing.Isolation != brokerstate.IsolationWorktree ||
 			existing.ProjectDir != in.Gate.Candidate.Repository || existing.WorkID != in.WorkID || existing.Persona != in.Persona ||
 			len(existing.Claims) != 0 || !reflect.DeepEqual(existingGate, in.Gate) {
-			return Dispatched{}, brokerstate.RefuseRaw(409, "gate_replay_mismatch",
+			return Dispatched{}, model.RefuseRaw(409, "gate_replay_mismatch",
 				fmt.Sprintf("Task %s already has a different immutable checker identity.", in.TaskID))
 		}
 	}
@@ -78,7 +92,7 @@ func (b *Coordination) FindGateRespawn(ctx context.Context, parent string) (brok
 			continue
 		}
 		if found.ID != "" && found.ID != record.ID {
-			return brokerstate.Record{}, false, brokerstate.Refuse(409, "gate_respawn_ambiguous", "More than one checker descendant claims the same gate attempt.")
+			return brokerstate.Record{}, false, model.Refuse(409, "gate_respawn_ambiguous", "More than one checker descendant claims the same gate attempt.")
 		}
 		found = record
 	}
