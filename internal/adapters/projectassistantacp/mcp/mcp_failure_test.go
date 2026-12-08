@@ -1,10 +1,14 @@
 package mcp
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log"
 	"strings"
 	"testing"
 
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -13,6 +17,11 @@ func TestLogToolRefusalNormalizesUnknownToolTarget(t *testing.T) {
 		botID, tool, code, field string
 	}
 	var got []recorded
+	var logBuf bytes.Buffer
+	origWriter := log.Writer()
+	log.SetOutput(&logBuf)
+	t.Cleanup(func() { log.SetOutput(origWriter) })
+
 	s := &ownedMCPServer{
 		botID: "bot-alpha",
 		onRefusal: func(botID, tool, code, field string) {
@@ -20,7 +29,8 @@ func TestLogToolRefusalNormalizesUnknownToolTarget(t *testing.T) {
 		},
 	}
 
-	s.logToolRefusal("secret_prompt_injection_tool", refusal(pa.Invalid, "mcp_tool"))
+	const sensitiveTool = "secret_prompt_injection_tool_canary_9911"
+	s.logToolRefusal(sensitiveTool, refusal(pa.Invalid, "mcp_tool"))
 	s.logToolRefusal("message_work", refusal(pa.ScopeDenied, "work_owner"))
 
 	if len(got) != 2 {
@@ -32,6 +42,33 @@ func TestLogToolRefusalNormalizesUnknownToolTarget(t *testing.T) {
 	if got[1].tool != "message_work" || got[1].code != string(pa.ScopeDenied) || got[1].field != "work_owner" {
 		t.Fatalf("expected known tool preserved, got %+v", got[1])
 	}
+	logged := logBuf.String()
+	if strings.Contains(logged, sensitiveTool) {
+		t.Fatalf("daemon log leaked unknown tool name: %q", logged)
+	}
+	if !strings.Contains(logged, "bot tool (unknown_tool)") || !strings.Contains(logged, "bot tool message_work") {
+		t.Fatalf("unexpected daemon log lines: %q", logged)
+	}
+
+	// Also verify end-to-end through handleToolsCall for an arbitrary unknown tool.
+	logBuf.Reset()
+	got = nil
+	const httpSensitiveTool = "sensitive_user_data_tool_canary_7744"
+	rawParams, err := json.Marshal(map[string]any{"name": httpSensitiveTool, "arguments": map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.tools = mcpTestTools{}
+	if _, err := s.handleToolsCall(context.Background(), rawParams); err != nil {
+		t.Fatalf("handleToolsCall returned protocol error: %v", err)
+	}
+	if strings.Contains(logBuf.String(), httpSensitiveTool) {
+		t.Fatalf("handleToolsCall leaked unknown tool name into daemon log: %q", logBuf.String())
+	}
+	if len(got) != 1 || got[0].tool != "(unknown_tool)" || got[0].code != string(pa.Unsupported) || got[0].field != "mcp_tool" {
+		t.Fatalf("handleToolsCall observer mismatch: %+v", got)
+	}
+	_ = app.NativeTools(mcpTestTools{})
 }
 
 func TestMCPFailureResultIncludesActionableGuidance(t *testing.T) {

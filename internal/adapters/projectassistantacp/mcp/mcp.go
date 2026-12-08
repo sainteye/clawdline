@@ -15,8 +15,10 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -30,11 +32,12 @@ import (
 // arbitrary actor or human approval operation. Source server commands use
 // the Host's separate exact review and process owner, not an Agent terminal.
 // One listener belongs to one already bounded runtime process slot. Accepted
-// connections and outbound ACP requests share that client's RPCPending budget.
+// HTTP tool connections draw from the client's bounded slot pool (sized by
+// RPCPending); native ACP RPC response correlation does not consume these slots.
 type ownedMCPServer struct {
 	stdio       []*ConnectorStdio
-	cleanupErr  error
 	extensions  []app.NativeConnector
+	cleaner     *connectorCleaner
 	ctx         context.Context
 	cancel      context.CancelFunc
 	server      *http.Server
@@ -54,9 +57,145 @@ type ownedMCPServer struct {
 	effects     sync.WaitGroup
 	// conns counts accepted connections until each returns its RPC slot, so
 	// a verified close also means every slot it held is free again.
-	conns    sync.WaitGroup
-	stopOnce sync.Once
-	stopDone chan struct{}
+	conns        sync.WaitGroup
+	shutdownOnce sync.Once
+	httpDrained  chan struct{}
+}
+
+type connectorCleanupItem struct {
+	connector   app.NativeConnector
+	stdio       *ConnectorStdio
+	stdioDone   bool
+	credDone    bool
+	quarantine  bool
+	ownerToDrop string
+}
+
+// connectorCleaner tracks per-connector stdio and credential cleanup so partial
+// startup failures and later Revoke retries only re-attempt unconfirmed items
+// under a fresh bounded CleanupTimeout.
+type connectorCleaner struct {
+	mu      sync.Mutex
+	done    atomic.Bool
+	timeout time.Duration
+	items   []connectorCleanupItem
+}
+
+func newConnectorCleaner(connectors []app.NativeConnector, timeout time.Duration) *connectorCleaner {
+	items := make([]connectorCleanupItem, len(connectors))
+	allDone := true
+	for i, c := range connectors {
+		credDone := c.ReleaseCredential == nil && c.Quarantine == nil
+		items[i] = connectorCleanupItem{
+			connector: c,
+			stdioDone: true,
+			credDone:  credDone,
+		}
+		if !credDone {
+			allDone = false
+		}
+	}
+	cleaner := &connectorCleaner{timeout: timeout, items: items}
+	if allDone {
+		cleaner.done.Store(true)
+	}
+	return cleaner
+}
+
+func (c *connectorCleaner) attachStdio(index int, child *ConnectorStdio) {
+	c.mu.Lock()
+	c.items[index].stdio = child
+	c.items[index].stdioDone = false
+	c.done.Store(false)
+	c.mu.Unlock()
+}
+
+func (c *connectorCleaner) markQuarantine(index int) {
+	c.mu.Lock()
+	c.items[index].quarantine = true
+	if c.items[index].connector.Quarantine != nil {
+		c.items[index].credDone = false
+		c.done.Store(false)
+	}
+	c.mu.Unlock()
+}
+
+func (c *connectorCleaner) setOwnerToDrop(index int, dir string) {
+	if dir == "" {
+		return
+	}
+	c.mu.Lock()
+	c.items[index].ownerToDrop = dir
+	c.items[index].credDone = false
+	c.done.Store(false)
+	c.mu.Unlock()
+}
+
+func cleanupContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout > 0 {
+		return context.WithTimeout(parent, timeout)
+	}
+	return parent, func() {}
+}
+
+func (c *connectorCleaner) revoke(ctx context.Context) error {
+	if c.done.Load() {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.done.Load() {
+		return nil
+	}
+	cleanupCtx, cancel := cleanupContext(ctx, c.timeout)
+	defer cancel()
+	err := c.cleanupLocked(cleanupCtx)
+	if err == nil {
+		c.done.Store(true)
+	}
+	return err
+}
+
+func (c *connectorCleaner) cleanupLocked(ctx context.Context) error {
+	var result error
+	for i := range c.items {
+		item := &c.items[i]
+		if item.stdio != nil && !item.stdioDone {
+			if err := item.stdio.Close(ctx); err != nil {
+				result = errors.Join(result, err)
+				continue
+			}
+			item.stdioDone = true
+		}
+		if item.credDone {
+			continue
+		}
+		if item.quarantine {
+			if item.connector.Quarantine != nil {
+				if err := item.connector.Quarantine(ctx); err != nil {
+					result = errors.Join(result, err)
+					continue
+				}
+			}
+			item.credDone = true
+			continue
+		}
+		if item.connector.ReleaseCredential != nil {
+			if err := item.connector.ReleaseCredential(ctx); err != nil {
+				result = errors.Join(result, err)
+				continue
+			}
+		}
+		if item.ownerToDrop != "" {
+			if os.RemoveAll(item.ownerToDrop) != nil {
+				result = errors.Join(result, refusal(pa.ExecutionEffectUnknown, "connector_reservation_cleanup"))
+				continue
+			}
+			item.ownerToDrop = ""
+		}
+		item.credDone = true
+	}
+	return result
 }
 
 type mcpConnContext struct{}
@@ -66,59 +205,53 @@ var _ http.Handler = (*ownedMCPServer)(nil)
 // Open starts an owned loopback MCP Streamable HTTP server bound to q's fence
 // and native tools, launching any configured stdio extension connectors.
 func Open(parent context.Context, q app.OpenRequest, host Host) (Owned, error) {
+	cleaner := newConnectorCleaner(q.Extensions.Connectors, host.Limits.CleanupTimeout)
+	abortOpen := func(cause error) (Owned, error) {
+		if cleanupErr := cleaner.revoke(context.Background()); cleanupErr != nil {
+			return Owned{Revoke: cleaner.revoke}, errors.Join(cause, cleanupErr)
+		}
+		return Owned{}, cause
+	}
 	if q.Tools == nil || parent.Err() != nil {
-		return Owned{}, refusal(pa.Revoked, "native_tools")
+		return abortOpen(refusal(pa.Revoked, "native_tools"))
 	}
 	// Existing host IDs are random SHA-256 capabilities. A new random digest
 	// makes this bearer independent of those signing/daemon credentials.
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
-		return Owned{}, refusal(pa.ExecutionEffectUnknown, "mcp_random")
+		return abortOpen(refusal(pa.ExecutionEffectUnknown, "mcp_random"))
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return Owned{}, refusal(pa.Offline, "mcp_listener")
+		return abortOpen(refusal(pa.Offline, "mcp_listener"))
 	}
 	ctx, cancel := context.WithCancel(parent)
 	s := &ownedMCPServer{
-		ctx: ctx, cancel: cancel, listener: listener,
+		ctx: ctx, cancel: cancel, listener: listener, cleaner: cleaner,
 		token: hex.EncodeToString(secret[:]), botID: q.Bot.Key.BotID,
 		tools: q.Tools, extensions: q.Extensions.Connectors,
 		limits: host.Limits, onRefusal: host.OnToolRefusal, slots: host.Slots,
-		done: make(chan struct{}), stopDone: make(chan struct{}),
+		done: make(chan struct{}), httpDrained: make(chan struct{}),
 	}
 	s.stdio = make([]*ConnectorStdio, len(q.Extensions.Connectors))
 	for index, connector := range q.Extensions.Connectors {
 		if connector.Executable == "" {
 			continue
 		}
-		child, e := StartConnector(ctx, q, connector, host)
+		child, outcome, e := startConnector(ctx, q, connector, host)
 		if child != nil {
 			s.stdio[index] = child
+			cleaner.attachStdio(index, child)
 		}
 		if e != nil {
 			cancel()
 			_ = listener.Close()
-			cleanup, stop := context.WithTimeout(context.Background(), host.Limits.CleanupTimeout)
-			defer stop()
-			var unknown error
-			for _, child := range s.stdio {
-				if child != nil {
-					unknown = errors.Join(unknown, child.Close(cleanup))
-				}
+			if outcome.uncertain {
+				cleaner.markQuarantine(index)
+			} else if outcome.ownerDir != "" {
+				cleaner.setOwnerToDrop(index, outcome.ownerDir)
 			}
-			if unknown != nil {
-				return Owned{Revoke: func(ctx context.Context) error {
-					var result error
-					for _, child := range s.stdio {
-						if child != nil {
-							result = errors.Join(result, child.Close(ctx))
-						}
-					}
-					return result
-				}}, errors.Join(e, unknown)
-			}
-			return Owned{}, e
+			return abortOpen(e)
 		}
 	}
 	s.server = &http.Server{
@@ -143,38 +276,28 @@ func Open(parent context.Context, q app.OpenRequest, host Host) (Owned, error) {
 // No handler may acquire a new effect owner after close seals admission.
 // A callback that ignores cancellation retains its existing process/RPC slot;
 // close reports unknown instead of detaching it or allowing replacement work.
+// HTTP shutdown and sealing new requests are one-shot; connector stdio and
+// credential cleanups run under a fresh CleanupTimeout after active HTTP
+// effects and connections drain, and later Revoke calls retry only still
+// unconfirmed items.
 func (s *ownedMCPServer) close(ctx context.Context) error {
-	s.stopOnce.Do(func() {
+	s.shutdownOnce.Do(func() {
 		s.mu.Lock()
 		s.closing = true
 		s.cancel()
 		s.mu.Unlock()
 		_ = s.server.Close()
 		go func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), s.limits.CleanupTimeout)
-			defer cancel()
-			for _, child := range s.stdio {
-				if child != nil {
-					s.cleanupErr = errors.Join(s.cleanupErr, child.Close(cleanup))
-				}
-			}
 			<-s.done
 			s.effects.Wait()
 			s.conns.Wait()
-			for _, connector := range s.extensions {
-				if s.cleanupErr == nil && connector.ReleaseCredential != nil {
-					s.cleanupErr = errors.Join(s.cleanupErr, connector.ReleaseCredential(cleanup))
-				} else if s.cleanupErr != nil && connector.Quarantine != nil {
-					s.cleanupErr = errors.Join(s.cleanupErr, connector.Quarantine(cleanup))
-				}
-			}
-			close(s.stopDone)
+			close(s.httpDrained)
 		}()
 	})
-	if !waitOwnedDone(ctx, s.stopDone) {
+	if !waitOwnedDone(ctx, s.httpDrained) {
 		return refusal(pa.ExecutionEffectUnknown, "mcp_cleanup")
 	}
-	return s.cleanupErr
+	return s.cleaner.revoke(ctx)
 }
 
 type mcpListener struct {
@@ -541,6 +664,16 @@ func (s *ownedMCPServer) notifyToolRefusal(tool, code, field string) {
 	}
 }
 
+func sanitizeMCPToolName(tool, field string) string {
+	if field == "mcp_tool" {
+		return "(unknown_tool)"
+	}
+	if _, known := mcpToolIndex[tool]; !known && !hostBound(tool) {
+		return "(unknown_tool)"
+	}
+	return tool
+}
+
 // logToolRefusal writes one daemon log line for every refused Bot tool call,
 // so a permission rule that stops a Bot can be checked afterwards instead of
 // being visible only inside that Bot's conversation.
@@ -551,10 +684,7 @@ func (s *ownedMCPServer) logToolRefusal(tool string, err error) {
 		field = failure.Field
 	}
 	code := pa.Code(err)
-	log.Printf("refusal: bot tool %s %s field=%s", tool, code, field)
-	recordedTool := tool
-	if field == "mcp_tool" {
-		recordedTool = "(unknown_tool)"
-	}
+	recordedTool := sanitizeMCPToolName(tool, field)
+	log.Printf("refusal: bot tool %s %s field=%s", recordedTool, code, field)
 	s.notifyToolRefusal(recordedTool, string(code), field)
 }

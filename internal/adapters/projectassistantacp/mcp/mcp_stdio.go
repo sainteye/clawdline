@@ -43,30 +43,61 @@ func mcpRequestID(raw json.RawMessage) bool {
 	return false
 }
 
+type connectorStartOutcome struct {
+	uncertain bool
+	ownerDir  string
+}
+
 // StartConnector launches one stdio extension connector under host's reservation
 // and process runner.
 func StartConnector(ctx context.Context, q app.OpenRequest, c app.NativeConnector, host Host) (*ConnectorStdio, error) {
+	child, outcome, err := startConnector(ctx, q, c, host)
+	if err == nil {
+		return child, nil
+	}
+	cleanup, cancel := cleanupContext(context.Background(), host.Limits.CleanupTimeout)
+	defer cancel()
+	if outcome.uncertain {
+		if c.Quarantine != nil {
+			if qe := c.Quarantine(cleanup); qe != nil {
+				return nil, errors.Join(err, qe)
+			}
+		}
+		return nil, err
+	}
+	if c.ReleaseCredential != nil {
+		if re := c.ReleaseCredential(cleanup); re != nil {
+			return nil, errors.Join(err, re)
+		}
+	}
+	if outcome.ownerDir != "" {
+		_ = os.RemoveAll(outcome.ownerDir)
+	}
+	return nil, err
+}
+
+func startConnector(ctx context.Context, q app.OpenRequest, c app.NativeConnector, host Host) (*ConnectorStdio, connectorStartOutcome, error) {
 	l := host.Limits
 	guard, ok := q.Tools.(app.ExtensionGuard)
 	if !ok {
-		return nil, refusal(pa.Unsupported, "connector_guard")
+		return nil, connectorStartOutcome{}, refusal(pa.Unsupported, "connector_guard")
 	}
 	if err := guard.CheckExtension(ctx, c.Ref); err != nil {
-		return nil, err
+		return nil, connectorStartOutcome{}, err
 	}
 	if host.ReserveExtension == nil || host.StartConnector == nil {
-		return nil, refusal(pa.Unsupported, "connector_host")
+		return nil, connectorStartOutcome{}, refusal(pa.Unsupported, "connector_host")
 	}
 	owner, err := host.ReserveExtension(q.Extensions.State, q.Binding.Fence)
 	if err != nil {
-		return nil, err
+		return nil, connectorStartOutcome{}, err
 	}
 	env := []string{}
 	if c.Credential != nil {
 		value, err := c.Credential(ctx)
 		if err != nil {
 			_ = os.RemoveAll(owner) // no connector process has started
-			return nil, err
+			return nil, connectorStartOutcome{}, err
 		}
 		env = append(env, c.CredentialEnv+"="+string(value))
 		for i := range value {
@@ -75,22 +106,12 @@ func StartConnector(ctx context.Context, q app.OpenRequest, c app.NativeConnecto
 	}
 	p, err := host.StartConnector(ctx, c.Executable, c.Arguments, env, q.Directory)
 	if err != nil {
-		cleanup, cancel := context.WithTimeout(context.Background(), l.CleanupTimeout)
-		defer cancel()
 		if pa.Code(err) == pa.ExecutionEffectUnknown {
-			if c.Quarantine != nil {
-				_ = c.Quarantine(cleanup)
-			}
-		} else {
-			if c.ReleaseCredential != nil {
-				if e := c.ReleaseCredential(cleanup); e != nil {
-					return nil, errors.Join(err, e)
-				}
-			}
-			_ = os.RemoveAll(owner)
+			// Uncertain startup keeps the reservation and requires quarantine.
+			return nil, connectorStartOutcome{uncertain: true}, err
 		}
-		return nil, err
-	} // uncertain startup keeps the reservation
+		return nil, connectorStartOutcome{ownerDir: owner}, err
+	}
 	scan := bufio.NewScanner(p.Stdout())
 	scan.Buffer(make([]byte, min(l.FrameBytes, 4096)), l.FrameBytes)
 	check := func(ctx context.Context) error {
@@ -108,7 +129,7 @@ func StartConnector(ctx context.Context, q app.OpenRequest, c app.NativeConnecto
 		}
 		return ctx.Err()
 	}
-	return &ConnectorStdio{p: p, scan: scan, gate: make(chan struct{}, 1), owner: owner, limits: l, check: check, quarantine: c.Quarantine}, nil
+	return &ConnectorStdio{p: p, scan: scan, gate: make(chan struct{}, 1), owner: owner, limits: l, check: check, quarantine: c.Quarantine}, connectorStartOutcome{}, nil
 }
 
 // Exchange preserves the native MCP initialize/initialized/list/call sequence.
@@ -163,6 +184,16 @@ func (c *ConnectorStdio) Exchange(ctx context.Context, body []byte) ([]byte, err
 	if reader.SetReadDeadline(deadline) != nil {
 		return poison()
 	}
+	readStopDone := make(chan struct{})
+	stopRead := context.AfterFunc(ctx, func() {
+		defer close(readStopDone)
+		_ = reader.SetReadDeadline(time.Now())
+	})
+	defer func() {
+		if !stopRead() {
+			<-readStopDone
+		}
+	}()
 	for n := 0; n < c.limits.Notifications; n++ {
 		if !c.scan.Scan() {
 			return poison()
@@ -204,9 +235,3 @@ func (c *ConnectorStdio) Close(ctx context.Context) error {
 	}
 	return nil
 }
-
-// Gate returns the single-flight admission channel serializing stdio writes.
-func (c *ConnectorStdio) Gate() chan struct{} { return c.gate }
-
-// OwnerDir returns the reservation directory owned by this connector.
-func (c *ConnectorStdio) OwnerDir() string { return c.owner }

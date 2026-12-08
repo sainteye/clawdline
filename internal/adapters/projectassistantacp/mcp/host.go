@@ -18,7 +18,6 @@ type response = acprpc.Response
 // Limits carries the bounded timeouts and frame/notification caps shared by
 // the owned MCP Streamable HTTP server and stdio connectors.
 type Limits struct {
-	RPCPending     int
 	Notifications  int
 	FrameBytes     int
 	WriteTimeout   time.Duration

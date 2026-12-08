@@ -141,3 +141,119 @@ func TestGeminiClientHookSoftSteerEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected hook output: %+v", decoded)
 	}
 }
+
+func TestHandleHookSteerSegmentClosedSemantics(t *testing.T) {
+	dir := t.TempDir()
+	sleepCmd := filepath.Join(dir, "sleep.sh")
+	if err := os.WriteFile(sleepCmd, []byte("#!/bin/sh\nsleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	proc, err := StartProcess(context.Background(), ProcessOptions{
+		Configuration: Configuration{Executable: sleepCmd},
+		Directory:     dir,
+		Limits:        testLimits(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = proc.Close(context.Background()) }()
+
+	var pulled []app.PromptRequest
+	var onPull func()
+	cl := &Client{
+		p:       proc,
+		agent:   pa.Gemini,
+		sink:    func(context.Context, app.ProtocolEvent) error { return nil },
+		session: clientSessionState{id: "gem-seg-1"},
+		turn:    clientTurnState{id: "turn-seg-1", promptID: "1"},
+		caps:    clientCapabilities{steering: true, hookSteering: true},
+		steer: clientSteerState{
+			peer: func(_ context.Context, peerPID, ownerPID int) bool {
+				return peerPID == os.Getpid() && ownerPID == proc.PID()
+			},
+			puller: func(context.Context) ([]app.PromptRequest, error) {
+				if onPull != nil {
+					onPull()
+				}
+				return pulled, nil
+			},
+		},
+	}
+
+	req := antigravity.SteerHookRequest{ConversationID: "gem-seg-1", PeerPID: os.Getpid()}
+	pushChunk := func(text string) {
+		t.Helper()
+		params, _ := json.Marshal(map[string]any{
+			"sessionId": "gem-seg-1",
+			"update": map[string]any{
+				"sessionUpdate": "agent_message_chunk",
+				"content":       map[string]any{"type": "text", "text": text},
+			},
+		})
+		if err := cl.handleSessionUpdate(params); err != nil {
+			t.Fatalf("handleSessionUpdate(%q): %v", text, err)
+		}
+	}
+
+	pushChunk("Part one.")
+
+	// 1. Empty pull must NOT mark segmentClosed.
+	pulled = nil
+	out, err := cl.handleHookSteer(context.Background(), req)
+	if err != nil || len(out) != 0 {
+		t.Fatalf("empty pull returned out=%v err=%v", out, err)
+	}
+	if cl.turn.segmentClosed {
+		t.Fatal("empty hook steer pull erroneously set segmentClosed=true")
+	}
+
+	// 2. Filtered-out pull (image-only) must also NOT mark segmentClosed.
+	pulled = []app.PromptRequest{{Images: []app.PromptImage{{MediaType: "image/png", Data: []byte("png")}}}}
+	out, err = cl.handleHookSteer(context.Background(), req)
+	if err != nil || len(out) != 0 {
+		t.Fatalf("image-only pull returned out=%v err=%v", out, err)
+	}
+	if cl.turn.segmentClosed {
+		t.Fatal("filtered-out hook steer pull erroneously set segmentClosed=true")
+	}
+
+	// Next chunk appends directly without paragraph break.
+	pushChunk(" Still part one.")
+	if cl.turn.partial != "Part one. Still part one." {
+		t.Fatalf("unexpected partial after empty pulls: %q", cl.turn.partial)
+	}
+
+	// 3. Non-empty steer pull marks segmentClosed=true and keeps it set for the next chunk.
+	pulled = []app.PromptRequest{{Text: "switch direction"}}
+	out, err = cl.handleHookSteer(context.Background(), req)
+	if err != nil || len(out) != 1 || out[0] != "switch direction" {
+		t.Fatalf("non-empty pull returned out=%v err=%v", out, err)
+	}
+	if !cl.turn.segmentClosed {
+		t.Fatal("non-empty hook steer pull did not leave segmentClosed=true")
+	}
+
+	// Post-steer chunk must insert a paragraph break.
+	pushChunk("Part two.")
+	if cl.turn.partial != "Part one. Still part one.\n\nPart two." {
+		t.Fatalf("post-steer chunk did not split segment: %q", cl.turn.partial)
+	}
+	if cl.turn.segmentClosed {
+		t.Fatal("segmentClosed should clear after post-steer chunk consumed it")
+	}
+
+	// 4. If the active turn changes during pull, the new turn's segmentClosed must remain false.
+	onPull = func() {
+		cl.mu.Lock()
+		cl.turn.id = "turn-seg-2"
+		cl.turn.segmentClosed = false
+		cl.mu.Unlock()
+	}
+	out, err = cl.handleHookSteer(context.Background(), req)
+	if err != nil || len(out) != 1 {
+		t.Fatalf("turn-change pull returned out=%v err=%v", out, err)
+	}
+	if cl.turn.segmentClosed {
+		t.Fatal("stale hook steer pull mutated new turn's segmentClosed")
+	}
+}

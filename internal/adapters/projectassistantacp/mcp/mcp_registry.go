@@ -153,7 +153,7 @@ func (s *ownedMCPServer) handleToolsCall(ctx context.Context, params json.RawMes
 	}
 	value, err := s.callTool(ctx, q.Name, q.Arguments)
 	if err != nil {
-		s.logToolRefusal(q.Name, err)
+		s.logToolRefusal(sanitizeMCPToolName(q.Name, ""), err)
 		return mcpFailureResult(q.Name, q.Arguments, err), nil
 	}
 	result := mcpToolResult(value, false)

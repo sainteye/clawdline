@@ -82,7 +82,10 @@ func (c *Client) handleHookSteer(ctx context.Context, req antigravity.SteerHookR
 	if !peerCheck(ctx, req.PeerPID, ownerPID) {
 		return nil, nil
 	}
-	if err := c.beforeSteer(turnID); err != nil {
+	c.mu.Lock()
+	steerErr := c.canSteerLocked(turnID)
+	c.mu.Unlock()
+	if steerErr != nil {
 		return nil, nil
 	}
 	items, err := puller(ctx)
@@ -102,7 +105,9 @@ func (c *Client) handleHookSteer(ctx context.Context, req antigravity.SteerHookR
 	}
 	if len(out) > 0 {
 		c.mu.Lock()
-		c.turn.closeSegment()
+		if c.turn.id == turnID {
+			c.turn.segmentClosed = true
+		}
 		c.mu.Unlock()
 	}
 	return out, nil

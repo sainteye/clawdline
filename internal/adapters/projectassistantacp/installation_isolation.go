@@ -111,6 +111,18 @@ func (s *isolatedNativeSession) Steer(ctx context.Context, q app.PromptRequest) 
 	}
 	return "", refusal(pa.Unsupported, "steering")
 }
+
+func (s *isolatedNativeSession) UsesHookSteering() bool {
+	steerer, ok := s.ProviderSession.(app.HookSteeringSession)
+	return ok && steerer.UsesHookSteering()
+}
+
+func (s *isolatedNativeSession) SetSteerPuller(fn func(context.Context) ([]app.PromptRequest, error)) {
+	if steerer, ok := s.ProviderSession.(app.HookSteeringSession); ok {
+		steerer.SetSteerPuller(fn)
+	}
+}
+
 func (s *isolatedNativeSession) Close(ctx context.Context) error {
 	if e := s.ProviderSession.Close(ctx); e != nil {
 		return e
@@ -118,3 +130,5 @@ func (s *isolatedNativeSession) Close(ctx context.Context) error {
 	s.once.Do(s.cleanup)
 	return nil
 }
+
+var _ app.HookSteeringSession = (*isolatedNativeSession)(nil)
