@@ -34,9 +34,11 @@ func (l *Link) ProbeSessionViewer(ctx context.Context, id string, maxAge time.Du
 	pub.probeSessionViewer(ctx, id, maxAge)
 }
 
-func (l *Link) setTransport(tr *adaptercloud.Transport) {
+func (l *Link) publishTransport(fingerprint string, tr *adaptercloud.Transport) {
 	l.mu.Lock()
+	l.fingerprint = fingerprint
 	l.transport = tr
+	l.peerGen++
 	l.mu.Unlock()
 }
 

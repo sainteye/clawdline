@@ -12,6 +12,7 @@ import (
 	"time"
 
 	peercontract "github.com/sainteye/clawdline/internal/domain/agenthandoff"
+	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
 const DiscoveryReplyLimit = 1
@@ -66,31 +67,32 @@ func (s *Service) InspectPeer(ctx context.Context, source peercontract.Endpoint,
 	}
 }
 
-func (s *Service) discoveryPair(ctx context.Context, query peercontract.Discovery) (peercontract.Pair, error) {
+func (s *Service) discoveryPair(ctx context.Context, query peercontract.Discovery) (peercontract.Pair, cloudport.PeerSnapshot, error) {
 	if s.runtime == nil {
-		return peercontract.Pair{}, errors.New("remote_discovery_unavailable")
+		return peercontract.Pair{}, cloudport.PeerSnapshot{}, errors.New("remote_discovery_unavailable")
 	}
-	identity, keys, transport := s.runtime.Identity(), s.runtime.Keys(), s.runtime.PeerTransport()
-	if keys == nil || transport == nil || !s.runtime.AllowCommands() {
-		return peercontract.Pair{}, errors.New("remote_discovery_unavailable")
+	snap := s.runtime.Snapshot()
+	if snap.Keys == nil || snap.Transport == nil || !snap.AllowCommands {
+		return peercontract.Pair{}, cloudport.PeerSnapshot{}, errors.New("remote_discovery_unavailable")
 	}
+	identity := snap.Identity
 	st, err := s.openPeerStore()
 	if err != nil {
-		return peercontract.Pair{}, err
+		return peercontract.Pair{}, cloudport.PeerSnapshot{}, err
 	}
 	defer st.Close()
 	pair, err := st.Pair(ctx, query.PairID)
 	if err != nil || !s.pairActive(pair, query.Source.MachineID, query.TargetMachineID) ||
 		(identity.MachineID != pair.SourceMachineID && identity.MachineID != pair.TargetMachineID) {
-		return peercontract.Pair{}, errors.New("remote_pair_inactive")
+		return peercontract.Pair{}, cloudport.PeerSnapshot{}, errors.New("remote_pair_inactive")
 	}
 	api := s.accountClient(identity.APIBase)
 	if api == nil {
-		return peercontract.Pair{}, errors.New("remote_authority_unavailable")
+		return peercontract.Pair{}, cloudport.PeerSnapshot{}, errors.New("remote_authority_unavailable")
 	}
 	live, err := api.GetPeerPair(ctx, identity.MachineCredential, pair.ID)
 	if err != nil {
-		return peercontract.Pair{}, errors.New("remote_authority_unavailable")
+		return peercontract.Pair{}, cloudport.PeerSnapshot{}, errors.New("remote_authority_unavailable")
 	}
 	expires, expiryErr := time.Parse(time.RFC3339Nano, live.ExpiresAt)
 	if expiryErr != nil || !s.now().Before(expires) || live.PairID != pair.ID ||
@@ -99,23 +101,22 @@ func (s *Service) discoveryPair(ctx context.Context, query peercontract.Discover
 		live.SourceKeyFingerprint != pair.SourceFingerprint || live.TargetKeyFingerprint != pair.TargetFingerprint ||
 		live.AcceptedAt == nil || live.RevokedAt != nil || live.TargetAcceptSignature == nil ||
 		*live.TargetAcceptSignature != pair.TargetSignature || live.SourceOfferSignature != pair.SourceSignature {
-		return peercontract.Pair{}, errors.New("remote_pair_inactive")
+		return peercontract.Pair{}, cloudport.PeerSnapshot{}, errors.New("remote_pair_inactive")
 	}
-	return pair, nil
+	return pair, snap, nil
 }
 
 func (s *Service) publishDiscovery(ctx context.Context, query peercontract.Discovery, body []byte) error {
-	pair, err := s.discoveryPair(ctx, query)
+	pair, snap, err := s.discoveryPair(ctx, query)
 	if err != nil {
 		return err
 	}
-	identity, keys, transport := s.runtime.Identity(), s.runtime.Keys(), s.runtime.PeerTransport()
 	expected, wantFP := pair.SourceMachineID, pair.SourceFingerprint
 	if query.Reply {
 		expected, wantFP = pair.TargetMachineID, pair.TargetFingerprint
 	}
-	key, err := requireSigningKey(keys, wantFP)
-	if err != nil || identity.MachineID != expected {
+	key, err := requireSigningKey(snap.Keys, wantFP)
+	if err != nil || snap.Identity.MachineID != expected {
 		return errors.New("remote_signer_changed")
 	}
 	private, err := ecdh.X25519().NewPrivateKey(pair.LocalPrivateKey)
@@ -127,6 +128,10 @@ func (s *Service) publishDiscovery(ctx context.Context, query peercontract.Disco
 		return err
 	}
 	frame, err := json.Marshal(discoveryFrame{Type: "peer_discovery_publish", DiscoveryEnvelope: envelope})
+	if err != nil {
+		return err
+	}
+	transport, err := s.transportForSend(snap.Generation)
 	if err != nil {
 		return err
 	}
@@ -146,10 +151,10 @@ func (s *Service) receiveDiscovery(ctx context.Context, raw []byte) {
 	if query.Reply {
 		expected = query.Source.MachineID
 	}
-	if s.runtime.Identity().MachineID != expected {
+	if s.runtime.Snapshot().Identity.MachineID != expected {
 		return
 	}
-	pair, err := s.discoveryPair(ctx, query)
+	pair, _, err := s.discoveryPair(ctx, query)
 	if err != nil {
 		return
 	}

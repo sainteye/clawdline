@@ -92,14 +92,21 @@ type PeerAccountClient interface {
 // PeerAccountOpener constructs a PeerAccountClient for apiBase.
 type PeerAccountOpener func(apiBase string) PeerAccountClient
 
+// PeerSnapshot captures one consistent generation of the Cloud link's signing
+// identity, key store, and relay publisher so sends never race key rotation.
+type PeerSnapshot struct {
+	Generation    uint64
+	Identity      Identity
+	Keys          KeySource
+	Fingerprint   string
+	Transport     PeerTransport
+	AllowCommands bool
+}
+
 // PeerRuntime exposes the active Cloud link's live identity, signing key, and
 // relay publisher so peer operations stay valid across signing-key rotations.
 type PeerRuntime interface {
-	Identity() Identity
-	Keys() KeySource
-	Fingerprint() string
-	PeerTransport() PeerTransport
-	AllowCommands() bool
+	Snapshot() PeerSnapshot
 	PeerFrameBytesLimit() int
 }
 
@@ -107,7 +114,7 @@ type PeerRuntime interface {
 type PeerIngress interface {
 	Enqueue(frame []byte)
 	EnqueueAck(frame []byte)
-	Run(ctx context.Context)
+	Start(ctx context.Context) (wait func())
 }
 
 // PeerHooks holds the daemon-owned callbacks used by the peer subsystem.

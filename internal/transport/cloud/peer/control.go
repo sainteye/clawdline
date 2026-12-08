@@ -68,11 +68,12 @@ func (s *Service) ControlPeer(ctx context.Context, input PeerControlInput) (Peer
 	if s.runtime == nil {
 		return PeerControlResult{}, errors.New("peer_control_unavailable")
 	}
-	identity, keys := s.runtime.Identity(), s.runtime.Keys()
+	snap := s.runtime.Snapshot()
+	identity, keys := snap.Identity, snap.Keys
 	if keys == nil || !identity.Valid() || identity.APIBase == "" {
 		return PeerControlResult{}, errors.New("peer_control_unavailable")
 	}
-	key, err := requireSigningKey(keys, s.runtime.Fingerprint())
+	key, err := requireSigningKey(keys, snap.Fingerprint)
 	if err != nil {
 		return PeerControlResult{}, err
 	}

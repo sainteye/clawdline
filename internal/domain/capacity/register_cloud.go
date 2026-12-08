@@ -219,10 +219,10 @@ func cloudBounds() []Entry {
 				"internal/transport/cloud/peer.PeerAckIngressLimit",
 				"internal/transport/cloud/peer.PeerTaskStartIngressLimit",
 				"internal/transport/cloud/peer.PeerProbeIngressLimit",
-				"internal/transport/cloud/peer.(*Service).Run:chan(PeerIngressLimit)",
-				"internal/transport/cloud/peer.(*Service).Run:chan(PeerAckIngressLimit)",
-				"internal/transport/cloud/peer.(*Service).Run:chan(PeerTaskStartIngressLimit)",
-				"internal/transport/cloud/peer.(*Service).Run:chan(PeerProbeIngressLimit)"},
+				"internal/transport/cloud/peer.(*Service).Start:chan(PeerIngressLimit)",
+				"internal/transport/cloud/peer.(*Service).Start:chan(PeerAckIngressLimit)",
+				"internal/transport/cloud/peer.(*Service).Start:chan(PeerTaskStartIngressLimit)",
+				"internal/transport/cloud/peer.(*Service).Start:chan(PeerProbeIngressLimit)"},
 		},
 		{
 			// Busy replies must not synchronously hold the request dispatcher.

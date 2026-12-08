@@ -60,7 +60,7 @@ func (s *Service) receivePeer(ctx context.Context, raw []byte) {
 	if s.runtime == nil || s.hooks.Receipts == nil || s.hooks.AdmitTarget == nil || s.hooks.Execute == nil {
 		return
 	}
-	identity := s.runtime.Identity()
+	identity := s.runtime.Snapshot().Identity
 	var frame peerFrame
 	if json.Unmarshal(raw, &frame) != nil || frame.Type != "peer_envelope" ||
 		frame.Request.Target.MachineID != identity.MachineID {
@@ -125,7 +125,7 @@ func (s *Service) authorizePeerRequest(ctx context.Context, identity cloudport.I
 
 func (s *Service) peerFacts(ctx context.Context, request peercontract.Request,
 	principal peercontract.Principal) (peercontract.Facts, error) {
-	identity := s.runtime.Identity()
+	identity := s.runtime.Snapshot().Identity
 	st, err := s.openPeerStore()
 	if err != nil {
 		return peercontract.Facts{}, err
@@ -149,7 +149,7 @@ func (s *Service) peerFacts(ctx context.Context, request peercontract.Request,
 		PairActive:    pair.TargetSignature != "" && pair.RevokedAt.IsZero() && s.now().Before(pair.ExpiresAt),
 		MachineAccess: grant == nil, GrantReadable: grant != nil,
 		Grant: peerGrantFacts(grant), PeerCapability: true, LocalCapability: true,
-		MachineWritesAllowed: s.runtime.AllowCommands(), TargetCurrent: current, Now: s.now(),
+		MachineWritesAllowed: s.runtime.Snapshot().AllowCommands, TargetCurrent: current, Now: s.now(),
 	}, nil
 }
 
@@ -174,7 +174,8 @@ func (s *Service) PublishPeer(ctx context.Context, request peercontract.Request,
 		RequestID: request.RequestID, MachineExecution: "unknown", RelayAccepted: "unknown",
 		RelayDelivered: "unknown", SessionDelivered: "unknown", AgentObserved: "unknown", AgentAcknowledged: "unknown",
 	}
-	identity, keys, transport, ok := s.activeOutbound()
+	snap, ok := s.activeOutbound()
+	identity, keys := snap.Identity, snap.Keys
 	if !ok || request.Source.MachineID != identity.MachineID || len(body) == 0 || len(body) > peercontract.MaxBodyBytes {
 		return answer, errors.New("peer_send_unavailable")
 	}
@@ -223,6 +224,10 @@ func (s *Service) PublishPeer(ctx context.Context, request peercontract.Request,
 	if err := st.SaveOutbox(ctx, peercontract.OutboxItem{
 		Request: request, RelayAccepted: "unknown", RelayDelivered: "unknown", At: s.now(),
 	}); err != nil {
+		return answer, err
+	}
+	transport, err := s.transportForSend(snap.Generation)
+	if err != nil {
 		return answer, err
 	}
 	return answer, transport.PublishPeer(frame)
