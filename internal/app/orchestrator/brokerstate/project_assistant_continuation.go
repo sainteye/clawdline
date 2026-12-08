@@ -4,18 +4,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
-	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
-)
-
-type AssistantReview = model.AssistantReview
-
-const (
-	AssistantReviewClosed       = botsvc.ReviewClosed
-	AssistantReviewCancelled    = botsvc.ReviewCancelled
-	AssistantReviewTimeout      = botsvc.ReviewTimeout
-	AssistantReviewSessionEnded = botsvc.ReviewSessionEnded
 )
 
 func (r Record) BotReview() botsvc.ReviewState {
@@ -37,5 +27,3 @@ func SameAssistantWorkSession(r Record, s session.Session) bool {
 func BotCancelBy(key pa.BotKey) string {
 	return "bot:" + key.BotID
 }
-
-var ErrAssistantReviewChanged = botsvc.ErrReviewChanged

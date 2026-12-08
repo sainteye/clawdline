@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -503,7 +504,7 @@ func (b *Service) observe(ctx context.Context, rd brokerstate.Reading, live []br
 	}
 	keep := map[string]bool{}
 	for _, r := range live {
-		if r.ChildTerminalID == "" || (r.State != brokerstate.StateSpawning && r.State != brokerstate.StateBriefed) {
+		if r.ChildTerminalID == "" || (r.State != model.StateSpawning && r.State != model.StateBriefed) {
 			continue
 		}
 		keep[r.ID] = true

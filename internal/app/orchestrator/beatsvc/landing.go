@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -79,7 +80,7 @@ func (b *Maintenance) branchSettlement(ctx context.Context, w *brokerstate.Workt
 // show. Everything that draws a pending landing reads this to choose between
 // "owed" and "owed, and nobody can say whether it still is".
 func Unverifiable(l *brokerstate.Landing) bool {
-	if l == nil || l.State != brokerstate.LandingPending {
+	if l == nil || l.State != model.LandingPending {
 		return false
 	}
 	return l.Target == "" || l.Settlement == brokerstate.SettlementUnreadable
@@ -126,12 +127,12 @@ func DeliveryEvidence(commits int, commitsKnown, dirty, dirtyKnown bool, kept st
 // caller already matches on (cutover A5); `reason` says which step refused,
 // because "not on the target" and "that commit was there before this task"
 // send a person to different places.
-func Unverified(reason, message string) brokerstate.Refusal {
-	return brokerstate.RefuseWith(http.StatusConflict, "unverified_landing", message, map[string]any{"reason": reason})
+func Unverified(reason, message string) model.Refusal {
+	return model.RefuseWith(http.StatusConflict, "unverified_landing", message, map[string]any{"reason": reason})
 }
 
-func UnverifiedRaw(reason, message string) brokerstate.Refusal {
-	return brokerstate.RefuseRawWith(http.StatusConflict, "unverified_landing", message, map[string]any{"reason": reason})
+func UnverifiedRaw(reason, message string) model.Refusal {
+	return model.RefuseRawWith(http.StatusConflict, "unverified_landing", message, map[string]any{"reason": reason})
 }
 
 // The reasons a landing is not proved.
@@ -198,7 +199,7 @@ func (b *Maintenance) ProveDelivery(ctx context.Context, r brokerstate.Record, c
 	// The base itself, or anything under it, was in the repository before this
 	// task was admitted, and landing it proves nothing about this task (D51).
 	if under, err := b.tasks.Resources.Git.IsAncestor(ctx, repo, c, base); err != nil || under {
-		return LandingProof{}, brokerstate.BranchHead{}, brokerstate.RefuseRawWith(http.StatusConflict, "unverified_landing",
+		return LandingProof{}, brokerstate.BranchHead{}, model.RefuseRawWith(http.StatusConflict, "unverified_landing",
 			"That commit was already in the repository when this task was dispatched (base "+brokerstate.ShortCommit(base)+
 				"), so it is not this task's work. Name the commit that carries the delivery onto the target.",
 			map[string]any{"reason": UnverifiedPredates, "base": base})
@@ -223,13 +224,13 @@ func (b *Maintenance) ProveDelivery(ctx context.Context, r brokerstate.Record, c
 				"task settled, so there is no delivery to prove.")
 	}
 	if under, err := b.tasks.Resources.Git.IsAncestor(ctx, repo, h, base); err != nil || under {
-		return LandingProof{}, head, brokerstate.RefuseRawWith(http.StatusConflict, "unverified_landing",
+		return LandingProof{}, head, model.RefuseRawWith(http.StatusConflict, "unverified_landing",
 			"The delivery branch "+r.Worktree.Branch+" carries nothing past its base "+brokerstate.ShortCommit(base)+
 				"; there is no delivery to land. If this task wrote nothing, record nothing_to_land.",
 			map[string]any{"reason": UnverifiedNothing, "base": base, "delivery_head": h})
 	}
 	if carried, err := b.tasks.Resources.Git.IsAncestor(ctx, repo, h, c); err != nil || !carried {
-		return LandingProof{}, head, brokerstate.RefuseRawWith(http.StatusConflict, "unverified_landing",
+		return LandingProof{}, head, model.RefuseRawWith(http.StatusConflict, "unverified_landing",
 			"The commit does not carry this task's delivery head "+brokerstate.ShortCommit(h)+
 				"; name the commit on the target that contains the delivery branch.",
 			map[string]any{"reason": UnverifiedNotCarried, "delivery_head": h})
@@ -261,13 +262,13 @@ func (b *Maintenance) revertedRefusal(ctx context.Context, repo, base, head, com
 	for _, at := range trees {
 		p, err := b.tasks.Resources.Git.DeliveryPresence(ctx, repo, base, head, at)
 		if err != nil {
-			return brokerstate.RefuseRawWith(http.StatusConflict, "unverified_landing",
+			return model.RefuseRawWith(http.StatusConflict, "unverified_landing",
 				"Git could not compare the delivery "+brokerstate.ShortCommit(head)+" with the tree of "+brokerstate.ShortCommit(at)+
 					", so it cannot be shown to still be there.",
 				map[string]any{"reason": UnverifiedDelivery, "delivery_head": head})
 		}
 		if p.Gone() {
-			return brokerstate.RefuseRawWith(http.StatusConflict, "unverified_landing", fmt.Sprintf(
+			return model.RefuseRawWith(http.StatusConflict, "unverified_landing", fmt.Sprintf(
 				"The tree of %s no longer carries the delivery %s: %d of the paths it changed are back as they "+
 					"were before it and none still holds its change. It was reverted after it reached the "+
 					"target; a reverted delivery stays pending until it lands again.",
@@ -296,7 +297,7 @@ func (b *Maintenance) proveIncorporated(ctx context.Context, r brokerstate.Recor
 		return LandingProof{}, brokerstate.BranchHead{}, Unverified(UnverifiedCarrierRequired,
 			"incorporated must name the other task whose verified landing carried this delivery.")
 	}
-	if !brokerstate.IsTaskID(carrierID) {
+	if !model.IsTaskID(carrierID) {
 		return LandingProof{}, brokerstate.BranchHead{}, Unverified(UnverifiedCarrierMissing,
 			"carrier_task must be a lowercase task UUID recorded by this broker.")
 	}
@@ -309,7 +310,7 @@ func (b *Maintenance) proveIncorporated(ctx context.Context, r brokerstate.Recor
 		return LandingProof{}, brokerstate.BranchHead{}, Unverified(UnverifiedCarrierMissing,
 			"The named carrier task is not a readable record in this broker.")
 	}
-	if carrier.Landing == nil || carrier.Landing.State != brokerstate.LandingLanded || carrier.Landing.Commit == "" {
+	if carrier.Landing == nil || carrier.Landing.State != model.LandingLanded || carrier.Landing.Commit == "" {
 		return LandingProof{}, brokerstate.BranchHead{}, Unverified(UnverifiedCarrierLanded,
 			"The named carrier task has no broker-verified landed commit.")
 	}
@@ -436,20 +437,20 @@ func presenceOf(rd brokerstate.Reading) presence {
 // reading. Orphaned is positive evidence too: the task has no root that could
 // land it, or the process table answered completely, named every assistant it
 // listed, and none of them is the root. Anything short of that is unknown.
-func (b *Maintenance) Obligation(r brokerstate.Record) brokerstate.Obligation {
-	if r.Landing == nil || r.Landing.State != brokerstate.LandingPending {
+func (b *Maintenance) Obligation(r brokerstate.Record) model.Obligation {
+	if r.Landing == nil || r.Landing.State != model.LandingPending {
 		return ""
 	}
 	if r.Root == nil || r.Root.SessionID == "" {
-		return brokerstate.ObligationOrphaned
+		return model.ObligationOrphaned
 	}
 	switch b.OwnerLiveness(r.Root.SessionID, r.Root.Assistant) {
 	case work.Live:
-		return brokerstate.ObligationLive
+		return model.ObligationLive
 	case work.Gone:
-		return brokerstate.ObligationOrphaned
+		return model.ObligationOrphaned
 	}
-	return brokerstate.ObligationUnknown
+	return model.ObligationUnknown
 }
 
 // OwnerLiveness is where the beat's last reading places one conversation: the

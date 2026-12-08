@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	orchmodel "github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -89,11 +90,11 @@ func AdmitPersona(raw json.RawMessage) (string, error) {
 	}
 	var id string
 	if json.Unmarshal(raw, &id) != nil {
-		return "", brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", "persona must be a string")
+		return "", orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task", "persona must be a string")
 	}
 	_, builtin := persona.Known(id)
 	if !builtin && !squad.ValidCustomID(id) {
-		return "", brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return "", orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"persona must be one of: "+strings.Join(persona.IDs(), ", "))
 	}
 	return id, nil
@@ -121,15 +122,15 @@ func AdmitReasoningEffort(raw json.RawMessage, assistant string) (string, error)
 		return "", nil
 	}
 	if assistant != project.AssistantCodex && assistant != project.AssistantAntigravity {
-		return "", brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return "", orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"reasoning_effort is only valid when assistant is codex")
 	}
 	var name string
 	if json.Unmarshal(raw, &name) != nil || !(assistant == project.AssistantCodex && project.KnownReasoningEffort(name) || assistant == project.AssistantAntigravity && project.KnownAntigravityEffort(name)) {
 		if assistant == project.AssistantAntigravity {
-			return "", brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", "reasoning_effort must be one of: low, medium, high, xhigh, max")
+			return "", orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task", "reasoning_effort must be one of: low, medium, high, xhigh, max")
 		}
-		return "", brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return "", orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"reasoning_effort must be one of: "+strings.Join(project.ReasoningEfforts, ", "))
 	}
 	return name, nil
@@ -200,12 +201,12 @@ func (b *Service) ReadDraftAs(id string, scheduled, detached bool) (brokerstate.
 	path := filepath.Join(b.tasks.Resources.Tasks.Path(id), "task.json")
 	body, err := os.ReadFile(path)
 	if err != nil {
-		return brokerstate.Record{}, brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_task",
+		return brokerstate.Record{}, orchmodel.RefuseRaw(http.StatusUnprocessableEntity, "bad_task",
 			"No readable task.json under "+b.tasks.Resources.Tasks.Path(id)+"/.")
 	}
 	var d Draft
 	if err := json.Unmarshal(body, &d); err != nil {
-		return brokerstate.Record{}, brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_task",
+		return brokerstate.Record{}, orchmodel.RefuseRaw(http.StatusUnprocessableEntity, "bad_task",
 			draftDecodeProblem(err)+" (task.json under "+b.tasks.Resources.Tasks.Path(id)+"/)")
 	}
 	return b.Admit(id, d, scheduled, detached)
@@ -238,10 +239,10 @@ func (b *Service) AdmitAssistant(id string, d Draft) (brokerstate.Record, error)
 
 func (b *Service) admitOwned(id string, d Draft, scheduled, detached, assistant bool) (brokerstate.Record, error) {
 	bad := func(msg string) (brokerstate.Record, error) {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
+		return brokerstate.Record{}, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
 	badRaw := func(msg string) (brokerstate.Record, error) {
-		return brokerstate.Record{}, brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_task", msg)
+		return brokerstate.Record{}, orchmodel.RefuseRaw(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
 	if d.Protocol == nil || *d.Protocol != brokerstate.Protocol {
 		return bad("clawdline_protocol must be 1")
@@ -268,7 +269,7 @@ func (b *Service) admitOwned(id string, d Draft, scheduled, detached, assistant 
 		}
 		claims = admitted
 	case !scheduled:
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "claims_required", claimsRequiredMessage)
+		return brokerstate.Record{}, orchmodel.Refuse(http.StatusUnprocessableEntity, "claims_required", claimsRequiredMessage)
 	}
 	isolation := d.Isolation
 	if isolation == "" {
@@ -290,7 +291,7 @@ func (b *Service) admitOwned(id string, d Draft, scheduled, detached, assistant 
 		var err error
 		permission, err = b.host.DispatchPermission()
 		if err != nil {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusServiceUnavailable, "settings_unreadable", "Dispatch permission settings could not be read")
+			return brokerstate.Record{}, orchmodel.Refuse(http.StatusServiceUnavailable, "settings_unreadable", "Dispatch permission settings could not be read")
 		}
 	}
 	switch permission {
@@ -299,10 +300,10 @@ func (b *Service) admitOwned(id string, d Draft, scheduled, detached, assistant 
 		return bad("permission_mode must be one of: ask, edits, full")
 	}
 	if d.Assistant == project.AssistantGrok && permission == "edits" {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported", "This provider has no verified edits-only permission mode.")
+		return brokerstate.Record{}, orchmodel.Refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported", "This provider has no verified edits-only permission mode.")
 	}
 	if project.OwnedAssistant(d.Assistant) && !b.ownedChildAvailableFor(context.Background(), d.Assistant) {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported",
+		return brokerstate.Record{}, orchmodel.Refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported",
 			"This coding provider is unavailable or has no verified session-local mapping for this dispatch permission ceiling.")
 	}
 	timeout := timeoutDefault
@@ -313,7 +314,7 @@ func (b *Service) admitOwned(id string, d Draft, scheduled, detached, assistant 
 		return bad("timeout_minutes must be 1…240")
 	}
 
-	var root *brokerstate.RootRef
+	var root *orchmodel.RootRef
 	switch {
 	case assistant:
 		if d.Root != nil {
@@ -393,28 +394,32 @@ func (b *Service) admitOwned(id string, d Draft, scheduled, detached, assistant 
 	}
 
 	return brokerstate.Record{
-		Protocol:             brokerstate.Protocol,
-		ID:                   id,
-		Kind:                 kind,
-		Assistant:            d.Assistant,
-		PermissionMode:       permission,
-		Claims:               claims,
-		Isolation:            isolation,
-		ProjectDir:           filepath.Clean(d.ProjectDir),
-		Title:                title,
-		Instructions:         d.Instructions,
-		Deliverables:         d.Deliverables,
-		TimeoutMinutes:       timeout,
-		Root:                 root,
-		Model:                model,
-		ReasoningEffort:      effort,
-		Persona:              personaID,
-		AutoCompactRequested: compact,
-		WorkID:               workID,
-		AlsoWorkIDs:          also,
-		Graph:                graph,
-		Gate:                 gate,
-		State:                brokerstate.StateQueued,
+		Protocol:       brokerstate.Protocol,
+		ID:             id,
+		Kind:           kind,
+		Assistant:      d.Assistant,
+		PermissionMode: permission,
+		Claims:         claims,
+		Isolation:      isolation,
+		ProjectDir:     filepath.Clean(d.ProjectDir),
+		Title:          title,
+		Instructions:   d.Instructions,
+		Deliverables:   d.Deliverables,
+		TimeoutMinutes: timeout,
+		Root:           root,
+		WorkID:         workID,
+		State:          orchmodel.StateQueued,
+		RecordLaunchOptions: brokerstate.RecordLaunchOptions{
+			Model:                model,
+			ReasoningEffort:      effort,
+			Persona:              personaID,
+			AutoCompactRequested: compact,
+		},
+		RecordOwnership: brokerstate.RecordOwnership{
+			AlsoWorkIDs: also,
+			Graph:       graph,
+			Gate:        gate,
+		},
 	}, nil
 }
 
@@ -428,8 +433,8 @@ func admitWorkID(raw json.RawMessage) (string, error) {
 		return "", nil
 	}
 	var v string
-	if err := json.Unmarshal(raw, &v); err != nil || !brokerstate.IsTaskID(v) {
-		return "", brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+	if err := json.Unmarshal(raw, &v); err != nil || !orchmodel.IsTaskID(v) {
+		return "", orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"work_id must be a lowercase UUID naming a work item, or left out")
 	}
 	return v, nil
@@ -451,28 +456,28 @@ func admitAlsoWorkIDs(raw json.RawMessage, workID string) ([]string, error) {
 	}
 	var ids []string
 	if err := json.Unmarshal(raw, &ids); err != nil {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"also_work_ids must be a list of lowercase UUIDs naming work items, or left out")
 	}
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	if workID == "" {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"also_work_ids needs work_id: the first item is the task's line, the rest are carried beside it")
 	}
 	if len(ids) > MaxAlsoWorkIDs {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			fmt.Sprintf("a dispatch carries at most %d items beside work_id; split the rest into their own dispatches", MaxAlsoWorkIDs))
 	}
 	seen := map[string]bool{workID: true}
 	for _, id := range ids {
-		if !brokerstate.IsTaskID(id) {
-			return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		if !orchmodel.IsTaskID(id) {
+			return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 				"also_work_ids must be a list of lowercase UUIDs naming work items, or left out")
 		}
 		if seen[id] {
-			return nil, brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_task",
+			return nil, orchmodel.RefuseRaw(http.StatusUnprocessableEntity, "bad_task",
 				"also_work_ids names "+id+" twice, or names work_id again")
 		}
 		seen[id] = true
@@ -545,13 +550,13 @@ func AdmitClaims(in []string) ([]string, error) {
 // wrongly: a poll-only body on this route means the caller wanted unattended
 // automation and reached for the owned-child route, and a missing session id
 // means the child would finish with nobody to tell.
-func AdmitRoot(raw *json.RawMessage) (*brokerstate.RootRef, error) {
+func AdmitRoot(raw *json.RawMessage) (*orchmodel.RootRef, error) {
 	if raw == nil {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "root_session_required", rootRequiredMessage)
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "root_session_required", rootRequiredMessage)
 	}
 	var d draftRoot
 	if err := json.Unmarshal(*raw, &d); err != nil {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", "root must be an object")
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task", "root must be an object")
 	}
 	pollOnly := d.PollOnly != nil && *d.PollOnly
 	sessionID := ""
@@ -560,18 +565,18 @@ func AdmitRoot(raw *json.RawMessage) (*brokerstate.RootRef, error) {
 	}
 	if pollOnly {
 		if sessionID != "" {
-			return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+			return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task",
 				"root.poll_only is only valid when root.session_id is null")
 		}
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "detached_route_required", detachedRouteMessage)
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "detached_route_required", detachedRouteMessage)
 	}
 	if sessionID == "" {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "root_session_required", rootRequiredMessage)
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "root_session_required", rootRequiredMessage)
 	}
 	if d.Assistant == nil || !project.KnownAssistant(*d.Assistant) {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "root_assistant_required", rootAssistantMessage)
+		return nil, orchmodel.Refuse(http.StatusUnprocessableEntity, "root_assistant_required", rootAssistantMessage)
 	}
-	return &brokerstate.RootRef{
+	return &orchmodel.RootRef{
 		SessionID:  sessionID,
 		Assistant:  *d.Assistant,
 		ProjectDir: d.ProjectDir,
@@ -584,7 +589,7 @@ func AdmitRoot(raw *json.RawMessage) (*brokerstate.RootRef, error) {
 // and a brief naming an owner, or not saying it polls, is an owned child sent
 // to the wrong door.
 func admitDetached(raw *json.RawMessage) error {
-	wrong := brokerstate.Refuse(http.StatusUnprocessableEntity, "detached_task_required",
+	wrong := orchmodel.Refuse(http.StatusUnprocessableEntity, "detached_task_required",
 		"POST /v1/orchestrator/detached-tasks runs unattended automation only: task.json must carry "+
 			"root.session_id null and root.poll_only true. An owned child goes through POST /v1/orchestrator/tasks.")
 	if raw == nil {
@@ -592,7 +597,7 @@ func admitDetached(raw *json.RawMessage) error {
 	}
 	var d draftRoot
 	if err := json.Unmarshal(*raw, &d); err != nil {
-		return brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", "root must be an object")
+		return orchmodel.Refuse(http.StatusUnprocessableEntity, "bad_task", "root must be an object")
 	}
 	if d.SessionID != nil && strings.TrimSpace(*d.SessionID) != "" {
 		return wrong

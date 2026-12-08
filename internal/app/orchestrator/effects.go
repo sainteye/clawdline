@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
@@ -21,11 +23,11 @@ type Stage = outboxsvc.Stage
 
 type effectHandler struct {
 	idempotent bool
-	run        func(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult
+	run        func(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result
 }
 
-func serviceEffect(run func(*Broker, context.Context, ledger.Effect) brokerstate.EffectResult) func(context.Context, *Broker, ledger.Effect) brokerstate.EffectResult {
-	return func(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func serviceEffect(run func(*Broker, context.Context, ledger.Effect) outboxsvc.Result) func(context.Context, *Broker, ledger.Effect) outboxsvc.Result {
+	return func(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 		return run(b, ctx, e)
 	}
 }
@@ -35,28 +37,28 @@ var effectHandlers = map[string]effectHandler{
 	brokerstate.EffectCloseChild:         {idempotent: true, run: runCloseChild},
 	brokerstate.EffectPlanReviewDocument: {idempotent: true, run: runPlanReviewDocument},
 	// Codex answers a second archive by finding the first.
-	brokerstate.EffectArchiveConversation:     {idempotent: true, run: runArchiveConversation},
-	brokerstate.EffectMessage:                 {idempotent: false, run: runMessage},
+	outboxsvc.EffectArchiveConversation:       {idempotent: true, run: runArchiveConversation},
+	outboxsvc.EffectMessage:                   {idempotent: false, run: runMessage},
 	dispatchsvc.EffectHandoffReceipt:          {idempotent: false, run: runMessage},
 	dispatchsvc.EffectCallbackStart:           {idempotent: true, run: serviceEffect((*Broker).RunCallbackStart)},
 	dispatchsvc.EffectCallbackStop:            {idempotent: true, run: serviceEffect((*Broker).RunCallbackStop)},
-	brokerstate.EffectAssistantRootDelivered:  {idempotent: true, run: serviceEffect((*Broker).RunAssistantRootDelivered)},
+	botsvc.EffectAssistantRootDelivered:       {idempotent: true, run: serviceEffect((*Broker).RunAssistantRootDelivered)},
 	brokerstate.EffectAssistantRootClosed:     {idempotent: true, run: serviceEffect((*Broker).RunAssistantRootClosed)},
 	brokerstate.EffectAssistantRootReconciled: {idempotent: true, run: serviceEffect((*Broker).RunAssistantRootReconciled)},
 	// A push cannot be asked afterwards whether it arrived, so a recovery
 	// never sends one a second time.
-	brokerstate.EffectDeadLetterPush:        {idempotent: false, run: runDeadLetterPush},
-	brokerstate.EffectWaitDelivery:          {idempotent: false, run: serviceEffect((*Broker).RunWaitDelivery)},
-	brokerstate.EffectPauseDelivery:         {idempotent: false, run: serviceEffect((*Broker).RunPauseDelivery)},
-	brokerstate.EffectCapacityPush:          {idempotent: false, run: runCapacityPush},
-	brokerstate.EffectWaitingPush:           {idempotent: false, run: runWaitingPush},
-	EffectBotCompletedPush:                  {idempotent: false, run: runBotCompletedPush},
-	EffectBotDecisionPush:                   {idempotent: false, run: runBotDecisionPush},
-	EffectBotDecisionRetract:                {idempotent: false, run: runBotDecisionRetract},
-	brokerstate.EffectWorkItemCompletedPush: {idempotent: false, run: runWorkItemCompletedPush},
-	brokerstate.EffectSessionDeliveryPush:   {idempotent: false, run: runCompletionPush},
-	brokerstate.EffectFanoutCompletedPush:   {idempotent: false, run: runCompletionPush},
-	brokerstate.EffectHumanInterventionPush: {idempotent: false, run: runHumanInterventionPush},
+	outboxsvc.EffectDeadLetterPush:        {idempotent: false, run: runDeadLetterPush},
+	brokerstate.EffectWaitDelivery:        {idempotent: false, run: serviceEffect((*Broker).RunWaitDelivery)},
+	brokerstate.EffectPauseDelivery:       {idempotent: false, run: serviceEffect((*Broker).RunPauseDelivery)},
+	outboxsvc.EffectCapacityPush:          {idempotent: false, run: runCapacityPush},
+	outboxsvc.EffectWaitingPush:           {idempotent: false, run: runWaitingPush},
+	EffectBotCompletedPush:                {idempotent: false, run: runBotCompletedPush},
+	EffectBotDecisionPush:                 {idempotent: false, run: runBotDecisionPush},
+	EffectBotDecisionRetract:              {idempotent: false, run: runBotDecisionRetract},
+	outboxsvc.EffectWorkItemCompletedPush: {idempotent: false, run: runWorkItemCompletedPush},
+	outboxsvc.EffectSessionDeliveryPush:   {idempotent: false, run: runCompletionPush},
+	outboxsvc.EffectFanoutCompletedPush:   {idempotent: false, run: runCompletionPush},
+	outboxsvc.EffectHumanInterventionPush: {idempotent: false, run: runHumanInterventionPush},
 }
 
 func (b *Broker) ReportFilesRoot() string {
@@ -70,13 +72,13 @@ func (b *Broker) effectHooks() outboxsvc.EffectHooks {
 			if !ok {
 				return outboxsvc.Handler{}, false
 			}
-			return outboxsvc.Handler{Idempotent: h.idempotent, Run: func(ctx context.Context, e ledger.Effect) brokerstate.EffectResult {
+			return outboxsvc.Handler{Idempotent: h.idempotent, Run: func(ctx context.Context, e ledger.Effect) outboxsvc.Result {
 				return h.run(ctx, b, e)
 			}}, true
 		},
-		Finish: func(ctx context.Context, e ledger.Effect, res brokerstate.EffectResult, answer *receipt.Answer) (bool, error) {
-			var message brokerstate.MessageEffect
-			if e.Kind == brokerstate.EffectMessage && json.Unmarshal(e.Payload, &message) == nil && message.WorkContinuation {
+		Finish: func(ctx context.Context, e ledger.Effect, res outboxsvc.Result, answer *receipt.Answer) (bool, error) {
+			var message outboxsvc.MessageEffect
+			if e.Kind == outboxsvc.EffectMessage && json.Unmarshal(e.Payload, &message) == nil && message.WorkContinuation {
 				return true, b.finishAssistantContinuation(ctx, e, message, res, answer)
 			}
 			return false, nil
@@ -92,15 +94,15 @@ func (b *Broker) effectHooks() outboxsvc.EffectHooks {
 	}
 }
 
-func (b *Broker) runEffect(ctx context.Context, id int64) (brokerstate.EffectResult, error) {
+func (b *Broker) runEffect(ctx context.Context, id int64) (outboxsvc.Result, error) {
 	return b.Outbox.Run(ctx, b.Store, b.effectHooks(), id)
 }
 
-func (b *Broker) finishEffect(ctx context.Context, e ledger.Effect, res brokerstate.EffectResult) error {
+func (b *Broker) finishEffect(ctx context.Context, e ledger.Effect, res outboxsvc.Result) error {
 	return b.Outbox.Finish(ctx, b.Store, b.effectHooks(), e, res)
 }
 
-func (b *Broker) RunRecorded(ctx context.Context, ids []int64) []brokerstate.EffectResult {
+func (b *Broker) RunRecorded(ctx context.Context, ids []int64) []outboxsvc.Result {
 	return b.Outbox.RunRecorded(ctx, b.Store, b.effectHooks(), ids)
 }
 
@@ -144,7 +146,7 @@ func (b *Broker) DrainRecoveredEffects(ctx context.Context, rd *brokerstate.Read
 	// Delivery receipts deliberately leave their push pending. Share the beat's
 	// single machine reading; standalone recovery reads lazily only if needed.
 	settle := func(e ledger.Effect, why string) int {
-		if e.Kind == brokerstate.EffectSessionDeliveryPush && e.State == ledger.EffectPending {
+		if e.Kind == outboxsvc.EffectSessionDeliveryPush && e.State == ledger.EffectPending {
 			if rd == nil {
 				r := b.Read(ctx)
 				rd = &r
@@ -175,26 +177,26 @@ func (b *Broker) DrainRecoveredEffects(ctx context.Context, rd *brokerstate.Read
 }
 
 func isWorkResultEffect(kind string) bool {
-	return kind == brokerstate.EffectAssistantWorkCompleted || kind == brokerstate.EffectAssistantRootDelivered
+	return kind == botsvc.EffectAssistantWorkCompleted || kind == botsvc.EffectAssistantRootDelivered
 }
 
-func runPlanReviewDocument(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runPlanReviewDocument(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	if b.Outbox.RecordPlanReview == nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "plan review document handler unavailable"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "plan review document handler unavailable"}
 	}
 	if err := b.Outbox.RecordPlanReview(ctx, e.Subject); err != nil {
 		log.Printf("orchestrator: task %s: plan review document could not be recorded: %v", e.Subject, err)
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: err.Error(), Err: err}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: err.Error(), Err: err}
 	}
-	return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "plan review document recorded"}
+	return outboxsvc.Result{State: ledger.EffectDone, Outcome: "plan review document recorded"}
 }
 
 // runWorktree makes the checkout, or finds it already made — the branch at
 // that path is the answer to "did the first attempt happen".
-func runWorktree(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runWorktree(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	var w brokerstate.WorktreeEffect
 	if err := json.Unmarshal(e.Payload, &w); err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
 	}
 	payload := func(extra map[string]any) json.RawMessage {
 		body := map[string]any{"task": e.Subject, "path": w.Path, "branch": w.Branch}
@@ -204,39 +206,39 @@ func runWorktree(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.Ef
 		out, _ := json.Marshal(body)
 		return out
 	}
-	if brokerstate.DirExists(w.Path) {
+	if resourcesvc.DirExists(w.Path) {
 		if w.Detached {
 			if entries, err := b.Resources.Git.Worktrees(ctx, w.Repository); err == nil {
 				for _, entry := range entries {
 					if filepath.Clean(entry.Path) == filepath.Clean(w.Path) && entry.Detached && entry.Head == w.Base {
-						return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "already there",
+						return outboxsvc.Result{State: ledger.EffectDone, Outcome: "already there",
 							Events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}}
 					}
 				}
 			}
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "the detached checkout path is taken by something else",
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "the detached checkout path is taken by something else",
 				Events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}}
 		}
 		if exists, known := b.Resources.Git.BranchExists(ctx, w.Repository, w.Branch); known && exists {
-			return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "already there",
+			return outboxsvc.Result{State: ledger.EffectDone, Outcome: "already there",
 				Events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(map[string]any{"already": true})}}}
 		}
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "the checkout path is taken by something else",
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "the checkout path is taken by something else",
 			Events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(nil)}}}
 	}
 	if w.Detached {
 		if err := b.Resources.Git.AddDetachedWorktree(ctx, w.Repository, w.Path, w.Base); err != nil {
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: err.Error(),
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: err.Error(),
 				Events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(map[string]any{"error": err.Error()})}}}
 		}
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "added",
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "added",
 			Events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(nil)}}}
 	}
 	if err := b.Resources.Git.AddWorktree(ctx, w.Repository, w.Path, w.Branch, w.Base); err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: err.Error(),
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: err.Error(),
 			Events: []ledger.Event{{Kind: "task.worktree.failed", Subject: e.Subject, Payload: payload(map[string]any{"error": err.Error()})}}}
 	}
-	return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "added",
+	return outboxsvc.Result{State: ledger.EffectDone, Outcome: "added",
 		Events: []ledger.Event{{Kind: "task.worktree.added", Subject: e.Subject, Payload: payload(nil)}}}
 }
 
@@ -244,19 +246,19 @@ func runWorktree(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.Ef
 // the panes of the session named for the task, or the iTerm2 session by the id
 // iTerm2 gave back (see closeChild). A second attempt after a crash finds the
 // pane or session gone and closes nothing.
-func runCloseChild(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runCloseChild(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	var c brokerstate.CloseChildEffect
 	if err := json.Unmarshal(e.Payload, &c); err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
 	}
 	if c.WorkConversation != "" {
 		r, _, err := b.Record(ctx, e.Subject)
 		if err != nil {
-			return brokerstate.EffectResult{DeferErr: err}
+			return outboxsvc.Result{DeferErr: err}
 		}
-		if r.BotWorker() && r.AssistantReview != nil && (r.AssistantReview.EndReason == brokerstate.AssistantReviewClosed ||
-			r.AssistantReview.EndReason == brokerstate.AssistantReviewTimeout) {
-			return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "work_close_requires_audit"}
+		if r.BotWorker() && r.AssistantReview != nil && (r.AssistantReview.EndReason == botsvc.ReviewClosed ||
+			r.AssistantReview.EndReason == botsvc.ReviewTimeout) {
+			return outboxsvc.Result{State: ledger.EffectDone, Outcome: "work_close_requires_audit"}
 		}
 	}
 	if c.Backend == "owned" {
@@ -265,14 +267,14 @@ func runCloseChild(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.
 	if c.WorkConversation != "" {
 		target, ok := b.SessionByTerminal(ctx, c.Pane)
 		if ok && target.ConversationID != "" && target.ConversationID != c.WorkConversation {
-			return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "work_session_replaced"}
+			return outboxsvc.Result{State: ledger.EffectDone, Outcome: "work_session_replaced"}
 		}
 		if c.Backend == "iterm" && (!ok || target.ConversationID == "") {
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "work_session_unconfirmed"}
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "work_session_unconfirmed"}
 		}
 	}
 	if b.Launcher == nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "this daemon has no launcher"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "this daemon has no launcher"}
 	}
 	var (
 		closed bool
@@ -284,7 +286,7 @@ func runCloseChild(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.
 	case "iterm":
 		closer, ok := b.Launcher.(brokerstate.ItermCloser)
 		if !ok {
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "this daemon cannot close an iTerm2 session"}
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "this daemon cannot close an iTerm2 session"}
 		}
 		var before time.Time
 		if c.Before > 0 {
@@ -292,13 +294,13 @@ func runCloseChild(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.
 		}
 		closed, err = closer.CloseITermChild(ctx, c.Pane, before)
 	default:
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "no close for a " + c.Backend + " child"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "no close for a " + c.Backend + " child"}
 	}
 	body := map[string]any{"task": e.Subject, "pane": c.Pane, "session": c.Session, "closed": closed}
 	if c.Backend != "" {
 		body["backend"] = c.Backend
 	}
-	res := brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "closed"}
+	res := outboxsvc.Result{State: ledger.EffectDone, Outcome: "closed"}
 	if !closed {
 		res.Outcome = "not closed"
 	}
@@ -318,7 +320,7 @@ func runCloseChild(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.
 	return res
 }
 
-func runMessage(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runMessage(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return outboxsvc.RunMessage(ctx, messageDelivery{b}, AssistantWorkMessageSourcePrefix, e)
 }
 
@@ -330,7 +332,7 @@ var (
 	heldReason         = outboxsvc.HeldReason
 )
 
-func runDeadLetterPush(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runDeadLetterPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return b.Outbox.RunDeadLetterPush(ctx, func(ctx context.Context, id string) (outboxsvc.DeadLetterTask, error) {
 		r, _, err := b.Record(ctx, id)
 		return outboxsvc.DeadLetterTask{ID: r.ID, Title: r.Title, State: string(r.State), RootTerminalID: r.RootTerminalID}, err

@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/terminal"
 )
 
@@ -50,7 +51,7 @@ func ChildSessionName(taskID string) string {
 func NothingTyped(err error) bool {
 	var busy lane.Busy
 	var unsent terminal.Unsent
-	return errors.As(err, &busy) || errors.As(err, &unsent) || errors.Is(err, ErrEffectInsideWrite)
+	return errors.As(err, &busy) || errors.As(err, &unsent) || errors.Is(err, outboxsvc.ErrEffectInsideWrite)
 }
 
 // ErrAlreadyTerminal is Settle finding that somebody settled the task first.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -30,10 +31,18 @@ func TestTheFinishRouteClosesALandedItemWithOnlyTheNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now()
-	record, _ := json.Marshal(orchestrator.Record{ID: "7a5c0000-0000-4000-8000-0000000000e1", Kind: "custom",
-		Title: "the child", WorkID: v.Item.ID, WorkFrom: work.WorkNamed, State: orchestrator.StateSuccess,
-		CreatedAt: at, FinishedAt: at, Root: &orchestrator.RootRef{SessionID: p.s.ConversationID, Assistant: "codex"},
-		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: strings.Repeat("d", 40), At: at}})
+	record, _ := json.Marshal(orchestrator.Record{
+		ID:              "7a5c0000-0000-4000-8000-0000000000e1",
+		Kind:            "custom",
+		Title:           "the child",
+		WorkID:          v.Item.ID,
+		State:           orchestrator.StateSuccess,
+		CreatedAt:       at,
+		FinishedAt:      at,
+		Root:            &orchestrator.RootRef{SessionID: p.s.ConversationID, Assistant: "codex"},
+		Landing:         &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: strings.Repeat("d", 40), At: at},
+		RecordOwnership: brokerstate.RecordOwnership{WorkFrom: work.WorkNamed},
+	})
 	if _, err := s.store.Tasks.Broker.CreateBrokerTask(context.Background(), ledger.BrokerRow{ID: "7a5c0000-0000-4000-8000-0000000000e1",
 		Project: v.Item.ProjectPath, Assistant: "codex", State: "success", CreatedAt: at, SecretHash: "h", Record: record}, nil); err != nil {
 		t.Fatal(err)

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/project"
 )
@@ -60,10 +60,10 @@ func admitAutoCompact(raw json.RawMessage, assistant string) (*int64, error) {
 	}
 	var n int64
 	if err := json.Unmarshal(raw, &n); err != nil || !ValidAutoCompactWindow(n) {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", autoCompactRefusal("auto_compact_window"))
+		return nil, model.Refuse(http.StatusUnprocessableEntity, "bad_task", autoCompactRefusal("auto_compact_window"))
 	}
 	if assistant != project.AssistantClaude {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return nil, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"auto_compact_window is only valid when assistant is claude")
 	}
 	return &n, nil

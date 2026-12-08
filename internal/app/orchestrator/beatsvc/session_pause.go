@@ -10,6 +10,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -44,19 +46,19 @@ func (b *Service) RequestPause(ctx context.Context, req PauseRequest) (ledger.Pa
 	if !brokerstate.IsLowercaseUUID(req.ID) || !brokerstate.IsLowercaseUUID(req.Requester) || !brokerstate.IsLowercaseUUID(req.Target) ||
 		req.Requester == req.Target || strings.TrimSpace(req.Reason) == "" || len(req.Reason) > brokerstate.LeaseReasonLabel ||
 		strings.TrimSpace(req.WakeCondition) == "" || len(req.WakeCondition) > brokerstate.LeaseReasonLabel {
-		return ledger.PauseRow{}, brokerstate.Refuse(http.StatusBadRequest, "bad_pause", "Name one request id, requester and target conversation id, reason and wake condition.")
+		return ledger.PauseRow{}, model.Refuse(http.StatusBadRequest, "bad_pause", "Name one request id, requester and target conversation id, reason and wake condition.")
 	}
 	now := b.tasks.Now()
 	row, ids, err := b.tasks.Store.DecidePause(ctx, req.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old != nil {
 			if old.ID == req.ID {
 				if old.Requester != req.Requester || old.Reason != req.Reason || old.WakeCondition != req.WakeCondition {
-					return nil, nil, brokerstate.Refuse(http.StatusConflict, "pause_request_conflict", "That request id already names different pause details.")
+					return nil, nil, model.Refuse(http.StatusConflict, "pause_request_conflict", "That request id already names different pause details.")
 				}
 				return nil, nil, nil
 			}
 			if old.ResumedAt.IsZero() {
-				return nil, nil, brokerstate.Refuse(http.StatusConflict, "session_pause_active", "That Session already has a pause request; inspect it before requesting another.")
+				return nil, nil, model.Refuse(http.StatusConflict, "session_pause_active", "That Session already has a pause request; inspect it before requesting another.")
 			}
 		}
 		p := ledger.PauseRow{Target: req.Target, ID: req.ID, Requester: req.Requester,
@@ -76,17 +78,17 @@ func (b *Service) RequestPause(ctx context.Context, req PauseRequest) (ledger.Pa
 
 func (b *Service) PauseReceipt(ctx context.Context, id, target, stage string) (ledger.PauseRow, error) {
 	if !brokerstate.IsLowercaseUUID(id) || !brokerstate.IsLowercaseUUID(target) {
-		return ledger.PauseRow{}, brokerstate.Refuse(http.StatusBadRequest, "bad_pause", "A pause receipt names its request and receiver conversation ids.")
+		return ledger.PauseRow{}, model.Refuse(http.StatusBadRequest, "bad_pause", "A pause receipt names its request and receiver conversation ids.")
 	}
 	row, _, err := b.tasks.Store.DecidePause(ctx, target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old == nil || old.ID != id {
-			return nil, nil, brokerstate.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id for this Session.")
+			return nil, nil, model.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id for this Session.")
 		}
 		p := *old
 		switch stage {
 		case "observed":
 			if p.DeliveredAt.IsZero() {
-				return nil, nil, brokerstate.Refuse(http.StatusConflict, "pause_not_delivered", "The pause request has not been delivered.")
+				return nil, nil, model.Refuse(http.StatusConflict, "pause_not_delivered", "The pause request has not been delivered.")
 			}
 			if !p.ObservedAt.IsZero() {
 				return nil, nil, nil
@@ -94,7 +96,7 @@ func (b *Service) PauseReceipt(ctx context.Context, id, target, stage string) (l
 			p.ObservedAt = b.tasks.Now()
 		case "safe":
 			if p.ObservedAt.IsZero() {
-				return nil, nil, brokerstate.Refuse(http.StatusConflict, "pause_not_observed", "A safe point follows the receiver's observation receipt.")
+				return nil, nil, model.Refuse(http.StatusConflict, "pause_not_observed", "A safe point follows the receiver's observation receipt.")
 			}
 			if !p.SafeAt.IsZero() {
 				return nil, nil, nil
@@ -102,14 +104,14 @@ func (b *Service) PauseReceipt(ctx context.Context, id, target, stage string) (l
 			p.SafeAt = b.tasks.Now()
 		case "resumed":
 			if p.WakeDeliveredAt.IsZero() {
-				return nil, nil, brokerstate.Refuse(http.StatusConflict, "wake_not_delivered", "The wake request has not been delivered.")
+				return nil, nil, model.Refuse(http.StatusConflict, "wake_not_delivered", "The wake request has not been delivered.")
 			}
 			if !p.ResumedAt.IsZero() {
 				return nil, nil, nil
 			}
 			p.ResumedAt = b.tasks.Now()
 		default:
-			return nil, nil, brokerstate.Refuse(http.StatusBadRequest, "bad_pause_stage", "Use observed, safe or resumed.")
+			return nil, nil, model.Refuse(http.StatusBadRequest, "bad_pause_stage", "Use observed, safe or resumed.")
 		}
 		return &p, nil, nil
 	})
@@ -121,11 +123,11 @@ func (b *Service) PauseReceipt(ctx context.Context, id, target, stage string) (l
 
 func (b *Service) WakePause(ctx context.Context, id, requester string) (ledger.PauseRow, error) {
 	if !brokerstate.IsLowercaseUUID(id) || !brokerstate.IsLowercaseUUID(requester) {
-		return ledger.PauseRow{}, brokerstate.Refuse(http.StatusBadRequest, "bad_pause", "A wake names its request and requester conversation ids.")
+		return ledger.PauseRow{}, model.Refuse(http.StatusBadRequest, "bad_pause", "A wake names its request and requester conversation ids.")
 	}
 	old, err := b.tasks.Store.Pause(ctx, id)
 	if err != nil {
-		return ledger.PauseRow{}, brokerstate.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
+		return ledger.PauseRow{}, model.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
 	if !old.WakeRequestedAt.IsZero() || !old.ResumedAt.IsZero() {
 		return old, nil
@@ -135,12 +137,12 @@ func (b *Service) WakePause(ctx context.Context, id, requester string) (ledger.P
 	}
 	row, ids, err := b.tasks.Store.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if current == nil || current.ID != id {
-			return nil, nil, brokerstate.Refuse(http.StatusConflict, "pause_changed", "The pause changed before the wake request.")
+			return nil, nil, model.Refuse(http.StatusConflict, "pause_changed", "The pause changed before the wake request.")
 		}
 		// HTTP verifies the live requester or current Clawdfather. A new
 		// binding may wake a request left by its offline predecessor.
 		if current.SafeAt.IsZero() {
-			return nil, nil, brokerstate.Refuse(http.StatusConflict, "not_at_safe_point", "The Session has not acknowledged a safe point.")
+			return nil, nil, model.Refuse(http.StatusConflict, "not_at_safe_point", "The Session has not acknowledged a safe point.")
 		}
 		if !current.ResumedAt.IsZero() || !current.WakeRequestedAt.IsZero() {
 			return nil, nil, nil
@@ -164,21 +166,21 @@ func (b *Service) wakeReady(ctx context.Context, p ledger.PauseRow) error {
 	if strings.HasPrefix(condition, "wait:") {
 		id := strings.TrimSpace(strings.TrimPrefix(condition, "wait:"))
 		if !brokerstate.IsLowercaseUUID(id) {
-			return brokerstate.Refuse(http.StatusBadRequest, "bad_wake_condition", "A wait condition is wait:<wait id>.")
+			return model.Refuse(http.StatusBadRequest, "bad_wake_condition", "A wait condition is wait:<wait id>.")
 		}
 		w, err := b.tasks.Store.WaitByID(ctx, id)
 		if err != nil {
-			return brokerstate.Refuse(http.StatusConflict, "wait_unconfirmed", "The named wait cannot be confirmed released.")
+			return model.Refuse(http.StatusConflict, "wait_unconfirmed", "The named wait cannot be confirmed released.")
 		}
 		for _, waiter := range w.Waiters {
 			if waiter.Waiter == p.Target {
 				if !waiter.ReleaseDeliveredAt.IsZero() {
 					return nil
 				}
-				return brokerstate.Refuse(http.StatusConflict, "wait_not_released", "The wait's release has not reached this Session.")
+				return model.Refuse(http.StatusConflict, "wait_not_released", "The wait's release has not reached this Session.")
 			}
 		}
-		return brokerstate.Refuse(http.StatusConflict, "wait_unconfirmed", "This Session is not a waiter on the named wait.")
+		return model.Refuse(http.StatusConflict, "wait_unconfirmed", "This Session is not a waiter on the named wait.")
 	}
 	if strings.HasPrefix(condition, "lease:") {
 		resource := strings.TrimPrefix(condition, "lease:")
@@ -189,7 +191,7 @@ func (b *Service) wakeReady(ctx context.Context, p ledger.PauseRow) error {
 		}
 		if resource != brokerstate.ResourceCompile && resource != brokerstate.ResourceLanding && resource != brokerstate.ResourceRestart ||
 			resource == brokerstate.ResourceLanding && !strings.HasPrefix(key, "/") {
-			return brokerstate.Refuse(http.StatusBadRequest, "bad_wake_condition", "A lease condition names heavy_compile, landing:<absolute-checkout> or daemon_restart.")
+			return model.Refuse(http.StatusBadRequest, "bad_wake_condition", "A lease condition names heavy_compile, landing:<absolute-checkout> or daemon_restart.")
 		}
 		views, err := b.coordination.Leases(ctx)
 		if err != nil {
@@ -199,18 +201,18 @@ func (b *Service) wakeReady(ctx context.Context, p ledger.PauseRow) error {
 			if v.Holder != nil && v.Holder.Session != p.Target &&
 				(resource == brokerstate.ResourceRestart && (v.Resource == brokerstate.ResourceCompile || v.Resource == brokerstate.ResourceLanding) ||
 					resource != brokerstate.ResourceRestart && v.Resource == brokerstate.ResourceRestart) {
-				return brokerstate.Refuse(http.StatusConflict, "conflicting_resource_held", "A conflicting exclusive operation is still running.")
+				return model.Refuse(http.StatusConflict, "conflicting_resource_held", "A conflicting exclusive operation is still running.")
 			}
 			if v.Resource != resource || v.Key != key {
 				continue
 			}
 			if v.Holder != nil && v.Holder.Session != p.Target {
-				return brokerstate.Refuse(http.StatusConflict, "lease_held", "Another Session still holds the required lease.")
+				return model.Refuse(http.StatusConflict, "lease_held", "Another Session still holds the required lease.")
 			}
 			for _, q := range v.Queue {
 				if q.Proving {
 					if q.Session != p.Target {
-						return brokerstate.Refuse(http.StatusConflict, "lease_queued_ahead", "Another Session is ahead in the lease queue.")
+						return model.Refuse(http.StatusConflict, "lease_queued_ahead", "Another Session is ahead in the lease queue.")
 					}
 					break
 				}
@@ -223,11 +225,11 @@ func (b *Service) wakeReady(ctx context.Context, p ledger.PauseRow) error {
 func (b *Service) RetryPauseDelivery(ctx context.Context, id string) (ledger.PauseRow, error) {
 	old, err := b.tasks.Store.Pause(ctx, id)
 	if err != nil {
-		return ledger.PauseRow{}, brokerstate.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
+		return ledger.PauseRow{}, model.Refuse(http.StatusNotFound, "pause_not_found", "No current pause has that id.")
 	}
 	row, ids, err := b.tasks.Store.DecidePause(ctx, old.Target, func(current *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if current == nil || current.ID != id {
-			return nil, nil, brokerstate.Refuse(http.StatusConflict, "pause_changed", "The pause changed before retry.")
+			return nil, nil, model.Refuse(http.StatusConflict, "pause_changed", "The pause changed before retry.")
 		}
 		p := *current
 		kind := "pause"
@@ -252,17 +254,17 @@ func (b *Service) RetryPauseDelivery(ctx context.Context, id string) (ledger.Pau
 	return b.tasks.Store.Pause(ctx, row.ID)
 }
 
-func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) brokerstate.EffectResult {
+func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) outboxsvc.Result {
 	var d pauseEffect
 	if json.Unmarshal(e.Payload, &d) != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "bad_pause_effect"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "bad_pause_effect"}
 	}
 	p, err := b.tasks.Store.Pause(ctx, d.ID)
 	if err != nil || p.Target != d.Target {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "pause_not_found"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "pause_not_found"}
 	}
 	if d.Kind == "pause" && !p.DeliveredAt.IsZero() || d.Kind == "wake" && !p.WakeDeliveredAt.IsZero() {
-		return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "already_delivered", Stage: brokerstate.StageDelivered}
+		return outboxsvc.Result{State: ledger.EffectDone, Outcome: "already_delivered", Stage: outboxsvc.StageDelivered}
 	}
 	outcome := ""
 	target, err := b.host.TerminalFor(ctx, p.Target, "")
@@ -291,7 +293,7 @@ func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) brokers
 			}
 			return &next, nil, nil
 		})
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: outcome}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: outcome}
 	}
 	_, _, err = b.tasks.Store.DecidePause(ctx, p.Target, func(old *ledger.PauseRow) (*ledger.PauseRow, []ledger.Effect, error) {
 		if old == nil || old.ID != p.ID {
@@ -308,9 +310,9 @@ func (b *Service) RunPauseDelivery(ctx context.Context, e ledger.Effect) brokers
 		return &next, nil, nil
 	})
 	if err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectUnknown, Outcome: "typed_but_receipt_unavailable"}
+		return outboxsvc.Result{State: ledger.EffectUnknown, Outcome: "typed_but_receipt_unavailable"}
 	}
-	return brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "typed", Stage: brokerstate.StageDelivered}
+	return outboxsvc.Result{State: ledger.EffectDone, Outcome: "typed", Stage: outboxsvc.StageDelivered}
 }
 
 func PauseState(p ledger.PauseRow) string {

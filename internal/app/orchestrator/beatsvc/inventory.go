@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
@@ -86,7 +87,7 @@ func inventoryTimingOf(ctx context.Context) *InventoryTiming {
 }
 
 // ReadInventory builds the answer for one repository.
-func (b *Maintenance) ReadInventory(ctx context.Context, project string, claims []string) (brokerstate.Inventory, error) {
+func (b *Maintenance) ReadInventory(ctx context.Context, project string, claims []string) (outboxsvc.Inventory, error) {
 	t := inventoryTimingOf(ctx)
 	repoStart := time.Now()
 	repo, err := b.RepositoryOf(ctx, project)
@@ -94,17 +95,17 @@ func (b *Maintenance) ReadInventory(ctx context.Context, project string, claims 
 		t.Repo = time.Since(repoStart)
 	}
 	if err != nil {
-		return brokerstate.Inventory{}, err
+		return outboxsvc.Inventory{}, err
 	}
 	rows, err := b.Rows(ctx, repo)
 	if err != nil {
-		return brokerstate.Inventory{}, err
+		return outboxsvc.Inventory{}, err
 	}
-	inv := brokerstate.Inventory{
+	inv := outboxsvc.Inventory{
 		Schema:     InventorySchema,
 		Repository: repo,
 		At:         b.tasks.Now(),
-		TaskRoot:   brokerstate.TaskRoot(b.tasks.Resources.Tasks),
+		TaskRoot:   resourcesvc.TaskRoot(b.tasks.Resources.Tasks),
 		Live:       []InventoryRow{},
 		Unlanded:   []InventoryRow{},
 		Droppable:  []InventoryRow{},
@@ -132,12 +133,12 @@ func (b *Maintenance) ReadInventory(ctx context.Context, project string, claims 
 // about, refusing in the Swift app's words when it is not one.
 func (b *Maintenance) RepositoryOf(ctx context.Context, project string) (string, error) {
 	if !strings.HasPrefix(project, "/") || b.tasks.Resources.Git == nil {
-		return "", brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+		return "", model.Refuse(http.StatusBadRequest, "bad_request",
 			"project must be an absolute path inside a Git repository.")
 	}
 	repo, err := b.tasks.Resources.Git.Toplevel(ctx, project)
 	if err != nil || repo == "" || !strings.HasPrefix(repo, "/") {
-		return "", brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+		return "", model.Refuse(http.StatusBadRequest, "bad_request",
 			"project must be an absolute path inside a Git repository.")
 	}
 	return repo, nil
@@ -229,9 +230,9 @@ func inRepository(r brokerstate.Record, repo string) bool {
 
 // SettledLanding names the receipts whose work no longer belongs in inflight.
 // Unknown and legacy states still require the full Git reading.
-func SettledLanding(state brokerstate.LandingState) bool {
+func SettledLanding(state model.LandingState) bool {
 	switch state {
-	case brokerstate.LandingLanded, brokerstate.LandingIncorporated, brokerstate.LandingAbandoned, brokerstate.LandingNothingToLand:
+	case model.LandingLanded, model.LandingIncorporated, model.LandingAbandoned, model.LandingNothingToLand:
 		return true
 	}
 	return false
@@ -271,7 +272,7 @@ func (b *Maintenance) RowWithBranches(ctx context.Context, r brokerstate.Record,
 		row.Branch = r.Worktree.Branch
 		row.Head = r.Worktree.Head
 		row.Path = r.Worktree.Path
-		row.OnDisk = brokerstate.DirExists(r.Worktree.Path)
+		row.OnDisk = resourcesvc.DirExists(r.Worktree.Path)
 	}
 	if r.Landing != nil {
 		row.Landing = r.Landing.State
@@ -345,7 +346,7 @@ func (b *Maintenance) RowWithBranches(ctx context.Context, r brokerstate.Record,
 	// shape of the Swift app's 53 / 24 / 17. A merged branch whose landing
 	// is still pending is unlanded, with `merged: true` saying what is left
 	// to do: record it.
-	if row.Landing != brokerstate.LandingPending && branchKnown && dirtyKnown && !dirty {
+	if row.Landing != model.LandingPending && branchKnown && dirtyKnown && !dirty {
 		switch {
 		case !exists && row.OnDisk:
 			row.Do = DoDispose
@@ -383,7 +384,7 @@ func (b *Maintenance) RowWithBranches(ctx context.Context, r brokerstate.Record,
 	if row.Section == VisibilitySettled {
 		return row
 	}
-	if row.Landing == brokerstate.LandingPending {
+	if row.Landing == model.LandingPending {
 		row.Section = VisibilityUnlanded
 	} else if branchKnown && !exists {
 		row.Section = VisibilitySettled
@@ -421,17 +422,17 @@ func (b *Maintenance) settledUnmergedDisposal(ctx context.Context, r brokerstate
 		return ""
 	}
 	switch r.Landing.State {
-	case brokerstate.LandingNothingToLand, brokerstate.LandingAbandoned:
+	case model.LandingNothingToLand, model.LandingAbandoned:
 		if commits, known := b.tasks.Resources.Git.Commits(ctx, w.Repository, w.Base, w.Branch); known && commits == 0 {
 			return WhyBranchEmpty
 		}
-	case brokerstate.LandingIncorporated:
+	case model.LandingIncorporated:
 		l := r.Landing
 		if l.CarrierTask == "" || l.Commit == "" || l.Target == "" || l.DeliveryHead == "" {
 			return ""
 		}
 		carrier, _, err := b.tasks.Record(ctx, l.CarrierTask)
-		if err != nil || carrier.Landing == nil || carrier.Landing.State != brokerstate.LandingLanded ||
+		if err != nil || carrier.Landing == nil || carrier.Landing.State != model.LandingLanded ||
 			carrier.Landing.Commit != l.Commit || carrier.Landing.Target != l.Target {
 			return ""
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/squadstore"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 )
 
 func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
@@ -63,8 +64,11 @@ func TestSquadDispatchRequiresBoundActorAndHonorsDisabledRole(t *testing.T) {
 			},
 		},
 	})
-	record := Record{Persona: "frontend", ProjectDir: project,
-		Root: &RootRef{SessionID: "conversation-a", ProjectDir: project}}
+	record := Record{
+		ProjectDir:          project,
+		Root:                &RootRef{SessionID: "conversation-a", ProjectDir: project},
+		RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "frontend"},
+	}
 	check := func(capability, terminal, conversation, wantCode string) {
 		t.Helper()
 		record.Root.SessionID = conversation

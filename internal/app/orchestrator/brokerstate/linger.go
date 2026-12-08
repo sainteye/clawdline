@@ -1,6 +1,7 @@
 package brokerstate
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"time"
 )
 
@@ -73,20 +74,20 @@ func (r Record) ScheduleTabClosePolicy() string {
 // the tab is the child's own, at rest, and nobody has used it since the task
 // ended (lingerStepFor): the rule says when a close is owed, never that it
 // may be forced.
-func TabPolicy(r Record, end State, linger time.Duration) TabPlan {
-	if r.AssistantReview != nil && (end == StateSuccess || end == StateFailure || end == StateTimeout) {
+func TabPolicy(r Record, end model.State, linger time.Duration) TabPlan {
+	if r.AssistantReview != nil && (end == model.StateSuccess || end == model.StateFailure || end == model.StateTimeout) {
 		return TabPlan{Rule: TabRuleAssistantReview}
 	}
-	if r.BotWorker() && (end == StateSuccess || end == StateFailure) {
+	if r.BotWorker() && (end == model.StateSuccess || end == model.StateFailure) {
 		return TabPlan{Rule: TabRuleAssistantReview}
 	}
-	if r.ChildBackend == "owned" && end == StateTimeout {
+	if r.ChildBackend == "owned" && end == model.StateTimeout {
 		return TabPlan{Rule: TabRuleOwnedTimeout, Close: true}
 	}
-	if end == StateSpawnFailed {
+	if end == model.StateSpawnFailed {
 		return TabPlan{Rule: TabRuleSpawnFailed, Close: true}
 	}
-	if end == StateCancelled {
+	if end == model.StateCancelled {
 		return TabPlan{Rule: TabRuleCancelled, Close: true}
 	}
 	if r.ScheduleID != "" {
@@ -97,14 +98,14 @@ func TabPolicy(r Record, end State, linger time.Duration) TabPlan {
 			// "Always" is every end the run reported. A timeout is not one:
 			// the child never said it was done, and may still be at work or
 			// waiting on the person (scheduled_run.go).
-			return TabPlan{Rule: TabRuleScheduleAlways, Close: end != StateTimeout}
+			return TabPlan{Rule: TabRuleScheduleAlways, Close: end != model.StateTimeout}
 		}
-		return TabPlan{Rule: TabRuleScheduleOnSuccess, Close: end == StateSuccess}
+		return TabPlan{Rule: TabRuleScheduleOnSuccess, Close: end == model.StateSuccess}
 	}
 	if linger < 0 {
 		return TabPlan{Rule: TabRuleLingerOff}
 	}
-	if end == StateSuccess || end == StateFailure {
+	if end == model.StateSuccess || end == model.StateFailure {
 		return TabPlan{Rule: TabRuleLinger, Close: true, After: linger}
 	}
 	return TabPlan{Rule: TabRuleUnfinished}
@@ -119,5 +120,5 @@ func TabPlanPayload(p TabPlan) map[string]any {
 // has a record to show after its tab goes away.
 func (r Record) KeepsChildRecord() bool {
 	return r.ScheduleID == "" && r.ChildTerminalID != "" && !r.FinishedAt.IsZero() &&
-		(r.State == StateSuccess || r.State == StateFailure)
+		(r.State == model.StateSuccess || r.State == model.StateFailure)
 }

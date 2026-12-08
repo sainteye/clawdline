@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -168,7 +169,7 @@ func TestCodexIsNeverGivenTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	forced := int64(90_000)
-	if got := shellCommand(project.Launch(launch), Record{Assistant: "codex", AutoCompactWindow: &forced}, "/tmp/tasks", "/work/app"); strings.Contains(got, AutoCompactEnv) {
+	if got := shellCommand(project.Launch(launch), Record{Assistant: "codex", RecordLaunchOptions: brokerstate.RecordLaunchOptions{AutoCompactWindow: &forced}}, "/tmp/tasks", "/work/app"); strings.Contains(got, AutoCompactEnv) {
 		t.Fatalf("a Codex line built from a record with a window carries it:\n%s", got)
 	}
 

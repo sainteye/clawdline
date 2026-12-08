@@ -6,8 +6,12 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/project"
@@ -110,42 +114,42 @@ func WithInventoryTiming(ctx context.Context, t *beatsvc.InventoryTiming) contex
 }
 func AckWaitDelay(attempts int) time.Duration { return brokerstate.AckWaitDelay(attempts) }
 
-type Assignment = brokerstate.Assignment
+type Assignment = model.Assignment
 
-const AssignmentAccepted = brokerstate.AssignmentAccepted
-const AssignmentAwaitingDialog = brokerstate.AssignmentAwaitingDialog
-const AssignmentBriefed = brokerstate.AssignmentBriefed
-const AssignmentFailed = brokerstate.AssignmentFailed
-const AssignmentTerminalOpened = brokerstate.AssignmentTerminalOpened
+const AssignmentAccepted = model.AssignmentAccepted
+const AssignmentAwaitingDialog = model.AssignmentAwaitingDialog
+const AssignmentBriefed = model.AssignmentBriefed
+const AssignmentFailed = model.AssignmentFailed
+const AssignmentTerminalOpened = model.AssignmentTerminalOpened
 
-type AssistantAuthority = brokerstate.AssistantAuthority
-type AssistantAuthorityOptions = brokerstate.AssistantAuthorityOptions
-type AssistantBridge = brokerstate.AssistantBridge
-type AssistantBridgeFuncs = brokerstate.AssistantBridgeFuncs
-type AssistantCurrent = brokerstate.AssistantCurrent
-type AssistantOwner = brokerstate.AssistantOwner
+type AssistantAuthority = botsvc.AssistantAuthority
+type AssistantAuthorityOptions = botsvc.AssistantAuthorityOptions
+type AssistantBridge = botsvc.AssistantBridge
+type AssistantBridgeFuncs = botsvc.AssistantBridgeFuncs
+type AssistantCurrent = botsvc.AssistantCurrent
+type AssistantOwner = model.AssistantOwner
 type AssistantQuotaDecision = brokerstate.AssistantQuotaDecision
 type AssistantQuotaSnapshot = brokerstate.AssistantQuotaSnapshot
 type AssistantQuotaWindow = brokerstate.AssistantQuotaWindow
-type AssistantReview = brokerstate.AssistantReview
-type AssistantRootClosure = brokerstate.AssistantRootClosure
-type AssistantRootDelivery = brokerstate.AssistantRootDelivery
+type AssistantReview = model.AssistantReview
+type AssistantRootClosure = botsvc.AssistantRootClosure
+type AssistantRootDelivery = botsvc.AssistantRootDelivery
 
-type AssistantWorkSnapshot = brokerstate.AssistantWorkSnapshot
+type AssistantWorkSnapshot = botsvc.AssistantWorkSnapshot
 
 const AttemptLimit = brokerstate.AttemptLimit
 
-type BotCaller = brokerstate.BotCaller
-type BotLifecycleHost = brokerstate.BotLifecycleHost
-type BotLifecycleHostFuncs = brokerstate.BotLifecycleHostFuncs
-type BotRootCloseRefusal = brokerstate.BotRootCloseRefusal
-type BotService = brokerstate.BotService
+type BotCaller = botsvc.BotCaller
+type BotLifecycleHost = botsvc.BotLifecycleHost[brokerstate.Record]
+type BotLifecycleHostFuncs = botsvc.BotLifecycleHostFuncs[brokerstate.Record]
+type BotRootCloseRefusal = botsvc.BotRootCloseRefusal
+type BotService = botsvc.Service[brokerstate.Record]
 
-func BranchName(id string) string { return brokerstate.BranchName(id) }
+func BranchName(id string) string { return resourcesvc.BranchName(id) }
 
 type Briefing = brokerstate.Briefing
 type BrokerStorePort = brokerstate.BrokerStorePort
-type Callback = brokerstate.Callback
+type Callback = model.Callback
 
 const CallbackCommandLimit = brokerstate.CallbackCommandLimit
 const CallbackLogLimit = brokerstate.CallbackLogLimit
@@ -153,9 +157,9 @@ const CallbackRetentionDays = brokerstate.CallbackRetentionDays
 const CallbackTailLimit = brokerstate.CallbackTailLimit
 
 type Cancellation = brokerstate.Cancellation
-type CapacityPush = brokerstate.CapacityPush
+type CapacityPush = outboxsvc.CapacityPush
 
-func CheckMilestoneSummary(data []byte) []brokerstate.MilestoneProblem {
+func CheckMilestoneSummary(data []byte) []outboxsvc.MilestoneProblem {
 	return brokerstate.CheckMilestoneSummary(data)
 }
 func ChildSessionName(taskID string) string { return brokerstate.ChildSessionName(taskID) }
@@ -163,49 +167,49 @@ func Choosing(screen string, assistant session.Assistant) bool {
 	return brokerstate.Choosing(screen, assistant)
 }
 
-type Completion = brokerstate.Completion
+type Completion = outboxsvc.Completion[brokerstate.Record]
 
-const ComposerDraft = brokerstate.ComposerDraft
-const ComposerEmpty = brokerstate.ComposerEmpty
-const ComposerNone = brokerstate.ComposerNone
-const ComposerQueued = brokerstate.ComposerQueued
+const ComposerDraft = outboxsvc.ComposerDraft
+const ComposerEmpty = outboxsvc.ComposerEmpty
+const ComposerNone = outboxsvc.ComposerNone
+const ComposerQueued = outboxsvc.ComposerQueued
 
-type ComposerState = brokerstate.ComposerState
+type ComposerState = outboxsvc.ComposerState
 
 func Decode(raw json.RawMessage) (brokerstate.Record, error) { return brokerstate.Decode(raw) }
 
-const EffectArchiveConversation = brokerstate.EffectArchiveConversation
+const EffectArchiveConversation = outboxsvc.EffectArchiveConversation
 const EffectAssistantRootClosed = brokerstate.EffectAssistantRootClosed
-const EffectAssistantRootDelivered = brokerstate.EffectAssistantRootDelivered
+const EffectAssistantRootDelivered = botsvc.EffectAssistantRootDelivered
 const EffectAssistantRootReconciled = brokerstate.EffectAssistantRootReconciled
-const EffectAssistantWorkCompleted = brokerstate.EffectAssistantWorkCompleted
-const EffectAssistantWorkLanding = brokerstate.EffectAssistantWorkLanding
-const EffectAssistantWorkWaiting = brokerstate.EffectAssistantWorkWaiting
-const EffectCapacityPush = brokerstate.EffectCapacityPush
+const EffectAssistantWorkCompleted = botsvc.EffectAssistantWorkCompleted
+const EffectAssistantWorkLanding = botsvc.EffectAssistantWorkLanding
+const EffectAssistantWorkWaiting = botsvc.EffectAssistantWorkWaiting
+const EffectCapacityPush = outboxsvc.EffectCapacityPush
 const EffectCloseChild = brokerstate.EffectCloseChild
-const EffectDeadLetterPush = brokerstate.EffectDeadLetterPush
-const EffectFanoutCompletedPush = brokerstate.EffectFanoutCompletedPush
-const EffectHumanInterventionPush = brokerstate.EffectHumanInterventionPush
-const EffectMessage = brokerstate.EffectMessage
+const EffectDeadLetterPush = outboxsvc.EffectDeadLetterPush
+const EffectFanoutCompletedPush = outboxsvc.EffectFanoutCompletedPush
+const EffectHumanInterventionPush = outboxsvc.EffectHumanInterventionPush
+const EffectMessage = outboxsvc.EffectMessage
 const EffectPauseDelivery = brokerstate.EffectPauseDelivery
 const EffectPlanReviewDocument = brokerstate.EffectPlanReviewDocument
-const EffectSessionDeliveryPush = brokerstate.EffectSessionDeliveryPush
+const EffectSessionDeliveryPush = outboxsvc.EffectSessionDeliveryPush
 const EffectWaitDelivery = brokerstate.EffectWaitDelivery
-const EffectWaitingPush = brokerstate.EffectWaitingPush
-const EffectWorkItemCompletedPush = brokerstate.EffectWorkItemCompletedPush
+const EffectWaitingPush = outboxsvc.EffectWaitingPush
+const EffectWorkItemCompletedPush = outboxsvc.EffectWorkItemCompletedPush
 const EffectWorktree = brokerstate.EffectWorktree
 
-var ErrEffectInsideWrite = brokerstate.ErrEffectInsideWrite
+var ErrEffectInsideWrite = outboxsvc.ErrEffectInsideWrite
 
-type ErrOwedIncomplete = brokerstate.ErrOwedIncomplete
+type ErrOwedIncomplete = outboxsvc.ErrOwedIncomplete
 type GateOrigin = brokerstate.GateOrigin
-type GateScratch = brokerstate.GateScratch
-type GitPort = brokerstate.GitPort
-type Graph = brokerstate.Graph
+type GateScratch = resourcesvc.GateScratch
+type GitPort = resourcesvc.GitPort
+type Graph = outboxsvc.Graph
 
-type GraphNode = brokerstate.GraphNode
-type GraphNodeView = brokerstate.GraphNodeView
-type GraphView = brokerstate.GraphView
+type GraphNode = outboxsvc.GraphNode
+type GraphNodeView = outboxsvc.GraphNodeView
+type GraphView = outboxsvc.GraphView
 type Handoff = brokerstate.Handoff
 
 const HandoffDelivered = brokerstate.HandoffDelivered
@@ -222,15 +226,15 @@ func HashSecret(secret string) string { return brokerstate.HashSecret(secret) }
 const HeaderMachine = beatsvc.HeaderMachine
 const HeaderTaskSecret = beatsvc.HeaderTaskSecret
 
-func HostContext(ctx context.Context) context.Context { return brokerstate.HostContext(ctx) }
+func HostContext(ctx context.Context) context.Context { return botsvc.HostContext(ctx) }
 
-type HumanInterventionPush = brokerstate.HumanInterventionPush
-type Inventory = brokerstate.Inventory
+type HumanInterventionPush = outboxsvc.HumanInterventionPush
+type Inventory = outboxsvc.Inventory
 
-func InventoryPayload(inv brokerstate.Inventory) map[string]any {
+func InventoryPayload(inv outboxsvc.Inventory) map[string]any {
 	return brokerstate.InventoryPayload(inv)
 }
-func IsTaskID(v string) bool      { return brokerstate.IsTaskID(v) }
+func IsTaskID(v string) bool      { return model.IsTaskID(v) }
 func IsUnreadable(err error) bool { return brokerstate.IsUnreadable(err) }
 
 const IsolationNone = brokerstate.IsolationNone
@@ -238,15 +242,15 @@ const IsolationWorktree = brokerstate.IsolationWorktree
 
 type Landing = brokerstate.Landing
 
-const LandingAbandoned = brokerstate.LandingAbandoned
-const LandingIncorporated = brokerstate.LandingIncorporated
-const LandingLanded = brokerstate.LandingLanded
-const LandingNothingToLand = brokerstate.LandingNothingToLand
-const LandingPending = brokerstate.LandingPending
+const LandingAbandoned = model.LandingAbandoned
+const LandingIncorporated = model.LandingIncorporated
+const LandingLanded = model.LandingLanded
+const LandingNothingToLand = model.LandingNothingToLand
+const LandingPending = model.LandingPending
 
 type LandingRequest = brokerstate.LandingRequest
 type LandingSettlement = brokerstate.LandingSettlement
-type LandingState = brokerstate.LandingState
+type LandingState = model.LandingState
 type LaunchPort = brokerstate.LaunchPort
 type LaunchPortFuncs = brokerstate.LaunchPortFuncs
 type LeaseHolder = brokerstate.LeaseHolder
@@ -269,9 +273,9 @@ const MaxCallbackArgs = brokerstate.MaxCallbackArgs
 const MaxCallbacksPerMachine = brokerstate.MaxCallbacksPerMachine
 const MaxCallbacksPerRoot = brokerstate.MaxCallbacksPerRoot
 
-func MilestoneHandoffLine(dir string) string { return brokerstate.MilestoneHandoffLine(dir) }
+func MilestoneHandoffLine(dir string) string { return outboxsvc.MilestoneHandoffLine(dir) }
 
-type MilestoneProblem = brokerstate.MilestoneProblem
+type MilestoneProblem = outboxsvc.MilestoneProblem
 
 var MilestoneSections = brokerstate.MilestoneSections
 
@@ -279,27 +283,27 @@ const MilestoneSummaryLimit = brokerstate.MilestoneSummaryLimit
 
 func NewSecret() string { return brokerstate.NewSecret() }
 
-type Notice = brokerstate.Notice
+type Notice = model.Notice
 
-const NoticeAcknowledged = brokerstate.NoticeAcknowledged
-const NoticeDeadLetter = brokerstate.NoticeDeadLetter
-const NoticeDelivered = brokerstate.NoticeDelivered
+const NoticeAcknowledged = model.NoticeAcknowledged
+const NoticeDeadLetter = model.NoticeDeadLetter
+const NoticeDelivered = model.NoticeDelivered
 
-type NoticeError = brokerstate.NoticeError
+type NoticeError = model.NoticeError
 
-const NoticePending = brokerstate.NoticePending
+const NoticePending = model.NoticePending
 
-type NoticeState = brokerstate.NoticeState
+type NoticeState = model.NoticeState
 
-type NotificationPort = brokerstate.NotificationPort
+type NotificationPort = outboxsvc.NotificationPort
 type NotificationPortFuncs = brokerstate.NotificationPortFuncs
-type Obligation = brokerstate.Obligation
+type Obligation = model.Obligation
 
-const ObligationLive = brokerstate.ObligationLive
-const ObligationOrphaned = brokerstate.ObligationOrphaned
-const ObligationUnknown = brokerstate.ObligationUnknown
+const ObligationLive = model.ObligationLive
+const ObligationOrphaned = model.ObligationOrphaned
+const ObligationUnknown = model.ObligationUnknown
 
-type OutboxService = brokerstate.OutboxService
+type OutboxService = outboxsvc.Service[brokerstate.Record]
 type OutboxStorePort = brokerstate.OutboxStorePort
 type OwnedChild = brokerstate.OwnedChild
 type OwnedChildOp = brokerstate.OwnedChildOp
@@ -311,37 +315,37 @@ const OwnedChildOpOpenSessionFor = brokerstate.OwnedChildOpOpenSessionFor
 
 type OwnedChildPort = brokerstate.OwnedChildPort
 type OwnedChildPortFuncs = brokerstate.OwnedChildPortFuncs
-type Prepare = brokerstate.Prepare
+type Prepare = outboxsvc.Prepare
 type ProcessPort = brokerstate.ProcessPort
 type ProcessPortFuncs = brokerstate.ProcessPortFuncs
 
 const Protocol = brokerstate.Protocol
 
 type Pulse = brokerstate.Pulse
-type PushDestination = brokerstate.PushDestination
+type PushDestination = outboxsvc.PushDestination
 
-func ReadComposer(screen string, assistant session.Assistant) brokerstate.ComposerState {
+func ReadComposer(screen string, assistant session.Assistant) outboxsvc.ComposerState {
 	return brokerstate.ReadComposer(screen, assistant)
 }
 
-type ReclaimDecision = brokerstate.ReclaimDecision
+type ReclaimDecision = resourcesvc.ReclaimDecision
 
-const ReclaimGraceDefault = brokerstate.ReclaimGraceDefault
-const ReclaimKept = brokerstate.ReclaimKept
-const ReclaimPreserved = brokerstate.ReclaimPreserved
-const ReclaimRemoved = brokerstate.ReclaimRemoved
+const ReclaimGraceDefault = resourcesvc.ReclaimGraceDefault
+const ReclaimKept = resourcesvc.ReclaimKept
+const ReclaimPreserved = resourcesvc.ReclaimPreserved
+const ReclaimRemoved = resourcesvc.ReclaimRemoved
 
-type ReclaimReport = brokerstate.ReclaimReport
+type ReclaimReport = resourcesvc.ReclaimReport
 
-const ReclaimTaskArtifacts = brokerstate.ReclaimTaskArtifacts
-const ReclaimTaskDir = brokerstate.ReclaimTaskDir
-const ReclaimWorktree = brokerstate.ReclaimWorktree
-const ReclaimWouldPreserve = brokerstate.ReclaimWouldPreserve
-const ReclaimWouldRemove = brokerstate.ReclaimWouldRemove
+const ReclaimTaskArtifacts = resourcesvc.ReclaimTaskArtifacts
+const ReclaimTaskDir = resourcesvc.ReclaimTaskDir
+const ReclaimWorktree = resourcesvc.ReclaimWorktree
+const ReclaimWouldPreserve = resourcesvc.ReclaimWouldPreserve
+const ReclaimWouldRemove = resourcesvc.ReclaimWouldRemove
 
 type Record = brokerstate.Record
-type Refusal = brokerstate.Refusal
-type Relayed = brokerstate.Relayed
+type Refusal = model.Refusal
+type Relayed = outboxsvc.Relayed
 
 var Remedies = beatsvc.Remedies
 
@@ -351,34 +355,34 @@ func RemedyFor(code string, known map[string]any) (beatsvc.Remedy, bool) {
 	return beatsvc.RemedyFor(code, known)
 }
 
-const ReminderKind = brokerstate.ReminderKind
+const ReminderKind = model.ReminderKind
 
-func RepoSlug(repo string) string { return brokerstate.RepoSlug(repo) }
+func RepoSlug(repo string) string { return resourcesvc.RepoSlug(repo) }
 
 const ResourceCompile = brokerstate.ResourceCompile
 
-type ResourceFSPort = brokerstate.ResourceFSPort
+type ResourceFSPort = resourcesvc.ResourceFSPort
 
 const ResourceLanding = brokerstate.ResourceLanding
 
-func ResourceOwnerScope() taskresources.Scope { return brokerstate.ResourceOwnerScope() }
+func ResourceOwnerScope() taskresources.Scope { return resourcesvc.ResourceOwnerScope() }
 
 const ResourceRestart = brokerstate.ResourceRestart
 
-type ResourceService = brokerstate.ResourceService
+type ResourceService = resourcesvc.Service
 
-func RetryDelay(attempts int) time.Duration { return brokerstate.RetryDelay(attempts) }
+func RetryDelay(attempts int) time.Duration { return model.RetryDelay(attempts) }
 
-type RootAssignment = brokerstate.RootAssignment
+type RootAssignment = model.RootAssignment
 
 const RootAssignmentCacheRetentionSecondsLimit = brokerstate.RootAssignmentCacheRetentionSecondsLimit
 
-type RootAssignmentClosure = brokerstate.RootAssignmentClosure
+type RootAssignmentClosure = model.RootAssignmentClosure
 type RootAssignmentRequest = brokerstate.RootAssignmentRequest
-type RootBotOwner = brokerstate.RootBotOwner
-type RootCleanupEligibility = brokerstate.RootCleanupEligibility
-type RootRef = brokerstate.RootRef
-type RootReminder = brokerstate.RootReminder
+type RootBotOwner = model.RootBotOwner
+type RootCleanupEligibility = model.RootCleanupEligibility
+type RootRef = model.RootRef
+type RootReminder = botsvc.RootReminder
 
 const RootWorktreeRetentionSecondsLimit = brokerstate.RootWorktreeRetentionSecondsLimit
 
@@ -387,36 +391,36 @@ var ScanStorageBreakdown = brokerstate.ScanStorageBreakdown
 type SessionObserverPortFuncs = brokerstate.SessionObserverPortFuncs
 type SettingsPolicyPortFuncs = brokerstate.SettingsPolicyPortFuncs
 
-func SettleState(status string) brokerstate.State { return brokerstate.SettleState(status) }
+func SettleState(status string) model.State { return brokerstate.SettleState(status) }
 
 const SettlementCarried = brokerstate.SettlementCarried
 const SettlementEmpty = brokerstate.SettlementEmpty
 const SettlementUnreadable = brokerstate.SettlementUnreadable
 
-func ShowCommand(id string, noticeID string) string { return brokerstate.ShowCommand(id, noticeID) }
+func ShowCommand(id string, noticeID string) string { return outboxsvc.ShowCommand(id, noticeID) }
 
 type SquadPortFuncs = brokerstate.SquadPortFuncs
 
-const StageAcknowledged = brokerstate.StageAcknowledged
-const StageDelivered = brokerstate.StageDelivered
-const StageObserved = brokerstate.StageObserved
+const StageAcknowledged = outboxsvc.StageAcknowledged
+const StageDelivered = outboxsvc.StageDelivered
+const StageObserved = outboxsvc.StageObserved
 
 func StashReboundIn(keybindings []byte) bool { return beatsvc.StashReboundIn(keybindings) }
 func StashShown(screen string) bool          { return beatsvc.StashShown(screen) }
 
-type State = brokerstate.State
+type State = model.State
 
-const StateBriefed = brokerstate.StateBriefed
-const StateCancelled = brokerstate.StateCancelled
-const StateFailure = brokerstate.StateFailure
-const StateQueued = brokerstate.StateQueued
-const StateSpawnFailed = brokerstate.StateSpawnFailed
-const StateSpawning = brokerstate.StateSpawning
-const StateSuccess = brokerstate.StateSuccess
-const StateTimeout = brokerstate.StateTimeout
+const StateBriefed = model.StateBriefed
+const StateCancelled = model.StateCancelled
+const StateFailure = model.StateFailure
+const StateQueued = model.StateQueued
+const StateSpawnFailed = model.StateSpawnFailed
+const StateSpawning = model.StateSpawning
+const StateSuccess = model.StateSuccess
+const StateTimeout = model.StateTimeout
 const StateUnreadable = brokerstate.StateUnreadable
 
-func StorageBreakdownCategoryCount() int { return brokerstate.StorageBreakdownCategoryCount() }
+func StorageBreakdownCategoryCount() int { return resourcesvc.StorageBreakdownCategoryCount() }
 
 const StorageBreakdownCategorySecondsLimit = brokerstate.StorageBreakdownCategorySecondsLimit
 
@@ -436,7 +440,7 @@ func TaskFactsOf(r brokerstate.Record) work.TaskFacts { return brokerstate.TaskF
 const TaskKindSupportAnswer = brokerstate.TaskKindSupportAnswer
 const TaskKindVerificationGate = brokerstate.TaskKindVerificationGate
 
-type TaskWindow = brokerstate.TaskWindow
+type TaskWindow = outboxsvc.TaskWindow[brokerstate.Record]
 type TerminalOp = brokerstate.TerminalOp
 
 const TerminalOpScreen = brokerstate.TerminalOpScreen
@@ -453,43 +457,43 @@ type TodoPage = brokerstate.TodoPage
 const TodosClosed = brokerstate.TodosClosed
 const TodosOutstanding = brokerstate.TodosOutstanding
 
-type Unreadable = brokerstate.Unreadable
-type WaitingPush = brokerstate.WaitingPush
+type Unreadable = outboxsvc.Unreadable
+type WaitingPush = outboxsvc.WaitingPush
 
-const WhyArtifactRetention = brokerstate.WhyArtifactRetention
-const WhyCallbackFiles = brokerstate.WhyCallbackFiles
-const WhyChanged = brokerstate.WhyChanged
-const WhyCommittedOnBranch = brokerstate.WhyCommittedOnBranch
-const WhyEmpty = brokerstate.WhyEmpty
-const WhyEndUnknown = brokerstate.WhyEndUnknown
-const WhyFiltered = brokerstate.WhyFiltered
-const WhyGrace = brokerstate.WhyGrace
-const WhyLanded = brokerstate.WhyLanded
-const WhyLandingUnsettled = brokerstate.WhyLandingUnsettled
-const WhyLive = brokerstate.WhyLive
-const WhyNested = brokerstate.WhyNested
-const WhyOutputsUnverified = brokerstate.WhyOutputsUnverified
-const WhyOwnerPresent = brokerstate.WhyOwnerPresent
-const WhyOwnerUnknown = brokerstate.WhyOwnerUnknown
-const WhyPathNotOwned = brokerstate.WhyPathNotOwned
-const WhyPinned = brokerstate.WhyPinned
-const WhyPreserveFail = brokerstate.WhyPreserveFail
-const WhyPreserved = brokerstate.WhyPreserved
-const WhyReclaimDeadline = brokerstate.WhyReclaimDeadline
-const WhyRemoveFailed = brokerstate.WhyRemoveFailed
-const WhyUnreadable = brokerstate.WhyUnreadable
-const WhyUnrecorded = brokerstate.WhyUnrecorded
-const WhyWorkScratch = brokerstate.WhyWorkScratch
+const WhyArtifactRetention = resourcesvc.WhyArtifactRetention
+const WhyCallbackFiles = resourcesvc.WhyCallbackFiles
+const WhyChanged = resourcesvc.WhyChanged
+const WhyCommittedOnBranch = resourcesvc.WhyCommittedOnBranch
+const WhyEmpty = resourcesvc.WhyEmpty
+const WhyEndUnknown = resourcesvc.WhyEndUnknown
+const WhyFiltered = resourcesvc.WhyFiltered
+const WhyGrace = resourcesvc.WhyGrace
+const WhyLanded = resourcesvc.WhyLanded
+const WhyLandingUnsettled = resourcesvc.WhyLandingUnsettled
+const WhyLive = resourcesvc.WhyLive
+const WhyNested = resourcesvc.WhyNested
+const WhyOutputsUnverified = resourcesvc.WhyOutputsUnverified
+const WhyOwnerPresent = resourcesvc.WhyOwnerPresent
+const WhyOwnerUnknown = resourcesvc.WhyOwnerUnknown
+const WhyPathNotOwned = resourcesvc.WhyPathNotOwned
+const WhyPinned = resourcesvc.WhyPinned
+const WhyPreserveFail = resourcesvc.WhyPreserveFail
+const WhyPreserved = resourcesvc.WhyPreserved
+const WhyReclaimDeadline = resourcesvc.WhyReclaimDeadline
+const WhyRemoveFailed = resourcesvc.WhyRemoveFailed
+const WhyUnreadable = resourcesvc.WhyUnreadable
+const WhyUnrecorded = resourcesvc.WhyUnrecorded
+const WhyWorkScratch = resourcesvc.WhyWorkScratch
 
-type WorkCloseBlocked = brokerstate.WorkCloseBlocked
-type WorkItemCompletedPush = brokerstate.WorkItemCompletedPush
-type WorkerReminder = brokerstate.WorkerReminder
-type WorkerReminders = brokerstate.WorkerReminders
+type WorkCloseBlocked = botsvc.WorkCloseBlocked
+type WorkItemCompletedPush = outboxsvc.WorkItemCompletedPush
+type WorkerReminder = botsvc.WorkerReminder
+type WorkerReminders = model.WorkerReminders
 type Worktree = brokerstate.Worktree
 
 const AcceptSecretEnv = dispatchsvc.AcceptSecretEnv
 
-func AssignmentBrief(id string, a brokerstate.Assignment, persona string, personaFile string, language ...string) string {
+func AssignmentBrief(id string, a model.Assignment, persona string, personaFile string, language ...string) string {
 	return dispatchsvc.AssignmentBrief(id, a, persona, personaFile, language...)
 }
 func AssignmentFieldLimit() int { return dispatchsvc.AssignmentFieldLimit() }

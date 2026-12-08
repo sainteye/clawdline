@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 )
@@ -33,7 +34,7 @@ type Service struct {
 	LaunchOptions
 	tasks        *brokerstate.TaskLedger
 	host         *brokerstate.SessionHost
-	bots         *brokerstate.BotService
+	bots         *botsvc.Service[brokerstate.Record]
 	runtime      dispatchBroker
 	coordination *Coordination
 	beatService  dispatchBeat
@@ -76,7 +77,7 @@ type Coordination struct {
 	gateMu sync.Mutex
 }
 
-func New(tasks *brokerstate.TaskLedger, host *brokerstate.SessionHost, bots *brokerstate.BotService, launch LaunchOptions, options CoordinationOptions, runtime dispatchBroker, coordination coordinationBroker, beat dispatchBeat, maintenance dispatchMaintenance, leaseLiveness coordinationMaintenance) (*Service, *Coordination) {
+func New(tasks *brokerstate.TaskLedger, host *brokerstate.SessionHost, bots *botsvc.Service[brokerstate.Record], launch LaunchOptions, options CoordinationOptions, runtime dispatchBroker, coordination coordinationBroker, beat dispatchBeat, maintenance dispatchMaintenance, leaseLiveness coordinationMaintenance) (*Service, *Coordination) {
 	s := &Service{LaunchOptions: launch, tasks: tasks, host: host, bots: bots, runtime: runtime, beatService: beat, maintenance: maintenance, admission: make(chan struct{}, 1)}
 	c := &Coordination{CoordinationOptions: options, tasks: tasks, host: host, runtime: coordination, dispatch: s, maintenance: leaseLiveness}
 	s.coordination = c

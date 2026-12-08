@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -76,11 +78,11 @@ func (b *Service) TendDialog(ctx context.Context, rd brokerstate.Reading, r brok
 		return false
 	}
 	err = b.host.TypeLine(ctx, r.ChildTerminalID, FirstLine(r, b.host.Language))
-	ctx, cancel := brokerstate.RecordContext(ctx)
+	ctx, cancel := outboxsvc.RecordContext(ctx)
 	defer cancel()
 	if err != nil && brokerstate.NothingTyped(err) {
 		_, _ = b.tasks.Mutate(ctx, r.ID, "task.dialog_send_unsent", func(t *brokerstate.Record) error {
-			if t.State != brokerstate.StateSpawning || t.ChildTerminalID != r.ChildTerminalID {
+			if t.State != model.StateSpawning || t.ChildTerminalID != r.ChildTerminalID {
 				return brokerstate.ErrUnchanged
 			}
 			t.AwaitingDialogSince = current.AwaitingDialogSince
@@ -104,7 +106,7 @@ func (b *Service) TendDialog(ctx context.Context, rd brokerstate.Reading, r brok
 // endDialog settles a child left at a dialog as spawn_failed, closing its tab
 // when there is one to close.
 func (b *Service) endDialog(ctx context.Context, r brokerstate.Record, why string, present bool, p *brokerstate.Pulse) bool {
-	_, ids, err := b.SettleResult(ctx, r.ID, brokerstate.StateSpawnFailed, why, nil, b.beatService.CloseChild(r, present)...)
+	_, ids, err := b.SettleResult(ctx, r.ID, model.StateSpawnFailed, why, nil, b.beatService.CloseChild(r, present)...)
 	if err != nil {
 		return false
 	}

@@ -6,10 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
-
-type Inventory = outboxsvc.Inventory
 
 // Digest fields, published so a reader can see what the receipt is over.
 var (
@@ -46,7 +44,7 @@ func covers(parent, child string) bool {
 
 // RootKey is the first eight hex characters of the root's canonical name, the
 // short handle a person uses to tell two roots apart on a busy machine.
-func RootKey(root *RootRef) string {
+func RootKey(root *model.RootRef) string {
 	if root == nil || root.SessionID == "" {
 		return ""
 	}

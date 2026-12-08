@@ -2,8 +2,12 @@ package orchestrator
 
 import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 const assistantWorkStalled = beatsvc.AssistantWorkStalled
@@ -55,13 +59,13 @@ var tabPolicyOf = beatsvc.TabPolicyOf
 var unverified = beatsvc.Unverified
 var unverifiedRaw = beatsvc.UnverifiedRaw
 var admitGraph = brokerstate.AdmitGraph
-var artifactRetention = brokerstate.ArtifactRetention
+var artifactRetention = resourcesvc.ArtifactRetention
 var assistantFailure = brokerstate.AssistantFailure
 
-const assistantReviewCancelled = brokerstate.AssistantReviewCancelled
-const assistantReviewClosed = brokerstate.AssistantReviewClosed
-const assistantReviewSessionEnded = brokerstate.AssistantReviewSessionEnded
-const assistantReviewTimeout = brokerstate.AssistantReviewTimeout
+const assistantReviewCancelled = botsvc.ReviewCancelled
+const assistantReviewClosed = botsvc.ReviewClosed
+const assistantReviewSessionEnded = botsvc.ReviewSessionEnded
+const assistantReviewTimeout = botsvc.ReviewTimeout
 
 var briefingStages = brokerstate.BriefingStages
 
@@ -74,16 +78,16 @@ const closeTabNever = brokerstate.CloseTabNever
 const closeTabOnSuccess = brokerstate.CloseTabOnSuccess
 const compileKey = brokerstate.CompileKey
 
-type completionPush = brokerstate.CompletionPush
+type completionPush = outboxsvc.CompletionPush
 
 var decodeHandoff = brokerstate.DecodeHandoff
 
 const deferredEffectRetryLimit = brokerstate.DeferredEffectRetryLimit
 
-var dirExists = brokerstate.DirExists
+var dirExists = resourcesvc.DirExists
 var displayLanguage = brokerstate.DisplayLanguage
 
-type effectResult = brokerstate.EffectResult
+type effectResult = outboxsvc.Result
 
 var errAlreadyTerminal = brokerstate.ErrAlreadyTerminal
 var errNoticeOutsideLedger = brokerstate.ErrNoticeOutsideLedger
@@ -95,9 +99,9 @@ var errSquadPortUnavailable = brokerstate.ErrSquadPortUnavailable
 var errTerminalPortUnavailable = brokerstate.ErrTerminalPortUnavailable
 var errUnchanged = brokerstate.ErrUnchanged
 var fence = brokerstate.Fence
-var holdChoosing = brokerstate.HoldChoosing
-var holdComposer = brokerstate.HoldComposer
-var isNotFound = brokerstate.IsNotFound
+var holdChoosing = outboxsvc.HoldChoosing
+var holdComposer = outboxsvc.HoldComposer
+var isNotFound = model.IsNotFound
 var isStatusBar = brokerstate.IsStatusBar
 
 const landingEmptyNote = brokerstate.LandingEmptyNote
@@ -110,25 +114,25 @@ var makeTreeOwnerWritable = brokerstate.MakeTreeOwnerWritable
 
 const maxAckWait = brokerstate.MaxAckWait
 
-type messageEffect = brokerstate.MessageEffect
+type messageEffect = outboxsvc.MessageEffect
 
-var nativeNoticeTarget = brokerstate.NativeNoticeTarget
+var nativeNoticeTarget = outboxsvc.NativeNoticeTarget
 
 const notifyHourLimit = brokerstate.NotifyHourLimit
 
-type openedSession = brokerstate.OpenedSession
+type openedSession = model.OpenedSession
 
-var ownedPath = brokerstate.OwnedPath
+var ownedPath = resourcesvc.OwnedPath
 
 const progressLimit = brokerstate.ProgressLimit
 
 type reading = brokerstate.Reading
 
 const readyLimit = brokerstate.ReadyLimit
-const reclaimRemoving = brokerstate.ReclaimRemoving
+const reclaimRemoving = resourcesvc.ReclaimRemoving
 
-var removeOwned = brokerstate.RemoveOwned
-var renderMilestoneObligations = brokerstate.RenderMilestoneObligations
+var removeOwned = resourcesvc.RemoveOwned
+var renderMilestoneObligations = outboxsvc.RenderMilestoneObligations
 var resourceTask = brokerstate.ResourceTask
 var settlementNote = brokerstate.SettlementNote
 var shortCommit = brokerstate.ShortCommit
@@ -140,14 +144,14 @@ const summaryLimit = brokerstate.SummaryLimit
 var supportPermissionArgs = brokerstate.SupportPermissionArgs
 var tabPolicy = brokerstate.TabPolicy
 var taskFacts = brokerstate.TaskFacts
-var taskRoot = brokerstate.TaskRoot
+var taskRoot = resourcesvc.TaskRoot
 
 const todoPageLimit = brokerstate.TodoPageLimit
-const unattendedPending = brokerstate.UnattendedPending
-const unattendedStarted = brokerstate.UnattendedStarted
+const unattendedPending = outboxsvc.UnattendedPending
+const unattendedStarted = outboxsvc.UnattendedStarted
 
 var unfence = brokerstate.Unfence
-var validateGateGoCache = brokerstate.ValidateGateGoCache
+var validateGateGoCache = resourcesvc.ValidateGateGoCache
 
 const waiterSilence = brokerstate.WaiterSilence
 

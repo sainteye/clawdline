@@ -1,6 +1,7 @@
 package brokerstate
 
 import (
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"time"
 )
 
@@ -9,9 +10,9 @@ func WorkAutoCloseChildSettledLanding(r Record) bool {
 		return false
 	}
 	switch r.Landing.State {
-	case LandingLanded:
+	case model.LandingLanded:
 		return r.Landing.Target != ""
-	case LandingNothingToLand:
+	case model.LandingNothingToLand:
 		return true
 	default:
 		return false
@@ -19,7 +20,7 @@ func WorkAutoCloseChildSettledLanding(r Record) bool {
 }
 
 func (r Record) ChildCloseSettled() bool {
-	return r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" &&
+	return r.State == model.StateSuccess && r.Result != nil && r.Result.Status == "success" &&
 		r.WorkCloseReviewSettled() && WorkAutoCloseChildSettledLanding(r) && !r.Landing.At.IsZero()
 }
 

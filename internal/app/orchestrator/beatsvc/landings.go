@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // LandingSession is one assistant session in the reading the caller took: the
@@ -67,7 +68,7 @@ type PendingLanding struct {
 	// (D21), or its lease when nothing was declared.
 	Paths      []string
 	RootKey    string
-	Obligation brokerstate.Obligation
+	Obligation model.Obligation
 	Ownership  LandingOwnership
 }
 
@@ -80,13 +81,13 @@ func (b *Maintenance) PendingLandings(ctx context.Context, rd LandingReading) ([
 		return nil, err
 	}
 	if len(unreadable) > 0 {
-		return nil, brokerstate.RefuseRawWith(http.StatusServiceUnavailable, "landings_incomplete",
+		return nil, model.RefuseRawWith(http.StatusServiceUnavailable, "landings_incomplete",
 			fmt.Sprintf("%d stored task(s) could not be read, so this list could be missing a landing.", len(unreadable)),
 			map[string]any{"unreadable": len(unreadable)})
 	}
 	out := []PendingLanding{}
 	for _, r := range records {
-		if r.Landing == nil || r.Landing.State != brokerstate.LandingPending {
+		if r.Landing == nil || r.Landing.State != model.LandingPending {
 			continue
 		}
 		since := r.FinishedAt

@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -100,7 +102,7 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Reco
 	if b.Resources.Git == nil || w == nil || landing == nil || w.Repository == "" || w.Path == "" {
 		return "work_landing_unknown"
 	}
-	if landing.State == brokerstate.LandingNothingToLand {
+	if landing.State == model.LandingNothingToLand {
 		if w.Base == "" {
 			return "work_landing_unknown"
 		}
@@ -118,7 +120,7 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r brokerstate.Reco
 		}
 		return b.proveChildCheckoutOrRemoved(ctx, w.Repository, w.Path, target, w.Base)
 	}
-	if landing.State != brokerstate.LandingLanded {
+	if landing.State != model.LandingLanded {
 		return "work_landing_pending"
 	}
 	if w.Detached || w.Branch == "" || landing.Commit == "" || landing.DeliveryHead == "" ||
@@ -167,7 +169,7 @@ func (b *Broker) proveChildCheckoutOrRemoved(ctx context.Context, repo, path, ta
 // ready without naming landed commits (for example read-only investigation or
 // deduplication), a clean checkout whose HEAD is already on the target branch
 // proves no unlanded local work remains in that checkout.
-func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a brokerstate.RootAssignment, row session.Session, commit, checkout, evidence string) string {
+func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a model.RootAssignment, row session.Session, commit, checkout, evidence string) string {
 	if b.Resources.Git == nil || a.ProjectDir == "" || row.CWD == "" {
 		return "work_checkout_unknown"
 	}
@@ -318,13 +320,13 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.R
 	if code != "" {
 		return code
 	}
-	out, ids, err := b.SettleGuarded(ctx, r.ID, brokerstate.StateSuccess, "", nil, func(current *brokerstate.Record) error {
+	out, ids, err := b.SettleGuarded(ctx, r.ID, model.StateSuccess, "", nil, func(current *brokerstate.Record) error {
 		if !WorkAutoCloseReviewReady(*current) || r.AssistantReview.Round != current.AssistantReview.Round ||
 			r.Worktree.Head != current.Worktree.Head || r.ChildConversationID != current.ChildConversationID ||
 			r.ChildTerminalID != current.ChildTerminalID {
-			return brokerstate.ErrAssistantReviewChanged
+			return botsvc.ErrReviewChanged
 		}
-		current.AssistantReview.EndReason = brokerstate.AssistantReviewClosed
+		current.AssistantReview.EndReason = botsvc.ReviewClosed
 		return nil
 	})
 	if err != nil {
@@ -336,10 +338,10 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.R
 	// (1) a read-only / no-change child (empty branch), and
 	// (2) a landed child whose delivery branch was already cleaned up after
 	// its reported commit was merged onto the target.
-	if out.Landing != nil && out.Landing.State == brokerstate.LandingPending {
+	if out.Landing != nil && out.Landing.State == model.LandingPending {
 		if !carriesCommits && b.NothingToLandRefusal(ctx, out) == "" {
 			if _, lerr := b.ApplyLanding(ctx, out.ID, brokerstate.LandingRequest{
-				State:   string(brokerstate.LandingNothingToLand),
+				State:   string(model.LandingNothingToLand),
 				Note:    "automatic review settlement without repository changes",
 				Machine: true,
 			}); lerr == nil {
@@ -348,7 +350,7 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r brokerstate.R
 		}
 		if carriesCommits && branchDeleted {
 			if _, lerr := b.ApplyLanding(ctx, out.ID, brokerstate.LandingRequest{
-				State:   string(brokerstate.LandingLanded),
+				State:   string(model.LandingLanded),
 				Target:  target,
 				Commit:  expectedHead,
 				Note:    "recorded by the broker: the reported delivery commit is already on the target after the branch was removed",

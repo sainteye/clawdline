@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -324,9 +325,17 @@ func TestAChildsNotifyPushesToItsRoot(t *testing.T) {
 	var terminal string
 	b.testNotifications().OnPush = func(_ context.Context, _, _, term, _ string) (int, int, error) { terminal = term; return 1, 0, nil }
 	id := "a2111111-1111-4111-8111-111111111111"
-	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
-		CreatedAt: time.Now(), Claims: []string{}, RootTerminalID: "%1",
-		Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
+	r := Record{
+		Protocol:        Protocol,
+		ID:              id,
+		Assistant:       "claude",
+		Title:           "t",
+		State:           StateBriefed,
+		CreatedAt:       time.Now(),
+		Claims:          []string{},
+		Root:            &RootRef{SessionID: rootConversation, Assistant: "claude"},
+		RecordOwnership: brokerstate.RecordOwnership{RootTerminalID: "%1"},
+	}
 	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}

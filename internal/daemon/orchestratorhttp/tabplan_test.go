@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
@@ -38,8 +39,12 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 		r.State, r.FinishedAt, r.ChildTerminalID = state, end, "%1"
 		return r
 	}
-	scheduled := orchestrator.Record{ScheduleID: "5c000000-0000-4000-8000-000000000004",
-		ScheduleCloseTab: "always"}
+	scheduled := orchestrator.Record{
+		RecordSchedule: brokerstate.RecordSchedule{
+			ScheduleID:       "5c000000-0000-4000-8000-000000000004",
+			ScheduleCloseTab: "always",
+		},
+	}
 
 	cases := []struct {
 		name    string
@@ -123,10 +128,14 @@ func TestARunningTasksTabPlanNamesNoRuleYet(t *testing.T) {
 // side only is a task answering with a word its readers do not have.
 func TestTheTabRulesAndTheContractNameTheSameRules(t *testing.T) {
 	scheduled := func(closeTab string) orchestrator.Record {
-		return orchestrator.Record{ScheduleID: "5c000000-0000-4000-8000-000000000005",
-			ScheduleCloseTab: closeTab}
+		return orchestrator.Record{
+			RecordSchedule: brokerstate.RecordSchedule{
+				ScheduleID:       "5c000000-0000-4000-8000-000000000005",
+				ScheduleCloseTab: closeTab,
+			},
+		}
 	}
-	shapes := []orchestrator.Record{{}, {ChildBackend: "owned"}, {AssistantReview: &orchestrator.AssistantReview{Round: 1}},
+	shapes := []orchestrator.Record{{}, {ChildBackend: "owned"}, {RecordOwnership: brokerstate.RecordOwnership{AssistantReview: &orchestrator.AssistantReview{Round: 1}}},
 		scheduled("on_success"), scheduled("always"), scheduled("never")}
 	ends := []orchestrator.State{orchestrator.StateSuccess, orchestrator.StateFailure,
 		orchestrator.StateTimeout, orchestrator.StateCancelled, orchestrator.StateSpawnFailed}

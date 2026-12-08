@@ -13,6 +13,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -29,7 +31,7 @@ func (b *Broker) assistantContinuationEnabled() bool {
 }
 
 func (b *Broker) CollectAssistantReport(ctx context.Context, r brokerstate.Record) (bool, error) {
-	if r.State != brokerstate.StateBriefed || (r.AwaitingDispatcher() && r.AssistantReview.Pending == "") || r.AssistantReviewExpired(b.Now()) {
+	if r.State != model.StateBriefed || (r.AwaitingDispatcher() && r.AssistantReview.Pending == "") || r.AssistantReviewExpired(b.Now()) {
 		return false, task.ErrNoResult
 	}
 	round := r.ExpectedReportRound()
@@ -65,7 +67,7 @@ func (b *Broker) CollectAssistantReport(ctx context.Context, r brokerstate.Recor
 		if current.State.Terminal() {
 			return nil, brokerstate.ErrAlreadyTerminal
 		}
-		if current.State != brokerstate.StateBriefed || current.ExpectedReportRound() != round ||
+		if current.State != model.StateBriefed || current.ExpectedReportRound() != round ||
 			(current.Result != nil && current.Result.ReportRound == round) || current.AssistantReviewExpired(b.Now()) {
 			return nil, brokerstate.ErrUnchanged
 		}
@@ -74,7 +76,7 @@ func (b *Broker) CollectAssistantReport(ctx context.Context, r brokerstate.Recor
 		if head.Asked && current.Worktree != nil && current.Worktree.Branch == head.Branch {
 			current.Worktree.Head = head.Commit
 		}
-		return []ledger.Effect{{Kind: brokerstate.EffectAssistantWorkCompleted, Subject: r.ID, Payload: payload}}, nil
+		return []ledger.Effect{{Kind: botsvc.EffectAssistantWorkCompleted, Subject: r.ID, Payload: payload}}, nil
 	})
 	if err != nil {
 		return false, err
@@ -95,7 +97,7 @@ func (b *Broker) assistantRoundInstruction(r brokerstate.Record, round int) stri
 	return botsvc.RoundInstruction(round, dir, b.FinishCommand(dir, port))
 }
 
-func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected brokerstate.Record, message brokerstate.MessageEffect, event ledger.Event, receipt receipt.Key) ([]int64, error) {
+func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected brokerstate.Record, message outboxsvc.MessageEffect, event ledger.Event, receipt receipt.Key) ([]int64, error) {
 	_, ids, err := b.MutateTx(ctx, expected.ID, "task.work_message", func(tx ports.BrokerTaskTx, r *brokerstate.Record) ([]ledger.Effect, error) {
 		requiresContinuation, err := botsvc.AdmitReviewMessage(r.BotReview(), expected.BotReview(), receipt.Key, b.Now)
 		if err != nil {
@@ -109,15 +111,15 @@ func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected brokers
 		}
 		message.WorkTask, message.WorkRound = r.ID, r.ExpectedReportRound()
 		payload, _ := json.Marshal(message)
-		return []ledger.Effect{{Kind: brokerstate.EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}}, nil
+		return []ledger.Effect{{Kind: outboxsvc.EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}}, nil
 	})
 	return ids, err
 }
 
-func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m brokerstate.MessageEffect, receipt *receipt.Key, target session.Session) *brokerstate.Refusal {
+func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m outboxsvc.MessageEffect, receipt *receipt.Key, target session.Session) *model.Refusal {
 	r, _, err := b.Record(ctx, m.WorkTask)
 	if err != nil {
-		ref := brokerstate.Refuse(http.StatusServiceUnavailable, "work_state_unavailable", "The work Session's current task state could not be read.")
+		ref := model.Refuse(http.StatusServiceUnavailable, "work_state_unavailable", "The work Session's current task state could not be read.")
 		return &ref
 	}
 	return botsvc.CheckReviewMessage(r.BotReview(), botsvc.ReviewMessage{
@@ -126,7 +128,7 @@ func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m brokerstate.Me
 
 }
 
-func (b *Broker) finishAssistantContinuation(ctx context.Context, e ledger.Effect, m brokerstate.MessageEffect, res brokerstate.EffectResult, answer *receipt.Answer) error {
+func (b *Broker) finishAssistantContinuation(ctx context.Context, e ledger.Effect, m outboxsvc.MessageEffect, res outboxsvc.Result, answer *receipt.Answer) error {
 	_, _, err := b.MutateTx(ctx, m.WorkTask, "task.work_message.settled", func(tx ports.BrokerTaskTx, r *brokerstate.Record) ([]ledger.Effect, error) {
 		if err := tx.FinishEffect(e.ID, res.State, res.Outcome, res.Events, answer); err != nil {
 			return nil, err
@@ -150,11 +152,11 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	}
 	ctx, done := actor.WorkContext(ctx)
 	defer done()
-	if !brokerstate.IsTaskID(id) || round < 0 || round > pa.MaxWorkContinuations+1 {
+	if !model.IsTaskID(id) || round < 0 || round > pa.MaxWorkContinuations+1 {
 		return pa.WorkLink{}, brokerstate.AssistantFailure(pa.Invalid, "work_report_round")
 	}
 	r, _, err := b.Record(ctx, id)
-	if brokerstate.IsNotFound(err) {
+	if model.IsNotFound(err) {
 		// A Root has no task record: its work link carries the Root
 		// Assignment id as task_id (AssistantRootLink).
 		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
@@ -177,7 +179,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	}
 	closed := func(r brokerstate.Record) bool {
 		return r.State.Terminal() && r.Result != nil && r.Result.ReportRound == round &&
-			(r.AssistantReview != nil && r.AssistantReview.EndReason == brokerstate.AssistantReviewClosed || r.CanAmendWorkClose())
+			(r.AssistantReview != nil && r.AssistantReview.EndReason == botsvc.ReviewClosed || r.CanAmendWorkClose())
 	}
 	if closed(r) {
 		return b.tryCloseSettledBotChild(ctx, r)
@@ -189,7 +191,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		return pa.WorkLink{}, brokerstate.AssistantFailure(pa.WorkStillExecuting, "work_still_executing")
 	}
 	if r.AssistantReview.Round != round {
-		return pa.WorkLink{}, brokerstate.ErrAssistantReviewChanged
+		return pa.WorkLink{}, botsvc.ErrReviewChanged
 	}
 	if r.AssistantReview.Pending != "" && !r.AssistantReview.DeliveryUnknown {
 		return pa.WorkLink{}, brokerstate.AssistantFailure(pa.WorkStillExecuting, "work_still_executing")
@@ -205,12 +207,12 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 			return brokerstate.AssistantFailure(pa.WorkStillExecuting, "work_still_executing")
 		}
 		if rec.AssistantReview.Round != round {
-			return brokerstate.ErrAssistantReviewChanged
+			return botsvc.ErrReviewChanged
 		}
 		if rec.AssistantReview.Pending != "" && !rec.AssistantReview.DeliveryUnknown {
 			return brokerstate.AssistantFailure(pa.WorkStillExecuting, "work_still_executing")
 		}
-		rec.AssistantReview.EndReason = brokerstate.AssistantReviewClosed
+		rec.AssistantReview.EndReason = botsvc.ReviewClosed
 		return nil
 	})
 	if errors.Is(err, brokerstate.ErrAlreadyTerminal) {
@@ -237,7 +239,7 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 	}
 	ctx, done := actor.WorkContext(ctx)
 	defer done()
-	if !brokerstate.IsTaskID(id) {
+	if !model.IsTaskID(id) {
 		return pa.WorkLink{}, brokerstate.AssistantFailure(pa.Invalid, "task_id")
 	}
 	reason = strings.Join(strings.Fields(reason), " ")
@@ -249,7 +251,7 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 		return pa.WorkLink{}, brokerstate.AssistantFailure(pa.Invalid, "idempotency_key")
 	}
 	r, _, err := b.Record(ctx, id)
-	if brokerstate.IsNotFound(err) {
+	if model.IsNotFound(err) {
 		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
 			return b.assistantCancelRoot(ctx, actor, current, a, reason)
 		}
@@ -293,10 +295,10 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 			stop = b.CloseChild(r, r.ChildTerminalID != "")
 		}
 	}
-	settled, ids, err := b.SettleWith(ctx, id, brokerstate.StateCancelled, verdict, nil, func(rec *brokerstate.Record) {
+	settled, ids, err := b.SettleWith(ctx, id, model.StateCancelled, verdict, nil, func(rec *brokerstate.Record) {
 		rec.Cancellation = &brokerstate.Cancellation{By: by, Key: key}
 		if rec.AssistantReview != nil {
-			rec.AssistantReview.EndReason = brokerstate.AssistantReviewCancelled
+			rec.AssistantReview.EndReason = botsvc.ReviewCancelled
 			rec.AssistantReview.Pending = ""
 		}
 	}, stop...)
@@ -318,7 +320,7 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 }
 
 func isBotCancelledReplay(r brokerstate.Record, by, key string) bool {
-	if r.State != brokerstate.StateCancelled || r.Cancellation == nil || r.Cancellation.By != by {
+	if r.State != model.StateCancelled || r.Cancellation == nil || r.Cancellation.By != by {
 		return false
 	}
 	return key == "" || r.Cancellation.Key == "" || r.Cancellation.Key == key
@@ -328,23 +330,23 @@ func isBotCancelledReplay(r brokerstate.Record, by, key string) bool {
 // landed or wrote nothing, and asks the audited closer to close its Session
 // without waiting for the idle sweep. Unlanded or dirty worktrees remain open.
 func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Record) (pa.WorkLink, error) {
-	if !r.BotWorker() || r.State != brokerstate.StateSuccess {
+	if !r.BotWorker() || r.State != model.StateSuccess {
 		return AssistantWorkSnapshotOf(r).Link, nil
 	}
-	if r.Landing != nil && r.Landing.State == brokerstate.LandingPending {
+	if r.Landing != nil && r.Landing.State == model.LandingPending {
 		b.DetectLandingsFor(ctx, []string{r.ID})
 		if latest, _, err := b.Record(ctx, r.ID); err == nil {
 			r = latest
 		}
 	}
-	if r.Landing != nil && r.Landing.State == brokerstate.LandingPending &&
+	if r.Landing != nil && r.Landing.State == model.LandingPending &&
 		b.Resources.Git != nil && r.Worktree != nil && !r.Worktree.Detached &&
 		r.Worktree.Head != "" && r.Worktree.Base != "" && r.Worktree.Head != r.Worktree.Base {
 		if deleted, code := b.proveChildBranch(ctx, r.Worktree, r.Worktree.Head); deleted && code == "" {
 			if target, tcode := b.workAutoCloseTarget(ctx, r.Worktree.Repository); tcode == "" &&
 				b.proveChildCheckoutOrRemoved(ctx, r.Worktree.Repository, r.Worktree.Path, target, r.Worktree.Head) == "" {
 				if landed, err := b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{
-					State:   string(brokerstate.LandingLanded),
+					State:   string(model.LandingLanded),
 					Target:  target,
 					Commit:  r.Worktree.Head,
 					Note:    "recorded by the broker: the reported delivery commit is already on the target after the branch was removed",
@@ -355,13 +357,13 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Reco
 			}
 		}
 	}
-	if r.Landing != nil && r.Landing.State == brokerstate.LandingPending &&
+	if r.Landing != nil && r.Landing.State == model.LandingPending &&
 		b.Resources.Git != nil && r.Worktree != nil &&
 		r.Result != nil && r.Result.Status == "success" &&
 		session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&
 		b.NothingToLandRefusal(ctx, r) == "" {
 		if landed, err := b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{
-			State:   string(brokerstate.LandingNothingToLand),
+			State:   string(model.LandingNothingToLand),
 			Note:    "dispatcher closed without repository changes",
 			Machine: true,
 		}); err == nil {
@@ -388,7 +390,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r brokerstate.Reco
 		return link, brokerstate.AssistantFailure(pa.ReadOnly, code)
 	}
 	if err := closeBotChild(ctx, r); err != nil {
-		var refusal *brokerstate.BotRootCloseRefusal
+		var refusal *botsvc.BotRootCloseRefusal
 		if errors.As(err, &refusal) && refusal.Code == "close_scheduled" {
 			link.CloseScheduled = true
 			return link, nil
@@ -425,9 +427,9 @@ func (b *Broker) TendAssistantReview(ctx context.Context, rd brokerstate.Reading
 	if !expired && !gone {
 		return false, false
 	}
-	state, reason, why := brokerstate.StateFailure, brokerstate.AssistantReviewSessionEnded, "The work Session ended before the dispatcher closed the task. / 工作 Session 在派工者關閉任務前已結束。"
+	state, reason, why := model.StateFailure, botsvc.ReviewSessionEnded, "The work Session ended before the dispatcher closed the task. / 工作 Session 在派工者關閉任務前已結束。"
 	if expired {
-		state, reason, why = brokerstate.StateTimeout, brokerstate.AssistantReviewTimeout, "The dispatcher review window expired. / 派工者的覆核期限已到。"
+		state, reason, why = model.StateTimeout, botsvc.ReviewTimeout, "The dispatcher review window expired. / 派工者的覆核期限已到。"
 	}
 	if r.AwaitingDispatcher() && r.AssistantReview.Pending == "" {
 		state, why = brokerstate.SettleState(r.Result.Status), ""
@@ -438,7 +440,7 @@ func (b *Broker) TendAssistantReview(ctx context.Context, rd brokerstate.Reading
 			current.AwaitingDispatcher() != r.AwaitingDispatcher() ||
 			current.ChildConversationID != r.ChildConversationID || current.ChildTerminalID != r.ChildTerminalID ||
 			expired && !current.AssistantReviewExpired(b.Now()) {
-			return brokerstate.ErrAssistantReviewChanged
+			return botsvc.ErrReviewChanged
 		}
 		current.AssistantReview.EndReason = reason
 		return nil

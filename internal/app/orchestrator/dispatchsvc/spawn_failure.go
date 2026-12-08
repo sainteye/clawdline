@@ -2,6 +2,7 @@ package dispatchsvc
 
 import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // Stable codes for why a spawn_failed task never started. A reader shows them
@@ -18,7 +19,7 @@ const (
 // that lost it, a composer that kept it after Enter, and otherwise a child
 // that could not be opened or briefed. Empty on every other state.
 func SpawnFailureReason(r *brokerstate.Record) string {
-	if r == nil || r.State != brokerstate.StateSpawnFailed {
+	if r == nil || r.State != model.StateSpawnFailed {
 		return ""
 	}
 	b := r.Briefing

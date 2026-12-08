@@ -65,7 +65,7 @@ func TestPartialBrokerRefusesUnavailablePorts(t *testing.T) {
 	writeBrief(t, m.broker, isolated, m.project, map[string]any{"isolation": IsolationWorktree})
 	_, err = m.broker.Dispatch(ctx, DispatchRequest{TaskID: isolated, Secret: w1Secret})
 	m.code(err, "bad_task")
-	_, _, err = m.broker.PlanGateWorktree(ctx, Record{ProjectDir: m.project, Gate: &GateOrigin{}})
+	_, _, err = m.broker.PlanGateWorktree(ctx, Record{ProjectDir: m.project, RecordOwnership: brokerstate.RecordOwnership{Gate: &GateOrigin{}}})
 	m.code(err, "gate_repository_mismatch")
 
 	if brokerstate.CallbackSupported {

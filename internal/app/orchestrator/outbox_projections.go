@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
@@ -40,23 +41,23 @@ func (b *Broker) settleDeliveryPush(ctx context.Context, e ledger.Effect, rd bro
 	return b.Outbox.SettleDeliveryPush(ctx, b.Store, b.effectHooks(), e, outboxReading(rd))
 }
 
-func runCompletionPush(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runCompletionPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return b.Outbox.RunCompletionPush(ctx, e)
 }
 
-func runCapacityPush(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runCapacityPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return b.Outbox.RunCapacityPush(ctx, e)
 }
 
-func runWaitingPush(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runWaitingPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return b.Outbox.RunWaitingPush(ctx, e)
 }
 
-func runWorkItemCompletedPush(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runWorkItemCompletedPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return b.Outbox.RunWorkItemCompletedPush(ctx, e)
 }
 
-func runHumanInterventionPush(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runHumanInterventionPush(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return b.Outbox.RunHumanInterventionPush(ctx, e)
 }
 
@@ -76,7 +77,7 @@ func (b *Broker) BatchFinishedEffects(tx ports.BrokerTaskTx, finished brokerstat
 	})
 }
 
-func runArchiveConversation(ctx context.Context, b *Broker, e ledger.Effect) brokerstate.EffectResult {
+func runArchiveConversation(ctx context.Context, b *Broker, e ledger.Effect) outboxsvc.Result {
 	return b.Outbox.RunArchiveConversation(ctx, e, outboxsvc.ArchiveHost{
 		Task: func(ctx context.Context, taskID string) (outboxsvc.ArchiveTask, error) {
 			r, _, err := b.Record(ctx, taskID)
@@ -101,7 +102,7 @@ func (b *Broker) markConversationArchived(ctx context.Context, taskID, conversat
 
 // Completions lists envelopes that still need acknowledgement and, if requested,
 // envelopes acknowledged in the last week.
-func (b *Broker) Completions(ctx context.Context, all bool) ([]brokerstate.Completion, error) {
+func (b *Broker) Completions(ctx context.Context, all bool) ([]outboxsvc.Completion[brokerstate.Record], error) {
 	return outboxsvc.Completions(ctx, b.Store, b.Now(), all, func(ctx context.Context, id string) (brokerstate.Record, error) {
 		r, _, err := b.Record(ctx, id)
 		return r, err
@@ -113,8 +114,8 @@ func (b *Broker) Completions(ctx context.Context, all bool) ([]brokerstate.Compl
 // Rearm restores each eligible envelope to the start of its delivery ladder.
 func (b *Broker) Rearm(ctx context.Context, taskID string, includeDeadLetter bool) ([]string, bool, error) {
 	if taskID != "" {
-		if !brokerstate.IsTaskID(taskID) {
-			return nil, false, brokerstate.Refuse(http.StatusBadRequest, "bad_request", "task_id must be one lowercase UUID.")
+		if !model.IsTaskID(taskID) {
+			return nil, false, model.Refuse(http.StatusBadRequest, "bad_request", "task_id must be one lowercase UUID.")
 		}
 		if _, _, err := b.Record(ctx, taskID); err != nil {
 			return nil, false, err
@@ -134,9 +135,9 @@ func (b *Broker) Owed(ctx context.Context, sessions []session.Session) ([]task.O
 }
 
 // OwedOf projects pending landings from a ledger read by the caller.
-func (b *Broker) OwedOf(records []brokerstate.Record, unreadable []brokerstate.Unreadable, sessions []session.Session) ([]task.Obligation, error) {
+func (b *Broker) OwedOf(records []brokerstate.Record, unreadable []outboxsvc.Unreadable, sessions []session.Session) ([]task.Obligation, error) {
 	return outboxsvc.OwedOf(records, len(unreadable), sessions, func(r brokerstate.Record) (outboxsvc.LandingDebt, bool) {
-		if r.Landing == nil || r.Landing.State != brokerstate.LandingPending {
+		if r.Landing == nil || r.Landing.State != model.LandingPending {
 			return outboxsvc.LandingDebt{}, false
 		}
 		return outboxsvc.LandingDebt{ID: r.ID, Note: r.Landing.Note, Root: r.Root,
@@ -229,17 +230,17 @@ func (b *Broker) NameHandoff(ctx context.Context, id, title string) (brokerstate
 // inside a repository must not turn the hand-off into a `stale_inventory`
 // refusal.
 func (b *Broker) DispatchPairingAgent(ctx context.Context, run PairingAgentRun) (dispatchsvc.Dispatched, error) {
-	if !brokerstate.IsTaskID(run.TaskID) {
-		return dispatchsvc.Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+	if !model.IsTaskID(run.TaskID) {
+		return dispatchsvc.Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"task_id must be a lowercase UUID.")
 	}
 	if strings.TrimSpace(run.Offer) == "" || strings.TrimSpace(run.MachineID) == "" {
-		return dispatchsvc.Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return dispatchsvc.Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"A pairing hand-off names the machine and carries the offer.")
 	}
 	brief := outboxsvc.PairingBrief(run, brokerstate.Protocol)
 	if err := b.WriteBriefOnce(run.TaskID, brief); err != nil {
-		return dispatchsvc.Dispatched{}, brokerstate.Refuse(http.StatusInternalServerError, "internal",
+		return dispatchsvc.Dispatched{}, model.Refuse(http.StatusInternalServerError, "internal",
 			"Could not write the pairing task file.")
 	}
 	req := dispatchsvc.DispatchRequest{TaskID: run.TaskID, Secret: brokerstate.NewSecret(), Detached: true}
@@ -293,7 +294,7 @@ func (b *Broker) CheckGraph(ctx context.Context, r brokerstate.Record) error {
 }
 
 // Graphs returns the current state of the graphs named by the broker's tasks.
-func (b *Broker) Graphs(ctx context.Context) ([]brokerstate.GraphView, error) {
+func (b *Broker) Graphs(ctx context.Context) ([]outboxsvc.GraphView, error) {
 	records, err := b.DecodedRecords(ctx)
 	if err != nil {
 		return nil, err

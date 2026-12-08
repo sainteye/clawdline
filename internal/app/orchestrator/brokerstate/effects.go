@@ -2,8 +2,6 @@ package brokerstate
 
 import (
 	"time"
-
-	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 )
 
 // The effect kinds.
@@ -21,14 +19,6 @@ const (
 	// item. The intent is committed with the task settlement, then retried
 	// after a crash; the document write is idempotent by task reference.
 	EffectPlanReviewDocument = "plan_review.document"
-	// EffectMessage types one session's message into another's composer,
-	// and answers the request that asked for it (D03).
-	EffectMessage = outboxsvc.EffectMessage
-	// EffectDeadLetterPush tells the person that a completion notice went
-	// unacknowledged through its whole ladder (D24). The Swift app told
-	// nobody: a dead letter there was a closeability reason on a row, found
-	// only by somebody who already suspected it.
-	EffectDeadLetterPush = outboxsvc.EffectDeadLetterPush
 	// EffectWaitDelivery types a file wait's request into its owner, or its
 	// release into a waiter (waits.go).
 	EffectWaitDelivery = "wait.delivery"
@@ -36,37 +26,12 @@ const (
 	EffectPauseDelivery = "session.pause.delivery"
 )
 
-var ErrEffectInsideWrite = outboxsvc.ErrEffectInsideWrite
-
 const (
-	StageAccepted     = outboxsvc.StageAccepted
-	StageExecuted     = outboxsvc.StageExecuted
-	StageDelivered    = outboxsvc.StageDelivered
-	StageObserved     = outboxsvc.StageObserved
-	StageAcknowledged = outboxsvc.StageAcknowledged
-	StageUnknown      = outboxsvc.StageUnknown
-)
-
-var (
-	Outside       = outboxsvc.Outside
-	EffectContext = outboxsvc.EffectContext
-	RecordContext = outboxsvc.RecordContext
-	refusalAnswer = outboxsvc.RefusalAnswer
-)
-
-const (
-	EffectLifetime    = outboxsvc.EffectLifetime
-	UnattendedPending = outboxsvc.UnattendedPending
-	UnattendedStarted = outboxsvc.UnattendedStarted
 	// deferredEffectRetryLimit is how long an idempotent effect that explicitly
 	// returned deferErr waits before the beat retries it, instead of stalling
 	// for the full unattendedStarted crash-recovery window.
 	DeferredEffectRetryLimit = 10 * time.Second
 )
-
-type EffectResult = outboxsvc.Result
-
-type StoredRefusal = outboxsvc.StoredRefusal
 
 type WorktreeEffect struct {
 	Repository string `json:"repository"`
@@ -91,5 +56,3 @@ type CloseChildEffect struct {
 	Before           int64  `json:"before,omitempty"`
 	WorkConversation string `json:"work_conversation,omitempty"`
 }
-
-type MessageEffect = outboxsvc.MessageEffect

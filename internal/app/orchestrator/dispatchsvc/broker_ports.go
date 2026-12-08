@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 )
 
 func (b *Service) TrustClaudeProject(dir string) error {
@@ -19,7 +19,7 @@ func (b *Service) TrustClaudeProject(dir string) error {
 // supplies files, so pass it as a per-launch additionalDirectories setting.
 // Leave other or redirected directories to Claude Code's trust dialog.
 func (b *Service) claudeTaskDirectory(id string) string {
-	if !filepath.IsAbs(b.tasks.Dir) || brokerstate.TaskRoot(b.tasks.Resources.Tasks) != filepath.Join(b.tasks.Dir, "tasks") {
+	if !filepath.IsAbs(b.tasks.Dir) || resourcesvc.TaskRoot(b.tasks.Resources.Tasks) != filepath.Join(b.tasks.Dir, "tasks") {
 		return ""
 	}
 	state, err := filepath.EvalSymlinks(b.tasks.Dir)

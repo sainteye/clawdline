@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/project"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -66,15 +67,11 @@ func (f SquadPortFuncs) ResolveSnapshot(ctx context.Context, personaID, projectP
 	return f.OnResolveSnapshot(ctx, personaID, projectPath)
 }
 
-type PushDestination = outboxsvc.PushDestination
-
-type NotificationPort = outboxsvc.NotificationPort
-
 // NotificationPortFuncs adapts function callbacks to NotificationPort for tests.
 // Nil NotifyEnabled defaults to true; PushEnabled falls back to the caller's
 // default (true for push_on_* switches, false for smart_notifications).
 type NotificationPortFuncs struct {
-	OnSend             func(ctx context.Context, title, body, terminal, tag string, dest PushDestination) (sent, failed int, err error)
+	OnSend             func(ctx context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (sent, failed int, err error)
 	OnPush             func(ctx context.Context, title, body, terminal, tag string) (sent, failed int, err error)
 	OnNotifyEnabled    func() bool
 	OnPushEnabled      func(key string) bool
@@ -86,7 +83,7 @@ func (f NotificationPortFuncs) SupportsPush() bool {
 	return f.OnSend != nil || f.OnPush != nil
 }
 
-func (f NotificationPortFuncs) Send(ctx context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+func (f NotificationPortFuncs) Send(ctx context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
 	if f.OnSend != nil {
 		return f.OnSend(ctx, title, body, terminal, tag, dest)
 	}
@@ -139,7 +136,7 @@ type SessionObserverPort interface {
 	MessageSourceLabel(session.Session) string
 	WithAbsentOwnedRoot(ctx context.Context, assistant session.Assistant, terminal string, record func() error) error
 	SupportsAbsentOwnedRoot() bool
-	MatchRootWorkProcess(a RootAssignment, target session.Session) bool
+	MatchRootWorkProcess(a model.RootAssignment, target session.Session) bool
 	SupportsNoticeRead() bool
 	NoticeRead(ctx context.Context, root session.Session, noticeID string) (bool, error)
 }
@@ -149,7 +146,7 @@ type SessionObserverPortFuncs struct {
 	OnWorkSessionTail      func(session.Session) string
 	OnMessageSourceLabel   func(session.Session) string
 	OnWithAbsentOwnedRoot  func(ctx context.Context, assistant session.Assistant, terminal string, record func() error) error
-	OnMatchRootWorkProcess func(a RootAssignment, target session.Session) bool
+	OnMatchRootWorkProcess func(a model.RootAssignment, target session.Session) bool
 	OnNoticeRead           func(ctx context.Context, root session.Session, noticeID string) (bool, error)
 }
 
@@ -178,7 +175,7 @@ func (f SessionObserverPortFuncs) WithAbsentOwnedRoot(ctx context.Context, assis
 	return f.OnWithAbsentOwnedRoot(ctx, assistant, terminal, record)
 }
 
-func (f SessionObserverPortFuncs) MatchRootWorkProcess(a RootAssignment, target session.Session) bool {
+func (f SessionObserverPortFuncs) MatchRootWorkProcess(a model.RootAssignment, target session.Session) bool {
 	if f.OnMatchRootWorkProcess == nil {
 		return false
 	}
@@ -375,7 +372,7 @@ func (f ProcessPortFuncs) Uses(ctx context.Context, path string) string {
 
 func (b *TaskLedger) CanPush() bool { return b.Outbox.CanPush() }
 
-func (b *TaskLedger) SendPush(ctx context.Context, title, body, terminal, tag string, dest PushDestination) (int, int, error) {
+func (b *TaskLedger) SendPush(ctx context.Context, title, body, terminal, tag string, dest outboxsvc.PushDestination) (int, int, error) {
 	return b.Outbox.SendPush(ctx, title, body, terminal, tag, dest)
 }
 

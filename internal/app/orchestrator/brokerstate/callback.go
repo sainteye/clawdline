@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 )
 
 // Bounds on a callback, registered in internal/domain/capacity.
@@ -27,8 +28,6 @@ const (
 	// CallbackRetentionDays is how long a settled callback's files are kept.
 	CallbackRetentionDays = 7
 )
-
-type Callback = model.Callback
 
 // CallbackFiles are the paths a callback's evidence lives at.
 type CallbackFiles struct{ Dir string }
@@ -62,8 +61,8 @@ func CallbackFinishedLine(r Record, short, noticeID string) string {
 	if head != "" {
 		line += " (" + head + ")"
 	}
-	if r.State == StateCancelled {
+	if r.State == model.StateCancelled {
 		line += "; its command was stopped"
 	}
-	return line + " — run " + ShowCommand(r.ID, noticeID)
+	return line + " — run " + outboxsvc.ShowCommand(r.ID, noticeID)
 }

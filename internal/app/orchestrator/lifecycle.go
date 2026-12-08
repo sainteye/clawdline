@@ -10,6 +10,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -23,7 +25,7 @@ func (b *Broker) Progress(ctx context.Context, id, secret, note string) (brokers
 	}
 	trimmed := strings.TrimSpace(note)
 	if trimmed == "" || utf8.RuneCountInString(trimmed) > brokerstate.ProgressLimit {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+		return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 			"note must be a non-empty sentence of at most "+strconv.Itoa(brokerstate.ProgressLimit)+" characters.")
 	}
 	var (
@@ -33,7 +35,7 @@ func (b *Broker) Progress(ctx context.Context, id, secret, note string) (brokers
 	at := b.Now()
 	record, _, err := b.MutateTx(ctx, id, "task.briefed", func(tx ports.BrokerTaskTx, r *brokerstate.Record) ([]ledger.Effect, error) {
 		if r.State.Terminal() {
-			return nil, brokerstate.Refuse(http.StatusConflict, "not_live",
+			return nil, model.Refuse(http.StatusConflict, "not_live",
 				"This task is over; what it did belongs in its summary.")
 		}
 		// A repeated sentence is accepted and ignored rather than refused: a
@@ -47,11 +49,11 @@ func (b *Broker) Progress(ctx context.Context, id, secret, note string) (brokers
 		// A note proves the child read its briefing, which is the one thing a
 		// spawn cannot prove by itself: bytes reaching a tty are not evidence
 		// anybody read them, and an authenticated sentence is.
-		if r.State != brokerstate.StateSpawning && r.State != brokerstate.StateQueued {
+		if r.State != model.StateSpawning && r.State != model.StateQueued {
 			// The record stays as it is; the note, if new, still commits.
 			return nil, brokerstate.ErrUnchanged
 		}
-		r.State = brokerstate.StateBriefed
+		r.State = model.StateBriefed
 		return nil, nil
 	})
 	if err == nil && added {
@@ -88,7 +90,7 @@ func (b *Broker) Accept(ctx context.Context, id, secret string) (brokerstate.Rec
 	now := b.Now()
 	return b.Mutate(ctx, id, "task.accepted", func(r *brokerstate.Record) error {
 		if r.State.Terminal() {
-			return brokerstate.Refuse(http.StatusConflict, "not_live",
+			return model.Refuse(http.StatusConflict, "not_live",
 				"This task is over; a receipt for its briefing changes nothing now.")
 		}
 		changed := false
@@ -96,8 +98,8 @@ func (b *Broker) Accept(ctx context.Context, id, secret string) (brokerstate.Rec
 			r.AcceptedAt = now
 			changed = true
 		}
-		if r.State == brokerstate.StateSpawning || r.State == brokerstate.StateQueued {
-			r.State = brokerstate.StateBriefed
+		if r.State == model.StateSpawning || r.State == model.StateQueued {
+			r.State = model.StateBriefed
 			changed = true
 		}
 		if !changed {
@@ -123,7 +125,7 @@ func (b *Broker) Complete(ctx context.Context, id, secret string) error {
 
 func (b *Broker) CompleteReport(ctx context.Context, id, secret string, round int) error {
 	if round < 1 || round > pa.MaxWorkContinuations+1 {
-		return brokerstate.Refuse(http.StatusBadRequest, "work_report_round", "The report round is outside the allowed range. / 回報輪次超出允許範圍。")
+		return model.Refuse(http.StatusBadRequest, "work_report_round", "The report round is outside the allowed range. / 回報輪次超出允許範圍。")
 	}
 	return b.complete(ctx, id, secret, round)
 }
@@ -135,7 +137,7 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 	}
 	if round > 0 {
 		if r.AssistantReview == nil {
-			return brokerstate.Refuse(http.StatusConflict, "work_continuation_disabled", "This task does not accept round reports. / 此任務不接受逐輪回報。")
+			return model.Refuse(http.StatusConflict, "work_continuation_disabled", "This task does not accept round reports. / 此任務不接受逐輪回報。")
 		}
 		if r.Result != nil && r.Result.ReportRound >= round {
 			return nil
@@ -144,11 +146,11 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 			return b.collectCloseAmendment(ctx, r, round)
 		}
 		if r.ExpectedReportRound() != round {
-			return brokerstate.Refuse(http.StatusConflict, "work_report_round", "The given round is not active. / 指定輪次目前不在執行中。")
+			return model.Refuse(http.StatusConflict, "work_report_round", "The given round is not active. / 指定輪次目前不在執行中。")
 		}
 	}
 	if r.State.Terminal() {
-		return brokerstate.Refuse(http.StatusConflict, "already_done", "That task already finished.")
+		return model.Refuse(http.StatusConflict, "already_done", "That task already finished.")
 	}
 	if r.AwaitingDispatcher() && r.AssistantReview.Pending == "" {
 		return nil
@@ -163,30 +165,30 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 		if current.Result != nil && current.Result.ReportRound >= round {
 			return nil
 		}
-		return brokerstate.Refuse(http.StatusConflict, "already_done", "The task ended before this report was collected. / 任務已在收取本次回報前結束。")
+		return model.Refuse(http.StatusConflict, "already_done", "The task ended before this report was collected. / 任務已在收取本次回報前結束。")
 	case settled, errors.Is(err, brokerstate.ErrAlreadyTerminal):
 		// The beat may have collected the same file a moment ago; either way
 		// the file this caller wrote is what the record now says.
 		return nil
 	case errors.Is(err, task.ErrNoResult):
 		if round > 0 {
-			return brokerstate.Refuse(http.StatusConflict, "work_report_missing", "No report for this active round was collected. / 未收取本輪回報。")
+			return model.Refuse(http.StatusConflict, "work_report_missing", "No report for this active round was collected. / 未收取本輪回報。")
 		}
-		return brokerstate.Refuse(http.StatusConflict, "result_not_written",
+		return model.Refuse(http.StatusConflict, "result_not_written",
 			"There is no result.json to collect. It is the completion signal: validate it and rename it "+
 				"into place first; this route only asks for it to be collected now rather than on the next beat.")
 	case errors.Is(err, beatsvc.ErrResultNotAuthentic):
 		if round > 0 {
-			return brokerstate.Refuse(http.StatusConflict, "result_rejected", "The report does not match the task, credential or round. / 回報與任務、憑證或輪次不符。")
+			return model.Refuse(http.StatusConflict, "result_rejected", "The report does not match the task, credential or round. / 回報與任務、憑證或輪次不符。")
 		}
-		return brokerstate.Refuse(http.StatusConflict, "result_rejected",
+		return model.Refuse(http.StatusConflict, "result_rejected",
 			"result.json is there but is not this task's: its protocol, task_id, status or task_secret "+
 				"does not match. Nothing was settled.")
 	case errors.Is(err, beatsvc.ErrResultUnreadable):
 		if round > 0 {
-			return brokerstate.Refuse(http.StatusConflict, "result_unreadable", "The round report could not be read. / 無法讀取此輪回報。")
+			return model.Refuse(http.StatusConflict, "result_unreadable", "The round report could not be read. / 無法讀取此輪回報。")
 		}
-		return brokerstate.Refuse(http.StatusConflict, "result_unreadable",
+		return model.Refuse(http.StatusConflict, "result_unreadable",
 			"result.json is there but is not readable JSON. Nothing was settled.")
 	}
 	return err
@@ -199,14 +201,14 @@ func (b *Broker) complete(ctx context.Context, id, secret string, round int) err
 // proves the fourth at best, so this is the only thing that ends the resend.
 func (b *Broker) Acknowledge(ctx context.Context, id, noticeID string) (changed bool, err error) {
 	if _, _, err := b.Record(ctx, id); err != nil {
-		if ref, ok := err.(brokerstate.Refusal); ok && ref.Code == "orchestrator_store_unavailable" {
+		if ref, ok := err.(model.Refusal); ok && ref.Code == "orchestrator_store_unavailable" {
 			return false, err
 		}
 		if brokerstate.IsUnreadable(err) {
 			return false, err
 		}
 		// The one route whose 404 names the id, as the Swift app's does.
-		return false, brokerstate.RefuseRaw(http.StatusNotFound, "not_found", "No task named "+id+".")
+		return false, model.RefuseRaw(http.StatusNotFound, "not_found", "No task named "+id+".")
 	}
 	// A compare-and-set against the transition this read saw, retried a few
 	// times because the pump may move the notice between the read and the
@@ -219,23 +221,23 @@ func (b *Broker) Acknowledge(ctx context.Context, id, noticeID string) (changed 
 			return false, err
 		}
 		if r.Notice == nil {
-			return false, brokerstate.Refuse(http.StatusConflict, "completion_not_reconciled",
+			return false, model.Refuse(http.StatusConflict, "completion_not_reconciled",
 				"This terminal task has no durable completion envelope; reconcile it or poll result.json.")
 		}
 		if !constantEqual(r.Notice.ID, strings.ToLower(noticeID)) {
-			return false, brokerstate.Refuse(http.StatusConflict, "completion_notice_mismatch",
+			return false, model.Refuse(http.StatusConflict, "completion_notice_mismatch",
 				"The notice id does not identify this task's completion envelope.")
 		}
-		if r.Notice.State == brokerstate.NoticeAcknowledged {
+		if r.Notice.State == model.NoticeAcknowledged {
 			return false, nil
 		}
 		now := b.Now()
-		if b.MoveNotice(ctx, id, *r.Notice, "task.completion.acknowledged", func(n *brokerstate.Notice) {
+		if b.MoveNotice(ctx, id, *r.Notice, "task.completion.acknowledged", func(n *model.Notice) {
 			if n.ObservedAt.IsZero() {
 				n.ObservedAt = now
 			}
 			n.AcknowledgedAt = now
-			n.State = brokerstate.NoticeAcknowledged
+			n.State = model.NoticeAcknowledged
 			n.NextRetryAt = beatsvc.ZeroTime
 			n.LastError = nil
 		}) {
@@ -243,7 +245,7 @@ func (b *Broker) Acknowledge(ctx context.Context, id, noticeID string) (changed 
 			return true, nil
 		}
 	}
-	return false, brokerstate.Refuse(http.StatusInternalServerError, "completion_store_failed",
+	return false, model.Refuse(http.StatusInternalServerError, "completion_store_failed",
 		"The acknowledgement could not be persisted; retry it.")
 }
 
@@ -297,7 +299,7 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 	}
 	if r.State.Terminal() {
 		if r.FinishedAt.IsZero() || b.Now().Sub(r.FinishedAt) > brokerstate.NotifyGrace {
-			return NotifyResult{}, brokerstate.Refuse(http.StatusConflict, "notify_expired",
+			return NotifyResult{}, model.Refuse(http.StatusConflict, "notify_expired",
 				"That task's notification window has expired.")
 		}
 	}
@@ -305,23 +307,23 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 		return NotifyResult{}, err
 	}
 	if !b.CanPush() {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusConflict, "not_subscribed",
+		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
 	outbox := b.Store
 	if outbox == nil {
-		return NotifyResult{}, brokerstate.StoreError(brokerstate.ErrOutboxStoreUnavailable)
+		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
 	perTask, perHour, err := outbox.NotificationCounts(ctx, id)
 	if err != nil {
 		return NotifyResult{}, err
 	}
 	if perTask >= brokerstate.NotifyTaskLimit {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusTooManyRequests, "notify_limit",
+		return NotifyResult{}, model.Refuse(http.StatusTooManyRequests, "notify_limit",
 			"That task has sent its five notifications.")
 	}
 	if perHour >= brokerstate.NotifyHourLimit {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusTooManyRequests, "rate_limited",
+		return NotifyResult{}, model.Refuse(http.StatusTooManyRequests, "rate_limited",
 			"Too many agent notifications; wait for the hourly window.")
 	}
 	label := r.Title
@@ -330,7 +332,7 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 	}
 	// Tapping it opens the root the task reports to, when that root is a
 	// session this machine is watching (D24).
-	return b.sendNotify(ctx, id, label+": "+title, title, body, r.RootTerminalID, "agent-task-"+id, brokerstate.PushDestination{})
+	return b.sendNotify(ctx, id, label+": "+title, title, body, r.RootTerminalID, "agent-task-"+id, outboxsvc.PushDestination{})
 }
 
 // MachineNotify is POST /v1/orchestrator/notify: a root — which holds this
@@ -344,10 +346,10 @@ func (b *Broker) AgentNotify(ctx context.Context, id, secret, title, body string
 // machine is watching: the token proves this machine's person asked, never which
 // session did.
 func (b *Broker) MachineNotify(ctx context.Context, title, body, session string) (NotifyResult, error) {
-	return b.machineNotify(ctx, title, body, session, brokerstate.PushDestination{})
+	return b.machineNotify(ctx, title, body, session, outboxsvc.PushDestination{})
 }
 
-func (b *Broker) machineNotify(ctx context.Context, title, body, session string, dest brokerstate.PushDestination) (NotifyResult, error) {
+func (b *Broker) machineNotify(ctx context.Context, title, body, session string, dest outboxsvc.PushDestination) (NotifyResult, error) {
 	if err := b.notifyAllowed(); err != nil {
 		return NotifyResult{}, err
 	}
@@ -355,19 +357,19 @@ func (b *Broker) machineNotify(ctx context.Context, title, body, session string,
 		return NotifyResult{}, err
 	}
 	if !b.CanPush() {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusConflict, "not_subscribed",
+		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
 	outbox := b.Store
 	if outbox == nil {
-		return NotifyResult{}, brokerstate.StoreError(brokerstate.ErrOutboxStoreUnavailable)
+		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
 	_, perHour, err := outbox.NotificationCounts(ctx, machineNotifyTask)
 	if err != nil {
 		return NotifyResult{}, err
 	}
 	if perHour >= brokerstate.NotifyHourLimit {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusTooManyRequests, "rate_limited",
+		return NotifyResult{}, model.Refuse(http.StatusTooManyRequests, "rate_limited",
 			"Too many agent notifications; wait for the hourly window.")
 	}
 	return b.sendNotify(ctx, machineNotifyTask, "Clawdline: "+title, title, body, session, "agent-root", dest)
@@ -377,9 +379,9 @@ func (b *Broker) machineNotify(ctx context.Context, title, body, session string,
 // as other agent notices, while keeping its tap out of terminal Sessions.
 func (b *Broker) MachineNotifyBot(ctx context.Context, title, body, bot, conversation string) (NotifyResult, error) {
 	if bot == "" || conversation == "" {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request", "A Bot destination needs its current conversation.")
+		return NotifyResult{}, model.Refuse(http.StatusBadRequest, "bad_request", "A Bot destination needs its current conversation.")
 	}
-	return b.machineNotify(ctx, title, body, "", brokerstate.PushDestination{Bot: bot, Conversation: conversation})
+	return b.machineNotify(ctx, title, body, "", outboxsvc.PushDestination{Bot: bot, Conversation: conversation})
 }
 
 // machineNotifyTask is the task id a root's own notification is recorded
@@ -390,7 +392,7 @@ const machineNotifyTask = ""
 // both routes before anything else about the request is judged.
 func (b *Broker) notifyAllowed() error {
 	if !b.NotifyEnabled() {
-		return brokerstate.Refuse(http.StatusConflict, "agent_notify_disabled",
+		return model.Refuse(http.StatusConflict, "agent_notify_disabled",
 			"Agent notifications were turned off by the user. Turn them on in Notifications.")
 	}
 	return nil
@@ -399,11 +401,11 @@ func (b *Broker) notifyAllowed() error {
 // notifyFields is the two bounds every agent notification is held to.
 func notifyFields(title, body string) error {
 	if strings.TrimSpace(title) == "" || utf8.RuneCountInString(title) > brokerstate.NotifyTitleLimit {
-		return brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+		return model.Refuse(http.StatusBadRequest, "bad_request",
 			"title must be non-empty and at most 80 characters.")
 	}
 	if strings.TrimSpace(body) == "" || utf8.RuneCountInString(body) > brokerstate.NotifyBodyLimit {
-		return brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+		return model.Refuse(http.StatusBadRequest, "bad_request",
 			"body must be non-empty and at most 500 characters.")
 	}
 	return nil
@@ -411,28 +413,28 @@ func notifyFields(title, body string) error {
 
 // sendNotify pushes one notification and records it once a device took it.
 // A push nobody could receive is not recorded, so it spends no allowance.
-func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, terminal, tag string, dest brokerstate.PushDestination) (NotifyResult, error) {
-	if err := brokerstate.Outside(); err != nil {
+func (b *Broker) sendNotify(ctx context.Context, task, displayed, title, body, terminal, tag string, dest outboxsvc.PushDestination) (NotifyResult, error) {
+	if err := outboxsvc.Outside(); err != nil {
 		return NotifyResult{}, err
 	}
 	sent, failed, err := b.SendPush(ctx, displayed, body, terminal, tag, dest)
 	if err != nil {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusBadGateway, "push_failed",
+		return NotifyResult{}, model.Refuse(http.StatusBadGateway, "push_failed",
 			"One or more push services did not accept the notification.")
 	}
 	if sent == 0 && failed == 0 {
-		return NotifyResult{}, brokerstate.Refuse(http.StatusConflict, "not_subscribed",
+		return NotifyResult{}, model.Refuse(http.StatusConflict, "not_subscribed",
 			"No device has asked for notifications yet.")
 	}
 	outbox := b.Store
 	if outbox == nil {
-		return NotifyResult{}, brokerstate.StoreError(brokerstate.ErrOutboxStoreUnavailable)
+		return NotifyResult{}, model.StoreError(outboxsvc.ErrOutboxStoreUnavailable)
 	}
 	if _, _, err := outbox.RecordNotification(ctx, task, title, body); err != nil {
 		return NotifyResult{}, err
 	}
 	if failed > 0 {
-		return NotifyResult{Sent: sent, Failed: failed}, brokerstate.RefuseWith(http.StatusBadGateway, "push_failed",
+		return NotifyResult{Sent: sent, Failed: failed}, model.RefuseWith(http.StatusBadGateway, "push_failed",
 			"One or more push services did not accept the notification.",
 			map[string]any{"sent": sent, "failed": failed})
 	}
@@ -499,7 +501,7 @@ func (b *Broker) InflightFor(ctx context.Context, id, secret string) (string, []
 	if repo == "" {
 		resolved, err := b.Resources.Git.Toplevel(ctx, r.ProjectDir)
 		if err != nil {
-			return "", nil, brokerstate.Refuse(http.StatusConflict, "not_a_repository",
+			return "", nil, model.Refuse(http.StatusConflict, "not_a_repository",
 				"This task's directory is not inside a Git repository.")
 		}
 		repo = resolved

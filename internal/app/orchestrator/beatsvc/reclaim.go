@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -56,11 +58,11 @@ func (b *Maintenance) KeepReading(rd brokerstate.Reading) {
 }
 
 // ErrReclaimRunning is a sweep asked for while one is already running.
-var ErrReclaimRunning = brokerstate.RefuseWith(409, "reclaim_running",
+var ErrReclaimRunning = model.RefuseWith(409, "reclaim_running",
 	"A reclamation sweep is already running; read its report when it ends.", WithRemedy(nil, "reclaim_running"))
 
 // LastReclaim is the last sweep's report, nil before the first.
-func (b *Maintenance) LastReclaim() *brokerstate.ReclaimReport {
+func (b *Maintenance) LastReclaim() *resourcesvc.ReclaimReport {
 	return b.tasks.Resources.Reclamation.LastReport()
 }
 
@@ -68,7 +70,7 @@ func (b *Maintenance) LastReclaim() *brokerstate.ReclaimReport {
 func (b *Maintenance) Reclaims(ctx context.Context) ([]ledger.Reclaim, error) {
 	rows, err := b.tasks.Store.Reclaims(ctx)
 	if err != nil {
-		return nil, brokerstate.StoreError(err)
+		return nil, model.StoreError(err)
 	}
 	return rows, nil
 }
@@ -96,21 +98,21 @@ func (b *Maintenance) reclaimDue(ctx context.Context) {
 // where the last real one stopped. Its one trace is the unreferenced git
 // objects a snapshot writes, which are content-addressed and collected by
 // git's own gc.
-func (b *Maintenance) Reclaim(ctx context.Context, dryRun bool) (brokerstate.ReclaimReport, error) {
-	if err := brokerstate.Outside(); err != nil {
-		return brokerstate.ReclaimReport{}, err
+func (b *Maintenance) Reclaim(ctx context.Context, dryRun bool) (resourcesvc.ReclaimReport, error) {
+	if err := outboxsvc.Outside(); err != nil {
+		return resourcesvc.ReclaimReport{}, err
 	}
 	cursors, started := b.tasks.Resources.Reclamation.Begin()
 	if !started {
-		return brokerstate.ReclaimReport{}, ErrReclaimRunning
+		return resourcesvc.ReclaimReport{}, ErrReclaimRunning
 	}
 	defer b.tasks.Resources.Reclamation.Stop()
 
 	records, bad, err := b.tasks.Ledger(ctx)
 	if err != nil {
-		return brokerstate.ReclaimReport{}, err
+		return resourcesvc.ReclaimReport{}, err
 	}
-	rep := brokerstate.ReclaimReport{At: b.tasks.Now(), DryRun: dryRun, Grace: b.tasks.ReclaimGrace(), Decisions: []brokerstate.ReclaimDecision{},
+	rep := resourcesvc.ReclaimReport{At: b.tasks.Now(), DryRun: dryRun, Grace: b.tasks.ReclaimGrace(), Decisions: []resourcesvc.ReclaimDecision{},
 		Foreign: []string{}, Unreadable: len(bad)}
 	rd := b.beatService.Read(ctx)
 
@@ -163,29 +165,29 @@ type reclaimCandidate struct {
 	checkout, scratch, artifacts, logs bool
 }
 
-func (b *Maintenance) reclaimCandidates(ctx context.Context, records []brokerstate.Record, rd brokerstate.Reading, rep *brokerstate.ReclaimReport) [2][]reclaimCandidate {
+func (b *Maintenance) reclaimCandidates(ctx context.Context, records []brokerstate.Record, rd brokerstate.Reading, rep *resourcesvc.ReclaimReport) [2][]reclaimCandidate {
 	var groups [2][]reclaimCandidate
 	for i := range records {
 		r := &records[i]
 		if !r.State.Terminal() {
 			if r.Worktree != nil {
-				b.decide(ctx, rep, brokerstate.Kept(*r, brokerstate.ReclaimWorktree, r.Worktree.Path, brokerstate.WhyLive, nil), rep.DryRun)
+				b.decide(ctx, rep, brokerstate.Kept(*r, resourcesvc.ReclaimWorktree, r.Worktree.Path, resourcesvc.WhyLive, nil), rep.DryRun)
 			}
 			if r.Dir != "" {
-				b.decide(ctx, rep, brokerstate.Kept(*r, brokerstate.ReclaimTaskDir, filepath.Join(r.Dir, "work"), brokerstate.WhyLive, nil), rep.DryRun)
+				b.decide(ctx, rep, brokerstate.Kept(*r, resourcesvc.ReclaimTaskDir, filepath.Join(r.Dir, "work"), resourcesvc.WhyLive, nil), rep.DryRun)
 			}
 			continue
 		}
 		candidate := reclaimCandidate{record: r}
-		candidate.checkout = r.Worktree != nil && brokerstate.DirExists(r.Worktree.Path)
-		candidate.scratch = r.Dir != "" && brokerstate.DirExists(filepath.Join(r.Dir, "work"))
+		candidate.checkout = r.Worktree != nil && resourcesvc.DirExists(r.Worktree.Path)
+		candidate.scratch = r.Dir != "" && resourcesvc.DirExists(filepath.Join(r.Dir, "work"))
 		candidate.artifacts = r.Dir != "" &&
-			(r.FinishedAt.IsZero() || !brokerstate.ArtifactRetentionState(r.State) || rep.At.Sub(ended(*r)) >= brokerstate.ArtifactRetention()) &&
-			brokerstate.DirExists(filepath.Join(r.Dir, "artifacts"))
+			(r.FinishedAt.IsZero() || !resourcesvc.ArtifactRetentionState(r.State) || rep.At.Sub(ended(*r)) >= resourcesvc.ArtifactRetention()) &&
+			resourcesvc.DirExists(filepath.Join(r.Dir, "artifacts"))
 		candidate.logs = hasReclaimableCallbackFiles(r, rep.At)
 		if !candidate.checkout && !candidate.scratch && !candidate.artifacts && !candidate.logs {
 			if r.Dir != "" && r.Gate != nil && !rep.DryRun && ctx.Err() == nil {
-				b.runtime.RecordTaskGoCacheDecision(ctx, *r, brokerstate.ReclaimDecision{}, rep.At)
+				b.runtime.RecordTaskGoCacheDecision(ctx, *r, resourcesvc.ReclaimDecision{}, rep.At)
 			}
 			continue
 		}
@@ -212,10 +214,10 @@ func hasReclaimableCallbackFiles(r *brokerstate.Record, now time.Time) bool {
 	return false
 }
 
-func (b *Maintenance) reclaimCandidate(ctx context.Context, rd brokerstate.Reading, candidate reclaimCandidate, rep *brokerstate.ReclaimReport) (touched, deferred bool) {
+func (b *Maintenance) reclaimCandidate(ctx context.Context, rd brokerstate.Reading, candidate reclaimCandidate, rep *resourcesvc.ReclaimReport) (touched, deferred bool) {
 	r := *candidate.record
-	record := func(d brokerstate.ReclaimDecision) {
-		touched = touched || (d.Subject != "" && d.Reason != brokerstate.WhyLive)
+	record := func(d resourcesvc.ReclaimDecision) {
+		touched = touched || (d.Subject != "" && d.Reason != resourcesvc.WhyLive)
 		b.decide(ctx, rep, d, rep.DryRun)
 	}
 	if candidate.checkout {
@@ -251,27 +253,27 @@ func (b *Maintenance) reclaimCandidate(ctx context.Context, rd brokerstate.Readi
 
 // decide adds one decision to the report and, on a real sweep, records it —
 // with its event only when it is new or changed (#46).
-func (b *Maintenance) decide(ctx context.Context, rep *brokerstate.ReclaimReport, d brokerstate.ReclaimDecision, dryRun bool) {
+func (b *Maintenance) decide(ctx context.Context, rep *resourcesvc.ReclaimReport, d resourcesvc.ReclaimDecision, dryRun bool) {
 	if d.Subject == "" {
 		return
 	}
 	rep.Decisions = append(rep.Decisions, d)
 	switch d.Outcome {
-	case brokerstate.ReclaimRemoved, brokerstate.ReclaimWouldRemove:
+	case resourcesvc.ReclaimRemoved, resourcesvc.ReclaimWouldRemove:
 		rep.Removed++
 		rep.BytesFreed += d.Bytes
-	case brokerstate.ReclaimPreserved, brokerstate.ReclaimWouldPreserve:
+	case resourcesvc.ReclaimPreserved, resourcesvc.ReclaimWouldPreserve:
 		rep.Preserved++
 		rep.BytesFreed += d.Bytes
 	default:
 		rep.Kept++
 	}
-	if dryRun || d.Reason == brokerstate.WhyLive {
+	if dryRun || d.Reason == resourcesvc.WhyLive {
 		return
 	}
 	if ctx.Err() != nil {
 		var cancel context.CancelFunc
-		ctx, cancel = brokerstate.RecordContext(ctx)
+		ctx, cancel = outboxsvc.RecordContext(ctx)
 		defer cancel()
 	}
 	if err := b.MarkReclaim(ctx, d, rep.At); err != nil {
@@ -281,7 +283,7 @@ func (b *Maintenance) decide(ctx context.Context, rep *brokerstate.ReclaimReport
 }
 
 // MarkReclaim records one decision, with its event when it is new.
-func (b *Maintenance) MarkReclaim(ctx context.Context, d brokerstate.ReclaimDecision, at time.Time) error {
+func (b *Maintenance) MarkReclaim(ctx context.Context, d resourcesvc.ReclaimDecision, at time.Time) error {
 	return resourcesvc.MarkReclaim(ctx, b.tasks.Store, d, at)
 }
 
@@ -546,37 +548,37 @@ func (b *Maintenance) listedCheckout(ctx context.Context, repo, path string) (*r
 // reclaimCheckout decides one task's checkout and, on a real sweep, carries
 // the decision out. The questions are asked cheapest first, and the first
 // that has no positive answer keeps the checkout.
-func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) brokerstate.ReclaimDecision {
+func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) resourcesvc.ReclaimDecision {
 	w := r.Worktree
 	path := w.Path
 	if !r.State.Terminal() {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyLive, nil)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyLive, nil)
 	}
-	if !brokerstate.DirExists(path) {
+	if !resourcesvc.DirExists(path) {
 		// Nothing to take — removed by an earlier sweep, or never made. Not a
 		// decision, and not said again every sweep (#46).
-		return brokerstate.ReclaimDecision{}
+		return resourcesvc.ReclaimDecision{}
 	}
-	if !brokerstate.OwnedPath(b.tasks.WorktreeRoot(), path, r.ID) {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyPathNotOwned, map[string]any{"root": b.tasks.WorktreeRoot()})
+	if !resourcesvc.OwnedPath(b.tasks.WorktreeRoot(), path, r.ID) {
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyPathNotOwned, map[string]any{"root": b.tasks.WorktreeRoot()})
 	}
 	if at := ended(r); now.Sub(at) < b.tasks.ReclaimGrace() {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyGrace, map[string]any{"ended_at": at.Unix(),
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyGrace, map[string]any{"ended_at": at.Unix(),
 			"grace_seconds": int(b.tasks.ReclaimGrace().Seconds())})
 	}
 	gone, why, owner := b.ownerGone(ctx, rd, r, path, r.Dir)
 	if !gone {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, why, map[string]any{"owner": owner})
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, why, map[string]any{"owner": owner})
 	}
 	if presence, why := b.worktreeUse(ctx, path); why != "" {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, why, map[string]any{"open_files": presence})
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, why, map[string]any{"open_files": presence})
 	}
 	entry, err := b.listedCheckout(ctx, w.Repository, path)
 	if err != nil {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyUnreadable, map[string]any{"worktree_list": err.Error()})
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyUnreadable, map[string]any{"worktree_list": err.Error()})
 	}
 	if entry == nil || entry.Locked {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyPathNotOwned,
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyPathNotOwned,
 			map[string]any{"listed_by_repository": entry != nil, "locked": entry != nil && entry.Locked})
 	}
 	// A repository inside the checkout holds work its snapshot cannot see,
@@ -585,19 +587,19 @@ func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Readin
 	if nested, err := b.tasks.Resources.Git.NestedRepository(path); err != nil || nested != "" {
 		ev := map[string]any{"nested": nested}
 		if err != nil {
-			return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyUnreadable, map[string]any{"walk": err.Error()})
+			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyUnreadable, map[string]any{"walk": err.Error()})
 		}
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyNested, ev)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyNested, ev)
 	}
 	if filtered, err := b.tasks.Resources.Git.Filtered(ctx, path); err != nil || filtered {
 		if err != nil {
-			return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyUnreadable, map[string]any{"attributes": err.Error()})
+			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyUnreadable, map[string]any{"attributes": err.Error()})
 		}
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyFiltered, nil)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyFiltered, nil)
 	}
 	snap, err := b.tasks.Resources.Git.SnapshotCheckout(ctx, path)
 	if err != nil {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyUnreadable, map[string]any{"snapshot": err.Error()})
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyUnreadable, map[string]any{"snapshot": err.Error()})
 	}
 	if w.Detached {
 		evidence := map[string]any{
@@ -606,13 +608,13 @@ func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Readin
 			"listed_branch": entry.Branch, "detached": entry.Detached,
 		}
 		if r.Gate == nil || !entry.Detached || snap.Head != w.Base || snap.HeadTree != r.Gate.Candidate.Tree || snap.Dirty() {
-			return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyChanged, evidence)
+			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyChanged, evidence)
 		}
 		bytes, _ := dirBytes(path)
-		decision := brokerstate.ReclaimDecision{Task: r.ID, Subject: brokerstate.ReclaimWorktree, Path: path, Bytes: bytes,
-			Evidence: evidence, Reason: brokerstate.WhyEmpty}
+		decision := resourcesvc.ReclaimDecision{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Path: path, Bytes: bytes,
+			Evidence: evidence, Reason: resourcesvc.WhyEmpty}
 		if dryRun {
-			decision.Outcome = brokerstate.ReclaimWouldRemove
+			decision.Outcome = resourcesvc.ReclaimWouldRemove
 			return decision
 		}
 		return b.RemoveCheckout(ctx, r, snap, decision)
@@ -627,17 +629,17 @@ func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Readin
 		evidence["branch_tip"] = tip
 	}
 	bytes, _ := dirBytes(path)
-	decision := brokerstate.ReclaimDecision{Task: r.ID, Subject: brokerstate.ReclaimWorktree, Path: path, Bytes: bytes, Evidence: evidence}
+	decision := resourcesvc.ReclaimDecision{Task: r.ID, Subject: resourcesvc.ReclaimWorktree, Path: path, Bytes: bytes, Evidence: evidence}
 
 	onBranch := tipErr == nil && tip == snap.Head
 	if r.BotWorker() {
 		if snap.Dirty() || !onBranch || r.Landing == nil || r.Landing.Target != "main" ||
 			r.Landing.DeliveryHead != snap.Head || !b.landedOnTarget(ctx, r, snap.Head, evidence) {
-			return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, "bot_worktree_not_landed_clean", evidence)
+			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, "bot_worktree_not_landed_clean", evidence)
 		}
-		decision.Reason = brokerstate.WhyLanded
+		decision.Reason = resourcesvc.WhyLanded
 		if dryRun {
-			decision.Outcome = brokerstate.ReclaimWouldRemove
+			decision.Outcome = resourcesvc.ReclaimWouldRemove
 			return decision
 		}
 		return b.RemoveCheckout(ctx, r, snap, decision)
@@ -649,26 +651,26 @@ func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Readin
 		// no longer refuses to delete the branch it had checked out.
 		switch {
 		case b.landedOnTarget(ctx, r, snap.Head, evidence):
-			decision.Reason = brokerstate.WhyLanded
+			decision.Reason = resourcesvc.WhyLanded
 		default:
 			n, known := b.tasks.Resources.Git.Commits(ctx, w.Repository, w.Base, w.Branch)
 			if known {
 				evidence["commits_over_base"] = n
 			}
 			if known && n == 0 {
-				decision.Reason = brokerstate.WhyEmpty
+				decision.Reason = resourcesvc.WhyEmpty
 			} else {
-				decision.Reason = brokerstate.WhyCommittedOnBranch
+				decision.Reason = resourcesvc.WhyCommittedOnBranch
 			}
 		}
 		if dryRun {
-			decision.Outcome = brokerstate.ReclaimWouldRemove
+			decision.Outcome = resourcesvc.ReclaimWouldRemove
 			return decision
 		}
-		if decision.Reason == brokerstate.WhyCommittedOnBranch {
+		if decision.Reason == resourcesvc.WhyCommittedOnBranch {
 			if err := b.keepRef(ctx, r, snap.Head, snap.Tree); err != nil {
 				evidence["preserve"] = err.Error()
-				return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyPreserveFail, evidence)
+				return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyPreserveFail, evidence)
 			}
 			evidence["preservation_branch"] = PreservationBranch(r.ID)
 		}
@@ -678,17 +680,17 @@ func (b *Maintenance) reclaimCheckout(ctx context.Context, rd brokerstate.Readin
 	// Edits, untracked files, or a checkout that moved off its branch: kept
 	// on a preservation branch and a proved patch before anything is removed.
 	if dryRun {
-		decision.Outcome, decision.Reason = brokerstate.ReclaimWouldPreserve, brokerstate.WhyPreserved
+		decision.Outcome, decision.Reason = resourcesvc.ReclaimWouldPreserve, resourcesvc.WhyPreserved
 		return decision
 	}
 	if err := b.preserve(ctx, r, snap, evidence); err != nil {
 		evidence["preserve"] = err.Error()
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, path, brokerstate.WhyPreserveFail, evidence)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, path, resourcesvc.WhyPreserveFail, evidence)
 	}
-	decision.Reason = brokerstate.WhyPreserved
+	decision.Reason = resourcesvc.WhyPreserved
 	d := b.RemoveCheckout(ctx, r, snap, decision)
-	if d.Outcome == brokerstate.ReclaimRemoved {
-		d.Outcome = brokerstate.ReclaimPreserved
+	if d.Outcome == resourcesvc.ReclaimRemoved {
+		d.Outcome = resourcesvc.ReclaimPreserved
 	}
 	return d
 }
@@ -804,7 +806,7 @@ func (b *Maintenance) preserve(ctx context.Context, r brokerstate.Record, snap r
 // the kernel still names nobody inside it, and the intent to remove it is
 // recorded first. A child or a person writing into it, or standing in it,
 // between the two readings keeps it.
-func (b *Maintenance) RemoveCheckout(ctx context.Context, r brokerstate.Record, snap repository.Snapshot, d brokerstate.ReclaimDecision) brokerstate.ReclaimDecision {
+func (b *Maintenance) RemoveCheckout(ctx context.Context, r brokerstate.Record, snap repository.Snapshot, d resourcesvc.ReclaimDecision) resourcesvc.ReclaimDecision {
 	again, err := b.tasks.Resources.Git.SnapshotCheckout(ctx, d.Path)
 	if err != nil || again.Head != snap.Head || again.Tree != snap.Tree {
 		ev := d.Evidence
@@ -813,24 +815,24 @@ func (b *Maintenance) RemoveCheckout(ctx context.Context, r brokerstate.Record, 
 		} else {
 			ev["second_head"], ev["second_tree"] = again.Head, again.Tree
 		}
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, brokerstate.WhyChanged, ev)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, resourcesvc.WhyChanged, ev)
 	}
 	if inside, err := b.Occupied(ctx, d.Path); err != nil || inside != "" {
 		d.Evidence["second_process_table"] = inside
 		if err != nil {
 			d.Evidence["second_process_table"] = err.Error()
-			return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, resourcesvc.ProcessTableReclaimReason(err), d.Evidence)
+			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, resourcesvc.ProcessTableReclaimReason(err), d.Evidence)
 		}
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, brokerstate.WhyOwnerPresent, d.Evidence)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, resourcesvc.WhyOwnerPresent, d.Evidence)
 	}
-	if err := brokerstate.Outside(); err != nil {
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, brokerstate.WhyRemoveFailed, map[string]any{"error": err.Error()})
+	if err := outboxsvc.Outside(); err != nil {
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, resourcesvc.WhyRemoveFailed, map[string]any{"error": err.Error()})
 	}
 	intent := d
-	intent.Outcome = brokerstate.ReclaimRemoving
+	intent.Outcome = resourcesvc.ReclaimRemoving
 	if err := b.MarkReclaim(ctx, intent, b.tasks.Now()); err != nil {
 		d.Evidence["intent"] = err.Error()
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, brokerstate.WhyUnrecorded, d.Evidence)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, resourcesvc.WhyUnrecorded, d.Evidence)
 	}
 	// Its own clock, on a context no caller can cancel: a request that gives
 	// up must not kill a removal halfway through.
@@ -839,26 +841,26 @@ func (b *Maintenance) RemoveCheckout(ctx context.Context, r brokerstate.Record, 
 	remove := b.tasks.Resources.Git.RemoveWorktree
 	if r.BotWorker() {
 		if code := b.runtime.ProveWorkAutoCloseChild(rm, r); code != "" {
-			return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, code, d.Evidence)
+			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, code, d.Evidence)
 		}
 		remove = b.tasks.Resources.Git.RemoveCleanWorktree
 	}
 	if presence, why := b.worktreeUse(rm, d.Path); why != "" {
 		d.Evidence["open_files"] = presence
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, why, d.Evidence)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, why, d.Evidence)
 	}
 	if r.Worktree.Detached {
 		if err := brokerstate.MakeTreeOwnerWritable(d.Path); err != nil {
 			d.Evidence["permissions"] = err.Error()
-			return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, brokerstate.WhyRemoveFailed, d.Evidence)
+			return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, resourcesvc.WhyRemoveFailed, d.Evidence)
 		}
 	}
 	if err := remove(rm, r.Worktree.Repository, d.Path); err != nil {
 		d.Evidence["remove"] = err.Error()
-		return brokerstate.Kept(r, brokerstate.ReclaimWorktree, d.Path, brokerstate.WhyRemoveFailed, d.Evidence)
+		return brokerstate.Kept(r, resourcesvc.ReclaimWorktree, d.Path, resourcesvc.WhyRemoveFailed, d.Evidence)
 	}
 	_ = b.tasks.Resources.Git.PruneWorktrees(rm, r.Worktree.Repository)
-	d.Outcome = brokerstate.ReclaimRemoved
+	d.Outcome = resourcesvc.ReclaimRemoved
 	return d
 }
 
@@ -869,15 +871,15 @@ func (b *Maintenance) worktreeUse(ctx context.Context, path string) (presence, r
 	case "absent":
 		return presence, ""
 	case "present":
-		return presence, brokerstate.WhyOwnerPresent
+		return presence, resourcesvc.WhyOwnerPresent
 	default:
-		return presence, brokerstate.WhyOwnerUnknown
+		return presence, resourcesvc.WhyOwnerUnknown
 	}
 }
 
 // foreign counts what is under the checkout and task roots that no record
 // names. It is never touched: nothing about it can be proved to be ours.
-func (b *Maintenance) foreign(records []brokerstate.Record, bad []brokerstate.Unreadable, rep *brokerstate.ReclaimReport) {
+func (b *Maintenance) foreign(records []brokerstate.Record, bad []outboxsvc.Unreadable, rep *resourcesvc.ReclaimReport) {
 	known := map[string]bool{}
 	for _, r := range records {
 		if r.Worktree != nil {
@@ -917,9 +919,9 @@ func (b *Maintenance) foreign(records []brokerstate.Record, bad []brokerstate.Un
 			}
 		}
 	}
-	if entries, err := os.ReadDir(brokerstate.TaskRoot(b.tasks.Resources.Tasks)); err == nil {
+	if entries, err := os.ReadDir(resourcesvc.TaskRoot(b.tasks.Resources.Tasks)); err == nil {
 		for _, e := range entries {
-			note(filepath.Join(brokerstate.TaskRoot(b.tasks.Resources.Tasks), e.Name()))
+			note(filepath.Join(resourcesvc.TaskRoot(b.tasks.Resources.Tasks), e.Name()))
 		}
 	}
 }
@@ -948,24 +950,6 @@ func shortRandom() string {
 	buf := make([]byte, 4)
 	_, _ = rand.Read(buf)
 	return hex.EncodeToString(buf)
-}
-
-// ReclaimedDirty is what the sweep recorded about a checkout it took: whether
-// the checkout held anything beyond its commit, and where that was kept. The
-// second answer is false when the sweep has no record of taking it — a
-// checkout gone some other way is unknown, as it always was.
-func (b *Maintenance) ReclaimedDirty(ctx context.Context, taskID string) (dirty bool, kept string, known bool) {
-	row, err := b.tasks.Store.ReclaimOf(ctx, taskID, brokerstate.ReclaimWorktree)
-	if err != nil {
-		return false, "", false
-	}
-	switch row.Outcome {
-	case brokerstate.ReclaimPreserved:
-		return true, PreservationBranch(taskID), true
-	case brokerstate.ReclaimRemoved:
-		return false, "", true
-	}
-	return false, "", false
 }
 
 // OccupancySnapshot reads process directories once on demand. Each owner

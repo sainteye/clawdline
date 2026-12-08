@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -15,13 +18,13 @@ func (b *Maintenance) checkLandingCredential(id, hash string, req brokerstate.La
 	if req.Machine {
 		return nil
 	}
-	switch brokerstate.LandingState(req.State) {
-	case brokerstate.LandingLanded, brokerstate.LandingIncorporated, brokerstate.LandingNothingToLand:
-		return brokerstate.Refuse(http.StatusForbidden, "forbidden",
+	switch model.LandingState(req.State) {
+	case model.LandingLanded, model.LandingIncorporated, model.LandingNothingToLand:
+		return model.Refuse(http.StatusForbidden, "forbidden",
 			"Only the orchestrator token may settle a landing on a repository's behalf.")
 	}
 	if !brokerstate.SecretMatches(hash, req.Secret) {
-		return brokerstate.Refuse(http.StatusForbidden, "forbidden",
+		return model.Refuse(http.StatusForbidden, "forbidden",
 			"Use this task's secret or the orchestrator token.")
 	}
 	if err := b.tasks.CheckLocalCredential(id, hash); err != nil {
@@ -44,26 +47,26 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 		return brokerstate.Record{}, err
 	}
 
-	switch brokerstate.LandingState(req.State) {
-	case brokerstate.LandingPending, brokerstate.LandingLanded, brokerstate.LandingIncorporated, brokerstate.LandingAbandoned, brokerstate.LandingNothingToLand:
+	switch model.LandingState(req.State) {
+	case model.LandingPending, model.LandingLanded, model.LandingIncorporated, model.LandingAbandoned, model.LandingNothingToLand:
 	default:
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+		return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 			"state must be pending, landed, incorporated, abandoned, or nothing_to_land.")
 	}
-	if req.Commit != "" && req.State != string(brokerstate.LandingLanded) && req.State != string(brokerstate.LandingIncorporated) {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+	if req.Commit != "" && req.State != string(model.LandingLanded) && req.State != string(model.LandingIncorporated) {
+		return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 			"commit is valid only when state is landed or incorporated.")
 	}
-	if req.CarrierTask != "" && req.State != string(brokerstate.LandingIncorporated) {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+	if req.CarrierTask != "" && req.State != string(model.LandingIncorporated) {
+		return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 			"carrier_task is valid only when state is incorporated.")
 	}
-	if req.Target != "" && req.State == string(brokerstate.LandingNothingToLand) {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+	if req.Target != "" && req.State == string(model.LandingNothingToLand) {
+		return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 			"target is not valid when state is nothing_to_land.")
 	}
-	if req.State != string(brokerstate.LandingPending) && !r.State.Terminal() {
-		return brokerstate.Record{}, brokerstate.Refuse(http.StatusConflict, "not_terminal",
+	if req.State != string(model.LandingPending) && !r.State.Terminal() {
+		return brokerstate.Record{}, model.Refuse(http.StatusConflict, "not_terminal",
 			"Only a terminal task can settle its landing obligation.")
 	}
 
@@ -74,9 +77,9 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 	}
 	// Settled is every state but pending: a claim about the repository that
 	// stands until it is corrected through its own gate.
-	settled := prev != nil && prev.State != brokerstate.LandingPending
+	settled := prev != nil && prev.State != model.LandingPending
 
-	next := &brokerstate.Landing{State: brokerstate.LandingState(req.State), Target: req.Target, CarrierTask: req.CarrierTask, Note: req.Note}
+	next := &brokerstate.Landing{State: model.LandingState(req.State), Target: req.Target, CarrierTask: req.CarrierTask, Note: req.Note}
 	// What the branch held when the task ended is this broker's own reading of
 	// git at a moment that has passed (LandingSettlement), not a claim the
 	// caller is making, so a landing written over it carries it rather than
@@ -106,19 +109,19 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 	// corrected_from and in a landing.corrected event. Abandoned and
 	// nothing_to_land are a root's decisions, not claims about the
 	// repository, and stay where they are.
-	reopen := settled && next.State == brokerstate.LandingPending &&
-		(prev.State == brokerstate.LandingLanded || prev.State == brokerstate.LandingIncorporated)
+	reopen := settled && next.State == model.LandingPending &&
+		(prev.State == model.LandingLanded || prev.State == model.LandingIncorporated)
 	if reopen {
 		if !req.Machine {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusForbidden, "forbidden",
+			return brokerstate.Record{}, model.Refuse(http.StatusForbidden, "forbidden",
 				"Only the orchestrator token may correct a settled landing back to pending.")
 		}
 		if req.Note == "" {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 				"note is required to correct a landing back to pending; it says why the recorded landing was wrong.")
 		}
 		if next.Target != prev.Target {
-			return brokerstate.Record{}, brokerstate.RefuseWith(http.StatusConflict, "landing_conflict",
+			return brokerstate.Record{}, model.RefuseWith(http.StatusConflict, "landing_conflict",
 				"This obligation is already settled with a different target. A landing aimed somewhere "+
 					"else is another claim rather than a correction of this one; record it against its own task.",
 				map[string]any{"field": "target", "stored": prev.Target, "requested": next.Target})
@@ -128,18 +131,18 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 	// and so does the landing that is proved on it later, so the row still
 	// shows the claim that was withdrawn; a correction of that one replaces
 	// it with its own predecessor, one level as always.
-	if prev != nil && prev.State == brokerstate.LandingPending && prev.CorrectedFrom != nil {
+	if prev != nil && prev.State == model.LandingPending && prev.CorrectedFrom != nil {
 		next.CorrectedFrom = prev.CorrectedFrom
 	}
 	if settled && !reopen {
 		if prev.State != next.State {
-			return brokerstate.Record{}, brokerstate.RefuseRaw(http.StatusConflict, "invalid_transition", fmt.Sprintf(
+			return brokerstate.Record{}, model.RefuseRaw(http.StatusConflict, "invalid_transition", fmt.Sprintf(
 				"This landing is already settled as %s, and a settled landing does not move to another state; "+
 					"the record stands. To correct its commit or note, resend the same state: "+
 					"`clawdline task land %s %s --commit <sha> --note \"<why>\"`.", prev.State, r.ID, prev.State))
 		}
-		if (next.State == brokerstate.LandingLanded || next.State == brokerstate.LandingIncorporated) && next.Target != prev.Target {
-			return brokerstate.Record{}, brokerstate.RefuseWith(http.StatusConflict, "landing_conflict",
+		if (next.State == model.LandingLanded || next.State == model.LandingIncorporated) && next.Target != prev.Target {
+			return brokerstate.Record{}, model.RefuseWith(http.StatusConflict, "landing_conflict",
 				"This obligation is already settled with a different target. A landing aimed somewhere "+
 					"else is another claim rather than a correction of this one; record it against its own task.",
 				map[string]any{"field": "target", "stored": prev.Target, "requested": next.Target})
@@ -148,13 +151,13 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 
 	var head brokerstate.BranchHead
 	switch next.State {
-	case brokerstate.LandingLanded:
+	case model.LandingLanded:
 		if req.Commit == "" {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 				"commit is required when state is landed.")
 		}
 		if next.Target == "" {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 				"target is required when state is landed.")
 		}
 		repo := r.Repository
@@ -186,13 +189,13 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 		next.DeliveryHead = proof.DeliveryHead
 		next.Base = proof.Base
 		next.At = b.tasks.Now()
-	case brokerstate.LandingIncorporated:
+	case model.LandingIncorporated:
 		if req.Commit == "" {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 				"commit is required when state is incorporated.")
 		}
 		if next.Target == "" {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 				"target is required when state is incorporated.")
 		}
 		if next.CarrierTask == "" && !(req.Equivalent && req.Machine) {
@@ -200,7 +203,7 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 				"incorporated must name the other task whose verified landing carried this delivery.")
 		}
 		if next.Note == "" {
-			return brokerstate.Record{}, brokerstate.Refuse(http.StatusBadRequest, "bad_request",
+			return brokerstate.Record{}, model.Refuse(http.StatusBadRequest, "bad_request",
 				"note is required when state is incorporated; it records the semantic judgement Git cannot make.")
 		}
 		if settled && next.CarrierTask == prev.CarrierTask && next.Note == prev.Note {
@@ -220,22 +223,22 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 		next.DeliveryHead = proof.DeliveryHead
 		next.Base = proof.Base
 		next.At = b.tasks.Now()
-	case brokerstate.LandingNothingToLand:
+	case model.LandingNothingToLand:
 		if settled && next.SameAs(*prev) {
 			return r, nil
 		}
 		// A correction of it is held to the same gate as the claim itself.
 		if why := b.NothingToLandRefusal(ctx, r); why != "" {
-			return brokerstate.Record{}, brokerstate.RefuseRaw(http.StatusConflict, "wrote_to_repository",
+			return brokerstate.Record{}, model.RefuseRaw(http.StatusConflict, "wrote_to_repository",
 				"nothing_to_land says this task wrote nothing to land, and "+why+".")
 		}
 		next.At = b.tasks.Now()
-	case brokerstate.LandingAbandoned:
+	case model.LandingAbandoned:
 		if settled && next.SameAs(*prev) {
 			return r, nil
 		}
 		next.At = b.tasks.Now()
-	case brokerstate.LandingPending:
+	case model.LandingPending:
 		if prev != nil && next.SameAs(*prev) {
 			return r, nil
 		}
@@ -270,7 +273,7 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 			if now.Landing != nil && now.Landing.SameAs(*next) {
 				return nil, brokerstate.ErrUnchanged
 			}
-			return nil, brokerstate.Refuse(http.StatusConflict, "stale_write",
+			return nil, model.Refuse(http.StatusConflict, "stale_write",
 				"The landing changed while its target was being verified; retry.")
 		}
 		now.Landing = next
@@ -279,11 +282,11 @@ func (b *Maintenance) ApplyLanding(ctx context.Context, id string, req brokersta
 			now.Worktree.Head = head.Commit
 		}
 		if now.AssistantOwner != nil && pa.SettledLanding(string(next.State)) {
-			return []ledger.Effect{{Kind: brokerstate.EffectAssistantWorkLanding, Subject: id}}, nil
+			return []ledger.Effect{{Kind: botsvc.EffectAssistantWorkLanding, Subject: id}}, nil
 		}
 		return nil, nil
 	})
-	if err == nil && next.State == brokerstate.LandingLanded {
+	if err == nil && next.State == model.LandingLanded {
 		b.IncorporateCarried(ctx, record)
 	}
 	return record, err
@@ -302,8 +305,8 @@ func landingKey(l *brokerstate.Landing) string {
 // branch and checkout show it wrote — empty when they show nothing, a sentence
 // when they show work or could not be read. A task that timed out or was
 // cancelled is not asked: its tab may still be writing (settleEmpty).
-func (b *Maintenance) ReadOnlyEvidence(ctx context.Context, id string, state brokerstate.State) (readOnly bool, wrote string) {
-	if state != brokerstate.StateSuccess && state != brokerstate.StateFailure {
+func (b *Maintenance) ReadOnlyEvidence(ctx context.Context, id string, state model.State) (readOnly bool, wrote string) {
+	if state != model.StateSuccess && state != model.StateFailure {
 		return false, ""
 	}
 	r, _, err := b.tasks.Record(ctx, id)
@@ -332,7 +335,7 @@ func (b *Maintenance) NothingToLandRefusal(ctx context.Context, r brokerstate.Re
 	commits, commitsKnown := b.tasks.Resources.Git.Commits(ctx, r.Worktree.Repository, r.Worktree.Base, r.Worktree.Branch)
 	var dirty, dirtyKnown bool
 	kept := ""
-	if brokerstate.DirExists(r.Worktree.Path) {
+	if resourcesvc.DirExists(r.Worktree.Path) {
 		dirty, dirtyKnown = b.tasks.Resources.Git.Dirty(ctx, r.Worktree.Path)
 	} else {
 		// Taken by the sweep, which recorded what it held (reclaim.go).

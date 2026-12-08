@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -46,7 +47,7 @@ func TestABriefMayNameAPersona(t *testing.T) {
 		}
 	}
 	// It is kept with the task: the record is stored as JSON.
-	body, _ := json.Marshal(Record{ID: id, Persona: "security"})
+	body, _ := json.Marshal(Record{ID: id, RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "security"}})
 	var back Record
 	if err := json.Unmarshal(body, &back); err != nil || back.Persona != "security" {
 		t.Fatalf("%s → %+v (%v)", body, back, err)
@@ -69,8 +70,14 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 			which = session.AssistantCodex
 		}
 		b.Live = func(context.Context) []session.Session { return []session.Session{{ID: "%64", Assistant: which}} }
-		r := Record{Protocol: Protocol, ID: "7ab00050-0000-4000-8000-000000000050", Assistant: c.assistant,
-			Title: "t", Claims: []string{}, Persona: "security"}
+		r := Record{
+			Protocol:            Protocol,
+			ID:                  "7ab00050-0000-4000-8000-000000000050",
+			Assistant:           c.assistant,
+			Title:               "t",
+			Claims:              []string{},
+			RecordLaunchOptions: brokerstate.RecordLaunchOptions{Persona: "security"},
+		}
 		got := b.Spawn(ctx, r, t.TempDir(), "s", func() {})
 		if got.State == StateSpawnFailed {
 			t.Fatalf("%s: the tab did not open: %s", c.assistant, got.SpawnError)

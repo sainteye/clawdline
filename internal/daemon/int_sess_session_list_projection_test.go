@@ -18,6 +18,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/icon"
@@ -92,10 +93,19 @@ func TestIntSessBothSessionListsShowTheBotDispatcher(t *testing.T) {
 				})
 			}
 			now := time.Now()
-			task := orchestrator.Record{Protocol: orchestrator.Protocol, ID: "e1111111-1111-4111-8111-000000000041",
-				Title: title, Assistant: "codex", State: orchestrator.StateBriefed, ProjectDir: target,
-				CreatedAt: now, ChildTerminalID: item.ID, ChildConversationID: child, ChildBackend: "tmux",
-				AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: key}, BotName: tc.recordedName, BotAppearance: tc.recordedLook}}
+			task := orchestrator.Record{
+				Protocol:            orchestrator.Protocol,
+				ID:                  "e1111111-1111-4111-8111-000000000041",
+				Title:               title,
+				Assistant:           "codex",
+				State:               orchestrator.StateBriefed,
+				ProjectDir:          target,
+				CreatedAt:           now,
+				ChildTerminalID:     item.ID,
+				ChildConversationID: child,
+				ChildBackend:        "tmux",
+				RecordOwnership:     brokerstate.RecordOwnership{AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: key}, BotName: tc.recordedName, BotAppearance: tc.recordedLook}},
+			}
 			if err := s.store.Tasks.Broker.SaveBrokerTaskWithNotice(ctx, ledger.BrokerRow{ID: task.ID, Project: task.ProjectDir,
 				Assistant: task.Assistant, State: string(task.State), CreatedAt: now, UpdatedAt: now, Record: task.Encode()}, nil, nil); err != nil {
 				t.Fatal(err)

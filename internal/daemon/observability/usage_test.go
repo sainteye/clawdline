@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/usagestore"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/contract"
 	domainledger "github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -421,7 +422,7 @@ func TestUsageSaysWhichWindowASessionWasLaunchedWith(t *testing.T) {
 	})
 	u.s.runtime.Broker = func() *orchestrator.Broker { return broker }
 	ctx := context.Background()
-	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", AutoCompactWindow: ptr(int64(60000))})
+	record, _ := json.Marshal(orchestrator.Record{ID: "task-1", Assistant: "claude", RecordLaunchOptions: brokerstate.RecordLaunchOptions{AutoCompactWindow: ptr(int64(60000))}})
 	if err := st.Tasks.Broker.SaveBrokerTask(ctx, domainledger.BrokerRow{ID: "task-1", Project: "/p", Assistant: "claude", State: "running",
 		CreatedAt: u.at, UpdatedAt: u.at, SecretHash: "h", Record: record}, nil); err != nil {
 		t.Fatal(err)

@@ -13,7 +13,9 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
@@ -114,10 +116,10 @@ type Dispatched struct {
 // tabs.
 func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched, error) {
 	if b == nil {
-		return Dispatched{}, brokerstate.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
+		return Dispatched{}, model.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
 	}
-	if !brokerstate.IsTaskID(req.TaskID) {
-		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+	if !model.IsTaskID(req.TaskID) {
+		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"task_id must be a lowercase UUID.")
 	}
 	// An id this broker already holds is a resend, and a resend starts nothing
@@ -142,11 +144,11 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 			}
 		}
 		return Dispatched{Record: held, Warnings: QuotaWarnings(held.Assistant, held.AssistantQuota), Replayed: true}, nil
-	case !brokerstate.IsNotFound(err):
+	case !model.IsNotFound(err):
 		return Dispatched{}, err
 	}
 	if !IsTaskSecret(req.Secret) {
-		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"secret must be 64 hex characters.")
 	}
 
@@ -275,7 +277,7 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 	}
 
 	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
-	record.State = brokerstate.StateQueued
+	record.State = model.StateQueued
 	record.Dispatcher = b.tasks.Store.Owner()
 
 	if req.Assistant != nil {
@@ -334,7 +336,7 @@ func (b *Service) createChild(ctx context.Context, record *brokerstate.Record, w
 	if b.Lanes != nil {
 		opening, err = b.Lanes.Acquire(ctx, "open:child:"+record.ID)
 		if err != nil {
-			return nil, nil, nil, brokerstate.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
+			return nil, nil, nil, model.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
 				"This machine already has as many terminal writes in hand as it admits; nothing was recorded or opened.",
 				map[string]any{"retry_after": 5})
 		}
@@ -375,7 +377,7 @@ func (b *Service) arbitrateChild(ctx context.Context, record *brokerstate.Record
 		// Reuse the existing per-owner child capacity, never an unregistered
 		// Bot queue or unlimited detached-dispatch budget.
 		if mine >= b.maxChildren() {
-			return nil, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
+			return nil, model.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
 				"All child slots for this Bot are busy; retry when one finishes.", map[string]any{"retry_after": 60})
 		}
 	}
@@ -387,13 +389,13 @@ func (b *Service) arbitrateChild(ctx context.Context, record *brokerstate.Record
 			}
 		}
 		if mine >= b.maxChildren() {
-			return nil, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
+			return nil, model.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
 				fmt.Sprintf("All %d child slots for this session are busy; retry when one finishes.", b.maxChildren()),
 				map[string]any{"retry_after": 60})
 		}
 	}
 	if len(children) >= b.MachineChildren() {
-		return nil, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
+		return nil, model.RefuseRawWith(http.StatusTooManyRequests, "over_capacity",
 			fmt.Sprintf("All %d child sessions on this machine are busy; retry when one finishes.", b.MachineChildren()),
 			map[string]any{"retry_after": 60})
 	}
@@ -423,7 +425,7 @@ func (b *Service) arbitrateChild(ctx context.Context, record *brokerstate.Record
 			})
 			continue
 		}
-		return nil, brokerstate.RefuseWith(http.StatusConflict, "workspace_busy",
+		return nil, model.RefuseWith(http.StatusConflict, "workspace_busy",
 			"Another dispatch tree has reserved a path this task claims.",
 			map[string]any{
 				"blocking_task":  other.ID,
@@ -448,7 +450,7 @@ func (b *Service) finishChildDispatch(ctx context.Context, record brokerstate.Re
 	// The task is durable, so the commitment it carries is real: the item
 	// this dispatch named goes onto the board now, rather than waiting for a
 	// person to say a second time what the dispatch already said (BD-4).
-	namedWork, done := brokerstate.RecordContext(ctx)
+	namedWork, done := outboxsvc.RecordContext(ctx)
 	namedWorkErr := b.tasks.CommitNamedWork(namedWork, record)
 	done()
 	if namedWorkErr != nil {
@@ -478,10 +480,10 @@ func (b *Service) finishChildDispatch(ctx context.Context, record brokerstate.Re
 	// The durable task, not the caller's request, owns its tab and briefing:
 	// a caller that hung up once left `spawn_failed` "context canceled" beside
 	// an open tab. A resend of the same task id replays this record.
-	spawnCtx, spawnDone := brokerstate.EffectContext(ctx)
+	spawnCtx, spawnDone := outboxsvc.EffectContext(ctx)
 	defer spawnDone()
 	spawned := b.runtime.SpawnWithGoCache(spawnCtx, record, cwd, secret, opening)
-	if spawned.State == brokerstate.StateSpawnFailed {
+	if spawned.State == model.StateSpawnFailed {
 		settled, _ := b.settleChildOpeningFailure(ctx, record.ID, spawned.SpawnError)
 		return Dispatched{Record: settled, Warnings: warnings}, nil
 	}
@@ -489,7 +491,7 @@ func (b *Service) finishChildDispatch(ctx context.Context, record brokerstate.Re
 	// beat may already have moved it on — a progress note proves `briefed`
 	// while this request was still typing — and writing this copy back whole
 	// would put `spawning` over that proof.
-	outcome, cancel := brokerstate.RecordContext(ctx)
+	outcome, cancel := outboxsvc.RecordContext(ctx)
 	defer cancel()
 	record, err := b.tasks.Mutate(outcome, record.ID, "task.spawned", func(r *brokerstate.Record) error {
 		r.ChildTerminalID = spawned.ChildTerminalID
@@ -508,7 +510,7 @@ func (b *Service) finishChildDispatch(ctx context.Context, record brokerstate.Re
 		// command that was opened rather than continuing to say "unspecified".
 		r.Model = spawned.Model
 		r.ReasoningEffort = spawned.ReasoningEffort
-		if r.State == brokerstate.StateQueued {
+		if r.State == model.StateQueued {
 			r.State = spawned.State
 		}
 		return nil
@@ -523,8 +525,8 @@ func (b *Service) finishChildDispatch(ctx context.Context, record brokerstate.Re
 	// opened stays accountable; a tmux pane this dispatch made is closed.
 	// Should this settlement not be written, the record already says
 	// Unbriefed and the beat settles it (runClocks).
-	if record.Unbriefed && record.State == brokerstate.StateSpawning {
-		settled, ids, err := b.SettleResult(outcome, record.ID, brokerstate.StateSpawnFailed, brokerstate.UnbriefedVerdict(record), nil,
+	if record.Unbriefed && record.State == model.StateSpawning {
+		settled, ids, err := b.SettleResult(outcome, record.ID, model.StateSpawnFailed, brokerstate.UnbriefedVerdict(record), nil,
 			b.beatService.CloseChild(record, true)...)
 		if err == nil {
 			b.runtime.RunRecorded(ctx, ids)
@@ -535,9 +537,9 @@ func (b *Service) finishChildDispatch(ctx context.Context, record brokerstate.Re
 }
 
 func (b *Service) settleChildOpeningFailure(ctx context.Context, id, failure string) (brokerstate.Record, error) {
-	outcome, cancel := brokerstate.RecordContext(ctx)
+	outcome, cancel := outboxsvc.RecordContext(ctx)
 	defer cancel()
-	return b.Settle(outcome, id, brokerstate.StateSpawnFailed, failure, nil)
+	return b.Settle(outcome, id, model.StateSpawnFailed, failure, nil)
 }
 
 // dispatchDraft is the record a dispatch starts from: a Bot door's
@@ -559,7 +561,7 @@ func (b *Service) dispatchDraft(req DispatchRequest) (brokerstate.Record, error)
 }
 
 // resolveRootSession proves the declared owner is one live session on this machine.
-func (b *Service) resolveRootSession(ctx context.Context, root *brokerstate.RootRef) (session.Session, error) {
+func (b *Service) resolveRootSession(ctx context.Context, root *model.RootRef) (session.Session, error) {
 	if root == nil {
 		return session.Session{}, nil
 	}
@@ -567,7 +569,7 @@ func (b *Service) resolveRootSession(ctx context.Context, root *brokerstate.Root
 	if err == nil {
 		return s, nil
 	}
-	ref, ok := err.(brokerstate.Refusal)
+	ref, ok := err.(model.Refusal)
 	if !ok {
 		return session.Session{}, err
 	}
@@ -575,28 +577,28 @@ func (b *Service) resolveRootSession(ctx context.Context, root *brokerstate.Root
 		"name it: `clawdline dispatch --title <title> --claims <paths> --conversation <conversation id> " +
 		"--root-assistant <claude|codex|antigravity|grok>`. Do not downgrade owned work to detached polling."
 	if ref.Code == "conversation_ambiguous" {
-		return session.Session{}, brokerstate.Refuse(http.StatusConflict, "conversation_ambiguous",
+		return session.Session{}, model.Refuse(http.StatusConflict, "conversation_ambiguous",
 			"More than one live process of the declared assistant proves root.session_id; no owner was selected."+tail)
 	}
-	return session.Session{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "root_unresolved",
+	return session.Session{}, model.Refuse(http.StatusUnprocessableEntity, "root_unresolved",
 		"root.session_id did not resolve to one live process-bound session; completion notification, "+
 			"grouping and close cascade are not guaranteed."+tail)
 }
 
 // botRoot is the running Bot agent a brief's root names: a conversation no
 // live terminal proves and the Bot host has registered for a turn now.
-func (b *Service) botRoot(ctx context.Context, root *brokerstate.RootRef) (brokerstate.BotCaller, bool) {
+func (b *Service) botRoot(ctx context.Context, root *model.RootRef) (botsvc.BotCaller, bool) {
 	if root == nil || !brokerstate.IsLowercaseUUID(root.SessionID) {
-		return brokerstate.BotCaller{}, false
+		return botsvc.BotCaller{}, false
 	}
 	bot, ok := b.runtime.BotAgent(ctx, root.SessionID)
 	if !ok || bot.Assistant == "" {
-		return brokerstate.BotCaller{}, false
+		return botsvc.BotCaller{}, false
 	}
 	_, err := b.host.TerminalFor(ctx, root.SessionID, root.Assistant)
-	var ref brokerstate.Refusal
+	var ref model.Refusal
 	if err == nil || !errors.As(err, &ref) || ref.Code == "conversation_ambiguous" {
-		return brokerstate.BotCaller{}, false
+		return botsvc.BotCaller{}, false
 	}
 	return bot, true
 }
@@ -605,12 +607,12 @@ func (b *Service) botRoot(ctx context.Context, root *brokerstate.RootRef) (broke
 // with the CLI task id as its idempotency key, so a resend is the same Bot
 // command. The Bot's dispatch settings choose agent, model and timeout; the
 // brief's are not used. The task id is the Bot's; the CLI's draft is removed.
-func (b *Service) dispatchForBotAgent(ctx context.Context, req DispatchRequest, record brokerstate.Record, bot brokerstate.BotCaller) (Dispatched, error) {
+func (b *Service) dispatchForBotAgent(ctx context.Context, req DispatchRequest, record brokerstate.Record, bot botsvc.BotCaller) (Dispatched, error) {
 	if bot.Dispatch == nil {
-		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
+		return Dispatched{}, model.Refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
 			"This Bot turn has no dispatch tool, so its agent cannot dispatch; nothing was started.")
 	}
-	link, err := bot.Dispatch(brokerstate.HostContext(ctx), req.TaskID, record.Title, record.Instructions, record.Claims, record.Persona)
+	link, err := bot.Dispatch(botsvc.HostContext(ctx), req.TaskID, record.Title, record.Instructions, record.Claims, record.Persona)
 	if err != nil {
 		return Dispatched{}, botsvc.BotAgentRefusal(err)
 	}
@@ -662,7 +664,7 @@ func (b *Service) checkGeneration(ctx context.Context, project string, req Dispa
 	if !req.Offered || req.Generation == "" {
 		clause = "This dispatch carried no inventory_generation."
 	}
-	return brokerstate.RefuseRawWith(http.StatusConflict, "stale_inventory",
+	return model.RefuseRawWith(http.StatusConflict, "stale_inventory",
 		clause+" GET /v1/orchestrator/inventory?project="+inv.Repository+" answers "+inv.Generation+
 			"; the whole of it is in this error, so read it and resend with that value.",
 		beatsvc.WithRemedy(map[string]any{
@@ -683,7 +685,7 @@ func (b *Service) checkGeneration(ctx context.Context, project string, req Dispa
 // moved.
 func (b *Service) PlanWorktree(ctx context.Context, r brokerstate.Record) (*brokerstate.Worktree, []Warning, error) {
 	bad := func(msg string) (*brokerstate.Worktree, []Warning, error) {
-		return nil, nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
+		return nil, nil, model.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
 	if b == nil || b.tasks == nil || b.tasks.Resources.Git == nil {
 		return bad(`isolation:"worktree" needs project_dir to be inside a Git repository.`)
@@ -695,19 +697,19 @@ func (b *Service) PlanWorktree(ctx context.Context, r brokerstate.Record) (*brok
 	}
 	base, err := git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil || base == "" {
-		return nil, nil, brokerstate.Refuse(http.StatusConflict, "worktree_unavailable",
+		return nil, nil, model.Refuse(http.StatusConflict, "worktree_unavailable",
 			"This repository has no commit to use as a worktree base.")
 	}
 	path := b.tasks.WorktreePath(repo, r.ID)
-	if brokerstate.DirExists(path) {
+	if resourcesvc.DirExists(path) {
 		return bad("task_id cannot name a worktree branch or path.")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, nil, err
 	}
-	branch := brokerstate.BranchName(r.ID)
+	branch := resourcesvc.BranchName(r.ID)
 	if exists, known := git.BranchExists(ctx, repo, branch); !known || exists {
-		return nil, nil, brokerstate.RefuseRaw(http.StatusConflict, "worktree_unavailable",
+		return nil, nil, model.RefuseRaw(http.StatusConflict, "worktree_unavailable",
 			"The delivery branch "+branch+" already exists, or this machine could not tell whether it does.")
 	}
 	warnings := []Warning{}
@@ -725,7 +727,7 @@ func (b *Service) PlanWorktree(ctx context.Context, r brokerstate.Record) (*brok
 // HEAD, and creates no branch that could later move.
 func (b *Service) PlanGateWorktree(ctx context.Context, r brokerstate.Record) (*brokerstate.Worktree, []Warning, error) {
 	bad := func(code, message string) (*brokerstate.Worktree, []Warning, error) {
-		return nil, nil, brokerstate.Refuse(http.StatusConflict, code, message)
+		return nil, nil, model.Refuse(http.StatusConflict, code, message)
 	}
 	if r.Gate == nil {
 		return bad("gate_origin_missing", "The verification checker has no immutable origin.")
@@ -755,8 +757,8 @@ func (b *Service) PlanGateWorktree(ctx context.Context, r brokerstate.Record) (*
 		return bad("gate_base_unresolved", "The frozen gate base is not an exact commit in this repository.")
 	}
 	path := b.tasks.WorktreePath(repo, r.ID)
-	if brokerstate.DirExists(path) {
-		return nil, nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", "task_id cannot name a worktree path.")
+	if resourcesvc.DirExists(path) {
+		return nil, nil, model.Refuse(http.StatusUnprocessableEntity, "bad_task", "task_id cannot name a worktree path.")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, nil, err

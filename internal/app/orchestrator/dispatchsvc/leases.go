@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
@@ -113,48 +114,48 @@ func leaseKey(req brokerstate.LeaseRequest) (string, error) {
 	switch req.Resource {
 	case brokerstate.ResourceCompile:
 		if req.Checkout != "" {
-			return "", brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "The compile slot is the machine's; it takes no checkout.")
+			return "", model.Refuse(http.StatusBadRequest, "bad_lease", "The compile slot is the machine's; it takes no checkout.")
 		}
 		return brokerstate.CompileKey, nil
 	case brokerstate.ResourceRestart:
 		if req.Checkout != "" {
-			return "", brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "The daemon restart slot takes no checkout.")
+			return "", model.Refuse(http.StatusBadRequest, "bad_lease", "The daemon restart slot takes no checkout.")
 		}
 		return brokerstate.CompileKey, nil
 	case brokerstate.ResourceLanding:
 		dir := strings.TrimSpace(req.Checkout)
 		if dir == "" || !filepath.IsAbs(dir) {
-			return "", brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "A landing lease names the absolute path of the checkout it lands into.")
+			return "", model.Refuse(http.StatusBadRequest, "bad_lease", "A landing lease names the absolute path of the checkout it lands into.")
 		}
 		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = resolved
 		}
 		return filepath.Clean(dir), nil
 	case "":
-		return "", brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "resource is required: heavy_compile, landing or daemon_restart.")
+		return "", model.Refuse(http.StatusBadRequest, "bad_lease", "resource is required: heavy_compile, landing or daemon_restart.")
 	}
-	return "", brokerstate.RefuseWith(http.StatusBadRequest, "unknown_resource",
+	return "", model.RefuseWith(http.StatusBadRequest, "unknown_resource",
 		"This machine leases heavy_compile, landing and daemon_restart only.", map[string]any{"resource": req.Resource})
 }
 
 func validLeaseRequest(req brokerstate.LeaseRequest) error {
 	if !brokerstate.IsLowercaseUUID(req.RequestID) {
-		return brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "request_id must be one lowercase UUID; it is how the lease knows you.")
+		return model.Refuse(http.StatusBadRequest, "bad_lease", "request_id must be one lowercase UUID; it is how the lease knows you.")
 	}
 	if strings.TrimSpace(req.Holder) == "" || len(req.Holder) > brokerstate.LeaseHolderLabel {
-		return brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "holder is a label of at most 200 characters, and it is required.")
+		return model.Refuse(http.StatusBadRequest, "bad_lease", "holder is a label of at most 200 characters, and it is required.")
 	}
 	if len(req.Reason) > brokerstate.LeaseReasonLabel {
-		return brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "reason is at most 500 characters.")
+		return model.Refuse(http.StatusBadRequest, "bad_lease", "reason is at most 500 characters.")
 	}
 	if req.Session != "" && !brokerstate.IsLowercaseUUID(req.Session) {
 		return sessionIsTerminal(req.Session)
 	}
-	if req.CallbackTaskID != "" && (req.Resource != brokerstate.ResourceCompile || !brokerstate.IsTaskID(req.CallbackTaskID)) {
-		return brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "callback_task_id must be a callback UUID on heavy_compile.")
+	if req.CallbackTaskID != "" && (req.Resource != brokerstate.ResourceCompile || !model.IsTaskID(req.CallbackTaskID)) {
+		return model.Refuse(http.StatusBadRequest, "bad_lease", "callback_task_id must be a callback UUID on heavy_compile.")
 	}
 	if req.PID < 0 {
-		return brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "pid must be positive.")
+		return model.Refuse(http.StatusBadRequest, "bad_lease", "pid must be positive.")
 	}
 	return nil
 }
@@ -162,8 +163,8 @@ func validLeaseRequest(req brokerstate.LeaseRequest) error {
 // sessionIsTerminal is the one refusal for a session named the other way
 // (#36): a value that is not a conversation id is a terminal, a tty or a
 // label, and none of them is a session here.
-func sessionIsTerminal(value string) brokerstate.Refusal {
-	return brokerstate.RefuseWith(http.StatusConflict, "session_id_is_terminal",
+func sessionIsTerminal(value string) model.Refusal {
+	return model.RefuseWith(http.StatusConflict, "session_id_is_terminal",
 		"A session is named by its conversation id (one lowercase UUID) everywhere on this daemon; that value "+
 			"is not one. A terminal id is a place a session is, not the session. Resolve yours with "+
 			"GET /v1/orchestrator/whoami?conversation_id=… and send the conversation id.",
@@ -259,7 +260,7 @@ func (b *Coordination) Acquire(ctx context.Context, req brokerstate.LeaseRequest
 			if mine < 0 {
 				callbackMoved = req.CallbackTaskID != ""
 				if line := b.leaseLine(); len(waiters) >= line {
-					return change, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "queue_full",
+					return change, model.RefuseRawWith(http.StatusTooManyRequests, "queue_full",
 						fmt.Sprintf("%d askers are already waiting for this lease; nothing was queued.", line),
 						map[string]any{"retry_after": 30, "limit": line})
 				}
@@ -418,7 +419,7 @@ func (b *Coordination) ownerMove(ctx context.Context, o LeaseOwner, move string)
 
 func (b *Coordination) MoveOwnerLease(ctx context.Context, o LeaseOwner, move string) (LeaseAnswer, error) {
 	if !brokerstate.IsLowercaseUUID(o.RequestID) {
-		return LeaseAnswer{}, brokerstate.Refuse(http.StatusBadRequest, "bad_lease", "request_id must be the lowercase UUID the lease was asked with.")
+		return LeaseAnswer{}, model.Refuse(http.StatusBadRequest, "bad_lease", "request_id must be the lowercase UUID the lease was asked with.")
 	}
 	key, err := leaseKey(brokerstate.LeaseRequest{Resource: o.Resource, Checkout: o.Checkout})
 	if err != nil {
@@ -444,7 +445,7 @@ func (b *Coordination) MoveOwnerLease(ctx context.Context, o LeaseOwner, move st
 		switch move {
 		case "renewed":
 			if h == nil || h.RequestID != o.RequestID {
-				return change, brokerstate.RefuseWith(http.StatusConflict, "lease_lost",
+				return change, model.RefuseWith(http.StatusConflict, "lease_lost",
 					"This request does not hold the lease any more; ask for it again before going on.",
 					map[string]any{"resource": o.Resource, "key": key})
 			}
@@ -470,7 +471,7 @@ func (b *Coordination) MoveOwnerLease(ctx context.Context, o LeaseOwner, move st
 						return change, nil
 					}
 				}
-				return change, brokerstate.Refuse(http.StatusForbidden, "not_holder", "Another request holds this lease.")
+				return change, model.Refuse(http.StatusForbidden, "not_holder", "Another request holds this lease.")
 			}
 			callbackMoved = h.CallbackTaskID != ""
 			change.ClearHolder = true
@@ -485,7 +486,7 @@ func (b *Coordination) MoveOwnerLease(ctx context.Context, o LeaseOwner, move st
 					return change, nil
 				}
 			}
-			return change, brokerstate.Refuse(http.StatusNotFound, "not_queued", "That request is not waiting for this lease.")
+			return change, model.Refuse(http.StatusNotFound, "not_queued", "That request is not waiting for this lease.")
 		}
 		return change, nil
 	})

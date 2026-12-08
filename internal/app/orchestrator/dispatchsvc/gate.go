@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/task"
 )
@@ -27,10 +28,10 @@ var gateGitObject = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 func admitGateOrigin(raw json.RawMessage, kind, assistant, isolation string, claims []string) (*brokerstate.GateOrigin, error) {
 	bad := func(message string) (*brokerstate.GateOrigin, error) {
-		return nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_gate_origin", message)
+		return nil, model.Refuse(http.StatusUnprocessableEntity, "bad_gate_origin", message)
 	}
 	badRaw := func(message string) (*brokerstate.GateOrigin, error) {
-		return nil, brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_gate_origin", message)
+		return nil, model.RefuseRaw(http.StatusUnprocessableEntity, "bad_gate_origin", message)
 	}
 	if kind != brokerstate.TaskKindVerificationGate {
 		if len(raw) != 0 && string(raw) != "null" {
@@ -59,7 +60,7 @@ func admitGateOrigin(raw json.RawMessage, kind, assistant, isolation string, cla
 	if len(claims) != 0 {
 		return bad("A verification_gate task is read-only and must declare claims: [].")
 	}
-	if gate.Origin != brokerstate.TaskKindVerificationGate || !brokerstate.IsTaskID(gate.RoundID) || gate.Attempt < 0 || gate.Attempt >= contract.WorkGateTasksPerRoundLimit {
+	if gate.Origin != brokerstate.TaskKindVerificationGate || !model.IsTaskID(gate.RoundID) || gate.Attempt < 0 || gate.Attempt >= contract.WorkGateTasksPerRoundLimit {
 		return bad("verification_gate must name origin verification_gate, a lowercase-UUID round_id, and attempt 0 or 1.")
 	}
 	if !gateGitObject.MatchString(gate.BaseCommit) || !gateGitObject.MatchString(gate.Candidate.Commit) ||
@@ -72,7 +73,7 @@ func admitGateOrigin(raw json.RawMessage, kind, assistant, isolation string, cla
 	}
 	c := gate.Candidate
 	if !filepath.IsAbs(c.Repository) || !filepath.IsAbs(c.Worktree) || strings.TrimSpace(c.Branch) == "" ||
-		!brokerstate.IsTaskID(c.AssignmentID) || !brokerstate.IsTaskID(c.OwnerSessionID) || c.Cycle < 1 || c.CriteriaVersion < 1 ||
+		!model.IsTaskID(c.AssignmentID) || !model.IsTaskID(c.OwnerSessionID) || c.Cycle < 1 || c.CriteriaVersion < 1 ||
 		c.CriteriaVersion != gate.Acceptance.Version || c.CriteriaDigest != gate.Acceptance.Digest ||
 		c.CreatedAt <= 0 || c.UntrackedFiles < 0 {
 		return bad("verification_gate candidate metadata is incomplete or disagrees with the frozen acceptance.")
@@ -101,13 +102,13 @@ func validGateKey(key string) bool {
 
 func validateEvidenceMeta(meta contract.WorkGateEvidenceSubmission) error {
 	if !gateHexDigest.MatchString(meta.Sha256) || meta.ByteCount < 0 {
-		return brokerstate.Refuse(http.StatusUnprocessableEntity, "invalid_gate_evidence", "Evidence needs a lowercase SHA-256 digest and a non-negative byte_count.")
+		return model.Refuse(http.StatusUnprocessableEntity, "invalid_gate_evidence", "Evidence needs a lowercase SHA-256 digest and a non-negative byte_count.")
 	}
 	if strings.TrimSpace(meta.MediaType) == "" || len(meta.MediaType) > contract.WorkGateEvidenceStringBytesLimit {
-		return brokerstate.Refuse(http.StatusUnprocessableEntity, "invalid_gate_evidence_media", "Evidence needs a bounded media_type.")
+		return model.Refuse(http.StatusUnprocessableEntity, "invalid_gate_evidence_media", "Evidence needs a bounded media_type.")
 	}
 	if _, _, err := mime.ParseMediaType(meta.MediaType); err != nil {
-		return brokerstate.Refuse(http.StatusUnprocessableEntity, "invalid_gate_evidence_media", "Evidence media_type is not a valid media type.")
+		return model.Refuse(http.StatusUnprocessableEntity, "invalid_gate_evidence_media", "Evidence media_type is not a valid media type.")
 	}
 	return nil
 }
@@ -117,7 +118,7 @@ func validateEvidenceMeta(meta contract.WorkGateEvidenceSubmission) error {
 // published the exact stream and receipt.
 func (b *Coordination) SubmitGateEvidence(ctx context.Context, id, secret, key string, meta contract.WorkGateEvidenceSubmission, src io.Reader) (contract.WorkGateEvidenceReceipt, error) {
 	if !validGateKey(key) {
-		return contract.WorkGateEvidenceReceipt{}, brokerstate.Refuse(http.StatusBadRequest, "idempotency_key_required",
+		return contract.WorkGateEvidenceReceipt{}, model.Refuse(http.StatusBadRequest, "idempotency_key_required",
 			fmt.Sprintf("Gate evidence needs an Idempotency-Key header of at most %d bytes.", contract.WorkGateEvidenceStringBytesLimit))
 	}
 	if err := validateEvidenceMeta(meta); err != nil {
@@ -128,7 +129,7 @@ func (b *Coordination) SubmitGateEvidence(ctx context.Context, id, secret, key s
 		return contract.WorkGateEvidenceReceipt{}, err
 	}
 	if r.Gate == nil || r.Kind != brokerstate.TaskKindVerificationGate {
-		return contract.WorkGateEvidenceReceipt{}, brokerstate.Refuse(http.StatusConflict, "not_verification_gate", "Only a verification_gate task may submit gate evidence.")
+		return contract.WorkGateEvidenceReceipt{}, model.Refuse(http.StatusConflict, "not_verification_gate", "Only a verification_gate task may submit gate evidence.")
 	}
 	b.gateMu.Lock()
 	defer b.gateMu.Unlock()
@@ -160,7 +161,7 @@ func (b *Coordination) SubmitGateEvidence(ctx context.Context, id, secret, key s
 // bytes, every artifact and the checkout tree before settling the task.
 func (b *Coordination) SubmitGateResult(ctx context.Context, id, secret, key string, body []byte) (contract.WorkGateResultReceipt, error) {
 	if !validGateKey(key) {
-		return contract.WorkGateResultReceipt{}, brokerstate.Refuse(http.StatusBadRequest, "idempotency_key_required",
+		return contract.WorkGateResultReceipt{}, model.Refuse(http.StatusBadRequest, "idempotency_key_required",
 			fmt.Sprintf("A gate result needs an Idempotency-Key header of at most %d bytes.", contract.WorkGateEvidenceStringBytesLimit))
 	}
 	r, _, err := b.tasks.Authenticate(ctx, id, secret)
@@ -168,7 +169,7 @@ func (b *Coordination) SubmitGateResult(ctx context.Context, id, secret, key str
 		return contract.WorkGateResultReceipt{}, err
 	}
 	if r.Gate == nil || r.Kind != brokerstate.TaskKindVerificationGate {
-		return contract.WorkGateResultReceipt{}, brokerstate.Refuse(http.StatusConflict, "not_verification_gate", "Only a verification_gate task may submit a gate result.")
+		return contract.WorkGateResultReceipt{}, model.Refuse(http.StatusConflict, "not_verification_gate", "Only a verification_gate task may submit a gate result.")
 	}
 	result, err := contract.DecodeWorkGateResult(body)
 	if err != nil {
@@ -194,7 +195,7 @@ func (b *Coordination) SubmitGateResult(ctx context.Context, id, secret, key str
 		return contract.WorkGateResultReceipt{}, err
 	}
 	if !settled {
-		return contract.WorkGateResultReceipt{}, brokerstate.Refuse(http.StatusConflict, "gate_result_not_settled", "The durable gate result was not settled; retry with the same Idempotency-Key.")
+		return contract.WorkGateResultReceipt{}, model.Refuse(http.StatusConflict, "gate_result_not_settled", "The durable gate result was not settled; retry with the same Idempotency-Key.")
 	}
 	return receipt, nil
 }
@@ -204,7 +205,7 @@ func validateGateResultIdentity(r brokerstate.Record, result contract.WorkGateRe
 	if g == nil || result.TaskID != r.ID || result.RoundID != g.RoundID ||
 		result.CandidateCommit != g.Candidate.Commit || result.CandidateTree != g.Candidate.Tree ||
 		result.CriteriaVersion != g.Acceptance.Version || result.CriteriaDigest != g.Acceptance.Digest {
-		return brokerstate.Refuse(http.StatusConflict, "gate_identity_mismatch", "The result does not name this task's frozen round, candidate, tree, criteria version and digest.")
+		return model.Refuse(http.StatusConflict, "gate_identity_mismatch", "The result does not name this task's frozen round, candidate, tree, criteria version and digest.")
 	}
 	return nil
 }
@@ -220,7 +221,7 @@ func (b *Coordination) ValidateGateArtifacts(taskID string, result contract.Work
 			if _, _, err := b.tasks.Resources.Tasks.ReadGateEvidence(taskID, artifactID); err != nil {
 				var storage *task.GateStorageError
 				if errors.As(err, &storage) && storage.Code == "gate_evidence_not_found" {
-					return brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "gate_evidence_not_found", "The result names evidence that was not durably uploaded: "+artifactID+".")
+					return model.RefuseRaw(http.StatusUnprocessableEntity, "gate_evidence_not_found", "The result names evidence that was not durably uploaded: "+artifactID+".")
 				}
 				return gateStoreFailure(err)
 			}
@@ -241,7 +242,7 @@ func (b *Coordination) CollectGate(ctx context.Context, r brokerstate.Record) (b
 		return false, gateContractFailure(err)
 	}
 	if receipt.TaskID != r.ID || receipt.Verdict != result.Verdict || receipt.Sha256 != DigestGate(body) {
-		return false, brokerstate.Refuse(http.StatusConflict, "gate_result_corrupt", "The durable gate result receipt does not match its exact bytes.")
+		return false, model.Refuse(http.StatusConflict, "gate_result_corrupt", "The durable gate result receipt does not match its exact bytes.")
 	}
 	if err := validateGateResultIdentity(r, result); err != nil {
 		return false, err
@@ -250,14 +251,14 @@ func (b *Coordination) CollectGate(ctx context.Context, r brokerstate.Record) (b
 		return false, err
 	}
 	if r.Worktree == nil || !r.Worktree.Detached || r.Gate == nil {
-		return false, brokerstate.Refuse(http.StatusConflict, "gate_checkout_invalid", "The verification gate has no detached candidate checkout.")
+		return false, model.Refuse(http.StatusConflict, "gate_checkout_invalid", "The verification gate has no detached candidate checkout.")
 	}
 	snapshot, err := b.tasks.Resources.Git.SnapshotCheckout(ctx, r.Worktree.Path)
 	if err != nil {
-		return false, brokerstate.RefuseRaw(http.StatusConflict, "gate_checkout_unreadable", "The checker checkout could not be independently read: "+err.Error())
+		return false, model.RefuseRaw(http.StatusConflict, "gate_checkout_unreadable", "The checker checkout could not be independently read: "+err.Error())
 	}
 	if snapshot.Head != r.Gate.Candidate.Commit || snapshot.HeadTree != r.Gate.Candidate.Tree || snapshot.Tree != r.Gate.Candidate.Tree {
-		return false, brokerstate.RefuseWith(http.StatusConflict, "gate_candidate_changed",
+		return false, model.RefuseWith(http.StatusConflict, "gate_candidate_changed",
 			"The checker checkout no longer has the frozen candidate commit and clean tree; the durable verdict cannot settle.",
 			map[string]any{"candidate_commit": r.Gate.Candidate.Commit, "candidate_tree": r.Gate.Candidate.Tree})
 	}
@@ -265,7 +266,7 @@ func (b *Coordination) CollectGate(ctx context.Context, r brokerstate.Record) (b
 		Protocol: brokerstate.Protocol, TaskID: r.ID, Status: "success", Summary: result.Summary,
 		GateVerdict: &result, FinishedAt: b.tasks.Now().UTC().Format(time.RFC3339),
 	}
-	if _, err := b.dispatch.Settle(ctx, r.ID, brokerstate.StateSuccess, "", &ordinary); err != nil {
+	if _, err := b.dispatch.Settle(ctx, r.ID, model.StateSuccess, "", &ordinary); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -277,7 +278,7 @@ func gateContractFailure(err error) error {
 	if errors.As(err, &contractErr) {
 		code = contractErr.Code
 	}
-	return brokerstate.RefuseRaw(http.StatusUnprocessableEntity, code, err.Error())
+	return model.RefuseRaw(http.StatusUnprocessableEntity, code, err.Error())
 }
 
 func gateStoreFailure(err error) error {
@@ -287,7 +288,7 @@ func gateStoreFailure(err error) error {
 		if strings.HasPrefix(storage.Code, "invalid_") || strings.Contains(storage.Code, "mismatch") || strings.HasSuffix(storage.Code, "too_large") {
 			status = http.StatusUnprocessableEntity
 		}
-		return brokerstate.RefuseRaw(status, storage.Code, storage.Code)
+		return model.RefuseRaw(status, storage.Code, storage.Code)
 	}
 	return fmt.Errorf("gate durable store: %w", err)
 }

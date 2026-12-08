@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -101,8 +102,14 @@ func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 		return []session.Session{{ID: "%71", Assistant: session.AssistantClaude}}
 	}
 	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return bypassScreen, true }
-	r := Record{Protocol: Protocol, ID: "d1a10001-0000-4000-8000-000000000001", Assistant: "claude",
-		Title: "daily", Claims: []string{}, ScheduleID: "5c000000-0000-4000-8000-000000000004"}
+	r := Record{
+		Protocol:       Protocol,
+		ID:             "d1a10001-0000-4000-8000-000000000001",
+		Assistant:      "claude",
+		Title:          "daily",
+		Claims:         []string{},
+		RecordSchedule: brokerstate.RecordSchedule{ScheduleID: "5c000000-0000-4000-8000-000000000004"},
+	}
 
 	started := time.Now()
 	got := b.Spawn(ctx, r, t.TempDir(), dialogSecret, func() {})

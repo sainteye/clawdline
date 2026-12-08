@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -81,7 +82,7 @@ func vimMode(screen string) bool {
 // ComposerHolds is the text of the input line when ReadComposer calls it a
 // draft, and "" otherwise.
 func ComposerHolds(screen string, assistant session.Assistant) string {
-	if brokerstate.ReadComposer(screen, assistant) != brokerstate.ComposerDraft {
+	if brokerstate.ReadComposer(screen, assistant) != outboxsvc.ComposerDraft {
 		return ""
 	}
 	_, _, line := brokerstate.ReadComposerDetails(screen, assistant)
@@ -90,7 +91,7 @@ func ComposerHolds(screen string, assistant session.Assistant) string {
 
 // StashDraft is the Prepare for a Claude Code root whose composer showed
 // `expect` on two looks a hold apart. It writes what it found to *found.
-func StashDraft(expect string, found *string) brokerstate.Prepare {
+func StashDraft(expect string, found *string) outboxsvc.Prepare {
 	return func(ctx context.Context, press func([]byte) error, look func() (string, bool)) error {
 		before, ok := look()
 		if !ok || vimMode(before) || StashShown(before) ||

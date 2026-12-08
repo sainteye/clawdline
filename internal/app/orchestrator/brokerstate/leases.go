@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
@@ -103,15 +104,15 @@ type LeaseWaiter struct {
 
 // LeaseStoreError is a store failure said as a refusal.
 func LeaseStoreError(err error) error {
-	var ref Refusal
+	var ref model.Refusal
 	if errors.As(err, &ref) {
 		return ref
 	}
 	if errors.Is(err, receipt.ErrBusy) {
-		return RefuseWith(http.StatusServiceUnavailable, "orchestrator_store_busy",
+		return model.RefuseWith(http.StatusServiceUnavailable, "orchestrator_store_busy",
 			"Another writer held the broker's store longer than this one waits; nothing was changed. Retry.",
 			map[string]any{"retry_after": 1})
 	}
-	return RefuseWith(http.StatusServiceUnavailable, "orchestrator_store_unavailable",
+	return model.RefuseWith(http.StatusServiceUnavailable, "orchestrator_store_unavailable",
 		"The broker's store could not be read; nothing was changed.", map[string]any{"cause": err.Error()})
 }

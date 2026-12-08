@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -225,13 +226,20 @@ func TestWorkChangedOnlyBridgeFallbackForNonContinuingTask(t *testing.T) {
 	now := time.Now().UTC()
 	id := "b0a10001-0000-4000-8000-000000000099"
 	r := Record{
-		Protocol: Protocol, ID: id, Assistant: "claude", Title: "no-review child",
-		State: StateSuccess, CreatedAt: now, FinishedAt: now, Claims: []string{}, TimeoutMinutes: 60,
-		AssistantOwner: &AssistantOwner{
+		Protocol:       Protocol,
+		ID:             id,
+		Assistant:      "claude",
+		Title:          "no-review child",
+		State:          StateSuccess,
+		CreatedAt:      now,
+		FinishedAt:     now,
+		Claims:         []string{},
+		TimeoutMinutes: 60,
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{
 			Fence:                pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}},
 			TurnID:               "turn",
 			ContinueOnCompletion: false,
-		},
+		}},
 	}
 	if err := b.Save(ctx, r, HashSecret("s"), "task.finished"); err != nil {
 		t.Fatal(err)
@@ -293,8 +301,10 @@ func TestAttachAssistantHostIsRaceFreeUnderConcurrentBrokerReads(t *testing.T) {
 	}
 	ordinary := Record{ID: "ord-1", Assistant: "claude", State: StateBriefed}
 	botOwned := Record{
-		ID: "bot-1", Assistant: "claude", State: StateBriefed,
-		AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "t1"},
+		ID:              "bot-1",
+		Assistant:       "claude",
+		State:           StateBriefed,
+		RecordOwnership: brokerstate.RecordOwnership{AssistantOwner: &AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "b"}}, TurnID: "t1"}},
 	}
 
 	var wg sync.WaitGroup

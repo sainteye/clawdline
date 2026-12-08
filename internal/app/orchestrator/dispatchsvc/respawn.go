@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
@@ -29,8 +30,8 @@ type Respawned struct {
 
 // Respawn retries one spawn_failed task.
 func (b *Service) Respawn(ctx context.Context, id, supplied string) (Respawned, error) {
-	if !brokerstate.IsTaskID(id) {
-		return Respawned{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+	if !model.IsTaskID(id) {
+		return Respawned{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"task_id must be a lowercase UUID.")
 	}
 	origin, _, err := b.tasks.Record(ctx, id)
@@ -41,8 +42,8 @@ func (b *Service) Respawn(ctx context.Context, id, supplied string) (Respawned, 
 	// answer, a timeout had a session that read the briefing, and a cancel was
 	// somebody's decision — copying any of those into a new tab would be
 	// re-running work, not retrying a dispatch.
-	if origin.State != brokerstate.StateSpawnFailed {
-		return Respawned{}, brokerstate.RefuseRawWith(http.StatusConflict, "not_respawnable",
+	if origin.State != model.StateSpawnFailed {
+		return Respawned{}, model.RefuseRawWith(http.StatusConflict, "not_respawnable",
 			fmt.Sprintf("Only a spawn_failed task may be respawned; task %s is %s.", id, origin.State),
 			map[string]any{"state": string(origin.State)})
 	}
@@ -58,13 +59,13 @@ func (b *Service) Respawn(ctx context.Context, id, supplied string) (Respawned, 
 		code = "gate_respawn_exhausted"
 	}
 	if descendants >= limit {
-		return Respawned{}, brokerstate.RefuseRawWith(http.StatusConflict, code,
+		return Respawned{}, model.RefuseRawWith(http.StatusConflict, code,
 			fmt.Sprintf("Task %s has already been respawned %d times; the limit is %d. "+
 				"Dispatch a new task, or find out why the tab will not open.", original, descendants, limit),
 			map[string]any{"original_task": original, "respawns": descendants, "limit": limit})
 	}
 	if supplied != "" && !IsTaskSecret(supplied) {
-		return Respawned{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return Respawned{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"secret must be 64 hex characters.")
 	}
 	body, err := os.ReadFile(filepath.Join(b.tasks.Resources.Tasks.Path(id), "task.json"))
@@ -73,7 +74,7 @@ func (b *Service) Respawn(ctx context.Context, id, supplied string) (Respawned, 
 		err = json.Unmarshal(body, &brief)
 	}
 	if err != nil || brief == nil {
-		return Respawned{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
+		return Respawned{}, model.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"The original task.json is gone, so there is nothing to respawn from; write a new one.")
 	}
 	secret := supplied
@@ -84,7 +85,7 @@ func (b *Service) Respawn(ctx context.Context, id, supplied string) (Respawned, 
 	brief["task_id"] = fresh
 	delete(brief, "credential_sha256")
 	if err := b.WriteBriefOnce(fresh, brief); err != nil {
-		return Respawned{}, brokerstate.Refuse(http.StatusInternalServerError, "internal",
+		return Respawned{}, model.Refuse(http.StatusInternalServerError, "internal",
 			"Could not write the respawned task file.")
 	}
 	out, err := b.Dispatch(ctx, DispatchRequest{

@@ -12,6 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -56,7 +57,7 @@ func (p resourceOwnerEvidence) CallbackPresence(r resourcesvc.Task) string {
 
 func (b *Broker) ResourceService() *resourcesvc.Service {
 	b.Resources.Bind(func() resourcesvc.Store { return b.Store }, resourceTaskSource{b}, resourceOwnerEvidence{b}, resourcesvc.Timing{
-		Now: b.Now, Record: brokerstate.RecordContext, SweepTimeout: beatsvc.ReclaimDeadline,
+		Now: b.Now, Record: outboxsvc.RecordContext, SweepTimeout: beatsvc.ReclaimDeadline,
 		LeaseKind: brokerstate.ResourceCompile, LeaseKey: brokerstate.CompileKey, LeasePoll: brokerstate.LeaseRetry * time.Second, WaiterTTL: brokerstate.WaiterSilence,
 	}, resourcesvc.AdmissionRecovery{
 		ProcessTableStalled: func() bool {
@@ -83,13 +84,13 @@ func (p resourceTaskSource) DecodeTask(raw json.RawMessage) (resourcesvc.Task, e
 	if err != nil {
 		return resourcesvc.Task{}, err
 	}
-	if !brokerstate.IsTaskID(r.ID) {
+	if !model.IsTaskID(r.ID) {
 		return resourcesvc.Task{}, model.NotFoundTask()
 	}
 	return brokerstate.ResourceTask(r), nil
 }
 
-func (p resourceTaskSource) ReadRoot(ctx context.Context, id string) (brokerstate.RootAssignment, error) {
+func (p resourceTaskSource) ReadRoot(ctx context.Context, id string) (model.RootAssignment, error) {
 	return p.b.RootAssignmentByID(ctx, id)
 }
 
@@ -120,7 +121,7 @@ func (p resourceOwnerEvidence) ChildTabs(ctx context.Context) resourcesvc.TabEvi
 	return brokerstate.ResourceTabs(p.b.Read(ctx))
 }
 
-func (p resourceOwnerEvidence) RootPresence(ctx context.Context, a brokerstate.RootAssignment) (bool, string, error) {
+func (p resourceOwnerEvidence) RootPresence(ctx context.Context, a model.RootAssignment) (bool, string, error) {
 	var processErr error
 	proof := beatsvc.RootCleanupWithOccupancy(p.b.Read(ctx), a, func(paths ...string) (string, error) {
 		inside, err := p.b.Occupied(ctx, paths...)
@@ -221,23 +222,23 @@ func (b *Broker) RegisterGateGoCache(ctx context.Context, r brokerstate.Record) 
 	return b.ResourceService().RegisterGateGoCache(ctx, brokerstate.ResourceTask(r))
 }
 
-func (b *Broker) RecordTaskGoCacheDecision(ctx context.Context, r brokerstate.Record, d brokerstate.ReclaimDecision, at time.Time) {
+func (b *Broker) RecordTaskGoCacheDecision(ctx context.Context, r brokerstate.Record, d resourcesvc.ReclaimDecision, at time.Time) {
 	b.ResourceService().RecordGoCacheDecision(ctx, brokerstate.ResourceTask(r), d, at)
 }
 
-func (b *Broker) ReclaimTaskDir(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) brokerstate.ReclaimDecision {
+func (b *Broker) ReclaimTaskDir(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) resourcesvc.ReclaimDecision {
 	return b.ResourceService().ReclaimScratch(ctx, brokerstate.ResourceTabs(rd), brokerstate.ResourceTask(r), now, dryRun)
 }
 
-func (b *Broker) ReclaimTaskArtifacts(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) brokerstate.ReclaimDecision {
+func (b *Broker) ReclaimTaskArtifacts(ctx context.Context, rd brokerstate.Reading, r brokerstate.Record, now time.Time, dryRun bool) resourcesvc.ReclaimDecision {
 	return b.ResourceService().ReclaimArtifacts(ctx, brokerstate.ResourceTabs(rd), brokerstate.ResourceTask(r), now, dryRun)
 }
 
-func (b *Broker) ReclaimRootWorktrees(ctx context.Context, rep *brokerstate.ReclaimReport, dryRun bool) {
+func (b *Broker) ReclaimRootWorktrees(ctx context.Context, rep *resourcesvc.ReclaimReport, dryRun bool) {
 	b.ResourceService().ReclaimRootWorktrees(ctx, rep, brokerstate.RootWorktreeRetentionSecondsLimit*time.Second, dryRun)
 }
 
-func (b *Broker) ReclaimRootAssignmentCaches(ctx context.Context, rep *brokerstate.ReclaimReport, dryRun bool) {
+func (b *Broker) ReclaimRootAssignmentCaches(ctx context.Context, rep *resourcesvc.ReclaimReport, dryRun bool) {
 	b.ResourceService().ReclaimRootAssignmentCaches(ctx, rep, brokerstate.RootAssignmentCacheRetentionSecondsLimit*time.Second, dryRun)
 }
 

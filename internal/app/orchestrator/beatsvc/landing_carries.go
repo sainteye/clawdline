@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 )
 
 // IncorporateCarried settles the deliveries a just-landed task declared it
@@ -19,20 +20,20 @@ import (
 // gate it. Otherwise it stays pending and its note says why. A failure here
 // never undoes the carrier's own landing.
 func (b *Maintenance) IncorporateCarried(ctx context.Context, carrier brokerstate.Record) {
-	if carrier.Landing == nil || carrier.Landing.State != brokerstate.LandingLanded || carrier.Landing.Commit == "" || carrier.Result == nil {
+	if carrier.Landing == nil || carrier.Landing.State != model.LandingLanded || carrier.Landing.Commit == "" || carrier.Result == nil {
 		return
 	}
 	for _, id := range carrier.Result.Carries {
-		if id == carrier.ID || !brokerstate.IsTaskID(id) {
+		if id == carrier.ID || !model.IsTaskID(id) {
 			continue
 		}
 		r, _, err := b.tasks.Record(ctx, id)
-		if err != nil || !r.State.Terminal() || r.Landing == nil || r.Landing.State != brokerstate.LandingPending {
+		if err != nil || !r.State.Terminal() || r.Landing == nil || r.Landing.State != model.LandingPending {
 			continue
 		}
 		why := b.carriedPatchesRefusal(ctx, r, carrier)
 		if why == "" {
-			_, err = b.ApplyLanding(ctx, id, brokerstate.LandingRequest{State: string(brokerstate.LandingIncorporated), Target: carrier.Landing.Target,
+			_, err = b.ApplyLanding(ctx, id, brokerstate.LandingRequest{State: string(model.LandingIncorporated), Target: carrier.Landing.Target,
 				Commit: carrier.Landing.Commit, CarrierTask: carrier.ID, Machine: true,
 				Note: fmt.Sprintf("Declared as carried by task %s; git cherry found every commit of this delivery patch-equivalent in %s.", carrier.ID, brokerstate.ShortCommit(carrier.Landing.Commit))})
 			if err == nil {
@@ -42,7 +43,7 @@ func (b *Maintenance) IncorporateCarried(ctx context.Context, carrier brokerstat
 		}
 		// Best effort: the reason is advisory, and a failed write leaves
 		// the landing pending exactly as it was.
-		_, _ = b.ApplyLanding(ctx, id, brokerstate.LandingRequest{State: string(brokerstate.LandingPending), Target: r.Landing.Target, Machine: true,
+		_, _ = b.ApplyLanding(ctx, id, brokerstate.LandingRequest{State: string(model.LandingPending), Target: r.Landing.Target, Machine: true,
 			Note: fmt.Sprintf("Declared as carried by task %s, not recorded incorporated: %s.", carrier.ID, why)})
 	}
 }
@@ -114,10 +115,10 @@ func (b *Maintenance) detectEquivalent(ctx context.Context, r brokerstate.Record
 		short = append(short, brokerstate.ShortCommit(c))
 	}
 	note := brokerstate.Truncate(fmt.Sprintf(landingEquivalentNote, target, strings.Join(short, ", ")), brokerstate.SummaryLimit)
-	_, err = b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{State: string(brokerstate.LandingIncorporated), Target: target, Commit: tip,
+	_, err = b.ApplyLanding(ctx, r.ID, brokerstate.LandingRequest{State: string(model.LandingIncorporated), Target: target, Commit: tip,
 		Note: note, Machine: true, Equivalent: true})
 	if err != nil {
-		var ref brokerstate.Refusal
+		var ref model.Refusal
 		if errors.As(err, &ref) {
 			reason, _ := ref.Extra["reason"].(string)
 			// Written meanwhile, or git showed it is not this delivery on
@@ -224,7 +225,7 @@ func (b *Maintenance) proveEquivalent(ctx context.Context, r brokerstate.Record,
 				"Git could not compare the delivery "+brokerstate.ShortCommit(resolvedHead)+" with the tree of "+brokerstate.ShortCommit(at)+".")
 		}
 		if p.Reverted > 0 || p.Kept == 0 {
-			return LandingProof{}, head, brokerstate.RefuseRawWith(http.StatusConflict, "unverified_landing", fmt.Sprintf(
+			return LandingProof{}, head, model.RefuseRawWith(http.StatusConflict, "unverified_landing", fmt.Sprintf(
 				"The tree of %s does not keep the delivery %s: %d of the paths it changed are back as they were "+
 					"before it and %d still hold its change. Equivalent patches upstream of a revert are not a landing.",
 				brokerstate.ShortCommit(at), brokerstate.ShortCommit(resolvedHead), p.Reverted, p.Kept),

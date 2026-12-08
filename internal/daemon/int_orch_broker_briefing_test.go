@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/daemon/orchestratorhttp"
 )
 
@@ -17,9 +18,15 @@ func TestTheTaskRowSummarizesTheBriefing(t *testing.T) {
 	s := orchestratorhttp.New(orchestratorhttp.Runtime{Broker: OrchestratorBroker(srv)})
 	entered := time.Unix(1000, 0)
 	last := time.Unix(1300, 0)
-	row := s.TaskRow(context.Background(), orchestrator.Record{ID: "t", Assistant: "claude", State: orchestrator.StateSpawnFailed,
-		SpawnError: "terminal: held after enter",
-		Briefing:   &orchestrator.Briefing{ShownAt: entered, EnteredAt: entered, HeldSince: entered, Enters: 2, LastEnterAt: last, CoveredAt: last, ResumedAt: last}})
+	row := s.TaskRow(context.Background(), orchestrator.Record{
+		ID:        "t",
+		Assistant: "claude",
+		State:     orchestrator.StateSpawnFailed,
+		RecordBriefingState: brokerstate.RecordBriefingState{
+			SpawnError: "terminal: held after enter",
+			Briefing:   &orchestrator.Briefing{ShownAt: entered, EnteredAt: entered, HeldSince: entered, Enters: 2, LastEnterAt: last, CoveredAt: last, ResumedAt: last},
+		},
+	})
 	body, _ := json.Marshal(row)
 	var got struct {
 		Briefing           map[string]any `json:"briefing"`

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -45,7 +46,7 @@ func (b *Service) ChildLinger() time.Duration {
 
 // TabEnd is one way a task can end, and what that end does to its tab.
 type TabEnd struct {
-	End  brokerstate.State
+	End  model.State
 	Plan brokerstate.TabPlan
 }
 
@@ -61,7 +62,7 @@ const (
 // CHILD.md and the task's answer state them. spawn_failed is not one of them:
 // it is an end that happened instead of the work, and it reaches
 // TabPolicy.Applied on its own.
-var TabEndStates = []brokerstate.State{brokerstate.StateSuccess, brokerstate.StateFailure, brokerstate.StateTimeout, brokerstate.StateCancelled}
+var TabEndStates = []model.State{model.StateSuccess, model.StateFailure, model.StateTimeout, model.StateCancelled}
 
 // TabPolicy is one task's whole tab policy: which setting decided it, what
 // each way of ending does, and — once the task has ended — the rule that
@@ -160,7 +161,7 @@ func TabPlanSentence(p brokerstate.TabPlan) string {
 // owes no linger.
 func (b *Service) LingerFor(r brokerstate.Record, now time.Time) (ledger.Linger, bool) {
 	plan := brokerstate.TabPolicy(r, r.State, b.ChildLinger())
-	if !plan.Close || plan.Rule == brokerstate.TabRuleAssistantReview || r.State == brokerstate.StateSpawnFailed || r.State == brokerstate.StateCancelled || (r.ChildBackend == "owned" && r.State == brokerstate.StateTimeout) || r.ChildTerminalID == "" || (r.ChildBackend != "owned" && b.host.Launcher == nil) {
+	if !plan.Close || plan.Rule == brokerstate.TabRuleAssistantReview || r.State == model.StateSpawnFailed || r.State == model.StateCancelled || (r.ChildBackend == "owned" && r.State == model.StateTimeout) || r.ChildTerminalID == "" || (r.ChildBackend != "owned" && b.host.Launcher == nil) {
 		return ledger.Linger{}, false
 	}
 	l := ledger.Linger{Task: r.ID, Backend: r.ChildBackend, Pane: r.ChildTerminalID,

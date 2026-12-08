@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -14,11 +13,6 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/work"
-)
-
-var (
-	ErrOutboxStoreUnavailable = outboxsvc.ErrOutboxStoreUnavailable
-	errLedgerStoreUnavailable = outboxsvc.ErrLedgerStoreUnavailable
 )
 
 // OutboxStorePort is the narrow storage boundary needed by outbox effect

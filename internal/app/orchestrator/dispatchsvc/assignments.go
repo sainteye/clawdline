@@ -13,7 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	personas "github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/project"
@@ -48,11 +52,11 @@ func (b *Coordination) MemoryFor(dir string) string {
 func (b *Coordination) AssignmentRoot() string { return filepath.Join(b.tasks.Dir, "root-assignments") }
 
 func badAssignment(message string) error {
-	return brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_root_assignment", message)
+	return model.Refuse(http.StatusUnprocessableEntity, "bad_root_assignment", message)
 }
 
 func badAssignmentRaw(message string) error {
-	return brokerstate.RefuseRaw(http.StatusUnprocessableEntity, "bad_root_assignment", message)
+	return model.RefuseRaw(http.StatusUnprocessableEntity, "bad_root_assignment", message)
 }
 
 // validateAssignment is the closed body's checks, in the Swift app's order.
@@ -66,7 +70,7 @@ func validateAssignment(req brokerstate.RootAssignmentRequest) error {
 	if req.Model != "" && req.Model != "default" && !modelName(req.Model) {
 		return badAssignment("model must be \"default\" or a model name.")
 	}
-	if !filepath.IsAbs(req.ProjectDir) || !brokerstate.DirExists(req.ProjectDir) {
+	if !filepath.IsAbs(req.ProjectDir) || !resourcesvc.DirExists(req.ProjectDir) {
 		return badAssignment("project_dir must be an absolute path to an existing directory.")
 	}
 	if req.Persona != "" {
@@ -105,7 +109,7 @@ func validateAssignment(req brokerstate.RootAssignmentRequest) error {
 // With a persona, a PERSONA section names it and the file its definition is
 // in: the session was launched with that file already in its system prompt,
 // and the section says so where the rest of its brief is.
-func AssignmentBrief(id string, a brokerstate.Assignment, persona, personaFile string, language ...string) string {
+func AssignmentBrief(id string, a model.Assignment, persona, personaFile string, language ...string) string {
 	tag := "en"
 	if len(language) != 0 {
 		tag = language[0]
@@ -162,18 +166,18 @@ func AssignmentDigest(req brokerstate.RootAssignmentRequest) string {
 
 // OpenRootAssignment is the route. key is the Idempotency-Key header, which
 // must be the request_id.
-func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (brokerstate.RootAssignment, bool, error) {
+func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req brokerstate.RootAssignmentRequest) (model.RootAssignment, bool, error) {
 	if err := validateAssignment(req); err != nil {
-		return brokerstate.RootAssignment{}, false, err
+		return model.RootAssignment{}, false, err
 	}
 	if strings.TrimSpace(key) != req.RequestID {
-		return brokerstate.RootAssignment{}, false, brokerstate.Refuse(http.StatusUnprocessableEntity, "idempotency_mismatch",
+		return model.RootAssignment{}, false, model.Refuse(http.StatusUnprocessableEntity, "idempotency_mismatch",
 			"The Idempotency-Key header must equal request_id.")
 	}
 	receipt := requestreceipt.Key{Scope: ScopeRootAssignments, Actor: "machine", Key: req.RequestID}
 	claim, err := b.tasks.Store.ClaimReceipt(ctx, receipt, AssignmentDigest(req), requestreceipt.Policy{}, b.tasks.Now())
 	if err != nil {
-		return brokerstate.RootAssignment{}, false, brokerstate.StoreError(err)
+		return model.RootAssignment{}, false, model.StoreError(err)
 	}
 	switch claim.Outcome {
 	case requestreceipt.Replay:
@@ -181,19 +185,19 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 			ID string `json:"id"`
 		}
 		if claim.Answer.Status != http.StatusOK || json.Unmarshal(claim.Answer.Body, &answer) != nil {
-			var r brokerstate.StoredRefusal
+			var r outboxsvc.StoredRefusal
 			_ = json.Unmarshal(claim.Answer.Body, &r)
-			return brokerstate.RootAssignment{}, false, brokerstate.Refusal{Status: claim.Answer.Status, Code: r.Code, Message: r.Message, RawMessage: true, Extra: r.Extra}
+			return model.RootAssignment{}, false, model.Refusal{Status: claim.Answer.Status, Code: r.Code, Message: r.Message, RawMessage: true, Extra: r.Extra}
 		}
 		a, err := b.RootAssignmentByID(ctx, answer.ID)
 		return a, true, err
 	case requestreceipt.Mismatch:
-		return brokerstate.RootAssignment{}, false, brokerstate.Refuse(http.StatusConflict, "request_conflict",
+		return model.RootAssignment{}, false, model.Refuse(http.StatusConflict, "request_conflict",
 			"This request_id was already used for a different assignment; nothing was opened.")
 	case requestreceipt.New:
 	default:
 		_, err, _ := b.runtime.Claimed(ctx, receipt, claim)
-		return brokerstate.RootAssignment{}, false, err
+		return model.RootAssignment{}, false, err
 	}
 	answered := false
 	defer func() {
@@ -202,7 +206,7 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 		}
 	}()
 	if err := b.dispatch.admitDispatch(); err != nil {
-		return brokerstate.RootAssignment{}, false, err
+		return model.RootAssignment{}, false, err
 	}
 	now := b.tasks.Now()
 	id := b.dispatch.AllocateTaskID()
@@ -217,9 +221,9 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 	if resolvedEffort == "" && (req.Assistant == project.AssistantCodex || req.Assistant == project.AssistantAntigravity) {
 		resolvedEffort = b.host.DefaultReasoningEffort(req.Assistant)
 	}
-	a := brokerstate.RootAssignment{
+	a := model.RootAssignment{
 		ID: id, RequestID: req.RequestID, Assistant: req.Assistant, Model: resolvedModel, ReasoningEffort: resolvedEffort,
-		ProjectDir: filepath.Clean(req.ProjectDir), Label: strings.TrimSpace(req.Label), State: brokerstate.AssignmentAccepted,
+		ProjectDir: filepath.Clean(req.ProjectDir), Label: strings.TrimSpace(req.Label), State: model.AssignmentAccepted,
 		Assignment: req.Assignment, CreatedAt: now.Unix(), Ownership: "independent_root",
 		BriefPath: filepath.Join(dir, "ASSIGNMENT.md"), Persona: req.Persona, BriefLanguage: b.host.DisplayLanguage(),
 		BotOwner: req.BotOwner,
@@ -227,12 +231,12 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 	if req.AssistantActor != nil {
 		if err := b.runtime.RecheckAssistantTurn(ctx, *req.AssistantActor); err != nil {
 			b.dispatch.refundDispatch()
-			return brokerstate.RootAssignment{}, false, err
+			return model.RootAssignment{}, false, err
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "artifacts"), 0o700); err != nil {
 		b.dispatch.refundDispatch()
-		return brokerstate.RootAssignment{}, false, brokerstate.RefuseRaw(http.StatusServiceUnavailable, "persistence_failed", err.Error())
+		return model.RootAssignment{}, false, model.RefuseRaw(http.StatusServiceUnavailable, "persistence_failed", err.Error())
 	}
 	brief := AssignmentBrief(id, req.Assignment, req.Persona, personas.Path(b.tasks.Dir, req.Persona), a.BriefLanguage)
 	if req.Handoff != nil {
@@ -244,21 +248,21 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 		brief = withHandoff(brief, HandoffSection(pack, err))
 	}
 	if req.BotOwner != nil {
-		brief += brokerstate.RootBotSection(*req.BotOwner)
+		brief += botsvc.RootBotSection(*req.BotOwner)
 	}
 	if err := brokerstate.WriteFileSync(a.BriefPath, []byte(brief)); err != nil {
 		b.dispatch.refundDispatch()
-		return brokerstate.RootAssignment{}, false, brokerstate.RefuseRaw(http.StatusServiceUnavailable, "persistence_failed", err.Error())
+		return model.RootAssignment{}, false, model.RefuseRaw(http.StatusServiceUnavailable, "persistence_failed", err.Error())
 	}
 	if req.AssistantActor != nil {
 		if err := b.runtime.RecheckAssistantTurn(ctx, *req.AssistantActor); err != nil {
 			b.dispatch.refundDispatch()
-			return brokerstate.RootAssignment{}, false, err
+			return model.RootAssignment{}, false, err
 		}
 	}
 	if err := b.AcceptRootAssignment(ctx, a, receipt, now); err != nil {
 		b.dispatch.refundDispatch()
-		return brokerstate.RootAssignment{}, false, brokerstate.StoreError(err)
+		return model.RootAssignment{}, false, model.StoreError(err)
 	}
 	answered = true
 	b.runtime.RunEffectFault("root_assignment.accepted", ledger.Effect{Subject: id})
@@ -269,7 +273,7 @@ func (b *Coordination) OpenRootAssignment(ctx context.Context, key string, req b
 	return b.FinishRootAssignment(ctx, a, req, dir), false, nil
 }
 
-func (b *Coordination) AcceptRootAssignment(ctx context.Context, a brokerstate.RootAssignment, receipt requestreceipt.Key, now time.Time) error {
+func (b *Coordination) AcceptRootAssignment(ctx context.Context, a model.RootAssignment, receipt requestreceipt.Key, now time.Time) error {
 	body, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -286,11 +290,11 @@ func (b *Coordination) AcceptRootAssignment(ctx context.Context, a brokerstate.R
 // durable before the keystroke, so it is never made twice. On an error nothing
 // is recorded but the attempt: the caller decides whether it failed, telling
 // nothing-typed from maybe-typed.
-func (b *Coordination) briefAssignment(ctx context.Context, a brokerstate.RootAssignment) (brokerstate.RootAssignment, error) {
+func (b *Coordination) briefAssignment(ctx context.Context, a model.RootAssignment) (model.RootAssignment, error) {
 	if a.Executor == nil {
 		return a, errors.New("the Root Assignment names no terminal to brief")
 	}
-	if _, err := b.UpdateAssignment(ctx, a.ID, "root_assignment.briefing", func(x *brokerstate.RootAssignment) {
+	if _, err := b.UpdateAssignment(ctx, a.ID, "root_assignment.briefing", func(x *model.RootAssignment) {
 		x.BriefAttemptedAt = b.tasks.Now().Unix()
 	}); err != nil {
 		return a, err
@@ -298,23 +302,23 @@ func (b *Coordination) briefAssignment(ctx context.Context, a brokerstate.RootAs
 	if err := b.host.TypeLine(ctx, a.Executor.TerminalID, AssignmentLine(a.ID, a.BriefPath, a.BriefLanguage)); err != nil {
 		return a, err
 	}
-	out, _ := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.briefed", func(x *brokerstate.RootAssignment) {
-		x.State, x.BriefedAt = brokerstate.AssignmentBriefed, b.tasks.Now().Unix()
+	out, _ := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.briefed", func(x *model.RootAssignment) {
+		x.State, x.BriefedAt = model.AssignmentBriefed, b.tasks.Now().Unix()
 	})
 	return out, nil
 }
 
-func (b *Coordination) failAssignment(ctx context.Context, id, failure string) brokerstate.RootAssignment {
-	record, cancel := brokerstate.RecordContext(ctx)
+func (b *Coordination) failAssignment(ctx context.Context, id, failure string) model.RootAssignment {
+	record, cancel := outboxsvc.RecordContext(ctx)
 	defer cancel()
-	var out brokerstate.RootAssignment
+	var out model.RootAssignment
 	_, effectIDs, err := b.tasks.Store.UpdateOpenedWithEffects(record, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, []ledger.Effect, error) {
-		var a brokerstate.RootAssignment
+		var a model.RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, nil, err
 		}
-		wasFailed := a.State == brokerstate.AssignmentFailed
-		a.State, a.Failure = brokerstate.AssignmentFailed, failure
+		wasFailed := a.State == model.AssignmentFailed
+		a.State, a.Failure = model.AssignmentFailed, failure
 		out = a
 		body, _ := json.Marshal(a)
 		payload, _ := json.Marshal(map[string]any{"root_assignment": id, "state": a.State})
@@ -332,14 +336,14 @@ func (b *Coordination) failAssignment(ctx context.Context, id, failure string) b
 }
 
 // RootAssignments is the newest first.
-func (b *Coordination) RootAssignments(ctx context.Context) ([]brokerstate.RootAssignment, error) {
+func (b *Coordination) RootAssignments(ctx context.Context) ([]model.RootAssignment, error) {
 	rows, err := b.tasks.Store.ListOpened(ctx, ledger.TableRootAssignments, brokerstate.AssignmentListLimit)
 	if err != nil {
-		return nil, brokerstate.StoreError(err)
+		return nil, model.StoreError(err)
 	}
-	out := make([]brokerstate.RootAssignment, 0, len(rows))
+	out := make([]model.RootAssignment, 0, len(rows))
 	for _, o := range rows {
-		var a brokerstate.RootAssignment
+		var a model.RootAssignment
 		if json.Unmarshal(o.Record, &a) == nil {
 			out = append(out, a)
 		}
@@ -349,32 +353,32 @@ func (b *Coordination) RootAssignments(ctx context.Context) ([]brokerstate.RootA
 }
 
 // RootAssignmentByID reads one.
-func (b *Coordination) RootAssignmentByID(ctx context.Context, id string) (brokerstate.RootAssignment, error) {
+func (b *Coordination) RootAssignmentByID(ctx context.Context, id string) (model.RootAssignment, error) {
 	o, err := b.tasks.Store.ReadOpened(ctx, ledger.TableRootAssignments, id)
 	if errors.Is(err, ledger.ErrNoOpened) {
-		return brokerstate.RootAssignment{}, brokerstate.Refuse(http.StatusNotFound, "not_found", "No Root Assignment named that.")
+		return model.RootAssignment{}, model.Refuse(http.StatusNotFound, "not_found", "No Root Assignment named that.")
 	}
 	if err != nil {
-		return brokerstate.RootAssignment{}, brokerstate.StoreError(err)
+		return model.RootAssignment{}, model.StoreError(err)
 	}
-	var a brokerstate.RootAssignment
+	var a model.RootAssignment
 	if err := json.Unmarshal(o.Record, &a); err != nil {
-		return brokerstate.RootAssignment{}, brokerstate.RefuseWith(http.StatusConflict, "root_assignment_unreadable",
+		return model.RootAssignment{}, model.RefuseWith(http.StatusConflict, "root_assignment_unreadable",
 			"A Root Assignment with this id is stored and cannot be read.", map[string]any{"id": id})
 	}
 	return a, nil
 }
 
-func (b *Coordination) recordAssignmentOutcome(ctx context.Context, id, kind string, change func(*brokerstate.RootAssignment)) (brokerstate.RootAssignment, error) {
-	record, cancel := brokerstate.RecordContext(ctx)
+func (b *Coordination) recordAssignmentOutcome(ctx context.Context, id, kind string, change func(*model.RootAssignment)) (model.RootAssignment, error) {
+	record, cancel := outboxsvc.RecordContext(ctx)
 	defer cancel()
 	return b.UpdateAssignment(record, id, kind, change)
 }
 
-func (b *Coordination) UpdateAssignment(ctx context.Context, id, kind string, change func(*brokerstate.RootAssignment)) (brokerstate.RootAssignment, error) {
-	var out brokerstate.RootAssignment
+func (b *Coordination) UpdateAssignment(ctx context.Context, id, kind string, change func(*model.RootAssignment)) (model.RootAssignment, error) {
+	var out model.RootAssignment
 	_, err := b.tasks.Store.UpdateOpened(ctx, ledger.TableRootAssignments, id, func(o ledger.Opened) (*ledger.Opened, []ledger.Event, error) {
-		var a brokerstate.RootAssignment
+		var a model.RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, err
 		}

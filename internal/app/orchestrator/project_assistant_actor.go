@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -26,7 +27,7 @@ func (b *Broker) RecheckAssistantTurn(ctx context.Context, actor pa.AssistantExe
 	return b.Bots.RecheckTurn(ctx, actor)
 }
 
-func (b *Broker) CheckAssistantRequest(ctx context.Context, q pa.WorkRequest) (brokerstate.AssistantCurrent, error) {
+func (b *Broker) CheckAssistantRequest(ctx context.Context, q pa.WorkRequest) (botsvc.AssistantCurrent, error) {
 	return b.Bots.CheckRequest(ctx, q, botsvc.AdmissionChecks{
 		Persona:         func(q pa.WorkRequest) error { _, err := dispatchsvc.AdmitPersona(assistantPersona(q)); return err },
 		ModelNotOffered: b.ModelNotOffered,
@@ -99,9 +100,9 @@ func (b *Broker) DispatchAssistantWork(ctx context.Context, q pa.WorkRequest, re
 	}
 	r.WorkID = q.BoardItemID
 	ownerFence, ownerTurn := q.Owner()
-	r.AssistantOwner = &brokerstate.AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
+	r.AssistantOwner = &model.AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
 	if b.workCompletedSink() != nil && b.assistantContinuationEnabled() {
-		r.AssistantReview = &brokerstate.AssistantReview{Round: 1}
+		r.AssistantReview = &model.AssistantReview{Round: 1}
 	}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		r.AssistantOwner.BotAppearance = c.BotAppearance
@@ -122,35 +123,35 @@ func (b *Broker) DispatchAssistantWork(ctx context.Context, q pa.WorkRequest, re
 // Root has no secret, timeout, result, parent or landing obligation; the Bot
 // is recorded as who opened it. The request id derives from the Bot's command,
 // so a retry replays the Root Assignment receipt and never opens twice.
-func (b *Broker) DispatchAssistantRoot(ctx context.Context, q pa.WorkRequest) (brokerstate.RootAssignment, bool, error) {
+func (b *Broker) DispatchAssistantRoot(ctx context.Context, q pa.WorkRequest) (model.RootAssignment, bool, error) {
 	return b.DispatchOwnedRoot(ctx, q, false)
 }
 
 // AcceptAssistantRoot returns after the assignment and its receipt are durable.
-func (b *Broker) AcceptAssistantRoot(ctx context.Context, q pa.WorkRequest) (brokerstate.RootAssignment, bool, error) {
+func (b *Broker) AcceptAssistantRoot(ctx context.Context, q pa.WorkRequest) (model.RootAssignment, bool, error) {
 	return b.DispatchOwnedRoot(ctx, q, true)
 }
 
-func (b *Broker) DispatchOwnedRoot(ctx context.Context, q pa.WorkRequest, returnOnAcceptance bool) (brokerstate.RootAssignment, bool, error) {
+func (b *Broker) DispatchOwnedRoot(ctx context.Context, q pa.WorkRequest, returnOnAcceptance bool) (model.RootAssignment, bool, error) {
 	if q.Choice.Mode != pa.DispatchModeRoot {
-		return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Invalid, "dispatch_mode")
+		return model.RootAssignment{}, false, brokerstate.AssistantFailure(pa.Invalid, "dispatch_mode")
 	}
 	c, err := b.CheckAssistantRequest(ctx, q)
 	if err != nil {
-		return brokerstate.RootAssignment{}, false, err
+		return model.RootAssignment{}, false, err
 	}
 	ctx, done := q.Actor.WorkContext(ctx)
 	defer done()
 	if q.ContinueOnCompletion {
-		return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.ScopeDenied, "dispatch_mode")
+		return model.RootAssignment{}, false, brokerstate.AssistantFailure(pa.ScopeDenied, "dispatch_mode")
 	}
 	if c.WorkOwner.Key.BotID != "" && (!c.PeerRootAllowed || q.OwnerTurnID == "") ||
 		c.RoomTurn && !c.RoomPersonAuthority {
-		return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.ScopeDenied, "dispatch_root_origin")
+		return model.RootAssignment{}, false, brokerstate.AssistantFailure(pa.ScopeDenied, "dispatch_root_origin")
 	}
 	title := assistantTaskTitle(q)
 	ownerFence, ownerTurn := q.Owner()
-	owner := &brokerstate.RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
+	owner := &model.RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
 		BotName: c.BotName, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
@@ -159,72 +160,72 @@ func (b *Broker) DispatchOwnedRoot(ctx context.Context, q pa.WorkRequest, return
 		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner, AssistantActor: &q.Actor, ReturnOnAcceptance: returnOnAcceptance}
 	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil {
-		var r brokerstate.Refusal
+		var r model.Refusal
 		if errors.As(err, &r) && r.Code == "request_conflict" {
-			return brokerstate.RootAssignment{}, false, brokerstate.AssistantFailure(pa.IdempotencyConflict, "work_command")
+			return model.RootAssignment{}, false, brokerstate.AssistantFailure(pa.IdempotencyConflict, "work_command")
 		}
-		return brokerstate.RootAssignment{}, false, err
+		return model.RootAssignment{}, false, err
 	}
 	return a, replayed, nil
 }
 
 // AssistantDispatchReceipt reads the child task or Root Assignment for a
 // dispatch command's derived ID. The Root receipt maps it to the assignment ID.
-func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.AssistantExecutionActor, id string) (brokerstate.AssistantWorkSnapshot, brokerstate.RootAssignment, error) {
+func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.AssistantExecutionActor, id string) (botsvc.AssistantWorkSnapshot, model.RootAssignment, error) {
 	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
-		return brokerstate.AssistantWorkSnapshot{}, brokerstate.RootAssignment{}, err
+		return botsvc.AssistantWorkSnapshot{}, model.RootAssignment{}, err
 	}
 	snapshot, err := b.assistantTaskStatus(ctx, actor, id)
-	if !brokerstate.IsNotFound(err) {
-		return snapshot, brokerstate.RootAssignment{}, err
+	if !model.IsNotFound(err) {
+		return snapshot, model.RootAssignment{}, err
 	}
 	a, err := b.assistantRootByRequest(ctx, actor, id)
-	return brokerstate.AssistantWorkSnapshot{}, a, err
+	return botsvc.AssistantWorkSnapshot{}, a, err
 }
 
-func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantExecutionActor, id string) (brokerstate.RootAssignment, error) {
+func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error) {
 	claim, err := b.Store.LookupReceipt(ctx, receipt.Key{Scope: dispatchsvc.ScopeRootAssignments, Actor: "machine", Key: id})
 	if err != nil {
-		return brokerstate.RootAssignment{}, brokerstate.StoreError(err)
+		return model.RootAssignment{}, model.StoreError(err)
 	}
 	if claim.Outcome == receipt.Missing {
-		return brokerstate.RootAssignment{}, brokerstate.Refuse(http.StatusNotFound, "not_found", "No Root Assignment receipt named that.")
+		return model.RootAssignment{}, model.Refuse(http.StatusNotFound, "not_found", "No Root Assignment receipt named that.")
 	}
 	if claim.Outcome != receipt.Replay || claim.Answer.Status != http.StatusOK {
-		return brokerstate.RootAssignment{}, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_receipt")
+		return model.RootAssignment{}, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_receipt")
 	}
 	var answer struct {
 		ID string `json:"id"`
 	}
-	if json.Unmarshal(claim.Answer.Body, &answer) != nil || !brokerstate.IsTaskID(answer.ID) {
-		return brokerstate.RootAssignment{}, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_receipt")
+	if json.Unmarshal(claim.Answer.Body, &answer) != nil || !model.IsTaskID(answer.ID) {
+		return model.RootAssignment{}, brokerstate.AssistantFailure(pa.OutcomeUnknown, "root_receipt")
 	}
 	return b.ReadAssistantRootStatus(ctx, actor, answer.ID)
 }
 
-func (b *Broker) AssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (brokerstate.RootAssignment, error) {
+func (b *Broker) AssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error) {
 	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
-		return brokerstate.RootAssignment{}, err
+		return model.RootAssignment{}, err
 	}
 	return b.ReadAssistantRootStatus(ctx, actor, id)
 }
 
-func (b *Broker) ReadAssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (brokerstate.RootAssignment, error) {
+func (b *Broker) ReadAssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (model.RootAssignment, error) {
 	a, err := b.RootAssignmentByID(ctx, id)
 	if err != nil {
-		return brokerstate.RootAssignment{}, err
+		return model.RootAssignment{}, err
 	}
 	owner := a.BotOwner
 	if owner == nil || owner.Fence.Project != actor.Fence.Project ||
 		(owner.Fence.Key != actor.Fence.Key && owner.Command.Key != actor.Fence.Key) {
-		return brokerstate.RootAssignment{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
+		return model.RootAssignment{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return a, nil
 }
 
 // assistantRootAssignment fills the five Root Assignment sections from a Bot's
 // dispatch. Claims are scope notes for a Root, not a lease.
-func assistantRootAssignment(q pa.WorkRequest, title, bot string) brokerstate.Assignment {
+func assistantRootAssignment(q pa.WorkRequest, title, bot string) model.Assignment {
 	if bot == "" {
 		bot = "the Bot"
 	}
@@ -240,7 +241,7 @@ func assistantRootAssignment(q pa.WorkRequest, title, bot string) brokerstate.As
 	if len(refs) != 0 {
 		references = strings.Join(refs, "\n")
 	}
-	return brokerstate.Assignment{Objective: title, Scope: q.Brief, Constraints: constraints, RelevantReferences: references,
+	return model.Assignment{Objective: title, Scope: q.Brief, Constraints: constraints, RelevantReferences: references,
 		Acceptance: "What the scope asks for, verified. Then run `clawdline session report --summary \"...\" --close ready` (add `--landed-commit <full SHA>` if you landed commits on main, or use `--close keep --close-reason <text>` only if this Session must stay open); that receipt tells " + bot + "."}
 }
 
@@ -258,11 +259,11 @@ func (b *Broker) ValidateAssistantWork(ctx context.Context, q pa.WorkRequest) er
 // has no Board route; TaskID is a read key, never an invented navigation URL.
 // AssistantWorkSnapshotOf projects a broker-owned record, never client JSON.
 // A record without an AssistantOwner has no Bot projection.
-func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnapshot {
+func AssistantWorkSnapshotOf(r brokerstate.Record) botsvc.AssistantWorkSnapshot {
 	if r.AssistantOwner == nil {
-		return brokerstate.AssistantWorkSnapshot{}
+		return botsvc.AssistantWorkSnapshot{}
 	}
-	s := brokerstate.AssistantWorkSnapshot{Owner: *r.AssistantOwner, Link: pa.WorkLink{
+	s := botsvc.AssistantWorkSnapshot{Owner: *r.AssistantOwner, Link: pa.WorkLink{
 		ID: r.ID, TaskID: r.ID, Fence: r.AssistantOwner.Fence, TurnID: r.AssistantOwner.TurnID,
 		BoardItemID: r.WorkID, AutoClose: r.AssistantOwner.AutoClose, State: pa.WorkUnknown, Title: r.Title,
 		Agent: r.Assistant, Model: r.Model, Effort: r.ReasoningEffort,
@@ -271,7 +272,7 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnap
 	if r.ChildTerminalID != "" && r.ChildConversationID != "" {
 		s.Link.WorkerTerminal, s.Link.WorkerSession = r.ChildTerminalID, r.ChildConversationID
 	}
-	if r.State == brokerstate.StateSuccess && r.Worktree != nil && r.Worktree.Head != r.Worktree.Base {
+	if r.State == model.StateSuccess && r.Worktree != nil && r.Worktree.Head != r.Worktree.Base {
 		s.Link.DeliveryCommit = r.Worktree.Head
 	}
 	if r.ProjectDir != "" {
@@ -284,28 +285,28 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnap
 		s.Link.FinishedAt = r.FinishedAt.UTC()
 	}
 	switch r.State {
-	case brokerstate.StateQueued, brokerstate.StateSpawning:
+	case model.StateQueued, model.StateSpawning:
 		s.Link.State = pa.WorkAccepted
-		if r.State == brokerstate.StateSpawning && !r.AwaitingDialogSince.IsZero() {
+		if r.State == model.StateSpawning && !r.AwaitingDialogSince.IsZero() {
 			// The briefing waits for the person to answer the worker's dialog.
 			s.Link.State = pa.WorkWaitingForPerson
 		}
-	case brokerstate.StateBriefed:
+	case model.StateBriefed:
 		s.Link.State = pa.WorkExecuting
 		if r.AwaitingDispatcher() && r.AssistantReview.Pending == "" {
 			s.Link.State = pa.WorkAwaitingDispatcher
 			s.Link.ReviewDeadline = r.AssistantReviewDeadline().UTC()
 		}
-	case brokerstate.StateSuccess:
+	case model.StateSuccess:
 		s.Link.State = pa.WorkCompleted
-	case brokerstate.StateFailure, brokerstate.StateCancelled, brokerstate.StateSpawnFailed:
+	case model.StateFailure, model.StateCancelled, model.StateSpawnFailed:
 		s.Link.State = pa.WorkFailed
 	}
 	s.Link.FailureReason = dispatchsvc.SpawnFailureReason(&r)
 	if r.Landing != nil {
 		s.Link.Landing, s.Link.LandingNote = string(r.Landing.State), r.Landing.Note
 	}
-	if r.Landing != nil && (r.Landing.State == brokerstate.LandingLanded || r.Landing.State == brokerstate.LandingIncorporated) {
+	if r.Landing != nil && (r.Landing.State == model.LandingLanded || r.Landing.State == model.LandingIncorporated) {
 		s.Link.State, s.Link.LandingCommit = pa.WorkLanded, r.Landing.Commit
 		s.Link.LandingTarget = r.Landing.Target
 	}
@@ -323,7 +324,7 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnap
 		s.Link.ContinuationEnabled = true
 		s.Link.ReviewEndReason = r.AssistantReview.EndReason
 		s.Link.DeliveryUnknown = r.AssistantReview.DeliveryUnknown
-		if r.State == brokerstate.StateTimeout {
+		if r.State == model.StateTimeout {
 			s.Link.State = pa.WorkFailed
 		}
 		if r.Result != nil {
@@ -345,7 +346,7 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnap
 		s.Link.CloseBlocker = WorkAutoCloseChildBlocker(r)
 		s.Link.ReportFiles = botsvc.WorkReportFilesMeta(r.Result.ReportFiles)
 	}
-	if r.State == brokerstate.StateFailure && r.BotWorker() && r.Stalled() {
+	if r.State == model.StateFailure && r.BotWorker() && r.Stalled() {
 		s.Link.ReviewEndReason = beatsvc.AssistantWorkStalled
 	}
 	if r.State.Terminal() && r.BotWorker() {
@@ -366,23 +367,23 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnap
 // AssistantStatus reads history for this Bot/Project/conversation, independent
 // of the historical execution generation. The supplied actor must itself be
 // current. It never creates, resumes, respawns or lands a task.
-func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (brokerstate.AssistantWorkSnapshot, error) {
+func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (botsvc.AssistantWorkSnapshot, error) {
 	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
-		return brokerstate.AssistantWorkSnapshot{}, err
+		return botsvc.AssistantWorkSnapshot{}, err
 	}
 	return b.assistantTaskStatus(ctx, actor, taskID)
 }
 
-func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (brokerstate.AssistantWorkSnapshot, error) {
-	if !brokerstate.IsTaskID(taskID) {
-		return brokerstate.AssistantWorkSnapshot{}, brokerstate.AssistantFailure(pa.Invalid, "task_id")
+func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (botsvc.AssistantWorkSnapshot, error) {
+	if !model.IsTaskID(taskID) {
+		return botsvc.AssistantWorkSnapshot{}, brokerstate.AssistantFailure(pa.Invalid, "task_id")
 	}
 	r, _, err := b.Record(ctx, taskID)
 	if err != nil {
-		return brokerstate.AssistantWorkSnapshot{}, err
+		return botsvc.AssistantWorkSnapshot{}, err
 	}
 	if !b.ownsAssistantWork(ctx, r.AssistantOwner, actor) {
-		return brokerstate.AssistantWorkSnapshot{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
+		return botsvc.AssistantWorkSnapshot{}, brokerstate.AssistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return AssistantWorkSnapshotOf(r), nil
 }
@@ -394,7 +395,7 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return pa.WorkReportFileContent{}, err
 	}
-	if !brokerstate.IsTaskID(taskID) {
+	if !model.IsTaskID(taskID) {
 		return pa.WorkReportFileContent{}, brokerstate.AssistantFailure(pa.Invalid, "task_id")
 	}
 	if !session.ValidateReportFileName(name) {
@@ -411,7 +412,7 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 		if r.Result != nil {
 			attached = r.Result.ReportFiles
 		}
-	} else if brokerstate.IsNotFound(err) {
+	} else if model.IsNotFound(err) {
 		a, rootErr := b.ReadAssistantRootStatus(ctx, actor, taskID)
 		if rootErr != nil {
 			return pa.WorkReportFileContent{}, rootErr

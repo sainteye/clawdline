@@ -8,6 +8,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/daemon/daemonports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -192,8 +193,16 @@ func TestSessionLabelsIdentifyBotDispatchedTasks(t *testing.T) {
 		{"ordinary dispatch", title, "current", "", title, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := orchestrator.Record{ID: "task", Title: tc.title, Assistant: live.Assistant, ChildTerminalID: live.TerminalID,
-				ChildConversationID: tc.child, State: orchestrator.StateBriefed, ScheduleID: tc.schedule, AssistantOwner: tc.owner}
+			r := orchestrator.Record{
+				ID:                  "task",
+				Title:               tc.title,
+				Assistant:           live.Assistant,
+				ChildTerminalID:     live.TerminalID,
+				ChildConversationID: tc.child,
+				State:               orchestrator.StateBriefed,
+				RecordOwnership:     brokerstate.RecordOwnership{AssistantOwner: tc.owner},
+				RecordSchedule:      brokerstate.RecordSchedule{ScheduleID: tc.schedule},
+			}
 			snapshot := (ownrecords.Snapshot{}).With(ownrecords.Own{Tasks: ownTasks([]orchestrator.Record{r}, nil)})
 			titles := snapshot.TitleOf(live, "", []ownrecords.Live{live})
 			if got := daemonports.SessionRowLabel(session.Session{}, titles, ""); got != tc.want {

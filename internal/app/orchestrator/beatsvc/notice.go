@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -22,7 +23,7 @@ type noticeTask = outboxsvc.NoticeTask
 
 func CarriedByHand(id string) string { return outboxsvc.CarriedByHand(id) }
 
-func LandCommand(id string, state brokerstate.LandingState) string {
+func LandCommand(id string, state model.LandingState) string {
 	return outboxsvc.LandCommand(id, state)
 }
 
@@ -37,7 +38,7 @@ func (b *Service) noticePump() outboxsvc.NoticePump[brokerstate.Record] {
 		Memory: &b.tasks.Outbox, Store: b.tasks.Store, Delivery: noticeDelivery{b},
 		Policy: outboxsvc.NoticePolicy{
 			Attempts: brokerstate.AttemptLimit, HoldStep: NoticeHoldStep, MaxHold: MaxNoticeHold,
-			MaxChoosing: MaxChoosingHold, RetypeAge: maxRetypeAge, PageSize: brokerstate.CompletionsPage,
+			MaxChoosing: MaxChoosingHold, RetypeAge: maxRetypeAge, PageSize: outboxsvc.CompletionsPage,
 			AckWait: brokerstate.AckWaitDelay,
 		},
 		Now: b.tasks.Now, Language: b.host.ProductLanguage, RawLanguage: b.host.Language, RunRecorded: b.runtime.RunRecorded,
@@ -50,7 +51,7 @@ func (b *Service) NoticeSeen(ctx context.Context, taskID, how string) {
 	b.noticePump().Seen(ctx, taskID, how)
 }
 
-func (b *Service) MoveNotice(ctx context.Context, taskID string, seen brokerstate.Notice, kind string, change func(*brokerstate.Notice)) bool {
+func (b *Service) MoveNotice(ctx context.Context, taskID string, seen model.Notice, kind string, change func(*model.Notice)) bool {
 	return b.noticePump().Move(ctx, taskID, seen, kind, change)
 }
 
@@ -84,9 +85,9 @@ func (d noticeDelivery) NoticeRead(ctx context.Context, target session.Session, 
 	return d.b.host.Sessions.NoticeRead(ctx, target, id)
 }
 
-func (d noticeDelivery) Composer(ctx context.Context, id, assistant string) (brokerstate.ComposerState, string) {
+func (d noticeDelivery) Composer(ctx context.Context, id, assistant string) (outboxsvc.ComposerState, string) {
 	state, screen := d.b.readComposer(ctx, id, assistant)
-	if state != brokerstate.ComposerDraft {
+	if state != outboxsvc.ComposerDraft {
 		return state, ""
 	}
 	return state, ComposerHolds(screen, session.Assistant(assistant))
@@ -94,7 +95,7 @@ func (d noticeDelivery) Composer(ctx context.Context, id, assistant string) (bro
 
 func (d noticeDelivery) MayStash(assistant string) bool { return d.b.MayStash(assistant) }
 
-func (d noticeDelivery) StashDraft(text string, composer *string) brokerstate.Prepare {
+func (d noticeDelivery) StashDraft(text string, composer *string) outboxsvc.Prepare {
 	return StashDraft(text, composer)
 }
 
@@ -109,7 +110,7 @@ func (d noticeDelivery) Wire(ctx context.Context, r brokerstate.Record) (string,
 
 func (d noticeDelivery) CanType() bool { return d.b.host.CanType() }
 
-func (d noticeDelivery) Type(ctx context.Context, terminal, text string, prepare brokerstate.Prepare) error {
+func (d noticeDelivery) Type(ctx context.Context, terminal, text string, prepare outboxsvc.Prepare) error {
 	return d.b.typeNotice(ctx, terminal, text, prepare)
 }
 
@@ -184,10 +185,10 @@ func (b *Service) FinishedLine(r brokerstate.Record, noticeID string) string {
 		Stalled: r.Stalled(), Leftovers: len(leftoversOf(r)),
 	}
 	if r.Landing != nil {
-		if r.Landing.State == brokerstate.LandingPending {
+		if r.Landing.State == model.LandingPending {
 			task.PendingLanding = landingLine(r)
 		}
-		task.EmptyLanding = r.Landing.State == brokerstate.LandingNothingToLand && r.Landing.Note == brokerstate.LandingEmptyNote
+		task.EmptyLanding = r.Landing.State == model.LandingNothingToLand && r.Landing.Note == brokerstate.LandingEmptyNote
 	}
 	return outboxsvc.FinishedLine(task, noticeID)
 }
@@ -226,15 +227,15 @@ func landingLine(r brokerstate.Record) string {
 	if r.Worktree != nil {
 		branch, path = r.Worktree.Branch, r.Worktree.Path
 	}
-	if r.State == brokerstate.StateCancelled && r.Landing.Settlement == brokerstate.SettlementCarried {
+	if r.State == model.StateCancelled && r.Landing.Settlement == brokerstate.SettlementCarried {
 		// What a cancelled child committed is not thrown away: the branch
 		// stays, and the note counts what is on it (cancelledBranchNote).
-		return r.Landing.Note + "; merge what you want of it, or " + LandCommand(r.ID, brokerstate.LandingAbandoned)
+		return r.Landing.Note + "; merge what you want of it, or " + LandCommand(r.ID, model.LandingAbandoned)
 	}
 	switch r.Landing.Settlement {
 	case brokerstate.SettlementEmpty:
 		return "nothing is committed on branch " + branch + "; commit in " + path +
-			" before the sweep takes it, or " + LandCommand(r.ID, brokerstate.LandingAbandoned)
+			" before the sweep takes it, or " + LandCommand(r.ID, model.LandingAbandoned)
 	case brokerstate.SettlementCarried:
 		// The cherry-pick alternative is `clawdline task show`'s to print
 		// (CarriedByHand), not every notice's: it was a third of this clause,
@@ -242,10 +243,10 @@ func landingLine(r brokerstate.Record) string {
 		return "committed on branch " + branch + "; a merge records its landing by itself"
 	case brokerstate.SettlementUnreadable:
 		return "branch " + branch + " could not be read; look at it, then run " +
-			LandCommand(r.ID, brokerstate.LandingLanded) + " or " + LandCommand(r.ID, brokerstate.LandingAbandoned)
+			LandCommand(r.ID, model.LandingLanded) + " or " + LandCommand(r.ID, model.LandingAbandoned)
 	}
-	return "it wrote the shared checkout; record the landing with " + LandCommand(r.ID, brokerstate.LandingLanded) +
-		", or run " + LandCommand(r.ID, brokerstate.LandingAbandoned)
+	return "it wrote the shared checkout; record the landing with " + LandCommand(r.ID, model.LandingLanded) +
+		", or run " + LandCommand(r.ID, model.LandingAbandoned)
 }
 
 // outstandingFor is how many other tasks of one root are still running: the
@@ -285,15 +286,15 @@ func (b *Service) NoticeWire(ctx context.Context, r brokerstate.Record) (string,
 		return "", fmt.Errorf("this machine could not count the root's other running tasks: %w", err)
 	}
 	return outboxsvc.WrapNotice(NoticeBody{
-		Protocol:  brokerstate.NoticeProtocol,
-		Version:   brokerstate.CompletionNoticeVersion,
+		Protocol:  model.NoticeProtocol,
+		Version:   model.CompletionNoticeVersion,
 		Kind:      NoticeKind(r),
 		Task:      noticeTask{ID: r.ID, Title: r.Title},
 		State:     string(r.State),
 		NoticeID:  r.Notice.ID,
 		Outstand:  outstanding,
 		Leftovers: len(leftoversOf(r)),
-		Released:  (r.State == brokerstate.StateTimeout || r.State == brokerstate.StateCancelled) && len(r.Lease()) > 0,
+		Released:  (r.State == model.StateTimeout || r.State == model.StateCancelled) && len(r.Lease()) > 0,
 		Body:      b.FinishedLine(r, r.Notice.ID),
 	})
 }
@@ -326,14 +327,14 @@ func leftoversOf(r brokerstate.Record) []work.Leftover {
 // root is this conversation — pending, delivered or dead — newest first. It is
 // the pull path: a root reads its own list at every turn boundary, so a line it
 // never saw typed still reaches it at its next one.
-func (b *Service) RootCompletions(ctx context.Context, conversation string) ([]brokerstate.Completion, error) {
+func (b *Service) RootCompletions(ctx context.Context, conversation string) ([]outboxsvc.Completion[brokerstate.Record], error) {
 	all, err := b.runtime.Completions(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	out := []brokerstate.Completion{}
+	out := []outboxsvc.Completion[brokerstate.Record]{}
 	for _, c := range all {
-		if c.Notice.State == brokerstate.NoticeAcknowledged || c.Record.Root == nil || c.Record.Root.SessionID != conversation {
+		if c.Notice.State == model.NoticeAcknowledged || c.Record.Root == nil || c.Record.Root.SessionID != conversation {
 			continue
 		}
 		out = append(out, c)
@@ -360,16 +361,16 @@ func (b *Service) ResultPath(taskID string) string {
 // machine's state corrupted. Weighed against holding every notice on a Mac whose
 // root terminal cannot be captured — which would turn every completion into a
 // dead letter and a push — the notice goes.
-func (b *Service) readComposer(ctx context.Context, terminalID, assistant string) (brokerstate.ComposerState, string) {
+func (b *Service) readComposer(ctx context.Context, terminalID, assistant string) (outboxsvc.ComposerState, string) {
 	if !b.host.CanReadScreen() {
-		return brokerstate.ComposerEmpty, ""
+		return outboxsvc.ComposerEmpty, ""
 	}
 	// The look belongs to the notice about to be typed, not to a poll: a
 	// root whose terminal's polling is switched off is still read for it
 	// (ports.Asked), so a draft there is stashed rather than submitted.
 	screen, ok := b.host.CaptureScreen(ports.Asked(ctx), terminalID)
 	if !ok {
-		return brokerstate.ComposerEmpty, ""
+		return outboxsvc.ComposerEmpty, ""
 	}
 	return brokerstate.ReadComposer(screen, session.Assistant(assistant)), screen
 }
@@ -386,11 +387,11 @@ func (b *Service) MayStash(assistant string) bool {
 
 // typeNotice is typeLine, with prepare run first inside the same lane turn when
 // there is one.
-func (b *Service) typeNotice(ctx context.Context, terminalID, text string, prepare brokerstate.Prepare) error {
+func (b *Service) typeNotice(ctx context.Context, terminalID, text string, prepare outboxsvc.Prepare) error {
 	if prepare == nil {
 		return b.host.TypeLine(ctx, terminalID, text)
 	}
-	if err := brokerstate.Outside(); err != nil {
+	if err := outboxsvc.Outside(); err != nil {
 		return err
 	}
 	return b.host.TerminalIO.TypePrepared(ctx, terminalID, text, prepare)

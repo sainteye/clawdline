@@ -12,6 +12,9 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/tmuxview"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/project"
@@ -28,7 +31,7 @@ import (
 func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret string, opened func()) brokerstate.Record {
 	defer opened()
 	if err := b.prepareChildTaskFiles(ctx, r, secret); err != nil {
-		r.State, r.SpawnError, r.FinishedAt = brokerstate.StateSpawnFailed, err.Error(), b.tasks.Now()
+		r.State, r.SpawnError, r.FinishedAt = model.StateSpawnFailed, err.Error(), b.tasks.Now()
 		return r
 	}
 	if r.Model == "" {
@@ -51,7 +54,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 	}
 	preparedWorkflow, err := b.prepareWorkflowForAudience(ctx, cwd, parent, RecordAudience(r))
 	if err != nil {
-		r.State = brokerstate.StateSpawnFailed
+		r.State = model.StateSpawnFailed
 		r.SpawnError = err.Error()
 		r.FinishedAt = b.tasks.Now()
 		return r
@@ -69,7 +72,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 		integrations, err = b.integrationInstructions(ctx, cwd)
 	}
 	if err != nil {
-		r.State, r.SpawnError, r.FinishedAt = brokerstate.StateSpawnFailed, err.Error(), b.tasks.Now()
+		r.State, r.SpawnError, r.FinishedAt = model.StateSpawnFailed, err.Error(), b.tasks.Now()
 		return r
 	}
 	taskRoot, claudeTaskDir := b.childLaunchDirectories(r)
@@ -92,14 +95,14 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 	}
 	launch, err := b.tasks.Resources.Projects.Admit(request)
 	if err != nil {
-		r.State = brokerstate.StateSpawnFailed
+		r.State = model.StateSpawnFailed
 		r.SpawnError = err.Error()
 		r.FinishedAt = b.tasks.Now()
 		return r
 	}
 	prepared, err := b.prepareSquadLaunch(ctx, r.Persona, cwd, r.Claims)
 	if err != nil {
-		r.State = brokerstate.StateSpawnFailed
+		r.State = model.StateSpawnFailed
 		r.SpawnError = err.Error()
 		r.FinishedAt = b.tasks.Now()
 		return r
@@ -111,7 +114,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 		launch, err = b.tasks.Resources.Projects.Admit(request)
 		if err != nil {
 			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
-			r.State = brokerstate.StateSpawnFailed
+			r.State = model.StateSpawnFailed
 			r.SpawnError = err.Error()
 			r.FinishedAt = b.tasks.Now()
 			return r
@@ -149,12 +152,12 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 		backend    string
 		openErr    error
 	)
-	if err := brokerstate.Outside(); err != nil {
+	if err := outboxsvc.Outside(); err != nil {
 		if prepared.launch.ID != "" {
 			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
 		opened()
-		r.State = brokerstate.StateSpawnFailed
+		r.State = model.StateSpawnFailed
 		r.SpawnError = err.Error()
 		r.FinishedAt = b.tasks.Now()
 		return r
@@ -189,7 +192,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 		if prepared.launch.ID != "" {
 			_ = b.tasks.Store.FailSquadLaunch(ctx, prepared.launch.ID)
 		}
-		r.State = brokerstate.StateSpawnFailed
+		r.State = model.StateSpawnFailed
 		r.SpawnError = openErr.Error()
 		r.FinishedAt = b.tasks.Now()
 		return r
@@ -203,7 +206,7 @@ func (b *Service) Spawn(ctx context.Context, r brokerstate.Record, cwd, secret s
 	r.ChildTerminalID = terminalID
 	r.ChildBackend = backend
 	r.SpawnedAt = b.tasks.Now()
-	r.State = brokerstate.StateSpawning
+	r.State = model.StateSpawning
 
 	// The composer needs the assistant to have drawn one before it can be
 	// typed into. Waiting here rather than in the watch beat keeps the whole
@@ -308,7 +311,7 @@ func ShellCommandWithExecutable(l project.Launch, r brokerstate.Record, taskRoot
 
 func (b *Service) childLaunchDirectories(r brokerstate.Record) (addDir, settingsDir string) {
 	if r.Assistant != project.AssistantClaude || r.Gate != nil || r.Kind == brokerstate.TaskKindSupportAnswer {
-		return brokerstate.TaskRoot(b.tasks.Resources.Tasks), ""
+		return resourcesvc.TaskRoot(b.tasks.Resources.Tasks), ""
 	}
 	if dir := b.claudeTaskDirectory(r.ID); dir != "" {
 		return "", dir
@@ -441,7 +444,7 @@ func CodexGitWritePaths(r brokerstate.Record, cwd string) []string {
 		}
 		return paths
 	}
-	if w.Detached || !brokerstate.IsTaskID(r.ID) || w.Branch != brokerstate.BranchName(r.ID) {
+	if w.Detached || !model.IsTaskID(r.ID) || w.Branch != resourcesvc.BranchName(r.ID) {
 		return nil
 	}
 	// The launch can start below the worktree root, where there is no .git file.

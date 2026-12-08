@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -33,10 +34,23 @@ const archivedConversation = "c6900000-0000-4000-8000-000000000001"
 // owes a close, with archive set as given.
 func settledScheduledCodexRun(t *testing.T, b *Broker, ctx context.Context, id string, archive bool) {
 	t.Helper()
-	r := Record{Protocol: Protocol, ID: id, Assistant: "codex", Title: "hourly", State: StateBriefed,
-		CreatedAt: b.Now(), Claims: []string{}, ChildTerminalID: "%41", ChildBackend: "tmux",
-		ChildConversationID: archivedConversation, ScheduleID: "5c000000-0000-4000-8000-0000000000a1",
-		ScheduleTitle: "hourly", ScheduleArchiveConversation: archive}
+	r := Record{
+		Protocol:            Protocol,
+		ID:                  id,
+		Assistant:           "codex",
+		Title:               "hourly",
+		State:               StateBriefed,
+		CreatedAt:           b.Now(),
+		Claims:              []string{},
+		ChildTerminalID:     "%41",
+		ChildBackend:        "tmux",
+		ChildConversationID: archivedConversation,
+		RecordSchedule: brokerstate.RecordSchedule{
+			ScheduleID:                  "5c000000-0000-4000-8000-0000000000a1",
+			ScheduleTitle:               "hourly",
+			ScheduleArchiveConversation: archive,
+		},
+	}
 	if err := b.Save(ctx, r, HashSecret("s"), "task.queued"); err != nil {
 		t.Fatal(err)
 	}

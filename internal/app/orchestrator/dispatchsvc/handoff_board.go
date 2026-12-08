@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/resourcesvc"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -37,7 +39,7 @@ func (b *Coordination) pinHandoffSessionBoardReceiver(transfer *brokerstate.Hand
 		return false
 	}
 	transfer.Conversation = row.ConversationID
-	if brokerstate.NativeNoticeTarget(row) {
+	if outboxsvc.NativeNoticeTarget(row) {
 		return transfer.Conversation != ""
 	}
 	if !b.host.CanCheckProcessStart() || row.PID <= 0 {
@@ -51,7 +53,7 @@ func (b *Coordination) pinHandoffSessionBoardReceiver(transfer *brokerstate.Hand
 	return true
 }
 
-func handoffSessionBoardScopeMatches(p brokerstate.ProjectsPort, transfer *brokerstate.HandoffSessionBoards, row session.Session) bool {
+func handoffSessionBoardScopeMatches(p resourcesvc.ProjectsPort, transfer *brokerstate.HandoffSessionBoards, row session.Session) bool {
 	if row.Observation.Freshness != "" && row.Observation.Freshness != session.FreshnessCurrent {
 		return false
 	}
@@ -72,7 +74,7 @@ func (b *Coordination) isHandoffSessionBoardReceiver(h brokerstate.Handoff, row 
 		}
 	}
 	if transfer.PID == 0 {
-		return transfer.Conversation != "" && brokerstate.NativeNoticeTarget(row)
+		return transfer.Conversation != "" && outboxsvc.NativeNoticeTarget(row)
 	}
 	if !b.host.CanCheckProcessStart() || row.PID <= 0 || row.PID != transfer.PID || transfer.ProcessStart == 0 {
 		return false

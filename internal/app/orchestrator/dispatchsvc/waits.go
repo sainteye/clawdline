@@ -12,6 +12,8 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/lane"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/model"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 )
 
@@ -41,12 +43,12 @@ type WaitOutcome struct {
 	Deduplicated bool
 }
 
-func badWait(message string) brokerstate.Refusal {
-	return brokerstate.Refuse(http.StatusBadRequest, "bad_wait", message)
+func badWait(message string) model.Refusal {
+	return model.Refuse(http.StatusBadRequest, "bad_wait", message)
 }
 
-func badWaitRaw(message string) brokerstate.Refusal {
-	return brokerstate.RefuseRaw(http.StatusBadRequest, "bad_wait", message)
+func badWaitRaw(message string) model.Refusal {
+	return model.RefuseRaw(http.StatusBadRequest, "bad_wait", message)
 }
 
 // NormaliseWait checks a request and puts its paths in the one spelling a
@@ -151,7 +153,7 @@ func (b *Coordination) RegisterWait(ctx context.Context, raw WaitRequest) (WaitO
 	// The waiter is the one asking, and must be here to be told of the
 	// release; the Swift app's 404 is kept.
 	if _, err := b.host.TerminalFor(ctx, req.Waiter, ""); err != nil {
-		return WaitOutcome{}, brokerstate.Refuse(http.StatusNotFound, "waiter_not_found",
+		return WaitOutcome{}, model.Refuse(http.StatusNotFound, "waiter_not_found",
 			"No live session has that waiter conversation id.")
 	}
 	now := b.tasks.Now()
@@ -169,7 +171,7 @@ func (b *Coordination) RegisterWait(ctx context.Context, raw WaitRequest) (WaitO
 		}
 		if found == nil {
 			if ceiling := b.openWaits(); len(open) >= ceiling {
-				return change, brokerstate.RefuseRawWith(http.StatusTooManyRequests, "waits_full",
+				return change, model.RefuseRawWith(http.StatusTooManyRequests, "waits_full",
 					fmt.Sprintf("%d file waits are already open on this machine; nothing was recorded.", ceiling),
 					map[string]any{"retry_after": 60, "limit": ceiling})
 			}
@@ -210,7 +212,7 @@ func (b *Coordination) RegisterWait(ctx context.Context, raw WaitRequest) (WaitO
 		return change, nil
 	})
 	if err != nil {
-		return WaitOutcome{}, brokerstate.StoreError(err)
+		return WaitOutcome{}, model.StoreError(err)
 	}
 	for _, res := range b.runtime.RunRecorded(ctx, ids) {
 		if res.State == ledger.EffectDone {
@@ -218,11 +220,11 @@ func (b *Coordination) RegisterWait(ctx context.Context, raw WaitRequest) (WaitO
 		}
 		out.Wait = b.reloadWait(ctx, out.Wait)
 		if res.Outcome == "owner_busy" {
-			return out, brokerstate.RefuseWith(http.StatusConflict, "owner_busy",
+			return out, model.RefuseWith(http.StatusConflict, "owner_busy",
 				"The owner is showing a menu; nothing was typed and the wait stays recorded, undelivered. Ask again once the menu is gone.",
 				map[string]any{"wait_id": out.Wait.ID})
 		}
-		return out, brokerstate.RefuseRawWith(http.StatusBadGateway, "request_delivery_failed",
+		return out, model.RefuseRawWith(http.StatusBadGateway, "request_delivery_failed",
 			"The wait is recorded but its owner could not be told: "+res.Outcome,
 			map[string]any{"wait_id": out.Wait.ID})
 	}
@@ -261,7 +263,7 @@ func (b *Coordination) ReleaseWait(ctx context.Context, id, owner, commit, note 
 				continue
 			}
 			if w.Owner != owner {
-				return change, brokerstate.Refuse(http.StatusForbidden, "wrong_owner", "Only the wait's owner releases it.")
+				return change, model.Refuse(http.StatusForbidden, "wrong_owner", "Only the wait's owner releases it.")
 			}
 			total = len(w.Waiters)
 			next := w
@@ -289,10 +291,10 @@ func (b *Coordination) ReleaseWait(ctx context.Context, id, owner, commit, note 
 			change.Events = []ledger.Event{{Kind: "wait.release", Subject: w.ID, Payload: payload}}
 			return change, nil
 		}
-		return change, brokerstate.Refuse(http.StatusNotFound, "not_found", "No open wait has that id.")
+		return change, model.Refuse(http.StatusNotFound, "not_found", "No open wait has that id.")
 	})
 	if err != nil {
-		return 0, brokerstate.StoreError(err)
+		return 0, model.StoreError(err)
 	}
 	sent, pending := 0, 0
 	for _, res := range b.runtime.RunRecorded(ctx, ids) {
@@ -303,7 +305,7 @@ func (b *Coordination) ReleaseWait(ctx context.Context, id, owner, commit, note 
 		}
 	}
 	if pending > 0 {
-		return total, brokerstate.RefuseWith(http.StatusBadGateway, "release_incomplete",
+		return total, model.RefuseWith(http.StatusBadGateway, "release_incomplete",
 			"Some waiters could not be told (a menu on screen, or not on this machine); they stay pending. Release again to retry them.",
 			map[string]any{"id": id, "sent": sent, "pending": pending})
 	}
@@ -335,7 +337,7 @@ func (b *Coordination) CancelWait(ctx context.Context, id, waiter string) error 
 				}
 			}
 			if mine == nil {
-				return change, brokerstate.Refuse(http.StatusForbidden, "not_waiter", "That session is not waiting on this wait.")
+				return change, model.Refuse(http.StatusForbidden, "not_waiter", "That session is not waiting on this wait.")
 			}
 			mine.CancelledAt = b.tasks.Now()
 			change.WaitID = w.ID
@@ -349,10 +351,10 @@ func (b *Coordination) CancelWait(ctx context.Context, id, waiter string) error 
 			change.Events = []ledger.Event{{Kind: "wait.cancelled", Subject: w.ID, Payload: payload}}
 			return change, nil
 		}
-		return change, brokerstate.Refuse(http.StatusNotFound, "not_found", "No open wait has that id.")
+		return change, model.Refuse(http.StatusNotFound, "not_found", "No open wait has that id.")
 	})
 	if err != nil {
-		return brokerstate.StoreError(err)
+		return model.StoreError(err)
 	}
 	return nil
 }
@@ -361,7 +363,7 @@ func (b *Coordination) CancelWait(ctx context.Context, id, waiter string) error 
 func (b *Coordination) Waits(ctx context.Context) ([]ledger.WaitRow, error) {
 	out, err := b.tasks.Store.OpenWaits(ctx)
 	if err != nil {
-		return nil, brokerstate.StoreError(err)
+		return nil, model.StoreError(err)
 	}
 	return out, nil
 }
@@ -373,7 +375,7 @@ func (b *Coordination) waitRequestWire(w ledger.WaitRow, waiter, reason string) 
 		"Release condition: " + w.ReleaseCondition + ". After the condition is met, release this " +
 		"wait through Clawdline so every registered waiter is notified."
 	return noticeLine(map[string]any{
-		"protocol": brokerstate.NoticeProtocol, "version": brokerstate.NoticeVersion, "kind": "file_wait_request", "audience": "owner",
+		"protocol": model.NoticeProtocol, "version": model.NoticeVersion, "kind": "file_wait_request", "audience": "owner",
 		"wait_id": w.ID, "repository": w.Repository, "paths": w.Paths, "waiter_session_id": waiter,
 		"reason": reason, "release_condition": w.ReleaseCondition, "body": body,
 	})
@@ -392,7 +394,7 @@ func (b *Coordination) waitReleaseWire(w ledger.WaitRow, commit, note string) (s
 	}
 	body += "Re-check HEAD, status and diff before editing or integrating."
 	obj := map[string]any{
-		"protocol": brokerstate.NoticeProtocol, "version": brokerstate.NoticeVersion, "kind": "file_wait_release", "audience": "waiter",
+		"protocol": model.NoticeProtocol, "version": model.NoticeVersion, "kind": "file_wait_release", "audience": "waiter",
 		"wait_id": w.ID, "repository": w.Repository, "paths": w.Paths, "body": body,
 	}
 	if commit != "" {
@@ -417,28 +419,28 @@ func noticeLine(obj map[string]any) (string, error) {
 
 // RunWaitDelivery types one wait line into the session it is for, and stamps
 // the waiter row it answers. It never types into a session showing a menu.
-func (b *Coordination) RunWaitDelivery(ctx context.Context, e ledger.Effect) brokerstate.EffectResult {
+func (b *Coordination) RunWaitDelivery(ctx context.Context, e ledger.Effect) outboxsvc.Result {
 	var d waitDelivery
 	if err := json.Unmarshal(e.Payload, &d); err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "unreadable effect: " + err.Error()}
 	}
 	target, err := b.host.TerminalFor(ctx, d.Session, "")
 	if err != nil {
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "session_not_found"}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "session_not_found"}
 	}
 	if b.host.IsChoosing(ctx, target.ID) {
 		outcome := "waiter_busy"
 		if d.Audience == "owner" {
 			outcome = "owner_busy"
 		}
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: outcome}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: outcome}
 	}
 	if err := b.host.TypeLine(ctx, target.ID, d.Wire); err != nil {
 		var busy lane.Busy
 		if errors.As(err, &busy) {
-			return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: "terminal_busy"}
+			return outboxsvc.Result{State: ledger.EffectFailed, Outcome: "terminal_busy"}
 		}
-		return brokerstate.EffectResult{State: ledger.EffectFailed, Outcome: err.Error()}
+		return outboxsvc.Result{State: ledger.EffectFailed, Outcome: err.Error()}
 	}
 	at := b.tasks.Now()
 	_, err = b.tasks.Store.DecideWaits(ctx, func(open []ledger.WaitRow) (ledger.WaitChange, error) {
@@ -475,7 +477,7 @@ func (b *Coordination) RunWaitDelivery(ctx context.Context, e ledger.Effect) bro
 		return change, nil
 	})
 	payload, _ := json.Marshal(map[string]any{"wait": d.Wait, "audience": d.Audience, "terminal": target.ID})
-	res := brokerstate.EffectResult{State: ledger.EffectDone, Outcome: "typed",
+	res := outboxsvc.Result{State: ledger.EffectDone, Outcome: "typed",
 		Events: []ledger.Event{{Kind: "wait.delivered", Subject: d.Wait, Payload: payload}}}
 	if err != nil {
 		res.Outcome = "typed; the delivery could not be stamped: " + err.Error()
