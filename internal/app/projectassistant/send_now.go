@@ -201,7 +201,7 @@ func steerQueuedLocked(ctx context.Context, r *Engine, a *runtimeActor, bot pa.B
 	if err != nil {
 		return pa.Receipt{}, err
 	}
-	if pa.RestartSourceTurn(active) != "" || active.RestartAttempts > 0 {
+	if pa.RestartReadOnlyTurn(active) {
 		return refused(pa.SteerFallbackScope, runtimeFailure(pa.ReadOnly, "restart_continuation"))
 	}
 	switch {

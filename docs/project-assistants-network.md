@@ -98,8 +98,9 @@ terminal, revoked and unknown records; errors remain unknown readings.
 
 These handlers are source composition adapters. Normal daemon bootstrap does
 not install a gateway or mount these raw rails. When a valid Cloud identity and
-stored device key are readable, the normal Host construction fills `Network`,
-`NetworkTransport` and `Assistants` (`prepareBotNetwork`, `prepareAssistant`;
+stored device key are readable, the normal Host construction fills
+`Options.Network.Service`, `Options.Network.Transport` and
+`Options.Network.Assistants` (`prepareBotNetwork`, `prepareAssistant`;
 see [Cloud source composition](project-assistants-network-cloud.md)); the
 assistant lane also needs gateway trust in `assistant-source.json` in the state
 directory. Source capabilities report unavailable until the rail is ready or the
@@ -246,8 +247,9 @@ never authorizes a Bot call, and a human Cloud viewer token is never an assistan
 principal.
 
 The HTTP handlers are composition adapters, not an instruction to mount a new
-rail on an existing daemon. Source `Host.Options.Network`, `NetworkTransport`
-and `Assistants` are filled by the normal Host construction only when its
+rail on an existing daemon. Source `Host.Options.Network.Service`,
+`Options.Network.Transport` and `Options.Network.Assistants` are filled by the
+normal Host construction only when its
 Cloud identity, device key and, for assistants, `assistant-source.json` trust are
 readable; otherwise they remain nil. Per-Bot settings therefore truthfully report unavailable
 or setup state until real composition and authenticated service support exist.
@@ -573,8 +575,9 @@ omitted from the available route list rather than presented as a live Bot.
 Composition can allocate a `*projectassistanthost.NetworkHost` first, construct
 the peer and assistant services with that pointer, construct the Host with those
 services in Options, assign its Host pointer, and only then enable the Host.
-For assistant-only composition, supply NetworkAccount explicitly. Supply the
-independent current NetworkCapabilities callback only after infrastructure trust
+For assistant-only composition, supply `Options.Network.Account` explicitly.
+Supply the independent current `Options.Network.Capabilities` callback only
+after infrastructure trust
 and readiness have actually been established. The normal Host construction now
 performs this composition as described in
 [Cloud source composition](project-assistants-network-cloud.md).

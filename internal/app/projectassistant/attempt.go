@@ -684,7 +684,7 @@ func openNativeSession(ctx context.Context, r *Engine, a *runtimeActor, s *attem
 	if err != nil {
 		return nil, false, err
 	}
-	readOnly := pa.RestartSourceTurn(t) != "" || t.RestartAttempts > 0
+	readOnly := pa.RestartReadOnlyTurn(t)
 	session, err := r.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, Resume: s.resume, RestartReadOnly: readOnly}, func(ctx context.Context, e ProtocolEvent) error { return incoming(ctx, r, a, e) })
 	if session != nil || !s.resume || s.isolatedRoutine || t.Origin == pa.CompactOrigin || pa.RestartSourceTurn(t) != "" || pa.Code(err) != pa.ResumeUnsupported {
 		return session, true, err

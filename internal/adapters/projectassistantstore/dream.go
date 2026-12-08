@@ -45,9 +45,27 @@ func (s *DreamStore) DreamState(ctx context.Context, key pa.BotKey) (pa.DreamSta
 	return state, json.Unmarshal(raw, &state)
 }
 
-// SaveDreamState moves the bookmark for a run that changed nothing.
+// SaveDreamState moves the bookmark for a run that changed nothing, holding
+// the Bot lock and verifying the Bot still exists so a late no-op dream racing
+// DeleteBot cannot re-insert an orphaned dream-state row.
 func (s *DreamStore) SaveDreamState(ctx context.Context, key pa.BotKey, state pa.DreamState) error {
-	return writeDreamState(ctx, s.core.db, key, state)
+	unlock := s.core.lock(key)
+	defer unlock()
+	tx, err := s.core.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM project_assistant_bots WHERE machine=? AND bot=?`, key.MachineID, key.BotID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return failure(pa.NotFound, "bot")
+	} else if err != nil {
+		return err
+	}
+	if err := writeDreamState(ctx, tx, key, state); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func writeDreamState(ctx context.Context, db interface {

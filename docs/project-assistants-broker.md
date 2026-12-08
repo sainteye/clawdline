@@ -296,8 +296,9 @@ the command's Runtime receipt resource is a turn ID, not a task ID. Missing task
 evidence is not permission to dispatch again.
 
 After a successful Bridge return the Runtime writes no WorkLink of its own:
-`Engine.finishDispatch` reads back the link the Bridge persisted. The Bridge
-must not overwrite the original Runtime command receipt.
+`finishDispatch` (`internal/app/projectassistant/runtime_events.go`) reads back
+the link the Bridge persisted. The Bridge must not overwrite the original
+Runtime command receipt.
 
 ## Results and reading
 

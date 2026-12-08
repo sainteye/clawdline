@@ -1,7 +1,9 @@
 package projectassistants
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -208,7 +210,17 @@ func TestCharterHTTPReadUsesWALReaderWhileWriterIsBusy(t *testing.T) {
 	if _, err := tx.ExecContext(t.Context(), `CREATE TEMP TABLE _wal_hold(x INT)`); err != nil {
 		t.Fatal(err)
 	}
-	got := paCharterAnswer[contract.ProjectAssistantCharterResponse](t, f.request(t, "GET", chartersPath+"/charter?machine_id="+m+"&project_id="+p+"&version=0", f.readonly, nil))
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1"+chartersPath+"/charter?machine_id="+m+"&project_id="+p+"&version=0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "127.0.0.1"
+	req.Header.Set("Authorization", "Bearer "+f.readonly)
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, req)
+	got := paCharterAnswer[contract.ProjectAssistantCharterResponse](t, w)
 	if got.Version != 1 || got.Text != "WAL reader check." {
 		t.Fatalf("WAL reader read unexpected charter while writer busy: %+v", got)
 	}

@@ -524,7 +524,8 @@ The separate authorized offline adapter initialization allowance remains
 consumed at one attempt per provider. These tests do not invoke those installed
 adapters and do not reset or expand that allowance.
 
-For removal, remove `mcp.go`, `session_configuration.go` and their paired tests,
+For removal, remove `internal/adapters/projectassistantacp/mcp/`,
+`session_configuration.go` and their paired tests,
 the Host MCP integration test, this page, and the paired wiring in
 `capabilities.go`, `client.go`, Host `provider.go`, app `protocol.go` and the
 capacity source/measurement/copy changes. The earlier physical-removal rehearsal

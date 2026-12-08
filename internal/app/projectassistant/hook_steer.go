@@ -33,7 +33,7 @@ func pullHookSteer(ctx context.Context, r *Engine, a *runtimeActor) ([]PromptReq
 	if err != nil {
 		return nil, err
 	}
-	if active.State != pa.TurnRunning || pa.RestartSourceTurn(active) != "" || active.RestartAttempts > 0 ||
+	if active.State != pa.TurnRunning || pa.RestartReadOnlyTurn(active) ||
 		active.RoutineRunID != "" || active.Origin == pa.CompactOrigin {
 		return nil, nil
 	}
@@ -87,7 +87,7 @@ func hookSteerTurnEligible(t, active pa.Turn, explicitSendNow bool) bool {
 	if t.CharterEdit != nil || t.CharterFix != nil {
 		return false
 	}
-	if t.Origin == pa.CompactOrigin || t.Origin == pa.LeadCallOrigin || t.RoutineRunID != "" || pa.RestartSourceTurn(t) != "" {
+	if t.Origin == pa.CompactOrigin || t.Origin == pa.LeadCallOrigin || t.RoutineRunID != "" || pa.RestartReadOnlyTurn(t) {
 		return false
 	}
 	if t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID || t.Hops > active.Hops) {

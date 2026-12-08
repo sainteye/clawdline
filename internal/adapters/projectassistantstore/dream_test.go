@@ -201,3 +201,26 @@ func TestDreamRefusesARunWhenMemoryChangedMeanwhile(t *testing.T) {
 		t.Fatal("the person's write wins", live)
 	}
 }
+
+func TestSaveDreamStateAfterDeleteBotDoesNotLeaveOrphanRow(t *testing.T) {
+	db, s, _ := testDB(t)
+	b := seedBenchBot(t, s, "deleted-dreamer")
+	dreams := NewDreamStore(s)
+	if err := dreams.SaveDreamState(testContext, b.Key, pa.DreamState{Day: "2026-07-02", ThroughSeq: 3}); err != nil {
+		t.Fatalf("SaveDreamState before delete: %v", err)
+	}
+	if err := s.DeleteBot(testContext, b.Key); err != nil {
+		t.Fatalf("DeleteBot: %v", err)
+	}
+	err := dreams.SaveDreamState(testContext, b.Key, pa.DreamState{Day: "2026-07-03", ThroughSeq: 5})
+	if pa.Code(err) != pa.NotFound {
+		t.Fatalf("SaveDreamState after DeleteBot = %v, want pa.NotFound", err)
+	}
+	var count int
+	if err := db.QueryRowContext(testContext, `SELECT count(*) FROM project_assistant_bot_dream_state WHERE machine=? AND bot=?`, b.Key.MachineID, b.Key.BotID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("expected 0 dream-state rows after DeleteBot, got %d", count)
+	}
+}

@@ -2,6 +2,7 @@ package projectassistantstore
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -36,7 +37,7 @@ func charterProposalActor(ctx context.Context, r reader, fence pa.Fence, turnID 
 }
 
 func (s *CharterStore) CharterProposalActor(ctx context.Context, fence pa.Fence, turnID string) (pa.Bot, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return pa.Bot{}, err
 	}
@@ -45,7 +46,7 @@ func (s *CharterStore) CharterProposalActor(ctx context.Context, fence pa.Fence,
 }
 
 func (s *CharterStore) ReadBotCharter(ctx context.Context, fence pa.Fence, turnID string) (pa.CharterVersion, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return pa.CharterVersion{}, err
 	}
