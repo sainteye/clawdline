@@ -12,13 +12,13 @@ is in [memory evaluation](memory-evaluation.md).
 The host checks once an hour (`projectassistanthost.dreamTick`). A Bot dreams
 only when every one of these holds (`app.DreamBot`):
 
-- it has not dreamed today, in the lead's time zone (`LeadTimeZone`, else the
-  machine's);
+- it has not dreamed today, in the lead's time zone (`Options.Lead.TimeZone`,
+  else the machine's);
 - since the last run the person typed at least `DreamMinMessages` (5)
   substantive messages: more than three content words or ideographs, not a
   bare "ok" or "好";
 - no turn is running or queued, and the newest message is five minutes old;
-- the plan is below 75% (`LeadQuotaNear`, as for the lead's check-in);
+- the plan is below 75% (`Options.Lead.QuotaNear`, as for the lead's check-in);
 - the Bot runs on Claude Code or Codex.
 
 Too few messages leaves the bookmark where it was, so they carry over to the

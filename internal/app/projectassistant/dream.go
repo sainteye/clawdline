@@ -28,29 +28,26 @@ type compositeDreamStore struct {
 }
 
 // CombineDreamStore joins a core Repository with a dedicated DreamRepository to
-// satisfy DreamStore without bundling dream persistence onto Store.
+// satisfy DreamStore without bundling dream persistence onto Store. It returns
+// nil unless both dependencies are supplied so callers cannot construct a
+// partial DreamStore that panics on nil interface dereference.
 func CombineDreamStore(repo Repository, dreams DreamRepository) DreamStore {
+	if repo == nil || dreams == nil {
+		return nil
+	}
 	return compositeDreamStore{Repository: repo, DreamRepository: dreams}
 }
 
 func resolveDreamStore(opts ServiceOptions) (DreamStore, bool) {
-	if opts.Dreams != nil {
-		return compositeDreamStore{Repository: opts.Repository, DreamRepository: opts.Dreams}, true
-	}
-	st, ok := opts.Repository.(DreamStore)
-	return st, ok
+	st := CombineDreamStore(opts.Repository, opts.Dreams)
+	return st, st != nil
 }
 
-func resolveDreamRuns(opts ServiceOptions) (interface {
-	DreamRuns(context.Context, pa.BotKey) ([]pa.DreamRun, error)
-}, bool) {
-	if opts.Dreams != nil {
-		return opts.Dreams, true
+func resolveDreamRuns(opts ServiceOptions) (DreamRepository, bool) {
+	if opts.Dreams == nil {
+		return nil, false
 	}
-	dreams, ok := opts.Repository.(interface {
-		DreamRuns(context.Context, pa.BotKey) ([]pa.DreamRun, error)
-	})
-	return dreams, ok
+	return opts.Dreams, true
 }
 
 // DreamStore is what a dream reads and writes; callers compose it from a core

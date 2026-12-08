@@ -753,13 +753,17 @@ func scanProposals(rows *sql.Rows) ([]pa.CharterProposal, error) {
 	return out, rows.Err()
 }
 
-// CharterProposals lists a Project's pending proposals, oldest first.
-func (s *CharterStore) CharterProposals(ctx context.Context, machine, project string) ([]pa.CharterProposal, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT `+charterProposalColumnList+` FROM project_assistant_charter_proposals WHERE machine=? AND project=? ORDER BY created_at,id LIMIT ?`, machine, project, pa.MaxCharterProposals)
+func charterProposals(ctx context.Context, r reader, machine, project string) ([]pa.CharterProposal, error) {
+	rows, err := r.QueryContext(ctx, `SELECT `+charterProposalColumnList+` FROM project_assistant_charter_proposals WHERE machine=? AND project=? ORDER BY created_at,id LIMIT ?`, machine, project, pa.MaxCharterProposals)
 	if err != nil {
 		return nil, err
 	}
 	return scanProposals(rows)
+}
+
+// CharterProposals lists a Project's pending proposals, oldest first.
+func (s *CharterStore) CharterProposals(ctx context.Context, machine, project string) ([]pa.CharterProposal, error) {
+	return charterProposals(ctx, s.reader, machine, project)
 }
 
 // ApplyCharterProposal saves a pending proposal as the next version while the

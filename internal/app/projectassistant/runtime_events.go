@@ -56,8 +56,8 @@ func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEve
 	if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
 		return runtimeFailure(pa.StaleVersion, "incoming_turn")
 	}
-	if t.RestartAttempts > 0 {
-		if e.Message != "" {
+	if pa.RestartReadOnlyTurn(t) {
+		if e.Message != "" || e.Output != nil {
 			return runtimeFailure(pa.ReadOnly, "restart_continuation")
 		}
 		if e.Permission != nil {
@@ -137,7 +137,7 @@ func incomingOnce(ctx context.Context, r *Engine, a *runtimeActor, e ProtocolEve
 	}
 	// As Codync's "Approve automatically", an Approve Bot allows each request
 	// with the agent's allow-once option; AutoRead allows only read-only ones.
-	if e.Permission != nil && pa.RestartSourceTurn(t) == "" && (bot.PermissionPolicy == pa.AutoRead || bot.PermissionPolicy == pa.Approve) {
+	if e.Permission != nil && !pa.RestartReadOnlyTurn(t) && (bot.PermissionPolicy == pa.AutoRead || bot.PermissionPolicy == pa.Approve) {
 		for _, option := range e.Permission.Options {
 			if option.Allow && option.Kind == pa.AllowOnce && (option.ReadOnly || bot.PermissionPolicy == pa.Approve) {
 				answer := pa.PermissionAnswer{Fence: e.Fence, OfferID: e.Permission.ID, TurnID: e.TurnID, OptionID: option.ID}

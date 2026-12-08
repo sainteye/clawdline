@@ -26,11 +26,16 @@ func requireLeadCharter(ctx context.Context, r reader, fence pa.Fence, turnID st
 }
 
 func (s *CharterStore) RequireLeadCharter(ctx context.Context, fence pa.Fence, turnID string) error {
-	return requireLeadCharter(ctx, s.reader, fence, turnID)
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return requireLeadCharter(ctx, tx, fence, turnID)
 }
 
 func (s *CharterStore) ReadLeadCharter(ctx context.Context, fence pa.Fence, turnID, project string) (pa.CharterVersion, error) {
-	tx, err := s.reader.BeginTx(ctx, nil)
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return pa.CharterVersion{}, err
 	}
@@ -91,12 +96,17 @@ func (s *CharterStore) SaveLeadCharter(ctx context.Context, fence pa.Fence, turn
 }
 
 // LeadCharterProposals lists a Project's pending proposals for the Lead's
-// live direct turn.
+// live direct turn in one read-only WAL snapshot.
 func (s *CharterStore) LeadCharterProposals(ctx context.Context, fence pa.Fence, turnID, project string) ([]pa.CharterProposal, error) {
-	if err := requireLeadCharter(ctx, s.reader, fence, turnID); err != nil {
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
 		return nil, err
 	}
-	return s.CharterProposals(ctx, fence.Key.MachineID, project)
+	defer tx.Rollback()
+	if err := requireLeadCharter(ctx, tx, fence, turnID); err != nil {
+		return nil, err
+	}
+	return charterProposals(ctx, tx, fence.Key.MachineID, project)
 }
 
 // DismissLeadCharterProposal sets one pending proposal aside on the person's

@@ -75,7 +75,7 @@ When the agent sends a permission request, Clawdline shows a card. Then
 
 Bots run through ACP. There is no native AskUserQuestion menu. When a Bot needs the person, it either
 asks in chat or calls `ask_person`, which posts a decision card
-(`internal/adapters/projectassistantacp/mcp.go:637`; peer requests are told to do so in
+(`internal/adapters/projectassistantacp/mcp/mcp_browser.go:162-175`; peer requests are told to do so in
 `internal/app/projectassistant/collaboration.go:249`).
 
 ### 1.5 Every path that lets a Bot act without a fresh approval

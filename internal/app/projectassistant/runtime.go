@@ -810,7 +810,7 @@ func sameExecutionConfig(a, b pa.Bot) bool {
 	return a.Key == b.Key && a.Lead == b.Lead && a.Project == b.Project && a.Agent == b.Agent && a.LoginProfile == b.LoginProfile && pa.SameExtensions(a.Extensions, b.Extensions) && a.PermissionPolicy == b.PermissionPolicy && a.Mode == b.Mode && a.FallbackAgents == b.FallbackAgents && a.FallbackSteps == b.FallbackSteps && a.Instructions == b.Instructions && pa.SameRuntimeSettings(a.RuntimeSettings, b.RuntimeSettings) && a.ConversationID == b.ConversationID
 }
 
-// routineDueMap returns the set of routine runs whose NotBefore time is still
+// routineNotDueSet returns the set of routine runs whose NotBefore time is still
 // in the future, so future-scheduled routine turns never head-of-line block
 // ready work-result reviews or direct user turns.
 func routineNotDueSet(r *Engine, key pa.BotKey) (map[string]bool, bool) {

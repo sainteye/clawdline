@@ -445,3 +445,102 @@ func TestRestartContinuationSecondInterruptionStillEndsUnknownRestart(t *testing
 		t.Fatalf("unexpected second interruption attempt: %+v", last)
 	}
 }
+
+func TestRuntimeResumeContinuationRefusesMutatingEventsAndPermissions(t *testing.T) {
+	f := newRuntimeFixture(t)
+	// Approve policy must still never auto-approve permissions during a
+	// runtime-resume-* host-notice continuation.
+	f.store.mu.Lock()
+	f.store.bot.PermissionPolicy = pa.Approve
+	f.store.mu.Unlock()
+
+	rec, err := f.submit(t, "Inspect before restart", "runtime-resume-readonly-orig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	closeWithLegacyRestart(t, f, rec.ResourceID, RestartConfirmedField)
+
+	restarted, err := NewRuntime(f.r.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = restarted.ResumeInterrupted(t.Context(), f.key); err != nil {
+		t.Fatal(err)
+	}
+	resumed := receivePrompt(t, f.provider)
+	if resumed.Turn.Origin != pa.HostNoticeOrigin || resumed.Turn.RestartAttempts != 0 || pa.RestartSourceTurn(resumed.Turn) != rec.ResourceID {
+		t.Fatalf("expected runtime-resume-* host-notice turn with RestartAttempts==0, got %+v", resumed.Turn)
+	}
+	if !pa.RestartReadOnlyTurn(resumed.Turn) {
+		t.Fatalf("expected RestartReadOnlyTurn to be true for %+v", resumed.Turn)
+	}
+	s := f.provider.session()
+	if !s.q.RestartReadOnly {
+		t.Fatal("runtime-resume-* continuation did not open with RestartReadOnly")
+	}
+
+	// Publish / incomingOnce must refuse send_message (Message != "") as ReadOnly.
+	err = restarted.Publish(t.Context(), ProtocolEvent{
+		ID: "explicit-msg-1", Fence: resumed.Turn.Fence, TurnID: resumed.Turn.ID, Message: "mutating chat message",
+	})
+	if pa.Code(err) != pa.ReadOnly {
+		t.Fatalf("Publish(Message) during runtime-resume-* = %v, want pa.ReadOnly", err)
+	}
+
+	// Provider sink must refuse Output-only mutating events as ReadOnly too.
+	err = s.sink(t.Context(), ProtocolEvent{
+		ID: "explicit-out-1", Fence: resumed.Turn.Fence, TurnID: resumed.Turn.ID,
+		Output: &pa.Output{ID: "out-1", Name: "out.txt", Bytes: 12, SHA256: strings.Repeat("a", 64)},
+	})
+	if pa.Code(err) != pa.ReadOnly {
+		t.Fatalf("sink(Output) during runtime-resume-* = %v, want pa.ReadOnly", err)
+	}
+
+	// Native permission offers must be rejected rather than persisted or auto-approved.
+	offer := pa.PermissionOffer{
+		ID: "perm-resume-1", Fence: resumed.Turn.Fence, TurnID: resumed.Turn.ID,
+		NativeRequestID: "native-perm-resume-1", ExpiresAt: time.Now().Add(time.Minute),
+		Options: []pa.PermissionOption{
+			{ID: "allow-once", Kind: pa.AllowOnce, Allow: true},
+			{ID: "reject-once", Kind: pa.RejectOnce},
+		},
+	}
+	if err := s.sink(t.Context(), ProtocolEvent{
+		ID: "perm-event-1", Fence: resumed.Turn.Fence, TurnID: resumed.Turn.ID, Permission: &offer,
+	}); err != nil {
+		t.Fatalf("sink(Permission) during runtime-resume-* failed: %v", err)
+	}
+	select {
+	case option := <-s.answered:
+		if option != "reject-once" {
+			t.Fatalf("permission answered with %q, want reject-once", option)
+		}
+	default:
+		t.Fatal("permission offer during runtime-resume-* was not rejected")
+	}
+	if got := f.turn(t, resumed.Turn.ID); got.State != pa.TurnRunning {
+		t.Fatalf("turn state after rejected permission = %s, want running", got.State)
+	}
+
+	// Read-only trace events are still accepted.
+	if err := s.sink(t.Context(), ProtocolEvent{
+		ID: "trace-resume-1", Fence: resumed.Turn.Fence, TurnID: resumed.Turn.ID,
+		Trace: &pa.Trace{ID: "tool-read", TurnID: resumed.Turn.ID, Category: "tool_call", Text: "Read", Complete: true},
+	}); err != nil {
+		t.Fatalf("sink(Trace) during runtime-resume-* failed: %v", err)
+	}
+
+	// Finish cleanly and verify no explicit chat message was written.
+	s.reply <- PromptResult{FinalText: "Inspection complete."}
+	awaitTurn(t, f, resumed.Turn.ID, pa.TurnSucceeded)
+	exp, err := f.store.Export(t.Context(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range exp.Messages {
+		if m.Text == "mutating chat message" {
+			t.Fatal("mutating send_message was persisted during runtime-resume-* continuation")
+		}
+	}
+}
