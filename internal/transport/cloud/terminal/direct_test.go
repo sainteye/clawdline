@@ -178,10 +178,10 @@ func TestFixedDirectPortPublishesOnlyTheConfiguredPublicCandidate(t *testing.T) 
 	f.h.directSettings.DirectPublicIP = "198.51.100.10"
 	t.Cleanup(func() { f.s.closeAllDirectPeers(); f.s.CloseMux() })
 	_, offer := newTestBrowser(t)
-	if err := f.s.directOfferAdmitted("viewer"); err != nil {
+	if err := f.s.directOfferAdmitted("viewer", 0); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := f.s.answerDirectOffer("viewer", testConnection, false, testConnection, offer)
+	answer, err := f.s.answerDirectOffer(context.Background(), 0, "viewer", testConnection, false, testConnection, offer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,10 +189,10 @@ func TestFixedDirectPortPublishesOnlyTheConfiguredPublicCandidate(t *testing.T) 
 		t.Fatalf("fixed ICE candidate missing or an ephemeral STUN candidate leaked: %s", answer)
 	}
 	_, secondOffer := newTestBrowser(t)
-	if err := f.s.directOfferAdmitted("second-viewer"); err != nil {
+	if err := f.s.directOfferAdmitted("second-viewer", 0); err != nil {
 		t.Fatal(err)
 	}
-	secondAnswer, err := f.s.answerDirectOffer("second-viewer", testConnection, false, testConnection, secondOffer)
+	secondAnswer, err := f.s.answerDirectOffer(context.Background(), 0, "second-viewer", testConnection, false, testConnection, secondOffer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,32 +498,40 @@ func TestDirectOfferRefusals(t *testing.T) {
 	t.Run("admission", func(t *testing.T) {
 		f := newDirectFixture(t)
 		f.h.directSettings.TerminalDirect = false
-		if err := f.s.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeDirectDisabled {
+		if err := f.s.directOfferAdmitted("viewer", 0); codeOf(err) != terminal.CodeDirectDisabled {
 			t.Fatalf("switched off: %v", err)
 		}
 		f.h.directSettings.TerminalDirect = true
-		if err := f.s.directOfferAdmitted("viewer"); err != nil {
+		if err := f.s.directOfferAdmitted("viewer", 1); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.s.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeBusy {
+		if err := f.s.directOfferAdmitted("viewer", 1); codeOf(err) != terminal.CodeBusy {
 			t.Fatalf("second offer while one is held: %v", err)
 		}
+		// A stale generation cannot release or claim another generation's reservation.
+		f.s.direct.releaseReservation("viewer", 99)
+		if !f.s.direct.hasViewer("viewer") {
+			t.Fatal("stale generation released active reservation")
+		}
+		if f.s.direct.installPeer("viewer", 99, &directPeer{viewer: "viewer"}) {
+			t.Fatal("stale generation installed peer into active reservation")
+		}
 		for i := 1; i < CloudTerminalDirectPeersLimit; i++ {
-			if err := f.s.directOfferAdmitted(fmt.Sprint("v", i)); err != nil {
+			if err := f.s.directOfferAdmitted(fmt.Sprint("v", i), 1); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := f.s.directOfferAdmitted("one-too-many"); codeOf(err) != terminal.CodeBusy {
+		if err := f.s.directOfferAdmitted("one-too-many", 1); codeOf(err) != terminal.CodeBusy {
 			t.Fatalf("peer bound: %v", err)
 		}
 		g := newDirectFixture(t)
 		for i := 0; i < CloudTerminalDirectOffersPerMinuteLimit; i++ {
-			if err := g.s.directOfferAdmitted("viewer"); err != nil {
+			if err := g.s.directOfferAdmitted("viewer", 2); err != nil {
 				t.Fatal(err)
 			}
-			g.s.direct.releaseReservation("viewer")
+			g.s.direct.releaseReservation("viewer", 2)
 		}
-		if err := g.s.directOfferAdmitted("viewer"); codeOf(err) != terminal.CodeBusy {
+		if err := g.s.directOfferAdmitted("viewer", 2); codeOf(err) != terminal.CodeBusy {
 			t.Fatalf("offer rate: %v", err)
 		}
 	})

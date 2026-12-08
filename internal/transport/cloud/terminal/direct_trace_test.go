@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"strings"
@@ -132,10 +133,10 @@ func TestADirectAttemptThatOpensIsTracedOnce(t *testing.T) {
 	}
 	t.Cleanup(f.s.closeAllDirectPeers)
 	browser, offer := newTestBrowser(t)
-	if err := f.s.directOfferAdmitted("viewer"); err != nil {
+	if err := f.s.directOfferAdmitted("viewer", 0); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := f.s.answerDirectOffer("viewer", testConnection, false, testConnection, offer)
+	answer, err := f.s.answerDirectOffer(context.Background(), 0, "viewer", testConnection, false, testConnection, offer)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"sync"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 )
 
@@ -26,7 +28,7 @@ func (l *Link) currentPublishIngress() cloudport.PublishIngress {
 // startPublishGeneration resets per-connection publisher receipts and caches
 // synchronously before the transport opens, then launches Publisher.Run once
 // the handshake is ready. The returned stop function cancels and waits.
-func (l *Link) startPublishGeneration(ctx context.Context) func() {
+func (l *Link) startPublishGeneration(ctx context.Context, tr *adaptercloud.Transport) func() {
 	if pub := l.currentPublishIngress(); pub != nil {
 		pub.ResetGeneration()
 	}
@@ -37,7 +39,7 @@ func (l *Link) startPublishGeneration(ctx context.Context) func() {
 		select {
 		case <-pubCtx.Done():
 			return
-		case <-l.transport.Ready():
+		case <-tr.Ready():
 		}
 		if pub := l.currentPublishIngress(); pub != nil {
 			_ = pub.Run(pubCtx)
@@ -46,12 +48,24 @@ func (l *Link) startPublishGeneration(ctx context.Context) func() {
 	return func() { stopPub(); <-pubDone }
 }
 
-func (l *Link) publishTransport(fingerprint string, tr *adaptercloud.Transport) {
+func (l *Link) publishGeneration(fingerprint string, tr *adaptercloud.Transport, relay *Relay,
+	status *adaptercloud.StatusRecorder, epoch *domaincloud.KeyEpoch, authorityMu *sync.Mutex) {
 	l.mu.Lock()
+	l.contentEpoch = epoch
+	l.authorityMu = authorityMu
+	l.status = status
+	l.relay = relay
 	l.fingerprint = fingerprint
 	l.transport = tr
 	l.peerGen++
 	l.mu.Unlock()
+}
+
+func (l *Link) currentGeneration() (*adaptercloud.Transport, *Relay) {
+	l.mu.Lock()
+	tr, relay := l.transport, l.relay
+	l.mu.Unlock()
+	return tr, relay
 }
 
 // PublishHost returns a live cloudport.PublishHost view backed by this Link,

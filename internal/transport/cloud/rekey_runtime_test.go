@@ -3,6 +3,8 @@ package cloud
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -18,11 +20,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/webrtc/v4"
+
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
+	"github.com/sainteye/clawdline/internal/app/terminals"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/transport/cloud/cloudport"
 	"github.com/sainteye/clawdline/internal/transport/cloud/enrollment"
+	cloudterminal "github.com/sainteye/clawdline/internal/transport/cloud/terminal"
 )
 
 type runtimePairingHarness struct {
@@ -426,10 +432,109 @@ func TestRuntimeReadonlyReservationCannotObtainAKey(t *testing.T) {
 }
 
 func TestRuntimeRetiredDirectFrameIsRefusedAtSend(t *testing.T) {
-	l, rc, _, _ := runtimeFixture(t)
+	l, rc, viewerA, _ := runtimeFixture(t)
+	machine, err := domaincloud.LoadOrCreateDeviceKey(l.keys, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := terminals.New(nil, func(terminals.Principal) error { return nil })
+	l.opts.TerminalService = func() (*terminals.Service, error) { return svc, nil }
+	l.settings.Enabled = true
+	l.settings.TerminalDirect = true
+	l.transport = &adaptercloud.Transport{}
+	l.relay.Transport = l.transport
+	l.relay.MachineID = l.identity.MachineID
+	l.relay.Signer = machine
+	l.relay.Keys = l.contentEpoch
+	termSvc := cloudterminal.NewLoopback(l.TerminalHost(), nil)
+	l.SetTerminalIngress(termSvc)
+	ctx, cancel := context.WithCancel(context.Background())
+	waitTerm := termSvc.Start(ctx)
+	t.Cleanup(func() {
+		cancel()
+		waitTerm()
+		termSvc.CloseMux()
+	})
+
+	// Establish a real loopback carrier peer for viewer A under the old epoch.
+	peer, offer := newFixtureBrowserPeer(t)
+	connKey, err := domaincloud.NewContentKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offerReq, _ := json.Marshal(map[string]any{
+		"v": 1, "type": "terminal_request",
+		"request_id": "c6000001-0000-4000-8000-000000000081",
+		"connection": testConnection, "operation": "carrier_offer",
+		"key_id": testKeyID, "key": base64.StdEncoding.EncodeToString(connKey.Bytes()),
+		"body": map[string]any{"sdp": offer},
+	})
+	termSvc.Deliver(cloudport.TerminalInbound{
+		Channel: "termi/machine/A", Class: string(domaincloud.ClassCtl),
+		Sender: "A", VerifiedKey: viewerA.PublicKey(), Plaintext: offerReq,
+	})
+	// Wait for the answer envelope on the relay spool, then finish WebRTC handshake.
+	var ansRow adaptercloud.SpoolRow
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if row, ok := l.relay.Spool.Row(0); ok && len(row.Sealed) > 0 {
+			ansRow = row
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for carrier answer row")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	old, _ := l.contentEpoch.Current()
+	env, err := domaincloud.DecodeEnvelope(ansRow.Sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := env.Open(old.Key, func(string) (ed25519.PublicKey, bool) { return l.relay.Signer.PublicKey(), true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wrap struct {
+		Body struct {
+			SDPSealed string `json:"sdp_sealed"`
+		} `json:"body"`
+	}
+	if err := json.Unmarshal(plain, &wrap); err != nil {
+		t.Fatal(err)
+	}
+	rawSealed, err := base64.StdEncoding.DecodeString(wrap.Body.SDPSealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := aes.NewCipher(connKey.Bytes())
+	gcm, _ := cipher.NewGCM(block)
+	ansSDP, err := gcm.Open(nil, rawSealed[:12], rawSealed[12:], []byte("clawdline-direct-answer-v1/"+testConnection))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: string(ansSDP)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-peer.opened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("direct peer did not open before revocation")
+	}
+	if err := termSvc.SendCarrierEnvelope("A", "t/machine/s1", domaincloud.ClassStream, []byte(`{"ok":1}`)); err != nil {
+		t.Fatalf("carrier send before revocation failed: %v", err)
+	}
+	_ = peer.next(t)
+
+	// Revoking viewer A advances the durable epoch and retires the old direct peer.
 	if _, err := rc.RevokeViewer("A"); err != nil {
 		t.Fatal(err)
+	}
+	if termSvc.DirectWatching() {
+		t.Fatal("RevokeViewer did not retire viewer A's direct peer")
+	}
+	if err := termSvc.SendCarrierEnvelope("A", "t/machine/s1", domaincloud.ClassStream, []byte(`{"ok":2}`)); err == nil {
+		t.Fatal("retired peer accepted direct send after RevokeViewer")
 	}
 	used, err := l.TerminalHost().UseContentKey(func(state domaincloud.ContentKeyState) error {
 		if state.Sendable(old.KeyID) {
@@ -438,7 +543,7 @@ func TestRuntimeRetiredDirectFrameIsRefusedAtSend(t *testing.T) {
 		return domaincloud.ErrKeyEpochRegress
 	})
 	if !used || err != domaincloud.ErrKeyEpochRegress {
-		t.Fatalf("retired frame reached carrier: used=%v err=%v", used, err)
+		t.Fatalf("retired epoch remained sendable: used=%v err=%v", used, err)
 	}
 }
 

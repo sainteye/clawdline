@@ -200,21 +200,8 @@ func (h linkTerminalHost) DirectContentAdmitted(viewer string) error {
 }
 
 func (h linkTerminalHost) Publish(ctx context.Context, out cloudport.TerminalOutbound) error {
-	h.link.mu.Lock()
-	relay := h.link.relay
-	h.link.mu.Unlock()
-	if relay == nil {
-		return cloudport.ErrRelayNotReady
-	}
-	return relay.Publish(ctx, Outbound{
-		Channel:  out.Channel,
-		Class:    out.Class,
-		Payload:  out.Payload,
-		Key:      out.Key,
-		KeyID:    out.KeyID,
-		Headroom: out.Headroom,
-		Reply:    Reply{Name: out.Reply.Name, Status: out.Reply.Status, Code: out.Reply.Code},
-	})
+	_, err := h.PublishTracked(ctx, out)
+	return err
 }
 
 func (h linkTerminalHost) PublishTracked(ctx context.Context, out cloudport.TerminalOutbound) (uint64, error) {

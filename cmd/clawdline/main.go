@@ -594,17 +594,25 @@ func syncCloudSubsystems(link *cloudtransport.Link, enroll *cloudwiring.Enrollme
 		link.SetPublishIngress(nil)
 		cloud.SetPublishService(nil)
 	}
-	termSvc := cloudwiring.NewTerminalService(link)
-	link.SetTerminalIngress(termSvc)
-	cloud.SetTerminalService(termSvc)
-	peerSvc := cloudwiring.NewPeerService(link.PeerRuntime(), cloudport.PeerHooks{
+	if termSvc := cloudwiring.NewTerminalService(link); termSvc != nil {
+		link.SetTerminalIngress(termSvc)
+		cloud.SetTerminalService(termSvc)
+	} else {
+		link.SetTerminalIngress(nil)
+		cloud.SetTerminalService(nil)
+	}
+	if peerSvc := cloudwiring.NewPeerService(link.PeerRuntime(), cloudport.PeerHooks{
 		Receipts: cloud.PeerReceipts(), AdmitTarget: srv.AdmitExecutionTarget,
 		Execute: cloud.PeerExecute, TaskStartOpen: cloud.PeerTaskStartOpen,
 		TaskProject: srv.CloudTerminalProject, Inventory: cloud.PeerInventory,
 		TaskMessageNotice: cloud.PeerTaskMessageNotice, TaskNotice: cloud.PeerTaskNotice, Log: logf,
-	})
-	link.SetPeerIngress(peerSvc)
-	cloud.SetPeerService(peerSvc)
+	}); peerSvc != nil {
+		link.SetPeerIngress(peerSvc)
+		cloud.SetPeerService(peerSvc)
+	} else {
+		link.SetPeerIngress(nil)
+		cloud.SetPeerService(nil)
+	}
 }
 
 func doctor() {

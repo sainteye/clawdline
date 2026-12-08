@@ -457,3 +457,33 @@ func TestRelayDepartureDropsOnlyItsConnectionWithoutClosingTheHost(t *testing.T)
 	}
 	l.ConnectionGone(c.viewer, c.id) // Repeated notification is harmless.
 }
+
+func TestStaleFailedReceiptFromReplacedConnectionDoesNotKillReplacement(t *testing.T) {
+	l, _, oldConn, _, _ := terminalLifecycleFixture(t)
+	channel := terminalReceiptChannel("machine", oldConn)
+	// Publish a receipt on the old connection and record its spool sequence.
+	if err := l.sendTerminalReceipt(context.Background(), oldConn, terminalReceipt{
+		V: 1, Type: "terminal_receipt", RequestID: "req-old", Connection: oldConn.id,
+		Operation: "input", Status: "ok",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var oldSeq uint64
+	for seq := range oldConn.receipts.ops {
+		oldSeq = seq
+	}
+	// Replace the connection instance on the same viewer/connection id.
+	replacement := &terminalConnection{
+		id: oldConn.id, viewer: oldConn.viewer, key: oldConn.key, keyID: oldConn.keyID,
+		expires: time.Now().Add(time.Minute),
+	}
+	l.terminals.mu.Lock()
+	l.terminals.connections[terminalConnectionID(oldConn.viewer, oldConn.id)] = replacement
+	l.terminals.mu.Unlock()
+
+	// A late failed settlement belonging to oldConn must not drop replacement.
+	l.ReceiptSettled(channel, oldSeq, cloudport.SettleViewerOffline)
+	if got := l.getTerminalConnection(oldConn.viewer, oldConn.id); got != replacement {
+		t.Fatalf("stale failed receipt killed replacement connection: got=%v want=%v", got, replacement)
+	}
+}

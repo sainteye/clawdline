@@ -49,7 +49,7 @@ func TestAPendingCarrierKeepsItsProofUntilItsReservationEnds(t *testing.T) {
 	if len(f.s.AuthenticatedKey("viewer")) == 0 {
 		t.Fatal("a pending carrier lost its proof")
 	}
-	f.s.direct.releaseReservation("viewer")
+	f.s.direct.releaseReservation("viewer", 0)
 	f.s.Deliver(incoming)
 	if len(f.s.AuthenticatedKey("viewer")) != 0 {
 		t.Fatal("a retired carrier retained its proof")

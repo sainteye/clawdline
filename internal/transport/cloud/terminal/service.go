@@ -34,6 +34,12 @@ type Service struct {
 	requests chan cloudport.TerminalInbound
 	lists    chan cloudport.TerminalInbound
 	refusals chan cloudport.TerminalInbound
+
+	runMu      sync.Mutex
+	runGen     uint64
+	runCtx     context.Context
+	runClosing bool
+	runWg      sync.WaitGroup
 }
 
 // New builds a terminal and direct-carrier service backed by host.
@@ -70,13 +76,21 @@ func (s *Service) logf(format string, args ...any) {
 }
 
 // Start synchronously initializes the bounded terminal ingress queues and
-// launches the terminal worker goroutines. Calling the returned wait function
-// waits for the workers to exit, closes all direct peers and terminal
-// connections, and clears the queues.
+// launches the terminal worker goroutines. Callers must cancel ctx before
+// calling wait; wait blocks until workers and generation-scoped direct tasks
+// exit, closes all direct peers and terminal connections, and clears queues.
 func (s *Service) Start(ctx context.Context) func() {
 	requests := make(chan cloudport.TerminalInbound, CloudTerminalIngressLimit)
 	lists := make(chan cloudport.TerminalInbound, CloudTerminalListIngressLimit)
 	refusals := make(chan cloudport.TerminalInbound, CloudTerminalRefusalsLimit)
+
+	runCtx, runCancel := context.WithCancel(ctx)
+	s.runMu.Lock()
+	s.runGen++
+	gen := s.runGen
+	s.runCtx = runCtx
+	s.runClosing = false
+	s.runMu.Unlock()
 
 	s.queueMu.Lock()
 	s.requests = requests
@@ -87,12 +101,25 @@ func (s *Service) Start(ctx context.Context) func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.runTerminal(ctx, requests, lists, refusals)
+		s.runTerminal(runCtx, requests, lists, refusals)
 	}()
 	return func() {
+		runCancel()
 		<-done
 		s.closeAllDirectPeers()
 		s.OnDisconnect()
+		s.runMu.Lock()
+		if s.runGen == gen {
+			s.runClosing = true
+		}
+		s.runMu.Unlock()
+		s.runWg.Wait()
+		s.runMu.Lock()
+		if s.runGen == gen {
+			s.runCtx = nil
+			s.runClosing = false
+		}
+		s.runMu.Unlock()
 		s.queueMu.Lock()
 		if s.requests == requests {
 			s.requests = nil
@@ -105,6 +132,59 @@ func (s *Service) Start(ctx context.Context) func() {
 		}
 		s.queueMu.Unlock()
 	}
+}
+
+func (s *Service) currentRun() (context.Context, uint64) {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	if s.runCtx == nil {
+		return context.Background(), 0
+	}
+	return s.runCtx, s.runGen
+}
+
+// spawnRunTask runs fn tracked by the active Start generation so wait() drains
+// it before signing-key rotation rebuilds the relay. Outside Start (standalone
+// unit tests), fn runs directly under context.Background() with gen 0.
+func (s *Service) spawnRunTask(gen uint64, fn func(context.Context, uint64)) bool {
+	s.runMu.Lock()
+	if s.runCtx == nil {
+		s.runMu.Unlock()
+		if gen != 0 {
+			return false
+		}
+		go fn(context.Background(), 0)
+		return true
+	}
+	if s.runClosing || s.runGen != gen || s.runCtx.Err() != nil {
+		s.runMu.Unlock()
+		return false
+	}
+	ctx := s.runCtx
+	s.runWg.Add(1)
+	s.runMu.Unlock()
+	go func() {
+		defer s.runWg.Done()
+		fn(ctx, gen)
+	}()
+	return true
+}
+
+// spawnRunClose tracks asynchronous PeerConnection closes inside an active
+// Start generation so wait() observes their completion before returning.
+func (s *Service) spawnRunClose(fn func()) {
+	s.runMu.Lock()
+	if s.runCtx != nil && !s.runClosing {
+		s.runWg.Add(1)
+		s.runMu.Unlock()
+		go func() {
+			defer s.runWg.Done()
+			fn()
+		}()
+		return
+	}
+	s.runMu.Unlock()
+	go fn()
 }
 
 // CloseMux releases the shared WebRTC UDP mux when the link stops.
@@ -151,7 +231,11 @@ func (s *Service) Capacity(name string) capacity.Reading {
 		return capacity.Reading{Known: true, Used: s.direct.activePeerCount()}
 	}
 	s.queueMu.RLock()
+	running := s.requests != nil
 	reqLen, listLen, refLen := len(s.requests), len(s.lists), len(s.refusals)
 	s.queueMu.RUnlock()
+	if !running && (name == capacity.CloudTerminalIngress || name == capacity.CloudTerminalListIngress || name == capacity.CloudTerminalRefusals) {
+		return capacity.Reading{Known: true, Note: "the Cloud terminal line has no socket"}
+	}
 	return s.terminals.capacity(name, reqLen, listLen, refLen)
 }

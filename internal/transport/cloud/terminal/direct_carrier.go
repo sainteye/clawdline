@@ -17,13 +17,14 @@ import (
 // Lock order: terminals.mu -> direct.mu -> peer.mu. Never acquire terminals.mu
 // while holding direct.mu, and never nest direct.mu with Link.mu.
 type directCarrier struct {
-	mu       sync.Mutex
-	peers    map[string]*directPeer
-	offers   map[string][]time.Time
-	api      *webrtc.API
-	udpMux   ice.UDPMux
-	loopback bool // tests only: two peers on one host
-	noSTUN   bool // tests only: no network beyond this host
+	mu         sync.Mutex
+	peers      map[string]*directPeer
+	reserveGen map[string]uint64
+	offers     map[string][]time.Time
+	api        *webrtc.API
+	udpMux     ice.UDPMux
+	loopback   bool // tests only: two peers on one host
+	noSTUN     bool // tests only: no network beyond this host
 }
 
 func (d *directCarrier) getAPI(udpPort int, publicIP string) (*webrtc.API, error) {
@@ -74,7 +75,7 @@ func (d *directCarrier) closeMux() {
 	}
 }
 
-func (d *directCarrier) reserveOffer(viewer string, replaceCarrier bool, now time.Time) (*directPeer, error) {
+func (d *directCarrier) reserveOffer(viewer string, replaceCarrier bool, gen uint64, now time.Time) (*directPeer, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.offers == nil {
@@ -101,24 +102,30 @@ func (d *directCarrier) reserveOffer(viewer string, replaceCarrier bool, now tim
 	if d.peers == nil {
 		d.peers = map[string]*directPeer{}
 	}
+	if d.reserveGen == nil {
+		d.reserveGen = map[string]uint64{}
+	}
 	d.peers[viewer] = nil // reserved while the answer is made
+	d.reserveGen[viewer] = gen
 	return peer, nil
 }
 
-func (d *directCarrier) installPeer(viewer string, peer *directPeer) bool {
+func (d *directCarrier) installPeer(viewer string, gen uint64, peer *directPeer) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if existing, reserved := d.peers[viewer]; !reserved || existing != nil {
+	if existing, reserved := d.peers[viewer]; !reserved || existing != nil || d.reserveGen[viewer] != gen {
 		return false
 	}
 	d.peers[viewer] = peer
+	delete(d.reserveGen, viewer)
 	return true
 }
 
-func (d *directCarrier) releaseReservation(viewer string) {
+func (d *directCarrier) releaseReservation(viewer string, gen uint64) {
 	d.mu.Lock()
-	if peer, ok := d.peers[viewer]; ok && peer == nil {
+	if peer, ok := d.peers[viewer]; ok && peer == nil && d.reserveGen[viewer] == gen {
 		delete(d.peers, viewer)
+		delete(d.reserveGen, viewer)
 	}
 	d.mu.Unlock()
 }
@@ -187,6 +194,7 @@ func (d *directCarrier) drainPeers() []*directPeer {
 			peers = append(peers, peer)
 		} else {
 			delete(d.peers, viewer)
+			delete(d.reserveGen, viewer)
 		}
 	}
 	return peers
@@ -230,6 +238,7 @@ func (d *directCarrier) retireAll() []*directPeer {
 			peers = append(peers, peer)
 		}
 		delete(d.peers, viewer)
+		delete(d.reserveGen, viewer)
 	}
 	return peers
 }

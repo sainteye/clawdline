@@ -301,19 +301,19 @@ func openDirectOffer(c *terminalConnection, body json.RawMessage) (string, error
 	return string(plain), nil
 }
 
-func (s *Service) directOfferAdmitted(viewer string) error {
-	_, err := s.reserveDirectOffer(viewer, false)
+func (s *Service) directOfferAdmitted(viewer string, gen uint64) error {
+	_, err := s.reserveDirectOffer(viewer, false, gen)
 	return err
 }
 
 // reserveDirectOffer checks the offer budget and reserves a slot as one
 // operation. A carrier offer can reuse its own viewer's slot, but only after
 // admission succeeds. Keep pending offers and terminal-owned peers in place.
-func (s *Service) reserveDirectOffer(viewer string, replaceCarrier bool) (*directPeer, error) {
+func (s *Service) reserveDirectOffer(viewer string, replaceCarrier bool, gen uint64) (*directPeer, error) {
 	if !s.directEnabled() {
 		return nil, terminal.Refuse(terminal.CodeDirectDisabled, "this machine does not offer direct terminal connections")
 	}
-	return s.direct.reserveOffer(viewer, replaceCarrier, s.now())
+	return s.direct.reserveOffer(viewer, replaceCarrier, gen, s.now())
 }
 
 func (s *Service) directEnabled() bool {
@@ -329,7 +329,10 @@ func (s *Service) directEnabled() bool {
 // An attempt that fails here is traced at once; one that has an answer is
 // traced when its channel opens or its peer ends (closeDirectPeer). The caller
 // says when the answer has left this machine (directAnswerSent).
-func (s *Service) answerDirectOffer(viewer, owner string, carrier bool, attempt, sdp string) (answerSDP string, err error) {
+func (s *Service) answerDirectOffer(ctx context.Context, gen uint64, viewer, owner string, carrier bool, attempt, sdp string) (answerSDP string, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	trace := newDirectTrace(attempt, carrier, s.now)
 	defer func() {
 		if err != nil {
@@ -407,6 +410,9 @@ func (s *Service) answerDirectOffer(viewer, owner string, carrier bool, attempt,
 		return "", terminal.Refuse(terminal.CodeUnreachable, "the answer could not be prepared")
 	}
 	select {
+	case <-ctx.Done():
+		_ = pc.Close()
+		return "", ctx.Err()
 	case <-gathered:
 		trace.gathered(true)
 	case <-time.After(CloudTerminalDirectGatherSecondsLimit * time.Second):
@@ -417,7 +423,7 @@ func (s *Service) answerDirectOffer(viewer, owner string, carrier bool, attempt,
 		_ = pc.Close()
 		return "", terminal.Refuse(terminal.CodeUnreachable, "the answer could not be prepared")
 	}
-	if !s.direct.installPeer(viewer, peer) {
+	if ctx.Err() != nil || !s.direct.installPeer(viewer, gen, peer) {
 		_ = pc.Close()
 		return "", terminal.Refuse(terminal.CodeBusy, "this device already has a direct connection")
 	}
@@ -442,7 +448,6 @@ func (s *Service) directAnswerSent(viewer string) {
 	}
 }
 
-// releaseDirectReservation gives back a viewer's place when no peer was made.
 // handleDirectOffer answers `direct_offer` off the terminal lane: gathering
 // candidates can take seconds, and typing into other terminals must not wait
 // for it. Its receipt is an ordinary keyed receipt on the relay.
@@ -476,25 +481,30 @@ func (s *Service) handleDirectOffer(ctx context.Context, svc *terminals.Service,
 		refuse(err)
 		return
 	}
-	if err := s.directOfferAdmitted(c.viewer); err != nil {
+	_, gen := s.currentRun()
+	if err := s.directOfferAdmitted(c.viewer, gen); err != nil {
 		refuse(err)
 		return
 	}
-	go func() {
-		answer, err := s.answerDirectOffer(c.viewer, c.id, false, c.id, sdp)
+	if !s.spawnRunTask(gen, func(runCtx context.Context, runGen uint64) {
+		answer, err := s.answerDirectOffer(runCtx, runGen, c.viewer, c.id, false, c.id, sdp)
 		if err != nil {
-			s.direct.releaseReservation(c.viewer)
-			refuse(err)
+			s.direct.releaseReservation(c.viewer, runGen)
+			if runCtx.Err() == nil {
+				refuse(err)
+			}
 			return
 		}
-		if s.sendTerminalReceipt(context.Background(), c, terminalReceipt{V: 1, Type: "terminal_receipt",
+		if s.sendTerminalReceipt(runCtx, c, terminalReceipt{V: 1, Type: "terminal_receipt",
 			RequestID: req.RequestID, Connection: req.Connection, Operation: req.Operation, Status: "ok",
 			Result: map[string]any{"sdp": answer, "direct_receipts": true}}) != nil {
 			s.CloseDirectPeerOf(c.viewer, "the answer could not be sent")
 			return
 		}
 		s.directAnswerSent(c.viewer)
-	}()
+	}) {
+		s.direct.releaseReservation(c.viewer, gen)
+	}
 }
 
 // directPeerOpen reports whether viewer has a peer whose channel is open.
@@ -508,10 +518,6 @@ func (s *Service) directPeerOpen(viewer string) bool {
 	return peer.open && !peer.closed
 }
 
-// moveDirectOwner hands the viewer's peer to connection, the direct
-// connection whose activation the machine has just accepted. A carrier peer
-// is the viewer's own and is only borrowed by a terminal, so it keeps no
-// owner: the terminal's connections come and go while the carrier stays.
 // directOwnerRetired runs after c left the connection table. A peer owned by
 // c moves to another live direct connection of the same viewer (a rekey in
 // flight), or closes. A carrier peer has no owner and outlives every terminal.
@@ -564,7 +570,7 @@ func (s *Service) closeDirectPeer(peer *directPeer, why string) {
 	} else {
 		s.logf("cloud terminal carrier=direct closed: %s", why)
 	}
-	go func() { _ = peer.pc.Close() }()
+	s.spawnRunClose(func() { _ = peer.pc.Close() })
 	for _, c := range s.terminals.directConnectionsFor(peer.viewer) {
 		s.closeTerminalConnection(c)
 	}

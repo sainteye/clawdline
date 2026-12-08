@@ -559,7 +559,9 @@ func settleFrameLocked(c *terminalConnection, channel string, seq uint64, kind c
 }
 
 func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq uint64, kind cloudport.SettleKind, out *receiptSettlementOutcome) {
+	owned := false
 	if c.probe.pending && c.probe.seq == seq {
+		owned = true
 		c.probe.pending = false
 		if kind == cloudport.SettleDelivered {
 			c.probe.since = time.Time{}
@@ -572,14 +574,30 @@ func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq 
 		}
 	}
 	if operation, ok := c.receipts.ops[seq]; ok {
+		owned = true
 		delete(c.receipts.ops, seq)
 		out.stage = m.stageLocked(c, "receipt_settled", operation, string(kind))
 	}
 	retry, retrying := c.receipts.retries[seq]
-	delete(c.receipts.retries, seq)
+	if retrying {
+		owned = true
+		delete(c.receipts.retries, seq)
+	}
 	if kind == cloudport.SettleRateLimited && retrying && retry.attempt < CloudTerminalReceiptBusyRetriesLimit {
 		out.resend = c
 		out.again = receiptRetry{receipt: retry.receipt, attempt: retry.attempt + 1}
+		return
+	}
+	rekeyMatch := c.receipts.rekeyPending && c.receipts.rekeySeq == seq
+	activateMatch := c.receipts.activatePending && c.receipts.activateSeq == seq
+	watchMatch := c.receipts.watchPending && c.receipts.watchSeq == seq
+	if rekeyMatch || activateMatch || watchMatch {
+		owned = true
+	}
+	// Only fail c when seq belongs to this connection instance; a stale
+	// settlement from a retired connection that shared the same channel
+	// cannot kill its replacement.
+	if !owned {
 		return
 	}
 	// A burned receipt got no answer. An everyday one is let go: the viewer
@@ -587,25 +605,22 @@ func (m *terminalManager) settleReceiptChannelLocked(c *terminalConnection, seq 
 	// next control query. One a handshake waits on (rekey, activate, watch)
 	// fails the connection, as an undelivered one does, because nothing else
 	// would end that wait.
-	if kind == cloudport.SettleBurned &&
-		!(c.receipts.rekeyPending && c.receipts.rekeySeq == seq) &&
-		!(c.receipts.activatePending && c.receipts.activateSeq == seq) &&
-		!(c.receipts.watchPending && c.receipts.watchSeq == seq) {
+	if kind == cloudport.SettleBurned && !rekeyMatch && !activateMatch && !watchMatch {
 		return
 	}
 	if kind != cloudport.SettleDelivered {
 		out.failed = c
 		return
 	}
-	if c.receipts.rekeyPending && c.receipts.rekeySeq == seq {
+	if rekeyMatch {
 		c.receipts.rekeyPending = false
 		out.startRekey = c
-	} else if c.receipts.activatePending && c.receipts.activateSeq == seq {
+	} else if activateMatch {
 		c.receipts.activatePending = false
 		c.rekeyPending = false
 		out.retireOld = c.receipts.activateOld
 		c.receipts.activateOld = nil
-	} else if c.receipts.watchPending && c.receipts.watchSeq == seq {
+	} else if watchMatch {
 		c.receipts.watchPending = false
 		c.receipts.watchDeadline = time.Time{}
 		if c.watchReady != nil {
