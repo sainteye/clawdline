@@ -39,7 +39,7 @@ func (s *Service) UndoDream(ctx context.Context, command pa.Command, id string) 
 	if err != nil {
 		return pa.MemoryRevision{}, err
 	}
-	st, ok := s.opts.Repository.(DreamStore)
+	st, ok := resolveDreamStore(s.opts)
 	if !ok || id == "" {
 		return pa.MemoryRevision{}, serviceFailure(pa.Unsupported, "dream_undo")
 	}

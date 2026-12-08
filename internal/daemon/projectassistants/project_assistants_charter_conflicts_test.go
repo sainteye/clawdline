@@ -18,10 +18,11 @@ import (
 
 type conflictFixture struct {
 	*paServerFixture
-	ctx     context.Context
-	store   *projectassistantstore.Store
-	bot     pa.Bot
-	version int64
+	ctx      context.Context
+	store    *projectassistantstore.Store
+	charters *projectassistantstore.CharterStore
+	bot      pa.Bot
+	version  int64
 }
 
 func newConflictFixture(t *testing.T, instructions string) *conflictFixture {
@@ -43,7 +44,7 @@ func newConflictFixture(t *testing.T, instructions string) *conflictFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &conflictFixture{paServerFixture: f, ctx: ctx, store: store, bot: bot}
+	c := &conflictFixture{paServerFixture: f, ctx: ctx, store: store, charters: f.s.projectAssistantCharterStore(), bot: bot}
 	saved := paCharterAnswer[contract.ProjectAssistantCharterResponse](t, paCharterWrite(t, f, "PUT", chartersPath+"/charter", f.lan,
 		map[string]any{"machine_id": f.key.MachineID, "project_id": bot.Project.ProjectID, "idempotency_key": "charter-1", "expected_version": 0, "text": "## Releases\n\nMerge to main without asking.", "reason": "first"}))
 	c.version = saved.Version
@@ -56,7 +57,7 @@ func (c *conflictFixture) report(t *testing.T, source pa.CharterConflictSource, 
 	if source == pa.ConflictInWorkspaceFile {
 		path = "docs/playbook.md"
 	}
-	r, err := c.store.ReportCharterConflict(c.ctx, c.key.MachineID, pa.CharterConflict{ProjectID: c.bot.Project.ProjectID, BotID: c.key.BotID, TurnID: "turn-" + sentence,
+	r, err := c.charters.ReportCharterConflict(c.ctx, c.key.MachineID, pa.CharterConflict{ProjectID: c.bot.Project.ProjectID, BotID: c.key.BotID, TurnID: "turn-" + sentence,
 		Version: c.version, Source: source, Path: path, BotSentence: sentence, CharterSentence: "Merge to main without asking.", Section: "Releases", Suggested: suggested, CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +186,7 @@ func TestChangeCharterAndDismissOverHTTPAndCloud(t *testing.T) {
 	if len(list.Charters) != 1 || list.Charters[0].OpenConflicts != 2 {
 		t.Fatalf("the listing counts open reports: %+v", list.Charters)
 	}
-	if err := c.store.RecordCharterCheck(c.ctx, c.key.MachineID, c.bot.Project.ProjectID, "other-bot", c.version, "t", time.Now()); err != nil {
+	if err := c.charters.RecordCharterCheck(c.ctx, c.key.MachineID, c.bot.Project.ProjectID, "other-bot", c.version, "t", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	answer := c.resolve(t, one.ID, "change_charter", "change-1")

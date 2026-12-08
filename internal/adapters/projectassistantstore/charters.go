@@ -26,6 +26,23 @@ import (
 // columns, not a schema version: a row written before them reads as no
 // playbooks and no workflow, whose text changed at its own version.
 // text_version 0 means the row's own version; workflow ” means none.
+
+// CharterStore reads and writes Project charters, playbooks, proposals, reads,
+// and conflict resolutions on the shared project-assistant SQLite database.
+type CharterStore struct {
+	db     *sql.DB
+	reader *sql.DB
+}
+
+func NewCharterStore(db *sql.DB) *CharterStore { return &CharterStore{db: db, reader: db} }
+
+func (s *CharterStore) WithReader(reader *sql.DB) *CharterStore {
+	if reader != nil {
+		s.reader = reader
+	}
+	return s
+}
+
 const charterVersionsSchema = `CREATE TABLE IF NOT EXISTS project_assistant_charter_versions (
  machine TEXT NOT NULL, project TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>0),
  author TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL, text TEXT NOT NULL,
@@ -204,12 +221,12 @@ func currentCharter(ctx context.Context, r reader, machine, project string) (pa.
 }
 
 // Charter returns the Project's current charter; version 0 means none.
-func (s *Store) Charter(ctx context.Context, machine, project string) (pa.CharterVersion, error) {
+func (s *CharterStore) Charter(ctx context.Context, machine, project string) (pa.CharterVersion, error) {
 	return currentCharter(ctx, s.reader, machine, project)
 }
 
 // CharterAt returns one retained version with its text and playbooks.
-func (s *Store) CharterAt(ctx context.Context, machine, project string, version int64) (pa.CharterVersion, error) {
+func (s *CharterStore) CharterAt(ctx context.Context, machine, project string, version int64) (pa.CharterVersion, error) {
 	out, err := scanCharterVersion(s.reader.QueryRowContext(ctx, `SELECT `+charterVersionColumns+` FROM project_assistant_charter_versions WHERE machine=? AND project=? AND version=?`, machine, project, version).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, failure(pa.NotFound, "charter_version")
@@ -218,7 +235,7 @@ func (s *Store) CharterAt(ctx context.Context, machine, project string, version 
 }
 
 // CharterHistory lists the retained versions, newest first, without text.
-func (s *Store) CharterHistory(ctx context.Context, machine, project string) ([]pa.CharterVersion, error) {
+func (s *CharterStore) CharterHistory(ctx context.Context, machine, project string) ([]pa.CharterVersion, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT version,author,reason,created_at FROM project_assistant_charter_versions WHERE machine=? AND project=? ORDER BY version DESC LIMIT ?`, machine, project, pa.MaxCharterVersions)
 	if err != nil {
 		return nil, err
@@ -238,7 +255,7 @@ func (s *Store) CharterHistory(ctx context.Context, machine, project string) ([]
 }
 
 // Charters lists every Project of the machine that has a charter.
-func (s *Store) Charters(ctx context.Context, machine string) ([]pa.CharterSummary, error) {
+func (s *CharterStore) Charters(ctx context.Context, machine string) ([]pa.CharterSummary, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT v.project,v.version,v.created_at,v.author,
  (SELECT count(*) FROM project_assistant_charter_proposals p WHERE p.machine=v.machine AND p.project=v.project)
  FROM project_assistant_charter_versions v WHERE v.machine=? AND v.version=(SELECT max(version) FROM project_assistant_charter_versions w WHERE w.machine=v.machine AND w.project=v.project)
@@ -269,7 +286,7 @@ func (s *Store) Charters(ctx context.Context, machine string) ([]pa.CharterSumma
 // SaveCharter stores the next version. A repeat of a write that already took
 // effect answers the version it made; the same key with a different request
 // is an idempotency conflict; a moved charter is stale.
-func (s *Store) SaveCharter(ctx context.Context, w CharterWrite) (pa.CharterVersion, error) {
+func (s *CharterStore) SaveCharter(ctx context.Context, w CharterWrite) (pa.CharterVersion, error) {
 	if w.MachineID == "" {
 		return pa.CharterVersion{}, failure(pa.Invalid, "machine_id")
 	}
@@ -288,7 +305,7 @@ func (s *Store) SaveCharter(ctx context.Context, w CharterWrite) (pa.CharterVers
 
 // insertCharter runs one version insert; before, when set, runs inside the
 // same transaction after the version check (a proposal removal).
-func (s *Store) insertCharter(ctx context.Context, w CharterWrite, request string, before func(*sql.Tx) error) (pa.CharterVersion, error) {
+func (s *CharterStore) insertCharter(ctx context.Context, w CharterWrite, request string, before func(*sql.Tx) error) (pa.CharterVersion, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return pa.CharterVersion{}, err
@@ -381,7 +398,7 @@ func (s *Store) insertCharter(ctx context.Context, w CharterWrite, request strin
 }
 
 // RestoreCharter saves a copy of an earlier retained version as the next one.
-func (s *Store) RestoreCharter(ctx context.Context, machine, project string, expected, version int64, idem string, at time.Time) (pa.CharterVersion, error) {
+func (s *CharterStore) RestoreCharter(ctx context.Context, machine, project string, expected, version int64, idem string, at time.Time) (pa.CharterVersion, error) {
 	if idem == "" || expected < 0 || version <= 0 {
 		return pa.CharterVersion{}, failure(pa.Invalid, "version")
 	}
@@ -409,7 +426,7 @@ func (s *Store) RestoreCharter(ctx context.Context, machine, project string, exp
 // expected, as a removal version with empty text and no playbooks, and drops
 // its pending proposals with it. A repeat of a removal that took effect
 // answers it.
-func (s *Store) RemoveCharter(ctx context.Context, machine, project string, expected int64, idem string, at time.Time) (pa.CharterVersion, error) {
+func (s *CharterStore) RemoveCharter(ctx context.Context, machine, project string, expected int64, idem string, at time.Time) (pa.CharterVersion, error) {
 	if idem == "" || expected <= 0 {
 		return pa.CharterVersion{}, failure(pa.Invalid, "expected_version")
 	}
@@ -449,7 +466,7 @@ func newPlaybookID() (string, error) {
 // SaveCharterPlaybook creates or replaces one playbook of the current
 // charter, keeping its text and the other playbooks. A Project without a
 // charter has nowhere to keep one.
-func (s *Store) SaveCharterPlaybook(ctx context.Context, w CharterPlaybookWrite) (pa.CharterVersion, error) {
+func (s *CharterStore) SaveCharterPlaybook(ctx context.Context, w CharterPlaybookWrite) (pa.CharterVersion, error) {
 	if w.MachineID == "" {
 		return pa.CharterVersion{}, failure(pa.Invalid, "machine_id")
 	}
@@ -499,7 +516,7 @@ func (s *Store) SaveCharterPlaybook(ctx context.Context, w CharterPlaybookWrite)
 
 // RemoveCharterPlaybook removes one playbook from the current charter as the
 // next version. The Bots it was assigned to hear the charter without it.
-func (s *Store) RemoveCharterPlaybook(ctx context.Context, machine, project string, expected int64, id, idem string, at time.Time) (pa.CharterVersion, error) {
+func (s *CharterStore) RemoveCharterPlaybook(ctx context.Context, machine, project string, expected int64, id, idem string, at time.Time) (pa.CharterVersion, error) {
 	if idem == "" || expected <= 0 {
 		return pa.CharterVersion{}, failure(pa.Invalid, "expected_version")
 	}
@@ -540,7 +557,7 @@ type CharterWorkflowWrite struct {
 // SaveCharterWorkflow writes a workflow, validated exactly as a lead
 // proposal is: the graph's rules, then that every named Bot is a visible
 // Bot of the Project.
-func (s *Store) SaveCharterWorkflow(ctx context.Context, w CharterWorkflowWrite) (pa.CharterVersion, error) {
+func (s *CharterStore) SaveCharterWorkflow(ctx context.Context, w CharterWorkflowWrite) (pa.CharterVersion, error) {
 	if w.MachineID == "" {
 		return pa.CharterVersion{}, failure(pa.Invalid, "machine_id")
 	}
@@ -600,7 +617,7 @@ func checkWorkflowBots(ctx context.Context, r reader, machine, project string, w
 // ProposeCharter records a proposal for the text, workflow or a Playbook.
 // The same Bot turn proposing the same thing again
 // answers the existing proposal.
-func (s *Store) ProposeCharter(ctx context.Context, machine string, p pa.CharterProposal) (pa.CharterProposal, error) {
+func (s *CharterStore) ProposeCharter(ctx context.Context, machine string, p pa.CharterProposal) (pa.CharterProposal, error) {
 	if machine == "" || p.BotID == "" || p.TurnID == "" {
 		return pa.CharterProposal{}, failure(pa.Invalid, "charter_proposal")
 	}
@@ -737,7 +754,7 @@ func scanProposals(rows *sql.Rows) ([]pa.CharterProposal, error) {
 }
 
 // CharterProposals lists a Project's pending proposals, oldest first.
-func (s *Store) CharterProposals(ctx context.Context, machine, project string) ([]pa.CharterProposal, error) {
+func (s *CharterStore) CharterProposals(ctx context.Context, machine, project string) ([]pa.CharterProposal, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT `+charterProposalColumnList+` FROM project_assistant_charter_proposals WHERE machine=? AND project=? ORDER BY created_at,id LIMIT ?`, machine, project, pa.MaxCharterProposals)
 	if err != nil {
 		return nil, err
@@ -749,7 +766,7 @@ func (s *Store) CharterProposals(ctx context.Context, machine, project string) (
 // charter is still at expected and at the proposal's base, and removes it. A
 // text proposal keeps the current workflow; a workflow proposal keeps the
 // current text and playbooks, and its Bots must still be the Project's.
-func (s *Store) ApplyCharterProposal(ctx context.Context, machine, project, id string, expected int64, idem, reviewedPlaybook string, at time.Time) (pa.CharterVersion, error) {
+func (s *CharterStore) ApplyCharterProposal(ctx context.Context, machine, project, id string, expected int64, idem, reviewedPlaybook string, at time.Time) (pa.CharterVersion, error) {
 	if idem == "" || id == "" || expected < 0 {
 		return pa.CharterVersion{}, failure(pa.Invalid, "charter_proposal")
 	}
@@ -798,7 +815,7 @@ func (s *Store) ApplyCharterProposal(ctx context.Context, machine, project, id s
 
 // DismissCharterProposal removes a pending proposal. Dismissing one that is
 // already gone succeeds, so a repeated dismissal answers the same list.
-func (s *Store) DismissCharterProposal(ctx context.Context, machine, project, id string) error {
+func (s *CharterStore) DismissCharterProposal(ctx context.Context, machine, project, id string) error {
 	if id == "" {
 		return failure(pa.Invalid, "charter_proposal")
 	}
@@ -807,7 +824,7 @@ func (s *Store) DismissCharterProposal(ctx context.Context, machine, project, id
 }
 
 // RecordCharterRead notes the charter version a Bot's prompt carried.
-func (s *Store) RecordCharterRead(ctx context.Context, machine, project, bot string, version int64, turn string, at time.Time) error {
+func (s *CharterStore) RecordCharterRead(ctx context.Context, machine, project, bot string, version int64, turn string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO project_assistant_charter_reads(machine,bot,project,version,turn,at) VALUES(?,?,?,?,?,?)
  ON CONFLICT(machine,bot) DO UPDATE SET project=excluded.project,version=excluded.version,turn=excluded.turn,at=excluded.at`, machine, bot, project, version, turn, at.UTC().UnixMilli())
 	return err
@@ -815,7 +832,7 @@ func (s *Store) RecordCharterRead(ctx context.Context, machine, project, bot str
 
 // CharterReads returns, by Bot, the version each Bot's latest prompt in the
 // Project carried.
-func (s *Store) CharterReads(ctx context.Context, machine, project string) (map[string]CharterRead, error) {
+func (s *CharterStore) CharterReads(ctx context.Context, machine, project string) (map[string]CharterRead, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT bot,version,turn,at FROM project_assistant_charter_reads WHERE machine=? AND project=?`, machine, project)
 	if err != nil {
 		return nil, err
@@ -849,7 +866,7 @@ type CharterBot struct {
 }
 
 // CharterBots lists the machine's Bots, without private background workers.
-func (s *Store) CharterBots(ctx context.Context, machine string) ([]CharterBot, error) {
+func (s *CharterStore) CharterBots(ctx context.Context, machine string) ([]CharterBot, error) {
 	return charterBots(ctx, s.reader, machine)
 }
 

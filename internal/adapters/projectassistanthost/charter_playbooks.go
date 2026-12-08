@@ -11,7 +11,7 @@ func (s *toolScope) bindPlaybookTools(tools *NativeWork) {
 	if s.turn.Origin != pa.BotRequestOrigin && (s.taskOwner.BotID != "" || !pa.DirectUserTurn(s.turn)) {
 		return
 	}
-	store, fence, turnID := s.h.store, s.q.Binding.Fence, s.turnID
+	store, fence, turnID := charterStore(s.h), s.q.Binding.Fence, s.turnID
 	tools.playbookAccess = tools.charterAvailable
 	tools.readCharter = func(ctx context.Context) (app.CharterRead, error) {
 		ctx, done, err := s.bound(ctx)

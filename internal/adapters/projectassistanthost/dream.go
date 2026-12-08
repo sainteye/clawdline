@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -49,7 +50,7 @@ func (h *Host) dreamAll(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			out, run, err := app.DreamBot(ctx, st, h.o.Dream, b.Bot.Key, app.DreamOptions{Now: h.o.Clock(), Location: loc, ID: h.o.ID(), QuotaNear: h.o.LeadQuotaNear})
+			out, run, err := app.DreamBot(ctx, app.CombineDreamStore(st, featurestore.NewDreamStore(st)), h.o.Dream, b.Bot.Key, app.DreamOptions{Now: h.o.Clock(), Location: loc, ID: h.o.ID(), QuotaNear: h.o.LeadQuotaNear})
 			switch {
 			case err != nil:
 				// Only the code: a model's answer can quote the person.

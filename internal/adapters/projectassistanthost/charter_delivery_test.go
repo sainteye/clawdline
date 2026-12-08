@@ -13,7 +13,7 @@ import (
 
 func saveFixtureCharter(t *testing.T, f *hostFixture, project pa.ProjectScope, expected int64, text string) {
 	t.Helper()
-	if _, err := f.h.store.SaveCharter(context.Background(), featurestore.CharterWrite{MachineID: project.MachineID, ProjectID: project.ProjectID,
+	if _, err := charterStore(f.h).SaveCharter(context.Background(), featurestore.CharterWrite{MachineID: project.MachineID, ProjectID: project.ProjectID,
 		ExpectedVersion: expected, Text: text, Author: pa.CharterByPerson, IdempotencyKey: text, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestCharterOpensFreshSessionsAndReachesResumedSessionsOnce(t *testing.T) {
 	}
 	third.reply <- app.PromptResult{FinalText: "Done"}
 	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	reads, err := f.h.store.CharterReads(ctx, b.Project.MachineID, b.Project.ProjectID)
+	reads, err := charterStore(f.h).CharterReads(ctx, b.Project.MachineID, b.Project.ProjectID)
 	if err != nil || reads[b.Key.BotID].Version != 2 || reads[b.Key.BotID].TurnID != prompt.Turn.ID {
 		t.Fatalf("readers record the latest delivered version: %+v %v", reads, err)
 	}
@@ -201,10 +201,10 @@ func TestCharterChangeRequestLetsTheLeadPropose(t *testing.T) {
 	if err != nil || p.ID == "" {
 		t.Fatalf("propose: %+v %v", p, err)
 	}
-	if current, _ := f.h.store.Charter(ctx, member.Project.MachineID, member.Project.ProjectID); current.Version != 1 {
+	if current, _ := charterStore(f.h).Charter(ctx, member.Project.MachineID, member.Project.ProjectID); current.Version != 1 {
 		t.Fatalf("a proposal changes nothing: %+v", current)
 	}
-	pending, err := f.h.store.CharterProposals(ctx, member.Project.MachineID, member.Project.ProjectID)
+	pending, err := charterStore(f.h).CharterProposals(ctx, member.Project.MachineID, member.Project.ProjectID)
 	if err != nil || len(pending) != 1 || pending[0].BotID != lead.Key.BotID || pending[0].TurnID != prompt.Turn.ID {
 		t.Fatalf("the proposal waits for the person: %+v %v", pending, err)
 	}
@@ -249,7 +249,7 @@ func TestRemovedCharterIsAnnouncedOnceAndNotReopened(t *testing.T) {
 	}
 	_, first := turn("one")
 	finish(first)
-	removed, err := f.h.store.RemoveCharter(ctx, b.Project.MachineID, b.Project.ProjectID, 1, "remove-1", time.Now())
+	removed, err := charterStore(f.h).RemoveCharter(ctx, b.Project.MachineID, b.Project.ProjectID, 1, "remove-1", time.Now())
 	if err != nil || removed.Version != 2 || removed.Author != pa.CharterByRemoval {
 		t.Fatalf("removed: %+v %v", removed, err)
 	}
@@ -263,7 +263,7 @@ func TestRemovedCharterIsAnnouncedOnceAndNotReopened(t *testing.T) {
 		t.Fatalf("the removal is told only once: %q", prompt.Text)
 	}
 	finish(third)
-	if v, text, err := (hostCharters{store: f.h.store}).CurrentCharter(ctx, b.Project); err != nil || v != 0 || text != "" {
+	if v, text, err := (hostCharters{store: f.h.store, charters: charterStore(f.h)}).CurrentCharter(ctx, b.Project); err != nil || v != 0 || text != "" {
 		t.Fatalf("a fresh session reads no charter after a removal: %d %q %v", v, text, err)
 	}
 	saveFixtureCharter(t, f, b.Project, 0, "Rule three: write it down.")
@@ -303,7 +303,7 @@ func TestCharterPlaybooksReachOnlyTheirBots(t *testing.T) {
 	turn(other, "one")
 	save := func(expected int64, p pa.CharterPlaybook, key string) pa.CharterVersion {
 		t.Helper()
-		v, err := f.h.store.SaveCharterPlaybook(ctx, featurestore.CharterPlaybookWrite{MachineID: maker.Project.MachineID, ProjectID: maker.Project.ProjectID, ExpectedVersion: expected, Playbook: p, IdempotencyKey: key, At: time.Now()})
+		v, err := charterStore(f.h).SaveCharterPlaybook(ctx, featurestore.CharterPlaybookWrite{MachineID: maker.Project.MachineID, ProjectID: maker.Project.ProjectID, ExpectedVersion: expected, Playbook: p, IdempotencyKey: key, At: time.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -319,7 +319,7 @@ func TestCharterPlaybooksReachOnlyTheirBots(t *testing.T) {
 	if got := turn(maker, "three"); strings.Contains(got, "team_charter") {
 		t.Fatalf("an unchanged delivery is not repeated: %q", got)
 	}
-	reads, err := f.h.store.CharterReads(ctx, maker.Project.MachineID, maker.Project.ProjectID)
+	reads, err := charterStore(f.h).CharterReads(ctx, maker.Project.MachineID, maker.Project.ProjectID)
 	if err != nil || reads[maker.Key.BotID].Version != 2 || reads[other.Key.BotID].Version != 1 {
 		t.Fatalf("readers record each Bot's delivery version: %+v %v", reads, err)
 	}

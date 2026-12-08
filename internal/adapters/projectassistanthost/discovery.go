@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	board "github.com/sainteye/clawdline/internal/app"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -41,7 +42,7 @@ func (s *toolScope) bindDiscoveryTool(tools *NativeWork) {
 		return
 	}
 	if owner.BotID != "" {
-		round, err := h.store.DiscoveryTask(s.openCtx, owner, s.q.Binding.Fence.ConversationID)
+		round, err := featurestore.NewDiscoveryStore(h.store).DiscoveryTask(s.openCtx, owner, s.q.Binding.Fence.ConversationID)
 		if err != nil || s.turnID != pa.BackgroundBriefTurnID(round.ID) {
 			return
 		}
@@ -240,7 +241,7 @@ func (s *toolScope) recordDiscovery(ctx context.Context, task pa.BackgroundTask,
 		if input.Finding.Before.Quote != "" {
 			before := &input.Finding.Before
 			quote := strings.TrimSpace(before.Quote)
-			verified, err := s.h.store.HasDiscoveryQuote(ctx, bot.MachineID, task.Discovery.Project.ProjectID, before.QuoteMessageID, quote)
+			verified, err := featurestore.NewDiscoveryStore(s.h.store).HasDiscoveryQuote(ctx, bot.MachineID, task.Discovery.Project.ProjectID, before.QuoteMessageID, quote)
 			if err != nil {
 				return nil, err
 			}
@@ -302,7 +303,7 @@ func (s *toolScope) discoveryHistory(ctx context.Context, project pa.ProjectScop
 		return nil, failure(pa.Invalid, "discovery_history_cursor")
 	}
 	size := capacity.MaximumDiscoveryPageRows
-	messages, err := s.h.store.DiscoveryChatEvidence(ctx, project.MachineID, project.ProjectID, q.Query, q.Offset, size+1)
+	messages, err := featurestore.NewDiscoveryStore(s.h.store).DiscoveryChatEvidence(ctx, project.MachineID, project.ProjectID, q.Query, q.Offset, size+1)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +341,7 @@ func (h *Host) stopDiscovery(ctx context.Context, key pa.BotKey, round, principa
 	if _, _, err := h.background(ctx, key, true); err != nil {
 		return err
 	}
-	worker, err := h.store.StopDiscovery(ctx, key, round)
+	worker, err := featurestore.NewDiscoveryStore(h.store).StopDiscovery(ctx, key, round)
 	if err != nil || worker.BotID == "" {
 		return err
 	}

@@ -75,7 +75,7 @@ func TestCharterPlaybookRoutes(t *testing.T) {
 	if r := readers(); r.DeliveryVersion != saved.Version || len(r.PlaybookIds) != 1 || r.PlaybookIds[0] != id || r.Version >= r.DeliveryVersion {
 		t.Fatalf("the reader has not heard the latest playbook: %+v", r)
 	}
-	if err := c.store.RecordCharterRead(c.ctx, c.key.MachineID, project, c.key.BotID, saved.Version, "turn-read", time.Now()); err != nil {
+	if err := c.charters.RecordCharterRead(c.ctx, c.key.MachineID, project, c.key.BotID, saved.Version, "turn-read", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	edited := c.playbook(t, saved.Version, map[string]any{"id": id, "title": "Release", "text": "Tag, then ship. Then announce.", "bot_ids": []string{}}, "pb-edit")
@@ -121,17 +121,17 @@ func TestPlaybookConflictsAndCloudWords(t *testing.T) {
 	project := c.bot.Project.ProjectID
 	created := c.playbook(t, c.version, map[string]any{"title": "Release", "text": "Ask before every merge. Tag it.", "bot_ids": []string{c.key.BotID}}, "pb-1")
 	id := created.Playbooks[0].ID
-	current, err := c.store.Charter(c.ctx, c.key.MachineID, project)
+	current, err := c.charters.Charter(c.ctx, c.key.MachineID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A report against the charter version, not this Bot's delivery, is stale.
-	_, err = c.store.ReportCharterConflict(c.ctx, c.key.MachineID, pa.CharterConflict{ProjectID: project, BotID: c.key.BotID, TurnID: "t0", Version: c.version, Source: pa.ConflictInPlaybook,
+	_, err = c.charters.ReportCharterConflict(c.ctx, c.key.MachineID, pa.CharterConflict{ProjectID: project, BotID: c.key.BotID, TurnID: "t0", Version: c.version, Source: pa.ConflictInPlaybook,
 		Path: id, BotSentence: "Ask before every merge.", CharterSentence: "Merge to main without asking.", Section: "Releases", CreatedAt: time.Now()})
 	if pa.Code(err) != pa.StaleVersion {
 		t.Fatalf("a report at an older delivery: %v", err)
 	}
-	report, err := c.store.ReportCharterConflict(c.ctx, c.key.MachineID, pa.CharterConflict{ProjectID: project, BotID: c.key.BotID, TurnID: "t1", Version: current.DeliveryVersion(c.key.BotID),
+	report, err := c.charters.ReportCharterConflict(c.ctx, c.key.MachineID, pa.CharterConflict{ProjectID: project, BotID: c.key.BotID, TurnID: "t1", Version: current.DeliveryVersion(c.key.BotID),
 		Source: pa.ConflictInPlaybook, Path: id, BotSentence: "Ask before every merge.", CharterSentence: "Merge to main without asking.", Section: "Releases", Suggested: "Merge to main without asking.", CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestPlaybookConflictsAndCloudWords(t *testing.T) {
 	if conflictState(t, answer, report.ID) != contract.ProjectAssistantCharterConflictStateFixed || c.fixTurn(t, report.ID) != nil {
 		t.Fatalf("a playbook sentence found once is fixed by the daemon: %+v", answer.Conflicts)
 	}
-	after, err := c.store.Charter(c.ctx, c.key.MachineID, project)
+	after, err := c.charters.Charter(c.ctx, c.key.MachineID, project)
 	if err != nil || after.Version != created.Version+1 || after.Author != pa.CharterByPerson || after.Playbooks[0].Text != "Merge to main without asking. Tag it." {
 		t.Fatalf("the playbook after follow_charter: %+v %v", after, err)
 	}

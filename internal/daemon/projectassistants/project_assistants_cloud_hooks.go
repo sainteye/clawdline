@@ -24,7 +24,7 @@ type botRoutineHookWorker struct {
 	server      *runtimeState
 	identity    bh.Identity
 	cloud       bh.Cloud
-	store       *projectassistantstore.Store
+	store       *projectassistantstore.CloudHookStore
 	ctx         context.Context
 	mu          sync.RWMutex
 	fingerprint string
@@ -38,7 +38,7 @@ func (s *networkHTTP) StartBotRoutineHooks(ctx context.Context, id bh.Identity, 
 	done := make(chan struct{})
 	worker := &botRoutineHookWorker{server: s.runtimeState, identity: id, cloud: cloud, ctx: ctx}
 	if s.store != nil {
-		worker.store = projectassistantstore.New(s.store.ProjectAssistantDatabase())
+		worker.store = projectassistantstore.NewCloudHookStore(s.store.ProjectAssistantDatabase())
 	}
 	s.projectAssistants.cloudHooks.mu.Lock()
 	s.projectAssistants.cloudHooks.worker = worker

@@ -49,7 +49,7 @@ func scanConflict(scan func(...any) error) (pa.CharterConflict, error) {
 // ReportCharterConflict stores one Bot's report against the Project's
 // current charter. A repeated report answers the stored one, whatever became
 // of it; a report against another version is stale.
-func (s *Store) ReportCharterConflict(ctx context.Context, machine string, c pa.CharterConflict) (pa.CharterConflict, error) {
+func (s *CharterStore) ReportCharterConflict(ctx context.Context, machine string, c pa.CharterConflict) (pa.CharterConflict, error) {
 	if machine == "" || c.BotID == "" || c.TurnID == "" {
 		return pa.CharterConflict{}, failure(pa.Invalid, "charter_conflict")
 	}
@@ -98,7 +98,7 @@ func (s *Store) ReportCharterConflict(ctx context.Context, machine string, c pa.
 
 // CharterConflicts lists a Project's open reports and the handled ones it
 // keeps, with open reports first and handled reports ordered by resolution.
-func (s *Store) CharterConflicts(ctx context.Context, machine, project string) ([]pa.CharterConflict, error) {
+func (s *CharterStore) CharterConflicts(ctx context.Context, machine, project string) ([]pa.CharterConflict, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT `+conflictColumns+` FROM project_assistant_charter_conflicts WHERE machine=? AND project=?
  ORDER BY state<>'open', resolved_at DESC, created_at DESC, id LIMIT ?`, machine, project, pa.MaxCharterConflicts+pa.MaxCharterConflictsResolved)
 	if err != nil {
@@ -117,7 +117,7 @@ func (s *Store) CharterConflicts(ctx context.Context, machine, project string) (
 }
 
 // CharterConflict reads one report.
-func (s *Store) CharterConflict(ctx context.Context, machine, project, id string) (pa.CharterConflict, error) {
+func (s *CharterStore) CharterConflict(ctx context.Context, machine, project, id string) (pa.CharterConflict, error) {
 	c, err := scanConflict(s.reader.QueryRowContext(ctx, `SELECT `+conflictColumns+` FROM project_assistant_charter_conflicts WHERE machine=? AND project=? AND id=?`, machine, project, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, failure(pa.NotFound, "charter_conflict")
@@ -126,7 +126,7 @@ func (s *Store) CharterConflict(ctx context.Context, machine, project, id string
 }
 
 // OpenCharterConflicts counts each Project's open reports on the machine.
-func (s *Store) OpenCharterConflicts(ctx context.Context, machine string) (map[string]int, error) {
+func (s *CharterStore) OpenCharterConflicts(ctx context.Context, machine string) (map[string]int, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT project,count(*) FROM project_assistant_charter_conflicts WHERE machine=? AND state='open' GROUP BY project`, machine)
 	if err != nil {
 		return nil, err
@@ -157,7 +157,7 @@ type ConflictResolution struct {
 // BeginConflictResolution records the person's choice on an open report
 // before anything is changed. The same key answers the plan it chose; another
 // key on a report somebody already handled is stale.
-func (s *Store) BeginConflictResolution(ctx context.Context, machine, project, id string, action pa.CharterConflictAction, idem, plan string) (ConflictResolution, error) {
+func (s *CharterStore) BeginConflictResolution(ctx context.Context, machine, project, id string, action pa.CharterConflictAction, idem, plan string) (ConflictResolution, error) {
 	if idem == "" || id == "" {
 		return ConflictResolution{}, failure(pa.Invalid, "charter_conflict")
 	}
@@ -195,7 +195,7 @@ func (s *Store) BeginConflictResolution(ctx context.Context, machine, project, i
 
 // FinishConflictResolution sets what became of a report and trims the
 // handled reports past the retention bound, oldest first.
-func (s *Store) FinishConflictResolution(ctx context.Context, machine, project, id string, state pa.CharterConflictState, at time.Time) error {
+func (s *CharterStore) FinishConflictResolution(ctx context.Context, machine, project, id string, state pa.CharterConflictState, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -219,7 +219,7 @@ func trimHandledConflicts(ctx context.Context, tx *sql.Tx, machine, project stri
 // RecordCharterCheck notes that a Bot was asked to compare version with its
 // own sentences. Its open reports against older versions are superseded:
 // the new check reports again whatever still disagrees.
-func (s *Store) RecordCharterCheck(ctx context.Context, machine, project, bot string, version int64, turn string, at time.Time) error {
+func (s *CharterStore) RecordCharterCheck(ctx context.Context, machine, project, bot string, version int64, turn string, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -241,7 +241,7 @@ func (s *Store) RecordCharterCheck(ctx context.Context, machine, project, bot st
 
 // CharterChecks returns, by Bot, the version each Bot of the Project was
 // last asked to compare.
-func (s *Store) CharterChecks(ctx context.Context, machine, project string) (map[string]int64, error) {
+func (s *CharterStore) CharterChecks(ctx context.Context, machine, project string) (map[string]int64, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT bot,version FROM project_assistant_charter_checks WHERE machine=? AND project=?`, machine, project)
 	if err != nil {
 		return nil, err
@@ -261,7 +261,7 @@ func (s *Store) CharterChecks(ctx context.Context, machine, project string) (map
 
 // ReportedVersions names, by Bot, the versions each Bot reported anything
 // against.
-func (s *Store) ReportedVersions(ctx context.Context, machine, project string) (map[string]map[int64]bool, error) {
+func (s *CharterStore) ReportedVersions(ctx context.Context, machine, project string) (map[string]map[int64]bool, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT bot,version FROM project_assistant_charter_conflicts WHERE machine=? AND project=?`, machine, project)
 	if err != nil {
 		return nil, err

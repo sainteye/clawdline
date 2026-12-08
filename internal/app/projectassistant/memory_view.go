@@ -128,9 +128,7 @@ func (s *Service) ReadMemory(ctx context.Context, q MemoryReadRequest) (MemoryRe
 		}
 	}
 	out := MemoryReadResult{SourceEpoch: epoch, View: pa.MemoryView{Bot: b, ConversationID: b.ConversationID, Memory: m, Layers: layers}}
-	if dreams, ok := s.opts.Repository.(interface {
-		DreamRuns(context.Context, pa.BotKey) ([]pa.DreamRun, error)
-	}); ok && q.EntryID == "" && !projectPage {
+	if dreams, ok := resolveDreamRuns(s.opts); ok && q.EntryID == "" && !projectPage {
 		runs, err := dreams.DreamRuns(ctx, q.Key)
 		if err != nil {
 			return MemoryReadResult{}, err

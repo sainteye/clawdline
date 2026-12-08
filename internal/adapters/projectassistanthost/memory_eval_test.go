@@ -15,6 +15,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	acp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
+	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -279,7 +280,7 @@ func runMemoryEvalCase(t *testing.T, root string, agent pa.Agent, c memoryEvalCa
 			// Codync dreams when a session ends; here the daily gates are
 			// skipped so every session's words are dreamed before the next.
 			prompts++
-			out, run, err := app.DreamBot(ctx, f.h.store, evalDream, key, app.DreamOptions{Now: time.Now(), ID: fmt.Sprintf("%s-%d", c.ID, i), Force: true})
+			out, run, err := app.DreamBot(ctx, app.CombineDreamStore(f.h.store, featurestore.NewDreamStore(f.h.store)), evalDream, key, app.DreamOptions{Now: time.Now(), ID: fmt.Sprintf("%s-%d", c.ID, i), Force: true})
 			outcomes = append(outcomes, string(out))
 			if err != nil {
 				return fail(prompts, err)

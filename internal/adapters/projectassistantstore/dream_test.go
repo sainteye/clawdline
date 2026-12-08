@@ -90,44 +90,44 @@ func TestDreamWaitsForEnoughOfThePersonsOwnWordsAndRunsOnceADay(t *testing.T) {
 		return app.DreamOptions{Now: dreamNow, Location: time.UTC, ID: id}
 	}
 	dreamChat(t, s, b, sayings[:4], "Routine: remember that the user wants a weekly report.")
-	if out, _, err := app.DreamBot(testContext, s, d.propose, b.Key, opts("early")); err != nil || out != app.DreamTooFew || d.calls != 0 {
+	if out, _, err := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, opts("early")); err != nil || out != app.DreamTooFew || d.calls != 0 {
 		t.Fatalf("four messages and a routine are not enough: %s %v calls=%d", out, err, d.calls)
 	}
-	if state, _ := s.DreamState(testContext, b.Key); state != (pa.DreamState{}) {
+	if state, _ := NewDreamStore(s).DreamState(testContext, b.Key); state != (pa.DreamState{}) {
 		t.Fatal("a skipped run moved the bookmark", state)
 	}
 	dreamChat(t, s, b, sayings[4:], "")
 	quota := opts("quota")
 	quota.QuotaNear = func(pa.Bot, time.Time) bool { return true }
-	if out, _, _ := app.DreamBot(testContext, s, d.propose, b.Key, quota); out != app.DreamQuotaNear || d.calls != 0 {
+	if out, _, _ := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, quota); out != app.DreamQuotaNear || d.calls != 0 {
 		t.Fatal("near the plan limit nothing runs", out)
 	}
 	early := opts("quiet")
 	early.Now = dreamNow.Add(-time.Hour + time.Minute)
-	if out, _, _ := app.DreamBot(testContext, s, d.propose, b.Key, early); out != app.DreamBusy {
+	if out, _, _ := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, early); out != app.DreamBusy {
 		t.Fatal("a chat still moving is not dreamed", out)
 	}
-	out, run, err := app.DreamBot(testContext, s, d.propose, b.Key, opts("first"))
+	out, run, err := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, opts("first"))
 	if err != nil || out != app.DreamApplied || d.calls != 1 {
 		t.Fatalf("five messages dream: %s %v", out, err)
 	}
 	if strings.Contains(d.materials[0], "weekly report") || !strings.Contains(d.materials[0], "User: I am allergic") || !strings.Contains(d.materials[0], "Bot: Noted.") {
 		t.Fatal("material must hold the person's own turns, never a routine's", d.materials[0])
 	}
-	_, live, _, _ := s.DreamMemory(testContext, b.Key)
+	_, live, _, _ := NewDreamStore(s).DreamMemory(testContext, b.Key)
 	if len(live) != 1 || live[0].Text != "Allergic to peanuts" || live[0].Sources[len(live[0].Sources)-1].Kind != pa.DreamSource || live[0].Sources[0].ID != "msg-7" {
 		t.Fatalf("dream entry provenance %+v", live)
 	}
-	state, _ := s.DreamState(testContext, b.Key)
+	state, _ := NewDreamStore(s).DreamState(testContext, b.Key)
 	if state.Day != "2026-11-28" || state.ThroughSeq != 11 || run.ThroughSeq != 11 {
 		t.Fatal("bookmark", state, run.ThroughSeq)
 	}
-	if out, _, _ := app.DreamBot(testContext, s, d.propose, b.Key, opts("again")); out != app.DreamAlreadyToday || d.calls != 1 {
+	if out, _, _ := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, opts("again")); out != app.DreamAlreadyToday || d.calls != 1 {
 		t.Fatal("one dream a day", out)
 	}
 	tomorrow := opts("tomorrow")
 	tomorrow.Now = dreamNow.Add(24 * time.Hour)
-	if out, _, _ := app.DreamBot(testContext, s, d.propose, b.Key, tomorrow); out != app.DreamTooFew {
+	if out, _, _ := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, tomorrow); out != app.DreamTooFew {
 		t.Fatal("what was read is not read again", out)
 	}
 }
@@ -144,38 +144,38 @@ func TestDreamUndoRestoresTheRunAndForgettingPurgesIt(t *testing.T) {
 	d := &scriptedDream{answer: `{"add":[{"text":"Partner Jordan cooks on Fridays","quote":"My partner's name is Jordan","message":"m9"}],` +
 		`"update":[{"entry":"old","text":"Lives in Taichung","quote":"I moved to Taichung last week","message":"m3"}],"review":[],` +
 		`"append":[{"note":"","title":"Health","summary":"Allergies and diet","text":"Allergic to peanuts","quote":"I am allergic to peanuts","message":"m7"}],"move_out":[]}`}
-	out, run, err := app.DreamBot(testContext, s, d.propose, b.Key, app.DreamOptions{Now: dreamNow, Location: time.UTC, ID: "r1"})
+	out, run, err := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, app.DreamOptions{Now: dreamNow, Location: time.UTC, ID: "r1"})
 	if err != nil || out != app.DreamApplied || len(run.Created) != 2 || len(run.Before) != 1 {
 		t.Fatalf("%s %v %+v", out, err, run)
 	}
 	before, _ := s.Current(testContext, b.Key)
-	if _, err = app.UndoDream(testContext, s, command(b.Key, pa.MemorySaveOperation, "undo-r1"), "r1"); err != nil {
+	if _, err = app.UndoDream(testContext, app.CombineDreamStore(s, NewDreamStore(s)), command(b.Key, pa.MemorySaveOperation, "undo-r1"), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	after, live, _, _ := s.DreamMemory(testContext, b.Key)
+	after, live, _, _ := NewDreamStore(s).DreamMemory(testContext, b.Key)
 	if len(live) != 1 || live[0].Text != "Lives in Taipei" || after.ForgottenThrough != before.ForgottenThrough {
 		t.Fatalf("undo must put back the old entry, without forgetting: %+v %+v", live, after)
 	}
-	if _, err = app.UndoDream(testContext, s, command(b.Key, pa.MemorySaveOperation, "undo-r1"), "r1"); pa.Code(err) != pa.StaleVersion {
+	if _, err = app.UndoDream(testContext, app.CombineDreamStore(s, NewDreamStore(s)), command(b.Key, pa.MemorySaveOperation, "undo-r1"), "r1"); pa.Code(err) != pa.StaleVersion {
 		t.Fatal("a run is undone once", err)
 	}
-	runs, _ := s.DreamRuns(testContext, b.Key)
+	runs, _ := NewDreamStore(s).DreamRuns(testContext, b.Key)
 	if len(runs) != 1 || !runs[0].Undone {
 		t.Fatal(runs)
 	}
 	// A second dream, then the person forgets what it wrote: its run, which
 	// still holds that text, leaves the Dreams view.
-	if err = s.SaveDreamState(testContext, b.Key, pa.DreamState{}); err != nil {
+	if err = NewDreamStore(s).SaveDreamState(testContext, b.Key, pa.DreamState{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = app.DreamBot(testContext, s, d.propose, b.Key, app.DreamOptions{Now: dreamNow, Location: time.UTC, ID: "r2", Force: true}); err != nil {
+	if _, _, err = app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), d.propose, b.Key, app.DreamOptions{Now: dreamNow, Location: time.UTC, ID: "r2", Force: true}); err != nil {
 		t.Fatal(err)
 	}
 	current, _ := s.Current(testContext, b.Key)
 	if _, err = s.Forget(testContext, app.ForgetRequest{Command: command(b.Key, pa.ForgetOperation, "forget-dream"), Project: b.Project, ExpectedRevision: current.Revision, SourceIDs: []string{"dream-r2-1"}}); err != nil {
 		t.Fatal(err)
 	}
-	runs, _ = s.DreamRuns(testContext, b.Key)
+	runs, _ = NewDreamStore(s).DreamRuns(testContext, b.Key)
 	if len(runs) != 1 || runs[0].ID != "r1" {
 		t.Fatal("a run holding forgotten text must go", runs)
 	}
@@ -193,11 +193,11 @@ func TestDreamRefusesARunWhenMemoryChangedMeanwhile(t *testing.T) {
 		}
 		return d.propose(ctx, agent, system, material, schema)
 	}
-	out, _, err := app.DreamBot(testContext, s, propose, b.Key, app.DreamOptions{Now: dreamNow, Location: time.UTC, ID: "race"})
+	out, _, err := app.DreamBot(testContext, app.CombineDreamStore(s, NewDreamStore(s)), propose, b.Key, app.DreamOptions{Now: dreamNow, Location: time.UTC, ID: "race"})
 	if err != nil || out != app.DreamStale {
 		t.Fatal(out, err)
 	}
-	if _, live, _, _ := s.DreamMemory(testContext, b.Key); len(live) != 1 || live[0].ID != "meanwhile" {
+	if _, live, _, _ := NewDreamStore(s).DreamMemory(testContext, b.Key); len(live) != 1 || live[0].ID != "meanwhile" {
 		t.Fatal("the person's write wins", live)
 	}
 }

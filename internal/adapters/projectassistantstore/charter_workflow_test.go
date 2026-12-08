@@ -32,7 +32,7 @@ func storeWorkflow(bots ...string) pa.CharterWorkflow {
 
 func saveWorkflow(t *testing.T, s *Store, expected int64, w pa.CharterWorkflow, key string) pa.CharterVersion {
 	t.Helper()
-	v, err := s.SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: expected, Workflow: w, Reason: "flow", IdempotencyKey: key, At: charterAt})
+	v, err := NewCharterStore(s.db).WithReader(s.reader).SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: expected, Workflow: w, Reason: "flow", IdempotencyKey: key, At: charterAt})
 	if err != nil {
 		t.Fatalf("save workflow at %d: %v", expected, err)
 	}
@@ -63,38 +63,38 @@ func TestCharterWorkflowIsKeptRestoredAndCleared(t *testing.T) {
 		bot   string
 		field string
 	}{"hidden Bot": {"shy", "workflow_state_bot:shy-step"}, "another Project's Bot": {"stranger", "workflow_state_bot:stranger-step"}, "unknown Bot": {"ghost", "workflow_state_bot:ghost-step"}} {
-		_, err := store.SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: 3, Workflow: storeWorkflow(c.bot), IdempotencyKey: "bad-" + c.bot, At: charterAt})
+		_, err := NewCharterStore(store.db).WithReader(store.reader).SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: 3, Workflow: storeWorkflow(c.bot), IdempotencyKey: "bad-" + c.bot, At: charterAt})
 		if f, ok := err.(*pa.Failure); !ok || f.Code != pa.Invalid || f.Field != c.field {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	broken := storeWorkflow("atlas")
 	broken.Transitions = broken.Transitions[:1]
-	_, err := store.SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: 3, Workflow: broken, IdempotencyKey: "broken", At: charterAt})
+	_, err := NewCharterStore(store.db).WithReader(store.reader).SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: 3, Workflow: broken, IdempotencyKey: "broken", At: charterAt})
 	requireFailure(t, err, pa.Invalid, "workflow_unreachable:done")
-	_, err = store.SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: 2, Workflow: flow, IdempotencyKey: "stale", At: charterAt})
+	_, err = NewCharterStore(store.db).WithReader(store.reader).SaveCharterWorkflow(testContext, CharterWorkflowWrite{MachineID: "m", ProjectID: "p", ExpectedVersion: 2, Workflow: flow, IdempotencyKey: "stale", At: charterAt})
 	requireFailure(t, err, pa.StaleVersion, "charter_version")
 
 	v4 := saveCharter(t, store, 3, "Lead plans; makers build.", "k4")
 	v5 := savePlaybook(t, store, 4, pa.CharterPlaybook{Title: "Review", Text: "Two.", BotIDs: []string{"lens"}}, "k5")
-	current, err := store.Charter(testContext, "m", "p")
+	current, err := NewCharterStore(store.db).WithReader(store.reader).Charter(testContext, "m", "p")
 	if err != nil || !pa.SameWorkflow(v4.Workflow, &flow) || !pa.SameWorkflow(v5.Workflow, &flow) || !pa.SameWorkflow(current.Workflow, &flow) || current.DeliveryVersion("atlas") != 4 || current.DeliveryVersion("lens") != 5 {
 		t.Fatalf("text and playbook saves keep the workflow: %+v %v", current, err)
 	}
-	if at, err := store.CharterAt(testContext, "m", "p", 3); err != nil || !pa.SameWorkflow(at.Workflow, &flow) {
+	if at, err := NewCharterStore(store.db).WithReader(store.reader).CharterAt(testContext, "m", "p", 3); err != nil || !pa.SameWorkflow(at.Workflow, &flow) {
 		t.Fatalf("a selected version reads its workflow: %+v %v", at, err)
 	}
 	other := storeWorkflow("lens")
 	saveWorkflow(t, store, 5, other, "k6")
-	restored, err := store.RestoreCharter(testContext, "m", "p", 6, 3, "k7", charterAt)
+	restored, err := NewCharterStore(store.db).WithReader(store.reader).RestoreCharter(testContext, "m", "p", 6, 3, "k7", charterAt)
 	if err != nil || !pa.SameWorkflow(restored.Workflow, &flow) || restored.DeliveryVersion("idle") != 7 {
 		t.Fatalf("restore brings back that version's workflow: %+v %v", restored, err)
 	}
-	none, err := store.RestoreCharter(testContext, "m", "p", 7, 2, "k8", charterAt)
+	none, err := NewCharterStore(store.db).WithReader(store.reader).RestoreCharter(testContext, "m", "p", 7, 2, "k8", charterAt)
 	if err != nil || none.Workflow != nil || none.DeliveryVersion("idle") != 8 {
 		t.Fatalf("restoring a version without a workflow clears it: %+v %v", none, err)
 	}
-	if _, err = store.RemoveCharter(testContext, "m", "p", 8, "k9", charterAt); err != nil {
+	if _, err = NewCharterStore(store.db).WithReader(store.reader).RemoveCharter(testContext, "m", "p", 8, "k9", charterAt); err != nil {
 		t.Fatal(err)
 	}
 	fresh := saveCharter(t, store, 0, "New charter.", "k10")
@@ -113,14 +113,14 @@ func TestCharterWorkflowProposalAppliesOnlyTheWorkflow(t *testing.T) {
 	savePlaybook(t, store, 1, pa.CharterPlaybook{Title: "Release", Text: "Tag.", BotIDs: []string{"atlas"}}, "k2")
 	flow := storeWorkflow("atlas")
 	propose := func(base int64, w *pa.CharterWorkflow, turn string) (pa.CharterProposal, error) {
-		return store.ProposeCharter(testContext, "m", pa.CharterProposal{ProjectID: "p", BaseVersion: base, Kind: pa.CharterProposalWorkflow, Workflow: w, Summary: "Added a flow.", BotID: "lead", TurnID: turn, CreatedAt: charterAt})
+		return NewCharterStore(store.db).WithReader(store.reader).ProposeCharter(testContext, "m", pa.CharterProposal{ProjectID: "p", BaseVersion: base, Kind: pa.CharterProposalWorkflow, Workflow: w, Summary: "Added a flow.", BotID: "lead", TurnID: turn, CreatedAt: charterAt})
 	}
 	_, err := propose(1, &flow, "t0")
 	requireFailure(t, err, pa.StaleVersion, "charter_proposal_base")
 	ghost := storeWorkflow("ghost")
 	_, err = propose(2, &ghost, "t1")
 	requireFailure(t, err, pa.Invalid, "workflow_state_bot:ghost-step")
-	_, err = store.ProposeCharter(testContext, "m", pa.CharterProposal{ProjectID: "p", BaseVersion: 2, Kind: pa.CharterProposalWorkflow, Text: "also text", Workflow: &flow, BotID: "lead", TurnID: "t2", CreatedAt: charterAt})
+	_, err = NewCharterStore(store.db).WithReader(store.reader).ProposeCharter(testContext, "m", pa.CharterProposal{ProjectID: "p", BaseVersion: 2, Kind: pa.CharterProposalWorkflow, Text: "also text", Workflow: &flow, BotID: "lead", TurnID: "t2", CreatedAt: charterAt})
 	requireFailure(t, err, pa.Invalid, "workflow")
 	p, err := propose(2, &flow, "t3")
 	if err != nil || p.Kind != pa.CharterProposalWorkflow {
@@ -129,19 +129,19 @@ func TestCharterWorkflowProposalAppliesOnlyTheWorkflow(t *testing.T) {
 	if again, err := propose(2, &flow, "t3"); err != nil || again.ID != p.ID {
 		t.Fatalf("the same turn proposing again answers the proposal: %+v %v", again, err)
 	}
-	if _, err = store.ProposeCharter(testContext, "m", pa.CharterProposal{ProjectID: "p", BaseVersion: 2, Text: "Lead plans well.", Summary: "text", BotID: "lead", TurnID: "t4", CreatedAt: charterAt}); err != nil {
+	if _, err = NewCharterStore(store.db).WithReader(store.reader).ProposeCharter(testContext, "m", pa.CharterProposal{ProjectID: "p", BaseVersion: 2, Text: "Lead plans well.", Summary: "text", BotID: "lead", TurnID: "t4", CreatedAt: charterAt}); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := store.CharterProposals(testContext, "m", "p")
+	pending, err := NewCharterStore(store.db).WithReader(store.reader).CharterProposals(testContext, "m", "p")
 	if err != nil || len(pending) != 2 || pending[0].Kind != pa.CharterProposalWorkflow || !pa.SameWorkflow(pending[0].Workflow, &flow) || pending[1].Kind != pa.CharterProposalText || pending[1].Workflow != nil {
 		t.Fatalf("proposals carry their kind and workflow: %+v %v", pending, err)
 	}
-	applied, err := store.ApplyCharterProposal(testContext, "m", "p", p.ID, 2, "k3", "", charterAt)
+	applied, err := NewCharterStore(store.db).WithReader(store.reader).ApplyCharterProposal(testContext, "m", "p", p.ID, 2, "k3", "", charterAt)
 	if err != nil || applied.Author != pa.CharterByLeadProposal || applied.Text != "Lead plans." || len(applied.Playbooks) != 1 || !pa.SameWorkflow(applied.Workflow, &flow) || applied.DeliveryVersion("idle") != 3 {
 		t.Fatalf("an applied workflow proposal: %+v %v", applied, err)
 	}
 	// The text proposal was made on version 2 and is now stale.
-	_, err = store.ApplyCharterProposal(testContext, "m", "p", pending[1].ID, 3, "k4", "", charterAt)
+	_, err = NewCharterStore(store.db).WithReader(store.reader).ApplyCharterProposal(testContext, "m", "p", pending[1].ID, 3, "k4", "", charterAt)
 	requireFailure(t, err, pa.StaleVersion, "charter_proposal_base")
 }
 
@@ -155,11 +155,11 @@ func TestCharterRowsFromBeforeWorkflowsReadAsNone(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO project_assistant_charter_proposals(machine,project,id,base,text,summary,bot,turn,created_at) VALUES('m','p','cp-old',4,'Old proposal.','','lead','t',0)`); err != nil {
 		t.Fatal(err)
 	}
-	old, err := store.Charter(testContext, "m", "p")
+	old, err := NewCharterStore(store.db).WithReader(store.reader).Charter(testContext, "m", "p")
 	if err != nil || old.Version != 4 || old.Workflow != nil {
 		t.Fatalf("an older row: %+v %v", old, err)
 	}
-	pending, err := store.CharterProposals(testContext, "m", "p")
+	pending, err := NewCharterStore(store.db).WithReader(store.reader).CharterProposals(testContext, "m", "p")
 	if err != nil || len(pending) != 1 || pending[0].Kind != pa.CharterProposalText || pending[0].Workflow != nil {
 		t.Fatalf("an older proposal: %+v %v", pending, err)
 	}

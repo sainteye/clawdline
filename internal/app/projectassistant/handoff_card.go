@@ -46,12 +46,20 @@ type HandoffRepository interface {
 	ClaimHandoffText(context.Context, pa.HandoffCard) (string, error)
 }
 
+func resolveHandoffs(explicit HandoffRepository, repo Repository) (HandoffRepository, bool) {
+	if explicit != nil {
+		return explicit, true
+	}
+	h, ok := repo.(HandoffRepository)
+	return h, ok
+}
+
 func (s *Service) ReadHandoff(ctx context.Context, key pa.BotKey, conversation string) (HandoffView, error) {
 	authority, err := s.authorize(ctx, key, true)
 	if err != nil {
 		return HandoffView{}, err
 	}
-	repository, ok := s.opts.Repository.(HandoffRepository)
+	repository, ok := resolveHandoffs(s.opts.Handoffs, s.opts.Repository)
 	if !ok {
 		return HandoffView{}, serviceFailure(pa.Unsupported, "handoff_card")
 	}
@@ -102,7 +110,7 @@ func (s *Service) WriteHandoff(ctx context.Context, request HandoffRequest) (Han
 		return HandoffView{}, err
 	}
 	request.Command = command
-	repository, ok := s.opts.Repository.(HandoffRepository)
+	repository, ok := resolveHandoffs(s.opts.Handoffs, s.opts.Repository)
 	if !ok {
 		return HandoffView{}, serviceFailure(pa.Unsupported, "handoff_card")
 	}
@@ -190,7 +198,7 @@ func afterRequest(request context.Context, check func(context.Context) error) fu
 }
 
 func (r *Engine) commitHandoffAwareInput(ctx context.Context, bot pa.Bot, submission Submission, m Mutation) (pa.Receipt, error) {
-	repository, ok := r.o.Repository.(HandoffRepository)
+	repository, ok := resolveHandoffs(r.o.Handoffs, r.o.Repository)
 	if !ok && submission.Message.Handoff != nil {
 		return pa.Receipt{}, runtimeFailure(pa.Unsupported, "handoff_card")
 	}
@@ -205,7 +213,7 @@ func (r *Engine) commitHandoffAwareInput(ctx context.Context, bot pa.Bot, submis
 }
 
 func (r *Engine) handoffForTurn(ctx context.Context, turn pa.Turn) (*pa.HandoffCard, error) {
-	repository, ok := r.o.Repository.(HandoffRepository)
+	repository, ok := resolveHandoffs(r.o.Handoffs, r.o.Repository)
 	if !ok || !mainChatTurn(turn) || turn.Room != nil {
 		return nil, nil
 	}

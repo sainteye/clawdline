@@ -41,7 +41,7 @@ func (s *toolScope) bindLeadCharterTools(tools *NativeWork) {
 	if !s.q.Bot.Lead || s.taskOwner.BotID != "" || !pa.DirectUserTurn(s.turn) {
 		return
 	}
-	store, fence, turnID := s.h.store, s.q.Binding.Fence, s.turnID
+	store, fence, turnID := charterStore(s.h), s.q.Binding.Fence, s.turnID
 	tools.leadCharterAvailable = func(ctx context.Context) error {
 		ctx, done, err := s.bound(ctx)
 		if err != nil {

@@ -11,7 +11,7 @@ import (
 func TestBotCharterCapacityReadsDurableUsage(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.enable(t)
-	st := f.s.projectAssistantFloorsStore()
+	st := f.s.projectAssistantCharterStore()
 	for _, w := range []projectassistantstore.CharterWrite{
 		{MachineID: "one", ProjectID: "p1", IdempotencyKey: "first", Text: "Earlier", Reason: "章程"},
 		{MachineID: "one", ProjectID: "p1", IdempotencyKey: "second", Text: "Current", ExpectedVersion: 1},

@@ -82,7 +82,7 @@ func TestProjectAssistantChartersAreVersionedOverHTTP(t *testing.T) {
 	big := map[string]any{"machine_id": m, "project_id": p, "idempotency_key": "big", "expected_version": 3, "text": strings.Repeat("x", pa.MaxCharterTextBytes+1)}
 	paAssertHTTPFailure(t, paCharterWrite(t, f, "PUT", chartersPath+"/charter", f.lan, big), 429, pa.CapacityFull)
 
-	store := f.s.projectAssistantFloorsStore()
+	store := f.s.projectAssistantCharterStore()
 	current, err := store.ProposeCharter(t.Context(), m, pa.CharterProposal{ProjectID: p, BaseVersion: 3, Text: "Proposed.", Summary: "Replace all", BotID: "lead", TurnID: "t1", CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestProjectAssistantCharterRemovalOverHTTP(t *testing.T) {
 	m, p := f.key.MachineID, "project-one"
 	save := map[string]any{"machine_id": m, "project_id": p, "idempotency_key": "save-1", "expected_version": 0, "text": "Lead plans.", "reason": "first"}
 	paCharterAnswer[contract.ProjectAssistantCharterResponse](t, paCharterWrite(t, f, "PUT", chartersPath+"/charter", f.lan, save))
-	if _, err := f.s.projectAssistantFloorsStore().ProposeCharter(t.Context(), m, pa.CharterProposal{ProjectID: p, BaseVersion: 1, Text: "Proposed.", BotID: "lead", TurnID: "t1", CreatedAt: time.Now()}); err != nil {
+	if _, err := f.s.projectAssistantCharterStore().ProposeCharter(t.Context(), m, pa.CharterProposal{ProjectID: p, BaseVersion: 1, Text: "Proposed.", BotID: "lead", TurnID: "t1", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	remove := map[string]any{"machine_id": m, "project_id": p, "idempotency_key": "remove-1", "expected_version": 1}
@@ -173,7 +173,7 @@ func TestProjectAssistantChartersListingOmitsPersonalWorkspaces(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
-	bots, err := f.s.projectAssistantFloorsStore().CharterBots(t.Context(), f.key.MachineID)
+	bots, err := f.s.projectAssistantCharterStore().CharterBots(t.Context(), f.key.MachineID)
 	if err != nil || len(bots) != 1 || bots[0].ProjectKind != pa.PlaceProject {
 		t.Fatalf("a Bot's Project kind: %+v %v", bots, err)
 	}

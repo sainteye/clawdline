@@ -25,7 +25,7 @@ func wirePlaybooks(playbooks []pa.CharterPlaybook) []contract.ProjectAssistantCh
 // projectBots refuses any Bot id that is not a Bot of the Project on this
 // machine: an unknown id and another Project's Bot alike.
 func (s *charterHTTP) projectBots(ctx context.Context, machine, project string, ids []string) error {
-	bots, err := s.botHTTP().projectAssistantFloorsStore().CharterBots(ctx, machine)
+	bots, err := s.botHTTP().projectAssistantCharterStore().CharterBots(ctx, machine)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (s *charterHTTP) charterPlaybookSave(w http.ResponseWriter, r *http.Request
 		if err := s.projectBots(ctx, body.MachineID, body.ProjectID, playbook.BotIDs); err != nil {
 			return err
 		}
-		_, err := s.botHTTP().projectAssistantFloorsStore().SaveCharterPlaybook(ctx, projectassistantstore.CharterPlaybookWrite{MachineID: body.MachineID, ProjectID: body.ProjectID,
+		_, err := s.botHTTP().projectAssistantCharterStore().SaveCharterPlaybook(ctx, projectassistantstore.CharterPlaybookWrite{MachineID: body.MachineID, ProjectID: body.ProjectID,
 			ExpectedVersion: body.ExpectedVersion, Playbook: playbook, Reason: body.Reason, Author: pa.CharterByPerson, IdempotencyKey: body.IdempotencyKey, At: time.Now()})
 		return err
 	}, func(ctx context.Context) (any, error) { return s.charterAnswer(ctx, body.MachineID, body.ProjectID, 0) })
@@ -74,7 +74,7 @@ func (s *charterHTTP) charterPlaybookRemove(w http.ResponseWriter, r *http.Reque
 		return nil, err
 	}
 	return s.charterWrite(r, body.MachineID, body.ProjectID, body.IdempotencyKey, func(ctx context.Context) error {
-		_, err := s.botHTTP().projectAssistantFloorsStore().RemoveCharterPlaybook(ctx, body.MachineID, body.ProjectID, body.ExpectedVersion, body.ID, body.IdempotencyKey, time.Now())
+		_, err := s.botHTTP().projectAssistantCharterStore().RemoveCharterPlaybook(ctx, body.MachineID, body.ProjectID, body.ExpectedVersion, body.ID, body.IdempotencyKey, time.Now())
 		return err
 	}, func(ctx context.Context) (any, error) { return s.charterAnswer(ctx, body.MachineID, body.ProjectID, 0) })
 }

@@ -150,7 +150,7 @@ func (c *botHookFakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 func botHookTestWorker(t *testing.T, f *paServerFixture, client bh.Cloud) *botRoutineHookWorker {
 	t.Helper()
-	w := &botRoutineHookWorker{server: f.s.runtimeState, identity: bh.Identity{AccountID: f.identity.AccountID, MachineID: f.identity.MachineID}, cloud: client, store: store.New(f.s.store.ProjectAssistantDatabase()), ctx: t.Context()}
+	w := &botRoutineHookWorker{server: f.s.runtimeState, identity: bh.Identity{AccountID: f.identity.AccountID, MachineID: f.identity.MachineID}, cloud: client, store: store.NewCloudHookStore(f.s.store.ProjectAssistantDatabase()), ctx: t.Context()}
 	f.s.projectAssistants.cloudHooks.worker = w
 	return w
 }
@@ -272,11 +272,11 @@ func TestBotSetsUpAWebhookFromChatAndReportsItsConfirmedAddress(t *testing.T) {
 		len(page.Definitions[0].Triggers) != 1 || page.Definitions[0].Triggers[0].Type != "webhook" {
 		t.Fatal("chat did not set up exactly one enabled webhook routine")
 	}
-	_, key, err := w.store.RoutineHook(t.Context(), id)
+	_, key, err := store.New(w.server.store.ProjectAssistantDatabase()).RoutineHook(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, err := w.store.Export(t.Context(), f.key)
+	x, err := store.New(w.server.store.ProjectAssistantDatabase()).Export(t.Context(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestBotRoutineHooksHTTPHostSQLiteExactBytesLostAckAndRedelivery(t *testing.
 	if sends != 2 {
 		t.Fatal("redelivery started another scripted prompt", sends)
 	}
-	archive, err := w.store.ExportArchive(t.Context(), f.key)
+	archive, err := store.New(w.server.store.ProjectAssistantDatabase()).ExportArchive(t.Context(), f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func TestBotRoutineHooksWithdrawalAndLiveScope(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "deletion":
-				if err := w.store.DeleteBot(t.Context(), f.key); err != nil {
+				if err := store.New(w.server.store.ProjectAssistantDatabase()).DeleteBot(t.Context(), f.key); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -575,7 +575,7 @@ func TestBotRoutineHooksStorageFailuresNeverAuthorizeAnotherForward(t *testing.T
 			if err := w.cycle(t.Context()); err == nil {
 				t.Fatal("storage failure accepted")
 			}
-			_, runs, err := w.store.Routines(t.Context(), f.key)
+			_, runs, err := store.New(w.server.store.ProjectAssistantDatabase()).Routines(t.Context(), f.key)
 			if err != nil {
 				t.Fatal(err)
 			}

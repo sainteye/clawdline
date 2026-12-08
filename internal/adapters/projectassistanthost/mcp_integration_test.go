@@ -391,7 +391,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 	if lead {
 		member := f.create(t, "reviewer")
 		saveFixtureCharter(t, f, f.scope, 0, "Ask before deploying.")
-		_, err = f.h.store.SaveCharterPlaybook(t.Context(), featurestore.CharterPlaybookWrite{
+		_, err = charterStore(f.h).SaveCharterPlaybook(t.Context(), featurestore.CharterPlaybookWrite{
 			MachineID: f.scope.MachineID, ProjectID: f.scope.ProjectID, ExpectedVersion: 1,
 			Playbook:       pa.CharterPlaybook{Title: "Review", Text: "Read the diff.", BotIDs: []string{member.Key.BotID}},
 			IdempotencyKey: "review", At: time.Now(),
@@ -399,7 +399,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		proposal, err := f.h.store.ProposeCharter(t.Context(), f.scope.MachineID, pa.CharterProposal{ProjectID: f.scope.ProjectID, BaseVersion: 2,
+		proposal, err := charterStore(f.h).ProposeCharter(t.Context(), f.scope.MachineID, pa.CharterProposal{ProjectID: f.scope.ProjectID, BaseVersion: 2,
 			Text: "Old draft.", Summary: "Outdated draft", BotID: member.Key.BotID, TurnID: "seed", CreatedAt: time.Now()})
 		if err != nil {
 			t.Fatal(err)
@@ -448,7 +448,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		time.Sleep(time.Millisecond)
 	}
 	if lead {
-		current, err := f.h.store.Charter(t.Context(), f.scope.MachineID, f.scope.ProjectID)
+		current, err := charterStore(f.h).Charter(t.Context(), f.scope.MachineID, f.scope.ProjectID)
 		workflow := hostWorkflow("")
 		if err != nil || current.Version != 5 || current.Author != pa.CharterByPerson ||
 			current.Text != "Review before merging." || !pa.SameWorkflow(current.Workflow, &workflow) ||
@@ -457,7 +457,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 			current.Playbooks[0].BotIDs[0] != "reviewer" {
 			t.Fatalf("direct charter changes were not saved together: %+v, %v", current, err)
 		}
-		proposals, err := f.h.store.CharterProposals(t.Context(), f.scope.MachineID, f.scope.ProjectID)
+		proposals, err := charterStore(f.h).CharterProposals(t.Context(), f.scope.MachineID, f.scope.ProjectID)
 		if err != nil || len(proposals) != 0 {
 			t.Fatalf("direct charter changes created proposals: %+v, %v", proposals, err)
 		}

@@ -35,7 +35,7 @@ func charterProposalActor(ctx context.Context, r reader, fence pa.Fence, turnID 
 	return editor, nil
 }
 
-func (s *Store) CharterProposalActor(ctx context.Context, fence pa.Fence, turnID string) (pa.Bot, error) {
+func (s *CharterStore) CharterProposalActor(ctx context.Context, fence pa.Fence, turnID string) (pa.Bot, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return pa.Bot{}, err
@@ -44,7 +44,7 @@ func (s *Store) CharterProposalActor(ctx context.Context, fence pa.Fence, turnID
 	return charterProposalActor(ctx, tx, fence, turnID)
 }
 
-func (s *Store) ReadBotCharter(ctx context.Context, fence pa.Fence, turnID string) (pa.CharterVersion, error) {
+func (s *CharterStore) ReadBotCharter(ctx context.Context, fence pa.Fence, turnID string) (pa.CharterVersion, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return pa.CharterVersion{}, err

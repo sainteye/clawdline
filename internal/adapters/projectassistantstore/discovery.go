@@ -9,6 +9,14 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+// DiscoveryStore coordinates discovery round lookups, chat evidence, and
+// cancellation while sharing the Store Bot locks and roster commit helpers.
+type DiscoveryStore struct {
+	core *Store
+}
+
+func NewDiscoveryStore(core *Store) *DiscoveryStore { return &DiscoveryStore{core: core} }
+
 func insertDiscoveryRound(ctx context.Context, tx *sql.Tx, task pa.BackgroundTask) error {
 	d := task.Discovery
 	r := d.Round
@@ -25,8 +33,8 @@ func insertDiscoveryRound(ctx context.Context, tx *sql.Tx, task pa.BackgroundTas
 	return err
 }
 
-func (s *Store) DiscoveryTask(ctx context.Context, key pa.BotKey, round string) (pa.BackgroundTask, error) {
-	t, err := readBackgroundTask(ctx, s.reader, key, round)
+func (s *DiscoveryStore) DiscoveryTask(ctx context.Context, key pa.BotKey, round string) (pa.BackgroundTask, error) {
+	t, err := readBackgroundTask(ctx, s.core.reader, key, round)
 	if err == nil && t.Discovery == nil {
 		return t, failure(pa.NotFound, "discovery_round")
 	}
@@ -35,10 +43,10 @@ func (s *Store) DiscoveryTask(ctx context.Context, key pa.BotKey, round string) 
 
 // StopDiscovery returns the worker to stop when it owns the slot. A queued
 // round is cancelled by the same transaction that rules out starting it.
-func (s *Store) StopDiscovery(ctx context.Context, key pa.BotKey, round string) (pa.BotKey, error) {
-	unlock := s.lock(key)
+func (s *DiscoveryStore) StopDiscovery(ctx context.Context, key pa.BotKey, round string) (pa.BotKey, error) {
+	unlock := s.core.lock(key)
 	defer unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.core.db.BeginTx(ctx, nil)
 	if err != nil {
 		return pa.BotKey{}, err
 	}
@@ -71,7 +79,7 @@ func (s *Store) StopDiscovery(ctx context.Context, key pa.BotKey, round string) 
 	if err := noteBackgroundOwner(ctx, tx, key); err != nil {
 		return pa.BotKey{}, err
 	}
-	return pa.BotKey{}, s.commitRoster(ctx, tx, key.MachineID)
+	return pa.BotKey{}, s.core.commitRoster(ctx, tx, key.MachineID)
 }
 
 type DiscoveryChatEvidence struct {
@@ -93,8 +101,8 @@ var discoveryChat = ` FROM project_assistant_message_search s JOIN project_assis
 	AND s.kind='user' AND ` + safeJSONExtract("message.data", "$.exchange") + ` IS NULL
 	AND NOT EXISTS(` + messageSearchHiddenTurn + `)`
 
-func (s *Store) DiscoveryChatEvidence(ctx context.Context, machine, project, query string, offset, limit int) ([]DiscoveryChatEvidence, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT s.bot,s.member,s.text`+discoveryChat+
+func (s *DiscoveryStore) DiscoveryChatEvidence(ctx context.Context, machine, project, query string, offset, limit int) ([]DiscoveryChatEvidence, error) {
+	rows, err := s.core.reader.QueryContext(ctx, `SELECT s.bot,s.member,s.text`+discoveryChat+
 		` AND instr(lower(s.text),lower(?))>0 ORDER BY s.at_ms DESC,s.bot,s.seq DESC LIMIT ? OFFSET ?`,
 		machine, project, query, limit, offset)
 	if err != nil {
@@ -112,9 +120,9 @@ func (s *Store) DiscoveryChatEvidence(ctx context.Context, machine, project, que
 	return out, rows.Err()
 }
 
-func (s *Store) HasDiscoveryQuote(ctx context.Context, machine, project, message, quote string) (bool, error) {
+func (s *DiscoveryStore) HasDiscoveryQuote(ctx context.Context, machine, project, message, quote string) (bool, error) {
 	var found bool
-	err := s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+discoveryChat+` AND s.member=? AND trim(s.text)=?)`,
+	err := s.core.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+discoveryChat+` AND s.member=? AND trim(s.text)=?)`,
 		machine, project, message, quote).Scan(&found)
 	return found, err
 }

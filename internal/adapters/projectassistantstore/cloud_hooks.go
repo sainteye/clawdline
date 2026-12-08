@@ -11,6 +11,13 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+// CloudHookStore manages private source-side routine cloud webhook deliveries.
+type CloudHookStore struct {
+	db *sql.DB
+}
+
+func NewCloudHookStore(db *sql.DB) *CloudHookStore { return &CloudHookStore{db: db} }
+
 // CloudHookCandidate is private source authority, never part of an export or view.
 type CloudHookCandidate struct {
 	Routine pa.Routine
@@ -35,7 +42,7 @@ func checkCloudHookSchema(ctx context.Context, tx *sql.Tx) error {
 }
 
 // CloudHooksInstalled performs no schema or feature activation.
-func (s *Store) CloudHooksInstalled(ctx context.Context) (bool, error) {
+func (s *CloudHookStore) CloudHooksInstalled(ctx context.Context) (bool, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='project_assistant_cloud_hook_schema'`).Scan(&count)
 	if err != nil || count == 0 {
@@ -49,7 +56,7 @@ func (s *Store) CloudHooksInstalled(ctx context.Context) (bool, error) {
 	return err == nil, err
 }
 
-func (s *Store) CloudHookCandidates(ctx context.Context, machine string) ([]CloudHookCandidate, error) {
+func (s *CloudHookStore) CloudHookCandidates(ctx context.Context, machine string) ([]CloudHookCandidate, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.data,h.secret,b.data FROM project_assistant_routines r JOIN project_assistant_routine_hooks h USING(machine,bot,id) JOIN project_assistant_bots b USING(machine,bot) WHERE r.machine=? AND r.deleted=0 ORDER BY r.id LIMIT ?`, machine, bh.MaxHooks+1)
 	if err != nil {
 		return nil, err
@@ -81,7 +88,7 @@ func (s *Store) CloudHookCandidates(ctx context.Context, machine string) ([]Clou
 // PrepareCloudHooks durably reserves a canonical snapshot's revision before IO.
 // Lost responses reuse the same revision; every changed snapshot advances it.
 // Only a digest is retained here; hook keys remain in their existing private table.
-func (s *Store) PrepareCloudHooks(ctx context.Context, id bh.Identity, hooks []bh.Hook) (bh.Enrollment, string, error) {
+func (s *CloudHookStore) PrepareCloudHooks(ctx context.Context, id bh.Identity, hooks []bh.Hook) (bh.Enrollment, string, error) {
 	set := bh.Enrollment{Protocol: bh.Protocol}
 	canonical, err := bh.Canonical(hooks)
 	if err != nil {
@@ -131,7 +138,7 @@ type CloudHookPending struct {
 	Ack *bh.Ack `json:"ack,omitempty"`
 }
 
-func (s *Store) CloudHookPending(ctx context.Context, id bh.Identity) (*CloudHookPending, error) {
+func (s *CloudHookStore) CloudHookPending(ctx context.Context, id bh.Identity) (*CloudHookPending, error) {
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, `SELECT data FROM project_assistant_cloud_hook_pending WHERE account=? AND machine=?`, id.AccountID, id.MachineID).Scan(&raw)
 	if err == sql.ErrNoRows {
@@ -146,7 +153,7 @@ func (s *Store) CloudHookPending(ctx context.Context, id bh.Identity) (*CloudHoo
 	}
 	return &out, nil
 }
-func (s *Store) BeginCloudHook(ctx context.Context, id bh.Identity, delivery string) error {
+func (s *CloudHookStore) BeginCloudHook(ctx context.Context, id bh.Identity, delivery string) error {
 	raw, _ := json.Marshal(CloudHookPending{ID: delivery})
 	result, err := s.db.ExecContext(ctx, `INSERT INTO project_assistant_cloud_hook_pending(account,machine,data) SELECT ?,?,? WHERE (SELECT count(*) FROM project_assistant_cloud_hook_pending WHERE account=? AND machine=?) < ?`, id.AccountID, id.MachineID, raw, id.AccountID, id.MachineID, bh.MaxPending)
 	if err != nil {
@@ -161,7 +168,7 @@ func (s *Store) BeginCloudHook(ctx context.Context, id bh.Identity, delivery str
 	}
 	return nil
 }
-func (s *Store) FinishCloudHook(ctx context.Context, id bh.Identity, delivery string, ack bh.Ack) error {
+func (s *CloudHookStore) FinishCloudHook(ctx context.Context, id bh.Identity, delivery string, ack bh.Ack) error {
 	raw, _ := json.Marshal(CloudHookPending{ID: delivery, Ack: &ack})
 	result, err := s.db.ExecContext(ctx, `UPDATE project_assistant_cloud_hook_pending SET data=? WHERE account=? AND machine=? AND json_extract(CAST(data AS TEXT),'$.id')=?`, raw, id.AccountID, id.MachineID, delivery)
 	if err != nil {
@@ -176,7 +183,7 @@ func (s *Store) FinishCloudHook(ctx context.Context, id bh.Identity, delivery st
 	}
 	return nil
 }
-func (s *Store) ClearCloudHook(ctx context.Context, id bh.Identity, delivery string) error {
+func (s *CloudHookStore) ClearCloudHook(ctx context.Context, id bh.Identity, delivery string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM project_assistant_cloud_hook_pending WHERE account=? AND machine=? AND json_extract(CAST(data AS TEXT),'$.id')=?`, id.AccountID, id.MachineID, delivery)
 	return err
 }

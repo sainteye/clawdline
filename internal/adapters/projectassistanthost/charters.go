@@ -15,20 +15,33 @@ import (
 // store: every prompt reads the current version with the Bot's own
 // playbooks, and every sent prompt records which delivery version it carried
 // for the charter's readers.
+func charterStore(h *Host) *featurestore.CharterStore {
+	return featurestore.NewCharterStore(h.o.Database).WithReader(h.o.Reader)
+}
+
+func workRepairStore(h *Host) *featurestore.WorkRepairStore {
+	r := h.o.Reader
+	if r == nil {
+		r = h.o.Database
+	}
+	return featurestore.NewWorkRepairStore(r)
+}
+
 type hostCharters struct {
-	store *featurestore.Store
-	clock func() time.Time
+	store    *featurestore.Store
+	charters *featurestore.CharterStore
+	clock    func() time.Time
 }
 
 func (c hostCharters) CurrentCharter(ctx context.Context, project pa.ProjectScope) (int64, string, error) {
-	v, err := c.store.Charter(ctx, project.MachineID, project.ProjectID)
+	v, err := c.charters.Charter(ctx, project.MachineID, project.ProjectID)
 	return v.Version, v.Text, err
 }
 
 // DeliveredCharter is the charter one Bot hears. A Bot's private background
 // helper works for its owner and hears the owner's playbooks.
 func (c hostCharters) DeliveredCharter(ctx context.Context, bot pa.Bot) (int64, string, error) {
-	v, err := c.store.Charter(ctx, bot.Project.MachineID, bot.Project.ProjectID)
+	v, err := c.charters.Charter(ctx, bot.Project.MachineID, bot.Project.ProjectID)
 	if err != nil || v.Version <= 0 {
 		return 0, "", err
 	}
@@ -45,7 +58,7 @@ func (c hostCharters) DeliveredCharter(ctx context.Context, bot pa.Bot) (int64, 
 	// The workflow shows each Bot by the display name it has now.
 	var names map[string]string
 	if v.Workflow != nil {
-		bots, err := c.store.CharterBots(ctx, bot.Project.MachineID)
+		bots, err := c.charters.CharterBots(ctx, bot.Project.MachineID)
 		if err != nil {
 			return 0, "", err
 		}
@@ -60,7 +73,7 @@ func (c hostCharters) DeliveredCharter(ctx context.Context, bot pa.Bot) (int64, 
 // CurrentCharterWorkflow is a Project's current workflow as JSON for a lead
 // proposing a change to it; "null" when it has none.
 func (c hostCharters) CurrentCharterWorkflow(ctx context.Context, project pa.ProjectScope) (int64, string, error) {
-	v, err := c.store.Charter(ctx, project.MachineID, project.ProjectID)
+	v, err := c.charters.Charter(ctx, project.MachineID, project.ProjectID)
 	if err != nil {
 		return 0, "", err
 	}
@@ -76,7 +89,7 @@ func (c hostCharters) CharterDelivered(ctx context.Context, bot pa.Bot, turnID s
 	if c.clock != nil {
 		now = c.clock()
 	}
-	return c.store.RecordCharterRead(ctx, bot.Project.MachineID, bot.Project.ProjectID, bot.Key.BotID, version, turnID, now)
+	return c.charters.RecordCharterRead(ctx, bot.Project.MachineID, bot.Project.ProjectID, bot.Key.BotID, version, turnID, now)
 }
 
 // CharterChecked notes that the Bot was asked to compare this version.
@@ -85,7 +98,7 @@ func (c hostCharters) CharterChecked(ctx context.Context, bot pa.Bot, turnID str
 	if c.clock != nil {
 		now = c.clock()
 	}
-	return c.store.RecordCharterCheck(ctx, bot.Project.MachineID, bot.Project.ProjectID, bot.Key.BotID, version, turnID, now)
+	return c.charters.RecordCharterCheck(ctx, bot.Project.MachineID, bot.Project.ProjectID, bot.Key.BotID, version, turnID, now)
 }
 
 // bindCharterConflictTool lets every Bot whose Project has a team charter
@@ -103,8 +116,9 @@ func (s *toolScope) bindCharterConflictTool(tools *NativeWork) {
 		reporter = taskOwner
 	}
 	project := q.Bot.Project
+	charters := charterStore(h)
 	current := func(ctx context.Context) (int64, error) {
-		v, err := h.store.Charter(ctx, project.MachineID, project.ProjectID)
+		v, err := charters.Charter(ctx, project.MachineID, project.ProjectID)
 		if err == nil && v.Version <= 0 {
 			err = failure(pa.NotFound, "charter")
 		}
@@ -137,7 +151,7 @@ func (s *toolScope) bindCharterConflictTool(tools *NativeWork) {
 		if err = journal(ctx, "reportCharterConflict"); err != nil {
 			return pa.CharterConflict{}, err
 		}
-		return h.store.ReportCharterConflict(ctx, project.MachineID, c)
+		return charters.ReportCharterConflict(ctx, project.MachineID, c)
 	}
 }
 
@@ -147,7 +161,7 @@ func (s *toolScope) bindCharterTool(tools *NativeWork) {
 	if s.turn.Origin != pa.BotRequestOrigin && (s.taskOwner.BotID != "" || !pa.DirectUserTurn(s.turn)) {
 		return
 	}
-	store, fence, turnID := s.h.store, s.q.Binding.Fence, s.turnID
+	store, fence, turnID := charterStore(s.h), s.q.Binding.Fence, s.turnID
 	tools.charterAvailable = func(ctx context.Context) error {
 		ctx, done, err := s.bound(ctx)
 		if err != nil {

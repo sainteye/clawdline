@@ -38,7 +38,7 @@ func TestTheCharterCheckIsAskedOncePerVersion(t *testing.T) {
 	}
 	// The check is noted once the prompt is sent.
 	fixtureEventually(t, func() bool {
-		checks, err := f.h.store.CharterChecks(ctx, b.Project.MachineID, b.Project.ProjectID)
+		checks, err := charterStore(f.h).CharterChecks(ctx, b.Project.MachineID, b.Project.ProjectID)
 		return err == nil && checks[b.Key.BotID] == 1
 	})
 	finish(first)

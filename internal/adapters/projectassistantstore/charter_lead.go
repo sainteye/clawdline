@@ -25,11 +25,11 @@ func requireLeadCharter(ctx context.Context, r reader, fence pa.Fence, turnID st
 	return nil
 }
 
-func (s *Store) RequireLeadCharter(ctx context.Context, fence pa.Fence, turnID string) error {
+func (s *CharterStore) RequireLeadCharter(ctx context.Context, fence pa.Fence, turnID string) error {
 	return requireLeadCharter(ctx, s.reader, fence, turnID)
 }
 
-func (s *Store) ReadLeadCharter(ctx context.Context, fence pa.Fence, turnID, project string) (pa.CharterVersion, error) {
+func (s *CharterStore) ReadLeadCharter(ctx context.Context, fence pa.Fence, turnID, project string) (pa.CharterVersion, error) {
 	tx, err := s.reader.BeginTx(ctx, nil)
 	if err != nil {
 		return pa.CharterVersion{}, err
@@ -43,7 +43,7 @@ func (s *Store) ReadLeadCharter(ctx context.Context, fence pa.Fence, turnID, pro
 
 // SaveLeadCharter records a save on the person's behalf. The writer checks
 // the Lead's live turn in the same transaction as the version and insert.
-func (s *Store) SaveLeadCharter(ctx context.Context, fence pa.Fence, turnID string, q app.LeadCharterRequest, at time.Time) (pa.CharterVersion, error) {
+func (s *CharterStore) SaveLeadCharter(ctx context.Context, fence pa.Fence, turnID string, q app.LeadCharterRequest, at time.Time) (pa.CharterVersion, error) {
 	if err := q.Validate(); err != nil {
 		return pa.CharterVersion{}, err
 	}
@@ -92,7 +92,7 @@ func (s *Store) SaveLeadCharter(ctx context.Context, fence pa.Fence, turnID stri
 
 // LeadCharterProposals lists a Project's pending proposals for the Lead's
 // live direct turn.
-func (s *Store) LeadCharterProposals(ctx context.Context, fence pa.Fence, turnID, project string) ([]pa.CharterProposal, error) {
+func (s *CharterStore) LeadCharterProposals(ctx context.Context, fence pa.Fence, turnID, project string) ([]pa.CharterProposal, error) {
 	if err := requireLeadCharter(ctx, s.reader, fence, turnID); err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (s *Store) LeadCharterProposals(ctx context.Context, fence pa.Fence, turnID
 // behalf, as the charter page's Dismiss does. Unlike that button it answers
 // not_found for an ID that is not pending, so the Lead cannot report a
 // dismissal of a proposal it misnamed.
-func (s *Store) DismissLeadCharterProposal(ctx context.Context, fence pa.Fence, turnID, project, id string) error {
+func (s *CharterStore) DismissLeadCharterProposal(ctx context.Context, fence pa.Fence, turnID, project, id string) error {
 	if id == "" {
 		return failure(pa.Invalid, "proposal_id")
 	}

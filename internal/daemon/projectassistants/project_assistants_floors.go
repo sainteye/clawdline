@@ -62,6 +62,10 @@ func (s *botHTTP) projectAssistantFloorsStore() *projectassistantstore.Store {
 	return projectassistantstore.New(s.store.ProjectAssistantDatabase())
 }
 
+func (s *botHTTP) projectAssistantCharterStore() *projectassistantstore.CharterStore {
+	return projectassistantstore.NewCharterStore(s.store.ProjectAssistantDatabase()).WithReader(s.store.ProjectAssistantReader())
+}
+
 func (s *botHTTP) projectAssistantFloorsRead(r *http.Request) (contract.ProjectAssistantTowerFloorsResponse, error) {
 	query, err := paHTTPQuery(r, "machine_id")
 	if err != nil {
