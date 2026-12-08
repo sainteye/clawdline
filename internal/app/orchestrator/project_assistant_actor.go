@@ -171,7 +171,7 @@ func (b *Broker) DispatchOwnedRoot(ctx context.Context, q pa.WorkRequest, return
 // AssistantDispatchReceipt reads the child task or Root Assignment for a
 // dispatch command's derived ID. The Root receipt maps it to the assignment ID.
 func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.AssistantExecutionActor, id string) (brokerstate.AssistantWorkSnapshot, brokerstate.RootAssignment, error) {
-	if _, err := b.assistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return brokerstate.AssistantWorkSnapshot{}, brokerstate.RootAssignment{}, err
 	}
 	snapshot, err := b.assistantTaskStatus(ctx, actor, id)
@@ -203,7 +203,7 @@ func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantE
 }
 
 func (b *Broker) AssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (brokerstate.RootAssignment, error) {
-	if _, err := b.assistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return brokerstate.RootAssignment{}, err
 	}
 	return b.ReadAssistantRootStatus(ctx, actor, id)
@@ -343,7 +343,7 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnap
 		s.Link.Close = r.Result.CloseDecision()
 		s.Link.CloseScheduled = r.ChildCloseScheduled()
 		s.Link.CloseBlocker = WorkAutoCloseChildBlocker(r)
-		s.Link.ReportFiles = workReportFilesMeta(r.Result.ReportFiles)
+		s.Link.ReportFiles = botsvc.WorkReportFilesMeta(r.Result.ReportFiles)
 	}
 	if r.State == brokerstate.StateFailure && r.BotWorker() && r.Stalled() {
 		s.Link.ReviewEndReason = beatsvc.AssistantWorkStalled
@@ -367,7 +367,7 @@ func AssistantWorkSnapshotOf(r brokerstate.Record) brokerstate.AssistantWorkSnap
 // of the historical execution generation. The supplied actor must itself be
 // current. It never creates, resumes, respawns or lands a task.
 func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (brokerstate.AssistantWorkSnapshot, error) {
-	if _, err := b.assistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return brokerstate.AssistantWorkSnapshot{}, err
 	}
 	return b.assistantTaskStatus(ctx, actor, taskID)
@@ -391,7 +391,7 @@ func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExec
 // by the worker to taskID (child task or Bot-opened Root) from daemon storage.
 // Arbitrary paths or unattached files are refused.
 func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.AssistantExecutionActor, taskID, name string) (pa.WorkReportFileContent, error) {
-	if _, err := b.assistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return pa.WorkReportFileContent{}, err
 	}
 	if !brokerstate.IsTaskID(taskID) {

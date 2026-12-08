@@ -8,22 +8,16 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator/beatsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/dispatchsvc"
-	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/project"
-	"github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-type BeatReport = beatsvc.BeatReport
-
 func CarriedByHand(id string) string { return beatsvc.CarriedByHand(id) }
 
-const DoCoordinate = beatsvc.DoCoordinate
 const DoDispose = beatsvc.DoDispose
-const DoInspect = beatsvc.DoInspect
 const DoLandOrAbandon = beatsvc.DoLandOrAbandon
 const DoNothingToLand = beatsvc.DoNothingToLand
 
@@ -34,20 +28,12 @@ type Executor = beatsvc.Executor
 const ExecutorMissing = beatsvc.ExecutorMissing
 const ExecutorNotSeen = beatsvc.ExecutorNotSeen
 const ExecutorObserved = beatsvc.ExecutorObserved
-const ExecutorUnknown = beatsvc.ExecutorUnknown
 
 type InventoryRow = beatsvc.InventoryRow
 
-const InventorySchema = beatsvc.InventorySchema
-
 type InventoryTiming = beatsvc.InventoryTiming
 
-func LandCommand(id string, state brokerstate.LandingState) string {
-	return beatsvc.LandCommand(id, state)
-}
-
 type LandingDetection = beatsvc.LandingDetection
-type LandingOwnership = beatsvc.LandingOwnership
 
 func LandingOwnershipOf(r brokerstate.Record, rd beatsvc.LandingReading) beatsvc.LandingOwnership {
 	return beatsvc.LandingOwnershipOf(r, rd)
@@ -62,8 +48,6 @@ const MergedBranchRetentionSecondsLimit = beatsvc.MergedBranchRetentionSecondsLi
 
 func NoticeKind(r brokerstate.Record) string { return beatsvc.NoticeKind(r) }
 
-type Observations = beatsvc.Observations
-
 const OpeningStuckSecondsLimit = beatsvc.OpeningStuckSecondsLimit
 const OwnershipNotObserved = beatsvc.OwnershipNotObserved
 const OwnershipObservedOther = beatsvc.OwnershipObservedOther
@@ -71,8 +55,6 @@ const OwnershipObservedReady = beatsvc.OwnershipObservedReady
 const OwnershipObservedWorking = beatsvc.OwnershipObservedWorking
 const OwnershipTaskStillLive = beatsvc.OwnershipTaskStillLive
 const OwnershipUnknown = beatsvc.OwnershipUnknown
-
-type PanicTrace = beatsvc.PanicTrace
 
 func ParseClaims(raw string) []string { return beatsvc.ParseClaims(raw) }
 
@@ -85,13 +67,11 @@ func ProcessTableReadStatus() (active int, stalled bool) { return beatsvc.Proces
 
 const ReasonHandoffOpenTimeout = beatsvc.ReasonHandoffOpenTimeout
 const ReasonTerminalOpenTimeout = beatsvc.ReasonTerminalOpenTimeout
-const ReclaimTaskBranch = beatsvc.ReclaimTaskBranch
 
 func ReminderWire(r brokerstate.Record) (string, error) { return beatsvc.ReminderWire(r) }
 
 const SeenByLanding = beatsvc.SeenByLanding
 const SeenByProposal = beatsvc.SeenByProposal
-const SeenInTranscript = beatsvc.SeenInTranscript
 
 type TabEnd = beatsvc.TabEnd
 
@@ -99,29 +79,18 @@ func TabPlanSentence(p brokerstate.TabPlan) string { return beatsvc.TabPlanSente
 
 type TabPolicy = beatsvc.TabPolicy
 
-const TabSettingAssistantReview = beatsvc.TabSettingAssistantReview
 const TabSettingCloseTab = beatsvc.TabSettingCloseTab
 const TabSettingLinger = beatsvc.TabSettingLinger
 
 func Unverifiable(l *brokerstate.Landing) bool { return beatsvc.Unverifiable(l) }
 
-const UnverifiedAlreadyCarried = beatsvc.UnverifiedAlreadyCarried
 const UnverifiedBase = beatsvc.UnverifiedBase
-const UnverifiedCarrierCommit = beatsvc.UnverifiedCarrierCommit
-const UnverifiedCarrierLanded = beatsvc.UnverifiedCarrierLanded
-const UnverifiedCarrierMissing = beatsvc.UnverifiedCarrierMissing
-const UnverifiedCarrierRepo = beatsvc.UnverifiedCarrierRepo
-const UnverifiedCarrierRequired = beatsvc.UnverifiedCarrierRequired
-const UnverifiedCarrierSelf = beatsvc.UnverifiedCarrierSelf
-const UnverifiedCarrierTarget = beatsvc.UnverifiedCarrierTarget
-const UnverifiedCommit = beatsvc.UnverifiedCommit
 const UnverifiedDelivery = beatsvc.UnverifiedDelivery
 const UnverifiedNotCarried = beatsvc.UnverifiedNotCarried
 const UnverifiedNotOn = beatsvc.UnverifiedNotOn
 const UnverifiedNothing = beatsvc.UnverifiedNothing
 const UnverifiedPredates = beatsvc.UnverifiedPredates
 const UnverifiedReverted = beatsvc.UnverifiedReverted
-const UnverifiedTarget = beatsvc.UnverifiedTarget
 
 type Visibility = beatsvc.Visibility
 
@@ -130,14 +99,10 @@ const VisibilitySettled = beatsvc.VisibilitySettled
 const VisibilityUnlanded = beatsvc.VisibilityUnlanded
 const VisibilityUnmerged = beatsvc.VisibilityUnmerged
 const VisibilityUnreadable = beatsvc.VisibilityUnreadable
-const WhyBranchChanged = beatsvc.WhyBranchChanged
 const WhyBranchCheckedOut = beatsvc.WhyBranchCheckedOut
 const WhyBranchEmpty = beatsvc.WhyBranchEmpty
 const WhyBranchNotAncestor = beatsvc.WhyBranchNotAncestor
-const WhyCarriedByLanding = beatsvc.WhyCarriedByLanding
-const WhyMergedBranch = beatsvc.WhyMergedBranch
 const WhyMergedClean = beatsvc.WhyMergedClean
-const WhyOrphanedCheck = beatsvc.WhyOrphanedCheck
 
 func WirePause(p ledger.PauseRow) beatsvc.PauseView { return beatsvc.WirePause(p) }
 func WithInventoryTiming(ctx context.Context, t *beatsvc.InventoryTiming) context.Context {
@@ -166,10 +131,6 @@ type AssistantReview = brokerstate.AssistantReview
 type AssistantRootClosure = brokerstate.AssistantRootClosure
 type AssistantRootDelivery = brokerstate.AssistantRootDelivery
 
-func AssistantWorkRefused(code projectassistant.ErrorCode) bool {
-	return brokerstate.AssistantWorkRefused(code)
-}
-
 type AssistantWorkSnapshot = brokerstate.AssistantWorkSnapshot
 
 const AttemptLimit = brokerstate.AttemptLimit
@@ -183,17 +144,7 @@ type BotService = brokerstate.BotService
 func BranchName(id string) string { return brokerstate.BranchName(id) }
 
 type Briefing = brokerstate.Briefing
-type BrokerCoordinationRepository = brokerstate.BrokerCoordinationRepository
-type BrokerEventRepository = brokerstate.BrokerEventRepository
-type BrokerNoticeRepository = brokerstate.BrokerNoticeRepository
-type BrokerOutboxRepository = brokerstate.BrokerOutboxRepository
-type BrokerReceiptRepository = brokerstate.BrokerReceiptRepository
 type BrokerStorePort = brokerstate.BrokerStorePort
-type BrokerTaskRepository = brokerstate.BrokerTaskRepository
-type BrokerTodoRepository = brokerstate.BrokerTodoRepository
-type BrokerWorkBoardRepository = brokerstate.BrokerWorkBoardRepository
-type BrokerWorkItemRepository = brokerstate.BrokerWorkItemRepository
-type BrokerWorkflowRepository = brokerstate.BrokerWorkflowRepository
 type Callback = brokerstate.Callback
 
 const CallbackCommandLimit = brokerstate.CallbackCommandLimit
@@ -214,23 +165,14 @@ func Choosing(screen string, assistant session.Assistant) bool {
 
 type Completion = brokerstate.Completion
 
-const CompletionNoticeVersion = brokerstate.CompletionNoticeVersion
 const ComposerDraft = brokerstate.ComposerDraft
 const ComposerEmpty = brokerstate.ComposerEmpty
 const ComposerNone = brokerstate.ComposerNone
 const ComposerQueued = brokerstate.ComposerQueued
-const ComposerStashed = beatsvc.ComposerStashed
 
 type ComposerState = brokerstate.ComposerState
 
-const ComposerSuggestion = beatsvc.ComposerSuggestion
-
 func Decode(raw json.RawMessage) (brokerstate.Record, error) { return brokerstate.Decode(raw) }
-
-const DefaultScreenReadEvery = brokerstate.DefaultScreenReadEvery
-
-var DigestExcluded = brokerstate.DigestExcluded
-var DigestSealed = brokerstate.DigestSealed
 
 const EffectArchiveConversation = brokerstate.EffectArchiveConversation
 const EffectAssistantRootClosed = brokerstate.EffectAssistantRootClosed
@@ -261,8 +203,6 @@ type GateScratch = brokerstate.GateScratch
 type GitPort = brokerstate.GitPort
 type Graph = brokerstate.Graph
 
-var GraphKinds = brokerstate.GraphKinds
-
 type GraphNode = brokerstate.GraphNode
 type GraphNodeView = brokerstate.GraphNodeView
 type GraphView = brokerstate.GraphView
@@ -276,9 +216,6 @@ const HandoffOpening = brokerstate.HandoffOpening
 const HandoffPackageRetentionSecondsLimit = brokerstate.HandoffPackageRetentionSecondsLimit
 const HandoffPackageSweepLimit = brokerstate.HandoffPackageSweepLimit
 const HandoffSpawnFailed = brokerstate.HandoffSpawnFailed
-
-type HandoffSweepReport = brokerstate.HandoffSweepReport
-type HandoverRepository = brokerstate.HandoverRepository
 
 func HashSecret(secret string) string { return brokerstate.HashSecret(secret) }
 
@@ -321,11 +258,8 @@ type LeaseRequest = brokerstate.LeaseRequest
 const LeaseShared = brokerstate.LeaseShared
 
 type LeaseView = brokerstate.LeaseView
-type LeaseWaiter = brokerstate.LeaseWaiter
 
 const LeaseWorktree = brokerstate.LeaseWorktree
-
-type LedgerReadStorePort = brokerstate.LedgerReadStorePort
 
 func LineOf(r brokerstate.Record) (workID string, from string, bound bool) {
 	return brokerstate.LineOf(r)
@@ -354,11 +288,8 @@ const NoticeDelivered = brokerstate.NoticeDelivered
 type NoticeError = brokerstate.NoticeError
 
 const NoticePending = brokerstate.NoticePending
-const NoticeProtocol = brokerstate.NoticeProtocol
 
 type NoticeState = brokerstate.NoticeState
-
-const NoticeVersion = brokerstate.NoticeVersion
 
 type NotificationPort = brokerstate.NotificationPort
 type NotificationPortFuncs = brokerstate.NotificationPortFuncs
@@ -383,7 +314,6 @@ type OwnedChildPortFuncs = brokerstate.OwnedChildPortFuncs
 type Prepare = brokerstate.Prepare
 type ProcessPort = brokerstate.ProcessPort
 type ProcessPortFuncs = brokerstate.ProcessPortFuncs
-type ProjectsPort = brokerstate.ProjectsPort
 
 const Protocol = brokerstate.Protocol
 
@@ -394,8 +324,6 @@ func ReadComposer(screen string, assistant session.Assistant) brokerstate.Compos
 	return brokerstate.ReadComposer(screen, assistant)
 }
 
-const ReclaimCallbackFiles = brokerstate.ReclaimCallbackFiles
-
 type ReclaimDecision = brokerstate.ReclaimDecision
 
 const ReclaimGraceDefault = brokerstate.ReclaimGraceDefault
@@ -405,8 +333,6 @@ const ReclaimRemoved = brokerstate.ReclaimRemoved
 
 type ReclaimReport = brokerstate.ReclaimReport
 
-const ReclaimRootAssignmentCache = brokerstate.ReclaimRootAssignmentCache
-const ReclaimRootWorktree = brokerstate.ReclaimRootWorktree
 const ReclaimTaskArtifacts = brokerstate.ReclaimTaskArtifacts
 const ReclaimTaskDir = brokerstate.ReclaimTaskDir
 const ReclaimWorktree = brokerstate.ReclaimWorktree
@@ -425,8 +351,6 @@ func RemedyFor(code string, known map[string]any) (beatsvc.Remedy, bool) {
 	return beatsvc.RemedyFor(code, known)
 }
 
-type RemedyRoute = beatsvc.RemedyRoute
-
 const ReminderKind = brokerstate.ReminderKind
 
 func RepoSlug(repo string) string { return brokerstate.RepoSlug(repo) }
@@ -438,8 +362,6 @@ type ResourceFSPort = brokerstate.ResourceFSPort
 const ResourceLanding = brokerstate.ResourceLanding
 
 func ResourceOwnerScope() taskresources.Scope { return brokerstate.ResourceOwnerScope() }
-
-type ResourceRepository = brokerstate.ResourceRepository
 
 const ResourceRestart = brokerstate.ResourceRestart
 
@@ -461,17 +383,8 @@ type RootReminder = brokerstate.RootReminder
 const RootWorktreeRetentionSecondsLimit = brokerstate.RootWorktreeRetentionSecondsLimit
 
 var ScanStorageBreakdown = brokerstate.ScanStorageBreakdown
-var ScanStorageBreakdownWithCategoryTimeout = brokerstate.ScanStorageBreakdownWithCategoryTimeout
 
-func SecretMatches(storedHash string, presented string) bool {
-	return brokerstate.SecretMatches(storedHash, presented)
-}
-
-type SessionBoardRepository = brokerstate.SessionBoardRepository
-type SessionObserverPort = brokerstate.SessionObserverPort
 type SessionObserverPortFuncs = brokerstate.SessionObserverPortFuncs
-type SessionPauseRepository = brokerstate.SessionPauseRepository
-type SettingsPolicyPort = brokerstate.SettingsPolicyPort
 type SettingsPolicyPortFuncs = brokerstate.SettingsPolicyPortFuncs
 
 func SettleState(status string) brokerstate.State { return brokerstate.SettleState(status) }
@@ -482,18 +395,11 @@ const SettlementUnreadable = brokerstate.SettlementUnreadable
 
 func ShowCommand(id string, noticeID string) string { return brokerstate.ShowCommand(id, noticeID) }
 
-type SquadLaunchRepository = brokerstate.SquadLaunchRepository
-type SquadPort = brokerstate.SquadPort
 type SquadPortFuncs = brokerstate.SquadPortFuncs
 
-const StageAccepted = brokerstate.StageAccepted
 const StageAcknowledged = brokerstate.StageAcknowledged
 const StageDelivered = brokerstate.StageDelivered
-const StageExecuted = brokerstate.StageExecuted
 const StageObserved = brokerstate.StageObserved
-const StageUnknown = brokerstate.StageUnknown
-
-type Stall = brokerstate.Stall
 
 func StashReboundIn(keybindings []byte) bool { return beatsvc.StashReboundIn(keybindings) }
 func StashShown(screen string) bool          { return beatsvc.StashShown(screen) }
@@ -516,18 +422,14 @@ const StorageBreakdownCategorySecondsLimit = brokerstate.StorageBreakdownCategor
 
 type TabPlan = brokerstate.TabPlan
 
-const TabRuleAssistantReview = brokerstate.TabRuleAssistantReview
 const TabRuleCancelled = brokerstate.TabRuleCancelled
 const TabRuleLinger = brokerstate.TabRuleLinger
 const TabRuleLingerOff = brokerstate.TabRuleLingerOff
-const TabRuleOwnedTimeout = brokerstate.TabRuleOwnedTimeout
 const TabRuleScheduleAlways = brokerstate.TabRuleScheduleAlways
 const TabRuleScheduleNever = brokerstate.TabRuleScheduleNever
 const TabRuleScheduleOnSuccess = brokerstate.TabRuleScheduleOnSuccess
 const TabRuleSpawnFailed = brokerstate.TabRuleSpawnFailed
 const TabRuleUnfinished = brokerstate.TabRuleUnfinished
-
-type TaskDirPort = brokerstate.TaskDirPort
 
 func TaskFactsOf(r brokerstate.Record) work.TaskFacts { return brokerstate.TaskFactsOf(r) }
 
@@ -547,9 +449,7 @@ type TerminalPort = brokerstate.TerminalPort
 type TerminalPortFuncs = brokerstate.TerminalPortFuncs
 type TodoFilter = brokerstate.TodoFilter
 type TodoPage = brokerstate.TodoPage
-type TodoView = brokerstate.TodoView
 
-const TodosAll = brokerstate.TodosAll
 const TodosClosed = brokerstate.TodosClosed
 const TodosOutstanding = brokerstate.TodosOutstanding
 
@@ -577,15 +477,12 @@ const WhyPreserveFail = brokerstate.WhyPreserveFail
 const WhyPreserved = brokerstate.WhyPreserved
 const WhyReclaimDeadline = brokerstate.WhyReclaimDeadline
 const WhyRemoveFailed = brokerstate.WhyRemoveFailed
-const WhyRootAssignmentCacheIdle = brokerstate.WhyRootAssignmentCacheIdle
-const WhyRootWorktreeIdle = brokerstate.WhyRootWorktreeIdle
 const WhyUnreadable = brokerstate.WhyUnreadable
 const WhyUnrecorded = brokerstate.WhyUnrecorded
 const WhyWorkScratch = brokerstate.WhyWorkScratch
 
 type WorkCloseBlocked = brokerstate.WorkCloseBlocked
 type WorkItemCompletedPush = brokerstate.WorkItemCompletedPush
-type WorkPreservation = brokerstate.WorkPreservation
 type WorkerReminder = brokerstate.WorkerReminder
 type WorkerReminders = brokerstate.WorkerReminders
 type Worktree = brokerstate.Worktree
@@ -620,9 +517,6 @@ const CancelReasonLimit = dispatchsvc.CancelReasonLimit
 type Cancelled = dispatchsvc.Cancelled
 type CapabilityRow = dispatchsvc.CapabilityRow
 
-func CapabilityRows(caps ports.Capabilities) []dispatchsvc.CapabilityRow {
-	return dispatchsvc.CapabilityRows(caps)
-}
 func ChildGuide() string { return dispatchsvc.ChildGuide() }
 
 const ChildGuideTopic = dispatchsvc.ChildGuideTopic
@@ -651,8 +545,7 @@ func HandoffLine(path string) string { return dispatchsvc.HandoffLine(path) }
 
 type HandoffRequest = dispatchsvc.HandoffRequest
 
-func HandoffSection(path string, err error) string { return dispatchsvc.HandoffSection(path, err) }
-func IsTaskSecret(v string) bool                   { return dispatchsvc.IsTaskSecret(v) }
+func IsTaskSecret(v string) bool { return dispatchsvc.IsTaskSecret(v) }
 
 type LeaseAnswer = dispatchsvc.LeaseAnswer
 type LeaseOwner = dispatchsvc.LeaseOwner
@@ -670,9 +563,6 @@ const PolicyBaseFile = dispatchsvc.PolicyBaseFile
 const PolicyLimit = dispatchsvc.PolicyLimit
 const PolicyLocalFile = dispatchsvc.PolicyLocalFile
 
-type PolicyReading = dispatchsvc.PolicyReading
-type PolicySource = dispatchsvc.PolicySource
-
 func ProjectPolicy(dir string) (bool, error) { return dispatchsvc.ProjectPolicy(dir) }
 func ReadPolicy(dir string) (base string, local string, src dispatchsvc.PolicySource) {
 	return dispatchsvc.ReadPolicy(dir)
@@ -683,9 +573,7 @@ func RecordAudience(r brokerstate.Record) project.LaunchAudience {
 
 const RespawnLimit = dispatchsvc.RespawnLimit
 
-type RespawnOrigin = dispatchsvc.RespawnOrigin
 type Respawned = dispatchsvc.Respawned
-type ScheduleOrigin = dispatchsvc.ScheduleOrigin
 type ScheduledDispatch = dispatchsvc.ScheduledDispatch
 type ScheduledRun = dispatchsvc.ScheduledRun
 
@@ -702,9 +590,6 @@ func SpawnFailureReason(r *brokerstate.Record) string { return dispatchsvc.Spawn
 const SpawnFailureRestarted = dispatchsvc.SpawnFailureRestarted
 const TaskKindCallback = dispatchsvc.TaskKindCallback
 
-func ValidAutoCompactWindow(n int64) bool { return dispatchsvc.ValidAutoCompactWindow(n) }
-
-type WaitOutcome = dispatchsvc.WaitOutcome
 type WaitRequest = dispatchsvc.WaitRequest
 
 const WaitsOpenLimit = dispatchsvc.WaitsOpenLimit

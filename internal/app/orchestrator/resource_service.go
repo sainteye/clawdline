@@ -151,7 +151,12 @@ func (b *Broker) StopResourceWorkers(ctx context.Context) error {
 	return b.Resources.StopWorkers(ctx)
 }
 
-func (b *Broker) CloseTaskResources() error { return b.ResourceService().Close() }
+func (b *Broker) CloseTaskResources() error {
+	if b == nil || b.TaskLedger == nil {
+		return nil
+	}
+	return b.ResourceService().Close()
+}
 
 func (b *Broker) AdmitHeavyResources(ctx context.Context) error {
 	return b.ResourceService().AdmitHeavy(ctx)

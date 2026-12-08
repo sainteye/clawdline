@@ -173,7 +173,7 @@ func RecordSessionDelivery(ctx context.Context, journal RootDeliveryJournal, dur
 			if err := json.Unmarshal(event.Payload, &report); err != nil {
 				return nil, nil, nil, err
 			}
-			report["work_input_revision"], _ = json.Marshal(a.BotOwner.WorkInputRevision)
+			report["work_input_revision"], _ = json.Marshal(current.BotOwner.WorkInputRevision)
 			report["root_assignment_id"], _ = json.Marshal(a.ID)
 			event.Payload, _ = json.Marshal(report)
 			effects := []ledger.Effect{push}

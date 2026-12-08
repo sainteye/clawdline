@@ -13,6 +13,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
@@ -112,6 +113,9 @@ type Dispatched struct {
 // that no broker knows about, and the only way to find it is a person reading
 // tabs.
 func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched, error) {
+	if b == nil {
+		return Dispatched{}, brokerstate.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
+	}
 	if !brokerstate.IsTaskID(req.TaskID) {
 		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task",
 			"task_id must be a lowercase UUID.")
@@ -254,15 +258,12 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 
 	// The repository this task belongs to, recorded now: an inventory read a
 	// week later must not depend on the directory still existing.
-	if repo, err := b.tasks.Resources.Git.Toplevel(ctx, record.ProjectDir); err == nil {
-		record.Repository = repo
-		// And where that repository stood, for a task that will write it in
-		// place (D17). A commit this task lands has to be one it could have
-		// made, and everything already under this line was there before it
-		// was admitted. Unreadable stays empty: an unknown line proves
-		// nothing, and the landing says so rather than guessing one.
-		if record.Isolation != brokerstate.IsolationWorktree {
-			if head, err := b.tasks.Resources.Git.ResolveCommit(ctx, repo, "HEAD"); err == nil {
+	// Worktree planning below records its own repository and base.
+	if git := b.tasks.Resources.Git; git != nil && record.Isolation != brokerstate.IsolationWorktree {
+		if repo, err := git.Toplevel(ctx, record.ProjectDir); err == nil {
+			record.Repository = repo
+			// A delivery can only have started after the HEAD observed here (D17).
+			if head, err := git.ResolveCommit(ctx, repo, "HEAD"); err == nil {
 				record.DispatchBase = head
 			}
 		}
@@ -272,26 +273,6 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 	if err != nil {
 		return Dispatched{}, err
 	}
-
-	// Opening a tab is a terminal write and takes a turn like every other one
-	// (D22). It is taken before the record is written, so a full machine is a
-	// 429 with nothing recorded, and given back the moment the tab is open —
-	// the briefing that follows takes the child's own lane.
-	opening := func() {}
-	if b.Lanes != nil {
-		release, err := b.Lanes.Acquire(ctx, "open:child:"+record.ID)
-		if err != nil {
-			return Dispatched{}, brokerstate.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
-				"This machine already has as many terminal writes in hand as it admits; nothing was recorded or opened.",
-				map[string]any{"retry_after": 5})
-		}
-		opening = release
-	}
-	defer func() {
-		if opening != nil {
-			opening()
-		}
-	}()
 
 	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
 	record.State = brokerstate.StateQueued
@@ -307,10 +288,15 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 		}
 	}
 	hash := brokerstate.HashSecret(req.Secret)
-	ids, warnings, err := b.createChild(ctx, &record, warnings, brokerstate.LocalCredentialPrefix+hash, effects...)
+	ids, warnings, opening, err := b.createChild(ctx, &record, warnings, brokerstate.LocalCredentialPrefix+hash, effects...)
 	if err != nil {
 		return Dispatched{}, err
 	}
+	defer func() {
+		if opening != nil {
+			opening()
+		}
+	}()
 	refund = false
 	b.tasks.PublishTaskCreated(record)
 	warnings = append(warnings, checkoutWarnings...)
@@ -324,23 +310,42 @@ func (b *Service) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched
 
 // createChild serializes the live capacity and shared claims snapshot through
 // the durable write. Checkout planning, quota reads and launch run outside it.
-func (b *Service) createChild(ctx context.Context, record *brokerstate.Record, warnings []Warning, credential string, effects ...ledger.Effect) ([]int64, []Warning, error) {
-	select {
-	case b.admission <- struct{}{}:
-		defer func() { <-b.admission }()
-	case <-ctx.Done():
-		return nil, nil, ctx.Err()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	warnings, err := b.arbitrateChild(ctx, record, warnings)
+func (b *Service) createChild(ctx context.Context, record *brokerstate.Record, warnings []Warning, credential string, effects ...ledger.Effect) ([]int64, []Warning, func(), error) {
+	leave, err := b.acquireAdmission(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	defer leave()
+	if err := b.tasks.CheckTaskCreation(ctx, record.ID); err != nil {
+		return nil, nil, nil, err
+	}
+	if record.Graph != nil {
+		if err := b.runtime.CheckGraph(ctx, *record); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	warnings, err = b.arbitrateChild(ctx, record, warnings)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// Reserve the opening before recording the task (D22). Admission waiters
+	// and refused tasks leave terminal slots available for other sessions.
+	opening := func() {}
+	if b.Lanes != nil {
+		opening, err = b.Lanes.Acquire(ctx, "open:child:"+record.ID)
+		if err != nil {
+			return nil, nil, nil, brokerstate.RefuseWith(http.StatusTooManyRequests, "terminal_busy",
+				"This machine already has as many terminal writes in hand as it admits; nothing was recorded or opened.",
+				map[string]any{"retry_after": 5})
+		}
 	}
 	record.CreatedAt = b.tasks.Now()
 	ids, err := b.tasks.CommitTaskCreation(ctx, *record, credential, effects...)
-	return ids, warnings, err
+	if err != nil {
+		opening()
+		return nil, nil, nil, err
+	}
+	return ids, warnings, opening, nil
 }
 
 func (b *Service) arbitrateChild(ctx context.Context, record *brokerstate.Record, warnings []Warning) ([]Warning, error) {
@@ -553,11 +558,6 @@ func (b *Service) dispatchDraft(req DispatchRequest) (brokerstate.Record, error)
 	return record, nil
 }
 
-func (b *Service) resolveRoot(ctx context.Context, root *brokerstate.RootRef) (string, error) {
-	row, err := b.resolveRootSession(ctx, root)
-	return row.ID, err
-}
-
 // resolveRootSession proves the declared owner is one live session on this machine.
 func (b *Service) resolveRootSession(ctx context.Context, root *brokerstate.RootRef) (session.Session, error) {
 	if root == nil {
@@ -685,11 +685,15 @@ func (b *Service) PlanWorktree(ctx context.Context, r brokerstate.Record) (*brok
 	bad := func(msg string) (*brokerstate.Worktree, []Warning, error) {
 		return nil, nil, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
-	repo, err := b.tasks.Resources.Git.Toplevel(ctx, r.ProjectDir)
+	if b == nil || b.tasks == nil || b.tasks.Resources.Git == nil {
+		return bad(`isolation:"worktree" needs project_dir to be inside a Git repository.`)
+	}
+	git := b.tasks.Resources.Git
+	repo, err := git.Toplevel(ctx, r.ProjectDir)
 	if err != nil || repo == "" {
 		return bad(`isolation:"worktree" needs project_dir to be inside a Git repository.`)
 	}
-	base, err := b.tasks.Resources.Git.ResolveCommit(ctx, repo, "HEAD")
+	base, err := git.ResolveCommit(ctx, repo, "HEAD")
 	if err != nil || base == "" {
 		return nil, nil, brokerstate.Refuse(http.StatusConflict, "worktree_unavailable",
 			"This repository has no commit to use as a worktree base.")
@@ -702,12 +706,12 @@ func (b *Service) PlanWorktree(ctx context.Context, r brokerstate.Record) (*brok
 		return nil, nil, err
 	}
 	branch := brokerstate.BranchName(r.ID)
-	if exists, known := b.tasks.Resources.Git.BranchExists(ctx, repo, branch); !known || exists {
+	if exists, known := git.BranchExists(ctx, repo, branch); !known || exists {
 		return nil, nil, brokerstate.RefuseRaw(http.StatusConflict, "worktree_unavailable",
 			"The delivery branch "+branch+" already exists, or this machine could not tell whether it does.")
 	}
 	warnings := []Warning{}
-	if dirty, known := b.tasks.Resources.Git.Dirty(ctx, repo); known && dirty {
+	if dirty, known := git.Dirty(ctx, repo); known && dirty {
 		warnings = append(warnings, Warning{
 			Code: "dirty_worktree_base",
 			Message: "The base tree has uncommitted files; the worktree starts from commit " +
@@ -726,23 +730,27 @@ func (b *Service) PlanGateWorktree(ctx context.Context, r brokerstate.Record) (*
 	if r.Gate == nil {
 		return bad("gate_origin_missing", "The verification checker has no immutable origin.")
 	}
+	if b == nil || b.tasks == nil || b.tasks.Resources.Git == nil {
+		return bad("gate_repository_mismatch", "The checker project does not resolve to its frozen candidate repository.")
+	}
 	candidate := r.Gate.Candidate
-	repo, err := b.tasks.Resources.Git.Toplevel(ctx, r.ProjectDir)
+	git := b.tasks.Resources.Git
+	repo, err := git.Toplevel(ctx, r.ProjectDir)
 	if err != nil || filepath.Clean(repo) != filepath.Clean(candidate.Repository) {
 		return bad("gate_repository_mismatch", "The checker project does not resolve to its frozen candidate repository.")
 	}
-	if sourceRepo, err := b.tasks.Resources.Git.Toplevel(ctx, candidate.Worktree); err != nil || filepath.Clean(sourceRepo) != filepath.Clean(repo) {
+	if sourceRepo, err := git.Toplevel(ctx, candidate.Worktree); err != nil || filepath.Clean(sourceRepo) != filepath.Clean(repo) {
 		return bad("gate_source_unreadable", "The frozen candidate source checkout is not readable in its repository.")
 	}
-	commit, err := b.tasks.Resources.Git.ResolveCommit(ctx, repo, candidate.Commit)
+	commit, err := git.ResolveCommit(ctx, repo, candidate.Commit)
 	if err != nil || commit != candidate.Commit {
 		return bad("gate_candidate_unresolved", "The frozen candidate commit is not the exact commit in this repository.")
 	}
-	tree, err := b.tasks.Resources.Git.Tree(ctx, repo, commit)
+	tree, err := git.Tree(ctx, repo, commit)
 	if err != nil || tree != candidate.Tree {
 		return bad("gate_candidate_tree_mismatch", "The frozen candidate commit does not have the recorded tree.")
 	}
-	base, err := b.tasks.Resources.Git.ResolveCommit(ctx, repo, r.Gate.BaseCommit)
+	base, err := git.ResolveCommit(ctx, repo, r.Gate.BaseCommit)
 	if err != nil || base != r.Gate.BaseCommit {
 		return bad("gate_base_unresolved", "The frozen gate base is not an exact commit in this repository.")
 	}

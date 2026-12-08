@@ -16,6 +16,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator/botsvc"
 	"github.com/sainteye/clawdline/internal/app/orchestrator/brokerstate"
+	"github.com/sainteye/clawdline/internal/app/orchestrator/outboxsvc"
 	"github.com/sainteye/clawdline/internal/domain/ledger"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -70,6 +71,9 @@ type CallbackRequest struct {
 
 // StartCallback admits a callback and starts its command.
 func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispatched, error) {
+	if b == nil {
+		return Dispatched{}, brokerstate.StoreError(outboxsvc.ErrLedgerStoreUnavailable)
+	}
 	bad := func(msg string) (Dispatched, error) {
 		return Dispatched{}, brokerstate.Refuse(http.StatusUnprocessableEntity, "bad_task", msg)
 	}
@@ -175,50 +179,21 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 	if err := b.tasks.CheckNamedWork(ctx, record); err != nil {
 		return Dispatched{}, err
 	}
-
-	live, err := b.tasks.LiveTasks(ctx)
-	if err != nil {
-		return Dispatched{}, err
-	}
-	mine, all := 0, 0
-	for _, other := range live {
-		if other.Callback == nil {
-			continue
-		}
-		all++
-		if sameCallbackCaller(other, record) {
-			mine++
+	if git := b.tasks.Resources.Git; git != nil {
+		if repo, err := git.Toplevel(ctx, record.ProjectDir); err == nil {
+			record.Repository = repo
 		}
 	}
-	if mine >= brokerstate.MaxCallbacksPerRoot {
-		return Dispatched{}, brokerstate.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
-			fmt.Sprintf("This session already has %d callbacks running; retry when one ends.", brokerstate.MaxCallbacksPerRoot),
-			map[string]any{"retry_after": 60})
-	}
-	if all >= brokerstate.MaxCallbacksPerMachine {
-		return Dispatched{}, brokerstate.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
-			fmt.Sprintf("This machine already has %d callbacks running; retry when one ends.", brokerstate.MaxCallbacksPerMachine),
-			map[string]any{"retry_after": 60})
-	}
-	if repo, err := b.tasks.Resources.Git.Toplevel(ctx, record.ProjectDir); err == nil {
-		record.Repository = repo
-	}
 
-	record.CreatedAt = b.tasks.Now()
 	record.Dir = b.tasks.Resources.Tasks.Path(record.ID)
-	// Running from the moment it is recorded: there is no tab to open or
-	// brief, and `queued` would let the orphan sweep mistake it for a
-	// dispatch whose caller went away.
+	// The record is live as soon as it commits. There is no tab to brief.
 	record.State = brokerstate.StateBriefed
 	record.Dispatcher = b.tasks.Store.Owner()
-	if err := os.MkdirAll(record.Dir, 0o700); err != nil {
-		return Dispatched{}, brokerstate.RefuseRaw(http.StatusInternalServerError, "callback_dir_unavailable",
-			"Could not make the callback's task directory: "+err.Error())
-	}
-	ids, err := b.tasks.Create(ctx, record, "", ledger.Effect{Kind: EffectCallbackStart, Subject: record.ID})
+	ids, err := b.createCallback(ctx, &record)
 	if err != nil {
 		return Dispatched{}, err
 	}
+	b.tasks.PublishTaskCreated(record)
 	warnings := []Warning{}
 	if err := b.tasks.CommitNamedWork(ctx, record); err != nil {
 		warnings = append(warnings, Warning{Code: "work_not_placed", Task: record.ID,
@@ -239,6 +214,44 @@ func (b *Service) StartCallback(ctx context.Context, req CallbackRequest) (Dispa
 	return Dispatched{Record: now, Warnings: warnings}, nil
 }
 
+func (b *Service) createCallback(ctx context.Context, record *brokerstate.Record) ([]int64, error) {
+	leave, err := b.acquireAdmission(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	live, err := b.tasks.LiveTasks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mine, all := 0, 0
+	for _, other := range live {
+		if other.Callback == nil {
+			continue
+		}
+		all++
+		if sameCallbackCaller(other, *record) {
+			mine++
+		}
+	}
+	if mine >= brokerstate.MaxCallbacksPerRoot {
+		return nil, brokerstate.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
+			fmt.Sprintf("This session already has %d callbacks running; retry when one ends.", brokerstate.MaxCallbacksPerRoot),
+			map[string]any{"retry_after": 60})
+	}
+	if all >= brokerstate.MaxCallbacksPerMachine {
+		return nil, brokerstate.RefuseWith(http.StatusTooManyRequests, "callback_capacity",
+			fmt.Sprintf("This machine already has %d callbacks running; retry when one ends.", brokerstate.MaxCallbacksPerMachine),
+			map[string]any{"retry_after": 60})
+	}
+	record.CreatedAt = b.tasks.Now()
+	if err := os.MkdirAll(record.Dir, 0o700); err != nil {
+		return nil, brokerstate.RefuseRaw(http.StatusInternalServerError, "callback_dir_unavailable",
+			"Could not make the callback's task directory: "+err.Error())
+	}
+	return b.tasks.CommitTaskCreation(ctx, *record, "", ledger.Effect{Kind: EffectCallbackStart, Subject: record.ID})
+}
+
 // bindCallbackCaller records who the callback wakes: the caller's terminal,
 // or, for a running Bot agent, the Bot itself. A Bot's callback types into
 // no terminal; its end is a work-completion wake in the Bot's chat.
@@ -255,12 +268,12 @@ func (b *Service) bindCallbackCaller(ctx context.Context, record *brokerstate.Re
 		record.Root, record.AssistantOwner = nil, owner
 		return nil
 	}
-	rootTerminal, err := b.resolveRoot(ctx, record.Root)
+	root, err := b.resolveRootSession(ctx, record.Root)
 	if err != nil {
 		return err
 	}
-	record.RootTerminalID = rootTerminal
-	record.Callback.CallingSessionID = rootTerminal
+	record.RootTerminalID = root.ID
+	record.Callback.CallingSessionID = root.ID
 	return nil
 }
 

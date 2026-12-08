@@ -191,9 +191,35 @@ func (b *TaskLedger) Create(ctx context.Context, r Record, secretHash string, ef
 	return ids, nil
 }
 
-// CommitTaskCreation writes the task without calling observers. Child
-// admission holds its gate across this transaction and publishes afterward.
+// CheckTaskCreation detects a taken id before dispatch reserves terminal capacity.
+// CommitTaskCreation still checks uniqueness in the write transaction.
+func (b *TaskLedger) CheckTaskCreation(ctx context.Context, id string) error {
+	if b == nil || b.Store == nil {
+		return StoreError(errLedgerStoreUnavailable)
+	}
+	_, err := b.Store.BrokerTask(ctx, id)
+	switch {
+	case errors.Is(err, ledger.ErrNoTask):
+		return nil
+	case err != nil:
+		return StoreError(err)
+	default:
+		return taskExists(id)
+	}
+}
+
+func taskExists(id string) Refusal {
+	return RefuseWith(http.StatusConflict, "task_exists",
+		"A task with this id was stored while this dispatch was being admitted; nothing was written over it.",
+		map[string]any{"task": id})
+}
+
+// CommitTaskCreation writes the task without calling observers. Admission
+// holds its gate across this transaction and publishes afterward.
 func (b *TaskLedger) CommitTaskCreation(ctx context.Context, r Record, secretHash string, effects ...ledger.Effect) ([]int64, error) {
+	if b == nil || b.Store == nil {
+		return nil, StoreError(errLedgerStoreUnavailable)
+	}
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
 	at := b.Now()
@@ -218,9 +244,7 @@ func (b *TaskLedger) CommitTaskCreation(ctx context.Context, r Record, secretHas
 		// the one that finishes into silence (todos.go).
 		func(tx ports.BrokerTaskTx) error { return FollowTodo(tx, r, at, nil) })
 	if errors.Is(err, ledger.ErrTaskExists) {
-		return nil, RefuseWith(http.StatusConflict, "task_exists",
-			"A task with this id was stored while this dispatch was being admitted; nothing was written over it.",
-			map[string]any{"task": r.ID})
+		return nil, taskExists(r.ID)
 	}
 	if errors.Is(err, ledger.ErrGateRespawnExists) {
 		return nil, Refuse(http.StatusConflict, "gate_respawn_exhausted",
@@ -250,6 +274,9 @@ func (b *TaskLedger) SaveWith(ctx context.Context, r Record, secretHash string, 
 }
 
 func (b *TaskLedger) saveAt(ctx context.Context, r Record, secretHash string, kind string, notice *ledger.BrokerNotice, version int64) error {
+	if b == nil || b.Store == nil {
+		return StoreError(errLedgerStoreUnavailable)
+	}
 	payload, _ := json.Marshal(map[string]any{"state": r.State, "task": r.ID})
 	record, texts := r.stored()
 	err := b.Store.SaveBrokerTaskWithNotice(ctx, ledger.BrokerRow{
@@ -328,7 +355,7 @@ func (b *TaskLedger) Mutate(ctx context.Context, id, kind string, change func(r 
 	})
 	// The only effects a plain mutation carries are the Bot work deliveries
 	// mutateEvent adds; run them now instead of after the unattended age.
-	if err == nil && len(ids) > 0 {
+	if err == nil && len(ids) > 0 && b.runtime != nil {
 		b.runtime.RunRecorded(ctx, ids)
 	}
 	return r, err
@@ -347,6 +374,9 @@ func (b *TaskLedger) MutateTx(ctx context.Context, id, kind string, change func(
 // meaning is in the values it replaced — a landing corrected from one commit
 // to another is that pair, and the pair is what the event keeps (D18).
 func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map[string]any, change func(tx ports.BrokerTaskTx, r *Record) ([]ledger.Effect, error)) (Record, []int64, error) {
+	if b == nil || b.Store == nil {
+		return Record{}, nil, StoreError(errLedgerStoreUnavailable)
+	}
 	var out Record
 	// decided is the error this broker's own code answered from inside the
 	// transaction — a refusal, errAlreadyTerminal — which is returned as it
@@ -430,7 +460,9 @@ func (b *TaskLedger) MutateEvent(ctx context.Context, id, kind string, extra map
 	}
 	if wrote {
 		b.TaskListChanged()
-		b.runtime.PublishAssistantWork(ctx, out)
+		if b.runtime != nil {
+			b.runtime.PublishAssistantWork(ctx, out)
+		}
 	}
 	return out, ids, nil
 }
@@ -466,6 +498,9 @@ var liveStates = []string{string(StateQueued), string(StateSpawning), string(Sta
 
 // LiveLedger is liveTasks with the live rows it could not decode.
 func (b *TaskLedger) LiveLedger(ctx context.Context) ([]Record, []Unreadable, error) {
+	if b == nil || b.Store == nil {
+		return nil, nil, StoreError(errLedgerStoreUnavailable)
+	}
 	rows, err := b.Store.BrokerTasksInState(ctx, liveStates)
 	if err != nil {
 		return nil, nil, StoreError(err)

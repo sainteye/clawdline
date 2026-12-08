@@ -44,6 +44,20 @@ type Service struct {
 	dispatches []time.Time
 }
 
+func (b *Service) acquireAdmission(ctx context.Context) (func(), error) {
+	select {
+	case b.admission <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	leave := func() { <-b.admission }
+	if err := ctx.Err(); err != nil {
+		leave()
+		return nil, err
+	}
+	return leave, nil
+}
+
 // CoordinationOptions are local overrides for the registered lease and wait ceilings.
 type CoordinationOptions struct {
 	LeaseLine int

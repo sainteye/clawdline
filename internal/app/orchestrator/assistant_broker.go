@@ -92,15 +92,11 @@ func (b *Broker) botService() *brokerstate.BotService {
 }
 
 func (b *Broker) CurrentAssistantAuthority() *brokerstate.AssistantAuthority {
-	return b.assistantAuthority()
+	return b.botService().CurrentAssistantAuthority()
 }
 
 func (b *Broker) CurrentAssistantBridge() brokerstate.AssistantBridge {
 	return b.botService().CurrentAssistantBridge()
-}
-
-func (b *Broker) assistantAuthority() *brokerstate.AssistantAuthority {
-	return b.botService().CurrentAssistantAuthority()
 }
 
 func (b *Broker) AttachBotPermission(fn func(context.Context, pa.BotKey, string) (pa.PermissionOffer, error)) {
@@ -268,20 +264,8 @@ func RootDeliveryLink(link pa.WorkLink, id string, close session.ReportClose, fi
 	return botsvc.RootDeliveryLink(link, id, close, files...)
 }
 
-func workReportFilesMeta(files []session.ReportFile) []pa.WorkReportFile {
-	return botsvc.WorkReportFilesMeta(files)
-}
-
 func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]brokerstate.RootAssignment, error) {
 	return botsvc.RootAssignmentsForTerminals(ctx, b.Store, terminals)
-}
-
-func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session, delivery brokerstate.RootDeliveryPayload, reportFiles []session.ReportFile, event ledger.Event, push ledger.Effect) error {
-	return botsvc.RecordSessionDelivery(ctx, b.Store, b.ReportFilesRoot(), func(ctx context.Context, ids []int64) { b.RunRecorded(ctx, ids) }, row, delivery, reportFiles, event, push)
-}
-
-func RootExecutorMatchesWithProcessStart(a brokerstate.RootAssignment, row session.Session, processStart func(int) time.Time) bool {
-	return botsvc.RootExecutorMatchesWithProcessStart(a, row, processStart)
 }
 
 func (b *Broker) LaunchAcceptedRoot(ctx context.Context, a brokerstate.RootAssignment, req brokerstate.RootAssignmentRequest, dir string) {
@@ -327,7 +311,7 @@ func (b *Broker) ParentRootAssignment(ctx context.Context, row session.Session) 
 // assignment. Owned ACP terminal IDs are never reused; after a daemon restart
 // they may rest with PID 0 or respawn with a newer process start.
 func (b *Broker) RootExecutorMatches(a brokerstate.RootAssignment, row session.Session) bool {
-	return RootExecutorMatchesWithProcessStart(a, row, b.ProcessStartTime)
+	return botsvc.RootExecutorMatchesWithProcessStart(a, row, b.ProcessStartTime)
 }
 
 func (b *Broker) ownsAssistantWork(ctx context.Context, owner *brokerstate.AssistantOwner, actor pa.AssistantExecutionActor) bool {
@@ -536,7 +520,7 @@ func runWorkerReminder(ctx context.Context, b *Broker, e ledger.Effect) brokerst
 // output of a child task or Bot-opened Root owned by actor. It never mutates,
 // resumes or wakes the target Session.
 func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (*pa.WorkSessionObservation, error) {
-	if _, err := b.assistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.ReadWork); err != nil {
 		return nil, err
 	}
 	if !brokerstate.IsTaskID(taskID) {
@@ -607,7 +591,7 @@ func (b *Broker) RootConversationMatches(ctx context.Context, a brokerstate.Root
 // behaviour are that route's. The body is framed as quoted dispatcher
 // content: it carries no human approval and widens nothing the worker may do.
 func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID, text, key string) (brokerstate.Relayed, error) {
-	current, err := b.assistantAuthority().Verify(ctx, actor, pa.DispatchWork)
+	current, err := b.CurrentAssistantAuthority().Verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return brokerstate.Relayed{}, err
 	}

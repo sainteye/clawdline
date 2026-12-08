@@ -318,10 +318,6 @@ type (
 	PairingAgentComparison = outboxsvc.PairingAgentComparison
 )
 
-func PairingAgentTitle(machineName string) string {
-	return outboxsvc.PairingAgentTitle(machineName)
-}
-
 func PairingAgentInstructions(machineID, machineName, offer string) string {
 	return outboxsvc.PairingAgentInstructions(machineID, machineName, offer)
 }
