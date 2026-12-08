@@ -169,6 +169,42 @@ func receiverTypeName(t ast.Expr) string {
 	return ""
 }
 
+// pointerParamTypeName returns the unqualified local type name when t is a
+// pointer (or variadic pointer) to a same-package type, e.g. *Engine,
+// *((Engine)), *Generic[T], or ...*Engine. Value parameters, imported types,
+// and non-pointer composites return "".
+func pointerParamTypeName(t ast.Expr) string {
+	isPtr := false
+	for {
+		switch x := t.(type) {
+		case *ast.ParenExpr:
+			t = x.X
+			continue
+		case *ast.Ellipsis:
+			t = x.Elt
+			continue
+		case *ast.StarExpr:
+			isPtr = true
+			t = x.X
+			continue
+		case *ast.IndexExpr:
+			t = x.X
+			continue
+		case *ast.IndexListExpr:
+			t = x.X
+			continue
+		}
+		break
+	}
+	if !isPtr {
+		return ""
+	}
+	if id, ok := t.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
+}
+
 func functionName(fd *ast.FuncDecl) string {
 	if fd.Recv == nil || len(fd.Recv.List) == 0 {
 		return fd.Name.Name
@@ -179,11 +215,13 @@ func functionName(fd *ast.FuncDecl) string {
 	return fd.Name.Name
 }
 
-// measureTypes records struct field counts, embedded types, type aliases, and
-// distinct receiver method names for every top-level type declared in one file,
+// measureTypes records struct field counts, embedded types, type aliases,
+// distinct receiver method names, and same-package top-level functions taking
+// *T in any parameter position for every top-level type declared in one file,
 // keyed by "pkg<TAB>type". Across GOOS files, field counts keep the maximum
-// declaration, and embedded types and method names are retained from every file.
-func measureTypes(pkg string, f *ast.File, structs map[string]structDeclaration, methods map[string]map[string]bool, aliases map[string]string) {
+// declaration, and embedded types, method names, and *T free functions are
+// retained from every file.
+func measureTypes(pkg string, f *ast.File, structs map[string]structDeclaration, methods, freeFuncs map[string]map[string]bool, aliases map[string]string) {
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
 		case *ast.GenDecl:
@@ -220,18 +258,32 @@ func measureTypes(pkg string, f *ast.File, structs map[string]structDeclaration,
 				}
 			}
 		case *ast.FuncDecl:
-			if d.Recv == nil || len(d.Recv.List) == 0 {
+			if d.Recv != nil && len(d.Recv.List) > 0 {
+				recv := receiverTypeName(d.Recv.List[0].Type)
+				if recv == "" {
+					continue
+				}
+				key := pkg + "\t" + recv
+				if methods[key] == nil {
+					methods[key] = map[string]bool{}
+				}
+				methods[key][d.Name.Name] = true
 				continue
 			}
-			recv := receiverTypeName(d.Recv.List[0].Type)
-			if recv == "" {
+			if freeFuncs == nil || d.Name.Name == "init" || d.Name.Name == "_" || d.Type.Params == nil {
 				continue
 			}
-			key := pkg + "\t" + recv
-			if methods[key] == nil {
-				methods[key] = map[string]bool{}
+			for _, fld := range d.Type.Params.List {
+				target := pointerParamTypeName(fld.Type)
+				if target == "" {
+					continue
+				}
+				key := pkg + "\t" + target
+				if freeFuncs[key] == nil {
+					freeFuncs[key] = map[string]bool{}
+				}
+				freeFuncs[key][d.Name.Name] = true
 			}
-			methods[key][d.Name.Name] = true
 		}
 	}
 }
@@ -326,7 +378,7 @@ func countStructMethods(key string, structs map[string]structDeclaration, method
 	return len(names)
 }
 
-func collectStructSizes(declarations map[string]structDeclaration, methods map[string]map[string]bool, aliases map[string]string) map[string]structSize {
+func collectStructSizes(declarations map[string]structDeclaration, methods, freeFuncs map[string]map[string]bool, aliases map[string]string) map[string]structSize {
 	mergedMethods := map[string]map[string]bool{}
 	for key, ms := range methods {
 		canonical := resolveTypeAlias(key, aliases)
@@ -335,14 +387,22 @@ func collectStructSizes(declarations map[string]structDeclaration, methods map[s
 		}
 		maps.Copy(mergedMethods[canonical], ms)
 	}
+	mergedFree := map[string]map[string]bool{}
+	for key, fs := range freeFuncs {
+		canonical := resolveTypeAlias(key, aliases)
+		if mergedFree[canonical] == nil {
+			mergedFree[canonical] = map[string]bool{}
+		}
+		maps.Copy(mergedFree[canonical], fs)
+	}
 	structs := resolveStructDeclarations(declarations, aliases)
 	out := map[string]structSize{}
 	for k, decl := range structs {
-		out[k] = structSize{fields: decl.fields, methods: countStructMethods(k, structs, mergedMethods, aliases)}
+		out[k] = structSize{fields: decl.fields, methods: countStructMethods(k, structs, mergedMethods, aliases) + len(mergedFree[k])}
 	}
 	for k, ms := range mergedMethods {
 		if _, seen := out[k]; !seen {
-			out[k] = structSize{methods: len(ms)}
+			out[k] = structSize{methods: len(ms) + len(mergedFree[k])}
 		}
 	}
 	return out
@@ -391,6 +451,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 	}
 	structs := map[string]structDeclaration{}
 	typeMethods := map[string]map[string]bool{}
+	typeFreeFuncs := map[string]map[string]bool{}
 	typeAliases := map[string]string{}
 	antiFake := newAntiFakeCollector(module)
 	fset := token.NewFileSet()
@@ -441,7 +502,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 				}
 			}
 			measureFile(rel, f, shape.functions)
-			measureTypes(pkg, f, structs, typeMethods, typeAliases)
+			measureTypes(pkg, f, structs, typeMethods, typeFreeFuncs, typeAliases)
 			antiFake.addFile(pkg, f)
 			return nil
 		})
@@ -449,7 +510,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 			t.Fatal(err)
 		}
 	}
-	shape.structs = collectStructSizes(structs, typeMethods, typeAliases)
+	shape.structs = collectStructSizes(structs, typeMethods, typeFreeFuncs, typeAliases)
 	shape.forwarding, shape.reexports = antiFake.finalize(typeAliases)
 	return shape
 }
@@ -1011,9 +1072,10 @@ func (*Outer) OwnSecond() {}
 	}
 	structs := map[string]structDeclaration{}
 	methods := map[string]map[string]bool{}
+	freeFuncs := map[string]map[string]bool{}
 	aliases := map[string]string{}
-	measureTypes(pkg, f, structs, methods, aliases)
-	sizes := collectStructSizes(structs, methods, aliases)
+	measureTypes(pkg, f, structs, methods, freeFuncs, aliases)
+	sizes := collectStructSizes(structs, methods, freeFuncs, aliases)
 	if got := sizes[pkg+"\tDerived"]; got != (structSize{fields: 1, methods: maxTypeMethods - 1}) {
 		t.Fatalf("derived struct measured %+v, want its inherited fields and promoted methods", got)
 	}
@@ -1021,6 +1083,46 @@ func (*Outer) OwnSecond() {}
 	assertProblems(t, unfixed, []string{
 		fmt.Sprintf("%s.Outer has 1 fields and %d methods", pkg, maxTypeMethods+1),
 	})
+}
+
+func TestAStructGuardCountsSamePackagePointerParamFunctions(t *testing.T) {
+	const pkg = "internal/app/p"
+	src := `package p
+import "context"
+type Engine struct{ a int }
+type EngineAlias = Engine
+type Value struct{ v int }
+func (e *Engine) MethodOne() {}
+func firstParam(e *Engine) {}
+func afterCtx(ctx context.Context, e *Engine) {}
+func laterParam(id string, opts int, e *Engine) {}
+func variadicParam(es ...*Engine) {}
+func viaAlias(e *EngineAlias) {}
+func pairParams(a, b *Engine) {}
+func NewEngine() *Engine { return nil }
+func valueHelper(v Value) {}
+func builtinPtr(s *string) {}
+`
+	f, err := parser.ParseFile(token.NewFileSet(), "p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	structs := map[string]structDeclaration{}
+	methods := map[string]map[string]bool{}
+	freeFuncs := map[string]map[string]bool{}
+	aliases := map[string]string{}
+	measureTypes(pkg, f, structs, methods, freeFuncs, aliases)
+	sizes := collectStructSizes(structs, methods, freeFuncs, aliases)
+	// Engine: 1 receiver method + 6 distinct *Engine functions (NewEngine returns *Engine, not a param; pairParams counts once).
+	if got := sizes[pkg+"\tEngine"]; got != (structSize{fields: 1, methods: 7}) {
+		t.Fatalf("Engine measured %+v, want {fields:1 methods:7}", got)
+	}
+	if got := sizes[pkg+"\tValue"]; got != (structSize{fields: 1, methods: 0}) {
+		t.Fatalf("Value measured %+v, want {fields:1 methods:0} (value params do not inflate)", got)
+	}
+	if _, leaked := sizes[pkg+"\tstring"]; leaked {
+		t.Fatalf("builtin *string param created fake type entry %+v", sizes[pkg+"\tstring"])
+	}
 }
 
 func TestAStructGuardCountsFieldsInInlineStructs(t *testing.T) {
@@ -1036,9 +1138,10 @@ func TestAStructGuardCountsFieldsInInlineStructs(t *testing.T) {
 	}
 	structs := map[string]structDeclaration{}
 	methods := map[string]map[string]bool{}
+	freeFuncs := map[string]map[string]bool{}
 	aliases := map[string]string{}
-	measureTypes(pkg, f, structs, methods, aliases)
-	sizes := collectStructSizes(structs, methods, aliases)
+	measureTypes(pkg, f, structs, methods, freeFuncs, aliases)
+	sizes := collectStructSizes(structs, methods, freeFuncs, aliases)
 	_, unfixed, _ := structProblems(sizes, nil)
 	assertProblems(t, unfixed, []string{
 		fmt.Sprintf("%s.Outer has %d fields and 0 methods", pkg, maxStructFields+1),
@@ -1062,10 +1165,11 @@ func TestAStructGuardRefusesGrowthNewGodStructAndShrinkage(t *testing.T) {
 	}
 	structs := map[string]structDeclaration{}
 	methods := map[string]map[string]bool{}
+	freeFuncs := map[string]map[string]bool{}
 	aliases := map[string]string{}
-	measureTypes("internal/app/p", f1, structs, methods, aliases)
-	measureTypes("internal/app/p", f2, structs, methods, aliases)
-	sizes := collectStructSizes(structs, methods, aliases)
+	measureTypes("internal/app/p", f1, structs, methods, freeFuncs, aliases)
+	measureTypes("internal/app/p", f2, structs, methods, freeFuncs, aliases)
+	sizes := collectStructSizes(structs, methods, freeFuncs, aliases)
 	if got := sizes["internal/app/p\tBig"]; got != (structSize{fields: 3, methods: 5}) {
 		t.Fatalf("Big measured %+v, want {fields:3 methods:5}", got)
 	}

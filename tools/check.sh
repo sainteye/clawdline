@@ -295,6 +295,7 @@ elif [ "${#private_paths[@]}" -gt 0 ]; then
 fi
 check "check-console-tests.mjs" node tools/check-console-tests.mjs
 check "check-mirror-tests.mjs" node tools/check-mirror-tests.mjs
+check "check-baseline-monotonicity.mjs" node tools/check-baseline-monotonicity.mjs
 check "check-browser-switches.mjs" node tools/check-browser-switches.mjs
 check "workflow evaluation evidence" env PYTHONDONTWRITEBYTECODE=1 python3 tools/test-workflow-eval.py
 if selected tooling; then
@@ -303,7 +304,7 @@ if [ "$(uname -s)" = Linux ]; then
   check "test-heavy-linux-cache.sh" bash tools/test-heavy-linux-cache.sh
   check "test-linux-dev-build.sh" bash tools/test-linux-dev-build.sh
 fi
-check "check planning and profiling tests" bounded_test_step 180 node --test --test-timeout=120000 tools/check-plan.test.mjs tools/check-profile.test.mjs tools/check-scope.test.mjs tools/check-web-code-shape.test.mjs
+check "check planning and profiling tests" bounded_test_step 180 node --test --test-timeout=120000 tools/check-baseline-monotonicity.test.mjs tools/check-plan.test.mjs tools/check-profile.test.mjs tools/check-scope.test.mjs tools/check-web-code-shape.test.mjs
 check "check modes integration" bash tools/test-check-modes.sh
 check "check exit-time Go cache trim" bash tools/test-check-go-cache-trim.sh
 check "machine-word delta guard" bash tools/test-machine-words-changes.sh
