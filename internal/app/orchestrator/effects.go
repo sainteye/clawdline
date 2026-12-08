@@ -176,20 +176,25 @@ func (b *Broker) DrainRecoveredEffects(ctx context.Context, rd *brokerstate.Read
 		}
 		return b.Outbox.Settle(ctx, b.Store, hooks, e, why)
 	}
+	seen := make(map[int64]bool, len(adopted)+len(unattended))
 	n := 0
 	// Prioritize finished work-result effects across BOTH adopted (post-restart)
 	// and unattended effects before slower proactive reminders.
 	for _, e := range adopted {
-		if isWorkResultEffect(e.Kind) == workResultsOnly {
-			n += settle(e, "The broker that began this effect stopped before it recorded the outcome, "+
-				"and this kind cannot find out whether it happened; it is not repeated.")
+		if isWorkResultEffect(e.Kind) != workResultsOnly || seen[e.ID] {
+			continue
 		}
+		seen[e.ID] = true
+		n += settle(e, "The broker that began this effect stopped before it recorded the outcome, "+
+			"and this kind cannot find out whether it happened; it is not repeated.")
 	}
 	for _, e := range unattended {
-		if isWorkResultEffect(e.Kind) == workResultsOnly {
-			n += settle(e, "The request that recorded this effect went away while it was being carried "+
-				"out, and this kind cannot find out whether it happened; it is not repeated.")
+		if isWorkResultEffect(e.Kind) != workResultsOnly || seen[e.ID] {
+			continue
 		}
+		seen[e.ID] = true
+		n += settle(e, "The request that recorded this effect went away while it was being carried "+
+			"out, and this kind cannot find out whether it happened; it is not repeated.")
 	}
 	return n
 }

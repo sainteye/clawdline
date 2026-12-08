@@ -33,14 +33,6 @@ const (
 	DeferredEffectRetryLimit = 10 * time.Second
 )
 
-type WorktreeEffect struct {
-	Repository string `json:"repository"`
-	Path       string `json:"path"`
-	Branch     string `json:"branch"`
-	Base       string `json:"base"`
-	Detached   bool   `json:"detached,omitempty"`
-}
-
 type CloseChildEffect struct {
 	// Backend is empty for tmux — every effect written before iTerm2 tabs
 	// were closed is one — and "iterm" for an iTerm2 session, whose id is

@@ -222,10 +222,12 @@ func (g *Git) RefCommit(ctx context.Context, repo, ref string) (string, error) {
 	return g.safeString(ctx, repo, nil, nil, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 }
 
-// DeleteRefCAS atomically deletes a Clawdline task delivery branch ref only if
-// it is a canonical refs/heads/clawdline/task/<uuid> non-symbolic ref pointing
-// at the exact 40-hex expectedCommit.
-func (g *Git) DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit string) error {
+// DeleteRefCAS atomically verifies that targetRef still points at the exact
+// 40-hex expectedTargetCommit and deletes a canonical
+// refs/heads/clawdline/task/<uuid> non-symbolic ref pointing at the exact
+// 40-hex expectedCommit, in one Git ref transaction. If either ref moved,
+// Git aborts the transaction and preserves the task branch.
+func (g *Git) DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit, targetRef, expectedTargetCommit string) error {
 	const prefix = "refs/heads/clawdline/task/"
 	if !strings.HasPrefix(ref, prefix) {
 		return errors.New("refusing non-task ref delete")
@@ -238,10 +240,17 @@ func (g *Git) DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit string
 	if !isLowerHex40(expectedCommit) {
 		return errors.New("refusing unverified oid ref delete")
 	}
+	if !strings.HasPrefix(targetRef, "refs/") || strings.ContainsAny(targetRef, " \t\r\n\x00") || targetRef == ref {
+		return errors.New("refusing unverified target ref delete")
+	}
+	if !isLowerHex40(expectedTargetCommit) {
+		return errors.New("refusing unverified target oid ref delete")
+	}
 	if _, err := g.safeString(ctx, repo, nil, nil, "symbolic-ref", "--quiet", ref); err == nil {
 		return errors.New("refusing symbolic ref delete")
 	}
-	_, err = g.safe(ctx, repo, nil, nil, "update-ref", "--no-deref", "-d", ref, expectedCommit)
+	txn := fmt.Sprintf("verify %s %s\ndelete %s %s\n", targetRef, expectedTargetCommit, ref, expectedCommit)
+	_, err = g.safe(ctx, repo, nil, []byte(txn), "update-ref", "--no-deref", "--stdin")
 	return err
 }
 

@@ -28,7 +28,7 @@ type GitPort interface {
 	CommitTree(ctx context.Context, repo, tree, parent, message string) (string, error)
 	Commits(ctx context.Context, repo, base, branch string) (int, bool)
 	CreateRef(ctx context.Context, repo, ref, commit string) error
-	DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit string) error
+	DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit, targetRef, expectedTargetCommit string) error
 	DeliveryPresence(ctx context.Context, repo, base, head, at string) (repository.Presence, error)
 	Dirty(ctx context.Context, worktree string) (dirty bool, known bool)
 	Filtered(ctx context.Context, checkout string) (bool, error)

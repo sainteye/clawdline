@@ -119,7 +119,7 @@ func (b *Service) planChildCheckout(ctx context.Context, record brokerstate.Reco
 		}
 		// Made after the task is recorded, never before (G14): the checkout is
 		// an effect the task's creation owes, recorded with it as intent.
-		payload, _ := json.Marshal(brokerstate.WorktreeEffect{Repository: w.Repository, Path: w.Path, Branch: w.Branch, Base: w.Base, Detached: w.Detached})
+		payload, _ := json.Marshal(orchmodel.WorktreeEffect{Repository: w.Repository, Path: w.Path, Branch: w.Branch, Base: w.Base, Detached: w.Detached})
 		effects = append(effects, ledger.Effect{Kind: brokerstate.EffectWorktree, Subject: record.ID, Payload: payload})
 		warnings = append(warnings, more...)
 		record.Worktree = w
