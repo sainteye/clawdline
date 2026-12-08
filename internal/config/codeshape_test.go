@@ -392,7 +392,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 	structs := map[string]structDeclaration{}
 	typeMethods := map[string]map[string]bool{}
 	typeAliases := map[string]string{}
-	forwardingMethods := map[string]map[string]bool{}
+	antiFake := newAntiFakeCollector(module)
 	fset := token.NewFileSet()
 	for _, top := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d os.DirEntry, err error) error {
@@ -442,7 +442,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 			}
 			measureFile(rel, f, shape.functions)
 			measureTypes(pkg, f, structs, typeMethods, typeAliases)
-			measureAntiFakeShape(pkg, f, forwardingMethods, shape.reexports)
+			antiFake.addFile(pkg, f)
 			return nil
 		})
 		if err != nil {
@@ -450,7 +450,7 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 		}
 	}
 	shape.structs = collectStructSizes(structs, typeMethods, typeAliases)
-	shape.forwarding = collectForwardingCounts(forwardingMethods, typeAliases)
+	shape.forwarding, shape.reexports = antiFake.finalize(typeAliases)
 	return shape
 }
 
